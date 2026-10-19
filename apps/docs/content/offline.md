@@ -119,7 +119,7 @@ both.
 
 | Rule | What the server does |
 | --- | --- |
-| Receipt | For a mutation whose `extensions.idempotencyKey` is a non-empty string, record a receipt `(scope, key) → result` **in the same transaction as the mutation's writes**. The scope is the stable id of the user the request is authenticated as, never a session id; a key never crosses scopes. A result with no `data` commits **nothing**: roll the transaction back, the writes a resolver made before it failed included, and write no receipt, so the next attempt runs from a clean state. A receipt must survive JSON: it is what a database stores, and a replay must answer from it exactly what the first attempt answered. |
+| Receipt | For a mutation whose `extensions.idempotencyKey` is a non-empty string, record a receipt `(scope, key) → result` **in the same transaction as the mutation's writes**. The scope is the stable id of the user the request is authenticated as, never a session id; a key never crosses scopes. A result with no `data` commits **nothing**: roll the transaction back, the writes a resolver made before it failed included, and write no receipt, so the next attempt runs from a clean state. The same holds for a refusal that carries data (an error whose `extensions.code` is `UNAUTHENTICATED` or `FORBIDDEN`, as a refused nullable field answers `{ data: { field: null }, errors }`) and for a result whose root fields are all `null` while errors are present: a receipt would replay the refusal after the user signs in, and the write would never run. A receipt must survive JSON: it is what a database stores, and a replay must answer from it exactly what the first attempt answered. |
 | Repeat | When the key already has a receipt, answer the stored result with HTTP 200 and do not run the resolvers. Refuse (HTTP 422) a key that arrives with a different operation or different variables. |
 | Replay only | When `extensions.replayOnly` is `true`, never run the mutation: answer the receipt, or HTTP 404 when there is none. |
 | Lock | Serialize the attempts that share `(scope, key)` across every process that serves the endpoint (a row lock, or an advisory lock on the pair), and read the receipt while holding it. A unique index alone is not enough: two attempts that both find no receipt both run. |
@@ -250,7 +250,8 @@ Only mutations go through it: a query that carries a key is executed as usual. T
 `executed`, `replayed`, and the three refusals `missing` (404), `conflict` (422) and `user` (409);
 `IDEMPOTENCY_REFUSALS` holds their statuses and codes. A persisted-query body has no `query` text,
 so fingerprint it with the document your manifest resolves the id to. `runIdempotent` rolls a result
-without `data` back by throwing inside your `transaction` and answering the result itself, so a
+that is not a success back (no `data`, an `UNAUTHENTICATED` or `FORBIDDEN` error, or only `null`
+root fields with errors) by throwing inside your `transaction` and answering the result itself, so a
 store only has to commit when `run` resolves and roll back when it throws. Rethrow the error `run`
 threw exactly as it is (the example above does): a store that wraps it in its own error turns that
 rollback into a failed request, which a GraphQL server answers with a 500.

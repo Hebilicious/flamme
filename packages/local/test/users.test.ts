@@ -545,3 +545,35 @@ describe('adoptUnscoped() against a tab still running without a user', () => {
     modern.dispose();
   });
 });
+
+describe('a switch away from entries that never became durable', () => {
+  it('reports the previous user’s unsaved entries and gives the next user none of them', async () => {
+    const adapter = recordingAdapter();
+    const write = adapter.set.bind(adapter);
+    adapter.set = async (key: string, value: string): Promise<void> => {
+      if (key === userKey('a')) {
+        throw new Error('QuotaExceededError');
+      }
+      return write(key, value);
+    };
+    const harness = createHarness({ adapter, user: 'a' });
+    harness.transport.online = false;
+    const errors: string[] = [];
+    harness.local.subscribe((event) => {
+      if (event.type === 'error') {
+        errors.push(event.payload.message);
+      }
+    });
+    await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
+    await flushQueue();
+    expect(harness.local.status.durable).toBe(false);
+    errors.length = 0;
+
+    await harness.local.setUser('b');
+    await flushQueue();
+
+    expect(harness.local.status.pending).toBe(0);
+    expect(errors.some((message) => /previous user/.test(message))).toBe(true);
+    harness.dispose();
+  });
+});

@@ -333,7 +333,7 @@ describe('useIdempotency over a transactional store', () => {
   it('replays a receipt read back from JSON with its errors intact', async () => {
     const ledger: Ledger = { entries: [], receipts: new Map(), log: [] };
     const post = ledgerServer(ledger);
-    const query = 'mutation P($a: Int!) { payMaybe(amount: $a) }';
+    const query = 'mutation P($a: Int!) { paid: pay(amount: $a) payMaybe(amount: $a) }';
 
     const first = await post({ query, variables: { a: 1 }, extensions: { idempotencyKey: 'k' } });
     const replayed = await post({
@@ -343,11 +343,24 @@ describe('useIdempotency over a transactional store', () => {
     });
 
     expect(first.body).toMatchObject({
-      data: { payMaybe: null },
+      data: { paid: 1, payMaybe: null },
       errors: [{ message: 'partial failure', path: ['payMaybe'], extensions: { code: 'PARTIAL' } }],
     });
     expect(replayed).toEqual(first);
-    expect(ledger.entries).toEqual([1]);
+    expect(ledger.entries).toEqual([1, 1]);
+  });
+
+  it('keeps no receipt for a result whose root fields are all null, so nothing is replayed', async () => {
+    const ledger: Ledger = { entries: [], receipts: new Map(), log: [] };
+    const post = ledgerServer(ledger);
+    const query = 'mutation P($a: Int!) { payMaybe(amount: $a) }';
+
+    await post({ query, variables: { a: 1 }, extensions: { idempotencyKey: 'k' } });
+    await post({ query, variables: { a: 1 }, extensions: { idempotencyKey: 'k' } });
+
+    expect(ledger.entries).toEqual([]);
+    expect(ledger.log).toEqual(['rollback', 'rollback']);
+    expect(ledger.receipts.size).toBe(0);
   });
 });
 

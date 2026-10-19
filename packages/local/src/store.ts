@@ -1725,6 +1725,13 @@ class LocalFirstStore implements LocalFirst {
   /**
    * Sends one entry and classifies the answer.
    *
+   * The error codes come first: an `UNAUTHENTICATED` error holds the queue and a `FORBIDDEN` one
+   * parks the entry **even when the response carries data**. A refused mutation field is usually
+   * nullable, so a refusal arrives as `{ data: { field: null }, errors: [...] }`, and confirming that
+   * would drop a write that never ran. For a document with several root fields where one was refused
+   * and another ran, the entry is still not confirmed: the server keeps no receipt for such a result,
+   * so the resend after signing in runs the whole operation again.
+   *
    * The entry's id travels as `extensions.idempotencyKey` on every attempt, and `replayOnly` asks
    * the server for the receipt alone: a 404 then means the mutation never committed.
    */
@@ -1810,19 +1817,19 @@ class LocalFirstStore implements LocalFirst {
     }
 
     const errors = response.errors ?? null;
+    const codes = codesOf(errors ?? []);
+    const message = errors?.[0]?.message ?? 'the mutation failed';
+    if (codes.has(UNAUTHENTICATED)) {
+      return { kind: 'credentials', error: this.#failure('auth', entry, message, errors, null) };
+    }
+    if (codes.has(FORBIDDEN)) {
+      return { kind: 'parked', error: this.#failure('forbidden', entry, message, errors, null) };
+    }
     if (response.data !== undefined && response.data !== null) {
       return { kind: 'confirmed', data: response.data, errors };
     }
     if (errors !== null && errors.length > 0) {
-      const codes = codesOf(errors);
-      const message = errors[0]?.message ?? 'the mutation failed';
-      if (codes.has(UNAUTHENTICATED)) {
-        return { kind: 'credentials', error: this.#failure('auth', entry, message, errors, null) };
-      }
-      return {
-        kind: 'parked',
-        error: this.#failure(codes.has(FORBIDDEN) ? 'forbidden' : 'graphql', entry, message, errors, null),
-      };
+      return { kind: 'parked', error: this.#failure('graphql', entry, message, errors, null) };
     }
     return {
       kind: 'parked',

@@ -157,6 +157,38 @@ export function fingerprintOf(
   return stableJson([document, operationName ?? null, variables ?? {}]);
 }
 
+/** The error codes that refuse a request rather than fail it: signing in or a permission. */
+const REFUSAL_CODES: ReadonlySet<string> = new Set(['UNAUTHENTICATED', 'FORBIDDEN']);
+
+/**
+ * `true` for a result worth a receipt. Not one:
+ *
+ * - a result without `data`;
+ * - a result with an error whose `extensions.code` is `UNAUTHENTICATED` or `FORBIDDEN`, even with
+ *   `data` (a refused nullable field answers `{ data: { field: null }, errors }`): a receipt would
+ *   replay the refusal to the attempt made after signing in, and the write would never run;
+ * - a result whose root fields are all `null` while errors are present: nothing ran.
+ */
+function committable(result: ReceiptResult): boolean {
+  const data = result.data;
+  if (data === undefined || data === null) {
+    return false;
+  }
+  const errors = result.errors ?? [];
+  if (errors.length === 0) {
+    return true;
+  }
+  const refused = errors.some((error) => {
+    const extensions = isRecord(error) ? error['extensions'] : undefined;
+    const code = isRecord(extensions) ? extensions['code'] : undefined;
+    return typeof code === 'string' && REFUSAL_CODES.has(code);
+  });
+  if (refused) {
+    return false;
+  }
+  return !isRecord(data) || Object.values(data).some((value) => value !== null);
+}
+
 /**
  * Thrown inside the store's transaction to roll back an attempt whose result carries no data; it
  * never leaves {@link runIdempotent}.
@@ -177,9 +209,10 @@ class NothingCommitted extends Error {
  * - Inside the store's transaction: a receipt answers `replayed`, or `conflict` when its
  *   fingerprint differs; with no receipt, a replay-only attempt answers `missing`, and any other
  *   runs the mutation and writes its receipt in the same transaction.
- * - A result without `data` commits **nothing**: the transaction is rolled back, the writes a
- *   resolver made before it failed included, and no receipt is written, so the next attempt runs
- *   the mutation again from a clean state instead of applying those writes a second time.
+ * - A result that is not a success commits **nothing** ({@link committable}): the transaction is
+ *   rolled back, the writes a resolver made before it failed included, and no receipt is written,
+ *   so the next attempt runs the mutation again from a clean state instead of applying those writes
+ *   a second time, or replaying a refusal forever.
  */
 export async function runIdempotent<Context, TransactionContext>(
   options: RunIdempotentOptions<Context, TransactionContext>,
@@ -204,7 +237,7 @@ export async function runIdempotent<Context, TransactionContext>(
           return { kind: 'missing' };
         }
         const result = await options.execute(transaction.context);
-        if (result.data === undefined || result.data === null) {
+        if (!committable(result)) {
           throw new NothingCommitted(result);
         }
         await transaction.write({ fingerprint: options.fingerprint, result });
