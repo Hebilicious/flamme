@@ -164,7 +164,7 @@ or roll back together.
 
 A store over PostgreSQL, with a receipts table and an advisory lock per `(scope, key)`:
 
-```sql
+```text
 create table mutation_receipts (
   scope text not null,
   key text not null,
