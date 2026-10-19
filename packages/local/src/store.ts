@@ -25,6 +25,7 @@ import {
   applyOperations,
   isAbortError,
   isPersistedQueryMiss,
+  requestStateOf,
   writeDocument,
 } from '@flamme/runtime';
 import type {
@@ -34,6 +35,7 @@ import type {
   ClientPlugin,
   GraphQLResponseError,
   RecordId,
+  RequestContext,
   TransportRequest,
   TransportResponse,
 } from '@flamme/runtime';
@@ -424,8 +426,10 @@ class LocalFirstStore implements LocalFirst {
   #syncing = false;
   /** A flush is waiting for the delivery lock, so another one would only queue behind it. */
   #flushQueued = false;
-  /** A 401 or 403 stopped delivery until `resume()`. */
+  /** A 401 or an `UNAUTHENTICATED` error stopped delivery until the credentials work again. */
   #awaitingCredentials = false;
+  /** One held entry is being tried after the tab came back. */
+  #probing = false;
   #lastSyncedAt: number | null = null;
   #error: LocalError | null = null;
   #disposed = false;
@@ -490,10 +494,41 @@ class LocalFirstStore implements LocalFirst {
   get plugin(): ClientPlugin {
     return {
       name: 'localFirst',
-      end: (): void => {
+      end: (ctx): void => {
         this.schedulePersist();
+        if (this.#awaitingCredentials && signedIn(ctx)) {
+          this.#autoResume();
+        }
       },
     };
+  }
+
+  /**
+   * Lifts a credentials hold because another request just proved the credentials work again, and
+   * delivers. The other tabs lift theirs through the `resumed` message and do not deliver: this
+   * tab's pass runs under the delivery lock, so the queue drains once.
+   */
+  #autoResume(): void {
+    this.#liftCredentialsHold();
+    this.#emitChange();
+    void this.flush();
+  }
+
+  /**
+   * Tries the queue's next entry once while it is held for credentials, after the tab came back
+   * (focus, a visible tab, the network). Nothing is invented: the probe is the entry itself, so a
+   * still-refused one holds again, and no probe starts while another is in flight.
+   */
+  async #probe(): Promise<void> {
+    if (!this.#awaitingCredentials || this.#probing || !this.#isOnline()) {
+      return;
+    }
+    this.#probing = true;
+    try {
+      await this.flush();
+    } finally {
+      this.#probing = false;
+    }
   }
 
   connect(client: Client): void {
@@ -1219,7 +1254,7 @@ class LocalFirstStore implements LocalFirst {
     return (
       !this.#disposed &&
       !this.#syncing &&
-      !this.#awaitingCredentials &&
+      (!this.#awaitingCredentials || this.#probing) &&
       this.#isOnline() &&
       this.#pending.length > 0
     );
@@ -1275,6 +1310,10 @@ class LocalFirstStore implements LocalFirst {
     const delivery = await this.#deliver(entry, replayOnly);
     if (delivery.kind === 'aborted' || this.#disposed || this.#generation !== generation) {
       return;
+    }
+    if (delivery.kind !== 'credentials' && this.#awaitingCredentials) {
+      this.#liftCredentialsHold();
+      this.#emitChange();
     }
     if (delivery.kind === 'confirmed') {
       this.#confirm(entry, delivery.data ?? null, delivery.errors ?? null, true);
@@ -2202,7 +2241,15 @@ class LocalFirstStore implements LocalFirst {
     this.#cancelRetry?.();
     this.#cancelRetry = null;
     this.#emitChange();
+    if (this.#awaitingCredentials) {
+      void this.#probe();
+      return;
+    }
     void this.flush();
+  };
+
+  #onFocus = (): void => {
+    void this.#probe();
   };
 
   #onOffline = (): void => {
@@ -2217,9 +2264,14 @@ class LocalFirstStore implements LocalFirst {
   };
 
   #onVisibility = (): void => {
-    if (this.#client !== undefined && globalThis.document?.visibilityState === 'hidden') {
-      void this.persist();
+    if (this.#client === undefined) {
+      return;
     }
+    if (globalThis.document?.visibilityState === 'hidden') {
+      void this.persist();
+      return;
+    }
+    void this.#probe();
   };
 
   /** `online`/`offline` drive the status; `pagehide`/`freeze`/a hidden tab persist. */
@@ -2233,6 +2285,7 @@ class LocalFirstStore implements LocalFirst {
     events.addEventListener('pagehide', this.#onPersist);
     events.addEventListener('freeze', this.#onPersist);
     events.addEventListener('visibilitychange', this.#onVisibility);
+    events.addEventListener('focus', this.#onFocus);
   }
 
   #detachEvents(): void {
@@ -2245,6 +2298,7 @@ class LocalFirstStore implements LocalFirst {
     events.removeEventListener('pagehide', this.#onPersist);
     events.removeEventListener('freeze', this.#onPersist);
     events.removeEventListener('visibilitychange', this.#onVisibility);
+    events.removeEventListener('focus', this.#onFocus);
   }
 }
 
@@ -2294,6 +2348,27 @@ const UNAUTHENTICATED = 'UNAUTHENTICATED';
 
 /** The `extensions.code` that says the user may not do this: signing in again changes nothing. */
 const FORBIDDEN = 'FORBIDDEN';
+
+/**
+ * `true` when a request through the client got an answer that proves the credentials work: it
+ * reached the network in the current data epoch (a request started for the previous user proves
+ * nothing about this one), it was answered, and neither a 401 nor an `UNAUTHENTICATED` error came
+ * back. The queue's own attempts never pass through the client's plugins, so they never count.
+ */
+function signedIn(ctx: RequestContext): boolean {
+  const state = requestStateOf(ctx);
+  if (!state.fetched || state.aborted || state.epoch !== ctx.cache.dataEpoch) {
+    return false;
+  }
+  if (state.error !== undefined) {
+    return false;
+  }
+  const response = state.response;
+  if (response === null) {
+    return false;
+  }
+  return !codesOf(response.errors ?? []).has(UNAUTHENTICATED);
+}
 
 /** The `extensions.code` of every error in a list. */
 function codesOf(errors: readonly unknown[]): Set<string> {

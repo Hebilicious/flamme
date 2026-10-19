@@ -11,6 +11,7 @@ import type { Client, TransportFn, TransportRequest, TransportResponse } from '@
 import { createLocalFirst } from '@flamme/local';
 import type {
   LocalChannelFactory,
+  LocalEventTarget,
   LocalFirst,
   LocalLockManager,
   LocalRetryOptions,
@@ -120,6 +121,8 @@ export interface HarnessOptions {
   readonly channel?: LocalChannelFactory | null;
   /** The signed-in user; absent, the store has no notion of a user. */
   readonly user?: string | null;
+  /** The browser wiring's event target; default `null`, no wiring. */
+  readonly events?: LocalEventTarget;
 }
 
 /** Builds the harness. Nothing is hydrated: a test calls `local.restore()` when it means to. */
@@ -149,7 +152,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     ...(options.maxAttempts === undefined ? {} : { maxAttempts: options.maxAttempts }),
     ...(options.key === undefined ? {} : { key: options.key }),
     ...(options.now === undefined ? {} : { now: options.now }),
-    events: null,
+    events: options.events ?? null,
     locks: options.locks ?? null,
     channel: options.channel ?? null,
     ...(options.user === undefined ? {} : { user: options.user }),
