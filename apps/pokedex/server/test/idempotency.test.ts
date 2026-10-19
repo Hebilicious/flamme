@@ -128,11 +128,55 @@ describe('the fixture handler', () => {
           ],
         },
       });
-      const own = await fixture.post(toggle({ idempotencyKey: 'entry-5', queuedFor: 'fixture-user' }));
+      const own = await fixture.post(
+        toggle({ idempotencyKey: 'entry-5', queuedFor: 'fixture-user' }),
+      );
       expect(own.status).toBe(200);
       expect(fixture.context.writes).toBe(1);
     } finally {
       await fixture.close();
+    }
+  });
+
+  it('applies the receipt rule to a keyed mutation with @defer, even when the client accepts multipart', async () => {
+    const context = createContext();
+    const handler = createGraphqlHandler({ context });
+    const server = createServer((request, response) => {
+      void handler(request, response);
+    });
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    const address = server.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('Expected the test server to listen on a TCP port');
+    }
+    const deferred =
+      'mutation Toggle($id: Int!) { toggleFavorite(id: $id) { ... @defer { species { id favorite } } } }';
+    const send = async (extensions: Record<string, unknown>): Promise<number> => {
+      const response = await fetch(`http://127.0.0.1:${address.port}/graphql`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'multipart/mixed; deferSpec=20220824, application/json',
+        },
+        body: JSON.stringify({ query: deferred, variables: { id: 1 }, extensions }),
+      });
+      await response.text();
+      return response.status;
+    };
+    try {
+      expect(await send({ idempotencyKey: 'd1', replayOnly: true })).toBe(404);
+      expect(await send({ idempotencyKey: 'd1', queuedFor: 'someone-else' })).toBe(409);
+      expect(await send({ idempotencyKey: 'd1' })).toBe(200);
+      expect(await send({ idempotencyKey: 'd1' })).toBe(200);
+      expect(context.writes).toBe(1);
+    } finally {
+      await new Promise<void>((resolve) => {
+        server.close(() => {
+          resolve();
+        });
+      });
     }
   });
 });

@@ -23,7 +23,9 @@
  * A POSTed mutation whose `extensions` carry an `idempotencyKey` runs through
  * `runIdempotent` from `@flamme/local/server`: a key the handler already holds a receipt for answers
  * that receipt without running again, and `replayOnly` answers 404 when there
- * is none. That is the server contract `@flamme/local`'s queue relies on.
+ * is none. That is the server contract `@flamme/local`'s queue relies on. The check comes before
+ * the incremental path: a keyed mutation that carries `@defer` is answered in one part, through the
+ * same receipt rule, rather than streamed past it.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Buffer } from 'node:buffer';
@@ -353,7 +355,16 @@ export function createGraphqlHandler(options: GraphQLHandlerOptions = {}): Graph
         return;
       }
 
-      if (wantsIncremental(request.headers['accept']) && hasIncrementalDirectives(document)) {
+      const idempotency =
+        operationOf(document, operationName)?.operation === OperationTypeNode.MUTATION
+          ? readIdempotency(extensions)
+          : null;
+
+      if (
+        idempotency === null &&
+        wantsIncremental(request.headers['accept']) &&
+        hasIncrementalDirectives(document)
+      ) {
         const operation = operationOf(document, operationName);
         const plan =
           operation === undefined
@@ -378,10 +389,6 @@ export function createGraphqlHandler(options: GraphQLHandlerOptions = {}): Graph
         operationName,
       };
 
-      const idempotency =
-        operationOf(document, operationName)?.operation === OperationTypeNode.MUTATION
-          ? readIdempotency(extensions)
-          : null;
       if (idempotency !== null) {
         const outcome = await runIdempotent({
           store: receipts,
