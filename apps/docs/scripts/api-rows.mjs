@@ -160,6 +160,23 @@ const SECTIONS = [
       'The Vue binding of the local-first store: the plugin, the sync handle and the per-call ' +
       'mutation handle. `vue` is a peer dependency of this entry point only.',
   },
+  {
+    key: 'local/server',
+    title: '@flamme/local/server',
+    entry: 'packages/local/src/server.ts',
+    blurb:
+      '**Server only.** The receipt contract of the local-first queue, framework-agnostic: read the ' +
+      'idempotency extensions, run a mutation at most once per user and key inside your own ' +
+      'database transaction, and answer each refusal with its status.',
+  },
+  {
+    key: 'local/envelop',
+    title: '@flamme/local/envelop',
+    entry: 'packages/local/src/envelop.ts',
+    blurb:
+      '**Server only.** The receipt contract as an envelop plugin for GraphQL Yoga. `@envelop/core` ' +
+      'and `graphql` are optional peer dependencies used by this entry point only.',
+  },
 ];
 
 /** Every declared entry point, by the specifier a workspace package imports it under. */
@@ -930,7 +947,8 @@ const NOTES = [
   '- A symbol exported from a module but not re-exported by an entry point is not public; the',
   '  [limitations page](/limitations) explains why other deep imports are unsupported.',
   '- Each subpath entry (`@flamme/core/sfc`, `@flamme/router/auto`, `@flamme/router/codegen`,',
-  '  `@flamme/effect/vue`, `@flamme/local/vue`) has its own section: an app imports',
+  '  `@flamme/effect/vue`, `@flamme/local/vue`, `@flamme/local/server`, `@flamme/local/envelop`)',
+  '  has its own section: an app imports',
   '  `@flamme/router/auto`, not the package root.',
   '- Export counts count a name once per entry point that exports it, so a symbol republished by a',
   '  second entry point is counted twice and carries one row.',

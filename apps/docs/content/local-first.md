@@ -207,7 +207,7 @@ running.
 ## Sync status
 
 `useSyncStatus()` returns the status fields a sync UI needs, all reactive, plus `status`, `queue`
-and the queue's actions (`flush`, `retry`, `resume`, `discard`):
+and the queue's actions (`flush`, `retry`, `resume`, `discard`, `setUser`):
 
 ```vue
 <script setup lang="ts">
@@ -229,6 +229,7 @@ The fields are `online`, `pending`, `syncing`, `lastSyncedAt` and `error`, mirro
 plus `awaitingCredentials`: the server answered 401 or 403 and the queue waits for `resume()` (see
 [the queue rules](#queue-rules)). `status.coordinated` says whether the tabs on this adapter key
 deliver one at a time ([Offline](/offline#tabs)); it is `false` on a host without Web Locks.
+`user` is the signed-in user the store holds the queue of ([Users](#users)).
 `pending` here is the queue's count and `syncing` is a whole delivery pass, so neither is one call's
 lifetime: a control that disables itself while its own write is on the wire takes `pending` from
 [its own mutation handle](#the-pending-of-a-components-own-call) instead. `useSyncStatus()` throws
@@ -311,6 +312,38 @@ Writes happen after every queue change and every confirmation, after every reque
 is installed, on `pagehide`, on `freeze` and when the tab becomes hidden. Call `local.persist()`
 yourself to make a query result durable sooner.
 
+## Users
+
+A queue is one user's intent, and it must never be delivered in another user's session: under that
+user's scope the server has no receipt for it, so it would run again, as the wrong user. Give the
+store the signed-in user's stable id, the same id the server scopes its receipts by:
+
+```ts
+const flamme = createFlamme({ fetch, keys, local: { user: session.userId } })   // null when signed out
+```
+
+- **One namespace per user.** The snapshot and the queue live under `<key>:user:<id>`
+  (`<key>:signed-out` for `null`), and so do the tabs' locks and channel: a tab signed in as one user
+  and a tab signed in as another never share a queue or a message.
+- **Every entry is stamped.** An entry carries `user`, and every attempt sends it as
+  `extensions.queuedFor`. A server running `@flamme/local/server` refuses it under any other
+  authenticated user (HTTP 409), and the store parks it with `status.error.kind === 'user'`
+  ([Offline](/offline#the-server-contract)).
+- **Signed out, nothing is queued.** `mutate()` throws while the user is `null`, because a write
+  queued then could only ever be delivered under whoever signs in next.
+- **Switching needs no reload.** `local.setUser(id)` (or `useSyncStatus().setUser(id)`) writes the
+  previous user's snapshot and leaves it on disk, stops delivery (an attempt in flight is aborted
+  and later recovered with `replayOnly`), drops their local writes and **every record** from memory
+  (`Cache.clearData()`: mounted components stay subscribed and refetch), and restores the next
+  user's snapshot, replaying their pending writes. Signing back in as the first user delivers theirs.
+
+```ts
+await local.setUser(null)            // sign-out: the previous user's queue waits on disk
+await local.setUser('user-42')       // sign-in: their snapshot paints, their queue drains
+```
+
+Without `user`, the store keeps the one unattributed snapshot under `key`, as before.
+
 ## Limitations
 
 - **One store per client, one client per app.** `connect()` refuses a second client, and the queue is
@@ -327,5 +360,8 @@ yourself to make a query result durable sooner.
   sent until the adapter accepts it, because an entry that leaves without a durable record cannot be
   recovered after a crash. The store retries the write on the transport's backoff, and `status.error`
   stays the `storage` error until a write succeeds.
-- **One user per store key.** The queue is delivered with whatever credentials the transport
-  carries, so key the store per user ([Offline](/offline#receipt-retention-and-scope)).
+- **A store without `user` is one queue for whoever signs in.** Give it the user
+  ([Users](#users)) in any app where more than one person can sign in on a device.
+- **A switch does not cancel queries in flight.** A query sent for the previous user that answers
+  after `setUser()` is written into the cache. Switch after navigating away from the previous
+  user's pages, or reload.

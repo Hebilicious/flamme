@@ -30,14 +30,15 @@ Notes:
 - A symbol exported from a module but not re-exported by an entry point is not public; the
   [limitations page](/limitations) explains why other deep imports are unsupported.
 - Each subpath entry (`@flamme/core/sfc`, `@flamme/router/auto`, `@flamme/router/codegen`,
-  `@flamme/effect/vue`, `@flamme/local/vue`) has its own section: an app imports
+  `@flamme/effect/vue`, `@flamme/local/vue`, `@flamme/local/server`, `@flamme/local/envelop`)
+  has its own section: an app imports
   `@flamme/router/auto`, not the package root.
 - Export counts count a name once per entry point that exports it, so a symbol republished by a
   second entry point is counted twice and carries one row.
 - An export the generator cannot resolve through its entry point is listed as `unresolved` and
   fails the check, never dropped.
 
-Export counts: `@flamme/core` 162, `@flamme/runtime` 207, `@flamme/vue` 60, `@flamme/vite` 74, `@flamme/cli` 38, `@flamme/router` 22, `@flamme/effect` 41, `@flamme/local` 43, `@flamme/core/sfc` 7, `@flamme/router/auto` 27, `@flamme/router/codegen` 48, `@flamme/effect/vue` 20, `@flamme/local/vue` 7. Total 756.
+Export counts: `@flamme/core` 162, `@flamme/runtime` 207, `@flamme/vue` 60, `@flamme/vite` 74, `@flamme/cli` 38, `@flamme/router` 22, `@flamme/effect` 41, `@flamme/local` 43, `@flamme/core/sfc` 7, `@flamme/router/auto` 27, `@flamme/router/codegen` 48, `@flamme/effect/vue` 20, `@flamme/local/vue` 7, `@flamme/local/server` 17, `@flamme/local/envelop` 3. Total 776.
 
 ## `@flamme/core`
 
@@ -707,7 +708,7 @@ The local-first store: a durable normalized cache, queued local mutations with r
 | `ConfirmedMutation`          | interface | `interface ConfirmedMutation { readonly id: string; readonly data: unknown; readonly at: number; }`                                                       | src/types.ts    |
 | `LocalAdapter`               | interface | `interface LocalAdapter { get(key: string): Promise<string \| null>; set(key: string, value: string): Promise<void>; remove(key: string):…`               | src/types.ts    |
 | `LocalError`                 | interface | `interface LocalError { readonly kind: LocalErrorKind; readonly mutationId: string \| null; readonly message: string; readonly errors: readonly…`         | src/types.ts    |
-| `LocalErrorKind`             | type      | `type LocalErrorKind = \| 'graphql' \| 'transport' \| 'storage' \| 'auth' \| 'stack';`                                                                    | src/types.ts    |
+| `LocalErrorKind`             | type      | `type LocalErrorKind = \| 'graphql' \| 'transport' \| 'storage' \| 'auth' \| 'user' \| 'stack';`                                                          | src/types.ts    |
 | `LocalChannel`               | interface | `interface LocalChannel { postMessage(message: unknown): void; addEventListener(type: 'message', listener: (event: { readonly data: unknown }) =>…`       | src/types.ts    |
 | `LocalChannelFactory`        | type      | `type LocalChannelFactory = (name: string) => LocalChannel;`                                                                                              | src/types.ts    |
 | `LocalEvent`                 | type      | `type LocalEvent = { readonly [K in LocalEventName]: { readonly type: K; readonly payload: LocalEvents[K] }; }[LocalEventName];`                          | src/types.ts    |
@@ -862,6 +863,41 @@ The Vue binding of the local-first store: the plugin, the sync handle and the pe
 | `LocalMutationHandle` | interface | `interface LocalMutationHandle { mutate<TData = unknown>(artifact: Artifact<'mutation', TData>, options: LocalMutateOptions):…`                         | src/vue.ts |
 | `useLocalMutation`    | function  | `function useLocalMutation(name?: string)`                                                                                                              | src/vue.ts |
 | `useLocalFirst`       | function  | `function useLocalFirst(name?: string)`                                                                                                                 | src/vue.ts |
+
+## `@flamme/local/server`
+
+**Server only.** The receipt contract of the local-first queue, framework-agnostic: read the idempotency extensions, run a mutation at most once per user and key inside your own database transaction, and answer each refusal with its status.
+
+| Export                      | Kind      | Signature                                                                                                                                                 | File            |
+| --------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| `IdempotencyRequest`        | interface | `interface IdempotencyRequest { readonly key: string; readonly replayOnly: boolean; readonly queuedFor: string \| null; }`                                | src/server.ts   |
+| `ReceiptResult`             | interface | `interface ReceiptResult { readonly data?: unknown; readonly errors?: readonly unknown[]; }`                                                              | src/server.ts   |
+| `Receipt`                   | interface | `interface Receipt { readonly fingerprint: string; readonly result: ReceiptResult; }`                                                                     | src/server.ts   |
+| `ReceiptTransaction`        | interface | `interface ReceiptTransaction<TransactionContext> { readonly context: TransactionContext; read(): Promise<Receipt \| undefined>; write(receipt:…`         | src/server.ts   |
+| `ReceiptStore`              | interface | `interface ReceiptStore<Context, TransactionContext = Context> { transaction<T>(context: Context, scope: string, key: string, run: (transaction:…`        | src/server.ts   |
+| `IdempotentOutcome`         | type      | `type IdempotentOutcome = \| { readonly kind: 'executed'; readonly result: ReceiptResult } \| { readonly kind: 'replayed'; readonly result:…`             | src/server.ts   |
+| `RunIdempotentOptions`      | interface | `interface RunIdempotentOptions<Context, TransactionContext> { readonly store: ReceiptStore<Context, TransactionContext>; readonly context: Context;…`    | src/server.ts   |
+| `readIdempotency`           | function  | `function readIdempotency(extensions: unknown)`                                                                                                           | src/server.ts   |
+| `fingerprintOf`             | function  | `function fingerprintOf(document: string, operationName: string \| null \| undefined, variables: Readonly<Record<string, unknown>> \| null \| undefined)` | src/server.ts   |
+| `runIdempotent`             | function  | `async function runIdempotent<Context, TransactionContext>(options: RunIdempotentOptions<Context, TransactionContext>)`                                   | src/server.ts   |
+| `refusalOf`                 | function  | `function refusalOf(kind: IdempotencyRefusal)`                                                                                                            | src/server.ts   |
+| `createMemoryReceiptStore`  | function  | `function createMemoryReceiptStore<Context>()`                                                                                                            | src/server.ts   |
+| `IDEMPOTENCY_KEY_EXTENSION` | const     | `const IDEMPOTENCY_KEY_EXTENSION = 'idempotencyKey';`                                                                                                     | src/protocol.ts |
+| `IDEMPOTENCY_REFUSALS`      | const     | `const IDEMPOTENCY_REFUSALS = { missing: { status: 404, code: 'IDEMPOTENCY_RECEIPT_NOT_FOUND' }, conflict: { status: 422, code:…`                         | src/protocol.ts |
+| `QUEUED_FOR_EXTENSION`      | const     | `const QUEUED_FOR_EXTENSION = 'queuedFor';`                                                                                                               | src/protocol.ts |
+| `REPLAY_ONLY_EXTENSION`     | const     | `const REPLAY_ONLY_EXTENSION = 'replayOnly';`                                                                                                             | src/protocol.ts |
+| `IdempotencyRefusal`        | type      | `type IdempotencyRefusal = keyof typeof IDEMPOTENCY_REFUSALS;`                                                                                            | src/protocol.ts |
+
+## `@flamme/local/envelop`
+
+**Server only.** The receipt contract as an envelop plugin for GraphQL Yoga. `@envelop/core` and `graphql` are optional peer dependencies used by this entry point only.
+
+| Export                     | Kind      | Signature                                                                                                                                          | File           |
+| -------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| `IdempotencyPluginOptions` | interface | `interface IdempotencyPluginOptions<Context, TransactionContext = Context> { readonly store: ReceiptStore<Context, TransactionContext>; readonly…` | src/envelop.ts |
+| `useIdempotency`           | function  | `function useIdempotency< Context extends Record<string, any>, TransactionContext = Context, >(options: IdempotencyPluginOptions<Context,…`        | src/envelop.ts |
+
+Documented in the `@flamme/local/server` section: `IDEMPOTENCY_REFUSALS`.
 
 ## Related pages
 
