@@ -2730,9 +2730,29 @@ export class Cache {
   /** Deliver pending notifications now. */
   flush(): void
   reset(): void
+  /** The account switch: forget every record, keep the listeners, advance `dataEpoch`. */
+  clearData(): void
+  /** How many times `clearData()` has run; a request captures it when it starts. */
+  readonly dataEpoch: number
+  /** Runs after every `clearData()`; the returned function unregisters the listener. */
+  onDataCleared(listener: () => void): () => void
   dispose(): void
 }
 ```
+
+**The data epoch.** `clearData()` is how an account switch empties the cache (`@flamme/local`'s
+`setUser()` calls it): every record, list, page and freshness mark goes, the listeners stay and are
+told to re-read, and `dataEpoch` advances. Every request records `dataEpoch` when its context is
+built (§5.2), and every write path compares it with the cache's before writing: the response write
+and each `@defer`/`@stream` patch of the cache plugin, the mutation plugin's result (a stale mutation
+is rolled back, as if aborted), and each payload of the subscription plugin and of `useSubscription`.
+A payload of an earlier epoch is dropped and its request settles as `fetching: false` with no error,
+because it belongs to the data that was cleared: the previous user's answer can never reach the next
+user's cache. Pagination pages, refetches, route loaders and the Effect client all go through the
+same pipeline and are covered by the same check. As a courtesy the client also aborts every request
+in its in-flight table (§5.6) on `clearData()`, so the server stops working for the previous user, and
+an open subscription **restarts**: its stream is closed and reopened, so the transport sends it again
+with the credentials it carries now, and whatever the old stream still delivers is dropped.
 
 Data lives in `Record<recordId, Record<field, value>>` plus a link table for references: a field whose
 value is a composite **with a key** is stored as a link to the target record id, and a field whose value is

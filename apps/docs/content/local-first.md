@@ -336,6 +336,11 @@ const flamme = createFlamme({ fetch, keys, local: { user: session.userId } })   
   and later recovered with `replayOnly`), drops their local writes and **every record** from memory
   (`Cache.clearData()`: mounted components stay subscribed and refetch), and restores the next
   user's snapshot, replaying their pending writes. Signing back in as the first user delivers theirs.
+- **Nothing in flight crosses the switch.** A query, a page, a `@defer` patch, a mutation or a
+  subscription payload that was requested for the previous user and answers after the switch is
+  dropped, and its request settles without an error; the client aborts its requests in flight, and
+  open subscriptions restart, so the transport sends them again with the credentials it carries now
+  (spec §6, "The data epoch").
 
 ```ts
 await local.setUser(null)            // sign-out: the previous user's queue waits on disk
@@ -362,6 +367,3 @@ Without `user`, the store keeps the one unattributed snapshot under `key`, as be
   stays the `storage` error until a write succeeds.
 - **A store without `user` is one queue for whoever signs in.** Give it the user
   ([Users](#users)) in any app where more than one person can sign in on a device.
-- **A switch does not cancel queries in flight.** A query sent for the previous user that answers
-  after `setUser()` is written into the cache. Switch after navigating away from the previous
-  user's pages, or reload.
