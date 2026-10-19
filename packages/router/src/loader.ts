@@ -284,6 +284,8 @@ export function queryLoader<A extends Artifact<'query'>>(
   let resolved: Variables = {};
   let attached: string | null = null;
   let stop: (() => void) | null = null;
+  /** The account-switch listener, registered once the loader has been navigated to. */
+  let reloadOnClear: (() => void) | null = null;
   /** The current navigation's first-payload resolver, armed by {@link nextPayload}. */
   let settleFirstPayload: (() => void) | null = null;
   /** The request's first-payload result, once it has one (the leader's, when this read joined). */
@@ -314,7 +316,20 @@ export function queryLoader<A extends Artifact<'query'>>(
     view.sync(client.readQuery<ArtifactData<A>>(query, resolved).data);
   }
 
-  /** Points the subscription at this navigation's variables (re-subscribing only when they change). */
+  /** Runs the read again after an account switch, then shows what it wrote. */
+  async function reload(): Promise<void> {
+    try {
+      await client.query(query, { variables: resolved });
+    } catch {
+      return;
+    }
+    sync();
+  }
+
+  /**
+   * Points the subscription at this navigation's variables (re-subscribing only when they change),
+   * and registers once the reload an account switch (`Cache.clearData()`) triggers.
+   */
   function attach(route: RouteLocation): Variables {
     resolved = marshalInputs(artifact, resolveVariables(options.variables, route));
     const key = stableStringify(resolved);
@@ -332,6 +347,9 @@ export function queryLoader<A extends Artifact<'query'>>(
       });
       attached = key;
     }
+    reloadOnClear ??= client.cache.onDataCleared(() => {
+      void reload();
+    });
     sync();
     return resolved;
   }

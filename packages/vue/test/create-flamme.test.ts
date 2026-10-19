@@ -74,6 +74,44 @@ describe('createFlamme entry point', () => {
     mountApp.unmount();
   });
 
+  it('reloads a mounted useQuery for the next user after clearData()', async () => {
+    let calls = 0;
+    const app = createFlamme({
+      fetch: () => {
+        calls += 1;
+        return Promise.resolve({ data: infoPayload({ name: `user-${calls}` }) });
+      },
+      keys: { Species: ['id'], Move: ['name'] },
+      defaultKeys: ['id'],
+    });
+    const artifact = infoArtifact();
+    const seen: { name: unknown }[] = [];
+    const App = defineComponent({
+      setup() {
+        const query = useQuery(artifact, { id: 1 });
+        return () => {
+          const name = query.data.value?.species?.name;
+          seen.push({ name });
+          return h('div', String(name));
+        };
+      },
+    });
+    const host = document.createElement('div');
+    const mounted = createApp(App);
+    mounted.use(app.plugin);
+    mounted.mount(host);
+    await settle();
+    expect(host.textContent).toBe('user-1');
+
+    app.client.cache.clearData();
+    await settle();
+
+    expect(calls).toBe(2);
+    expect(host.textContent).toBe('user-2');
+    mounted.unmount();
+    app.dispose();
+  });
+
   it('keeps { client } and { createClient } as overrides', () => {
     const existing = createClient({ fetch: () => Promise.resolve({ data: {} }) });
     const withClient = createFlamme({ client: existing });

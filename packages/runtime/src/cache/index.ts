@@ -845,7 +845,10 @@ export class Cache {
 
   /**
    * Forgets every record, list, page and freshness mark, but keeps the listeners: each one is told
-   * to re-read, and reads a missing field, so a `CacheOrNetwork` read refetches.
+   * to re-read the emptied cache. The {@link Cache.onDataCleared} listeners run last: a client
+   * aborts its requests in flight and re-sends every query store that has a subscriber, a route
+   * loader re-runs its query, and an open subscription restarts, so what is on screen reloads for
+   * the next user instead of keeping its placeholders.
    *
    * This is the account switch: the previous user's data must not paint for the next user, while
    * the components that are mounted stay subscribed. {@link Cache.reset} drops the listeners too,
