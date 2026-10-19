@@ -1,7 +1,7 @@
 /**
- * The reference idempotency rule and the fixture handler that applies it: a mutation key runs once,
- * a repeated key answers the receipt, a replay-only request never runs, and a key reused for another
- * mutation is refused.
+ * The fixture handler applies `@flamme/local/server`: a mutation key runs once, a repeated key
+ * answers the receipt, a replay-only request never runs, a key reused for another mutation is
+ * refused, and so is an entry queued for another user.
  */
 import { createServer } from 'node:http';
 
@@ -9,12 +9,6 @@ import { describe, expect, it } from 'vitest';
 
 import { createContext, type PokedexContext } from '../context.js';
 import { createGraphqlHandler } from '../handler.js';
-import {
-  createMemoryReceiptStore,
-  readIdempotency,
-  runIdempotent,
-  type ReceiptResult,
-} from '../idempotency.js';
 
 const TOGGLE = 'mutation Toggle($id: Int!) { toggleFavorite(id: $id) { species { id favorite } } }';
 
@@ -63,128 +57,6 @@ async function startFixture(): Promise<Fixture> {
 function toggle(extensions: Record<string, unknown>, id = 1): Record<string, unknown> {
   return { query: TOGGLE, variables: { id }, extensions };
 }
-
-describe('runIdempotent', () => {
-  it('runs a key once and answers the receipt after that', async () => {
-    const store = createMemoryReceiptStore();
-    let runs = 0;
-    const execute = async (): Promise<ReceiptResult> => {
-      runs += 1;
-      return { data: { runs } };
-    };
-    const request = { scope: 'ash', key: 'k1', replayOnly: false, fingerprint: 'f' };
-
-    const first = await runIdempotent(store, request, execute);
-    const second = await runIdempotent(store, request, execute);
-
-    expect(first).toEqual({ kind: 'result', result: { data: { runs: 1 } }, replayed: false });
-    expect(second).toEqual({ kind: 'result', result: { data: { runs: 1 } }, replayed: true });
-    expect(runs).toBe(1);
-  });
-
-  it('serializes two attempts of one key that arrive together', async () => {
-    const store = createMemoryReceiptStore();
-    let runs = 0;
-    const execute = async (): Promise<ReceiptResult> => {
-      runs += 1;
-      await new Promise((resolve) => {
-        setTimeout(resolve, 5);
-      });
-      return { data: { runs } };
-    };
-    const request = { scope: 'ash', key: 'k1', replayOnly: false, fingerprint: 'f' };
-
-    const outcomes = await Promise.all([
-      runIdempotent(store, request, execute),
-      runIdempotent(store, request, execute),
-    ]);
-
-    expect(runs).toBe(1);
-    expect(outcomes.map((outcome) => outcome.kind === 'result' && outcome.replayed)).toEqual([
-      false,
-      true,
-    ]);
-  });
-
-  it('keeps scopes apart, answers a replay-only miss without running, and refuses a reused key', async () => {
-    const store = createMemoryReceiptStore();
-    let runs = 0;
-    const execute = async (): Promise<ReceiptResult> => {
-      runs += 1;
-      return { data: { runs } };
-    };
-
-    expect(
-      await runIdempotent(
-        store,
-        { scope: 'ash', key: 'k', replayOnly: true, fingerprint: 'f' },
-        execute,
-      ),
-    ).toEqual({ kind: 'missing' });
-    await runIdempotent(
-      store,
-      { scope: 'ash', key: 'k', replayOnly: false, fingerprint: 'f' },
-      execute,
-    );
-    await runIdempotent(
-      store,
-      { scope: 'misty', key: 'k', replayOnly: false, fingerprint: 'f' },
-      execute,
-    );
-    expect(runs).toBe(2);
-    expect(
-      await runIdempotent(
-        store,
-        { scope: 'ash', key: 'k', replayOnly: false, fingerprint: 'g' },
-        execute,
-      ),
-    ).toEqual({ kind: 'conflict' });
-  });
-
-  it('records no receipt for a result without data, so the next attempt runs again', async () => {
-    const store = createMemoryReceiptStore();
-    let runs = 0;
-    const execute = async (): Promise<ReceiptResult> => {
-      runs += 1;
-      return runs === 1 ? { data: null, errors: [{ message: 'rolled back' }] } : { data: { runs } };
-    };
-    const request = { scope: 'ash', key: 'k', replayOnly: false, fingerprint: 'f' };
-
-    await runIdempotent(store, request, execute);
-    const second = await runIdempotent(store, request, execute);
-
-    expect(runs).toBe(2);
-    expect(second).toEqual({ kind: 'result', result: { data: { runs: 2 } }, replayed: false });
-  });
-
-  it('releases the lock when an attempt throws', async () => {
-    const store = createMemoryReceiptStore();
-    const request = { scope: 'ash', key: 'k', replayOnly: false, fingerprint: 'f' };
-    await expect(
-      runIdempotent(store, request, async () => {
-        throw new Error('the database is gone');
-      }),
-    ).rejects.toThrow('the database is gone');
-
-    const retried = await runIdempotent(store, request, async () => ({ data: { ok: true } }));
-    expect(retried.kind).toBe('result');
-  });
-});
-
-describe('readIdempotency', () => {
-  it('reads a key and the replay-only flag, and nothing else', () => {
-    expect(readIdempotency({ idempotencyKey: 'k' })).toEqual({ key: 'k', replayOnly: false });
-    expect(readIdempotency({ idempotencyKey: 'k', replayOnly: true })).toEqual({
-      key: 'k',
-      replayOnly: true,
-    });
-    expect(readIdempotency({ idempotencyKey: 'k', replayOnly: 'yes' })?.replayOnly).toBe(false);
-    expect(readIdempotency({ idempotencyKey: '' })).toBeNull();
-    expect(readIdempotency({ idempotencyKey: 7 })).toBeNull();
-    expect(readIdempotency(undefined)).toBeNull();
-    expect(readIdempotency(['k'])).toBeNull();
-  });
-});
 
 describe('the fixture handler', () => {
   it('runs a keyed mutation once, however many times the key arrives', async () => {
@@ -236,6 +108,29 @@ describe('the fixture handler', () => {
       });
       expect(query).toEqual({ status: 200, body: { data: { speciesCount: 1025 } } });
       expect(fixture.context.writes).toBe(3);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('refuses an entry queued for another user with 409 and the code the client parks on', async () => {
+    const fixture = await startFixture();
+    try {
+      const refused = await fixture.post(toggle({ idempotencyKey: 'entry-4', queuedFor: 'misty' }));
+      expect(refused).toEqual({
+        status: 409,
+        body: {
+          errors: [
+            {
+              message: 'This mutation was queued for a different user.',
+              extensions: { code: 'QUEUED_FOR_ANOTHER_USER' },
+            },
+          ],
+        },
+      });
+      const own = await fixture.post(toggle({ idempotencyKey: 'entry-5', queuedFor: 'fixture-user' }));
+      expect(own.status).toBe(200);
+      expect(fixture.context.writes).toBe(1);
     } finally {
       await fixture.close();
     }

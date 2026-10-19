@@ -6,10 +6,7 @@
  */
 import type { Cache, CacheLayer, RecordId } from '@flamme/runtime';
 
-/** `true` for a plain object (not `null`, not an array): the shape every payload check starts from. */
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+export { isRecord } from './protocol.js';
 
 /** Every record a layer wrote or deleted, for record-level invalidation. */
 export function recordsOf(layer: CacheLayer): RecordId[] {

@@ -21,7 +21,7 @@
  * success, `{ errors }` for a malformed request or a bad document.
  *
  * A POSTed mutation whose `extensions` carry an `idempotencyKey` runs through
- * {@link runIdempotent}: a key the handler already holds a receipt for answers
+ * `runIdempotent` from `@flamme/local/server`: a key the handler already holds a receipt for answers
  * that receipt without running again, and `replayOnly` answers 404 when there
  * is none. That is the server contract `@flamme/local`'s queue relies on.
  */
@@ -43,10 +43,12 @@ import {
 import { createContext, type PokedexContext } from './context.js';
 import {
   createMemoryReceiptStore,
+  fingerprintOf,
   readIdempotency,
+  refusalOf,
   runIdempotent,
   type ReceiptStore,
-} from './idempotency.js';
+} from '@flamme/local/server';
 import {
   hasIncrementalDirectives,
   planIncremental,
@@ -69,7 +71,7 @@ export interface GraphQLHandlerOptions {
    */
   deferDelayMs?: number;
   /** Where mutation receipts live. Default: a fresh in-memory store per handler. */
-  receipts?: ReceiptStore;
+  receipts?: ReceiptStore<unknown>;
   /**
    * The receipt scope of a request: the stable id of the user it is authenticated as, never a
    * session id, so a write a user made before signing in again is still found under the same scope.
@@ -301,7 +303,7 @@ export function createGraphqlHandler(options: GraphQLHandlerOptions = {}): Graph
   const context = options.context ?? createContext();
   const schema = options.schema ?? createSchema(context);
   const contextValue = options.schema === undefined ? context : options.context;
-  const receipts = options.receipts ?? createMemoryReceiptStore();
+  const receipts = options.receipts ?? createMemoryReceiptStore<unknown>();
   const scopeOf = options.scope ?? ((): string => FIXTURE_USER_ID);
 
   return async function handle(request, response): Promise<void> {
@@ -381,22 +383,22 @@ export function createGraphqlHandler(options: GraphQLHandlerOptions = {}): Graph
           ? readIdempotency(extensions)
           : null;
       if (idempotency !== null) {
-        const outcome = await runIdempotent(
-          receipts,
-          {
-            scope: scopeOf(request),
-            key: idempotency.key,
-            replayOnly: idempotency.replayOnly,
-            fingerprint: JSON.stringify([query, operationName ?? null, variables ?? {}]),
-          },
-          async () => execute(executionArgs),
-        );
-        if (outcome.kind === 'missing') {
-          writeErrors(response, 404, ['No receipt for this idempotency key.']);
-        } else if (outcome.kind === 'conflict') {
-          writeErrors(response, 422, ['This idempotency key was used for a different mutation.']);
-        } else {
+        const outcome = await runIdempotent({
+          store: receipts,
+          context: contextValue,
+          scope: scopeOf(request),
+          request: idempotency,
+          fingerprint: fingerprintOf(query, operationName, variables),
+          execute: async (transactionContext) =>
+            execute({ ...executionArgs, contextValue: transactionContext }),
+        });
+        if (outcome.kind === 'executed' || outcome.kind === 'replayed') {
           writeJson(response, 200, outcome.result);
+        } else {
+          const refusal = refusalOf(outcome.kind);
+          writeJson(response, refusal.status, {
+            errors: [{ message: refusal.message, extensions: { code: refusal.code } }],
+          });
         }
         return;
       }

@@ -15,6 +15,14 @@
     "./vue": {
       "types": "./dist/vue.d.ts",
       "import": "./dist/vue.js"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "import": "./dist/server.js"
+    },
+    "./envelop": {
+      "types": "./dist/envelop.d.ts",
+      "import": "./dist/envelop.js"
     }
   },
   "files": [
@@ -24,16 +32,27 @@
     "@flamme/runtime": "workspace:*"
   },
   "peerDependencies": {
+    "@envelop/core": "^5.0.0",
+    "graphql": "^16.0.0",
     "vue": "3.5.42"
   },
   "peerDependenciesMeta": {
+    "@envelop/core": {
+      "optional": true
+    },
+    "graphql": {
+      "optional": true
+    },
     "vue": {
       "optional": true
     }
   },
   "devDependencies": {
+    "@envelop/core": "5.6.1",
     "@flamme/router": "workspace:*",
     "@flamme/vue": "workspace:*",
+    "graphql": "16.14.2",
+    "graphql-yoga": "5.24.3",
     "vue": "3.5.42",
     "vue-router": "5.3.1"
   }
