@@ -370,3 +370,39 @@ describe('two tabs on two users', () => {
     second.dispose();
   });
 });
+
+describe('a queue stored before the store had a user', () => {
+  it('is reported, never delivered on its own, and adopted only when the app asks', async () => {
+    const adapter = recordingAdapter();
+    const transport = createDemoTransport();
+    const before = createHarness({ adapter, transport });
+    transport.online = false;
+    const legacy = await before.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
+    await flushQueue();
+    before.dispose();
+
+    transport.online = true;
+    transport.authenticatedAs = 'ash';
+    const tab = createHarness({ adapter, transport, user: 'ash' });
+    await tab.local.restore();
+    await flushQueue();
+    expect(tab.local.status.unscopedPending).toBe(1);
+    expect(tab.local.status.pending).toBe(0);
+    expect(mutations(transport)).toEqual([]);
+
+    expect(await tab.local.adoptUnscoped()).toBe(1);
+    await flushQueue();
+
+    expect(mutations(transport)).toEqual(['ash']);
+    expect(transport.calls.at(-1)?.extensions['idempotencyKey']).toBe(legacy.id);
+    expect(tab.local.status).toMatchObject({ unscopedPending: 0, pending: 0 });
+    expect(decodedSnapshot(adapter.read(DEFAULT_KEY) ?? '').queue).toEqual([]);
+    tab.dispose();
+  });
+
+  it('cannot be adopted while nobody is signed in', async () => {
+    const harness = createHarness({ user: null });
+    await expect(harness.local.adoptUnscoped()).rejects.toThrow(/signed-in user/);
+    harness.dispose();
+  });
+});

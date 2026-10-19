@@ -93,6 +93,12 @@ export interface LocalStatus {
   readonly coordinated: boolean;
   /** The signed-in user, `null` when signed out, `undefined` when the store has no user. */
   readonly user: string | null | undefined;
+  /**
+   * Entries a store **without** a user left under the plain key. They are never delivered and
+   * never moved on their own: only the app knows whose they are, and it adopts them for the
+   * signed-in user with {@link LocalFirst.adoptUnscoped}. Always `0` for a store without a user.
+   */
+  readonly unscopedPending: number;
 }
 
 /** One queued mutation, as persisted. */
@@ -405,6 +411,12 @@ export interface LocalFirst {
    * the next user's snapshot is restored and replayed. Signing back in resumes their pending writes.
    */
   setUser(user: string | null): Promise<void>;
+  /**
+   * Moves the queue a store without a user left under the plain key into the signed-in user's
+   * queue, keeping each entry's id, and answers how many entries it adopted. Call it only for the
+   * user those writes belong to; {@link LocalStatus.unscopedPending} says whether there are any.
+   */
+  adoptUnscoped(): Promise<number>;
   /** Subscribes to every queue event; the returned function unsubscribes. */
   subscribe(listener: (event: LocalEvent) => void): () => void;
   /** Removes the browser listeners, cancels the retry timer and detaches from the client. */

@@ -46,7 +46,7 @@ import {
   QUEUED_FOR_EXTENSION,
   REPLAY_ONLY_EXTENSION,
 } from './protocol.js';
-import { decodeSnapshot, validateEntry } from './snapshot.js';
+import { decodeSnapshot, encodeSnapshot, validateEntry } from './snapshot.js';
 import type {
   ConfirmedMutation,
   LocalAdapter,
@@ -192,7 +192,9 @@ function readTabMessage(value: unknown): TabMessage | null {
 
 /** `true` for a {@link LocalError} another tab built and the channel structured-cloned. */
 function isLocalError(value: unknown): value is LocalError {
-  return isRecord(value) && typeof value['kind'] === 'string' && typeof value['message'] === 'string';
+  return (
+    isRecord(value) && typeof value['kind'] === 'string' && typeof value['message'] === 'string'
+  );
 }
 
 /**
@@ -364,6 +366,8 @@ class LocalFirstStore implements LocalFirst {
   #tasks: Promise<unknown> = Promise.resolve();
   /** How many restores and switches are queued or running. */
   #taskCount = 0;
+  /** Entries a store without a user left under the plain key, waiting for `adoptUnscoped()`. */
+  #unscopedPending = 0;
   /** Entry id → its optimistic layer; every entry with an optimistic payload has exactly one. */
   readonly #layers = new Map<string, CacheLayer>();
   /** Entries the server rejected, which no pass may re-send until `retry()` clears them. */
@@ -495,6 +499,99 @@ class LocalFirstStore implements LocalFirst {
     }
   }
 
+  /** How many entries the unscoped snapshot under the plain key holds. */
+  async #countUnscoped(): Promise<number> {
+    let raw: string | null;
+    try {
+      raw = await this.#adapter.get(this.#key);
+    } catch {
+      return 0;
+    }
+    if (raw === null || raw === '') {
+      return 0;
+    }
+    const decoded = decodeSnapshot(raw);
+    return decoded.ok ? decoded.snapshot.queue.length : 0;
+  }
+
+  /**
+   * Moves the queue stored under the plain key (by a store that had no user) into the signed-in
+   * user's queue, and answers how many entries it adopted.
+   *
+   * Never automatic: those writes were made by whoever used the device before users were tracked,
+   * and only the app knows who that was. Each adopted entry keeps its id, so a server that already
+   * holds its receipt still answers it once, and is stamped with the current user. The plain key
+   * keeps its cache and loses its queue.
+   */
+  adoptUnscoped(): Promise<number> {
+    const user = this.#user;
+    if (typeof user !== 'string') {
+      return Promise.reject(
+        new Error(
+          'LocalFirst.adoptUnscoped() needs a signed-in user to adopt the unscoped queue for.',
+        ),
+      );
+    }
+    return this.#task(async () => {
+      if (this.#user !== user) {
+        return 0;
+      }
+      let raw: string | null;
+      try {
+        raw = await this.#adapter.get(this.#key);
+      } catch (error) {
+        this.#fail(
+          'storage',
+          null,
+          `could not read the unscoped queue: ${describeError(error)}`,
+          null,
+          null,
+          false,
+        );
+        return 0;
+      }
+      const decoded = raw === null || raw === '' ? null : decodeSnapshot(raw);
+      if (decoded === null || !decoded.ok || this.#user !== user) {
+        return 0;
+      }
+      const known = new Set(this.#pending.map((entry) => entry.id));
+      const adopted: StoredMutation[] = [];
+      for (const entry of decoded.snapshot.queue) {
+        if (!known.has(entry.id) && (entry.user === undefined || entry.user === user)) {
+          adopted.push({ ...entry, user });
+        }
+      }
+      this.#pending.push(...adopted);
+      this.#queueRevision += 1;
+      this.#rebuild();
+      this.#emitChange();
+      if (!(await this.#persistDurably())) {
+        return adopted.length;
+      }
+      try {
+        await this.#adapter.set(this.#key, encodeSnapshot({ ...decoded.snapshot, queue: [] }));
+      } catch (error) {
+        this.#fail(
+          'storage',
+          null,
+          `could not clear the unscoped queue: ${describeError(error)}`,
+          null,
+          null,
+          false,
+        );
+        return adopted.length;
+      }
+      this.#unscopedPending = 0;
+      this.#emitChange();
+      return adopted.length;
+    }).then(async (count) => {
+      if (count > 0 && this.#isOnline()) {
+        await this.flush();
+      }
+      return count;
+    });
+  }
+
   /** Runs `run` after every restore and switch queued before it. */
   #task<T>(run: () => Promise<T>): Promise<T> {
     this.#taskCount += 1;
@@ -517,6 +614,7 @@ class LocalFirstStore implements LocalFirst {
     const generation = this.#generation;
     const key = this.#storageKey;
     this.#loaded = false;
+    const unscoped = this.#user === undefined ? 0 : await this.#countUnscoped();
     let raw: string | null;
     try {
       raw = await this.#adapter.get(key);
@@ -524,6 +622,7 @@ class LocalFirstStore implements LocalFirst {
       if (generation !== this.#generation || key !== this.#storageKey) {
         return false;
       }
+      this.#unscopedPending = unscoped;
       this.#loaded = true;
       this.#fail(
         'storage',
@@ -539,6 +638,7 @@ class LocalFirstStore implements LocalFirst {
       return false;
     }
     this.#loaded = true;
+    this.#unscopedPending = unscoped;
     if (raw === null || raw === '') {
       this.#emitChange();
       return false;
@@ -576,7 +676,9 @@ class LocalFirstStore implements LocalFirst {
     );
     this.#stored = new Set(decoded.snapshot.queue.map((entry) => entry.id));
     this.#confirmations =
-      this.#locks === null ? [] : mergeConfirmed(decoded.snapshot.confirmed ?? [], this.#confirmations);
+      this.#locks === null
+        ? []
+        : mergeConfirmed(decoded.snapshot.confirmed ?? [], this.#confirmations);
     this.#queueRevision += 1;
     this.#lastSyncedAt = decoded.snapshot.lastSyncedAt;
     this.#encoder = null;
@@ -1216,7 +1318,12 @@ class LocalFirstStore implements LocalFirst {
         const decoded = raw === null || raw === outgoing.written ? null : decodeSnapshot(raw);
         if (decoded !== null && decoded.ok) {
           outgoing.encoder.replaceQueue(
-            mergeQueues(decoded.snapshot.queue, outgoing.pending, outgoing.stored, outgoing.settled),
+            mergeQueues(
+              decoded.snapshot.queue,
+              outgoing.pending,
+              outgoing.stored,
+              outgoing.settled,
+            ),
             outgoing.lastSyncedAt,
             mergeConfirmed(decoded.snapshot.confirmed ?? [], outgoing.confirmations),
           );
@@ -1732,6 +1839,7 @@ class LocalFirstStore implements LocalFirst {
       awaitingCredentials: this.#awaitingCredentials,
       coordinated: this.#locks !== null,
       user: this.#user,
+      unscopedPending: this.#unscopedPending,
     };
   }
 
@@ -1744,7 +1852,8 @@ class LocalFirstStore implements LocalFirst {
       next.lastSyncedAt === this.#status.lastSyncedAt &&
       next.error === this.#status.error &&
       next.awaitingCredentials === this.#status.awaitingCredentials &&
-      next.user === this.#status.user
+      next.user === this.#status.user &&
+      next.unscopedPending === this.#status.unscopedPending
     ) {
       return;
     }
