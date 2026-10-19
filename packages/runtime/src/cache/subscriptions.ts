@@ -175,6 +175,11 @@ export class CacheSubscriptions {
     );
   }
 
+  /** Marks every key dirty, so the next flush makes every listener re-read. */
+  markAllDirty(): void {
+    this.markDirty(this.#entries.keys());
+  }
+
   /** Drops every listener, index entry and snapshot slot. */
   clear(): void {
     this.#entries.clear();

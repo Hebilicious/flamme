@@ -841,6 +841,26 @@ export class Cache {
     this.#clearPageTracking();
   }
 
+  /**
+   * Forgets every record, list, page and freshness mark, but keeps the listeners: each one is told
+   * to re-read, and reads a missing field, so a `CacheOrNetwork` read refetches.
+   *
+   * This is the account switch: the previous user's data must not paint for the next user, while
+   * the components that are mounted stay subscribed. {@link Cache.reset} drops the listeners too,
+   * which suits a teardown but would leave a mounted component deaf.
+   */
+  clearData(): void {
+    this.storage.reset();
+    this.lists.clear();
+    this.stale.clear();
+    this.gc.clear();
+    this.#pages.clear();
+    this.#dirtyLists.clear();
+    this.#clearPageTracking();
+    this.subscriptions.markAllDirty();
+    this.flush();
+  }
+
   /** The SSR teardown: `reset()`, leaving the instance empty and reusable (§6.10, D6). */
   dispose(): void {
     this.reset();
