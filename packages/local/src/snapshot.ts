@@ -138,6 +138,7 @@ export function validateEntry(value: unknown): StoredMutation | null {
     createdAt: typeof createdAt === 'number' ? createdAt : 0,
     attempts: typeof attempts === 'number' ? attempts : 0,
     ...(value['sent'] === true ? { sent: true } : {}),
+    ...(typeof value['user'] === 'string' ? { user: value['user'] } : {}),
   };
 }
 

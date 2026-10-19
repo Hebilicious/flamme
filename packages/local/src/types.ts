@@ -43,6 +43,11 @@ export type LocalErrorKind =
    * it stays pending, and the queue waits for {@link LocalFirst.resume} once the user signs back in.
    */
   | 'auth'
+  /**
+   * The server refused to run the entry for the user the request is authenticated as, because it
+   * was queued for another one (HTTP 409, `QUEUED_FOR_ANOTHER_USER`). The entry is parked.
+   */
+  | 'user'
   /** An optimistic layer could not be rebuilt because another layer sat above it. */
   | 'stack';
 
@@ -86,6 +91,8 @@ export interface LocalStatus {
    * only the server's idempotency receipt keeps it from running twice.
    */
   readonly coordinated: boolean;
+  /** The signed-in user, `null` when signed out, `undefined` when the store has no user. */
+  readonly user: string | null | undefined;
 }
 
 /** One queued mutation, as persisted. */
@@ -113,6 +120,11 @@ export interface StoredMutation {
    * `extensions.replayOnly`, which never runs the mutation.
    */
   readonly sent?: true;
+  /**
+   * The user the entry was queued for, when the store has a user. Sent as `extensions.queuedFor`,
+   * so a server refuses to run it under any other authenticated user.
+   */
+  readonly user?: string;
 }
 
 /**
@@ -310,6 +322,14 @@ export interface LocalFirstOptions {
    * tabs then converge through the stored queue alone.
    */
   readonly channel?: LocalChannelFactory | null;
+  /**
+   * The signed-in user's stable id, or `null` when nobody is signed in. With a user, the snapshot
+   * and the queue live under `<key>:user:<id>` (and `<key>:signed-out` for `null`), every entry is
+   * stamped with the user, and {@link LocalFirst.setUser} switches users without a reload.
+   * `mutate()` refuses while nobody is signed in. Absent, the store keeps one unattributed snapshot
+   * under `key`.
+   */
+  readonly user?: string | null;
 }
 
 /**
@@ -377,6 +397,14 @@ export interface LocalFirst {
    * in. Parked entries stay parked: only {@link LocalFirst.retry} re-sends those.
    */
   resume(): Promise<void>;
+  /** The signed-in user, `null` when signed out, `undefined` when the store has no user. */
+  readonly user: string | null | undefined;
+  /**
+   * Switches to another user, or to nobody (`null`), without a reload: delivery stops, the previous
+   * user's local writes and every record leave memory (their snapshot and queue stay on disk), and
+   * the next user's snapshot is restored and replayed. Signing back in resumes their pending writes.
+   */
+  setUser(user: string | null): Promise<void>;
   /** Subscribes to every queue event; the returned function unsubscribes. */
   subscribe(listener: (event: LocalEvent) => void): () => void;
   /** Removes the browser listeners, cancels the retry timer and detaches from the client. */

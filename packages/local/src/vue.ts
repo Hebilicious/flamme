@@ -83,6 +83,8 @@ export interface LocalFirstHandle {
   readonly error: ComputedRef<LocalError | null>;
   /** A 401 or 403 holds the queue until {@link LocalFirstHandle.resume}. */
   readonly awaitingCredentials: ComputedRef<boolean>;
+  /** The signed-in user, `null` when signed out, `undefined` when the store has no user. */
+  readonly user: ComputedRef<string | null | undefined>;
   /** The pending queue, oldest first. */
   readonly queue: ShallowRef<readonly StoredMutation[]>;
   /**
@@ -104,6 +106,8 @@ export interface LocalFirstHandle {
   retry(): Promise<void>;
   /** Lifts a credentials hold once the user has signed back in, and flushes. */
   resume(): Promise<void>;
+  /** Switches to another user, or to nobody, without a reload. */
+  setUser(user: string | null): Promise<void>;
 }
 
 /**
@@ -219,6 +223,7 @@ export function useLocalFirst(name?: string): LocalFirstHandle {
     lastSyncedAt: computed(() => status.value.lastSyncedAt),
     error: computed(() => status.value.error),
     awaitingCredentials: computed(() => status.value.awaitingCredentials),
+    user: computed(() => status.value.user),
     mutate<TData = unknown>(artifact: Artifact<'mutation', TData>, options: LocalMutateOptions) {
       return local.mutate(artifact, options);
     },
@@ -226,5 +231,6 @@ export function useLocalFirst(name?: string): LocalFirstHandle {
     discard: (id) => local.discard(id),
     retry: () => local.retry(),
     resume: () => local.resume(),
+    setUser: (user) => local.setUser(user),
   };
 }

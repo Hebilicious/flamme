@@ -138,6 +138,21 @@ describe('the vue entry', () => {
     client.dispose();
   });
 
+  it('switches users and resumes through the handle', async () => {
+    const harness = createHarness({ user: 'ash' });
+    const app = createApp({ render: () => null });
+    app.use(localFirstPlugin(harness.local));
+    const handle = app.runWithContext(() => useLocalFirst());
+    expect(handle.user.value).toBe('ash');
+
+    await handle.setUser('misty');
+    await handle.resume();
+    await nextTick();
+    expect(handle.user.value).toBe('misty');
+    expect(handle.awaitingCredentials.value).toBe(false);
+    harness.dispose();
+  });
+
   it('exposes the injection key the plugin provides', () => {
     const local = createLocalFirst({ adapter: memoryAdapter(), events: null });
     const app = createApp({ render: () => null });
