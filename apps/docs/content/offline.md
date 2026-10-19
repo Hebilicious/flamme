@@ -249,7 +249,9 @@ Only mutations go through it: a query that carries a key is executed as usual. T
 `IDEMPOTENCY_REFUSALS` holds their statuses and codes. A persisted-query body has no `query` text,
 so fingerprint it with the document your manifest resolves the id to. `runIdempotent` rolls a result
 without `data` back by throwing inside your `transaction` and answering the result itself, so a
-store only has to commit when `run` resolves and roll back when it throws.
+store only has to commit when `run` resolves and roll back when it throws. Rethrow the error `run`
+threw exactly as it is (the example above does): a store that wraps it in its own error turns that
+rollback into a failed request, which a GraphQL server answers with a 500.
 
 Three request shapes defeat the statuses the queue relies on, so a server that serves the queue
 avoids them:

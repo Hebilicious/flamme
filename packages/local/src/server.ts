@@ -70,8 +70,11 @@ export interface ReceiptTransaction<TransactionContext> {
  *
  * `transaction` opens one transaction, serializes it with every other attempt of the same
  * `(scope, key)` across processes (a row lock or an advisory lock; a unique index alone is not
- * enough), runs `run`, and commits when it resolves or rolls back when it throws. Receipts must not
- * expire while an entry can still be queued.
+ * enough), runs `run`, and commits when it resolves or rolls back when it throws. It must rethrow
+ * **the error `run` threw**, unchanged: {@link runIdempotent} rolls back a result without data by
+ * throwing its own marker through the transaction, and a store that wraps or replaces the error
+ * turns that rollback into a failed request. Receipts must not expire while an entry can still be
+ * queued.
  */
 export interface ReceiptStore<Context, TransactionContext = Context> {
   transaction<T>(
