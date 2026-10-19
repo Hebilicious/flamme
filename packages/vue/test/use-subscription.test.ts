@@ -123,6 +123,28 @@ describe('useSubscription', () => {
     expect(transport.closes).toBe(2);
   });
 
+  it('clears the last payload of a subscription that had already ended when the data is cleared', async () => {
+    const transport = fakeSubscribe();
+    const client = new FakeClient({ subscribe: transport.subscribe });
+    registerFragments(client.cache);
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
+    const wrapper = mount(LiveFavorite, { props: { id: 1 }, global: { plugins: [plugin] } });
+    const handle = wrapper.vm.handle;
+    transport.handlers[0]?.next({
+      data: { speciesFavoriteToggled: { __typename: 'Species', id: 1, favorite: true } },
+    });
+    transport.handlers[0]?.complete();
+    await flushPromises();
+    expect(handle.data.value).not.toBeNull();
+
+    client.cache.clearData();
+
+    expect(handle.data.value).toBeNull();
+    expect(handle.errors.value).toBeNull();
+    expect(transport.requests).toHaveLength(1);
+    wrapper.unmount();
+  });
+
   it('reports the payload errors and closes the transport on teardown', async () => {
     const transport = fakeSubscribe();
     const client = new FakeClient({ subscribe: transport.subscribe });

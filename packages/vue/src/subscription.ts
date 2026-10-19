@@ -7,7 +7,9 @@
  * reads the same records updates without the subscription knowing about it.
  *
  * An account switch (`Cache.clearData()`) restarts the subscription: the stream opened for the
- * previous user is closed and reopened, and anything the old stream still delivers is dropped.
+ * previous user is closed and reopened, and anything the old stream still delivers is dropped. A
+ * subscription that had already errored or completed is not reopened, but its last payload and
+ * errors are cleared, so nothing of the previous user stays on the handle.
  */
 import {
   getCurrentScope,
@@ -144,7 +146,10 @@ export function useSubscription<A extends Artifact<'subscription'>>(
   const stopRestart = client.cache.onDataCleared(() => {
     if (connected.value) {
       open();
+      return;
     }
+    data.value = null;
+    errors.value = null;
   });
 
   function dispose(): void {
