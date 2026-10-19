@@ -20,7 +20,7 @@
  */
 import type { Plugin } from '@envelop/core';
 import { GraphQLError, OperationTypeNode, getOperationAST, print } from 'graphql';
-import type { DocumentNode } from 'graphql';
+import type { DocumentNode, Source } from 'graphql';
 
 import { isRecord } from './protocol.js';
 import { fingerprintOf, readIdempotency, refusalOf, runIdempotent } from './server.js';
@@ -70,8 +70,18 @@ function toReceiptResult(value: unknown): ReceiptResult {
   };
 }
 
-/** The result a refusal is answered with: one error that carries its code and HTTP status. */
-function refusalResult(kind: 'missing' | 'conflict' | 'user'): ReceiptResult {
+/**
+ * The result a refusal is answered with: one error that carries its code and HTTP status, and the
+ * same status and code in the result's own `extensions`.
+ *
+ * Yoga reads `extensions.http.status` from the result without an `instanceof` check, so the status
+ * reaches the client even when the server loads two copies of `graphql` (a bundler resolving the
+ * `module` entry for this package and the CommonJS one for Yoga), where Yoga masks the error itself
+ * as an unexpected one. The client parks on the status and recognises the code in either place.
+ */
+function refusalResult(kind: 'missing' | 'conflict' | 'user'): ReceiptResult & {
+  readonly extensions: Readonly<Record<string, unknown>>;
+} {
   const refusal = refusalOf(kind);
   return {
     errors: [
@@ -79,7 +89,64 @@ function refusalResult(kind: 'missing' | 'conflict' | 'user'): ReceiptResult {
         extensions: { code: refusal.code, http: { status: refusal.status } },
       }),
     ],
+    extensions: { code: refusal.code, http: { status: refusal.status } },
   };
+}
+
+/**
+ * A receipt's errors as GraphQL errors again.
+ *
+ * A receipt read back from a database went through JSON, so its errors are plain objects, and Yoga
+ * masks anything that is not a `GraphQLError` as an unexpected error. The message, the path and the
+ * extensions are kept, and the source locations are rebuilt against the replaying request's own
+ * document (Yoga derives an error's locations from its source and positions, never from a stored
+ * list), so a replay answers what the first attempt answered.
+ */
+function replayedResult(result: ReceiptResult, source: Source | undefined): ReceiptResult {
+  if (result.errors === undefined) {
+    return result;
+  }
+  return {
+    ...result,
+    errors: result.errors.map((error) => {
+      if (error instanceof GraphQLError || !isRecord(error)) {
+        return error;
+      }
+      const message = typeof error['message'] === 'string' ? error['message'] : 'Unknown error.';
+      const path = error['path'];
+      const extensions = error['extensions'];
+      const positions = source === undefined ? [] : positionsOf(source.body, error['locations']);
+      return new GraphQLError(message, {
+        ...(Array.isArray(path) ? { path: path.filter(isPathSegment) } : {}),
+        ...(isRecord(extensions) ? { extensions } : {}),
+        ...(source === undefined || positions.length === 0 ? {} : { source, positions }),
+      });
+    }),
+  };
+}
+
+/** The character offsets of stored `{ line, column }` locations in a document's text. */
+function positionsOf(body: string, locations: unknown): number[] {
+  if (!Array.isArray(locations)) {
+    return [];
+  }
+  const lines = body.split('\n');
+  const positions: number[] = [];
+  for (const location of locations) {
+    const line = isRecord(location) ? location['line'] : undefined;
+    const column = isRecord(location) ? location['column'] : undefined;
+    if (typeof line !== 'number' || typeof column !== 'number' || line < 1 || line > lines.length) {
+      continue;
+    }
+    const before = lines.slice(0, line - 1).reduce((total, text) => total + text.length + 1, 0);
+    positions.push(before + column - 1);
+  }
+  return positions;
+}
+
+/** `true` for one segment of a GraphQL response path. */
+function isPathSegment(value: unknown): value is string | number {
+  return typeof value === 'string' || typeof value === 'number';
 }
 
 /**
@@ -129,8 +196,11 @@ export function useIdempotency<
             return toReceiptResult(result);
           },
         });
-        if (outcome.kind === 'executed' || outcome.kind === 'replayed') {
+        if (outcome.kind === 'executed') {
           return outcome.result;
+        }
+        if (outcome.kind === 'replayed') {
+          return replayedResult(outcome.result, document.loc?.source);
         }
         return refusalResult(outcome.kind);
       });

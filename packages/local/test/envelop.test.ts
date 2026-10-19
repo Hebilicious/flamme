@@ -4,12 +4,13 @@
  * real fetch transport: a lost response runs the mutation once, and every refusal reaches the client
  * with the HTTP status its handling depends on.
  */
+import { GraphQLError, parse } from 'graphql';
 import { createSchema, createYoga, type YogaInitialContext } from 'graphql-yoga';
 import { describe, expect, it } from 'vitest';
 
 import { createLocalFirst, memoryAdapter } from '@flamme/local';
 import { useIdempotency } from '@flamme/local/envelop';
-import { createMemoryReceiptStore, type ReceiptStore } from '@flamme/local/server';
+import { createMemoryReceiptStore, type Receipt, type ReceiptStore } from '@flamme/local/server';
 import { createClient, createFetchTransport, type Artifact, type FetchLike } from '@flamme/runtime';
 
 /** The mutation every test sends: it adds `by` to a counter and answers the new total. */
@@ -150,7 +151,7 @@ describe('useIdempotency in GraphQL Yoga', () => {
     const missing = await yoga.post({ query: BUMP, variables: { by: 1 }, extensions: replay });
     expect(missing).toMatchObject({
       status: 404,
-      body: { errors: [{ extensions: { code: 'IDEMPOTENCY_RECEIPT_NOT_FOUND' } }] },
+      body: { extensions: { code: 'IDEMPOTENCY_RECEIPT_NOT_FOUND' } },
     });
     expect(state.runs).toBe(0);
 
@@ -178,7 +179,7 @@ describe('useIdempotency in GraphQL Yoga', () => {
 
     expect(reused).toMatchObject({
       status: 422,
-      body: { errors: [{ extensions: { code: 'IDEMPOTENCY_KEY_REUSED' } }] },
+      body: { extensions: { code: 'IDEMPOTENCY_KEY_REUSED' } },
     });
     expect(state.runs).toBe(1);
   });
@@ -202,7 +203,7 @@ describe('useIdempotency in GraphQL Yoga', () => {
 
     expect(refused).toMatchObject({
       status: 409,
-      body: { errors: [{ extensions: { code: 'QUEUED_FOR_ANOTHER_USER' } }] },
+      body: { extensions: { code: 'QUEUED_FOR_ANOTHER_USER' } },
     });
     expect(state.runs).toBe(2);
   });
@@ -220,5 +221,164 @@ describe('useIdempotency in GraphQL Yoga', () => {
 
     expect(total).toEqual({ status: 200, body: { data: { total: 2 } } });
     expect(state).toEqual({ total: 2, runs: 2, inTransaction: [false, false] });
+  });
+});
+
+/** A database-like store: writes are buffered per transaction, and receipts are stored as JSON. */
+interface Ledger {
+  readonly entries: number[];
+  readonly receipts: Map<string, string>;
+  readonly log: string[];
+}
+
+/** The context a ledger resolver writes through: the open transaction's buffer. */
+type LedgerContext = YogaInitialContext & { readonly buffer: number[] };
+
+/** The ledger's store: commit applies the buffer and the receipt, a throw discards both. */
+function ledgerStore(ledger: Ledger): ReceiptStore<YogaInitialContext, LedgerContext> {
+  return {
+    async transaction(context, scope, key, run) {
+      const id = JSON.stringify([scope, key]);
+      const buffer: number[] = [];
+      let staged: string | undefined;
+      try {
+        const result = await run({
+          context: Object.assign(Object.create(null), context, { buffer }),
+          read: async () => {
+            const raw = ledger.receipts.get(id);
+            if (raw === undefined) {
+              return undefined;
+            }
+            const receipt: Receipt = JSON.parse(raw);
+            return receipt;
+          },
+          write: async (receipt) => {
+            staged = JSON.stringify(receipt);
+          },
+        });
+        ledger.entries.push(...buffer);
+        if (staged !== undefined) {
+          ledger.receipts.set(id, staged);
+        }
+        ledger.log.push('commit');
+        return result;
+      } catch (error) {
+        ledger.log.push('rollback');
+        throw error;
+      }
+    },
+  };
+}
+
+/** A Yoga server over the ledger. `pay` writes, then fails for a negative amount. */
+function ledgerServer(ledger: Ledger) {
+  const yoga = createYoga({
+    logging: false,
+    schema: createSchema<LedgerContext>({
+      typeDefs:
+        'type Query { total: Int! } type Mutation { pay(amount: Int!): Int! payMaybe(amount: Int!): Int }',
+      resolvers: {
+        Query: { total: () => ledger.entries.length },
+        Mutation: {
+          pay: (_source: unknown, args: { amount: number }, context: LedgerContext) => {
+            context.buffer.push(args.amount);
+            if (args.amount < 0) {
+              throw new Error('downstream failed after the write');
+            }
+            return args.amount;
+          },
+          payMaybe: (_source: unknown, args: { amount: number }, context: LedgerContext) => {
+            context.buffer.push(args.amount);
+            throw new GraphQLError('partial failure', { extensions: { code: 'PARTIAL' } });
+          },
+        },
+      },
+    }),
+    plugins: [
+      useIdempotency<YogaInitialContext, LedgerContext>({
+        store: ledgerStore(ledger),
+        scope: () => 'ash',
+      }),
+    ],
+  });
+  return async (body: Record<string, unknown>): Promise<{ status: number; body: unknown }> => {
+    const response = await yoga.fetch('http://yoga.test/graphql', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+}
+
+describe('useIdempotency over a transactional store', () => {
+  it('rolls back the writes of a mutation that failed after writing, so a resend applies them once', async () => {
+    const ledger: Ledger = { entries: [], receipts: new Map(), log: [] };
+    const post = ledgerServer(ledger);
+    const query = 'mutation P($a: Int!) { pay(amount: $a) }';
+
+    const first = await post({ query, variables: { a: -5 }, extensions: { idempotencyKey: 'k' } });
+    const replay = await post({
+      query,
+      variables: { a: -5 },
+      extensions: { idempotencyKey: 'k', replayOnly: true },
+    });
+
+    expect(first.status).toBe(200);
+    expect(replay.status).toBe(404);
+    expect(ledger.entries).toEqual([]);
+    expect(ledger.log[0]).toBe('rollback');
+  });
+
+  it('replays a receipt read back from JSON with its errors intact', async () => {
+    const ledger: Ledger = { entries: [], receipts: new Map(), log: [] };
+    const post = ledgerServer(ledger);
+    const query = 'mutation P($a: Int!) { payMaybe(amount: $a) }';
+
+    const first = await post({ query, variables: { a: 1 }, extensions: { idempotencyKey: 'k' } });
+    const replayed = await post({
+      query,
+      variables: { a: 1 },
+      extensions: { idempotencyKey: 'k' },
+    });
+
+    expect(first.body).toMatchObject({
+      data: { payMaybe: null },
+      errors: [{ message: 'partial failure', path: ['payMaybe'], extensions: { code: 'PARTIAL' } }],
+    });
+    expect(replayed).toEqual(first);
+    expect(ledger.entries).toEqual([1]);
+  });
+});
+
+describe('a refusal’s status', () => {
+  it('is on the result itself, where a server reads it without checking the error’s class', async () => {
+    const plugin = useIdempotency<Record<string, unknown>>({
+      store: createMemoryReceiptStore(),
+      scope: () => 'misty',
+      extensions: () => ({ idempotencyKey: 'k', queuedFor: 'ash' }),
+    });
+    type Payload = Parameters<NonNullable<typeof plugin.onExecute>>[0];
+    const captured: { execute?: Payload['executeFn'] } = {};
+    const payload: Payload = {
+      args: { schema: null, document: parse('mutation { pay(amount: 1) }'), contextValue: {} },
+      context: {},
+      executeFn: async () => ({ data: { pay: 1 } }),
+      setExecuteFn: (next) => {
+        captured.execute = next;
+      },
+      setResultAndStopExecution: () => undefined,
+      extendContext: () => undefined,
+    };
+    await plugin.onExecute?.(payload);
+    const result: unknown = await captured.execute?.({
+      schema: null,
+      document: parse('mutation { pay(amount: 1) }'),
+      contextValue: {},
+    });
+
+    expect(result).toMatchObject({
+      extensions: { code: 'QUEUED_FOR_ANOTHER_USER', http: { status: 409 } },
+    });
   });
 });

@@ -184,21 +184,63 @@ describe('runIdempotent', () => {
     expect([...committed.keys()]).toEqual(['k1']);
   });
 
-  it('records no receipt for a result without data, so the next attempt runs again', async () => {
-    const store = createMemoryReceiptStore();
-    const runs = { count: 0 };
-    const flaky = async (): Promise<ReceiptResult> => {
-      runs.count += 1;
-      return runs.count === 1
-        ? { data: null, errors: [{ message: 'rolled back' }] }
-        : { data: { runs: runs.count } };
+  it('rolls back a result without data, writes and all, so the next attempt runs from a clean state', async () => {
+    const ledger: number[] = [];
+    const receipts = new Map<string, Receipt>();
+    const log: string[] = [];
+    const store: ReceiptStore<null, { readonly writes: number[] }> = {
+      transaction: async (_context, _scope, key, run) => {
+        const writes: number[] = [];
+        let staged: Receipt | undefined;
+        try {
+          const result = await run({
+            context: { writes },
+            read: async () => receipts.get(key),
+            write: async (receipt) => {
+              staged = receipt;
+            },
+          });
+          ledger.push(...writes);
+          if (staged !== undefined) {
+            receipts.set(key, staged);
+          }
+          log.push('commit');
+          return result;
+        } catch (error) {
+          log.push('rollback');
+          throw error;
+        }
+      },
+    };
+    let failing = true;
+    const pay = async (context: { readonly writes: number[] }): Promise<ReceiptResult> => {
+      context.writes.push(-5);
+      return failing
+        ? { data: null, errors: [{ message: 'downstream failed after the write' }] }
+        : { data: { paid: -5 } };
+    };
+    const options = {
+      store,
+      context: null,
+      scope: 'ash',
+      request: request(),
+      fingerprint: 'f',
+      execute: pay,
     };
 
-    await runIdempotent(attempt(store, runs, { execute: flaky }));
-    const second = await runIdempotent(attempt(store, runs, { execute: flaky }));
+    const first = await runIdempotent(options);
+    expect(first).toEqual({
+      kind: 'executed',
+      result: { data: null, errors: [{ message: 'downstream failed after the write' }] },
+    });
+    expect(await runIdempotent({ ...options, request: request({ replayOnly: true }) })).toEqual({
+      kind: 'missing',
+    });
+    failing = false;
+    await runIdempotent(options);
 
-    expect(runs.count).toBe(2);
-    expect(second).toEqual({ kind: 'executed', result: { data: { runs: 2 } } });
+    expect(ledger).toEqual([-5]);
+    expect(log).toEqual(['rollback', 'commit', 'commit']);
   });
 
   it('releases the lock when an attempt throws', async () => {

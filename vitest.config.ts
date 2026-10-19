@@ -29,6 +29,18 @@ const COVERAGE_THRESHOLDS = {
 } as const;
 
 /**
+ * `graphql` as Node itself resolves it (the CommonJS entry), for the `local` project.
+ *
+ * GraphQL Yoga is loaded by Node and gets that entry, while a source file vite transforms would get
+ * the `module` entry: two copies of `GraphQLError`. With two copies Yoga masks every error message
+ * as "Unexpected error.", the resolvers' own included; a refusal's status and code still arrive,
+ * because `@flamme/local/envelop` puts them on the result's `extensions` too (the envelop suite
+ * passes without this pin except for the test that compares a replayed error's message). The pin
+ * gives the suite the one copy a deployed server has.
+ */
+const nodeGraphql = createRequire(fromRoot('./packages/local/package.json')).resolve('graphql');
+
+/**
  * Declares one vitest project per workspace package. `coverage` is a root-only
  * option in vitest 5, so the per-project coverage globs and report directories
  * are supplied by the moon `test` task on the CLI instead.
@@ -45,16 +57,6 @@ const COVERAGE_THRESHOLDS = {
  * `--typecheck.checker=vue-tsc` (verified by instrumenting the spawn), and
  * without `vue-tsc` a `.vue` import is an unresolved module.
  */
-/**
- * `graphql` as Node itself resolves it (the CommonJS entry).
- *
- * GraphQL Yoga is loaded by Node and gets that entry, while a source file vite transforms would get
- * the `module` entry: two copies of `GraphQLError`, so Yoga's `instanceof` check would mask every
- * error `@flamme/local/envelop` raises. Pinning the source side to Node's entry gives the one copy
- * a deployed server has.
- */
-const nodeGraphql = createRequire(fromRoot('./packages/local/package.json')).resolve('graphql');
-
 const project = (
   name: string,
   dir: string,

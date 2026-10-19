@@ -155,14 +155,28 @@ export function fingerprintOf(
 }
 
 /**
+ * Thrown inside the store's transaction to roll back an attempt whose result carries no data; it
+ * never leaves {@link runIdempotent}.
+ */
+class NothingCommitted extends Error {
+  readonly result: ReceiptResult;
+
+  constructor(result: ReceiptResult) {
+    super('the mutation answered without data, so its transaction is rolled back');
+    this.result = result;
+  }
+}
+
+/**
  * Runs one attempt at most once per `(scope, key)`.
  *
  * - An entry queued for another user than `scope` is refused (`user`) before a transaction opens.
  * - Inside the store's transaction: a receipt answers `replayed`, or `conflict` when its
  *   fingerprint differs; with no receipt, a replay-only attempt answers `missing`, and any other
  *   runs the mutation and writes its receipt in the same transaction.
- * - A result without `data` is not recorded: an execution error leaves nothing committed to
- *   replay, so the next attempt runs again.
+ * - A result without `data` commits **nothing**: the transaction is rolled back, the writes a
+ *   resolver made before it failed included, and no receipt is written, so the next attempt runs
+ *   the mutation again from a clean state instead of applying those writes a second time.
  */
 export async function runIdempotent<Context, TransactionContext>(
   options: RunIdempotentOptions<Context, TransactionContext>,
@@ -171,27 +185,35 @@ export async function runIdempotent<Context, TransactionContext>(
   if (request.queuedFor !== null && request.queuedFor !== scope) {
     return { kind: 'user' };
   }
-  return options.store.transaction(
-    options.context,
-    scope,
-    request.key,
-    async (transaction): Promise<IdempotentOutcome> => {
-      const receipt = await transaction.read();
-      if (receipt !== undefined) {
-        return receipt.fingerprint === options.fingerprint
-          ? { kind: 'replayed', result: receipt.result }
-          : { kind: 'conflict' };
-      }
-      if (request.replayOnly) {
-        return { kind: 'missing' };
-      }
-      const result = await options.execute(transaction.context);
-      if (result.data !== undefined && result.data !== null) {
+  try {
+    return await options.store.transaction(
+      options.context,
+      scope,
+      request.key,
+      async (transaction): Promise<IdempotentOutcome> => {
+        const receipt = await transaction.read();
+        if (receipt !== undefined) {
+          return receipt.fingerprint === options.fingerprint
+            ? { kind: 'replayed', result: receipt.result }
+            : { kind: 'conflict' };
+        }
+        if (request.replayOnly) {
+          return { kind: 'missing' };
+        }
+        const result = await options.execute(transaction.context);
+        if (result.data === undefined || result.data === null) {
+          throw new NothingCommitted(result);
+        }
         await transaction.write({ fingerprint: options.fingerprint, result });
-      }
-      return { kind: 'executed', result };
-    },
-  );
+        return { kind: 'executed', result };
+      },
+    );
+  } catch (error) {
+    if (error instanceof NothingCommitted) {
+      return { kind: 'executed', result: error.result };
+    }
+    throw error;
+  }
 }
 
 /** The status, code and message a server answers a refusal with. */

@@ -1963,7 +1963,8 @@ function statusOf(error: unknown): number | null {
 
 /**
  * `true` when the server refused the entry because it was queued for another user than the one the
- * request is authenticated as: HTTP 409 with the `QUEUED_FOR_ANOTHER_USER` code.
+ * request is authenticated as: HTTP 409 with the `QUEUED_FOR_ANOTHER_USER` code, on an error or on
+ * the response's own `extensions` (where it survives a server that masks the error).
  */
 function queuedForAnotherUser(error: unknown): boolean {
   const refusal = IDEMPOTENCY_REFUSALS.user;
@@ -1976,12 +1977,19 @@ function queuedForAnotherUser(error: unknown): boolean {
   } catch {
     return false;
   }
-  const errors = isRecord(body) ? body['errors'] : undefined;
+  if (!isRecord(body)) {
+    return false;
+  }
+  const extensions = body['extensions'];
+  if (isRecord(extensions) && extensions['code'] === refusal.code) {
+    return true;
+  }
+  const errors = body['errors'];
   return (
     Array.isArray(errors) &&
     errors.some((entry) => {
-      const extensions = isRecord(entry) ? entry['extensions'] : undefined;
-      return isRecord(extensions) && extensions['code'] === refusal.code;
+      const own = isRecord(entry) ? entry['extensions'] : undefined;
+      return isRecord(own) && own['code'] === refusal.code;
     })
   );
 }
