@@ -329,8 +329,9 @@ export interface LocalFirstOptions {
   /** The delayed-retry scheduler. Default `setTimeout`; tests inject a fake. */
   readonly schedule?: LocalScheduler;
   /**
-   * The event target for the browser wiring: `online`/`offline` update the status, and
-   * `pagehide`/`freeze`/`visibilitychange` persist. Default `globalThis.window`; `null` disables it.
+   * The event target for the browser wiring: `online`/`offline` update the status,
+   * `pagehide`/`freeze`/a hidden tab persist, and `focus`, a visible tab and `online` try a queue
+   * held for credentials once. Default `globalThis.window`; `null` disables it.
    */
   readonly events?: LocalEventTarget | null;
   /**
@@ -369,7 +370,10 @@ export interface LocalFirst {
   readonly status: LocalStatus;
   /** The pending queue, oldest first. */
   readonly queue: readonly StoredMutation[];
-  /** The pipeline hook that persists after every request; pass it to `createFlamme({ plugins })`. */
+  /**
+   * The pipeline hook that persists after every request, and lifts a credentials hold when a request
+   * succeeds; pass it to `createFlamme({ plugins })`.
+   */
   readonly plugin: ClientPlugin;
   /** Binds the store to the client it mirrors, when the options carried none. */
   connect(client: Client): void;
@@ -415,8 +419,11 @@ export interface LocalFirst {
   /** Clears the parked failure, the retry backoff and a credentials hold, then flushes. */
   retry(): Promise<void>;
   /**
-   * Lifts the hold a 401 or 403 put on the queue and flushes; call it once the user has signed back
-   * in. Parked entries stay parked: only {@link LocalFirst.retry} re-sends those.
+   * Lifts the hold a 401 or an `UNAUTHENTICATED` error put on the queue, and flushes. The hold also
+   * lifts by itself when another request through the client succeeds (seen by
+   * {@link LocalFirst.plugin}) and is retried once when the tab regains focus, becomes visible or
+   * comes back online; this is the manual override for when nothing has reached the server since
+   * the user signed back in. Parked entries stay parked: only {@link LocalFirst.retry} re-sends those.
    */
   resume(): Promise<void>;
   /** The signed-in user, `null` when signed out, `undefined` when the store has no user. */

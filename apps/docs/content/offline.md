@@ -337,10 +337,26 @@ the server at one run.
 pending: `status.awaitingCredentials` is `true`, `status.error.kind` is `'auth'`, and nothing is
 retried on a timer. "Not allowed" is: an HTTP 403, or a GraphQL error with the code `FORBIDDEN`,
 parks the entry with `status.error.kind === 'forbidden'`, because signing in again changes nothing;
-the app shows it, and decides with `discard()` or `retry()`. Call `local.resume()`
-(`useSyncStatus().resume()`) once the user has signed back in, and the queue picks up where it
-stopped, with the same keys. `retry()` lifts the hold too, along with any parked entry. The hold and
-its lifting reach the other tabs on the channel, so a second tab does not spend its own 401.
+the app shows it, and decides with `discard()` or `retry()`.
+
+The hold lifts **by itself** once the credentials work again, and the queue picks up where it
+stopped, with the same keys:
+
+- **Another request succeeds.** Any request through the client (a query, a refetch, a page, a
+  route loader's read, a mutation the queue does not own) that is answered without a 401 or an
+  `UNAUTHENTICATED` error proves the user is signed in again, so the store lifts the hold and
+  delivers. The store sees these requests through `local.plugin`, which `createFlamme({ local })`
+  installs; an app that builds its client itself puts `local.plugin` in the client's `plugins`. The
+  queue's own attempts never count, and neither does a request that started before a user switch.
+- **The tab comes back.** On `focus`, on a tab that becomes visible and on `online`, the held entry
+  itself is tried once. No other request is invented: if that entry is refused again it simply stays
+  held, with no timer and no loop, and no second try starts while one is in flight.
+
+`local.resume()` (`useSyncStatus().resume()`) stays as the manual override: call it when the app
+knows the user has signed in but nothing else has reached the server yet, for example right after
+its own sign-in call when no `local.plugin` sees that call. `retry()` lifts the hold too, along with
+any parked entry. The hold and its lifting reach the other tabs on the channel, so a second tab does
+not spend its own 401, and only the tab holding the delivery lock delivers.
 
 The hold is not persisted. A reload, or a tab opened later, makes one attempt, and that attempt is
 the check that tells a fresh sign-in from an expired one: an app that never calls `resume()` still

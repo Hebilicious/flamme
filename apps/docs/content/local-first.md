@@ -266,10 +266,11 @@ later mutation can never reach the server before an earlier one.
 - **Not signed in waits for credentials.** An HTTP 401, or a GraphQL error with
   `extensions.code: 'UNAUTHENTICATED'` whatever the status, keeps the entry pending, neither parked
   nor retried on a timer: `status.awaitingCredentials` is `true` and `status.error.kind` is `'auth'`.
-  Call
-  `local.resume()` (or `resume()` from `useSyncStatus()`) after the user signs back in; it lifts the
-  hold and replays. `retry()` lifts it too, and also re-sends parked entries, which `resume()` leaves
-  alone.
+  The hold lifts by itself once another request through the client succeeds, and the held entry is
+  tried once when the tab regains focus, becomes visible or comes back online
+  ([Offline](/offline#credentials)). `local.resume()` (or `resume()` from `useSyncStatus()`) lifts
+  it by hand when nothing has reached the server since the user signed back in. `retry()` lifts it
+  too, and also re-sends parked entries, which `resume()` leaves alone.
 - **Not allowed parks.** An HTTP 403, or a GraphQL error with the code `FORBIDDEN`, parks the entry
   with `status.error.kind === 'forbidden'`: signing in again would not change the answer, so the app
   shows the rejection and decides with `discard(id)` or `retry()`.
