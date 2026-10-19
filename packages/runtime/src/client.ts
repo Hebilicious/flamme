@@ -230,14 +230,20 @@ export class Client {
       ...(persisted === undefined ? {} : { persistedQueries: persisted }),
     };
     const requests = new RequestRegistry();
+    const stores = new Set<DocumentStore>();
     cache.onDataCleared(() => {
       requests.abortAll();
+      for (const store of Array.from(stores)) {
+        if (store.kind === 'query' && store.subscriberCount > 0) {
+          void store.send().catch(() => undefined);
+        }
+      }
     });
     Object.defineProperty(this, INTERNALS, {
       value: {
         requests,
         stack: new DisposalStack(),
-        stores: new Set<DocumentStore>(),
+        stores,
         disposed: false,
       } satisfies ClientInternals,
       enumerable: false,

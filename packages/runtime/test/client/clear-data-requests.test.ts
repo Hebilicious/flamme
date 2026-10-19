@@ -142,6 +142,83 @@ const subscriptionArtifact = (): Artifact<'subscription', InfoData> => ({
   rootType: 'Subscription',
 });
 
+/** A transport that behaves like `fetch`: it rejects with an `AbortError` when its signal aborts. */
+function abortableTransport(): { readonly fetch: TransportFn; calls(): number } {
+  let calls = 0;
+  return {
+    fetch: (_request, signal) => {
+      calls += 1;
+      return new Promise<TransportResponse>((_resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          reject(new DOMException('The operation was aborted.', 'AbortError'));
+        });
+      });
+    },
+    calls: () => calls,
+  };
+}
+
+describe('mounted query stores across clearData()', () => {
+  it('refetch a store that had loaded, and show the next user’s data', async () => {
+    let calls = 0;
+    const fetch: TransportFn = async () => {
+      calls += 1;
+      return { data: infoPayload({ name: `user-${calls}` }) };
+    };
+    const client = createClient({ fetch, keys: KEYS, defaultKeys: DEFAULT_KEYS });
+    const store = client.observe({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+    const off = store.subscribe(() => undefined);
+    await store.send();
+    await flush();
+
+    client.cache.clearData();
+    await flush();
+    await new Promise((resolve) => {
+      setTimeout(resolve, 10);
+    });
+
+    expect(calls).toBe(2);
+    expect(store.state.data?.species?.name).toBe('user-2');
+    off();
+    client.dispose();
+  });
+
+  it('load again when their first load was cut by the clear', async () => {
+    const transport = abortableTransport();
+    const client = createClient({ fetch: transport.fetch, keys: KEYS, defaultKeys: DEFAULT_KEYS });
+    const store = client.observe({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+    const off = store.subscribe(() => undefined);
+    void store.send().catch(() => undefined);
+    await flush();
+
+    client.cache.clearData();
+    await flush();
+
+    expect(transport.calls()).toBe(2);
+    expect(store.state.fetching).toBe(true);
+    off();
+    client.dispose();
+  });
+
+  it('settle a one-shot query the clear aborted, without an error and without hanging', async () => {
+    const transport = abortableTransport();
+    const client = createClient({ fetch: transport.fetch, keys: KEYS, defaultKeys: DEFAULT_KEYS });
+    const pending = client.query(infoArtifact(), {
+      variables: INFO_VARIABLES,
+      policy: 'NetworkOnly',
+    });
+    await flush();
+
+    client.cache.clearData();
+    const result = await pending;
+
+    expect(result.errors).toBeNull();
+    expect(result.fetching).toBe(false);
+    expect(holdsSpecies(client)).toBe(false);
+    client.dispose();
+  });
+});
+
 describe('a subscription open across clearData()', () => {
   it('restarts under the new epoch, drops what the old stream still delivers, and writes what the new one does', async () => {
     const transport = streams();

@@ -19,6 +19,7 @@ export class DocumentStore<TData = unknown> {
   readonly #client: Client;
   readonly #lifecycle: QueryLifecycle<TData>;
   readonly #policy: CachePolicy | undefined;
+  readonly #kind: ArtifactKind;
   #variables: Variables;
   #subscriberCount = 0;
   #started = false;
@@ -26,6 +27,7 @@ export class DocumentStore<TData = unknown> {
   constructor(options: DocumentStoreOptions<TData>) {
     this.#client = options.client;
     this.#policy = options.policy;
+    this.#kind = options.artifact.kind;
     this.#variables = options.variables ?? {};
     this.#lifecycle =
       options.lifecycle ?? options.client.config.lifecycle(buildLifecycleOptions(options));
@@ -101,6 +103,11 @@ export class DocumentStore<TData = unknown> {
   /** How many listeners the store currently has. */
   get subscriberCount(): number {
     return this.#subscriberCount;
+  }
+
+  /** The kind of the document the store runs. */
+  get kind(): ArtifactKind {
+    return this.#kind;
   }
 }
 

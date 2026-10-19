@@ -97,6 +97,27 @@ describe('router integration — install order', () => {
   });
 });
 
+describe('router integration — account switch', () => {
+  it('reloads the read of the page on screen after clearData(), for the next user', async () => {
+    let requests = 0;
+    const client = createClient({
+      fetch: async () => {
+        requests += 1;
+        return { data: helloPayload(`user-${requests}`) };
+      },
+    });
+    const loader = queryLoader({ client, artifact: helloArtifact(), variables: VARIABLES });
+    const { app, router } = createPublicHarness([helloRoute('/hello/:id', loader)]);
+    await router.push('/hello/1');
+    expect(dataOf(app, loader).value?.message).toBe('user-1');
+
+    client.cache.clearData();
+    await waitFor(() => dataOf(app, loader).value?.message === 'user-2');
+
+    expect(requests).toBe(2);
+  });
+});
+
 describe('router integration — navigation abort', () => {
   it('aborts the in-flight client request when the navigation is cancelled', async () => {
     const slowSignals: AbortSignal[] = [];
