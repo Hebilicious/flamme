@@ -1,4 +1,5 @@
 /// <reference types="node" />
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 import vue from '@vitejs/plugin-vue';
@@ -44,12 +45,23 @@ const COVERAGE_THRESHOLDS = {
  * `--typecheck.checker=vue-tsc` (verified by instrumenting the spawn), and
  * without `vue-tsc` a `.vue` import is an unresolved module.
  */
+/**
+ * `graphql` as Node itself resolves it (the CommonJS entry).
+ *
+ * GraphQL Yoga is loaded by Node and gets that entry, while a source file vite transforms would get
+ * the `module` entry: two copies of `GraphQLError`, so Yoga's `instanceof` check would mask every
+ * error `@flamme/local/envelop` raises. Pinning the source side to Node's entry gives the one copy
+ * a deployed server has.
+ */
+const nodeGraphql = createRequire(fromRoot('./packages/local/package.json')).resolve('graphql');
+
 const project = (
   name: string,
   dir: string,
   environment: 'node' | 'jsdom',
 ): TestProjectConfiguration => ({
   extends: true,
+  ...(name === 'local' ? { resolve: { alias: [{ find: /^graphql$/, replacement: nodeGraphql }] } } : {}),
   test: {
     name,
     environment,
@@ -79,6 +91,8 @@ export default defineConfig({
       '@flamme/router/codegen': fromRoot('./packages/router/src/codegen.ts'),
       '@flamme/router': fromRoot('./packages/router/src/index.ts'),
       '@flamme/local/vue': fromRoot('./packages/local/src/vue.ts'),
+      '@flamme/local/server': fromRoot('./packages/local/src/server.ts'),
+      '@flamme/local/envelop': fromRoot('./packages/local/src/envelop.ts'),
       '@flamme/local': fromRoot('./packages/local/src/index.ts'),
     },
   },

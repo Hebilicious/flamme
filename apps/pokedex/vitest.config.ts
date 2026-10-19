@@ -44,6 +44,7 @@ export default defineConfig({
       '@flamme/vite': fromHere('../../packages/vite/src/index.ts'),
       '@flamme/cli': fromHere('../../packages/cli/src/index.ts'),
       '@flamme/local/vue': fromHere('../../packages/local/src/vue.ts'),
+      '@flamme/local/server': fromHere('../../packages/local/src/server.ts'),
       '@flamme/local': fromHere('../../packages/local/src/index.ts'),
       '$flamme': fromHere('.flamme'),
       '$flamme/*': fromHere('.flamme/*'),

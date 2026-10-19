@@ -15,6 +15,7 @@
       "@flamme/vite": ["../../packages/vite/src/index.ts"],
       "@flamme/cli": ["../../packages/cli/src/index.ts"],
       "@flamme/local/vue": ["../../packages/local/src/vue.ts"],
+      "@flamme/local/server": ["../../packages/local/src/server.ts"],
       "@flamme/local": ["../../packages/local/src/index.ts"],
       "@flamme/router/auto": ["../../packages/router/src/auto.ts"],
       "@flamme/router": ["../../packages/router/src/index.ts"]

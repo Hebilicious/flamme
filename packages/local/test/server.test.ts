@@ -1,0 +1,266 @@
+// @vitest-environment node
+/**
+ * `@flamme/local/server`: the receipt rule over a store whose transaction is the mutation's, the
+ * extensions reader, the stable fingerprint and the refusals.
+ */
+import { describe, expect, it } from 'vitest';
+
+import {
+  IDEMPOTENCY_REFUSALS,
+  createMemoryReceiptStore,
+  fingerprintOf,
+  readIdempotency,
+  refusalOf,
+  runIdempotent,
+} from '@flamme/local/server';
+import type {
+  IdempotencyRequest,
+  Receipt,
+  ReceiptResult,
+  ReceiptStore,
+  RunIdempotentOptions,
+} from '@flamme/local/server';
+
+/** A request for `key`, sent for real, by the user `ash`. */
+function request(overrides: Partial<IdempotencyRequest> = {}): IdempotencyRequest {
+  return { key: 'k1', replayOnly: false, queuedFor: 'ash', ...overrides };
+}
+
+/** The options of one attempt against `store`, counting the runs in `runs`. */
+function attempt(
+  store: ReceiptStore<unknown>,
+  runs: { count: number },
+  overrides: Partial<RunIdempotentOptions<unknown, unknown>> = {},
+): RunIdempotentOptions<unknown, unknown> {
+  return {
+    store,
+    context: null,
+    scope: 'ash',
+    request: request(),
+    fingerprint: 'f',
+    execute: async (): Promise<ReceiptResult> => {
+      runs.count += 1;
+      return { data: { runs: runs.count } };
+    },
+    ...overrides,
+  };
+}
+
+describe('runIdempotent', () => {
+  it('runs a key once and answers the receipt after that', async () => {
+    const store = createMemoryReceiptStore();
+    const runs = { count: 0 };
+
+    const first = await runIdempotent(attempt(store, runs));
+    const second = await runIdempotent(attempt(store, runs));
+
+    expect(first).toEqual({ kind: 'executed', result: { data: { runs: 1 } } });
+    expect(second).toEqual({ kind: 'replayed', result: { data: { runs: 1 } } });
+    expect(runs.count).toBe(1);
+  });
+
+  it('serializes two attempts of one key that arrive together', async () => {
+    const store = createMemoryReceiptStore();
+    const runs = { count: 0 };
+    const slow = async (): Promise<ReceiptResult> => {
+      runs.count += 1;
+      await new Promise((resolve) => {
+        setTimeout(resolve, 5);
+      });
+      return { data: { runs: runs.count } };
+    };
+
+    const outcomes = await Promise.all([
+      runIdempotent(attempt(store, runs, { execute: slow })),
+      runIdempotent(attempt(store, runs, { execute: slow })),
+    ]);
+
+    expect(runs.count).toBe(1);
+    expect(outcomes.map((outcome) => outcome.kind)).toEqual(['executed', 'replayed']);
+  });
+
+  it('keeps scopes apart, answers a replay miss without running, and refuses a reused key', async () => {
+    const store = createMemoryReceiptStore();
+    const runs = { count: 0 };
+
+    expect(
+      await runIdempotent(attempt(store, runs, { request: request({ replayOnly: true }) })),
+    ).toEqual({
+      kind: 'missing',
+    });
+    await runIdempotent(attempt(store, runs));
+    await runIdempotent(
+      attempt(store, runs, { scope: 'misty', request: request({ queuedFor: 'misty' }) }),
+    );
+    expect(runs.count).toBe(2);
+    expect(await runIdempotent(attempt(store, runs, { fingerprint: 'g' }))).toEqual({
+      kind: 'conflict',
+    });
+  });
+
+  it('refuses an entry queued for another user before it opens a transaction', async () => {
+    const opened: string[] = [];
+    const store: ReceiptStore<unknown> = {
+      transaction: async (context, scope, key, run) => {
+        opened.push(`${scope}/${key}`);
+        return createMemoryReceiptStore().transaction(context, scope, key, run);
+      },
+    };
+    const runs = { count: 0 };
+
+    const refused = await runIdempotent(
+      attempt(store, runs, { scope: 'misty', request: request({ queuedFor: 'ash' }) }),
+    );
+    const unstamped = await runIdempotent(
+      attempt(store, runs, { scope: 'misty', request: request({ queuedFor: null }) }),
+    );
+
+    expect(refused).toEqual({ kind: 'user' });
+    expect(unstamped.kind).toBe('executed');
+    expect(opened).toEqual(['misty/k1']);
+  });
+
+  it('runs the mutation with the transaction context and writes the receipt in that transaction', async () => {
+    const committed = new Map<string, Receipt>();
+    const log: string[] = [];
+    const store: ReceiptStore<{ readonly db: string }, { readonly tx: string }> = {
+      transaction: async (context, scope, key, run) => {
+        log.push(`begin ${context.db}`);
+        const staged = new Map<string, Receipt>();
+        try {
+          const result = await run({
+            context: { tx: `${context.db}:${scope}:${key}` },
+            read: async () => committed.get(key),
+            write: async (receipt) => {
+              log.push('write receipt');
+              staged.set(key, receipt);
+            },
+          });
+          for (const [id, receipt] of staged) {
+            committed.set(id, receipt);
+          }
+          log.push('commit');
+          return result;
+        } catch (error) {
+          log.push('rollback');
+          throw error;
+        }
+      },
+    };
+
+    const outcome = await runIdempotent({
+      store,
+      context: { db: 'main' },
+      scope: 'ash',
+      request: request(),
+      fingerprint: 'f',
+      execute: async (context) => {
+        log.push(`execute in ${context.tx}`);
+        return { data: { ok: true } };
+      },
+    });
+    await expect(
+      runIdempotent({
+        store,
+        context: { db: 'main' },
+        scope: 'ash',
+        request: request({ key: 'k2' }),
+        fingerprint: 'f',
+        execute: async () => {
+          throw new Error('constraint violated');
+        },
+      }),
+    ).rejects.toThrow('constraint violated');
+
+    expect(outcome.kind).toBe('executed');
+    expect(log).toEqual([
+      'begin main',
+      'execute in main:ash:k1',
+      'write receipt',
+      'commit',
+      'begin main',
+      'rollback',
+    ]);
+    expect([...committed.keys()]).toEqual(['k1']);
+  });
+
+  it('records no receipt for a result without data, so the next attempt runs again', async () => {
+    const store = createMemoryReceiptStore();
+    const runs = { count: 0 };
+    const flaky = async (): Promise<ReceiptResult> => {
+      runs.count += 1;
+      return runs.count === 1
+        ? { data: null, errors: [{ message: 'rolled back' }] }
+        : { data: { runs: runs.count } };
+    };
+
+    await runIdempotent(attempt(store, runs, { execute: flaky }));
+    const second = await runIdempotent(attempt(store, runs, { execute: flaky }));
+
+    expect(runs.count).toBe(2);
+    expect(second).toEqual({ kind: 'executed', result: { data: { runs: 2 } } });
+  });
+
+  it('releases the lock when an attempt throws', async () => {
+    const store = createMemoryReceiptStore();
+    const runs = { count: 0 };
+    await expect(
+      runIdempotent(
+        attempt(store, runs, {
+          execute: async () => {
+            throw new Error('the database is gone');
+          },
+        }),
+      ),
+    ).rejects.toThrow('the database is gone');
+
+    expect((await runIdempotent(attempt(store, runs))).kind).toBe('executed');
+  });
+});
+
+describe('readIdempotency', () => {
+  it('reads the key, the replay-only flag and the user, and nothing else', () => {
+    expect(readIdempotency({ idempotencyKey: 'k' })).toEqual({
+      key: 'k',
+      replayOnly: false,
+      queuedFor: null,
+    });
+    expect(readIdempotency({ idempotencyKey: 'k', replayOnly: true, queuedFor: 'ash' })).toEqual({
+      key: 'k',
+      replayOnly: true,
+      queuedFor: 'ash',
+    });
+    expect(readIdempotency({ idempotencyKey: 'k', replayOnly: 'yes', queuedFor: '' })).toEqual({
+      key: 'k',
+      replayOnly: false,
+      queuedFor: null,
+    });
+    expect(readIdempotency({ idempotencyKey: '' })).toBeNull();
+    expect(readIdempotency({ idempotencyKey: 7 })).toBeNull();
+    expect(readIdempotency(undefined)).toBeNull();
+    expect(readIdempotency(['k'])).toBeNull();
+  });
+});
+
+describe('fingerprintOf and refusalOf', () => {
+  it('prints equal variables the same whatever their key order', () => {
+    expect(fingerprintOf('mutation M', 'M', { a: 1, b: { c: [1, { d: 2, e: 3 }] } })).toBe(
+      fingerprintOf('mutation M', 'M', { b: { c: [1, { e: 3, d: 2 }] }, a: 1 }),
+    );
+    expect(fingerprintOf('mutation M', undefined, undefined)).toBe(
+      fingerprintOf('mutation M', null, {}),
+    );
+    expect(fingerprintOf('mutation M', 'M', { a: 1 })).not.toBe(
+      fingerprintOf('mutation M', 'M', { a: 2 }),
+    );
+  });
+
+  it('answers each refusal with its status and code', () => {
+    expect(refusalOf('missing')).toMatchObject({
+      status: 404,
+      code: IDEMPOTENCY_REFUSALS.missing.code,
+    });
+    expect(refusalOf('conflict')).toMatchObject({ status: 422, code: 'IDEMPOTENCY_KEY_REUSED' });
+    expect(refusalOf('user')).toMatchObject({ status: 409, code: 'QUEUED_FOR_ANOTHER_USER' });
+  });
+});
