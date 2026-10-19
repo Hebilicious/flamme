@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_KEY } from '../src/index.js';
-import { infoArtifact, toggleFavoriteArtifact } from './fixture/documents.js';
+import { infoArtifact, setNameArtifact, toggleFavoriteArtifact } from './fixture/documents.js';
 import { createHarness, flushQueue, speciesData, togglePayload } from './fixture/harness.js';
 import { createDemoTransport, type DemoTransport } from './fixture/transport.js';
 import {
@@ -404,5 +404,144 @@ describe('a queue stored before the store had a user', () => {
     const harness = createHarness({ user: null });
     await expect(harness.local.adoptUnscoped()).rejects.toThrow(/signed-in user/);
     harness.dispose();
+  });
+});
+
+/** The ids of the queue stored under `key`. */
+function storedIds(adapter: ReturnType<typeof recordingAdapter>, key: string): string[] {
+  const raw = adapter.read(key);
+  return raw === null ? [] : decodedSnapshot(raw).queue.map((entry) => entry.id);
+}
+
+/** Makes the next read of `key` fail once. */
+function failNextRead(adapter: ReturnType<typeof recordingAdapter>, key: string): void {
+  const read = adapter.get.bind(adapter);
+  let fail = true;
+  adapter.get = async (asked: string): Promise<string | null> => {
+    if (asked === key && fail) {
+      fail = false;
+      throw new Error('the disk is busy');
+    }
+    return read(asked);
+  };
+}
+
+describe('a snapshot that cannot be read', () => {
+  for (const coordinated of [false, true]) {
+    it(`is not written over: a write made meanwhile joins the stored queue once a read succeeds (locks: ${String(coordinated)})`, async () => {
+      const adapter = recordingAdapter();
+      const transport = createDemoTransport();
+      transport.online = false;
+      const locks = coordinated ? fakeLocks() : null;
+      const before = createHarness({ adapter, transport, user: 'b', locks });
+      const old = await before.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
+      await flushQueue();
+      before.dispose();
+      const storedBefore = adapter.read(userKey('b'));
+
+      failNextRead(adapter, userKey('b'));
+      const tab = createHarness({ adapter, transport, user: 'a', locks });
+      await tab.local.restore();
+      await tab.local.setUser('b');
+      expect(tab.local.status.error?.kind).toBe('storage');
+      const fresh = await tab.local.mutate(setNameArtifact(), { variables: { id: 1, name: 'x' } });
+      await flushQueue();
+
+      expect(fresh.status).toBe('queued');
+      expect(adapter.read(userKey('b'))).toBe(storedBefore);
+
+      await tab.fireRetry();
+      expect(storedIds(adapter, userKey('b'))).toEqual([old.id, fresh.id]);
+      expect(tab.local.status.error).toBeNull();
+      expect(tab.local.status.pending).toBe(2);
+      tab.dispose();
+    });
+  }
+
+  it('after a failed boot restore keeps the stored queue too', async () => {
+    const adapter = recordingAdapter();
+    const transport = createDemoTransport();
+    transport.online = false;
+    const before = createHarness({ adapter, transport });
+    const old = await before.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
+    await flushQueue();
+    before.dispose();
+
+    failNextRead(adapter, DEFAULT_KEY);
+    const tab = createHarness({ adapter, transport });
+    await tab.local.restore();
+    const fresh = await tab.local.mutate(setNameArtifact(), { variables: { id: 1, name: 'x' } });
+    await flushQueue();
+    expect(storedIds(adapter, DEFAULT_KEY)).toEqual([old.id]);
+
+    await tab.fireRetry();
+    expect(storedIds(adapter, DEFAULT_KEY)).toEqual([old.id, fresh.id]);
+    tab.dispose();
+  });
+
+  it('that never settles does not hold mutate() forever: the read times out and is retried', async () => {
+    const adapter = recordingAdapter();
+    const transport = createDemoTransport();
+    transport.online = false;
+    const read = adapter.get.bind(adapter);
+    let hang = true;
+    adapter.get = async (key: string): Promise<string | null> => {
+      if (hang) {
+        hang = false;
+        return new Promise<string | null>(() => undefined);
+      }
+      return read(key);
+    };
+    const tab = createHarness({ adapter, transport });
+    const restoring = tab.local.restore();
+    const writing = tab.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
+    await flushQueue();
+    const timeout = tab.scheduled.find((entry) => !entry.cancelled && entry.delayMs === 10_000);
+    expect(timeout).toBeDefined();
+    if (timeout !== undefined) {
+      timeout.cancelled = true;
+      timeout.run();
+    }
+    await restoring;
+    const outcome = await writing;
+
+    expect(outcome.status).toBe('queued');
+    expect(tab.local.status.error?.message).toMatch(/did not settle/);
+    await tab.fireRetry();
+    expect(storedIds(adapter, DEFAULT_KEY)).toEqual([outcome.id]);
+    tab.dispose();
+  });
+});
+
+describe('adoptUnscoped() against a tab still running without a user', () => {
+  it('keeps an entry that tab queued while the adoption ran', async () => {
+    const adapter = recordingAdapter();
+    const transport = createDemoTransport();
+    transport.online = false;
+    const locks = fakeLocks();
+    const legacy = createHarness({ adapter, transport, locks });
+    const first = await legacy.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
+    await flushQueue();
+
+    const modern = createHarness({ adapter, transport, user: 'x', locks });
+    await modern.local.restore();
+    const write = adapter.set.bind(adapter);
+    const raced: { second?: Promise<{ readonly id: string }> } = {};
+    adapter.set = async (key: string, value: string): Promise<void> => {
+      if (raced.second === undefined && key === userKey('x')) {
+        raced.second = legacy.local.mutate(setNameArtifact(), { variables: { id: 1, name: 'y' } });
+      }
+      return write(key, value);
+    };
+
+    expect(await modern.local.adoptUnscoped()).toBe(1);
+    const queued = await (raced.second ?? Promise.reject(new Error('the legacy write never ran')));
+    await flushQueue();
+
+    expect(storedIds(adapter, userKey('x'))).toEqual([first.id]);
+    expect(storedIds(adapter, DEFAULT_KEY)).toEqual([queued.id]);
+    expect(legacy.local.queue.map((entry) => entry.id)).toEqual([queued.id]);
+    legacy.dispose();
+    modern.dispose();
   });
 });

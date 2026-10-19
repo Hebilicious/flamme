@@ -355,10 +355,21 @@ await local.setUser('user-42')       // sign-in: their snapshot paints, their qu
 
 Without `user`, the store keeps the one unattributed snapshot under `key`, as before.
 
+**A snapshot that cannot be read.** When the adapter fails to read the current snapshot (or a read
+does not settle within 10 seconds), the store writes nothing to that key, because it would overwrite
+data it never saw: `status.error` is the `storage` error, the read is retried on the transport's
+backoff, and a write made meanwhile is shown and queued in memory. The read that succeeds merges
+those writes into the stored queue and writes the result. `mutate()` therefore never waits on a
+read for longer than the timeout.
+
 **A queue from before users.** When an app adds `user`, entries an earlier version queued under the
 plain `key` are not delivered and not moved: only the app knows whose they are. The store counts
 them in `status.unscopedPending`, and `local.adoptUnscoped()` moves them into the signed-in user's
-queue, keeping each entry's id (so a receipt the server already holds still answers it once):
+queue, keeping each entry's id (so a receipt the server already holds still answers it once). It
+removes only the entries it adopted from the plain key, under that key's storage lock, so an older
+tab still running without `user` keeps what it queues meanwhile; without Web Locks a write that lands
+between its last read and its write is dropped from storage, and that tab writes it again with its
+next persist:
 
 ```ts
 if (local.status.unscopedPending > 0 && userWroteThemOnThisDevice) {
