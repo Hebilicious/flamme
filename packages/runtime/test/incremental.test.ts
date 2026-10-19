@@ -1342,3 +1342,39 @@ describe('a request whose transport streams patches', () => {
     expect(store.state.errors).toBeNull();
   });
 });
+
+describe('a deferred patch across clearData()', () => {
+  it('writes nothing into the next data when the patch arrives after the clear, and settles the response', async () => {
+    const transport = gatedIncrementalTransport({ species: { __typename: 'Species', id: 1 } }, [
+      {
+        path: ['species'],
+        data: { evolution_chain: [{ __typename: 'Species', id: 2, name: 'Ivysaur' }] },
+        label: 'chain',
+        hasNext: false,
+      },
+    ]);
+    const client = createClient({ fetch: transport.fetch, keys: { Species: ['id'] }, defaultKeys: ['id'] });
+    client.cache.registerFragment('EvolutionChain', evolutionChainSelection);
+    const store = client.observe({ artifact: deferredArtifact, variables: { id: 1 } });
+    const run = store.send();
+    await flush();
+    expect(store.state.hasNext).toBe(true);
+    expect(client.cache.storage.baseLayer().fields.has(SPECIES_1)).toBe(true);
+
+    client.cache.clearData();
+    client.cache.write({
+      selection: deferredArtifact.selection,
+      data: { species: { __typename: 'Species', id: 1 } },
+      variables: { id: 1 },
+    });
+    transport.release();
+    await run;
+    await flush();
+
+    expect(client.cache.storage.baseLayer().fields.has(SPECIES_1)).toBe(true);
+    expect(client.cache.storage.baseLayer().fields.has('Species:2')).toBe(false);
+    expect(store.state.hasNext).toBe(false);
+    expect(store.state.errors).toBeNull();
+    client.dispose();
+  });
+});

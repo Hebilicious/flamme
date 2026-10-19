@@ -20,7 +20,7 @@ import {
 } from '../incremental.js';
 import { isAbortError } from './fetch.js';
 import type { ClientPlugin, RequestContext } from '../pipeline.js';
-import { requestStateOf } from '../pipeline.js';
+import { isStaleRequest, requestStateOf } from '../pipeline.js';
 import { readDocument, reportPartial, writeDocument } from '../reader.js';
 import type { GraphQLResponseError } from '../client.js';
 import type { DocumentRead } from '../reader.js';
@@ -157,6 +157,10 @@ export function cachePlugin(): ClientPlugin {
       if (!state.fetched || state.aborted) {
         return;
       }
+      if (isStaleRequest(ctx)) {
+        ctx.commit({ fetching: false, hasNext: false });
+        return;
+      }
       if (state.error !== undefined) {
         const failure =
           state.error instanceof Error
@@ -277,6 +281,10 @@ async function consumePatches(
     for await (const patch of patches) {
       if (ctx.signal.aborted) {
         break;
+      }
+      if (isStaleRequest(ctx)) {
+        ctx.commit({ hasNext: false, fetching: false, deferred: state.deferred });
+        return;
       }
       const outcome = applyIncrementalPatch(
         ctx.client.cache,

@@ -5,6 +5,11 @@
  * `config.subscribe(request, handlers)`, writes every payload into the cache and commits the
  * re-read result, and keeps the returned close function for the teardown. A transport that errors
  * or closes before `complete` surfaces as `SubscriptionTransportError` (FLM3004).
+ *
+ * `Cache.clearData()` (an account switch) **restarts** the subscription: the stream opened under
+ * the previous user is closed and a new one is opened, so the transport sends the request again with
+ * whatever credentials it carries now. A payload, an error or a completion the old stream still
+ * delivers is dropped, because it belongs to the data that was cleared.
  */
 import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { requestStateOf } from '../pipeline.js';
@@ -41,46 +46,71 @@ export function subscriptionPlugin(): ClientPlugin {
         artifact: ctx.artifact,
       };
       const partialAllowed = ctx.artifact.partial ?? ctx.client.config.partial;
+      const cache = ctx.client.cache;
 
-      const close = subscribe(request, {
-        next: (response) => {
-          reportOpened(state);
-          if (response.data !== undefined && response.data !== null) {
-            ctx.client.cache.write({
-              selection: ctx.artifact.selection,
-              data: response.data,
-              variables: ctx.variables,
+      const open = (): (() => void) => {
+        const epoch = cache.dataEpoch;
+        return subscribe(request, {
+          next: (response) => {
+            if (epoch !== cache.dataEpoch) {
+              return;
+            }
+            reportOpened(state);
+            if (response.data !== undefined && response.data !== null) {
+              cache.write({
+                selection: ctx.artifact.selection,
+                data: response.data,
+                variables: ctx.variables,
+              });
+            }
+            const read = readDocument<unknown>(cache, ctx.artifact, state.storeVariables, {
+              previous: ctx.result.data,
             });
-          }
-          const read = readDocument<unknown>(ctx.client.cache, ctx.artifact, state.storeVariables, {
-            previous: ctx.result.data,
-          });
-          ctx.commit({
-            data: read.data,
-            partial: reportPartial(read.partial, partialAllowed),
-            stale: read.stale,
-            source: 'network',
-            errors: response.errors ?? null,
-            extensions: response.extensions ?? null,
-            fetching: false,
-            variables: state.storeVariables,
-          });
-        },
-        error: (error) => {
-          const failure = new SubscriptionTransportError(
-            `The subscription "${ctx.artifact.name}" errored before it completed.`,
-            { cause: error, hint: 'check the subscription transport and the server logs' },
-          );
-          state.error = failure;
-          ctx.commit({ errors: [failure], fetching: false });
-          reportClosed(state);
-        },
-        complete: () => {
-          ctx.commit({ fetching: false });
-          reportClosed(state);
-        },
+            ctx.commit({
+              data: read.data,
+              partial: reportPartial(read.partial, partialAllowed),
+              stale: read.stale,
+              source: 'network',
+              errors: response.errors ?? null,
+              extensions: response.extensions ?? null,
+              fetching: false,
+              variables: state.storeVariables,
+            });
+          },
+          error: (error) => {
+            if (epoch !== cache.dataEpoch) {
+              return;
+            }
+            const failure = new SubscriptionTransportError(
+              `The subscription "${ctx.artifact.name}" errored before it completed.`,
+              { cause: error, hint: 'check the subscription transport and the server logs' },
+            );
+            state.error = failure;
+            ctx.commit({ errors: [failure], fetching: false });
+            reportClosed(state);
+          },
+          complete: () => {
+            if (epoch !== cache.dataEpoch) {
+              return;
+            }
+            ctx.commit({ fetching: false });
+            reportClosed(state);
+          },
+        });
+      };
+
+      let closeTransport = open();
+      const stopRestart = cache.onDataCleared(() => {
+        if (state.subscriptionClosed) {
+          return;
+        }
+        closeTransport();
+        closeTransport = open();
       });
-      state.closeSubscription = close;
+      state.closeSubscription = () => {
+        stopRestart();
+        closeTransport();
+      };
       if (!state.subscriptionClosed) {
         reportOpened(state);
       }

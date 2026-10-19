@@ -88,6 +88,41 @@ describe('useSubscription', () => {
     expect(transport.closes).toBe(1);
   });
 
+  it('restarts on clearData(), and drops what the stream opened before it still delivers', async () => {
+    const transport = fakeSubscribe();
+    const client = new FakeClient({ subscribe: transport.subscribe });
+    registerFragments(client.cache);
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
+    const wrapper = mount(LiveFavorite, { props: { id: 1 }, global: { plugins: [plugin] } });
+    const handle = wrapper.vm.handle;
+    const favoriteOf = (): unknown =>
+      client.readMasked<{ favorite?: unknown }>(
+        { fields: { favorite: { type: 'Boolean', modifiers: 'Boolean!', keyRaw: 'favorite', visible: true } } },
+        'Species:1',
+      )?.favorite;
+
+    client.cache.clearData();
+    expect(transport.closes).toBe(1);
+    expect(transport.requests).toHaveLength(2);
+    expect(handle.connected.value).toBe(true);
+
+    transport.handlers[0]?.next({
+      data: { speciesFavoriteToggled: { __typename: 'Species', id: 1, favorite: true } },
+    });
+    transport.handlers[0]?.error(new Error('the previous session ended'));
+    await flushPromises();
+    expect(favoriteOf()).toBeUndefined();
+    expect(handle.errors.value).toBeNull();
+
+    transport.handlers[1]?.next({
+      data: { speciesFavoriteToggled: { __typename: 'Species', id: 1, favorite: false } },
+    });
+    await flushPromises();
+    expect(favoriteOf()).toBe(false);
+    wrapper.unmount();
+    expect(transport.closes).toBe(2);
+  });
+
   it('reports the payload errors and closes the transport on teardown', async () => {
     const transport = fakeSubscribe();
     const client = new FakeClient({ subscribe: transport.subscribe });

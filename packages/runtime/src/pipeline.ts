@@ -92,6 +92,11 @@ export interface RequestState<TData = unknown> {
   error: unknown;
   aborted: boolean;
   abortReason: unknown;
+  /**
+   * The cache's data epoch when the request started ({@link Cache.dataEpoch}). A payload of a request
+   * whose epoch is no longer the cache's is dropped: `clearData()` ran while it was in flight.
+   */
+  epoch: number;
   /** The open subscription transport's close function, if any. */
   closeSubscription: (() => void) | null;
   /** Installs (and replaces) the store's cache subscription (§5.2 `queryPlugin.end`). */
@@ -177,6 +182,7 @@ export function createRequestContext<TData>(
     error: undefined,
     aborted: false,
     abortReason: undefined,
+    epoch: init.cache.dataEpoch,
     resend: init.resend,
     onSubscriptionOpen: init.onSubscriptionOpen,
     optimisticKeySites: [],
@@ -220,6 +226,14 @@ export function requestStateOf<TData>(ctx: RequestContext<TData>): RequestState<
     );
   }
   return state;
+}
+
+/**
+ * `true` when the request started before the cache's latest `clearData()`: its payload belongs to
+ * the data that was cleared (the previous user's), so no write path may let it reach the cache.
+ */
+export function isStaleRequest(ctx: RequestContext): boolean {
+  return requestStateOf(ctx).epoch !== ctx.cache.dataEpoch;
 }
 
 /** The stage order of the forward pass, as §5.2 lists it. */

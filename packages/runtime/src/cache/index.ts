@@ -96,6 +96,8 @@ export class Cache {
   readonly config: CacheConfig;
   /** The layered record store; exposed so a caller can build a layer and read it back (§6.2). */
   readonly storage = new InMemoryStorage();
+  #dataEpoch = 0;
+  readonly #clearListeners = new Set<() => void>();
   /** The named-list manager behind `list(name)` (§6.7). */
   readonly lists: ListManager;
   /** The refcounted subscription registry behind `subscribe` (§6.6). */
@@ -850,6 +852,7 @@ export class Cache {
    * which suits a teardown but would leave a mounted component deaf.
    */
   clearData(): void {
+    this.#dataEpoch += 1;
     this.storage.reset();
     this.lists.clear();
     this.stale.clear();
@@ -859,6 +862,30 @@ export class Cache {
     this.#clearPageTracking();
     this.subscriptions.markAllDirty();
     this.flush();
+    for (const listener of Array.from(this.#clearListeners)) {
+      listener();
+    }
+  }
+
+  /**
+   * The data epoch: how many times {@link Cache.clearData} has run.
+   *
+   * A request captures it when it starts, and every write path drops a payload whose request started
+   * in an earlier epoch: an answer meant for the previous user never reaches the next user's cache.
+   */
+  get dataEpoch(): number {
+    return this.#dataEpoch;
+  }
+
+  /**
+   * Runs `listener` after every {@link Cache.clearData}: the client aborts its requests in flight and
+   * an open subscription restarts under the new epoch. The returned function unregisters it.
+   */
+  onDataCleared(listener: () => void): () => void {
+    this.#clearListeners.add(listener);
+    return () => {
+      this.#clearListeners.delete(listener);
+    };
   }
 
   /** The SSR teardown: `reset()`, leaving the instance empty and reusable (§6.10, D6). */
