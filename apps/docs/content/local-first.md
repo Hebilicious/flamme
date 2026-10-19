@@ -331,6 +331,12 @@ const flamme = createFlamme({ fetch, keys, local: { user: session.userId } })   
   ([Offline](/offline#the-server-contract)).
 - **Signed out, nothing is queued.** `mutate()` throws while the user is `null`, because a write
   queued then could only ever be delivered under whoever signs in next.
+- **Switches and restores run one at a time.** `setUser()` resets the session at once, and a
+  restore still reading the previous user's snapshot hydrates nothing when it lands. A write made
+  while a switch is in progress waits for it and is queued for the user switched to; if the user
+  changes again before that, `mutate()` throws instead of queuing it for someone else. The previous
+  user's snapshot is written from their state as it was at the switch, and never from a session
+  whose own snapshot was not read yet.
 - **Switching needs no reload.** `local.setUser(id)` (or `useSyncStatus().setUser(id)`) writes the
   previous user's snapshot and leaves it on disk, stops delivery (an attempt in flight is aborted
   and later recovered with `replayOnly`), drops their local writes and **every record** from memory
@@ -348,6 +354,17 @@ await local.setUser('user-42')       // sign-in: their snapshot paints, their qu
 ```
 
 Without `user`, the store keeps the one unattributed snapshot under `key`, as before.
+
+**A queue from before users.** When an app adds `user`, entries an earlier version queued under the
+plain `key` are not delivered and not moved: only the app knows whose they are. The store counts
+them in `status.unscopedPending`, and `local.adoptUnscoped()` moves them into the signed-in user's
+queue, keeping each entry's id (so a receipt the server already holds still answers it once):
+
+```ts
+if (local.status.unscopedPending > 0 && userWroteThemOnThisDevice) {
+  await local.adoptUnscoped()
+}
+```
 
 ## Limitations
 
