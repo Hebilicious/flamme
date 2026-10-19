@@ -229,9 +229,13 @@ export class Client {
       throwOnError: config.throwOnError ?? true,
       ...(persisted === undefined ? {} : { persistedQueries: persisted }),
     };
+    const requests = new RequestRegistry();
+    cache.onDataCleared(() => {
+      requests.abortAll();
+    });
     Object.defineProperty(this, INTERNALS, {
       value: {
-        requests: new RequestRegistry(),
+        requests,
         stack: new DisposalStack(),
         stores: new Set<DocumentStore>(),
         disposed: false,

@@ -5,6 +5,9 @@
  * returns only a closer and therefore has no payload channel for the handle's `data`. Each payload is
  * written into the cache through the subscription's own selection, so a mounted query or fragment that
  * reads the same records updates without the subscription knowing about it.
+ *
+ * An account switch (`Cache.clearData()`) restarts the subscription: the stream opened for the
+ * previous user is closed and reopened, and anything the old stream still delivers is dropped.
  */
 import {
   getCurrentScope,
@@ -95,8 +98,12 @@ export function useSubscription<A extends Artifact<'subscription'>>(
       artifact: document,
     };
     let settled = false;
+    const epoch = client.cache.dataEpoch;
     closeTransport = subscribe(request, {
       next: (value) => {
+        if (epoch !== client.cache.dataEpoch) {
+          return;
+        }
         errors.value = value.errors ?? null;
         if (value.data !== undefined && value.data !== null) {
           client.cache.write({ selection: document.selection, data: value.data, variables: vars });
@@ -104,11 +111,17 @@ export function useSubscription<A extends Artifact<'subscription'>>(
         }
       },
       error: (error) => {
+        if (epoch !== client.cache.dataEpoch) {
+          return;
+        }
         settled = true;
         connected.value = false;
         errors.value = failure(error);
       },
       complete: () => {
+        if (epoch !== client.cache.dataEpoch) {
+          return;
+        }
         settled = true;
         connected.value = false;
       },
@@ -128,8 +141,15 @@ export function useSubscription<A extends Artifact<'subscription'>>(
   });
   open();
 
+  const stopRestart = client.cache.onDataCleared(() => {
+    if (connected.value) {
+      open();
+    }
+  });
+
   function dispose(): void {
     stopVariables();
+    stopRestart();
     close();
   }
 

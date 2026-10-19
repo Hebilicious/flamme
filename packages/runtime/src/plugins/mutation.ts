@@ -16,7 +16,7 @@ import type {
 } from '../artifact.js';
 import type { Cache, CacheLayer } from '../cache.js';
 import type { ClientPlugin, RequestContext } from '../pipeline.js';
-import { requestStateOf } from '../pipeline.js';
+import { isStaleRequest, requestStateOf } from '../pipeline.js';
 import { readDocument, reportPartial, writeDocument } from '../reader.js';
 import { asRecord, keyFieldsForType, recordIdFor } from '../cache/keys.js';
 import { listSpecFor } from '../cache/lists.js';
@@ -29,7 +29,7 @@ function failed(
   response: { readonly data?: unknown; readonly errors?: unknown } | null,
 ): boolean {
   const state = requestStateOf(ctx);
-  if (state.aborted || state.error !== undefined) {
+  if (state.aborted || state.error !== undefined || isStaleRequest(ctx)) {
     return true;
   }
   if (response === null) {
@@ -106,7 +106,7 @@ export function mutationPlugin(): ClientPlugin {
           previous: ctx.result.data,
         });
         ctx.commit({
-          data: state.beforeData ?? null,
+          data: isStaleRequest(ctx) ? null : (state.beforeData ?? null),
           partial: reportPartial(read.partial, partialAllowed),
           stale: true,
           source: 'cache',
