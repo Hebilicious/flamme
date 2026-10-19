@@ -109,8 +109,11 @@ attempt is not a replay answer and still parks the entry.
 
 ### The server contract
 
-A server that wants the guarantee implements four rules. Without them the queue is at-least-once:
+A server that wants the guarantee implements five rules. Without them the queue is at-least-once:
 the client still sends the key, and a server that ignores it runs a repeated attempt again.
+`@flamme/local/server` implements all five over your database, and `@flamme/local/envelop` installs
+them in a GraphQL Yoga or envelop server; [Implementing the server](#implementing-the-server) shows
+both.
 
 | Rule | What the server does |
 | --- | --- |
@@ -118,6 +121,7 @@ the client still sends the key, and a server that ignores it runs a repeated att
 | Repeat | When the key already has a receipt, answer the stored result with HTTP 200 and do not run the resolvers. Refuse (HTTP 422) a key that arrives with a different operation or different variables. |
 | Replay only | When `extensions.replayOnly` is `true`, never run the mutation: answer the receipt, or HTTP 404 when there is none. |
 | Lock | Serialize the attempts that share `(scope, key)` across every process that serves the endpoint (a row lock, or an advisory lock on the pair), and read the receipt while holding it. A unique index alone is not enough: two attempts that both find no receipt both run. |
+| User | When `extensions.queuedFor` names another user than the one the request is authenticated as, refuse it (HTTP 409, `extensions.code: 'QUEUED_FOR_ANOTHER_USER'`) without running it. The client parks the entry with `status.error.kind === 'user'`. |
 
 ### Receipt retention and scope
 
@@ -132,55 +136,146 @@ A replay-only 404 is read as "never committed", so a missing receipt must never 
   scope, the entry's receipt would be invisible to the replay, and a committed write would run again.
 
 **One user per queue.** The queue holds what one user did on this device, and it is delivered with
-whatever credentials the transport carries when it drains. The store cannot tell users apart, so the
-app keys the store per user: ``createLocalFirst({ key: `app.local.${userId}` })`` (or the same key in
-`createFlamme({ local })`), and opens the next user's store when another user signs in. Never let a
-second user's session drain the first user's queue: under the second user's scope there is no
-receipt, so the first user's writes would run again, as the wrong user. Switching stores at runtime
-without a reload is [issue #19](https://github.com/Hebilicious/flamme/issues/19); until it lands, a
-reload after the switch is the supported path.
+whatever credentials the transport carries when it drains. Under a second user's scope there is no
+receipt for the first user's writes, so draining them in the second user's session would run them
+again, as the wrong user. Two rules stop that, one on each side:
+
+- **The store keeps one queue per user.** Give it the signed-in user's stable id
+  (`createLocalFirst({ user })`, or `createFlamme({ local: { user } })`) and call
+  `local.setUser(id)` (`useSyncStatus().setUser(id)`) when it changes. Each user's snapshot and queue
+  live under `<key>:user:<id>`, so another user's records and pending writes are never loaded,
+  shown or sent, and the switch needs no reload; [Local-first](/local-first#users) has the details.
+- **The server checks the stamp.** Every entry carries the user it was queued for as
+  `extensions.queuedFor`, and the User rule above refuses it under anyone else. That holds even
+  when an app forgets to switch the store.
 
 The receipt covers only what the transaction covers. A side effect outside it
 (an email, a payment, a call to another service) needs its own idempotency, keyed by the same value:
 pass the key to the payment provider, or record the email in the transaction and send it from an
 outbox.
 
-### The reference implementation
+### Implementing the server
 
-The Pokedex fixture server applies the contract, and its tests are the executable form of it.
-`apps/pokedex/server/idempotency.ts` is the rule over a pluggable `ReceiptStore`:
+Both options run the same rule, `runIdempotent` from `@flamme/local/server`. What you provide is a
+`ReceiptStore`: a `transaction(context, scope, key, run)` that opens **one** database transaction,
+takes the per-key lock, and hands `run` a transaction-scoped context plus `read()` and `write()` for
+the receipt. The mutation's resolvers run with that context, so their writes and the receipt commit
+or roll back together.
 
-```ts:apps/pokedex/server/idempotency.ts
-export function runIdempotent(
-  store: ReceiptStore,
-  request: IdempotentRequest,
-  execute: () => Promise<ReceiptResult>,
-): Promise<IdempotentOutcome> {
-  return store.withLock(request.scope, request.key, async () => {
-    const receipt = store.read(request.scope, request.key)
-    if (receipt !== undefined) {
-      return receipt.fingerprint === request.fingerprint
-        ? { kind: 'result', result: receipt.result, replayed: true }
-        : { kind: 'conflict' }
+A store over PostgreSQL, with a receipts table and an advisory lock per `(scope, key)`:
+
+```sql
+create table mutation_receipts (
+  scope text not null,
+  key text not null,
+  fingerprint text not null,
+  result jsonb not null,
+  primary key (scope, key)
+);
+```
+
+```ts:server/receipts.ts
+import type { ReceiptStore } from '@flamme/local/server'
+import type { Pool, PoolClient } from 'pg'
+
+interface AppContext { readonly db: Pool; readonly userId: string }
+interface TransactionContext extends Omit<AppContext, 'db'> { readonly db: PoolClient }
+
+export const receipts: ReceiptStore<AppContext, TransactionContext> = {
+  async transaction(context, scope, key, run) {
+    const db = await context.db.connect()
+    try {
+      await db.query('begin')
+      await db.query('select pg_advisory_xact_lock(hashtext($1), hashtext($2))', [scope, key])
+      const result = await run({
+        context: { ...context, db },
+        read: async () => {
+          const { rows } = await db.query(
+            'select fingerprint, result from mutation_receipts where scope = $1 and key = $2',
+            [scope, key],
+          )
+          return rows[0]
+        },
+        write: async (receipt) => {
+          await db.query(
+            'insert into mutation_receipts (scope, key, fingerprint, result) values ($1, $2, $3, $4)',
+            [scope, key, receipt.fingerprint, receipt.result],
+          )
+        },
+      })
+      await db.query('commit')
+      return result
+    } catch (error) {
+      await db.query('rollback')
+      throw error
+    } finally {
+      db.release()
     }
-    if (request.replayOnly) return { kind: 'missing' }
-    const result = await execute()
-    if (result.data !== undefined && result.data !== null) {
-      store.write(request.scope, request.key, { fingerprint: request.fingerprint, result })
-    }
-    return { kind: 'result', result, replayed: false }
+  },
+}
+```
+
+The advisory lock is released when the transaction ends, and it is what serializes two attempts of
+one key across processes. Resolvers must write through `context.db`, the transaction's connection,
+never through the pool.
+
+**Any server, with `@flamme/local/server`.** Read the extensions, run the attempt, and answer the
+outcome:
+
+```ts:server/graphql.ts
+import { fingerprintOf, readIdempotency, refusalOf, runIdempotent } from '@flamme/local/server'
+
+export async function handleMutation(body: GraphQLBody, context: AppContext): Promise<Response> {
+  const request = readIdempotency(body.extensions)
+  if (request === null) return json(200, await execute(body, context))
+  const outcome = await runIdempotent({
+    store: receipts,
+    context,
+    scope: context.userId,
+    request,
+    fingerprint: fingerprintOf(body.query, body.operationName, body.variables),
+    execute: (transaction) => execute(body, transaction),
+  })
+  if (outcome.kind === 'executed' || outcome.kind === 'replayed') return json(200, outcome.result)
+  const refusal = refusalOf(outcome.kind)
+  return json(refusal.status, {
+    errors: [{ message: refusal.message, extensions: { code: refusal.code } }],
   })
 }
 ```
 
-`server/handler.ts` routes every keyed mutation through it and maps `missing` to 404 and `conflict`
-to 422. The fixture's store is a `Map` with a promise chain per key, because its state is in memory
-and one process serves it; a production `ReceiptStore` keeps the receipts in the database, opens the
-transaction in `withLock`, and runs the resolvers against that transaction.
-`apps/pokedex/test/durable-delivery.test.ts` drives the real queue against the real handler over
-HTTP: the server commits, the answer is dropped, the retry gets the receipt, and the server's write
-counter moves by exactly one; a second page load that finds the entry `sent` recovers it with
-`replayOnly` and the counter still reads one.
+Only mutations go through it: a query that carries a key is executed as usual. The outcomes are
+`executed`, `replayed`, and the three refusals `missing` (404), `conflict` (422) and `user` (409);
+`IDEMPOTENCY_REFUSALS` holds their statuses and codes. A persisted-query body has no `query` text,
+so fingerprint it with the document your manifest resolves the id to.
+
+**GraphQL Yoga or envelop, with `@flamme/local/envelop`.** The plugin does all of the above:
+
+```ts:server/yoga.ts
+import { useIdempotency } from '@flamme/local/envelop'
+import { createYoga } from 'graphql-yoga'
+
+export const yoga = createYoga<AppContext>({
+  schema,
+  context: ({ request }) => authenticate(request),
+  plugins: [useIdempotency({ store: receipts, scope: (context) => context.userId })],
+})
+```
+
+It wraps the execution of a keyed mutation in the store's transaction, with the transaction-scoped
+context as the resolvers' `contextValue`, and answers a refusal as a GraphQL error whose
+`extensions.http.status` Yoga sends as the response status. It reads the extensions from Yoga's
+`context.params.extensions`; another envelop server passes `extensions: (context) => …`.
+`@envelop/core` and `graphql` are optional peers of `@flamme/local`: an app that never imports this
+entry installs neither. `packages/local/test/envelop.test.ts` runs it in a real Yoga server against
+the real queue.
+
+**The worked example.** The Pokedex fixture server (`apps/pokedex/server/handler.ts`) is the first
+option over `createMemoryReceiptStore()`, the in-memory store for tests and single-process servers.
+`apps/pokedex/test/durable-delivery.test.ts` drives the real queue against it over HTTP: the server
+commits, the answer is dropped, the retry gets the receipt, and the server's write counter moves by
+exactly one; a second page load that finds the entry `sent` recovers it with `replayOnly` and the
+counter still reads one; and an entry queued for another user is refused without running.
 
 ### Tabs
 
