@@ -2752,7 +2752,10 @@ user's cache. Pagination pages, refetches, route loaders and the Effect client a
 same pipeline and are covered by the same check. As a courtesy the client also aborts every request
 in its in-flight table (§5.6) on `clearData()`, so the server stops working for the previous user, and
 an open subscription **restarts**: its stream is closed and reopened, so the transport sends it again
-with the credentials it carries now, and whatever the old stream still delivers is dropped.
+with the credentials it carries now, and whatever the old stream still delivers is dropped. What is
+on screen reloads: the client re-sends every query store that has a subscriber (a store whose first
+load the abort cut short included), a route loader re-runs the read of the page it attached to, and
+a `useSubscription` that had already ended forgets its last payload.
 
 Data lives in `Record<recordId, Record<field, value>>` plus a link table for references: a field whose
 value is a composite **with a key** is stored as a link to the target record id, and a field whose value is

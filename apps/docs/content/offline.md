@@ -117,7 +117,7 @@ both.
 
 | Rule | What the server does |
 | --- | --- |
-| Receipt | For a mutation whose `extensions.idempotencyKey` is a non-empty string, record a receipt `(scope, key) → result` **in the same transaction as the mutation's writes**. The scope is the stable id of the user the request is authenticated as, never a session id; a key never crosses scopes. Record only a committed result: an execution error that rolls the transaction back leaves no receipt, so the next attempt runs again. |
+| Receipt | For a mutation whose `extensions.idempotencyKey` is a non-empty string, record a receipt `(scope, key) → result` **in the same transaction as the mutation's writes**. The scope is the stable id of the user the request is authenticated as, never a session id; a key never crosses scopes. A result with no `data` commits **nothing**: roll the transaction back, the writes a resolver made before it failed included, and write no receipt, so the next attempt runs from a clean state. A receipt must survive JSON: it is what a database stores, and a replay must answer from it exactly what the first attempt answered. |
 | Repeat | When the key already has a receipt, answer the stored result with HTTP 200 and do not run the resolvers. Refuse (HTTP 422) a key that arrives with a different operation or different variables. |
 | Replay only | When `extensions.replayOnly` is `true`, never run the mutation: answer the receipt, or HTTP 404 when there is none. |
 | Lock | Serialize the attempts that share `(scope, key)` across every process that serves the endpoint (a row lock, or an advisory lock on the pair), and read the receipt while holding it. A unique index alone is not enough: two attempts that both find no receipt both run. |
@@ -247,7 +247,23 @@ export async function handleMutation(body: GraphQLBody, context: AppContext): Pr
 Only mutations go through it: a query that carries a key is executed as usual. The outcomes are
 `executed`, `replayed`, and the three refusals `missing` (404), `conflict` (422) and `user` (409);
 `IDEMPOTENCY_REFUSALS` holds their statuses and codes. A persisted-query body has no `query` text,
-so fingerprint it with the document your manifest resolves the id to.
+so fingerprint it with the document your manifest resolves the id to. `runIdempotent` rolls a result
+without `data` back by throwing inside your `transaction` and answering the result itself, so a
+store only has to commit when `run` resolves and roll back when it throws.
+
+Three request shapes defeat the statuses the queue relies on, so a server that serves the queue
+avoids them:
+
+- **Batched requests.** A refusal inside a batch comes back as one entry of a `200` array, so the
+  client cannot read a 404, 409 or 422 from it. Do not batch the queue's requests.
+- **Persisted queries the server does not know.** With `persistedQueries` on, a queued mutation is
+  sent without its text first. A server that does not implement persisted queries answers `400`
+  (for example "Must provide a query string"), which is not a persisted-query miss, so the entry
+  parks. Implement the persisted-query protocol, or leave the mode off for this client.
+- **`@defer` in a keyed mutation.** The compiler accepts `@defer` in a mutation, and an incremental
+  answer cannot be a receipt. Apply the receipt rule before any incremental path (the fixture
+  server answers a keyed mutation in one part, through the rule), or refuse the combination; the
+  envelop plugin refuses a streamed result with an error.
 
 **GraphQL Yoga or envelop, with `@flamme/local/envelop`.** The plugin does all of the above:
 
@@ -264,7 +280,13 @@ export const yoga = createYoga<AppContext>({
 
 It wraps the execution of a keyed mutation in the store's transaction, with the transaction-scoped
 context as the resolvers' `contextValue`, and answers a refusal as a GraphQL error whose
-`extensions.http.status` Yoga sends as the response status. It reads the extensions from Yoga's
+`extensions.http.status` Yoga sends as the response status. The status and the code are also on the
+result's own `extensions`, which Yoga reads without checking the error's class: a server that ends
+up with two copies of `graphql` (a dev server resolving this package's `module` entry and Yoga's
+CommonJS one) masks every error message as "Unexpected error.", but the refusal's status still
+reaches the client, which parks or holds instead of retrying. A replayed receipt's errors are
+rebuilt as `GraphQLError`s, with their path, extensions and locations, because a receipt read back
+from a database holds plain objects that Yoga would otherwise mask. It reads the extensions from Yoga's
 `context.params.extensions`; another envelop server passes `extensions: (context) => …`.
 `@envelop/core` and `graphql` are optional peers of `@flamme/local`: an app that never imports this
 entry installs neither. `packages/local/test/envelop.test.ts` runs it in a real Yoga server against
