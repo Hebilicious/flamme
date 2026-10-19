@@ -118,6 +118,8 @@ export interface HarnessOptions {
   readonly locks?: LocalLockManager | null;
   /** The cross-tab channel factory; default `null`. */
   readonly channel?: LocalChannelFactory | null;
+  /** The signed-in user; absent, the store has no notion of a user. */
+  readonly user?: string | null;
 }
 
 /** Builds the harness. Nothing is hydrated: a test calls `local.restore()` when it means to. */
@@ -150,6 +152,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     events: null,
     locks: options.locks ?? null,
     channel: options.channel ?? null,
+    ...(options.user === undefined ? {} : { user: options.user }),
   });
   const client = createClient({
     fetch: transport.fetch,

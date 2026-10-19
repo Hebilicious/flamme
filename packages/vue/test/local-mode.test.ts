@@ -227,6 +227,34 @@ describe('createFlamme({ local })', () => {
     mounted.dispose();
   });
 
+  it('switches users through the sync status, keeping each user’s queue to that user', async () => {
+    const network = createNetwork();
+    network.online = false;
+    const mounted = mountContainer(
+      createFlamme({ fetch: network.transport, local: { ...localOptions(network), user: 'ash' } }),
+    );
+    await mounted.app.ready;
+    expect(mounted.probe.status?.user.value).toBe('ash');
+    await mounted.probe.handle?.mutate({
+      variables: { id: 1 },
+      optimistic: { toggleFavorite: { id: 1, favorite: true } },
+    });
+    await flushPromises();
+    expect(mounted.probe.status?.pending.value).toBe(1);
+
+    await mounted.probe.status?.setUser('misty');
+    await flushPromises();
+    expect(mounted.probe.status?.user.value).toBe('misty');
+    expect(mounted.probe.status?.pending.value).toBe(0);
+    expect(mounted.probe.status?.awaitingCredentials.value).toBe(false);
+
+    await mounted.probe.status?.setUser('ash');
+    await flushPromises();
+    expect(mounted.probe.status?.pending.value).toBe(1);
+    await mounted.probe.status?.resume();
+    mounted.dispose();
+  });
+
   it('says so loudly when the status is asked for without a store', () => {
     const network = createNetwork();
     const app = createFlamme({ fetch: network.transport });

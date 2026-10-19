@@ -31,6 +31,8 @@ export interface SyncStatusHandle {
   readonly error: ComputedRef<LocalError | null>;
   /** A 401 or 403 holds the queue until {@link SyncStatusHandle.resume}. */
   readonly awaitingCredentials: ComputedRef<boolean>;
+  /** The signed-in user, `null` when signed out, `undefined` when the store has no user. */
+  readonly user: ComputedRef<string | null | undefined>;
   /** The pending queue, oldest first. */
   readonly queue: ShallowRef<readonly StoredMutation[]>;
   /** Sends the queue now. */
@@ -39,6 +41,8 @@ export interface SyncStatusHandle {
   retry(): Promise<void>;
   /** Lifts a credentials hold once the user has signed back in, and flushes. */
   resume(): Promise<void>;
+  /** Switches to another user, or to nobody, without a reload; see `LocalFirst.setUser`. */
+  setUser(user: string | null): Promise<void>;
   /** Drops a queued entry and undoes its local write. */
   discard(id: string): Promise<void>;
 }
@@ -64,9 +68,11 @@ export function useSyncStatus(): SyncStatusHandle {
     lastSyncedAt: local.lastSyncedAt,
     error: local.error,
     awaitingCredentials: local.awaitingCredentials,
+    user: local.user,
     flush: () => local.flush(),
     retry: () => local.retry(),
     resume: () => local.resume(),
+    setUser: (user) => local.setUser(user),
     discard: (id) => local.discard(id),
   };
 }

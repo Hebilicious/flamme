@@ -95,6 +95,11 @@ export interface FlammeLocalOptions {
   readonly locks?: LocalLockManager | null;
   /** Opens the channel the tabs keep each other in step on. Default `BroadcastChannel`. */
   readonly channel?: LocalChannelFactory | null;
+  /**
+   * The signed-in user's stable id, `null` when signed out. Each user's snapshot and queue live
+   * under their own key, and `setUser()` switches without a reload.
+   */
+  readonly user?: string | null;
 }
 
 /** Everything one client of a multi-client app needs (`spec/spec.md` §4.10). */
@@ -278,6 +283,7 @@ function localStoreOf(local: FlammeOptions['local'], name?: string): LocalFirst 
     ...(configured.events === undefined ? {} : { events: configured.events }),
     ...(configured.locks === undefined ? {} : { locks: configured.locks }),
     ...(configured.channel === undefined ? {} : { channel: configured.channel }),
+    ...(configured.user === undefined ? {} : { user: configured.user }),
   });
 }
 

@@ -48,6 +48,11 @@ export interface DemoTransport {
   executions: number;
   /** Makes the next mutation commit and then lose its answer, the way a dropped connection does. */
   dropNextResponse: boolean;
+  /**
+   * The user the requests are authenticated as, the receipts' scope. An entry queued for another
+   * user is refused with 409 `QUEUED_FOR_ANOTHER_USER`, as `@flamme/local/server` refuses it.
+   */
+  authenticatedAs: string;
   /** Makes the next `ToggleFavorite` answer with a payload *and* errors (a partial success). */
   partialNext: boolean;
   /**
@@ -75,6 +80,7 @@ export function createDemoTransport(
     receipts: new Map(),
     executions: 0,
     dropNextResponse: false,
+    authenticatedAs: 'anonymous',
     fetch: async (request: TransportRequest): Promise<TransportResponse> => {
       calls.push({
         operationName: request.operationName,
@@ -116,7 +122,20 @@ export function createDemoTransport(
     request: TransportRequest,
     key: string | null,
   ): Promise<TransportResponse> {
-    const receipt = key === null ? undefined : transport.receipts.get(key);
+    const queuedFor = request.extensions?.['queuedFor'];
+    if (typeof queuedFor === 'string' && queuedFor !== transport.authenticatedAs) {
+      throw new HttpError(
+        'the mutation was queued for another user',
+        409,
+        JSON.stringify({
+          errors: [
+            { message: 'queued for another user', extensions: { code: 'QUEUED_FOR_ANOTHER_USER' } },
+          ],
+        }),
+      );
+    }
+    const receipt =
+      key === null ? undefined : transport.receipts.get(`${transport.authenticatedAs}/${key}`);
     if (receipt !== undefined) {
       return receipt;
     }
@@ -126,7 +145,7 @@ export function createDemoTransport(
     const response = await answer(request);
     transport.executions += 1;
     if (key !== null && response.data !== undefined && response.data !== null) {
-      transport.receipts.set(key, response);
+      transport.receipts.set(`${transport.authenticatedAs}/${key}`, response);
     }
     if (transport.dropNextResponse) {
       transport.dropNextResponse = false;
