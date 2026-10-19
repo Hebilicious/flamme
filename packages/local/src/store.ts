@@ -211,6 +211,48 @@ function mergeConfirmed(
   return [...byId.values()].toSorted((a, b) => a.at - b.at).slice(-CONFIRMED_LOG_SIZE);
 }
 
+/**
+ * Another writer's stored queue merged with this store's, in the stored order first (the rule
+ * {@link LocalFirstStore} documents on its own merge): settled ids are never re-adopted, an entry
+ * both hold is merged, and an entry only this store holds is kept unless it was already stored once.
+ */
+function mergeQueues(
+  stored: readonly StoredMutation[],
+  pending: readonly StoredMutation[],
+  knownStored: ReadonlySet<string>,
+  settled: ReadonlySet<string>,
+): StoredMutation[] {
+  const storedIds = new Set(stored.map((entry) => entry.id));
+  const own = new Map(pending.map((entry) => [entry.id, entry]));
+  const next: StoredMutation[] = [];
+  for (const entry of stored) {
+    if (settled.has(entry.id)) {
+      continue;
+    }
+    const mine = own.get(entry.id);
+    next.push(mine === undefined ? entry : mergeEntry(mine, entry));
+  }
+  for (const entry of pending) {
+    if (!storedIds.has(entry.id) && !knownStored.has(entry.id)) {
+      next.push(entry);
+    }
+  }
+  return next;
+}
+
+/** What a user switch writes for the session it leaves, captured before anything is reset. */
+interface OutgoingSnapshot {
+  readonly key: string;
+  readonly encoder: SnapshotEncoder;
+  readonly encoded: string;
+  readonly written: string | null;
+  readonly pending: readonly StoredMutation[];
+  readonly lastSyncedAt: number | null;
+  readonly confirmations: readonly ConfirmedMutation[];
+  readonly stored: ReadonlySet<string>;
+  readonly settled: ReadonlySet<string>;
+}
+
 /** One entry known to two writers: the larger attempt count and either `sent` mark win. */
 function mergeEntry(own: StoredMutation, stored: StoredMutation): StoredMutation {
   const attempts = Math.max(own.attempts, stored.attempts);
@@ -313,6 +355,15 @@ class LocalFirstStore implements LocalFirst {
   #generation = 0;
   /** A user switch is in progress: nothing is persisted until the next user's snapshot is read. */
   #switching = false;
+  /**
+   * The current namespace's snapshot has been read (or there was none to read), so a write cannot
+   * overwrite stored data this store never saw. `false` while a restore or a switch is reading.
+   */
+  #loaded = true;
+  /** The restores and switches, one after the other: each reads only once the previous is done. */
+  #tasks: Promise<unknown> = Promise.resolve();
+  /** How many restores and switches are queued or running. */
+  #taskCount = 0;
   /** Entry id → its optimistic layer; every entry with an optimistic payload has exactly one. */
   readonly #layers = new Map<string, CacheLayer>();
   /** Entries the server rejected, which no pass may re-send until `retry()` clears them. */
@@ -434,9 +485,27 @@ class LocalFirstStore implements LocalFirst {
   }
 
   async restore(): Promise<void> {
-    if ((await this.#load()) && this.#isOnline()) {
+    const generation = this.#generation;
+    this.#loaded = false;
+    const loaded = await this.#task(async () =>
+      generation === this.#generation ? this.#load() : false,
+    );
+    if (loaded && generation === this.#generation && this.#isOnline()) {
       await this.flush();
     }
+  }
+
+  /** Runs `run` after every restore and switch queued before it. */
+  #task<T>(run: () => Promise<T>): Promise<T> {
+    this.#taskCount += 1;
+    const result = this.#tasks.then(run);
+    this.#tasks = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result.finally(() => {
+      this.#taskCount -= 1;
+    });
   }
 
   /**
@@ -445,10 +514,17 @@ class LocalFirstStore implements LocalFirst {
    */
   async #load(): Promise<boolean> {
     const client = this.#requireClient();
+    const generation = this.#generation;
+    const key = this.#storageKey;
+    this.#loaded = false;
     let raw: string | null;
     try {
-      raw = await this.#adapter.get(this.#storageKey);
+      raw = await this.#adapter.get(key);
     } catch (error) {
+      if (generation !== this.#generation || key !== this.#storageKey) {
+        return false;
+      }
+      this.#loaded = true;
       this.#fail(
         'storage',
         null,
@@ -459,6 +535,10 @@ class LocalFirstStore implements LocalFirst {
       );
       return false;
     }
+    if (generation !== this.#generation || key !== this.#storageKey) {
+      return false;
+    }
+    this.#loaded = true;
     if (raw === null || raw === '') {
       this.#emitChange();
       return false;
@@ -535,7 +615,13 @@ class LocalFirstStore implements LocalFirst {
    * cannot defer durability forever.
    */
   schedulePersist(): void {
-    if (this.#disposed || this.#switching || this.#client === undefined || !this.#needsPersist()) {
+    if (
+      this.#disposed ||
+      this.#switching ||
+      !this.#loaded ||
+      this.#client === undefined ||
+      !this.#needsPersist()
+    ) {
       return;
     }
     const now = this.#now();
@@ -562,10 +648,11 @@ class LocalFirstStore implements LocalFirst {
    */
   persist(): Promise<void> {
     this.#cancelPersistWindow();
-    if (this.#switching) {
+    if (this.#switching || !this.#loaded) {
       return Promise.resolve();
     }
     const generation = this.#generation;
+    const key = this.#storageKey;
     const changes = this.#requireClient().serializeChanges();
     const encoder = (this.#encoder ??= new SnapshotEncoder());
     if (changes.full) {
@@ -584,8 +671,8 @@ class LocalFirstStore implements LocalFirst {
         return undefined;
       }
       return this.#locks === null
-        ? this.#writeSnapshot(encoded)
-        : this.#withLock('storage', () => this.#writeMerged(encoder));
+        ? this.#writeSnapshot(key, generation, encoded)
+        : this.#withLock('storage', () => this.#writeMerged(encoder, key, generation), key);
     });
     this.#writeChain = write;
     return write;
@@ -599,12 +686,16 @@ class LocalFirstStore implements LocalFirst {
    * `persist()` was called would be stale by the time a queued write runs: it would erase an entry
    * another tab queued meanwhile, or bring back one it confirmed.
    */
-  async #writeMerged(encoder: SnapshotEncoder): Promise<void> {
+  async #writeMerged(encoder: SnapshotEncoder, key: string, generation: number): Promise<void> {
     let raw: string | null;
     try {
-      raw = await this.#adapter.get(this.#storageKey);
+      raw = await this.#adapter.get(key);
     } catch {
       raw = null;
+    }
+    if (generation !== this.#generation) {
+      this.#writing -= 1;
+      return;
     }
     if (raw !== null && raw !== this.#written) {
       this.#adoptSnapshot(raw);
@@ -612,7 +703,7 @@ class LocalFirstStore implements LocalFirst {
     encoder.replaceQueue(this.#pending, this.#lastSyncedAt, this.#confirmations);
     const payload = encoder.encode();
     const queue = this.#pending.map((entry) => entry.id);
-    await this.#writeSnapshot(payload);
+    await this.#writeSnapshot(key, generation, payload);
     if (this.#written === payload) {
       this.#stored = new Set(queue);
     }
@@ -620,6 +711,9 @@ class LocalFirstStore implements LocalFirst {
 
   /** Persists, and reports whether the adapter accepted the write. */
   async #persistDurably(): Promise<boolean> {
+    if (this.#switching || !this.#loaded) {
+      return false;
+    }
     await this.persist();
     return this.#durable;
   }
@@ -636,12 +730,16 @@ class LocalFirstStore implements LocalFirst {
   }
 
   /** Runs `body` holding the named lock of this adapter key; without Web Locks it just runs it. */
-  #withLock(kind: 'delivery' | 'storage', body: () => Promise<void>): Promise<void> {
+  #withLock(
+    kind: 'delivery' | 'storage',
+    body: () => Promise<void>,
+    key: string = this.#storageKey,
+  ): Promise<void> {
     const locks = this.#locks;
     if (locks === null) {
       return body();
     }
-    return locks.request(`${this.#storageKey}:${kind}`, body);
+    return locks.request(`${key}:${kind}`, body);
   }
 
   /** Merges the queue of a stored snapshot into this one; `true` when this queue changed. */
@@ -680,22 +778,8 @@ class LocalFirstStore implements LocalFirst {
     stored: readonly StoredMutation[],
     confirmed: ReadonlyMap<string, unknown> = new Map(),
   ): boolean {
-    const storedIds = new Set(stored.map((entry) => entry.id));
-    const own = new Map(this.#pending.map((entry) => [entry.id, entry]));
-    const next: StoredMutation[] = [];
-    for (const entry of stored) {
-      if (this.#settledIds.has(entry.id)) {
-        continue;
-      }
-      const mine = own.get(entry.id);
-      next.push(mine === undefined ? entry : mergeEntry(mine, entry));
-    }
-    for (const entry of this.#pending) {
-      if (!storedIds.has(entry.id) && !this.#stored.has(entry.id)) {
-        next.push(entry);
-      }
-    }
-    this.#stored = storedIds;
+    const next = mergeQueues(stored, this.#pending, this.#stored, this.#settledIds);
+    this.#stored = new Set(stored.map((entry) => entry.id));
     const nextIds = new Set(next.map((entry) => entry.id));
     const removed = this.#pending.filter((entry) => !nextIds.has(entry.id));
     const reordered =
@@ -775,9 +859,12 @@ class LocalFirstStore implements LocalFirst {
   }
 
   /** One adapter write, with the failure turned into a reported storage error. */
-  async #writeSnapshot(encoded: string): Promise<void> {
+  async #writeSnapshot(key: string, generation: number, encoded: string): Promise<void> {
     try {
-      await this.#adapter.set(this.#storageKey, encoded);
+      await this.#adapter.set(key, encoded);
+      if (generation !== this.#generation) {
+        return;
+      }
       this.#written = encoded;
       this.#durable = true;
       this.#storageRetries = 0;
@@ -790,6 +877,9 @@ class LocalFirstStore implements LocalFirst {
       }
       this.#announce();
     } catch (error) {
+      if (generation !== this.#generation) {
+        return;
+      }
       this.#durable = false;
       this.#fail(
         'storage',
@@ -1028,15 +1118,15 @@ class LocalFirstStore implements LocalFirst {
    * paint for the next user; and the next user's snapshot is restored, which replays their pending
    * writes. The locks and the channel follow the new namespace.
    */
-  async setUser(user: string | null): Promise<void> {
+  setUser(user: string | null): Promise<void> {
     const client = this.#requireClient();
     if (this.#disposed || user === this.#user) {
-      return;
+      return this.#task(async () => undefined);
     }
-    await this.persist();
-    await this.#writeChain;
+    const outgoing = this.#loaded && !this.#switching ? this.#captureOutgoing() : null;
     this.#switching = true;
     this.#generation += 1;
+    const generation = this.#generation;
     this.#cancelRetry?.();
     this.#cancelRetry = null;
     this.#cancelPersistWindow();
@@ -1049,18 +1139,107 @@ class LocalFirstStore implements LocalFirst {
     this.#channel?.close();
     this.#user = user;
     this.#storageKey = namespaceOf(this.#key, user);
+    this.#loaded = false;
     this.#channel = this.#connectChannel();
+    if (outgoing !== null) {
+      this.#writeChain = this.#writeChain.then(() => this.#writeOutgoing(outgoing));
+    }
     client.cache.clearData();
     this.#emitChange();
-    let loaded: boolean;
-    try {
-      loaded = await this.#load();
-    } finally {
-      this.#switching = false;
-    }
-    if (loaded && this.#isOnline()) {
+    return this.#loadNext(generation);
+  }
+
+  /** The switch's second half: the next user's snapshot once the outgoing write is done, then a flush. */
+  async #loadNext(generation: number): Promise<void> {
+    const loaded = await this.#task(async () => {
+      await this.#writeChain;
+      if (generation !== this.#generation) {
+        return false;
+      }
+      try {
+        return await this.#load();
+      } finally {
+        if (generation === this.#generation) {
+          this.#switching = false;
+        }
+      }
+    });
+    if (loaded && generation === this.#generation && this.#isOnline()) {
       await this.flush();
     }
+  }
+
+  /**
+   * The outgoing session's final snapshot, encoded now from the state the switch is about to reset:
+   * the cache changes not yet written, the queue (including a write `mutate()` has just queued), the
+   * drain time and the confirmations, with the bookkeeping the merge needs.
+   */
+  #captureOutgoing(): OutgoingSnapshot | null {
+    const client = this.#client;
+    if (client === undefined) {
+      return null;
+    }
+    const changes = client.serializeChanges();
+    const encoder = this.#encoder ?? new SnapshotEncoder();
+    if (changes.full) {
+      encoder.reset(changes.snapshot, this.#pending, this.#lastSyncedAt, this.#confirmations);
+    } else {
+      encoder.apply(changes, this.#pending, this.#lastSyncedAt, this.#confirmations);
+    }
+    return {
+      key: this.#storageKey,
+      encoder,
+      encoded: encoder.encode(),
+      written: this.#written,
+      pending: [...this.#pending],
+      lastSyncedAt: this.#lastSyncedAt,
+      confirmations: [...this.#confirmations],
+      stored: new Set(this.#stored),
+      settled: new Set(this.#settledIds),
+    };
+  }
+
+  /**
+   * Writes the outgoing session's final snapshot to its own key. With Web Locks it merges what the
+   * other tabs stored there first, exactly as a coordinated write of that session would have.
+   */
+  async #writeOutgoing(outgoing: OutgoingSnapshot): Promise<void> {
+    const write = async (): Promise<void> => {
+      let payload = outgoing.encoded;
+      if (this.#locks !== null) {
+        let raw: string | null = null;
+        try {
+          raw = await this.#adapter.get(outgoing.key);
+        } catch {
+          raw = null;
+        }
+        const decoded = raw === null || raw === outgoing.written ? null : decodeSnapshot(raw);
+        if (decoded !== null && decoded.ok) {
+          outgoing.encoder.replaceQueue(
+            mergeQueues(decoded.snapshot.queue, outgoing.pending, outgoing.stored, outgoing.settled),
+            outgoing.lastSyncedAt,
+            mergeConfirmed(decoded.snapshot.confirmed ?? [], outgoing.confirmations),
+          );
+          payload = outgoing.encoder.encode();
+        }
+      }
+      if (payload === outgoing.written) {
+        return;
+      }
+      try {
+        await this.#adapter.set(outgoing.key, payload);
+      } catch (error) {
+        this.#fail(
+          'storage',
+          null,
+          `could not write the previous user's snapshot: ${describeError(error)}`,
+          null,
+          null,
+          false,
+        );
+      }
+    };
+    await this.#withLock('storage', write, outgoing.key);
   }
 
   /** `false` for an entry stamped for another user than the current one, which is never adopted. */
@@ -1139,6 +1318,18 @@ class LocalFirstStore implements LocalFirst {
       throw new Error('LocalFirst.mutate() was called on a disposed store.');
     }
     const user = this.#user;
+    while (this.#taskCount > 0) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- a restore or a switch queued meanwhile is waited for too
+      await this.#tasks;
+    }
+    if (this.#user !== user) {
+      throw new Error(
+        `LocalFirst.mutate() was called for ${user ?? 'nobody'}, and the user changed to ${this.#user ?? 'nobody'} before the write could be queued; it was not queued.`,
+      );
+    }
+    if (this.#disposed) {
+      throw new Error('LocalFirst.mutate() was called on a disposed store.');
+    }
     if (user === null) {
       throw new Error(
         'LocalFirst.mutate() was called while no user is signed in: a write queued now could only ever be delivered under the next user. Call setUser(id) first.',

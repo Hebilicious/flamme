@@ -184,6 +184,164 @@ describe('a query in flight across a user switch', () => {
   });
 });
 
+/** The adapter key of one user's snapshot. */
+function userKey(user: string): string {
+  return `${DEFAULT_KEY}:user:${user}`;
+}
+
+/** Stores a snapshot for `user` whose species is named `name`, and returns the shared seams. */
+async function seedUser(
+  user: string,
+  name: string,
+): Promise<{ adapter: ReturnType<typeof recordingAdapter>; transport: DemoTransport }> {
+  const adapter = recordingAdapter();
+  const transport = createDemoTransport();
+  const owner = createHarness({ adapter, transport, user });
+  transport.server.name = name;
+  await owner.client.query(infoArtifact(), { variables: { id: 1 } });
+  await owner.local.persist();
+  owner.dispose();
+  transport.server.name = 'public';
+  return { adapter, transport };
+}
+
+describe('switches that overlap a restore or each other', () => {
+  it('a restore of A that lands after setUser(B) hydrates nothing into B’s session or snapshot', async () => {
+    const { adapter, transport } = await seedUser('a', 'A-private-name');
+    const held = gate();
+    const read = adapter.get.bind(adapter);
+    let first = true;
+    adapter.get = async (key: string): Promise<string | null> => {
+      const value = await read(key);
+      if (first && key === userKey('a')) {
+        first = false;
+        await held.opened;
+      }
+      return value;
+    };
+    const tab = createHarness({ adapter, transport, user: 'a', locks: fakeLocks() });
+    const restoring = tab.local.restore();
+    const switching = tab.local.setUser('b');
+    held.open();
+    await Promise.all([restoring, switching]);
+    await flushQueue();
+    await tab.local.persist();
+
+    expect(tab.local.user).toBe('b');
+    expect(tab.readSpecies()?.name ?? null).not.toBe('A-private-name');
+    expect(adapter.read(userKey('b'))?.includes('A-private-name') ?? false).toBe(false);
+    expect(adapter.read(userKey('a'))?.includes('A-private-name')).toBe(true);
+    tab.dispose();
+  });
+
+  it('A → B → C without awaiting shows C none of B’s data, and C’s snapshot holds none of it', async () => {
+    const { adapter, transport } = await seedUser('b', 'B-private-name');
+    const tab = createHarness({ adapter, transport, user: 'a' });
+    await tab.local.restore();
+
+    await Promise.all([tab.local.setUser('b'), tab.local.setUser('c')]);
+    await flushQueue();
+    await tab.local.persist();
+
+    expect(tab.local.user).toBe('c');
+    expect(tab.readSpecies()?.name ?? null).not.toBe('B-private-name');
+    expect(adapter.read(userKey('c'))?.includes('B-private-name') ?? false).toBe(false);
+    expect(adapter.read(userKey('b'))?.includes('B-private-name')).toBe(true);
+    tab.dispose();
+  });
+
+  for (const coordinated of [false, true]) {
+    it(`a switch during A’s restore leaves A’s snapshot and queue on disk (locks: ${String(coordinated)})`, async () => {
+      const { adapter, transport } = await seedUser('a', 'A-private-name');
+      const locks = coordinated ? fakeLocks() : null;
+      const before = createHarness({ adapter, transport, user: 'a', locks });
+      await before.local.restore();
+      transport.online = false;
+      const queued = await before.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
+      await flushQueue();
+      before.dispose();
+
+      const reload = createHarness({ adapter, transport, user: 'a', locks });
+      const restoring = reload.local.restore();
+      await reload.local.setUser('b');
+      await restoring;
+      await flushQueue();
+
+      const stored = decodedSnapshot(adapter.read(userKey('a')) ?? '');
+      expect(stored.queue.map((entry) => entry.id)).toEqual([queued.id]);
+      expect(adapter.read(userKey('a'))?.includes('A-private-name')).toBe(true);
+      expect(reload.local.status.pending).toBe(0);
+      reload.dispose();
+    });
+  }
+
+  it('never loses a write mutate() reported as queued while a switch was in progress', async () => {
+    const lost: string[] = [];
+    for (let turns = 0; turns < 12; turns += 1) {
+      for (const locks of [null, fakeLocks()]) {
+        const adapter = recordingAdapter();
+        const transport = createDemoTransport();
+        transport.online = false;
+        const tab = createHarness({ adapter, transport, user: 'a', locks });
+        // eslint-disable-next-line no-await-in-loop -- each round is one scenario
+        await tab.local.restore();
+        const switching = tab.local.setUser('b');
+        for (let index = 0; index < turns; index += 1) {
+          // eslint-disable-next-line no-await-in-loop -- the write lands at a different point of the switch each round
+          await Promise.resolve();
+        }
+        // eslint-disable-next-line no-await-in-loop -- each round is one scenario
+        const outcome = await tab.local
+          .mutate(toggleFavoriteArtifact(), { variables: { id: 1 } })
+          .catch(() => null);
+        // eslint-disable-next-line no-await-in-loop -- each round is one scenario
+        await switching;
+        // eslint-disable-next-line no-await-in-loop -- each round is one scenario
+        await flushQueue();
+        if (outcome?.status === 'queued') {
+          const stored = [userKey('a'), userKey('b')].flatMap((key) => {
+            const raw = adapter.read(key);
+            return raw === null ? [] : decodedSnapshot(raw).queue.map((entry) => entry.id);
+          });
+          if (!stored.includes(outcome.id)) {
+            lost.push(`${turns}/${locks === null ? 'single' : 'coordinated'}`);
+          }
+        }
+        tab.dispose();
+      }
+    }
+    expect(lost).toEqual([]);
+  });
+
+  it('queues a write made during the switch for the user switched to', async () => {
+    const harness = createHarness({ user: 'a' });
+    harness.transport.online = false;
+    await harness.local.restore();
+    const switching = harness.local.setUser('b');
+    const outcome = await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
+    await switching;
+    await flushQueue();
+
+    expect(outcome.status).toBe('queued');
+    expect(decodedSnapshot(harness.adapter.read(userKey('b')) ?? '').queue).toMatchObject([
+      { id: outcome.id, user: 'b' },
+    ]);
+    harness.dispose();
+  });
+
+  it('refuses a write whose user changed again before it could be queued', async () => {
+    const harness = createHarness({ user: 'a' });
+    harness.transport.online = false;
+    await harness.local.restore();
+    const toB = harness.local.setUser('b');
+    const write = harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
+    const toC = harness.local.setUser('c');
+    await expect(write).rejects.toThrow(/user changed to c/);
+    await Promise.all([toB, toC]);
+    harness.dispose();
+  });
+});
+
 describe('two tabs on two users', () => {
   it('never share a queue, a lock or a message', async () => {
     const adapter = recordingAdapter();
