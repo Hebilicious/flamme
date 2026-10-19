@@ -83,6 +83,7 @@ describe('the store surface', () => {
       error: null,
       awaitingCredentials: false,
       coordinated: false,
+      unscopedPending: 0,
     });
     store.dispose();
     store.dispose();

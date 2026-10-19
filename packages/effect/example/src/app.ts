@@ -146,6 +146,7 @@ export function createApp(options: AppOptions): App {
     awaitingCredentials: false,
     coordinated: false,
     user: undefined,
+    unscopedPending: 0,
   });
   let stopQueue: (() => void) | null = null;
 
