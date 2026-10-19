@@ -4,8 +4,17 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import { HttpError } from '@flamme/runtime';
+import type { TransportResponse } from '@flamme/runtime';
+
 import { infoArtifact, setNameArtifact, toggleFavoriteArtifact } from './fixture/documents.js';
-import { createHarness, flushQueue, namePayload, togglePayload } from './fixture/harness.js';
+import {
+  createHarness,
+  flushQueue,
+  namePayload,
+  toggleData,
+  togglePayload,
+} from './fixture/harness.js';
 
 describe('a refused credential', () => {
   it('leaves the entry pending, and a later resume() delivers it', async () => {
@@ -42,7 +51,7 @@ describe('a refused credential', () => {
 
   it('holds the entries queued behind it too, and keeps them in order', async () => {
     const harness = createHarness();
-    harness.transport.failNextWith = 'http403';
+    harness.transport.failNextWith = 'http401';
     await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
     await harness.local.mutate(setNameArtifact(), {
       variables: { id: 1, name: 'Ivysaur' },
@@ -50,7 +59,7 @@ describe('a refused credential', () => {
     });
 
     expect(harness.operations()).toEqual(['ToggleFavorite']);
-    expect(harness.local.status.error?.status).toBe(403);
+    expect(harness.local.status.error?.status).toBe(401);
     expect(harness.local.status.pending).toBe(2);
 
     await harness.local.retry();
@@ -72,6 +81,76 @@ describe('a refused credential', () => {
 
     expect(harness.operations()).toEqual(['ToggleFavorite']);
     expect(harness.local.status.error?.kind).toBe('graphql');
+    harness.dispose();
+  });
+
+  it('holds the queue for an UNAUTHENTICATED error answered with 200, and resume() delivers', async () => {
+    const harness = createHarness();
+    let refused = true;
+    harness.transport.script = (): TransportResponse => {
+      if (refused) {
+        refused = false;
+        return {
+          data: null,
+          errors: [{ message: 'sign in', extensions: { code: 'UNAUTHENTICATED' } }],
+        };
+      }
+      return { data: toggleData(true) };
+    };
+    const outcome = await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
+
+    expect(outcome.status).toBe('queued');
+    expect(harness.local.status).toMatchObject({ awaitingCredentials: true, pending: 1 });
+    expect(harness.local.status.error?.kind).toBe('auth');
+
+    await harness.local.resume();
+    await flushQueue();
+    expect(harness.local.status).toMatchObject({
+      awaitingCredentials: false,
+      pending: 0,
+      error: null,
+    });
+    harness.dispose();
+  });
+
+  it('holds the queue for an UNAUTHENTICATED error whatever the status', async () => {
+    const harness = createHarness();
+    harness.transport.script = (): TransportResponse => {
+      throw new HttpError(
+        'bad request',
+        400,
+        JSON.stringify({
+          errors: [{ message: 'sign in', extensions: { code: 'UNAUTHENTICATED' } }],
+        }),
+      );
+    };
+    await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
+    expect(harness.local.status).toMatchObject({ awaitingCredentials: true, pending: 1 });
+    harness.dispose();
+  });
+
+  it('parks a 403 as a rejection the app shows, without holding the queue', async () => {
+    const harness = createHarness();
+    harness.transport.failNextWith = 'http403';
+    const outcome = await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
+
+    expect(outcome.status).toBe('parked');
+    expect(harness.local.status.awaitingCredentials).toBe(false);
+    expect(harness.local.status.error).toMatchObject({ kind: 'forbidden', status: 403 });
+    harness.dispose();
+  });
+
+  it('parks a FORBIDDEN error the same way', async () => {
+    const harness = createHarness();
+    harness.transport.script = (): TransportResponse => ({
+      data: null,
+      errors: [{ message: 'not yours', extensions: { code: 'FORBIDDEN' } }],
+    });
+    const outcome = await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
+
+    expect(outcome.status).toBe('parked');
+    expect(harness.local.status.awaitingCredentials).toBe(false);
+    expect(harness.local.status.error?.kind).toBe('forbidden');
     harness.dispose();
   });
 });

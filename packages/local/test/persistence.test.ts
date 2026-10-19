@@ -126,7 +126,10 @@ describe('persist and restore', () => {
   it('writes the confirmed cache and the queue under one key', async () => {
     const harness = createHarness();
     harness.transport.online = false;
-    await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 }, optimistic: togglePayload(true) });
+    await harness.local.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+      optimistic: togglePayload(true),
+    });
     await flushQueue();
 
     const snapshot = decodedSnapshot(harness.adapter.read(DEFAULT_KEY) ?? '');
@@ -141,7 +144,10 @@ describe('persist and restore', () => {
     await first.local.restore();
     await first.client.query(infoArtifact(), { variables: { id: 1 } });
     first.transport.online = false;
-    await first.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 }, optimistic: togglePayload(true) });
+    await first.local.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+      optimistic: togglePayload(true),
+    });
     await flushQueue();
     expect(first.readSpecies()?.favorite).toBe(true);
     first.dispose();
@@ -202,20 +208,20 @@ describe('persist and restore', () => {
     await harness.local.restore();
     expect(errors[0]).toMatch(/the disk is gone/);
     harness.transport.online = false;
-    await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 }, optimistic: togglePayload(true) });
+    await harness.local.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+      optimistic: togglePayload(true),
+    });
     await flushQueue();
     expect(harness.local.status.pending).toBe(1);
     harness.dispose();
   });
 
-  it('reports a failed adapter write, keeps the queue, and sends nothing until a write succeeds', async () => {
+  it('delivers a write the adapter refused, once, and reports that it is not durable', async () => {
     const disk = refusingAdapter();
-    const harness = createHarness({ adapter: disk.adapter });
-    const errors: string[] = [];
-    harness.local.subscribe((event) => {
-      if (event.type === 'error') {
-        errors.push(event.payload.message);
-      }
+    const harness = createHarness({
+      adapter: disk.adapter,
+      retry: { initialDelayMs: 10, factor: 2 },
     });
     const outcome = await harness.local.mutate(toggleFavoriteArtifact(), {
       variables: { id: 1 },
@@ -223,46 +229,69 @@ describe('persist and restore', () => {
     });
     await flushQueue();
 
-    expect(outcome.status).toBe('queued');
-    expect(errors.at(-1)).toMatch(/QuotaExceededError/);
-    expect(harness.local.status.pending).toBe(1);
-    expect(harness.operations()).toEqual([]);
-
-    await harness.local.flush();
-    expect(harness.operations()).toEqual([]);
+    expect(outcome.status).toBe('confirmed');
+    expect(harness.operations()).toEqual(['ToggleFavorite']);
+    expect(harness.transport.executions).toBe(1);
+    expect(harness.local.status.pending).toBe(0);
+    expect(harness.local.status.durable).toBe(false);
+    expect(harness.local.status.error?.kind).toBe('storage');
+    expect(
+      harness.scheduled.filter((entry) => !entry.cancelled).map((entry) => entry.delayMs),
+    ).toEqual([10]);
 
     disk.heal();
+    await harness.fireRetry();
+    expect(harness.local.status.durable).toBe(true);
+    expect(harness.local.status.error).toBeNull();
+    expect(harness.operations()).toEqual(['ToggleFavorite']);
+    harness.dispose();
+  });
+
+  it('keeps a refused write queued in memory while offline, and delivers it once back online', async () => {
+    const disk = refusingAdapter();
+    const harness = createHarness({
+      adapter: disk.adapter,
+      retry: { initialDelayMs: 10, factor: 2 },
+    });
+    harness.transport.online = false;
+    const outcome = await harness.local.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+      optimistic: togglePayload(true),
+    });
+    await flushQueue();
+
+    expect(outcome.status).toBe('queued');
+    expect(harness.local.status).toMatchObject({ pending: 1, durable: false });
+    expect(harness.operations()).toEqual([]);
+
+    harness.transport.online = true;
     await harness.local.flush();
     await flushQueue();
+
     expect(harness.operations()).toEqual(['ToggleFavorite']);
+    expect(harness.transport.executions).toBe(1);
     expect(harness.local.status.pending).toBe(0);
     harness.dispose();
   });
 
-  it('retries a refused write with backoff, reports the stall, and delivers once storage recovers', async () => {
+  it('retries a refused write on the backoff until storage takes it again', async () => {
     const disk = refusingAdapter();
-    const harness = createHarness({ adapter: disk.adapter, retry: { initialDelayMs: 10, factor: 2 } });
-    const outcome = await harness.local.mutate(toggleFavoriteArtifact(), {
-      variables: { id: 1 },
-      optimistic: togglePayload(true),
+    const harness = createHarness({
+      adapter: disk.adapter,
+      retry: { initialDelayMs: 10, factor: 2 },
     });
-
-    expect(outcome.status).toBe('queued');
-    expect(harness.operations()).toEqual([]);
-    expect(harness.local.status.error?.kind).toBe('storage');
+    harness.transport.online = false;
+    await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
     expect(harness.scheduled.map((entry) => entry.delayMs)).toEqual([10]);
 
     await harness.fireRetry();
-    expect(harness.operations()).toEqual([]);
-    expect(harness.local.status.error?.kind).toBe('storage');
     expect(harness.scheduled.map((entry) => entry.delayMs)).toEqual([10, 20]);
+    expect(harness.local.status.durable).toBe(false);
 
     disk.heal();
     await harness.fireRetry();
-    expect(harness.operations()).toEqual(['ToggleFavorite']);
-    expect(harness.local.status.error).toBeNull();
-    expect(harness.local.status.pending).toBe(0);
-    expect(harness.local.queue).toEqual([]);
+    expect(harness.local.status).toMatchObject({ durable: true, error: null, pending: 1 });
+    expect(decodedSnapshot(disk.adapter.read(DEFAULT_KEY) ?? '').queue).toHaveLength(1);
     harness.dispose();
   });
 

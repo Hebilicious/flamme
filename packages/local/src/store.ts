@@ -383,6 +383,8 @@ class LocalFirstStore implements LocalFirst {
   #unscopedPending = 0;
   /** The failure of the latest snapshot read, on the status until a read succeeds. */
   #readError: LocalError | null = null;
+  /** The canceller of the scheduled write after the adapter refused one. */
+  #cancelWriteRetry: (() => void) | null = null;
   /** The canceller of the scheduled re-read of an unreadable snapshot. */
   #cancelReload: (() => void) | null = null;
   /** Entry id → its optimistic layer; every entry with an optimistic payload has exactly one. */
@@ -668,6 +670,8 @@ class LocalFirstStore implements LocalFirst {
     this.#loaded = false;
     this.#cancelReload?.();
     this.#cancelReload = null;
+    this.#cancelWriteRetry?.();
+    this.#cancelWriteRetry = null;
     const unscoped = this.#user === undefined ? 0 : await this.#countUnscoped();
     let raw: string | null;
     try {
@@ -1304,9 +1308,10 @@ class LocalFirstStore implements LocalFirst {
    * another tab may have committed on the server, so it is asked for its receipt before it is sent
    * again. An entry already marked is not written twice, unless the last write failed.
    *
-   * `null` when the adapter refused the write: the entry stays pending and is not sent, because an
-   * entry that leaves without a durable record could not be recovered after a crash. The failure is
-   * reported as a `storage` error, and the next flush tries the write again.
+   * When the adapter refuses the write the entry is sent anyway: its idempotency key keeps the server
+   * from running it twice, and only crash recovery is lost until a write succeeds
+   * (`status.durable` is `false`, the `storage` error stays, and the write is retried on the
+   * backoff). `null` only when the entry left the queue while the write was pending.
    */
   async #markSent(entry: StoredMutation): Promise<StoredMutation | null> {
     const index = this.#pending.findIndex((queued) => queued.id === entry.id);
@@ -1320,7 +1325,7 @@ class LocalFirstStore implements LocalFirst {
       this.#queueRevision += 1;
     }
     if ((marked !== entry || !this.#durable) && !(await this.#persistDurably())) {
-      return null;
+      this.#retryStorage();
     }
     return marked;
   }
@@ -1354,6 +1359,8 @@ class LocalFirstStore implements LocalFirst {
     this.#cancelRetry = null;
     this.#cancelReload?.();
     this.#cancelReload = null;
+    this.#cancelWriteRetry?.();
+    this.#cancelWriteRetry = null;
     this.#cancelPersistWindow();
     this.#session.abort();
     this.#session = new AbortController();
@@ -1560,6 +1567,8 @@ class LocalFirstStore implements LocalFirst {
     this.#cancelRetry = null;
     this.#cancelReload?.();
     this.#cancelReload = null;
+    this.#cancelWriteRetry?.();
+    this.#cancelWriteRetry = null;
     this.#cancelPersistWindow();
     this.#encoder = null;
     this.#written = null;
@@ -1621,7 +1630,8 @@ class LocalFirstStore implements LocalFirst {
     this.#emitChange();
     if (!(await this.#persistDurably())) {
       this.#retryStorage();
-    } else if (this.#isOnline()) {
+    }
+    if (this.#isOnline()) {
       await this.flush();
     }
     if (this.#generation !== generation) {
@@ -1728,10 +1738,17 @@ class LocalFirstStore implements LocalFirst {
       if (replayOnly && status === 404) {
         return { kind: 'unsent' };
       }
-      if (status === 401 || status === 403) {
+      const codes = errorCodesOf(error);
+      if (status === 401 || codes.has(UNAUTHENTICATED)) {
         return {
           kind: 'credentials',
           error: this.#failure('auth', entry, describeError(error), null, status),
+        };
+      }
+      if (status === 403 || codes.has(FORBIDDEN)) {
+        return {
+          kind: 'parked',
+          error: this.#failure('forbidden', entry, describeError(error), null, status),
         };
       }
       if (queuedForAnotherUser(error)) {
@@ -1758,15 +1775,14 @@ class LocalFirstStore implements LocalFirst {
       return { kind: 'confirmed', data: response.data, errors };
     }
     if (errors !== null && errors.length > 0) {
+      const codes = codesOf(errors);
+      const message = errors[0]?.message ?? 'the mutation failed';
+      if (codes.has(UNAUTHENTICATED)) {
+        return { kind: 'credentials', error: this.#failure('auth', entry, message, errors, null) };
+      }
       return {
         kind: 'parked',
-        error: this.#failure(
-          'graphql',
-          entry,
-          errors[0]?.message ?? 'the mutation failed',
-          errors,
-          null,
-        ),
+        error: this.#failure(codes.has(FORBIDDEN) ? 'forbidden' : 'graphql', entry, message, errors, null),
       };
     }
     return {
@@ -1871,15 +1887,15 @@ class LocalFirstStore implements LocalFirst {
   }
 
   /**
-   * Schedules the next pass after the adapter refused a write, with the transport's backoff.
+   * Schedules the write again after the adapter refused it, on the transport's backoff.
    *
-   * Nothing is sent without a durable record, so a refused write stalls delivery; the pass that
-   * follows writes again and delivers once the adapter accepts. The delay grows with each refusal
-   * and resets with the first write that succeeds, and the attempt counts of the entries are left
-   * alone: the server never saw these attempts, so they cannot park an entry.
+   * The queue keeps delivering meanwhile (the idempotency keys keep the server from running an
+   * entry twice); what the write restores is crash recovery, so `status.durable` stays `false` and
+   * the `storage` error stays until it succeeds. The delay grows with each refusal and resets with
+   * the first write that succeeds. Its own timer, so a transport retry never cancels it.
    */
   #retryStorage(): void {
-    if (this.#disposed || this.#cancelRetry !== null) {
+    if (this.#disposed || this.#cancelWriteRetry !== null) {
       return;
     }
     this.#storageRetries += 1;
@@ -1887,10 +1903,24 @@ class LocalFirstStore implements LocalFirst {
       this.#retry.max,
       this.#retry.initial * this.#retry.factor ** (this.#storageRetries - 1),
     );
-    this.#cancelRetry = this.#schedule(() => {
-      this.#cancelRetry = null;
-      void this.flush();
+    this.#cancelWriteRetry = this.#schedule(() => {
+      this.#cancelWriteRetry = null;
+      void this.#retryWrite();
     }, delay);
+  }
+
+  /** The scheduled write: another refusal schedules the next one, a success flushes. */
+  async #retryWrite(): Promise<void> {
+    if (this.#disposed || this.#switching || !this.#loaded) {
+      return;
+    }
+    if (!(await this.#persistDurably())) {
+      this.#retryStorage();
+      return;
+    }
+    if (this.#isOnline()) {
+      await this.flush();
+    }
   }
 
   /** A retryable transport failure: bump the attempt count and schedule the next pass. */
@@ -1992,6 +2022,7 @@ class LocalFirstStore implements LocalFirst {
       error: this.#error,
       awaitingCredentials: this.#awaitingCredentials,
       coordinated: this.#locks !== null,
+      durable: this.#durable && this.#readError === null,
       user: this.#user,
       unscopedPending: this.#unscopedPending,
     };
@@ -2007,7 +2038,8 @@ class LocalFirstStore implements LocalFirst {
       next.error === this.#status.error &&
       next.awaitingCredentials === this.#status.awaitingCredentials &&
       next.user === this.#status.user &&
-      next.unscopedPending === this.#status.unscopedPending
+      next.unscopedPending === this.#status.unscopedPending &&
+      next.durable === this.#status.durable
     ) {
       return;
     }
@@ -2255,6 +2287,40 @@ function queuedForAnotherUser(error: unknown): boolean {
       return isRecord(own) && own['code'] === refusal.code;
     })
   );
+}
+
+/** The `extensions.code` that says the request carries no valid credentials: sign in again. */
+const UNAUTHENTICATED = 'UNAUTHENTICATED';
+
+/** The `extensions.code` that says the user may not do this: signing in again changes nothing. */
+const FORBIDDEN = 'FORBIDDEN';
+
+/** The `extensions.code` of every error in a list. */
+function codesOf(errors: readonly unknown[]): Set<string> {
+  const codes = new Set<string>();
+  for (const error of errors) {
+    const extensions = isRecord(error) ? error['extensions'] : undefined;
+    const code = isRecord(extensions) ? extensions['code'] : undefined;
+    if (typeof code === 'string') {
+      codes.add(code);
+    }
+  }
+  return codes;
+}
+
+/** The error codes in the body of an HTTP failure, whatever its status, or none. */
+function errorCodesOf(error: unknown): Set<string> {
+  if (!(error instanceof HttpError) && !(error instanceof GraphQLHttpError)) {
+    return new Set();
+  }
+  let body: unknown;
+  try {
+    body = JSON.parse(error.body);
+  } catch {
+    return new Set();
+  }
+  const errors = isRecord(body) ? body['errors'] : undefined;
+  return Array.isArray(errors) ? codesOf(errors) : new Set();
 }
 
 /** `true` when a 4xx means the request itself is wrong, so a retry cannot change the answer. */

@@ -226,8 +226,10 @@ const { online, pending, syncing, lastSyncedAt, error, retry } = useSyncStatus()
 ```
 
 The fields are `online`, `pending`, `syncing`, `lastSyncedAt` and `error`, mirroring `LocalStatus`,
-plus `awaitingCredentials`: the server answered 401 or 403 and the queue waits for `resume()` (see
-[the queue rules](#queue-rules)). `status.coordinated` says whether the tabs on this adapter key
+plus `awaitingCredentials`: the server answered 401 or an `UNAUTHENTICATED` error and the queue
+waits for `resume()` (see [the queue rules](#queue-rules)). `status.durable` is `false` while the
+adapter refuses writes: the queue still delivers, but a crash or a reload would lose what never
+reached the adapter ([What is durable](#what-is-durable-and-when)). `status.coordinated` says whether the tabs on this adapter key
 deliver one at a time ([Offline](/offline#tabs)); it is `false` on a host without Web Locks.
 `user` is the signed-in user the store holds the queue of ([Users](#users)).
 `pending` here is the queue's count and `syncing` is a whole delivery pass, so neither is one call's
@@ -261,11 +263,16 @@ later mutation can never reach the server before an earlier one.
   the bound is spent the entry parks with the attempt count in the message. A 4xx parks immediately,
   because retrying cannot change the answer, and so does a body the transport cannot read as a
   GraphQL response. An `online` event replays at once.
-- **A 401 or 403 waits for credentials.** The entry stays pending and is neither parked nor retried
-  on a timer: `status.awaitingCredentials` is `true` and `status.error.kind` is `'auth'`. Call
+- **Not signed in waits for credentials.** An HTTP 401, or a GraphQL error with
+  `extensions.code: 'UNAUTHENTICATED'` whatever the status, keeps the entry pending, neither parked
+  nor retried on a timer: `status.awaitingCredentials` is `true` and `status.error.kind` is `'auth'`.
+  Call
   `local.resume()` (or `resume()` from `useSyncStatus()`) after the user signs back in; it lifts the
   hold and replays. `retry()` lifts it too, and also re-sends parked entries, which `resume()` leaves
   alone.
+- **Not allowed parks.** An HTTP 403, or a GraphQL error with the code `FORBIDDEN`, parks the entry
+  with `status.error.kind === 'forbidden'`: signing in again would not change the answer, so the app
+  shows the rejection and decides with `discard(id)` or `retry()`.
 - **Every attempt carries the same idempotency key.** The entry's id travels as
   `extensions.idempotencyKey`, and an entry whose outcome is unknown after a reload is first sent
   with `extensions.replayOnly`. On a server that keeps receipts, a lost answer or a second tab cannot
@@ -358,8 +365,9 @@ Without `user`, the store keeps the one unattributed snapshot under `key`, as be
 **A snapshot that cannot be read.** When the adapter fails to read the current snapshot (or a read
 does not settle within 10 seconds), the store writes nothing to that key, because it would overwrite
 data it never saw: `status.error` is the `storage` error, the read is retried on the transport's
-backoff, and a write made meanwhile is shown and queued in memory. The read that succeeds merges
-those writes into the stored queue and writes the result. `mutate()` therefore never waits on a
+backoff, and a write made meanwhile is shown, queued in memory and delivered while online
+(`status.durable` is `false`). The read that succeeds merges what is still queued into the stored
+queue and writes the result. `mutate()` therefore never waits on a
 read for longer than the timeout.
 
 **A queue from before users.** When an app adds `user`, entries an earlier version queued under the
@@ -389,9 +397,10 @@ if (local.status.unscopedPending > 0 && userWroteThemOnThisDevice) {
   reaches.
 - **No background sync.** Replay happens while the page is alive.
 - **An adapter failure keeps the app working in memory.** A failed read or write is reported as a
-  `storage` error, and the store keeps serving the cache it has. A queued write is shown but not
-  sent until the adapter accepts it, because an entry that leaves without a durable record cannot be
-  recovered after a crash. The store retries the write on the transport's backoff, and `status.error`
-  stays the `storage` error until a write succeeds.
+  `storage` error, and the store keeps serving the cache it has. A queued write is still delivered
+  while online (its idempotency key keeps the server from running it twice), but until a write
+  succeeds `status.durable` is `false`: a crash or a reload loses what never reached the adapter.
+  The store retries the write on the transport's backoff, and `status.error` stays the `storage`
+  error until a write succeeds.
 - **A store without `user` is one queue for whoever signs in.** Give it the user
   ([Users](#users)) in any app where more than one person can sign in on a device.
