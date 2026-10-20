@@ -119,8 +119,8 @@ export type SpeciesPreview$artifact = typeof artifact
  */
 export type SpeciesPreview$key = {
 	readonly " $fragments": {
-		readonly SpeciesPreview: FragmentRef | undefined;
-		readonly SpriteInfo: FragmentRef | undefined;
+		readonly SpeciesPreview: FragmentRef;
+		readonly SpriteInfo: FragmentRef;
 	};
 };
 

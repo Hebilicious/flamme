@@ -42,8 +42,6 @@ pub const SCHEMA_DIRECTIVE_DEFINITIONS: &[&str] = &[
     "directive @allLists on FRAGMENT_SPREAD",
     "directive @listID(value: ID!) on FRAGMENT_SPREAD",
     "directive @includeListID on FIELD",
-    "directive @arguments on FRAGMENT_DEFINITION",
-    "directive @with on FRAGMENT_SPREAD",
     "directive @as(name: String!) on FRAGMENT_SPREAD",
     "directive @defer(if: Boolean = true, label: String) on FRAGMENT_SPREAD | INLINE_FRAGMENT",
     "directive @stream(if: Boolean = true, label: String, initialCount: Int = 0) on FIELD",

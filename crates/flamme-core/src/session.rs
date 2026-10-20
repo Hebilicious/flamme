@@ -461,8 +461,15 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
     let mut tree: Vec<OutFile> = Vec::new();
     if !has_errors(&diagnostics) {
         let rebuilt: HashSet<&str> = compiled.iter().map(String::as_str).collect();
+        let conditional_now = crate::emit::conditional_fragments(&documents);
+        let conditional_before = previous
+            .as_ref()
+            .map(|previous| crate::emit::conditional_fragments(previous.documents.iter().map(|entry| &entry.ir)))
+            .unwrap_or_default();
         tree = emit_tree_filtered(&documents, &schema, config, request.options.persisted, |doc| {
-            rebuilt.contains(doc.name.as_str()) || !artifact_on_disk(config, &doc.name)
+            rebuilt.contains(doc.name.as_str())
+                || !artifact_on_disk(config, &doc.name)
+                || (doc.kind == crate::contract::ArtifactKind::Fragment && conditional_now != conditional_before)
         })
         .into_iter()
         .map(|(path, contents)| OutFile { path, contents })

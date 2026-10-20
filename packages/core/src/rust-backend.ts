@@ -494,7 +494,7 @@ export function rehydrateExtraction(
     start: document.start,
     end: document.end,
     sourceOffsets: document.sourceOffsets,
-    ast: parse(document.raw),
+    ast: parse(document.raw, { experimentalFragmentArguments: true }),
     source: texts.get(document.relativePath) ?? '',
   }));
   const imports: GqlImport[] = response.imports.map((entry) => ({
@@ -613,7 +613,7 @@ function rehydrateDocument(document: NativeIrDocument, raw: RawDocument | undefi
       start: 0,
       end: 0,
       sourceOffsets: [],
-      ast: parse(document.raw),
+      ast: parse(document.raw, { experimentalFragmentArguments: true }),
       source: '',
     };
     return {
@@ -643,7 +643,7 @@ function rehydrateDocument(document: NativeIrDocument, raw: RawDocument | undefi
       injectedKeys: pairMap(document.injectedKeys),
       fragmentTypes: pairMap(document.fragmentTypes),
       fragmentSelections: pairMap(document.fragmentSelections),
-      ast: raw?.ast ?? parse(document.raw),
+      ast: raw?.ast ?? parse(document.raw, { experimentalFragmentArguments: true }),
       document: raw ?? fallback,
     };
   }

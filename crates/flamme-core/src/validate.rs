@@ -43,8 +43,6 @@ pub const SUPPORTED_DIRECTIVES: &[&str] = &[
     "allLists",
     "includeListID",
     "listID",
-    "arguments",
-    "with",
     "as",
 ];
 
@@ -964,14 +962,18 @@ fn validate_document(
             }
             None => document_location(document, definition.loc()),
         };
-        diagnostics.push(DiagnosticInput::error(
+        let mut diagnostic = DiagnosticInput::error(
             "FLM1007",
             format!(
                 "{}:{}:{} {}",
                 document.relative_path, location.line, location.column, error.message
             ),
             location,
-        ).build());
+        );
+        if let Some(hint) = resolution.as_ref().and_then(|resolution| bound_clash_hint(resolution, &error.message)) {
+            diagnostic = diagnostic.with_hint(hint);
+        }
+        diagnostics.push(diagnostic.build());
     }
     report_deprecations(
         document,
@@ -1035,6 +1037,9 @@ fn validate_document(
 
     for directive in definition_directives(definition) {
         let name = directive.name.value.as_str();
+        if fragment_arguments::REPLACED_DIRECTIVES.contains(&name) {
+            diagnostics.push(replaced_directive(&ctx, directive));
+        }
         if RESERVED_DIRECTIVES.contains(&name) || name == "key" {
             diagnostics.push(DiagnosticInput::error(
                 "FLM1008",
@@ -2215,8 +2220,8 @@ fn fallback_directives() -> Vec<(&'static str, DirectiveDef)> {
         ("required", directive("required", vec![], &["FIELD", "FRAGMENT_SPREAD"])),
         ("when", directive("when", vec![arg("argument", "String!", None)], &["FRAGMENT_SPREAD"])),
         ("when_not", directive("when_not", vec![arg("argument", "String!", None)], &["FRAGMENT_SPREAD"])),
-        ("arguments", directive("arguments", vec![], &["FRAGMENT_DEFINITION"])),
-        ("with", directive("with", vec![], &["FRAGMENT_SPREAD"])),
+        ("arguments", directive("arguments", vec![], &["FRAGMENT_DEFINITION", "FRAGMENT_SPREAD"])),
+        ("with", directive("with", vec![], &["FRAGMENT_DEFINITION", "FRAGMENT_SPREAD"])),
         ("as", directive("as", vec![arg("name", "String!", None)], &["FRAGMENT_SPREAD"])),
         (
             "defer",
@@ -2577,7 +2582,7 @@ fn validate_pagination_arguments(
                 DiagnosticInput::error(
                     "FLM1034",
                     format!(
-                        "Field \"{response_key}\" in document \"{document}\" takes its \"{argument}\" from the fragment argument \"${variable}\"; the page size of a paginated field cannot be bound per spread, so write it as a literal (\"{argument}: 10\")."
+                        "Field \"{response_key}\" in document \"{document}\" takes its \"{argument}\" from the fragment variable \"${variable}\"; the page size of a paginated field cannot be passed per spread, so write it as a literal (\"{argument}: 10\")."
                     ),
                     ctx.at(directive.loc),
                 )
@@ -3009,6 +3014,9 @@ fn walk_spread(
         ).build());
     }
     for directive in &spread.directives {
+        if fragment_arguments::REPLACED_DIRECTIVES.contains(&directive.name.value.as_str()) {
+            diagnostics.push(replaced_directive(ctx, directive));
+        }
         if directive.name.value == "optimisticKey" {
             diagnostics.push(DiagnosticInput::error(
                 "FLM1008",
@@ -3174,17 +3182,15 @@ fn walk_spread(
                 ctx.at(alias.loc),
             ).build());
         }
-        if let Some(with) = find_directive(&spread.directives, fragment_arguments::WITH) {
-            for argument in &with.arguments {
-                diagnostics.push(DiagnosticInput::error(
-                    "FLM1053",
-                    format!(
-                        "@with({}: …) on the spread of \"{name}\" names an argument the fragment does not declare; it declares no arguments.",
-                        argument.name.value
-                    ),
-                    ctx.at(argument.loc),
-                ).build());
-            }
+        for argument in &spread.arguments {
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1053",
+                format!(
+                    "...{name}({}: …) passes an argument the fragment does not declare; it declares no variables.",
+                    argument.name.value
+                ),
+                ctx.at(argument.loc),
+            ).build());
         }
         if !ctx.index.lists.contains_key(&list_name) {
             diagnostics.push(DiagnosticInput::error(
@@ -3245,89 +3251,114 @@ fn walk_spread(
     }
 }
 
-/// `FLM1051`/`FLM1052`: every `@arguments` entry of a fragment definition declares an input type
-/// and, when it has one, a default that fits it.
+/// `FLM1051`/`FLM1052`/`FLM1060`: a fragment's variables (graphql-spec PR #1224) have unique
+/// names and input types, a default fits its type, and every variable is used in the fragment's own
+/// selection, a spread's argument included, without following named spreads (a fragment variable
+/// is scoped to the fragment that declares it).
 fn check_declared_arguments(
     ctx: &DocCtx<'_>,
     node: &FragmentNode,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    let Some(directive) = find_directive(&node.directives, fragment_arguments::ARGUMENTS) else {
-        return;
-    };
     let fragment = &node.name.value;
     let schema = ctx.view.schema();
-    for argument in &directive.arguments {
-        let name = &argument.name.value;
-        let Value::ObjectValue { fields, .. } = &argument.value else {
-            diagnostics.push(declaration_shape(ctx, fragment, name, argument.loc));
+    let mut seen: Vec<&str> = Vec::new();
+    for definition in &node.variable_definitions {
+        let name = definition.variable.name.value.as_str();
+        if seen.contains(&name) {
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1051",
+                format!("Fragment \"{fragment}\" declares the variable \"${name}\" more than once."),
+                ctx.at(definition.loc),
+            ).build());
             continue;
-        };
-        for field in fields {
-            if field.name.value != "type" && field.name.value != "default" {
-                diagnostics.push(DiagnosticInput::error(
-                    "FLM1051",
-                    format!(
-                        "Argument \"{name}\" of fragment \"{fragment}\" declares \"{}\"; a declaration takes only \"type\" and \"default\".",
-                        field.name.value
-                    ),
-                    ctx.at(field.loc),
-                ).build());
-            }
         }
-        let Some(type_field) = fields.iter().find(|field| field.name.value == "type") else {
-            diagnostics.push(declaration_shape(ctx, fragment, name, argument.loc));
-            continue;
-        };
-        let Value::StringValue { value: type_text, .. } = &type_field.value else {
-            diagnostics.push(declaration_shape(ctx, fragment, name, type_field.loc));
-            continue;
-        };
-        let Some(type_node) = fragment_arguments::parse_type_text(type_text)
-            .filter(|node| fragment_arguments::is_input_type(schema, node))
-        else {
+        seen.push(name);
+        let type_node = &definition.type_node;
+        if !fragment_arguments::is_input_type(schema, type_node) {
             diagnostics.push(DiagnosticInput::error(
                 "FLM1051",
                 format!(
-                    "Argument \"{name}\" of fragment \"{fragment}\" declares the type \"{type_text}\", which is not an input type of the schema."
+                    "Variable \"${name}\" of fragment \"{fragment}\" has the type \"{}\", which is not an input type of the schema.",
+                    type_node.to_type_string()
                 ),
-                ctx.at(type_field.value.loc()),
+                ctx.at(definition.loc),
             ).build());
             continue;
-        };
-        let Some(default) = fields.iter().find(|field| field.name.value == "default") else {
-            continue;
-        };
-        let problem = if fragment_arguments::value_uses_any_variable(&default.value) {
-            Some("a default cannot read a variable".to_string())
-        } else {
-            fragment_arguments::binding_problem(schema, &type_node, false, &default.value, &|_| None)
-        };
-        if let Some(problem) = problem {
+        }
+        if let Some(default) = &definition.default_value {
+            if let Some(problem) =
+                fragment_arguments::binding_problem(schema, type_node, false, default, &|_| None)
+            {
+                diagnostics.push(DiagnosticInput::error(
+                    "FLM1052",
+                    format!(
+                        "The default of variable \"${name}\" of fragment \"{fragment}\" does not fit its type \"{}\": {problem}.",
+                        type_node.to_type_string()
+                    ),
+                    ctx.at(default.loc()),
+                ).build());
+            }
+        }
+        if !fragment_arguments::selection_set_reads(&node.selection_set, name) {
             diagnostics.push(DiagnosticInput::error(
-                "FLM1052",
+                "FLM1060",
                 format!(
-                    "The default of argument \"{name}\" of fragment \"{fragment}\" does not fit its type \"{type_text}\": {problem}."
+                    "Variable \"${name}\" is declared by fragment \"{fragment}\" but never used in it; a fragment variable is scoped to its fragment, so use it there or remove it."
                 ),
-                ctx.at(default.value.loc()),
+                ctx.at(definition.loc),
             ).build());
         }
     }
 }
 
-/// `FLM1051` for a declaration that is not `{ type: "…", default: … }`.
-fn declaration_shape(
-    ctx: &DocCtx<'_>,
-    fragment: &str,
-    name: &str,
-    loc: Option<crate::graphql::ast::Loc>,
-) -> Diagnostic {
+/// The hint an overlap error gets when one side of the clash is a field of a fragment spread with
+/// arguments: the RFC makes such a spread's fields merge with the parent's, and the way to keep
+/// both is to give the spread its own reference with `@as` (§7.15).
+fn bound_clash_hint(resolution: &fragment_arguments::Resolution, message: &str) -> Option<String> {
+    let rest = message.strip_prefix("Fields \"")?;
+    let key = &rest[..rest.find('"')?];
+    if !message.contains("conflict because") {
+        return None;
+    }
+    let clone = resolution.fragments.iter().find(|fragment| {
+        fragment.binding.is_some() && selects_response_key(&fragment.definition.selection_set, key)
+    })?;
+    let original = &clone.original;
+    let mut alias: Vec<char> = original.chars().collect();
+    if let Some(first) = alias.first_mut() {
+        *first = first.to_ascii_lowercase();
+    }
+    let alias: String = alias.into_iter().collect();
+    Some(format!(
+        "the fragment spread with arguments selects \"{key}\" too; give that spread its own reference with @as(name: \"…\"), as in ...{original}{} @as(name: \"{alias}\")",
+        clone.binding.as_deref().unwrap_or_default()
+    ))
+}
+
+/// `true` when a selection set selects `key` at its own level (inline fragments included).
+fn selects_response_key(set: &SelectionSet, key: &str) -> bool {
+    set.selections.iter().any(|selection| match selection {
+        Selection::Field(field) => field.response_key() == key,
+        Selection::InlineFragment(inline) => selects_response_key(&inline.selection_set, key),
+        Selection::FragmentSpread(_) => false,
+    })
+}
+
+/// `FLM1061`: `@arguments`/`@with` were replaced by the fragment-arguments syntax.
+fn replaced_directive(ctx: &DocCtx<'_>, directive: &Directive) -> Diagnostic {
+    let example = if directive.name.value == "arguments" {
+        "declare the variables on the fragment: fragment Name($locale: String! = \"en\") on Type"
+    } else {
+        "pass the arguments on the spread: ...Name(locale: \"ja\")"
+    };
     DiagnosticInput::error(
-        "FLM1051",
+        "FLM1061",
         format!(
-            "Argument \"{name}\" of fragment \"{fragment}\" must be declared as {{ type: \"<Type>\" }} with an optional default, as in @arguments({name}: {{ type: \"String!\", default: \"en\" }})."
+            "Directive \"@{}\" was replaced by the fragment-arguments syntax; {example}.",
+            directive.name.value
         ),
-        ctx.at(loc),
+        ctx.at(directive.loc),
     )
     .build()
 }
@@ -3344,8 +3375,8 @@ fn scope_variable_type(ctx: &DocCtx<'_>, name: &str) -> Option<(TypeNode, bool)>
     fragment_arguments::parse_type_text(&variable.type_name).map(|node| (node, variable.has_default))
 }
 
-/// `FLM1053`–`FLM1055`: a spread's `@with` names declared arguments, each value fits the declared
-/// type, and every non-null argument without a default is bound.
+/// `FLM1053`–`FLM1055`: a spread's arguments name declared variables, once each, each value fits
+/// the variable's type, and every non-null variable without a default is passed.
 fn check_bindings(
     ctx: &DocCtx<'_>,
     spread: &FragmentSpread,
@@ -3357,59 +3388,65 @@ fn check_bindings(
         .fragment_node(ctx.documents, name)
         .and_then(fragment_arguments::declared_arguments)
         .unwrap_or_default();
-    let with = find_directive(&spread.directives, fragment_arguments::WITH);
     let schema = ctx.view.schema();
-    if let Some(with) = with {
-        for argument in &with.arguments {
-            let Some(entry) = declared.iter().find(|entry| entry.name == argument.name.value) else {
-                let known: Vec<&str> = declared.iter().map(|entry| entry.name.as_str()).collect();
-                let declares = if known.is_empty() {
-                    "it declares no arguments".to_string()
-                } else {
-                    format!("it declares {}", known.join(", "))
-                };
-                diagnostics.push(DiagnosticInput::error(
-                    "FLM1053",
-                    format!(
-                        "@with({}: …) on the spread of \"{name}\" names an argument the fragment does not declare; {declares}.",
-                        argument.name.value
-                    ),
-                    ctx.at(argument.loc),
-                ).build());
-                continue;
+    let mut passed: Vec<&str> = Vec::new();
+    for argument in &spread.arguments {
+        let argument_name = argument.name.value.as_str();
+        if passed.contains(&argument_name) {
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1053",
+                format!("...{name}({argument_name}: …) passes \"{argument_name}\" more than once."),
+                ctx.at(argument.loc),
+            ).build());
+            continue;
+        }
+        passed.push(argument_name);
+        let Some(entry) = declared.iter().find(|entry| entry.name == argument_name) else {
+            let known: Vec<String> = declared.iter().map(|entry| format!("${}", entry.name)).collect();
+            let declares = if known.is_empty() {
+                "it declares no variables".to_string()
+            } else {
+                format!("it declares {}", known.join(", "))
             };
-            let Some(type_node) = &entry.type_node else {
-                continue;
-            };
-            let lookup = |variable: &str| scope_variable_type(ctx, variable);
-            if let Some(problem) = fragment_arguments::binding_problem(
-                schema,
-                type_node,
-                entry.default.is_some(),
-                &argument.value,
-                &lookup,
-            ) {
-                diagnostics.push(DiagnosticInput::error(
-                    "FLM1054",
-                    format!(
-                        "@with({}: …) on the spread of \"{name}\" does not fit the declared type \"{}\": {problem}.",
-                        argument.name.value,
-                        type_node.to_type_string()
-                    ),
-                    ctx.at(argument.value.loc()),
-                ).build());
-            }
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1053",
+                format!(
+                    "...{name}({argument_name}: …) passes an argument the fragment does not declare; {declares}."
+                ),
+                ctx.at(argument.loc),
+            ).build());
+            continue;
+        };
+        let Some(type_node) = &entry.type_node else {
+            continue;
+        };
+        let lookup = |variable: &str| scope_variable_type(ctx, variable);
+        if let Some(problem) = fragment_arguments::binding_problem(
+            schema,
+            type_node,
+            entry.default.is_some(),
+            &argument.value,
+            &lookup,
+        ) {
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1054",
+                format!(
+                    "...{name}({argument_name}: …) does not fit the variable's type \"{}\": {problem}.",
+                    type_node.to_type_string()
+                ),
+                ctx.at(argument.value.loc()),
+            ).build());
         }
     }
     for entry in &declared {
         let required = matches!(entry.type_node, Some(TypeNode::NonNull(_))) && entry.default.is_none();
-        let bound = with.is_some_and(|with| with.argument(&entry.name).is_some());
+        let bound = spread.arguments.iter().any(|argument| argument.name.value == entry.name);
         if required && !bound {
             let type_text = entry.type_node.as_ref().map(TypeNode::to_type_string).unwrap_or_default();
             diagnostics.push(DiagnosticInput::error(
                 "FLM1055",
                 format!(
-                    "The spread of \"{name}\" does not bind the required argument \"{}\" (\"{type_text}\", no default); add @with({}: …).",
+                    "The spread of \"{name}\" does not pass the required variable \"${}\" (\"{type_text}\", no default); write ...{name}({}: …).",
                     entry.name, entry.name
                 ),
                 ctx.at(spread.loc),
@@ -3547,12 +3584,12 @@ fn report_condition_scope(
             DiagnosticInput::error(
                 "FLM1058",
                 format!(
-                    "@{directive_name}(if: ${variable}) on {target} inside fragment \"{owner}\" reads \"${variable}\", which \"{owner}\" does not declare; a reference carries only its fragment's own arguments, so the condition could not be evaluated when \"{owner}\" is read."
+                    "@{directive_name}(if: ${variable}) on {target} inside fragment \"{owner}\" reads \"${variable}\", which \"{owner}\" does not declare; a reference carries only its fragment's own variables, so the condition could not be evaluated when \"{owner}\" is read."
                 ),
                 ctx.at(directive.loc),
             )
             .with_hint(format!(
-                "declare it with @arguments({variable}: {{ type: \"Boolean!\" }}) on \"{owner}\" and bind it with @with({variable}: ${variable}), or move the condition to the spread of \"{owner}\""
+                "declare it as a variable of \"{owner}\" (fragment {owner}(${variable}: Boolean!) on …) and pass it with ...{owner}({variable}: ${variable}), or move the condition to the spread of \"{owner}\""
             ))
             .build(),
         );
@@ -3619,13 +3656,16 @@ fn check_alias_collisions(
         let signature = format!(
             "{}{}",
             spread.name.value,
-            find_directive(&spread.directives, fragment_arguments::WITH)
-                .map(|with| with.arguments.iter().map(|argument| format!(
+            spread
+                .arguments
+                .iter()
+                .map(|argument| format!(
                     "{}:{}",
                     argument.name.value,
                     crate::graphql::print_value(&argument.value)
-                )).collect::<Vec<String>>().join(","))
-                .unwrap_or_default()
+                ))
+                .collect::<Vec<String>>()
+                .join(",")
         );
         let location = find_directive(&spread.directives, fragment_arguments::AS).and_then(|directive| directive.loc);
         if fields.iter().any(|field| field == &alias) {

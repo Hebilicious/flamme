@@ -143,7 +143,7 @@ export type MoveDisplay$artifact = typeof artifact
  */
 export type MoveDisplay$key = {
 	readonly " $fragments": {
-		readonly MoveDisplay: FragmentRef | undefined;
+		readonly MoveDisplay: FragmentRef;
 	};
 };
 

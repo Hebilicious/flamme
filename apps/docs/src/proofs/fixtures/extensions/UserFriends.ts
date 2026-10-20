@@ -237,7 +237,7 @@ export type UserFriends$artifact = typeof artifact
  */
 export type UserFriends$key = {
 	readonly " $fragments": {
-		readonly UserFriends: FragmentRef | undefined;
+		readonly UserFriends: FragmentRef;
 	};
 };
 

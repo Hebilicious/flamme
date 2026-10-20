@@ -8,7 +8,11 @@
  * one record are two independent subscriptions, a false conditional spread is neither fetched nor
  * subscribed, and SSR serializes and hydrates bound references.
  */
+import { execFile } from 'node:child_process';
+import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 import { buildSchema, execute, parse, type ExecutionResult } from 'graphql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -25,6 +29,9 @@ import {
 import type { IrDocument } from '../src/ir.js';
 import { compileFixture, type CompiledFixture } from './harness.js';
 
+const execFileAsync = promisify(execFile);
+const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+
 const SCHEMA = `type Query {
   species(id: Int!): Species
 }
@@ -35,7 +42,7 @@ type Species {
 }
 `;
 
-const LOCALIZED_NAME = `fragment LocalizedName on Species @arguments(locale: { type: "String!", default: "en" }) {
+const LOCALIZED_NAME = `fragment LocalizedName($locale: String! = "en") on Species {
   name(locale: $locale)
 }
 `;
@@ -45,7 +52,7 @@ const NAMES = `query Names($id: Int!, $withSprite: Boolean!) {
     id
     name
     ...LocalizedName @as(name: "english")
-    ...LocalizedName @with(locale: "ja") @as(name: "japanese")
+    ...LocalizedName(locale: "ja") @as(name: "japanese")
     ...Sprite @include(if: $withSprite)
   }
 }
@@ -168,7 +175,7 @@ describe('the printed document', () => {
     expect(raw).toContain('name(locale: "en")');
     expect(raw).toContain('...Sprite @include(if: $withSprite)');
     expect(raw).not.toContain('$locale');
-    expect(raw).not.toMatch(/@with|@as|@arguments/);
+    expect(raw).not.toMatch(/@as|LocalizedName\(|\$locale/);
   });
 });
 
@@ -275,7 +282,7 @@ type Species { id: Int! locName(locale: String): String! }
     const compiled = await compileFixture({
       'schema.graphql': LOC_SCHEMA,
       'src/Loc.gql':
-        'fragment Loc on Species @arguments(locale: { type: "String" }) { locName(locale: $locale) }\n',
+        'fragment Loc($locale: String) on Species { locName(locale: $locale) }\n',
       'src/Q.gql':
         'query Q($locale: String) { species(id: 1) { id ...Loc } other: species(id: 2) { id locName(locale: $locale) } }\n',
       'src/Q2.gql': 'query Q2 { species(id: 1) { id locName(locale: "fr") } }\n',
@@ -319,14 +326,14 @@ describe('a paginated fragment whose argument shares a companion variable', () =
     const compiled = await compileFixture({
       'schema.graphql': `type Query { species(id: Int!): Species node(id: ID!): Node }
 interface Node { id: ID! }
-type Species implements Node { id: ID! moves(first: Int, after: String, last: Int, before: String): MoveConnection! }
+type Species implements Node { id: ID! label(key: ID, cursor: String): String moves(first: Int, after: String, last: Int, before: String): MoveConnection! }
 type MoveConnection { edges: [MoveEdge!]! pageInfo: PageInfo! }
 type MoveEdge { cursor: String! node: Move! }
 type Move { id: ID! name: String! }
 type PageInfo { hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: String endCursor: String }
 `,
       'src/M.gql':
-        'fragment Moves on Species @arguments(id: { type: "ID" }, after: { type: "String" }) { id moves(first: 2) @paginate { edges { node { id name } } } }\n',
+        'fragment Moves($id: ID, $after: String) on Species { id label(key: $id, cursor: $after) moves(first: 2) @paginate { edges { node { id name } } } }\n',
       'src/Q.gql': 'query Q { species(id: 1) { id ...Moves } }\n',
     });
     open.push(compiled);
@@ -334,8 +341,8 @@ type PageInfo { hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: Str
       .filter((entry) => entry.code === 'FLM1059')
       .map((entry) => entry.message);
     expect(messages).toEqual([
-      'Argument "id" of fragment "Moves" is also a variable of its pagination companion "Moves_Pagination_Query" (the owner\'s key or a page argument), so a page request could not tell the two apart; rename the argument.',
-      'Argument "after" of fragment "Moves" is also a variable of its pagination companion "Moves_Pagination_Query" (the owner\'s key or a page argument), so a page request could not tell the two apart; rename the argument.',
+      'Variable "$id" of fragment "Moves" is also a variable of its pagination companion "Moves_Pagination_Query" (the owner\'s key or a page argument), so a page request could not tell the two apart; rename it.',
+      'Variable "$after" of fragment "Moves" is also a variable of its pagination companion "Moves_Pagination_Query" (the owner\'s key or a page argument), so a page request could not tell the two apart; rename it.',
     ]);
   });
 });
@@ -354,7 +361,7 @@ type PageInfo { hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: Str
     const compiled = await compileFixture({
       'schema.graphql': SDL,
       'src/M.gql':
-        'fragment Moves on Species @arguments(sort: { type: "Sort" }) { id moves(first: 1, sort: $sort) @paginate { edges { node { id name } } } }\n',
+        'fragment Moves($sort: Sort) on Species { id moves(first: 1, sort: $sort) @paginate { edges { node { id name } } } }\n',
       'src/Q.gql': 'query Q { species(id: "1") { id ...Moves } }\n',
     });
     open.push(compiled);
@@ -407,4 +414,74 @@ type PageInfo { hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: Str
       : [];
     expect(pageNames).toEqual(['Desc-1', 'Desc-2']);
   });
+});
+
+describe('the generated $key', () => {
+  const CHECK = `import type { Q$result, SpeciesName$key, Sprite$key } from '$flamme'
+
+declare const species: NonNullable<Q$result['species']>
+
+export const conditional: Sprite$key = species
+export const display: SpeciesName$key = species.displayName
+export const slug: SpeciesName$key = species.slug
+// @ts-expect-error a strict key rejects an undefined entry
+export const strict: SpeciesName$key = { ' $fragments': { SpeciesName: undefined } }
+export const loose: Sprite$key = { ' $fragments': { Sprite: undefined } }
+`;
+
+  it('is strict unless the project uses the fragment under a condition, and both handoffs typecheck', async () => {
+    const compiled = await compileFixture({
+      'schema.graphql': `type Query { species(id: Int!): Species }
+enum NameFormat { Display Slug }
+type Species { id: Int! name(format: NameFormat = Display): String! sprite: String! }
+`,
+      'src/SpeciesName.gql':
+        'fragment SpeciesName($format: NameFormat! = Display) on Species { name(format: $format) }\n',
+      'src/Sprite.gql': 'fragment Sprite on Species { sprite }\n',
+      'src/Q.gql':
+        'query Q($withSprite: Boolean!) { species(id: 1) { id ...SpeciesName @as(name: "displayName") ...SpeciesName(format: Slug) @as(name: "slug") ...Sprite @include(if: $withSprite) } }\n',
+    });
+    open.push(compiled);
+    expect(compiled.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
+    expect(compiled.artifact('SpeciesName')).toContain('\t\treadonly SpeciesName: FragmentRef;\n');
+    expect(compiled.artifact('Sprite')).toContain('\t\treadonly Sprite: FragmentRef | undefined;\n');
+
+    const runtimeDir = compiled.config.runtimeDir;
+    await writeFile(join(runtimeDir, 'check.ts'), CHECK, 'utf8');
+    const modules = join(compiled.config.projectDir, 'node_modules/@flamme');
+    await mkdir(modules, { recursive: true });
+    await symlink(join(REPO_ROOT, 'packages/runtime'), join(modules, 'runtime'), 'dir').catch(
+      () => undefined,
+    );
+    await writeFile(
+      join(runtimeDir, 'tsconfig.check.json'),
+      `${JSON.stringify({
+        compilerOptions: {
+          baseUrl: '.',
+          paths: { $flamme: ['./index.ts'], '$flamme/*': ['./*'] },
+          target: 'ES2023',
+          lib: ['ES2023'],
+          module: 'ESNext',
+          moduleResolution: 'bundler',
+          moduleDetection: 'force',
+          types: [],
+          strict: true,
+          exactOptionalPropertyTypes: true,
+          noEmit: true,
+          skipLibCheck: true,
+        },
+        include: ['index.ts', 'runtime/index.ts', 'artifacts/**/*.ts', 'graphql/**/*.ts', 'check.ts'],
+      })}\n`,
+      'utf8',
+    );
+    const result = await execFileAsync(process.execPath, [
+      join(REPO_ROOT, 'node_modules/typescript/bin/tsc'),
+      '-p',
+      join(runtimeDir, 'tsconfig.check.json'),
+    ]).catch((error: { readonly stdout?: string; readonly stderr?: string }) => ({
+      stdout: error.stdout ?? '',
+      stderr: error.stderr ?? '',
+    }));
+    expect(`${result.stdout}${result.stderr}`.trim()).toBe('');
+  }, 120_000);
 });

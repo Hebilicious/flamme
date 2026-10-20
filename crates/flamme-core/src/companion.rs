@@ -112,7 +112,7 @@ pub fn build_companions(
                     DiagnosticInput::error(
                         "FLM1059",
                         format!(
-                            "Argument \"{}\" of fragment \"{}\" is also a variable of its pagination companion \"{companion_name}\" (the owner's key or a page argument), so a page request could not tell the two apart; rename the argument.",
+                            "Variable \"${}\" of fragment \"{}\" is also a variable of its pagination companion \"{companion_name}\" (the owner's key or a page argument), so a page request could not tell the two apart; rename it.",
                             argument.name, node.name.value
                         ),
                         crate::validate::document_location(document, argument.loc),
@@ -394,9 +394,7 @@ fn clone_definition(
 ) -> FragmentDefinition {
     let mut cloned = fragment.clone();
     cloned.name = Name::synthetic(clone);
-    cloned
-        .directives
-        .retain(|directive| directive.name.value != crate::fragment_arguments::ARGUMENTS);
+    cloned.variable_definitions = Vec::new();
     cloned.selection_set = rewrite_selection(&fragment.selection_set, &mut Vec::new(), fields);
     cloned
 }

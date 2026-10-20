@@ -1,4 +1,4 @@
-//! Fragment arguments (`spec/spec.md` §7.15): `@arguments`, `@with`, aliased spreads (`@as`)
+//! Fragment arguments (`spec/spec.md` §7.15, the fragment-arguments RFC syntax), aliased spreads (`@as`)
 //! and conditional spreads (§7.6), asserted on the artifacts, the printed documents and the
 //! diagnostics the compiler produces for inline documents.
 
@@ -84,7 +84,8 @@ fn compile_against(sdl: &str, documents: Vec<RawDocument>) -> (Vec<IrDocument>, 
         .iter()
         .map(|entry| build_ir(entry, &documents, &prepared.index, &schema, &config))
         .collect();
-    let modules = artifacts.iter().map(|entry| emit_artifact(entry, &schema, &config)).collect();
+    let conditional = flamme_core::emit::conditional_fragments(&artifacts);
+    let modules = artifacts.iter().map(|entry| emit_artifact(entry, &schema, &config, &conditional)).collect();
     (artifacts, diagnostics, modules)
 }
 
@@ -110,13 +111,13 @@ fn messages(diagnostics: &[Diagnostic]) -> Vec<String> {
 }
 
 const LOCALIZED_NAME: &str =
-    "fragment LocalizedName on Species @arguments(locale: { type: \"String!\", default: \"en\" }) { name(locale: $locale) }";
+    "fragment LocalizedName($locale: String! = \"en\") on Species { name(locale: $locale) }";
 
 #[test]
 fn a_bound_spread_prints_a_clone_and_records_its_arguments() {
     let (artifacts, diagnostics, _) = compile(vec![
         fragment("LocalizedName", LOCALIZED_NAME),
-        query("Info", "query Info { species(id: 1) { id ...LocalizedName @with(locale: \"ja\") } }"),
+        query("Info", "query Info { species(id: 1) { id ...LocalizedName(locale: \"ja\") } }"),
     ]);
     assert!(diagnostics.is_empty(), "{:?}", messages(&diagnostics));
     let info = artifact(&artifacts, "Info");
@@ -131,7 +132,7 @@ fn a_bound_spread_prints_a_clone_and_records_its_arguments() {
     assert!(info.raw.contains("...LocalizedName_"), "{}", info.raw);
     assert!(info.raw.contains("name(locale: \"ja\")"), "{}", info.raw);
     assert!(!info.raw.contains("$locale"), "{}", info.raw);
-    assert!(!info.raw.contains("@with"), "{}", info.raw);
+    assert!(!info.raw.contains("LocalizedName("), "{}", info.raw);
 }
 
 #[test]
@@ -159,7 +160,7 @@ fn the_fragment_artifact_reads_through_its_own_variable() {
     let own = artifact(&artifacts, "LocalizedName");
     assert_eq!(own.selection.fields.get("name").expect("name").key_raw, "name(locale: $locale)");
     let text = module(&artifacts, &modules, "LocalizedName");
-    assert!(text.contains("readonly LocalizedName: FragmentRef | undefined;"), "{text}");
+    assert!(text.contains("readonly LocalizedName: FragmentRef;"), "{text}");
 }
 
 #[test]
@@ -167,9 +168,9 @@ fn an_enum_binding_is_keyed_the_way_the_runtime_evaluates_it() {
     let (artifacts, diagnostics, _) = compile(vec![
         fragment(
             "Name",
-            "fragment Name on Species @arguments(format: { type: \"NameFormat!\", default: Display }) { name(format: $format) }",
+            "fragment Name($format: NameFormat! = Display) on Species { name(format: $format) }",
         ),
-        query("Info", "query Info { species(id: 1) { id ...Name @with(format: Slug) } }"),
+        query("Info", "query Info { species(id: 1) { id ...Name(format: Slug) } }"),
     ]);
     assert!(diagnostics.is_empty(), "{:?}", messages(&diagnostics));
     let info = artifact(&artifacts, "Info");
@@ -183,7 +184,7 @@ fn a_variable_binding_keeps_the_operation_variable() {
         fragment("LocalizedName", LOCALIZED_NAME),
         query(
             "Info",
-            "query Info($lang: String!) { species(id: 1) { id ...LocalizedName @with(locale: $lang) } }",
+            "query Info($lang: String!) { species(id: 1) { id ...LocalizedName(locale: $lang) } }",
         ),
     ]);
     assert!(diagnostics.is_empty(), "{:?}", messages(&diagnostics));
@@ -202,9 +203,9 @@ fn a_nested_binding_resolves_through_the_enclosing_fragment() {
         fragment("LocalizedName", LOCALIZED_NAME),
         fragment(
             "Header",
-            "fragment Header on Species @arguments(lang: { type: \"String!\" }) { id ...LocalizedName @with(locale: $lang) }",
+            "fragment Header($lang: String!) on Species { id ...LocalizedName(locale: $lang) }",
         ),
-        query("Info", "query Info { species(id: 1) { ...Header @with(lang: \"fr\") } }"),
+        query("Info", "query Info { species(id: 1) { ...Header(lang: \"fr\") } }"),
     ]);
     assert!(diagnostics.is_empty(), "{:?}", messages(&diagnostics));
     let header = artifact(&artifacts, "Header");
@@ -227,7 +228,7 @@ fn aliased_spreads_are_two_references_and_two_wire_fields() {
         fragment("LocalizedName", LOCALIZED_NAME),
         query(
             "Info",
-            "query Info { species(id: 1) { id name ...LocalizedName @with(locale: \"en\") @as(name: \"english\") ...LocalizedName @with(locale: \"ja\") @as(name: \"japanese\") } }",
+            "query Info { species(id: 1) { id name ...LocalizedName(locale: \"en\") @as(name: \"english\") ...LocalizedName(locale: \"ja\") @as(name: \"japanese\") } }",
         ),
     ]);
     assert!(diagnostics.is_empty(), "{:?}", messages(&diagnostics));
@@ -278,7 +279,7 @@ fn a_conditional_aliased_spread_is_undefined_in_the_type() {
         fragment("LocalizedName", LOCALIZED_NAME),
         query(
             "Info",
-            "query Info($withName: Boolean!) { species(id: 1) { id ...LocalizedName @with(locale: \"ja\") @as(name: \"japanese\") @include(if: $withName) } }",
+            "query Info($withName: Boolean!) { species(id: 1) { id ...LocalizedName(locale: \"ja\") @as(name: \"japanese\") @include(if: $withName) } }",
         ),
     ]);
     assert!(diagnostics.is_empty(), "{:?}", messages(&diagnostics));
@@ -287,12 +288,15 @@ fn a_conditional_aliased_spread_is_undefined_in_the_type() {
 }
 
 #[test]
-fn arguments_and_with_are_no_longer_reserved() {
-    let (_, diagnostics, _) = compile(vec![
-        fragment("LocalizedName", LOCALIZED_NAME),
-        query("Info", "query Info { species(id: 1) { id ...LocalizedName @with(locale: \"ja\") } }"),
-    ]);
-    assert!(diagnostics.iter().all(|entry| entry.code != "FLM1008"), "{:?}", messages(&diagnostics));
+fn arguments_and_with_are_replaced_by_the_rfc_syntax() {
+    let lines = messages(&compile(vec![
+        fragment("Old", "fragment Old on Species @arguments(locale: { type: \"String\" }) { id name(locale: $locale) }"),
+        query("Info", "query Info { species(id: 1) { id ...Old @with(locale: \"ja\") } }"),
+    ])
+    .1);
+    assert!(lines.contains(&"FLM1061: Directive \"@arguments\" was replaced by the fragment-arguments syntax; declare the variables on the fragment: fragment Name($locale: String! = \"en\") on Type.".to_string()), "{lines:?}");
+    assert!(lines.contains(&"FLM1061: Directive \"@with\" was replaced by the fragment-arguments syntax; pass the arguments on the spread: ...Name(locale: \"ja\").".to_string()), "{lines:?}");
+    assert!(lines.iter().all(|line| !line.starts_with("FLM1008")), "{lines:?}");
 }
 
 /// The codes one set of documents reports.
@@ -301,67 +305,122 @@ fn codes(documents: Vec<RawDocument>) -> Vec<String> {
 }
 
 #[test]
-fn a_malformed_declaration_is_flm1051() {
-    let reported = compile(vec![
-        fragment("Bad", "fragment Bad on Species @arguments(locale: { type: \"Strin!\" }, size: 3) { name(locale: $locale) }"),
-        query("Info", "query Info { species(id: 1) { id ...Bad @with(locale: \"x\") } }"),
+fn a_variable_that_is_not_an_input_type_or_declared_twice_is_flm1051() {
+    let lines = messages(&compile(vec![
+        fragment("Bad", "fragment Bad($locale: Strin!, $size: Int, $size: Int) on Species { name(locale: $locale) stats(scale: $size) { hp } }"),
+        query("Info", "query Info { species(id: 1) { id ...Bad(locale: \"x\") } }"),
     ])
-    .1;
-    let lines = messages(&reported);
-    assert!(lines.iter().any(|line| line.starts_with("FLM1051: Argument \"locale\" of fragment \"Bad\" declares the type \"Strin!\"")), "{lines:?}");
-    assert!(lines.iter().any(|line| line.starts_with("FLM1051: Argument \"size\" of fragment \"Bad\" must be declared")), "{lines:?}");
+    .1);
+    assert!(lines.contains(&"FLM1051: Variable \"$locale\" of fragment \"Bad\" has the type \"Strin!\", which is not an input type of the schema.".to_string()), "{lines:?}");
+    assert!(lines.contains(&"FLM1051: Fragment \"Bad\" declares the variable \"$size\" more than once.".to_string()), "{lines:?}");
 }
 
 #[test]
 fn a_default_of_the_wrong_type_is_flm1052() {
     let lines = messages(&compile(vec![
-        fragment("Bad", "fragment Bad on Species @arguments(locale: { type: \"String!\", default: 3 }) { name(locale: $locale) }"),
+        fragment("Bad", "fragment Bad($locale: String! = 3) on Species { name(locale: $locale) }"),
         query("Info", "query Info { species(id: 1) { id ...Bad } }"),
     ])
     .1);
-    assert!(lines.iter().any(|line| line.starts_with("FLM1052: The default of argument \"locale\" of fragment \"Bad\" does not fit its type \"String!\": 3 is not a \"String!\".")), "{lines:?}");
+    assert!(lines.contains(&"FLM1052: The default of variable \"$locale\" of fragment \"Bad\" does not fit its type \"String!\": 3 is not a \"String!\".".to_string()), "{lines:?}");
 }
 
 #[test]
-fn an_undeclared_binding_is_flm1053() {
+fn an_undeclared_or_repeated_argument_is_flm1053() {
     let lines = messages(&compile(vec![
         fragment("LocalizedName", LOCALIZED_NAME),
-        query("Info", "query Info { species(id: 1) { id ...LocalizedName @with(lang: \"ja\") } }"),
+        query("Info", "query Info { species(id: 1) { id ...LocalizedName(lang: \"ja\") other: evolvesFrom(depth: 1) { id ...LocalizedName(locale: \"a\", locale: \"b\") } } }"),
     ])
     .1);
-    assert!(lines.contains(&"FLM1053: @with(lang: …) on the spread of \"LocalizedName\" names an argument the fragment does not declare; it declares locale.".to_string()), "{lines:?}");
+    assert!(lines.contains(&"FLM1053: ...LocalizedName(lang: …) passes an argument the fragment does not declare; it declares $locale.".to_string()), "{lines:?}");
+    assert!(lines.contains(&"FLM1053: ...LocalizedName(locale: …) passes \"locale\" more than once.".to_string()), "{lines:?}");
 }
 
 #[test]
-fn a_binding_of_the_wrong_type_is_flm1054() {
+fn an_argument_of_the_wrong_type_is_flm1054() {
     let lines = messages(&compile(vec![
         fragment("LocalizedName", LOCALIZED_NAME),
-        query("Info", "query Info($n: Int!) { species(id: 1) { id ...LocalizedName @with(locale: 3) evolvesFrom(depth: 1) { id ...LocalizedName @with(locale: $n) } } }"),
+        query("Info", "query Info($n: Int!, $term: String) { species(id: 1) { id ...LocalizedName(locale: 3) evolvesFrom(depth: 1) { id ...LocalizedName(locale: $n) } } }"),
+        fragment("Filtered", "fragment Filtered($filter: [String]) on Species { name(locale: \"x\") @include(if: true) stats(scale: 1) { hp } evolvesFrom(depth: 1) { id } id ...LocalizedName(locale: \"a\") }"),
     ])
     .1);
-    assert!(lines.iter().any(|line| line == "FLM1054: @with(locale: …) on the spread of \"LocalizedName\" does not fit the declared type \"String!\": 3 is not a \"String!\"."), "{lines:?}");
-    assert!(lines.iter().any(|line| line == "FLM1054: @with(locale: …) on the spread of \"LocalizedName\" does not fit the declared type \"String!\": \"$n\" is declared as \"Int!\"."), "{lines:?}");
+    assert!(lines.contains(&"FLM1054: ...LocalizedName(locale: …) does not fit the variable's type \"String!\": 3 is not a \"String!\".".to_string()), "{lines:?}");
+    assert!(lines.contains(&"FLM1054: ...LocalizedName(locale: …) does not fit the variable's type \"String!\": \"$n\" is declared as \"Int!\".".to_string()), "{lines:?}");
 }
 
 #[test]
-fn a_missing_required_binding_is_flm1055() {
+fn a_list_or_object_argument_holding_a_variable_is_flm1054() {
     let lines = messages(&compile(vec![
-        fragment("Required", "fragment Required on Species @arguments(locale: { type: \"String!\" }) { name(locale: $locale) }"),
+        fragment("Many", "fragment Many($locales: [String]) on Species { id name(locale: \"x\") @skip(if: false) l: name(locale: $locales) }"),
+        query("Info", "query Info($lang: String) { species(id: 1) { id ...Many(locales: [$lang]) } }"),
+    ])
+    .1);
+    assert!(lines.contains(&"FLM1054: ...Many(locales: …) does not fit the variable's type \"[String]\": a list or object containing a variable cannot be part of a cache key; pass the variable itself, or a literal.".to_string()), "{lines:?}");
+}
+
+#[test]
+fn a_missing_required_variable_is_flm1055() {
+    let lines = messages(&compile(vec![
+        fragment("Required", "fragment Required($locale: String!) on Species { name(locale: $locale) }"),
         query("Info", "query Info { species(id: 1) { id ...Required } }"),
     ])
     .1);
-    assert!(lines.contains(&"FLM1055: The spread of \"Required\" does not bind the required argument \"locale\" (\"String!\", no default); add @with(locale: …).".to_string()), "{lines:?}");
+    assert!(lines.contains(&"FLM1055: The spread of \"Required\" does not pass the required variable \"$locale\" (\"String!\", no default); write ...Required(locale: …).".to_string()), "{lines:?}");
 }
 
 #[test]
 fn two_unaliased_bindings_on_one_record_are_flm1056() {
     let lines = messages(&compile(vec![
         fragment("LocalizedName", LOCALIZED_NAME),
-        fragment("Header", "fragment Header on Species { id ...LocalizedName @with(locale: \"fr\") }"),
-        query("Info", "query Info { species(id: 1) { id ...LocalizedName @with(locale: \"ja\") ...Header } }"),
+        fragment("Header", "fragment Header on Species { id ...LocalizedName(locale: \"fr\") }"),
+        query("Info", "query Info { species(id: 1) { id ...LocalizedName(locale: \"ja\") ...Header } }"),
     ])
     .1);
-    assert!(lines.contains(&"FLM1056: Fragment \"LocalizedName\" is spread twice on one record with different arguments, @with(locale: \"ja\") and @with(locale: \"fr\"), but a record has one \" $fragments\" slot per fragment.".to_string()), "{lines:?}");
+    assert!(lines.contains(&"FLM1056: Fragment \"LocalizedName\" is spread twice on one record with different arguments, (locale: \"ja\") and (locale: \"fr\"), but a record has one \" $fragments\" slot per fragment.".to_string()), "{lines:?}");
+}
+
+#[test]
+fn an_unused_fragment_variable_is_flm1060() {
+    let lines = messages(&compile(vec![
+        fragment("Unused", "fragment Unused($locale: String, $show: Boolean = true) on Species { id ...Plain @include(if: $show) }"),
+        fragment("Plain", "fragment Plain on Species { name }"),
+        query("Info", "query Info { species(id: 1) { id ...Unused } }"),
+    ])
+    .1);
+    assert!(lines.contains(&"FLM1060: Variable \"$locale\" is declared by fragment \"Unused\" but never used in it; a fragment variable is scoped to its fragment, so use it there or remove it.".to_string()), "{lines:?}");
+    assert!(lines.iter().all(|line| !line.contains("\"$show\" is declared")), "{lines:?}");
+}
+
+#[test]
+fn a_fragment_variable_shadows_an_operation_variable() {
+    let (artifacts, diagnostics, _) = compile(vec![
+        fragment("LocalizedName", LOCALIZED_NAME),
+        fragment("Outer", "fragment Outer on Species { id ...LocalizedName(locale: $locale) }"),
+        query("Info", "query Info($locale: String!) { species(id: 1) { id ...Outer other: evolvesFrom(depth: 1) { id ...LocalizedName(locale: \"ja\") } } }"),
+    ]);
+    assert!(diagnostics.is_empty(), "{:?}", messages(&diagnostics));
+    let info = artifact(&artifacts, "Info");
+    assert_eq!(species(info).fields.get("name").expect("name").key_raw, "name(locale: $locale)");
+    let unused = messages(&compile(vec![
+        fragment("LocalizedName", LOCALIZED_NAME),
+        query("Shadowed", "query Shadowed($locale: String) { species(id: 1) { id ...LocalizedName } }"),
+    ])
+    .1);
+    assert!(unused.iter().any(|line| line.contains("Variable \"$locale\" is never used in operation \"Shadowed\"")), "{unused:?}");
+}
+
+#[test]
+fn a_field_clash_with_a_bound_spread_says_to_add_as() {
+    let reported = compile(vec![
+        fragment("LocalizedName", LOCALIZED_NAME),
+        query("Info", "query Info { species(id: 1) { id name(locale: \"en\") ...LocalizedName(locale: \"ja\") } }"),
+    ])
+    .1;
+    let clash = reported.iter().find(|entry| entry.code == "FLM1007").expect("the overlap is reported");
+    assert_eq!(
+        clash.hint.as_deref(),
+        Some("the fragment spread with arguments selects \"name\" too; give that spread its own reference with @as(name: \"…\"), as in ...LocalizedName(locale: \"ja\") @as(name: \"localizedName\")")
+    );
 }
 
 #[test]
@@ -371,7 +430,7 @@ fn as_misuse_is_flm1057() {
         fragment("Sprite", "fragment Sprite on Sprites { back }"),
         query(
             "Info",
-            "query Info { species(id: 1) { id name ...LocalizedName @as(name: \"name\") ...LocalizedName @with(locale: \"ja\") @as(name: \"1x\") ...LocalizedName @with(locale: \"de\") @as(name: \"de\") @mask_disable sprites { ...Sprite @as(name: \"s\") } } }",
+            "query Info { species(id: 1) { id name ...LocalizedName @as(name: \"name\") ...LocalizedName(locale: \"ja\") @as(name: \"1x\") ...LocalizedName(locale: \"de\") @as(name: \"de\") @mask_disable sprites { ...Sprite @as(name: \"s\") } } }",
         ),
     ])
     .1);
@@ -390,11 +449,11 @@ fn a_binding_conflict_on_an_inline_value_is_reported_by_graphql_validation() {
     let found = codes(vec![
         fragment(
             "Front",
-            "fragment Front on Species @arguments(size: { type: \"Int\" }) { sprites { front(size: $size) } }",
+            "fragment Front($size: Int) on Species { sprites { front(size: $size) } }",
         ),
         query(
             "Info",
-            "query Info { species(id: 1) { id ...Front @with(size: 1) @as(name: \"small\") ...Front @with(size: 2) @as(name: \"large\") } }",
+            "query Info { species(id: 1) { id ...Front(size: 1) @as(name: \"small\") ...Front(size: 2) @as(name: \"large\") } }",
         ),
     ]);
     assert!(found.contains(&"FLM1007".to_string()), "{found:?}");
@@ -415,7 +474,7 @@ fn a_document_without_bindings_prints_as_before() {
 #[test]
 fn an_unbound_argument_is_recorded_apart_from_the_bound_ones() {
     let (artifacts, diagnostics, _) = compile(vec![
-        fragment("Loc", "fragment Loc on Species @arguments(locale: { type: \"String\" }) { name(locale: $locale) }"),
+        fragment("Loc", "fragment Loc($locale: String) on Species { name(locale: $locale) }"),
         query("Q", "query Q($locale: String) { species(id: 1) { id ...Loc } other: species(id: 2) { id name(locale: $locale) } }"),
     ]);
     assert!(diagnostics.is_empty(), "{:?}", messages(&diagnostics));
@@ -429,8 +488,8 @@ fn an_unbound_argument_is_recorded_apart_from_the_bound_ones() {
 #[test]
 fn an_explicit_null_binding_is_not_an_unbound_argument() {
     let (artifacts, diagnostics, _) = compile(vec![
-        fragment("Loc", "fragment Loc on Species @arguments(locale: { type: \"String\" }) { name(locale: $locale) }"),
-        query("Q", "query Q { species(id: 1) { id ...Loc @with(locale: null) } }"),
+        fragment("Loc", "fragment Loc($locale: String) on Species { name(locale: $locale) }"),
+        query("Q", "query Q { species(id: 1) { id ...Loc(locale: null) } }"),
     ]);
     assert!(diagnostics.is_empty(), "{:?}", messages(&diagnostics));
     let spread = species(artifact(&artifacts, "Q")).fragments.get("Loc").expect("reference").clone();
@@ -443,8 +502,8 @@ fn a_spread_condition_on_an_operation_variable_inside_a_fragment_is_flm1058() {
     let lines = messages(&compile(vec![
         fragment("LocalizedName", LOCALIZED_NAME),
         fragment("Cond", "fragment Cond on Species { id ...LocalizedName @include(if: $show) }"),
-        fragment("Ok", "fragment Ok on Species @arguments(show: { type: \"Boolean!\" }) { id ...LocalizedName @include(if: $show) }"),
-        query("Q", "query Q($show: Boolean!) { species(id: 1) { id ...Cond ...Ok @with(show: $show) } }"),
+        fragment("Ok", "fragment Ok($show: Boolean!) on Species { id ...LocalizedName @include(if: $show) }"),
+        query("Q", "query Q($show: Boolean!) { species(id: 1) { id ...Cond ...Ok(show: $show) } }"),
     ])
     .1);
     let flm1058: Vec<&String> = lines.iter().filter(|line| line.starts_with("FLM1058")).collect();
@@ -457,7 +516,7 @@ fn an_alias_colliding_with_a_field_of_an_unmasked_spread_is_flm1057() {
     let lines = messages(&compile(vec![
         fragment("LocalizedName", LOCALIZED_NAME),
         fragment("L", "fragment L on Species { id name }"),
-        query("Q", "query Q { species(id: 1) { id ...L @mask_disable ...LocalizedName @with(locale: \"ja\") @as(name: \"name\") } }"),
+        query("Q", "query Q { species(id: 1) { id ...L @mask_disable ...LocalizedName(locale: \"ja\") @as(name: \"name\") } }"),
     ])
     .1);
     assert!(lines.contains(&"FLM1057: @as(name: \"name\") collides with the field \"name\" in the same selection.".to_string()), "{lines:?}");
@@ -467,7 +526,7 @@ fn an_alias_colliding_with_a_field_of_an_unmasked_spread_is_flm1057() {
 fn an_alias_inside_an_unmasked_spread_becomes_the_parents_property() {
     let (artifacts, diagnostics, modules) = compile(vec![
         fragment("LocalizedName", LOCALIZED_NAME),
-        fragment("Plate", "fragment Plate on Species { id ...LocalizedName @with(locale: \"ja\") @as(name: \"japanese\") }"),
+        fragment("Plate", "fragment Plate on Species { id ...LocalizedName(locale: \"ja\") @as(name: \"japanese\") }"),
         query("Q", "query Q { species(id: 1) { id ...Plate @mask_disable } }"),
     ]);
     assert!(diagnostics.is_empty(), "{:?}", messages(&diagnostics));
@@ -480,8 +539,8 @@ fn an_alias_inside_an_unmasked_spread_becomes_the_parents_property() {
 #[test]
 fn an_inline_field_whose_own_arguments_depend_on_the_binding_is_aliased() {
     let (artifacts, diagnostics, _) = compile(vec![
-        fragment("St", "fragment St on Species @arguments(scale: { type: \"Int\", default: 1 }) { stats(scale: $scale) { hp } }"),
-        query("Q", "query Q { species(id: 1) { id ...St ...St @with(scale: 2) @as(name: \"doubled\") } }"),
+        fragment("St", "fragment St($scale: Int = 1) on Species { stats(scale: $scale) { hp } }"),
+        query("Q", "query Q { species(id: 1) { id ...St ...St(scale: 2) @as(name: \"doubled\") } }"),
     ]);
     assert!(diagnostics.is_empty(), "{:?}", messages(&diagnostics));
     let q = artifact(&artifacts, "Q");
@@ -493,8 +552,8 @@ fn an_inline_field_whose_own_arguments_depend_on_the_binding_is_aliased() {
 #[test]
 fn a_literal_enum_is_keyed_like_a_bound_one() {
     let (artifacts, diagnostics, _) = compile(vec![
-        fragment("Name", "fragment Name on Species @arguments(format: { type: \"NameFormat!\", default: Display }) { name(format: $format) }"),
-        query("Bound", "query Bound { species(id: 1) { id ...Name @with(format: Slug) } }"),
+        fragment("Name", "fragment Name($format: NameFormat! = Display) on Species { name(format: $format) }"),
+        query("Bound", "query Bound { species(id: 1) { id ...Name(format: Slug) } }"),
         query("Literal", "query Literal { species(id: 1) { id name(format: Slug) } }"),
     ]);
     assert!(diagnostics.is_empty(), "{:?}", messages(&diagnostics));
@@ -517,11 +576,11 @@ type PageInfo { hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: Str
 #[test]
 fn a_page_size_bound_by_a_fragment_argument_is_reported_accurately() {
     let lines = messages(&compile_against(PAGED_SCHEMA, vec![
-        fragment("Moves", "fragment Moves on Species @arguments(count: { type: \"Int!\", default: 2 }) { id moves(first: $count) @paginate(mode: Infinite) { edges { node { id name } } } }"),
-        query("Q", "query Q { species(id: 1) { id ...Moves @with(count: 3) } }"),
+        fragment("Moves", "fragment Moves($count: Int! = 2) on Species { id moves(first: $count) @paginate(mode: Infinite) { edges { node { id name } } } }"),
+        query("Q", "query Q { species(id: 1) { id ...Moves(count: 3) } }"),
     ])
     .1);
-    assert!(lines.iter().any(|line| line.starts_with("FLM1034: Field \"moves\" in document \"Moves\" takes its \"first\" from the fragment argument \"$count\"")), "{lines:?}");
+    assert!(lines.iter().any(|line| line.starts_with("FLM1034: Field \"moves\" in document \"Moves\" takes its \"first\" from the fragment variable \"$count\"")), "{lines:?}");
     assert!(!lines.iter().any(|line| line.contains("must have either a \"first\"")), "{lines:?}");
 }
 
@@ -532,7 +591,7 @@ fn a_single_page_key_spells_an_enum_literal_like_a_bound_one() {
         "moves(first: Int, after: String, last: Int, before: String, sort: Sort)",
     ) + "enum Sort { Asc Desc }\n";
     let (artifacts, diagnostics, _) = compile_against(&sdl, vec![
-        fragment("Moves", "fragment Moves on Species @arguments(sort: { type: \"Sort\", default: Desc }) { id moves(first: 2, sort: $sort) @paginate(mode: SinglePage) { edges { node { id } } } }"),
+        fragment("Moves", "fragment Moves($sort: Sort = Desc) on Species { id moves(first: 2, sort: $sort) @paginate(mode: SinglePage) { edges { node { id } } } }"),
         query("Bound", "query Bound { species(id: 1) { id ...Moves } }"),
         query("Literal", "query Literal { species(id: 1) { id moves(first: 2, sort: Desc) @paginate(mode: SinglePage) { edges { node { id } } } } }"),
     ]);
@@ -566,4 +625,32 @@ fn flm1058_covers_an_inline_condition_and_spares_an_unmasked_spread() {
     let flm1058: Vec<&String> = lines.iter().filter(|line| line.starts_with("FLM1058")).collect();
     assert_eq!(flm1058.len(), 1, "{lines:?}");
     assert!(flm1058[0].contains("on an inline fragment around the spread of \"Plain\" inside fragment \"Inline\""), "{lines:?}");
+}
+
+#[test]
+fn a_key_accepts_undefined_only_for_a_fragment_used_under_a_condition() {
+    let (artifacts, diagnostics, modules) = compile(vec![
+        fragment("LocalizedName", LOCALIZED_NAME),
+        fragment("Plain", "fragment Plain on Species { evolvesFrom(depth: 1) { id } }"),
+        query("Info", "query Info($show: Boolean!) { species(id: 1) { id ...LocalizedName ...Plain @include(if: $show) } }"),
+    ]);
+    assert!(diagnostics.is_empty(), "{:?}", messages(&diagnostics));
+    let strict = module(&artifacts, &modules, "LocalizedName");
+    assert!(strict.contains("\t\treadonly LocalizedName: FragmentRef;\n"), "{strict}");
+    let loose = module(&artifacts, &modules, "Plain");
+    assert!(loose.contains("\t\treadonly Plain: FragmentRef | undefined;\n"), "{loose}");
+    let parent = module(&artifacts, &modules, "Info");
+    assert!(parent.contains("Plain: FragmentRef | undefined;"), "{parent}");
+}
+
+#[test]
+fn a_conditional_inline_fragment_or_alias_makes_the_key_accept_undefined() {
+    let (artifacts, diagnostics, modules) = compile(vec![
+        fragment("LocalizedName", LOCALIZED_NAME),
+        fragment("Plain", "fragment Plain on Species { name }"),
+        query("Info", "query Info($show: Boolean!) { species(id: 1) { id ... @skip(if: $show) { ...Plain } ...LocalizedName(locale: \"ja\") @as(name: \"japanese\") @include(if: $show) } }"),
+    ]);
+    assert!(diagnostics.is_empty(), "{:?}", messages(&diagnostics));
+    assert!(module(&artifacts, &modules, "Plain").contains("readonly Plain: FragmentRef | undefined;"));
+    assert!(module(&artifacts, &modules, "LocalizedName").contains("readonly LocalizedName: FragmentRef | undefined;"));
 }

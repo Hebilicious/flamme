@@ -1,17 +1,21 @@
-//! Fragment arguments (`spec/spec.md` §7.15): `@arguments` on a fragment definition, `@with`
-//! and `@as` on a spread, and the clones a bound spread is printed as.
+//! Fragment arguments (`spec/spec.md` §7.15), in the syntax of the GraphQL fragment-arguments RFC
+//! (graphql-spec PR #1224, a draft at RFC stage 2, implemented by graphql-js 17 behind
+//! `experimentalFragmentArguments`): a fragment declares variables, `fragment F($size: Int = 50) on
+//! User`, and a spread binds them, `...F(size: 100)`; plus Flamme's own `@as(name:)` on a spread,
+//! and the clones a bound spread is printed as.
 //!
-//! GraphQL has no fragment variables, so a bound spread cannot be sent as written. Every spread
-//! of a fragment that declares arguments is resolved into a **clone**: a fragment definition
-//! named `<Name>_<6 base36 chars>` (§4.6) whose selection carries the bound values in place of
-//! the fragment's own variables. The clone exists only in the printed document and in the
-//! validation pass; the artifact keeps the original fragment name and records the bound values
-//! on the spread, which is what the reference carries at runtime.
+//! A server need not implement the RFC: every spread of a fragment that declares variables is
+//! resolved into a **clone**, a fragment definition named `<Name>_<6 base36 chars>` (§4.6) with no
+//! variables, whose selection carries the bound values in place of the fragment's own variables.
+//! The clone exists only in the printed document and in the validation pass; the artifact keeps the
+//! original fragment name and records the bound values on the spread, which is what the reference
+//! carries at runtime.
 //!
-//! A spread with `@as(name:)` is an **aliased** spread: its clone hashes the same arguments plus
-//! the key `"@as"`, and every field of the fragment's own record whose arguments depend on a
-//! fragment argument (or a link whose subtree does) is aliased `<responseKey>_<suffix>` on the
-//! wire, so two bindings of one fragment on one record never merge into one response field.
+//! A spread with `@as(name:)` is an **aliased** spread, which goes beyond the RFC (the RFC requires
+//! overlapping spreads of one fragment to pass identical arguments): its clone hashes the same
+//! arguments plus the key `"@as"`, and every field of the fragment's own record whose arguments
+//! depend on a fragment variable (or a link whose subtree does) is aliased `<responseKey>_<suffix>`
+//! on the wire, so two bindings of one fragment on one record never merge into one response field.
 //! A field stored inline (an embedded composite) whose own arguments do not depend keeps its name:
 //! aliasing it would make two response keys write one inline slot.
 //!
@@ -30,22 +34,21 @@ use crate::js::JsObject;
 use crate::schema::{SchemaIndex, SchemaTypeKind};
 use crate::validate::{find_directive, value_node_to_graphql_value, DocumentIndex};
 
-/// The directive a fragment definition declares its arguments with.
-pub const ARGUMENTS: &str = "arguments";
-/// The directive a spread binds a fragment's arguments with.
-pub const WITH: &str = "with";
 /// The directive that names a second binding of a fragment on one record.
 pub const AS: &str = "as";
+
+/// The directives that declared and bound fragment arguments before the RFC syntax replaced them.
+pub const REPLACED_DIRECTIVES: &[&str] = &["arguments", "with"];
 
 /// The key an aliased clone adds to the hashed arguments, so its name differs from the plain one.
 const ALIASED_KEY: &str = "@as";
 
-/// One argument a fragment declares with `@arguments(name: { type: "…", default: … })`.
+/// One variable a fragment declares: `fragment F($size: Int! = 50) on User`.
 #[derive(Clone, Debug)]
 pub struct DeclaredArgument {
-    /// The argument name, which is also the variable the fragment reads it through.
+    /// The variable name, which is also the argument a spread binds it with.
     pub name: String,
-    /// The declared type, or `None` when `type` is missing or does not parse.
+    /// The declared type.
     pub type_node: Option<TypeNode>,
     /// The default value, when the declaration carries one.
     pub default: Option<Value>,
@@ -53,36 +56,28 @@ pub struct DeclaredArgument {
     pub loc: Option<Loc>,
 }
 
-/// The arguments a fragment declares, or `None` when it carries no `@arguments`.
-///
-/// Parsing is lenient: a declaration that is not an object, or whose `type` does not parse, is
-/// returned with `type_node: None` so the validation pass can report it where it was written.
+/// The variables a fragment declares, or `None` when it declares none.
 pub fn declared_arguments(fragment: &FragmentDefinition) -> Option<Vec<DeclaredArgument>> {
-    let directive = find_directive(&fragment.directives, ARGUMENTS)?;
-    Some(directive.arguments.iter().map(declared_argument).collect())
+    if fragment.variable_definitions.is_empty() {
+        return None;
+    }
+    Some(
+        fragment
+            .variable_definitions
+            .iter()
+            .map(|definition| DeclaredArgument {
+                name: definition.variable.name.value.clone(),
+                type_node: Some(definition.type_node.clone()),
+                default: definition.default_value.clone(),
+                loc: definition.loc,
+            })
+            .collect(),
+    )
 }
 
-/// One `@arguments` entry.
-fn declared_argument(argument: &Argument) -> DeclaredArgument {
-    let fields: &[ObjectField] = match &argument.value {
-        Value::ObjectValue { fields, .. } => fields,
-        _ => &[],
-    };
-    let type_node = fields
-        .iter()
-        .find(|field| field.name.value == "type")
-        .and_then(|field| match &field.value {
-            Value::StringValue { value, .. } => parse_type_text(value),
-            _ => None,
-        });
-    let default =
-        fields.iter().find(|field| field.name.value == "default").map(|field| field.value.clone());
-    DeclaredArgument { name: argument.name.value.clone(), type_node, default, loc: argument.loc }
-}
-
-/// `true` when the fragment declares at least one argument, which is when its spreads are cloned.
+/// `true` when the fragment declares at least one variable, which is when its spreads are cloned.
 pub fn takes_arguments(fragment: &FragmentDefinition) -> bool {
-    declared_arguments(fragment).is_some_and(|declared| !declared.is_empty())
+    !fragment.variable_definitions.is_empty()
 }
 
 /// Parses a type reference written as a string (`"String!"`, `"[Int!]"`); `None` when malformed.
@@ -137,22 +132,21 @@ fn skip_spaces(text: &[char], at: &mut usize) {
     }
 }
 
-/// The value each declared argument takes at one spread: `Some` in the scope of the document
-/// being resolved, `None` when the argument is unbound (no `@with` entry and no default).
+/// The value each declared variable takes at one spread: `Some` in the scope of the document
+/// being resolved, `None` when it is unbound (no argument on the spread and no default).
 pub type Bindings = Vec<(String, Option<Value>)>;
 
-/// Resolves a spread's bindings: its `@with` entry seen through the enclosing scope, else the
-/// declared default, else unbound.
+/// Resolves a spread's bindings: its argument seen through the enclosing scope, else the declared
+/// default, else unbound.
 pub fn resolve_bindings(
     declared: &[DeclaredArgument],
     spread: &FragmentSpread,
     scope: Option<&Bindings>,
 ) -> Bindings {
-    let with = find_directive(&spread.directives, WITH);
     declared
         .iter()
         .map(|argument| {
-            let given = with.and_then(|directive| directive.argument(&argument.name));
+            let given = spread.arguments.iter().find(|entry| entry.name.value == argument.name);
             let value = match given {
                 Some(given) => resolve_value(&given.value, scope),
                 None => argument.default.clone(),
@@ -221,7 +215,7 @@ fn relocated(value: Value, loc: Option<Loc>) -> Value {
 
 /// The bound arguments as the artifact records them on the spread. An unbound argument is left
 /// out (it is recorded in [`unbound_names`] instead), which keeps it distinct from an explicit
-/// `@with(name: null)`: the wire omits it, so the server applies its own default, and the reference
+/// `F(name: null)`: the wire omits it, so the server applies its own default, and the reference
 /// carries no key for it, so a page request omits it too.
 pub fn binding_arguments(bindings: &Bindings) -> JsObject<GraphQLValue> {
     let mut arguments = JsObject::new();
@@ -247,7 +241,7 @@ pub fn binding_key(bindings: &Bindings) -> String {
     crate::naming::canonical_json(&crate::naming::CanonicalInput::Fields(&binding_arguments(bindings)))
 }
 
-/// A binding as a reader writes it: `@with(locale: "ja")`, every value the spread resolves to.
+/// A binding as a reader writes it: `(locale: "ja")`, every value the spread resolves to.
 pub fn binding_text(bindings: &Bindings) -> String {
     let bound: Vec<String> = bindings
         .iter()
@@ -255,7 +249,7 @@ pub fn binding_text(bindings: &Bindings) -> String {
             value.as_ref().map(|value| format!("{name}: {}", crate::graphql::print_value(value)))
         })
         .collect();
-    format!("@with({})", bound.join(", "))
+    format!("({})", bound.join(", "))
 }
 
 /// The clone a bound spread prints as: `<Name>_<6 base36 chars>` over the canonical arguments,
@@ -339,8 +333,9 @@ fn selection_set_uses(set: &SelectionSet, names: &[String]) -> bool {
                 || field.selection_set.as_ref().is_some_and(|nested| selection_set_uses(nested, names))
         }
         Selection::InlineFragment(inline) => selection_set_uses(&inline.selection_set, names),
-        Selection::FragmentSpread(spread) => find_directive(&spread.directives, WITH)
-            .is_some_and(|with| with.arguments.iter().any(|argument| value_uses(&argument.value, names))),
+        Selection::FragmentSpread(spread) => {
+            spread.arguments.iter().any(|argument| value_uses(&argument.value, names))
+        }
     })
 }
 
@@ -358,6 +353,32 @@ pub fn resolved_field(field: &Field, scope: &Bindings) -> Field {
         directives: field.directives.iter().map(|directive| resolved_directive(directive, Some(scope))).collect(),
         ..field.clone()
     }
+}
+
+/// `true` when `name` is read anywhere in a fragment's own selection: a field's or a directive's
+/// argument, or a spread's argument, without following named spreads (the RFC's rule that every
+/// fragment variable is used).
+pub fn selection_set_reads(set: &SelectionSet, name: &str) -> bool {
+    let names = [name.to_string()];
+    let directives_read = |directives: &[Directive]| {
+        directives
+            .iter()
+            .any(|directive| directive.arguments.iter().any(|argument| value_uses(&argument.value, &names)))
+    };
+    set.selections.iter().any(|selection| match selection {
+        Selection::Field(field) => {
+            field.arguments.iter().any(|argument| value_uses(&argument.value, &names))
+                || directives_read(&field.directives)
+                || field.selection_set.as_ref().is_some_and(|nested| selection_set_reads(nested, name))
+        }
+        Selection::InlineFragment(inline) => {
+            directives_read(&inline.directives) || selection_set_reads(&inline.selection_set, name)
+        }
+        Selection::FragmentSpread(spread) => {
+            spread.arguments.iter().any(|argument| value_uses(&argument.value, &names))
+                || directives_read(&spread.directives)
+        }
+    })
 }
 
 /// A directive with its argument values seen through a scope; an unbound variable is `null`.
@@ -469,6 +490,9 @@ pub struct ResolvedFragment {
     pub definition: FragmentDefinition,
     /// Index of the document that declares the original fragment.
     pub document: usize,
+    /// The binding a clone was made for, as written (`(locale: "ja")`); `None` for a fragment that
+    /// declares no variables.
+    pub binding: Option<String>,
 }
 
 /// Two bindings of one fragment that would share one unaliased ` $fragments` slot (`FLM1056`).
@@ -478,7 +502,7 @@ pub struct SlotConflict {
     pub fragment: String,
     /// The spread, in the resolved document, whose contribution conflicts.
     pub loc: Option<Loc>,
-    /// The binding already in the slot, as written (`@with(locale: "en")`).
+    /// The binding already in the slot, as written (`(locale: "en")`).
     pub first: String,
     /// The conflicting binding, as written.
     pub second: String,
@@ -496,7 +520,7 @@ pub struct Resolution {
 }
 
 /// `true` when a definition reaches a fragment that declares arguments, or a spread that carries
-/// `@with` or `@as`; a document that does neither is printed and validated exactly as written.
+/// arguments or `@as`; a document that does neither is printed and validated exactly as written.
 pub fn needs_resolution(
     definition: &Definition,
     documents: &[RawDocument],
@@ -519,8 +543,7 @@ pub fn needs_resolution(
                 }
                 Selection::InlineFragment(inline) => pending.push(&inline.selection_set),
                 Selection::FragmentSpread(spread) => {
-                    if find_directive(&spread.directives, WITH).is_some()
-                        || find_directive(&spread.directives, AS).is_some()
+                    if !spread.arguments.is_empty() || find_directive(&spread.directives, AS).is_some()
                     {
                         return true;
                     }
@@ -529,7 +552,7 @@ pub fn needs_resolution(
                         continue;
                     }
                     if let Some(fragment) = index.fragment_node(documents, name) {
-                        if find_directive(&fragment.directives, ARGUMENTS).is_some() {
+                        if takes_arguments(fragment) {
                             return true;
                         }
                         pending.push(&fragment.selection_set);
@@ -702,12 +725,9 @@ impl Resolver<'_> {
         inherited_aliasing: bool,
     ) -> FragmentSpread {
         let mut rewritten = spread.clone();
-        rewritten.directives = spread
-            .directives
-            .iter()
-            .filter(|directive| directive.name.value != WITH)
-            .map(|directive| resolved_directive(directive, scope))
-            .collect();
+        rewritten.arguments = Vec::new();
+        rewritten.directives =
+            spread.directives.iter().map(|directive| resolved_directive(directive, scope)).collect();
         let name = spread.name.value.clone();
         let Some(entry) = self.index.fragments.get(&name) else {
             return rewritten;
@@ -720,7 +740,7 @@ impl Resolver<'_> {
         if declared.is_empty() {
             if self.done.insert(name.clone()) {
                 let mut plain = fragment.clone();
-                plain.directives.retain(|directive| directive.name.value != ARGUMENTS);
+                plain.variable_definitions = Vec::new();
                 plain.selection_set = self.rewrite_set(
                     &fragment.selection_set,
                     &fragment.type_condition.name.value,
@@ -732,6 +752,7 @@ impl Resolver<'_> {
                     original: name,
                     definition: plain,
                     document,
+                    binding: None,
                 });
             }
             return rewritten;
@@ -749,14 +770,20 @@ impl Resolver<'_> {
             });
             let mut definition = fragment.clone();
             definition.name = Name { value: clone.clone(), loc: fragment.name.loc };
-            definition.directives.retain(|directive| directive.name.value != ARGUMENTS);
+            definition.variable_definitions = Vec::new();
             definition.selection_set = self.rewrite_set(
                 &fragment.selection_set,
                 &fragment.type_condition.name.value,
                 Some(&bindings),
                 aliasing.as_ref(),
             );
-            self.fragments.push(ResolvedFragment { name: clone, original: name, definition, document });
+            self.fragments.push(ResolvedFragment {
+                name: clone,
+                original: name,
+                definition,
+                document,
+                binding: Some(binding_text(&bindings)),
+            });
         }
         rewritten
     }
@@ -807,7 +834,7 @@ impl Resolver<'_> {
                     let printed = &spread.name.value;
                     let (original, binding, text) = match self.clones.get(printed) {
                         Some((original, binding, text)) => (original.clone(), binding.clone(), text.clone()),
-                        None => (printed.clone(), "{}".to_string(), "@with()".to_string()),
+                        None => (printed.clone(), "{}".to_string(), "()".to_string()),
                     };
                     let loc = origin.or(spread.loc);
                     if self.masked(spread) {
@@ -881,7 +908,10 @@ pub fn binding_problem(
         ));
     }
     if value_uses_any_variable(value) {
-        return Some("a list or object containing a variable cannot be part of a cache key".to_string());
+        return Some(
+            "a list or object containing a variable cannot be part of a cache key; pass the variable itself, or a literal"
+                .to_string(),
+        );
     }
     if literal_fits(schema, declared, value) {
         None

@@ -99,7 +99,7 @@ export interface SubscriptionSelection {
   /** Inline fragments on abstract types, keyed by the concrete type condition. */
   readonly abstractFields?: Readonly<Record<string, SubscriptionSelection>>;
   /**
-   * Aliased spreads (`...F @with(…) @as(name: "x")`, §7.15), keyed by alias. A masked read gives
+   * Aliased spreads (`...F(…) @as(name: "x")`, §7.15), keyed by alias. A masked read gives
    * each one its own property holding a reference shaped like the fragment's `$key`, so one record
    * can carry two bindings of one fragment.
    */
@@ -189,7 +189,7 @@ export interface FragmentSpec {
    */
   readonly directives?: readonly DirectiveSpec[];
   /**
-   * Declared fragment arguments the spread leaves unbound (no `@with`, no default, §7.15). They are
+   * Declared fragment variables the spread leaves unbound (no argument, no default, §7.15). They are
    * not in `arguments`, so the reference carries no key for them and a page request omits them,
    * which is what the wire did; the writer still sets them to `undefined` over the parent's
    * variables, so a parent variable that shares a name never leaks into the fragment's keys.

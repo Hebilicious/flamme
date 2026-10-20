@@ -94,7 +94,7 @@ export type SpriteInfo$artifact = typeof artifact
  */
 export type SpriteInfo$key = {
 	readonly " $fragments": {
-		readonly SpriteInfo: FragmentRef | undefined;
+		readonly SpriteInfo: FragmentRef;
 	};
 };
 

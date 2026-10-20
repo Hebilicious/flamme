@@ -870,8 +870,53 @@ fn trim_last_comma(lines: &mut [String]) {
     }
 }
 
-/// One artifact module.
-pub fn emit_artifact(document: &IrDocument, schema: &SchemaIndex, config: &RustConfig) -> String {
+/// The fragments the project uses under a condition somewhere: a spread (or an aliased spread)
+/// whose `@include`/`@skip`, or a conditional inline fragment around it, can exclude it. Only these
+/// fragments' `$key` entries accept `undefined` (§7.6, §9.2); every other `$key` stays strict.
+pub fn conditional_fragments<'a>(documents: impl IntoIterator<Item = &'a IrDocument>) -> std::collections::HashSet<String> {
+    fn walk(selection: &SubscriptionSelection, found: &mut std::collections::HashSet<String>) {
+        for (name, spec) in selection.fragments.iter() {
+            if spec.directives.as_ref().is_some_and(|directives| !directives.is_empty()) {
+                found.insert(name.to_string());
+            }
+        }
+        for (_, alias) in selection.fragment_aliases.iter() {
+            if alias.directives.as_ref().is_some_and(|directives| !directives.is_empty()) {
+                found.insert(alias.fragment.clone());
+            }
+            for (name, spec) in alias.fragments.iter() {
+                if spec.directives.as_ref().is_some_and(|directives| !directives.is_empty()) {
+                    found.insert(name.to_string());
+                }
+            }
+        }
+        for field in selection.fields.values() {
+            if let Some(nested) = &field.selection {
+                walk(nested, found);
+            }
+            for branch in field.abstract_fields.iter().flat_map(|branches| branches.values()) {
+                walk(branch, found);
+            }
+        }
+        for branch in selection.abstract_fields.values() {
+            walk(branch, found);
+        }
+    }
+    let mut found = std::collections::HashSet::new();
+    for document in documents {
+        walk(&document.selection, &mut found);
+    }
+    found
+}
+
+/// One artifact module. `conditional` is [`conditional_fragments`] of the whole project (of one
+/// client, in a multi-client build).
+pub fn emit_artifact(
+    document: &IrDocument,
+    schema: &SchemaIndex,
+    config: &RustConfig,
+    conditional: &std::collections::HashSet<String>,
+) -> String {
     let name = &document.name;
     let is_fragment = document.kind == ArtifactKind::Fragment;
     let type_context = TypeContext { schema, config, document };
@@ -891,7 +936,11 @@ pub fn emit_artifact(document: &IrDocument, schema: &SchemaIndex, config: &RustC
             "\treadonly \" $fragments\": {".into(),
         ];
         lines.extend(key_refs(document).into_iter().map(|reference| {
-            format!("\t\treadonly {reference}: FragmentRef | undefined;")
+            if conditional.contains(&reference) {
+                format!("\t\treadonly {reference}: FragmentRef | undefined;")
+            } else {
+                format!("\t\treadonly {reference}: FragmentRef;")
+            }
         }));
         lines.push("\t};".into());
         lines.push("};".into());
@@ -2775,13 +2824,14 @@ pub fn emit_tree_filtered<F: Fn(&IrDocument) -> bool>(
     keep_artifact: F,
 ) -> Vec<(String, String)> {
     let mut files: Vec<(String, String)> = Vec::new();
+    let conditional = conditional_fragments(documents);
     for document in documents {
         if !keep_artifact(document) {
             continue;
         }
         files.push((
             format!("artifacts/{}.ts", document.name),
-            emit_artifact(document, schema, config),
+            emit_artifact(document, schema, config, &conditional),
         ));
     }
     files.push(("index.ts".into(), emit_index(documents)));

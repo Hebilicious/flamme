@@ -28,7 +28,7 @@ function hidden(keyRaw: string): FieldSpec {
   return { type: 'String', modifiers: 'String!', keyRaw, visible: false };
 }
 
-/** `fragment LocalizedName on Species @arguments(locale: …) { name(locale: $locale) }`. */
+/** `fragment LocalizedName($locale: String! = "en") on Species { name(locale: $locale) }`. */
 const LOCALIZED_SELECTION: SubscriptionSelection = {
   fields: {
     __typename: TYPENAME,
@@ -57,8 +57,8 @@ function fragmentArtifact(
 const LocalizedName = fragmentArtifact('LocalizedName', LOCALIZED_SELECTION);
 
 /**
- * `species(id: $id) { id ...LocalizedName @with(locale: "en") @as(name: "english")
- * ...LocalizedName @with(locale: "ja") @as(name: "japanese") ...Sprite @include(if: $withSprite) }`,
+ * `species(id: $id) { id ...LocalizedName(locale: "en") @as(name: "english")
+ * ...LocalizedName(locale: "ja") @as(name: "japanese") ...Sprite @include(if: $withSprite) }`,
  * as the compiler emits it: the aliased clones' fields hidden under their wire aliases, the
  * conditional spread's condition on its entry.
  */

@@ -2,7 +2,7 @@
  * `useFragment` and `usePaginatedFragment` (§8.3, §8.4, D3).
  *
  * The parent hands the child its own masked object, or the value of an aliased spread
- * (`...F @with(…) @as(name: "x")`, §7.15); the child reads ``reference[' $fragments'][<Name>]`` and
+ * (`...F(…) @as(name: "x")`, §7.15); the child reads ``reference[' $fragments'][<Name>]`` and
  * subscribes at **fragment** granularity, keyed on the parent record, the fragment's own hash and
  * the arguments the parent bound. The read is synchronous at setup, which is what makes SSR and
  * hydration one pass, and the reference is watched so a different record (or different fragment

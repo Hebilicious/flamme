@@ -363,7 +363,7 @@ describe('the generated type surface', () => {
   it('emits the fragment $key, $data and handle from the fragment module', () => {
     const friends = emitted('artifacts/HumanFriends.ts');
     expect(block('artifacts/HumanFriends.ts', 'HumanFriends$key')).toBe(
-      'export type HumanFriends$key = {\n\treadonly " $fragments": {\n\t\treadonly HumanFriends: FragmentRef | undefined;\n\t};\n};',
+      'export type HumanFriends$key = {\n\treadonly " $fragments": {\n\t\treadonly HumanFriends: FragmentRef;\n\t};\n};',
     );
     const data = block('artifacts/HumanFriends.ts', 'HumanFriends$data');
     expect(data).toContain('readonly id: string;');

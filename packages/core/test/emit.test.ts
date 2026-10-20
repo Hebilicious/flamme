@@ -104,7 +104,7 @@ describe('emitter', () => {
       fragment.indexOf('export type Sprites$key'),
       fragment.indexOf('export type Sprites$data'),
     );
-    expect(keyBlock).toContain('readonly Sprites: FragmentRef | undefined;');
+    expect(keyBlock).toContain('readonly Sprites: FragmentRef;');
     expect(keyBlock).not.toContain('$loadingFrame');
     expect(fragment).toContain('readonly id: LoadingType | number;');
     const mutation = compiled.artifact('M');

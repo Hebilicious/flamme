@@ -41,7 +41,7 @@ function hidden(keyRaw: string): FieldSpec {
   return { type: 'String', modifiers: 'String!', keyRaw, visible: false };
 }
 
-/** `fragment LocalizedName on Species @arguments(locale: { type: "String!", default: "en" }) { name(locale: $locale) }`. */
+/** `fragment LocalizedName($locale: String! = "en") on Species { name(locale: $locale) }`. */
 export const LocalizedName: Artifact<'fragment', LocalizedName$data, never, LocalizedName$key> = {
   name: 'LocalizedName',
   kind: 'fragment',
@@ -81,9 +81,9 @@ const SPECIES: SubscriptionSelection = {
 
 /**
  * `query Names($id: Int!, $withFrench: Boolean!) { species(id: $id) { id
- *   ...LocalizedName @with(locale: "en") @as(name: "english")
- *   ...LocalizedName @with(locale: "ja") @as(name: "japanese")
- *   ...LocalizedName @with(locale: "fr") @include(if: $withFrench) } }`.
+ *   ...LocalizedName(locale: "en") @as(name: "english")
+ *   ...LocalizedName(locale: "ja") @as(name: "japanese")
+ *   ...LocalizedName(locale: "fr") @include(if: $withFrench) } }`.
  */
 export const Names: Artifact<'query', Names$result, { id: number; withFrench: boolean }> = {
   name: 'Names',
