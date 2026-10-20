@@ -752,6 +752,9 @@ class LocalFirstStore implements LocalFirst {
       this.#fail('storage', null, decoded.problem, null, null, false);
       return false;
     }
+    if (decoded.discarded !== undefined) {
+      this.#fail('storage', null, decoded.discarded, null, null, false);
+    }
     try {
       client.hydrateMissing(decoded.snapshot.cache);
     } catch (error) {

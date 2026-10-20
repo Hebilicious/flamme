@@ -372,6 +372,14 @@ backoff, and a write made meanwhile is shown, queued in memory and delivered whi
 queue and writes the result. `mutate()` therefore never waits on a
 read for longer than the timeout.
 
+**A snapshot from before format 2.** The stored envelope is version 2, and its cache half uses the
+cache's snapshot format 2 (enum values in field keys are spelled as JSON strings). A version-1
+envelope is still read: its cache half is discarded, because today's cache would miss every such key,
+and its queue, confirmations and drain time are kept, so no queued write is lost. The restore reports
+the discarded cache as a `storage` error, and the next persist writes the envelope as version 2. This
+holds for the plain key and for every per-user key, so a version-1 unscoped queue still counts in
+`status.unscopedPending` and can be adopted.
+
 **A queue from before users.** When an app adds `user`, entries an earlier version queued under the
 plain `key` are not delivered and not moved: only the app knows whose they are. The store counts
 them in `status.unscopedPending`, and `local.adoptUnscoped()` moves them into the signed-in user's

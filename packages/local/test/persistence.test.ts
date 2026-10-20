@@ -71,10 +71,35 @@ describe('the snapshot codec', () => {
     });
   });
 
-  it('refuses another envelope version, the previous one included', () => {
-    expect(decodeSnapshot(JSON.stringify({ v: 1, cache: cachePayload(), queue: [] }))).toEqual({
+  it('refuses another envelope version', () => {
+    expect(decodeSnapshot(JSON.stringify({ v: 3, cache: cachePayload(), queue: [] }))).toEqual({
       ok: false,
-      problem: 'the stored snapshot has version 1, expected 2',
+      problem: 'the stored snapshot has version 3, expected 2',
+    });
+  });
+
+  it('reads a version-1 envelope with its cache discarded and its queue kept', () => {
+    const decoded = decodeSnapshot(
+      JSON.stringify({
+        v: 1,
+        cache: { ...cachePayload(), v: 1, records: { 'Species:1': { id: 1, 'name(format: Slug)': 'x' } } },
+        queue: [storedEntry()],
+        lastSyncedAt: 4,
+        confirmed: [{ id: 'done', data: { ok: true }, at: 3 }],
+      }),
+    );
+    expect(decoded).toEqual({
+      ok: true,
+      snapshot: {
+        v: 2,
+        cache: { ...cachePayload(), records: {} },
+        queue: [storedEntry()],
+        lastSyncedAt: 4,
+        confirmed: [{ id: 'done', data: { ok: true }, at: 3 }],
+      },
+      dropped: 0,
+      discarded:
+        'the stored snapshot has version 1, expected 2: its cache was discarded and its queued writes were kept',
     });
   });
 
@@ -177,12 +202,12 @@ describe('persist and restore', () => {
     harness.dispose();
   });
 
-  it('reports a snapshot written before the enum key spelling changed, and starts empty', async () => {
+  it('reports a snapshot written before the enum key spelling changed, drops its cache and keeps its queue', async () => {
     const adapter = recordingAdapter({
       [DEFAULT_KEY]: JSON.stringify({
         v: 1,
         cache: { ...cachePayload(), v: 1, records: { 'Species:1': { id: 1, 'name(format: Slug)': 'x' } } },
-        queue: [],
+        queue: [storedEntry()],
         lastSyncedAt: null,
       }),
     });
@@ -193,9 +218,15 @@ describe('persist and restore', () => {
         errors.push(event.payload.message);
       }
     });
+    harness.transport.online = false;
     await harness.local.restore();
-    expect(errors[0]).toMatch(/version 1, expected 2/);
-    expect(harness.readSpecies()).toBeNull();
+    expect(errors[0]).toMatch(/version 1, expected 2: its cache was discarded and its queued writes were kept/);
+    expect(harness.local.status.pending).toBe(1);
+    await harness.local.persist();
+    const stored = decodeSnapshot(adapter.read(DEFAULT_KEY) ?? '');
+    expect(stored.ok && stored.snapshot.v).toBe(2);
+    expect(stored.ok && stored.snapshot.queue.map((entry) => entry.id)).toEqual(['1-0-ToggleFavorite']);
+    expect(stored.ok && stored.discarded).toBeUndefined();
     harness.dispose();
   });
 

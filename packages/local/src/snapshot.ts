@@ -13,9 +13,26 @@ import type { ConfirmedMutation, LocalSnapshot, StoredMutation } from './types.j
 /** The envelope version this package writes and accepts. */
 export const SNAPSHOT_VERSION = 2;
 
+/**
+ * The envelope version before `2`. Its cache half spells enum literals in field keys unquoted
+ * (`name(format: Slug)`), which today's cache can no longer read, but its queue is still exactly
+ * what the user did: version-1 envelopes are therefore read with their cache half discarded and
+ * their queue kept.
+ */
+const PREVIOUS_SNAPSHOT_VERSION = 1;
+
 /** The result of decoding a stored payload. */
 export type DecodeResult =
-  | { readonly ok: true; readonly snapshot: LocalSnapshot; readonly dropped: number }
+  | {
+      readonly ok: true;
+      readonly snapshot: LocalSnapshot;
+      readonly dropped: number;
+      /**
+       * Why the stored cache half was discarded (a version-1 envelope), so the caller reports it;
+       * the snapshot then carries an empty cache and the stored queue, confirmations included.
+       */
+      readonly discarded?: string;
+    }
   | { readonly ok: false; readonly problem: string };
 
 /** Encodes a snapshot; the payload is JSON by contract (`Cache.serialize()` is JSON-safe, §6.10). */
@@ -38,16 +55,18 @@ export function decodeSnapshot(raw: string): DecodeResult {
   if (!isRecord(parsed)) {
     return { ok: false, problem: 'the stored snapshot is not an object' };
   }
-  if (parsed['v'] !== SNAPSHOT_VERSION) {
+  const previous = parsed['v'] === PREVIOUS_SNAPSHOT_VERSION;
+  if (parsed['v'] !== SNAPSHOT_VERSION && !previous) {
     return {
       ok: false,
       problem: `the stored snapshot has version ${String(parsed['v'])}, expected ${SNAPSHOT_VERSION}`,
     };
   }
-  const cache = parsed['cache'];
-  if (!isCachePayload(cache)) {
+  const stored = parsed['cache'];
+  if (!isCachePayload(stored)) {
     return { ok: false, problem: 'the stored snapshot has no readable cache payload' };
   }
+  const cache = previous ? emptyCache(stored) : stored;
   const rawQueue = parsed['queue'];
   const entries = Array.isArray(rawQueue) ? rawQueue : [];
   const queue: StoredMutation[] = [];
@@ -69,6 +88,24 @@ export function decodeSnapshot(raw: string): DecodeResult {
       ...(confirmed.length === 0 ? {} : { confirmed }),
     },
     dropped: entries.length - queue.length,
+    ...(previous
+      ? {
+          discarded: `the stored snapshot has version ${PREVIOUS_SNAPSHOT_VERSION}, expected ${SNAPSHOT_VERSION}: its cache was discarded and its queued writes were kept`,
+        }
+      : {}),
+  };
+}
+
+/** An empty cache payload in today's format, for an envelope whose cache half was discarded. */
+function emptyCache(stored: SerializedCache): SerializedCache {
+  return {
+    v: 2,
+    compiler: stored.compiler,
+    records: {},
+    links: {},
+    lists: {},
+    pages: {},
+    fetchedAt: stored.fetchedAt,
   };
 }
 
