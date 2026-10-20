@@ -809,3 +809,22 @@ fn an_unbound_variable_inside_an_input_object_leaves_its_field_out() {
         "{operation_key} / {fragment_key}"
     );
 }
+
+#[test]
+fn an_error_inside_a_clone_points_into_the_fragment_file() {
+    let mapped = |mut document: RawDocument| {
+        document.source_offsets = (0..=document.raw.len() as Offset).collect();
+        document
+    };
+    let (_, diagnostics, _) = compile(vec![
+        mapped(fragment("Required", "fragment Required($n: Int = 1) on Species {\n  evolvesFrom(depth: $n) { id }\n  stats(scale: $u) { hp }\n}")),
+        mapped(query("Info", "query Info { species(id: 1) { id ...Required(n: 2) } }")),
+    ]);
+    let undefined = diagnostics
+        .iter()
+        .find(|entry| entry.code == "FLM1007" && entry.message.contains("\"$u\""))
+        .unwrap_or_else(|| panic!("{:?}", messages(&diagnostics)));
+    assert_eq!(undefined.location.file, "src/Required.gql");
+    assert_eq!((undefined.location.line, undefined.location.column), (3, 16));
+    assert!(undefined.message.starts_with("src/Required.gql:3:16 "), "{}", undefined.message);
+}

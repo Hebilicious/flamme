@@ -960,14 +960,18 @@ fn validate_document(
                 continue;
             }
         }
+        let mut reported = document;
         let location = match error.site {
             Some(site) => {
                 let source = documents.get(site.source).unwrap_or(document);
+                if resolution.is_some() {
+                    reported = source;
+                }
                 let (line, column) = line_column_of(source, site.offset);
                 location_at(
-                    &document.source,
-                    &document.relative_path,
-                    local_offset(document, line, column),
+                    &reported.source,
+                    &reported.relative_path,
+                    local_offset(reported, line, column),
                     1,
                 )
             }
@@ -977,7 +981,7 @@ fn validate_document(
             "FLM1007",
             format!(
                 "{}:{}:{} {}",
-                document.relative_path, location.line, location.column, error.message
+                reported.relative_path, location.line, location.column, error.message
             ),
             location,
         );
