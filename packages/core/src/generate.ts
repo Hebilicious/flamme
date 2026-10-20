@@ -95,8 +95,9 @@ export interface CodegenResult {
   readonly written: readonly string[];
   /**
    * The documents this run rebuilt, by their **compiler** names: the names the
-   * extraction found, before any `transformDocument` hook renamed them. Every other
-   * document came from the cache. The artifact-name set the emit bag is keyed by is
+   * extraction found, before any `transformDocument` hook renamed them, plus every
+   * fragment whose `$key` changed because the project started or stopped spreading it
+   * under a condition. Every other document came from the cache. The artifact-name set the emit bag is keyed by is
    * not this list (see `RunResult.compiledArtifacts`).
    */
   readonly compiled: readonly string[];
@@ -439,6 +440,15 @@ async function runNativeComposed(
   diagnostics.push(...composedDiagnostics);
   const relocated = relocateComposedDiagnostics(diagnostics, composed.documents);
   diagnostics.splice(0, diagnostics.length, ...relocated);
+  return afterEarlierPass(first, second);
+}
+
+/**
+ * The second pass of a two-pass compile, carrying what the first one rebuilt: the second pass
+ * continues from the first one's cache, so a document only the first pass rebuilt (or re-emitted,
+ * like a fragment whose `$key` changed) is not in the second pass's `compiled` or tree.
+ */
+function afterEarlierPass(first: RustRun, second: RustRun): RustRun {
   const rebuilt = new Set([...first.response.compiled, ...second.response.compiled]);
   const files = new Map(first.response.files.map((file) => [file.path, file]));
   for (const file of second.response.files) {
@@ -1152,7 +1162,7 @@ async function runClientPasses(
     runs.push({
       name: entry.config.clientName ?? '',
       config: entry.config,
-      run,
+      run: afterEarlierPass(entry.run, run),
       emitArtifacts: undefined,
     });
   }
