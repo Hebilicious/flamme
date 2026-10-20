@@ -138,6 +138,30 @@ keep that diagnostic rather than recoding it as a config-file error, because the
 `flamme generate` and `flamme check` print the `FLM2005` line and exit `1`, not the `FLM2001`/exit `2`
 of an unreadable config, and `flamme()` throws the same diagnostic while resolving the config.
 
+### Documents use the graphql 17 AST
+
+`context.rawDocuments[i].ast` is parsed by graphql 17 with `experimentalFragmentArguments`, so a
+document with [fragment arguments](/fragments#fragment-arguments) carries AST members graphql 16
+does not know: `FragmentSpread.arguments` (of kind `FragmentArgument`) and
+`FragmentDefinition.variableDefinitions`. graphql 16's `print()` and `visit()` skip them without an
+error, so a plugin that prints or rewrites a document with them loses `...F(arg: value)`:
+
+```text
+...SpeciesName(format: Slug) @as(name: "slug")   graphql 17 print()
+...SpeciesName @as(name: "slug")                 graphql 16 print() of the same AST
+```
+
+A plugin that prints or walks documents imports `print` and `visit` from graphql 17. When the
+project itself resolves an older `graphql`, a compiler plugin is configured and a document uses
+fragment arguments, the run warns once with `FLM2009`:
+
+```text
+flamme.config.ts:1:1  FLM2009  The project resolves graphql 16.9.0, whose print() and visit() drop fragment arguments (...F(arg: value)) from the documents compiler plugins receive.
+```
+
+The warning reads the version the project directory resolves; a plugin that bundles its own
+`graphql` is not checked.
+
 ### The route plugin
 
 The route plugin is the one compiler plugin the apps register. Its planner's findings

@@ -801,3 +801,26 @@ describe('a tree a failed run damaged', () => {
     expect(await readFile(join(config.runtimeDir, 'artifacts/Other.ts'), 'utf8')).not.toBe('');
   });
 });
+
+describe('a project whose graphql cannot print fragment arguments', () => {
+  const files = (version: string): Record<string, string> => ({
+    'node_modules/graphql/package.json': JSON.stringify({ name: 'graphql', version }),
+    'src/Named.gql': 'fragment Named($id: Int! = 1) on Query { species(id: $id) { id } }\n',
+    'src/Uses.gql': 'query Uses { ...Named(id: 2) }\n',
+  });
+  const observer = definePlugin({ name: 'observer', beforeEmit() {} });
+  const warnings = (run: CodegenResult) =>
+    run.diagnostics.filter((entry) => entry.code === 'FLM2009').map((entry) => entry.message);
+
+  it('is warned once when a compiler plugin receives documents with fragment arguments', async () => {
+    const config = await makeProject(files('16.9.0'), { plugins: [observer] });
+    expect(warnings(await generate(config))).toEqual([
+      'The project resolves graphql 16.9.0, whose print() and visit() drop fragment arguments (...F(arg: value)) from the documents compiler plugins receive.',
+    ]);
+  });
+
+  it('is not warned with graphql 17, or without a compiler plugin', async () => {
+    expect(warnings(await generate(await makeProject(files('17.0.2'), { plugins: [observer] })))).toEqual([]);
+    expect(warnings(await generate(await makeProject(files('16.9.0'))))).toEqual([]);
+  });
+});
