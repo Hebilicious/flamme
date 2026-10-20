@@ -342,7 +342,7 @@ export function pluginFailureDiagnostic(
 }
 
 /** The diagnostic code of a project whose `graphql` cannot print fragment arguments. */
-export const GRAPHQL_16_CODE = 'FLM2009' as const;
+const GRAPHQL_16_CODE = 'FLM2009' as const;
 
 /** `true` when a document declares or passes fragment arguments (the RFC syntax). */
 function usesFragmentArguments(document: RawDocument): boolean {
@@ -382,7 +382,7 @@ function projectGraphqlVersion(projectDir: string): string | undefined {
  * project resolves a `graphql` older than 17: graphql 16's `print()` and `visit()` do not know the
  * new AST members, so a plugin that prints or walks a document loses `...F(arg: value)` silently.
  */
-export function graphql16Diagnostic(
+function graphql16Diagnostic(
   projectDir: string,
   plugins: readonly CompilerPlugin[],
   documents: readonly RawDocument[],

@@ -321,6 +321,11 @@ type Species { id: Int! locName(locale: String): String! }
   });
 });
 
+/** A resolver that answers with the arguments it was called with. */
+function echo(args: unknown): string {
+  return JSON.stringify(args);
+}
+
 describe('a fragment variable default against graphql-js 17', () => {
   const DEFAULTS_SCHEMA = `enum Fmt { Display Slug }
 input Filter { lang: String = "inDefault" depth: Int }
@@ -341,7 +346,6 @@ type Species {
   const INPUT_QUERY = 'query InputQuery { species(id: 1) { id ...Input } }\n';
 
   const schema = buildSchema(DEFAULTS_SCHEMA);
-  const echo = (args: unknown) => JSON.stringify(args);
   const root = { species: ({ id }: { id: number }) => ({ id, fmt: echo, echo, inp: echo }) };
 
   /** What graphql-js 17 answers for the unresolved document, the RFC's reference behaviour. */

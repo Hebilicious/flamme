@@ -802,25 +802,32 @@ describe('a tree a failed run damaged', () => {
   });
 });
 
-describe('a project whose graphql cannot print fragment arguments', () => {
-  const files = (version: string): Record<string, string> => ({
+/** A project with fragment arguments that resolves the given `graphql` version. */
+function graphqlProjectFiles(version: string): Record<string, string> {
+  return {
     'node_modules/graphql/package.json': JSON.stringify({ name: 'graphql', version }),
     'src/Named.gql': 'fragment Named($id: Int! = 1) on Query { species(id: $id) { id } }\n',
     'src/Uses.gql': 'query Uses { ...Named(id: 2) }\n',
-  });
+  };
+}
+
+/** The `FLM2009` messages of a run. */
+function graphql16Warnings(run: CodegenResult): string[] {
+  return run.diagnostics.filter((entry) => entry.code === 'FLM2009').map((entry) => entry.message);
+}
+
+describe('a project whose graphql cannot print fragment arguments', () => {
   const observer = definePlugin({ name: 'observer', beforeEmit() {} });
-  const warnings = (run: CodegenResult) =>
-    run.diagnostics.filter((entry) => entry.code === 'FLM2009').map((entry) => entry.message);
 
   it('is warned once when a compiler plugin receives documents with fragment arguments', async () => {
-    const config = await makeProject(files('16.9.0'), { plugins: [observer] });
-    expect(warnings(await generate(config))).toEqual([
+    const config = await makeProject(graphqlProjectFiles('16.9.0'), { plugins: [observer] });
+    expect(graphql16Warnings(await generate(config))).toEqual([
       'The project resolves graphql 16.9.0, whose print() and visit() drop fragment arguments (...F(arg: value)) from the documents compiler plugins receive.',
     ]);
   });
 
   it('is not warned with graphql 17, or without a compiler plugin', async () => {
-    expect(warnings(await generate(await makeProject(files('17.0.2'), { plugins: [observer] })))).toEqual([]);
-    expect(warnings(await generate(await makeProject(files('16.9.0'))))).toEqual([]);
+    expect(graphql16Warnings(await generate(await makeProject(graphqlProjectFiles('17.0.2'), { plugins: [observer] })))).toEqual([]);
+    expect(graphql16Warnings(await generate(await makeProject(graphqlProjectFiles('16.9.0'))))).toEqual([]);
   });
 });

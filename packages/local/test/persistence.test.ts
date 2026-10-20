@@ -26,6 +26,12 @@ function storedEntry(): StoredMutation {
   };
 }
 
+/** An artifact with one text replaced in its JSON form, to spell a key the way an older compiler did. */
+function respelled<T>(artifact: T, from: string, to: string): T {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the same artifact with one key re-spelled
+  return JSON.parse(JSON.stringify(artifact).replaceAll(from, to)) as T;
+}
+
 /** The smallest cache payload `Cache.hydrate` accepts. */
 function cachePayload(): SerializedCache {
   return {
@@ -129,7 +135,7 @@ describe('the snapshot codec', () => {
       throw new Error(decoded.problem);
     }
     const fields = decoded.snapshot.queue[0]?.artifact.selection.fields ?? {};
-    expect(Object.values(fields).map((field) => [field.keyRaw, field.selection?.fields['inner']?.keyRaw])).toEqual(
+    expect(Object.values(fields).map((field) => [field.keyRaw, field.selection?.fields?.['inner']?.keyRaw])).toEqual(
       keys.map(([, after]) => [after, after]),
     );
     const current = decodeSnapshot(JSON.stringify({ v: 2, cache: cachePayload(), queue: [{ ...storedEntry(), artifact: v1 }] }));
@@ -264,9 +270,6 @@ describe('persist and restore', () => {
   });
 
   it('replays a version-1 queued write under the keys today’s readers resolve', async () => {
-    const respelled = <T>(artifact: T, from: string, to: string): T =>
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the same artifact with one key re-spelled
-      JSON.parse(JSON.stringify(artifact).replaceAll(from, to)) as T;
     const nameKey = '"keyRaw":"name"';
     const v1SetName = respelled(setNameArtifact(), nameKey, '"keyRaw":"name(format: Slug)"');
     const slugInfo: Artifact<'query'> = respelled(infoArtifact(), nameKey, String.raw`"keyRaw":"name(format: \"Slug\")"`);
