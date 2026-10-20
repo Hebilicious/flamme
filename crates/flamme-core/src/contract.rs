@@ -225,6 +225,15 @@ pub struct FragmentSpec {
     /// Declared fragment variables the spread leaves unbound (no argument, no default).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unbound: Option<Vec<String>>,
+    /// The defaults of the fragment variables an argument passes a variable to: when that variable
+    /// is unset where the reference is built, the fragment's default applies (the RFC's
+    /// `CoerceArgumentValues`).
+    #[serde(
+        default,
+        skip_serializing_if = "JsObject::is_empty",
+        deserialize_with = "de_object"
+    )]
+    pub defaults: JsObject<GraphQLValue>,
 }
 
 /// One aliased spread (`...F @as(name: "x")`): the fragment it binds and the reference's own
@@ -245,6 +254,13 @@ pub struct FragmentAliasSpec {
     /// Declared fragment variables the spread leaves unbound (no argument, no default).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unbound: Option<Vec<String>>,
+    /// As on [`FragmentSpec::defaults`].
+    #[serde(
+        default,
+        skip_serializing_if = "JsObject::is_empty",
+        deserialize_with = "de_object"
+    )]
+    pub defaults: JsObject<GraphQLValue>,
     /// The entries the fragment's own spreads contribute to the reference's marker.
     #[serde(default, skip_serializing_if = "JsObject::is_empty", deserialize_with = "de_object")]
     pub fragments: JsObject<FragmentSpec>,
@@ -441,6 +457,14 @@ pub struct InputObject {
     /// `@__runtimeScalar` variable mappings (reserved; emitted empty in v1).
     #[serde(rename = "runtimeScalars")]
     pub runtime_scalars: JsObject<String>,
+    /// Variables synthesized for fragment defaults (§7.15), each mapped to the operation variable
+    /// it copies when the caller provides that one; otherwise its default in `defaults` applies.
+    #[serde(
+        default,
+        skip_serializing_if = "JsObject::is_empty",
+        deserialize_with = "de_object"
+    )]
+    pub derived: JsObject<String>,
 }
 
 /// One compiled document: everything the emitter and `manifest.json` need.

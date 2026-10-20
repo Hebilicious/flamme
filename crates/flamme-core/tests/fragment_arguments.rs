@@ -654,3 +654,158 @@ fn a_conditional_inline_fragment_or_alias_makes_the_key_accept_undefined() {
     assert!(module(&artifacts, &modules, "Plain").contains("readonly Plain: FragmentRef | undefined;"));
     assert!(module(&artifacts, &modules, "LocalizedName").contains("readonly LocalizedName: FragmentRef | undefined;"));
 }
+
+#[test]
+fn an_unset_operation_variable_gives_way_to_the_fragment_default() {
+    let (artifacts, diagnostics, _) = compile(vec![
+        fragment(
+            "Name",
+            "fragment Name($format: NameFormat = Slug) on Species { name(format: $format) }",
+        ),
+        query(
+            "Info",
+            "query Info($format: NameFormat) { species(id: 1) { id ...Name(format: $format) } }",
+        ),
+    ]);
+    assert!(diagnostics.is_empty(), "{:?}", messages(&diagnostics));
+    let info = artifact(&artifacts, "Info");
+    let synthesized = "format__or_Name_format";
+    assert!(
+        info.raw
+            .contains(&format!("query Info(${synthesized}: NameFormat = Slug)")),
+        "{}",
+        info.raw
+    );
+    assert!(
+        info.raw.contains(&format!("name(format: ${synthesized})")),
+        "{}",
+        info.raw
+    );
+    assert_eq!(
+        species(info).fields.get("name").expect("name").key_raw,
+        format!("name(format: ${synthesized})")
+    );
+    assert_eq!(
+        species(info)
+            .fragments
+            .get("Name")
+            .expect("reference")
+            .arguments
+            .get("format"),
+        Some(&GraphQLValue::Variable {
+            name: synthesized.into()
+        })
+    );
+    let input = &info.input;
+    assert_eq!(input.derived.get(synthesized), Some(&"format".to_string()));
+    assert_eq!(
+        input.defaults.get(synthesized),
+        Some(&serde_json::json!("Slug"))
+    );
+    assert!(input.fields.contains_key("format") && !input.fields.contains_key(synthesized));
+}
+
+#[test]
+fn an_unbound_forwarded_variable_gives_way_to_the_inner_default() {
+    let (artifacts, diagnostics, _) = compile(vec![
+        fragment(
+            "Inner",
+            "fragment Inner($locale: String = \"en\") on Species { name(locale: $locale) }",
+        ),
+        fragment(
+            "Outer",
+            "fragment Outer($lang: String) on Species { id ...Inner(locale: $lang) }",
+        ),
+        query("Info", "query Info { species(id: 1) { id ...Outer } }"),
+    ]);
+    assert!(diagnostics.is_empty(), "{:?}", messages(&diagnostics));
+    let info = artifact(&artifacts, "Info");
+    assert!(info.raw.contains("name(locale: \"en\")"), "{}", info.raw);
+    assert_eq!(
+        species(info).fields.get("name").expect("name").key_raw,
+        "name(locale: \"en\")"
+    );
+    let outer = artifact(&artifacts, "Outer");
+    let inner = outer
+        .selection
+        .fragments
+        .get("Inner")
+        .expect("the inner reference");
+    assert_eq!(
+        inner.arguments.get("locale"),
+        Some(&GraphQLValue::Variable {
+            name: "lang".into()
+        })
+    );
+    assert_eq!(
+        inner.defaults.get("locale"),
+        Some(&GraphQLValue::StringValue { value: "en".into() })
+    );
+}
+
+#[test]
+fn a_nullable_variable_does_not_fit_a_non_null_argument_with_a_default() {
+    let (_, diagnostics, _) = compile(vec![
+        fragment("LocalizedName", LOCALIZED_NAME),
+        query(
+            "Info",
+            "query Info($lang: String) { species(id: 1) { id ...LocalizedName(locale: $lang) } }",
+        ),
+    ]);
+    assert!(
+        messages(&diagnostics)
+            .iter()
+            .any(|line| line.starts_with("FLM1054:")
+                && line.contains("\"$lang\" is declared as \"String\"")),
+        "{:?}",
+        messages(&diagnostics)
+    );
+}
+
+#[test]
+fn an_unbound_variable_inside_an_input_object_leaves_its_field_out() {
+    let sdl = SCHEMA
+        .replace(
+            "hp: Int! }",
+            "hp: Int! }\ninput Filter { lang: String = \"en\" depth: Int }",
+        )
+        .replace(
+            "evolvesFrom(depth: Int)",
+            "evolvesFrom(depth: Int, filter: Filter)",
+        );
+    let (artifacts, diagnostics, _) = compile_against(
+        &sdl,
+        vec![
+            fragment(
+                "Parent",
+                "fragment Parent($lang: String) on Species { evolvesFrom(filter: { lang: $lang, depth: 1 }) { id } }",
+            ),
+            query("Info", "query Info { species(id: 1) { id ...Parent } }"),
+        ],
+    );
+    assert!(diagnostics.is_empty(), "{:?}", messages(&diagnostics));
+    let info = artifact(&artifacts, "Info");
+    assert!(
+        info.raw.contains("evolvesFrom(filter: {depth: 1})"),
+        "{}",
+        info.raw
+    );
+    let operation_key = species(info)
+        .fields
+        .get("evolvesFrom")
+        .expect("evolvesFrom")
+        .key_raw
+        .clone();
+    let fragment_key = artifact(&artifacts, "Parent")
+        .selection
+        .fields
+        .get("evolvesFrom")
+        .expect("evolvesFrom")
+        .key_raw
+        .clone();
+    assert_eq!(
+        operation_key,
+        fragment_key.replace("$lang", "null"),
+        "{operation_key} / {fragment_key}"
+    );
+}

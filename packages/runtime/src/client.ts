@@ -32,7 +32,7 @@ import { DisposalStack } from './disposal.js';
 import { RequestRegistry } from './requests.js';
 import { defaultPlugins } from './plugins/index.js';
 import { readDocument, reportPartial } from './reader.js';
-import { marshalInputs } from './variables.js';
+import { deriveVariables, marshalInputs } from './variables.js';
 import { fragmentSubscriptionKey, isFragmentRef } from './mask.js';
 import { ClientDisposedError } from './errors.js';
 import { devWarn } from './dev.js';
@@ -499,12 +499,12 @@ export class Client {
       return;
     }
 
-    const variables: Record<string, unknown> = {
+    const variables = deriveVariables(companion.input, {
       ...companion.input?.defaults,
       ...entityVariables(this, reference, refetch.targetType),
       ...reference.variables,
       ...pageVariables,
-    };
+    });
     return fetchPage(this, companion, variables, direction, 'fetchFragmentPage');
   }
 

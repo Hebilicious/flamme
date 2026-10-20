@@ -321,6 +321,111 @@ type Species { id: Int! locName(locale: String): String! }
   });
 });
 
+describe('a fragment variable default against graphql-js 17', () => {
+  const DEFAULTS_SCHEMA = `enum Fmt { Display Slug }
+input Filter { lang: String = "inDefault" depth: Int }
+type Query { species(id: Int!): Species }
+type Species {
+  id: Int!
+  fmt(f: Fmt = Display): String
+  echo(s: String = "fieldDefault"): String
+  inp(i: Filter): String
+}
+`;
+  const FMT = 'fragment Fmt($f: Fmt = Slug) on Species { fmt(f: $f) }\n';
+  const INNER = 'fragment Inner($t: String = "innerDefault") on Species { echo(s: $t) }\n';
+  const OUTER = 'fragment Outer($s: String) on Species { id ...Inner(t: $s) }\n';
+  const INPUT = 'fragment Input($s: String) on Species { inp(i: { lang: $s, depth: 1 }) }\n';
+  const FMT_QUERY = 'query FmtQuery($f: Fmt) { species(id: 1) { id ...Fmt(f: $f) } }\n';
+  const OUTER_QUERY = 'query OuterQuery { species(id: 1) { id ...Outer } }\n';
+  const INPUT_QUERY = 'query InputQuery { species(id: 1) { id ...Input } }\n';
+
+  const schema = buildSchema(DEFAULTS_SCHEMA);
+  const echo = (args: unknown) => JSON.stringify(args);
+  const root = { species: ({ id }: { id: number }) => ({ id, fmt: echo, echo, inp: echo }) };
+
+  /** What graphql-js 17 answers for the unresolved document, the RFC's reference behaviour. */
+  function rfc(source: string, variableValues: Record<string, unknown>) {
+    const document = parse(source, { experimentalFragmentArguments: true });
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the reference query never defers, so the result is synchronous
+    const result = execute({ schema, document, rootValue: root, variableValues }) as ExecutionResult;
+    expect(result.errors).toBeUndefined();
+    return record(record(result.data)['species']);
+  }
+
+  async function compiled() {
+    const fixture = await compileFixture({
+      'schema.graphql': DEFAULTS_SCHEMA,
+      'src/Fmt.gql': FMT,
+      'src/Inner.gql': INNER,
+      'src/Outer.gql': OUTER,
+      'src/Input.gql': INPUT,
+      'src/FmtQuery.gql': FMT_QUERY,
+      'src/OuterQuery.gql': OUTER_QUERY,
+      'src/InputQuery.gql': INPUT_QUERY,
+    });
+    open.push(fixture);
+    expect(fixture.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
+    const requests: TransportRequest[] = [];
+    const client = createClient({
+      defaultKeys: ['id'],
+      fetch: async (request: TransportRequest) => {
+        requests.push(request);
+        const result: ExecutionResult = await execute({
+          schema,
+          document: parse(request.query),
+          rootValue: root,
+          variableValues: { ...request.variables },
+        });
+        expect(result.errors).toBeUndefined();
+        return { data: result.data ?? null };
+      },
+    });
+    return { fixture, client, requests };
+  }
+
+  it.each([
+    ['unset', {}],
+    ['null', { f: null }],
+    ['set', { f: 'Display' }],
+  ])('applies when the operation variable is %s, on the wire, in the key and in the reference', async (_, variables) => {
+    const { fixture, client } = await compiled();
+    const expected = rfc(FMT_QUERY + FMT, variables)['fmt'];
+    const query = artifactOf(fixture.document('FmtQuery'), 'query');
+    const result = await client.query(query, { variables });
+    const ref = reference(record(record(result.data)['species']), 'Fmt');
+    const read = client.readFragment(artifactOf(fixture.document('Fmt'), 'fragment'), ref);
+    expect(read.partial).toBe(false);
+    expect(record(read.data)['fmt']).toBe(expected);
+  });
+
+  it('applies to an unbound outer variable forwarded to the inner fragment', async () => {
+    const { fixture, client } = await compiled();
+    const expected = rfc(OUTER_QUERY + OUTER + INNER, {})['echo'];
+    expect(expected).toBe('{"s":"innerDefault"}');
+    const result = await client.query(artifactOf(fixture.document('OuterQuery'), 'query'), {});
+    const outerRef = reference(record(record(result.data)['species']), 'Outer');
+    const outer = client.readFragment(artifactOf(fixture.document('Outer'), 'fragment'), outerRef);
+    const innerRef = reference(record(outer.data), 'Inner');
+    expect(innerRef?.variables).toEqual({ t: 'innerDefault' });
+    const inner = client.readFragment(artifactOf(fixture.document('Inner'), 'fragment'), innerRef);
+    expect(inner.partial).toBe(false);
+    expect(record(inner.data)['echo']).toBe(expected);
+  });
+
+  it('leaves an unbound variable inside an input object out, so the input field default applies', async () => {
+    const { fixture, client, requests } = await compiled();
+    const expected = rfc(INPUT_QUERY + INPUT, {})['inp'];
+    expect(expected).toBe('{"i":{"lang":"inDefault","depth":1}}');
+    const result = await client.query(artifactOf(fixture.document('InputQuery'), 'query'), {});
+    expect(requests.at(-1)?.query).toContain('inp(i: {depth: 1})');
+    const ref = reference(record(record(result.data)['species']), 'Input');
+    const read = client.readFragment(artifactOf(fixture.document('Input'), 'fragment'), ref);
+    expect(read.partial).toBe(false);
+    expect(record(read.data)['inp']).toBe(expected);
+  });
+});
+
 describe('a paginated fragment whose argument shares a companion variable', () => {
   it('is FLM1059 instead of a companion that declares the variable twice', async () => {
     const compiled = await compileFixture({

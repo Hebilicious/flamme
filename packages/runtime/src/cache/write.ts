@@ -107,7 +107,7 @@ function spreadState(state: WriteState, spread: FragmentSpec): WriteState {
     variables: {
       ...state.variables,
       ...cleared,
-      ...evaluateArguments(spread.arguments, state.variables),
+      ...evaluateArguments(spread.arguments, state.variables, spread.defaults),
     },
   };
 }

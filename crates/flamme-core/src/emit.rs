@@ -703,7 +703,7 @@ fn input_lit(input: &InputObject) -> Lit {
     type_keys.sort_by(|a, b| compare_names(a, b));
     let mut default_keys: Vec<&str> = input.defaults.keys();
     default_keys.sort_by(|a, b| compare_names(a, b));
-    obj(vec![
+    let mut entries = vec![
         entry(
             "fields",
             obj(field_keys
@@ -755,7 +755,24 @@ fn input_lit(input: &InputObject) -> Lit {
                 .collect()),
         ),
         sep_entry("runtimeScalars", obj(Vec::new())),
-    ])
+    ];
+    if !input.derived.is_empty() {
+        let mut derived_keys: Vec<&str> = input.derived.keys();
+        derived_keys.sort_by(|a, b| compare_names(a, b));
+        entries.push(sep_entry(
+            "derived",
+            obj(derived_keys
+                .into_iter()
+                .map(|name| {
+                    entry_of(
+                        name,
+                        str_lit(input.derived.get(name).expect("key from keys()").clone()),
+                    )
+                })
+                .collect()),
+        ));
+    }
+    obj(entries)
 }
 
 /// One recorded `@defer`/`@stream` target, as the artifact literal spells it (§7.13).

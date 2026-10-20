@@ -772,7 +772,7 @@ function markerOf(
       continue;
     }
     refs[name] = isIncluded(spec, variables)
-      ? { parent: recordId, variables: evaluateArguments(spec.arguments, variables) }
+      ? { parent: recordId, variables: evaluateArguments(spec.arguments, variables, spec.defaults) }
       : undefined;
   }
   return refs;
@@ -797,7 +797,10 @@ function aliasReference(
   }
   const marker: Record<string, MarkerEntry> = {
     ...markerOf(spec.fragments ?? {}, recordId, variables, false),
-    [spec.fragment]: { parent: recordId, variables: evaluateArguments(spec.arguments, variables) },
+    [spec.fragment]: {
+      parent: recordId,
+      variables: evaluateArguments(spec.arguments, variables, spec.defaults),
+    },
   };
   if (loading) {
     return freeze(markLoadingFrame({ [fragmentKey]: freeze(marker) }));
@@ -865,14 +868,24 @@ function sameVariables(left: Variables, right: Variables): boolean {
   return leftKeys.every((key) => Object.is(left[key], right[key]));
 }
 
-/** Evaluates a spread's artifact arguments against the parent's variables (§6.4). */
+/**
+ * Evaluates a spread's artifact arguments against the parent's variables (§6.4). An argument that
+ * passes an unset variable takes the fragment variable's default from `defaults` (§7.15), as the
+ * wire does.
+ */
 export function evaluateArguments(
   args: Readonly<Record<string, GraphQLValue>>,
   variables: Variables,
+  defaults: Readonly<Record<string, GraphQLValue>> = {},
 ): Variables {
   const out: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(args)) {
-    out[name] = evaluateValue(value, variables);
+    const evaluated = evaluateValue(value, variables);
+    const fallback = defaults[name];
+    out[name] =
+      evaluated === undefined && fallback !== undefined
+        ? evaluateValue(fallback, variables)
+        : evaluated;
   }
   return out;
 }

@@ -28,7 +28,8 @@ use crate::contract::GraphQLValue;
 use crate::extract::RawDocument;
 use crate::graphql::ast::{
     Argument, Definition, Directive, Field, FragmentDefinition, FragmentSpread, ListType, Loc,
-    Name, NamedType, NonNullType, ObjectField, Selection, SelectionSet, TypeNode, Value,
+    Name, NamedType, NonNullType, ObjectField, Selection, SelectionSet, TypeNode, Value, Variable,
+    VariableDefinition,
 };
 use crate::js::JsObject;
 use crate::schema::{SchemaIndex, SchemaTypeKind};
@@ -142,23 +143,99 @@ pub fn resolve_bindings(
     declared: &[DeclaredArgument],
     spread: &FragmentSpread,
     scope: Option<&Bindings>,
+    fragment: &str,
+    operation: &[VariableDefinition],
+    synthesized: &mut Vec<Synthesized>,
 ) -> Bindings {
     declared
         .iter()
         .map(|argument| {
             let given = spread.arguments.iter().find(|entry| entry.name.value == argument.name);
             let value = match given {
-                Some(given) => resolve_value(&given.value, scope),
+                Some(given) => {
+                    resolve_value(&given.value, scope).or_else(|| argument.default.clone())
+                }
                 None => argument.default.clone(),
+            };
+            let value = match (value, &argument.default, &argument.type_node) {
+                (Some(Value::Variable(variable)), Some(default), Some(type_node))
+                    if may_be_unset(operation, &variable.name.value) =>
+                {
+                    let synthesis = Synthesized {
+                        name: format!("{}__or_{fragment}_{}", variable.name.value, argument.name),
+                        source: variable.name.value.clone(),
+                        type_node: type_node.clone(),
+                        default: default.clone(),
+                    };
+                    let replaced = Value::Variable(Variable {
+                        name: Name {
+                            value: synthesis.name.clone(),
+                            loc: variable.name.loc,
+                        },
+                        loc: variable.loc,
+                    });
+                    if !synthesized.iter().any(|entry| entry.name == synthesis.name) {
+                        synthesized.push(synthesis);
+                    }
+                    Some(replaced)
+                }
+                (value, _, _) => value,
             };
             (argument.name.clone(), value)
         })
         .collect()
 }
 
+/// An operation variable that stands in for a fragment variable's default (graphql-spec PR #1224,
+/// `CoerceArgumentValues`): when a spread passes an operation variable that may be unset (nullable,
+/// no default) to a fragment variable that has a default, the RFC gives the fragment's default if
+/// the operation variable is not provided. Fragment variables are compiled away, so the clone reads
+/// this synthesized variable instead, declared with the fragment's type and default, and the
+/// runtime copies the source variable into it whenever the caller provides one (`input.derived`).
+/// The wire, the cache key and the reference therefore all see the same value.
+#[derive(Clone, Debug)]
+pub struct Synthesized {
+    /// The synthesized variable's name: `<source>__or_<Fragment>_<variable>`.
+    pub name: String,
+    /// The operation variable it copies when that one is provided.
+    pub source: String,
+    /// The fragment variable's type.
+    pub type_node: TypeNode,
+    /// The fragment variable's default.
+    pub default: Value,
+}
+
+impl Synthesized {
+    /// The variable definition the operation declares for it: `$<name>: <Type> = <default>`.
+    pub fn definition(&self) -> VariableDefinition {
+        VariableDefinition {
+            description: None,
+            variable: Variable {
+                name: Name::synthetic(self.name.clone()),
+                loc: None,
+            },
+            type_node: self.type_node.clone(),
+            default_value: Some(self.default.clone()),
+            directives: Vec::new(),
+            loc: None,
+        }
+    }
+}
+
+/// `true` when an operation variable may be absent from a request: nullable and without a
+/// default. A variable the operation does not declare is not an operation variable here.
+fn may_be_unset(operation: &[VariableDefinition], name: &str) -> bool {
+    operation.iter().any(|definition| {
+        definition.variable.name.value == name
+            && definition.default_value.is_none()
+            && !matches!(definition.type_node, TypeNode::NonNull(_))
+    })
+}
+
 /// A value seen through a scope: a variable the scope binds becomes its bound value (moved to
-/// the variable's own location), `None` when the scope leaves it unbound. Inside a list or an
-/// object an unbound variable becomes `null`, because a literal has no slot to omit.
+/// the variable's own location), `None` when the scope leaves it unbound. Inside an object an
+/// unbound variable leaves its field out, so the input field's own default applies, as it would
+/// for an unset variable; inside a list it becomes `null`, because a list has no slot to omit.
 pub fn resolve_value(value: &Value, scope: Option<&Bindings>) -> Option<Value> {
     let Some(scope) = scope else {
         return Some(value.clone());
@@ -182,10 +259,9 @@ pub fn resolve_value(value: &Value, scope: Option<&Bindings>) -> Option<Value> {
         Value::ObjectValue { fields, loc } => Some(Value::ObjectValue {
             fields: fields
                 .iter()
-                .map(|field| ObjectField {
-                    value: resolve_value(&field.value, Some(scope))
-                        .unwrap_or(Value::NullValue { loc: field.value.loc() }),
-                    ..field.clone()
+                .filter_map(|field| {
+                    resolve_value(&field.value, Some(scope))
+                        .map(|value| ObjectField { value, ..field.clone() })
                 })
                 .collect(),
             loc: *loc,
@@ -225,6 +301,28 @@ pub fn binding_arguments(bindings: &Bindings) -> JsObject<GraphQLValue> {
         }
     }
     arguments
+}
+
+/// The declared defaults of the variables a spread passes a variable to, which the runtime falls
+/// back to when that variable is unset where the reference is built.
+pub fn variable_defaults(
+    declared: &[DeclaredArgument],
+    bindings: &Bindings,
+) -> JsObject<GraphQLValue> {
+    let mut defaults = JsObject::new();
+    for (name, value) in bindings {
+        if !matches!(value, Some(Value::Variable(_))) {
+            continue;
+        }
+        if let Some(default) = declared
+            .iter()
+            .find(|entry| &entry.name == name)
+            .and_then(|entry| entry.default.as_ref())
+        {
+            defaults.insert(name.clone(), value_node_to_graphql_value(default));
+        }
+    }
+    defaults
 }
 
 /// The declared arguments a spread leaves unbound, or `None` when it binds every one. The writer
@@ -517,6 +615,9 @@ pub struct Resolution {
     pub fragments: Vec<ResolvedFragment>,
     /// Slot conflicts in the root's own selection sets.
     pub conflicts: Vec<SlotConflict>,
+    /// The variables synthesized for fragment defaults. A source the resolved document no longer
+    /// reads is left out of the operation's definitions, and counts as used.
+    pub synthesized: Vec<Synthesized>,
 }
 
 /// `true` when a definition reaches a fragment that declares arguments, or a spread that carries
@@ -580,6 +681,11 @@ pub fn resolve_definition(
         fragments: Vec::new(),
         done: HashSet::new(),
         clones: HashMap::new(),
+        operation: match definition {
+            Definition::Operation(node) => node.variable_definitions.clone(),
+            _ => Vec::new(),
+        },
+        synthesized: Vec::new(),
     };
     let root = match definition {
         Definition::Operation(node) => {
@@ -597,6 +703,23 @@ pub fn resolve_definition(
             );
             let mut rewritten = node.clone();
             rewritten.selection_set = resolver.rewrite_set(&node.selection_set, &root_type, None, None);
+            let fragments = &resolver.fragments;
+            let still_read = |name: &str| {
+                selection_set_reads(&rewritten.selection_set, name)
+                    || fragments.iter().any(|fragment| selection_set_reads(&fragment.definition.selection_set, name))
+            };
+            let replaced: Vec<String> = resolver
+                .synthesized
+                .iter()
+                .map(|entry| entry.source.clone())
+                .filter(|source| !still_read(source))
+                .collect();
+            rewritten
+                .variable_definitions
+                .retain(|definition| !replaced.contains(&definition.variable.name.value));
+            rewritten
+                .variable_definitions
+                .extend(resolver.synthesized.iter().map(Synthesized::definition));
             Definition::Operation(rewritten)
         }
         Definition::Fragment(node) => {
@@ -627,7 +750,7 @@ pub fn resolve_definition(
     if let Some(set) = root_set {
         resolver.find_conflicts(set, &mut conflicts);
     }
-    Resolution { root, fragments: resolver.fragments, conflicts }
+    Resolution { root, fragments: resolver.fragments, conflicts, synthesized: resolver.synthesized }
 }
 
 /// The resolution walk's state.
@@ -640,6 +763,10 @@ struct Resolver<'a> {
     done: HashSet<String>,
     /// Clone name → (original fragment, canonical binding, the binding as written).
     clones: HashMap<String, (String, String, String)>,
+    /// The operation's own variable definitions; empty when the root is a fragment.
+    operation: Vec<VariableDefinition>,
+    /// The variables synthesized for fragment defaults (see [`Synthesized`]).
+    synthesized: Vec<Synthesized>,
 }
 
 impl Resolver<'_> {
@@ -758,7 +885,16 @@ impl Resolver<'_> {
             return rewritten;
         }
         let aliased = inherited_aliasing || find_directive(&spread.directives, AS).is_some();
-        let bindings = resolve_bindings(&declared, spread, scope);
+        let mut synthesized = std::mem::take(&mut self.synthesized);
+        let bindings = resolve_bindings(
+            &declared,
+            spread,
+            scope,
+            &name,
+            &self.operation,
+            &mut synthesized,
+        );
+        self.synthesized = synthesized;
         let clone = clone_name(&name, &bindings, aliased);
         rewritten.name = Name { value: clone.clone(), loc: spread.name.loc };
         self.clones
@@ -885,20 +1021,21 @@ impl Resolver<'_> {
 /// Why a bound value does not fit the type its argument declares, or `None` when it does.
 ///
 /// A variable fits when its declared type may flow into the argument's (`variable_type` looks
-/// it up in the enclosing scope; an unknown variable is left to `NoUndefinedVariables`). A
+/// it up in the enclosing scope; an unknown variable is left to `NoUndefinedVariables`). As in
+/// graphql-js 17, the argument's own default does not let a nullable variable into a non-null
+/// argument: only the variable's own non-null default does. A
 /// literal fits by GraphQL input coercion: `null` only where the type is nullable, a single
 /// value where a list is expected, an enum value of the enum, an object with known fields of
 /// the input type and every non-null field present.
 pub fn binding_problem(
     schema: &SchemaIndex,
     declared: &TypeNode,
-    has_default: bool,
     value: &Value,
     variable_type: &dyn Fn(&str) -> Option<(TypeNode, bool)>,
 ) -> Option<String> {
     if let Value::Variable(variable) = value {
         let (found, variable_default) = variable_type(&variable.name.value)?;
-        if variable_flows(&found, variable_default, declared, has_default) {
+        if variable_flows(&found, variable_default, declared) {
             return None;
         }
         return Some(format!(
@@ -921,17 +1058,17 @@ pub fn binding_problem(
 }
 
 /// `true` when a variable of type `found` may be used where `expected` is declared.
-fn variable_flows(found: &TypeNode, found_default: bool, expected: &TypeNode, expected_default: bool) -> bool {
+fn variable_flows(found: &TypeNode, found_default: bool, expected: &TypeNode) -> bool {
     match (found, expected) {
         (TypeNode::NonNull(found), TypeNode::NonNull(expected)) => {
-            variable_flows(&found.type_node, false, &expected.type_node, false)
+            variable_flows(&found.type_node, false, &expected.type_node)
         }
-        (TypeNode::NonNull(found), expected) => variable_flows(&found.type_node, false, expected, false),
+        (TypeNode::NonNull(found), expected) => variable_flows(&found.type_node, false, expected),
         (found, TypeNode::NonNull(expected)) => {
-            (found_default || expected_default) && variable_flows(found, false, &expected.type_node, false)
+            found_default && variable_flows(found, false, &expected.type_node)
         }
         (TypeNode::List(found), TypeNode::List(expected)) => {
-            variable_flows(&found.type_node, false, &expected.type_node, false)
+            variable_flows(&found.type_node, false, &expected.type_node)
         }
         (TypeNode::Named(found), TypeNode::Named(expected)) => found.name.value == expected.name.value,
         _ => false,

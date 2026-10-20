@@ -943,9 +943,20 @@ fn validate_document(
             return;
         }
     };
+    let derived_sources: HashSet<&str> = resolution
+        .iter()
+        .flat_map(|resolution| {
+            resolution
+                .synthesized
+                .iter()
+                .map(|entry| entry.source.as_str())
+        })
+        .collect();
     for error in &errors {
         if let Some(variable) = never_used_variable(&error.message) {
-            if conditional_variables.contains(&variable) {
+            if conditional_variables.contains(&variable)
+                || derived_sources.contains(variable.as_str())
+            {
                 continue;
             }
         }
@@ -3288,7 +3299,7 @@ fn check_declared_arguments(
         }
         if let Some(default) = &definition.default_value {
             if let Some(problem) =
-                fragment_arguments::binding_problem(schema, type_node, false, default, &|_| None)
+                fragment_arguments::binding_problem(schema, type_node, default, &|_| None)
             {
                 diagnostics.push(DiagnosticInput::error(
                     "FLM1052",
@@ -3421,13 +3432,9 @@ fn check_bindings(
             continue;
         };
         let lookup = |variable: &str| scope_variable_type(ctx, variable);
-        if let Some(problem) = fragment_arguments::binding_problem(
-            schema,
-            type_node,
-            entry.default.is_some(),
-            &argument.value,
-            &lookup,
-        ) {
+        if let Some(problem) =
+            fragment_arguments::binding_problem(schema, type_node, &argument.value, &lookup)
+        {
             diagnostics.push(DiagnosticInput::error(
                 "FLM1054",
                 format!(

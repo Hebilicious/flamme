@@ -98,6 +98,10 @@ struct State<'a> {
     deferred_labels: Vec<String>,
     /// `true` once a field marked `@optimisticKey` was built (§7.14).
     optimistic_keys: bool,
+    /// The operation's own variable definitions; empty for a fragment.
+    operation_variables: Vec<VariableDefinition>,
+    /// The variables synthesized for fragment defaults (§7.15).
+    synthesized: Vec<fragment_arguments::Synthesized>,
 }
 
 /// The walk's context, mirroring `Context` in `ir.ts`.
@@ -145,6 +149,11 @@ pub fn build_ir(
         deferred: Vec::new(),
         deferred_labels: Vec::new(),
         optimistic_keys: false,
+        operation_variables: match definition {
+            Definition::Operation(node) => node.variable_definitions.clone(),
+            _ => Vec::new(),
+        },
+        synthesized: Vec::new(),
     };
     let root_type = if is_fragment {
         definition_type_condition(definition).to_string()
@@ -227,7 +236,7 @@ pub fn build_ir(
         source: document.relative_path.clone(),
         root_type,
         selection,
-        input: build_input(definition, schema, &state.injected_variables),
+        input: build_input(definition, schema, &state.injected_variables, &state.synthesized),
         refetch: paginated.as_ref().map(|entry| refetch_of(entry, &document.name)),
         plugin_data: build_plugin_data(definition),
         enable_loading_state: loading.map(str::to_string),
@@ -468,6 +477,7 @@ fn build_input(
     definition: &Definition,
     schema: &SchemaIndex,
     injected: &InjectedVariables,
+    synthesized: &[fragment_arguments::Synthesized],
 ) -> InputObject {
     let mut fields: JsObject<String> = JsObject::new();
     let mut defaults: JsObject<serde_json::Value> = JsObject::new();
@@ -494,7 +504,12 @@ fn build_input(
             }
         }
     }
-    InputObject { fields, types, defaults, runtime_scalars: JsObject::new() }
+    let mut derived: JsObject<String> = JsObject::new();
+    for synthesis in synthesized {
+        defaults.insert(synthesis.name.clone(), value_from_ast(&synthesis.default));
+        derived.insert(synthesis.name.clone(), synthesis.source.clone());
+    }
+    InputObject { fields, types, defaults, runtime_scalars: JsObject::new(), derived }
 }
 
 /// Records the input object type a variable's type names, once.
@@ -724,6 +739,9 @@ impl State<'_> {
                             &declared,
                             node,
                             context.bindings.as_deref(),
+                            &name,
+                            &self.operation_variables,
+                            &mut self.synthesized,
                         ))
                     });
                     let alias = fragment_arguments::alias_of(node);
@@ -743,6 +761,10 @@ impl State<'_> {
                         .map(fragment_arguments::binding_arguments)
                         .unwrap_or_default();
                     let unbound = bindings.as_deref().and_then(fragment_arguments::unbound_names);
+                    let argument_defaults = bindings
+                        .as_deref()
+                        .map(|bindings| fragment_arguments::variable_defaults(&declared, bindings))
+                        .unwrap_or_default();
                     let conditions = spread_conditions(node, context.bindings.as_deref());
                     let loading =
                         context.cascade || find_directive(&node.directives, "loading").is_some();
@@ -764,6 +786,7 @@ impl State<'_> {
                             defer: defer.clone(),
                             directives: conditions.clone(),
                             unbound: unbound.clone(),
+                            defaults: argument_defaults.clone(),
                         };
                         let merged = merge_fragment_spec(fragments.get(&name), &spec);
                         fragments.insert(name.clone(), merged);
@@ -807,6 +830,7 @@ impl State<'_> {
                                 loading: if loading { Some(true) } else { None },
                                 directives: conditions,
                                 unbound,
+                                defaults: argument_defaults,
                                 fragments: alias_fragments,
                             },
                         );
@@ -1944,6 +1968,7 @@ fn merge_fragment_spec(existing: Option<&FragmentSpec>, spec: &FragmentSpec) -> 
         defer: existing.defer.clone().or_else(|| spec.defer.clone()),
         directives: merge_spread_conditions(existing.directives.as_ref(), spec.directives.as_ref()),
         unbound: spec.unbound.clone(),
+        defaults: spec.defaults.clone(),
     }
 }
 

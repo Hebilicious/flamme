@@ -195,6 +195,11 @@ export interface FragmentSpec {
    * variables, so a parent variable that shares a name never leaks into the fragment's keys.
    */
   readonly unbound?: readonly string[];
+  /**
+   * The defaults of the fragment variables an argument passes a variable to (§7.15): when that
+   * variable is unset, the reference carries the default, as the wire does.
+   */
+  readonly defaults?: Readonly<Record<string, GraphQLValue>>;
 }
 
 /** One aliased spread: the fragment it is a reference to, plus the spread's own members (§7.15). */
@@ -209,6 +214,8 @@ export interface FragmentAliasSpec {
   readonly directives?: readonly DirectiveSpec[];
   /** Declared arguments the spread leaves unbound, as on `FragmentSpec.unbound`. */
   readonly unbound?: readonly string[];
+  /** As on `FragmentSpec.defaults`. */
+  readonly defaults?: Readonly<Record<string, GraphQLValue>>;
   /** The ` $fragments` entries the fragment's own spreads contribute to the alias's reference. */
   readonly fragments?: Readonly<Record<string, FragmentSpec>>;
 }
@@ -385,6 +392,12 @@ export interface InputObject {
   readonly defaults: Readonly<Record<string, unknown>>;
   /** `@__runtimeScalar` variable mappings (reserved; emitted empty in v1). */
   readonly runtimeScalars: Readonly<Record<string, string>>;
+  /**
+   * Variables the compiler synthesized for fragment variable defaults (§7.15): synthesized name →
+   * the operation variable it copies when the caller provides that one. Otherwise its entry in
+   * `defaults` applies, which is the fragment variable's default.
+   */
+  readonly derived?: Readonly<Record<string, string>>;
 }
 
 /** A normalized record id: `Type:id` (key fields joined by `__`) or `_ROOT_`. */
