@@ -143,6 +143,79 @@ describe('useIdempotency in GraphQL Yoga', () => {
     client.dispose();
   });
 
+  it('sends a first attempt and its retry with the same marshalled variables, so the receipt matches', async () => {
+    const state = freshCounter();
+    const yoga = server(state);
+    const sent: unknown[] = [];
+    let drop = true;
+    const fetch: FetchLike = async (input, init) => {
+      const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : null;
+      sent.push(typeof body === 'object' && body !== null ? Reflect.get(body, 'variables') : undefined);
+      const response = await yoga.fetch(input, init);
+      if (drop) {
+        drop = false;
+        await response.text();
+        throw new TypeError('fetch failed: the connection was reset');
+      }
+      return response;
+    };
+    const retries: (() => void)[] = [];
+    const client = createClient({
+      fetch: createFetchTransport({ url: '/graphql', fetch, headers: { 'x-user': 'ash' } }),
+    });
+    const local = createLocalFirst({
+      client,
+      adapter: memoryAdapter(),
+      events: null,
+      locks: null,
+      online: () => true,
+      schedule: (run) => {
+        retries.push(run);
+        return () => undefined;
+      },
+    });
+    const standIn: Artifact<'mutation'> = {
+      ...bumpArtifact(),
+      raw: 'mutation Bump($step__or_Step_by: Int = 3) { bump(by: $step__or_Step_by) }',
+      selection: {
+        fields: {
+          bump: { type: 'Int', modifiers: 'Int!', keyRaw: 'bump(by: $step__or_Step_by)', visible: true },
+        },
+      },
+      stripVariables: ['step'],
+      input: {
+        fields: { step: 'Int' },
+        types: {},
+        defaults: { step__or_Step_by: 3 },
+        runtimeScalars: {},
+        derived: { step__or_Step_by: 'step' },
+      },
+    };
+
+    await local.mutate(standIn, { variables: { step: 4, undeclared: true } });
+    await local.flush();
+
+    expect(sent).toEqual([{ step__or_Step_by: 4 }, { step__or_Step_by: 4 }]);
+    expect(state).toEqual({ total: 4, runs: 1, inTransaction: [true] });
+    expect(local.queue).toEqual([]);
+    local.dispose();
+    client.dispose();
+  });
+
+  it('gives an earlier release’s raw variables and today’s marshalled ones one fingerprint', async () => {
+    const state = freshCounter();
+    const yoga = server(state);
+    const query = 'mutation Bump($by: Int! = 3) { bump(by: $by) }';
+    const key = { idempotencyKey: 'k-upgrade' };
+
+    const earlier = await yoga.post({ query, variables: { undeclared: 'x' }, extensions: key });
+    const today = await yoga.post({ query, variables: { by: 3 }, extensions: key });
+
+    expect(earlier).toEqual({ status: 200, body: { data: { bump: 3 } } });
+    expect(today).toEqual(earlier);
+    expect(state.runs).toBe(1);
+  });
+
   it('answers a replay miss 404 without running, and the receipt after a commit', async () => {
     const state = freshCounter();
     const yoga = server(state);

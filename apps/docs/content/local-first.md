@@ -372,6 +372,15 @@ backoff, and a write made meanwhile is shown, queued in memory and delivered whi
 queue and writes the result. `mutate()` therefore never waits on a
 read for longer than the timeout.
 
+**The variables a queued write is sent with.** The queue stores a write's variables as the caller
+passed them, and every send and every cache write (the optimistic layer and the confirmed payload)
+marshals them the way the client's own `mutate` does: the operation's defaults apply, the stand-in
+variables of fragment defaults are filled, and only the variables the operation declares are sent.
+Marshalling at each use, not when the write is queued, covers writes an earlier release queued too.
+`useIdempotency` fingerprints the variables the operation declares, each one's value or else its
+default, so a first attempt an earlier release sent with raw variables and a retry sent today agree,
+and a receipt written under the earlier fingerprint is still replayed.
+
 **A snapshot from before format 2.** The stored envelope is version 2, and its cache half uses the
 cache's snapshot format 2 (enum values in field keys are spelled as JSON strings). A version-1
 envelope is still read: its cache half is discarded, because today's cache would miss every such key,

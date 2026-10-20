@@ -25,6 +25,7 @@ import {
   applyOperations,
   isAbortError,
   isPersistedQueryMiss,
+  marshalInputs,
   requestStateOf,
   writeDocument,
 } from '@flamme/runtime';
@@ -38,6 +39,7 @@ import type {
   RequestContext,
   TransportRequest,
   TransportResponse,
+  Variables,
 } from '@flamme/runtime';
 import { browserAdapter } from './adapter.js';
 import { SnapshotEncoder } from './encode.js';
@@ -148,6 +150,16 @@ interface CryptoCarrier {
  * The id is the idempotency key the server keeps receipts under, so it has to be unique across tabs
  * and page loads, not just within one queue: a clock reading and a counter collide between two tabs.
  */
+/**
+ * The variables a queued write is sent and written with: the caller's variables, which the queue
+ * stores as they were passed, marshalled the way the client's own `mutate` marshals them (defaults,
+ * the synthesized variables of fragment defaults, and only the variables the operation declares).
+ * Marshalling at every use, not at enqueue, covers entries an earlier release queued too.
+ */
+function wireVariables(entry: StoredMutation): Variables {
+  return marshalInputs(entry.artifact, entry.variables);
+}
+
 function randomToken(): string {
   const carrier: CryptoCarrier = globalThis;
   const uuid = carrier.crypto?.randomUUID;
@@ -1745,7 +1757,7 @@ class LocalFirstStore implements LocalFirst {
       query: entry.artifact.raw,
       operationName: entry.artifact.name,
       hash: entry.artifact.hash,
-      variables: entry.variables,
+      variables: wireVariables(entry),
       artifact: entry.artifact,
       extensions: {
         [IDEMPOTENCY_KEY_EXTENSION]: entry.id,
@@ -1872,7 +1884,7 @@ class LocalFirstStore implements LocalFirst {
       this.#writeConfirmed(entry, data);
     });
     if (!applied && data !== null) {
-      writeDocument(client.cache, entry.artifact, data, entry.variables);
+      writeDocument(client.cache, entry.artifact, data, wireVariables(entry));
     }
     this.#emit({ type: 'confirmed', payload: { mutation: entry, data } });
     if (errors !== null && errors.length > 0) {
@@ -1899,12 +1911,13 @@ class LocalFirstStore implements LocalFirst {
       return;
     }
     const client = this.#requireClient();
-    writeDocument(client.cache, entry.artifact, data, entry.variables);
+    const variables = wireVariables(entry);
+    writeDocument(client.cache, entry.artifact, data, variables);
     applyOperations(
       client.cache,
       entry.artifact,
       data,
-      entry.variables,
+      variables,
       client.cache.storage.baseLayer(),
     );
   }
@@ -2058,8 +2071,9 @@ class LocalFirstStore implements LocalFirst {
       return;
     }
     const client = this.#requireClient();
-    writeDocument(client.cache, entry.artifact, optimistic, entry.variables, { layer });
-    applyOperations(client.cache, entry.artifact, optimistic, entry.variables, layer);
+    const variables = wireVariables(entry);
+    writeDocument(client.cache, entry.artifact, optimistic, variables, { layer });
+    applyOperations(client.cache, entry.artifact, optimistic, variables, layer);
   }
 
   #buildStatus(): LocalStatus {

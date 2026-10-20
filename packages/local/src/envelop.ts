@@ -19,8 +19,8 @@
  * this entry installs neither.
  */
 import type { Plugin } from '@envelop/core';
-import { GraphQLError, OperationTypeNode, getOperationAST, print } from 'graphql';
-import type { DocumentNode, Source } from 'graphql';
+import { GraphQLError, OperationTypeNode, getOperationAST, print, valueFromASTUntyped } from 'graphql';
+import type { DocumentNode, OperationDefinitionNode, Source } from 'graphql';
 
 import { isRecord } from './protocol.js';
 import { fingerprintOf, readIdempotency, refusalOf, runIdempotent } from './server.js';
@@ -150,6 +150,28 @@ function isPathSegment(value: unknown): value is string | number {
 }
 
 /**
+ * The variables an operation declares, each the request's value or else its declared default, so
+ * one attempt has one fingerprint whether the client sent the defaults and left out undeclared
+ * variables (today's marshalling) or not (an earlier release's raw variables).
+ */
+function declaredVariables(
+  operation: OperationDefinitionNode,
+  variables: Readonly<Record<string, unknown>> | null,
+): Record<string, unknown> {
+  const declared: Record<string, unknown> = {};
+  for (const definition of operation.variableDefinitions ?? []) {
+    const name = definition.variable.name.value;
+    const value = variables?.[name];
+    if (value !== undefined) {
+      declared[name] = value;
+    } else if (definition.defaultValue !== undefined) {
+      declared[name] = valueFromASTUntyped(definition.defaultValue);
+    }
+  }
+  return declared;
+}
+
+/**
  * The envelop plugin: a keyed mutation runs at most once per `(scope, key)`, inside the store's
  * transaction, and a refusal is answered with its HTTP status.
  */
@@ -167,7 +189,8 @@ export function useIdempotency<
         return;
       }
       const name = typeof operationName === 'string' ? operationName : null;
-      if (getOperationAST(document, name)?.operation !== OperationTypeNode.MUTATION) {
+      const operation = getOperationAST(document, name);
+      if (operation?.operation !== OperationTypeNode.MUTATION) {
         return;
       }
       const request = readIdempotency(readExtensions(args.contextValue));
@@ -175,11 +198,9 @@ export function useIdempotency<
         return;
       }
       const variables: unknown = args.variableValues;
-      const fingerprint = fingerprintOf(
-        print(document),
-        name,
-        isRecord(variables) ? variables : null,
-      );
+      const raw = isRecord(variables) ? variables : null;
+      const printed = print(document);
+      const fingerprint = fingerprintOf(printed, name, declaredVariables(operation, raw));
       setExecuteFn(async (executeArgs) => {
         const context = args.contextValue;
         const outcome = await runIdempotent({
@@ -188,6 +209,7 @@ export function useIdempotency<
           scope: await options.scope(context),
           request,
           fingerprint,
+          acceptedFingerprints: [fingerprintOf(printed, name, raw)],
           execute: async (transactionContext) => {
             const result: unknown = await executeFn({
               ...executeArgs,
