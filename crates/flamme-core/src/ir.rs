@@ -251,7 +251,11 @@ pub fn build_ir(
         fragment_types,
         fragment_selections,
         document: document.clone(),
-        strip_variables: Vec::new(),
+        strip_variables: if state.synthesized.is_empty() {
+            Vec::new()
+        } else {
+            fragment_arguments::resolve_definition(definition, documents, index, schema, true).replaced
+        },
     }
 }
 

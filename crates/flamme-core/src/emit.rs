@@ -809,7 +809,13 @@ fn artifact_lit(document: &IrDocument, config: &RustConfig) -> Lit {
             raw(format!("`{}`", escape_template_literal(&document.raw))),
         ),
         sep_entry("rootType", str_lit(document.root_type.clone())),
-        entry("stripVariables", raw("[] as Array<string>")),
+        entry(
+            "stripVariables",
+            raw(format!(
+                "[{}] as Array<string>",
+                document.strip_variables.iter().map(|name| json_string(name)).collect::<Vec<_>>().join(", ")
+            )),
+        ),
     ];
     if let Some(client) = &config.client {
         entries.insert(2, entry("client", str_lit(client.clone())));

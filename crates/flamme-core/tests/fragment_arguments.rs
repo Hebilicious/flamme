@@ -703,6 +703,8 @@ fn an_unset_operation_variable_gives_way_to_the_fragment_default() {
         Some(&serde_json::json!("Slug"))
     );
     assert!(input.fields.contains_key("format") && !input.fields.contains_key(synthesized));
+    assert!(!info.raw.contains("$format:"), "{}", info.raw);
+    assert_eq!(info.strip_variables, vec!["format".to_string()]);
 }
 
 #[test]

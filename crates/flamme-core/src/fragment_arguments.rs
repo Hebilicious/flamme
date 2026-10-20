@@ -618,6 +618,9 @@ pub struct Resolution {
     /// The variables synthesized for fragment defaults. A source the resolved document no longer
     /// reads is left out of the operation's definitions, and counts as used.
     pub synthesized: Vec<Synthesized>,
+    /// The operation variables left out of the printed operation because only synthesized
+    /// variables read them; the runtime does not send them (`stripVariables`).
+    pub replaced: Vec<String>,
 }
 
 /// `true` when a definition reaches a fragment that declares arguments, or a spread that carries
@@ -687,6 +690,7 @@ pub fn resolve_definition(
         },
         synthesized: Vec::new(),
     };
+    let mut replaced_sources: Vec<String> = Vec::new();
     let root = match definition {
         Definition::Operation(node) => {
             let root_type = crate::ir::root_type_of(
@@ -717,6 +721,7 @@ pub fn resolve_definition(
             rewritten
                 .variable_definitions
                 .retain(|definition| !replaced.contains(&definition.variable.name.value));
+            replaced_sources = replaced;
             rewritten
                 .variable_definitions
                 .extend(resolver.synthesized.iter().map(Synthesized::definition));
@@ -750,7 +755,13 @@ pub fn resolve_definition(
     if let Some(set) = root_set {
         resolver.find_conflicts(set, &mut conflicts);
     }
-    Resolution { root, fragments: resolver.fragments, conflicts, synthesized: resolver.synthesized }
+    Resolution {
+        root,
+        fragments: resolver.fragments,
+        conflicts,
+        synthesized: resolver.synthesized,
+        replaced: replaced_sources,
+    }
 }
 
 /// The resolution walk's state.
