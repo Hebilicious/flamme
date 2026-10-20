@@ -375,7 +375,11 @@ read for longer than the timeout.
 **A snapshot from before format 2.** The stored envelope is version 2, and its cache half uses the
 cache's snapshot format 2 (enum values in field keys are spelled as JSON strings). A version-1
 envelope is still read: its cache half is discarded, because today's cache would miss every such key,
-and its queue, confirmations and drain time are kept, so no queued write is lost. The restore reports
+and its queue, confirmations and drain time are kept, so no queued write is lost. Each queued write
+keeps the artifact it was queued with, the one its replay sends, with the enum literals in its field
+keys re-spelled the version-2 way (`name(format: Slug)` becomes `name(format: "Slug")`), so the replay's
+optimistic layer and its confirmed payload land under the keys today's readers resolve, even when the
+mutation's document has changed since. The restore reports
 the discarded cache as a `storage` error, and the next persist writes the envelope as version 2. This
 holds for the plain key and for every per-user key, so a version-1 unscoped queue still counts in
 `status.unscopedPending` and can be adopted.

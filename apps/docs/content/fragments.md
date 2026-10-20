@@ -385,7 +385,18 @@ without that argument, so the server applies its own default, and the reference 
 it, so a page request leaves it out too. That is different from passing `null`, which sends an
 explicit `null`. The cache writes an unbound variable as unset, so an operation variable that happens
 to share the name never leaks into the fragment: `query Q($locale: String) { species(id: 1) { ...Loc
-} }` caches `Loc`'s field as `locName(locale: null)`, not under the operation's `$locale`.
+} }` caches `Loc`'s field as `locName(locale: null)`, not under the operation's `$locale`. Inside an input
+object, an unbound variable leaves its field out, so the input field's own default applies.
+
+A fragment variable's default also applies when the argument passes a variable the caller left unset,
+as the RFC says. With `fragment Name($format: NameFormat = Slug)`, `...Name(format: $format)` in
+`query Q($format: NameFormat)` reads `Slug` when the request leaves `$format` out, and `null` when it
+passes `null`. The clone has no variables of its own, so the compiler declares a stand-in operation
+variable with the fragment's type and default, `$format__or_Name_format: NameFormat = Slug`, and the
+runtime copies `$format` into it whenever the caller provides it; the reference falls back to the same
+default. An unbound variable of an enclosing fragment passed on to a spread takes that spread's
+default the same way. As in graphql-js 17, the fragment's default does not let a nullable variable
+into a non-null fragment variable: `...LocalizedName(locale: $lang)` with `$lang: String` is `FLM1054`.
 
 **The binding travels with the reference.** The masked read writes the spread's ` $fragments` entry
 as `{ parent, variables }` with the bound values in `variables`, so `useFragment(LocalizedName, ref)`
