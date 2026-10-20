@@ -371,19 +371,16 @@ describe('two tabs on two users', () => {
   });
 });
 
-describe('a version-1 envelope, written before the snapshot format moved to 2', () => {
-  /** Rewrites a stored envelope as the previous format wrote it. */
-  function asVersionOne(raw: string): string {
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== 'object' || parsed === null) {
-      throw new Error('the stored snapshot is an object');
-    }
-    const envelope = parsed as { v: number; cache: { v: number } };
-    envelope.v = 1;
-    envelope.cache.v = 1;
-    return JSON.stringify(envelope);
+/** Rewrites a stored envelope as the previous format wrote it: version 1, outside and in. */
+function asVersionOne(raw: string): string {
+  const rewritten = raw.replace(/^\{"v":2,"cache":\{"v":2,/, '{"v":1,"cache":{"v":1,');
+  if (rewritten === raw) {
+    throw new Error('the stored envelope is not a version-2 one');
   }
+  return rewritten;
+}
 
+describe('a version-1 envelope, written before the snapshot format moved to 2', () => {
   it('keeps a signed-in user\'s queued write and delivers it', async () => {
     const adapter = recordingAdapter();
     const transport = createDemoTransport();
