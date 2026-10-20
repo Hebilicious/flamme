@@ -8,8 +8,8 @@
  *
  * The nameplate is the original's `.species-name`: one LCD strip with the name on the left and the
  * dex number on the right, letter-spaced VT323. The name is read through the `SpeciesName` fragment
- * twice, once per binding the page's document gives it (`displayName` and `slug`), so the display
- * name and the API slug sit side by side on the strip. The sprite below it is the largest element on the
+ * twice, once per binding the page's document gives it (`displayName` and `slug`): the display name
+ * is the readout and the API slug its tooltip. The sprite below it is the largest element on the
  * screen — the hero — on the original's framed `.sprite-panel`.
  *
  * Its `types` slot is where the page puts the species' types row
@@ -107,10 +107,7 @@ function onContextMenu(event: MouseEvent): void {
 
     <p class="nameplate">
       <Shimmer v-if="props.loading || !props.species" width="60%" height="1.4rem" />
-      <template v-else>
-        <SpeciesName :name="props.species.displayName" variant="plate" />
-        <SpeciesName :name="props.species.slug" variant="slug" />
-      </template>
+      <SpeciesName v-else :name="props.species.displayName" :slug="props.species.slug" />
       <SpeciesPreviewNumber :value="props.species?.pokedexNumber ?? '-'" />
     </p>
 

@@ -1,11 +1,11 @@
 /**
  * The species nameplate reads **one fragment under two bindings on the same record**: the page's
  * document spreads `SpeciesName` twice, `@as(name: "displayName")` with the default `Display` and
- * `@with(format: Slug) @as(name: "slug")`, against the real fixture handler over HTTP.
+ * `...SpeciesName(format: Slug) @as(name: "slug")`, against the real fixture handler over HTTP.
  *
  * Pinned here: the request sends the two bindings as two aliased clones of the fragment, the screen
- * paints both spellings, and the two readers are independent: a write under the slug binding
- * changes the slug and leaves the display name alone.
+ * paints the display name with the slug as its tooltip, and the two readers are independent: a
+ * write under the slug binding changes the tooltip and leaves the display name alone.
  */
 import { createServer, type Server } from 'node:http';
 
@@ -63,11 +63,12 @@ function recordingTransport(): { readonly transport: TransportFn; readonly docum
 }
 
 describe('the species nameplate', () => {
-  it('paints the display name and the slug from one fragment bound twice', async () => {
+  it('paints the display name with the slug as its tooltip, from one fragment bound twice', async () => {
     const fixture = recordingTransport();
     const app = await mountApp({ transport: fixture.transport, path: '/122' });
     const plate = (): string => app.wrapper.find('.nameplate .display').text();
-    const slug = (): string => app.wrapper.find('[data-testid="species-slug"]').text();
+    const slug = (): string | undefined =>
+      app.wrapper.find('.nameplate [data-testid="species-name"]').attributes('title');
 
     await waitFor(() => slug() === 'mr-mime', app.client, 'the slug', 8000);
     expect(plate()).toBe('Mr. Mime');
