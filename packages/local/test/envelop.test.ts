@@ -4,13 +4,20 @@
  * real fetch transport: a lost response runs the mutation once, and every refusal reaches the client
  * with the HTTP status its handling depends on.
  */
-import { GraphQLError, parse } from 'graphql';
+import { GraphQLError, parse, print } from 'graphql';
 import { createSchema, createYoga, type YogaInitialContext } from 'graphql-yoga';
 import { describe, expect, it } from 'vitest';
 
 import { createLocalFirst, memoryAdapter } from '@flamme/local';
 import { useIdempotency } from '@flamme/local/envelop';
-import { createMemoryReceiptStore, type Receipt, type ReceiptStore } from '@flamme/local/server';
+import {
+  createMemoryReceiptStore,
+  fingerprintOf,
+  readIdempotency,
+  runIdempotent,
+  type Receipt,
+  type ReceiptStore,
+} from '@flamme/local/server';
 import { createClient, createFetchTransport, type Artifact, type FetchLike } from '@flamme/runtime';
 
 /** The mutation every test sends: it adds `by` to a counter and answers the new total. */
@@ -27,18 +34,23 @@ interface Counter {
 /** The context the resolvers get: Yoga's, plus the transaction marker the store adds. */
 type BumpContext = YogaInitialContext & { readonly transaction?: string };
 
-/** A Yoga server with the plugin, whose scope is the `x-user` header. */
-function server(counter: Counter): {
+/**
+ * A Yoga server with the plugin, whose scope is the `x-user` header. `receipts` is the store's
+ * memory, shared with a test that writes a receipt the way an earlier server version did.
+ */
+function server(
+  counter: Counter,
+  receipts: ReceiptStore<null> = createMemoryReceiptStore<null>(),
+): {
   readonly fetch: FetchLike;
   post(body: Record<string, unknown>, user?: string): Promise<{ status: number; body: unknown }>;
 } {
-  const memory = createMemoryReceiptStore<YogaInitialContext>();
   const store: ReceiptStore<YogaInitialContext, BumpContext> = {
     transaction: (context, scope, key, run) =>
-      memory.transaction(context, scope, key, (transaction) =>
+      receipts.transaction(null, scope, key, (transaction) =>
         run({
           ...transaction,
-          context: { ...transaction.context, transaction: `${scope}/${key}` },
+          context: { ...context, transaction: `${scope}/${key}` },
         }),
       ),
   };
@@ -214,6 +226,76 @@ describe('useIdempotency in GraphQL Yoga', () => {
     expect(earlier).toEqual({ status: 200, body: { data: { bump: 3 } } });
     expect(today).toEqual(earlier);
     expect(state.runs).toBe(1);
+  });
+
+  it('replays a receipt an earlier server stored over the raw variables of a client that relied on a default', async () => {
+    const state = freshCounter();
+    const receipts = createMemoryReceiptStore<null>();
+    const yoga = server(state, receipts);
+    const query = 'mutation Bump($by: Int! = 3) { bump(by: $by) }';
+    const sent: unknown[] = [];
+    const earlierOutcomes: string[] = [];
+    let first = true;
+    const fetch: FetchLike = async (input, init) => {
+      const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : null;
+      const extensions: unknown = typeof body === 'object' && body !== null ? Reflect.get(body, 'extensions') : null;
+      sent.push(typeof body === 'object' && body !== null ? Reflect.get(body, 'variables') : undefined);
+      if (first) {
+        first = false;
+        const request = readIdempotency(extensions);
+        if (request === null) {
+          throw new Error('the queued write carries no idempotency key');
+        }
+        const earlier = await runIdempotent({
+          store: receipts,
+          context: null,
+          scope: 'ash',
+          request,
+          fingerprint: fingerprintOf(print(parse(query)), 'Bump', {}),
+          execute: async () => {
+            state.runs += 1;
+            state.total += 3;
+            return { data: { bump: state.total } };
+          },
+        });
+        earlierOutcomes.push(earlier.kind);
+        throw new TypeError('fetch failed: the connection was reset');
+      }
+      return yoga.fetch(input, init);
+    };
+    const client = createClient({
+      fetch: createFetchTransport({ url: '/graphql', fetch, headers: { 'x-user': 'ash' } }),
+    });
+    const local = createLocalFirst({
+      client,
+      adapter: memoryAdapter(),
+      events: null,
+      locks: null,
+      online: () => true,
+      schedule: () => () => undefined,
+    });
+    const confirmed: unknown[] = [];
+    local.subscribe((event) => {
+      if (event.type === 'confirmed') {
+        confirmed.push(event.payload.data);
+      }
+    });
+    const artifact: Artifact<'mutation'> = {
+      ...bumpArtifact(),
+      raw: query,
+      input: { fields: { by: 'Int!' }, types: {}, defaults: { by: 3 }, runtimeScalars: {} },
+    };
+
+    await local.mutate(artifact, { variables: {} });
+    await local.flush();
+
+    expect(earlierOutcomes).toEqual(['executed']);
+    expect(sent).toEqual([{ by: 3 }, { by: 3 }]);
+    expect(state.runs).toBe(1);
+    expect(confirmed).toEqual([{ bump: 3 }]);
+    expect(local.status.pending).toBe(0);
+    local.dispose();
+    client.dispose();
   });
 
   it('answers a replay miss 404 without running, and the receipt after a commit', async () => {

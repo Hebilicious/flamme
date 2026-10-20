@@ -172,6 +172,31 @@ function declaredVariables(
 }
 
 /**
+ * The declared variables with every entry equal to its declared default removed: what an earlier
+ * release's client sent when it relied on the default, so the receipt an earlier server stored for
+ * that attempt still matches its retry. Removing an entry equal to its default does not change what
+ * runs, so this cannot match a different mutation.
+ */
+function withoutDefaults(
+  operation: OperationDefinitionNode,
+  declared: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const sent: Record<string, unknown> = { ...declared };
+  for (const definition of operation.variableDefinitions ?? []) {
+    const name = definition.variable.name.value;
+    if (
+      definition.defaultValue !== undefined &&
+      Object.hasOwn(sent, name) &&
+      fingerprintOf('', null, { value: sent[name] }) ===
+        fingerprintOf('', null, { value: valueFromASTUntyped(definition.defaultValue) })
+    ) {
+      delete sent[name];
+    }
+  }
+  return sent;
+}
+
+/**
  * The envelop plugin: a keyed mutation runs at most once per `(scope, key)`, inside the store's
  * transaction, and a refusal is answered with its HTTP status.
  */
@@ -200,7 +225,12 @@ export function useIdempotency<
       const variables: unknown = args.variableValues;
       const raw = isRecord(variables) ? variables : null;
       const printed = print(document);
-      const fingerprint = fingerprintOf(printed, name, declaredVariables(operation, raw));
+      const declared = declaredVariables(operation, raw);
+      const fingerprint = fingerprintOf(printed, name, declared);
+      const acceptedFingerprints = [
+        fingerprintOf(printed, name, raw),
+        fingerprintOf(printed, name, withoutDefaults(operation, declared)),
+      ];
       setExecuteFn(async (executeArgs) => {
         const context = args.contextValue;
         const outcome = await runIdempotent({
@@ -209,7 +239,7 @@ export function useIdempotency<
           scope: await options.scope(context),
           request,
           fingerprint,
-          acceptedFingerprints: [fingerprintOf(printed, name, raw)],
+          acceptedFingerprints,
           execute: async (transactionContext) => {
             const result: unknown = await executeFn({
               ...executeArgs,

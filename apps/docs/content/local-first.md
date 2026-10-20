@@ -378,8 +378,13 @@ marshals them the way the client's own `mutate` does: the operation's defaults a
 variables of fragment defaults are filled, and only the variables the operation declares are sent.
 Marshalling at each use, not when the write is queued, covers writes an earlier release queued too.
 `useIdempotency` fingerprints the variables the operation declares, each one's value or else its
-default, so a first attempt an earlier release sent with raw variables and a retry sent today agree,
-and a receipt written under the earlier fingerprint is still replayed.
+default, so a first attempt an earlier release sent with raw variables and a retry sent today agree.
+A receipt an earlier server version stored is still replayed when its fingerprint covers the raw
+variables, or the declared variables without the ones equal to their default (what an earlier client
+sent when it relied on a default); dropping a value equal to its default does not change what runs,
+so neither can match a different mutation. One case is left uncovered: an earlier client that also
+sent variables the operation does not declare, retried after both the client and the server were
+upgraded, gets `IDEMPOTENCY_KEY_REUSED` and the write is parked.
 
 **A snapshot from before format 2.** The stored envelope is version 2, and its cache half uses the
 cache's snapshot format 2 (enum values in field keys are spelled as JSON strings). A version-1
