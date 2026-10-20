@@ -98,11 +98,13 @@ generates `graphql.ts` types plus a string-to-document overload map, and an unre
 degrades to `unknown` rather than to a precise error. **gql.tada** derives types in the checker from
 `graphql-env.d.ts` and warns that checking slows as documents accumulate.
 
-**Fragment arguments.** Flamme declares a fragment's parameters with `@arguments(name: { type:,
-default: })` on the definition and binds them with `@with(name: value)` on the spread, Houdini's
-spelling. The binding travels with the ` $fragments` reference, so `useFragment` reads with the
-arguments the parent bound, and the cache subscription is keyed by them; the wire document carries a
-`<Name>_<hash>` clone per binding. See [Directives](/directives#arguments-with-and-as). **Relay**
+**Fragment arguments.** Flamme uses the syntax of the GraphQL fragment-arguments RFC (graphql-spec
+PR #1224, a draft at RFC stage 2; graphql-js 17 parses it behind `experimentalFragmentArguments`): a
+fragment declares variables, `fragment F($size: Int! = 50) on User`, and a spread passes arguments,
+`...F(size: 100)`. The binding travels with the ` $fragments` reference, so `useFragment` reads with
+the arguments the parent bound, and the cache subscription is keyed by them; the wire document
+carries a `<Name>_<hash>` clone per binding, so the server needs no support for the RFC. See
+[Fragments](/fragments#fragment-arguments). **Relay**
 declares them with `@argumentDefinitions` and binds them with `@arguments`; the compiler folds the
 spread's arguments into the child's variables (`apply_fragment_arguments.rs`) and the runtime reads
 them back with `getFragmentVariables`. **Houdini** uses `@arguments` and `@with`, and its compiler

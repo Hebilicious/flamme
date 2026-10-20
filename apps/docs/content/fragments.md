@@ -74,7 +74,7 @@ const species = {
 };
 ```
 
-The reference is a real `{ parent, variables }` pair: a record id plus the arguments the spread bound. That is how the child's read finds the same record in the cache, and the prop the parent hands down is typed `<Name>$key`, the generated type of that reference. A fragment that declares parameters with `@arguments` is bound at each spread with `@with`, and `variables` carries the bound values, so the child reads with the arguments its parent chose and never rebuilds them; see [Directives](/directives#arguments-with-and-as).
+The reference is a real `{ parent, variables }` pair: a record id plus the arguments the spread bound. That is how the child's read finds the same record in the cache, and the prop the parent hands down is typed `<Name>$key`, the generated type of that reference. A fragment that declares variables, `fragment SpeciesName($format: NameFormat! = Display) on Species`, takes arguments at each spread, `...SpeciesName(format: Slug)`, and `variables` carries the bound values, so the child reads with the arguments its parent chose and never rebuilds them; see [Fragment arguments](#fragment-arguments).
 
 One document, one request, however many spreads:
 
@@ -354,8 +354,129 @@ nested-fragments
 | A fragment on an embedded type | There is no record id to use as `parent`, so a spread on an embedded selection cannot produce a marker. |
 | `@paginate` inside a fragment definition | The fragment pages: the compiler generates its companion query and `usePaginatedFragment` drives it. See [Pagination](#pagination). |
 | `@paginate` on a field inside a `@list` field | `FLM1046`, directly or through a spread fragment. |
-| A fragment with `@arguments` | Every spread binds it with `@with` (or takes the defaults) and is sent as a clone with the bound values; the reference carries them. |
+| A fragment that declares variables | Every spread passes arguments (or takes the defaults) and is sent as a clone with the bound values; the reference carries them. See [Fragment arguments](#fragment-arguments). |
 | One fragment under two bindings on one record | `@as(name: "x")` on each extra spread: each alias is its own reference, its own cache key and its own subscription. Two unaliased bindings in one selection are `FLM1056`. |
+
+## Fragment arguments
+
+A fragment can declare variables, and each spread passes arguments for them. The syntax is the GraphQL
+fragment-arguments RFC's ([graphql-spec PR #1224](https://github.com/graphql/graphql-spec/pull/1224),
+a draft at RFC stage 2 that continues #1081, and graphql-js 17's `experimentalFragmentArguments`):
+
+```graphql
+fragment LocalizedName($locale: String! = "en") on Species {
+  name(locale: $locale)
+}
+
+query Info($id: Int!, $lang: String!) {
+  species(id: $id) {
+    id
+    ...LocalizedName(locale: $lang)
+  }
+}
+```
+
+An argument is a literal, a variable of the operation, or, inside another fragment, one of that
+fragment's own variables, which the outer spread resolves in turn. A fragment variable is scoped to
+the fragment that declares it and shadows an operation variable of the same name; a variable the
+fragment does not declare is the operation's, as before. A variable the spread does not pass takes
+its default. A nullable variable with no default is **unbound**: the field that reads it is sent
+without that argument, so the server applies its own default, and the reference carries no key for
+it, so a page request leaves it out too. That is different from passing `null`, which sends an
+explicit `null`. The cache writes an unbound variable as unset, so an operation variable that happens
+to share the name never leaks into the fragment: `query Q($locale: String) { species(id: 1) { ...Loc
+} }` caches `Loc`'s field as `locName(locale: null)`, not under the operation's `$locale`.
+
+**The binding travels with the reference.** The masked read writes the spread's ` $fragments` entry
+as `{ parent, variables }` with the bound values in `variables`, so `useFragment(LocalizedName, ref)`
+reads `name(locale: "ja")` for a parent that passed `"ja"`. The child never rebuilds the arguments,
+and its cache subscription is keyed by them: two bindings of one fragment are two subscriptions, and
+a write to `name(locale: "ja")` re-renders the `"ja"` reader only.
+
+**The wire works with any server.** Few servers implement the RFC yet, so the compiler compiles the
+fragment variables away: every spread of a fragment that declares variables is sent as a **clone**, a
+fragment named `<Name>_<6 base36 chars>` hashed over the resolved arguments, with no variables and the
+bound values in place of them. The artifact keeps the fragment's own name and records the binding on
+the spread. A native mode that sends fragment variables as written to a server that supports the RFC
+is possible later; it is not built.
+
+```graphql:Info.gql (as sent)
+query Info($id: Int!, $lang: String!) {
+    species(id: $id) {
+        __typename
+        id
+        ...LocalizedName_7yx5te
+    }
+}
+
+fragment LocalizedName_7yx5te on Species {
+    __typename
+    name(locale: $lang)
+}
+```
+
+Validation runs over that resolved document, so the RFC's own rules hold: every argument names a
+declared variable, a required variable (non-null, no default) is passed, a value fits its variable's
+type, every declared variable is used, and an operation variable used only inside fragments that
+shadow it is unused. An enum value is cached the same way whether it is written as a literal, passed
+as an argument or held by a variable: `name(format: Slug)` and `name(format: $format)` with `Slug`
+both address `name(format: "Slug")`.
+
+**Two bindings on one record.** The RFC requires two overlapping spreads of one fragment to pass
+identical arguments, and a record has one ` $fragments` slot per fragment, so two spreads with
+different arguments in one selection are `FLM1056`. Flamme goes beyond the RFC with `@as(name:)`,
+which gives a spread its own property, a reference shaped like the fragment's `$key`:
+
+```graphql
+fragment Names on Species {
+  ...LocalizedName(locale: "en") @as(name: "english")
+  ...LocalizedName(locale: "ja") @as(name: "japanese")
+}
+```
+
+`Names$data` then has `english` and `japanese`, each assignable to `LocalizedName$key`. On the wire an
+aliased spread's clone aliases every field of the record whose arguments read a variable,
+`name_<hash>: name(locale: "ja")`, so the two bindings never merge into one response field; each is
+written under its own cache key. That includes a field whose value is stored inline (an embedded type
+with no key fields) when its own arguments read the variable: `statsBy(format: $format) { label }` has
+one cache key per binding. An inline field whose own arguments do not depend keeps its name, because
+two response keys would write one inline slot, so two bindings that differ only *inside* an embedded
+value conflict on the wire (`FLM1007`). Renaming is never implicit: a parent that selects `name`
+itself next to `...LocalizedName(locale: "ja")` is the RFC's field conflict (`FLM1007`), and its hint
+says to give the spread its own reference with `@as(name: …)`.
+
+An unmasked spread (`@mask_disable`) of a fragment that holds an aliased spread gives the alias to the
+parent: the alias becomes the parent's own property, as the fragment's fields become its own fields.
+
+**Where Flamme is stricter than the RFC.**
+
+- A spread's `@include`/`@skip` inside a fragment, or the condition of an inline fragment around the
+  spread, reads a literal or one of that fragment's own variables (`FLM1058`). The RFC lets it read an
+  operation variable, but a reference carries only its fragment's variables, so the fragment's own
+  masked read could not evaluate the condition. Declare the condition as a variable,
+  `fragment Cond($show: Boolean!) on Species`, and pass it, `...Cond(show: $show)`. An unmasked spread
+  is exempt: it has no reference.
+- An argument that is a list or object containing a variable (`...F(filter: { term: $term })`) is
+  `FLM1054`: the cache key the parent writes and the key the fragment's read evaluates would spell the
+  value differently. Pass the variable itself, or a literal.
+- A paginated field's page size (`first`/`last`) cannot read a fragment variable (`FLM1034`), and a
+  paginated fragment's variable cannot share a name with its companion query's key or page variables
+  (`FLM1059`), because the companion declares the fragment's variables as its own.
+
+| Situation | What the compiler reports |
+| --- | --- |
+| A variable whose type is not an input type, or a variable declared twice | `FLM1051` |
+| A default that does not fit its variable's type | `FLM1052` |
+| An argument the fragment does not declare, or an argument passed twice | `FLM1053` |
+| An argument that does not fit its variable's type, or a list/object holding a variable | `FLM1054` |
+| A spread that does not pass a non-null variable with no default | `FLM1055` |
+| `...F(locale: "en") ...F(locale: "ja")` in one selection | `FLM1056`; give one of them `@as` |
+| `@as` misuse | `FLM1057` |
+| A spread condition inside a fragment on a variable the fragment does not declare | `FLM1058` |
+| A paginated fragment's variable named like a companion variable | `FLM1059` |
+| A declared variable the fragment never uses | `FLM1060` |
+| `@arguments` or `@with` | `FLM1061`, pointing to this syntax |
+| `moves(first: $count) @paginate` with `$count` a fragment variable | `FLM1034` |
 
 ## Where to read next
 

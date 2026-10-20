@@ -12,10 +12,15 @@ selection it sits on.
 
 | Group | Directives | What happens to them |
 | --- | --- | --- |
-| Compiler directives | `@loading`, `@paginate`, `@list`, `@mask_enable`, `@mask_disable`, `@cache`, `@dedupe`, `@prepend`, `@append`, `@listTarget`, `@optimisticKey`, `@required`, `@when`, `@when_not`, `@allLists`, `@listID`, `@includeListID`, `@arguments`, `@with`, `@as` | Consumed and stripped from the artifact's `raw`. |
+| Compiler directives | `@loading`, `@paginate`, `@list`, `@mask_enable`, `@mask_disable`, `@cache`, `@dedupe`, `@prepend`, `@append`, `@listTarget`, `@optimisticKey`, `@required`, `@when`, `@when_not`, `@allLists`, `@listID`, `@includeListID`, `@as` | Consumed and stripped from the artifact's `raw`. |
 | Pass-through directives | `@include`, `@skip`, `@defer`, `@stream` | Stay in `raw` and are evaluated at read time, or by the server. |
 | Reserved directives | `@plural`, `@refetch`, `@refetchable`, `@parentID`, `@endpoint`, `@session`, `@componentField`, `@__runtimeScalar` | Always rejected with `FLM1008`. |
 | Schema directive | `@key` | Read from the schema index; rejected on a document or a definition with `FLM1008`. |
+
+`@arguments` and `@with` are not directives: a fragment declares variables and a spread passes
+arguments in the syntax of the GraphQL fragment-arguments RFC (see
+[Fragments](/fragments#fragment-arguments)). A document that still uses either directive is rejected
+with `FLM1061`, whose message shows the replacement.
 
 A directive in none of these groups is unknown, and `graphql.validate` reports it as `FLM1007`. The
 compiler adds a declaration for each supported directive to the generated `schema.graphql` when your SDL
@@ -32,16 +37,12 @@ directive @allLists on FRAGMENT_SPREAD
 directive @listID(value: ID!) on FRAGMENT_SPREAD
 directive @includeListID on FIELD
 directive @listTarget(name: String!) on FRAGMENT_SPREAD
-directive @arguments on FRAGMENT_DEFINITION
-directive @with on FRAGMENT_SPREAD
 directive @as(name: String!) on FRAGMENT_SPREAD
 enum PaginateMode { SinglePage Infinite }
 ```
 
 `@when` and `@when_not` declare no arguments because their arguments **are** the filter: each key is a
 name the list field also takes, and each value is compared with what that argument resolved to.
-`@arguments` and `@with` declare none for the same reason: their arguments are the fragment's own
-parameters.
 
 ## Reference
 
@@ -64,9 +65,7 @@ parameters.
 | `@listID` | `value: ID!` | list-operation spread | The operation targets the one list instance the opaque id names. | `FLM1044`, `FLM1045` |
 | `@optimisticKey` | none | field | A record written before the request under a generated id, remapped on confirmation. | `FLM1008` |
 | `@required` | none | field, fragment spread | A non-null field in the generated types, with the null landing on the nearest nullable parent. | `FLM1011` (warning), `FLM1008`, `FLM1007` |
-| `@arguments` | one `name: { type: "T", default: v }` entry per parameter | fragment definition | A fragment that takes parameters; each spread binds them. | `FLM1051`, `FLM1052` |
-| `@with` | one `name: value` entry per bound parameter | fragment spread | The fragment's fields under these values; the reference carries them. | `FLM1053` to `FLM1056` |
-| `@as` | `name: String!` | fragment spread | A second binding of a fragment on one record, as its own reference under `name`. | `FLM1057` |
+| `@as` | `name: String!` | fragment spread | A second binding of a fragment on one record, as its own reference under `name` (beyond the fragment-arguments RFC). | `FLM1057` |
 | `@include` | `if: Boolean!` | field, fragment spread, inline fragment | A field skipped when `if` is false, on the client and on the server; on a spread, an `undefined` reference. | `FLM1007` |
 | `@skip` | `if: Boolean!` | field, fragment spread, inline fragment | The inverse of `@include`. | `FLM1007` |
 | `@defer` | `if: Boolean = true`, `label: String` | fragment spread, inline fragment | The target's fields arrive in a patch, and a fallback renders until then. | `FLM1008`, `FLM1007`, `FLM1026` |
@@ -163,9 +162,11 @@ the masked read writes the spread's ` $fragments` entry as `undefined`, even whe
 is already in the cache from another read. `useFragment` handed that entry reads nothing, subscribes
 to nothing and warns about nothing (a missing entry would be `FLM4002`; an `undefined` one is a spread
 the parent made and its condition switched off). The generated entry is `FragmentRef | undefined` for
-a variable condition, `undefined` for a literal false and `FragmentRef` for a literal true, and every
-`$key` entry accepts `undefined`, so such a parent still passes its object to the child. An aliased
-spread (`@as`) follows the same rule for the alias itself.
+a variable condition, `undefined` for a literal false and `FragmentRef` for a literal true. The
+fragment's own `$key` entry accepts `undefined` exactly when the project uses the fragment under a
+condition somewhere (directly, through a conditional inline fragment, or as an aliased spread under a
+condition), so such a parent still passes its object to the child, and every other `$key` stays
+strict. An aliased spread (`@as`) follows the same rule for the alias itself.
 
 A gated field costs no second request when the read omits it:
 
@@ -176,113 +177,24 @@ check: direct-selection-drops-optional-field
 expected: With the variable false the gated field is not in the data; with it true it is there, and the second read costs no request.
 ```
 
-## `@arguments`, `@with` and `@as`
+## `@as`
 
-A fragment can take parameters. `@arguments` on the definition declares each one with a type and an
-optional default, the fragment reads it as a variable, and every spread binds it with `@with`:
-
-```graphql
-fragment LocalizedName on Species @arguments(locale: { type: "String!", default: "en" }) {
-  name(locale: $locale)
-}
-
-query Info($id: Int!, $lang: String!) {
-  species(id: $id) {
-    id
-    ...LocalizedName @with(locale: $lang)
-  }
-}
-```
-
-A bound value is a literal, a variable of the operation, or, inside another fragment, one of that
-fragment's own parameters, which the outer spread's binding resolves in turn. An argument the spread
-does not bind takes its default; a nullable argument with no default is **unbound**: the field that
-reads it is sent without it, so the server applies its own default, and the reference carries no key
-for it, so a page request leaves it out too. That is different from `@with(locale: null)`, which sends
-an explicit `null`. The spread records its unbound names, and the cache writes them as unset, so a
-parent variable that happens to share the name never leaks into the fragment:
-`query Q($locale: String) { species(id: 1) { ...Loc } }` caches `Loc`'s field as
-`locName(locale: null)`, not under the parent's `$locale`.
-
-A spread's `@include`/`@skip` inside a fragment (or the condition of an inline fragment around the
-spread) reads a literal or one of that fragment's own arguments; an unmasked spread
-(`@mask_disable`) is exempt, because it has no reference and its fields behave like any other field. A reference carries the fragment's arguments and nothing else, so a condition on an
-operation variable could not be evaluated when the fragment is read through its reference; that is
-`FLM1058`, and the fix is to declare the condition as an argument (`@arguments(show: { type:
-"Boolean!" })`) and bind it from the operation (`...Cond @with(show: $show)`).
-
-An enum value is cached the same way whether it is written as a literal, bound through a fragment
-argument or passed in a variable: `name(format: Slug)` and `name(format: $format)` with `Slug` both
-address `name(format: "Slug")`.
-
-**The binding travels with the reference.** The masked read writes the spread's ` $fragments` entry
-as `{ parent, variables }` with the bound values in `variables`, so `useFragment(LocalizedName, ref)`
-reads `name(locale: "ja")` for a parent that bound `"ja"`. The child never rebuilds the arguments, and
-its cache subscription is keyed by them: two bindings of one fragment are two subscriptions, and a
-write to `name(locale: "ja")` re-renders the `"ja"` reader only.
-
-GraphQL has no fragment variables, so the compiler sends every bound spread as a **clone**: a fragment
-named `<Name>_<6 base36 chars>`, hashed over the resolved arguments, whose fields carry the bound
-values in place of the fragment's variables. The artifact keeps the fragment's own name and records
-the binding on the spread, and validation runs over the same resolved document, so a value of the
-wrong type in a field position is reported where the fragment uses it (`FLM1007`) as well as at the
-spread (`FLM1054`).
-
-```graphql:Info.gql (as sent)
-query Info($id: Int!, $lang: String!) {
-    species(id: $id) {
-        __typename
-        id
-        ...LocalizedName_7yx5te
-    }
-}
-
-fragment LocalizedName_7yx5te on Species {
-    __typename
-    name(locale: $lang)
-}
-```
-
-**Two bindings on one record.** A record has one ` $fragments` slot per fragment, so two unaliased
-spreads of one fragment with different bindings in one selection are `FLM1056`. `@as(name:)` gives a
-spread its own property instead, a reference shaped like the fragment's `$key`:
+`@as(name:)` gives a fragment spread its own reference on the parent, so one record can carry two
+bindings of one fragment that takes arguments:
 
 ```graphql
 fragment Names on Species {
-  ...LocalizedName @with(locale: "en") @as(name: "english")
-  ...LocalizedName @with(locale: "ja") @as(name: "japanese")
+  ...LocalizedName(locale: "en") @as(name: "english")
+  ...LocalizedName(locale: "ja") @as(name: "japanese")
 }
 ```
 
-`Names$data` then has `english` and `japanese`, each assignable to `LocalizedName$key`, and a
-component reads `useFragment(LocalizedName, data.japanese)`. On the wire an aliased spread's clone
-aliases every field of the record whose arguments read a binding, `name_<hash>: name(locale: "ja")`,
-so the two bindings never merge into one response field; each is written under its own cache key.
-That includes a field whose value is stored inline (an embedded type with no key fields) when its
-own arguments read the binding: `statsBy(format: $format) { label }` has one cache key per binding.
-An inline field whose own arguments do not depend keeps its name, because two response keys would
-write one inline slot, so two bindings that differ only *inside* an embedded value conflict on the
-wire and validation reports it (`FLM1007`).
-
-| Situation | What the compiler reports |
-| --- | --- |
-| `@arguments(locale: "String")`, `@arguments(locale: { type: "Strin" })` or an unknown key | `FLM1051` |
-| `@arguments(locale: { type: "String!", default: 3 })` | `FLM1052` |
-| `@with(lang: "ja")` on a fragment that declares only `locale` | `FLM1053` |
-| `@with(locale: 3)`, or a variable whose type cannot flow into the argument's | `FLM1054` |
-| A spread that does not bind a non-null argument with no default | `FLM1055` |
-| `...F @with(locale: "en") ...F @with(locale: "ja")` in one selection | `FLM1056`; alias one of them |
-| `@as` without a name, with `@mask_disable`, on an embedded parent, on a list operation, or colliding with a field (including one an unmasked spread contributes) | `FLM1057` |
-| `@include(if: $show)` on a spread inside a fragment that does not declare `show` | `FLM1058` |
-| A paginated fragment's argument named like its companion's key or page variables (`id`, `first`, `after`, `last`, `before`, `limit`, `offset`) | `FLM1059` |
-| `moves(first: $count) @paginate` with `$count` a fragment argument | `FLM1034`: a page size cannot be bound per spread |
-
-A fragment that pages (`@paginate`) and takes arguments declares them as variables of its
-`<Name>_Pagination_Query` companion, so a page request carries the reference's bound values. The
-names must differ from the companion's own variables (`FLM1059`), and the page size is a literal.
-
-An unmasked spread (`@mask_disable`) of a fragment that holds an aliased spread gives the alias to the
-parent: the alias becomes the parent's own property, as the fragment's fields become its own fields.
+`Names$data` then has `english` and `japanese`, each assignable to `LocalizedName$key`. It goes beyond
+the GraphQL fragment-arguments RFC, which requires overlapping spreads of one fragment to pass
+identical arguments; see [Fragments](/fragments#fragment-arguments) for the arguments themselves, the
+wire form an aliased spread compiles to and every diagnostic. `@as` without a usable name, with
+`@mask_disable`, on an embedded parent, on a list operation, or colliding with a field or another
+alias of the selection (an unmasked spread's included) is `FLM1057`.
 
 ## `@when` and `@when_not`
 
