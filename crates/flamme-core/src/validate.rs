@@ -259,7 +259,18 @@ pub fn prepare_project(
         .into_iter()
         .chain(config.routing.document_file_names("layout"))
         .collect();
-    let mut index = index_project(documents, schema, &mut diagnostics, &exempt_documents);
+    let exempt_prefix = if config.routing.is_nuxt() {
+        Some(crate::page_module::routing_pages_prefix(config))
+    } else {
+        None
+    };
+    let mut index = index_project(
+        documents,
+        schema,
+        &mut diagnostics,
+        &exempt_documents,
+        exempt_prefix.as_deref(),
+    );
     register_lists(documents, schema, &mut index, &mut diagnostics);
     PreparedProject { index, diagnostics }
 }
@@ -484,11 +495,16 @@ pub fn field_response_key(field: &Field) -> &str {
 }
 
 /// Builds the fragment/list index and reports FLM1004, FLM1010 and FLM1020.
+///
+/// FLM1010 skips the routing convention's own documents, which nothing imports by path: the
+/// colocated `+page.gql`/`+layout.gql` names, and every document under a Nuxt pages directory
+/// (`exempt_prefix`), where two pages named `[id].vue` each carry an `[id].gql`.
 fn index_project(
     documents: &[RawDocument],
     _schema: &SchemaIndex,
     diagnostics: &mut Vec<Diagnostic>,
     exempt_documents: &[String],
+    exempt_prefix: Option<&str>,
 ) -> DocumentIndex {
     let mut operations: Vec<usize> = Vec::new();
     let mut fragments: HashMap<String, FragmentDefinition> = HashMap::new();
@@ -615,6 +631,7 @@ fn index_project(
         if document.surface != DocumentSurface::File
             || document.surface == DocumentSurface::Composed
             || is_routing_document(document, exempt_documents)
+            || exempt_prefix.is_some_and(|prefix| document.relative_path.starts_with(prefix))
         {
             continue;
         }

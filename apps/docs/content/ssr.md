@@ -336,4 +336,5 @@ app.mount('#app');
 ```
 
 [Routing](/routing) has the loader convention, the coercion rules and the request counts;
-[Errors](/errors) has `SnapshotVersionMismatchError` and the rest of the error surface.
+[Errors](/errors) has `SnapshotVersionMismatchError` and the rest of the error surface. In a Nuxt
+app, `@flamme/nuxt` applies all three rules with Nuxt's own payload: see [Nuxt](/nuxt).

@@ -318,6 +318,7 @@ GraphQLSP hash diagnostics, with no server half.
 | SSR and hydration | Partial | Partial | Partial | Partial | No | No |
 | Router integration | Yes | No | Partial | No | No | No |
 | Framework support | Yes | Yes | Yes | Yes | Partial | Partial |
+| Framework integration | Yes | No | Yes | Yes | No | No |
 | Editor tooling | Partial | Yes | Yes | Partial | Partial | Partial |
 | Client bundle size | Yes | Yes | Unverified | Yes | Partial | Yes |
 
@@ -348,6 +349,16 @@ framework-agnostic core. The **client preset** is Partial: the preset is framewo
 Vue and React wrappers are separate generator plugins, with no first-party Svelte wrapper. **gql.tada**
 is Partial: `.ts` and `.tsx` are first class through the TypeScript plugin, while `.vue` and `.svelte`
 are supported only by the CLI `check` command, with no editor hints.
+
+**Framework integration.** A first-party integration with the meta-framework a team server-renders
+with. Flamme is Yes: `@flamme/nuxt` is a Nuxt module that builds the documents, creates one client per
+request, carries the cache in Nuxt's payload, and gives each page in `app/pages/` a generated loader
+the page component exports for the app's own vue-router `DataLoaderPlugin`. See [Nuxt](/nuxt).
+**Relay** is No: there is no first-party Next.js package, and `relay-nextjs` (3.0.1) is maintained
+outside the Relay project. **Houdini** is Yes: `houdini-svelte` integrates with SvelteKit's routes and
+load functions. **urql** is Yes: `@urql/next` (2.0.1) is a first-party Next.js package; there is no
+first-party Nuxt module. The **client preset** and **gql.tada** are No: neither ships a runtime to
+integrate.
 
 **Editor tooling.** Flamme is Partial: no language server ships, deliberately. `vue-tsc` is the type
 authority, and the agent-facing surfaces (`flamme check --json`, `flamme explain`, `flamme refs`)

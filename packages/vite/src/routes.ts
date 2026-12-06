@@ -19,8 +19,10 @@ import { dirname, join } from 'node:path';
 
 import { toPosix, walkFiles, type Diagnostic, type ResolvedConfig } from '@flamme/core';
 import {
+  PAGES_DIRECTORY,
   RECORDS_DIRECTORY,
-  emitRoutesModule,
+  emitNuxtRoutesShim,
+  emitPlanModules,
   emitRoutesShim,
   planRoutes,
   resolveRoutingConfig,
@@ -120,7 +122,7 @@ export async function generateRoutes(options: GenerateRoutesOptions): Promise<Ro
     documents: options.documents,
     artifacts: options.artifacts,
   });
-  const emitted = emitRoutesModule(plan, options.composition);
+  const emitted = emitPlanModules(plan, options.composition);
   return {
     plan,
     records: emitted.records,
@@ -144,10 +146,13 @@ export function routeModuleFiles(
   plan: RoutePlan,
   composition?: RouteComposition,
 ): ReadonlyMap<string, string> {
-  const emitted = emitRoutesModule(plan, composition);
+  const emitted = emitPlanModules(plan, composition);
   return new Map<string, string>([
     [ROUTES_FILE, withGeneratedBanner(emitted.code)],
-    [ROUTES_SHIM_FILE, withGeneratedBanner(emitRoutesShim())],
+    [
+      ROUTES_SHIM_FILE,
+      withGeneratedBanner(plan.convention === 'nuxt' ? emitNuxtRoutesShim() : emitRoutesShim()),
+    ],
     ...[...emitted.files].map(
       ([file, content]): [string, string] => [file, withGeneratedBanner(content)],
     ),
@@ -218,8 +223,8 @@ export async function writeRoutes(run: RoutesRun, runtimeDir: string): Promise<r
 }
 
 /**
- * Deletes the record modules an earlier run left behind, the way `removeStaleArtifacts` prunes
- * `artifacts/`.
+ * Deletes the record modules (and the Nuxt page modules) an earlier run left behind, the way
+ * `removeStaleArtifacts` prunes `artifacts/`.
  *
  * `records/` is the writer's own directory: its modules are named after the records the plan
  * declares, so a file this run did not emit is stale by construction. Without the sweep a deleted
@@ -232,15 +237,19 @@ async function removeStaleRecordModules(
   files: ReadonlyMap<string, string>,
   runtimeDir: string,
 ): Promise<void> {
-  const prefix = `${RECORDS_DIRECTORY}/`;
-  const keep = new Set<string>();
-  for (const file of files.keys()) {
-    if (file.startsWith(prefix)) {
-      keep.add(file.slice(prefix.length));
-    }
-  }
-  const directory = join(runtimeDir, RECORDS_DIRECTORY);
-  const entries = await readdir(directory).catch(() => [] as string[]);
-  const stale = entries.filter((entry) => entry.endsWith('.ts') && !keep.has(entry));
-  await Promise.all(stale.map((entry) => rm(join(directory, entry), { force: true })));
+  await Promise.all(
+    [RECORDS_DIRECTORY, PAGES_DIRECTORY].map(async (owned) => {
+      const prefix = `${owned}/`;
+      const keep = new Set<string>();
+      for (const file of files.keys()) {
+        if (file.startsWith(prefix)) {
+          keep.add(file.slice(prefix.length));
+        }
+      }
+      const directory = join(runtimeDir, owned);
+      const entries = await readdir(directory).catch(() => [] as string[]);
+      const stale = entries.filter((entry) => entry.endsWith('.ts') && !keep.has(entry));
+      await Promise.all(stale.map((entry) => rm(join(directory, entry), { force: true })));
+    }),
+  );
 }

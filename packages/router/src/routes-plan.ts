@@ -98,6 +98,7 @@ import {
   splitPath,
   type RouteSegment,
 } from './conventions.js';
+import { planNuxtRoutes } from './nuxt-plan.js';
 import {
   paramSources,
   variablesOfDocument,
@@ -141,6 +142,11 @@ export interface ResolvedRoutingConfig {
    * state, so vue-router's guard awaits a background loader there.
    */
   readonly loaders: 'await' | 'background';
+  /**
+   * Whose file conventions the pages directory follows: Flamme's own route table (`flamme`, the
+   * default) or a Nuxt `pages/` directory whose route table Nuxt owns (`nuxt`, `./nuxt-plan.ts`).
+   */
+  readonly convention: 'flamme' | 'nuxt';
   /** Per-route param renames, keyed by route path pattern. */
   readonly params: RouteParamOverrides;
 }
@@ -214,7 +220,8 @@ export interface RouteWarning {
     | 'FLM3004'
     | 'FLM3007'
     | 'FLM3010'
-    | 'FLM3016';
+    | 'FLM3016'
+    | 'FLM3017';
   /** The project-relative file the warning is about. */
   readonly file: string;
   /** One actionable sentence. */
@@ -246,6 +253,11 @@ export interface RoutePlan {
    * `routing.loaders`. The emitter writes the option into every generated loader call.
    */
   readonly loaders: 'await' | 'background';
+  /**
+   * `nuxt` for a plan of a Nuxt `pages/` directory (`./nuxt-plan.ts`), whose records are emitted as
+   * page loader modules rather than as a route table; absent for Flamme's own convention.
+   */
+  readonly convention?: 'nuxt';
   /** Warnings, sorted by file then code. */
   readonly warnings: readonly RouteWarning[];
 }
@@ -350,6 +362,7 @@ export function resolveRoutingConfig(config: ResolvedConfig): ResolvedRoutingCon
     documentExtensions: documentExtensionsOf(record),
     compose: composeOption(record),
     loaders: loadersOption(record),
+    convention: Reflect.get(record, 'convention') === 'nuxt' ? 'nuxt' : 'flamme',
     params: paramsOption(record),
   };
 }
@@ -574,6 +587,9 @@ function ignoredDocument(
  */
 export function planRoutes(input: PlanRoutesInput): RoutePlan {
   const routing = resolveRoutingConfig(input.config);
+  if (routing.convention === 'nuxt') {
+    return planNuxtRoutes(input, routing);
+  }
   const artifacts = new Set(input.artifacts ?? []);
   const warnings: RouteWarning[] = [];
 

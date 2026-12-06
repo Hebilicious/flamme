@@ -1,0 +1,21 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+layer: 'tool'
+language: 'typescript'
+tags: ['typescript', 'tool']
+
+tasks:
+  test:
+    args:
+      [
+        '--project',
+        'nuxt',
+        '--coverage.include=packages/nuxt/src/**/*.ts',
+        '--coverage.exclude=packages/nuxt/src/module.ts',
+        '--coverage.exclude=packages/nuxt/src/runtime/plugin.ts',
+        '--coverage.exclude=packages/nuxt/src/**/*.d.ts',
+        '--coverage.reportsDirectory=coverage/nuxt',
+      ]
+  build:
+    deps:
+      - '^:build'

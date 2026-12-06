@@ -8,7 +8,7 @@
  * the generator's `{ artifact, params }` plan into a real {@link RouteQueryLoader}.
  */
 
-import { defineAsyncComponent, defineComponent, h, ref, type Ref } from 'vue';
+import { defineAsyncComponent, defineComponent, h, markRaw, ref, type Ref } from 'vue';
 
 import { stableStringify } from '@flamme/runtime';
 import type {
@@ -21,7 +21,15 @@ import type {
 } from '@flamme/runtime';
 import type { RouteLocation, RouteRecordRaw } from 'vue-router';
 
-import { clientForLoader, queryLoader, type ClientResolverFn, type RouteQueryLoader } from './loader.js';
+import {
+  INJECTED_CLIENT,
+  buildQueryLoader,
+  clientForLoader,
+  type queryLoader,
+  type ClientResolverFn,
+  type LoaderClient,
+  type RouteQueryLoader,
+} from './loader.js';
 import { resolveRouteVariables, type RouteParamSource } from './variables.js';
 
 /** The `meta.loaders` payload a generated route carries: one factory per document. */
@@ -33,7 +41,7 @@ export interface FlammeLoaderDefinition {
    * navigation across two schemas is one composed request per client, in parallel, so the factory
    * answers with an array then and a single loader otherwise.
    */
-  load(resolve: Client | ClientResolverFn): RouteQueryLoader<unknown> | readonly RouteQueryLoader<unknown>[];
+  load(resolve: LoaderClient): RouteQueryLoader<unknown> | readonly RouteQueryLoader<unknown>[];
 }
 
 /** The `meta` a generated record carries: its kind and its materialised loaders. */
@@ -138,19 +146,22 @@ export type PageLoader = RouteQueryLoader<unknown>;
  * `usePageQuery()` without naming the document (REQ-1).
  */
 export function createPageLoader<A extends Artifact<'query'>>(
-  client: Client | ClientResolverFn,
+  client: LoaderClient,
   artifact: A,
   params: readonly RouteParamSource[],
   policy?: Parameters<typeof queryLoader<A>>[0]['policy'],
   background?: boolean,
 ): RouteQueryLoader<ArtifactData<A>> {
-  return queryLoader<A>({
-    client: deduped(clientForLoader(client, artifact)),
-    artifact,
-    variables: (route: RouteLocation) => routeVariables<A>(params, route),
-    ...(policy === undefined ? {} : { policy }),
-    ...(background === undefined ? {} : { background }),
-  });
+  return buildQueryLoader<A>(
+    {
+      client: client === INJECTED_CLIENT ? client : clientForLoader(client, artifact),
+      artifact,
+      variables: (route: RouteLocation) => routeVariables<A>(params, route),
+      ...(policy === undefined ? {} : { policy }),
+      ...(background === undefined ? {} : { background }),
+    },
+    deduped,
+  );
 }
 
 /**
@@ -171,43 +182,52 @@ export function createPageLoader<A extends Artifact<'query'>>(
  * ```
  */
 export function createComposedPageLoader<A extends Artifact<'query'>>(
-  client: Client | ClientResolverFn,
+  client: LoaderClient,
   artifact: A,
   params: readonly RouteParamSource[],
   chain: readonly string[],
   background?: boolean,
 ): RouteQueryLoader<ArtifactData<A>> {
-  const shared = deduped(clientForLoader(client, artifact));
   const slot = artifact.client ?? '';
-  /** The route the arbitration last claimed on, so the request can mark the same navigation. */
-  let claimed: RouteLocation | undefined;
-  const tracked: Client = new Proxy(shared, {
-    get(target, property, receiver): unknown {
-      if (property !== 'query') {
-        return Reflect.get(target, property, receiver);
-      }
-      return (
-        requestArtifact: Artifact<'query'>,
-        options: QueryOptions = {},
-      ): Promise<QueryResult> => {
-        const meta = claimed?.meta;
-        markComposed(meta, slot, chain, 1);
-        return target.query(requestArtifact, options).finally(() => {
-          markComposed(meta, slot, chain, -1);
-        });
-      };
+  /**
+   * The route each client's arbitration last claimed on, so its request marks the same navigation.
+   * Keyed by the client the loader reads through: an injected loader serves one client per request,
+   * and two requests rendering at once each mark their own navigation.
+   */
+  const claimed = new WeakMap<Client, RouteLocation>();
+  const track = (target: Client): Client => {
+    const tracked: Client = new Proxy(target, {
+      get(proxied, property, receiver): unknown {
+        if (property !== 'query') {
+          return Reflect.get(proxied, property, receiver);
+        }
+        return (
+          requestArtifact: Artifact<'query'>,
+          options: QueryOptions = {},
+        ): Promise<QueryResult> => {
+          const meta = claimed.get(tracked)?.meta;
+          markComposed(meta, slot, chain, 1);
+          return proxied.query(requestArtifact, options).finally(() => {
+            markComposed(meta, slot, chain, -1);
+          });
+        };
+      },
+    });
+    return tracked;
+  };
+  return buildQueryLoader<A>(
+    {
+      client: client === INJECTED_CLIENT ? client : clientForLoader(client, artifact),
+      artifact,
+      variables: (route: RouteLocation) => routeVariables<A>(params, route),
+      ...(background === undefined ? {} : { background }),
+      claim: (route: RouteLocation, reader: Client) => {
+        claimed.set(reader, route);
+        return claimLongest(route, chain, slot);
+      },
     },
-  });
-  return queryLoader<A>({
-    client: tracked,
-    artifact,
-    variables: (route: RouteLocation) => routeVariables<A>(params, route),
-    ...(background === undefined ? {} : { background }),
-    claim: (route: RouteLocation) => {
-      claimed = route;
-      return claimLongest(route, chain, slot);
-    },
-  });
+    (resolved) => track(deduped(resolved)),
+  );
 }
 
 /**
@@ -288,6 +308,10 @@ function markComposed(meta: unknown, slot: string, chain: readonly string[], del
  * decides: `Promise.all(loaders.map(...))` invokes every loader body synchronously in matched
  * order, so after the yield the deepest chain is the one the meta holds.
  *
+ * The claims are marked raw: a framework may make the navigation's `meta` reactive (Nuxt's router
+ * plugin does, `to.meta = reactive(to.meta)`), and a reactive Map hands back proxies of the claims it
+ * holds, whose `chain` is then never the loader's own array.
+ *
  * The owner is the longest chain because a record's chain is its ancestors' plus its own documents,
  * so the deepest matched record's composition is a superset of every other matched record's: one
  * request carries every matched record's fields. A tie (two records that resolve to the same
@@ -301,7 +325,7 @@ function claimLongest(
 ): Promise<boolean> {
   const meta: unknown = route.meta;
   if (typeof meta === 'object' && meta !== null) {
-    const claims = claimsOf(meta) ?? new Map<string, ComposedClaim>();
+    const claims = claimsOf(meta) ?? markRaw(new Map<string, ComposedClaim>());
     if (claimsOf(meta) === undefined) {
       Reflect.set(meta, COMPOSED_CLAIM, claims);
     }
@@ -384,17 +408,20 @@ function deduped(client: Client): Client {
  * clears as soon as the composed request settles: the read then fetches only if the cache still
  * cannot answer it.
  */
-function pauseWhileComposed(
-  client: Client,
+export function pauseWhileComposed(
+  client: LoaderClient,
   loader: RouteQueryLoader<unknown>,
 ): RouteQueryLoader<unknown> {
-  return queryLoader({
-    client: deduped(client),
-    artifact: loader.artifact,
-    variables: (route: RouteLocation) => loader.variables(route),
-    enabled: (route: RouteLocation) => !composedRequestInFlight(route, loader.artifact.client),
-    ...(loader.background ? { background: true } : {}),
-  });
+  return buildQueryLoader(
+    {
+      client,
+      artifact: loader.artifact,
+      variables: (route: RouteLocation) => loader.variables(route),
+      enabled: (route: RouteLocation) => !composedRequestInFlight(route, loader.artifact.client),
+      ...(loader.background ? { background: true } : {}),
+    },
+    deduped,
+  );
 }
 
 /** One route record and the records nested under it, as {@link defineFlammeRoutes} builds them. */

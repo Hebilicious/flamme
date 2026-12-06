@@ -18,7 +18,7 @@ An error surfaces in one of three ways:
 
 `FLM1xxx` and `FLM2xxx` are compiler codes. `FLM3xxx` and `FLM4xxx` are runtime error classes, not
 diagnostics, and the `FLM3xxx` block is shared: `@flamme/runtime`'s error classes, the route
-generator's route-tree findings (`FLM3001`-`FLM3010`, `FLM3016`) and its composition findings
+generator's route-tree findings (`FLM3001`-`FLM3010`, `FLM3016`, `FLM3017`) and its composition findings
 (`FLM3011`-`FLM3015`) all number from 3001, and `FLM3004` is also the Vue development warning
 for a client with no subscribe transport. `FLM2004` doubles as the Vite seam error code.
 
@@ -131,7 +131,7 @@ through its exit code.
 | `FLM2005` | error | `Compiler plugin "<name>" failed in <hook>: <message>` Hint: `fix or remove the plugin in flamme.config.ts; a plugin that throws fails the run`. Also `Compiler plugin "<name>" defines <hook>, which the Rust compiler cannot run: the IR lives in Rust and is not handed back to a hook that would change it` (hint: `remove the hook, or report the finding without changing the documents`) when a plugin declares `transformDocument`, `validate` or `afterExtract`. | A compiler plugin hook throws, or its returned promise rejects. A plugin that declares `transformDocument`, `validate` or `afterExtract` fails the run before it compiles, because the IR is built inside Rust and is not handed back to a hook that would change it. The run writes nothing, so the previous tree stays intact. The location is `flamme.config.ts:1:1`. |
 | `FLM2009` | warning | `The project resolves graphql <version>, whose print() and visit() drop fragment arguments (...F(arg: value)) from the documents compiler plugins receive.` Hint: `use graphql 17 in a plugin that prints or walks documents`. | A compiler plugin is configured, a document declares or passes fragment arguments, and the `graphql` package the project directory resolves is older than 17. The location is `flamme.config.ts:1:1`. |
 
-## Route-table findings (`FLM3001`-`FLM3010`, `FLM3016`)
+## Route-table findings (`FLM3001`-`FLM3010`, `FLM3016`, `FLM3017`)
 
 `@flamme/router`'s planner (`planRoutes`) reports a finding about the route tree through
 `flammeRoutesPlugin({ onError })`. The tree is still written, and the record a finding names is left
@@ -155,6 +155,7 @@ report, so a project that never registers the plugin still sees them as warnings
 | `FLM3007` | `"<file>" is a named document, which this version no longer supports; a page declares one document, and a second selection is a fragment. Move it to "<dir>/+page.gql" if it is the page's own document, or declare a fragment beside the component that reads it and call `useFragment`; a component-owned query is a standalone document read with `useQuery(Document, variables)`.` For a retired **layout** document: `"<file>" is a named layout document, … a layout declares one document. Move the query into "<dir>/+layout.gql" if the layout needs it, or declare a fragment in the component that renders the data.` | The retired `+page.<handle>.gql` / `+layout.<handle>.gql` spelling. It never becomes a loader: the page's own document, a fragment a component reads, or a component-owned query replaces it. |
 | `FLM3010` | `"<dir>/404.vue" (or "<dir>/[...notFound].vue") sits in a directory no route record covers; add "<dir>/index.vue" (or "<dir>/+page.vue") or "<dir>/+layout.vue" so the catch-all has a record to nest under, or move it into the directory of the route it belongs to. The catch-all plans no record, because a top-level one would match the whole app rather than this subtree.` | A catch-all file whose directory declares no page, index page or layout, so no record covers the URL it catches. |
 | `FLM3016` | `"<file>" is a <role> document by convention, but the project's "routing.documentExtensions" is <extensions>, so "<extension>" is not accepted and the file is ignored. Add "<extension>" to the list, or rename the file to "<accepted>"`. | A file the convention names as a page or layout document (`+page.graphql` beside `+page.gql`) whose extension is not in `routing.documentExtensions`. The file plans no loader. |
+| `FLM3017` | `"<document>" is the document of the page "<page>", but only a .vue page can export a generated loader, so the page has none and usePageQuery() fails there (FLM4010). Make the page a .vue component, or read the document with useQuery in the page.` | A Nuxt page that is a `.tsx`/`.ts`/`.jsx`/`.js` file has a document beside it (`routing.convention: 'nuxt'`). The generator adds a page's loader to its `<script>` block, which only a single-file component has, so the page plans no loader. See [Nuxt](/nuxt). |
 
 ## Route composition findings (`FLM3011`-`FLM3015`)
 
@@ -194,7 +195,7 @@ is none, and `cause` is passed to `Error`.
 | `FLM4007` | `MaskedFieldReadError` | `field: string`, `recordId: RecordId` | A read of a field that masking excluded. Declared, not thrown anywhere in the runtime on this branch; a masked read omits the field. |
 | `FLM4008` | `FrozenSnapshotError` | `recordId: RecordId` | A write into a frozen snapshot. Declared, not thrown anywhere in the runtime on this branch. |
 
-### Wiring errors thrown as plain `Error`s (`FLM4009`-`FLM4020`)
+### Wiring errors thrown as plain `Error`s (`FLM4009`-`FLM4021`)
 
 A misconfiguration around a composable is reported as a plain `Error` whose message carries the code.
 It is thrown **synchronously**, not through the tagged-error taxonomy, because the mistake is in the
@@ -215,6 +216,7 @@ no `Effect` program has to handle one.
 | `FLM4018` | `composeFlammeRoutes()` (`@flamme/router/auto`) | Two hand-written routes share one `name`, which is what a record's `parent` points at. |
 | `FLM4019` | `defineFlammeRoutes()` (`@flamme/router/auto`) | A `parent` chain closes on itself (a self-parent, or two or more records in a cycle). The message names the cycle (`"A" -> "B" -> "A"`). No record in the cycle is a root, so the nesting pass would install none of them. |
 | `FLM4020` | `composeFlammeRoutes()` (`@flamme/router/auto`) | A replacement declares a different `path` from the generated record it replaces, and generated records still nest under that name. The message names the record, both paths and every such child: the children's URLs were planned against the generated path, and a pathless child renders at its parent's URL and moves with it. |
+| `FLM4021` | a page loader exported from a page component (`@flamme/router`) | The loader ran outside any injection context, so there is no app whose client it could read. vue-router runs loaders inside `app.runWithContext()`; a loader called by hand needs the same (`app.runWithContext(() => ...)`). See [Nuxt](/nuxt). |
 
 The FLM4015 message is the one a migrating caller sees:
 

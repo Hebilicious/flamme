@@ -68,6 +68,23 @@ export interface RewriteOptions {
    * a route component passes nothing and keeps the untyped import (its own read is not a page's).
    */
   readonly pageQueryRecord?: string;
+  /**
+   * The loaders a Nuxt page component exports (`routing.convention: 'nuxt'`): the generated page
+   * module and the names it exports. The rewrite adds them to the component's non-setup `<script>`
+   * block, creating one in the setup block's language when the component has none, which is where
+   * vue-router's `DataLoaderPlugin` collects a lazy page's loaders. A compiled module (Vize) gets the
+   * same re-export appended.
+   */
+  readonly pageExports?: { readonly specifier: string; readonly names: readonly string[] };
+}
+
+/**
+ * The statements that make a page component export its generated loaders, in the form vue-router's
+ * data-loader guide writes by hand: import the loader, then export it from the `<script>` block.
+ */
+function pageExportStatements(exports: NonNullable<RewriteOptions['pageExports']>): string {
+  const names = exports.names.join(', ');
+  return `\nimport { ${names} } from '${exports.specifier.replaceAll("'", "\\'")}'\nexport { ${names} }\n`;
 }
 
 /** The script language a file extension implies. */
@@ -378,6 +395,20 @@ export function rewriteFile(source: string, options: RewriteOptions): RewriteRes
       magenta.append(`\n<script setup>\n${statements}\n</script>\n`);
     } else if (target !== undefined) {
       magenta.appendLeft(target.offset, statements);
+    }
+  }
+
+  if (options.pageExports !== undefined && options.pageExports.names.length > 0) {
+    const statements = pageExportStatements(options.pageExports);
+    const plain = scripts.find((block) => block.kind === 'script');
+    if (!isVue) {
+      magenta.append(statements);
+    } else if (plain !== undefined) {
+      magenta.appendLeft(plain.offset + plain.content.length, statements);
+    } else {
+      const lang = scripts.find((block) => block.kind === 'setup')?.lang ?? 'js';
+      const attribute = lang === 'js' ? '' : ` lang="${lang}"`;
+      magenta.prepend(`<script${attribute}>${statements}</script>\n`);
     }
   }
 

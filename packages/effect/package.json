@@ -26,8 +26,8 @@
   "peerDependencies": {
     "@effect/atom-vue": "4.0.0-rc.115",
     "effect": "4.0.0-rc.115",
-    "vue": "3.5.42",
-    "vue-router": "5.3.1"
+    "vue": "3.5.44",
+    "vue-router": "^5.4.0"
   },
   "peerDependenciesMeta": {
     "@effect/atom-vue": {
@@ -44,7 +44,7 @@
     "@effect/atom-vue": "4.0.0-rc.115",
     "@flamme/router": "workspace:*",
     "effect": "4.0.0-rc.115",
-    "vue": "3.5.42",
-    "vue-router": "5.3.1"
+    "vue": "3.5.44",
+    "vue-router": "5.4.0"
   }
 }
