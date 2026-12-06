@@ -34,18 +34,20 @@ Removing the title selection made strict TypeScript reject the consuming title r
 
 <div class="benchmark-table" role="region" aria-label="Workflow timings" tabindex="0">
 
-| Stack | Median journey (ms) | Range (ms) | Median cached GET (µs) | Range (µs) |
-| --- | ---: | ---: | ---: | ---: |
-| Flamme | 1.60 | 1.51–2.21 | 88 | 79–114 |
-| Relay | 1.61 | 1.45–1.88 | 80 | 72–101 |
-| Houdini | 1.93 | 1.79–2.08 | 87 | 82–95 |
-| Fate + GraphQL | 1.99 | 1.73–2.35 | 80 | 71–91 |
-| Codegen + Apollo | 3.45 | 3.13–4.95 | 133 | 124–208 |
-| gql.tada + urql + Graphcache | 1.69 | 1.55–1.98 | 122 | 119–148 |
+| Stack | Median journey (ms) | Range (ms) | Median cached GET (µs) | Range (µs) | Repeat journey (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Flamme | 1.60 | 1.51–2.21 | 88 | 79–114 | 1.35 |
+| Relay | 1.61 | 1.45–1.88 | 80 | 72–101 | 1.38 |
+| Houdini | 1.93 | 1.79–2.08 | 87 | 82–95 | 1.72 |
+| Fate + GraphQL | 1.99 | 1.73–2.35 | 80 | 71–91 | 1.65 |
+| Codegen + Apollo | 3.45 | 3.13–4.95 | 133 | 124–208 | 2.77 |
+| gql.tada + urql + Graphcache | 1.69 | 1.55–1.98 | 122 | 119–148 | 1.49 |
 
 </div>
 
-The timer covered **3,600 journeys**, 10,800 resolver calls and 14,400 verified card responses. Each batch warmed up on 25 journeys and timed 100 more, using a fresh client per journey. The six stacks rotated through every run position. Node v22.23.2 ran on an Intel(R) Core(TM) Ultra 9 185H. Separate CPU profiles attributed 26–49% of samples to graphql-js, which also executes the shared in-process server. One DSH attempt ran concurrently. The one-minute host load average rose from 4.37 to 6.36. Apollo and Fate used Fetch Request/Response adapters to reach the same resolver that the other four called directly. The timings include that adapter cost and describe this two-record, in-process HTTP workload.
+The first run covered **3,600 journeys**, 10,800 resolver calls and 14,400 verified card responses. Each batch warmed up on 25 journeys and timed 100 more, using a fresh client per journey. The six stacks rotated through every run position. Node v22.23.2 ran on an Intel(R) Core(TM) Ultra 9 185H. Separate CPU profiles attributed 26–49% of samples to graphql-js, which also executes the shared in-process server. One DSH attempt ran concurrently. The one-minute host load average rose from 4.37 to 6.36. Apollo and Fate used Fetch Request/Response adapters to reach the same resolver that the other four called directly. The timings include that adapter cost and describe this two-record, in-process HTTP workload.
+
+The repeat column shows the median of another six rotated batches per stack after the DeepSeek run ended. All 3,600 repeat journeys passed. Every median fell, and the Flamme and Relay ranges still overlapped. Codegen + Apollo again took the most time. Absolute times varied with the run conditions.
 
 ## Coding-agent results
 
@@ -76,4 +78,4 @@ pnpm exec moon run client-benchmark:measure
 
 The submissions task replays the recorded edits without calling a model. To run fresh DeepSeek attempts, use `pnpm exec moon run client-benchmark:evaluate` with an authenticated DeepSeek Harness.
 
-[Setup and methodology](https://github.com/Hebilicious/flamme/blob/68c7b1b013e46053a67a00ffd553f207f657a2d5/benchmarks/clients/README.md) · [Raw timing samples](https://github.com/Hebilicious/flamme/blob/68c7b1b013e46053a67a00ffd553f207f657a2d5/benchmarks/clients/results/performance.json) · [Agent submissions and usage](https://github.com/Hebilicious/flamme/blob/68c7b1b013e46053a67a00ffd553f207f657a2d5/benchmarks/clients/results/agents.json)
+[Setup and methodology](https://github.com/Hebilicious/flamme/blob/9a64935e92debb5e23bc9324fc1bd439999ee72b/benchmarks/clients/README.md) · [Raw timing samples](https://github.com/Hebilicious/flamme/blob/68c7b1b013e46053a67a00ffd553f207f657a2d5/benchmarks/clients/results/performance.json) · [Repeat timing samples](https://github.com/Hebilicious/flamme/blob/9a64935e92debb5e23bc9324fc1bd439999ee72b/benchmarks/clients/results/performance-repeat.json) · [Agent submissions and usage](https://github.com/Hebilicious/flamme/blob/68c7b1b013e46053a67a00ffd553f207f657a2d5/benchmarks/clients/results/agents.json)
