@@ -114,7 +114,7 @@ function snapshotOf(document: string): SerializedCache {
     typeof payload === 'object' && payload !== null ? Reflect.get(payload, 'flamme') : undefined;
   const snapshot: unknown =
     typeof flamme === 'object' && flamme !== null ? Reflect.get(flamme, '') : undefined;
-  expect(snapshot).toMatchObject({ v: 1 });
+  expect(snapshot).toMatchObject({ v: 2 });
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the server wrote it with `client.serialize()`, and `hydrate` validates it before it writes anything
   return snapshot as SerializedCache;
 }
