@@ -14,3 +14,12 @@ Two kinds of comment are allowed, and nothing else:
 Every other comment is deleted, never reworded: `//` explanations, `/* ... */` notes, commented-out code, section banners, and change history (`used to`, `no longer`, `the fix`, what a review found). Code, names, types and structure carry the meaning; a rule that needs prose belongs in `spec/spec.md` or `apps/docs/content/`, where it is documentation instead of a comment. `eslint/no-inline-comments` fails the lint gate on a trailing comment.
 
 Generated trees are compiler output and are never hand-edited: `*.golden`, `apps/docs/src/proofs/fixtures/**` (byte-compared against a fresh compile) and `.flamme/**`. `research/**` is captured external material and is left as it was written.
+
+# Development workflow
+
+Read the [specification](spec/spec.md) for the behavior you change. The [documentation](apps/docs/content/) describes the public API. Use the tools pinned by proto and the repository's pnpm and Moon tasks.
+
+- Track every task in Quadratique. Use the [Quadratique skill](.agents/skills/quadratique/SKILL.md) to find or create the issue, claim it in its worktree, and record verification evidence.
+- Use [implement](.agents/skills/implement/SKILL.md) for a change. Give each independently reviewable issue its own branch and PR. Use [gh-stack](.agents/skills/gh-stack/SKILL.md) for dependent PRs, with each layer based on the branch below.
+- Use [testing](.agents/skills/testing/SKILL.md) to verify behavior and the [benchmark checklist](.agents/skills/benchmark-checklist/SKILL.md) for performance claims.
+- Use [pr](.agents/skills/pr/SKILL.md) for the handoff and [integrate](.agents/skills/integrate/SKILL.md) after the maintainer accepts the change or asks for a merge.
