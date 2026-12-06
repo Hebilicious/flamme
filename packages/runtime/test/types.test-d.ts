@@ -119,7 +119,9 @@ test('the marker key is ` $fragments`, with its leading space', () => {
 });
 
 test('FragmentMarker is the flat runtime shape stored under the marker key', () => {
-  expectTypeOf<FragmentMarker>().toEqualTypeOf<Readonly<Record<string, FragmentReference>>>();
+  expectTypeOf<FragmentMarker>().toEqualTypeOf<
+    Readonly<Record<string, FragmentReference | undefined>>
+  >();
 })
 
 test('FragmentRef is the { parent, variables } payload, and both fields are required', () => {
@@ -505,7 +507,7 @@ test('the error fields have the declared types', () => {
   expectTypeOf<MaskedFieldReadError['recordId']>().toEqualTypeOf<RecordId>();
   expectTypeOf<FrozenSnapshotError['recordId']>().toEqualTypeOf<RecordId>();
   expectTypeOf<SnapshotVersionMismatchError['found']>().toEqualTypeOf<number>();
-  expectTypeOf<SnapshotVersionMismatchError['expected']>().toEqualTypeOf<1>();
+  expectTypeOf<SnapshotVersionMismatchError['expected']>().toEqualTypeOf<2>();
   expectTypeOf<NonNullable<FlammeRuntimeError['hint']>>().toEqualTypeOf<string>();
   expectTypeOf<NetworkError['cause']>().toEqualTypeOf<unknown>();
 });

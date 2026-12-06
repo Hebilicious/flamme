@@ -17,6 +17,7 @@ describe('@flamme/router public surface', () => {
         'createRouteLoaders',
         'prefetch',
         'prefetchFragment',
+        'prefetchOnNavigate',
         'prefetchRoute',
         'queryLoader',
         'reroute',
@@ -29,6 +30,7 @@ describe('@flamme/router public surface', () => {
     expect(typeof router.prefetch).toBe('function');
     expect(typeof router.prefetchFragment).toBe('function');
     expect(typeof router.prefetchRoute).toBe('function');
+    expect(typeof router.prefetchOnNavigate).toBe('function');
     expect(typeof router.createRouteLoaders).toBe('function');
     expect(typeof router.routeLoadersKey).toBe('function');
     expect(typeof router.useRouteLoaders).toBe('function');

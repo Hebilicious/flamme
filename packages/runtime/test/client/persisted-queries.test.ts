@@ -261,3 +261,32 @@ describe('the default HTTP transport end to end', () => {
     expect(server.bodies).toHaveLength(1);
   });
 });
+
+describe('the variables of a persisted request', () => {
+  it.each([
+    ['off', undefined],
+    ['on', true],
+  ])('are only the ones the printed operation declares with the mode %s', async (_, mode) => {
+    const { client, mock } = mockClient(mode);
+    const artifact = {
+      ...infoArtifact(),
+      raw: 'query Info($id: Int!, $fmt__or_Name_format: Fmt = Display) { species(id: $id) { id } }',
+      stripVariables: ['fmt'],
+      input: {
+        fields: { id: 'Int!', fmt: 'Fmt' },
+        types: {},
+        defaults: { fmt__or_Name_format: 'Display' },
+        runtimeScalars: {},
+        derived: { fmt__or_Name_format: 'fmt' },
+      },
+    };
+    const variables = { id: 1, fmt: 'Slug', undeclared: true };
+    const store = client.observe<InfoData>({ artifact, variables });
+    const pending = store.send({ variables });
+    await flush();
+
+    expect(requestsFor(mock, 'Info')[0]?.variables).toEqual({ id: 1, fmt__or_Name_format: 'Slug' });
+    mock.respond('Info', () => ({ data: infoPayload() }));
+    await pending;
+  });
+});

@@ -19,6 +19,9 @@
     },
     {
       "path": "./packages/cli/tsconfig.build.json"
+    },
+    {
+      "path": "./packages/nuxt/tsconfig.build.json"
     }
   ]
 }

@@ -150,6 +150,26 @@ describe('config', () => {
     expect(background.routing?.loaders).toBe('background');
   });
 
+  it('carries routing.convention through resolution, and a Nuxt pages directory compiles every document in it', () => {
+    const config = resolveConfig({ schemaPath: './schema.graphql' }, root);
+    expect(config.routing?.convention).toBe('flamme');
+
+    const nuxt = resolveConfig(
+      {
+        schemaPath: './schema.graphql',
+        include: ['app/**/*.{vue,ts}'],
+        routing: { pagesDir: 'app/pages', convention: 'nuxt' },
+      },
+      root,
+    );
+    expect(nuxt.routing?.convention).toBe('nuxt');
+    expect(nuxt.include).toEqual([
+      'app/**/*.{vue,ts}',
+      'app/pages/**/*.gql',
+      'app/pages/**/*.graphql',
+    ]);
+  });
+
   it('falls back to ./schema.graphql when it exists and fails without a schema source', () => {
     const fallback = resolveConfig({}, root);
     expect(fallback.schemaPath).toBe('./schema.graphql');
@@ -179,6 +199,7 @@ describe('config', () => {
       { routing: { documentExtensions: '.gql' } },
       { routing: { documentExtensions: [1] } },
       { routing: { loaders: 'immediate' } },
+      { routing: { convention: 'next' } },
     ];
     for (const config of cases) {
       expect(() => resolveConfig(config, root)).toThrow(ConfigError);

@@ -278,7 +278,7 @@ function specifierCandidates(file: string, specifier: string): readonly string[]
 /** The document name of one candidate's text, or the empty string when it does not parse. */
 function documentNameOf(text: string): string {
   try {
-    const ast = parseGraphQL(text);
+    const ast = parseGraphQL(text, { experimentalFragmentArguments: true });
     const definition = ast.definitions[0];
     if (definition === undefined) {
       return '';

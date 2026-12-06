@@ -113,6 +113,12 @@ export interface RecordModule {
   readonly file: string;
   /** The document the record's loader runs. */
   readonly document: string;
+  /**
+   * The loaders the record's component exports from its `<script>` block, by name (a Nuxt page,
+   * `routing.convention: 'nuxt'`). The plugin's transform adds `export { …names }` from
+   * {@link specifier} to the component; absent for a Flamme route, whose loaders live on the record.
+   */
+  readonly exports?: readonly string[];
 }
 
 /** One character a JS string literal has to escape, mapped to its escape. */
@@ -127,7 +133,7 @@ const STRING_ESCAPES: Readonly<Record<string, string>> = {
 };
 
 /** A single-quoted JS string literal, safe for any path or document name. */
-function quote(value: string): string {
+export function quote(value: string): string {
   return `'${value.replaceAll(/[\\'\n\r\t\u2028\u2029]/gu, (character) => STRING_ESCAPES[character] ?? character)}'`;
 }
 
@@ -137,12 +143,12 @@ function isIdentifierKey(name: string): boolean {
 }
 
 /** An object key, quoted only when it has to be. */
-function objectKey(value: string): string {
+export function objectKey(value: string): string {
   return isIdentifierKey(value) ? value : quote(value);
 }
 
 /** One `params` entry, as emitted. */
-function paramLiteral(source: RouteParamSource): string {
+export function paramLiteral(source: RouteParamSource): string {
   const parts = [`variable: ${quote(source.variable)}`, `param: ${quote(source.param)}`];
   if (source.coercion !== undefined) {
     parts.push(`coercion: ${quote(source.coercion)}`);
@@ -156,7 +162,7 @@ function paramsLiteral(loader: PlannedLoader): string {
 }
 
 /** The local binding for one artifact, derived from the document name. */
-function artifactBinding(name: string): string {
+export function artifactBinding(name: string): string {
   return `Doc${name.replaceAll(/[^A-Za-z0-9_$]/gu, '_')}`;
 }
 
@@ -596,7 +602,7 @@ function recordSource(
  * per element: `defineFlammeRoutes` calls `load(resolve)` once and puts what it returns into
  * `meta.loaders` for vue-router's guard to call.
  */
-function composedLoaderExpression(
+export function composedLoaderExpression(
   composed: ComposedRecord,
   artifactOf: (name: string, client?: string) => string,
   background = false,
@@ -619,7 +625,7 @@ function composedLoaderCall(
   return `(client) => ${composedLoaderExpression(composed, artifactOf, background)}`;
 }
 
-function composedLoaderSource(
+export function composedLoaderSource(
   composed: ComposedRecord,
   artifactOf: (name: string, client?: string) => string,
   background = false,
@@ -664,7 +670,7 @@ const EMPTY_COMPOSITION: RouteComposition = {
 const MAX_SINGLE_LINE = 140;
 
 /** One loader entry, as source. */
-function loaderSource(
+export function loaderSource(
   loader: PlannedLoader,
   artifactOf: (name: string, client?: string) => string,
   background = false,

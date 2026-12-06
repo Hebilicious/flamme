@@ -226,6 +226,9 @@ pub struct Argument {
 pub struct FragmentSpread {
     /// The fragment name.
     pub name: Name,
+    /// The arguments bound to the fragment's variables (the fragment-arguments RFC,
+    /// graphql-spec PR #1224): `...SpeciesName(format: Slug)`.
+    pub arguments: Vec<Argument>,
     /// Directives.
     pub directives: Vec<Directive>,
     /// Source location.

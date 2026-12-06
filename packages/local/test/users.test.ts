@@ -371,6 +371,60 @@ describe('two tabs on two users', () => {
   });
 });
 
+/** Rewrites a stored envelope as the previous format wrote it: version 1, outside and in. */
+function asVersionOne(raw: string): string {
+  const rewritten = raw.replace(/^\{"v":2,"cache":\{"v":2,/, '{"v":1,"cache":{"v":1,');
+  if (rewritten === raw) {
+    throw new Error('the stored envelope is not a version-2 one');
+  }
+  return rewritten;
+}
+
+describe('a version-1 envelope, written before the snapshot format moved to 2', () => {
+  it('keeps a signed-in user\'s queued write and delivers it', async () => {
+    const adapter = recordingAdapter();
+    const transport = createDemoTransport();
+    const before = createHarness({ adapter, transport, user: 'ash' });
+    transport.online = false;
+    await before.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
+    await flushQueue();
+    before.dispose();
+    const key = `${DEFAULT_KEY}:user:ash`;
+    await adapter.set(key, asVersionOne(adapter.read(key) ?? ''));
+
+    transport.online = true;
+    transport.authenticatedAs = 'ash';
+    const tab = createHarness({ adapter, transport, user: 'ash' });
+    await tab.local.restore();
+    await flushQueue();
+    expect(mutations(transport)).toEqual(['ash']);
+    expect(tab.local.status.pending).toBe(0);
+    tab.dispose();
+  });
+
+  it('keeps an unscoped queue reportable and adoptable', async () => {
+    const adapter = recordingAdapter();
+    const transport = createDemoTransport();
+    const before = createHarness({ adapter, transport });
+    transport.online = false;
+    await before.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
+    await flushQueue();
+    before.dispose();
+    await adapter.set(DEFAULT_KEY, asVersionOne(adapter.read(DEFAULT_KEY) ?? ''));
+
+    transport.online = true;
+    transport.authenticatedAs = 'ash';
+    const tab = createHarness({ adapter, transport, user: 'ash' });
+    await tab.local.restore();
+    await flushQueue();
+    expect(tab.local.status.unscopedPending).toBe(1);
+    expect(await tab.local.adoptUnscoped()).toBe(1);
+    await flushQueue();
+    expect(mutations(transport)).toEqual(['ash']);
+    tab.dispose();
+  });
+});
+
 describe('a queue stored before the store had a user', () => {
   it('is reported, never delivered on its own, and adopted only when the app asks', async () => {
     const adapter = recordingAdapter();

@@ -420,6 +420,37 @@ describe('the hotUpdate hook', () => {
     }
   });
 
+  it('re-emits a fragment whose key changes when a document starts spreading it under a condition', async () => {
+    const plain = 'query C { species(id: 1) { id ...X } }\n';
+    const conditional = 'query C($c: Boolean!) { species(id: 1) { id ...X @include(if: $c) } }\n';
+    const project = await createTempProject([
+      { path: 'schema.graphql', content: FIXTURE_SCHEMA },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
+      { path: 'src/X.gql', content: 'fragment X on Species { name }\n' },
+      { path: 'src/Q.gql', content: 'query Q { species(id: 1) { id ...X } }\n' },
+      { path: 'src/C.gql', content: plain },
+    ]);
+    try {
+      const { state } = await prepareServer(project);
+      const edit = async (text: string, timestamp: number) => {
+        await project.write('src/C.gql', text);
+        await runHotUpdate(state, {
+          type: 'update',
+          file: join(project.dir, 'src/C.gql'),
+          timestamp,
+          read: async () => project.read('src/C.gql'),
+        });
+        await state.runner?.flush();
+        return project.read('.flamme/artifacts/X.ts');
+      };
+
+      expect(await edit(conditional, 7)).toContain('\t\treadonly X: FragmentRef | undefined;\n');
+      expect(await edit(plain, 8)).toContain('\t\treadonly X: FragmentRef;\n');
+    } finally {
+      await project.cleanup();
+    }
+  });
+
   it('removes a deleted document and its artifact', async () => {
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },

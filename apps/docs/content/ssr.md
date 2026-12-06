@@ -158,7 +158,7 @@ payload a species read produces looks like this (the sprite URL is shortened):
 
 ```json
 {
-  "v": 1,
+  "v": 2,
   "compiler": "0.0.0",
   "records": {
     "Species:1": {
@@ -185,7 +185,7 @@ or `null`; `lists` and `pages` carry list membership and page snapshots; `fetche
 later read compares against the staleness rules. `serialize` writes the base layer only, so an
 optimistic layer and any page that exists only in it are excluded.
 
-`hydrate` validates the whole payload before writing anything. A snapshot whose `v` is not `1`, whose
+`hydrate` validates the whole payload before writing anything. A snapshot whose `v` is not `2`, whose
 `compiler` has a different major, whose tables have the wrong shape, or whose `fetchedAt` is not a
 finite number throws `SnapshotVersionMismatchError` (`FLM4005`) and leaves the cache untouched, so a
 payload from an old deployment fails loudly instead of corrupting the cache. [Cache](/cache) has the
@@ -336,4 +336,5 @@ app.mount('#app');
 ```
 
 [Routing](/routing) has the loader convention, the coercion rules and the request counts;
-[Errors](/errors) has `SnapshotVersionMismatchError` and the rest of the error surface.
+[Errors](/errors) has `SnapshotVersionMismatchError` and the rest of the error surface. In a Nuxt
+app, `@flamme/nuxt` applies all three rules with Nuxt's own payload: see [Nuxt](/nuxt).

@@ -129,6 +129,14 @@ pub struct SubscriptionSelection {
         deserialize_with = "de_object"
     )]
     pub abstract_fields: JsObject<SubscriptionSelection>,
+    /// Aliased spreads (`@as(name:)`) by alias: each becomes its own reference on the read.
+    #[serde(
+        rename = "fragmentAliases",
+        default,
+        skip_serializing_if = "JsObject::is_empty",
+        deserialize_with = "de_object"
+    )]
+    pub fragment_aliases: JsObject<FragmentAliasSpec>,
 }
 
 /// One normalized field.
@@ -211,6 +219,51 @@ pub struct FragmentSpec {
     /// `@defer` on this spread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub defer: Option<DeferredSpec>,
+    /// `@include`/`@skip` on this spread: when they exclude it, the reference is `undefined`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub directives: Option<Vec<DirectiveSpec>>,
+    /// Declared fragment variables the spread leaves unbound (no argument, no default).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unbound: Option<Vec<String>>,
+    /// The defaults of the fragment variables an argument passes a variable to: when that variable
+    /// is unset where the reference is built, the fragment's default applies (the RFC's
+    /// `CoerceArgumentValues`).
+    #[serde(
+        default,
+        skip_serializing_if = "JsObject::is_empty",
+        deserialize_with = "de_object"
+    )]
+    pub defaults: JsObject<GraphQLValue>,
+}
+
+/// One aliased spread (`...F @as(name: "x")`): the fragment it binds and the reference's own
+/// ` $fragments` entries, which are the fragment's plus the ones its own spreads contribute.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FragmentAliasSpec {
+    /// The fragment the alias is a reference to.
+    pub fragment: String,
+    /// Evaluated fragment arguments.
+    #[serde(default)]
+    pub arguments: JsObject<GraphQLValue>,
+    /// The spread sits under a loading state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loading: Option<bool>,
+    /// `@include`/`@skip` on this spread: when they exclude it, the alias is `undefined`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub directives: Option<Vec<DirectiveSpec>>,
+    /// Declared fragment variables the spread leaves unbound (no argument, no default).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unbound: Option<Vec<String>>,
+    /// As on [`FragmentSpec::defaults`].
+    #[serde(
+        default,
+        skip_serializing_if = "JsObject::is_empty",
+        deserialize_with = "de_object"
+    )]
+    pub defaults: JsObject<GraphQLValue>,
+    /// The entries the fragment's own spreads contribute to the reference's marker.
+    #[serde(default, skip_serializing_if = "JsObject::is_empty", deserialize_with = "de_object")]
+    pub fragments: JsObject<FragmentSpec>,
 }
 
 /// One `@defer`/`@stream` target.
@@ -404,6 +457,14 @@ pub struct InputObject {
     /// `@__runtimeScalar` variable mappings (reserved; emitted empty in v1).
     #[serde(rename = "runtimeScalars")]
     pub runtime_scalars: JsObject<String>,
+    /// Variables synthesized for fragment defaults (§7.15), each mapped to the operation variable
+    /// it copies when the caller provides that one; otherwise its default in `defaults` applies.
+    #[serde(
+        default,
+        skip_serializing_if = "JsObject::is_empty",
+        deserialize_with = "de_object"
+    )]
+    pub derived: JsObject<String>,
 }
 
 /// One compiled document: everything the emitter and `manifest.json` need.

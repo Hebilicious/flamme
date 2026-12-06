@@ -7,7 +7,9 @@
  * - a change set names the files that changed; every other file is reused from the
  *   native session's cache, so it is not read or parsed again;
  * - `CodegenResult.compiled` names exactly the documents the run rebuilt, which is
- *   the edit's document plus the parents of a fragment it declares;
+ *   the edit's document plus the parents of a fragment it declares, and a fragment
+ *   whose `$key` changed because the edit started or stopped spreading it under a
+ *   condition;
  * - the emitted artifacts of every other document are left alone, and the whole
  *   tree is byte-identical to what a cold run produces.
  *
@@ -28,8 +30,8 @@ import {
   type CompiledArtifact,
   type GenerateCache,
 } from '../src/generate.js';
-import { createPocProject, type FixtureProject } from './fixtures.js';
-import type { ResolvedConfig } from '../src/config.js';
+import { createFixtureProject, createPocProject, type FixtureProject } from './fixtures.js';
+import { resolveConfig, type ResolvedConfig } from '../src/config.js';
 
 const projects: FixtureProject[] = [];
 
@@ -311,5 +313,66 @@ describe('incremental emission', () => {
     expect(await readFile(join(project.config.runtimeDir, 'artifacts/Info.ts'), 'utf8')).toBe(
       infoBefore,
     );
+  });
+});
+
+describe('a change set that starts or stops spreading a fragment under a condition', () => {
+  const SCHEMA = 'type Query { species(id: Int!): Species }\ntype Species { id: Int! name: String! }\n';
+  const PLAIN = 'query C { species(id: 1) { id ...X } }\n';
+  const CONDITIONAL = 'query C($c: Boolean!) { species(id: 1) { id ...X @include(if: $c) } }\n';
+  const STRICT = '\t\treadonly X: FragmentRef;\n';
+  const LOOSE = '\t\treadonly X: FragmentRef | undefined;\n';
+
+  /** One project, single-schema or with the documents under one of two clients. */
+  async function conditionalProject(clients: boolean) {
+    const base = clients ? 'src/shop/' : 'src/';
+    const project = await createFixtureProject({
+      'schema.graphql': SCHEMA,
+      'other.graphql': 'type Query { ping: String }\n',
+      [`${base}X.gql`]: 'fragment X on Species { name }\n',
+      [`${base}Q.gql`]: 'query Q { species(id: 1) { id ...X } }\n',
+      [`${base}C.gql`]: PLAIN,
+      ...(clients ? { 'src/other/Ping.gql': 'query Ping { ping }\n' } : {}),
+    });
+    projects.push(project);
+    const config = clients
+      ? resolveConfig(
+          {
+            clients: {
+              shop: { schemaPath: './schema.graphql', include: ['src/shop/**'] },
+              other: { schemaPath: './other.graphql', include: ['src/other/**'] },
+            },
+          },
+          project.root,
+        )
+      : resolveConfig({ schemaPath: './schema.graphql', include: ['src/**/*.gql'] }, project.root);
+    const artifacts = clients ? 'shop/artifacts' : 'artifacts';
+    const fragmentKey = async () =>
+      readFile(join(config.runtimeDir, artifacts, 'X.ts'), 'utf8');
+    const rewrite = async (text: string) => {
+      await writeFile(join(project.root, base, 'C.gql'), text, 'utf8');
+      const run = await generate(config, { files: [`${base}C.gql`], cache });
+      expect(run.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
+      return run;
+    };
+    const cache: GenerateCache = {};
+    await generate(config, { cache });
+    return { artifacts, fragmentKey, rewrite };
+  }
+
+  it.each([
+    ['a single-schema project', false],
+    ['a multi-client project', true],
+  ])('re-emits the fragment with the key it now needs, in %s', async (_, clients) => {
+    const { artifacts, fragmentKey, rewrite } = await conditionalProject(clients);
+    expect(await fragmentKey()).toContain(STRICT);
+
+    const added = await rewrite(CONDITIONAL);
+    expect(added.written).toContain(`${artifacts}/X.ts`);
+    expect(await fragmentKey()).toContain(LOOSE);
+
+    const removed = await rewrite(PLAIN);
+    expect(removed.written).toContain(`${artifacts}/X.ts`);
+    expect(await fragmentKey()).toContain(STRICT);
   });
 });

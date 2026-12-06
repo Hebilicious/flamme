@@ -98,6 +98,12 @@ export interface SubscriptionSelection {
   readonly fragments?: Readonly<Record<string, FragmentSpec>>;
   /** Inline fragments on abstract types, keyed by the concrete type condition. */
   readonly abstractFields?: Readonly<Record<string, SubscriptionSelection>>;
+  /**
+   * Aliased spreads (`...F(…) @as(name: "x")`, §7.15), keyed by alias. A masked read gives
+   * each one its own property holding a reference shaped like the fragment's `$key`, so one record
+   * can carry two bindings of one fragment.
+   */
+  readonly fragmentAliases?: Readonly<Record<string, FragmentAliasSpec>>;
 }
 
 export interface FieldSpec {
@@ -176,6 +182,42 @@ export interface FragmentSpec {
    * `partial: true` before its fields arrive.
    */
   readonly defer?: DeferredSpec;
+  /**
+   * `@include`/`@skip` on the spread (§7.6). When they exclude it, the read writes the entry as
+   * `undefined`: the reference is gone even when the fragment's data is cached, so the child reads
+   * nothing and subscribes to nothing.
+   */
+  readonly directives?: readonly DirectiveSpec[];
+  /**
+   * Declared fragment variables the spread leaves unbound (no argument, no default, §7.15). They are
+   * not in `arguments`, so the reference carries no key for them and a page request omits them,
+   * which is what the wire did; the writer still sets them to `undefined` over the parent's
+   * variables, so a parent variable that shares a name never leaks into the fragment's keys.
+   */
+  readonly unbound?: readonly string[];
+  /**
+   * The defaults of the fragment variables an argument passes a variable to (§7.15): when that
+   * variable is unset, the reference carries the default, as the wire does.
+   */
+  readonly defaults?: Readonly<Record<string, GraphQLValue>>;
+}
+
+/** One aliased spread: the fragment it is a reference to, plus the spread's own members (§7.15). */
+export interface FragmentAliasSpec {
+  /** The fragment the alias names. */
+  readonly fragment: string;
+  /** The bound arguments, in GraphQL value form; evaluated into the reference's `variables`. */
+  readonly arguments: Readonly<Record<string, GraphQLValue>>;
+  /** The spread sits under a loading state. */
+  readonly loading?: boolean;
+  /** `@include`/`@skip` on the spread: when they exclude it, the alias is `undefined`. */
+  readonly directives?: readonly DirectiveSpec[];
+  /** Declared arguments the spread leaves unbound, as on `FragmentSpec.unbound`. */
+  readonly unbound?: readonly string[];
+  /** As on `FragmentSpec.defaults`. */
+  readonly defaults?: Readonly<Record<string, GraphQLValue>>;
+  /** The ` $fragments` entries the fragment's own spreads contribute to the alias's reference. */
+  readonly fragments?: Readonly<Record<string, FragmentSpec>>;
 }
 
 /**
@@ -350,13 +392,22 @@ export interface InputObject {
   readonly defaults: Readonly<Record<string, unknown>>;
   /** `@__runtimeScalar` variable mappings (reserved; emitted empty in v1). */
   readonly runtimeScalars: Readonly<Record<string, string>>;
+  /**
+   * Variables the compiler synthesized for fragment variable defaults (§7.15): synthesized name →
+   * the operation variable it copies when the caller provides that one. Otherwise its entry in
+   * `defaults` applies, which is the fragment variable's default.
+   */
+  readonly derived?: Readonly<Record<string, string>>;
 }
 
 /** A normalized record id: `Type:id` (key fields joined by `__`) or `_ROOT_`. */
 export type RecordId = string;
 /** A document's variables, already marshalled from `$input`. */
 export type Variables = Readonly<Record<string, unknown>>;
-/** A fragment subscription key: `${RecordId}::${Artifact['hash']}` or `List:<name>::<hash>`. */
+/**
+ * A fragment subscription key: `${RecordId}::${Artifact['hash']}`, with `::${stable variables}`
+ * appended when the reference carries bound arguments (§6.6), or `List:<name>::<hash>`.
+ */
 export type FragmentKey = string;
 
 /**
@@ -375,5 +426,8 @@ export interface FragmentReference {
  */
 export type FragmentRef = FragmentReference;
 
-/** The runtime shape of the marker key itself; `fragmentKey = ' $fragments'` (leading space). */
-export type FragmentMarker = Readonly<Record<string, FragmentReference>>;
+/**
+ * The runtime shape of the marker key itself; `fragmentKey = ' $fragments'` (leading space). An
+ * entry is `undefined` when its spread's `@include`/`@skip` excludes it (§7.6).
+ */
+export type FragmentMarker = Readonly<Record<string, FragmentReference | undefined>>;

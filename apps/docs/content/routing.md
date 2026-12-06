@@ -32,7 +32,8 @@ the router matched with every ancestor record's document into a single operation
 page cost one round trip rather than one per document.
 
 This is the default path. [router.md](/router) documents the explicit API for a route that does not
-follow the convention.
+follow the convention. A Nuxt app keeps Nuxt's own `app/pages/` and route table instead, and each page
+exports its generated loader: see [Nuxt](/nuxt) (`routing.convention: 'nuxt'`).
 
 ## The file tree is the route table
 

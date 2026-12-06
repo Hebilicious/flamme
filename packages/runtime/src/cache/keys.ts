@@ -227,9 +227,8 @@ function literal(value: GraphQLValue | undefined): string {
     case 'FloatValue':
       return value.value;
     case 'StringValue':
-      return JSON.stringify(value.value);
     case 'EnumValue':
-      return value.value;
+      return JSON.stringify(value.value);
     case 'BooleanValue':
       return value.value ? 'true' : 'false';
     case 'NullValue':

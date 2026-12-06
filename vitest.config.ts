@@ -111,6 +111,7 @@ export default defineConfig({
       project('router', 'packages/router', 'node'),
       project('local', 'packages/local', 'jsdom'),
       project('cli', 'packages/cli', 'node'),
+      project('nuxt', 'packages/nuxt', 'node'),
       project('pokedex', 'apps/pokedex', 'jsdom'),
     ],
     coverage: {

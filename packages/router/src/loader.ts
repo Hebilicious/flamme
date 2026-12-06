@@ -13,7 +13,7 @@
  * goes through `client.query` so the §5.6 in-flight table and the cache subscription do the work.
  */
 import type { RouteLocation } from 'vue-router';
-import { reactive } from 'vue';
+import { hasInjectionContext, reactive } from 'vue';
 import {
   DataLoaderPlugin,
   defineBasicLoader,
@@ -43,7 +43,9 @@ import type {
   Variables,
 } from '@flamme/runtime';
 
-import { createCacheView } from './view.js';
+import { useClientFor } from '@flamme/vue';
+
+import { createCacheView, type CacheView } from './view.js';
 
 /** The plugin that registers the loader guards, and the redirect helper a loader throws. */
 export { DataLoaderPlugin, reroute };
@@ -99,6 +101,24 @@ export type RouteQueryLoader<TData> = QueryLoader<TData> & RouteQueryDefinition<
 export type ClientResolverFn = (name?: string) => Client;
 
 /**
+ * The client a loader reads from the app it runs in, resolved on every call instead of once.
+ *
+ * A loader exported from a page component is a module value, so on a server it is shared by every
+ * request the process renders, while the client is one per request (`apps/docs/content/ssr.md`).
+ * vue-router runs a loader inside `app.runWithContext()`, and calls it from a component's `setup`
+ * otherwise, so the client the app installed is always injectable there: this marker tells the
+ * loader to inject it (`FLAMME_CLIENTS_KEY` for a document of a named client, `FLAMME_KEY` for the
+ * default one) and to keep its cache view per client, so two requests never share one.
+ */
+export const INJECTED_CLIENT: unique symbol = Symbol.for('flamme.injectedClient');
+
+/** The type of {@link INJECTED_CLIENT}. */
+export type InjectedClient = typeof INJECTED_CLIENT;
+
+/** Every form a loader's client takes: a client, a resolver bound once, or the injected client. */
+export type LoaderClient = Client | ClientResolverFn | InjectedClient;
+
+/**
  * The client a loader reads through.
  *
  * A resolver answers for the artifact's own client, so one generated loader factory serves every
@@ -113,13 +133,31 @@ export function clientForLoader(
   return typeof client === 'function' ? client(artifact.client) : client;
 }
 
+/**
+ * The client an injected loader reads through, from the injection context it runs in.
+ *
+ * `FLM4021` is a loader called outside any app context: no navigation guard, no component `setup`
+ * and no `app.runWithContext()` around it, so there is no app whose client it could read.
+ */
+export function injectedClientFor(artifact: { readonly client?: string }): Client {
+  if (!hasInjectionContext()) {
+    throw new Error(
+      'A page loader that reads the injected client ran outside an injection context (FLM4021). ' +
+        'vue-router runs loaders inside `app.runWithContext()`; call the loader from a navigation, ' +
+        "a component's setup, or wrap the call in `app.runWithContext(() => ...)`.",
+    );
+  }
+  return useClientFor(artifact);
+}
+
 /** The options object `queryLoader` takes (a loader has no injection context, so the client is explicit). */
 export interface QueryLoaderOptions<A extends Artifact<'query'>> {
   /**
-   * The client every request and cache read goes through, or the resolver that answers for the
-   * artifact's own client (`spec/spec.md` §4.10).
+   * The client every request and cache read goes through, the resolver that answers for the
+   * artifact's own client (`spec/spec.md` §4.10), or {@link INJECTED_CLIENT} for a loader that reads
+   * the client of the app it runs in.
    */
-  readonly client: Client | ClientResolverFn;
+  readonly client: LoaderClient;
   /** The generated query artifact. */
   readonly artifact: A;
   /** Static variables, or a function of the resolved route. */
@@ -136,9 +174,10 @@ export interface QueryLoaderOptions<A extends Artifact<'query'>> {
    *
    * A composed route loader uses it for the longest-chain arbitration
    * (`research/route-composition-design.md` §3.2): vue-router unions the loader sets of every matched
-   * record, so without it a layout and a page would each issue their own composed request.
+   * record, so without it a layout and a page would each issue their own composed request. The
+   * second argument is the client this call reads through.
    */
-  readonly claim?: (route: RouteLocation) => boolean | Promise<boolean>;
+  readonly claim?: (route: RouteLocation, client: Client) => boolean | Promise<boolean>;
   /**
    * `true` makes this loader's read **background**: the navigation guard commits the navigation
    * without waiting for the response, the page renders its own pending state, and the payload lands
@@ -217,7 +256,11 @@ export function pauseLoaderFor<TData, TResult>(
  * which is what makes "the page renders its own pending state" true rather than nearly true.
  *
  * The set is `reactive` rather than a `WeakSet`, so the handle's `computed` re-evaluates when it
- * changes, and it is keyed by the loader, so it can never leak across apps.
+ * changes. It is keyed by the loader, and a loader can be shared by several apps: a page loader
+ * exported from a page component is one module value for every request a server renders. A mark
+ * therefore says only that *some* app's navigation is waiting for this loader, which is why the
+ * handle reads it together with its own app's `isLoading` (vue-router keeps that per router) and
+ * never during a server render, where the read has already settled.
  */
 const pendingBackgroundLoaders = reactive(new Set<object>());
 
@@ -277,102 +320,138 @@ export function isBackgroundLoaderPending(loader: object): boolean {
 export function queryLoader<A extends Artifact<'query'>>(
   options: QueryLoaderOptions<A>,
 ): RouteQueryLoader<ArtifactData<A>> {
-  const { client: configured, artifact } = options;
-  const client = clientForLoader(configured, artifact);
-  const query = asQueryArtifact(artifact);
-  const view = createCacheView<ArtifactData<A>>();
-  let resolved: Variables = {};
-  let attached: string | null = null;
-  let stop: (() => void) | null = null;
-  /** The account-switch listener, registered once the loader has been navigated to. */
-  let reloadOnClear: (() => void) | null = null;
-  /** The current navigation's first-payload resolver, armed by {@link nextPayload}. */
-  let settleFirstPayload: (() => void) | null = null;
-  /** The request's first-payload result, once it has one (the leader's, when this read joined). */
-  let firstPayload: QueryResult<ArtifactData<A>> | null = null;
+  return buildQueryLoader(options);
+}
 
-  /** Resolves when the current request's first payload has reached the cache. */
-  function nextPayload(): Promise<void> {
-    firstPayload = null;
-    return new Promise<void>((resolve) => {
-      settleFirstPayload = resolve;
-    });
+/**
+ * What one loader keeps for one client: the cache view it hands to vue-router, the variables and the
+ * subscription the view follows, and the current navigation's first-payload channel.
+ *
+ * A loader bound to one client has exactly one of these. An injected loader
+ * ({@link INJECTED_CLIENT}) has one per client it ran with, so a server rendering two requests at
+ * once never writes one request's data into the other's view.
+ */
+interface ClientRead<TData> {
+  /** The client every request and read of this state goes through, after `adapt`. */
+  readonly client: Client;
+  readonly view: CacheView<TData>;
+  resolved: Variables;
+  attached: string | null;
+  stop: (() => void) | null;
+  reloadOnClear: (() => void) | null;
+  /** The current navigation's first-payload resolver, armed by `nextPayload`. */
+  settleFirstPayload: (() => void) | null;
+  /** The request's first-payload result, once it has one (the leader's, when this read joined). */
+  firstPayload: QueryResult<TData> | null;
+}
+
+/** Resolves when the current request's first payload has reached the cache. */
+function nextPayload<TData>(read: ClientRead<TData>): Promise<void> {
+  read.firstPayload = null;
+  return new Promise<void>((resolve) => {
+    read.settleFirstPayload = resolve;
+  });
+}
+
+/**
+ * {@link queryLoader}, plus the one internal seam the generated loaders need: `adapt` wraps the
+ * resolved client once per client (the request dedupe, the composed request's claim tracking)
+ * before the loader reads through it.
+ */
+export function buildQueryLoader<A extends Artifact<'query'>>(
+  options: QueryLoaderOptions<A>,
+  adapt: (client: Client) => Client = (client) => client,
+): RouteQueryLoader<ArtifactData<A>> {
+  const { client: configured, artifact } = options;
+  const query = asQueryArtifact(artifact);
+  const reads = new WeakMap<Client, ClientRead<ArtifactData<A>>>();
+  const bound = configured === INJECTED_CLIENT ? undefined : clientForLoader(configured, artifact);
+
+  /** The state of the client this call reads through, created on its first call. */
+  function readFor(): ClientRead<ArtifactData<A>> {
+    const raw = bound ?? injectedClientFor(artifact);
+    const existing = reads.get(raw);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const created: ClientRead<ArtifactData<A>> = {
+      client: adapt(raw),
+      view: createCacheView<ArtifactData<A>>(),
+      resolved: {},
+      attached: null,
+      stop: null,
+      reloadOnClear: null,
+      settleFirstPayload: null,
+      firstPayload: null,
+    };
+    reads.set(raw, created);
+    return created;
   }
 
   /**
-   * The runtime's first-payload channel for the request this read uses: the response announces more
+   * The runtime's first-payload channel for the request one read uses: the response announces more
    * payloads (`hasNext: true`), the cache has the first of them, and the navigation is answerable.
    */
-  const onFirstPayload = (result: QueryResult): void => {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the read is this loader's own artifact, so the result is this loader's data
-    firstPayload = result as QueryResult<ArtifactData<A>>;
-    const settle = settleFirstPayload;
-    settleFirstPayload = null;
-    settle?.();
-  };
+  function firstPayloadListener(read: ClientRead<ArtifactData<A>>): (result: QueryResult) => void {
+    return (result) => {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the read is this loader's own artifact, so the result is this loader's data
+      read.firstPayload = result as QueryResult<ArtifactData<A>>;
+      const settle = read.settleFirstPayload;
+      read.settleFirstPayload = null;
+      settle?.();
+    };
+  }
 
   /** Re-reads the cache into the view with the variables the current navigation resolved. */
-  function sync(): void {
-    view.sync(client.readQuery<ArtifactData<A>>(query, resolved).data);
+  function sync(read: ClientRead<ArtifactData<A>>): void {
+    read.view.sync(read.client.readQuery<ArtifactData<A>>(query, read.resolved).data);
   }
 
-  /** Runs the read again after an account switch, then shows what it wrote. */
-  async function reload(): Promise<void> {
-    try {
-      await client.query(query, { variables: resolved });
-    } catch {
-      return;
-    }
-    sync();
-  }
-
-  /**
-   * Points the subscription at this navigation's variables (re-subscribing only when they change),
-   * and registers once the reload an account switch (`Cache.clearData()`) triggers.
-   */
-  function attach(route: RouteLocation): Variables {
-    resolved = marshalInputs(artifact, resolveVariables(options.variables, route));
-    const key = stableStringify(resolved);
-    if (key !== attached) {
-      stop?.();
-      stop = client.cache.subscribe({
+  /** Points the subscription at this navigation's variables (re-subscribing only when they change). */
+  function attach(read: ClientRead<ArtifactData<A>>, route: RouteLocation): Variables {
+    read.resolved = marshalInputs(artifact, resolveVariables(options.variables, route));
+    const key = stableStringify(read.resolved);
+    if (key !== read.attached) {
+      read.stop?.();
+      read.stop = read.client.cache.subscribe({
         key: `${ROOT_RECORD}::${artifact.hash}::${key}`,
         rootType: artifact.rootType,
         selection: artifact.selection,
         parentID: ROOT_RECORD,
-        variables: () => resolved,
+        variables: () => read.resolved,
         onMessage: () => {
-          sync();
+          sync(read);
         },
       });
-      attached = key;
+      read.attached = key;
     }
-    reloadOnClear ??= client.cache.onDataCleared(() => {
-      void reload();
+    read.reloadOnClear ??= read.client.cache.onDataCleared(() => {
+      void read.client.query(query, { variables: read.resolved }).then(() => sync(read), () => undefined);
     });
-    sync();
-    return resolved;
+    sync(read);
+    return read.resolved;
   }
 
   const loader = defineBasicLoader<ArtifactData<A> | null>(
     async (route, context) => {
-      const variables = attach(route);
+      const read = readFor();
+      const variables = attach(read, route);
       if (options.enabled !== undefined && !options.enabled(route)) {
-        return view.value;
+        return read.view.value;
       }
       if (pausedLoaders.has(loader)) {
-        return view.value;
+        return read.view.value;
       }
-      if (options.claim !== undefined && !(await options.claim(route))) {
-        return view.value;
+      if (options.claim !== undefined && !(await options.claim(route, read.client))) {
+        return read.view.value;
       }
       const signal = context.signal;
-      const pending = nextPayload();
+      const pending = nextPayload(read);
       const unmark = options.background === true ? markBackgroundPending(loader) : null;
       try {
-        const request = client.query<ArtifactData<A>>(
+        const request = read.client.query<ArtifactData<A>>(
           query,
-          requestOptions(variables, options.policy, signal, onFirstPayload),
+          requestOptions(variables, options.policy, signal, firstPayloadListener(read)),
         );
         const settled: QueryResult<ArtifactData<A>> | null = await Promise.race([
           pending.then(() => null),
@@ -380,24 +459,24 @@ export function queryLoader<A extends Artifact<'query'>>(
         ]);
         if (settled === null) {
           void request.catch(() => undefined);
-          const failures =
-            firstPayload === null ? [] : failuresOf(firstPayload, query.partial === true);
+          const first = read.firstPayload;
+          const failures = first === null ? [] : failuresOf(first, query.partial === true);
           if (failures.length > 0) {
             throw new QueryLoaderError(failures);
           }
-          if (firstPayload !== null && firstPayload.data !== null) {
-            view.sync(firstPayload.data);
+          if (first !== null && first.data !== null) {
+            read.view.sync(first.data);
           }
-          return view.value;
+          return read.view.value;
         }
         const failures = failuresOf(settled, query.partial === true);
         if (failures.length > 0) {
           throw new QueryLoaderError(failures);
         }
         if (settled.data !== null) {
-          view.sync(settled.data);
+          read.view.sync(settled.data);
         }
-        return view.value;
+        return read.view.value;
       } catch (error) {
         if (signal?.aborted === true) {
           throw signal.reason;

@@ -18,7 +18,7 @@ import type { StoredMutation } from '../src/types.js';
 /** A cache payload in the shape and key order `Client.serialize()` writes. */
 function cache(): SerializedCache {
   return {
-    v: 1,
+    v: 2,
     compiler: '0.0.0',
     records: {
       'Species:1': { __typename: 'Species', id: 1, name: 'Bulbasaur' },
@@ -60,7 +60,7 @@ function queued(): StoredMutation {
 function delta(): Extract<SerializedChanges, { readonly full: false }> {
   return {
     full: false,
-    v: 1,
+    v: 2,
     compiler: '0.0.0',
     fetchedAt: 9,
     records: new Map([
@@ -119,7 +119,7 @@ function expected(): SerializedCache {
       mode: 'SinglePage' as const,
     },
   };
-  return { v: 1, compiler: '0.0.0', records, links, lists, pages, fetchedAt: 9 };
+  return { v: 2, compiler: '0.0.0', records, links, lists, pages, fetchedAt: 9 };
 }
 
 /** A parsed JSON value as a record, failing the test rather than the assertion when it is not one. */
@@ -135,12 +135,12 @@ describe('SnapshotEncoder', () => {
     const encoder = new SnapshotEncoder();
     encoder.reset(cache(), [], null);
     expect(encoder.encode()).toBe(
-      encodeSnapshot({ v: 1, cache: cache(), queue: [], lastSyncedAt: null }),
+      encodeSnapshot({ v: 2, cache: cache(), queue: [], lastSyncedAt: null }),
     );
 
     encoder.reset(cache(), [queued()], 12);
     expect(encoder.encode()).toBe(
-      encodeSnapshot({ v: 1, cache: cache(), queue: [queued()], lastSyncedAt: 12 }),
+      encodeSnapshot({ v: 2, cache: cache(), queue: [queued()], lastSyncedAt: 12 }),
     );
   });
 
@@ -149,7 +149,7 @@ describe('SnapshotEncoder', () => {
     encoder.reset(cache(), [], null);
     encoder.apply(delta(), [queued()], 9);
     const decoded: unknown = JSON.parse(encoder.encode());
-    expect(decoded).toEqual({ v: 1, cache: expected(), queue: [queued()], lastSyncedAt: 9 });
+    expect(decoded).toEqual({ v: 2, cache: expected(), queue: [queued()], lastSyncedAt: 9 });
   });
 
   it('keeps an entry the delta did not name', () => {
@@ -158,7 +158,7 @@ describe('SnapshotEncoder', () => {
     encoder.apply(
       {
         full: false,
-        v: 1,
+        v: 2,
         compiler: '0.0.0',
         fetchedAt: 7,
         records: new Map([['Species:3', { __typename: 'Species', id: 3 }]]),
@@ -196,7 +196,7 @@ describe('SnapshotEncoder', () => {
     encoder.apply(
       {
         full: false,
-        v: 1,
+        v: 2,
         compiler: '0.0.0',
         fetchedAt: 7,
         records: new Map([['Species:1', { __typename: 'Species', id: 1, name: 'Bulbasaur' }]]),

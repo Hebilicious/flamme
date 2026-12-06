@@ -21,6 +21,9 @@ import type { PageKey, RecordId, SerializedCache, SerializedChanges } from '@fla
 import { SNAPSHOT_VERSION } from './snapshot.js';
 import type { ConfirmedMutation, StoredMutation } from './types.js';
 
+/** The `v` of the cache payload the envelope carries, which is `Cache.serialize()`'s own. */
+const CACHE_SNAPSHOT_VERSION: SerializedCache['v'] = 2;
+
 /** The `queue` half of the envelope, in the same shape `encodeSnapshot` writes. */
 function encodeQueue(queue: readonly StoredMutation[]): string {
   return JSON.stringify(queue);
@@ -152,7 +155,9 @@ export class SnapshotEncoder {
     const parts: string[] = [
       '{"v":',
       String(SNAPSHOT_VERSION),
-      ',"cache":{"v":1,"compiler":',
+      ',"cache":{"v":',
+      String(CACHE_SNAPSHOT_VERSION),
+      ',"compiler":',
       JSON.stringify(this.#compiler),
       ',"records":{',
     ];

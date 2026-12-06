@@ -178,7 +178,7 @@ describe('error fields', () => {
   it('SnapshotVersionMismatchError carries found and the expected version 1', () => {
     const error = new SnapshotVersionMismatchError('unknown snapshot version', 2);
     expect(error.found).toBe(2);
-    expect(error.expected).toBe(1);
+    expect(error.expected).toBe(2);
   });
 
   it('MaskedFieldReadError carries the field and the record', () => {

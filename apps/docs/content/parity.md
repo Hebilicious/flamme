@@ -29,6 +29,8 @@ could be established.
 | Fragment colocation | Yes | Yes | Yes | Yes | Yes | Yes |
 | Unused or unreachable fragment diagnostics | Yes | Partial | No | Partial | Partial | Partial |
 | Type inference source | Yes | Yes | Yes | Yes | Yes | Yes |
+| Fragment arguments | Yes | Yes | Yes | No | No | No |
+| One fragment under two bindings on one record | Yes | Yes | No | No | No | No |
 
 **Compiler and codegen model.** Flamme compiles ahead of time: the Rust compiler writes one artifact
 module per document under `.flamme/artifacts/`, driven by the Vite plugin or by `flamme generate`. An
@@ -95,6 +97,29 @@ makes `TypedDocumentNode` first class and takes explicit generics on its hooks. 
 generates `graphql.ts` types plus a string-to-document overload map, and an unregenerated document
 degrades to `unknown` rather than to a precise error. **gql.tada** derives types in the checker from
 `graphql-env.d.ts` and warns that checking slows as documents accumulate.
+
+**Fragment arguments.** Flamme uses the syntax of the GraphQL fragment-arguments RFC (graphql-spec
+PR #1224, a draft at RFC stage 2; graphql-js 17 parses it behind `experimentalFragmentArguments`): a
+fragment declares variables, `fragment F($size: Int! = 50) on User`, and a spread passes arguments,
+`...F(size: 100)`. The binding travels with the ` $fragments` reference, so `useFragment` reads with
+the arguments the parent bound, and the cache subscription is keyed by them; the wire document
+carries a `<Name>_<hash>` clone per binding, so the server needs no support for the RFC. See
+[Fragments](/fragments#fragment-arguments). **Relay**
+declares them with `@argumentDefinitions` and binds them with `@arguments`; the compiler folds the
+spread's arguments into the child's variables (`apply_fragment_arguments.rs`) and the runtime reads
+them back with `getFragmentVariables`. **Houdini** uses `@arguments` and `@with`, and its compiler
+clones the fragment per argument set as `<Name>_<murmur hash>` with its own artifact
+(`fragmentArguments/transform.go`). **urql**, the **client preset** and **gql.tada** have no fragment
+parameters: a fragment uses its operation's variables, and gql.tada's parser has no slot for
+fragment variable definitions.
+
+**One fragment under two bindings on one record.** Flamme names each extra binding with
+`@as(name: "x")`: the alias is its own reference on the parent's data, typed as the fragment's `$key`,
+and the clone's argument-dependent fields are aliased on the wire so the two bindings never merge;
+two unaliased bindings in one selection are `FLM1056`. **Relay** has `@alias` on a fragment spread,
+which namespaces the reference under the alias (`fragment_alias_directive.rs`). **Houdini** has no
+spread alias, so one record carries one binding of a fragment. The other three have no fragment
+parameters to bind twice.
 
 ## Runtime and data
 
@@ -293,6 +318,7 @@ GraphQLSP hash diagnostics, with no server half.
 | SSR and hydration | Partial | Partial | Partial | Partial | No | No |
 | Router integration | Yes | No | Partial | No | No | No |
 | Framework support | Yes | Yes | Yes | Yes | Partial | Partial |
+| Framework integration | Yes | No | Yes | Yes | No | No |
 | Editor tooling | Partial | Yes | Yes | Partial | Partial | Partial |
 | Client bundle size | Yes | Yes | Unverified | Yes | Partial | Yes |
 
@@ -323,6 +349,16 @@ framework-agnostic core. The **client preset** is Partial: the preset is framewo
 Vue and React wrappers are separate generator plugins, with no first-party Svelte wrapper. **gql.tada**
 is Partial: `.ts` and `.tsx` are first class through the TypeScript plugin, while `.vue` and `.svelte`
 are supported only by the CLI `check` command, with no editor hints.
+
+**Framework integration.** A first-party integration with the meta-framework a team server-renders
+with. Flamme is Yes: `@flamme/nuxt` is a Nuxt module that builds the documents, creates one client per
+request, carries the cache in Nuxt's payload, and gives each page in `app/pages/` a generated loader
+the page component exports for the app's own vue-router `DataLoaderPlugin`. See [Nuxt](/nuxt).
+**Relay** is No: there is no first-party Next.js package, and `relay-nextjs` (3.0.1) is maintained
+outside the Relay project. **Houdini** is Yes: `houdini-svelte` integrates with SvelteKit's routes and
+load functions. **urql** is Yes: `@urql/next` (2.0.1) is a first-party Next.js package; there is no
+first-party Nuxt module. The **client preset** and **gql.tada** are No: neither ships a runtime to
+integrate.
 
 **Editor tooling.** Flamme is Partial: no language server ships, deliberately. `vue-tsc` is the type
 authority, and the agent-facing surfaces (`flamme check --json`, `flamme explain`, `flamme refs`)

@@ -12,10 +12,48 @@
  * `SpeciesTypes` fragment the chips row declares: a fragment is not an operation, so no request ever
  * names it.
  */
-import type { TransportFn, TransportRequest, TransportResponse } from '@flamme/runtime';
+import type {
+  SubscriptionSelection,
+  TransportFn,
+  TransportRequest,
+  TransportResponse,
+} from '@flamme/runtime';
 
 import DexComposed from '$flamme/artifacts/Routedex_pei7hc';
+import InfoDocument from '$flamme/artifacts/Info';
 import SpeciesComposed from '$flamme/artifacts/Route__id___5k7ygg';
+
+/**
+ * The response keys the species documents send `Species.name(format:)` under, by format.
+ *
+ * The page reads the `SpeciesName` fragment under two bindings through aliased spreads, and the
+ * compiler aliases each binding's field on the wire (`name_<hash>: name(format: Slug)`) so the two
+ * never merge. The fixture answers under exactly the keys the artifacts declare, read from their
+ * selections rather than copied, so a change of the hash cannot leave the fixture behind.
+ */
+function nameFormatKeys(): ReadonlyMap<string, 'Display' | 'Slug'> {
+  const keys = new Map<string, 'Display' | 'Slug'>();
+  const visit = (selection: SubscriptionSelection | undefined): void => {
+    for (const [key, field] of Object.entries(selection?.fields ?? {})) {
+      const format = /^name\(format: "(Display|Slug)"\)$/.exec(field.keyRaw)?.[1];
+      if (format === 'Display' || format === 'Slug') {
+        keys.set(key, format);
+      }
+      visit(field.selection);
+    }
+  };
+  for (const artifact of [InfoDocument, SpeciesComposed, DexComposed]) {
+    visit(artifact.selection);
+  }
+  return keys;
+}
+
+const NAME_FORMAT_KEYS = nameFormatKeys();
+
+/** The API slug of a fixture name, the way PokeAPI spells it (`Mr. Mime` → `mr-mime`). */
+function slugOf(name: string): string {
+  return name.toLowerCase().replaceAll('.', '').replaceAll(' ', '-');
+}
 
 /** One move of a fixture species. */
 export interface MoveFixture {
@@ -129,8 +167,15 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
    * reads from a write's answer: a write answers the state it just reached, a read can be stale.
    */
   function speciesPayload(species: SpeciesFixture, read = true): Record<string, unknown> {
+    const spellings = Object.fromEntries(
+      [...NAME_FORMAT_KEYS].map(([key, format]) => [
+        key,
+        format === 'Slug' ? slugOf(species.name) : species.name,
+      ]),
+    );
     return {
       __typename: 'Species',
+      ...spellings,
       id: species.id,
       pokedexNumber: species.id,
       name: species.name,

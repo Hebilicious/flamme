@@ -590,9 +590,11 @@ impl Parser {
 
         if !has_type_condition && self.peek(TokenKind::Name) {
             let name = self.parse_fragment_name()?;
+            let arguments = self.parse_arguments(false)?;
             let directives = self.parse_directives(false)?;
             return Ok(Selection::FragmentSpread(FragmentSpread {
                 name,
+                arguments,
                 directives,
                 loc: self.loc(start),
             }));
@@ -609,12 +611,14 @@ impl Parser {
         }))
     }
 
-    /// `this.parseFragmentDefinition()`; `allowLegacyFragmentVariables` is off.
+    /// `this.parseFragmentDefinition()` with `experimentalFragmentArguments` on: a fragment may
+    /// declare variables before its type condition (graphql-spec PR #1224).
     fn parse_fragment_definition(&mut self) -> Result<FragmentDefinition, SyntaxError> {
         let start = self.lexer.token().start;
         let description = self.parse_description_printed()?;
         self.expect_keyword("fragment")?;
         let name = self.parse_fragment_name()?;
+        let variable_definitions = self.parse_variable_definitions()?;
         self.expect_keyword("on")?;
         let type_condition = self.parse_named_type()?;
         let directives = self.parse_directives(false)?;
@@ -622,7 +626,7 @@ impl Parser {
         Ok(FragmentDefinition {
             description,
             name,
-            variable_definitions: Vec::new(),
+            variable_definitions,
             type_condition,
             directives,
             selection_set,

@@ -1,0 +1,21 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "paths": {
+      "#app": ["./node_modules/nuxt/dist/app/index.d.ts"],
+      "#build/flamme.mjs": ["./src/runtime/build.d.ts"],
+      "@flamme/core": ["../core/src/index.ts"],
+      "@flamme/runtime": ["../runtime/src/index.ts"],
+      "@flamme/vue": ["../vue/src/index.ts"],
+      "@flamme/vite": ["../vite/src/index.ts"],
+      "@flamme/router/auto": ["../router/src/auto.ts"],
+      "@flamme/router/codegen": ["../router/src/codegen.ts"],
+      "@flamme/router": ["../router/src/index.ts"],
+      "@flamme/local/vue": ["../local/src/vue.ts"],
+      "@flamme/local": ["../local/src/index.ts"]
+    }
+  },
+  "include": ["src/**/*.ts", "test/**/*.ts"]
+}

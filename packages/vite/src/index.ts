@@ -35,6 +35,7 @@ export {
 export {
   SKIP_GENERATE_ENV,
   createPluginState,
+  generateProject,
   isOwnWrite,
   runBuildStart,
   runConfig,

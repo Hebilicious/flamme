@@ -17,6 +17,7 @@ pub mod depth;
 pub mod diagnostics;
 pub mod emit;
 pub mod extract;
+pub mod fragment_arguments;
 pub mod generate;
 pub mod glob;
 pub mod graphql;

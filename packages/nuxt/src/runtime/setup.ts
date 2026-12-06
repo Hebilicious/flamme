@@ -1,0 +1,261 @@
+/**
+ * What the runtime plugin does with a Nuxt app, written against the few members it reads so it runs
+ * under a test as it runs under Nuxt (`./plugin.ts` passes the real app, the real router and
+ * `import.meta.server`).
+ */
+import type { App } from 'vue';
+import type { Router } from 'vue-router';
+
+import { prefetchOnNavigate, prefetchRoute } from '@flamme/router';
+import type { SerializedCache } from '@flamme/runtime';
+import {
+  createFlamme,
+  type FlammeApp,
+  type FlammeClientOptions,
+  type FlammeOptions,
+} from '@flamme/vue';
+
+import { createNuxtTransport, type RawFetch } from './transport.js';
+
+/** One client the build declares: its generated name (`undefined` for one schema) and its keys. */
+export interface BuildClient {
+  readonly name: string | undefined;
+  readonly keys: Readonly<Record<string, readonly string[]>>;
+  readonly defaultKeys: readonly string[];
+}
+
+/** The part of a Nuxt app the setup reads and writes. */
+export interface NuxtAppLike {
+  readonly vueApp: App;
+  readonly payload: Record<string, unknown>;
+  hook(name: 'app:rendered', listener: () => void): unknown;
+  hook(name: 'link:prefetch', listener: (to: string) => Promise<void>): unknown;
+}
+
+/** Everything the setup needs besides the app. */
+export interface FlammeSetupInput {
+  /** `true` when the app renders a server request. */
+  readonly server: boolean;
+  /** The clients the build declares (`#build/flamme.mjs`). */
+  readonly clients: readonly BuildClient[];
+  /** The key the cache is written under in the payload. */
+  readonly payloadKey: string;
+  /** `runtimeConfig.public.flamme`, read defensively. */
+  readonly config: unknown;
+  /** The incoming request's forwarded headers, on the server. */
+  readonly headers: Readonly<Record<string, string | undefined>>;
+  /** The incoming request's origin (`https://app.example`), on the server. */
+  readonly requestOrigin?: string | undefined;
+  /**
+   * Origins besides the app's own that also receive the forwarded headers (the module's
+   * `forwardHeadersTo`). An endpoint on any other origin receives none.
+   */
+  readonly forwardHeadersTo?: readonly string[];
+  /**
+   * Registers a callback for the end of the server request, whatever ended it: a render, a
+   * redirect, an error, a stream that finished or failed, a client that went away.
+   */
+  readonly onRequestEnd?: (end: () => void) => void;
+  /** Nuxt's `$fetch.raw`. */
+  readonly fetch: RawFetch;
+  /** The app's router. */
+  readonly router: Router;
+  /** Whether `NuxtLink`'s prefetch warms the target page's reads. Default `true`. */
+  readonly prefetchLinks?: boolean;
+}
+
+/** The endpoints `runtimeConfig.public.flamme` carries. */
+interface EndpointConfig {
+  readonly endpoint: string;
+  readonly endpoints: Readonly<Record<string, string>>;
+}
+
+/** The public runtime config the module wrote, with its defaults. */
+export function endpointsOf(config: unknown): EndpointConfig {
+  const record = typeof config === 'object' && config !== null ? config : {};
+  const endpoint: unknown = Reflect.get(record, 'endpoint');
+  const endpoints: unknown = Reflect.get(record, 'endpoints');
+  const named: Record<string, string> = {};
+  if (typeof endpoints === 'object' && endpoints !== null) {
+    for (const [name, value] of Object.entries(endpoints)) {
+      if (typeof value === 'string') {
+        named[name] = value;
+      }
+    }
+  }
+  return { endpoint: typeof endpoint === 'string' ? endpoint : '/graphql', endpoints: named };
+}
+
+/** The forwarded request headers that carry a value. */
+function definedHeaders(
+  headers: Readonly<Record<string, string | undefined>>,
+): Readonly<Record<string, string>> {
+  const defined: Record<string, string> = {};
+  for (const [name, value] of Object.entries(headers)) {
+    if (value !== undefined) {
+      defined[name] = value;
+    }
+  }
+  return defined;
+}
+
+/** The snapshot the server wrote for one client (`''` for one schema), or `undefined`. */
+function snapshotOf(payload: unknown, name: string | undefined): SerializedCache | undefined {
+  if (typeof payload !== 'object' || payload === null) {
+    return undefined;
+  }
+  const snapshot: unknown = Reflect.get(payload, name ?? '');
+  if (typeof snapshot !== 'object' || snapshot === null) {
+    return undefined;
+  }
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the server wrote this entry with `client.serialize()`, and `hydrate` validates it before it writes anything
+  return snapshot as SerializedCache;
+}
+
+/** The origin a relative endpoint resolves against when the incoming request's is unknown. */
+const UNKNOWN_ORIGIN = 'http://flamme.invalid';
+
+/**
+ * `true` when a request to `endpoint` may carry the incoming request's forwarded headers: an endpoint
+ * on the incoming request's origin (a relative one included), or one on an origin the app named in
+ * `forwardHeadersTo`. The rule is the one Nuxt's own `useFetch` follows for the headers it forwards:
+ * credentials meant for the app never reach a third party by default.
+ *
+ * Every endpoint is resolved the way a WHATWG `fetch` would resolve it, against the incoming
+ * request's origin, and only the resulting origin is compared: a path that merely starts with `/`
+ * (`/\evil.com`, `/\t/evil.com`) resolves to another host and is treated as one.
+ */
+export function forwardsHeadersTo(
+  endpoint: string,
+  requestOrigin: string | undefined,
+  trusted: readonly string[] = [],
+): boolean {
+  let own: string;
+  let origin: string;
+  try {
+    own = new URL(requestOrigin ?? UNKNOWN_ORIGIN).origin;
+    origin = new URL(endpoint, own).origin;
+  } catch {
+    return false;
+  }
+  if (origin === own) {
+    return true;
+  }
+  return trusted.some((entry) => {
+    try {
+      return new URL(entry).origin === origin;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** A Node response's end events, the part of `node.res` the request end reads. */
+interface NodeResponseLike {
+  once(event: 'close' | 'finish', listener: () => void): unknown;
+}
+
+/** `true` for a Node `ServerResponse`, or anything that emits its end events the same way. */
+function isNodeResponse(value: unknown): value is NodeResponseLike {
+  return (
+    typeof value === 'object' && value !== null && typeof Reflect.get(value, 'once') === 'function'
+  );
+}
+
+/**
+ * Calls `end` once the server response of a Nitro request event has finished or its connection
+ * closed (`event.node.res`), which is the one signal every way a request ends shares. An event
+ * with no Node response (none on the client) registers nothing.
+ */
+export function onResponseEnd(event: unknown, end: () => void): void {
+  const node: unknown =
+    typeof event === 'object' && event !== null ? Reflect.get(event, 'node') : undefined;
+  const response: unknown =
+    typeof node === 'object' && node !== null ? Reflect.get(node, 'res') : undefined;
+  if (!isNodeResponse(response)) {
+    return;
+  }
+  response.once('finish', end);
+  response.once('close', end);
+}
+
+/**
+ * Creates the app's Flamme container and wires it into the Nuxt app.
+ *
+ * On the server the container belongs to one request. The cache is serialized into the payload on
+ * `app:rendered`, which Nuxt also fires after it renders an error page, and the container is
+ * disposed right after it, and at the end of the request whatever ended it (`onRequestEnd`): a
+ * redirect or a streamed render that failed fires no `app:rendered`. Disposal is idempotent, and an
+ * error is not a reason to dispose early, since Nuxt still renders the error page with the app. In the
+ * container hydrates the payload the server wrote as it is created, which is before the router's
+ * first navigation runs a loader. Both sides start a navigation's reads in `beforeEach`
+ * (`prefetchOnNavigate`) and, unless `prefetchLinks` is `false`, warm a `NuxtLink`'s target page.
+ */
+export function installFlamme(nuxtApp: NuxtAppLike, input: FlammeSetupInput): FlammeApp {
+  const config = endpointsOf(input.config);
+  const headers = input.server ? definedHeaders(input.headers) : {};
+  const payload: unknown = input.server ? undefined : nuxtApp.payload[input.payloadKey];
+
+  const optionsOf = (entry: BuildClient): FlammeClientOptions => {
+    const snapshot = snapshotOf(payload, entry.name);
+    const endpoint =
+      entry.name === undefined
+        ? config.endpoint
+        : (config.endpoints[entry.name] ?? config.endpoint);
+    const forwarded = forwardsHeadersTo(endpoint, input.requestOrigin, input.forwardHeadersTo)
+      ? headers
+      : {};
+    return {
+      fetch: createNuxtTransport(endpoint, forwarded, input.fetch),
+      keys: entry.keys,
+      defaultKeys: entry.defaultKeys,
+      ...(snapshot === undefined ? {} : { hydrate: snapshot }),
+    };
+  };
+  const only = input.clients.length === 1 ? input.clients[0] : undefined;
+  const single = only !== undefined && only.name === undefined;
+  const options: FlammeOptions =
+    single && only !== undefined
+      ? optionsOf(only)
+      : {
+          clients: Object.fromEntries(
+            input.clients.map((entry) => [entry.name ?? '', optionsOf(entry)]),
+          ),
+        };
+  const flamme = createFlamme(options);
+  nuxtApp.vueApp.use(flamme.plugin);
+
+  if (input.server) {
+    let disposed = false;
+    const dispose = (): void => {
+      if (!disposed) {
+        disposed = true;
+        flamme.dispose();
+      }
+    };
+    nuxtApp.hook('app:rendered', () => {
+      if (disposed) {
+        return;
+      }
+      const snapshots: Record<string, SerializedCache> = {};
+      if (single) {
+        snapshots[''] = flamme.client.serialize();
+      } else {
+        for (const [name, client] of Object.entries(flamme.clients)) {
+          snapshots[name] = client.serialize();
+        }
+      }
+      nuxtApp.payload[input.payloadKey] = snapshots;
+      dispose();
+    });
+    input.onRequestEnd?.(dispose);
+  }
+
+  prefetchOnNavigate(input.router, flamme.resolver);
+  if (input.prefetchLinks !== false) {
+    nuxtApp.hook('link:prefetch', async (to) => {
+      await prefetchRoute(flamme.resolver, input.router, to).catch(() => undefined);
+    });
+  }
+  return flamme;
+}

@@ -33,7 +33,7 @@ describe('@flamme/local public surface', () => {
     expect(typeof local.encodeSnapshot).toBe('function');
     expect(typeof local.decodeSnapshot).toBe('function');
     expect(local.DEFAULT_KEY).toBe('flamme.local.v1');
-    expect(local.SNAPSHOT_VERSION).toBe(1);
+    expect(local.SNAPSHOT_VERSION).toBe(2);
   });
 
   it('imports no Vue binding in the framework-agnostic entry', () => {

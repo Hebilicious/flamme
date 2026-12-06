@@ -98,12 +98,49 @@ pub fn build_companions(
         let clone_node = clone_definition(node, &clone, &pagination.fields);
         let clone_text =
             print_companion_clone(&clone_node, schema, &pagination.specs, &list_fragments);
+        let declared = crate::fragment_arguments::declared_arguments(node).unwrap_or_default();
+        let reserved: Vec<&str> = std::iter::once(entity.key.as_str())
+            .chain(pagination.fields.iter().flat_map(|entry| page_variable_names(entry.method).iter().copied()))
+            .collect();
+        let clashes: Vec<&crate::fragment_arguments::DeclaredArgument> = declared
+            .iter()
+            .filter(|argument| reserved.contains(&argument.name.as_str()))
+            .collect();
+        if !clashes.is_empty() {
+            for argument in clashes {
+                diagnostics.push(
+                    DiagnosticInput::error(
+                        "FLM1059",
+                        format!(
+                            "Variable \"${}\" of fragment \"{}\" is also a variable of its pagination companion \"{companion_name}\" (the owner's key or a page argument), so a page request could not tell the two apart; rename it.",
+                            argument.name, node.name.value
+                        ),
+                        crate::validate::document_location(document, argument.loc),
+                    )
+                    .build(),
+                );
+            }
+            continue;
+        }
+        let fragment_variables: Vec<String> = declared
+            .iter()
+            .filter_map(|argument| {
+                let type_node = argument.type_node.as_ref()?;
+                let default = argument
+                    .default
+                    .as_ref()
+                    .map(|value| format!(" = {}", print_value(value)))
+                    .unwrap_or_default();
+                Some(format!("${}: {}{default}", argument.name, type_node.to_type_string()))
+            })
+            .collect();
         let raw = companion_text(
             &companion_name,
             &clone,
             &condition,
             &entity,
             &pagination,
+            &fragment_variables,
             &clone_text,
         );
         let ast = match crate::graphql::parse_document(&raw) {
@@ -357,6 +394,7 @@ fn clone_definition(
 ) -> FragmentDefinition {
     let mut cloned = fragment.clone();
     cloned.name = Name::synthetic(clone);
+    cloned.variable_definitions = Vec::new();
     cloned.selection_set = rewrite_selection(&fragment.selection_set, &mut Vec::new(), fields);
     cloned
 }
@@ -419,9 +457,11 @@ fn companion_text(
     condition: &str,
     entity: &Entity,
     pagination: &FragmentPagination<'_>,
+    fragment_variables: &[String],
     clone_text: &str,
 ) -> String {
     let mut variables = vec![format!("${}: {}", entity.key, entity.key_type)];
+    variables.extend(fragment_variables.iter().cloned());
     for entry in &pagination.fields {
         for variable in page_variable_names(entry.method) {
             variables.push(format!(

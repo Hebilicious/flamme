@@ -113,7 +113,7 @@ describe('the prop descriptor module', () => {
     expect(text).toContain(GENERATED_BANNER);
     expect(text).toContain('A type argument alone cannot carry a runtime validator');
     expect(text).toContain('@vue/compiler-sfc');
-    expect(text).toContain('`@when`/`@when_not` on a spread never removes the reference');
+    expect(text).toContain('`@include`/`@skip` on a spread that excludes it leaves the entry `undefined`');
     expect(text).toContain('`@mask_disable` writes no marker at all');
     expect(text).toContain("import type { PropType } from 'vue'");
     expect(text).toContain("import { hasFragment } from '@flamme/runtime'");
