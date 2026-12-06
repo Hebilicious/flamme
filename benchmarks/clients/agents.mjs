@@ -43,6 +43,8 @@ async function run([id, product]) {
     '--tmpfs',
     join(here, 'solutions'),
     '--tmpfs',
+    join(here, 'results'),
+    '--tmpfs',
     scratch,
     '--bind',
     dir,
@@ -78,17 +80,24 @@ async function run([id, product]) {
     maxBuffer: 32 * 1024 * 1024,
   }).catch((error) => error);
   const elapsedSeconds = (performance.now() - start) / 1000;
-  const events = result.stdout
-    .split('\n')
-    .filter((line) => line.startsWith('{'))
-    .map((line) => JSON.parse(line));
+  const lines = (result.stdout ?? '').split('\n');
+  if (result.signal || result.code) lines.pop();
+  const events = lines.filter((line) => line.startsWith('{')).map((line) => JSON.parse(line));
   const session = events.find((event) => event.type === 'session');
-  if (session?.cwd !== dir) throw new Error(id + ': DSH did not open the assigned app');
+  if (session && session.cwd !== dir) throw new Error(id + ': DSH did not open the assigned app');
   const final = events.findLast((event) => event.type === 'final');
-  const usage = sessionUsage(session.sessionId, dir);
+  let usage;
+  if (session) {
+    try {
+      usage = sessionUsage(session.sessionId, dir);
+    } catch {
+      usage = { telemetry: 'unavailable' };
+    }
+  }
+  usage ??= { telemetry: 'no session' };
   const model = 'opencode-go/deepseek-v4.1-flash';
   const effort = 'max';
-  if (usage.sessions.some(({ models }) => models.some((value) => value !== model + '/' + effort)))
+  if (usage.sessions?.some(({ models }) => models.some((value) => value !== model + '/' + effort)))
     throw new Error(id + ': unexpected model in DSH session');
   const record = {
     id,

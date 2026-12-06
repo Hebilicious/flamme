@@ -119,7 +119,9 @@ function replay(measure) {
         };
       }
       results.loadAtEnd = loadavg();
-      save(join(here, 'results/performance.json'), results);
+      const output = join(mkdtempSync(join(scratch, 'card-performance-')), 'performance.json');
+      save(output, results);
+      console.log(output);
     }
   } finally {
     rmSync(work, { recursive: true, force: true });

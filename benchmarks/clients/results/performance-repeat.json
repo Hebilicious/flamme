@@ -1,0 +1,683 @@
+{
+  "node": "v22.23.2",
+  "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+  "load": [
+    4.61,
+    5.91,
+    6.19
+  ],
+  "samples": {
+    "flamme": [
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.08532810999999924,
+        "errors": 0,
+        "elapsedMs": 158.05273999999997,
+        "msPerJourney": 1.5805273999999998
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.07298049999999832,
+        "errors": 0,
+        "elapsedMs": 132.57845099999997,
+        "msPerJourney": 1.3257845099999996
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.0729220099999975,
+        "errors": 0,
+        "elapsedMs": 136.209196,
+        "msPerJourney": 1.3620919599999999
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.07303906000000125,
+        "errors": 0,
+        "elapsedMs": 132.442735,
+        "msPerJourney": 1.32442735
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.07294261499999961,
+        "errors": 0,
+        "elapsedMs": 133.148932,
+        "msPerJourney": 1.33148932
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.07880830500000059,
+        "errors": 0,
+        "elapsedMs": 136.24903100000003,
+        "msPerJourney": 1.3624903100000003
+      }
+    ],
+    "relay": [
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.07227118000000048,
+        "errors": 0,
+        "elapsedMs": 142.362594,
+        "msPerJourney": 1.42362594
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.06971698500000258,
+        "errors": 0,
+        "elapsedMs": 136.07712800000002,
+        "msPerJourney": 1.3607712800000002
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.07282314500000055,
+        "errors": 0,
+        "elapsedMs": 138.793535,
+        "msPerJourney": 1.38793535
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.06979829999999992,
+        "errors": 0,
+        "elapsedMs": 136.83412099999998,
+        "msPerJourney": 1.3683412099999999
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.07029526000000047,
+        "errors": 0,
+        "elapsedMs": 137.617175,
+        "msPerJourney": 1.3761717500000001
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.07123846499999985,
+        "errors": 0,
+        "elapsedMs": 139.57468000000003,
+        "msPerJourney": 1.3957468000000004
+      }
+    ],
+    "houdini": [
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.0787811650000009,
+        "errors": 0,
+        "elapsedMs": 164.64703400000002,
+        "msPerJourney": 1.6464703400000003
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.07834981000000099,
+        "errors": 0,
+        "elapsedMs": 170.88724299999998,
+        "msPerJourney": 1.7088724299999998
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.07893243999999924,
+        "errors": 0,
+        "elapsedMs": 172.667979,
+        "msPerJourney": 1.72667979
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.09080795000000051,
+        "errors": 0,
+        "elapsedMs": 201.38862199999997,
+        "msPerJourney": 2.01388622
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.07875003000000248,
+        "errors": 0,
+        "elapsedMs": 169.10029400000002,
+        "msPerJourney": 1.6910029400000002
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.09430269499999909,
+        "errors": 0,
+        "elapsedMs": 195.335332,
+        "msPerJourney": 1.95335332
+      }
+    ],
+    "fate": [
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.06771137499999952,
+        "errors": 0,
+        "elapsedMs": 164.178894,
+        "msPerJourney": 1.64178894
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.07117026000000322,
+        "errors": 0,
+        "elapsedMs": 172.90625899999998,
+        "msPerJourney": 1.7290625899999998
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.07157284000000004,
+        "errors": 0,
+        "elapsedMs": 162.64808499999998,
+        "msPerJourney": 1.6264808499999999
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.07135247999999962,
+        "errors": 0,
+        "elapsedMs": 163.31928699999997,
+        "msPerJourney": 1.6331928699999998
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.07075745499999869,
+        "errors": 0,
+        "elapsedMs": 166.86699499999997,
+        "msPerJourney": 1.6686699499999997
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.06969794000000007,
+        "errors": 0,
+        "elapsedMs": 166.527421,
+        "msPerJourney": 1.66527421
+      }
+    ],
+    "apollo": [
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.11878776000000273,
+        "errors": 0,
+        "elapsedMs": 281.881841,
+        "msPerJourney": 2.81881841
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.12231877500000195,
+        "errors": 0,
+        "elapsedMs": 299.063379,
+        "msPerJourney": 2.99063379
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.11797319999999814,
+        "errors": 0,
+        "elapsedMs": 270.84922600000004,
+        "msPerJourney": 2.7084922600000003
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.11140392500000189,
+        "errors": 0,
+        "elapsedMs": 264.842626,
+        "msPerJourney": 2.64842626
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.12118731500000393,
+        "errors": 0,
+        "elapsedMs": 274.028068,
+        "msPerJourney": 2.74028068
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.11632081000000027,
+        "errors": 0,
+        "elapsedMs": 280.51867899999996,
+        "msPerJourney": 2.8051867899999996
+      }
+    ],
+    "tada": [
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.10907593499999906,
+        "errors": 0,
+        "elapsedMs": 149.876329,
+        "msPerJourney": 1.49876329
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.11729858999999991,
+        "errors": 0,
+        "elapsedMs": 147.72262,
+        "msPerJourney": 1.4772262
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.11118223000000228,
+        "errors": 0,
+        "elapsedMs": 151.876461,
+        "msPerJourney": 1.51876461
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.10772280999999893,
+        "errors": 0,
+        "elapsedMs": 147.446799,
+        "msPerJourney": 1.47446799
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.11060953999999867,
+        "errors": 0,
+        "elapsedMs": 150.40517599999998,
+        "msPerJourney": 1.5040517599999998
+      },
+      {
+        "journeys": 100,
+        "resolvers": 300,
+        "verifiedReads": 400,
+        "msPerCachedRoute": 0.11410243499999836,
+        "errors": 0,
+        "elapsedMs": 148.434304,
+        "msPerJourney": 1.48434304
+      }
+    ]
+  },
+  "verification": {
+    "flamme": {
+      "observed": {
+        "calls": [
+          [
+            "query",
+            "74"
+          ],
+          [
+            "query",
+            "75"
+          ],
+          [
+            "mutation",
+            "74",
+            "Renamed 37"
+          ]
+        ],
+        "reads": [
+          {
+            "id": "74",
+            "title": "Card 74"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          },
+          {
+            "id": "74",
+            "title": "Renamed 37"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          }
+        ],
+        "cachedReadMs": 0.5906300000000044,
+        "requests": 3
+      },
+      "missingTitle": [
+        "app.ts(18,47): error TS2339: Property 'title' does not exist on type 'Card_summary$data'."
+      ]
+    },
+    "relay": {
+      "observed": {
+        "calls": [
+          [
+            "query",
+            "74"
+          ],
+          [
+            "query",
+            "75"
+          ],
+          [
+            "mutation",
+            "74",
+            "Renamed 37"
+          ]
+        ],
+        "reads": [
+          {
+            "id": "74",
+            "title": "Card 74"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          },
+          {
+            "id": "74",
+            "title": "Renamed 37"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          }
+        ],
+        "cachedReadMs": 0.5933729999999855,
+        "requests": 3
+      },
+      "missingTitle": [
+        "app.ts(44,17): error TS2339: Property 'title' does not exist on type 'Card_summary$data'."
+      ]
+    },
+    "houdini": {
+      "observed": {
+        "calls": [
+          [
+            "query",
+            "74"
+          ],
+          [
+            "query",
+            "75"
+          ],
+          [
+            "mutation",
+            "74",
+            "Renamed 37"
+          ]
+        ],
+        "reads": [
+          {
+            "id": "74",
+            "title": "Card 74"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          },
+          {
+            "id": "74",
+            "title": "Renamed 37"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          }
+        ],
+        "cachedReadMs": 0.730747000000008,
+        "requests": 3
+      },
+      "missingTitle": [
+        "app.ts(41,58): error TS2339: Property 'title' does not exist on type 'Card_summary$data'."
+      ]
+    },
+    "fate": {
+      "observed": {
+        "calls": [
+          [
+            "query",
+            "74"
+          ],
+          [
+            "query",
+            "75"
+          ],
+          [
+            "mutation",
+            "74",
+            "Renamed 37"
+          ]
+        ],
+        "reads": [
+          {
+            "id": "74",
+            "title": "Card 74"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          },
+          {
+            "id": "74",
+            "title": "Renamed 37"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          }
+        ],
+        "cachedReadMs": 0.5929869999999937,
+        "requests": 3
+      },
+      "missingTitle": [
+        "app.ts(12,47): error TS2339: Property 'title' does not exist on type 'Readonly<{ id: string; } & Pick<{ readonly __typename: \"Card\"; readonly id: string; readonly title: string; }, \"__typename\"> & { [ViewsTag]: Set<string>; }>'."
+      ]
+    },
+    "apollo": {
+      "observed": {
+        "calls": [
+          [
+            "query",
+            "74"
+          ],
+          [
+            "query",
+            "75"
+          ],
+          [
+            "mutation",
+            "74",
+            "Renamed 37"
+          ]
+        ],
+        "reads": [
+          {
+            "id": "74",
+            "title": "Card 74"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          },
+          {
+            "id": "74",
+            "title": "Renamed 37"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          }
+        ],
+        "cachedReadMs": 0.7425530000000435,
+        "requests": 3
+      },
+      "missingTitle": [
+        "app.ts(8,15): error TS2339: Property 'title' does not exist on type 'Card_SummaryFragment'."
+      ]
+    },
+    "tada": {
+      "observed": {
+        "calls": [
+          [
+            "query",
+            "74"
+          ],
+          [
+            "query",
+            "75"
+          ],
+          [
+            "mutation",
+            "74",
+            "Renamed 37"
+          ]
+        ],
+        "reads": [
+          {
+            "id": "74",
+            "title": "Card 74"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          },
+          {
+            "id": "74",
+            "title": "Renamed 37"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          }
+        ],
+        "cachedReadMs": 1.0616039999999884,
+        "requests": 3
+      },
+      "missingTitle": [
+        "app.ts(40,19): error TS2339: Property 'title' does not exist on type '{ id: string; }'.",
+        "app.ts(60,19): error TS2339: Property 'title' does not exist on type '{ id: string; }'."
+      ]
+    }
+  },
+  "order": [
+    [
+      "flamme",
+      "relay",
+      "houdini",
+      "fate",
+      "apollo",
+      "tada"
+    ],
+    [
+      "relay",
+      "houdini",
+      "fate",
+      "apollo",
+      "tada",
+      "flamme"
+    ],
+    [
+      "houdini",
+      "fate",
+      "apollo",
+      "tada",
+      "flamme",
+      "relay"
+    ],
+    [
+      "fate",
+      "apollo",
+      "tada",
+      "flamme",
+      "relay",
+      "houdini"
+    ],
+    [
+      "apollo",
+      "tada",
+      "flamme",
+      "relay",
+      "houdini",
+      "fate"
+    ],
+    [
+      "tada",
+      "flamme",
+      "relay",
+      "houdini",
+      "fate",
+      "apollo"
+    ]
+  ],
+  "profiles": {
+    "flamme": {
+      "samples": 144,
+      "graphqlServerAndClientLibrary": 54
+    },
+    "relay": {
+      "samples": 136,
+      "graphqlServerAndClientLibrary": 51
+    },
+    "houdini": {
+      "samples": 175,
+      "graphqlServerAndClientLibrary": 47
+    },
+    "fate": {
+      "samples": 175,
+      "graphqlServerAndClientLibrary": 60
+    },
+    "apollo": {
+      "samples": 278,
+      "graphqlServerAndClientLibrary": 86
+    },
+    "tada": {
+      "samples": 153,
+      "graphqlServerAndClientLibrary": 66
+    }
+  },
+  "loadAtEnd": [
+    4.61,
+    5.77,
+    6.13
+  ]
+}
