@@ -25,12 +25,20 @@ fileGroups:
     - 'vitest.config.ts'
 
 tasks:
+  prepare:
+    command: 'nuxi'
+    args: ['prepare']
+    deps:
+      - 'nuxt:build'
+      - 'core:native'
+    options:
+      cache: false
   typecheck:
     command: 'nuxi'
     args:
       - 'typecheck'
     deps:
-      - '^:build'
+      - '~:prepare'
     env:
       NUXT_TELEMETRY_DISABLED: '1'
     options:

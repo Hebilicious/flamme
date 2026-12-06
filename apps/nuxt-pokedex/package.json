@@ -9,7 +9,6 @@
     "dev": "nuxt dev",
     "build": "nuxt build",
     "preview": "nuxt preview",
-    "prepare": "nuxt prepare",
     "typecheck": "nuxt typecheck",
     "test": "vitest run --config vitest.config.ts",
     "browser:check": "node --experimental-strip-types test/browser-check.ts"
