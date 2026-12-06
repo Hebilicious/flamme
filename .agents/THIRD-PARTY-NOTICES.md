@@ -1,6 +1,6 @@
 # Third-party notices
 
-Several skills and the `$implement` playbooks adapt files from
+The development skills include material adapted through Velari from
 [pstack](https://github.com/cursor/plugins/tree/main/pstack) (`cursor/plugins` at
 `e5136d82418d2db3165ea1050d17577cd618cc05`), used under this license:
 
