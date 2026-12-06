@@ -1,4 +1,0 @@
-fragment Card_summary on Card {
-  id
-  title
-}

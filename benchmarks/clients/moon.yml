@@ -1,0 +1,38 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+id: client-benchmark
+layer: tool
+language: javascript
+workspace:
+  inheritedTasks:
+    include: []
+fileGroups:
+  comparison:
+    - '*.mjs'
+    - '*.json'
+    - 'starter/**/*'
+    - 'solutions/**/*'
+    - '/pnpm-lock.yaml'
+    - '/pnpm-workspace.yaml'
+tasks:
+  test:
+    command: 'node replay.mjs'
+    deps: ['cli:build', 'core:native', 'runtime:build', 'vue:build', 'router:build']
+    inputs: ['@group(comparison)']
+    options:
+      mergeArgs: replace
+  measure:
+    command: 'node replay.mjs --measure'
+    deps: ['cli:build', 'core:native', 'runtime:build', 'vue:build', 'router:build']
+    inputs: ['@group(comparison)']
+    options:
+      cache: false
+  evaluate:
+    command: 'node agents.mjs'
+    deps: ['~:test']
+    inputs: ['@group(comparison)', 'task.md', 'model.yml']
+    options:
+      cache: false
+  submissions:
+    command: 'node score.mjs'
+    deps: ['cli:build', 'core:native', 'runtime:build', 'vue:build', 'router:build']
+    inputs: ['@group(comparison)', 'results/agents.json']

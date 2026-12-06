@@ -1,8 +1,0 @@
-schema: schema.graphql
-documents: Card_*.graphql
-generates:
-  generated/:
-    preset: client
-    presetConfig:
-      fragmentMasking:
-        unmaskFunctionName: readFragment

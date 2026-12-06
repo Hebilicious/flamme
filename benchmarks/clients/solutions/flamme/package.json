@@ -2,6 +2,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "generate": "node node_modules/.bin/flamme generate"
+    "generate": "flamme generate"
   }
 }

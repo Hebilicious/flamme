@@ -1,8 +1,38 @@
 {
-  "flamme": ["Use Flamme's workspace compiler, runtime and fragment API.", "https://github.com/Hebilicious/flamme", "@flamme/runtime"],
-  "relay": ["Use relay-compiler and relay-runtime.", "https://relay.dev/docs/", "relay-runtime"],
-  "houdini": ["Use Houdini's compiler and generated client runtime.", "https://houdinigraphql.com/", "houdini"],
-  "urql": ["Use @urql/core and @urql/exchange-graphcache.", "https://urql.dev/docs/", "@urql/exchange-graphcache"],
-  "codegen": ["Use GraphQL Code Generator's client preset for typed documents and fragments, with urql and Graphcache as the runtime.", "https://the-guild.dev/graphql/codegen/plugins/presets/preset-client", "@graphql-codegen/client-preset"],
-  "tada": ["Use gql.tada for typed documents and fragments, with urql and Graphcache as the runtime.", "https://gql-tada.0no.co/", "gql.tada"]
+  "flamme": {
+    "name": "Flamme",
+    "fragment": "Card_summary.graphql",
+    "mutation": "RenameCard.graphql",
+    "docs": "https://github.com/Hebilicious/flamme"
+  },
+  "relay": {
+    "name": "Relay Compiler + Relay Runtime",
+    "fragment": "Card.ts",
+    "mutation": "Card.ts",
+    "docs": "https://relay.dev/docs/"
+  },
+  "houdini": {
+    "name": "Houdini",
+    "fragment": "Card_summary.graphql",
+    "mutation": "RenameCard.graphql",
+    "docs": "https://houdinigraphql.com/"
+  },
+  "fate": {
+    "name": "Fate + GraphQL transport",
+    "fragment": "app.ts",
+    "mutation": "app.ts",
+    "docs": "https://fate.technology/integrations/graphql"
+  },
+  "apollo": {
+    "name": "GraphQL Code Generator + Apollo Client",
+    "fragment": "Card_summary.graphql",
+    "mutation": "card.graphql",
+    "docs": "https://www.apollographql.com/docs/react/"
+  },
+  "tada": {
+    "name": "gql.tada + urql + Graphcache",
+    "fragment": "documents.ts",
+    "mutation": "documents.ts",
+    "docs": "https://gql-tada.0no.co/"
+  }
 }

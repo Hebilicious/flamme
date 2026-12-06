@@ -2,6 +2,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "generate": "graphql-codegen --config codegen.yml"
+    "generate": "fate generate"
   }
 }
