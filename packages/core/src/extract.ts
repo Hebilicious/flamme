@@ -774,7 +774,7 @@ function documentFromCandidate(
 ): RawDocument | undefined {
   let ast: DocumentNode;
   try {
-    ast = parseGraphQL(candidate.text);
+    ast = parseGraphQL(candidate.text, { experimentalFragmentArguments: true });
   } catch (error) {
     const position = parserLocation(error);
     const local = position === undefined ? 0 : localIndex(candidate, position.line, position.column);

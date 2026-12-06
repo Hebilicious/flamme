@@ -6,7 +6,8 @@
  * module owns only the runtime half, because the key spelling with its leading space (D2) is a
  * runtime constant every slice must share.
  */
-import type { FragmentRef } from './artifact.js';
+import type { FragmentKey, FragmentRef } from './artifact.js';
+import { stableStringify } from './requests.js';
 
 /** The key a masked read writes fragment references under. `' $fragments'`, leading space (D2). */
 export const fragmentKey = ' $fragments';
@@ -44,9 +45,9 @@ export function isFragmentRef(value: unknown): value is FragmentRef {
  *
  * Two directive cases are the honest edge of the check:
  *
- * - `@when`/`@when_not` on a spread never removes the reference (only the spread's *fields* are
- *   conditional), so a conditionally excluded spread still validates; the child read reports
- *   `partial: true` with those fields absent.
+ * - a spread that `@include`/`@skip` excludes keeps its entry with the value `undefined` (§7.6).
+ *   The parent did spread the fragment, so the value validates, exactly as the generated `$key`
+ *   accepts it; the child reads nothing and subscribes to nothing.
  * - `@mask_disable` writes no marker at all, because the spread is inlined as the parent's own
  *   fields. Such a value does not validate; the generated `$key` type rejects it too, and a child
  *   that wants the inlined data takes the parent's own type (`$unmasked`).
@@ -56,7 +57,24 @@ export function hasFragment(value: unknown, name: string): boolean {
     return false;
   }
   const marker = value[fragmentKey];
-  return isRecord(marker) && isFragmentRef(marker[name]);
+  if (!isRecord(marker) || !Object.hasOwn(marker, name)) {
+    return false;
+  }
+  const entry = marker[name];
+  return entry === undefined || isFragmentRef(entry);
+}
+
+/**
+ * The cache subscription key of one fragment read (§6.6): the parent record and the fragment's
+ * hash, plus the reference's variables when it carries bound arguments. Two bindings of one
+ * fragment on one record are therefore two subscriptions, each with its own field index and its
+ * own last snapshot, and a write under one binding never notifies the other.
+ */
+export function fragmentSubscriptionKey(reference: FragmentRef, hash: string): FragmentKey {
+  const base = `${reference.parent}::${hash}`;
+  return Object.keys(reference.variables).length === 0
+    ? base
+    : `${base}::${stableStringify(reference.variables)}`;
 }
 
 /** `true` for a plain object: the only shape a ` $fragments` marker is written as. */

@@ -22,10 +22,17 @@ type Query {
 	favorites: [Species!]!
 }
 
+# How a species name is written: the display name a reader sees (`Mr. Mime`), or the API slug the
+# dataset is keyed by (`mr-mime`). Both come from the same PokeAPI record.
+enum NameFormat {
+	Display
+	Slug
+}
+
 type Species {
 	id: Int!
 	pokedexNumber: Int!
-	name: String!
+	name(format: NameFormat = Display): String!
 	flavor_text: String!
 	base_stats: Map!
 	favorite: Boolean!
@@ -163,6 +170,7 @@ directive @when_not on FRAGMENT_SPREAD
 directive @allLists on FRAGMENT_SPREAD
 directive @listID(value: ID!) on FRAGMENT_SPREAD
 directive @includeListID on FIELD
+directive @as(name: String!) on FRAGMENT_SPREAD
 directive @defer(if: Boolean = true, label: String) on FRAGMENT_SPREAD | INLINE_FRAGMENT
 directive @stream(if: Boolean = true, label: String, initialCount: Int = 0) on FIELD
 enum PaginateMode { SinglePage Infinite }

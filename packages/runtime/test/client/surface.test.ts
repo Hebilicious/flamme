@@ -467,6 +467,23 @@ describe('the client surface', () => {
     expect(marshalInputs(artifact)).toEqual({ id: 1 });
   });
 
+  it('marshalInputs fills a synthesized variable and sends only what the operation declares', () => {
+    const artifact = {
+      ...infoArtifact(),
+      stripVariables: ['fmt'],
+      input: {
+        fields: { id: 'Int!', fmt: 'Fmt' },
+        types: {},
+        defaults: { fmt__or_Name_format: 'Display' },
+        runtimeScalars: {},
+        derived: { fmt__or_Name_format: 'fmt' },
+      },
+    };
+    expect(marshalInputs(artifact, { id: 1, extra: true })).toEqual({ id: 1, fmt__or_Name_format: 'Display' });
+    expect(marshalInputs(artifact, { id: 1, fmt: null })).toEqual({ id: 1, fmt__or_Name_format: null });
+    expect(marshalInputs(artifact, { id: 1, fmt: 'Slug' })).toEqual({ id: 1, fmt__or_Name_format: 'Slug' });
+  });
+
   it('devWarn is silent in production', () => {
     vi.stubEnv('NODE_ENV', 'production');
     try {

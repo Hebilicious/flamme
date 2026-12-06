@@ -205,8 +205,10 @@ pub struct CompileResponse {
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub ir_schema: Option<IrSchema>,
     /// The names of the documents this run built, rather than re-used from the
-    /// cache. Every other document's IR, artifact and diagnostics came from the
-    /// cache, and the caller re-serializes only these.
+    /// cache, plus every fragment whose generated `$key` changed because the project
+    /// started or stopped spreading it under a condition. Every other document's IR,
+    /// artifact and diagnostics came from the cache, and the caller re-serializes only
+    /// these.
     #[serde(default)]
     pub compiled: Vec<String>,
     /// The state the next run continues from (a [`crate::session::SessionCache`] as

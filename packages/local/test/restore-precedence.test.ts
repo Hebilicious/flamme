@@ -21,7 +21,7 @@ import type { StoredMutation } from '../src/types.js';
 /** The fresh payload of this build: one species, one page, one favourites list. */
 function payload(): SerializedCache {
   return {
-    v: 1,
+    v: 2,
     compiler: '0.0.0',
     records: {
       'Species:1': { __typename: 'Species', id: 1, name: 'PAYLOAD', favorite: false },
@@ -52,7 +52,7 @@ function payload(): SerializedCache {
 /** The device's snapshot: the same record with the previous build's values, plus one of its own. */
 function snapshot(): SerializedCache {
   return {
-    v: 1,
+    v: 2,
     compiler: '0.0.0',
     records: {
       'Species:1': { __typename: 'Species', id: 1, name: 'SNAPSHOT', favorite: true },
@@ -111,7 +111,7 @@ function restored(queue: readonly StoredMutation[] = [queued()]): {
 } {
   const adapter = recordingAdapter({
     [DEFAULT_KEY]: encodeSnapshot({
-      v: 1,
+      v: 2,
       cache: snapshot(),
       queue,
       lastSyncedAt: 42,
@@ -190,7 +190,7 @@ describe('a restored snapshot fills the payload, it does not replace it', () => 
   it('refuses a snapshot built by another compiler and keeps the payload', async () => {
     const adapter = recordingAdapter({
       [DEFAULT_KEY]: encodeSnapshot({
-        v: 1,
+        v: 2,
         cache: { ...snapshot(), compiler: '9.0.0' },
         queue: [],
         lastSyncedAt: null,

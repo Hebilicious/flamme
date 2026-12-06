@@ -139,7 +139,12 @@ describe('property 7 — hydrate rejects a malformed or foreign payload with a t
 
   it('rejects an unknown snapshot version', () => {
     expect.hasAssertions();
-    expectRejected({ v: 2 }, 2);
+    expectRejected({ v: 3 }, 3);
+  });
+
+  it('rejects a version-1 snapshot, whose enum keys are spelled the old way', () => {
+    expect.hasAssertions();
+    expectRejected({ v: 1 }, 1);
   });
 
   it('rejects a compiler major change but accepts a minor one', () => {

@@ -14,6 +14,7 @@
 import {
   Cache,
   Pending,
+  fragmentSubscriptionKey,
   type Artifact,
   type ArtifactKind,
   type CacheConfig,
@@ -522,7 +523,7 @@ export class FakeClient {
     listener: (result: QueryResult<TData>) => void,
   ): () => void {
     const spec = {
-      key: `${reference.parent}::${artifact.hash}`,
+      key: fragmentSubscriptionKey(reference, artifact.hash),
       rootType: artifact.rootType,
       selection: artifact.selection,
       parentID: reference.parent,

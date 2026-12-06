@@ -12,5 +12,6 @@
     "tsBuildInfoFile": "dist/.tsbuildinfo",
     "paths": {}
   },
+  "references": [{ "path": "../runtime/tsconfig.build.json" }],
   "include": ["src/**/*.ts"]
 }

@@ -170,7 +170,7 @@ export function variablesOfDocument(
 ): readonly RouteVariable[] {
   let ast: ReturnType<typeof parse>;
   try {
-    ast = parse(source);
+    ast = parse(source, { experimentalFragmentArguments: true });
   } catch {
     return [];
   }

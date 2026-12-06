@@ -66,7 +66,7 @@ describe('SSR', () => {
     const roundTripped: unknown = JSON.parse(JSON.stringify(payload));
     expect(roundTripped).toEqual(payload);
     expect(collectUnsafe(payload)).toEqual([]);
-    expect(payload).toHaveProperty('v', 1);
+    expect(payload).toHaveProperty('v', 2);
     expect(payload).toHaveProperty(['records', 'Species:1']);
   });
 

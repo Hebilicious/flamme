@@ -44,6 +44,9 @@ tasks:
       - 'generate'
     deps:
       - '^:build'
+      - 'core:native'
+      - 'cli:build'
+      - 'vite:build'
     inputs:
       - '@group(sources)'
       - 'flamme.config.ts'
@@ -91,6 +94,8 @@ tasks:
     outputs:
       - 'dist'
   lint:
+    deps:
+      - '~:codegen'
     options:
       mergeArgs: 'replace'
     args:

@@ -12,16 +12,17 @@
  * `validator` on every incoming value, while `Object as PropType<SpriteInfo$key>` keeps the
  * vue-tsc checking the type-only form had.
  *
- * A value validates when it is a non-null object whose ` $fragments` marker holds a
- * `{ parent, variables }` reference under the fragment's own name. That accepts a masked value read
- * from the cache and a loading frame (a frame keeps its references), and rejects `null`, a plain
- * object with the right field names, and a marker for a different fragment.
+ * A value validates when it is a non-null object whose ` $fragments` marker has an entry under the
+ * fragment's own name that is a `{ parent, variables }` reference or `undefined`. That accepts a
+ * masked value read from the cache, the value of an aliased spread (`@as`), and a loading frame (a
+ * frame keeps its references), and rejects `null`, a plain object with the right field names, and
+ * a marker for a different fragment.
  *
  * Two directive cases are deliberate:
  *
- * - `@when`/`@when_not` on a spread never removes the reference: the read writes the marker whether
- *   or not the condition holds, and only the spread's *fields* are conditional. An excluded spread
- *   therefore still validates; the child read reports `partial: true` with the fields absent.
+ * - `@include`/`@skip` on a spread that excludes it leaves the entry `undefined`: the parent did
+ *   spread the fragment, so the value validates, exactly as the generated `$key` accepts it, and
+ *   the child reads nothing and subscribes to nothing.
  * - `@mask_disable` writes no marker at all, because the spread is inlined as the parent's own
  *   fields. Such a value does not validate, and the generated `$key` type rejects it too: a child
  *   that wants the inlined data takes the parent's own type (`$unmasked`), not a `$key`.
@@ -41,7 +42,8 @@ import type { SpeciesPreview$key, SpriteInfo$key } from './artifacts.js'
 /**
  * The runtime validator behind `SpeciesPreviewProp`: `true` when `value` carries a real `SpeciesPreview`
  * reference, meaning a ` $fragments` entry for this fragment that is a `{ parent, variables }`
- * reference. Call it directly when a hand-written parent needs the check before handing a value over.
+ * reference, or `undefined` for a spread its `@include`/`@skip` excluded. Call it directly when a
+ * hand-written parent needs the check before handing a value over.
  */
 export function isSpeciesPreviewKey(value: unknown): value is SpeciesPreview$key {
   return hasFragment(value, 'SpeciesPreview')
@@ -64,7 +66,8 @@ export const SpeciesPreviewProp = {
 /**
  * The runtime validator behind `SpriteInfoProp`: `true` when `value` carries a real `SpriteInfo`
  * reference, meaning a ` $fragments` entry for this fragment that is a `{ parent, variables }`
- * reference. Call it directly when a hand-written parent needs the check before handing a value over.
+ * reference, or `undefined` for a spread its `@include`/`@skip` excluded. Call it directly when a
+ * hand-written parent needs the check before handing a value over.
  */
 export function isSpriteInfoKey(value: unknown): value is SpriteInfo$key {
   return hasFragment(value, 'SpriteInfo')

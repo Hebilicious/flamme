@@ -256,7 +256,7 @@ A snapshot is the storage format plus metadata:
 
 | Field | What it holds |
 | --- | --- |
-| `v` | The format version, `1`. |
+| `v` | The format version, `2`. A version-1 snapshot spelled an enum literal in a field key unquoted (`name(format: Slug)`), so it is refused rather than read with every such key missing. |
 | `compiler` | The compiler that produced the artifacts the snapshot was written against. |
 | `records`, `links` | The base layer's field and link tables. |
 | `lists` | Each registered list, its element type, whether it is a connection, and its ordered ids. |
@@ -269,7 +269,7 @@ A snapshot is the storage format plus metadata:
 | `client.hydrate(snapshot)` | Validates the whole payload before writing anything, then loads records and links, seeds each list at the base layer, rebuilds the page table and sets the snapshot time. |
 | `client.flushNow()` | Delivers the coalesced notifications now instead of on the next microtask. |
 
-`hydrate` rejects a snapshot whose `v` is not `1`, whose `compiler` has a different major, whose
+`hydrate` rejects a snapshot whose `v` is not `2`, whose `compiler` has a different major, whose
 tables have the wrong shape, or whose `fetchedAt` is not a finite number. It throws
 `SnapshotVersionMismatchError` (`FLM4005`) and leaves the cache untouched.
 

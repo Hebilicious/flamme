@@ -43,7 +43,7 @@ export {
   readTransportResponse,
 } from './network/incremental.js';
 export type { IncrementalPart } from './network/incremental.js';
-export { fragmentKey, hasFragment, isFragmentRef } from './mask.js';
+export { fragmentKey, fragmentSubscriptionKey, hasFragment, isFragmentRef } from './mask.js';
 export { REQUIRED_MISSING_TYPENAME } from './required.js';
 export {
   ClientDisposedError,
@@ -74,6 +74,7 @@ export type {
   DeferredStatus,
   DirectiveSpec,
   FieldSpec,
+  FragmentAliasSpec,
   FragmentKey,
   FragmentMarker,
   FragmentRef,

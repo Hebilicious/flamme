@@ -10,6 +10,10 @@ export type DedupeMatchMode$options =
   | "variables"
   | "all"
 
+export type NameFormat$options =
+  | "Display"
+  | "Slug"
+
 export type PaginateMode$options =
   | "SinglePage"
   | "Infinite"

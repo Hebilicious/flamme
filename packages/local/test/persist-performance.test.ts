@@ -55,7 +55,7 @@ function snapshot(count: number, pages: number): SerializedCache {
     };
   }
   return {
-    v: 1,
+    v: 2,
     compiler: '0.0.0',
     records,
     links,
@@ -119,9 +119,9 @@ async function measure(count: number, pages: number): Promise<Measured> {
   });
   const serialized = client.serialize();
   const encodeMs = best(() => {
-    encodeSnapshot({ v: 1, cache: serialized, queue: [], lastSyncedAt: null });
+    encodeSnapshot({ v: 2, cache: serialized, queue: [], lastSyncedAt: null });
   });
-  const encoded = encodeSnapshot({ v: 1, cache: serialized, queue: [], lastSyncedAt: null });
+  const encoded = encodeSnapshot({ v: 2, cache: serialized, queue: [], lastSyncedAt: null });
   const adapterMs = await bestAsync(async () => {
     await adapter.set('bench', encoded);
   });
