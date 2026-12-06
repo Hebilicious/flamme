@@ -408,6 +408,7 @@ describe('schema document', () => {
     expect(fieldType(species, 'id')).toBe('Int!');
     expect(fieldType(species, 'pokedexNumber')).toBe('Int!');
     expect(fieldType(species, 'name')).toBe('String!');
+    expect(fieldArgs(species, 'name')).toEqual(['format: NameFormat']);
     expect(fieldType(species, 'flavor_text')).toBe('String!');
     expect(fieldType(species, 'base_stats')).toBe('Map!');
     expect(fieldType(species, 'favorite')).toBe('Boolean!');
@@ -568,6 +569,17 @@ describe('species query', () => {
     });
     expect(at(moves, 'pageInfo', 'hasNextPage')).toBe(true);
     expect(at(moves, 'pageInfo', 'hasPreviousPage')).toBe(false);
+  });
+
+  it('writes a species name as the display name or the API slug', async () => {
+    const schema = createSchema(createContext());
+    const data = await executeOk(
+      schema,
+      'query Names($id: Int!) { species(id: $id) { display: name(format: Display) slug: name(format: Slug) name } }',
+      { id: 122 },
+    );
+
+    expect(at(data, 'species')).toEqual({ display: 'Mr. Mime', slug: 'mr-mime', name: 'Mr. Mime' });
   });
 
   it('reports the example error message for an out-of-range id', async () => {

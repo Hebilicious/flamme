@@ -7,10 +7,17 @@
  * the dirty set, which is why a write is field-precise and a component that selected `name` is never
  * woken by a write to `favorite`.
  */
-import type { FieldSpec, RecordId, SubscriptionSelection, Variables } from '../artifact.js';
+import type {
+  FieldSpec,
+  FragmentSpec,
+  RecordId,
+  SubscriptionSelection,
+  Variables,
+} from '../artifact.js';
 import type { CacheLayer, WriteOptions } from '../cache.js';
 import { evaluateValue, isIncluded, whenSatisfied } from '../directives.js';
 import type { FieldRef, WriteContext, WriteOutcome } from './internal.js';
+import { evaluateArguments } from './read.js';
 import { asRecord, computeID, evaluateKey, recordIdFor, responseKeyFor } from './keys.js';
 import type { ResolvedField } from './storage.js';
 
@@ -73,11 +80,36 @@ function writeRecord(
     if (spread.when !== undefined && !whenSatisfied(spread.when, state.variables)) {
       continue;
     }
+    if (!isIncluded(spread, state.variables)) {
+      continue;
+    }
     const fragment = state.context.fragments.get(name);
     if (fragment !== undefined) {
-      writeRecord(state, fragment, recordId, record);
+      writeRecord(spreadState(state, spread), fragment, recordId, record);
     }
   }
+}
+
+/**
+ * The state a registered fragment's own selection is written with: the spread's bound arguments
+ * on top of the parent's variables (§7.15), and every argument it leaves unbound set to
+ * `undefined`, so `name(locale: $locale)` is written under the key the fragment's read resolves,
+ * never under a parent variable that happens to be called `$locale`.
+ */
+function spreadState(state: WriteState, spread: FragmentSpec): WriteState {
+  const unbound = spread.unbound ?? [];
+  if (Object.keys(spread.arguments).length === 0 && unbound.length === 0) {
+    return state;
+  }
+  const cleared = Object.fromEntries(unbound.map((name) => [name, undefined]));
+  return {
+    ...state,
+    variables: {
+      ...state.variables,
+      ...cleared,
+      ...evaluateArguments(spread.arguments, state.variables, spread.defaults),
+    },
+  };
 }
 
 /** Writes one field: scalar, inlined embedded value, link, link array, or connection record. */
@@ -225,9 +257,12 @@ function inlineComposite(
     if (spread.when !== undefined && !whenSatisfied(spread.when, state.variables)) {
       continue;
     }
+    if (!isIncluded(spread, state.variables)) {
+      continue;
+    }
     const fragment = state.context.fragments.get(name);
     if (fragment !== undefined) {
-      Object.assign(out, inlineComposite(state, fragment, value));
+      Object.assign(out, inlineComposite(spreadState(state, spread), fragment, value));
     }
   }
   return out;

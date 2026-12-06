@@ -107,6 +107,11 @@ export interface RunIdempotentOptions<Context, TransactionContext> {
   readonly request: IdempotencyRequest;
   /** The attempt's {@link fingerprintOf}, so a key reused for another mutation is refused. */
   readonly fingerprint: string;
+  /**
+   * Other fingerprints a stored receipt may carry for this same attempt, such as the one an earlier
+   * version of the server computed differently; a receipt with any of them is replayed, not refused.
+   */
+  readonly acceptedFingerprints?: readonly string[];
   /** Runs the mutation with the transaction-scoped context. */
   execute(context: TransactionContext): Promise<ReceiptResult>;
 }
@@ -229,7 +234,10 @@ export async function runIdempotent<Context, TransactionContext>(
       async (transaction): Promise<IdempotentOutcome> => {
         const receipt = await transaction.read();
         if (receipt !== undefined) {
-          return receipt.fingerprint === options.fingerprint
+          const same =
+            receipt.fingerprint === options.fingerprint ||
+            (options.acceptedFingerprints ?? []).includes(receipt.fingerprint);
+          return same
             ? { kind: 'replayed', result: receipt.result }
             : { kind: 'conflict' };
         }

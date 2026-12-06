@@ -23,7 +23,11 @@
  * | `afterEmit` | once, after the tree is on disk (not in check mode) | observe `ctx.written` |
  */
 
-import { isAbsolute, posix } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { isAbsolute, join, posix } from 'node:path';
+
+import { BREAK, visit } from 'graphql';
 
 import type { FlammeConfig, ResolvedConfig } from '../config.js';
 import {
@@ -337,6 +341,69 @@ export function pluginFailureDiagnostic(
   });
 }
 
+/** The diagnostic code of a project whose `graphql` cannot print fragment arguments. */
+const GRAPHQL_16_CODE = 'FLM2009' as const;
+
+/** `true` when a document declares or passes fragment arguments (the RFC syntax). */
+function usesFragmentArguments(document: RawDocument): boolean {
+  let found = false;
+  visit(document.ast, {
+    FragmentSpread(node) {
+      if ((node.arguments ?? []).length > 0) {
+        found = true;
+        return BREAK;
+      }
+      return undefined;
+    },
+    FragmentDefinition(node) {
+      if ((node.variableDefinitions ?? []).length > 0) {
+        found = true;
+        return BREAK;
+      }
+      return undefined;
+    },
+  });
+  return found;
+}
+
+/** The version of the `graphql` package the project resolves, or `undefined` when it has none. */
+function projectGraphqlVersion(projectDir: string): string | undefined {
+  try {
+    const manifest = createRequire(join(projectDir, 'package.json')).resolve('graphql/package.json');
+    const version: unknown = Reflect.get(Object(JSON.parse(readFileSync(manifest, 'utf8'))), 'version');
+    return typeof version === 'string' ? version : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The `FLM2009` warning when compiler plugins receive documents with fragment arguments while the
+ * project resolves a `graphql` older than 17: graphql 16's `print()` and `visit()` do not know the
+ * new AST members, so a plugin that prints or walks a document loses `...F(arg: value)` silently.
+ */
+function graphql16Diagnostic(
+  projectDir: string,
+  plugins: readonly CompilerPlugin[],
+  documents: readonly RawDocument[],
+): Diagnostic | undefined {
+  if (plugins.length === 0 || !documents.some(usesFragmentArguments)) {
+    return undefined;
+  }
+  const version = projectGraphqlVersion(projectDir);
+  const major = Number.parseInt(version ?? '', 10);
+  if (version === undefined || !(major < 17)) {
+    return undefined;
+  }
+  return createDiagnostic({
+    code: GRAPHQL_16_CODE,
+    severity: 'warning',
+    message: `The project resolves graphql ${version}, whose print() and visit() drop fragment arguments (...F(arg: value)) from the documents compiler plugins receive.`,
+    location: CONFIG_LOCATION,
+    hint: 'use graphql 17 in a plugin that prints or walks documents',
+  });
+}
+
 /** The order `pre`, then the unordered plugins, then `post`; `config` hooks use this. */
 export function orderByEnforce(plugins: readonly CompilerPlugin[]): readonly CompilerPlugin[] {
   return orderPlugins(plugins, []);
@@ -540,6 +607,10 @@ export function createCompilerHost(
     },
     async afterExtract(documents: RawDocument[]): Promise<void> {
       state.rawDocuments = documents;
+      const outdated = graphql16Diagnostic(config.projectDir, options.plugins ?? config.plugins, documents);
+      if (outdated !== undefined) {
+        diagnostics.push(outdated);
+      }
       for (const plugin of plugins) {
         // oxlint-disable-next-line eslint/no-await-in-loop -- plugin hooks are ordered by contract
         await invoke(plugin, 'afterExtract', CONFIG_LOCATION, () =>

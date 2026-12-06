@@ -28,7 +28,7 @@
     "@flamme/core": "workspace:*",
     "@flamme/runtime": "workspace:*",
     "@flamme/vue": "workspace:*",
-    "graphql": "16.14.2",
+    "graphql": "17.0.2",
     "vue-router": "5.3.1"
   },
   "devDependencies": {

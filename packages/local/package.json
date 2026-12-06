@@ -33,7 +33,7 @@
   },
   "peerDependencies": {
     "@envelop/core": "^5.0.0",
-    "graphql": "^16.0.0",
+    "graphql": "^16.0.0 || ^17.0.0",
     "vue": "3.5.42"
   },
   "peerDependenciesMeta": {

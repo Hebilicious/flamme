@@ -91,6 +91,9 @@ export interface SpeciesQueryArgs {
   delay?: number | null;
 }
 
+/** `NameFormat`: how `Species.name` writes a name, the display name or the API slug. */
+export type NameFormat = 'Display' | 'Slug';
+
 /** `Query.speciesList`'s arguments: the filter bar on the wire. */
 export interface SpeciesListQueryArgs {
   search?: string | null;
@@ -158,7 +161,7 @@ export interface PokedexResolvers {
   };
   Species: {
     pokedexNumber: (source: SpeciesRecord) => number;
-    name: (source: SpeciesRecord) => string;
+    name: (source: SpeciesRecord, args: { readonly format?: NameFormat | null }) => string;
     types: (source: SpeciesRecord) => string[];
     favorite: (
       source: SpeciesRecord,
@@ -317,8 +320,8 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
         return source.id;
       },
 
-      name(source) {
-        return source.display_name;
+      name(source, args) {
+        return args.format === 'Slug' ? source.name : source.display_name;
       },
 
       types(source) {

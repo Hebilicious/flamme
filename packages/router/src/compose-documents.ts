@@ -47,6 +47,7 @@ import {
   Kind,
   OperationTypeNode,
   print,
+  type ArgumentNode,
   type DirectiveNode,
   type FieldNode,
   type OperationDefinitionNode,
@@ -775,11 +776,11 @@ function mergeField(
 ): FieldNode {
   const leftSet = left.selectionSet;
   const rightSet = right.selectionSet;
-  const selectionSet =
+  const selectionSet: SelectionSetNode | undefined =
     leftSet === undefined || rightSet === undefined
       ? (leftSet ?? rightSet)
       : {
-          kind: Kind.SELECTION_SET as const,
+          kind: Kind.SELECTION_SET,
           selections: mergeSelectionSets(
             [
               leftSet.selections.map((node) => ({ node, from: leftFrom })),
@@ -879,25 +880,19 @@ function mergeOperationDirectives(
   const partial = participants.some((participant) =>
     effectivePartial(participant.document, config),
   );
+  const policyArgument: ArgumentNode = {
+    kind: Kind.ARGUMENT,
+    name: { kind: Kind.NAME, value: 'policy' },
+    value: { kind: Kind.ENUM, value: merged },
+  };
+  const partialArgument: ArgumentNode = {
+    kind: Kind.ARGUMENT,
+    name: { kind: Kind.NAME, value: 'partial' },
+    value: { kind: Kind.BOOLEAN, value: partial },
+  };
   const cacheArguments: DirectiveNode['arguments'] = [
-    ...(merged === config.defaultCachePolicy
-      ? []
-      : [
-          {
-            kind: Kind.ARGUMENT as const,
-            name: { kind: Kind.NAME as const, value: 'policy' },
-            value: { kind: Kind.ENUM as const, value: merged },
-          },
-        ]),
-    ...(partial === config.defaultPartial
-      ? []
-      : [
-          {
-            kind: Kind.ARGUMENT as const,
-            name: { kind: Kind.NAME as const, value: 'partial' },
-            value: { kind: Kind.BOOLEAN as const, value: partial },
-          },
-        ]),
+    ...(merged === config.defaultCachePolicy ? [] : [policyArgument]),
+    ...(partial === config.defaultPartial ? [] : [partialArgument]),
   ];
   const directives: DirectiveNode[] = [];
   if (cacheArguments.length > 0) {

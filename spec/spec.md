@@ -375,6 +375,8 @@ export interface SubscriptionSelection {
   readonly fragments?: Readonly<Record<string, FragmentSpec>>
   /** Inline fragments on abstract types, keyed by the concrete type condition. */
   readonly abstractFields?: Readonly<Record<string, SubscriptionSelection>>
+  /** Aliased spreads (`@as(name:)`, §7.15) by alias: each is its own reference on the read. */
+  readonly fragmentAliases?: Readonly<Record<string, FragmentAliasSpec>>
 }
 
 export interface FieldSpec {
@@ -418,10 +420,25 @@ export interface FieldSpec {
 }
 
 export interface FragmentSpec {
-  /** Evaluated fragment arguments in GraphQL value form; `{}` when the fragment takes none. */
+  /**
+   * The spread's bound arguments (§7.15) in GraphQL value form, in the enclosing document's scope:
+   * a literal, or a variable of that document. `{}` when the fragment takes none.
+   */
   readonly arguments: Readonly<Record<string, GraphQLValue>>
   /** The spread sits under a loading state: the reference is a placeholder while loading. */
   readonly loading?: boolean
+  /** `@include`/`@skip` on the spread (§7.6): when they exclude it, the entry is `undefined`. */
+  readonly directives?: readonly DirectiveSpec[]
+}
+
+/** One aliased spread (§7.15): a reference to `fragment` under the alias's own binding. */
+export interface FragmentAliasSpec {
+  readonly fragment: string
+  readonly arguments: Readonly<Record<string, GraphQLValue>>
+  readonly loading?: boolean
+  readonly directives?: readonly DirectiveSpec[]
+  /** The entries the fragment's own spreads contribute to the alias's marker. */
+  readonly fragments?: Readonly<Record<string, FragmentSpec>>
 }
 
 export interface DirectiveSpec {
@@ -542,12 +559,12 @@ export interface FragmentReference {
  */
 export type FragmentRef = FragmentReference
 
-/** The runtime shape of the marker key itself; `fragmentKey = ' $fragments'` (leading space). */
-export interface FragmentMarker {
-  /** `true` while the parent is rendering a loading frame. */
-  readonly loading: boolean
-  readonly values: Readonly<Record<string, FragmentReference>>
-}
+/**
+ * The runtime shape of the marker key itself; `fragmentKey = ' $fragments'` (leading space): flat,
+ * one entry per spread, `undefined` for a spread whose `@include`/`@skip` excludes it (§7.6). A
+ * loading frame signals itself on the composite (`' $loadingFrame'`), not in the marker.
+ */
+export type FragmentMarker = Readonly<Record<string, FragmentReference | undefined>>
 ```
 
 ### 3.3 Worked example: `Info`
@@ -1328,7 +1345,9 @@ record of its own (§4.5, §6.1).
 | key field (`id`, else `config.types[T].keys`, else `@key`) | every composite that **has** key fields and lacks them in the selection; `visible: true`, `loading` metadata like any user field | A record id must be computable from any payload fragment, including a mutation payload; `$result` must expose it so a component can key a `v-for`. Injected key fields are part of `$result` and of `$data` (§9.2). Non-`id` and composite key sets are required by D4 and covered by unit tests; the example's `SpeciesMove: { keys: ['name'] }` entry is a verified no-op (`research/verification-findings.md` §2) and no PoC behaviour depends on it |
 | nothing at all | a composite whose type has **no** key field available (embedded, §4.5) | The type is stored inline in its parent record and never gets a record id, so there is nothing to compute. Injecting a field that does not exist on the type would be a validation error, and injecting an arbitrary one would invent an identity the schema does not have |
 | ` $fragments` marker (leading space, `fragmentKey`) | runtime, on every masked read of a selection that has `fragments` | The single channel between a parent's data and a child's fragment store; each entry is `{parent, variables}` `[houdini-architecture.md B.5, OPEN QUESTIONS #4]` |
-| `fragments` map | every selection with a spread, with `arguments` and `loading` | The parent's side of the fragment reference: at read time it becomes the ` $fragments` marker whose entries are `{parent, variables}`, the only channel a child fragment needs. It does **not** carry the child's fields |
+| `fragments` map | every selection with a spread, with `arguments`, `loading` and the spread's `@include`/`@skip` | The parent's side of the fragment reference: at read time it becomes the ` $fragments` marker whose entries are `{parent, variables}` (`variables` = the evaluated `arguments`, §7.15), or `undefined` when the condition excludes the spread (§7.6), the only channel a child fragment needs. It does **not** carry the child's fields |
+| `fragmentAliases` map | every selection with an aliased spread (`@as(name:)`) | One reference per alias, read as a property of the parent shaped like the fragment's `$key`, so one record can carry two bindings of one fragment (§7.15). An alias never propagates to an enclosing selection: it is the spreading document's own property |
+| **clones** of a bound spread | `raw` only | GraphQL has no fragment variables, so each spread of a fragment that declares variables is printed as `<Name>_<hash>` with the bound values substituted (§4.6, §7.15); the parent's inlined fields carry the `keyRaw` the fragment's own read evaluates to |
 | **spread inlining** | every spread, recursively: the fragment's fields are merged into the enclosing selection at the position of the spread | The wire document (`raw`) prints the spread, but the cache must be able to *write* what the server returns, and a masked read must still hide it. Inlining makes both true: the fields are stored, and `visible` decides whether a masked read returns them. Nested spreads inline at their own depth and emit their own `fragments` entry there; a fragment spread twice at different depths inlines and masks independently at each position |
 | **`visible` flags** | every field: `true` for the parent's own selection and for the injected key field; `false`, recursively, for fields that arrived through a masked spread, for the injected `__typename`, and for injected `pageInfo`/`edges`/`cursor`; `true` for a spread carrying `@mask_disable` (or under `defaultFragmentMasking: 'disable'`), whose `fragments` entry is then omitted | `visible` is the entire runtime masking mechanism (§6.4): writes ignore it, masked reads honour it, `$result` excludes what it hides and `$unmasked` includes it. A user-selected `pageInfo` with its `hasNextPage`/`hasPreviousPage` is the user's own field and stays `visible: true`; only a `pageInfo` the compiler injected is invisible |
 | `pageInfo` + `cursor` + `id` + `__typename` | injects into a `@paginate` connection | Cursor bookkeeping needs `pageInfo.{startCursor,endCursor,hasNextPage,hasPreviousPage}` and each edge's `cursor` even when the user did not write them `[houdini-architecture.md B.5]` |
@@ -1801,10 +1820,21 @@ mapped back to a source position. Custom rules and their codes:
 | FLM1028 | a `+page.ts`/`+layout.ts` with no `Page` export | `src/pages/+page.ts:1:1 "src/pages/+page.ts" has no "Page" export; export the page's query as \`export const Page = graphql\`…\`\`, import it from a shared module, or delete the file.` |
 | FLM1029 | a `Page` export that does not resolve to a document | `src/pages/+page.ts:1:1 "src/pages/+page.ts" exports "Page" but it does not resolve to a document: "…" declares no document.` |
 | FLM1030 | a directory declares both a colocated document and a page module (`+page.gql` and `+page.ts`, or `+layout.gql` and `+layout.ts`) | `src/pages/+page.ts:1:1 this directory declares both "+page.gql" and "+page.ts"; "+page.gql" is the page's loader. Delete one of them.` |
+| FLM1051 | a fragment variable whose type is not an input type, or declared twice | `Variable "$locale" of fragment "Bad" has the type "Strin!", which is not an input type of the schema.` |
+| FLM1052 | a fragment variable's default that does not fit its type | `The default of variable "$locale" of fragment "Bad" does not fit its type "String!": 3 is not a "String!".` |
+| FLM1053 | a spread argument the fragment does not declare, or passed twice | `...LocalizedName(lang: …) passes an argument the fragment does not declare; it declares $locale.` |
+| FLM1054 | an argument that does not fit its variable's type (or a list/object literal containing a variable) | `...LocalizedName(locale: …) does not fit the variable's type "String!": 3 is not a "String!".` |
+| FLM1055 | a non-null fragment variable without a default not passed | `The spread of "Required" does not pass the required variable "$locale" ("String!", no default); write ...Required(locale: …).` |
+| FLM1056 | two unaliased bindings of one fragment in one selection | `Fragment "LocalizedName" is spread twice on one record with different arguments, (locale: "ja") and (locale: "fr"), but a record has one " $fragments" slot per fragment.` |
+| FLM1057 | `@as` without a name, unmasked, on an embedded parent or a list operation, or colliding with a field or another alias | `@as(name: "name") collides with the field "name" in the same selection.` |
+| FLM1058 | a spread inside a fragment whose `@include`/`@skip` reads a variable the fragment does not declare (§7.6) | `@include(if: $show) on the spread of "LocalizedName" inside fragment "Cond" reads "$show", which "Cond" does not declare; a reference carries only its fragment's own arguments, so the condition could not be evaluated when "Cond" is read.` |
+| FLM1059 | a paginated fragment's variable named like its companion's key or page variables | `Variable "$id" of fragment "Moves" is also a variable of its pagination companion "Moves_Pagination_Query" (the owner's key or a page argument), so a page request could not tell the two apart; rename it.` |
+| FLM1060 | a fragment variable the fragment never uses | `Variable "$locale" is declared by fragment "Unused" but never used in it; a fragment variable is scoped to its fragment, so use it there or remove it.` |
+| FLM1061 | `@arguments` or `@with` | `Directive "@with" was replaced by the fragment-arguments syntax; pass the arguments on the spread: ...Name(locale: "ja").` |
 | FLM1050 | a `+page.*` file directly inside a parenthesised route-group directory, which declares a layout and no page | `src/pages/[id]/(types)/+page.gql is a page file directly inside the route group "src/pages/[id]/(types)"; a parenthesised directory shares a layout without adding a URL segment, and declares no page.` with the hint `move "…" out of "…": if the data belongs to a component, declare a fragment beside it and read it with \`useFragment\`; if the component owns the request, put the query in a standalone document and read it with \`useQuery(Document, variables)\`.` |
 
-`FLM1050` is the next free code after `FLM1049`; `FLM1048` stays retired with the TypeScript backend it
-belonged to. `FLM1005`…`FLM1049` are unchanged.
+`FLM1050` is the next free code after `FLM1049`, and `FLM1051`–`FLM1061` follow it for fragment
+arguments (§7.15); `FLM1048` stays retired with the TypeScript backend it belonged to. `FLM1005`…`FLM1049` are unchanged.
 
 `FLM1018` (the `<gql>`-block typed-access warning) is **retired** with the block surface it belonged to;
 the code is not reused, and no other diagnostic was renumbered.
@@ -1876,9 +1906,9 @@ between `moves { ...F }` and `moves { edges { node { ...F } } }` is the extra ho
 |---|---|
 | Document name | the operation name, or the fragment name. Exactly one definition per document, so this is unambiguous `[extraction-and-vite.md B.6]` |
 | Artifact path | `<runtimeDir>/artifacts/<Name>.ts` |
-| Artifact file for a fragment-argument clone | `<runtimeDir>/artifacts/<Name>_<hash>.ts` (§7.11 reserved; emitted as `Name_` + 6 base36 chars of FNV-1a-32 over the canonical JSON of the resolved arguments) |
+| Fragment-argument clone | `<Name>_<hash>`: `Name_` + 6 base36 chars of FNV-1a-32 over the canonical JSON of the resolved arguments (an unbound one as `null`); an aliased spread's clone hashes the same object plus `"@as": true`, and its aliased fields take the same 6 chars as their suffix (§7.15). A clone exists only in `raw`: it gets **no artifact file**, because the reader reads through the fragment's own artifact with the reference's variables |
 | `hash` | **`sha256(raw)` over the exact string stored in the artifact, trailing newline included. No `trim()`, no normalization anywhere** (emitter, CLI, Vite plugin and tests all hash the identical bytes). Lowercase hex, 64 chars. It is the document id for dedupe, for the persisted-query manifest (future) and for HMR. Precomputed at build time so the browser never prints or hashes a document `[houdini-architecture.md B.4; vue-graphql-prior-art.md D3, D4]` |
-| Cache subscription key | `` `${recordId}::${artifact.hash}` `` where `recordId` is `Type:id` or `ROOT` (§6.5) |
+| Cache subscription key | `` `${recordId}::${artifact.hash}` `` where `recordId` is `Type:id` or `ROOT` (§6.5); a fragment reference with bound arguments appends `` `::${stableStringify(variables)}` `` (`fragmentSubscriptionKey`, §6.6) |
 | Trailing marker | **Deliberately omitted.** Houdini appends a `"HoudiniHash=<hash>"` string statement; verification showed nothing in its pipeline reads it (it drove legacy build stats) `[research/verification-findings.md §1]`. Our artifact ends with the type exports, and the `hash` field plus `manifest.json` carry everything change detection and HMR need (§4.8) |
 
 Determinism rules (a golden test compares two consecutive runs byte-for-byte): `selection.fields` keys are
@@ -2908,8 +2938,15 @@ export interface WriteResult {
   `[houdini-architecture.md C, D]`;
 * a selection with `fragments` gets ` $fragments` with one entry per fragment, each
   `{ parent: RecordId, variables }` evaluated from the artifact's `arguments` map
-  `[houdini-architecture.md B.5]`; in a loading frame only fragments with `loading: true` appear, and the
-  marker object itself carries `loading: true`;
+  `[houdini-architecture.md B.5]`, so `variables` is the spread's binding (§7.15); an entry whose
+  `@include`/`@skip` excludes the spread under the read's variables is `undefined`, whatever the cache
+  holds (§7.6); in a loading frame only fragments with `loading: true` appear, and the frame signals
+  itself on the composite (`' $loadingFrame'`);
+* a selection with `fragmentAliases` gets one property per alias: an object shaped like the fragment's
+  `$key` whose marker holds the fragment's reference under the alias's binding plus the entries the
+  fragment's own spreads contribute, reused by identity while its references are unchanged, and
+  `undefined` when the spread's condition excludes it (or, on a loading frame, when the spread is not
+  `@loading`);
 * `@include`/`@skip` are evaluated against `variables` at read time and skip the field entirely;
 * `getFieldTime(recordId, field)` feeds the staleness computation; a record older than `staleTime` sets
   `stale = true`.
@@ -2980,7 +3017,11 @@ export class CacheSubscriptions {
 }
 ```
 
-* **Key**: `` `${parentID}::${artifact.hash}` `` for a fragment or query selection rooted at a record;
+* **Key**: `` `${parentID}::${artifact.hash}` `` for a fragment or query selection rooted at a record,
+  with `` `::${stableStringify(variables)}` `` appended for a fragment reference that carries bound
+  arguments (`fragmentSubscriptionKey`, §7.15): two bindings of one fragment on one record are two
+  keys, so each has its own field index and last snapshot, and a write under one binding never
+  notifies the other;
   `List:<name>::<artifact.hash>` for a list selection. Normalizing the key is mandatory; two components
   reading the same fragment from the same record must produce the same key or listeners multiply
   `[vue-reactivity-ssr.md B.3 failure 3]`.
@@ -3152,7 +3193,7 @@ page and timestamp metadata; it never interleaves links into the record table.
 
 ```ts
 export interface SerializedCache {
-  readonly v: 1
+  readonly v: 2
   readonly compiler: string
   /** `Record<RecordId, Record<field, value>>` — scalars and **inlined embedded objects** only. */
   readonly records: Readonly<Record<RecordId, Readonly<Record<string, unknown>>>>
@@ -3216,7 +3257,7 @@ address it (§4.5.1, §6.3):
 
 ```json
 {
-  "v": 1,
+  "v": 2,
   "compiler": "0.0.0",
   "records": {
     "_ROOT_": {
@@ -3398,7 +3439,7 @@ Fragment keys are therefore `dirty` exactly when a field they selected changed. 
 ## 7. Directives reference
 
 Directives fall into three groups: **compiler directives** (`@loading`, `@paginate`, `@list`, `@key`,
-`@mask_enable`, `@mask_disable`, `@cache`, `@dedupe`, `@prepend`, `@append`), which are stripped from `raw`
+`@mask_enable`, `@mask_disable`, `@cache`, `@dedupe`, `@prepend`, `@append`, `@as`), which are stripped from `raw`
 and recorded in the artifact; **pass-through directives** (`@include`, `@skip`), which remain in `raw` and are
 also recorded so the cache can evaluate them at read time; and **reserved** directives, which are parsed and
 rejected with FLM1008 rather than silently ignored (§7.11).
@@ -3417,6 +3458,7 @@ directive @cache(policy: CachePolicy, partial: Boolean) on QUERY | MUTATION | SU
 directive @dedupe(cancelFirst: Boolean, match: DedupeMatchMode) on QUERY | MUTATION
 directive @prepend on FRAGMENT_SPREAD
 directive @append on FRAGMENT_SPREAD
+directive @as(name: String!) on FRAGMENT_SPREAD
 enum PaginateMode { SinglePage Infinite }
 enum CachePolicy { CacheOrNetwork NetworkOnly CacheAndNetwork CacheOnly }
 enum DedupeMatchMode { variables all }
@@ -3499,10 +3541,10 @@ PoC usage: `favorites @list(name: "FavoriteSpecies")` in the favourites query an
 |---|---|
 | Syntax | `sprite @include(if: $withSprite)`, `flavor_text @skip(if: $terse)` |
 | Locations | `FIELD`, `FRAGMENT_SPREAD`, `INLINE_FRAGMENT` (standard GraphQL) |
-| Semantics | Conditional selection. The directive stays in `raw` and is recorded in the artifact so the cache can evaluate it against runtime variables, which is what allows one artifact to serve several variable sets `[houdini-architecture.md D]`. |
-| Artifact | `directives: [{ name: 'include'|'skip', arguments: { if: <GraphQLValue> } }]` on the field or spread. |
-| Runtime | At read time, `include(if: false)` and `skip(if: true)` remove the field from the result entirely (not `null`), and the `readFields` set omits it, so a variable change re-registers the subscription. |
-| Generated types | The field is generated as optional (`?`) in `$result`/`$data` because it may be absent. |
+| Semantics | Conditional selection. The directive stays in `raw` and is recorded in the artifact so the cache can evaluate it against runtime variables, which is what allows one artifact to serve several variable sets `[houdini-architecture.md D]`. On a **fragment spread** the server skips the fragment's fields, and the condition decides the spread's **reference**, after fate's `when(cond, alias(View))`: a false condition leaves the reference `undefined` even when the fragment's data is already cached, so the child reads nothing and subscribes to nothing. |
+| Artifact | `directives: [{ name: 'include'|'skip', arguments: { if: <GraphQLValue> } }]` on the field, or on the spread's `fragments`/`fragmentAliases` entry and on the entries that spread contributes to its parent (a reference is there only when every condition on its path holds). The fields a masked spread contributes are not marked: they are the parent's hidden fields, which a masked read never returns, and a payload without them writes nothing. Two spreads of one fragment with different conditions leave the merged entry unconditional, because the directive list cannot express a disjunction. |
+| Runtime | At read time, `include(if: false)` and `skip(if: true)` remove the field from the result entirely (not `null`), and the `readFields` set omits it, so a variable change re-registers the subscription. For a spread, the marker keeps its key with the value `undefined` (an alias property is `undefined`), which is how `useFragment` tells an excluded spread from a forgotten one (`FLM4002`): it reads nothing, subscribes to nothing and warns about nothing. The writer skips a registered fragment's selection for an excluded spread. Inside a fragment, a masked spread's condition, and the condition of an inline fragment around it, reads a literal or one of the fragment's own variables (`FLM1058`): a reference carries only those, so the fragment's own read evaluates the condition with the values the parent bound. This is stricter than the fragment-arguments RFC, which lets such a condition read an operation variable. An unmasked spread is exempt. An inline fragment's `@include`/`@skip` is recorded on the spreads inside it, so their references are `undefined` when it excludes them. |
+| Generated types | The field is generated as optional (`?`) in `$result`/`$data` because it may be absent. A spread's ` $fragments` entry is `FragmentRef \| undefined` for a variable condition, `undefined` for a literal false and `FragmentRef` for a literal true (an alias likewise), and the `$key` entry of a fragment used under a condition anywhere in the project (per client) is `FragmentRef \| undefined`, so such a parent still hands its object to the child; every other `$key` entry stays `FragmentRef`. |
 | Misuse | Standard graphql-js validation (unknown argument, wrong type, undefined variable) → FLM1007. |
 
 ### 7.7 `@mask_enable` / `@mask_disable`
@@ -3563,8 +3605,7 @@ unacceptable" argument, applied to the compiler).
 |---|---|
 | `@required` | Changes nullability and bubbles it up the selection; needs its own type-generation pass `[houdini-architecture.md directive table]` |
 | `@plural` | A list-shaped fragment needs a per-array-slot subscription and a `readonly T[]` reference type `[houdini-architecture.md C]` |
-| `@refetch`, `@refetchable` | Generates companion query documents; depends on fragment arguments landing first |
-| `@arguments`, `@with` | Fragment arguments require per-argument-set document cloning `[houdini-architecture.md C]`; the naming/hashing rule is specified (§4.6) but not implemented |
+| `@refetch`, `@refetchable` | Generates companion query documents; fragment arguments (§7.15) are the prerequisite, and the companion would declare them as variables the way the pagination companion does |
 | `@optimisticKey`, `@listID`, `@parentID`, `@includeListID` | Optimistic id remapping and pinned list targets; the `keyMap` hook exists in the cache but is inert |
 | `@when`, `@when_not`, `@allLists`, `@listTarget` | Conditional/targeted list operations |
 | `@endpoint`, `@session`, `@componentField` | Progressive-enhancement forms, app session writes, component-valued fields |
@@ -3585,6 +3626,30 @@ unacceptable" argument, applied to the compiler).
 | `@cache` | operation | `policy`, `partial` | policy selection | none |
 | `@dedupe` | query, mutation | `pluginData.dedupe` | share or cancel in-flight | none |
 | `@prepend` / `@append` | spread | `operations[].position` | list insert position | none |
+| `@as` | spread | `fragmentAliases.<alias>`, aliased clone fields | a reference property per alias | `<alias>: <Name>$key`-shaped |
+
+### 7.15 Fragment arguments, and `@as`
+
+The syntax and the validation rules are the GraphQL fragment-arguments RFC's: graphql-spec PR #1224,
+a draft at RFC stage 2 that continues #1081, which graphql-js 17 implements behind
+`experimentalFragmentArguments`. The alias and conditional-reference semantics are fate's (issue
+#15). Flamme is stricter than the RFC in the rows marked so below, and `@as` goes beyond it.
+
+| | |
+|---|---|
+| Syntax | `fragment LocalizedName($locale: String! = "en") on Species { name(locale: $locale) }`; `...LocalizedName(locale: "ja")`; `...LocalizedName(locale: "ja") @as(name: "japanese")`. The Rust parser, the printer and graphql-js 17 (`experimentalFragmentArguments`, in `@flamme/core` and `@flamme/router`) all read it. `@arguments` and `@with`, an earlier design, are `FLM1061` |
+| Locations | `@as`: `FRAGMENT_SPREAD` |
+| Declaration | Variable definitions on the fragment, as on an operation: a name, an input type of the schema and an optional constant default. A fragment variable is scoped to the fragment that declares it, non-transitively, and shadows an operation variable of the same name; any other variable a fragment reads is its operation's. Names are unique (`FLM1051`), types are input types (`FLM1051`), defaults fit (`FLM1052`), and every variable is used in the fragment's own selection without following named spreads (`FLM1060`). |
+| Binding | Each spread resolves every declared variable: its argument seen through the enclosing scope (a literal, an operation variable, or, inside another fragment, that fragment's own parameter, resolved by the outer spread in turn), else the default, else **unbound** (a nullable argument with no default: the argument is left out of the wire field, so the server applies its own default, and out of the spread's `arguments`, so the reference and every page request omit it too; the spread lists it in `unbound` instead, which keeps it distinct from an explicit `...F(name: null)`. Both sides key it as `null`: the parent's inlined field is written `name(locale: null)`, the fragment's read evaluates a missing variable as `null`, and the writer writes a registered fragment's selection with the spread's arguments over the parent's variables and its unbound names unset, so a parent variable that shares a name never leaks in). An argument that passes a variable which may be unset where it is read (a nullable operation variable without a default, or an unbound parameter of the enclosing fragment) gives way to the declared default when unset, the RFC's `CoerceArgumentValues`: an unbound enclosing parameter resolves to the default outright; an operation variable is replaced in the clone by a synthesized operation variable `<source>__or_<Fragment>_<parameter>` declared with the parameter's type and default, which `input.derived` maps to its source so `marshalInputs` copies the source in whenever the caller provides it (an explicit `null` included), and the source's own definition is dropped from the wire when nothing else reads it (the artifact lists it in `stripVariables`, so it is not sent either); the spread's `defaults` give the reference the same fallback. The fragment's default does not let a nullable variable into a non-null parameter (`FLM1054`), as in graphql-js 17. An unbound parameter inside an input-object literal leaves that object field out of the wire, so the input field's own default applies; inside a list it is `null`. |
+| Wire | The fragment variables are compiled away, so any server works: every spread of a fragment that declares variables is printed as a clone `<Name>_<hash>` (§4.6): the fragment's selection with each parameter replaced by its bound value. Nested spreads resolve the same way, so a document's `raw` holds one clone per distinct binding. Validation (`graphql.validate` and the FLM1xxx walk) runs over this resolved document, so a binding that does not fit a field argument is reported where the fragment uses it (`FLM1007`) as well as at the spread (`FLM1054`), and a wire conflict between bindings is an ordinary overlap error. An operation variable used only inside fragments that shadow it is unused, as the RFC says. A conflict between a parent's field and a field of a spread with arguments gets a hint naming `@as(name: …)`: renaming is never implicit. A native mode that prints fragment variables as written for a server that supports the RFC is possible later and is not built. |
+| Artifact | The spread's `fragments.<Name>.arguments` holds the resolved values in the document's own scope; the parent's inlined (hidden) fields carry the `keyRaw` the fragment's own read evaluates to under that binding, written the way the runtime key maker writes a variable's value (`name(locale: "ja")` from `name(locale: $locale)`, `name(format: "Slug")` for an enum). The fragment's own artifact keeps `name(locale: $locale)`. |
+| Aliased spread | `@as(name: "x")` puts the spread in `fragmentAliases.x` instead of `fragments`, with its binding and the entries its own spreads contribute; the read gives the parent a property `x` shaped like the fragment's `$key`. Its clone hashes `"@as": true` with the arguments, and every field of the record whose own arguments read a parameter (whatever its value: its `keyRaw` differs per binding, an inline slot included), or a link whose subtree does, is aliased `<responseKey>_<hash>` on the wire, so two bindings never merge into one response field and each is written under its own `keyRaw`. An inline field whose own arguments do not depend keeps its response key, because two response keys would write one inline slot; two bindings that differ only inside such a value conflict on the wire (`FLM1007`). An unmasked spread of a fragment holding an alias hands the alias to the parent as its own property. An alias colliding with a field of the merged selection (unmasked spreads included) is `FLM1057`. Two **unaliased** bindings of one fragment in one selection (directly, or through other fragments' spreads at the same position) are `FLM1056`: a record has one ` $fragments` slot per fragment, and the RFC requires identical arguments there. `@as` is Flamme's own and goes beyond the RFC. |
+| Runtime | The reference is `{ parent, variables }` with `variables` = the binding, so `useFragment(F, ref)` reads with it and never rebuilds it; the subscription key appends the binding (§6.6). The writer writes a registered fragment's own selection under the spread's binding. |
+| Types | `$key` and `$data` are unchanged by a binding; a `$key` entry accepts `undefined` only for a fragment used under a condition somewhere in the project (§7.6, §9.2). An alias is `readonly x: { readonly " $fragments": { readonly F: FragmentRef; … } }`, assignable to `F$key`, with `\| undefined` under a variable condition (§7.6). |
+| Pagination | A paginated fragment's companion declares the fragment's parameters as variables with their types and defaults, so a page request carries the reference's binding. A parameter named like the companion's own key or page variables is `FLM1059`, and a page size (`first`/`last`) that reads a parameter is `FLM1034`: a page size cannot be bound per spread. |
+| Keys | An enum literal in a `keyRaw` is written as a JSON string (`name(format: "Slug")`), a `SinglePage` page key's other arguments included, which is what the runtime key maker writes for a variable or a binding holding the same value, so the three spellings address one cache field. The wire keeps the GraphQL spelling. Snapshots carry format `v: 2` since this spelling; a version-1 cache snapshot is refused (§6.10), and a version-1 `@flamme/local` envelope keeps its queue with each queued artifact's `keyRaw` re-spelled this way and discards its cache half. |
+| Stricter than the RFC | A spread condition inside a fragment reads only the fragment's own variables (`FLM1058`, §7.6); a list or object argument holding a variable is `FLM1054`; a page size cannot read a fragment variable (`FLM1034`). |
+| Misuse | `FLM1051` a variable that is not an input type or is declared twice, `FLM1052` default that does not fit, `FLM1053` undeclared or repeated argument, `FLM1054` argument that does not fit (or a list/object literal containing a variable, whose cache key the two sides would spell differently), `FLM1055` required variable not passed, `FLM1056` two bindings in one unaliased slot, `FLM1057` `@as` misuse, `FLM1058` a spread condition inside a fragment on a variable the fragment does not declare, `FLM1059` a paginated fragment's variable named like a companion variable, `FLM1060` an unused fragment variable, `FLM1061` `@arguments`/`@with`. |
 
 ---
 
@@ -3956,13 +4021,18 @@ Semantics (D3, `[houdini-architecture.md C]`):
   setup, so SSR and hydration need no second pass `[vue-reactivity-ssr.md E.4]`.
 * It then subscribes at fragment granularity by keying the cache subscription on the parent record and the
   *fragment's* hash, not the query's. This is the whole point: `Species:1::<SpriteInfo hash>` and
-  `Species:1::<SpeciesPreview hash>` are independent.
+  `Species:1::<SpeciesPreview hash>` are independent. A reference with bound arguments (§7.15) keys on
+  them too, so two bindings of one fragment on one record are independent the same way.
+* A spread its `@include`/`@skip` excluded hands over an entry that is present and `undefined` (§7.6):
+  `data` is `null`, nothing is read or subscribed, and no `FLM4002` warning is raised. An aliased
+  spread's value (`data.japanese`) is a reference like the parent object itself and is passed the
+  same way.
 * `reference` is watched; when it changes (a different species, or the parent's variables changed) the store
   is re-read and the subscription is re-registered. This is strictly easier than React's rules-of-hooks
   workaround, and it is what the Svelte version needed `$derived` for
   `[houdini-architecture.md H item 3; pokedex-example-spec.md H.3]`.
-* `pending` is `true` when the marker object carries `loading: true` (the parent's frame is a placeholder) or
-  when the read produces a `loading` frame. The type system already prevents passing a `LoadingType` marker as
+* `pending` is `true` when the reference is a loading frame (the parent's frame is a placeholder, which
+  includes an alias read on a frame) or when the read produces a `loading` frame. The type system already prevents passing a `LoadingType` marker as
   a `$key`; `pending` covers the frame case where the read has not happened yet.
 
 ```vue
@@ -4292,7 +4362,7 @@ export type SpriteInfo = Artifact<'fragment', SpriteInfo$data, never, SpriteInfo
 |---|---|---|
 | `Info$result` | what a query component may read: its own fields, plus a marker per spread | `useQuery` data, `data` in templates |
 | `Info$unmasked` | the flat selection with fragment fields inlined | tests, devtools, cache assertions; never in component code |
-| `SpriteInfo$key` | proof that a parent spread `SpriteInfo`: a plain object shape `{ ' $fragments': { SpriteInfo: FragmentRef }, ' $loadingFrame'?: undefined }`. Assignable from a parent's masked object **and** from that object's loading frame, and not assignable from a raw unmasked object or from a hand-written `{}` | the fragment component's `defineProps` |
+| `SpriteInfo$key` | proof that a parent spread `SpriteInfo`: a plain object shape `{ ' $fragments': { SpriteInfo: FragmentRef } }`, or `FragmentRef \| undefined` when the project uses the fragment under a condition somewhere (§7.6, §9.2). Assignable from a parent's masked object **and** from that object's loading frame, and not assignable from a raw unmasked object or from a hand-written `{}` | the fragment component's `defineProps` |
 | `SpriteInfo$data` | the fragment's own fields, with `LoadingType | T` per field, the injected key field included, plus the frame discriminant | inside the fragment component |
 | `Info$result`'s loading branch | the loading frame of the same selection: `LoadingType` at every leaf, ` $fragments` refs carried, `' $loadingFrame': true` | the input of `isPending`/`isLoaded` |
 | `SpriteInfo` | the artifact value (and its phantom carriers) | the second argument of `useFragment` |
@@ -4422,7 +4492,7 @@ masking disabled for `$unmasked`.
 | `<Name>$data` | masked flatten (fragments) | the fragment's own fields, the injected key field included when the type has one, each leaf as `LoadingType \| T`; used as the fragment's reader view. Carries `' $loadingFrame'?: undefined` like `$result` |
 | `<Name>$input` | the document's variable definitions | `never` for a fragment with no variables; `Record<string, never>` for an operation with no variables (an empty variables object, not a value type) |
 | `<Name>$optimistic` | masked flatten, all leaves optional, recursive | mutations only |
-| `<Name>$key` | the fragment's name plus its transitive spreads | a plain object shape: `{ readonly ' $fragments': { readonly <Name>: FragmentRef; …one entry per transitive spread… }, readonly ' $loadingFrame'?: undefined }`. No conditional or mapped type, because `defineProps<...>()` resolves prop types through a fixed node set (§8.9, D3) |
+| `<Name>$key` | the fragment's name plus its transitive spreads | a plain object shape: `{ readonly ' $fragments': { readonly <Name>: FragmentRef; …one entry per transitive spread… } }`; an entry is `FragmentRef \| undefined` only for a fragment the project (one client's documents) uses under a condition somewhere, a spread's or an aliased spread's `@include`/`@skip` or a conditional inline fragment around it, because that spread's entry is `undefined` when excluded (§7.6). The key itself is always required. An incremental run re-emits every fragment artifact when that set changes. No conditional or mapped type, because `defineProps<...>()` resolves prop types through a fixed node set (§8.9, D3) |
 | `<Name>$artifact` | `typeof artifact` | literal `name`/`hash` for runtime matching |
 | `<Name>` | the handle | `Artifact<K, <Name>$data, <Name>$input, <Name>$key>` |
 
@@ -4434,10 +4504,19 @@ Rules:
   discriminant and an explicit `"%other"` fallback branch, so an exhaustive `switch` is possible without a
   default and a new schema type cannot silently break a component. Every mainstream Vue client gets this
   wrong or requires a hand-maintained `possibleTypes` map `[vue-graphql-prior-art.md C5, D8]`.
+* A spread's ` $fragments` entry is `FragmentRef` without a condition or under a literal true,
+  `FragmentRef | undefined` under a variable condition and `undefined` under a literal false (§7.6).
+* An aliased spread (§7.15) is a property `readonly <alias>: { readonly ' $fragments': { … } }` beside
+  the marker, shaped like the fragment's `$key`, with the same `| undefined` rule; on the loading branch
+  it is `undefined` unless the spread is `@loading`.
 * A field carrying `@include`/`@skip` is optional (`?`); a field whose schema type is nullable is `| null`;
   a field under `@loading` is `LoadingType` in the loading variant (§7.1).
 * Variables with a default are **optional** in `$input` (the artifact carries the default and `marshalInputs`
   applies it), which is a deliberate departure from Houdini's "required unless nullable" rule — see §14.
+  `marshalInputs` also fills the synthesized variables of fragment defaults (`input.derived`, §7.15) and
+  keeps only the variables the printed operation declares (`input.fields`, `input.defaults` and
+  `input.derived`, minus `stripVariables`), so a strict server never sees an undeclared variable; the
+  persisted-query mode and `@flamme/local`'s queue send the same marshalled variables.
 * Mutations additionally get `$optimistic` (recursively optional) used by `MutateOptions.optimistic`.
 
 ### 9.3 How `graphql()` and `.gql` imports are typed
@@ -5241,7 +5320,7 @@ where Houdini's runtime and type generator disagree.
 | 20 | Extraction matches the identifier text `graphql` (and deliberately matches inside string literals) | the tag is ours only when `graphql` resolves to an import from `$flamme` | Houdini needs a golden parity test between two extractors precisely because text matching drifts `[extraction-and-vite.md F risks 1, 14]` |
 | 21 | Cache keys are config-only | `@key` schema directive, config, then `defaultKeys` | D4 names a `@key` directive; a schema is a better home for identity than a compiler config |
 | 22 | Multiple `@paginate` fields are implicitly limited by the singular `refetch` block | more than one is FLM1009 (error) | An implicit limitation surfaces as a silently wrong refetch path; we make it explicit |
-| 23 | `@plural`, `@refetchable`, `@arguments`/`@with`, `@required`, `@session`, `@endpoint`, … are implemented | reserved and rejected with FLM1008 | An unimplemented directive that changes selection must not be dropped; failing loudly is the whole point of a compiler (D8's argument, applied to documents) |
+| 23 | `@plural`, `@refetchable`, `@session`, `@endpoint`, … are implemented | reserved and rejected with FLM1008 | An unimplemented directive that changes selection must not be dropped; failing loudly is the whole point of a compiler (D8's argument, applied to documents) |
 | 24 | Load-time hashing plus a persisted-query manifest | artifact `hash` is emitted but no manifest in v1 | The hash is the enabler; a persisted-query manifest needs a server contract the PoC does not have |
 | 25 | Fragment handle type is `{ input?/result }` / `{ shape?, " $fragments" }` with an *optional* `never` brand | `Artifact<K, $data, $input, $key>` with a **required** brand and a concrete `<Name>$key` alias whose type is a plain object shape | Measured on `@vue/compiler-sfc`: `defineProps<{ species: FragmentType<X> }>()` is silently degraded to `{ type: null }`, and a top-level conditional type in `defineProps<…>()` hard-fails, while the `$key` alias compiles to `{ type: Object }`. gql.tada's required brand is also the only one that `{}` cannot satisfy `[fragments-first-class.md E.2; vue-graphql-prior-art.md C, D2; decisions.md D3]` |
 | 26 | `$unmasked` exists for operations; fragments read `$data` | same, plus `$data` carries `LoadingType | T` per field | A fragment read can mix a loaded field with a pending one (SSR hydration plus a later page append), which a single `normal \| loading` union cannot express |
@@ -5256,6 +5335,9 @@ where Houdini's runtime and type generator disagree.
 | 35 | `isEmbedded()` is a runtime check on a payload with no lookup keys | the same rule is **static and compile-time** (§4.5.1): a type is embedded when no key field is *available* for it from `@key` / `config.types` / `defaultKeys`, and the compiler then injects no key field and the runtime writes it inline | Houdini decides inline-vs-record while walking a payload (`cache/index.ts:1525-1530`); we decide it once per schema type so the invariant is visible in the artifact and in `manifest.json`, and so an embedded type can never be *accidentally* given a record id. The observable behaviour (no record, no FLM1005, inline storage) is the same |
 | 36 | The selection's field type carries no modifiers; Houdini reads the schema node where it needs list-ness | `FieldSpec.modifiers` stores the full type string (`[Species!]!`) alongside the stripped `type` | Three consumers need list-ness and depth without a schema: `@loading(count:)`'s `depth` (§7.2), the generated array types (§9.2) and the connection storage rule (§6.4). Re-deriving it would mean shipping a schema to the browser or re-parsing `raw` |
 | 37 | Houdini emits a loading *type* variant per field and marks frames at runtime only | every generated composite carries the type-level `' $loadingFrame'` discriminant (`undefined` loaded, `true` on a frame), and `isLoaded` narrows on it | The pre-review shape made the parent→child handoff a vue-tsc error (TS2322, review F4) because a union of a loaded object and a frame has no discriminant. The key is type-only: the runtime keeps its non-enumerable symbol and never reads the key (§8.7) |
+| 38 | `@arguments`/`@with` (Houdini's directives, replaced here by the fragment-arguments RFC syntax) clone the fragment per argument set, `<Name>_<murmur base62>`, and each clone is a document with its own artifact `[houdini-architecture.md C]` | the clone, `<Name>_<FNV-1a base36>` (§4.6), exists only in the printed `raw`; the artifact keeps the fragment's name, records the binding on the spread, and the reference carries it | The reader reads through the fragment's own artifact with the reference's variables, so a per-binding artifact would be a second copy of the same selection. Keying the cache subscription by the binding (§6.6) is what keeps two bindings independent |
+| 39 | no aliased spread: one record carries one binding of a fragment | `@as(name:)` makes a second binding its own reference, and the aliased clone aliases its binding-specific fields on the wire (§7.15) | fate's `alias(View)` and Relay's `@alias`; without it a component cannot show one field under two argument sets from one parent |
+| 40 | `@include`/`@skip` on a spread only gate the server's fields; the reference is still written | the reference is `undefined` when the condition excludes the spread, even with the data cached (§7.6) | fate's `when(cond, alias(View))`: an excluded branch reads and subscribes to nothing, and the type says it may be absent |
 
 ### 14.3 v1 limitations (declared, user-visible)
 

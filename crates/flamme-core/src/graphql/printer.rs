@@ -154,8 +154,14 @@ fn print_selection(selection: &Selection) -> String {
             join(&[args_line, join(&directives, " "), selection_set], " ")
         }
         Selection::FragmentSpread(node) => {
+            let arguments: Vec<String> = node.arguments.iter().map(print_argument).collect();
             let directives: Vec<String> = node.directives.iter().map(print_directive).collect();
-            format!("...{}{}", node.name.value, wrap(" ", &join(&directives, " "), ""))
+            format!(
+                "...{}{}{}",
+                node.name.value,
+                wrap("(", &join(&arguments, ", "), ")"),
+                wrap(" ", &join(&directives, " "), "")
+            )
         }
         Selection::InlineFragment(node) => {
             let type_condition = node

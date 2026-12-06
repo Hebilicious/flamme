@@ -32,7 +32,7 @@ describe('computeKey (§6.3)', () => {
     expect(computeKey('name', {})).toBe('name');
   });
 
-  it('stringifies every GraphQL literal kind the way graphql-js prints one', () => {
+  it('stringifies every GraphQL literal kind, an enum as the JSON string a variable would key', () => {
     expect(
       computeKey('moves', {
         first: int('1'),
@@ -43,7 +43,7 @@ describe('computeKey (§6.3)', () => {
     ).toBe('moves(after: null, before: null, first: 1, last: null)');
 
     expect(computeKey('f', { s: str('a "b"') })).toBe('f(s: "a \\"b\\"")');
-    expect(computeKey('f', { e: { kind: 'EnumValue', value: 'SinglePage' } })).toBe('f(e: SinglePage)');
+    expect(computeKey('f', { e: { kind: 'EnumValue', value: 'SinglePage' } })).toBe('f(e: "SinglePage")');
     expect(computeKey('f', { b: { kind: 'BooleanValue', value: false } })).toBe('f(b: false)');
     expect(computeKey('f', { n: { kind: 'FloatValue', value: '1.5' } })).toBe('f(n: 1.5)');
     expect(computeKey('f', { l: { kind: 'ListValue', values: [int('1'), str('a')] } })).toBe(
