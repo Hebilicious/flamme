@@ -1,8 +1,13 @@
 ---
 name: code-review
-description: Verify a Flamme implementation against its specification and issue before human review.
+description: "Review Implementation work before it leaves the authoring session: before every human QA handoff. Use at `$implement`'s Review state."
 ---
 
-Give an independent reviewer the issue, acceptance checks, branch, base revision, worktree, and commands needed to run the change. For dependent PRs, identify each base. Ask the reviewer to run the public entry point, compare base and head, and check each criterion. Include duplicated logic and lost test coverage in the review.
+# Code review
 
-Report findings with the file, observed result and expected behavior. Verify each finding and record its disposition. Recheck the changed behavior after a fix. Hand off the PR with the evidence and remaining decisions.
+One gate, run before the work reaches a human or `main`. The human sees reviewed
+work, and acceptance goes straight to integration. `$implement` owns its place in
+the order; [Review](references/review.md) is the procedure.
+
+A Stack takes the gate once, on its top branch, with `main` as the base.
+Documentation work never takes it.

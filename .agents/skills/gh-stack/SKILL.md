@@ -1,171 +1,214 @@
 ---
 description: |
-    Manages stacked PRs and splits multi-part work into reviewable branches with gh-stack. Use for stack creation, viewing, edits, push, submit, sync, rebase, merge, or checkout; when asked to split or isolate work for review; whenever a user mentions a stack, branch layers, dependent PRs, or gh stack; or when a stack is checked out.
-metadata:
-    author: github
-    github-path: skills/gh-stack
-    github-ref: refs/tags/v0.1.1
-    github-repo: https://github.com/github/gh-stack
-    github-tree-sha: 6bfe555e89a6b264e09d5ece7c4040226458c8e5
-    version: 0.1.0
+    Stacked pull requests: split multi-part work into branches with one pull request each, record the chain with gh stack, link them on GitHub, and keep every branch up to date by merging up, never rebasing. Use when creating a stack or adding a layer, after part of a stack lands, when dropping or moving a layer, when a lower branch changes or main moves under a stack, when a merge-up hits a conflict, or whenever a user mentions a stack, branch layers, or dependent PRs.
 name: gh-stack
 ---
-# gh-stack
+# Stacks
 
-`gh stack` is a [GitHub CLI](https://cli.github.com/) extension for stacked branches and pull
-requests. A stack is an ordered chain of branches rooted on a trunk, where each branch has one PR
-based on the branch below it, so a reviewer sees only that layer's diff.
-
-`gh stack` prints a stack trunk-first, left to right:
+A stack is an ordered chain of branches rooted on `main`, each with one pull request based on
+the branch below it, so a reviewer sees only that layer's diff. It is printed trunk first:
 
 ```
-(main) <- auth <- api <- frontend
+(main) <- fragment-parser <- fragment-checker <- compiler-command
 ```
 
-Left is the **bottom**, right is the **top**. `auth` is based on `main` and merges first;
-`frontend` merges last. `up` moves toward the top, away from trunk; `down` moves toward it.
-Foundational work belongs at the bottom, code that depends on it above. For how to choose the
+Left is the **bottom**, right is the **top**. `fragment-parser` merges first, `compiler-command`
+last. Foundational work belongs at the bottom, code that depends on it above. For how to choose the
 layers, read `references/stack-design.md`.
+
+Until the stack lands, its history only grows: every change reaches the branches above it as a
+**merge**, so a conflict is resolved once, in the branch where it arises, and the branches above
+inherit the resolution. Integration lands each pull request as one squash commit, so a branch's
+history never needs to be clean. The one rewrite is GitHub's: when only the lower part of a stack
+lands, GitHub rebases the branches that remain (see [After part of a stack
+lands](#after-part-of-a-stack-lands)).
 
 ## Setup
 
 ```bash
 gh extension install github/gh-stack
-git config rerere.enabled true         # remember conflict resolutions
-git config remote.pushDefault origin   # required if the repo has more than one remote
 ```
 
-## Non-interactive use
+`gh stack` records the chain in the clone's Git directory (`gh-stack` beside the other Git
+metadata). Use it for that record and for moving between branches (`init`, `add`, `view --json`,
+`checkout`, `up`, `down`, `top`, `bottom`), and on GitHub to link the pull requests (`link`), land
+them (`merge`) and unlink them (`unstack`).
 
-`gh stack` branches on whether **stdout is a TTY**. Piped, most commands error cleanly or print
-static text; under a PTY the same commands open a prompt or a full-screen TUI and block forever.
-Agent harnesses differ, so always pass the flags below instead of relying on that detection.
+## Merge up
 
-**Multiple remotes:** never run `push`, `submit`, `sync`, `rebase`, or `link` without
-`--remote <name>` unless `remote.pushDefault` is configured. `checkout` and `trunk` have no
-`--remote` flag and require the config.
-
-| Always run | Never run bare | Why |
-|---|---|---|
-| `gh stack view --json` | `gh stack view` | opens a TUI under a PTY |
-| `gh stack submit --auto` | `gh stack submit` | prompts for a title per new PR |
-| `gh stack init <branch>...` | `gh stack init` | prompts for branch names |
-| `gh stack add <branch>` | `gh stack add` | prompts for a name, and fails even when piped |
-| `gh stack checkout <target>` | `gh stack checkout` | opens a selection menu |
-| `gh stack up` / `down` / `top` / `bottom` | `gh stack switch` | `switch` is menu-only |
-| — | `gh stack modify` | TUI-only, no non-interactive path |
-
-- `view --short` is safe in both modes, but it is formatted for humans. Use `--json` to parse.
-- **`checkout <pr>` when a different local stack already covers those branches** cannot be forced.
-  Run `gh stack unstack --local` first (this keeps the stack on GitHub), then retry.
-
-## Branch placement
-
-- **Starting multi-part work:** create the stack before writing files. Do not implement every
-  concern on trunk and split it later. Put one dependent concern in each layer, bottom to top.
-- **Editing an existing stack:** check out the layer that owns the change before editing. Never
-  commit a lower layer's concern on the current top branch. Run `gh stack view --json`; if
-  ownership is unclear, inspect `git log --all -- <path>`. Then check out the owner, edit, commit,
-  rebase upstack, and return to top.
+**Merge up** brings every branch of the stack up to date, bottom to top, and pushes them all at once.
+The repository has no script for it yet, so run it by hand, in the stack's worktree, with a clean tree:
 
 ```bash
-gh stack down                   # or: gh stack checkout api
-git add ... && git commit -m "Add get-user endpoint"
-gh stack rebase --upstack       # replay every branch above onto the change
-gh stack top                    # return to where you were
-gh stack push
+git fetch origin
+gh stack view --json                  # the branches, bottom to top
+git switch <bottom> && git merge origin/main
+git switch <next> && git merge <bottom>
+# ... each branch merges the one below it, up to the top
+git push --atomic origin <bottom> <next> ... <top>
 ```
 
-## Core loop
+Leave out a bottom branch whose pull request GitHub records as merged
+(`gh pr view <branch> --json state`): it has landed, and the branch above it merges `origin/main`
+instead. The merge-up is done when every branch contains the one below it
+(`git merge-base --is-ancestor <below> <branch>` exits 0 for each pair), the bottom contains
+`origin/main`, and the atomic push succeeded.
+
+## Create a stack
+
+Create the stack before writing files, then put one dependent concern in each layer, bottom to top:
 
 ```bash
-gh stack init auth              # create the stack and check out its branch
-git add ... && git commit -m "Add auth middleware"
-gh stack add api                # next layer, branched from the current one
-git add ... && git commit -m "Add API routes"
-gh stack submit --auto          # push every branch and open draft PRs
-gh stack view --json            # confirm
+gh stack init --base main fragment-parser  # create the bottom branch and record it on main
+git add ... && git commit -m "Parse fragment arguments"
+gh stack add fragment-checker                # next layer, branched from the current one
+git add ... && git commit -m "Check fragment argument types"
+git push --atomic origin fragment-parser fragment-checker
+gh pr create --base main --head fragment-parser --title "..." --body-file <file>
+gh pr create --base fragment-parser --head fragment-checker --title "..." --body-file <file>
+gh stack link <bottom pr number> <next pr number>   # bottom to top; prints the stack's number
 ```
 
-Add `--open` to `submit` to create PRs ready for review instead of drafts. Branch names are
-verbatim — `gh stack add refactor/foo` creates `refactor/foo`.
+Pass `--base main` every time, so the record never depends on what `gh` takes as the default. Each
+pull request gets its own body with its own `Refs: <KEY-n>` line; the top one carries the task's
+`$pr` body. Branch names are verbatim.
 
-## Staying in sync
+## Change a lower branch
+
+A change, such as a review fix, is a new commit in the branch that owns the code:
 
 ```bash
-gh stack sync                   # fetch, reconcile with GitHub, rebase, push, refresh PR state
-gh stack sync --prune           # also delete local branches for merged PRs
+gh stack checkout fragment-parser      # or: gh stack down
+git add ... && git commit -m "Reject a fact without a source"
 ```
 
-Pruning never happens without `--prune` when non-interactive. If the local and remote stacks have
-diverged, `sync` prints both chains, makes no changes, and exits 0 with `Sync aborted` — see
-`references/troubleshooting.md`.
+Then merge up, as above. Merge up too when `main` has moved.
+
+## A conflict
+
+A merge-up stops at the first conflict and pushes nothing. Resolve it in the branch being merged
+into, once:
+
+```bash
+# git switch <branch> && git merge <below> reported a conflict
+# resolve each file from its sources, as $implement's Reconciling describes
+git add ... && git commit --no-edit
+```
+
+Then continue the merge-up from the next branch above, and push every branch at once at the end.
+
+## The stack on GitHub
+
+Pull requests open with `gh pr create`, and branches go out through `git push`. Then link the pull
+requests, bottom to top, so that each one shows the whole stack on GitHub:
+
+```bash
+gh stack link <bottom pr number> ... <top pr number>   # a new stack; prints its number
+gh stack link <stack number> <new pr number>           # a layer added later
+```
+
+Pass pull request numbers: given a branch name, `link` pushes it and opens a pull request itself.
+Linking changes no base or head, skips a pull request already in the stack and never removes one,
+so running it again with every number is safe. The stack on GitHub keeps the pull requests that
+have merged: name them too, since `link` refuses a list that leaves a member out and needs at
+least two numbers. It is done when it exits 0 and prints the stack's number, or says the stack is
+already up to date.
+
+A linked stack lands only through `gh stack merge`, which [`$integrate`](../integrate/SKILL.md)
+runs; `gh pr merge` refuses a linked pull request.
+
+- `gh stack merge <pr number> --yes --squash` merges every pull request from the bottom up to that
+  one, all or none, as one squash commit each on `main`, bottom first.
+- It takes no head to pin: it merges whatever each branch holds when GitHub runs it.
+- Each commit's subject and body follow the repository's squash settings
+  (`gh api repos/{owner}/{repo} --jq '.squash_merge_commit_title, .squash_merge_commit_message'`).
+  The subject is the pull request's title, as `AGENTS.md` requires, only when the title setting is
+  `PR_TITLE`; with `COMMIT_OR_PR_TITLE`, a pull request of a single commit lands under that
+  commit's message. `gh stack merge` takes no subject: to land a pull request under another
+  one, change its title before the merge.
+- When it stops below the top, GitHub rebases the branches that remain, force-pushes them and
+  retargets the next pull request onto `main`.
+
+`submit`, `push`, `sync`, `rebase` and `modify` stay unused: they rebase the stack, open pull
+requests with generated titles, or prompt.
+
+## After part of a stack lands
+
+GitHub's rebase leaves each remaining local branch apart from its remote. Bring them back before
+any other work on them. First commit the edits `git status --porcelain` shows, on the branch they
+are on, and `git fetch origin`. Then, for each remaining branch, bottom to top, with `<before>` the
+head `$integrate`'s Publish read for it just before the merge:
+
+```bash
+git switch <branch>
+git rev-list --reverse --first-parent --no-merges <before>..<branch>   # its unpublished commits
+```
+
+- An empty list means the branch holds nothing that was not pushed: `git reset --hard origin/<branch>`.
+- A list carries over onto the rebased branch, kept in a backup branch until it is there:
+
+  ```bash
+  git branch <branch>-unpublished
+  git reset --hard origin/<branch>
+  git cherry-pick <the listed commits, in order>   # a conflict: resolve as in A conflict, then --continue
+  git branch -D <branch>-unpublished               # once the cherry-pick has finished
+  ```
+
+When `<before>` is not known, reset nothing and tell the owner. Unpublished merges stay behind; the
+merge-up makes them again. Recovery is done when each remaining branch is `origin/<branch>` plus its
+carried commits (`git rev-list origin/<branch>..<branch>` lists exactly those, and
+`git rev-list <branch>..origin/<branch>` lists nothing). Then merge up.
+
+## Drop or move a layer
+
+Afterwards the local record, each pull request's base and the stack on GitHub agree. `link` only
+adds pull requests, so the stack is unlinked first and linked again:
+
+1. `gh stack unstack`, on a branch of the stack, unlinks it on GitHub and drops the record. It is
+   done when `gh stack view --json` no longer prints the stack. When it still does, GitHub kept a
+   pull request that is queued for merge or set to auto-merge, and with it the whole stack: stop
+   and tell the owner.
+2. `gh stack init --base main <bottom> ... <top>` records the new order with the existing branches.
+3. A dropped layer's change that the branches above still hold leaves through `git revert` of each
+   of its own commits (`git rev-list --first-parent --no-merges <branch below>..<dropped branch>`)
+   in the lowest branch above it. A moved layer is a dropped one whose change is committed again in
+   the branch where it now belongs. Then merge up.
+4. `gh pr edit <number> --base <branch below>` points each pull request at the branch now below it,
+   `main` for the bottom. A dropped layer's pull request closes with `gh pr close <number>` unless
+   the owner keeps it.
+5. Link the pull requests again, bottom to top, as [The stack on GitHub](#the-stack-on-github) shows.
+
+It is done when `gh stack view --json` lists the branches in the new order, each
+`gh pr view <number> --json baseRefName` names the branch below it, and `link` printed the stack's
+number.
 
 ## Merging
 
-Merge a stack only after a human has reviewed and accepted it, and only when CI passes on every
-pull request in it. The repository allows squash merges only:
+Merging a stack is [`$integrate`](../integrate/SKILL.md)'s job. Its Check and Verify steps run once,
+on the top branch, and its Publish step lands the linked stack whole with `gh stack merge`, one
+squash commit for each pull request. Only the lower part lands when the owner accepted only that
+part; what remains is then a new stack.
 
-```bash
-gh stack merge --yes --squash   # all-or-nothing: merges every pull request in the stack, or none
-```
+## Non-interactive use
 
-## Reading state
+Under a PTY, `gh stack` opens prompts and full-screen views that block forever. Always pass:
 
-`gh stack view --json` writes JSON to **stdout**. Status messages go to **stderr** — do not parse
-them, branch on exit codes instead.
+| Run | Instead of |
+|---|---|
+| `gh stack view --json` | `gh stack view` |
+| `gh stack init --base main <branch>...` | `gh stack init` |
+| `gh stack add <branch>` | `gh stack add` |
+| `gh stack checkout <branch>` | `gh stack checkout` |
+| `gh stack up` / `down` / `top` / `bottom` | `gh stack switch` |
+| `gh stack merge <pr number> --yes --squash` | `gh stack merge` |
 
-```
-trunk           string
-currentBranch   string
-branches[]      name, head, base, isCurrent, isMerged, isQueued, needsRebase
-branches[].pr   number, url, state ("OPEN" | "MERGED" | "QUEUED"); absent when no PR exists
-```
-
-`base` is the saved SHA of the parent branch that this branch was last known to contain. It may be
-older than the parent's current tip. `needsRebase` is true when the current parent tip is no longer
-an ancestor of the branch.
-
-## Exit codes
-
-| Code | Meaning | Recovery |
-|---|---|---|
-| 0 | Success | — |
-| 1 | Generic error | Read stderr |
-| 2 | Not in a stack | `gh stack init`, or `gh stack checkout <target>` |
-| 3 | Rebase conflict | Follow the Exit 3 recovery below |
-| 4 | GitHub API failure | Check `gh auth status`, retry |
-| 5 | Invalid arguments | Fix the invocation; see `<command> --help` |
-| 6 | Disambiguation required | Branch is in several stacks; check out a non-shared branch |
-| 7 | Rebase already in progress | `gh stack rebase --continue` or `--abort` |
-| 8 | Stack file locked | Another `gh stack` process is writing; retry after ~5s |
-| 9 | Stacked PRs unavailable | Not enabled on the repository; tell the user |
-| 10 | Modify recovery required | `gh stack modify --abort` |
-
-**Exit 3 recovery:**
-
-- After `gh stack rebase`: resolve the files, run `git add`, then
-  `gh stack rebase --continue`; use `gh stack rebase --abort` to restore the stack.
-- After `gh stack sync`: the stack has already been restored. Run `gh stack rebase` to recreate the
-  conflict, then resolve and continue as above.
+`gh stack view --json` prints `trunk`, `currentBranch`, and `branches[]` with each `name` and its
+`pr` when one exists. Its `needsRebase` flag measures the rebase workflow this repository does not
+use; whether a branch contains the one below it is what a merge-up settles.
 
 ## Constraints
 
 - Stacks are strictly linear: one parent, at most one child. Use separate stacks for parallel work.
-- There is no non-interactive reorder or removal. Errors may suggest `gh stack modify`, but it is
-  TUI-only — restructure with `unstack` then `init` instead.
-- PR titles and bodies are auto-generated. Use `gh pr edit` afterwards to change them.
-
-## More detail
-
-`gh stack <command> --help` is authoritative for flags and arguments. Note that
-`gh stack help <command>` does **not** work — it prints the top-level help.
-
-Open the reference whose trigger matches the task; no need to preload all three.
-
-- `references/stack-design.md` — read before creating a stack, when deciding how many layers to
-  use, what belongs in each one, or whether work belongs in a new stack.
-- `references/commands.md` — read when a command fails unexpectedly or you need its preconditions,
-  side effects, atomicity, or ordering guarantees.
-- `references/troubleshooting.md` — read on a rebase conflict, after a squash-merge, on local and
-  remote divergence, when restructuring a stack, or when driving stacks from another tool.
+- To reorder or drop a layer, follow [Drop or move a layer](#drop-or-move-a-layer).
+- A branch in two recorded stacks makes `gh stack` exit 6; check out a branch only one stack holds.
+- Exit 8 means another `gh stack` process holds the stack record's lock; retry after a few seconds.

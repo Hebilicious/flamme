@@ -15,7 +15,7 @@ How to decide what goes in each layer. Read this before running `gh stack init`.
 A stack is a dependency chain. If code in one layer depends on code in another, the dependency must
 live in the same branch or a lower one. That constraint is much cheaper to satisfy by planning than
 by restructuring later, because there is no non-interactive in-place reorder — fixing the order
-means`unstack` and `init` again.
+means unlinking and recording the stack again, as `SKILL.md`'s Drop or move a layer shows.
 
 Decide the layers first, then write code into them:
 
@@ -90,8 +90,8 @@ different concerns.
 
 **Start a separate stack** for unrelated work — a different feature, an unrelated bug fix, an
 independent refactor. Do not mix efforts into one stack just because you happened to work on both.
-Use `gh stack init` for the new effort, or `gh stack checkout <target>` to move between existing
-stacks.
+Use `gh stack init --base main <branch>` for the new effort, or `gh stack checkout <target>` to
+move between existing stacks.
 
 A trivial incidental fix can ride along in the current stack. Once it grows into its own project, it
 deserves its own stack.

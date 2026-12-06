@@ -1,4 +1,4 @@
-# Branch and handoff
+# Branches and pull requests
 
 - Do all work in a fresh branch or a fresh worktree. Create it before the first write: never work on the default branch, and never on a branch that already carries someone else's work. The handoff names the branch, and the worktree path when one is used.
 - Create worktrees under `.worktrees/<branch>` (git ignores it). When the pull request merges or closes, remove its worktree (`git worktree remove .worktrees/<branch>`) and every other worktree you made for the task (a baseline, a comparison). Keep the branches.
@@ -15,11 +15,20 @@ Every other comment is deleted, never reworded: `//` explanations, `/* ... */` n
 
 Generated trees are compiler output and are never hand-edited: `*.golden`, `apps/docs/src/proofs/fixtures/**` (byte-compared against a fresh compile) and `.flamme/**`. `research/**` is captured external material and is left as it was written.
 
-# Development workflow
+# Source of truth
 
-Read the [specification](spec/spec.md) for the behavior you change. The [documentation](apps/docs/content/) describes the public API. Use the tools pinned by proto and the repository's pnpm and Moon tasks.
+Read [the specification](spec/spec.md), [the glossary](spec/glossary.md), and the [design decisions](spec/decisions.md) for the area you change. Update the [public documentation](apps/docs/content/) when behavior changes.
 
-- Track every task in Quadratique. Use the [Quadratique skill](.agents/skills/quadratique/SKILL.md) to find or create the issue, claim it in its worktree, and record verification evidence.
-- Use [implement](.agents/skills/implement/SKILL.md) for a change. Give each independently reviewable issue its own branch and PR. Use [gh-stack](.agents/skills/gh-stack/SKILL.md) for dependent PRs, with each layer based on the branch below.
-- Use [testing](.agents/skills/testing/SKILL.md) to verify behavior and the [benchmark checklist](.agents/skills/benchmark-checklist/SKILL.md) for performance claims.
-- Use [pr](.agents/skills/pr/SKILL.md) for the handoff and [integrate](.agents/skills/integrate/SKILL.md) after the maintainer accepts the change or asks for a merge.
+# Toolchain
+
+Use the versions in `.prototools`. Use the repository’s pnpm scripts and Moon tasks. Check repository visibility before full verification. For this private repository, run `pnpm check` locally on the candidate and the landing commit. For a public repository, verify the workflow and runners, then use CI for full checks.
+
+# Skills
+
+Start with [Quadratique](.agents/skills/quadratique/SKILL.md) to find or claim the issue. Give each independently reviewable change one issue, branch and PR. Base dependent layers on the branch below and use [gh-stack](.agents/skills/gh-stack/SKILL.md). Link the issue in the PR and include its `Refs:` trailer.
+
+Follow [implement](.agents/skills/implement/SKILL.md) from the first change through review and maintainer acceptance. It selects the playbook, code or documentation review, and QA handoff. Use [pr](.agents/skills/pr/SKILL.md) for the PR body and [integrate](.agents/skills/integrate/SKILL.md) for an authorized merge.
+
+Use [testing](.agents/skills/testing/SKILL.md) for evidence, [model-with-state-machines](.agents/skills/model-with-state-machines/SKILL.md) for state and event behavior, and [statechart](.agents/skills/statechart/SKILL.md) to check safety invariants. Use [grill-with-docs](.agents/skills/grill-with-docs/SKILL.md) for a design interview, [writing-for-agents](.agents/skills/writing-for-agents/SKILL.md) for agent instructions, and [unslop](.agents/skills/unslop/SKILL.md) for human-facing prose.
+
+Keep temporary work under the worktree’s ignored `.tmp/` directory. Remove the paths you create when finished.
