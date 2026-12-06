@@ -27,6 +27,9 @@ tasks:
       - 'generate'
     deps:
       - '^:build'
+      - 'core:native'
+      - 'cli:build'
+      - 'vite:build'
     inputs:
       - '@group(sources)'
       - '@group(configs)'
@@ -55,6 +58,8 @@ tasks:
       - '~:codegen'
       - '~:typecheck'
   lint:
+    deps:
+      - '~:codegen'
     options:
       mergeArgs: 'replace'
     args:
