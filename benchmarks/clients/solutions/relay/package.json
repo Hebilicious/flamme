@@ -1,0 +1,13 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate": "relay-compiler --noWatchman"
+  },
+  "relay": {
+    "src": ".",
+    "schema": "schema.graphql",
+    "language": "typescript",
+    "noSourceControl": true
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "flamme": ["Use Flamme's workspace compiler, runtime and fragment API.", "https://github.com/Hebilicious/flamme", "@flamme/runtime"],
+  "relay": ["Use relay-compiler and relay-runtime.", "https://relay.dev/docs/", "relay-runtime"],
+  "houdini": ["Use Houdini's compiler and generated client runtime.", "https://houdinigraphql.com/", "houdini"],
+  "urql": ["Use @urql/core and @urql/exchange-graphcache.", "https://urql.dev/docs/", "@urql/exchange-graphcache"],
+  "codegen": ["Use GraphQL Code Generator's client preset for typed documents and fragments, with urql and Graphcache as the runtime.", "https://the-guild.dev/graphql/codegen/plugins/presets/preset-client", "@graphql-codegen/client-preset"],
+  "tada": ["Use gql.tada for typed documents and fragments, with urql and Graphcache as the runtime.", "https://gql-tada.0no.co/", "gql.tada"]
+}

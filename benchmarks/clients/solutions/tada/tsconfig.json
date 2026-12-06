@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "strict": true, "skipLibCheck": true, "noEmit": true,
+    "module": "ESNext", "moduleResolution": "Bundler",
+    "target": "ES2022", "lib": ["ES2023", "DOM"], "types": ["node"],
+    "allowImportingTsExtensions": true,
+    "plugins": [{
+      "name": "gql.tada/ts-plugin",
+      "schema": "./schema.graphql",
+      "tadaOutputLocation": "./graphql-env.d.ts"
+    }]
+  },
+  "files": ["app.ts", "contract.ts", "documents.ts", "graphql-env.d.ts"]
+}

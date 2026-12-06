@@ -1,0 +1,10 @@
+type Card {
+  id: ID!
+  title: String!
+}
+type Query {
+  card(id: ID!): Card!
+}
+type Mutation {
+  renameCard(id: ID!, title: String!): Card!
+}

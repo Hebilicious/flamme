@@ -1,0 +1,56 @@
+{
+  "codegen": {
+    "samples": 148,
+    "leafSamples": {
+      "node": 26,
+      "other": 51,
+      "graphql-js": 64,
+      "GC": 7
+    }
+  },
+  "flamme": {
+    "samples": 138,
+    "leafSamples": {
+      "node": 28,
+      "GC": 8,
+      "graphql-js": 61,
+      "other": 41
+    }
+  },
+  "houdini": {
+    "samples": 177,
+    "leafSamples": {
+      "node": 36,
+      "other": 71,
+      "graphql-js": 62,
+      "GC": 8
+    }
+  },
+  "relay": {
+    "samples": 150,
+    "leafSamples": {
+      "node": 33,
+      "GC": 7,
+      "other": 49,
+      "graphql-js": 61
+    }
+  },
+  "tada": {
+    "samples": 162,
+    "leafSamples": {
+      "node": 30,
+      "other": 64,
+      "graphql-js": 56,
+      "GC": 12
+    }
+  },
+  "urql": {
+    "samples": 144,
+    "leafSamples": {
+      "node": 33,
+      "graphql-js": 62,
+      "other": 43,
+      "GC": 6
+    }
+  }
+}

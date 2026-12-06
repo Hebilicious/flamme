@@ -1,0 +1,163 @@
+{
+  "codexCLI": "0.174.0",
+  "effort": "medium",
+  "wallLimitSeconds": 900,
+  "attempts": [
+    {
+      "subtype": "completed",
+      "turns": 1,
+      "usage": [
+        {
+          "input_tokens": 700779,
+          "cached_input_tokens": 647552,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 3893,
+          "reasoning_output_tokens": 687
+        }
+      ],
+      "errors": [],
+      "exitCode": 0,
+      "product": "codegen",
+      "elapsedSeconds": 120.433,
+      "model": "gpt-6.2-sol"
+    },
+    {
+      "subtype": "completed",
+      "turns": 1,
+      "usage": [
+        {
+          "input_tokens": 1122228,
+          "cached_input_tokens": 1052160,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 3774,
+          "reasoning_output_tokens": 526
+        }
+      ],
+      "errors": [],
+      "exitCode": 0,
+      "product": "flamme",
+      "elapsedSeconds": 130.862,
+      "model": "gpt-6.2-sol"
+    },
+    {
+      "subtype": "completed",
+      "turns": 1,
+      "usage": [
+        {
+          "input_tokens": 3618285,
+          "cached_input_tokens": 3522560,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 6810,
+          "reasoning_output_tokens": 1346
+        }
+      ],
+      "errors": [],
+      "exitCode": 0,
+      "product": "houdini",
+      "elapsedSeconds": 290.609,
+      "model": "gpt-6.2-sol"
+    },
+    {
+      "subtype": "completed",
+      "turns": 1,
+      "usage": [
+        {
+          "input_tokens": 448162,
+          "cached_input_tokens": 393344,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 3305,
+          "reasoning_output_tokens": 845
+        }
+      ],
+      "errors": [],
+      "exitCode": 0,
+      "product": "relay",
+      "elapsedSeconds": 95.754,
+      "model": "gpt-6.2-sol"
+    },
+    {
+      "subtype": "completed",
+      "turns": 1,
+      "usage": [
+        {
+          "input_tokens": 569870,
+          "cached_input_tokens": 522112,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 3770,
+          "reasoning_output_tokens": 553
+        }
+      ],
+      "errors": [],
+      "exitCode": 0,
+      "product": "tada",
+      "elapsedSeconds": 118.255,
+      "model": "gpt-6.2-sol"
+    },
+    {
+      "subtype": "completed",
+      "turns": 1,
+      "usage": [
+        {
+          "input_tokens": 1032437,
+          "cached_input_tokens": 966016,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 4980,
+          "reasoning_output_tokens": 1285
+        }
+      ],
+      "errors": [],
+      "exitCode": 0,
+      "product": "urql",
+      "elapsedSeconds": 149.655,
+      "model": "gpt-6.2-sol"
+    }
+  ],
+  "pilot": {
+    "model": "claude-opus-5-5",
+    "cli": "2.1.337",
+    "attempts": [
+      {
+        "product": "codegen",
+        "seconds": 1.396,
+        "error": "Credit balance is too low",
+        "inputTokens": 0,
+        "outputTokens": 0
+      },
+      {
+        "product": "flamme",
+        "seconds": 1.395,
+        "error": "Credit balance is too low",
+        "inputTokens": 0,
+        "outputTokens": 0
+      },
+      {
+        "product": "houdini",
+        "seconds": 1.402,
+        "error": "Credit balance is too low",
+        "inputTokens": 0,
+        "outputTokens": 0
+      },
+      {
+        "product": "relay",
+        "seconds": 1.397,
+        "error": "Credit balance is too low",
+        "inputTokens": 0,
+        "outputTokens": 0
+      },
+      {
+        "product": "tada",
+        "seconds": 1.434,
+        "error": "Credit balance is too low",
+        "inputTokens": 0,
+        "outputTokens": 0
+      },
+      {
+        "product": "urql",
+        "seconds": 1.412,
+        "error": "Credit balance is too low",
+        "inputTokens": 0,
+        "outputTokens": 0
+      }
+    ]
+  }
+}

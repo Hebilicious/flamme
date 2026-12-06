@@ -1,0 +1,290 @@
+{
+  "flamme": {
+    "generate": {
+      "exitCode": 0
+    },
+    "typecheck": {
+      "exitCode": 0
+    },
+    "routes": {
+      "exitCode": 0,
+      "observed": {
+        "calls": [
+          [
+            "query",
+            "74"
+          ],
+          [
+            "query",
+            "75"
+          ],
+          [
+            "mutation",
+            "74",
+            "Renamed 37"
+          ]
+        ],
+        "reads": [
+          {
+            "id": "74",
+            "title": "Card 74"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          },
+          {
+            "id": "74",
+            "title": "Renamed 37"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          }
+        ],
+        "cachedReadMs": 1.3301500000000033,
+        "requests": 3
+      }
+    }
+  },
+  "relay": {
+    "generate": {
+      "exitCode": 0
+    },
+    "typecheck": {
+      "exitCode": 0
+    },
+    "routes": {
+      "exitCode": 0,
+      "observed": {
+        "calls": [
+          [
+            "query",
+            "74"
+          ],
+          [
+            "query",
+            "75"
+          ],
+          [
+            "mutation",
+            "74",
+            "Renamed 37"
+          ]
+        ],
+        "reads": [
+          {
+            "id": "74",
+            "title": "Card 74"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          },
+          {
+            "id": "74",
+            "title": "Renamed 37"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          }
+        ],
+        "cachedReadMs": 0.6990760000000478,
+        "requests": 3
+      }
+    }
+  },
+  "houdini": {
+    "generate": {
+      "exitCode": 0
+    },
+    "typecheck": {
+      "exitCode": 0
+    },
+    "routes": {
+      "exitCode": 0,
+      "observed": {
+        "calls": [
+          [
+            "query",
+            "74"
+          ],
+          [
+            "query",
+            "75"
+          ],
+          [
+            "mutation",
+            "74",
+            "Renamed 37"
+          ]
+        ],
+        "reads": [
+          {
+            "id": "74",
+            "title": "Card 74"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          },
+          {
+            "id": "74",
+            "title": "Renamed 37"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          }
+        ],
+        "cachedReadMs": 0.608460999999977,
+        "requests": 3
+      }
+    }
+  },
+  "urql": {
+    "generate": {
+      "exitCode": 0
+    },
+    "typecheck": {
+      "exitCode": 0
+    },
+    "routes": {
+      "exitCode": 0,
+      "observed": {
+        "calls": [
+          [
+            "query",
+            "74"
+          ],
+          [
+            "query",
+            "75"
+          ],
+          [
+            "mutation",
+            "74",
+            "Renamed 37"
+          ]
+        ],
+        "reads": [
+          {
+            "id": "74",
+            "title": "Card 74"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          },
+          {
+            "id": "74",
+            "title": "Renamed 37"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          }
+        ],
+        "cachedReadMs": 0.9981170000000077,
+        "requests": 3
+      }
+    }
+  },
+  "codegen": {
+    "generate": {
+      "exitCode": 0
+    },
+    "typecheck": {
+      "exitCode": 0
+    },
+    "routes": {
+      "exitCode": 0,
+      "observed": {
+        "calls": [
+          [
+            "query",
+            "74"
+          ],
+          [
+            "query",
+            "75"
+          ],
+          [
+            "mutation",
+            "74",
+            "Renamed 37"
+          ]
+        ],
+        "reads": [
+          {
+            "id": "74",
+            "title": "Card 74"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          },
+          {
+            "id": "74",
+            "title": "Renamed 37"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          }
+        ],
+        "cachedReadMs": 1.0482890000000111,
+        "requests": 3
+      }
+    }
+  },
+  "tada": {
+    "generate": {
+      "exitCode": 0
+    },
+    "typecheck": {
+      "exitCode": 0
+    },
+    "routes": {
+      "exitCode": 0,
+      "observed": {
+        "calls": [
+          [
+            "query",
+            "74"
+          ],
+          [
+            "query",
+            "75"
+          ],
+          [
+            "mutation",
+            "74",
+            "Renamed 37"
+          ]
+        ],
+        "reads": [
+          {
+            "id": "74",
+            "title": "Card 74"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          },
+          {
+            "id": "74",
+            "title": "Renamed 37"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          }
+        ],
+        "cachedReadMs": 1.0328359999999748,
+        "requests": 3
+      }
+    }
+  }
+}

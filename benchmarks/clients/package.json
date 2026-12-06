@@ -1,0 +1,23 @@
+{
+  "name": "flamme-client-comparison",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@graphql-codegen/cli": "8.0.0",
+    "@graphql-codegen/client-preset": "7.0.1",
+    "@types/node": "22.20.7",
+    "@types/relay-runtime": "20.1.1",
+    "@urql/core": "6.0.4",
+    "@urql/exchange-graphcache": "9.0.3",
+    "gql.tada": "1.11.6",
+    "graphql": "16.15.0",
+    "graphql-sock": "1.0.1",
+    "hono": "4.13.23",
+    "houdini": "2.0.13",
+    "relay-compiler": "21.0.1",
+    "relay-runtime": "21.0.1",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vue-router": "5.6.1"
+  }
+}
