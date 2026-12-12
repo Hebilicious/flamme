@@ -125,7 +125,7 @@ const passed = stacks.filter(({ agent }) => !agent.verification.failed).length;
 const versions = run.packages;
 const byLargeJourney = stacks
   .map(({ name, samples }) => ({ name, ...stats(samples, (s) => s.large.msPerJourney) }))
-  .sort((a, b) => a.median - b.median);
+  .toSorted((a, b) => a.median - b.median);
 const [fastest, next] = byLargeJourney;
 assert(fastest && next);
 const largeResult =
