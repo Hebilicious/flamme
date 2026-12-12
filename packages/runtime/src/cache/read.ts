@@ -25,13 +25,13 @@ import type { FieldRef, ReadContext } from './internal.js';
 import { asRecord, evaluateKey, isRecord, keyFieldsForType } from './keys.js';
 import { LIST_IDS_FIELD, listRecordId, opaqueListID } from './lists.js';
 
-/** The mutable state of one read; `refs` is the field list the registry indexes. */
+/** The mutable state of one read, including how to collect dependencies. */
 interface ReadState {
   readonly context: ReadContext;
   readonly mask: boolean;
   readonly variables: Variables;
   readonly top: CacheLayer | undefined;
-  readonly refs: FieldRef[];
+  readonly track: (record: RecordId, field: string) => void;
   /**
    * How many levels below a connection field this read is, or `null` outside one.
    *
@@ -68,7 +68,8 @@ const CASCADED: FieldValue = { missing: false, value: null, cascaded: true };
 /** Walks a selection against the storage and returns the masked value plus the resolved fields. */
 export function readSelection(context: ReadContext, options: ReadOptions): ReadResult<unknown> {
   const parent = options.parent ?? '_ROOT_';
-  const state = createState(context, options);
+  const fields = new Set<string>();
+  const state = createState(context, options, (_, field) => fields.add(field));
 
   if (options.loading === true) {
     const frame = buildFrame(state, options.selection, parent, true);
@@ -77,7 +78,7 @@ export function readSelection(context: ReadContext, options: ReadOptions): ReadR
       partial: false,
       stale: false,
       hasData: frame !== null,
-      readFields: fieldKeys(state.refs),
+      readFields: [...fields],
     };
   }
 
@@ -87,7 +88,7 @@ export function readSelection(context: ReadContext, options: ReadOptions): ReadR
     partial: state.partial,
     stale: state.stale,
     hasData: outcome.value !== null,
-    readFields: fieldKeys(state.refs),
+    readFields: [...fields],
   };
 }
 
@@ -102,9 +103,10 @@ export function readForSubscription(
   },
 ): { data: unknown; refs: readonly FieldRef[] } {
   const parent = options.parent;
-  const state = createState(context, options);
+  const refs: FieldRef[] = [];
+  const state = createState(context, options, (record, field) => refs.push([record, field]));
   const data = readRecord(state, options.selection, parent, options.previous).value;
-  return { data, refs: state.refs };
+  return { data, refs };
 }
 
 /**
@@ -142,7 +144,7 @@ function readRecord(
       continue;
     }
     const fieldKey = evaluateKey(spec.keyRaw, state.variables);
-    state.refs.push([recordId, fieldKey]);
+    state.track(recordId, fieldKey);
     markStale(state, recordId, fieldKey);
 
     const embeddedCursor = fieldKey === 'cursor' && stepsHere === 1;
@@ -257,10 +259,10 @@ function pushSelectionRefs(
       continue;
     }
     if (spec.list !== undefined) {
-      state.refs.push([listRecordId(spec.list.name), LIST_IDS_FIELD]);
+      state.track(listRecordId(spec.list.name), LIST_IDS_FIELD);
       continue;
     }
-    state.refs.push([recordId, evaluateKey(spec.keyRaw, state.variables)]);
+    state.track(recordId, evaluateKey(spec.keyRaw, state.variables));
   }
 }
 
@@ -422,7 +424,7 @@ function readListField(
   if (list === undefined) {
     return MISSING;
   }
-  state.refs.push([listRecordId(list.name), LIST_IDS_FIELD]);
+  state.track(listRecordId(list.name), LIST_IDS_FIELD);
   const ids = state.context.lists.knownIds(list.name);
   if (ids === null) {
     return MISSING;
@@ -627,7 +629,7 @@ function buildFrame(
       if (recordId === null) {
         continue;
       }
-      state.refs.push([recordId, fieldKey]);
+      state.track(recordId, fieldKey);
       const stored = readField(state, spec, recordId, fieldKey, undefined);
       if (stored.missing) {
         state.partial = true;
@@ -976,14 +978,6 @@ function markStale(state: ReadState, recordId: RecordId, field: string): void {
   }
 }
 
-function fieldKeys(refs: readonly FieldRef[]): readonly string[] {
-  const keys = new Set<string>();
-  for (const [, field] of refs) {
-    keys.add(field);
-  }
-  return [...keys];
-}
-
 function createState(
   context: ReadContext,
   options: {
@@ -991,13 +985,14 @@ function createState(
     readonly variables?: Variables;
     readonly layer?: CacheLayer;
   },
+  track: ReadState['track'],
 ): ReadState {
   return {
     context,
     mask: options.mask ?? true,
     variables: options.variables ?? {},
     top: options.layer,
-    refs: [],
+    track,
     stepsFromConnection: null,
     partial: false,
     stale: false,
