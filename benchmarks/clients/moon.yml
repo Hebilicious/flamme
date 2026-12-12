@@ -46,3 +46,6 @@ tasks:
   check-report:
     command: 'node --import tsx report.ts --check'
     inputs: ['@group(comparison)', 'results/*.json', '/apps/docs/content/client-benchmarks.md']
+  lint:
+    command: 'oxlint --deny-warnings --ignore-pattern=solutions/** .'
+    inputs: ['@group(comparison)', '/.oxlintrc.json', '/tsconfig.base.json']

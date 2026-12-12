@@ -1,3 +1,4 @@
+/* oxlint-disable no-await-in-loop */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildSchema, graphql } from 'graphql';
@@ -49,7 +50,7 @@ export async function exercise(createApp: CreateApp, seed: number, workload = wo
     const before = requests;
     const start = performance.now();
     const response = await app.request('/' + route + '/' + id);
-    const card = (await response.json()) as Card;
+    const card: Card = await response.json();
     const elapsed = performance.now() - start;
     assert.equal(response.status, 200);
     assert.equal(requests - before, route === 'cached' ? 0 : 1);

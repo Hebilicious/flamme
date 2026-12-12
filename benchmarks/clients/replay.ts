@@ -42,12 +42,13 @@ export function verify(dir: string) {
   if (types.status !== 0) return { failed: 'typecheck', diagnostic: types.output };
   const smoke = command(dir, process.execPath, ['--import', 'tsx', join(here, 'smoke.ts'), dir]);
   if (smoke.status !== 0) return { failed: 'routes', diagnostic: smoke.output };
+  const observed: Awaited<ReturnType<typeof exercise>> = JSON.parse(
+    smoke.output.split('\n').findLast((line) => line.startsWith('{'))!,
+  );
   return {
     generateMs: generate.ms,
     typecheckMs: types.ms,
-    observed: JSON.parse(
-      smoke.output.split('\n').findLast((line) => line.startsWith('{'))!,
-    ) as Awaited<ReturnType<typeof exercise>>,
+    observed,
   };
 }
 

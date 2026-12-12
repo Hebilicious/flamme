@@ -1,3 +1,4 @@
+/* oxlint-disable no-await-in-loop */
 import { execFile, type ExecFileException } from 'node:child_process';
 import { mkdtempSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';

@@ -1,3 +1,4 @@
+/* oxlint-disable no-await-in-loop */
 import { writeFileSync } from 'node:fs';
 import { Session } from 'node:inspector/promises';
 import { resolve } from 'node:path';
