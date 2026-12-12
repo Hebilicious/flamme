@@ -351,6 +351,20 @@ fn selection_lit(selection: &SubscriptionSelection) -> Lit {
             })
             .collect()),
     )];
+    if !fields.is_empty()
+        && fields.iter().all(|(name, field)| {
+            field.key_raw == *name
+                && field.selection.is_none()
+                && field.list.is_none()
+                && field.directives.is_none()
+                && field.required != Some(true)
+        })
+    {
+        entries.push(entry(
+            "scalarKeys",
+            arr(fields.iter().map(|(name, _)| str_lit(*name)).collect()),
+        ));
+    }
     if !fragments.is_empty() {
         entries.push(sep_entry("fragments", fragments_lit(&selection.fragments)));
     }

@@ -159,6 +159,7 @@ fragment SpriteInfo on Species {
                                                     "visible": false,
                                                 },
                                             },
+                                            "scalarKeys": ["__typename", "front"],
                                         },
 
                                         "loading": {
@@ -363,6 +364,7 @@ fragment SpriteInfo on Species {
                                                                             "visible": false,
                                                                         },
                                                                     },
+                                                                    "scalarKeys": ["__typename", "accuracy", "name", "power", "pp", "type"],
                                                                 },
 
                                                                 "loading": {
@@ -444,6 +446,7 @@ fragment SpriteInfo on Species {
                                                     "visible": false,
                                                 },
                                             },
+                                            "scalarKeys": ["__typename", "endCursor", "hasNextPage", "hasPreviousPage", "startCursor"],
                                         },
 
                                         "loading": {
@@ -538,6 +541,7 @@ fragment SpriteInfo on Species {
                                         "visible": false,
                                     },
                                 },
+                                "scalarKeys": ["__typename", "front"],
                             },
 
                             "loading": {

@@ -1522,3 +1522,26 @@ describe('branch edges: writer, lists, pages, reader', () => {
     expect(partial.partial).toBe(true);
   });
 });
+
+it('matches generic scalar traversal for masked, missing and updated fields', () => {
+  const generic = {
+    fields: {
+      id: field('ID', 'id', { visible: false }),
+      tags: field('String', 'tags'),
+      name: field('String', 'name'),
+    },
+  };
+  const compiled = { ...generic, scalarKeys: Object.keys(generic.fields) };
+  const reference = new Cache(CONFIG);
+  const actual = new Cache(CONFIG);
+  for (const data of [{ id: '1', tags: ['a'] }, { name: null }, { name: 'new' }]) {
+    expect(actual.write({ selection: compiled, data })).toEqual(
+      reference.write({ selection: generic, data }),
+    );
+    for (const mask of [true, false]) {
+      const result = actual.read({ selection: compiled, mask });
+      expect(result).toEqual(reference.read({ selection: generic, mask }));
+      expect(actual.read({ selection: compiled, mask, previous: result.data }).data).toBe(result.data);
+    }
+  }
+});
