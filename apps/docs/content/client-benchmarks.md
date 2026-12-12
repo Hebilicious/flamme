@@ -7,7 +7,7 @@ slug: "client-benchmarks"
 
 # Client benchmark results
 
-Compare six GraphQL stacks on the same HTTP routes. Jump to [coding-agent results](#coding-agent-results), the [feature comparison](#feature-comparison) or [Flamme’s Vue features](#what-flamme-adds-to-the-card-screen).
+Compare six GraphQL stacks on the same HTTP routes. Jump to [server rendering](#server-rendering-and-hydration), [reactive and optimistic edits](#reactive-updates-and-optimistic-edits), [coding-agent results](#coding-agent-results), the [feature comparison](#feature-comparison) or [Flamme’s Vue features](#what-flamme-adds-to-the-card-screen).
 
 - **Two cards** measures opening two records, renaming one and rereading both from cache.
 - **Repeated edits** loads 32 records into one client. It renames four of them twice, checks each write immediately, then rereads all 32. A stale title, a changed neighbour or a request on a cache hit fails the run.
@@ -68,6 +68,42 @@ The server parses and validates each query and mutation once during warmup. Ever
 | gql.tada + urql + Graphcache | **7.93** (6.80–8.72) | **98.67** (92.05–115.14) | **28.7** (26.9–38.8) | **25.4** (24.1–26.4) | 2 |
 
 </div>
+
+### Server rendering and hydration
+
+After fetching 128 cards, the server reads them from cache, renders an HTML list and embeds the serialized state. Restore includes creating a fresh client from the embedded JSON and loading every card again. All six clients made zero transport requests during restore. These measurements exclude prefetch and browser DOM work.
+
+<div class="benchmark-table" role="region" aria-label="SSR and hydration" tabindex="0">
+
+| Stack | Render (ms) | State (bytes) | Restore (ms) |
+| --- | --- | --- | --- |
+| Flamme | **0.58** (0.44–0.94) | 11,599 | **4.57** (3.03–6.77) |
+| Relay Compiler + Relay Runtime | **0.43** (0.34–0.86) | 12,980 | **1.30** (1.13–3.32) |
+| Houdini | **0.51** (0.40–0.62) | 11,534 | **8.45** (7.09–13.16) |
+| Fate + GraphQL transport | **1.46** (1.04–4.18) | 43,892 | **4.47** (2.29–4.75) |
+| GraphQL Code Generator + Apollo Client | **2.30** (1.80–8.60) | 13,449 | **6.81** (5.52–20.76) |
+| gql.tada + urql + Graphcache | **2.26** (1.59–4.66) | 14,633 | **4.38** (3.37–9.80) |
+
+</div>
+
+### Reactive updates and optimistic edits
+
+Of 159 subscribers, 32 watch the edited card. The other 127 each watch a different card. Fan-out measures one mutation through completion. Every affected subscriber received a callback and no unrelated subscriber did. A client can emit more than once per subscriber.
+
+<div class="benchmark-table" role="region" aria-label="Reactive and optimistic mutations" tabindex="0">
+
+| Stack | Fan-out (µs) | Callbacks | Pending (µs) | Commit (µs) | Rollback (µs) |
+| --- | --- | --- | --- | --- | --- |
+| Flamme | **748** (400–793) | 32 | **142** (120–233) | **619** (408–788) | **730** (606–801) |
+| Relay Compiler + Relay Runtime | **420** (309–1153) | 32 | **186** (99–438) | **555** (374–1215) | **613** (464–1305) |
+| Houdini | **710** (434–923) | 32 | **189** (130–281) | **757** (485–1688) | **918** (528–1923) |
+| Fate + GraphQL transport | **977** (470–1258) | 32 | **370** (180–603) | **960** (478–1430) | **970** (600–2197) |
+| GraphQL Code Generator + Apollo Client | **2889** (1602–3950) | 32 | **1337** (794–2038) | **3763** (1804–4652) | **4022** (1669–5545) |
+| gql.tada + urql + Graphcache | **659** (484–784) | 64 | **203** (134–445) | **756** (480–1861) | **836** (606–1468) |
+
+</div>
+
+Pending measures the time to observe the optimistic title on the successful edit while the transport waits. Commit and rollback include the pending read and the server response. The server returns a different title on success and a GraphQL error on rejection. Both paths must leave all 128 cards correct. Each stack ran one warmup and six measured passes in rotated order in one process on Intel(R) Core(TM) Ultra 9 185H with Node v22.23.2 at 734bcd5.
 
 ### Clean builds
 
@@ -191,6 +227,7 @@ Codegen and gql.tada supply document types. Neither provides its own transport o
 pnpm install --frozen-lockfile
 pnpm exec moon run client-benchmark:test client-benchmark:submissions
 pnpm exec moon run client-benchmark:measure
+pnpm exec moon run client-benchmark:lifecycle
 ```
 
-The submissions task replays saved edits offline. The measure task prints the path to a fresh timing file. Run `pnpm exec moon run client-benchmark:evaluate` for DeepSeek or append `-- --muse` for Muse Code. The [benchmark README](https://github.com/Hebilicious/flamme/tree/main/benchmarks/clients) explains how to regenerate the measurements section from fresh timing and agent files.
+The submissions task replays saved edits offline. The measure and lifecycle tasks each print the path to a fresh timing file. Run `pnpm exec moon run client-benchmark:evaluate` for DeepSeek or append `-- --muse` for Muse Code. The [benchmark README](https://github.com/Hebilicious/flamme/tree/main/benchmarks/clients) explains how to regenerate the measurements section from fresh timing and agent files.

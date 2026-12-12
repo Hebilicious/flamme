@@ -7,7 +7,7 @@ import { filter, fromPromise, mergeMap, pipe } from 'wonka'
 import type { Transport } from './contract.js'
 import { CardDetail, CardSummary, RenameCard } from './documents.js'
 
-function transportExchange(send: Transport): Exchange {
+export function transportExchange(send: Transport): Exchange {
   async function execute(operation: Operation) {
     try {
       const result = await send(print(operation.query), operation.variables ?? {})
