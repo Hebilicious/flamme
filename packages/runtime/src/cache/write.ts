@@ -66,14 +66,22 @@ function writeRecord(
   }
   touch(state, recordId);
 
-  for (const [name, spec] of Object.entries(selection.fields ?? {})) {
-    if (!Object.hasOwn(record, name)) {
-      continue;
+  if (selection.scalarKeys !== undefined) {
+    for (const key of selection.scalarKeys) {
+      if (Object.hasOwn(record, key)) {
+        writeField(state, selection.fields![key]!, recordId, key, record[key]);
+      }
     }
-    if (!isIncluded(spec, state.variables)) {
-      continue;
+  } else {
+    for (const [name, spec] of Object.entries(selection.fields ?? {})) {
+      if (!Object.hasOwn(record, name)) {
+        continue;
+      }
+      if (!isIncluded(spec, state.variables)) {
+        continue;
+      }
+      writeField(state, spec, recordId, evaluateKey(spec.keyRaw, state.variables), record[name]);
     }
-    writeField(state, spec, recordId, evaluateKey(spec.keyRaw, state.variables), record[name]);
   }
 
   for (const [name, spread] of Object.entries(selection.fragments ?? {})) {
@@ -124,8 +132,22 @@ function writeField(
 
   if (spec.selection === undefined) {
     const scalar = mergeScalar(state, spec, before, raw);
-    state.context.storage.set(recordId, fieldKey, unmarshal(state, spec, scalar), state.layer);
-    mark(state, recordId, fieldKey, before);
+    const value = unmarshal(state, spec, scalar);
+    const storage = state.context.storage;
+    if (
+      storage.layers.length === 1 &&
+      !before.link &&
+      state.context.config.scalars === undefined &&
+      (value === null || typeof value !== 'object')
+    ) {
+      if (!before.found || !Object.is(before.value, value)) {
+        storage.set(recordId, fieldKey, value, state.layer);
+      }
+      mark(state, recordId, fieldKey, before, { found: true, link: false, value });
+    } else {
+      storage.set(recordId, fieldKey, value, state.layer);
+      mark(state, recordId, fieldKey, before);
+    }
     return;
   }
   const value = raw;
@@ -481,9 +503,9 @@ function mark(
   recordId: RecordId,
   fieldKey: string,
   before: ResolvedField,
+  after = state.context.storage.resolve(recordId, fieldKey),
 ): void {
   state.fields.add(fieldKey);
-  const after = state.context.storage.resolve(recordId, fieldKey);
   if (
     !before.found ||
     !after.found ||

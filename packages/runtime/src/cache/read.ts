@@ -137,58 +137,74 @@ function readRecord(
   const stepsHere = state.stepsFromConnection;
 
   const fields = selection.fields;
-  for (const name in fields) {
-    if (!Object.hasOwn(fields, name)) {
-      continue;
+  if (selection.scalarKeys !== undefined && stepsHere !== 1) {
+    for (const key of selection.scalarKeys) {
+      if (state.mask && fields![key]!.visible !== true) continue;
+      state.track(recordId, key);
+      markStale(state, recordId, key);
+      const resolved = state.context.storage.resolve(recordId, key, state.top);
+      if (resolved.found) {
+        out[key] = copyLeaf(resolved.value, previousValue(previous, key));
+        found += 1;
+      } else {
+        state.partial = true;
+        if (!state.mask) out[key] = null;
+      }
     }
-    const spec = fields[name]!;
-    if (state.mask && spec.visible !== true) {
-      continue;
-    }
-    if (!isIncluded(spec, state.variables)) {
-      continue;
-    }
-    const fieldKey = evaluateKey(spec.keyRaw, state.variables);
-    state.track(recordId, fieldKey);
-    markStale(state, recordId, fieldKey);
+  } else {
+    for (const name in fields) {
+      if (!Object.hasOwn(fields, name)) {
+        continue;
+      }
+      const spec = fields[name]!;
+      if (state.mask && spec.visible !== true) {
+        continue;
+      }
+      if (!isIncluded(spec, state.variables)) {
+        continue;
+      }
+      const fieldKey = evaluateKey(spec.keyRaw, state.variables);
+      state.track(recordId, fieldKey);
+      markStale(state, recordId, fieldKey);
 
-    const embeddedCursor = fieldKey === 'cursor' && stepsHere === 1;
-    state.stepsFromConnection = nextSteps(stepsHere, spec);
-    const result = readField(state, spec, recordId, fieldKey, previousValue(previous, name));
-    state.stepsFromConnection = stepsHere;
-    if (result.missing && embeddedCursor) {
-      if (!state.mask) {
-        out[name] = null;
+      const embeddedCursor = fieldKey === 'cursor' && stepsHere === 1;
+      state.stepsFromConnection = nextSteps(stepsHere, spec);
+      const result = readField(state, spec, recordId, fieldKey, previousValue(previous, name));
+      state.stepsFromConnection = stepsHere;
+      if (result.missing && embeddedCursor) {
+        if (!state.mask) {
+          out[name] = null;
+        }
+        continue;
       }
-      continue;
-    }
-    if (result.missing || (result.value === null && spec.required === true)) {
-      state.partial = true;
-      if (spec.required === true) {
-        warnRequiredMissing(recordId, name);
-        cascade = true;
-      } else if (!state.mask) {
-        out[name] = null;
+      if (result.missing || (result.value === null && spec.required === true)) {
+        state.partial = true;
+        if (spec.required === true) {
+          warnRequiredMissing(recordId, name);
+          cascade = true;
+        } else if (!state.mask) {
+          out[name] = null;
+        }
+        continue;
       }
-      continue;
-    }
-    if (result.cascaded === true) {
-      state.partial = true;
-      if (spec.abstractHasRequired === true) {
-        out[name] = poison();
+      if (result.cascaded === true) {
+        state.partial = true;
+        if (spec.abstractHasRequired === true) {
+          out[name] = poison();
+          found += 1;
+          continue;
+        }
+        if (spec.nullable !== true) {
+          cascade = true;
+          continue;
+        }
+        out[name] = result.value;
         found += 1;
         continue;
       }
-      if (spec.nullable !== true) {
-        cascade = true;
-        continue;
-      }
-      out[name] = result.value;
       found += 1;
-      continue;
+      out[name] = result.value;
     }
-    found += 1;
-    out[name] = result.value;
   }
 
   if (stamp !== undefined) {

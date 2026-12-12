@@ -135,9 +135,12 @@ export class CacheSubscriptions {
       }
       const previous = entry.hasSnapshot ? entry.snapshot : undefined;
       const outcome = this.#read?.(entry.spec, previous) ?? { data: undefined, refs: entry.refs };
-      const walked = this.#walk(entry.spec);
-      if (!sameRefs(entry.refs, outcome.refs) || !sameRefs(entry.refs, walked)) {
-        this.#reindex(key, entry, mergeRefs(outcome.refs, walked));
+      const unchanged = sameRefs(entry.refs, outcome.refs);
+      if (!unchanged || entry.spec.selection.scalarKeys === undefined) {
+        const walked = this.#walk(entry.spec);
+        if (!unchanged || !sameRefs(entry.refs, walked)) {
+          this.#reindex(key, entry, mergeRefs(outcome.refs, walked));
+        }
       }
 
       if (entry.hasSnapshot && Object.is(outcome.data, entry.snapshot)) {

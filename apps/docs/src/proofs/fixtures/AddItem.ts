@@ -71,6 +71,7 @@ const artifact = {
                                         "visible": true,
                                     },
                                 },
+                                "scalarKeys": ["__typename", "id", "name", "status"],
                             },
                             "visible": true,
                             "operations": [

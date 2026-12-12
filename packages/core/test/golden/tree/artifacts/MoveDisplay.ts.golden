@@ -119,6 +119,7 @@ const artifact = {
                             "visible": true,
                         },
                     },
+                    "scalarKeys": ["__typename", "accuracy", "name", "power", "pp", "type"],
                 },
 
                 "loading": {

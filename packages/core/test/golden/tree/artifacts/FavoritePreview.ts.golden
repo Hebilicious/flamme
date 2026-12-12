@@ -82,6 +82,7 @@ const artifact = {
                             "visible": true,
                         },
                     },
+                    "scalarKeys": ["__typename", "front"],
                 },
 
                 "loading": {

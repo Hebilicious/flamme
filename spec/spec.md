@@ -371,6 +371,8 @@ export type ArtifactKey<A> = A extends { readonly __key?: infer K } ? K : never
 
 /** A normalized selection node: fields by response key, fragment spreads by name. */
 export interface SubscriptionSelection {
+  /** All field names in selection order when every field is an unconditional scalar keyed by its name. */
+  readonly scalarKeys?: readonly string[]
   readonly fields?: Readonly<Record<string, FieldSpec>>
   readonly fragments?: Readonly<Record<string, FragmentSpec>>
   /** Inline fragments on abstract types, keyed by the concrete type condition. */

@@ -97,6 +97,7 @@ fragment FavoritePreview on Species {
                                         "visible": false,
                                     },
                                 },
+                                "scalarKeys": ["__typename", "front"],
                             },
 
                             "loading": {
