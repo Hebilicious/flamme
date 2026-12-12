@@ -32,3 +32,5 @@ Follow [implement](.agents/skills/implement/SKILL.md) from the first change thro
 Use [testing](.agents/skills/testing/SKILL.md) for evidence, [model-with-state-machines](.agents/skills/model-with-state-machines/SKILL.md) for state and event behavior, and [statechart](.agents/skills/statechart/SKILL.md) to check safety invariants. Use [grill-with-docs](.agents/skills/grill-with-docs/SKILL.md) for a design interview, [writing-for-agents](.agents/skills/writing-for-agents/SKILL.md) for agent instructions, and [unslop](.agents/skills/unslop/SKILL.md) for human-facing prose.
 
 Keep temporary work under the worktree’s ignored `.tmp/` directory. Remove the paths you create when finished.
+
+We use Quadratique for issues: every task is an issue there. Use the `quadratique` skill (`.agents/skills/quadratique/SKILL.md`) for anything about tasks.
