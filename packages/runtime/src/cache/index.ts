@@ -380,6 +380,83 @@ export class Cache {
     };
   }
 
+  /** Encodes a base snapshot for SSR, sharing field names across uniform scalar rows. */
+  serializeJSON(): string {
+    const base = this.storage.baseLayer();
+    const rows: unknown[][] = [];
+    let columns: string[] | undefined;
+    for (const [id, fields] of base.fields) {
+      columns ??= [...fields.keys()];
+      if (fields.size !== columns.length || base.links.has(id))
+        return JSON.stringify(this.serialize());
+      const row: unknown[] = [id];
+      for (const key of columns) {
+        const value = fields.get(key);
+        if (
+          value !== null &&
+          typeof value !== 'string' &&
+          typeof value !== 'number' &&
+          typeof value !== 'boolean'
+        ) {
+          return JSON.stringify(this.serialize());
+        }
+        row.push(value);
+      }
+      rows.push(row);
+    }
+    if (!columns || rows.length < 2) return JSON.stringify(this.serialize());
+    const links: Record<string, unknown> = Object.create(null);
+    for (const [id, fields] of base.links) links[id] = Object.fromEntries(fields);
+    return JSON.stringify([
+      columns,
+      rows,
+      {
+        v: SNAPSHOT_VERSION,
+        compiler: COMPILER_VERSION,
+        links,
+        lists: this.#serializeLists(base),
+        pages: this.#serializePages(base),
+        fetchedAt: this.stale.fetchedAt(base.id),
+      },
+    ]);
+  }
+
+  /** Restores a serializeJSON payload or an ordinary JSON snapshot after full validation. */
+  hydrateJSON(text: string): void {
+    const payload: unknown = JSON.parse(text);
+    if (!Array.isArray(payload)) {
+      this.#restore(validateSnapshot(payload));
+      return;
+    }
+    const [columns, rows, metadata] = payload;
+    if (
+      payload.length !== 3 ||
+      !Array.isArray(columns) ||
+      !columns.every((key): key is string => typeof key === 'string') ||
+      new Set(columns).size !== columns.length ||
+      !Array.isArray(rows) ||
+      !isRecord(metadata) ||
+      Object.hasOwn(metadata, 'records')
+    ) {
+      fail(SNAPSHOT_VERSION, 'invalid snapshot header');
+    }
+    const records: ValidatedSnapshot['storage']['records'] = Object.create(null);
+    for (const row of rows) {
+      if (
+        !Array.isArray(row) ||
+        row.length !== columns.length + 1 ||
+        typeof row[0] !== 'string' ||
+        Object.hasOwn(records, row[0])
+      ) {
+        fail(SNAPSHOT_VERSION, 'invalid snapshot row');
+      }
+      const record: Record<string, unknown> = Object.create(null);
+      for (let i = 0; i < columns.length; i++) record[columns[i]!] = row[i + 1];
+      records[row[0]] = record;
+    }
+    this.#restore(validateSnapshot(metadata, records));
+  }
+
   /**
    * The changes since the previous drain, in {@link Cache.serialize}'s shape (§6.10).
    *
@@ -494,7 +571,10 @@ export class Cache {
    * foreign snapshot raises `SnapshotVersionMismatchError` (FLM4005) and leaves the cache untouched.
    */
   hydrate(snapshot: SerializedCache): void {
-    const validated = validateSnapshot(snapshot);
+    this.#restore(validateSnapshot(snapshot));
+  }
+
+  #restore(validated: ValidatedSnapshot): void {
     this.storage.hydrate(validated.storage);
 
     for (const [name, list] of Object.entries(validated.lists)) {
@@ -1163,7 +1243,10 @@ interface ValidatedSnapshot {
 }
 
 /** Validates a snapshot completely, so hydration is atomic (§6.10). */
-function validateSnapshot(snapshot: unknown): ValidatedSnapshot {
+function validateSnapshot(
+  snapshot: unknown,
+  decoded?: ValidatedSnapshot['storage']['records'],
+): ValidatedSnapshot {
   const root = asObject(snapshot);
   if (root === null) {
     fail(Number.NaN, 'the payload is not an object');
@@ -1183,7 +1266,7 @@ function validateSnapshot(snapshot: unknown): ValidatedSnapshot {
     fail(SNAPSHOT_VERSION, `the payload was built by compiler ${compiler}`);
   }
 
-  const records = validateRecords(root['records']);
+  const records = decoded ?? validateRecords(root['records']);
   const links = validateLinks(root['links']);
   const lists = validateLists(root['lists']);
   const pages = validatePages(root['pages']);
@@ -1200,7 +1283,7 @@ function validateRecords(value: unknown): Record<RecordId, Record<string, unknow
   if (table === null) {
     fail(SNAPSHOT_VERSION, 'the records table is not an object');
   }
-  const out: Record<RecordId, Record<string, unknown>> = {};
+  const out: Record<RecordId, Record<string, unknown>> = Object.create(null);
   for (const [recordId, fields] of Object.entries(table)) {
     const record = asObject(fields);
     if (record === null) {

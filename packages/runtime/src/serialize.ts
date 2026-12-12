@@ -1,7 +1,7 @@
 /**
  * Serialize and hydrate (§6.10).
  *
- * There is exactly **one** wire format and it is the storage format: records plus links, exactly
+ * There is exactly **one** snapshot format and it is the storage format: records plus links, exactly
  * the shape `InMemoryStorage.serialize()` produces. `Cache.serialize()` returns the same two tables
  * plus the list, page and timestamp metadata; it never interleaves links into the record table.
  */

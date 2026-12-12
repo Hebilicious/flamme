@@ -1545,3 +1545,47 @@ it('matches generic scalar traversal for masked, missing and updated fields', ()
     }
   }
 });
+
+describe('SSR snapshot transport', () => {
+  it('round trips the base layer, including links and ordinary heterogeneous JSON', () => {
+    const source = new Cache({});
+    const base = source.storage.baseLayer();
+    for (const id of ['A', 'B']) {
+      source.storage.set(id, 'name', id, base);
+      source.storage.set(id, 'value', id === 'A' ? 1 : null, base);
+    }
+    source.storage.setLink('_ROOT_', 'items', ['A', 'B'], base);
+    const restored = new Cache({});
+    const packed = source.serializeJSON();
+    expect(Array.isArray(JSON.parse(packed))).toBe(true);
+    restored.hydrateJSON(packed);
+    expect(restored.serialize()).toEqual(source.serialize());
+    source.storage.set('B', 'extra', { nested: true }, base);
+    expect(source.serializeJSON()).toBe(JSON.stringify(source.serialize()));
+    restored.hydrateJSON(source.serializeJSON());
+    expect(restored.serialize()).toEqual(source.serialize());
+  });
+
+  it('rejects inconsistent tables and foreign versions before changing any records', () => {
+    const cache = new Cache({});
+    cache.storage.set('A', 'name', 'original', cache.storage.baseLayer());
+    const before = cache.serialize();
+    const metadata = { ...before, records: undefined };
+    for (const invalid of [
+      [['x', 'x'], [], metadata],
+      [['x'], [['A']], metadata],
+      [
+        ['x'],
+        [
+          ['A', 1],
+          ['A', 2],
+        ],
+        metadata,
+      ],
+      [['x'], [['A', 1]], { ...metadata, v: 1 }],
+    ]) {
+      expect(() => cache.hydrateJSON(JSON.stringify(invalid))).toThrow(/Cannot hydrate/);
+      expect(cache.serialize()).toEqual(before);
+    }
+  });
+});

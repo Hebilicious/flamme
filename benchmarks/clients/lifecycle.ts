@@ -177,8 +177,9 @@ async function run(work: string, measure: boolean) {
     console.log(id, 'passed');
   }
   if (!measure) return;
-  for (let index = 0; index < ids.length; index++) {
-    const order = ids.slice(index).concat(ids.slice(0, index));
+  for (let index = 0; index < ids.length * 7; index++) {
+    const offset = index % ids.length;
+    const order = ids.slice(offset).concat(ids.slice(0, offset));
     results.order.push(order);
     for (const id of order)
       results.samples[id]!.push(await exercise(factories.get(id)!, index + 1));

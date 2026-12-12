@@ -49,11 +49,14 @@ assert.equal(run.order.length, ids.length, 'Incomplete rotation');
 for (const [index, order] of run.order.entries()) {
   assert.deepEqual(order, ids.slice(index).concat(ids.slice(0, index)), 'Invalid batch order');
 }
-assert.deepEqual(life.order, run.order, 'Incomplete lifecycle rotation');
+assert.equal(life.order.length, ids.length * 7, 'Incomplete lifecycle rotations');
+for (const [index, order] of life.order.entries()) {
+  assert.deepEqual(order, run.order[index % ids.length], 'Invalid lifecycle order');
+}
 const lifecycle = ids.map((id) => {
   const samples = life.samples[id];
-  assert(samples && samples.length === ids.length);
-  assert.equal(new Set(samples.map((row) => row.target)).size, ids.length);
+  assert(samples && samples.length === life.order.length);
+  assert.equal(new Set(samples.map((row) => row.target)).size, life.order.length);
   for (const sample of samples) {
     assert.equal(sample.cards, 128);
     assert(sample.visibleMs <= sample.commitMs);
@@ -218,7 +221,7 @@ const largeResult =
 const generated = [
   largeResult,
   `All **${stacks.length} stacks** passed all five workloads. Removing the title selection caused a type error in every app. Across ${total('journeys')} journeys, the server handled ${total('resolvers')} resolver calls. The apps served **${total('cachedReads')} cached reads** without a transport request.`,
-  `Each timing shows the **median** and range of ${run.order.length} rotated batches. The route and journey tables use the mean time per operation in each batch. Overlapping ranges make close rankings unreliable.`,
+  `Each HTTP and build timing shows the **median** and range of ${run.order.length} rotated batches. The route and journey tables use the mean time per operation in each batch. Overlapping ranges make close rankings unreliable.`,
   table(
     'Complete workflows',
     ['Stack', 'Two cards (ms)', 'Repeated edits (ms)'],
@@ -263,7 +266,7 @@ const generated = [
   ),
   '### Server rendering and hydration',
   'After fetching 128 cards, the server reads them from cache, renders an HTML list and embeds the serialized state. Restore includes creating a fresh client from the embedded JSON and loading every card again. All six clients made zero transport requests during restore. These measurements exclude prefetch and browser DOM work.',
-  'Flamme uses `readDocument` for complete, fresh cache hits and falls back to `client.query` otherwise. This skips request plugins on hits. The other five adapters use their usual query paths. Restore times reflect these API choices as well as runtime performance.',
+  'Flamme shares repeated field names across records with `serializeJSON` and expands the rows with `hydrateJSON`. It uses `readDocument` for complete, fresh cache hits and falls back to `client.query` otherwise. This skips request plugins on hits. The other five adapters use their usual query paths. Restore times reflect these API choices as well as runtime performance.',
   table(
     'SSR and hydration',
     ['Stack', 'Render (ms)', 'State (bytes)', 'Restore (ms)'],
@@ -288,7 +291,7 @@ const generated = [
       range(samples, (s) => 1000 * s.rollbackMs, 0),
     ]),
   ),
-  'Pending measures the time to observe the optimistic title on the successful edit while the transport waits. Commit and rollback include the pending read and the server response. The server returns a different title on success and a GraphQL error on rejection. Both paths must leave all 128 cards correct. Each stack ran one warmup and six measured passes in rotated order in one process on ' +
+  'Pending measures the time to observe the optimistic title on the successful edit while the transport waits. Commit and rollback include the pending read and the server response. The server returns a different title on success and a GraphQL error on rejection. Both paths must leave all 128 cards correct. Each stack ran one warmup and 42 measured passes (seven full rotations) in rotated order in one process on ' +
     life.cpu +
     ' with Node ' +
     life.node +

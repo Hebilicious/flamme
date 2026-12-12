@@ -3198,9 +3198,15 @@ export class StaleManager {
 
 ### 6.10 Serialize and hydrate
 
-There is **one** wire format and it is the storage format: records plus links, exactly the shape
+There is **one** snapshot format and it is the storage format: records plus links, exactly the shape
 `InMemoryStorage.serialize()` produces. `Cache.serialize()` returns the same two tables plus the list,
 page and timestamp metadata; it never interleaves links into the record table.
+
+For SSR, `Cache.serializeJSON()` can transport the same base snapshot as a JSON tuple of field names,
+rows beginning with a record ID, and snapshot metadata including links. It shares the header only
+across uniform scalar records without overlapping link rows. Other snapshots use plain JSON.
+`Cache.hydrateJSON(text)` accepts either encoding, validates the header, row widths and unique IDs
+before restoring, and applies the same version and metadata checks as `hydrate`.
 
 ```ts
 export interface SerializedCache {

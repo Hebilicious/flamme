@@ -193,7 +193,11 @@ function writeNestedRecords(
     return;
   }
   for (const [name, spec] of Object.entries(selection.fields ?? {})) {
-    if (spec.selection === undefined || !Object.hasOwn(record, name)) {
+    if (
+      spec.selection === undefined ||
+      (!inlinedParent && spec.selection.scalarKeys !== undefined) ||
+      !Object.hasOwn(record, name)
+    ) {
       continue;
     }
     if (!isIncluded(spec, variables)) {

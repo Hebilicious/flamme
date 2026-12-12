@@ -10,7 +10,7 @@ export const create: Create = (send, snapshot) => {
     fetch: ({ query, variables }) => send(query, { ...variables }),
   });
   const cache = client.cache;
-  if (snapshot) cache.hydrate(JSON.parse(snapshot));
+  if (snapshot) cache.hydrateJSON(snapshot);
   return {
     async load(id) {
       const variables = { id };
@@ -21,7 +21,7 @@ export const create: Create = (send, snapshot) => {
       return client.query(CardDetail, { variables, policy: 'CacheOrNetwork' });
     },
     read: (id) => readDocument(cache, Card_summary, {}, { parent: 'Card:' + id }).data,
-    snapshot: () => JSON.stringify(cache.serialize()),
+    snapshot: () => cache.serializeJSON(),
     subscribe: (id, notify) =>
       cache.subscribe({
         key: id,
