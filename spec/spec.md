@@ -2570,6 +2570,8 @@ back-navigation a cache hit `[houdini-architecture.md E.3]`.
 
 A one-shot `Client.query` may settle a complete fresh `CacheOrNetwork` hit without creating a store or subscription. Custom plugins, a custom lifecycle, signals, setup, incremental or loading state, send options and in-flight requests retain the full lifecycle. Clearing data before settlement discards the hit.
 
+A one-shot query with the default lifecycle and no user plugins does not subscribe to subsequent cache changes. A plain one-shot network-only mutation can settle a complete response with one masked read after resolving its layer. It registers the request before dispatch. If another store joins, the epoch changes, or the response is incremental or unsuccessful, the lifecycle resumes at `afterNetwork` with the original layer and epoch. The transport is called once. Optimistic writes, custom plugins and lifecycles, persisted queries and signals use the full pipeline.
+
 ### 5.6 Dedupe, request ids, abort
 
 ```ts

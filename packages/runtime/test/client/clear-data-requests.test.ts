@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   createClient,
+  ClientDisposedError,
   type Artifact,
   type GraphQLResponseError,
   type QueryResult,
@@ -54,6 +55,21 @@ function holdsSpecies(client: ReturnType<typeof createClient>): boolean {
   return client.cache.storage.baseLayer().fields.has(SPECIES_1);
 }
 
+it.each([false, true])('discards a late mutation after disposal (joined=%s)', async (joined) => {
+  const transport = heldTransport();
+  const client = createClient({ fetch: transport.fetch, keys: KEYS, defaultKeys: DEFAULT_KEYS });
+  const send = () => client.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
+  const pending = joined ? [send(), send()] : [send()];
+  await flush();
+  expect(transport.signals).toHaveLength(1);
+  client.dispose();
+  transport.release({ data: togglePayload(1, true) });
+  await Promise.all(
+    pending.map((result) => expect(result).rejects.toBeInstanceOf(ClientDisposedError)),
+  );
+  expect(holdsSpecies(client)).toBe(false);
+});
+
 describe('a request in flight across clearData()', () => {
   it('writes nothing when a query answers after the clear, and settles without an error', async () => {
     const transport = heldTransport();
@@ -94,12 +110,12 @@ describe('a request in flight across clearData()', () => {
     client.dispose();
   });
 
-  it('writes nothing and rolls back when a mutation answers after the clear', async () => {
+  it.each([true, false])('discards late mutation data after clear (optimistic=%s)', async (optimistic) => {
     const transport = heldTransport();
     const client = createClient({ fetch: transport.fetch, keys: KEYS, defaultKeys: DEFAULT_KEYS });
     const pending = client.mutate(toggleFavoriteArtifact(), {
       variables: { id: 1 },
-      optimistic: togglePayload(1, true),
+      ...(optimistic ? { optimistic: togglePayload(1, true) } : {}),
     });
     await flush();
 

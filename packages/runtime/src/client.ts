@@ -21,7 +21,7 @@ import { keyFieldsForType } from './cache/keys.js';
 import { NULL_PAGE_INFO } from './cache/pages.js';
 import type { IncrementalPatch } from './incremental.js';
 import { NO_DEFERRED } from './incremental.js';
-import { createQueryLifecycle } from './lifecycle.js';
+import { createQueryLifecycle, sendMutation } from './lifecycle.js';
 import type { QueryLifecycle, QueryLifecycleOptions } from './lifecycle.js';
 import { isPending } from './loading.js';
 import type { ClientPlugin } from './pipeline.js';
@@ -30,7 +30,7 @@ import type { SerializedCache, SerializedChanges } from './serialize.js';
 import { DocumentStore } from './store.js';
 import { DisposalStack } from './disposal.js';
 import { RequestRegistry, resolveCachePolicy } from './requests.js';
-import { defaultPlugins } from './plugins/index.js';
+import { cachePlugin, fetchPlugin, throwOnError, defaultPlugins } from './plugins/index.js';
 import { readDocument, reportPartial, type DocumentRead } from './reader.js';
 import { deriveVariables, marshalInputs } from './variables.js';
 import { fragmentSubscriptionKey, isFragmentRef } from './mask.js';
@@ -321,7 +321,7 @@ export class Client {
   }
 
   /**
-   * One-shot mutation: the optimistic layer is opened and resolved by the mutation plugin.
+   * One-shot mutation: plain network requests share the layer and deduplication contracts of stores.
    *
    * `options.signal` (additive) is bridged into the request's `AbortController` exactly as
    * `Client.query` does, so an interrupt reaches the transport; the mutation plugin already treats
@@ -334,6 +334,19 @@ export class Client {
     options: MutationOptions,
   ): Promise<QueryResult<TData>> {
     assertAlive(this, 'mutate');
+    if (
+      options.optimistic === undefined &&
+      options.signal === undefined &&
+      this.config.lifecycle === createQueryLifecycle &&
+      this.config.plugins.length === 0 &&
+      this.config.enabled &&
+      this.config.persistedQueries === undefined &&
+      artifact.deferred === undefined &&
+      (artifact.policy ?? mutationPolicy(this)) === 'NetworkOnly' &&
+      clientRequests(this).size === 0
+    ) {
+      return sendMutation(this, artifact, options.variables);
+    }
     const lifecycle = lifecycleFor(this, artifact, options.variables);
     try {
       const optimistic = options.optimistic;
@@ -825,7 +838,16 @@ function lifecycleFor<TData>(
   return client.config.lifecycle({
     client,
     artifact,
-    plugins: pluginsFor(client, artifact.kind),
+    plugins:
+      artifact.kind === 'query' &&
+      client.config.lifecycle === createQueryLifecycle &&
+      client.config.plugins.length === 0
+        ? [
+            cachePlugin(),
+            fetchPlugin(),
+            throwOnError({ enabled: client.config.throwOnError ?? true }),
+          ]
+        : pluginsFor(client, artifact.kind),
     requests: clientRequests(client),
     ...(variables === undefined ? {} : { variables }),
     ...(hooks?.open === undefined ? {} : { onSubscriptionOpen: hooks.open }),
@@ -923,7 +945,7 @@ function abortReasonOf(signal: AbortSignal): unknown {
 }
 
 /** A result for a fragment with no reference (or an absent fragment spread): no data, no errors. */
-function emptyResult<TData>(variables: Variables | null): QueryResult<TData> {
+export function emptyResult<TData>(variables: Variables | null): QueryResult<TData> {
   return freezeResult<TData>({
     data: null,
     errors: null,

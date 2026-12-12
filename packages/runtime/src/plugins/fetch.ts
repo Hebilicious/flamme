@@ -17,7 +17,7 @@
  * two can never stack: a retry is only attempted while `sendDocument === false`, and the retry sets
  * it to `true`.
  */
-import type { ClientPlugin, RequestContext } from '../pipeline.js';
+import type { ClientPlugin, RequestContext, RequestState } from '../pipeline.js';
 import { requestStateOf } from '../pipeline.js';
 import type { TransportRequest } from '../client.js';
 import { FlammeRuntimeError, NetworkError } from '../errors.js';
@@ -78,22 +78,28 @@ export function fetchPlugin(): ClientPlugin {
         }
         state.response = response;
       } catch (error) {
-        if (isAbortError(error, ctx.signal)) {
-          state.aborted = true;
-          state.abortReason = error;
-          return;
-        }
-        state.error =
-          error instanceof FlammeRuntimeError
-            ? error
-            : new NetworkError(
-                `The transport for "${ctx.artifact.name}" rejected before a response existed.`,
-                {
-                  cause: error,
-                  hint: 'check that the GraphQL endpoint is reachable and that the transport handles the request',
-                },
-              );
+        recordTransportFailure(state, error, ctx.signal, ctx.artifact.name);
       }
     },
   };
+}
+
+export function recordTransportFailure(
+  state: Pick<RequestState, 'error' | 'aborted' | 'abortReason'>,
+  error: unknown,
+  signal: AbortSignal,
+  name: string,
+): void {
+  if (isAbortError(error, signal)) {
+    state.aborted = true;
+    state.abortReason = error;
+    return;
+  }
+  state.error =
+    error instanceof FlammeRuntimeError
+      ? error
+      : new NetworkError(`The transport for "${name}" rejected before a response existed.`, {
+          cause: error,
+          hint: 'check that the GraphQL endpoint is reachable and that the transport handles the request',
+        });
 }
