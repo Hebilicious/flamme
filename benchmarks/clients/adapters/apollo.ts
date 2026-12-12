@@ -4,9 +4,11 @@ import { transportFetch } from './contract.js';
 import {
   Card_SummaryFragmentDoc as fragment,
   CardDetailDocument as query,
-  RenameCardDocument as mutation,
+  RenameCardDocument,
 } from './generated/graphql.js';
 import type { Create } from './api.js';
+
+const mutation: DocumentNode = RenameCardDocument;
 
 export const create: Create = (send, snapshot) => {
   const cache = new InMemoryCache();
@@ -29,7 +31,7 @@ export const create: Create = (send, snapshot) => {
       }),
     async rename(id, title, optimistic) {
       const result = await client.mutate({
-        mutation: mutation as DocumentNode,
+        mutation,
         variables: { id, title },
         errorPolicy: 'all',
         ...(optimistic

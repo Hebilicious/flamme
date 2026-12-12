@@ -27,8 +27,8 @@ export const create: Create = (send, snapshot) => {
   });
   function lookup(id: string) {
     const operation = createOperationDescriptor(getRequest(detail), { id });
-    const data = env.lookup(operation.fragment).data as CardDetailQuery['response'];
-    return env.lookup(getSingularSelector(getFragment(fragment), data.card)!);
+    const data = env.lookup(operation.fragment).data;
+    return env.lookup(getSingularSelector(getFragment(fragment), data?.card));
   }
   return {
     load: (id) =>
@@ -38,6 +38,7 @@ export const create: Create = (send, snapshot) => {
         { id },
         { fetchPolicy: 'store-or-network' },
       ).toPromise(),
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Relay returns untyped SelectorData for the generated fragment
     read: (id) => lookup(id).data as Card_summary$data,
     snapshot: () => JSON.stringify(source.toJSON()),
     subscribe(id, notify) {
