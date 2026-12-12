@@ -7,14 +7,75 @@ slug: "client-benchmarks"
 
 # Client benchmark results
 
-Compare six GraphQL stacks on the same HTTP routes. Jump to [server rendering](#server-rendering-and-hydration), [reactive and optimistic edits](#reactive-updates-and-optimistic-edits), [coding-agent results](#coding-agent-results), the [feature comparison](#feature-comparison) or [Flamme’s Vue features](#what-flamme-adds-to-the-card-screen).
-
-- **Two cards** measures opening two records, renaming one and rereading both from cache.
-- **Repeated edits** loads 32 records into one client. It renames four of them twice, checks each write immediately, then rereads all 32. A stale title, a changed neighbour or a request on a cache hit fails the run.
-- **Warm server** repeats the edits with 32 and 1,000 cards. The server reuses validated documents while each client builds its own cache from scratch.
-- **Sustained reads** repeats the full 1,000-card sweep twelve times. Flamme reads its generated fragment directly by card ID. Fate reads the card view by reference.
+<nav class="bench-links" aria-label="Benchmark sections">
+<a href="#measurements">Timings</a> <a href="#server-rendering-and-hydration">SSR</a> <a href="#reactive-updates-and-optimistic-edits">Updates</a> <a href="#coding-agent-results">Agents</a> <a href="#feature-comparison">Features</a> <a href="#reproduce-the-comparison">Reproduce</a>
+</nav>
 
 ## Measurements
+
+<div class="bench-chart" role="group" aria-label="Compare timings by workload">
+<label><input type="radio" name="workload" checked>1,000 cards</label>
+<div class="bench-plot" role="group" aria-label="1,000 cards">
+<div class="bench-description">Load 1,000 cards, make 8 edits and reread every card on a warm server.</div>
+<div class="bench-row" data-stack="flamme"><span class="bench-label">Flamme</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:11.531%"></span><span class="bench-range" style="left:10.422%;width:1.367%"></span></span><span class="bench-value"><b>66.51 ms</b><small>60.12–68.00</small></span></div>
+<div class="bench-row" data-stack="tada"><span class="bench-label">gql.tada + urql + Graphcache</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:18.389%"></span><span class="bench-range" style="left:16.103%;width:5.143%"></span></span><span class="bench-value"><b>106.08 ms</b><small>92.89–122.55</small></span></div>
+<div class="bench-row" data-stack="fate"><span class="bench-label">Fate + GraphQL transport</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:23.515%"></span><span class="bench-range" style="left:22.276%;width:7.345%"></span></span><span class="bench-value"><b>135.64 ms</b><small>128.49–170.86</small></span></div>
+<div class="bench-row" data-stack="houdini"><span class="bench-label">Houdini</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:27.795%"></span><span class="bench-range" style="left:27.141%;width:2.252%"></span></span><span class="bench-value"><b>160.33 ms</b><small>156.56–169.55</small></span></div>
+<div class="bench-row" data-stack="relay"><span class="bench-label">Relay Compiler + Relay Runtime</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:36.311%"></span><span class="bench-range" style="left:32.911%;width:8.298%"></span></span><span class="bench-value"><b>209.45 ms</b><small>189.84–237.71</small></span></div>
+<div class="bench-row" data-stack="apollo"><span class="bench-label">GraphQL Code Generator + Apollo Client</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:93.496%"></span><span class="bench-range" style="left:89.051%;width:10.949%"></span></span><span class="bench-value"><b>539.31 ms</b><small>513.67–576.83</small></span></div>
+</div>
+<label><input type="radio" name="workload">Two cards</label>
+<div class="bench-plot" role="group" aria-label="Two cards">
+<div class="bench-description">Load two cards, rename one and reread both from cache.</div>
+<div class="bench-row" data-stack="flamme"><span class="bench-label">Flamme</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:11.405%"></span><span class="bench-range" style="left:11.048%;width:1.730%"></span></span><span class="bench-value"><b>1.30 ms</b><small>1.26–1.45</small></span></div>
+<div class="bench-row" data-stack="relay"><span class="bench-label">Relay Compiler + Relay Runtime</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:13.066%"></span><span class="bench-range" style="left:12.525%;width:4.106%"></span></span><span class="bench-value"><b>1.49 ms</b><small>1.43–1.89</small></span></div>
+<div class="bench-row" data-stack="tada"><span class="bench-label">gql.tada + urql + Graphcache</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:13.847%"></span><span class="bench-range" style="left:13.431%;width:1.492%"></span></span><span class="bench-value"><b>1.58 ms</b><small>1.53–1.70</small></span></div>
+<div class="bench-row" data-stack="houdini"><span class="bench-label">Houdini</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:15.550%"></span><span class="bench-range" style="left:15.272%;width:1.153%"></span></span><span class="bench-value"><b>1.77 ms</b><small>1.74–1.87</small></span></div>
+<div class="bench-row" data-stack="fate"><span class="bench-label">Fate + GraphQL transport</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:15.937%"></span><span class="bench-range" style="left:15.112%;width:3.743%"></span></span><span class="bench-value"><b>1.81 ms</b><small>1.72–2.15</small></span></div>
+<div class="bench-row" data-stack="apollo"><span class="bench-label">GraphQL Code Generator + Apollo Client</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:38.026%"></span><span class="bench-range" style="left:25.204%;width:74.796%"></span></span><span class="bench-value"><b>4.33 ms</b><small>2.87–11.38</small></span></div>
+</div>
+<label><input type="radio" name="workload">Repeated edits</label>
+<div class="bench-plot" role="group" aria-label="Repeated edits">
+<div class="bench-description">Load 32 cards, rename four twice each and verify every cached title.</div>
+<div class="bench-row" data-stack="flamme"><span class="bench-label">Flamme</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:13.279%"></span><span class="bench-range" style="left:12.778%;width:3.528%"></span></span><span class="bench-value"><b>14.03 ms</b><small>13.50–17.22</small></span></div>
+<div class="bench-row" data-stack="relay"><span class="bench-label">Relay Compiler + Relay Runtime</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:15.874%"></span><span class="bench-range" style="left:15.216%;width:4.522%"></span></span><span class="bench-value"><b>16.77 ms</b><small>16.07–20.85</small></span></div>
+<div class="bench-row" data-stack="tada"><span class="bench-label">gql.tada + urql + Graphcache</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:16.856%"></span><span class="bench-range" style="left:15.952%;width:1.877%"></span></span><span class="bench-value"><b>17.80 ms</b><small>16.85–18.83</small></span></div>
+<div class="bench-row" data-stack="fate"><span class="bench-label">Fate + GraphQL transport</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:18.662%"></span><span class="bench-range" style="left:17.849%;width:2.460%"></span></span><span class="bench-value"><b>19.71 ms</b><small>18.85–21.45</small></span></div>
+<div class="bench-row" data-stack="houdini"><span class="bench-label">Houdini</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:18.856%"></span><span class="bench-range" style="left:18.338%;width:2.283%"></span></span><span class="bench-value"><b>19.92 ms</b><small>19.37–21.78</small></span></div>
+<div class="bench-row" data-stack="apollo"><span class="bench-label">GraphQL Code Generator + Apollo Client</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:33.656%"></span><span class="bench-range" style="left:27.515%;width:72.485%"></span></span><span class="bench-value"><b>35.55 ms</b><small>29.06–105.62</small></span></div>
+</div>
+<label><input type="radio" name="workload">Sustained GET</label>
+<div class="bench-plot" role="group" aria-label="Sustained GET">
+<div class="bench-description">Time per cached HTTP read across 12 sweeps of 1,000 cards.</div>
+<div class="bench-row" data-stack="flamme"><span class="bench-label">Flamme</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:30.050%"></span><span class="bench-range" style="left:27.791%;width:3.767%"></span></span><span class="bench-value"><b>10.0 µs</b><small>9.3–10.5</small></span></div>
+<div class="bench-row" data-stack="fate"><span class="bench-label">Fate + GraphQL transport</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:35.906%"></span><span class="bench-range" style="left:33.102%;width:40.414%"></span></span><span class="bench-value"><b>12.0 µs</b><small>11.0–24.5</small></span></div>
+<div class="bench-row" data-stack="relay"><span class="bench-label">Relay Compiler + Relay Runtime</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:40.729%"></span><span class="bench-range" style="left:36.662%;width:23.528%"></span></span><span class="bench-value"><b>13.6 µs</b><small>12.2–20.0</small></span></div>
+<div class="bench-row" data-stack="houdini"><span class="bench-label">Houdini</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:44.644%"></span><span class="bench-range" style="left:40.283%;width:28.681%"></span></span><span class="bench-value"><b>14.9 µs</b><small>13.4–23.0</small></span></div>
+<div class="bench-row" data-stack="apollo"><span class="bench-label">GraphQL Code Generator + Apollo Client</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:50.742%"></span><span class="bench-range" style="left:47.056%;width:8.338%"></span></span><span class="bench-value"><b>16.9 µs</b><small>15.7–18.4</small></span></div>
+<div class="bench-row" data-stack="tada"><span class="bench-label">gql.tada + urql + Graphcache</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:81.980%"></span><span class="bench-range" style="left:77.575%;width:22.425%"></span></span><span class="bench-value"><b>27.3 µs</b><small>25.8–33.3</small></span></div>
+</div>
+<label><input type="radio" name="workload">Generate</label>
+<div class="bench-plot" role="group" aria-label="Generate">
+<div class="bench-description">Generate client artifacts in a clean copy of each application.</div>
+<div class="bench-row" data-stack="flamme"><span class="bench-label">Flamme</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:2.097%"></span><span class="bench-range" style="left:2.024%;width:1.911%"></span></span><span class="bench-value"><b>20 ms</b><small>19–38</small></span></div>
+<div class="bench-row" data-stack="relay"><span class="bench-label">Relay Compiler + Relay Runtime</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:4.312%"></span><span class="bench-range" style="left:4.202%;width:0.421%"></span></span><span class="bench-value"><b>41 ms</b><small>40–44</small></span></div>
+<div class="bench-row" data-stack="fate"><span class="bench-label">Fate + GraphQL transport</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:24.528%"></span><span class="bench-range" style="left:22.509%;width:31.390%"></span></span><span class="bench-value"><b>234 ms</b><small>215–514</small></span></div>
+<div class="bench-row" data-stack="tada"><span class="bench-label">gql.tada + urql + Graphcache</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:36.170%"></span><span class="bench-range" style="left:35.311%;width:2.249%"></span></span><span class="bench-value"><b>345 ms</b><small>337–358</small></span></div>
+<div class="bench-row" data-stack="houdini"><span class="bench-label">Houdini</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:45.044%"></span><span class="bench-range" style="left:41.598%;width:7.302%"></span></span><span class="bench-value"><b>430 ms</b><small>397–466</small></span></div>
+<div class="bench-row" data-stack="apollo"><span class="bench-label">GraphQL Code Generator + Apollo Client</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:53.017%"></span><span class="bench-range" style="left:48.585%;width:51.415%"></span></span><span class="bench-value"><b>506 ms</b><small>463–954</small></span></div>
+</div>
+<label><input type="radio" name="workload">Typecheck</label>
+<div class="bench-plot" role="group" aria-label="Typecheck">
+<div class="bench-description">Run strict TypeScript checks on each generated application.</div>
+<div class="bench-row" data-stack="relay"><span class="bench-label">Relay Compiler + Relay Runtime</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:38.409%"></span><span class="bench-range" style="left:36.865%;width:16.370%"></span></span><span class="bench-value"><b>612 ms</b><small>587–848</small></span></div>
+<div class="bench-row" data-stack="flamme"><span class="bench-label">Flamme</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:39.506%"></span><span class="bench-range" style="left:36.292%;width:6.378%"></span></span><span class="bench-value"><b>630 ms</b><small>578–680</small></span></div>
+<div class="bench-row" data-stack="tada"><span class="bench-label">gql.tada + urql + Graphcache</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:44.159%"></span><span class="bench-range" style="left:43.216%;width:7.682%"></span></span><span class="bench-value"><b>704 ms</b><small>689–811</small></span></div>
+<div class="bench-row" data-stack="fate"><span class="bench-label">Fate + GraphQL transport</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:44.675%"></span><span class="bench-range" style="left:40.714%;width:59.286%"></span></span><span class="bench-value"><b>712 ms</b><small>649–1593</small></span></div>
+<div class="bench-row" data-stack="houdini"><span class="bench-label">Houdini</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:53.238%"></span><span class="bench-range" style="left:46.639%;width:11.572%"></span></span><span class="bench-value"><b>848 ms</b><small>743–928</small></span></div>
+<div class="bench-row" data-stack="apollo"><span class="bench-label">GraphQL Code Generator + Apollo Client</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:53.450%"></span><span class="bench-range" style="left:44.939%;width:38.875%"></span></span><span class="bench-value"><b>852 ms</b><small>716–1336</small></span></div>
+</div>
+<div class="bench-key"><span>Median</span><span>Min–max</span><b>Lower is better ↓</b></div>
+</div>
 
 At **1,000 cards**, Flamme completed the warm-server journey in **66.51 ms** at the median. That took 37% less time than gql.tada + urql + Graphcache (106.08 ms), the next fastest stack.
 
@@ -26,12 +87,12 @@ Each HTTP and build timing shows the **median** and range of 6 rotated batches. 
 
 | Stack | Two cards (ms) | Repeated edits (ms) |
 | --- | --- | --- |
-| Flamme | **1.30** (1.26–1.45) | **14.03** (13.50–17.22) |
-| Relay Compiler + Relay Runtime | **1.49** (1.43–1.89) | **16.77** (16.07–20.85) |
-| Houdini | **1.77** (1.74–1.87) | **19.92** (19.37–21.78) |
-| Fate + GraphQL transport | **1.81** (1.72–2.15) | **19.71** (18.85–21.45) |
-| GraphQL Code Generator + Apollo Client | **4.33** (2.87–11.38) | **35.55** (29.06–105.62) |
-| gql.tada + urql + Graphcache | **1.58** (1.53–1.70) | **17.80** (16.85–18.83) |
+| <span data-stack="flamme">Flamme</span> | **1.30** (1.26–1.45) | **14.03** (13.50–17.22) |
+| <span data-stack="relay">Relay Compiler + Relay Runtime</span> | **1.49** (1.43–1.89) | **16.77** (16.07–20.85) |
+| <span data-stack="houdini">Houdini</span> | **1.77** (1.74–1.87) | **19.92** (19.37–21.78) |
+| <span data-stack="fate">Fate + GraphQL transport</span> | **1.81** (1.72–2.15) | **19.71** (18.85–21.45) |
+| <span data-stack="apollo">GraphQL Code Generator + Apollo Client</span> | **4.33** (2.87–11.38) | **35.55** (29.06–105.62) |
+| <span data-stack="tada">gql.tada + urql + Graphcache</span> | **1.58** (1.53–1.70) | **17.80** (16.85–18.83) |
 
 </div>
 
@@ -43,12 +104,12 @@ The load and cached GET include JSON decoding. The PATCH includes the mutation r
 
 | Stack | Load (µs) | Rename (µs) | Cached GET (µs) |
 | --- | --- | --- | --- |
-| Flamme | **298** (287–381) | **320** (302–365) | **40** (39–46) |
-| Relay Compiler + Relay Runtime | **369** (350–465) | **333** (316–383) | **50** (45–62) |
-| Houdini | **445** (427–487) | **432** (416–461) | **50** (47–54) |
-| Fate + GraphQL transport | **441** (419–477) | **422** (405–486) | **47** (44–48) |
-| GraphQL Code Generator + Apollo Client | **801** (630–2149) | **728** (645–2185) | **94** (78–438) |
-| gql.tada + urql + Graphcache | **354** (331–376) | **368** (367–375) | **79** (75–85) |
+| <span data-stack="flamme">Flamme</span> | **298** (287–381) | **320** (302–365) | **40** (39–46) |
+| <span data-stack="relay">Relay Compiler + Relay Runtime</span> | **369** (350–465) | **333** (316–383) | **50** (45–62) |
+| <span data-stack="houdini">Houdini</span> | **445** (427–487) | **432** (416–461) | **50** (47–54) |
+| <span data-stack="fate">Fate + GraphQL transport</span> | **441** (419–477) | **422** (405–486) | **47** (44–48) |
+| <span data-stack="apollo">GraphQL Code Generator + Apollo Client</span> | **801** (630–2149) | **728** (645–2185) | **94** (78–438) |
+| <span data-stack="tada">gql.tada + urql + Graphcache</span> | **354** (331–376) | **368** (367–375) | **79** (75–85) |
 
 </div>
 
@@ -60,12 +121,12 @@ The server parses and validates each query and mutation once during warmup. Ever
 
 | Stack | 32 cards (ms) | 1,000 cards (ms) | Cached GET (µs) | Sustained GET (µs) | Documents |
 | --- | --- | --- | --- | --- | --- |
-| Flamme | **5.49** (5.33–6.22) | **66.51** (60.12–68.00) | **10.9** (10.1–13.0) | **10.0** (9.3–10.5) | 2 |
-| Relay Compiler + Relay Runtime | **7.64** (6.78–12.89) | **209.45** (189.84–237.71) | **14.5** (12.9–16.6) | **13.6** (12.2–20.0) | 2 |
-| Houdini | **9.95** (9.72–12.50) | **160.33** (156.56–169.55) | **17.2** (16.6–19.2) | **14.9** (13.4–23.0) | 2 |
-| Fate + GraphQL transport | **9.11** (8.85–9.99) | **135.64** (128.49–170.86) | **13.5** (12.1–16.7) | **12.0** (11.0–24.5) | 1,008 |
-| GraphQL Code Generator + Apollo Client | **18.38** (15.57–24.70) | **539.31** (513.67–576.83) | **39.3** (38.7–44.9) | **16.9** (15.7–18.4) | 2 |
-| gql.tada + urql + Graphcache | **7.38** (7.29–7.98) | **106.08** (92.89–122.55) | **31.3** (28.0–43.4) | **27.3** (25.8–33.3) | 2 |
+| <span data-stack="flamme">Flamme</span> | **5.49** (5.33–6.22) | **66.51** (60.12–68.00) | **10.9** (10.1–13.0) | **10.0** (9.3–10.5) | 2 |
+| <span data-stack="relay">Relay Compiler + Relay Runtime</span> | **7.64** (6.78–12.89) | **209.45** (189.84–237.71) | **14.5** (12.9–16.6) | **13.6** (12.2–20.0) | 2 |
+| <span data-stack="houdini">Houdini</span> | **9.95** (9.72–12.50) | **160.33** (156.56–169.55) | **17.2** (16.6–19.2) | **14.9** (13.4–23.0) | 2 |
+| <span data-stack="fate">Fate + GraphQL transport</span> | **9.11** (8.85–9.99) | **135.64** (128.49–170.86) | **13.5** (12.1–16.7) | **12.0** (11.0–24.5) | 1,008 |
+| <span data-stack="apollo">GraphQL Code Generator + Apollo Client</span> | **18.38** (15.57–24.70) | **539.31** (513.67–576.83) | **39.3** (38.7–44.9) | **16.9** (15.7–18.4) | 2 |
+| <span data-stack="tada">gql.tada + urql + Graphcache</span> | **7.38** (7.29–7.98) | **106.08** (92.89–122.55) | **31.3** (28.0–43.4) | **27.3** (25.8–33.3) | 2 |
 
 </div>
 
@@ -79,12 +140,12 @@ Flamme shares repeated field names across records with `serializeJSON` and expan
 
 | Stack | Render (ms) | State (bytes) | Restore (ms) |
 | --- | --- | --- | --- |
-| Flamme | **0.24** (0.18–1.02) | 8,291 | **0.48** (0.41–1.41) |
-| Relay Compiler + Relay Runtime | **0.34** (0.31–1.70) | 12,980 | **0.89** (0.77–2.12) |
-| Houdini | **0.39** (0.33–0.71) | 11,534 | **8.08** (6.33–11.48) |
-| Fate + GraphQL transport | **0.80** (0.62–1.97) | 43,892 | **2.05** (1.73–4.99) |
-| GraphQL Code Generator + Apollo Client | **1.85** (1.60–3.02) | 13,449 | **5.17** (3.83–8.47) |
-| gql.tada + urql + Graphcache | **1.49** (1.35–2.79) | 14,633 | **3.47** (2.96–4.90) |
+| <span data-stack="flamme">Flamme</span> | **0.24** (0.18–1.02) | 8,291 | **0.48** (0.41–1.41) |
+| <span data-stack="relay">Relay Compiler + Relay Runtime</span> | **0.34** (0.31–1.70) | 12,980 | **0.89** (0.77–2.12) |
+| <span data-stack="houdini">Houdini</span> | **0.39** (0.33–0.71) | 11,534 | **8.08** (6.33–11.48) |
+| <span data-stack="fate">Fate + GraphQL transport</span> | **0.80** (0.62–1.97) | 43,892 | **2.05** (1.73–4.99) |
+| <span data-stack="apollo">GraphQL Code Generator + Apollo Client</span> | **1.85** (1.60–3.02) | 13,449 | **5.17** (3.83–8.47) |
+| <span data-stack="tada">gql.tada + urql + Graphcache</span> | **1.49** (1.35–2.79) | 14,633 | **3.47** (2.96–4.90) |
 
 </div>
 
@@ -98,12 +159,12 @@ Of 159 subscribers, 32 watch the edited card. The other 127 each watch a differe
 
 | Stack | Fan-out (µs) | Callbacks | Pending (µs) | Commit (µs) | Rollback (µs) |
 | --- | --- | --- | --- | --- | --- |
-| Flamme | **290** (254–1473) | 32 | **65** (48–183) | **283** (224–494) | **407** (344–595) |
-| Relay Compiler + Relay Runtime | **327** (280–1010) | 32 | **100** (83–318) | **401** (327–1155) | **486** (413–2153) |
-| Houdini | **580** (409–1056) | 32 | **138** (110–254) | **566** (445–1989) | **633** (531–1089) |
-| Fate + GraphQL transport | **465** (367–1505) | 32 | **159** (118–380) | **426** (338–1716) | **532** (467–1731) |
-| GraphQL Code Generator + Apollo Client | **1799** (1474–4401) | 32 | **790** (591–2445) | **1895** (1534–3786) | **1859** (1534–4389) |
-| gql.tada + urql + Graphcache | **525** (390–831) | 64 | **132** (91–471) | **493** (351–923) | **609** (482–1148) |
+| <span data-stack="flamme">Flamme</span> | **290** (254–1473) | 32 | **65** (48–183) | **283** (224–494) | **407** (344–595) |
+| <span data-stack="relay">Relay Compiler + Relay Runtime</span> | **327** (280–1010) | 32 | **100** (83–318) | **401** (327–1155) | **486** (413–2153) |
+| <span data-stack="houdini">Houdini</span> | **580** (409–1056) | 32 | **138** (110–254) | **566** (445–1989) | **633** (531–1089) |
+| <span data-stack="fate">Fate + GraphQL transport</span> | **465** (367–1505) | 32 | **159** (118–380) | **426** (338–1716) | **532** (467–1731) |
+| <span data-stack="apollo">GraphQL Code Generator + Apollo Client</span> | **1799** (1474–4401) | 32 | **790** (591–2445) | **1895** (1534–3786) | **1859** (1534–4389) |
+| <span data-stack="tada">gql.tada + urql + Graphcache</span> | **525** (390–831) | 64 | **132** (91–471) | **493** (351–923) | **609** (482–1148) |
 
 </div>
 
@@ -117,12 +178,12 @@ Each batch generates a new app copy and runs strict TypeScript. These wall times
 
 | Stack | Generate (ms) | Typecheck (ms) |
 | --- | --- | --- |
-| Flamme | **20** (19–38) | **630** (578–680) |
-| Relay Compiler + Relay Runtime | **41** (40–44) | **612** (587–848) |
-| Houdini | **430** (397–466) | **848** (743–928) |
-| Fate + GraphQL transport | **234** (215–514) | **712** (649–1593) |
-| GraphQL Code Generator + Apollo Client | **506** (463–954) | **852** (716–1336) |
-| gql.tada + urql + Graphcache | **345** (337–358) | **704** (689–811) |
+| <span data-stack="flamme">Flamme</span> | **20** (19–38) | **630** (578–680) |
+| <span data-stack="relay">Relay Compiler + Relay Runtime</span> | **41** (40–44) | **612** (587–848) |
+| <span data-stack="houdini">Houdini</span> | **430** (397–466) | **848** (743–928) |
+| <span data-stack="fate">Fate + GraphQL transport</span> | **234** (215–514) | **712** (649–1593) |
+| <span data-stack="apollo">GraphQL Code Generator + Apollo Client</span> | **506** (463–954) | **852** (716–1336) |
+| <span data-stack="tada">gql.tada + urql + Graphcache</span> | **345** (337–358) | **704** (689–811) |
 
 </div>
 
@@ -138,12 +199,12 @@ Each agent had one attempt per stack. Input and cache reads follow each provider
 
 | Stack | Replay | Run | Calls | Seconds | Input | Cache read | Output |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Flamme | Passed | completed | 14 | 90.5 | 34,940 | 332,416 | 5,076 |
-| Relay Compiler + Relay Runtime | Passed | completed | 17 | 96.9 | 30,075 | 374,656 | 5,506 |
-| Houdini | Passed | completed | 19 | 149.6 | 43,263 | 515,712 | 10,940 |
-| Fate + GraphQL transport | Passed | completed | 24 | 210.1 | 70,428 | 1,056,000 | 12,823 |
-| GraphQL Code Generator + Apollo Client | Passed | completed | 10 | 90.9 | 25,902 | 187,904 | 5,095 |
-| gql.tada + urql + Graphcache | Passed | completed | 9 | 75.1 | 25,363 | 164,864 | 4,722 |
+| <span data-stack="flamme">Flamme</span> | Passed | completed | 14 | 90.5 | 34,940 | 332,416 | 5,076 |
+| <span data-stack="relay">Relay Compiler + Relay Runtime</span> | Passed | completed | 17 | 96.9 | 30,075 | 374,656 | 5,506 |
+| <span data-stack="houdini">Houdini</span> | Passed | completed | 19 | 149.6 | 43,263 | 515,712 | 10,940 |
+| <span data-stack="fate">Fate + GraphQL transport</span> | Passed | completed | 24 | 210.1 | 70,428 | 1,056,000 | 12,823 |
+| <span data-stack="apollo">GraphQL Code Generator + Apollo Client</span> | Passed | completed | 10 | 90.9 | 25,902 | 187,904 | 5,095 |
+| <span data-stack="tada">gql.tada + urql + Graphcache</span> | Passed | completed | 9 | 75.1 | 25,363 | 164,864 | 4,722 |
 
 </div>
 
@@ -155,12 +216,12 @@ Each agent had one attempt per stack. Input and cache reads follow each provider
 
 | Stack | Replay | Run | Calls | Seconds | Input | Cache read | Output |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Flamme | Passed | completed | 20 | 100.3 | 991,149 | 934,484 | 6,191 |
-| Relay Compiler + Relay Runtime | Passed | completed | 11 | 53.4 | 414,882 | 340,729 | 2,799 |
-| Houdini | Passed | completed | 16 | 81.7 | 645,193 | 542,766 | 5,090 |
-| Fate + GraphQL transport | Passed | completed | 25 | 124.3 | 1,281,374 | 1,184,167 | 6,067 |
-| GraphQL Code Generator + Apollo Client | Passed | completed | 16 | 65.4 | 655,525 | 569,119 | 4,675 |
-| gql.tada + urql + Graphcache | Passed | completed | 11 | 54.1 | 416,385 | 343,161 | 3,155 |
+| <span data-stack="flamme">Flamme</span> | Passed | completed | 20 | 100.3 | 991,149 | 934,484 | 6,191 |
+| <span data-stack="relay">Relay Compiler + Relay Runtime</span> | Passed | completed | 11 | 53.4 | 414,882 | 340,729 | 2,799 |
+| <span data-stack="houdini">Houdini</span> | Passed | completed | 16 | 81.7 | 645,193 | 542,766 | 5,090 |
+| <span data-stack="fate">Fate + GraphQL transport</span> | Passed | completed | 25 | 124.3 | 1,281,374 | 1,184,167 | 6,067 |
+| <span data-stack="apollo">GraphQL Code Generator + Apollo Client</span> | Passed | completed | 16 | 65.4 | 655,525 | 569,119 | 4,675 |
+| <span data-stack="tada">gql.tada + urql + Graphcache</span> | Passed | completed | 11 | 54.1 | 416,385 | 343,161 | 3,155 |
 
 </div>
 
@@ -184,6 +245,11 @@ Each batch warmed up on 25 two-card journeys and timed 100. For repeated edits i
 The timing run used Flamme at 4b56874, Relay Compiler 21.0.1 and Runtime 21.0.1, Houdini 2.0.13, Fate 2.3.1, Codegen CLI 8.0.0 with client preset 7.0.1 and Apollo Client 4.3.9, and gql.tada 1.11.6 with urql core 6.0.4 and Graphcache 9.0.3.
 
 ## How the comparison works
+
+- **Two cards** measures opening two records, renaming one and rereading both from cache.
+- **Repeated edits** loads 32 records into one client. It renames four of them twice, checks each write immediately, then rereads all 32. A stale title, a changed neighbour or a request on a cache hit fails the run.
+- **Warm server** repeats the edits with 32 and 1,000 cards. The server reuses validated documents while each client builds its own cache from scratch.
+- **Sustained reads** repeats the full 1,000-card sweep twelve times. Flamme reads its generated fragment directly by card ID. Fate reads the card view by reference.
 
 Flamme uses `flamme-static` with a JSON configuration for clean generation. The compiler inlines eligible leaf fragments on the wire. This reduces GraphQL parsing and validation work while the client still reads masked fragments.
 

@@ -31,7 +31,7 @@ const proofs = computed(() => page.value?.proofs ?? []);
 <template>
   <div class="page">
     <template v-if="page">
-      <PageArticle :page="page" />
+      <PageArticle :page="page" :outline="page.slug !== 'client-benchmarks'" />
       <section v-if="proofs.length > 0" class="proofs" aria-label="Proofs" data-testid="page-proofs">
         <h2 class="proofs-title">Proofs</h2>
         <ProofCard v-for="(proof, index) in proofs" :key="index" :proof="proof" />
