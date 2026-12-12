@@ -4,6 +4,7 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["node"],
     "paths": {
+      "vite": ["./node_modules/vite/dist/node/index.d.ts"],
       "#app": ["./node_modules/nuxt/dist/app/index.d.ts"],
       "#build/flamme.mjs": ["./src/runtime/build.d.ts"],
       "@flamme/core": ["../core/src/index.ts"],
