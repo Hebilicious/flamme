@@ -190,7 +190,9 @@ function replay(measure: boolean) {
       prepareAdapter(dir, id);
       removeAdapterTitle(dir, id);
       const negative = command(dir, 'pnpm', clientArgs);
-      const diagnostic = negative.output.split('\n').filter((line) => line.includes("'title'"));
+      const diagnostic = negative.output
+        .split('\n')
+        .filter((line) => line.includes("Property 'title' is missing"));
       if (negative.status === 0 || !diagnostic.length)
         throw new Error(id + ' missing client title control failed: ' + negative.output);
       results.verification[id]!.missingClientTitle = diagnostic;

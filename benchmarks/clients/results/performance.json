@@ -74,7 +74,7 @@
       "journeys": 2
     }
   },
-  "revision": "5db82b8",
+  "revision": "3679e45",
   "packages": {
     "@apollo/client": "4.3.9",
     "@graphql-codegen/cli": "8.0.0",
@@ -99,41 +99,41 @@
   },
   "profiles": {
     "flamme": {
-      "samples": 311,
-      "graphqlServerAndClientLibrary": 109
+      "samples": 300,
+      "graphqlServerAndClientLibrary": 106
     },
     "relay": {
-      "samples": 358,
-      "graphqlServerAndClientLibrary": 147
+      "samples": 298,
+      "graphqlServerAndClientLibrary": 128
     },
     "houdini": {
-      "samples": 519,
-      "graphqlServerAndClientLibrary": 187
+      "samples": 372,
+      "graphqlServerAndClientLibrary": 114
     },
     "fate": {
-      "samples": 532,
-      "graphqlServerAndClientLibrary": 145
+      "samples": 352,
+      "graphqlServerAndClientLibrary": 114
     },
     "apollo": {
-      "samples": 682,
-      "graphqlServerAndClientLibrary": 216
+      "samples": 587,
+      "graphqlServerAndClientLibrary": 167
     },
     "tada": {
-      "samples": 388,
-      "graphqlServerAndClientLibrary": 148
+      "samples": 314,
+      "graphqlServerAndClientLibrary": 141
     }
   },
   "loadAtEnd": [
-    8.45,
-    5.33,
-    4.67
+    4.5,
+    3.29,
+    3.66
   ],
   "node": "v22.23.2",
   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
   "load": [
-    2.72,
-    3.91,
-    4.22
+    2.19,
+    2.35,
+    3.51
   ],
   "samples": {
     "flamme": [
@@ -144,11 +144,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 120.45069400000003,
-          "msPerJourney": 1.2045069400000004,
-          "msPerLoad": 0.3409665749999984,
-          "msPerRename": 0.3483639199999956,
-          "msPerCachedRoute": 0.05984857499999933
+          "elapsedMs": 122.15799999999999,
+          "msPerJourney": 1.2215799999999999,
+          "msPerLoad": 0.3459382250000029,
+          "msPerRename": 0.3508364600000013,
+          "msPerCachedRoute": 0.06415835999999928
         },
         "collection": {
           "validated": 0,
@@ -156,11 +156,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 64.12179700000002,
-          "msPerJourney": 12.824359400000002,
-          "msPerLoad": 0.2733972874999985,
-          "msPerRename": 0.2883061500000025,
-          "msPerCachedRoute": 0.03702616000000006
+          "elapsedMs": 64.92686199999997,
+          "msPerJourney": 12.985372399999994,
+          "msPerLoad": 0.27416420624999915,
+          "msPerRename": 0.2964919750000007,
+          "msPerCachedRoute": 0.03862961000000013
         },
         "warm": {
           "validated": 2,
@@ -168,11 +168,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 127.31985500000002,
-          "msPerJourney": 5.092794200000001,
-          "msPerLoad": 0.08884049750000166,
-          "msPerRename": 0.12066707500000177,
-          "msPerCachedRoute": 0.027309776999998064
+          "elapsedMs": 126.67313700000005,
+          "msPerJourney": 5.066925480000002,
+          "msPerLoad": 0.09008455125000032,
+          "msPerRename": 0.11523000499999853,
+          "msPerCachedRoute": 0.026874853999998664
         },
         "large": {
           "validated": 2,
@@ -180,11 +180,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 127.97206500000004,
-          "msPerJourney": 63.98603250000002,
-          "msPerLoad": 0.04864938400000039,
-          "msPerRename": 0.08727431249999995,
-          "msPerCachedRoute": 0.011799099702380255
+          "elapsedMs": 119.85329200000001,
+          "msPerJourney": 59.926646000000005,
+          "msPerLoad": 0.045560321000000216,
+          "msPerRename": 0.0862843750000124,
+          "msPerCachedRoute": 0.011231583829363618
         },
         "hot": {
           "validated": 2,
@@ -192,14 +192,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 154.28770299999996,
-          "msPerJourney": 154.28770299999996,
-          "msPerLoad": 0.038181350999999156,
-          "msPerRename": 0.07721624999999221,
-          "msPerCachedRoute": 0.008929156062624228
+          "elapsedMs": 151.8951199999999,
+          "msPerJourney": 151.8951199999999,
+          "msPerLoad": 0.03623407200000019,
+          "msPerRename": 0.07741975000000423,
+          "msPerCachedRoute": 0.00891845311459075
         },
-        "generateMs": 19.473211000000447,
-        "typecheckMs": 554.5356149999989
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 7.713926999999984,
+          "renameMs": 2.9903019999999856,
+          "readMs": 0.2564090000000192
+        },
+        "clientTypecheckMs": 481.61627800000133,
+        "generateMs": 18.88766199999918,
+        "typecheckMs": 622.6154290000013
       },
       {
         "detail": {
@@ -208,11 +217,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 119.72298599999999,
-          "msPerJourney": 1.19722986,
-          "msPerLoad": 0.33956756000000055,
-          "msPerRename": 0.3433587199999985,
-          "msPerCachedRoute": 0.06295712500000164
+          "elapsedMs": 119.59447400000002,
+          "msPerJourney": 1.1959447400000003,
+          "msPerLoad": 0.34003373499999967,
+          "msPerRename": 0.34335142999999674,
+          "msPerCachedRoute": 0.06172070500000146
         },
         "collection": {
           "validated": 0,
@@ -220,11 +229,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 62.660076000000004,
-          "msPerJourney": 12.5320152,
-          "msPerLoad": 0.2656395249999992,
-          "msPerRename": 0.2841474249999962,
-          "msPerCachedRoute": 0.03682615000000112
+          "elapsedMs": 65.12636700000002,
+          "msPerJourney": 13.025273400000003,
+          "msPerLoad": 0.2771146999999988,
+          "msPerRename": 0.2977240999999992,
+          "msPerCachedRoute": 0.03704291499999925
         },
         "warm": {
           "validated": 2,
@@ -232,11 +241,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 140.574315,
-          "msPerJourney": 5.622972600000001,
-          "msPerLoad": 0.09930699999999859,
-          "msPerRename": 0.12523481000000117,
-          "msPerCachedRoute": 0.030828334000001293
+          "elapsedMs": 125.18895299999997,
+          "msPerJourney": 5.007558119999999,
+          "msPerLoad": 0.0890915900000006,
+          "msPerRename": 0.11513825499999968,
+          "msPerCachedRoute": 0.02615597799999847
         },
         "large": {
           "validated": 2,
@@ -244,11 +253,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 138.65024300000005,
-          "msPerJourney": 69.32512150000002,
-          "msPerLoad": 0.05341367299999916,
-          "msPerRename": 0.09154250000000275,
-          "msPerCachedRoute": 0.01249456894841177
+          "elapsedMs": 116.18875500000001,
+          "msPerJourney": 58.09437750000001,
+          "msPerLoad": 0.043702015499998595,
+          "msPerRename": 0.08822174999999532,
+          "msPerCachedRoute": 0.011338642857141272
         },
         "hot": {
           "validated": 2,
@@ -256,14 +265,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 151.13583400000005,
-          "msPerJourney": 151.13583400000005,
-          "msPerLoad": 0.03758708799999943,
-          "msPerRename": 0.07978149999998152,
-          "msPerCachedRoute": 0.0087768760826108
+          "elapsedMs": 162.06619399999988,
+          "msPerJourney": 162.06619399999988,
+          "msPerLoad": 0.03606136000000265,
+          "msPerRename": 0.07855287499997132,
+          "msPerCachedRoute": 0.009710503580946475
         },
-        "generateMs": 20.685562999999092,
-        "typecheckMs": 551.2339770000035
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 7.778557000000006,
+          "renameMs": 3.1142660000000433,
+          "readMs": 0.2690900000000056
+        },
+        "clientTypecheckMs": 514.017921000006,
+        "generateMs": 17.889639000000898,
+        "typecheckMs": 547.2640749999991
       },
       {
         "detail": {
@@ -272,11 +290,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 119.351508,
-          "msPerJourney": 1.19351508,
-          "msPerLoad": 0.33137907500000113,
-          "msPerRename": 0.35857720999999826,
-          "msPerCachedRoute": 0.05968178999999921
+          "elapsedMs": 130.468497,
+          "msPerJourney": 1.30468497,
+          "msPerLoad": 0.36559177999999976,
+          "msPerRename": 0.3768109300000003,
+          "msPerCachedRoute": 0.07074225499999912
         },
         "collection": {
           "validated": 0,
@@ -284,11 +302,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 68.96551499999998,
-          "msPerJourney": 13.793102999999997,
-          "msPerLoad": 0.2906381937499994,
-          "msPerRename": 0.3194175000000016,
-          "msPerCachedRoute": 0.039908705000000565
+          "elapsedMs": 76.27746100000002,
+          "msPerJourney": 15.255492200000003,
+          "msPerLoad": 0.3267107437499998,
+          "msPerRename": 0.33956197500000374,
+          "msPerCachedRoute": 0.04268765999999886
         },
         "warm": {
           "validated": 2,
@@ -296,11 +314,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 131.44224599999995,
-          "msPerJourney": 5.2576898399999985,
-          "msPerLoad": 0.09268433750000106,
-          "msPerRename": 0.12512176999999952,
-          "msPerCachedRoute": 0.027201197000000663
+          "elapsedMs": 140.334425,
+          "msPerJourney": 5.613377000000001,
+          "msPerLoad": 0.09962608249999931,
+          "msPerRename": 0.12342216999999636,
+          "msPerCachedRoute": 0.028419459000000643
         },
         "large": {
           "validated": 2,
@@ -308,11 +326,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 110.64779099999998,
-          "msPerJourney": 55.32389549999999,
-          "msPerLoad": 0.041688015000000404,
-          "msPerRename": 0.07923224999998979,
-          "msPerCachedRoute": 0.009721357638888489
+          "elapsedMs": 118.24286100000006,
+          "msPerJourney": 59.12143050000003,
+          "msPerLoad": 0.0445907875000002,
+          "msPerRename": 0.09179868749998832,
+          "msPerCachedRoute": 0.011472193452378114
         },
         "hot": {
           "validated": 2,
@@ -320,14 +338,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 144.57332699999995,
-          "msPerJourney": 144.57332699999995,
-          "msPerLoad": 0.0351728499999989,
-          "msPerRename": 0.07536799999999744,
-          "msPerCachedRoute": 0.008502946535642668
+          "elapsedMs": 163.75555100000008,
+          "msPerJourney": 163.75555100000008,
+          "msPerLoad": 0.04038506199999983,
+          "msPerRename": 0.0808157499999993,
+          "msPerCachedRoute": 0.009582340356428623
         },
-        "generateMs": 18.13229500000307,
-        "typecheckMs": 543.050362000009
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 7.598611000000005,
+          "renameMs": 3.1367079999998566,
+          "readMs": 0.28314799999998286
+        },
+        "clientTypecheckMs": 526.8982989999931,
+        "generateMs": 20.565230999985943,
+        "typecheckMs": 593.0056020000047
       },
       {
         "detail": {
@@ -336,11 +363,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 149.18190700000002,
-          "msPerJourney": 1.4918190700000002,
-          "msPerLoad": 0.42217709500000355,
-          "msPerRename": 0.429171200000003,
-          "msPerCachedRoute": 0.07399013000000053
+          "elapsedMs": 120.57831199999998,
+          "msPerJourney": 1.2057831199999998,
+          "msPerLoad": 0.34305051000000136,
+          "msPerRename": 0.3447333399999994,
+          "msPerCachedRoute": 0.0627220150000008
         },
         "collection": {
           "validated": 0,
@@ -348,11 +375,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 78.33639899999997,
-          "msPerJourney": 15.667279799999994,
-          "msPerLoad": 0.34239848750000235,
-          "msPerRename": 0.3355784250000042,
-          "msPerCachedRoute": 0.04176825999999664
+          "elapsedMs": 69.67308600000001,
+          "msPerJourney": 13.934617200000002,
+          "msPerLoad": 0.29380186874999836,
+          "msPerRename": 0.32644274999999967,
+          "msPerCachedRoute": 0.039824404999999674
         },
         "warm": {
           "validated": 2,
@@ -360,11 +387,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 179.92513800000006,
-          "msPerJourney": 7.197005520000002,
-          "msPerLoad": 0.13134750374999926,
-          "msPerRename": 0.16576856500000475,
-          "msPerCachedRoute": 0.03484533200000044
+          "elapsedMs": 123.43519700000002,
+          "msPerJourney": 4.93740788,
+          "msPerLoad": 0.08788817500000129,
+          "msPerRename": 0.11302670999999634,
+          "msPerCachedRoute": 0.025813110000000222
         },
         "large": {
           "validated": 2,
@@ -372,11 +399,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 169.20657800000004,
-          "msPerJourney": 84.60328900000002,
-          "msPerLoad": 0.06482034500000185,
-          "msPerRename": 0.11945187500000998,
-          "msPerCachedRoute": 0.015458098214284496
+          "elapsedMs": 115.54755699999998,
+          "msPerJourney": 57.77377849999999,
+          "msPerLoad": 0.04390982999999909,
+          "msPerRename": 0.08287168750000973,
+          "msPerCachedRoute": 0.010949553571428568
         },
         "hot": {
           "validated": 2,
@@ -384,14 +411,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 185.4695099999999,
-          "msPerJourney": 185.4695099999999,
-          "msPerLoad": 0.0463739770000002,
-          "msPerRename": 0.08741112500001691,
-          "msPerCachedRoute": 0.010761598351098852
+          "elapsedMs": 155.40865399999996,
+          "msPerJourney": 155.40865399999996,
+          "msPerLoad": 0.03711619799999869,
+          "msPerRename": 0.08079862499998569,
+          "msPerCachedRoute": 0.00917262216855428
         },
-        "generateMs": 46.614002000002074,
-        "typecheckMs": 965.2732770000002
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 7.517236999999966,
+          "renameMs": 3.343580000000088,
+          "readMs": 0.33429799999998977
+        },
+        "clientTypecheckMs": 528.065677999999,
+        "generateMs": 18.85934699999052,
+        "typecheckMs": 553.5790670000133
       },
       {
         "detail": {
@@ -400,11 +436,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 141.65798700000005,
-          "msPerJourney": 1.4165798700000005,
-          "msPerLoad": 0.4014945000000037,
-          "msPerRename": 0.41176289999999766,
-          "msPerCachedRoute": 0.06942683000000102
+          "elapsedMs": 120.44427400000001,
+          "msPerJourney": 1.2044427400000002,
+          "msPerLoad": 0.3429130099999991,
+          "msPerRename": 0.3430327300000016,
+          "msPerCachedRoute": 0.06348571500000076
         },
         "collection": {
           "validated": 0,
@@ -412,11 +448,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 79.60083899999995,
-          "msPerJourney": 15.92016779999999,
-          "msPerLoad": 0.3394462999999998,
-          "msPerRename": 0.35557250000000096,
-          "msPerCachedRoute": 0.04576655999999844
+          "elapsedMs": 67.01485400000001,
+          "msPerJourney": 13.402970800000002,
+          "msPerLoad": 0.2852786125000023,
+          "msPerRename": 0.30384322499999994,
+          "msPerCachedRoute": 0.038608684999998956
         },
         "warm": {
           "validated": 2,
@@ -424,11 +460,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 153.67613900000003,
-          "msPerJourney": 6.147045560000001,
-          "msPerLoad": 0.11032785750000115,
-          "msPerRename": 0.1385317249999963,
-          "msPerCachedRoute": 0.03157574800000123
+          "elapsedMs": 124.87580499999996,
+          "msPerJourney": 4.995032199999998,
+          "msPerLoad": 0.08945826375000145,
+          "msPerRename": 0.11301512499999887,
+          "msPerCachedRoute": 0.025930659000000047
         },
         "large": {
           "validated": 2,
@@ -436,11 +472,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 140.379236,
-          "msPerJourney": 70.189618,
-          "msPerLoad": 0.05361842850000028,
-          "msPerRename": 0.09419881250001083,
-          "msPerCachedRoute": 0.012467290674603561
+          "elapsedMs": 114.01782000000003,
+          "msPerJourney": 57.008910000000014,
+          "msPerLoad": 0.04308439049999942,
+          "msPerRename": 0.08454137500000058,
+          "msPerCachedRoute": 0.010952812003968089
         },
         "hot": {
           "validated": 2,
@@ -448,14 +484,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 203.80193000000008,
-          "msPerJourney": 203.80193000000008,
-          "msPerLoad": 0.0595872089999998,
-          "msPerRename": 0.1652351250000379,
-          "msPerCachedRoute": 0.011123505662891765
+          "elapsedMs": 154.95273099999986,
+          "msPerJourney": 154.95273099999986,
+          "msPerLoad": 0.03713482200000135,
+          "msPerRename": 0.07939374999999416,
+          "msPerCachedRoute": 0.009131308044637076
         },
-        "generateMs": 18.8776239999861,
-        "typecheckMs": 586.1486509999959
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 7.632123000000007,
+          "renameMs": 2.8112449999999,
+          "readMs": 0.27496199999998794
+        },
+        "clientTypecheckMs": 481.14695700001903,
+        "generateMs": 20.015331000002334,
+        "typecheckMs": 550.0221499999752
       },
       {
         "detail": {
@@ -464,11 +509,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 140.31802999999996,
-          "msPerJourney": 1.4031802999999996,
-          "msPerLoad": 0.38781307000000054,
-          "msPerRename": 0.40151305999999637,
-          "msPerCachedRoute": 0.0790390549999978
+          "elapsedMs": 121.80646200000001,
+          "msPerJourney": 1.21806462,
+          "msPerLoad": 0.34499398500000167,
+          "msPerRename": 0.3487972099999993,
+          "msPerCachedRoute": 0.06425760499999995
         },
         "collection": {
           "validated": 0,
@@ -476,11 +521,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 77.82606200000004,
-          "msPerJourney": 15.565212400000007,
-          "msPerLoad": 0.3303552812500012,
-          "msPerRename": 0.35042812500000053,
-          "msPerCachedRoute": 0.044858640000001344
+          "elapsedMs": 64.41375600000003,
+          "msPerJourney": 12.882751200000007,
+          "msPerLoad": 0.2729831812499981,
+          "msPerRename": 0.2960406249999991,
+          "msPerCachedRoute": 0.03723101500000155
         },
         "warm": {
           "validated": 2,
@@ -488,11 +533,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 155.962091,
-          "msPerJourney": 6.238483639999999,
-          "msPerLoad": 0.11085460874999484,
-          "msPerRename": 0.13654326999999739,
-          "msPerCachedRoute": 0.03388375999999789
+          "elapsedMs": 125.15720299999998,
+          "msPerJourney": 5.006288119999999,
+          "msPerLoad": 0.08964190875000036,
+          "msPerRename": 0.113837400000005,
+          "msPerCachedRoute": 0.025931005000000142
         },
         "large": {
           "validated": 2,
@@ -500,11 +545,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 146.16226900000004,
-          "msPerJourney": 73.08113450000002,
-          "msPerLoad": 0.054385277999999974,
-          "msPerRename": 0.1266225000000034,
-          "msPerCachedRoute": 0.01494610416666808
+          "elapsedMs": 119.03371799999991,
+          "msPerJourney": 59.516858999999954,
+          "msPerLoad": 0.04462339849999898,
+          "msPerRename": 0.2601246250000031,
+          "msPerCachedRoute": 0.01048525198412706
         },
         "hot": {
           "validated": 2,
@@ -512,14 +557,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 189.8106459999999,
-          "msPerJourney": 189.8106459999999,
-          "msPerLoad": 0.049744081999998344,
-          "msPerRename": 0.09484437499997966,
-          "msPerCachedRoute": 0.010847131329114594
+          "elapsedMs": 162.977796,
+          "msPerJourney": 162.977796,
+          "msPerLoad": 0.03729426300000068,
+          "msPerRename": 0.0814702499999953,
+          "msPerCachedRoute": 0.00970337933044586
         },
-        "generateMs": 24.236308999999892,
-        "typecheckMs": 691.384859999991
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 7.788658999999967,
+          "renameMs": 2.7456039999998723,
+          "readMs": 0.2813650000000223
+        },
+        "clientTypecheckMs": 505.795798999985,
+        "generateMs": 19.005070999992313,
+        "typecheckMs": 581.256057999999
       }
     ],
     "relay": [
@@ -530,11 +584,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 143.402594,
-          "msPerJourney": 1.43402594,
-          "msPerLoad": 0.42581067999999833,
-          "msPerRename": 0.38796452000000414,
-          "msPerCachedRoute": 0.0724573199999999
+          "elapsedMs": 136.69364,
+          "msPerJourney": 1.3669364,
+          "msPerLoad": 0.4089306049999988,
+          "msPerRename": 0.3619013799999999,
+          "msPerCachedRoute": 0.06932726500000072
         },
         "collection": {
           "validated": 0,
@@ -542,11 +596,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 79.79488300000003,
-          "msPerJourney": 15.958976600000005,
-          "msPerLoad": 0.35590713749999986,
-          "msPerRename": 0.3083277499999951,
-          "msPerCachedRoute": 0.04471071499999851
+          "elapsedMs": 79.53181699999999,
+          "msPerJourney": 15.906363399999998,
+          "msPerLoad": 0.3480872937499992,
+          "msPerRename": 0.3128763249999963,
+          "msPerCachedRoute": 0.045829069999998924
         },
         "warm": {
           "validated": 2,
@@ -554,11 +608,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 165.0041839999999,
-          "msPerJourney": 6.600167359999996,
-          "msPerLoad": 0.13216905874999924,
-          "msPerRename": 0.09997705000000337,
-          "msPerCachedRoute": 0.03426493999999957
+          "elapsedMs": 159.11878700000005,
+          "msPerJourney": 6.3647514800000025,
+          "msPerLoad": 0.12976445875000203,
+          "msPerRename": 0.09799307000000056,
+          "msPerCachedRoute": 0.030763468000002604
         },
         "large": {
           "validated": 2,
@@ -566,11 +620,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 368.46657099999993,
-          "msPerJourney": 184.23328549999997,
-          "msPerLoad": 0.16759892650000005,
-          "msPerRename": 0.09266087499999287,
-          "msPerCachedRoute": 0.012842106646826347
+          "elapsedMs": 363.621613,
+          "msPerJourney": 181.8108065,
+          "msPerLoad": 0.1646909080000019,
+          "msPerRename": 0.07673475000002838,
+          "msPerCachedRoute": 0.013365094742064054
         },
         "hot": {
           "validated": 2,
@@ -578,14 +632,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 316.7855279999999,
-          "msPerJourney": 316.7855279999999,
-          "msPerLoad": 0.1634803940000056,
-          "msPerRename": 0.09332187499998668,
-          "msPerCachedRoute": 0.011980845686207234
+          "elapsedMs": 297.374278,
+          "msPerJourney": 297.374278,
+          "msPerLoad": 0.14793079799999873,
+          "msPerRename": 0.07168537499995864,
+          "msPerCachedRoute": 0.011637864423715723
         },
-        "generateMs": 39.893113000000085,
-        "typecheckMs": 569.4278009999998
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 10.002047000000033,
+          "renameMs": 2.302705999999887,
+          "readMs": 1.0424969999999405
+        },
+        "clientTypecheckMs": 508.6774719999994,
+        "generateMs": 37.35390700000062,
+        "typecheckMs": 566.7924129999992
       },
       {
         "detail": {
@@ -594,11 +657,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 141.29614399999997,
-          "msPerJourney": 1.4129614399999997,
-          "msPerLoad": 0.42341215999999887,
-          "msPerRename": 0.3726735900000023,
-          "msPerCachedRoute": 0.07164242999999886
+          "elapsedMs": 138.723932,
+          "msPerJourney": 1.38723932,
+          "msPerLoad": 0.4138156949999997,
+          "msPerRename": 0.3676463399999986,
+          "msPerCachedRoute": 0.07053407500000106
         },
         "collection": {
           "validated": 0,
@@ -606,11 +669,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 84.32784600000002,
-          "msPerJourney": 16.865569200000003,
-          "msPerLoad": 0.36935169999999784,
-          "msPerRename": 0.32662502500000273,
-          "msPerCachedRoute": 0.052521770000000745
+          "elapsedMs": 79.23923200000002,
+          "msPerJourney": 15.847846400000003,
+          "msPerLoad": 0.34826181874999984,
+          "msPerRename": 0.31061185000000224,
+          "msPerCachedRoute": 0.04808992999999731
         },
         "warm": {
           "validated": 2,
@@ -618,11 +681,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 168.736405,
-          "msPerJourney": 6.7494562,
-          "msPerLoad": 0.13746369750000142,
-          "msPerRename": 0.10278549500000395,
-          "msPerCachedRoute": 0.033030546999997225
+          "elapsedMs": 169.720688,
+          "msPerJourney": 6.78882752,
+          "msPerLoad": 0.1383031324999996,
+          "msPerRename": 0.10634495999999785,
+          "msPerCachedRoute": 0.03247160800000097
         },
         "large": {
           "validated": 2,
@@ -630,11 +693,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 403.8376690000001,
-          "msPerJourney": 201.91883450000006,
-          "msPerLoad": 0.18399817600000284,
-          "msPerRename": 0.07861456249999321,
-          "msPerCachedRoute": 0.013852465773808944
+          "elapsedMs": 355.961088,
+          "msPerJourney": 177.980544,
+          "msPerLoad": 0.16126563950000003,
+          "msPerRename": 0.07943275000000938,
+          "msPerCachedRoute": 0.013222360615079386
         },
         "hot": {
           "validated": 2,
@@ -642,14 +705,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 386.6968710000001,
-          "msPerJourney": 386.6968710000001,
-          "msPerLoad": 0.17498135699999784,
-          "msPerRename": 0.08634912500005498,
-          "msPerCachedRoute": 0.016568684543637805
+          "elapsedMs": 293.33467599999994,
+          "msPerJourney": 293.33467599999994,
+          "msPerLoad": 0.13799591599999667,
+          "msPerRename": 0.06408400000003667,
+          "msPerCachedRoute": 0.012104258994003685
         },
-        "generateMs": 38.120160000002215,
-        "typecheckMs": 572.2339009999996
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 8.807592999999997,
+          "renameMs": 1.601259999999968,
+          "readMs": 0.748925000000014
+        },
+        "clientTypecheckMs": 514.0114299999987,
+        "generateMs": 40.76576799999748,
+        "typecheckMs": 622.0886580000006
       },
       {
         "detail": {
@@ -658,11 +730,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 147.926209,
-          "msPerJourney": 1.47926209,
-          "msPerLoad": 0.44382460500000165,
-          "msPerRename": 0.38915360000000165,
-          "msPerCachedRoute": 0.07380369500000043
+          "elapsedMs": 146.709389,
+          "msPerJourney": 1.46709389,
+          "msPerLoad": 0.44046611500000293,
+          "msPerRename": 0.38596520999999656,
+          "msPerCachedRoute": 0.07425366500000194
         },
         "collection": {
           "validated": 0,
@@ -670,11 +742,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 101.72325000000001,
-          "msPerJourney": 20.34465,
-          "msPerLoad": 0.4646610437499987,
-          "msPerRename": 0.35383654999999975,
-          "msPerCachedRoute": 0.056485500000000854
+          "elapsedMs": 85.93671499999999,
+          "msPerJourney": 17.187343,
+          "msPerLoad": 0.3722080187499962,
+          "msPerRename": 0.3517855499999996,
+          "msPerCachedRoute": 0.05327092000000306
         },
         "warm": {
           "validated": 2,
@@ -682,11 +754,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 192.41542600000002,
-          "msPerJourney": 7.696617040000001,
-          "msPerLoad": 0.15570717375000015,
-          "msPerRename": 0.11617668499999638,
-          "msPerCachedRoute": 0.038633487000001195
+          "elapsedMs": 173.01056099999994,
+          "msPerJourney": 6.920422439999998,
+          "msPerLoad": 0.1411343637500015,
+          "msPerRename": 0.11431598000000236,
+          "msPerCachedRoute": 0.031905708000001594
         },
         "large": {
           "validated": 2,
@@ -694,11 +766,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 373.77195800000004,
-          "msPerJourney": 186.88597900000002,
-          "msPerLoad": 0.16940405300000327,
-          "msPerRename": 0.08134124999997994,
-          "msPerCachedRoute": 0.013694475198409549
+          "elapsedMs": 375.5681270000001,
+          "msPerJourney": 187.78406350000006,
+          "msPerLoad": 0.1687069739999992,
+          "msPerRename": 0.08903337499999964,
+          "msPerCachedRoute": 0.01502353224206527
         },
         "hot": {
           "validated": 2,
@@ -706,14 +778,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 308.8633340000001,
-          "msPerJourney": 308.8633340000001,
-          "msPerLoad": 0.14393758700000034,
-          "msPerRename": 0.07284587499998452,
-          "msPerCachedRoute": 0.012885035226515821
+          "elapsedMs": 299.65316699999994,
+          "msPerJourney": 299.65316699999994,
+          "msPerLoad": 0.15186565500000712,
+          "msPerRename": 0.06860212499998397,
+          "msPerCachedRoute": 0.011432969936710556
         },
-        "generateMs": 37.98313400000916,
-        "typecheckMs": 566.3050330000115
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 19.13819799999999,
+          "renameMs": 3.006345000000124,
+          "readMs": 1.2700040000000286
+        },
+        "clientTypecheckMs": 513.0053320000006,
+        "generateMs": 38.74248400000215,
+        "typecheckMs": 669.7279439999984
       },
       {
         "detail": {
@@ -722,11 +803,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 141.38399200000003,
-          "msPerJourney": 1.4138399200000002,
-          "msPerLoad": 0.42772968999999905,
-          "msPerRename": 0.36213806000000204,
-          "msPerCachedRoute": 0.07270400500000136
+          "elapsedMs": 141.095218,
+          "msPerJourney": 1.4109521799999998,
+          "msPerLoad": 0.4235219650000028,
+          "msPerRename": 0.36978829999999674,
+          "msPerCachedRoute": 0.0717227399999976
         },
         "collection": {
           "validated": 0,
@@ -734,11 +815,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 82.83245199999999,
-          "msPerJourney": 16.5664904,
-          "msPerLoad": 0.3613519250000031,
-          "msPerRename": 0.3207095250000023,
-          "msPerCachedRoute": 0.052602315000000316
+          "elapsedMs": 80.10921100000002,
+          "msPerJourney": 16.021842200000002,
+          "msPerLoad": 0.3510512874999975,
+          "msPerRename": 0.31098319999999974,
+          "msPerCachedRoute": 0.04968060499999922
         },
         "warm": {
           "validated": 2,
@@ -746,11 +827,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 165.92198199999996,
-          "msPerJourney": 6.636879279999999,
-          "msPerLoad": 0.13517656249999974,
-          "msPerRename": 0.1020371750000038,
-          "msPerCachedRoute": 0.032230799000001524
+          "elapsedMs": 168.48750900000005,
+          "msPerJourney": 6.739500360000002,
+          "msPerLoad": 0.13834025499999952,
+          "msPerRename": 0.10252563999999552,
+          "msPerCachedRoute": 0.03206514000000027
         },
         "large": {
           "validated": 2,
@@ -758,11 +839,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 364.455425,
-          "msPerJourney": 182.2277125,
-          "msPerLoad": 0.16473490799999985,
-          "msPerRename": 0.08236768749999612,
-          "msPerCachedRoute": 0.013707665674603941
+          "elapsedMs": 361.71575499999983,
+          "msPerJourney": 180.85787749999992,
+          "msPerLoad": 0.1641537260000025,
+          "msPerRename": 0.07917975000000865,
+          "msPerCachedRoute": 0.013005310515872394
         },
         "hot": {
           "validated": 2,
@@ -770,14 +851,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 311.269147,
-          "msPerJourney": 311.269147,
-          "msPerLoad": 0.15231308900000476,
-          "msPerRename": 0.06942899999998531,
-          "msPerCachedRoute": 0.01235409518654243
+          "elapsedMs": 317.32297300000005,
+          "msPerJourney": 317.32297300000005,
+          "msPerLoad": 0.15860642099999814,
+          "msPerRename": 0.08726974999999015,
+          "msPerCachedRoute": 0.012396046718853054
         },
-        "generateMs": 60.37561299999652,
-        "typecheckMs": 672.614849000005
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 9.076794999999976,
+          "renameMs": 1.700534000000033,
+          "readMs": 0.780602000000016
+        },
+        "clientTypecheckMs": 514.560043000005,
+        "generateMs": 38.5370799999946,
+        "typecheckMs": 576.9554029999999
       },
       {
         "detail": {
@@ -786,11 +876,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 157.91969300000005,
-          "msPerJourney": 1.5791969300000006,
-          "msPerLoad": 0.4650968800000024,
-          "msPerRename": 0.401486680000001,
-          "msPerCachedRoute": 0.08923984500000018
+          "elapsedMs": 141.22164100000003,
+          "msPerJourney": 1.4122164100000003,
+          "msPerLoad": 0.42313425000000165,
+          "msPerRename": 0.3716396999999995,
+          "msPerCachedRoute": 0.07135829500000028
         },
         "collection": {
           "validated": 0,
@@ -798,11 +888,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 87.502543,
-          "msPerJourney": 17.5005086,
-          "msPerLoad": 0.38374243749999976,
-          "msPerRename": 0.3381886999999949,
-          "msPerCachedRoute": 0.05416816499999669
+          "elapsedMs": 79.66071499999998,
+          "msPerJourney": 15.932142999999996,
+          "msPerLoad": 0.34956256875000025,
+          "msPerRename": 0.31355424999999715,
+          "msPerCachedRoute": 0.0481292399999981
         },
         "warm": {
           "validated": 2,
@@ -810,11 +900,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 166.80166399999996,
-          "msPerJourney": 6.672066559999998,
-          "msPerLoad": 0.13496192625000134,
-          "msPerRename": 0.1040512949999959,
-          "msPerCachedRoute": 0.032591695999999046
+          "elapsedMs": 169.61183000000005,
+          "msPerJourney": 6.7844732000000025,
+          "msPerLoad": 0.1380612875000007,
+          "msPerRename": 0.1050935099999998,
+          "msPerCachedRoute": 0.031737902000000075
         },
         "large": {
           "validated": 2,
@@ -822,11 +912,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 360.64453300000014,
-          "msPerJourney": 180.32226650000007,
-          "msPerLoad": 0.16360715350000163,
-          "msPerRename": 0.07976981250001813,
-          "msPerCachedRoute": 0.013136152281747837
+          "elapsedMs": 361.99658999999997,
+          "msPerJourney": 180.99829499999998,
+          "msPerLoad": 0.16462519899999728,
+          "msPerRename": 0.07816281249998269,
+          "msPerCachedRoute": 0.012816594246034681
         },
         "hot": {
           "validated": 2,
@@ -834,14 +924,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 301.466668,
-          "msPerJourney": 301.466668,
-          "msPerLoad": 0.14895738900000105,
-          "msPerRename": 0.06576212500004885,
-          "msPerCachedRoute": 0.011909955779480398
+          "elapsedMs": 289.846808,
+          "msPerJourney": 289.846808,
+          "msPerLoad": 0.1415404619999972,
+          "msPerRename": 0.06866937499998471,
+          "msPerCachedRoute": 0.011518657811458537
         },
-        "generateMs": 39.07617499999469,
-        "typecheckMs": 597.3180849999917
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 9.078867000000002,
+          "renameMs": 1.7352970000002017,
+          "readMs": 0.7892099999999971
+        },
+        "clientTypecheckMs": 510.440746999986,
+        "generateMs": 35.94885299997986,
+        "typecheckMs": 565.9283979999891
       },
       {
         "detail": {
@@ -850,11 +949,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 193.65223100000003,
-          "msPerJourney": 1.9365223100000002,
-          "msPerLoad": 0.5778153849999995,
-          "msPerRename": 0.499217679999997,
-          "msPerCachedRoute": 0.1007928649999991
+          "elapsedMs": 141.451038,
+          "msPerJourney": 1.41451038,
+          "msPerLoad": 0.42867406499999916,
+          "msPerRename": 0.362812789999999,
+          "msPerCachedRoute": 0.07137462000000028
         },
         "collection": {
           "validated": 0,
@@ -862,11 +961,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 122.376709,
-          "msPerJourney": 24.475341800000002,
-          "msPerLoad": 0.5385320000000042,
-          "msPerRename": 0.45232625000000726,
-          "msPerCachedRoute": 0.07949559000000135
+          "elapsedMs": 80.72313400000002,
+          "msPerJourney": 16.144626800000005,
+          "msPerLoad": 0.3551161312499985,
+          "msPerRename": 0.3152268250000006,
+          "msPerCachedRoute": 0.048160964999998154
         },
         "warm": {
           "validated": 2,
@@ -874,11 +973,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 223.07476299999996,
-          "msPerJourney": 8.922990519999999,
-          "msPerLoad": 0.18359300124999905,
-          "msPerRename": 0.14696617500000173,
-          "msPerCachedRoute": 0.039712574999998196
+          "elapsedMs": 165.74921400000005,
+          "msPerJourney": 6.629968560000002,
+          "msPerLoad": 0.1349471312499996,
+          "msPerRename": 0.10354635500000199,
+          "msPerCachedRoute": 0.03189242000000024
         },
         "large": {
           "validated": 2,
@@ -886,11 +985,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 429.3780469999999,
-          "msPerJourney": 214.68902349999996,
-          "msPerLoad": 0.19643857600000422,
-          "msPerRename": 0.08160274999998762,
-          "msPerCachedRoute": 0.014091031249999707
+          "elapsedMs": 396.90262200000006,
+          "msPerJourney": 198.45131100000003,
+          "msPerLoad": 0.17822931500000083,
+          "msPerRename": 0.08343087499999058,
+          "msPerCachedRoute": 0.01599780853174608
         },
         "hot": {
           "validated": 2,
@@ -898,14 +997,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 401.7344290000001,
-          "msPerJourney": 401.7344290000001,
-          "msPerLoad": 0.20761611500000163,
-          "msPerRename": 0.08946725000004108,
-          "msPerCachedRoute": 0.015185164223849863
+          "elapsedMs": 364.275854,
+          "msPerJourney": 364.275854,
+          "msPerLoad": 0.18516370499999651,
+          "msPerRename": 0.08283487499994635,
+          "msPerCachedRoute": 0.013951713191205915
         },
-        "generateMs": 70.18634499999462,
-        "typecheckMs": 787.0006020000001
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 8.82836500000002,
+          "renameMs": 1.6450529999999333,
+          "readMs": 0.7650029999999504
+        },
+        "clientTypecheckMs": 516.1090979999863,
+        "generateMs": 41.08163400000194,
+        "typecheckMs": 615.0391700000037
       }
     ],
     "houdini": [
@@ -916,11 +1024,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 176.76598599999997,
-          "msPerJourney": 1.7676598599999997,
-          "msPerLoad": 0.5308378350000009,
-          "msPerRename": 0.4747239100000016,
-          "msPerCachedRoute": 0.08265198999999783
+          "elapsedMs": 173.900978,
+          "msPerJourney": 1.7390097800000002,
+          "msPerLoad": 0.5219775300000005,
+          "msPerRename": 0.4686373499999999,
+          "msPerCachedRoute": 0.07869812500000052
         },
         "collection": {
           "validated": 0,
@@ -928,11 +1036,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 97.16925499999996,
-          "msPerJourney": 19.433850999999994,
-          "msPerLoad": 0.43389035625000394,
-          "msPerRename": 0.40787612499999426,
-          "msPerCachedRoute": 0.04848885000000024
+          "elapsedMs": 94.21087800000004,
+          "msPerJourney": 18.842175600000008,
+          "msPerLoad": 0.4197003750000022,
+          "msPerRename": 0.40552520000000103,
+          "msPerCachedRoute": 0.045863424999998584
         },
         "warm": {
           "validated": 2,
@@ -940,11 +1048,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 239.18910099999994,
-          "msPerJourney": 9.567564039999997,
-          "msPerLoad": 0.19548025375000094,
-          "msPerRename": 0.20514732000000152,
-          "msPerCachedRoute": 0.03558550800000046
+          "elapsedMs": 235.1050110000001,
+          "msPerJourney": 9.404200440000004,
+          "msPerLoad": 0.19100068000000037,
+          "msPerRename": 0.20221604000000468,
+          "msPerCachedRoute": 0.034458880000002065
         },
         "large": {
           "validated": 2,
@@ -952,11 +1060,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 300.76307499999996,
-          "msPerJourney": 150.38153749999998,
-          "msPerLoad": 0.13056100550000246,
-          "msPerRename": 0.17079862500001752,
-          "msPerCachedRoute": 0.015478461805555878
+          "elapsedMs": 293.38804100000004,
+          "msPerJourney": 146.69402050000002,
+          "msPerLoad": 0.12621663149999665,
+          "msPerRename": 0.18886468749998642,
+          "msPerCachedRoute": 0.015785941468256248
         },
         "hot": {
           "validated": 2,
@@ -964,14 +1072,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 315.0330580000002,
-          "msPerJourney": 315.0330580000002,
-          "msPerLoad": 0.13312387200000786,
-          "msPerRename": 0.17519799999996621,
-          "msPerCachedRoute": 0.014129589606929893
+          "elapsedMs": 297.0691689999999,
+          "msPerJourney": 297.0691689999999,
+          "msPerLoad": 0.11852994299999728,
+          "msPerRename": 0.1932591249999689,
+          "msPerCachedRoute": 0.013995274150564556
         },
-        "generateMs": 391.6247949999997,
-        "typecheckMs": 734.7612719999997
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 23.574036000000035,
+          "renameMs": 6.571603999999979,
+          "readMs": 0.610129000000029
+        },
+        "clientTypecheckMs": 905.3407430000007,
+        "generateMs": 395.1956109999992,
+        "typecheckMs": 848.0721859999976
       },
       {
         "detail": {
@@ -980,11 +1097,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 174.446169,
-          "msPerJourney": 1.74446169,
-          "msPerLoad": 0.5078662700000005,
-          "msPerRename": 0.4849186299999988,
-          "msPerCachedRoute": 0.08463243500000046
+          "elapsedMs": 170.27568599999998,
+          "msPerJourney": 1.7027568599999998,
+          "msPerLoad": 0.5131792099999981,
+          "msPerRename": 0.46187653000000095,
+          "msPerCachedRoute": 0.07560052499999799
         },
         "collection": {
           "validated": 0,
@@ -992,11 +1109,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 97.20976099999996,
-          "msPerJourney": 19.441952199999992,
-          "msPerLoad": 0.4190252375000007,
-          "msPerRename": 0.4730604999999997,
-          "msPerCachedRoute": 0.04748584999999906
+          "elapsedMs": 95.42575300000004,
+          "msPerJourney": 19.08515060000001,
+          "msPerLoad": 0.42259163750000395,
+          "msPerRename": 0.41394702500000025,
+          "msPerCachedRoute": 0.047668049999998914
         },
         "warm": {
           "validated": 2,
@@ -1004,11 +1121,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 235.92596300000002,
-          "msPerJourney": 9.437038520000002,
-          "msPerLoad": 0.1901572574999969,
-          "msPerRename": 0.20641118999999605,
-          "msPerCachedRoute": 0.036501061000002326
+          "elapsedMs": 253.37776100000008,
+          "msPerJourney": 10.135110440000004,
+          "msPerLoad": 0.2041167762500008,
+          "msPerRename": 0.2277134899999993,
+          "msPerCachedRoute": 0.0360626229999981
         },
         "large": {
           "validated": 2,
@@ -1016,11 +1133,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 331.84214900000006,
-          "msPerJourney": 165.92107450000003,
-          "msPerLoad": 0.14094372349999856,
-          "msPerRename": 0.43293262500003493,
-          "msPerCachedRoute": 0.01746491121031643
+          "elapsedMs": 280.6806879999999,
+          "msPerJourney": 140.34034399999996,
+          "msPerLoad": 0.1206083169999996,
+          "msPerRename": 0.1721399374999919,
+          "msPerCachedRoute": 0.015437323412697879
         },
         "hot": {
           "validated": 2,
@@ -1028,14 +1145,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 283.8154260000001,
-          "msPerJourney": 283.8154260000001,
-          "msPerLoad": 0.1169033669999983,
-          "msPerRename": 0.15526862500004768,
-          "msPerCachedRoute": 0.01304389890073307
+          "elapsedMs": 281.02368,
+          "msPerJourney": 281.02368,
+          "msPerLoad": 0.11487598299999922,
+          "msPerRename": 0.15635987499996418,
+          "msPerCachedRoute": 0.012948046552298278
         },
-        "generateMs": 453.4136440000002,
-        "typecheckMs": 822.3462010000003
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 30.26438799999997,
+          "renameMs": 8.341105000000056,
+          "readMs": 0.7761309999999924
+        },
+        "clientTypecheckMs": 659.1597360000014,
+        "generateMs": 417.7017210000049,
+        "typecheckMs": 701.3035670000027
       },
       {
         "detail": {
@@ -1044,11 +1170,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 194.98634199999998,
-          "msPerJourney": 1.9498634199999998,
-          "msPerLoad": 0.5579405149999974,
-          "msPerRename": 0.556813920000003,
-          "msPerCachedRoute": 0.09390828000000057
+          "elapsedMs": 169.614883,
+          "msPerJourney": 1.6961488299999998,
+          "msPerLoad": 0.5045297549999984,
+          "msPerRename": 0.4578741100000028,
+          "msPerCachedRoute": 0.08332444500000051
         },
         "collection": {
           "validated": 0,
@@ -1056,11 +1182,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 100.243694,
-          "msPerJourney": 20.048738800000002,
-          "msPerLoad": 0.4337006562499983,
-          "msPerRename": 0.4319344749999914,
-          "msPerCachedRoute": 0.058662029999998706
+          "elapsedMs": 93.25638099999998,
+          "msPerJourney": 18.651276199999995,
+          "msPerLoad": 0.4025146437499963,
+          "msPerRename": 0.4531558499999946,
+          "msPerCachedRoute": 0.04528310500000174
         },
         "warm": {
           "validated": 2,
@@ -1068,11 +1194,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 237.670249,
-          "msPerJourney": 9.50680996,
-          "msPerLoad": 0.19276145999999955,
-          "msPerRename": 0.2055683149999959,
-          "msPerCachedRoute": 0.03572370600000249
+          "elapsedMs": 226.74069999999995,
+          "msPerJourney": 9.069627999999998,
+          "msPerLoad": 0.1822201000000007,
+          "msPerRename": 0.2101422599999944,
+          "msPerCachedRoute": 0.03298309200000108
         },
         "large": {
           "validated": 2,
@@ -1080,11 +1206,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 296.90532699999994,
-          "msPerJourney": 148.45266349999997,
-          "msPerLoad": 0.12521100700000454,
-          "msPerRename": 0.434141000000011,
-          "msPerCachedRoute": 0.01672788293651067
+          "elapsedMs": 284.99179600000014,
+          "msPerJourney": 142.49589800000007,
+          "msPerLoad": 0.12230453199999977,
+          "msPerRename": 0.24204643750000798,
+          "msPerCachedRoute": 0.014901498015872235
         },
         "hot": {
           "validated": 2,
@@ -1092,14 +1218,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 283.621077,
-          "msPerJourney": 283.621077,
-          "msPerLoad": 0.11738407700000061,
-          "msPerRename": 0.2984958749999578,
-          "msPerCachedRoute": 0.012877038974017312
+          "elapsedMs": 271.06738599999994,
+          "msPerJourney": 271.06738599999994,
+          "msPerLoad": 0.11004231800000253,
+          "msPerRename": 0.15320650000006708,
+          "msPerCachedRoute": 0.012524383494336785
         },
-        "generateMs": 399.9720759999982,
-        "typecheckMs": 721.0910929999955
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 21.910179999999883,
+          "renameMs": 6.54700100000008,
+          "readMs": 2.40102600000003
+        },
+        "clientTypecheckMs": 679.8800650000048,
+        "generateMs": 385.13869399999385,
+        "typecheckMs": 727.2860859999928
       },
       {
         "detail": {
@@ -1108,11 +1243,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 205.30649499999998,
-          "msPerJourney": 2.05306495,
-          "msPerLoad": 0.6064972899999975,
-          "msPerRename": 0.5653817299999964,
-          "msPerCachedRoute": 0.09204006000000135
+          "elapsedMs": 171.61689099999998,
+          "msPerJourney": 1.7161689099999997,
+          "msPerLoad": 0.5155485550000019,
+          "msPerRename": 0.4610493399999996,
+          "msPerCachedRoute": 0.07727418999999927
         },
         "collection": {
           "validated": 0,
@@ -1120,11 +1255,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 123.08390199999997,
-          "msPerJourney": 24.616780399999993,
-          "msPerLoad": 0.5472304312500043,
-          "msPerRename": 0.5231669500000095,
-          "msPerCachedRoute": 0.06151465500000541
+          "elapsedMs": 95.32599099999999,
+          "msPerJourney": 19.065198199999998,
+          "msPerLoad": 0.4251789875000046,
+          "msPerRename": 0.4049251249999998,
+          "msPerCachedRoute": 0.04697308499999764
         },
         "warm": {
           "validated": 2,
@@ -1132,11 +1267,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 270.36273900000003,
-          "msPerJourney": 10.814509560000001,
-          "msPerLoad": 0.222027536250002,
-          "msPerRename": 0.21657262500000002,
-          "msPerCachedRoute": 0.042457762999999094
+          "elapsedMs": 235.20701399999996,
+          "msPerJourney": 9.408280559999998,
+          "msPerLoad": 0.19081183499999796,
+          "msPerRename": 0.20686417999999776,
+          "msPerCachedRoute": 0.03355037499999855
         },
         "large": {
           "validated": 2,
@@ -1144,11 +1279,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 337.76564900000017,
-          "msPerJourney": 168.88282450000008,
-          "msPerLoad": 0.14427190350000046,
-          "msPerRename": 0.2520174999999796,
-          "msPerCachedRoute": 0.018990321924601768
+          "elapsedMs": 288.561919,
+          "msPerJourney": 144.2809595,
+          "msPerLoad": 0.12404882349999997,
+          "msPerRename": 0.1757657499999823,
+          "msPerCachedRoute": 0.01587569494047625
         },
         "hot": {
           "validated": 2,
@@ -1156,14 +1291,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 290.80580499999974,
-          "msPerJourney": 290.80580499999974,
-          "msPerLoad": 0.11891487199999574,
-          "msPerRename": 0.16152875000003064,
-          "msPerCachedRoute": 0.013427464690206026
+          "elapsedMs": 317.815605,
+          "msPerJourney": 317.815605,
+          "msPerLoad": 0.1268619099999944,
+          "msPerRename": 0.1596450000000118,
+          "msPerCachedRoute": 0.014855121419054896
         },
-        "generateMs": 410.5195220000023,
-        "typecheckMs": 1039.3294019999885
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 27.729133999999988,
+          "renameMs": 7.833607999999913,
+          "readMs": 0.7738929999999868
+        },
+        "clientTypecheckMs": 823.9758250000014,
+        "generateMs": 383.42883400000574,
+        "typecheckMs": 713.8065329999954
       },
       {
         "detail": {
@@ -1172,11 +1316,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 165.590453,
-          "msPerJourney": 1.65590453,
-          "msPerLoad": 0.4661353499999997,
-          "msPerRename": 0.49975613000000096,
-          "msPerCachedRoute": 0.08122705499999867
+          "elapsedMs": 175.484405,
+          "msPerJourney": 1.75484405,
+          "msPerLoad": 0.5221091899999997,
+          "msPerRename": 0.48178828000000096,
+          "msPerCachedRoute": 0.08092486000000179
         },
         "collection": {
           "validated": 0,
@@ -1184,11 +1328,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 96.92192000000006,
-          "msPerJourney": 19.38438400000001,
-          "msPerLoad": 0.4327275187500021,
-          "msPerRename": 0.4059486749999962,
-          "msPerCachedRoute": 0.04729573000000016
+          "elapsedMs": 106.92685899999998,
+          "msPerJourney": 21.385371799999994,
+          "msPerLoad": 0.4754570562499989,
+          "msPerRename": 0.45481589999999555,
+          "msPerCachedRoute": 0.05367806999999829
         },
         "warm": {
           "validated": 2,
@@ -1196,11 +1340,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 238.19254999999998,
-          "msPerJourney": 9.527702,
-          "msPerLoad": 0.19519611249999996,
-          "msPerRename": 0.19387589500000446,
-          "msPerCachedRoute": 0.037146106999998096
+          "elapsedMs": 252.19031400000006,
+          "msPerJourney": 10.087612560000002,
+          "msPerLoad": 0.20406671875000001,
+          "msPerRename": 0.22158426499999337,
+          "msPerCachedRoute": 0.037813541000000325
         },
         "large": {
           "validated": 2,
@@ -1208,11 +1352,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 304.050846,
-          "msPerJourney": 152.025423,
-          "msPerLoad": 0.13116456949999855,
-          "msPerRename": 0.17599675000001014,
-          "msPerCachedRoute": 0.015069912698411684
+          "elapsedMs": 297.320428,
+          "msPerJourney": 148.660214,
+          "msPerLoad": 0.12828642799999965,
+          "msPerRename": 0.17899925000001815,
+          "msPerCachedRoute": 0.01539452579365083
         },
         "hot": {
           "validated": 2,
@@ -1220,14 +1364,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 310.13744999999994,
-          "msPerJourney": 310.13744999999994,
-          "msPerLoad": 0.12729785300000548,
-          "msPerRename": 0.15270549999996774,
-          "msPerCachedRoute": 0.014262778147900005
+          "elapsedMs": 295.1379710000001,
+          "msPerJourney": 295.1379710000001,
+          "msPerLoad": 0.12751007199999412,
+          "msPerRename": 0.15270525000002522,
+          "msPerCachedRoute": 0.013042124833444009
         },
-        "generateMs": 398.258554,
-        "typecheckMs": 829.8937759999972
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 25.51318600000002,
+          "renameMs": 7.848686000000157,
+          "readMs": 0.6438950000000432
+        },
+        "clientTypecheckMs": 815.0560019999975,
+        "generateMs": 399.05731499998365,
+        "typecheckMs": 773.8127650000097
       },
       {
         "detail": {
@@ -1236,11 +1389,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 204.31845700000002,
-          "msPerJourney": 2.04318457,
-          "msPerLoad": 0.6151485649999998,
-          "msPerRename": 0.5409252400000009,
-          "msPerCachedRoute": 0.09151991000000095
+          "elapsedMs": 183.94985000000003,
+          "msPerJourney": 1.8394985000000004,
+          "msPerLoad": 0.551909455,
+          "msPerRename": 0.49339348,
+          "msPerCachedRoute": 0.08410726000000068
         },
         "collection": {
           "validated": 0,
@@ -1248,11 +1401,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 106.43589799999995,
-          "msPerJourney": 21.28717959999999,
-          "msPerLoad": 0.474252787499999,
-          "msPerRename": 0.45634520000000833,
-          "msPerCachedRoute": 0.051512565000004715
+          "elapsedMs": 107.59517700000004,
+          "msPerJourney": 21.519035400000007,
+          "msPerLoad": 0.4802154000000023,
+          "msPerRename": 0.4541479749999965,
+          "msPerCachedRoute": 0.053116954999993596
         },
         "warm": {
           "validated": 2,
@@ -1260,11 +1413,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 302.14053,
-          "msPerJourney": 12.0856212,
-          "msPerLoad": 0.24188866750000115,
-          "msPerRename": 0.26754730500000223,
-          "msPerCachedRoute": 0.04698152500000015
+          "elapsedMs": 243.8654170000001,
+          "msPerJourney": 9.754616680000003,
+          "msPerLoad": 0.196601728750002,
+          "msPerRename": 0.21818954499999735,
+          "msPerCachedRoute": 0.03498086599999965
         },
         "large": {
           "validated": 2,
@@ -1272,11 +1425,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 353.88173800000004,
-          "msPerJourney": 176.94086900000002,
-          "msPerLoad": 0.15056746349999958,
-          "msPerRename": 0.19452843749999715,
-          "msPerCachedRoute": 0.01986336755952097
+          "elapsedMs": 305.0015310000001,
+          "msPerJourney": 152.50076550000006,
+          "msPerLoad": 0.1319713354999975,
+          "msPerRename": 0.1801625625000014,
+          "msPerCachedRoute": 0.01593029117063496
         },
         "hot": {
           "validated": 2,
@@ -1284,14 +1437,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 336.57313,
-          "msPerJourney": 336.57313,
-          "msPerLoad": 0.13148550300000192,
-          "msPerRename": 0.1692121250000298,
-          "msPerCachedRoute": 0.015954895319788047
+          "elapsedMs": 277.2392930000001,
+          "msPerJourney": 277.2392930000001,
+          "msPerLoad": 0.11393108699999879,
+          "msPerRename": 0.1498611249999442,
+          "msPerCachedRoute": 0.01274848401065938
         },
-        "generateMs": 438.61544900000445,
-        "typecheckMs": 861.8819220000005
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 24.248695000000026,
+          "renameMs": 7.287808000000069,
+          "readMs": 0.6161369999999806
+        },
+        "clientTypecheckMs": 743.8396720000019,
+        "generateMs": 421.808875000017,
+        "typecheckMs": 692.5434040000255
       }
     ],
     "fate": [
@@ -1302,11 +1464,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 167.78261700000002,
-          "msPerJourney": 1.6778261700000001,
-          "msPerLoad": 0.48869343499999784,
-          "msPerRename": 0.4973610199999996,
-          "msPerCachedRoute": 0.06778973499999978
+          "elapsedMs": 167.13165699999996,
+          "msPerJourney": 1.6713165699999997,
+          "msPerLoad": 0.48942254000000335,
+          "msPerRename": 0.4868076400000004,
+          "msPerCachedRoute": 0.06811556000000024
         },
         "collection": {
           "validated": 0,
@@ -1314,11 +1476,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 88.46799600000003,
-          "msPerJourney": 17.693599200000005,
-          "msPerLoad": 0.3974343187500004,
-          "msPerRename": 0.36908257500000446,
-          "msPerCachedRoute": 0.04236415000000051
+          "elapsedMs": 87.85470700000002,
+          "msPerJourney": 17.570941400000002,
+          "msPerLoad": 0.3946475000000017,
+          "msPerRename": 0.37303027499999786,
+          "msPerCachedRoute": 0.04106460500000139
         },
         "warm": {
           "validated": 40,
@@ -1326,11 +1488,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 202.11516600000004,
-          "msPerJourney": 8.084606640000002,
-          "msPerLoad": 0.17572197874999887,
-          "msPerRename": 0.16954249000000288,
-          "msPerCachedRoute": 0.021779062000003478
+          "elapsedMs": 214.70040800000004,
+          "msPerJourney": 8.588016320000001,
+          "msPerLoad": 0.1853154000000005,
+          "msPerRename": 0.18229977999999447,
+          "msPerCachedRoute": 0.023300683000001755
         },
         "large": {
           "validated": 1008,
@@ -1338,11 +1500,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 252.118197,
-          "msPerJourney": 126.0590985,
-          "msPerLoad": 0.10979548849999934,
-          "msPerRename": 0.16499156249997782,
-          "msPerCachedRoute": 0.011852513888889183
+          "elapsedMs": 232.6575009999999,
+          "msPerJourney": 116.32875049999996,
+          "msPerLoad": 0.09995516299999838,
+          "msPerRename": 0.16486037499997508,
+          "msPerCachedRoute": 0.011858273809521742
         },
         "hot": {
           "validated": 1008,
@@ -1350,14 +1512,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 214.07503199999996,
-          "msPerJourney": 214.07503199999996,
-          "msPerLoad": 0.08267454999999996,
-          "msPerRename": 0.15531187500002375,
-          "msPerCachedRoute": 0.010181071702198945
+          "elapsedMs": 242.49924299999998,
+          "msPerJourney": 242.49924299999998,
+          "msPerLoad": 0.08963224400000058,
+          "msPerRename": 0.16369087499998614,
+          "msPerCachedRoute": 0.011786721269153186
         },
-        "generateMs": 222.64259899999888,
-        "typecheckMs": 657.476762000002
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 29.138290999999953,
+          "renameMs": 8.058680000000095,
+          "readMs": 0.46912300000008145
+        },
+        "clientTypecheckMs": 619.4848380000003,
+        "generateMs": 235.79059399999824,
+        "typecheckMs": 702.4997960000001
       },
       {
         "detail": {
@@ -1366,11 +1537,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 169.0498,
-          "msPerJourney": 1.690498,
-          "msPerLoad": 0.4953994350000005,
-          "msPerRename": 0.48178849999999956,
-          "msPerCachedRoute": 0.07398430499999761
+          "elapsedMs": 173.486241,
+          "msPerJourney": 1.73486241,
+          "msPerLoad": 0.5049071950000018,
+          "msPerRename": 0.5045777300000021,
+          "msPerCachedRoute": 0.07131156500000004
         },
         "collection": {
           "validated": 0,
@@ -1378,11 +1549,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 91.44524599999994,
-          "msPerJourney": 18.289049199999987,
-          "msPerLoad": 0.40864849999999786,
-          "msPerRename": 0.3933461000000079,
-          "msPerCachedRoute": 0.0429968500000021
+          "elapsedMs": 105.73325500000004,
+          "msPerJourney": 21.14665100000001,
+          "msPerLoad": 0.47483335000000154,
+          "msPerRename": 0.4454318750000013,
+          "msPerCachedRoute": 0.049947929999997316
         },
         "warm": {
           "validated": 40,
@@ -1390,11 +1561,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 210.76061200000004,
-          "msPerJourney": 8.430424480000001,
-          "msPerLoad": 0.18167418875000096,
-          "msPerRename": 0.18054856499999913,
-          "msPerCachedRoute": 0.022907610999999974
+          "elapsedMs": 262.41040599999997,
+          "msPerJourney": 10.496416239999999,
+          "msPerLoad": 0.22394302125000182,
+          "msPerRename": 0.22407553500000063,
+          "msPerCachedRoute": 0.030789299000001505
         },
         "large": {
           "validated": 1008,
@@ -1402,11 +1573,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 246.0838879999999,
-          "msPerJourney": 123.04194399999994,
-          "msPerLoad": 0.10712906399999894,
-          "msPerRename": 0.15557562499999733,
-          "msPerCachedRoute": 0.011709713293655563
+          "elapsedMs": 294.70027500000015,
+          "msPerJourney": 147.35013750000007,
+          "msPerLoad": 0.12695799699999918,
+          "msPerRename": 0.20116387499999178,
+          "msPerCachedRoute": 0.015311847718253474
         },
         "hot": {
           "validated": 1008,
@@ -1414,14 +1585,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 216.26461599999993,
-          "msPerJourney": 216.26461599999993,
-          "msPerLoad": 0.08470647899999859,
-          "msPerRename": 0.15655887499997334,
-          "msPerCachedRoute": 0.010137649650232826
+          "elapsedMs": 232.82258100000013,
+          "msPerJourney": 232.82258100000013,
+          "msPerLoad": 0.0891449239999979,
+          "msPerRename": 0.1766838750000943,
+          "msPerCachedRoute": 0.011102794803464633
         },
-        "generateMs": 232.08334099999774,
-        "typecheckMs": 691.7047810000004
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 28.465818999999982,
+          "renameMs": 7.601206000000019,
+          "readMs": 0.5270719999999187
+        },
+        "clientTypecheckMs": 605.3837029999995,
+        "generateMs": 247.1374169999981,
+        "typecheckMs": 649.5225139999966
       },
       {
         "detail": {
@@ -1430,11 +1610,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 169.556356,
-          "msPerJourney": 1.6955635599999999,
-          "msPerLoad": 0.5044898749999992,
-          "msPerRename": 0.4622400399999975,
-          "msPerCachedRoute": 0.06812288999999908
+          "elapsedMs": 173.97285699999998,
+          "msPerJourney": 1.7397285699999998,
+          "msPerLoad": 0.508039469999998,
+          "msPerRename": 0.5038205299999996,
+          "msPerCachedRoute": 0.07044402500000131
         },
         "collection": {
           "validated": 0,
@@ -1442,11 +1622,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 91.74624800000004,
-          "msPerJourney": 18.349249600000007,
-          "msPerLoad": 0.4110405687500016,
-          "msPerRename": 0.3899390500000024,
-          "msPerCachedRoute": 0.04320316000000275
+          "elapsedMs": 92.63465000000002,
+          "msPerJourney": 18.526930000000004,
+          "msPerLoad": 0.41300970624999744,
+          "msPerRename": 0.3947428000000059,
+          "msPerCachedRoute": 0.04489641000000262
         },
         "warm": {
           "validated": 40,
@@ -1454,11 +1634,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 210.680886,
-          "msPerJourney": 8.427235439999999,
-          "msPerLoad": 0.18264565875000116,
-          "msPerRename": 0.17830180499999926,
-          "msPerCachedRoute": 0.022559006000004843
+          "elapsedMs": 203.67927699999996,
+          "msPerJourney": 8.147171079999998,
+          "msPerLoad": 0.1754398187500017,
+          "msPerRename": 0.17148684000000172,
+          "msPerCachedRoute": 0.021795064999999114
         },
         "large": {
           "validated": 1008,
@@ -1466,11 +1646,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 269.8128650000001,
-          "msPerJourney": 134.90643250000005,
-          "msPerLoad": 0.11736905350000143,
-          "msPerRename": 0.1657834375000391,
-          "msPerCachedRoute": 0.013098434027777592
+          "elapsedMs": 236.1856220000002,
+          "msPerJourney": 118.0928110000001,
+          "msPerLoad": 0.10230837799999859,
+          "msPerRename": 0.1600815624999825,
+          "msPerCachedRoute": 0.01134016269841314
         },
         "hot": {
           "validated": 1008,
@@ -1478,14 +1658,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 219.61380200000008,
-          "msPerJourney": 219.61380200000008,
-          "msPerLoad": 0.0867501789999983,
-          "msPerRename": 0.15343549999997208,
-          "msPerCachedRoute": 0.010279635409726925
+          "elapsedMs": 208.0677169999999,
+          "msPerJourney": 208.0677169999999,
+          "msPerLoad": 0.07940860499999622,
+          "msPerRename": 0.1466372499999693,
+          "msPerCachedRoute": 0.00994471177548309
         },
-        "generateMs": 240.62734900000214,
-        "typecheckMs": 623.9902069999953
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 28.142629000000028,
+          "renameMs": 7.64545700000005,
+          "readMs": 0.4841850000000818
+        },
+        "clientTypecheckMs": 620.8264889999991,
+        "generateMs": 275.9102050000074,
+        "typecheckMs": 636.1734119999892
       },
       {
         "detail": {
@@ -1494,11 +1683,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 163.55825600000003,
-          "msPerJourney": 1.6355825600000002,
-          "msPerLoad": 0.47992115500000065,
-          "msPerRename": 0.47397927999999867,
-          "msPerCachedRoute": 0.06697093500000065
+          "elapsedMs": 166.121985,
+          "msPerJourney": 1.66121985,
+          "msPerLoad": 0.49315428500000136,
+          "msPerRename": 0.46944021000000136,
+          "msPerCachedRoute": 0.06826759499999753
         },
         "collection": {
           "validated": 0,
@@ -1506,11 +1695,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 88.86042400000002,
-          "msPerJourney": 17.772084800000005,
-          "msPerLoad": 0.39672338124999984,
-          "msPerRename": 0.3807129500000002,
-          "msPerCachedRoute": 0.04257469999999927
+          "elapsedMs": 104.69556900000003,
+          "msPerJourney": 20.93911380000001,
+          "msPerLoad": 0.46545091875000005,
+          "msPerRename": 0.46982342500000274,
+          "msPerCachedRoute": 0.04750104999999934
         },
         "warm": {
           "validated": 40,
@@ -1518,11 +1707,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 203.81852100000003,
-          "msPerJourney": 8.152740840000002,
-          "msPerLoad": 0.17388215250000102,
-          "msPerRename": 0.17151148999999577,
-          "msPerCachedRoute": 0.023321690000000103
+          "elapsedMs": 238.27271899999994,
+          "msPerJourney": 9.530908759999997,
+          "msPerLoad": 0.19898452875000203,
+          "msPerRename": 0.2044325200000037,
+          "msPerCachedRoute": 0.030977990999999178
         },
         "large": {
           "validated": 1008,
@@ -1530,11 +1719,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 247.04200300000002,
-          "msPerJourney": 123.52100150000001,
-          "msPerLoad": 0.10769741950000036,
-          "msPerRename": 0.16263637500001948,
-          "msPerCachedRoute": 0.011567286210315556
+          "elapsedMs": 245.2906270000001,
+          "msPerJourney": 122.64531350000004,
+          "msPerLoad": 0.10451271400000235,
+          "msPerRename": 0.17024006249999957,
+          "msPerCachedRoute": 0.013740160714285306
         },
         "hot": {
           "validated": 1008,
@@ -1542,14 +1731,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 217.66905199999997,
-          "msPerJourney": 217.66905199999997,
-          "msPerLoad": 0.08391298500000084,
-          "msPerRename": 0.16488712500003544,
-          "msPerCachedRoute": 0.010325339523650548
+          "elapsedMs": 217.75680399999987,
+          "msPerJourney": 217.75680399999987,
+          "msPerLoad": 0.0839039189999985,
+          "msPerRename": 0.15544800000000691,
+          "msPerCachedRoute": 0.010199125832778648
         },
-        "generateMs": 223.08874500000093,
-        "typecheckMs": 652.9562940000033
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 30.94278900000006,
+          "renameMs": 8.458680999999899,
+          "readMs": 0.5411700000000792
+        },
+        "clientTypecheckMs": 664.5656610000005,
+        "generateMs": 236.7098079999996,
+        "typecheckMs": 745.9924369999935
       },
       {
         "detail": {
@@ -1558,11 +1756,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 170.49474499999997,
-          "msPerJourney": 1.7049474499999997,
-          "msPerLoad": 0.4960924750000001,
-          "msPerRename": 0.4989218300000033,
-          "msPerCachedRoute": 0.07019702500000108
+          "elapsedMs": 181.25793799999997,
+          "msPerJourney": 1.8125793799999996,
+          "msPerLoad": 0.5231195300000002,
+          "msPerRename": 0.5382703599999974,
+          "msPerCachedRoute": 0.07415134499999965
         },
         "collection": {
           "validated": 0,
@@ -1570,11 +1768,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 97.76446999999996,
-          "msPerJourney": 19.55289399999999,
-          "msPerLoad": 0.43598171249999745,
-          "msPerRename": 0.4220171249999936,
-          "msPerCachedRoute": 0.04626325000000378
+          "elapsedMs": 96.37229500000001,
+          "msPerJourney": 19.274459,
+          "msPerLoad": 0.4286866874999994,
+          "msPerRename": 0.41967817499999993,
+          "msPerCachedRoute": 0.045806789999995774
         },
         "warm": {
           "validated": 40,
@@ -1582,11 +1780,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 219.04989799999998,
-          "msPerJourney": 8.761995919999999,
-          "msPerLoad": 0.18600296249999915,
-          "msPerRename": 0.1880091049999993,
-          "msPerCachedRoute": 0.023724088999997887
+          "elapsedMs": 219.11336100000005,
+          "msPerJourney": 8.764534440000002,
+          "msPerLoad": 0.18581578249999992,
+          "msPerRename": 0.1878521350000068,
+          "msPerCachedRoute": 0.02535230100000035
         },
         "large": {
           "validated": 1008,
@@ -1594,11 +1792,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 296.63307299999997,
-          "msPerJourney": 148.31653649999998,
-          "msPerLoad": 0.12969424149999928,
-          "msPerRename": 0.16963031249999005,
-          "msPerCachedRoute": 0.013533812996030292
+          "elapsedMs": 233.21339399999988,
+          "msPerJourney": 116.60669699999994,
+          "msPerLoad": 0.10109712299999808,
+          "msPerRename": 0.1634825625000218,
+          "msPerCachedRoute": 0.011445249503973102
         },
         "hot": {
           "validated": 1008,
@@ -1606,14 +1804,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 286.418185,
-          "msPerJourney": 286.418185,
-          "msPerLoad": 0.10440985299999739,
-          "msPerRename": 0.2600496250001356,
-          "msPerCachedRoute": 0.014065617754829509
+          "elapsedMs": 231.32114300000012,
+          "msPerJourney": 231.32114300000012,
+          "msPerLoad": 0.08760927699999456,
+          "msPerRename": 0.15647587499998394,
+          "msPerCachedRoute": 0.011173788391073148
         },
-        "generateMs": 365.7681989999983,
-        "typecheckMs": 1023.8943189999991
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 30.978390000000047,
+          "renameMs": 8.443278999999961,
+          "readMs": 0.5164889999999787
+        },
+        "clientTypecheckMs": 601.0404550000094,
+        "generateMs": 263.47828700000537,
+        "typecheckMs": 677.1640670000052
       },
       {
         "detail": {
@@ -1622,11 +1829,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 213.75950300000005,
-          "msPerJourney": 2.1375950300000004,
-          "msPerLoad": 0.612587065000003,
-          "msPerRename": 0.6343545499999999,
-          "msPerCachedRoute": 0.08570625500000148
+          "elapsedMs": 189.54989899999998,
+          "msPerJourney": 1.8954989899999999,
+          "msPerLoad": 0.5574936599999992,
+          "msPerRename": 0.5263161599999989,
+          "msPerCachedRoute": 0.08493915000000413
         },
         "collection": {
           "validated": 0,
@@ -1634,11 +1841,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 130.73345499999994,
-          "msPerJourney": 26.146690999999986,
-          "msPerLoad": 0.5704520500000008,
-          "msPerRename": 0.5884871499999946,
-          "msPerCachedRoute": 0.06411078999999859
+          "elapsedMs": 91.88916400000005,
+          "msPerJourney": 18.37783280000001,
+          "msPerLoad": 0.4123289937500033,
+          "msPerRename": 0.38455495000000467,
+          "msPerCachedRoute": 0.0403643500000004
         },
         "warm": {
           "validated": 40,
@@ -1646,11 +1853,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 266.913854,
-          "msPerJourney": 10.67655416,
-          "msPerLoad": 0.2222395750000001,
-          "msPerRename": 0.21726661000000091,
-          "msPerCachedRoute": 0.03603353500000128
+          "elapsedMs": 208.410748,
+          "msPerJourney": 8.33642992,
+          "msPerLoad": 0.18200949500000035,
+          "msPerRename": 0.17250972500000217,
+          "msPerCachedRoute": 0.022106551000002583
         },
         "large": {
           "validated": 1008,
@@ -1658,11 +1865,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 300.6198609999999,
-          "msPerJourney": 150.30993049999995,
-          "msPerLoad": 0.1327690455000054,
-          "msPerRename": 0.18573456250005904,
-          "msPerCachedRoute": 0.012661812499999201
+          "elapsedMs": 222.83366999999998,
+          "msPerJourney": 111.41683499999999,
+          "msPerLoad": 0.09682168849999892,
+          "msPerRename": 0.15669425000000103,
+          "msPerCachedRoute": 0.010665679067461806
         },
         "hot": {
           "validated": 1008,
@@ -1670,14 +1877,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 273.5831710000002,
-          "msPerJourney": 273.5831710000002,
-          "msPerLoad": 0.10953660100000161,
-          "msPerRename": 0.2648646249999729,
-          "msPerCachedRoute": 0.012641402564959166
+          "elapsedMs": 235.2205939999999,
+          "msPerJourney": 235.2205939999999,
+          "msPerLoad": 0.08865942400000358,
+          "msPerRename": 0.20021350000001803,
+          "msPerCachedRoute": 0.011293034643570793
         },
-        "generateMs": 334.288344999979,
-        "typecheckMs": 700.0223279999918
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 34.510373999999956,
+          "renameMs": 9.962596000000019,
+          "readMs": 0.6259629999999561
+        },
+        "clientTypecheckMs": 632.8447439999727,
+        "generateMs": 250.18747299999814,
+        "typecheckMs": 654.0494139999792
       }
     ],
     "apollo": [
@@ -1688,11 +1904,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 293.104836,
-          "msPerJourney": 2.9310483599999997,
-          "msPerLoad": 0.8432428899999942,
-          "msPerRename": 0.901678109999998,
-          "msPerCachedRoute": 0.11972489499999966
+          "elapsedMs": 277.235777,
+          "msPerJourney": 2.7723577699999997,
+          "msPerLoad": 0.7890907500000001,
+          "msPerRename": 0.8516571799999969,
+          "msPerCachedRoute": 0.11479133999999704
         },
         "collection": {
           "validated": 0,
@@ -1700,11 +1916,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 149.36371899999995,
-          "msPerJourney": 29.872743799999988,
-          "msPerLoad": 0.6677761749999973,
-          "msPerRename": 0.644786700000003,
-          "msPerCachedRoute": 0.07248478000000431
+          "elapsedMs": 133.89646700000003,
+          "msPerJourney": 26.779293400000007,
+          "msPerLoad": 0.5970905312500022,
+          "msPerRename": 0.5799132749999899,
+          "msPerCachedRoute": 0.06620722999999656
         },
         "warm": {
           "validated": 2,
@@ -1712,11 +1928,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 387.0692710000001,
-          "msPerJourney": 15.482770840000002,
-          "msPerLoad": 0.329889336250002,
-          "msPerRename": 0.3545899550000104,
-          "msPerCachedRoute": 0.04299509199999898
+          "elapsedMs": 366.6258469999999,
+          "msPerJourney": 14.665033879999996,
+          "msPerLoad": 0.3129705100000049,
+          "msPerRename": 0.3286932399999881,
+          "msPerCachedRoute": 0.04245819699999891
         },
         "large": {
           "validated": 2,
@@ -1724,11 +1940,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 974.019961,
-          "msPerJourney": 487.0099805,
-          "msPerLoad": 0.4454895519999957,
-          "msPerRename": 0.3034656250000296,
-          "msPerCachedRoute": 0.03425007093253922
+          "elapsedMs": 903.0016189999999,
+          "msPerJourney": 451.50080949999995,
+          "msPerLoad": 0.411579269000002,
+          "msPerRename": 0.3185545625000543,
+          "msPerCachedRoute": 0.03260253869047523
         },
         "hot": {
           "validated": 2,
@@ -1736,14 +1952,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 667.6023170000003,
-          "msPerJourney": 667.6023170000003,
-          "msPerLoad": 0.4799762379999984,
-          "msPerRename": 0.3019703750000531,
-          "msPerCachedRoute": 0.01457167430046739
+          "elapsedMs": 675.9529119999997,
+          "msPerJourney": 675.9529119999997,
+          "msPerLoad": 0.48153292699999883,
+          "msPerRename": 0.3261092499998881,
+          "msPerCachedRoute": 0.014915777898068503
         },
-        "generateMs": 459.2230099999979,
-        "typecheckMs": 704.4607529999994
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 58.929012,
+          "renameMs": 14.151924000000236,
+          "readMs": 0.6334089999999151
+        },
+        "clientTypecheckMs": 606.1020050000006,
+        "generateMs": 450.77944600000046,
+        "typecheckMs": 715.3591050000032
       },
       {
         "detail": {
@@ -1752,11 +1977,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 279.39085400000005,
-          "msPerJourney": 2.7939085400000003,
-          "msPerLoad": 0.7971304549999979,
-          "msPerRename": 0.8540433000000024,
-          "msPerCachedRoute": 0.11769282499999974
+          "elapsedMs": 272.876925,
+          "msPerJourney": 2.7287692500000005,
+          "msPerLoad": 0.7758042800000005,
+          "msPerRename": 0.8331988700000045,
+          "msPerCachedRoute": 0.11934696500000484
         },
         "collection": {
           "validated": 0,
@@ -1764,11 +1989,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 138.51930600000003,
-          "msPerJourney": 27.703861200000006,
-          "msPerLoad": 0.5909859937499995,
-          "msPerRename": 0.6420701250000036,
-          "msPerCachedRoute": 0.08156302000000266
+          "elapsedMs": 134.01909999999998,
+          "msPerJourney": 26.803819999999995,
+          "msPerLoad": 0.5980764749999992,
+          "msPerRename": 0.5794673999999986,
+          "msPerCachedRoute": 0.0661504450000075
         },
         "warm": {
           "validated": 2,
@@ -1776,11 +2001,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 373.5203859999999,
-          "msPerJourney": 14.940815439999996,
-          "msPerLoad": 0.3185468387499975,
-          "msPerRename": 0.32312630499999784,
-          "msPerCachedRoute": 0.046197264999993305
+          "elapsedMs": 398.00992600000006,
+          "msPerJourney": 15.920397040000003,
+          "msPerLoad": 0.337458932499996,
+          "msPerRename": 0.3679191200000014,
+          "msPerCachedRoute": 0.0451177459999991
         },
         "large": {
           "validated": 2,
@@ -1788,11 +2013,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 957.706367,
-          "msPerJourney": 478.8531835,
-          "msPerLoad": 0.4369973020000017,
-          "msPerRename": 0.33317924999997217,
-          "msPerCachedRoute": 0.03420460168651389
+          "elapsedMs": 935.7589489999998,
+          "msPerJourney": 467.8794744999999,
+          "msPerLoad": 0.4270535035000006,
+          "msPerRename": 0.3013743124998882,
+          "msPerCachedRoute": 0.033525388888885045
         },
         "hot": {
           "validated": 2,
@@ -1800,14 +2025,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 672.242358,
-          "msPerJourney": 672.242358,
-          "msPerLoad": 0.46761639900000185,
-          "msPerRename": 0.3511187500000119,
-          "msPerCachedRoute": 0.01586113424383662
+          "elapsedMs": 685.7758299999996,
+          "msPerJourney": 685.7758299999996,
+          "msPerLoad": 0.4785574370000004,
+          "msPerRename": 0.31908512500001507,
+          "msPerCachedRoute": 0.015989893404395862
         },
-        "generateMs": 477.38638000000356,
-        "typecheckMs": 752.4090820000056
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 57.16742700000009,
+          "renameMs": 18.114696999999524,
+          "readMs": 2.005435000000034
+        },
+        "clientTypecheckMs": 646.8504859999957,
+        "generateMs": 431.963284999998,
+        "typecheckMs": 656.7137189999994
       },
       {
         "detail": {
@@ -1816,11 +2050,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 268.675085,
-          "msPerJourney": 2.68675085,
-          "msPerLoad": 0.7673498949999995,
-          "msPerRename": 0.820958829999995,
-          "msPerCachedRoute": 0.11504449000000505
+          "elapsedMs": 283.29675199999997,
+          "msPerJourney": 2.8329675199999995,
+          "msPerLoad": 0.811098860000001,
+          "msPerRename": 0.8649927899999988,
+          "msPerCachedRoute": 0.11539378999999826
         },
         "collection": {
           "validated": 0,
@@ -1828,11 +2062,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 137.82764599999996,
-          "msPerJourney": 27.565529199999993,
-          "msPerLoad": 0.6153809187499952,
-          "msPerRename": 0.5957587999999902,
-          "msPerCachedRoute": 0.06803766000000394
+          "elapsedMs": 147.2491530000001,
+          "msPerJourney": 29.44983060000002,
+          "msPerLoad": 0.6296520000000022,
+          "msPerRename": 0.667374950000007,
+          "msPerCachedRoute": 0.08838846500000046
         },
         "warm": {
           "validated": 2,
@@ -1840,11 +2074,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 367.84300200000007,
-          "msPerJourney": 14.713720080000003,
-          "msPerLoad": 0.3152262937499991,
-          "msPerRename": 0.32121216499998867,
-          "msPerCachedRoute": 0.04368570999999781
+          "elapsedMs": 365.0901140000001,
+          "msPerJourney": 14.603604560000003,
+          "msPerLoad": 0.31242243125000313,
+          "msPerRename": 0.30781154999999844,
+          "msPerCachedRoute": 0.04590845799999852
         },
         "large": {
           "validated": 2,
@@ -1852,11 +2086,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 1057.7423460000002,
-          "msPerJourney": 528.8711730000001,
-          "msPerLoad": 0.4759665905000015,
-          "msPerRename": 0.3244448749999549,
-          "msPerCachedRoute": 0.04466032589285832
+          "elapsedMs": 1258.090584,
+          "msPerJourney": 629.045292,
+          "msPerLoad": 0.5716778059999992,
+          "msPerRename": 0.4164458124999726,
+          "msPerCachedRoute": 0.04749735813492527
         },
         "hot": {
           "validated": 2,
@@ -1864,14 +2098,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 699.6654549999998,
-          "msPerJourney": 699.6654549999998,
-          "msPerLoad": 0.4974006279999971,
-          "msPerRename": 0.3742508750000866,
-          "msPerCachedRoute": 0.015660421885408816
+          "elapsedMs": 904.380044,
+          "msPerJourney": 904.380044,
+          "msPerLoad": 0.688281873000009,
+          "msPerRename": 0.3556391250002662,
+          "msPerCachedRoute": 0.01643102714856868
         },
-        "generateMs": 457.6063809999978,
-        "typecheckMs": 684.8517120000033
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 62.80983999999995,
+          "renameMs": 19.192223999999953,
+          "readMs": 2.3073800000000233
+        },
+        "clientTypecheckMs": 635.567624999996,
+        "generateMs": 443.7573590000102,
+        "typecheckMs": 676.3478299999988
       },
       {
         "detail": {
@@ -1880,11 +2123,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 296.25011099999995,
-          "msPerJourney": 2.9625011099999994,
-          "msPerLoad": 0.8326450450000056,
-          "msPerRename": 0.9256007199999994,
-          "msPerCachedRoute": 0.12202331999999756
+          "elapsedMs": 276.778358,
+          "msPerJourney": 2.76778358,
+          "msPerLoad": 0.7914959900000014,
+          "msPerRename": 0.8550697800000012,
+          "msPerCachedRoute": 0.11553209500000633
         },
         "collection": {
           "validated": 0,
@@ -1892,11 +2135,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 142.9459589999999,
-          "msPerJourney": 28.58919179999998,
-          "msPerLoad": 0.6226858562499963,
-          "msPerRename": 0.6529567749999927,
-          "msPerCachedRoute": 0.07570919500000059
+          "elapsedMs": 140.419853,
+          "msPerJourney": 28.083970599999997,
+          "msPerLoad": 0.6126306937500005,
+          "msPerRename": 0.6488706250000007,
+          "msPerCachedRoute": 0.07219807500000058
         },
         "warm": {
           "validated": 2,
@@ -1904,11 +2147,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 406.2122959999999,
-          "msPerJourney": 16.248491839999996,
-          "msPerLoad": 0.3452476737500001,
-          "msPerRename": 0.3410419550000131,
-          "msPerCachedRoute": 0.0530523199999991
+          "elapsedMs": 391.2797069999999,
+          "msPerJourney": 15.651188279999996,
+          "msPerLoad": 0.3319226750000003,
+          "msPerRename": 0.33627523499999884,
+          "msPerCachedRoute": 0.04996986900000297
         },
         "large": {
           "validated": 2,
@@ -1916,11 +2159,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 1016.56621,
-          "msPerJourney": 508.283105,
-          "msPerLoad": 0.4651402964999986,
-          "msPerRename": 0.3432911874999718,
-          "msPerCachedRoute": 0.035235086805550785
+          "elapsedMs": 1032.15686,
+          "msPerJourney": 516.07843,
+          "msPerLoad": 0.4732436845,
+          "msPerRename": 0.30030687499996134,
+          "msPerCachedRoute": 0.035178041170633195
         },
         "hot": {
           "validated": 2,
@@ -1928,14 +2171,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 714.2224650000003,
-          "msPerJourney": 714.2224650000003,
-          "msPerLoad": 0.4990926149999964,
-          "msPerRename": 0.31541037499988533,
-          "msPerCachedRoute": 0.01669167071951961
+          "elapsedMs": 674.8255800000002,
+          "msPerJourney": 674.8255800000002,
+          "msPerLoad": 0.47113844799999516,
+          "msPerRename": 0.29575287500000513,
+          "msPerCachedRoute": 0.015766697035311566
         },
-        "generateMs": 444.1331380000047,
-        "typecheckMs": 665.0560059999989
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 54.77792399999993,
+          "renameMs": 17.431447999999932,
+          "readMs": 0.6012859999999591
+        },
+        "clientTypecheckMs": 621.063381999993,
+        "generateMs": 472.6403019999998,
+        "typecheckMs": 673.2341650000017
       },
       {
         "detail": {
@@ -1944,11 +2196,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 298.83876100000003,
-          "msPerJourney": 2.98838761,
-          "msPerLoad": 0.8551288250000016,
-          "msPerRename": 0.9125201900000036,
-          "msPerCachedRoute": 0.12309300999999749
+          "elapsedMs": 275.79954,
+          "msPerJourney": 2.7579954,
+          "msPerLoad": 0.7872825799999967,
+          "msPerRename": 0.8536722900000001,
+          "msPerCachedRoute": 0.11540767499999958
         },
         "collection": {
           "validated": 0,
@@ -1956,11 +2208,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 143.1794349999999,
-          "msPerJourney": 28.63588699999998,
-          "msPerLoad": 0.6392142187499978,
-          "msPerRename": 0.6148396749999989,
-          "msPerCachedRoute": 0.07098599999999862
+          "elapsedMs": 143.94858899999997,
+          "msPerJourney": 28.789717799999995,
+          "msPerLoad": 0.6282163937500023,
+          "msPerRename": 0.6606674749999968,
+          "msPerCachedRoute": 0.07452642999999683
         },
         "warm": {
           "validated": 2,
@@ -1968,11 +2220,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 384.0767599999999,
-          "msPerJourney": 15.363070399999996,
-          "msPerLoad": 0.32683256249999926,
-          "msPerRename": 0.3410202900000064,
-          "msPerCachedRoute": 0.045682521000002904
+          "elapsedMs": 376.2419430000001,
+          "msPerJourney": 15.049677720000004,
+          "msPerLoad": 0.3217594124999997,
+          "msPerRename": 0.31414736999999493,
+          "msPerCachedRoute": 0.047870045999994774
         },
         "large": {
           "validated": 2,
@@ -1980,11 +2232,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 1094.3436479999998,
-          "msPerJourney": 547.1718239999999,
-          "msPerLoad": 0.4984426014999998,
-          "msPerRename": 0.3112388749999866,
-          "msPerCachedRoute": 0.04063709077380481
+          "elapsedMs": 970.4952660000001,
+          "msPerJourney": 485.24763300000006,
+          "msPerLoad": 0.4431548740000012,
+          "msPerRename": 0.3098141249999742,
+          "msPerCachedRoute": 0.034605459325391504
         },
         "hot": {
           "validated": 2,
@@ -1992,14 +2244,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 812.630854,
-          "msPerJourney": 812.630854,
-          "msPerLoad": 0.5691966779999947,
-          "msPerRename": 0.6452536250001231,
-          "msPerCachedRoute": 0.018540417305126882
+          "elapsedMs": 693.9826210000001,
+          "msPerJourney": 693.9826210000001,
+          "msPerLoad": 0.46397987299999705,
+          "msPerRename": 0.43807850000001736,
+          "msPerCachedRoute": 0.01764428322784781
         },
-        "generateMs": 531.9820299999992,
-        "typecheckMs": 769.1288270000077
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 125.43623600000006,
+          "renameMs": 52.59697499999959,
+          "readMs": 1.0698110000000156
+        },
+        "clientTypecheckMs": 721.1355229999899,
+        "generateMs": 473.72105400000873,
+        "typecheckMs": 689.3012610000005
       },
       {
         "detail": {
@@ -2008,11 +2269,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 303.507347,
-          "msPerJourney": 3.03507347,
-          "msPerLoad": 0.8732768299999981,
-          "msPerRename": 0.913698170000003,
-          "msPerCachedRoute": 0.127810180000005
+          "elapsedMs": 279.601603,
+          "msPerJourney": 2.79601603,
+          "msPerLoad": 0.7972471600000026,
+          "msPerRename": 0.8415231099999982,
+          "msPerCachedRoute": 0.12088254999999833
         },
         "collection": {
           "validated": 0,
@@ -2020,11 +2281,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 159.416386,
-          "msPerJourney": 31.8832772,
-          "msPerLoad": 0.7277756187500003,
-          "msPerRename": 0.6594846999999987,
-          "msPerCachedRoute": 0.07149445499999957
+          "elapsedMs": 142.869099,
+          "msPerJourney": 28.573819800000003,
+          "msPerLoad": 0.6094533624999954,
+          "msPerRename": 0.6585382500000065,
+          "msPerCachedRoute": 0.08491898499999934
         },
         "warm": {
           "validated": 2,
@@ -2032,11 +2293,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 488.2084090000001,
-          "msPerJourney": 19.528336360000004,
-          "msPerLoad": 0.41900870124999956,
-          "msPerRename": 0.43158501,
-          "msPerCachedRoute": 0.056342307000002395
+          "elapsedMs": 397.8527039999999,
+          "msPerJourney": 15.914108159999996,
+          "msPerLoad": 0.341934431250002,
+          "msPerRename": 0.3343494599999968,
+          "msPerCachedRoute": 0.04874389799999585
         },
         "large": {
           "validated": 2,
@@ -2044,11 +2305,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 1170.3741240000002,
-          "msPerJourney": 585.1870620000001,
-          "msPerLoad": 0.5208653719999988,
-          "msPerRename": 0.46647356249999916,
-          "msPerCachedRoute": 0.05414073263888971
+          "elapsedMs": 991.0151589999998,
+          "msPerJourney": 495.5075794999999,
+          "msPerLoad": 0.4454874825000112,
+          "msPerRename": 0.326896562499968,
+          "msPerCachedRoute": 0.04204792162697966
         },
         "hot": {
           "validated": 2,
@@ -2056,14 +2317,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 993.8354069999996,
-          "msPerJourney": 993.8354069999996,
-          "msPerLoad": 0.7593492940000042,
-          "msPerRename": 0.5916116250000414,
-          "msPerCachedRoute": 0.018011479596933198
+          "elapsedMs": 640.946422,
+          "msPerJourney": 640.946422,
+          "msPerLoad": 0.4539962150000015,
+          "msPerRename": 0.34537500000004684,
+          "msPerCachedRoute": 0.014427155562958687
         },
-        "generateMs": 506.3478410000098,
-        "typecheckMs": 854.6063389999908
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 56.41680900000006,
+          "renameMs": 18.431093999999916,
+          "readMs": 0.5702020000000516
+        },
+        "clientTypecheckMs": 632.0249210000038,
+        "generateMs": 543.2712979999778,
+        "typecheckMs": 906.5063910000026
       }
     ],
     "tada": [
@@ -2074,11 +2344,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 156.383934,
-          "msPerJourney": 1.5638393400000001,
-          "msPerLoad": 0.42790928999999905,
-          "msPerRename": 0.4024104299999993,
-          "msPerCachedRoute": 0.12172771000000097
+          "elapsedMs": 148.99067699999998,
+          "msPerJourney": 1.4899067699999997,
+          "msPerLoad": 0.4061712849999974,
+          "msPerRename": 0.40453002999999627,
+          "msPerCachedRoute": 0.10782184500000071
         },
         "collection": {
           "validated": 0,
@@ -2086,11 +2356,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 83.93535799999995,
-          "msPerJourney": 16.78707159999999,
-          "msPerLoad": 0.3340662125000026,
-          "msPerRename": 0.34157432500000057,
-          "msPerCachedRoute": 0.07581899999999848
+          "elapsedMs": 82.673586,
+          "msPerJourney": 16.5347172,
+          "msPerLoad": 0.32929739999999974,
+          "msPerRename": 0.34173680000000106,
+          "msPerCachedRoute": 0.0731779900000032
         },
         "warm": {
           "validated": 2,
@@ -2098,11 +2368,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 175.50371299999995,
-          "msPerJourney": 7.020148519999998,
-          "msPerLoad": 0.11654679625000085,
-          "msPerRename": 0.1183629650000023,
-          "msPerCachedRoute": 0.05256559999999979
+          "elapsedMs": 171.31325400000003,
+          "msPerJourney": 6.8525301600000015,
+          "msPerLoad": 0.11338058249999974,
+          "msPerRename": 0.11796377000000405,
+          "msPerCachedRoute": 0.051683492000001025
         },
         "large": {
           "validated": 2,
@@ -2110,11 +2380,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 182.85849399999995,
-          "msPerJourney": 91.42924699999998,
-          "msPerLoad": 0.060649835499998174,
-          "msPerRename": 0.10003112500002231,
-          "msPerCachedRoute": 0.02719603670634838
+          "elapsedMs": 180.75460599999997,
+          "msPerJourney": 90.37730299999998,
+          "msPerLoad": 0.05952385600000042,
+          "msPerRename": 0.09479281249998905,
+          "msPerCachedRoute": 0.027362046130951244
         },
         "hot": {
           "validated": 2,
@@ -2122,14 +2392,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 374.68981800000006,
-          "msPerJourney": 374.68981800000006,
-          "msPerLoad": 0.05363578400000256,
-          "msPerRename": 0.1900891250000143,
-          "msPerCachedRoute": 0.025793109177214283
+          "elapsedMs": 344.4688040000001,
+          "msPerJourney": 344.4688040000001,
+          "msPerLoad": 0.05236815700000057,
+          "msPerRename": 0.11308112499995104,
+          "msPerCachedRoute": 0.023508373834110488
         },
-        "generateMs": 330.9608020000014,
-        "typecheckMs": 688.0766580000018
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 13.529853000000003,
+          "renameMs": 2.9780670000000953,
+          "readMs": 4.886641999999966
+        },
+        "clientTypecheckMs": 609.7348130000028,
+        "generateMs": 353.00364999999874,
+        "typecheckMs": 668.2052299999996
       },
       {
         "detail": {
@@ -2138,11 +2417,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 156.32323,
-          "msPerJourney": 1.5632323,
-          "msPerLoad": 0.43462675499999776,
-          "msPerRename": 0.4005682900000002,
-          "msPerCachedRoute": 0.11686760499999992
+          "elapsedMs": 143.916673,
+          "msPerJourney": 1.43916673,
+          "msPerLoad": 0.3948666899999978,
+          "msPerRename": 0.36981674999999853,
+          "msPerCachedRoute": 0.11213721500000133
         },
         "collection": {
           "validated": 0,
@@ -2150,11 +2429,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 86.45572000000004,
-          "msPerJourney": 17.29114400000001,
-          "msPerLoad": 0.34285528124999837,
-          "msPerRename": 0.34075482499999765,
-          "msPerCachedRoute": 0.08139151499999712
+          "elapsedMs": 81.193444,
+          "msPerJourney": 16.2386888,
+          "msPerLoad": 0.3249629187499984,
+          "msPerRename": 0.3295472249999989,
+          "msPerCachedRoute": 0.07198992499999889
         },
         "warm": {
           "validated": 2,
@@ -2162,11 +2441,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 175.10496999999998,
-          "msPerJourney": 7.004198799999999,
-          "msPerLoad": 0.11590670624999873,
-          "msPerRename": 0.1212876200000062,
-          "msPerCachedRoute": 0.05258084800000085
+          "elapsedMs": 166.04275500000006,
+          "msPerJourney": 6.641710200000002,
+          "msPerLoad": 0.11078884749999858,
+          "msPerRename": 0.11188693999999742,
+          "msPerCachedRoute": 0.04986559199999914
         },
         "large": {
           "validated": 2,
@@ -2174,11 +2453,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 181.228744,
-          "msPerJourney": 90.614372,
-          "msPerLoad": 0.0605321730000004,
-          "msPerRename": 0.09664699999999726,
-          "msPerCachedRoute": 0.026560286210319643
+          "elapsedMs": 170.25322499999993,
+          "msPerJourney": 85.12661249999996,
+          "msPerLoad": 0.056466359000000695,
+          "msPerRename": 0.08630325000000028,
+          "msPerCachedRoute": 0.02543336507936488
         },
         "hot": {
           "validated": 2,
@@ -2186,14 +2465,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 359.1057149999999,
-          "msPerJourney": 359.1057149999999,
-          "msPerLoad": 0.05246825200000103,
-          "msPerRename": 0.08296662499995477,
-          "msPerCachedRoute": 0.02470214806795475
+          "elapsedMs": 337.65736200000015,
+          "msPerJourney": 337.65736200000015,
+          "msPerLoad": 0.04900817400000142,
+          "msPerRename": 0.07535624999999868,
+          "msPerCachedRoute": 0.023276400066623362
         },
-        "generateMs": 370.36886299999605,
-        "typecheckMs": 703.5976289999962
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 11.872786999999988,
+          "renameMs": 2.941094999999933,
+          "readMs": 3.8946969999999794
+        },
+        "clientTypecheckMs": 603.9943860000058,
+        "generateMs": 328.90704600000026,
+        "typecheckMs": 630.9235809999955
       },
       {
         "detail": {
@@ -2202,11 +2490,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 151.233091,
-          "msPerJourney": 1.51233091,
-          "msPerLoad": 0.41410188000000075,
-          "msPerRename": 0.3981049699999994,
-          "msPerCachedRoute": 0.11328535000000059
+          "elapsedMs": 172.951201,
+          "msPerJourney": 1.7295120099999999,
+          "msPerLoad": 0.4840570199999989,
+          "msPerRename": 0.44065225000000197,
+          "msPerCachedRoute": 0.12396197000000285
         },
         "collection": {
           "validated": 0,
@@ -2214,11 +2502,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 87.08738299999999,
-          "msPerJourney": 17.417476599999997,
-          "msPerLoad": 0.3491824625000003,
-          "msPerRename": 0.35275875000000384,
-          "msPerCachedRoute": 0.07684072499999928
+          "elapsedMs": 89.22441100000003,
+          "msPerJourney": 17.844882200000008,
+          "msPerLoad": 0.3567287562500006,
+          "msPerRename": 0.3647034249999976,
+          "msPerCachedRoute": 0.07873425500000025
         },
         "warm": {
           "validated": 2,
@@ -2226,11 +2514,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 176.83157899999992,
-          "msPerJourney": 7.073263159999997,
-          "msPerLoad": 0.11449486624999991,
-          "msPerRename": 0.12132983499999625,
-          "msPerCachedRoute": 0.05547655700000052
+          "elapsedMs": 182.980723,
+          "msPerJourney": 7.3192289200000005,
+          "msPerLoad": 0.11950336375000148,
+          "msPerRename": 0.12729773999999794,
+          "msPerCachedRoute": 0.05595771600000137
         },
         "large": {
           "validated": 2,
@@ -2238,11 +2526,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 178.23110899999995,
-          "msPerJourney": 89.11555449999997,
-          "msPerLoad": 0.058719070499999644,
-          "msPerRename": 0.09441543749999681,
-          "msPerCachedRoute": 0.02704293799603275
+          "elapsedMs": 184.91515600000014,
+          "msPerJourney": 92.45757800000007,
+          "msPerLoad": 0.06119850349999922,
+          "msPerRename": 0.09168037500000281,
+          "msPerCachedRoute": 0.027685596726190705
         },
         "hot": {
           "validated": 2,
@@ -2250,14 +2538,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 382.41991700000017,
-          "msPerJourney": 382.41991700000017,
-          "msPerLoad": 0.05734221599999796,
-          "msPerRename": 0.09124962500001743,
-          "msPerCachedRoute": 0.026188860009993733
+          "elapsedMs": 381.2150019999999,
+          "msPerJourney": 381.2150019999999,
+          "msPerLoad": 0.05286806499999898,
+          "msPerRename": 0.09239612499996497,
+          "msPerCachedRoute": 0.026395403564291087
         },
-        "generateMs": 333.3583560000043,
-        "typecheckMs": 672.6551630000031
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 12.98900100000003,
+          "renameMs": 3.052355999999918,
+          "readMs": 4.820154999999971
+        },
+        "clientTypecheckMs": 663.2625100000005,
+        "generateMs": 353.3769949999987,
+        "typecheckMs": 666.2567799999961
       },
       {
         "detail": {
@@ -2266,11 +2563,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 149.196864,
-          "msPerJourney": 1.49196864,
-          "msPerLoad": 0.42146225499999873,
-          "msPerRename": 0.3671718599999994,
-          "msPerCachedRoute": 0.1089210800000042
+          "elapsedMs": 148.87208099999998,
+          "msPerJourney": 1.4887208099999998,
+          "msPerLoad": 0.4105089699999991,
+          "msPerRename": 0.3823674800000032,
+          "msPerCachedRoute": 0.11208767000000165
         },
         "collection": {
           "validated": 0,
@@ -2278,11 +2575,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 108.80347999999998,
-          "msPerJourney": 21.760695999999996,
-          "msPerLoad": 0.4087629625000016,
-          "msPerRename": 0.5057474499999955,
-          "msPerCachedRoute": 0.10491706999999963
+          "elapsedMs": 80.53637499999996,
+          "msPerJourney": 16.107274999999994,
+          "msPerLoad": 0.3211953062500008,
+          "msPerRename": 0.32959467499999706,
+          "msPerCachedRoute": 0.07197130500000014
         },
         "warm": {
           "validated": 2,
@@ -2290,11 +2587,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 173.38455399999998,
-          "msPerJourney": 6.93538216,
-          "msPerLoad": 0.11233224999999976,
-          "msPerRename": 0.11785491500000149,
-          "msPerCachedRoute": 0.05448707600000011
+          "elapsedMs": 180.137383,
+          "msPerJourney": 7.20549532,
+          "msPerLoad": 0.11669198750000093,
+          "msPerRename": 0.12303299999999581,
+          "msPerCachedRoute": 0.05523028900000082
         },
         "large": {
           "validated": 2,
@@ -2302,11 +2599,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 436.806593,
-          "msPerJourney": 218.4032965,
-          "msPerLoad": 0.13866875450000213,
-          "msPerRename": 0.18295318750001854,
-          "msPerCachedRoute": 0.07184925694444406
+          "elapsedMs": 173.49047999999993,
+          "msPerJourney": 86.74523999999997,
+          "msPerLoad": 0.05676112899999862,
+          "msPerRename": 0.09014075000000332,
+          "msPerCachedRoute": 0.026669517361112706
         },
         "hot": {
           "validated": 2,
@@ -2314,14 +2611,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 871.2097150000002,
-          "msPerJourney": 871.2097150000002,
-          "msPerLoad": 0.11164392899999666,
-          "msPerRename": 0.17373662500000364,
-          "msPerCachedRoute": 0.06106676773817309
+          "elapsedMs": 342.23962800000004,
+          "msPerJourney": 342.23962800000004,
+          "msPerLoad": 0.04954723599999943,
+          "msPerRename": 0.08958687499998064,
+          "msPerCachedRoute": 0.023635685293136813
         },
-        "generateMs": 326.12077400001,
-        "typecheckMs": 692.2477539999963
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 12.42972599999996,
+          "renameMs": 3.153582999999969,
+          "readMs": 4.28753199999997
+        },
+        "clientTypecheckMs": 606.8599160000012,
+        "generateMs": 327.84114799999224,
+        "typecheckMs": 655.8249149999901
       },
       {
         "detail": {
@@ -2330,11 +2636,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 157.81175399999998,
-          "msPerJourney": 1.5781175399999998,
-          "msPerLoad": 0.43704664000000093,
-          "msPerRename": 0.40004773999999854,
-          "msPerCachedRoute": 0.11971322499999815
+          "elapsedMs": 160.80796,
+          "msPerJourney": 1.6080796000000002,
+          "msPerLoad": 0.43899781499999835,
+          "msPerRename": 0.3988308200000014,
+          "msPerCachedRoute": 0.1334268599999986
         },
         "collection": {
           "validated": 0,
@@ -2342,11 +2648,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 85.98438800000002,
-          "msPerJourney": 17.196877600000004,
-          "msPerLoad": 0.345275225000001,
-          "msPerRename": 0.3343743499999988,
-          "msPerCachedRoute": 0.07808689000000073
+          "elapsedMs": 85.760537,
+          "msPerJourney": 17.1521074,
+          "msPerLoad": 0.3403768687499994,
+          "msPerRename": 0.33899074999999923,
+          "msPerCachedRoute": 0.07985942500000193
         },
         "warm": {
           "validated": 2,
@@ -2354,11 +2660,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 184.51168199999995,
-          "msPerJourney": 7.380467279999998,
-          "msPerLoad": 0.12277010875000158,
-          "msPerRename": 0.12527666500000068,
-          "msPerCachedRoute": 0.05518859299999633
+          "elapsedMs": 179.07635599999992,
+          "msPerJourney": 7.163054239999997,
+          "msPerLoad": 0.11944852124999883,
+          "msPerRename": 0.12276287500000137,
+          "msPerCachedRoute": 0.05300952700000028
         },
         "large": {
           "validated": 2,
@@ -2366,11 +2672,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 185.675967,
-          "msPerJourney": 92.8379835,
-          "msPerLoad": 0.060732250499998086,
-          "msPerRename": 0.10376162499999708,
-          "msPerCachedRoute": 0.028505242559522255
+          "elapsedMs": 177.91087299999992,
+          "msPerJourney": 88.95543649999996,
+          "msPerLoad": 0.0580462914999996,
+          "msPerRename": 0.09757981250000825,
+          "msPerCachedRoute": 0.027391611607143374
         },
         "hot": {
           "validated": 2,
@@ -2378,14 +2684,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 372.047194,
-          "msPerJourney": 372.047194,
-          "msPerLoad": 0.05594349400000169,
-          "msPerRename": 0.1099456249999946,
-          "msPerCachedRoute": 0.02539418346102728
+          "elapsedMs": 372.7198629999998,
+          "msPerJourney": 372.7198629999998,
+          "msPerLoad": 0.05150494200000253,
+          "msPerRename": 0.1591148749999718,
+          "msPerCachedRoute": 0.02581708519320457
         },
-        "generateMs": 340.2436089999974,
-        "typecheckMs": 684.7346739999921
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 17.034710999999987,
+          "renameMs": 3.5134630000000584,
+          "readMs": 8.181091000000038
+        },
+        "clientTypecheckMs": 619.1518749999814,
+        "generateMs": 611.8413290000026,
+        "typecheckMs": 1706.0435180000204
       },
       {
         "detail": {
@@ -2394,11 +2709,11 @@
           "resolvers": 300,
           "verifiedReads": 400,
           "cachedReads": 200,
-          "elapsedMs": 182.844036,
-          "msPerJourney": 1.8284403599999999,
-          "msPerLoad": 0.48943220000000126,
-          "msPerRename": 0.46994497000000335,
-          "msPerCachedRoute": 0.14680035500000202
+          "elapsedMs": 151.88979700000002,
+          "msPerJourney": 1.5188979700000003,
+          "msPerLoad": 0.4123322550000015,
+          "msPerRename": 0.3941053399999996,
+          "msPerCachedRoute": 0.11931120500000049
         },
         "collection": {
           "validated": 0,
@@ -2406,11 +2721,11 @@
           "resolvers": 200,
           "verifiedReads": 360,
           "cachedReads": 200,
-          "elapsedMs": 98.32995600000004,
-          "msPerJourney": 19.665991200000008,
-          "msPerLoad": 0.38335411250000284,
-          "msPerRename": 0.3869102249999912,
-          "msPerCachedRoute": 0.09329932000000156
+          "elapsedMs": 82.17530099999999,
+          "msPerJourney": 16.4350602,
+          "msPerLoad": 0.32922963124999993,
+          "msPerRename": 0.33799197499999567,
+          "msPerCachedRoute": 0.07194392500000077
         },
         "warm": {
           "validated": 2,
@@ -2418,11 +2733,11 @@
           "resolvers": 1000,
           "verifiedReads": 1800,
           "cachedReads": 1000,
-          "elapsedMs": 222.542778,
-          "msPerJourney": 8.90171112,
-          "msPerLoad": 0.15299831249999898,
-          "msPerRename": 0.15039763999999878,
-          "msPerCachedRoute": 0.06272478899999714
+          "elapsedMs": 176.918808,
+          "msPerJourney": 7.076752320000001,
+          "msPerLoad": 0.11846672124999856,
+          "msPerRename": 0.12041134999999883,
+          "msPerCachedRoute": 0.052588286999999186
         },
         "large": {
           "validated": 2,
@@ -2430,11 +2745,11 @@
           "resolvers": 2016,
           "verifiedReads": 4016,
           "cachedReads": 2016,
-          "elapsedMs": 299.037589,
-          "msPerJourney": 149.5187945,
-          "msPerLoad": 0.09429843200000147,
-          "msPerRename": 0.24653099999999029,
-          "msPerCachedRoute": 0.04875701041666367
+          "elapsedMs": 211.373197,
+          "msPerJourney": 105.6865985,
+          "msPerLoad": 0.07038296449999978,
+          "msPerRename": 0.11378231250002102,
+          "msPerCachedRoute": 0.03127431101190276
         },
         "hot": {
           "validated": 2,
@@ -2442,14 +2757,23 @@
           "resolvers": 1008,
           "verifiedReads": 13008,
           "cachedReads": 12008,
-          "elapsedMs": 450.10944500000005,
-          "msPerJourney": 450.10944500000005,
-          "msPerLoad": 0.06539915800000268,
-          "msPerRename": 0.10823487500002216,
-          "msPerCachedRoute": 0.030936380246500722
+          "elapsedMs": 413.00475800000004,
+          "msPerJourney": 413.00475800000004,
+          "msPerLoad": 0.0811351220000024,
+          "msPerRename": 0.2797577500000159,
+          "msPerCachedRoute": 0.02652012250166543
         },
-        "generateMs": 396.8247800000099,
-        "typecheckMs": 786.5820919999969
+        "direct": {
+          "journeys": 5,
+          "requests": 200,
+          "reads": 360,
+          "loadMs": 12.70004499999996,
+          "renameMs": 2.859395999999947,
+          "readMs": 4.586964999999992
+        },
+        "clientTypecheckMs": 653.048655999999,
+        "generateMs": 346.65994499999215,
+        "typecheckMs": 658.5272370000021
       }
     ]
   },
@@ -2489,13 +2813,16 @@
             "title": "Card 75"
           }
         ],
-        "loadMs": 22.707585999999992,
-        "renameMs": 2.527686000000017,
-        "cachedReadMs": 0.5056980000000237,
+        "loadMs": 21.76709699999998,
+        "renameMs": 2.2725969999999904,
+        "cachedReadMs": 0.48696600000002377,
         "requests": 3
       },
       "missingTitle": [
         "app.ts(18,47): error TS2339: Property 'title' does not exist on type 'Card_summary$data'."
+      ],
+      "missingClientTitle": [
+        "        Property 'title' is missing in type 'Card_summary$data' but required in type 'Card'."
       ]
     },
     "relay": {
@@ -2533,13 +2860,16 @@
             "title": "Card 75"
           }
         ],
-        "loadMs": 24.28364099999999,
-        "renameMs": 1.8310850000000016,
-        "cachedReadMs": 0.5660780000000045,
+        "loadMs": 23.179460999999975,
+        "renameMs": 1.7830940000000055,
+        "cachedReadMs": 0.5446279999999888,
         "requests": 3
       },
       "missingTitle": [
         "app.ts(44,17): error TS2339: Property 'title' does not exist on type 'Card_summary$data'."
+      ],
+      "missingClientTitle": [
+        "      Property 'title' is missing in type 'Card_summary$data' but required in type 'Card'."
       ]
     },
     "houdini": {
@@ -2577,13 +2907,16 @@
             "title": "Card 75"
           }
         ],
-        "loadMs": 20.981667999999985,
-        "renameMs": 3.3494929999999954,
-        "cachedReadMs": 1.5214839999999867,
+        "loadMs": 21.344536000000005,
+        "renameMs": 3.53183199999998,
+        "cachedReadMs": 1.5335469999999987,
         "requests": 3
       },
       "missingTitle": [
         "app.ts(41,58): error TS2339: Property 'title' does not exist on type 'Card_summary$data'."
+      ],
+      "missingClientTitle": [
+        "        Property 'title' is missing in type 'Card_summary$data' but required in type 'Card'."
       ]
     },
     "fate": {
@@ -2621,13 +2954,16 @@
             "title": "Card 75"
           }
         ],
-        "loadMs": 25.033815000000004,
-        "renameMs": 4.414217000000008,
-        "cachedReadMs": 0.6440249999999992,
+        "loadMs": 23.92702300000002,
+        "renameMs": 4.403651999999994,
+        "cachedReadMs": 0.6195109999999886,
         "requests": 3
       },
       "missingTitle": [
         "app.ts(12,47): error TS2339: Property 'title' does not exist on type 'Readonly<{ id: string; } & Pick<{ readonly __typename: \"Card\"; readonly id: string; readonly title: string; }, \"__typename\"> & { [ViewsTag]: Set<string>; }>'."
+      ],
+      "missingClientTitle": [
+        "        Property 'title' is missing in type 'Readonly<{ id: string; } & Pick<{ readonly __typename: \"Card\"; readonly id: string; readonly title: string; }, \"__typename\"> & { [ViewsTag]: Set<string>; }>' but required in type 'Card'."
       ]
     },
     "apollo": {
@@ -2665,13 +3001,16 @@
             "title": "Card 75"
           }
         ],
-        "loadMs": 30.207397000000014,
-        "renameMs": 4.882103000000029,
-        "cachedReadMs": 0.8131129999999871,
+        "loadMs": 28.892065000000002,
+        "renameMs": 4.312612999999999,
+        "cachedReadMs": 0.7190539999999714,
         "requests": 3
       },
       "missingTitle": [
         "app.ts(8,15): error TS2339: Property 'title' does not exist on type 'Card_SummaryFragment'."
+      ],
+      "missingClientTitle": [
+        "          Property 'title' is missing in type 'Card_SummaryFragment' but required in type 'Card'."
       ]
     },
     "tada": {
@@ -2709,14 +3048,17 @@
             "title": "Card 75"
           }
         ],
-        "loadMs": 23.920759000000004,
-        "renameMs": 2.2271539999999845,
-        "cachedReadMs": 1.1491720000000214,
+        "loadMs": 23.151895000000025,
+        "renameMs": 1.9740040000000079,
+        "cachedReadMs": 0.9899919999999724,
         "requests": 3
       },
       "missingTitle": [
-        "app.ts(40,19): error TS2339: Property 'title' does not exist on type '{ id: string; }'.",
-        "app.ts(60,19): error TS2339: Property 'title' does not exist on type '{ id: string; }'."
+        "app.ts(22,19): error TS2339: Property 'title' does not exist on type '{ id: string; }'.",
+        "app.ts(42,19): error TS2339: Property 'title' does not exist on type '{ id: string; }'."
+      ],
+      "missingClientTitle": [
+        "        Property 'title' is missing in type '{ id: string; }' but required in type 'Card'."
       ]
     }
   },
