@@ -55,6 +55,10 @@ A directory's record has one component: `+page.vue`, which is the preferred spel
 then the flat `<directory>.vue` beside it. A directory that declares two of them is reported (`FLM3001`)
 and the earlier one wins.
 
+Style and template edits to a page under `vite dev` preserve its loaders and the loaders for other
+pages. With `flammeRoutesPlugin()` configured, a clean `flamme generate` produces the same
+`.flamme/routes.ts` and record modules.
+
 `[param]` is the canonical spelling and `:param` is an accepted alias. `routing.params` renames a
 param whose name differs from the variable it feeds:
 
