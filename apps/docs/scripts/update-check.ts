@@ -630,6 +630,7 @@ async function main(): Promise<void> {
     );
     check('v2: the search box finds the new index', await searchFindsProbe(), 'probe');
     check('v2: the document carries the new build tag', await pageBuild(), secondOnDisk);
+    check('v2: the rendered article has the new prose', await pageContains(`${PROSE} of ${MARKER_TWO}`), 'yes');
     check(
       'v2: the handshake reloaded the first tab away from the first build',
       (await cli(['eval', "String(sessionStorage.getItem('flamme-docs-reloaded-from'))"]))
