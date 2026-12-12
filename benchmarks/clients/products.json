@@ -1,0 +1,38 @@
+{
+  "flamme": {
+    "name": "Flamme",
+    "fragment": "Card_summary.graphql",
+    "mutation": "RenameCard.graphql",
+    "docs": "https://github.com/Hebilicious/flamme"
+  },
+  "relay": {
+    "name": "Relay Compiler + Relay Runtime",
+    "fragment": "Card.ts",
+    "mutation": "Card.ts",
+    "docs": "https://relay.dev/docs/"
+  },
+  "houdini": {
+    "name": "Houdini",
+    "fragment": "Card_summary.graphql",
+    "mutation": "RenameCard.graphql",
+    "docs": "https://houdinigraphql.com/"
+  },
+  "fate": {
+    "name": "Fate + GraphQL transport",
+    "fragment": "app.ts",
+    "mutation": "app.ts",
+    "docs": "https://fate.technology/integrations/graphql"
+  },
+  "apollo": {
+    "name": "GraphQL Code Generator + Apollo Client",
+    "fragment": "Card_summary.graphql",
+    "mutation": "card.graphql",
+    "docs": "https://www.apollographql.com/docs/react/"
+  },
+  "tada": {
+    "name": "gql.tada + urql + Graphcache",
+    "fragment": "documents.ts",
+    "mutation": "documents.ts",
+    "docs": "https://gql-tada.0no.co/"
+  }
+}

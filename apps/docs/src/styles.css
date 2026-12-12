@@ -186,6 +186,9 @@ pre {
 .doc li > p {
   margin-bottom: 0.5rem;
 }
+.doc .benchmark-table {
+  overflow-x: auto;
+}
 .doc table {
   width: 100%;
   margin: 1.4rem 0;

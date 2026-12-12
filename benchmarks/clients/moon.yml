@@ -1,0 +1,51 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+id: client-benchmark
+layer: tool
+language: typescript
+workspace:
+  inheritedTasks:
+    include: []
+fileGroups:
+  comparison:
+    - '*.ts'
+    - '*.json'
+    - 'starter/**/*'
+    - 'solutions/**/*'
+    - '/pnpm-lock.yaml'
+    - '/pnpm-workspace.yaml'
+tasks:
+  test:
+    command: 'node --import tsx replay.ts'
+    deps: ['~:check-report', 'cli:build', 'core:native', 'runtime:build', 'vue:build', 'router:build']
+    inputs: ['@group(comparison)']
+    options:
+      mergeArgs: replace
+  measure:
+    command: 'node --import tsx replay.ts --measure'
+    deps: ['cli:build', 'core:native', 'runtime:build', 'vue:build', 'router:build']
+    inputs: ['@group(comparison)']
+    options:
+      cache: false
+  evaluate:
+    command: 'node --import tsx agents.ts'
+    deps: ['~:test']
+    inputs: ['@group(comparison)', 'task.md', 'model.yml']
+    options:
+      cache: false
+  submissions:
+    command: 'node --import tsx score.ts'
+    deps: ['cli:build', 'core:native', 'runtime:build', 'vue:build', 'router:build']
+    inputs: ['@group(comparison)', 'results/agents.json']
+  typecheck:
+    command: 'tsc -p tsconfig.json'
+    inputs: ['@group(comparison)', '/tsconfig.base.json']
+  report:
+    command: 'node --import tsx report.ts'
+    options:
+      cache: false
+  check-report:
+    command: 'node --import tsx report.ts --check'
+    inputs: ['@group(comparison)', 'results/*.json', '/apps/docs/content/client-benchmarks.md']
+  lint:
+    command: 'oxlint --deny-warnings --ignore-pattern=solutions/** .'
+    inputs: ['@group(comparison)', '/.oxlintrc.json', '/tsconfig.base.json']

@@ -1,0 +1,6 @@
+query CardDetail($id: ID!) {
+  card(id: $id) {
+    id
+    ...Card_summary
+  }
+}

@@ -1,0 +1,10 @@
+schema: schema.graphql
+documents:
+  - Card_summary.graphql
+  - card.graphql
+generates:
+  ./generated/:
+    preset: client
+    presetConfig:
+      fragmentMasking:
+        unmaskFunctionName: readFragment

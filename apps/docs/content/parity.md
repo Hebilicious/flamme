@@ -20,6 +20,8 @@ the note says what would settle it. On the bundle-size row only, `Yes` means a r
 stated below, `Partial` means only a build-tooling figure exists, and `Unverified` means no figure
 could be established.
 
+For measured route timings, cache updates and coding-agent edits, see the [client benchmark results](/client-benchmarks).
+
 ## Compile and types
 
 | Capability | Flamme | Relay | Houdini | urql | Codegen preset | gql.tada |

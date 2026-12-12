@@ -1,6 +1,7 @@
 projects:
   - 'packages/*'
   - 'apps/*'
+  - 'benchmarks/clients'
 
 vcs:
   client: 'git'

@@ -1,0 +1,5 @@
+mutation RenameCard($id: ID!, $title: String!) {
+  renameCard(id: $id, title: $title) {
+    ...Card_summary
+  }
+}
