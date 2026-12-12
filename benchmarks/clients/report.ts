@@ -100,7 +100,11 @@ const stacks = ids.map((id) => {
 });
 
 function table(label: string, headings: string[], rows: string[][]) {
-  const lines = [headings, headings.map(() => '---'), ...rows].map(
+  const labelled = rows.map(([name, ...cells]) => {
+    const stack = stacks.find((entry) => entry.name === name);
+    return [stack ? `<span data-stack="${stack.id}">${name}</span>` : name, ...cells];
+  });
+  const lines = [headings, headings.map(() => '---'), ...labelled].map(
     (row) => '| ' + row.join(' | ') + ' |',
   );
   return [
@@ -220,8 +224,89 @@ const trials = guides.map((key, index) => {
   return { key, path, source, trial };
 });
 const versions = run.packages;
+type Sample = (typeof stacks)[number]['samples'][number];
+
+type Metric = {
+  label: string;
+  description: string;
+  select: (sample: Sample) => number;
+  digits?: number;
+  unit?: string;
+};
+
+function plot({ label, description, select, unit = 'ms', digits = 2 }: Metric, index: number) {
+  const rows = stacks
+    .map(({ id, name, samples }) => ({ id, name, ...stats(samples, select) }))
+    .toSorted((a, b) => a.median - b.median);
+  const max = Math.max(...rows.map((row) => row.high)) || 1;
+  const percent = (value: number) => ((value / max) * 100).toFixed(3) + '%';
+  return [
+    `<label><input type="radio" name="workload"${index === 0 ? ' checked' : ''}>${label}</label>`,
+    `<div class="bench-plot" role="group" aria-label="${label}">`,
+    `<div class="bench-description">${description}</div>`,
+    ...rows.map(({ id, name, low, high, median }) =>
+      [
+        `<div class="bench-row" data-stack="${id}">`,
+        `<span class="bench-label">${name}</span>`,
+        '<span class="bench-track" aria-hidden="true">',
+        `<span class="bench-bar" style="width:${percent(median)}"></span>`,
+        `<span class="bench-range" style="left:${percent(low)};width:${percent(high - low)}"></span>`,
+        '</span>',
+        `<span class="bench-value"><b>${median.toFixed(digits)} ${unit}</b>`,
+        `<small>${low.toFixed(digits)}–${high.toFixed(digits)}</small></span>`,
+        '</div>',
+      ].join(''),
+    ),
+    '</div>',
+  ].join('\n');
+}
+
+const largeJourney = (sample: Sample) => sample.large.msPerJourney;
+const metrics: Metric[] = [
+  {
+    label: count(large.cards) + ' cards',
+    description: `Load ${count(large.cards)} cards, make ${large.updates.length} edits and reread every card on a warm server.`,
+    select: largeJourney,
+  },
+  {
+    label: 'Two cards',
+    description: 'Load two cards, rename one and reread both from cache.',
+    select: (s) => s.detail.msPerJourney,
+  },
+  {
+    label: 'Repeated edits',
+    description: 'Load 32 cards, rename four twice each and verify every cached title.',
+    select: (s) => s.collection.msPerJourney,
+  },
+  {
+    label: 'Sustained GET',
+    description: `Time per cached HTTP read across ${hot.sweeps} sweeps of ${count(hot.cards)} cards.`,
+    select: (s) => s.hot.msPerCachedRoute * 1000,
+    unit: 'µs',
+    digits: 1,
+  },
+  {
+    label: 'Generate',
+    description: 'Generate client artifacts in a clean copy of each application.',
+    select: (s) => s.generateMs,
+    digits: 0,
+  },
+  {
+    label: 'Typecheck',
+    description: 'Run strict TypeScript checks on each generated application.',
+    select: (s) => s.typecheckMs,
+    digits: 0,
+  },
+];
+const chart = [
+  '<div class="bench-chart" role="group" aria-label="Compare timings by workload">',
+  ...metrics.map(plot),
+  '<div class="bench-key"><span>Median</span><span>Min–max</span><b>Lower is better ↓</b></div>',
+  '</div>',
+].join('\n');
+
 const byLargeJourney = stacks
-  .map(({ name, samples }) => ({ name, ...stats(samples, (s) => s.large.msPerJourney) }))
+  .map(({ name, samples }) => ({ name, ...stats(samples, largeJourney) }))
   .toSorted((a, b) => a.median - b.median);
 const [fastest, next] = byLargeJourney;
 assert(fastest && next);
@@ -230,6 +315,7 @@ const largeResult =
     ? `At **${count(large.cards)} cards**, ${fastest.name} completed the warm-server journey in **${fastest.median.toFixed(2)} ms** at the median. That took ${((1 - fastest.median / next.median) * 100).toFixed(0)}% less time than ${next.name} (${next.median.toFixed(2)} ms), the next fastest stack.`
     : `At **${count(large.cards)} cards**, the two lowest median times came from ${fastest.name} and ${next.name}. Their measured ranges overlap.`;
 const generated = [
+  chart,
   largeResult,
   `All **${stacks.length} stacks** passed all five workloads. Removing the title selection caused a type error in every app. Across ${total('journeys')} journeys, the server handled ${total('resolvers')} resolver calls. The apps served **${total('cachedReads')} cached reads** without a transport request.`,
   `Each HTTP and build timing shows the **median** and range of ${run.order.length} rotated batches. The route and journey tables use the mean time per operation in each batch. Overlapping ranges make close rankings unreliable.`,

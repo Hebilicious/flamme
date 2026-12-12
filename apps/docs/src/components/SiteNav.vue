@@ -7,7 +7,7 @@
  * reader is on is a fact about the URL, and the content does not need to know it.
  */
 import { isPending, useFragment } from '@flamme/vue';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { graphql } from '$flamme';
 import type { SiteNav$key } from '$flamme';
@@ -17,22 +17,23 @@ const props = defineProps<{
 }>();
 
 const siteNav = graphql(`
-	fragment SiteNav on Site {
-		nav {
-			title
-			slug
-			items {
-				title
-				slug
-				path
-				group
-			}
-		}
-	}
+  fragment SiteNav on Site {
+    nav {
+      title
+      slug
+      items {
+        title
+        slug
+        path
+        group
+      }
+    }
+  }
 `);
 
 const { data } = useFragment(() => props.site, siteNav);
 const route = useRoute();
+const expanded = ref(false);
 
 /** The sections with their loaded entries, or `[]` while the fragment is a loading frame. */
 const sections = computed(() => {
@@ -55,12 +56,21 @@ const sections = computed(() => {
 
 <template>
   <nav class="sidebar" aria-label="Documentation" data-testid="site-nav">
+    <button
+      class="nav-toggle"
+      type="button"
+      :aria-expanded="expanded"
+      @click="expanded = !expanded"
+    >
+      Documentation <span aria-hidden="true">{{ expanded ? '−' : '+' }}</span>
+    </button>
     <section v-for="section in sections" :key="section.slug" class="section">
       <p class="section-title">{{ section.title }}</p>
       <ul class="items">
         <li v-for="item in section.items" :key="item.path">
           <a
             class="item"
+            @click="expanded = false"
             :class="{ current: item.current }"
             :href="item.pending ? undefined : item.path"
             :aria-current="item.current ? 'page' : undefined"
@@ -118,9 +128,33 @@ const sections = computed(() => {
   color: var(--text-strong);
   font-weight: 600;
 }
+.nav-toggle {
+  display: none;
+}
 @media (max-width: 62rem) {
+  .nav-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 0.5rem 0;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .nav-toggle[aria-expanded='false'] ~ .section {
+    display: none;
+  }
+  .nav-toggle + .section {
+    margin-top: 1rem;
+  }
   .sidebar {
     position: static;
+    align-self: stretch;
     flex: 1 1 auto;
     max-height: none;
     overflow: visible;
