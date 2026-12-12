@@ -73,6 +73,8 @@ The server parses and validates each query and mutation once during warmup. Ever
 
 After fetching 128 cards, the server reads them from cache, renders an HTML list and embeds the serialized state. Restore includes creating a fresh client from the embedded JSON and loading every card again. All six clients made zero transport requests during restore. These measurements exclude prefetch and browser DOM work.
 
+Flamme uses `readDocument` for complete, fresh cache hits and falls back to `client.query` otherwise. This skips request plugins on hits. The other five adapters use their usual query paths. Restore times reflect these API choices as well as runtime performance.
+
 <div class="benchmark-table" role="region" aria-label="SSR and hydration" tabindex="0">
 
 | Stack | Render (ms) | State (bytes) | Restore (ms) |

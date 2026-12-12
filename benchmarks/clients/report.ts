@@ -263,6 +263,7 @@ const generated = [
   ),
   '### Server rendering and hydration',
   'After fetching 128 cards, the server reads them from cache, renders an HTML list and embeds the serialized state. Restore includes creating a fresh client from the embedded JSON and loading every card again. All six clients made zero transport requests during restore. These measurements exclude prefetch and browser DOM work.',
+  'Flamme uses `readDocument` for complete, fresh cache hits and falls back to `client.query` otherwise. This skips request plugins on hits. The other five adapters use their usual query paths. Restore times reflect these API choices as well as runtime performance.',
   table(
     'SSR and hydration',
     ['Stack', 'Render (ms)', 'State (bytes)', 'Restore (ms)'],
