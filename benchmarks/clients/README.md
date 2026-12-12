@@ -19,7 +19,7 @@ The measure task prints the absolute path of its new timing file. Each stack run
 
 ## Server rendering, subscriptions and optimistic updates
 
-The lifecycle task generates fresh apps and typechecks the [adapters](adapters) against their generated documents. It warms up once per client and rotates all six through each position in one Node process. Each pass uses a new pair of server and client caches. The HTML carries each library’s serialized state, including urql’s SSR exchange results. The restore clock covers JSON decoding, initialization and 128 cache-backed loads.
+The lifecycle task generates fresh apps and typechecks the [adapters](adapters) against their generated documents. It warms up once per client and rotates all six through each position in one Node process. Each pass uses a new pair of server and client caches. The HTML carries each library’s serialized state, including urql’s SSR exchange results. The restore clock covers JSON decoding, initialization and 128 cache-backed loads. Flamme reads each generated query from the hydrated cache with `readDocument` and falls back to `client.query` for absent, partial or stale results. The direct read skips request plugins. The other five adapters use their usual query paths without an equivalent direct-read optimization. Restore therefore compares the apps as implemented, including their choice of API.
 
 The mutation clock includes GraphQL execution. Each pass edits a different card with 32 listeners among 159 subscriptions. The oracle checks exactly which listeners ran and counts duplicate callbacks. It holds each optimistic request at the transport, reads the pending title, then releases the request. A successful edit must adopt the server’s revised title. A rejected edit must restore that confirmed value. The oracle rereads every neighbour after each edit. The test task exercises this path once without saving timings.
 
@@ -38,7 +38,7 @@ Use Linux with nested `bwrap` namespaces, `zstd`, DeepSeek Harness configured fo
 
 The [DSH profile](model.yml) selects DeepSeek V4.1 Flash at max effort. Muse runs Spark 1.3 at high effort. Each cohort runs one serial five-minute attempt per stack. The [task](task.md) includes the stack name, relevant filenames and a documentation URL. Each starter has an ID-only selection, a fixed lookup ID and a mutation that omits the updated fields.
 
-The two cohorts ran concurrently. The separate Flamme follow-ups add a pointer to the [runtime guide](../../packages/runtime/README.md). All attempts used the starter from `992f755`. Replay verifies the saved edits offline. DSH totals include related sessions. Muse reports its own run totals. Token accounting differs across providers.
+The two cohorts ran concurrently. The separate Flamme follow-ups add a pointer to the [runtime guide](../../packages/runtime/README.md). The original cohorts used the starter from `992f755`. The guided follow-ups used `5e4824b`, which also has a shorter cached route. The effect of the guide alone cannot be isolated. Replay verifies the saved edits offline. DSH totals include related sessions. Muse reports its own run totals. Token accounting differs across providers.
 
 ## Regenerate the page
 

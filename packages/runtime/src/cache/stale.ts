@@ -125,6 +125,9 @@ export class StaleManager {
   dropLayer(layer: number): void {
     for (const fields of this.#fieldTimes.values()) {
       for (const [field, times] of fields) {
+        if (!times.some((entry) => entry.layer === layer)) {
+          continue;
+        }
         const kept = times.filter((entry) => entry.layer !== layer);
         if (kept.length === 0) {
           fields.delete(field);

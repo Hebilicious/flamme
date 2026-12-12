@@ -136,7 +136,12 @@ function readRecord(
   let cascade = false;
   const stepsHere = state.stepsFromConnection;
 
-  for (const [name, spec] of Object.entries(selection.fields ?? {})) {
+  const fields = selection.fields;
+  for (const name in fields) {
+    if (!Object.hasOwn(fields, name)) {
+      continue;
+    }
+    const spec = fields[name]!;
     if (state.mask && spec.visible !== true) {
       continue;
     }
@@ -201,8 +206,8 @@ function readRecord(
     );
     found += 1;
   }
-  if (state.mask) {
-    for (const [alias, spec] of Object.entries(selection.fragmentAliases ?? {})) {
+  if (state.mask && selection.fragmentAliases !== undefined) {
+    for (const [alias, spec] of Object.entries(selection.fragmentAliases)) {
       out[alias] = aliasReference(spec, recordId, state.variables, false, previousValue(previous, alias));
       found += 1;
     }

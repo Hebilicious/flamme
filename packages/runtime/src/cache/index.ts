@@ -206,7 +206,7 @@ export class Cache {
   write(options: WriteOptions): WriteResult {
     const outcome = writeSelection(this.#writeContext(), options);
     const dirty = this.#markDirty(this.subscriptions.keysForChanges(outcome.changes));
-    if (this.gc.recordCount > this.gc.maxRecords) {
+    if (this.storage.knownRecords().size > this.gc.maxRecords) {
       this.gc.collect();
     }
     return { records: outcome.records, fields: outcome.fields, dirty };

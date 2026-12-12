@@ -135,7 +135,10 @@ export class CacheSubscriptions {
       }
       const previous = entry.hasSnapshot ? entry.snapshot : undefined;
       const outcome = this.#read?.(entry.spec, previous) ?? { data: undefined, refs: entry.refs };
-      this.#reindex(key, entry, mergeRefs(outcome.refs, this.#walk(entry.spec)));
+      const walked = this.#walk(entry.spec);
+      if (!sameRefs(entry.refs, outcome.refs) || !sameRefs(entry.refs, walked)) {
+        this.#reindex(key, entry, mergeRefs(outcome.refs, walked));
+      }
 
       if (entry.hasSnapshot && Object.is(outcome.data, entry.snapshot)) {
         continue;
@@ -346,4 +349,14 @@ function mergeRefs(left: readonly FieldRef[], right: readonly FieldRef[]): reado
     merged.push(ref);
   }
   return merged;
+}
+
+function sameRefs(left: readonly FieldRef[], right: readonly FieldRef[]): boolean {
+  if (left.length !== right.length) {
+    return false;
+  }
+  return left.every(([id, field], index) => {
+    const ref = right[index];
+    return ref?.[0] === id && ref[1] === field;
+  });
 }
