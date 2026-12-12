@@ -1,25 +1,26 @@
 import { deepStrictEqual } from 'node:assert';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { here, products, read, scratch, startTask } from './fixtures.mjs';
-import { verify } from './replay.mjs';
+import { here, products, read, scratch, startTask } from './fixtures.ts';
+import { verify } from './replay.ts';
 
-function submitFiles(id) {
+type Edits = Record<string, string | null>;
+function submitFiles(id: string) {
   return [
     ...readdirSync(join(here, 'solutions', id)),
     'schema.graphql',
     'starter/schema.graphql',
     'contract.ts',
-    'scenario.mjs',
-    'smoke.mjs',
+    'scenario.ts',
+    'smoke.ts',
   ];
 }
 
-function judge(clean, id, edits) {
+function judge(clean: string, id: string, edits: Edits) {
   const allowed = new Set([
     'app.ts',
-    products[id].fragment,
-    products[id].mutation,
+    products[id]!.fragment,
+    products[id]!.mutation,
     ...readdirSync(join(here, 'solutions', id)).filter((file) => file.endsWith('.graphql')),
   ]);
   for (const [file, source] of Object.entries(edits)) {
@@ -30,10 +31,10 @@ function judge(clean, id, edits) {
   return verify(clean);
 }
 
-export function score(dir, id, output) {
+export function score(dir: string, id: string, output: string) {
   const clean = join(output, 'judged', id);
   startTask(clean, id);
-  const edits = {};
+  const edits: Edits = {};
   for (const file of submitFiles(id)) {
     const path = join(dir, file);
     const source = existsSync(path) ? read(path) : null;
@@ -53,9 +54,9 @@ if (process.argv[1] === import.meta.filename) {
       startTask(clean, id);
       const actual = judge(clean, id, expected.edits);
       deepStrictEqual(actual.failed, expected.failed);
-      deepStrictEqual(actual.file, expected.file);
-      if (actual.observed) {
-        for (const key of ['calls', 'reads', 'requests'])
+      if ('file' in actual) deepStrictEqual(actual.file, expected.file);
+      if ('observed' in actual && actual.observed) {
+        for (const key of ['calls', 'reads', 'requests'] as const)
           deepStrictEqual(actual.observed[key], expected.observed[key]);
       }
       console.log(id, actual.failed ?? 'passed');
