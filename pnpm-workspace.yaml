@@ -12,6 +12,7 @@ catalog:
   '@types/relay-runtime': '20.1.1'
   '@urql/core': '6.0.4'
   '@urql/exchange-graphcache': '9.0.3'
+  'dts-bundle-generator': '9.5.1'
   'gql.tada': '1.11.6'
   'graphql': '16.15.0'
   'graphql-sock': '1.0.1'

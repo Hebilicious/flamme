@@ -5,6 +5,11 @@ language: 'typescript'
 tags: ['typescript', 'library']
 
 tasks:
+  build:
+    command: pnpm
+    args: [run, build]
+    options:
+      mergeArgs: replace
   test:
     options:
       mergeArgs: 'replace'

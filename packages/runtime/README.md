@@ -48,3 +48,10 @@ Use `cache.serializeJSON()` on the server and `cache.hydrateJSON(text)` on the c
 Uniform scalar records share a field header. Heterogeneous data falls back to the ordinary
 JSON snapshot. Both paths include only committed data. Escape `<` as `\\u003c` before
 embedding JSON in an HTML script element. Keep using `serialize()` for a snapshot object.
+
+## Building the runtime
+
+Run `pnpm exec moon run runtime:build` from the repository root. The build checks and
+bundles the public TypeScript declarations into `dist/public.d.ts` so consumers can load
+the API in one file. The JavaScript entry remains `dist/index.js`. The individual
+declarations and their source maps remain available in `dist` for workspace builds.

@@ -6,14 +6,20 @@
   "description": "Network layer, normalized cache and reactive stores.",
   "license": "MIT",
   "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
+  "types": "./dist/public.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
+      "types": "./dist/public.d.ts",
       "import": "./dist/index.js"
     }
   },
   "files": [
     "dist"
-  ]
+  ],
+  "scripts": {
+    "build": "tsc --build tsconfig.build.json && dts-bundle-generator --project tsconfig.json --no-banner --export-referenced-types=false -o dist/public.d.ts src/index.ts"
+  },
+  "devDependencies": {
+    "dts-bundle-generator": "catalog:"
+  }
 }
