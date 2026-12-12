@@ -11,7 +11,7 @@
  * the `[slug]` page both hand it their `page` object, and both spread `...ArticleBody`.
  */
 import { isPending, useFragment } from '@flamme/vue';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { graphql } from '$flamme';
 import type { ArticleBody$key } from '$flamme';
 
@@ -25,20 +25,21 @@ const props = withDefaults(
 );
 
 const articleBody = graphql(`
-	fragment ArticleBody on DocPage {
-		slug
-		title
-		html
-		headings {
-			id
-			text
-			depth
-		}
-	}
+  fragment ArticleBody on DocPage {
+    slug
+    title
+    html
+    headings {
+      id
+      text
+      depth
+    }
+  }
 `);
 
 const { data } = useFragment(() => props.page, articleBody);
 
+const expanded = ref(false);
 const article = computed(() => {
   const value = data.value;
   if (value === null) return null;
@@ -57,15 +58,27 @@ const article = computed(() => {
 <template>
   <article class="article">
     <template v-if="article">
-      <nav v-if="props.outline && article.outline.length > 2" class="outline" aria-label="On this page">
+      <nav
+        v-if="props.outline && article.outline.length > 2"
+        class="outline"
+        aria-label="On this page"
+      >
         <p class="outline-title">On this page</p>
+        <button
+          type="button"
+          class="outline-toggle"
+          :aria-expanded="expanded"
+          @click="expanded = !expanded"
+        >
+          On this page {{ expanded ? '−' : '+' }}
+        </button>
         <ul>
           <li
             v-for="heading in article.outline"
             :key="heading.id"
             :class="{ nested: heading.depth === 3 }"
           >
-            <a :href="`#${heading.id}`">{{ heading.text }}</a>
+            <a :href="`#${heading.id}`" @click="expanded = false">{{ heading.text }}</a>
           </li>
         </ul>
       </nav>
@@ -117,6 +130,52 @@ const article = computed(() => {
     float: none;
     width: auto;
     margin: 0 0 1.5rem;
+  }
+}
+.outline-toggle {
+  display: none;
+}
+.benchmark-article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 12rem;
+  gap: 1.5rem;
+  align-items: start;
+}
+.benchmark-article .outline {
+  position: sticky;
+  top: calc(var(--topbar-height) + 2rem);
+  max-height: calc(100dvh - var(--topbar-height) - 3rem);
+  overflow-y: auto;
+  margin: 0;
+  grid-column: 2;
+  grid-row: 1;
+}
+.benchmark-article .body {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+}
+@media (max-width: 70rem) {
+  .benchmark-article {
+    display: block;
+  }
+  .benchmark-article .outline {
+    position: static;
+    max-height: none;
+    margin-bottom: 1rem;
+  }
+  .benchmark-article .outline-title,
+  .benchmark-article .outline-toggle[aria-expanded='false'] + ul {
+    display: none;
+  }
+  .benchmark-article .outline-toggle {
+    display: block;
+    background: none;
+    border: none;
+    color: var(--text);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
   }
 }
 </style>

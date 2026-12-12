@@ -390,6 +390,8 @@ pre {
 }
 .doc .benchmark-table {
   overflow-x: auto;
+  width: fit-content;
+  max-width: min(100%, 60rem);
   border-radius: var(--radius);
   border: 1px solid var(--border);
   margin: 1.25rem 0 2rem;
@@ -397,24 +399,80 @@ pre {
 }
 .doc .benchmark-table table {
   margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.4;
+}
+.doc .benchmark-table :is(td, th) {
+  padding: 0.55rem 0.75rem;
+  vertical-align: middle;
 }
 .doc .benchmark-table th {
   background: var(--bg-sunken);
   color: var(--text-soft);
+  font-size: 0.69rem;
+  letter-spacing: 0.03em;
 }
 .doc .benchmark-table tbody tr:last-child td {
   border-bottom: 0;
 }
 .doc .benchmark-table td:first-child {
   font-weight: 600;
-  min-width: 11rem;
+  min-width: 10rem;
 }
-.doc .benchmark-table td:has(strong) {
+.doc .benchmark-table [data-stack] {
+  display: block;
+  max-width: 17rem;
+}
+.benchmark-table small {
+  display: block;
+  margin-top: 0.15rem;
+  font-weight: 400;
+  font-size: 0.74rem;
   color: var(--text-soft);
-  white-space: nowrap;
 }
-.doc .benchmark-table td strong {
+.doc .benchmark-table:has([data-stack]) :is(th, td):not(:first-child) {
+  text-align: right;
+}
+.bench-median {
+  position: relative;
+  display: inline-block;
   color: var(--text-strong);
+  font-weight: 600;
+  text-decoration: underline dotted var(--text-faint);
+  text-underline-offset: 0.22em;
+  cursor: help;
+}
+.bench-median [role='tooltip'] {
+  position: absolute;
+  z-index: 1;
+  bottom: 100%;
+  right: -0.4rem;
+  padding: 0.35rem 0.55rem;
+  border-radius: var(--radius-sm);
+  background: var(--text-strong);
+  color: var(--bg);
+  font-size: 0.76rem;
+  white-space: nowrap;
+  visibility: hidden;
+}
+.bench-median:is(:hover, :focus) [role='tooltip'] {
+  visibility: visible;
+}
+@media (max-width: 40rem) {
+  .benchmark-article :is(h2, h3) {
+    scroll-margin-top: 3rem;
+  }
+  .doc .benchmark-table :is(td, th) {
+    padding: 0.45rem;
+  }
+  .doc .benchmark-table td:first-child {
+    min-width: 8rem;
+  }
+}
+@media (max-width: 24rem) {
+  .benchmark-article :is(h2, h3) {
+    scroll-margin-top: 5.5rem;
+  }
 }
 .doc table {
   width: 100%;

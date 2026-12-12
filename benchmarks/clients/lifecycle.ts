@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { cpus } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { here, prepare, products, read, save, scratch } from './fixtures.ts';
+import { benchmarkVersions, here, prepare, products, read, save, scratch } from './fixtures.ts';
 import { buildSchema, graphql } from 'graphql';
 import assert from 'node:assert/strict';
 import { html as render, raw } from 'hono/html';
@@ -138,6 +138,7 @@ type Rendering = Pick<Observation, 'renderMs' | 'bytes' | 'hydrationMs'>;
 export type LifecycleRun = {
   encoding: { plain: Rendering[]; compact: Rendering[] };
   revision: string;
+  packages: Record<string, string>;
   node: string;
   cpu: string;
   order: string[][];
@@ -165,7 +166,7 @@ async function run(work: string, measure: boolean) {
   const ids = Object.keys(products);
   const factories = new Map<string, Create>();
   const results: LifecycleRun = {
-    revision: execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim(),
+    ...benchmarkVersions(),
     cpu: cpus()[0]!.model,
     node: process.version,
     order: [],

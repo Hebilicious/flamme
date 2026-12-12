@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { here, products, read } from './fixtures.ts';
+import { here, products, read, stackVersion } from './fixtures.ts';
 import type { LifecycleRun } from './lifecycle.ts';
 import type { Run } from './replay.ts';
 
 type Attempt = {
   id: string;
   version: string;
+  stackVersion: string;
   model: string;
   effort: string;
   elapsedSeconds: number;
@@ -99,10 +100,18 @@ const stacks = ids.map((id) => {
   return { id, name: products[id]!.name, samples };
 });
 
-function table(label: string, headings: string[], rows: string[][]) {
+function table(
+  label: string,
+  headings: string[],
+  rows: string[][],
+  versionFor = (id: string) => stackVersion(id, run),
+) {
   const labelled = rows.map(([name, ...cells]) => {
     const stack = stacks.find((entry) => entry.name === name);
-    return [stack ? `<span data-stack="${stack.id}">${name}</span>` : name, ...cells];
+    if (!stack) return [name, ...cells];
+    const version = versionFor(stack.id);
+    assert(version, 'Missing version for ' + name);
+    return [`<span data-stack="${stack.id}">${name}<small>${version}</small></span>`, ...cells];
   });
   const lines = [headings, headings.map(() => '---'), ...labelled].map(
     (row) => '| ' + row.join(' | ') + ' |',
@@ -127,10 +136,12 @@ function stats<T>(samples: T[], select: (sample: T) => number) {
   return { median, low: numbers[0]!, high: numbers.at(-1)! };
 }
 
+let tooltipId = 0;
 function range<T>(samples: T[], select: (sample: T) => number, digits = 2) {
   const { median, low, high } = stats(samples, select);
   if (low === high) return count(median);
-  return `**${median.toFixed(digits)}** (${low.toFixed(digits)}–${high.toFixed(digits)})`;
+  const id = `range-${++tooltipId}`;
+  return `<span class="bench-median" tabindex="0" aria-describedby="${id}">${median.toFixed(digits)}<span role="tooltip" id="${id}">${low.toFixed(digits)}–${high.toFixed(digits)}</span></span>`;
 }
 
 const count = (value?: number | null) =>
@@ -204,6 +215,7 @@ function cohort(label: string, source: string, model: string) {
       label + ' outcomes and tokens',
       ['Stack', 'Replay', 'Run', 'Calls', 'Seconds', 'Input', 'Cache read', 'Output'],
       rows,
+      (id) => agents[id]!.stackVersion,
     ),
   ];
 }
@@ -215,7 +227,7 @@ const trials = guides.map((key, index) => {
   const { flamme: control }: Record<string, Attempt> = JSON.parse(
     index === 0 ? agentSource : museSource,
   );
-  assert(trial && control && trial.id === 'flamme');
+  assert(trial && control && trial.id === 'flamme' && trial.stackVersion);
   assert.deepEqual(
     [trial.model, trial.version, trial.effort],
     [control.model, control.version, control.effort],
@@ -316,9 +328,10 @@ const largeResult =
     : `At **${count(large.cards)} cards**, the two lowest median times came from ${fastest.name} and ${next.name}. Their measured ranges overlap.`;
 const generated = [
   chart,
+  `[Benchmark source and reproduction steps ↗](https://github.com/Hebilicious/flamme/tree/${run.revision}/benchmarks/clients)`,
   largeResult,
   `All **${stacks.length} stacks** passed all five workloads. Removing the title selection caused a type error in every app. Across ${total('journeys')} journeys, the server handled ${total('resolvers')} resolver calls. The apps served **${total('cachedReads')} cached reads** without a transport request.`,
-  `Each HTTP and build timing shows the **median** and range of ${run.order.length} rotated batches. The route and journey tables use the mean time per operation in each batch. Overlapping ranges make close rankings unreliable.`,
+  `Tables show **medians**. Hover, tap or focus an underlined value for its minimum and maximum. HTTP and build timings use ${run.order.length} rotated batches. The route and journey tables use the mean time per operation in each batch. Overlapping ranges make close rankings unreliable.`,
   table(
     'Complete workflows',
     ['Stack', 'Two cards (ms)', 'Repeated edits (ms)'],
@@ -373,6 +386,7 @@ const generated = [
       range(samples, (s) => s.bytes, 0),
       range(samples, (s) => s.hydrationMs),
     ]),
+    (id) => stackVersion(id, life),
   ),
   'The state column compares the encodings each app ships. A separate control alternated the two Flamme encodings over ' +
     life.order.length +
@@ -394,6 +408,7 @@ const generated = [
       range(samples, (s) => 1000 * s.commitMs, 0),
       range(samples, (s) => 1000 * s.rollbackMs, 0),
     ]),
+    (id) => stackVersion(id, life),
   ),
   'Pending measures the time to observe the optimistic title on the successful edit while the transport waits. Commit and rollback include the pending read and the server response. The server returns a different title on success and a GraphQL error on rejection. Both paths must leave all 128 cards correct. Each stack ran one warmup and 42 measured passes (seven full rotations) in rotated order in one process on ' +
     life.cpu +
@@ -403,7 +418,7 @@ const generated = [
     life.revision +
     '.',
   '### Clean builds',
-  'Each batch generates a new app copy and runs strict TypeScript. These wall times include pnpm and process startup. They measure the whole command on a small project.',
+  `Each batch generates a new app copy and runs strict TypeScript ${versions.typescript}. These wall times include pnpm and process startup. They measure the whole command on a small project.`,
   table(
     'Clean build timings',
     ['Stack', 'Generate (ms)', 'Typecheck (ms)'],
@@ -423,7 +438,7 @@ const generated = [
     'Flamme with runtime guide',
     ['Model', 'Replay', 'Calls', 'Seconds', 'Input', 'Cache read', 'Output'],
     trials.map(({ trial }) => [
-      trial.model,
+      `${trial.model}<small>${trial.version} · Flamme ${trial.stackVersion}</small>`,
       trial.verification.failed ?? 'Passed',
       count(trial.modelCalls),
       trial.elapsedSeconds.toFixed(1),
@@ -446,7 +461,11 @@ assert(
   before.length === 2 && after.length === 2 && source.indexOf(start) < source.indexOf(end),
   'Expected one measurements section',
 );
-const updated = before[0] + start + generated + end + after[1];
+const details = after[1]!.replaceAll(
+  /<small data-version="([a-z]+)">[^<]*<\/small>/g,
+  (_, id: string) => `<small data-version="${id}">${stackVersion(id, run)}</small>`,
+);
+const updated = before[0] + start + generated + end + details;
 if (values.check) {
   assert(
     source === updated,

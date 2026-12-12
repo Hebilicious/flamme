@@ -2,6 +2,7 @@
   "flamme": {
     "id": "flamme",
     "version": "0.3.0-rc.1",
+    "stackVersion": "107a7d1",
     "model": "opencode-go/deepseek-v4.1-flash",
     "effort": "max",
     "elapsedSeconds": 90.45177455900001,
@@ -160,6 +161,7 @@
   "relay": {
     "id": "relay",
     "version": "0.3.0-rc.1",
+    "stackVersion": "Compiler 21.0.1 · Runtime 21.0.1",
     "model": "opencode-go/deepseek-v4.1-flash",
     "effort": "max",
     "elapsedSeconds": 96.930158057,
@@ -335,6 +337,7 @@
   "houdini": {
     "id": "houdini",
     "version": "0.3.0-rc.1",
+    "stackVersion": "2.0.13",
     "model": "opencode-go/deepseek-v4.1-flash",
     "effort": "max",
     "elapsedSeconds": 149.62395213799996,
@@ -523,6 +526,7 @@
   "fate": {
     "id": "fate",
     "version": "0.3.0-rc.1",
+    "stackVersion": "2.3.1",
     "model": "opencode-go/deepseek-v4.1-flash",
     "effort": "max",
     "elapsedSeconds": 210.13629776599998,
@@ -739,6 +743,7 @@
   "apollo": {
     "id": "apollo",
     "version": "0.3.0-rc.1",
+    "stackVersion": "CLI 8.0.0 · Preset 7.0.1 · Apollo 4.3.9",
     "model": "opencode-go/deepseek-v4.1-flash",
     "effort": "max",
     "elapsedSeconds": 90.93983180599997,
@@ -873,6 +878,7 @@
   "tada": {
     "id": "tada",
     "version": "0.3.0-rc.1",
+    "stackVersion": "tada 1.11.6 · urql 6.0.4 · Graphcache 9.0.3",
     "model": "opencode-go/deepseek-v4.1-flash",
     "effort": "max",
     "elapsedSeconds": 75.07863164599996,

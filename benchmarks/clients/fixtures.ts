@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 
@@ -10,6 +11,47 @@ export const scratch = resolve(here, '../../.tmp');
 export const read = (path: string) => readFileSync(path, 'utf8');
 export const save = (path: string, value: unknown) =>
   writeFileSync(path, JSON.stringify(value, null, 2) + '\n');
+
+export function benchmarkVersions(): { revision: string; packages: Record<string, string> } {
+  return {
+    revision: execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim(),
+    packages: Object.fromEntries(
+      Object.keys(JSON.parse(read(join(here, 'package.json'))).dependencies)
+        .filter((name) => !name.startsWith('@flamme/'))
+        .map((name) => [
+          name,
+          JSON.parse(read(join(here, 'node_modules', name, 'package.json'))).version,
+        ]),
+    ),
+  };
+}
+
+export function stackVersion(
+  id: string,
+  { revision, packages }: ReturnType<typeof benchmarkVersions>,
+) {
+  const version = (name: string) => {
+    const value = packages[name];
+    if (!value) throw new Error('Missing benchmark version for ' + name);
+    return value;
+  };
+  switch (id) {
+    case 'flamme':
+      return revision;
+    case 'relay':
+      return `Compiler ${version('relay-compiler')} · Runtime ${version('relay-runtime')}`;
+    case 'houdini':
+      return version('houdini');
+    case 'fate':
+      return version('@nkzw/fate');
+    case 'apollo':
+      return `CLI ${version('@graphql-codegen/cli')} · Preset ${version('@graphql-codegen/client-preset')} · Apollo ${version('@apollo/client')}`;
+    case 'tada':
+      return `tada ${version('gql.tada')} · urql ${version('@urql/core')} · Graphcache ${version('@urql/exchange-graphcache')}`;
+    default:
+      throw new Error('Unknown stack ' + id);
+  }
+}
 
 export function prepare(dir: string, id: string) {
   mkdirSync(dir, { recursive: true });

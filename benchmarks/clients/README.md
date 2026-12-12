@@ -2,6 +2,10 @@
 
 The [results page](../../apps/docs/content/client-benchmarks.md) combines a hand-written feature comparison with measurements generated from [timings](results/performance.json) and [agent submissions](results/agents.json).
 
+Each timing file records the Flamme revision and package versions for its own run. Each agent attempt records its stack version. For the archived lifecycle and agent runs, the versions were reconstructed from the unchanged lockfile at the lifecycle revision and the agent starter from `107a7d1`. The feature tables identify the stacks from the HTTP run.
+
+The Flamme app returns standard JSON responses on HTTP errors. This keeps Hono from inferring an RPC schema for those error responses. The success responses still use Hono’s typed helpers. Strict typechecking includes all three handlers, their imported generated modules and the shared transport contract.
+
 ## Replay and measure
 
 From the repository root, use the toolchains in `.prototools`. pnpm resolves external dependencies from the workspace catalog and lockfile. The Flamme packages come from this checkout.
