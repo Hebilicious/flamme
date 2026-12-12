@@ -1,28 +1,10 @@
-import { createClient, makeErrorResult, makeResult, type Exchange, type Operation } from '@urql/core'
+import { createClient } from '@urql/core'
 import { cacheExchange } from '@urql/exchange-graphcache'
 import { readFragment } from 'gql.tada'
-import { print } from 'graphql'
+import { transportExchange } from './exchange.js'
 import { Hono } from 'hono'
-import { filter, fromPromise, mergeMap, pipe } from 'wonka'
 import type { Transport } from './contract.js'
 import { CardDetail, CardSummary, RenameCard } from './documents.js'
-
-export function transportExchange(send: Transport): Exchange {
-  async function execute(operation: Operation) {
-    try {
-      const result = await send(print(operation.query), operation.variables ?? {})
-      return makeResult(operation, result)
-    } catch (error) {
-      return makeErrorResult(operation, error instanceof Error ? error : new Error(String(error)))
-    }
-  }
-
-  return () => operations => pipe(
-    operations,
-    filter(operation => operation.kind === 'query' || operation.kind === 'mutation'),
-    mergeMap(operation => fromPromise(execute(operation))),
-  )
-}
 
 export function createApp(send: Transport) {
   const client = createClient({

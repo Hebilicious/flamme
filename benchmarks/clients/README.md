@@ -4,7 +4,13 @@ The [results page](../../apps/docs/content/client-benchmarks.md) combines a hand
 
 Each timing file records the Flamme revision and package versions for its own run. Each agent attempt records its stack version. For the archived lifecycle and agent runs, the versions were reconstructed from the unchanged lockfile at the lifecycle revision and the agent starter from `107a7d1`. The feature tables identify the stacks from the HTTP run.
 
-The Flamme app returns standard JSON responses on HTTP errors. This keeps Hono from inferring an RPC schema for those error responses. The success responses still use Hono’s typed helpers. Strict typechecking includes all three handlers, their imported generated modules and the shared transport contract.
+## What each clock includes
+
+[Direct operations](direct.ts) run through the same public client adapters as the lifecycle checks. One untimed journey records each stack’s requests and responses against the schema. Five fresh clients replay independent copies. The harness checks documents and variables against the recording and verifies IDs, titles and transport counts. Timings exclude client creation, cloning, assertions, routing and GraphQL server execution. They include each adapter’s transport work, including Fetch wrappers where required.
+
+In each sample, `direct` stores batch totals in milliseconds. Divide by 160 loads, 40 renames or 160 final cache reads and multiply by 1,000 for microseconds per operation. The 360 verified reads include 160 initial checks and 40 immediate checks outside the timers. HTTP measurements separately include Hono and the GraphQL server.
+
+Each fresh build runs generation and two separate strict TypeScript programs. The app runs first (`typecheckMs`) and includes Hono routes. The client program (`clientTypecheckMs`) checks the lifecycle adapter and its dependencies. Preflight audits the compiler file list for Hono and the app entry point. Both use `pnpm exec tsc --strict --noEmit -p` with their respective project files. Startup, filesystem caches and adapter complexity affect the results. Subtracting these times would conflate distinct workloads.
 
 ## Replay and measure
 
@@ -17,7 +23,7 @@ pnpm exec moon run client-benchmark:measure
 pnpm exec moon run client-benchmark:lifecycle
 ```
 
-The test generates each client, runs strict TypeScript and sends five HTTP requests through the app. Removing the title from a fresh fragment or Fate view must break the consuming read. The submissions task replays the saved edits offline. It applies each submission to a clean copy, checks protected inputs and runs the app in the same process as the route assertions.
+The test generates each client, checks both TypeScript programs, runs direct operations and sends five HTTP requests through the app. Removing the title from a fresh fragment or Fate view must break the consuming read. The submissions task replays the saved edits offline. It applies each submission to a clean copy, checks protected inputs and runs the app in the same process as the route assertions.
 
 The published product timings used Linux CPU affinity. On the measurement host, prefix both timing commands with `taskset -c 1,3,6,8,10`. Choose available CPUs on other hosts.
 
@@ -27,7 +33,7 @@ Flamme uses `flamme-static` with a JSON configuration and `inlineLeafFragments`.
 
 ## Server rendering, subscriptions and optimistic updates
 
-The lifecycle task generates fresh apps and typechecks the [adapters](adapters) against their generated documents. It warms up once per client and rotates all six through each position seven times in one Node process. Each pass uses a new pair of server and client caches. The HTML carries each library’s serialized state, including urql’s SSR exchange results. Flamme uses the public compact JSON transport for uniform scalar rows. The restore clock covers JSON decoding, initialization and 128 cache-backed loads. Flamme reads each generated query from the hydrated cache with `readDocument` and falls back to `client.query` for absent, partial or stale results. The direct read skips request plugins. The other five adapters use their usual query paths without an equivalent direct-read optimization. Restore therefore compares the apps as implemented, including their choice of API.
+The lifecycle task generates fresh apps and typechecks the [adapters](adapters) against their generated documents. It warms up once per client and rotates all six through each position seven times in one Node process. Each pass uses a new pair of server and client caches. The HTML carries each library’s serialized state, including urql’s SSR exchange results. Flamme uses the public compact JSON transport for uniform scalar rows. The restore clock covers JSON decoding, initialization and 128 cache-backed loads. Flamme uses the same cache-or-network query path before and after restore. Snapshot size and restore time depend on each library’s chosen format.
 
 The mutation clock includes GraphQL execution. Each pass edits a different card with 32 listeners among 159 subscriptions. The oracle checks exactly which listeners ran and counts duplicate callbacks. It holds each optimistic request at the transport, reads the pending title, then releases the request. A successful edit must adopt the server’s revised title. A rejected edit must restore that confirmed value. The oracle rereads every neighbour after each edit. After the rotations, 42 paired Flamme trials alternate which encoding runs first. Both use the same reads and full lifecycle assertions. The test task exercises both paths without saving timings.
 

@@ -74,10 +74,31 @@ const keys = ['detail', 'collection', 'warm', 'large', 'hot'] as const;
 const stacks = ids.map((id) => {
   const samples = run.samples[id];
   assert(
-    samples && samples.length === ids.length && run.verification[id]?.missingTitle.length,
+    samples &&
+      samples.length === ids.length &&
+      run.verification[id]?.missingTitle.some((line) =>
+        line.includes("Property 'title' does not exist"),
+      ) &&
+      run.verification[id]?.missingClientTitle.some((line) =>
+        line.includes("Property 'title' is missing"),
+      ),
     'Incomplete run for ' + id,
   );
   for (const sample of samples) {
+    const workload = run.workloads.collection;
+    const { direct } = sample;
+    assert.equal(direct.journeys, workload.journeys);
+    assert.equal(direct.requests, workload.journeys * (workload.cards + workload.updates.length));
+    assert.equal(direct.reads, workload.journeys * (2 * workload.cards + workload.updates.length));
+    for (const timing of [
+      direct.loadMs,
+      direct.renameMs,
+      direct.readMs,
+      sample.generateMs,
+      sample.typecheckMs,
+      sample.clientTypecheckMs,
+    ])
+      assert(Number.isFinite(timing) && timing > 0, 'Invalid batch timing');
     for (const key of keys) {
       const { cards, updates, journeys, warmup, sweeps } = run.workloads[key];
       const batch = sample[key];
@@ -274,19 +295,42 @@ function plot({ label, description, select, unit = 'ms', digits = 2 }: Metric, i
 }
 
 const largeJourney = (sample: Sample) => sample.large.msPerJourney;
+const load = (s: Sample) => (1000 * s.direct.loadMs) / (collection.cards * s.direct.journeys);
+const rename = (s: Sample) =>
+  (1000 * s.direct.renameMs) / (collection.updates.length * s.direct.journeys);
+const readCache = (s: Sample) => (1000 * s.direct.readMs) / (collection.cards * s.direct.journeys);
 const metrics: Metric[] = [
   {
-    label: count(large.cards) + ' cards',
+    label: 'Client load',
+    description:
+      'Mean time to load one card from a recorded GraphQL response into the client cache.',
+    select: load,
+    unit: 'µs',
+  },
+  {
+    label: 'Client rename',
+    description: 'Mean time to apply one mutation and update the cache using a recorded response.',
+    select: rename,
+    unit: 'µs',
+  },
+  {
+    label: 'Cache read',
+    description: 'Mean time to read the ID and title of one cached card after all edits.',
+    select: readCache,
+    unit: 'µs',
+  },
+  {
+    label: 'HTTP · ' + count(large.cards) + ' cards',
     description: `Load ${count(large.cards)} cards, make ${large.updates.length} edits and reread every card on a warm server.`,
     select: largeJourney,
   },
   {
-    label: 'Two cards',
+    label: 'HTTP · Two cards',
     description: 'Load two cards, rename one and reread both from cache.',
     select: (s) => s.detail.msPerJourney,
   },
   {
-    label: 'Repeated edits',
+    label: 'HTTP · Repeated edits',
     description: 'Load 32 cards, rename four twice each and verify every cached title.',
     select: (s) => s.collection.msPerJourney,
   },
@@ -304,7 +348,13 @@ const metrics: Metric[] = [
     digits: 0,
   },
   {
-    label: 'Typecheck',
+    label: 'Client tsc',
+    description: 'Strict TypeScript check of the client adapter without Hono.',
+    select: (s) => s.clientTypecheckMs,
+    digits: 0,
+  },
+  {
+    label: 'App tsc',
     description: 'Run strict TypeScript checks on each generated application.',
     select: (s) => s.typecheckMs,
     digits: 0,
@@ -317,21 +367,25 @@ const chart = [
   '</div>',
 ].join('\n');
 
-const byLargeJourney = stacks
-  .map(({ name, samples }) => ({ name, ...stats(samples, largeJourney) }))
-  .toSorted((a, b) => a.median - b.median);
-const [fastest, next] = byLargeJourney;
-assert(fastest && next);
-const largeResult =
-  fastest.high < next.low
-    ? `At **${count(large.cards)} cards**, ${fastest.name} completed the warm-server journey in **${fastest.median.toFixed(2)} ms** at the median. That took ${((1 - fastest.median / next.median) * 100).toFixed(0)}% less time than ${next.name} (${next.median.toFixed(2)} ms), the next fastest stack.`
-    : `At **${count(large.cards)} cards**, the two lowest median times came from ${fastest.name} and ${next.name}. Their measured ranges overlap.`;
 const generated = [
   chart,
-  `[Benchmark source and reproduction steps ↗](https://github.com/Hebilicious/flamme/tree/${run.revision}/benchmarks/clients)`,
-  largeResult,
-  `All **${stacks.length} stacks** passed all five workloads. Removing the title selection caused a type error in every app. Across ${total('journeys')} journeys, the server handled ${total('resolvers')} resolver calls. The apps served **${total('cachedReads')} cached reads** without a transport request.`,
-  `Tables show **medians**. Hover, tap or focus an underlined value for its minimum and maximum. HTTP and build timings use ${run.order.length} rotated batches. The route and journey tables use the mean time per operation in each batch. Overlapping ranges make close rankings unreliable.`,
+  `[Measured client harness ↗](https://github.com/Hebilicious/flamme/blob/${run.revision}/benchmarks/clients/direct.ts) · [HTTP harness ↗](https://github.com/Hebilicious/flamme/blob/${run.revision}/benchmarks/clients/replay.ts) · [Reproduction steps](#reproduce-the-comparison)`,
+  `Tables show **medians**. Hover, tap or focus an underlined value for its minimum and maximum. Client, HTTP and build timings use ${run.order.length} rotated batches. Operation times are batch averages. Overlapping ranges make close rankings unreliable.`,
+  '### Direct client operations',
+  `Each batch records a real GraphQL exchange, then replays the responses with ${collection.journeys} fresh clients. Each client loads ${collection.cards} cards and makes ${collection.updates.length} edits. The harness verifies every request, checks each edit and times the final sweep of ${collection.cards} cached cards. No cache read can issue a request.`,
+  'The clocks include client adapters and their transport wrappers. They exclude client construction, response cloning, Hono, GraphQL server execution and correctness checks. Each stack uses its own generated documents or views.',
+  table(
+    'Direct client operations',
+    ['Stack', 'Load (µs)', 'Rename (µs)', 'Cache read (µs)'],
+    stacks.map(({ name, samples }) => [
+      name,
+      range(samples, load),
+      range(samples, rename),
+      range(samples, readCache),
+    ]),
+  ),
+  '### HTTP applications',
+  `All **${stacks.length} stacks** passed five HTTP workloads using Hono ${versions.hono} and an in-process GraphQL server. Across ${total('journeys')} journeys, the server handled ${total('resolvers')} resolver calls. The apps served **${total('cachedReads')} cached reads** without a transport request. These timings include routing and response handling.`,
   table(
     'Complete workflows',
     ['Stack', 'Two cards (ms)', 'Repeated edits (ms)'],
@@ -376,7 +430,7 @@ const generated = [
   ),
   '### Server rendering and hydration',
   'After fetching 128 cards, the server reads them from cache, renders an HTML list and embeds the serialized state. Restore includes creating a fresh client from the embedded JSON and loading every card again. All six clients made zero transport requests during restore. These measurements exclude prefetch and browser DOM work.',
-  'Flamme shares repeated field names across records with `serializeJSON` and expands the rows with `hydrateJSON`. It uses `readDocument` for complete, fresh cache hits and falls back to `client.query` otherwise. This skips request plugins on hits. The other five adapters use their usual query paths. Restore times reflect these API choices as well as runtime performance.',
+  'Flamme shares repeated field names across records with `serializeJSON` and expands the rows with `hydrateJSON`. Restored loads go through `client.query` with the same cache policy as initial loads. Each stack uses its own snapshot format and query API.',
   table(
     'SSR and hydration',
     ['Stack', 'Render (ms)', 'State (bytes)', 'Restore (ms)'],
@@ -418,18 +472,19 @@ const generated = [
     life.revision +
     '.',
   '### Clean builds',
-  `Each batch generates a new app copy and runs strict TypeScript ${versions.typescript}. These wall times include pnpm and process startup. They measure the whole command on a small project.`,
+  `Each batch generates artifacts in a clean app, then runs \`pnpm exec tsc --strict --noEmit\` with TypeScript ${versions.typescript} in separate processes, app first. App tsc checks Hono ${versions.hono} routes. Client tsc checks the lifecycle adapter, including subscriptions and optimistic updates. A file audit excludes Hono and the app entry point from the client check. Removing the title breaks both checks for every stack. Times include startup. The programs cover different code, so their difference cannot measure Hono overhead.`,
   table(
     'Clean build timings',
-    ['Stack', 'Generate (ms)', 'Typecheck (ms)'],
+    ['Stack', 'Generate (ms)', 'Client tsc (ms)', 'App tsc (ms)'],
     stacks.map(({ name, samples }) => [
       name,
       range(samples, (s) => s.generateMs, 0),
+      range(samples, (s) => s.clientTypecheckMs, 0),
       range(samples, (s) => s.typecheckMs, 0),
     ]),
   ),
   '### Coding-agent results',
-  'Each agent had one attempt per stack. Input and cache reads follow each provider’s accounting. Compare stacks within a cohort. A single attempt cannot establish which stack consistently uses fewer tokens.',
+  'These archived runs gave each agent one attempt per stack. Input and cache reads follow each provider’s accounting. Compare stacks within a cohort. A single attempt cannot establish which stack consistently uses fewer tokens.',
   ...cohort('DeepSeek Harness', agentSource, 'opencode-go/deepseek-v4.1-flash'),
   ...cohort('Muse Code', museSource, 'muse-spark-1.3'),
   '#### Flamme runtime guide',

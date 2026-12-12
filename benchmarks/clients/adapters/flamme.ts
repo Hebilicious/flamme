@@ -19,14 +19,7 @@ function adapter(compact: boolean): Create {
       else cache.hydrate(JSON.parse(snapshot));
     }
     return {
-      async load(id) {
-        const variables = { id };
-        if (snapshot) {
-          const hit = readDocument(cache, CardDetail, variables);
-          if (hit.hasData && !hit.partial && !hit.stale) return hit.data;
-        }
-        return client.query(CardDetail, { variables, policy: 'CacheOrNetwork' });
-      },
+      load: (id) => client.query(CardDetail, { variables: { id }, policy: 'CacheOrNetwork' }),
       read: (id) => readDocument(cache, Card_summary, {}, { parent: 'Card:' + id }).data,
       snapshot: () => (compact ? cache.serializeJSON() : JSON.stringify(cache.serialize())),
       subscribe: (id, notify) =>

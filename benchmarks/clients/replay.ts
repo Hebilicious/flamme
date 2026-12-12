@@ -1,3 +1,5 @@
+import assert from 'node:assert/strict';
+import type { Direct } from './direct.ts';
 import type { Profiler } from 'node:inspector';
 import type { Batch } from './measure.ts';
 import { workloads, type exercise } from './scenario.ts';
@@ -10,6 +12,8 @@ import {
   here,
   read,
   prepare,
+  prepareAdapter,
+  removeAdapterTitle,
   products,
   removeTitle,
   save,
@@ -61,7 +65,28 @@ export function verify(dir: string) {
   };
 }
 
+const clientArgs = ['exec', 'tsc', '--strict', '--noEmit', '-p', 'tsconfig.client.json'];
+
+function directRun(dir: string, id: string, audit: boolean) {
+  prepareAdapter(dir, id);
+  const check = command(dir, 'pnpm', clientArgs);
+  success(check);
+  if (audit) {
+    const files = success(command(dir, 'pnpm', [...clientArgs, '--listFilesOnly'])).split('\n');
+    assert(files.includes(join(dir, 'adapter.ts')));
+    assert(!files.includes(join(dir, 'app.ts')));
+    assert(!files.some((file) => file.includes('/node_modules/hono/')), 'Hono in client program');
+  }
+  const output = success(
+    command(dir, process.execPath, ['--import', 'tsx', join(here, 'direct.ts'), dir]),
+  );
+  const direct: Direct = JSON.parse(output.split('\n').findLast((line) => line.startsWith('{'))!);
+  return { direct, clientTypecheckMs: check.ms };
+}
+
 export type Sample = {
+  direct: Direct;
+  clientTypecheckMs: number;
   hot: Batch;
   warm: Batch;
   large: Batch;
@@ -82,7 +107,11 @@ export type Run = {
   order: string[][];
   verification: Record<
     string,
-    { observed: Awaited<ReturnType<typeof exercise>>; missingTitle: string[] }
+    {
+      observed: Awaited<ReturnType<typeof exercise>>;
+      missingTitle: string[];
+      missingClientTitle: string[];
+    }
   >;
   profiles: Record<string, { samples: number; graphqlServerAndClientLibrary: number }>;
 };
@@ -109,7 +138,12 @@ function replay(measure: boolean) {
       prepare(dir, id);
       const proof = verify(dir);
       if (proof.failed) throw new Error(id + ': ' + proof.diagnostic);
-      results.verification[id] = { observed: proof.observed!, missingTitle: [] };
+      directRun(dir, id, true);
+      results.verification[id] = {
+        observed: proof.observed!,
+        missingTitle: [],
+        missingClientTitle: [],
+      };
       results.samples[id] = [];
       console.log(id, 'passed');
     }
@@ -127,6 +161,7 @@ function replay(measure: boolean) {
           );
           results.samples[id]!.push({
             ...JSON.parse(output.split('\n').findLast((line) => line.startsWith('{'))!),
+            ...directRun(dir, id, false),
             generateMs: proof.generateMs,
             typecheckMs: proof.typecheckMs,
           });
@@ -152,6 +187,15 @@ function replay(measure: boolean) {
       if (control.status === 0 || !missing.length)
         throw new Error(id + ' missing-title control failed: ' + control.output);
       results.verification[id]!.missingTitle = missing;
+      prepareAdapter(dir, id);
+      removeAdapterTitle(dir, id);
+      const negative = command(dir, 'pnpm', clientArgs);
+      const diagnostic = negative.output
+        .split('\n')
+        .filter((line) => line.includes("Property 'title' is missing"));
+      if (negative.status === 0 || !diagnostic.length)
+        throw new Error(id + ' missing client title control failed: ' + negative.output);
+      results.verification[id]!.missingClientTitle = diagnostic;
     }
     if (measure) {
       for (const id of ids) {

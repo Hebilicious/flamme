@@ -61,6 +61,20 @@ export function prepare(dir: string, id: string) {
   symlinkSync(join(here, 'node_modules'), join(dir, 'node_modules'), 'dir');
 }
 
+export function prepareAdapter(dir: string, id: string) {
+  cpSync(join(here, 'starter/api.ts'), join(dir, 'api.ts'));
+  cpSync(join(here, 'adapters', id + '.ts'), join(dir, 'adapter.ts'));
+  const config: { files: string[] } = JSON.parse(read(join(dir, 'tsconfig.json')));
+  save(join(dir, 'tsconfig.client.json'), {
+    extends: './tsconfig.json',
+    files: ['adapter.ts', ...config.files.filter((file) => file.endsWith('.d.ts'))],
+  });
+}
+
+export function removeAdapterTitle(dir: string, id: string) {
+  if (id === 'fate') replace(dir, 'adapter.ts', /id: true, title: true/, 'id: true');
+}
+
 function replace(dir: string, file: string, pattern: RegExp, value: string) {
   const path = join(dir, file);
   const source = read(path);

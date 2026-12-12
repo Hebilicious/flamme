@@ -1,5 +1,5 @@
 import { ssrExchange, createClient } from '@urql/core';
-import { transportExchange } from './app.js';
+import { transportExchange } from './exchange.js';
 import { cacheExchange } from '@urql/exchange-graphcache';
 import { readFragment } from 'gql.tada';
 import { CardDetail, CardSummary, RenameCard } from './documents.js';
