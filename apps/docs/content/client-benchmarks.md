@@ -16,7 +16,7 @@ Compare six GraphQL stacks on the same HTTP routes. Jump to [server rendering](#
 
 ## Measurements
 
-At **1,000 cards**, the two lowest median times came from Flamme and gql.tada + urql + Graphcache. Their measured ranges overlap.
+At **1,000 cards**, Flamme completed the warm-server journey in **58.62 ms** at the median. That took 32% less time than gql.tada + urql + Graphcache (86.67 ms), the next fastest stack.
 
 All **6 stacks** passed all five workloads. Removing the title selection caused a type error in every app. Across 4,788 journeys, the server handled 162,864 resolver calls. The apps served **555,264 cached reads** without a transport request.
 
@@ -26,12 +26,12 @@ Each timing shows the **median** and range of 6 rotated batches. The route and j
 
 | Stack | Two cards (ms) | Repeated edits (ms) |
 | --- | --- | --- |
-| Flamme | **1.58** (1.30–2.06) | **15.83** (14.13–20.52) |
-| Relay Compiler + Relay Runtime | **1.46** (1.42–1.68) | **17.31** (16.96–22.11) |
-| Houdini | **1.84** (1.69–2.34) | **20.45** (18.86–25.01) |
-| Fate + GraphQL transport | **1.79** (1.68–3.07) | **18.84** (18.09–37.51) |
-| GraphQL Code Generator + Apollo Client | **2.88** (2.68–8.14) | **28.25** (27.79–88.44) |
-| gql.tada + urql + Graphcache | **1.86** (1.47–2.34) | **17.07** (16.57–19.92) |
+| Flamme | **1.22** (1.18–1.30) | **13.03** (12.62–13.61) |
+| Relay Compiler + Relay Runtime | **1.38** (1.34–1.48) | **15.72** (15.33–16.29) |
+| Houdini | **1.70** (1.66–1.84) | **19.61** (17.97–23.01) |
+| Fate + GraphQL transport | **1.67** (1.58–1.86) | **18.02** (17.10–18.95) |
+| GraphQL Code Generator + Apollo Client | **2.71** (2.63–2.75) | **27.33** (26.48–34.41) |
+| gql.tada + urql + Graphcache | **1.48** (1.42–1.57) | **16.59** (15.68–18.25) |
 
 </div>
 
@@ -43,12 +43,12 @@ The load and cached GET include JSON decoding. The PATCH includes the mutation r
 
 | Stack | Load (µs) | Rename (µs) | Cached GET (µs) |
 | --- | --- | --- | --- |
-| Flamme | **340** (300–452) | **372** (337–446) | **42** (38–51) |
-| Relay Compiler + Relay Runtime | **385** (367–483) | **342** (324–441) | **53** (49–68) |
-| Houdini | **456** (419–575) | **437** (406–494) | **49** (46–57) |
-| Fate + GraphQL transport | **419** (410–769) | **409** (381–955) | **45** (40–115) |
-| GraphQL Code Generator + Apollo Client | **611** (596–1922) | **657** (622–2067) | **84** (73–231) |
-| gql.tada + urql + Graphcache | **340** (329–395) | **348** (329–385) | **78** (73–96) |
+| Flamme | **277** (268–289) | **298** (285–304) | **38** (36–40) |
+| Relay Compiler + Relay Runtime | **343** (336–362) | **308** (294–316) | **48** (46–53) |
+| Houdini | **429** (389–486) | **447** (400–605) | **49** (44–56) |
+| Fate + GraphQL transport | **404** (383–425) | **379** (355–401) | **44** (42–45) |
+| GraphQL Code Generator + Apollo Client | **593** (586–734) | **637** (584–736) | **73** (67–113) |
+| gql.tada + urql + Graphcache | **331** (307–363) | **334** (321–359) | **76** (72–84) |
 
 </div>
 
@@ -60,12 +60,12 @@ The server parses and validates each query and mutation once during warmup. Ever
 
 | Stack | 32 cards (ms) | 1,000 cards (ms) | Cached GET (µs) | Sustained GET (µs) | Documents |
 | --- | --- | --- | --- | --- | --- |
-| Flamme | **5.57** (5.02–7.72) | **66.00** (57.64–134.08) | **11.6** (10.0–23.4) | **9.3** (9.2–13.1) | 2 |
-| Relay Compiler + Relay Runtime | **6.93** (6.64–10.15) | **185.23** (176.06–197.33) | **13.7** (12.6–15.4) | **12.2** (11.2–12.5) | 2 |
-| Houdini | **10.33** (9.24–10.98) | **161.72** (151.26–208.87) | **18.2** (15.9–28.2) | **14.3** (12.3–17.4) | 2 |
-| Fate + GraphQL transport | **8.62** (8.06–19.97) | **119.82** (116.04–297.20) | **11.9** (11.1–25.9) | **10.9** (10.2–43.1) | 1,008 |
-| GraphQL Code Generator + Apollo Client | **16.97** (14.74–31.36) | **552.21** (468.16–887.25) | **48.5** (33.4–74.1) | **16.4** (14.5–21.3) | 2 |
-| gql.tada + urql + Graphcache | **7.48** (6.82–8.50) | **90.23** (86.96–117.50) | **26.7** (26.0–34.6) | **26.0** (23.5–29.3) | 2 |
+| Flamme | **5.19** (4.90–5.63) | **58.62** (56.44–69.15) | **10.0** (9.6–10.4) | **8.6** (8.4–8.8) | 2 |
+| Relay Compiler + Relay Runtime | **6.50** (6.20–6.83) | **182.05** (172.81–211.23) | **12.7** (12.1–15.6) | **11.6** (11.0–14.5) | 2 |
+| Houdini | **9.30** (8.92–9.97) | **147.88** (141.40–163.34) | **16.0** (15.4–17.5) | **13.3** (12.4–14.9) | 2 |
+| Fate + GraphQL transport | **8.11** (7.77–8.80) | **118.02** (113.26–132.87) | **11.3** (11.0–12.7) | **10.0** (9.7–10.8) | 1,008 |
+| GraphQL Code Generator + Apollo Client | **15.00** (14.45–18.72) | **475.27** (465.26–489.02) | **34.9** (33.6–35.3) | **15.0** (14.3–17.2) | 2 |
+| gql.tada + urql + Graphcache | **6.89** (6.68–7.59) | **86.67** (84.84–96.02) | **26.0** (25.2–31.6) | **24.5** (23.4–25.1) | 2 |
 
 </div>
 
@@ -79,12 +79,12 @@ Flamme uses `readDocument` for complete, fresh cache hits and falls back to `cli
 
 | Stack | Render (ms) | State (bytes) | Restore (ms) |
 | --- | --- | --- | --- |
-| Flamme | **0.38** (0.29–0.51) | 11,599 | **0.64** (0.51–0.79) |
-| Relay Compiler + Relay Runtime | **0.39** (0.33–0.91) | 12,980 | **1.24** (0.98–3.27) |
-| Houdini | **0.45** (0.39–0.69) | 11,534 | **8.40** (7.42–9.06) |
-| Fate + GraphQL transport | **1.11** (0.89–1.60) | 43,892 | **3.29** (2.32–4.68) |
-| GraphQL Code Generator + Apollo Client | **1.88** (1.56–2.51) | 13,449 | **6.50** (5.72–7.95) |
-| gql.tada + urql + Graphcache | **1.60** (1.43–2.11) | 14,633 | **4.36** (3.78–5.37) |
+| Flamme | **0.35** (0.30–0.50) | 11,599 | **0.67** (0.51–0.73) |
+| Relay Compiler + Relay Runtime | **0.36** (0.33–0.74) | 12,980 | **1.16** (0.97–1.58) |
+| Houdini | **0.47** (0.40–0.62) | 11,534 | **8.43** (7.26–9.15) |
+| Fate + GraphQL transport | **1.19** (0.97–1.55) | 43,892 | **3.89** (2.36–4.60) |
+| GraphQL Code Generator + Apollo Client | **2.60** (1.70–2.79) | 13,449 | **5.58** (5.04–6.84) |
+| gql.tada + urql + Graphcache | **1.72** (1.47–2.19) | 14,633 | **4.21** (3.51–4.86) |
 
 </div>
 
@@ -96,16 +96,16 @@ Of 159 subscribers, 32 watch the edited card. The other 127 each watch a differe
 
 | Stack | Fan-out (µs) | Callbacks | Pending (µs) | Commit (µs) | Rollback (µs) |
 | --- | --- | --- | --- | --- | --- |
-| Flamme | **555** (313–630) | 32 | **142** (71–224) | **490** (292–616) | **548** (420–832) |
-| Relay Compiler + Relay Runtime | **394** (301–1051) | 32 | **181** (116–310) | **539** (432–702) | **571** (415–979) |
-| Houdini | **547** (437–741) | 32 | **161** (133–244) | **573** (504–882) | **679** (526–932) |
-| Fate + GraphQL transport | **743** (395–1003) | 32 | **242** (159–341) | **671** (405–822) | **701** (527–850) |
-| GraphQL Code Generator + Apollo Client | **2004** (1543–2102) | 32 | **889** (677–1045) | **2185** (1647–2662) | **2104** (1757–2783) |
-| gql.tada + urql + Graphcache | **513** (399–587) | 64 | **152** (111–211) | **539** (385–712) | **637** (481–974) |
+| Flamme | **437** (288–616) | 32 | **106** (71–166) | **369** (270–561) | **541** (378–1243) |
+| Relay Compiler + Relay Runtime | **358** (283–591) | 32 | **150** (94–248) | **450** (354–654) | **615** (425–694) |
+| Houdini | **562** (481–719) | 32 | **157** (131–256) | **617** (523–864) | **664** (550–697) |
+| Fate + GraphQL transport | **659** (578–833) | 32 | **307** (184–332) | **710** (571–1989) | **713** (536–913) |
+| GraphQL Code Generator + Apollo Client | **1895** (1581–2494) | 32 | **1004** (812–2215) | **2631** (1896–3566) | **2012** (1857–3778) |
+| gql.tada + urql + Graphcache | **537** (507–2811) | 64 | **154** (118–292) | **544** (464–1024) | **668** (533–758) |
 
 </div>
 
-Pending measures the time to observe the optimistic title on the successful edit while the transport waits. Commit and rollback include the pending read and the server response. The server returns a different title on success and a GraphQL error on rejection. Both paths must leave all 128 cards correct. Each stack ran one warmup and six measured passes in rotated order in one process on Intel(R) Core(TM) Ultra 9 185H with Node v22.23.2 at 2efa78f.
+Pending measures the time to observe the optimistic title on the successful edit while the transport waits. Commit and rollback include the pending read and the server response. The server returns a different title on success and a GraphQL error on rejection. Both paths must leave all 128 cards correct. Each stack ran one warmup and six measured passes in rotated order in one process on Intel(R) Core(TM) Ultra 9 185H with Node v22.23.2 at 107a7d1.
 
 ### Clean builds
 
@@ -115,12 +115,12 @@ Each batch generates a new app copy and runs strict TypeScript. These wall times
 
 | Stack | Generate (ms) | Typecheck (ms) |
 | --- | --- | --- |
-| Flamme | **104** (93–160) | **640** (585–906) |
-| Relay Compiler + Relay Runtime | **57** (50–109) | **620** (566–808) |
-| Houdini | **508** (427–599) | **857** (736–1418) |
-| Fate + GraphQL transport | **346** (228–581) | **674** (653–1508) |
-| GraphQL Code Generator + Apollo Client | **475** (468–1162) | **708** (665–1707) |
-| gql.tada + urql + Graphcache | **367** (336–435) | **735** (700–895) |
+| Flamme | **18** (18–29) | **554** (544–575) |
+| Relay Compiler + Relay Runtime | **38** (36–41) | **556** (537–617) |
+| Houdini | **408** (386–426) | **722** (698–742) |
+| Fate + GraphQL transport | **220** (208–243) | **633** (620–706) |
+| GraphQL Code Generator + Apollo Client | **463** (434–499) | **675** (650–728) |
+| gql.tada + urql + Graphcache | **328** (319–362) | **670** (646–745) |
 
 </div>
 
@@ -177,9 +177,9 @@ In a separate attempt each agent received a link to the installed runtime README
 
 ### Run details
 
-Each batch warmed up on 25 two-card journeys and timed 100. For repeated edits it warmed up on 1 and timed 5. With a warm server, the 32-card workload used 5 warmups and 25 timed journeys. The 1,000-card workload used 1 warmup and 2 timed journeys. Node v22.23.2 ran on an Intel(R) Core(TM) Ultra 9 185H. The one-minute load average went from 5.35 to 6.55. In separate CPU profiles of the first two workloads, graphql-js accounted for 28–40% of samples across the shared server and clients.
+Each batch warmed up on 25 two-card journeys and timed 100. For repeated edits it warmed up on 1 and timed 5. With a warm server, the 32-card workload used 5 warmups and 25 timed journeys. The 1,000-card workload used 1 warmup and 2 timed journeys. Node v22.23.2 ran on an Intel(R) Core(TM) Ultra 9 185H. The one-minute load average went from 3.51 to 3.26. In separate CPU profiles of the first two workloads, graphql-js accounted for 29–41% of samples across the shared server and clients.
 
-The timing run used Flamme at 2efa78f, Relay Compiler 21.0.1 and Runtime 21.0.1, Houdini 2.0.13, Fate 2.3.1, Codegen CLI 8.0.0 with client preset 7.0.1 and Apollo Client 4.3.9, and gql.tada 1.11.6 with urql core 6.0.4 and Graphcache 9.0.3.
+The timing run used Flamme at 107a7d1, Relay Compiler 21.0.1 and Runtime 21.0.1, Houdini 2.0.13, Fate 2.3.1, Codegen CLI 8.0.0 with client preset 7.0.1 and Apollo Client 4.3.9, and gql.tada 1.11.6 with urql core 6.0.4 and Graphcache 9.0.3.
 
 ## How the comparison works
 
