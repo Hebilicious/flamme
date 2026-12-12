@@ -592,6 +592,7 @@ export class InMemoryStorage {
 
   /** Records one base-layer change, noting it when the record's existence flipped. */
   #mark(recordId: RecordId, existed: boolean): void {
+    if (this.#full) return;
     this.#dirty.add(recordId);
     if (this.#exists(this.#base, recordId) !== existed) {
       this.#existence.add(recordId);
