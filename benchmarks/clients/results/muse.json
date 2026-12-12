@@ -1,0 +1,376 @@
+{
+  "flamme": {
+    "id": "flamme",
+    "version": "Muse Code 1.4.28 (1.4.28-R10562.1)",
+    "model": "muse-spark-1.3",
+    "effort": "high",
+    "elapsedSeconds": 99.7123272,
+    "exitCode": 0,
+    "reason": {
+      "kind": "completed"
+    },
+    "modelCalls": 16,
+    "inputTokens": 684273,
+    "cacheReadTokens": 624415,
+    "outputTokens": 5561,
+    "verification": {
+      "edits": {
+        "Card_summary.graphql": "fragment Card_summary on Card {\n  id\n  title\n}\n",
+        "RenameCard.graphql": "mutation RenameCard($id: ID!, $title: String!) {\n  renameCard(id: $id, title: $title) {\n    ...Card_summary\n  }\n}\n",
+        "app.ts": "import { createClient } from '@flamme/runtime'\nimport { Hono } from 'hono'\nimport { CardDetail, Card_summary, RenameCard } from './.flamme/index.js'\nimport type { CardDetail$input, Card_summary$key, RenameCard$input } from './.flamme/index.js'\nimport { cacheKeys, defaultKeys } from './.flamme/runtime/index.js'\nimport type { Transport } from './contract.js'\n\nexport function createApp(send: Transport) {\n  const client = createClient({\n    fetch: ({ query, variables }) => send(query, { ...variables }),\n    keys: cacheKeys,\n    defaultKeys,\n    throwOnError: false,\n  })\n\n  function readCard(key: Card_summary$key | undefined) {\n    const { data } = client.readFragment(Card_summary, key?.[' $fragments'].Card_summary)\n    return data && { id: data.id, title: data.title }\n  }\n\n  return new Hono()\n    .get('/cards/:id', async c => {\n      const variables: CardDetail$input = { id: c.req.param('id') }\n      const result = await client.query(CardDetail, { variables, policy: 'NetworkOnly' })\n      const card = readCard(result.data?.card)\n      if (result.errors?.length || !card) {\n        return c.json({ error: 'Could not load card' }, 502)\n      }\n      return c.json(card)\n    })\n    .patch('/cards/:id', async c => {\n      const body: unknown = await c.req.json().catch(() => null)\n      if (!body || typeof body !== 'object' || !('title' in body) || typeof body.title !== 'string') {\n        return c.json({ error: 'Expected a string title' }, 400)\n      }\n\n      const variables: RenameCard$input = { id: c.req.param('id'), title: body.title }\n      const result = await client.mutate(RenameCard, { variables })\n      if (result.errors?.length || !result.data?.renameCard) {\n        return c.json({ error: 'Could not rename card' }, 502)\n      }\n      return c.body(null, 204)\n    })\n    .get('/cached/:id', c => {\n      const variables: CardDetail$input = { id: c.req.param('id') }\n      const { data } = client.readQuery(CardDetail, variables)\n      const card = readCard(data?.card)\n      if (!card) {\n        return c.json({ error: 'Card is not cached' }, 404)\n      }\n      return c.json(card)\n    })\n}\n"
+      },
+      "generateMs": 91.51205999999365,
+      "typecheckMs": 592.5834250000044,
+      "observed": {
+        "calls": [
+          [
+            "query",
+            "74"
+          ],
+          [
+            "query",
+            "75"
+          ],
+          [
+            "mutation",
+            "74",
+            "Renamed 37"
+          ]
+        ],
+        "reads": [
+          {
+            "id": "74",
+            "title": "Card 74"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          },
+          {
+            "id": "74",
+            "title": "Renamed 37"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          }
+        ],
+        "loadMs": 57.46976099999998,
+        "renameMs": 7.829963999999961,
+        "cachedReadMs": 1.5822169999999574,
+        "requests": 3
+      }
+    }
+  },
+  "relay": {
+    "id": "relay",
+    "version": "Muse Code 1.4.28 (1.4.28-R10562.1)",
+    "model": "muse-spark-1.3",
+    "effort": "high",
+    "elapsedSeconds": 82.600906984,
+    "exitCode": 0,
+    "reason": {
+      "kind": "completed"
+    },
+    "modelCalls": 15,
+    "inputTokens": 581827,
+    "cacheReadTokens": 506045,
+    "outputTokens": 4171,
+    "verification": {
+      "edits": {
+        "Card.ts": "import { graphql } from 'relay-runtime'\n\nexport const summary = graphql`\n  fragment Card_summary on Card {\n    id\n    title\n  }\n`\n\nexport const detail = graphql`\n  query CardDetailQuery($id: ID!) {\n    card(id: $id) {\n      ...Card_summary\n    }\n  }\n`\n\nexport const rename = graphql`\n  mutation CardRenameMutation($id: ID!, $title: String!) {\n    renameCard(id: $id, title: $title) {\n      ...Card_summary\n    }\n  }\n`\n",
+        "app.ts": "import { Hono } from 'hono'\nimport {\n  commitMutation,\n  createOperationDescriptor,\n  Environment,\n  fetchQuery,\n  getFragment,\n  getRequest,\n  getSingularSelector,\n  Network,\n  RecordSource,\n  Store,\n} from 'relay-runtime'\nimport cardDetail, { type CardDetailQuery } from './__generated__/CardDetailQuery.graphql.ts'\nimport cardRename, { type CardRenameMutation } from './__generated__/CardRenameMutation.graphql.ts'\nimport cardSummary, { type Card_summary$data } from './__generated__/Card_summary.graphql.ts'\nimport type { Transport } from './contract.js'\n\nexport function createApp(send: Transport) {\n  const environment = new Environment({\n    network: Network.create(async (request, variables) => {\n      if (request.text == null) throw new Error('Relay request is missing its document')\n\n      const { data, errors, extensions } = await send(request.text, variables)\n      if (errors?.length) throw new Error(errors.map(error => error.message).join('\\n'))\n      if (data == null) throw new Error('GraphQL response is missing data')\n      return { data, extensions }\n    }),\n    store: new Store(new RecordSource(), { gcReleaseBufferSize: Infinity }),\n  })\n\n  function readCard(variables: CardDetailQuery['variables']) {\n    const operation = createOperationDescriptor(getRequest(cardDetail), variables)\n    const query = environment.lookup(operation.fragment)\n    const data = query.data as CardDetailQuery['response'] | undefined\n    if (query.isMissingData || !data?.card) return undefined\n\n    const selector = getSingularSelector(getFragment(cardSummary), data.card)\n    if (!selector) return undefined\n\n    const fragment = environment.lookup(selector)\n    if (fragment.isMissingData || fragment.data == null) return undefined\n\n    const { id, title } = fragment.data as Card_summary$data\n    return { id, title }\n  }\n\n  return new Hono()\n    .get('/cards/:id', async c => {\n      const variables = { id: c.req.param('id') }\n      await fetchQuery<CardDetailQuery>(environment, cardDetail, variables).toPromise()\n      const card = readCard(variables)\n      return card ? c.json(card) : c.notFound()\n    })\n    .patch('/cards/:id', async c => {\n      const body = await c.req.json<{ title?: unknown } | null>().catch(() => null)\n      if (typeof body?.title !== 'string') return c.json({ error: 'title must be a string' }, 400)\n\n      const variables = { id: c.req.param('id'), title: body.title }\n      await new Promise<void>((resolve, reject) => {\n        commitMutation<CardRenameMutation>(environment, {\n          mutation: cardRename,\n          variables,\n          onCompleted: () => resolve(),\n          onError: reject,\n        })\n      })\n      return c.body(null, 204)\n    })\n    .get('/cached/:id', c => {\n      const card = readCard({ id: c.req.param('id') })\n      return card ? c.json(card) : c.notFound()\n    })\n}\n"
+      },
+      "generateMs": 49.501740999985486,
+      "typecheckMs": 685.7109010000131,
+      "observed": {
+        "calls": [
+          [
+            "query",
+            "74"
+          ],
+          [
+            "query",
+            "75"
+          ],
+          [
+            "mutation",
+            "74",
+            "Renamed 37"
+          ]
+        ],
+        "reads": [
+          {
+            "id": "74",
+            "title": "Card 74"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          },
+          {
+            "id": "74",
+            "title": "Renamed 37"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          }
+        ],
+        "loadMs": 21.993347,
+        "renameMs": 1.7932770000000176,
+        "cachedReadMs": 0.5394909999999982,
+        "requests": 3
+      }
+    }
+  },
+  "houdini": {
+    "id": "houdini",
+    "version": "Muse Code 1.4.28 (1.4.28-R10562.1)",
+    "model": "muse-spark-1.3",
+    "effort": "high",
+    "elapsedSeconds": 54.03340114,
+    "exitCode": 0,
+    "reason": {
+      "kind": "completed"
+    },
+    "modelCalls": 15,
+    "inputTokens": 578594,
+    "cacheReadTokens": 503101,
+    "outputTokens": 3884,
+    "verification": {
+      "edits": {
+        "Card_summary.graphql": "fragment Card_summary on Card {\n  id\n  title\n}\n",
+        "RenameCard.graphql": "mutation RenameCard($id: ID!, $title: String!) {\n  renameCard(id: $id, title: $title) {\n    id\n    ...Card_summary\n  }\n}\n",
+        "app.ts": "import { Hono } from 'hono'\nimport { CachePolicy } from 'houdini/runtime'\nimport { Cache } from 'houdini/runtime/cache'\nimport cardDetail, {\n  type CardDetail$input,\n  type CardDetail$result,\n} from './.houdini/artifacts/CardDetail.js'\nimport cardSummary from './.houdini/artifacts/Card_summary.js'\nimport renameCard, {\n  type RenameCard$input,\n  type RenameCard$result,\n} from './.houdini/artifacts/RenameCard.js'\nimport { HoudiniClient, fetch as houdiniFetch } from './.houdini/runtime/client.js'\nimport { getCurrentConfig } from './.houdini/runtime/config.js'\nimport type { CacheTypeDef } from './.houdini/runtime/generated.js'\nimport { Cache as TypedCache } from './.houdini/runtime/public/index.js'\nimport type { Transport } from './contract.js'\n\nexport function createApp(send: Transport) {\n  const cache = new Cache({ ...getCurrentConfig(), disabled: false, cacheBufferSize: Infinity })\n  const cards = new TypedCache<CacheTypeDef>(cache)\n  const client = new HoudiniClient({\n    cache,\n    plugins: [\n      houdiniFetch(async ({ text, variables }) => {\n        const { data, errors, extensions } = await send(text, variables)\n        return {\n          data: structuredClone(data ?? null),\n          errors: errors ? [...errors] : null,\n          extensions,\n        }\n      }),\n    ],\n  })\n  const cacheParams = { serverSideFallback: false, disableSubscriptions: true }\n\n  function readSummary(id: string) {\n    const { data, partial } = cards.get('Card', { id }).read({\n      fragment: { artifact: cardSummary },\n    })\n    return data && !partial ? { id: data.id, title: data.title } : null\n  }\n\n  return new Hono()\n    .get('/cards/:id', async c => {\n      const variables: CardDetail$input = { id: c.req.param('id') }\n      const query = client.observe<CardDetail$result, CardDetail$input>({ artifact: cardDetail })\n      const { data, errors } = await query.send({\n        variables,\n        policy: CachePolicy.NetworkOnly,\n        cacheParams,\n      })\n      const card = data?.card && readSummary(data.card.id)\n      return card && !errors?.length ? c.json(card) : c.body(null, 502)\n    })\n    .patch('/cards/:id', async c => {\n      const body = await c.req.json<Partial<RenameCard$input> | null>().catch(() => null)\n      if (typeof body?.title !== 'string') return c.body(null, 400)\n\n      const variables: RenameCard$input = { id: c.req.param('id'), title: body.title }\n      const mutation = client.observe<RenameCard$result, RenameCard$input>({ artifact: renameCard })\n      const { data, errors } = await mutation.send({ variables, cacheParams })\n      return data?.renameCard && !errors?.length ? c.body(null, 204) : c.body(null, 502)\n    })\n    .get('/cached/:id', c => {\n      const variables: CardDetail$input = { id: c.req.param('id') }\n      const { data } = cards.read({ query: { artifact: cardDetail }, variables })\n      const card = data?.card && readSummary(data.card.id)\n      return card ? c.json(card) : c.body(null, 404)\n    })\n}\n"
+      },
+      "generateMs": 439.44782800000394,
+      "typecheckMs": 852.5165459999989,
+      "observed": {
+        "calls": [
+          [
+            "query",
+            "74"
+          ],
+          [
+            "query",
+            "75"
+          ],
+          [
+            "mutation",
+            "74",
+            "Renamed 37"
+          ]
+        ],
+        "reads": [
+          {
+            "id": "74",
+            "title": "Card 74"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          },
+          {
+            "id": "74",
+            "title": "Renamed 37"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          }
+        ],
+        "loadMs": 21.97606099999993,
+        "renameMs": 3.471291000000008,
+        "cachedReadMs": 1.9832799999999793,
+        "requests": 3
+      }
+    }
+  },
+  "fate": {
+    "id": "fate",
+    "version": "Muse Code 1.4.28 (1.4.28-R10562.1)",
+    "model": "muse-spark-1.3",
+    "effort": "high",
+    "elapsedSeconds": 204.846907736,
+    "exitCode": 0,
+    "reason": {
+      "kind": "completed"
+    },
+    "modelCalls": 36,
+    "inputTokens": 2250865,
+    "cacheReadTokens": 2039185,
+    "outputTokens": 10001,
+    "verification": {
+      "edits": {
+        "app.ts": "import { view } from '@nkzw/fate';\nimport { Hono } from 'hono';\nimport { transportFetch, type Transport } from './contract.js';\nimport { createFateClient, type GraphQLEntities } from './.fate/client.generated.js';\n\nconst cardView = view<GraphQLEntities['Card']>()({ id: true, title: true });\n\nexport function createApp(send: Transport) {\n  const client = createFateClient({ url: 'https://cards.invalid/graphql', fetch: transportFetch(send), live: false });\n  function cached(id: string) {\n    const data = client.peekView(cardView, client.ref('Card', id, cardView))?.data;\n    return data && { id: data.id, title: data.title };\n  }\n  return new Hono()\n    .get('/cards/:id', async c => {\n      const id = c.req.param('id');\n      await client.request({ card: { args: { id }, view: cardView } });\n      const card = cached(id);\n      return card ? c.json(card) : c.notFound();\n    })\n    .patch('/cards/:id', async c => {\n      const { title } = await c.req.json<{ title: string }>();\n      const { error } = await client.mutations.card.rename({ input: { id: c.req.param('id'), title }, view: cardView });\n      if (error) throw error;\n      return c.body(null, 204);\n    })\n    .get('/cached/:id', c => {\n      const card = cached(c.req.param('id'));\n      return card ? c.json(card) : c.notFound();\n    });\n}\n"
+      },
+      "generateMs": 230.83834299998125,
+      "typecheckMs": 896.2900139999692,
+      "observed": {
+        "calls": [
+          [
+            "query",
+            "74"
+          ],
+          [
+            "query",
+            "75"
+          ],
+          [
+            "mutation",
+            "74",
+            "Renamed 37"
+          ]
+        ],
+        "reads": [
+          {
+            "id": "74",
+            "title": "Card 74"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          },
+          {
+            "id": "74",
+            "title": "Renamed 37"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          }
+        ],
+        "loadMs": 29.590475999999995,
+        "renameMs": 5.197889000000032,
+        "cachedReadMs": 0.6578190000000177,
+        "requests": 3
+      }
+    }
+  },
+  "apollo": {
+    "id": "apollo",
+    "version": "Muse Code 1.4.28 (1.4.28-R10562.1)",
+    "model": "muse-spark-1.3",
+    "effort": "high",
+    "elapsedSeconds": 62.80609114099998,
+    "exitCode": 0,
+    "reason": {
+      "kind": "completed"
+    },
+    "modelCalls": 13,
+    "inputTokens": 486337,
+    "cacheReadTokens": 413659,
+    "outputTokens": 3544,
+    "verification": {
+      "edits": {
+        "Card_summary.graphql": "fragment Card_summary on Card {\n  id\n  title\n}\n",
+        "app.ts": "import { ApolloClient, HttpLink, InMemoryCache } from '@apollo/client/core';\nimport { Hono } from 'hono';\nimport { transportFetch, type Transport } from './contract.js';\nimport { readFragment, type FragmentType } from './generated/fragment-masking.js';\nimport { Card_SummaryFragmentDoc, CardDetailDocument, RenameCardDocument } from './generated/graphql.js';\n\nfunction summary(ref: FragmentType<typeof Card_SummaryFragmentDoc>) {\n  const { id, title } = readFragment(Card_SummaryFragmentDoc, ref);\n  return { id, title };\n}\n\nexport function createApp(send: Transport) {\n  const client = new ApolloClient({\n    cache: new InMemoryCache(),\n    link: new HttpLink({ uri: 'https://cards.invalid/graphql', fetch: transportFetch(send) }),\n  });\n  return new Hono()\n    .get('/cards/:id', async c => {\n      const id = c.req.param('id');\n      const { data } = await client.query({ query: CardDetailDocument, variables: { id }, fetchPolicy: 'network-only' });\n      return data ? c.json(summary(data.card)) : c.notFound();\n    })\n    .patch('/cards/:id', async c => {\n      const { title } = await c.req.json<{ title: string }>();\n      await client.mutate({ mutation: RenameCardDocument, variables: { id: c.req.param('id'), title } });\n      return c.body(null, 204);\n    })\n    .get('/cached/:id', c => {\n      const cached = client.readQuery({ query: CardDetailDocument, variables: { id: c.req.param('id') } });\n      return cached ? c.json(summary(cached.card)) : c.notFound();\n    });\n}\n",
+        "card.graphql": "query CardDetail($id: ID!) {\n  card(id: $id) {\n    ...Card_summary\n  }\n}\n\nmutation RenameCard($id: ID!, $title: String!) {\n  renameCard(id: $id, title: $title) {\n    ...Card_summary\n  }\n}\n"
+      },
+      "generateMs": 471.6516619999893,
+      "typecheckMs": 843.138049000001,
+      "observed": {
+        "calls": [
+          [
+            "query",
+            "74"
+          ],
+          [
+            "query",
+            "75"
+          ],
+          [
+            "mutation",
+            "74",
+            "Renamed 37"
+          ]
+        ],
+        "reads": [
+          {
+            "id": "74",
+            "title": "Card 74"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          },
+          {
+            "id": "74",
+            "title": "Renamed 37"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          }
+        ],
+        "loadMs": 30.64245999999997,
+        "renameMs": 4.604260000000011,
+        "cachedReadMs": 0.7651200000000244,
+        "requests": 3
+      }
+    }
+  },
+  "tada": {
+    "id": "tada",
+    "version": "Muse Code 1.4.28 (1.4.28-R10562.1)",
+    "model": "muse-spark-1.3",
+    "effort": "high",
+    "elapsedSeconds": 48.602320912000025,
+    "exitCode": 0,
+    "reason": {
+      "kind": "completed"
+    },
+    "modelCalls": 10,
+    "inputTokens": 371688,
+    "cacheReadTokens": 285192,
+    "outputTokens": 2593,
+    "verification": {
+      "edits": {
+        "app.ts": "import { createClient, makeErrorResult, makeResult, type Exchange, type Operation } from '@urql/core'\nimport { cacheExchange } from '@urql/exchange-graphcache'\nimport { readFragment } from 'gql.tada'\nimport { print } from 'graphql'\nimport { Hono } from 'hono'\nimport { filter, fromPromise, mergeMap, pipe } from 'wonka'\nimport type { Transport } from './contract.js'\nimport { CardDetail, CardSummary, RenameCard } from './documents.js'\n\nfunction transportExchange(send: Transport): Exchange {\n  async function execute(operation: Operation) {\n    try {\n      const result = await send(print(operation.query), operation.variables ?? {})\n      return makeResult(operation, result)\n    } catch (error) {\n      return makeErrorResult(operation, error instanceof Error ? error : new Error(String(error)))\n    }\n  }\n\n  return () => operations => pipe(\n    operations,\n    filter(operation => operation.kind === 'query' || operation.kind === 'mutation'),\n    mergeMap(operation => fromPromise(execute(operation))),\n  )\n}\n\nexport function createApp(send: Transport) {\n  const client = createClient({\n    url: '/graphql',\n    exchanges: [cacheExchange(), transportExchange(send)],\n  })\n\n  return new Hono()\n    .get('/cards/:id', async c => {\n      const result = await client.query(CardDetail, { id: c.req.param('id') }, {\n        requestPolicy: 'network-only',\n      }).toPromise()\n      if (result.error || !result.data?.card) return c.json({ error: 'Card query failed' }, 502)\n\n      const { id, title } = readFragment(CardSummary, result.data.card)\n      return c.json({ id, title })\n    })\n    .patch('/cards/:id', async c => {\n      const body: unknown = await c.req.json().catch(() => null)\n      if (!body || typeof body !== 'object' || !('title' in body) || typeof body.title !== 'string') {\n        return c.json({ error: 'Expected a title string' }, 400)\n      }\n\n      const result = await client.mutation(RenameCard, { id: c.req.param('id'), title: body.title }).toPromise()\n      if (result.error || !result.data?.renameCard) return c.json({ error: 'Card rename failed' }, 502)\n\n      return c.body(null, 204)\n    })\n    .get('/cached/:id', c => {\n      const result = client.readQuery(CardDetail, { id: c.req.param('id') }, {\n        requestPolicy: 'cache-only',\n      })\n      if (!result?.data?.card) return c.json({ error: 'Card is not cached' }, 404)\n\n      const { id, title } = readFragment(CardSummary, result.data.card)\n      return c.json({ id, title })\n    })\n}\n",
+        "documents.ts": "import { graphql } from 'gql.tada'\n\nexport const CardSummary = graphql(`\n  fragment Card_summary on Card {\n    id\n    title\n  }\n`)\n\nexport const CardDetail = graphql(`\n  query CardDetail($id: ID!) {\n    card(id: $id) {\n      ...Card_summary\n    }\n  }\n`, [CardSummary])\n\nexport const RenameCard = graphql(`\n  mutation RenameCard($id: ID!, $title: String!) {\n    renameCard(id: $id, title: $title) {\n      ...Card_summary\n    }\n  }\n`, [CardSummary])\n"
+      },
+      "generateMs": 347.0014090000186,
+      "typecheckMs": 789.0404570000246,
+      "observed": {
+        "calls": [
+          [
+            "query",
+            "74"
+          ],
+          [
+            "query",
+            "75"
+          ],
+          [
+            "mutation",
+            "74",
+            "Renamed 37"
+          ]
+        ],
+        "reads": [
+          {
+            "id": "74",
+            "title": "Card 74"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          },
+          {
+            "id": "74",
+            "title": "Renamed 37"
+          },
+          {
+            "id": "75",
+            "title": "Card 75"
+          }
+        ],
+        "loadMs": 27.321458999999976,
+        "renameMs": 3.7116809999999987,
+        "cachedReadMs": 1.0864410000000078,
+        "requests": 3
+      }
+    }
+  }
+}

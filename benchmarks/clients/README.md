@@ -16,23 +16,28 @@ The test generates each client, runs strict TypeScript and sends five HTTP reque
 
 The measure task prints the absolute path of its new timing file. Each stack runs once in every position. Each batch gets a clean build and a fresh Node process. All four workloads use a fresh client per journey. The second workload updates the first, ninth, seventeenth and last of 32 cards twice. The server records the requested IDs and titles, and the client must return every expected card from cache with no further transport calls. A failed assertion stops the run. The warm server workloads keep a map of validated documents keyed by exact source for one batch. They run the same edits on 32 cards, then exercise 1,000 cards with edits at positions 1, 250, 500 and 1,000 twice each. A document first seen during measurement fails the run. CPU profiles cover the first two workloads separately.
 
-## Evaluate an agent
+## Evaluate the coding agents
+
+Run each command from the repository root. Each prints a directory containing its own `agents.json`.
 
 ```sh
 pnpm exec moon run client-benchmark:evaluate
+pnpm exec moon run client-benchmark:evaluate -- --muse
+pnpm exec moon run client-benchmark:evaluate -- --guide
+pnpm exec moon run client-benchmark:evaluate -- --muse --guide
 ```
 
-Use Linux with nested `bwrap` namespaces, `zstd` and DeepSeek Harness configured for OpenCode Go. The [profile](model.yml) selects DeepSeek V4.1 Flash at max effort. Each stack gets one serial five-minute attempt with the [same prompt](task.md), stack name and documentation URL. The starter has an ID-only selection, a fixed lookup ID and a mutation that omits the updated fields.
+Use Linux with nested `bwrap` namespaces, `zstd`, DeepSeek Harness configured for OpenCode Go and an authenticated Muse Code installation. If the Muse launcher needs resources outside the sandbox, point `MUSE_BIN` to the executable. This run used `export MUSE_BIN="$(mise which muse)"`. A setup run using a local wrapper failed before opening any model session and was excluded.
 
-The task prints the directory containing the new `agents.json`. Each record separates harness outcome, elapsed time, provider usage and replay outcome. Totals include helper sessions. Unavailable telemetry stays unavailable. The original cohort used DSH 0.2.2-alpha.2 at revision `5732755d0a`. Four setup trials were excluded because of launcher, rate-limit or shell-access failures.
+The [DSH profile](model.yml) selects DeepSeek V4.1 Flash at max effort. Muse runs Spark 1.3 at high effort. Each cohort runs one serial five-minute attempt per stack. The [task](task.md) includes the stack name, relevant filenames and a documentation URL. Each starter has an ID-only selection, a fixed lookup ID and a mutation that omits the updated fields.
+
+The two cohorts ran concurrently. The separate Flamme follow-ups add a pointer to the [runtime guide](../../packages/runtime/README.md). All attempts used the starter from `992f755`. Replay verifies the saved edits offline. DSH totals include related sessions. Muse reports its own run totals. Token accounting differs across providers.
 
 ## Regenerate the page
 
-With no arguments, the report task reads the checked-in results. Pass either or both absolute filenames to import fresh runs and regenerate the page in one command.
+The report task uses checked-in results unless you pass an absolute filename for a replacement. Each agent flag takes the corresponding run's `agents.json`. Only the section between “Measurements” and “How the comparison works” is generated.
 
 ```sh
-pnpm exec moon run client-benchmark:report -- --performance "$TIMING_FILE" --agents "$AGENT_FILE"
+pnpm exec moon run client-benchmark:report -- --performance "$TIMING_FILE" --agents "$DSH_FILE" --muse "$MUSE_FILE" --guide-dsh "$DSH_GUIDE_FILE" --guide-muse "$MUSE_GUIDE_FILE"
 pnpm exec moon run client-benchmark:check-report
 ```
-
-Set `TIMING_FILE` to the file printed by measure and `AGENT_FILE` to the cohort's `agents.json`. Omit an option to retain that side of the comparison. Only the section between “Measurements” and “How the comparison works” is generated. The test task checks for drift without running a benchmark or calling a model.

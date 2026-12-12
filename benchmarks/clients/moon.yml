@@ -29,13 +29,13 @@ tasks:
   evaluate:
     command: 'node --import tsx agents.ts'
     deps: ['~:test']
-    inputs: ['@group(comparison)', 'task.md', 'model.yml']
+    inputs: ['@group(comparison)', 'task.md', 'model.yml', '/packages/runtime/README.md']
     options:
       cache: false
   submissions:
     command: 'node --import tsx score.ts'
     deps: ['cli:build', 'core:native', 'runtime:build', 'vue:build', 'router:build']
-    inputs: ['@group(comparison)', 'results/agents.json']
+    inputs: ['@group(comparison)', 'results/*.json']
   typecheck:
     command: 'tsc -p tsconfig.json'
     inputs: ['@group(comparison)', '/tsconfig.base.json']
