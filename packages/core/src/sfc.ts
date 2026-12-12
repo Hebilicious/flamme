@@ -6,7 +6,11 @@
  * it also does not populate `scriptAst`/`scriptSetupAst`.
  */
 
-import { parse as parseSfc } from '@vue/compiler-sfc';
+import { createRequire } from 'node:module';
+import type * as VueCompiler from '@vue/compiler-sfc';
+
+const require = createRequire(import.meta.url);
+let compiler: typeof VueCompiler | undefined;
 
 /** The 1-based position an SFC parse error points at, without asserting its shape. */
 function sfcErrorPosition(error: unknown): { readonly line: number; readonly column: number } {
@@ -104,7 +108,9 @@ function blockLang(attrs: Readonly<Record<string, string | true>>): 'js' | 'jsx'
  * ignored, so `SfcAnalysis` carries script blocks only.
  */
 export function analyzeVueSfc(source: string, filename: string): SfcAnalysis {
-  const { descriptor, errors } = parseSfc(source, { filename });
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Node require has no module-specific return type
+  compiler ??= require('@vue/compiler-sfc') as typeof VueCompiler;
+  const { descriptor, errors } = compiler.parse(source, { filename });
   if (errors.length > 0) {
     const first = errors[0];
     const at = sfcErrorPosition(first);
