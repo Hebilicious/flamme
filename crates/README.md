@@ -16,7 +16,7 @@ TypeScript compiler it once mirrored no longer exists.
 ```sh
 pnpm build:native            # release build, copies the module to packages/core/native/flamme.node
 moon run core:native         # the same thing through moon
-node crates/flamme-napi/install-native.mjs --debug   # fast edit/test loop
+node crates/flamme-napi/install-native.ts --debug   # fast edit/test loop
 ```
 
 `packages/core/native/` and `/target/` are gitignored: the module is a build

@@ -12,7 +12,7 @@
   },
   "scripts": {
     "build": "moon run :build",
-    "build:native": "node crates/flamme-napi/install-native.mjs",
+    "build:native": "node crates/flamme-napi/install-native.ts",
     "bench:native": "node packages/core/bench/native-bench.mjs",
     "test": "moon run :test",
     "test:watch": "vitest",

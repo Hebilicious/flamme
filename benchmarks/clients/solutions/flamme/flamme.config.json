@@ -1,0 +1,5 @@
+{
+  "schemaPath": "./schema.graphql",
+  "inlineLeafFragments": true,
+  "include": ["CardDetail.graphql", "Card_summary.graphql", "RenameCard.graphql"]
+}

@@ -5,5 +5,5 @@
     "target": "ES2022", "lib": ["ES2023", "DOM"], "types": ["node"],
     "allowImportingTsExtensions": true
   },
-  "files": ["app.ts", "contract.ts", "flamme.config.ts"]
+  "files": ["app.ts", "contract.ts"]
 }

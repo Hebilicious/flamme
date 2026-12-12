@@ -75,3 +75,26 @@ describe('runBin', () => {
     expect(project.err).toEqual([]);
   });
 });
+
+it.skipIf(process.platform === 'win32')('publishes the same static tree and falls back for edits and errors', async () => {
+  const project = await fixture();
+  const reference = await fixture();
+  const config = JSON.stringify({ schemaPath: './server/schema.graphql', include: ['src/**/*.gql'] });
+  await project.write('flamme.config.json', config);
+  await reference.write('flamme.config.json', config);
+  const options = { cwd: project.root };
+  const native = join(packageRoot, 'native', 'flamme-static');
+  const command = join(packageRoot, 'bin', 'flamme-static');
+  await execFileAsync(native, [], options);
+  await execFileAsync(process.execPath, [distBin, 'generate', '--config', 'flamme.config.json'], {
+    cwd: reference.root,
+  });
+  expect(await project.snapshot('.flamme')).toEqual(await reference.snapshot('.flamme'));
+  await project.write('src/Info.gql', 'query Info { species(id: 1) { id } }');
+  await execFileAsync(command, [], options);
+  const updated = await project.snapshot('.flamme');
+  expect(updated).not.toEqual(await reference.snapshot('.flamme'));
+  await project.write('src/Info.gql', 'query Info { missing }');
+  await expect(execFileAsync(command, [], options)).rejects.toMatchObject({ code: 1 });
+  expect(await project.snapshot('.flamme')).toEqual(updated);
+});

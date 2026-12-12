@@ -20,12 +20,12 @@ const TARGET = join(REPO, 'packages/core/native/flamme.node');
 const debug = process.argv.includes('--debug');
 const profile = debug ? 'debug' : 'release';
 
-execFileSync('cargo', ['build', '-p', 'flamme-napi', ...(debug ? [] : ['--release'])], {
+execFileSync('cargo', ['build', '-p', 'flamme-napi', '-p', 'flamme-core', ...(debug ? [] : ['--release'])], {
   cwd: REPO,
   stdio: 'inherit',
 });
 
-const candidates = {
+const candidates: Partial<Record<NodeJS.Platform, string>> = {
   linux: 'libflamme_napi.so',
   darwin: 'libflamme_napi.dylib',
   win32: 'flamme_napi.dll',
@@ -39,3 +39,10 @@ mkdirSync(dirname(TARGET), { recursive: true });
 rmSync(TARGET, { force: true });
 copyFileSync(built, TARGET);
 process.stdout.write(`flamme: native module at ${TARGET}\n`);
+
+if (process.platform !== 'win32') {
+  const command = join(REPO, 'packages/cli/native/flamme-static');
+  mkdirSync(dirname(command), { recursive: true });
+  rmSync(command, { force: true });
+  copyFileSync(join(REPO, 'target', profile, 'flamme-static'), command);
+}

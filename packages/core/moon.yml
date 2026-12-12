@@ -29,7 +29,7 @@ tasks:
   native:
     command: 'node'
     args:
-      - '../../crates/flamme-napi/install-native.mjs'
+      - '../../crates/flamme-napi/install-native.ts'
     inputs:
       - '/crates/**/*'
       - '/Cargo.toml'
