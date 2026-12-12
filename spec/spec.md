@@ -2568,6 +2568,8 @@ unless the caller overrides it explicitly with `send({ policy })`. There is no s
 `artifact.policy` (that is, the per-cursor cache key) for SinglePage, which is what makes
 back-navigation a cache hit `[houdini-architecture.md E.3]`.
 
+A one-shot `Client.query` may settle a complete fresh `CacheOrNetwork` hit without creating a store or subscription. Custom plugins, a custom lifecycle, signals, setup, incremental or loading state, send options and in-flight requests retain the full lifecycle. Clearing data before settlement discards the hit.
+
 ### 5.6 Dedupe, request ids, abort
 
 ```ts

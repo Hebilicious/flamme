@@ -21,7 +21,7 @@ import { keyFieldsForType } from './cache/keys.js';
 import { NULL_PAGE_INFO } from './cache/pages.js';
 import type { IncrementalPatch } from './incremental.js';
 import { NO_DEFERRED } from './incremental.js';
-import { DefaultQueryLifecycle } from './lifecycle.js';
+import { createQueryLifecycle } from './lifecycle.js';
 import type { QueryLifecycle, QueryLifecycleOptions } from './lifecycle.js';
 import { isPending } from './loading.js';
 import type { ClientPlugin } from './pipeline.js';
@@ -29,9 +29,9 @@ import type { QueryResult } from './result.js';
 import type { SerializedCache, SerializedChanges } from './serialize.js';
 import { DocumentStore } from './store.js';
 import { DisposalStack } from './disposal.js';
-import { RequestRegistry } from './requests.js';
+import { RequestRegistry, resolveCachePolicy } from './requests.js';
 import { defaultPlugins } from './plugins/index.js';
-import { readDocument, reportPartial } from './reader.js';
+import { readDocument, reportPartial, type DocumentRead } from './reader.js';
 import { deriveVariables, marshalInputs } from './variables.js';
 import { fragmentSubscriptionKey, isFragmentRef } from './mask.js';
 import { ClientDisposedError } from './errors.js';
@@ -225,7 +225,7 @@ export class Client {
       defaultKeys: config.defaultKeys ?? ['id'],
       scalars: config.scalars ?? {},
       enabled: config.enabled ?? true,
-      lifecycle: config.lifecycle ?? ((options) => new DefaultQueryLifecycle(options)),
+      lifecycle: config.lifecycle ?? createQueryLifecycle,
       throwOnError: config.throwOnError ?? true,
       ...(persisted === undefined ? {} : { persistedQueries: persisted }),
     };
@@ -275,12 +275,33 @@ export class Client {
     return store;
   }
 
-  /** One-shot: observe, send, dispose. */
+  /** A complete one-shot cache hit needs no live subscription. Other requests use the lifecycle. */
   async query<TData>(
     artifact: Artifact<'query', TData>,
     options: QueryOptions = {},
   ): Promise<QueryResult<TData>> {
     assertAlive(this, 'query');
+    if (
+      this.config.lifecycle === createQueryLifecycle &&
+      this.config.plugins.length === 0 &&
+      options.setup !== true &&
+      options.sendOptions === undefined &&
+      options.signal === undefined &&
+      artifact.deferred === undefined &&
+      artifact.enableLoadingState === undefined &&
+      resolveCachePolicy(options.policy, artifact, this.config.cachePolicy) === 'CacheOrNetwork' &&
+      clientRequests(this).size === 0
+    ) {
+      const variables = marshalInputs(artifact, options.variables);
+      const hit = readDocument<TData>(this.cache, artifact, variables);
+      if (hit.hasData && !hit.partial && !hit.stale) {
+        const epoch = this.cache.dataEpoch;
+        await Promise.resolve();
+        assertAlive(this, 'query');
+        if (this.cache.dataEpoch !== epoch) return emptyResult(variables);
+        return cachedResult(hit, variables, artifact.partial ?? this.config.partial);
+      }
+    }
     const lifecycle = lifecycleFor(this, artifact, options.variables);
     try {
       const result = await lifecycle.fetch(options.variables ?? {}, queryOptionsOf(options));
@@ -420,18 +441,7 @@ export class Client {
     assertAlive(this, 'readQuery');
     const resolved = marshalInputs(artifact, variables);
     const read = readDocument<TData>(this.cache, artifact, resolved);
-    return freezeResult<TData>({
-      data: read.data,
-      errors: null,
-      fetching: false,
-      partial: reportPartial(read.partial, artifact.partial ?? this.config.partial),
-      stale: read.stale,
-      source: 'cache',
-      variables: resolved,
-      extensions: null,
-      hasNext: false,
-      deferred: NO_DEFERRED,
-    });
+    return cachedResult(read, resolved, artifact.partial ?? this.config.partial);
   }
 
   /** The unmasked connection snapshot of an artifact's paginated field (§6.8). */
@@ -774,6 +784,25 @@ export function pluginsFor(client: Client, kind: ArtifactKind): readonly ClientP
   return defaultPlugins(kind, {
     userPlugins: client.config.plugins,
     throwOnError: client.config.throwOnError ?? true,
+  });
+}
+
+function cachedResult<TData>(
+  read: DocumentRead<TData>,
+  resolved: Variables,
+  partialAllowed: boolean,
+): QueryResult<TData> {
+  return freezeResult<TData>({
+    data: read.data,
+    errors: null,
+    fetching: false,
+    partial: reportPartial(read.partial, partialAllowed),
+    stale: read.stale,
+    source: 'cache',
+    variables: resolved,
+    extensions: null,
+    hasNext: false,
+    deferred: NO_DEFERRED,
   });
 }
 

@@ -45,6 +45,15 @@ function seeded(options: { readonly cachePolicy?: 'CacheOrNetwork' | 'NetworkOnl
 }
 
 describe('behaviour 2 — the cache policies', () => {
+  it('discards a pending one-shot cache hit when the account changes', async () => {
+    const { client, mock } = seeded();
+    const { enableLoadingState: _loading, ...artifact } = infoArtifact();
+    const pending = client.query(artifact, { variables: INFO_VARIABLES });
+    client.cache.clearData();
+    expect((await pending).data).toBeNull();
+    expect(mock.requests).toHaveLength(0);
+  });
+
   it('CacheOnly never fetches and reports a miss as partial with the CacheMiss marker', async () => {
     const mock = createMockTransport();
     mock.respond('Info', () => ({ data: infoPayload() }));

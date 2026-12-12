@@ -368,6 +368,8 @@ expected: The same document read twice, with the second read's field missing fro
 `CachePolicy` is `'CacheOrNetwork' | 'NetworkOnly' | 'CacheAndNetwork' | 'CacheOnly'`. The effective
 policy is the first of the send policy, artifact policy and explicit client policy. When all three are absent, mutations use `NetworkOnly` so repeating an edit sends a new request after the previous one settles. Queries default to `CacheOrNetwork`.
 
+For a fresh and complete cache hit, a plain one-shot `client.query` can return the masked snapshot without creating a subscription. Custom plugins and lifecycles still run.
+
 | Policy | What the reader sees |
 | --- | --- |
 | `CacheOrNetwork` | The cached value when there is one, complete and fresh. A request otherwise: nothing cached, no data, or a partial or stale read. |
