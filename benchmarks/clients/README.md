@@ -38,7 +38,7 @@ Use Linux with nested `bwrap` namespaces, `zstd`, DeepSeek Harness configured fo
 
 The [DSH profile](model.yml) selects DeepSeek V4.1 Flash at max effort. Muse runs Spark 1.3 at high effort. Each cohort runs one serial five-minute attempt per stack. The [task](task.md) includes the stack name, relevant filenames and a documentation URL. Each starter has an ID-only selection, a fixed lookup ID and a mutation that omits the updated fields.
 
-The two cohorts ran concurrently. The separate Flamme follow-ups add a pointer to the [runtime guide](../../packages/runtime/README.md). All attempts used the starter from `992f755`. Replay verifies the saved edits offline. DSH totals include related sessions. Muse reports its own run totals. Token accounting differs across providers.
+The two cohorts ran concurrently. The separate Flamme follow-ups add a pointer to the [runtime guide](../../packages/runtime/README.md). The original cohorts used the starter from `992f755`. The guided follow-ups used `5e4824b`, which also has a shorter cached route. The effect of the guide alone cannot be isolated. Replay verifies the saved edits offline. DSH totals include related sessions. Muse reports its own run totals. Token accounting differs across providers.
 
 ## Regenerate the page
 

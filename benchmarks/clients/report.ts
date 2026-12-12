@@ -310,7 +310,7 @@ const generated = [
   ...cohort('DeepSeek Harness', agentSource, 'opencode-go/deepseek-v4.1-flash'),
   ...cohort('Muse Code', museSource, 'muse-spark-1.3'),
   '#### Flamme runtime guide',
-  'In a separate attempt each agent received a link to the installed runtime README. The six-stack tables above keep the original attempts. These follow-ups ran later and could benefit from provider caches.',
+  'In a separate attempt each agent received a link to the installed runtime README. The six-stack tables above keep the original attempts. These follow-ups ran later with a shorter cached route and could benefit from provider caches. They cannot isolate the effect of the guide.',
   table(
     'Flamme with runtime guide',
     ['Model', 'Replay', 'Calls', 'Seconds', 'Input', 'Cache read', 'Output'],

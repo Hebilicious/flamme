@@ -162,14 +162,14 @@ Each agent had one attempt per stack. Input and cache reads follow each provider
 
 #### Flamme runtime guide
 
-In a separate attempt each agent received a link to the installed runtime README. The six-stack tables above keep the original attempts. These follow-ups ran later and could benefit from provider caches.
+In a separate attempt each agent received a link to the installed runtime README. The six-stack tables above keep the original attempts. These follow-ups ran later with a shorter cached route and could benefit from provider caches. They cannot isolate the effect of the guide.
 
 <div class="benchmark-table" role="region" aria-label="Flamme with runtime guide" tabindex="0">
 
 | Model | Replay | Calls | Seconds | Input | Cache read | Output |
 | --- | --- | --- | --- | --- | --- | --- |
-| opencode-go/deepseek-v4.1-flash | Passed | 13 | 62.8 | 30,462 | 286,592 | 4,141 |
-| muse-spark-1.3 | Passed | 11 | 46.9 | 408,451 | 335,737 | 2,664 |
+| opencode-go/deepseek-v4.1-flash | Passed | 9 | 56.2 | 26,512 | 164,992 | 4,022 |
+| muse-spark-1.3 | Passed | 12 | 50.7 | 453,874 | 380,522 | 2,876 |
 
 </div>
 

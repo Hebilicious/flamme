@@ -4,112 +4,89 @@
     "version": "0.3.0-rc.1",
     "model": "opencode-go/deepseek-v4.1-flash",
     "effort": "max",
-    "elapsedSeconds": 62.789045642,
+    "elapsedSeconds": 56.200107919000004,
     "exitCode": 0,
     "reason": {
       "kind": "completed"
     },
-    "inputTokens": 30462,
-    "outputTokens": 4141,
-    "totalTokens": 321195,
-    "cacheReadTokens": 286592,
+    "inputTokens": 26512,
+    "outputTokens": 4022,
+    "totalTokens": 195526,
+    "cacheReadTokens": 164992,
     "sessions": [
       {
-        "session": "session-210538e8-a6a7-437b-80c8-949a5269b559",
+        "session": "session-beaf6317-a6c6-4d13-b5d5-ad92b3018808",
         "parent": null,
         "models": [
           "opencode-go/deepseek-v4.1-flash/max"
         ],
         "calls": [
           {
-            "inputTokens": 14781,
-            "outputTokens": 192,
-            "totalTokens": 14973
+            "inputTokens": 14141,
+            "outputTokens": 372,
+            "totalTokens": 15153,
+            "cacheReadTokens": 640
           },
           {
-            "inputTokens": 783,
-            "outputTokens": 839,
-            "totalTokens": 16342,
+            "inputTokens": 1055,
+            "outputTokens": 198,
+            "totalTokens": 15973,
             "cacheReadTokens": 14720
           },
           {
-            "inputTokens": 4293,
-            "outputTokens": 172,
-            "totalTokens": 19953,
-            "cacheReadTokens": 15488
+            "inputTokens": 2608,
+            "outputTokens": 210,
+            "totalTokens": 18562,
+            "cacheReadTokens": 15744
           },
           {
-            "inputTokens": 1134,
-            "outputTokens": 305,
-            "totalTokens": 21151,
-            "cacheReadTokens": 19712
+            "inputTokens": 918,
+            "outputTokens": 341,
+            "totalTokens": 19563,
+            "cacheReadTokens": 18304
           },
           {
-            "inputTokens": 2638,
-            "outputTokens": 133,
-            "totalTokens": 23507,
-            "cacheReadTokens": 20736
+            "inputTokens": 494,
+            "outputTokens": 238,
+            "totalTokens": 19932,
+            "cacheReadTokens": 19200
           },
           {
-            "inputTokens": 426,
-            "outputTokens": 128,
-            "totalTokens": 23850,
-            "cacheReadTokens": 23296
+            "inputTokens": 5217,
+            "outputTokens": 1018,
+            "totalTokens": 25819,
+            "cacheReadTokens": 19584
           },
           {
-            "inputTokens": 2468,
-            "outputTokens": 744,
-            "totalTokens": 26892,
-            "cacheReadTokens": 23680
+            "inputTokens": 1128,
+            "outputTokens": 351,
+            "totalTokens": 26183,
+            "cacheReadTokens": 24704
           },
           {
-            "inputTokens": 1760,
-            "outputTokens": 365,
-            "totalTokens": 28237,
-            "cacheReadTokens": 26112
+            "inputTokens": 644,
+            "outputTokens": 108,
+            "totalTokens": 26480,
+            "cacheReadTokens": 25728
           },
           {
-            "inputTokens": 650,
-            "outputTokens": 78,
-            "totalTokens": 28504,
-            "cacheReadTokens": 27776
-          },
-          {
-            "inputTokens": 163,
-            "outputTokens": 72,
-            "totalTokens": 28651,
-            "cacheReadTokens": 28416
-          },
-          {
-            "inputTokens": 249,
-            "outputTokens": 522,
-            "totalTokens": 29315,
-            "cacheReadTokens": 28544
-          },
-          {
-            "inputTokens": 772,
-            "outputTokens": 324,
-            "totalTokens": 29768,
-            "cacheReadTokens": 28672
-          },
-          {
-            "inputTokens": 345,
-            "outputTokens": 267,
-            "totalTokens": 30052,
-            "cacheReadTokens": 29440
+            "inputTokens": 307,
+            "outputTokens": 1186,
+            "totalTokens": 27861,
+            "cacheReadTokens": 26368
           }
         ]
       }
     ],
-    "modelCalls": 13,
+    "modelCalls": 9,
     "verification": {
       "edits": {
         "Card_summary.graphql": "fragment Card_summary on Card {\n  id\n  title\n}\n",
         "RenameCard.graphql": "mutation RenameCard($id: ID!, $title: String!) {\n  renameCard(id: $id, title: $title) {\n    ...Card_summary\n  }\n}\n",
-        "app.ts": "import { createClient } from '@flamme/runtime'\nimport { Hono } from 'hono'\nimport { CardDetail, Card_summary, RenameCard } from './.flamme/index.js'\nimport type { CardDetail$input, Card_summary$key, RenameCard$input } from './.flamme/index.js'\nimport { cacheKeys, defaultKeys } from './.flamme/runtime/index.js'\nimport type { Transport } from './contract.js'\n\nexport function createApp(send: Transport) {\n  const client = createClient({\n    fetch: ({ query, variables }) => send(query, { ...variables }),\n    keys: cacheKeys,\n    defaultKeys,\n    throwOnError: false,\n  })\n\n  function readCard(key: Card_summary$key | undefined) {\n    const { data } = client.readFragment(Card_summary, key?.[' $fragments'].Card_summary)\n    return data && { id: data.id, title: data.title }\n  }\n\n  return new Hono()\n    .get('/cards/:id', async c => {\n      const variables: CardDetail$input = { id: c.req.param('id') }\n      const result = await client.query(CardDetail, { variables, policy: 'NetworkOnly' })\n      const card = readCard(result.data?.card)\n      if (result.errors?.length || !card) {\n        return c.json({ error: 'Could not load card' }, 502)\n      }\n      return c.json(card)\n    })\n    .patch('/cards/:id', async c => {\n      const body: unknown = await c.req.json().catch(() => null)\n      if (!body || typeof body !== 'object' || !('title' in body) || typeof body.title !== 'string') {\n        return c.json({ error: 'Expected a string title' }, 400)\n      }\n\n      const variables: RenameCard$input = { id: c.req.param('id'), title: body.title }\n      const result = await client.mutate(RenameCard, { variables })\n      if (result.errors?.length || !result.data?.renameCard) {\n        return c.json({ error: 'Could not rename card' }, 502)\n      }\n      return c.body(null, 204)\n    })\n    .get('/cached/:id', c => {\n      const variables: CardDetail$input = { id: c.req.param('id') }\n      const { data } = client.readQuery(CardDetail, variables)\n      const card = readCard(data?.card)\n      if (!card) {\n        return c.json({ error: 'Card is not cached' }, 404)\n      }\n      return c.json(card)\n    })\n}\n"
+        "app.ts": "import { createClient, readDocument } from '@flamme/runtime'\nimport { Hono } from 'hono'\nimport { CardDetail, Card_summary, RenameCard } from './.flamme/index.js'\nimport type { CardDetail$input, Card_summary$key, RenameCard$input } from './.flamme/index.js'\nimport { cacheKeys, defaultKeys } from './.flamme/runtime/index.js'\nimport type { Transport } from './contract.js'\n\nexport function createApp(send: Transport) {\n  const client = createClient({\n    fetch: ({ query, variables }) => send(query, { ...variables }),\n    keys: cacheKeys,\n    defaultKeys,\n    throwOnError: false,\n  })\n\n  function readCard(key: Card_summary$key | undefined) {\n    const { data } = client.readFragment(Card_summary, key?.[' $fragments'].Card_summary)\n    return data && { id: data.id, title: data.title }\n  }\n\n  return new Hono()\n    .get('/cards/:id', async c => {\n      const variables: CardDetail$input = { id: c.req.param('id') }\n      const result = await client.query(CardDetail, { variables, policy: 'NetworkOnly' })\n      const card = readCard(result.data?.card)\n      if (result.errors?.length || !card) {\n        return c.json({ error: 'Could not load card' }, 502)\n      }\n      return c.json(card)\n    })\n    .patch('/cards/:id', async c => {\n      const body: unknown = await c.req.json().catch(() => null)\n      if (!body || typeof body !== 'object' || !('title' in body) || typeof body.title !== 'string') {\n        return c.json({ error: 'Expected a string title' }, 400)\n      }\n\n      const variables: RenameCard$input = { id: c.req.param('id'), title: body.title }\n      const result = await client.mutate(RenameCard, { variables })\n      if (result.errors?.length || !result.data?.renameCard) {\n        return c.json({ error: 'Could not rename card' }, 502)\n      }\n      return c.body(null, 204)\n    })\n    .get('/cached/:id', c => {\n      const id = c.req.param('id')\n      const { data, partial } = readDocument(client.cache, Card_summary, {}, { parent: 'Card:' + id })\n      return data && !partial ? c.json(data) : c.json({ error: 'Card is not cached' }, 404)\n    })\n}\n"
       },
-      "generateMs": 144.30718599999818,
-      "typecheckMs": 724.9234280000019,
+      "generateMs": 122.05008000000089,
+      "typecheckMs": 663.9467900000018,
       "observed": {
         "calls": [
           [
@@ -144,9 +121,9 @@
             "title": "Card 75"
           }
         ],
-        "loadMs": 28.73963500000002,
-        "renameMs": 5.554908999999981,
-        "cachedReadMs": 1.5181939999999372,
+        "loadMs": 22.096788000000004,
+        "renameMs": 2.338506999999993,
+        "cachedReadMs": 0.4836649999999736,
         "requests": 3
       }
     }
