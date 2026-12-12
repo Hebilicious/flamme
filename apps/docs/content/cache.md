@@ -273,6 +273,12 @@ A snapshot is the storage format plus metadata:
 tables have the wrong shape, or whose `fetchedAt` is not a finite number. It throws
 `SnapshotVersionMismatchError` (`FLM4005`) and leaves the cache untouched.
 
+For server rendering, `client.cache.serializeJSON()` shares field names across records
+with the same scalar fields. For other shapes it emits ordinary snapshot JSON.
+Pass the string to `client.cache.hydrateJSON(text)` on the browser. When embedding
+the string in a script element, escape each `<` as the six characters `\u003c`
+so a field value cannot close the element.
+
 There is no `snapshot`, `restore` or `deserialize` method on the client: `serialize()` and `hydrate()`
 are the pair. `restore()` belongs to `@flamme/local`'s store, which persists this snapshot next to the
 queue of local writes. See [Local-first](/local-first).

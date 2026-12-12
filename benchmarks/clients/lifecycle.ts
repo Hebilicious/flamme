@@ -134,7 +134,9 @@ async function exercise(create: Create, round: number) {
 }
 
 type Observation = Awaited<ReturnType<typeof exercise>>;
+type Rendering = Pick<Observation, 'renderMs' | 'bytes' | 'hydrationMs'>;
 export type LifecycleRun = {
+  encoding: { plain: Rendering[]; compact: Rendering[] };
   revision: string;
   node: string;
   cpu: string;
@@ -142,7 +144,7 @@ export type LifecycleRun = {
   samples: Record<string, Observation[]>;
 };
 
-async function loadAdapter(work: string, id: string): Promise<Create> {
+async function loadAdapter(work: string, id: string): Promise<{ create: Create; plain?: Create }> {
   const dir = join(work, id);
   prepare(dir, id);
   const options = { cwd: dir, timeout: 120000, env: { ...process.env, NODE_ENV: 'production' } };
@@ -156,7 +158,7 @@ async function loadAdapter(work: string, id: string): Promise<Create> {
     ...options,
     stdio: 'inherit',
   });
-  return (await import(pathToFileURL(join(dir, 'lifecycle.ts')).href)).create;
+  return import(pathToFileURL(join(dir, 'lifecycle.ts')).href);
 }
 
 async function run(work: string, measure: boolean) {
@@ -168,20 +170,37 @@ async function run(work: string, measure: boolean) {
     node: process.version,
     order: [],
     samples: {},
+    encoding: { plain: [], compact: [] },
   };
+  let control: Create | undefined;
   for (const id of ids) {
-    const create = await loadAdapter(work, id);
+    const { create, plain } = await loadAdapter(work, id);
+    if (id === 'flamme') control = plain;
     factories.set(id, create);
     results.samples[id] = [];
     await exercise(create, 0);
     console.log(id, 'passed');
   }
+  assert(control);
+  await exercise(control, 0);
   if (!measure) return;
-  for (let index = 0; index < ids.length; index++) {
-    const order = ids.slice(index).concat(ids.slice(0, index));
+  for (let index = 0; index < ids.length * 7; index++) {
+    const offset = index % ids.length;
+    const order = ids.slice(offset).concat(ids.slice(0, offset));
     results.order.push(order);
     for (const id of order)
       results.samples[id]!.push(await exercise(factories.get(id)!, index + 1));
+  }
+  const compact = factories.get('flamme')!;
+  const variants = ['plain', 'compact'] as const;
+  for (let index = 0; index < results.order.length; index++) {
+    for (const variant of index % 2 ? variants.toReversed() : variants) {
+      const { renderMs, bytes, hydrationMs } = await exercise(
+        variant === 'plain' ? control : compact,
+        index + 1,
+      );
+      results.encoding[variant].push({ renderMs, bytes, hydrationMs });
+    }
   }
   const output = join(mkdtempSync(join(scratch, 'card-lifecycle-')), 'lifecycle.json');
   save(output, results);

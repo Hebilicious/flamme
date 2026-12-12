@@ -49,11 +49,14 @@ assert.equal(run.order.length, ids.length, 'Incomplete rotation');
 for (const [index, order] of run.order.entries()) {
   assert.deepEqual(order, ids.slice(index).concat(ids.slice(0, index)), 'Invalid batch order');
 }
-assert.deepEqual(life.order, run.order, 'Incomplete lifecycle rotation');
+assert.equal(life.order.length, ids.length * 7, 'Incomplete lifecycle rotations');
+for (const [index, order] of life.order.entries()) {
+  assert.deepEqual(order, run.order[index % ids.length], 'Invalid lifecycle order');
+}
 const lifecycle = ids.map((id) => {
   const samples = life.samples[id];
-  assert(samples && samples.length === ids.length);
-  assert.equal(new Set(samples.map((row) => row.target)).size, ids.length);
+  assert(samples && samples.length === life.order.length);
+  assert.equal(new Set(samples.map((row) => row.target)).size, life.order.length);
   for (const sample of samples) {
     assert.equal(sample.cards, 128);
     assert(sample.visibleMs <= sample.commitMs);
@@ -128,6 +131,17 @@ function range<T>(samples: T[], select: (sample: T) => number, digits = 2) {
 
 const count = (value?: number | null) =>
   value === null || value === undefined ? 'Unavailable' : value.toLocaleString('en-US');
+function encodingResult(key: 'plain' | 'compact') {
+  const samples = life.encoding[key];
+  assert.equal(samples.length, life.order.length);
+  assert(samples.every(({ bytes }) => Number.isInteger(bytes) && bytes > 0));
+  return [
+    range(samples, (sample) => sample.bytes, 0) + ' bytes',
+    range(samples, (sample) => sample.renderMs) + ' ms to render',
+    range(samples, (sample) => sample.hydrationMs) + ' ms to restore',
+  ].join(', ');
+}
+
 const all = stacks.flatMap(({ samples }) =>
   samples.flatMap((sample) => keys.map((key) => sample[key])),
 );
@@ -218,7 +232,7 @@ const largeResult =
 const generated = [
   largeResult,
   `All **${stacks.length} stacks** passed all five workloads. Removing the title selection caused a type error in every app. Across ${total('journeys')} journeys, the server handled ${total('resolvers')} resolver calls. The apps served **${total('cachedReads')} cached reads** without a transport request.`,
-  `Each timing shows the **median** and range of ${run.order.length} rotated batches. The route and journey tables use the mean time per operation in each batch. Overlapping ranges make close rankings unreliable.`,
+  `Each HTTP and build timing shows the **median** and range of ${run.order.length} rotated batches. The route and journey tables use the mean time per operation in each batch. Overlapping ranges make close rankings unreliable.`,
   table(
     'Complete workflows',
     ['Stack', 'Two cards (ms)', 'Repeated edits (ms)'],
@@ -263,7 +277,7 @@ const generated = [
   ),
   '### Server rendering and hydration',
   'After fetching 128 cards, the server reads them from cache, renders an HTML list and embeds the serialized state. Restore includes creating a fresh client from the embedded JSON and loading every card again. All six clients made zero transport requests during restore. These measurements exclude prefetch and browser DOM work.',
-  'Flamme uses `readDocument` for complete, fresh cache hits and falls back to `client.query` otherwise. This skips request plugins on hits. The other five adapters use their usual query paths. Restore times reflect these API choices as well as runtime performance.',
+  'Flamme shares repeated field names across records with `serializeJSON` and expands the rows with `hydrateJSON`. It uses `readDocument` for complete, fresh cache hits and falls back to `client.query` otherwise. This skips request plugins on hits. The other five adapters use their usual query paths. Restore times reflect these API choices as well as runtime performance.',
   table(
     'SSR and hydration',
     ['Stack', 'Render (ms)', 'State (bytes)', 'Restore (ms)'],
@@ -274,6 +288,13 @@ const generated = [
       range(samples, (s) => s.hydrationMs),
     ]),
   ),
+  'The state column compares the encodings each app ships. A separate control alternated the two Flamme encodings over ' +
+    life.order.length +
+    ' pairs with identical cache reads, markup checks and mutation assertions. Plain snapshot JSON used ' +
+    encodingResult('plain') +
+    '. Compact JSON used ' +
+    encodingResult('compact') +
+    '. This isolates the encoding choice within Flamme. Other stacks could also benefit from custom compression.',
   '### Reactive updates and optimistic edits',
   'Of 159 subscribers, 32 watch the edited card. The other 127 each watch a different card. Fan-out measures one mutation through completion. Every affected subscriber received a callback and no unrelated subscriber did. A client can emit more than once per subscriber.',
   table(
@@ -288,7 +309,7 @@ const generated = [
       range(samples, (s) => 1000 * s.rollbackMs, 0),
     ]),
   ),
-  'Pending measures the time to observe the optimistic title on the successful edit while the transport waits. Commit and rollback include the pending read and the server response. The server returns a different title on success and a GraphQL error on rejection. Both paths must leave all 128 cards correct. Each stack ran one warmup and six measured passes in rotated order in one process on ' +
+  'Pending measures the time to observe the optimistic title on the successful edit while the transport waits. Commit and rollback include the pending read and the server response. The server returns a different title on success and a GraphQL error on rejection. Both paths must leave all 128 cards correct. Each stack ran one warmup and 42 measured passes (seven full rotations) in rotated order in one process on ' +
     life.cpu +
     ' with Node ' +
     life.node +
@@ -311,7 +332,7 @@ const generated = [
   ...cohort('DeepSeek Harness', agentSource, 'opencode-go/deepseek-v4.1-flash'),
   ...cohort('Muse Code', museSource, 'muse-spark-1.3'),
   '#### Flamme runtime guide',
-  'In a separate attempt each agent received a link to the installed runtime README. The six-stack tables above keep the original attempts. These follow-ups ran later with a shorter cached route and could benefit from provider caches. They cannot isolate the effect of the guide.',
+  'In a separate attempt each agent received a link to the installed runtime README. The six-stack tables above keep the original attempts. These follow-ups used the same starter and a revised README. They ran later and could benefit from provider caches. They cannot isolate the effect of the guide.',
   table(
     'Flamme with runtime guide',
     ['Model', 'Replay', 'Calls', 'Seconds', 'Input', 'Cache read', 'Output'],
