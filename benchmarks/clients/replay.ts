@@ -74,7 +74,7 @@ function replay(measure: boolean) {
   const work = mkdtempSync(join(scratch, 'card-reference-'));
   const ids = Object.keys(products);
   const results: Run = {
-    workloads;
+    workloads,
     revision: execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim(),
     packages: Object.fromEntries(
       Object.keys(JSON.parse(read(join(here, 'package.json'))).dependencies)
