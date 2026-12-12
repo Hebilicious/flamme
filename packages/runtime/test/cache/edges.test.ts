@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import {
   Cache,
   computeID,
+  writeDocument,
   GarbageCollector,
   InMemoryStorage,
   isPending,
@@ -1547,27 +1548,36 @@ it('matches generic scalar traversal for masked, missing and updated fields', ()
 });
 
 describe('SSR snapshot transport', () => {
-  it('round trips the base layer, including links and ordinary heterogeneous JSON', () => {
-    const source = new Cache({});
-    const base = source.storage.baseLayer();
-    for (const id of ['A', 'B']) {
-      source.storage.set(id, 'name', id, base);
-      source.storage.set(id, 'value', id === 'A' ? 1 : null, base);
+  it('restores the same base snapshot as plain JSON across row layouts and scalar values', () => {
+    const values = [null, true, false, -3, 1.25, '', 'é\n</script>', '🧊'];
+    for (let width = 1; width <= values.length; width++) {
+      for (let height = 0; height <= values.length; height++) {
+        const source = new Cache({}, () => 1234);
+        const base = source.storage.baseLayer();
+        const ids = Array.from({ length: height }, (_, i) => 'Item:' + i);
+        for (const [index, id] of ids.entries()) {
+          for (let j = 0; j < width; j++) {
+            const col = index % 2 ? width - 1 - j : j;
+            source.storage.set(id, 'field' + col, values[(col + index) % values.length], base);
+          }
+        }
+        source.storage.setLink('_ROOT_', 'items', ids, base);
+        source.storage.set('Item:0', 'field0', 'pending', source.createLayer(true));
+        const restored = new Cache({}, () => 9999);
+        const packed = source.serializeJSON();
+        expect(Array.isArray(JSON.parse(packed))).toBe(height >= 2);
+        restored.hydrateJSON(packed);
+        expect(restored.serialize()).toEqual(source.serialize());
+        source.storage.set('Item:0', 'extra', { nested: true }, base);
+        expect(source.serializeJSON()).toBe(JSON.stringify(source.serialize()));
+        restored.hydrateJSON(source.serializeJSON());
+        expect(restored.serialize()).toEqual(source.serialize());
+      }
     }
-    source.storage.setLink('_ROOT_', 'items', ['A', 'B'], base);
-    const restored = new Cache({});
-    const packed = source.serializeJSON();
-    expect(Array.isArray(JSON.parse(packed))).toBe(true);
-    restored.hydrateJSON(packed);
-    expect(restored.serialize()).toEqual(source.serialize());
-    source.storage.set('B', 'extra', { nested: true }, base);
-    expect(source.serializeJSON()).toBe(JSON.stringify(source.serialize()));
-    restored.hydrateJSON(source.serializeJSON());
-    expect(restored.serialize()).toEqual(source.serialize());
   });
 
   it('rejects inconsistent tables and foreign versions before changing any records', () => {
-    const cache = new Cache({});
+    const cache = new Cache({}, () => 5678);
     cache.storage.set('A', 'name', 'original', cache.storage.baseLayer());
     const before = cache.serialize();
     const metadata = { ...before, records: undefined };
@@ -1588,4 +1598,34 @@ describe('SSR snapshot transport', () => {
       expect(cache.serialize()).toEqual(before);
     }
   });
+});
+
+it('writes compiled scalar records both directly and through an embedded parent', () => {
+  const cache = new Cache(CONFIG);
+  const leaf = {
+    ...speciesField(),
+    keyRaw: 'species',
+    selection: {
+      fields: {
+        id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+        name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+      },
+      scalarKeys: ['id', 'name'],
+    },
+  };
+  const rootFields = {
+    species: leaf,
+    result: {
+      type: 'Result',
+      modifiers: 'Result!',
+      keyRaw: 'result',
+      selection: { fields: { species: leaf } },
+    },
+  };
+  writeDocument(cache, { ...infoArtifactWithoutRefetch(), selection: { fields: rootFields } }, {
+    species: { id: 1, name: 'direct' },
+    result: { species: { id: 2, name: 'embedded' } },
+  }, {});
+  expect(cache.storage.get('Species:1', 'name')).toBe('direct');
+  expect(cache.storage.get('Species:2', 'name')).toBe('embedded');
 });
