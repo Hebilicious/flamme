@@ -111,7 +111,7 @@ export class InMemoryStorage {
       throw new Error(`layer ${layer.id} cannot be resolved: there is no layer below it`);
     }
     const base = below === this.#base;
-    const before = base
+    const before = base && !this.#full
       ? new Map<RecordId, boolean>(
           [...layer.fields.keys(), ...layer.links.keys(), ...layer.deleted].map((recordId) => [
             recordId,
