@@ -366,8 +366,7 @@ expected: The same document read twice, with the second read's field missing fro
 ## Cache policies
 
 `CachePolicy` is `'CacheOrNetwork' | 'NetworkOnly' | 'CacheAndNetwork' | 'CacheOnly'`. The effective
-policy is `explicit ?? artifact.policy ?? client.config.cachePolicy`, and the client default is
-`'CacheOrNetwork'`.
+policy is the first of the send policy, artifact policy and explicit client policy. When all three are absent, mutations use `NetworkOnly` so repeating an edit sends a new request after the previous one settles. Queries default to `CacheOrNetwork`.
 
 | Policy | What the reader sees |
 | --- | --- |

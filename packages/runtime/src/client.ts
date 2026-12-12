@@ -242,6 +242,7 @@ export class Client {
     Object.defineProperty(this, INTERNALS, {
       value: {
         requests,
+        mutationPolicy: config.cachePolicy ?? 'NetworkOnly',
         stack: new DisposalStack(),
         stores,
         disposed: false,
@@ -724,6 +725,7 @@ export interface MutationOptions {
 const INTERNALS: unique symbol = Symbol('flamme.client');
 
 interface ClientInternals {
+  readonly mutationPolicy: CachePolicy;
   readonly requests: RequestRegistry;
   readonly stack: DisposalStack;
   readonly stores: Set<DocumentStore>;
@@ -746,6 +748,10 @@ function internalsOf(client: Client, member: string): ClientInternals {
 /** `true` when `client.dispose()` has run and every further store call must throw FLM4006. */
 export function isClientDisposed(client: Client): boolean {
   return internalsOf(client, 'disposed').disposed;
+}
+
+export function mutationPolicy(client: Client): CachePolicy {
+  return internalsOf(client, 'mutationPolicy').mutationPolicy;
 }
 
 /** The client's in-flight request table; the lifecycle dedupes through it (§5.6). */

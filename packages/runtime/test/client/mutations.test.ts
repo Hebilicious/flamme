@@ -170,6 +170,17 @@ describe('behaviour 8 — mutations', () => {
     expect(requestsFor(mock, 'ToggleFavorite')).toHaveLength(1);
   });
 
+  it('sends a second mutation with identical variables after the first settles', async () => {
+    const { client, mock } = subject();
+    mock.respond('ToggleFavorite', { data: togglePayload(9, true) });
+    mock.respond('ToggleFavorite', { data: togglePayload(9, false) });
+    const mutation = toggleFavoriteArtifact();
+    await client.mutate(mutation, { variables: { id: 9 } });
+    const second = await client.mutate(mutation, { variables: { id: 9 } });
+    expect(requestsFor(mock, 'ToggleFavorite')).toHaveLength(2);
+    expect(second.data?.toggleFavorite?.species?.favorite).toBe(false);
+  });
+
   it('mutate threads an AbortSignal to the transport and rolls the layer back', async () => {
     const { client, mock } = subject();
     const controller = new AbortController();
