@@ -7,26 +7,28 @@
  * `pending` (writes the device has not delivered) and `syncing` (a delivery pass is running).
  */
 import { useSyncStatus } from '@flamme/vue';
-import { computed } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 
-const { online, pending, syncing, lastSyncedAt } = useSyncStatus();
+const { online, pending, syncing } = useSyncStatus();
+const mounted = ref(false);
 
-/**
- * What the store is doing, in one line. The status is the only input: `lastSyncedAt` is read so the
- * label recomputes when a queue drains, not because it changes the wording.
- */
+onMounted(() => {
+  mounted.value = true;
+});
+
 const label = computed(() => {
+  if (!mounted.value) return 'Local-first';
   if (syncing.value) return `Syncing ${pending.value} write(s)`;
   if (!online.value) {
     return pending.value === 0 ? 'Offline, nothing queued' : `Offline, ${pending.value} queued`;
   }
   if (pending.value > 0) return `${pending.value} write(s) queued`;
-  return lastSyncedAt.value === null ? 'Local-first, in sync' : 'Local-first, in sync';
+  return 'Local-first, in sync';
 });
 </script>
 
 <template>
-  <span class="sync" :data-online="online" data-testid="sync-badge">{{ label }}</span>
+  <span class="sync" :data-online="mounted ? online : undefined" data-testid="sync-badge">{{ label }}</span>
 </template>
 
 <style scoped>

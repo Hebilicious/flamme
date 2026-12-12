@@ -14,17 +14,18 @@ A reload with the network off still renders, from two layers:
 | A service worker (`dist/sw.js`) | The shell: the HTML of every route, the JavaScript, the CSS and the search index. | A cold reload with the network off still gets a page. |
 | `@flamme/local` | The Flamme cache and the queue of local writes. | A warm reload paints from the device, and a write made offline runs once on a server that keeps [idempotency receipts](#a-queued-write-runs-once). |
 
-The service worker is hand-written and never asks a CDN for anything. `scripts/service-worker.ts`
-holds all of it: it precaches the files the build's manifest names, serves a navigation from the
-cache before the network, and moves the reader onto a new build as soon as that build is complete.
+The service worker checks the network first for HTML and the search index. It falls back to the
+cached copy when offline. Only assets with a content hash in their filename use the cache first.
 
 ## Cache version and update
 
-`dist/precache-manifest.json` carries `version`, a hash of every precached file, and `files`, the
-list. The worker names its cache `flamme-docs-<version>`, so a new build is a new cache, its files are
-fetched into it before the worker activates, and the activation deletes every other
-`flamme-docs-*` cache. A page can therefore never be assembled from one build's HTML and another
-build's chunks: there is no cache that holds both.
+The worker names each cache `flamme-docs-<version>` using the hash in `dist/precache-manifest.json`.
+It keeps the current build and the previous one so open tabs can still load their chunks during an
+update.
+
+Each page includes the records used to render its HTML. On startup, the app loads those records
+first. IndexedDB fills in missing records, so an older local copy cannot replace the article in the
+new page. The sync badge shows the device’s connection status after the page mounts.
 
 A new build does not wait to be accepted. `install` precaches and then calls `skipWaiting`, so the
 worker activates as soon as its whole cache is in place (a file that fails to fetch fails the
@@ -49,16 +50,16 @@ playwright-cli eval "navigator.serviceWorker.ready.then((r) => r.active.state)"
 playwright-cli reload
 playwright-cli network-state-set offline
 playwright-cli reload
-playwright-cli eval "document.body.innerText.includes('Every claim in this documentation')"
+playwright-cli eval "document.body.innerText.includes('Every actionable claim in this documentation')"
 ```
 
-The last command prints the line the page rendered while the browser had no network. `pnpm --filter
+The last command prints `true` if the article appears offline. `pnpm --filter
 @flamme/docs run offline:check` runs that sequence and prints the observed result.
 
 The other half of the story, a rebuild that reaches a reader who is already on the page, is
 `pnpm --filter @flamme/docs run update:check`: it loads the built app, rebuilds the served tree with a
-changed page and a renamed chunk, reloads, and asserts the reader sees the new content without
-accepting anything.
+changed page and a renamed chunk, then checks that the rendered article contains the new text
+after the automatic reload.
 
 ## A queued write runs once
 
