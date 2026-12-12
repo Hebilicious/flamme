@@ -33,7 +33,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import { join, relative, resolve as resolvePath } from 'node:path';
 
-import { parse } from 'graphql';
+import { parse } from 'graphql/language';
 
 import { type ResolvedConfig } from './config.js';
 import {

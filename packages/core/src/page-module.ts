@@ -32,7 +32,7 @@
 
 import { dirname, extname, isAbsolute, resolve } from 'node:path';
 
-import { Kind, parse as parseGraphQL } from 'graphql';
+import { Kind, parse as parseGraphQL } from 'graphql/language';
 
 import type { ResolvedConfig } from './config.js';
 import { createDiagnostic, type Diagnostic } from './diagnostics.js';

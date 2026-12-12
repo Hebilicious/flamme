@@ -8,7 +8,7 @@
  * semantics and no schema re-read: an agent asking "what does this document
  * actually compile to" gets one answer instead of a 32KB generated artifact.
  */
-import { Kind, type ASTNode, type DocumentNode, type SelectionSetNode } from 'graphql';
+import { Kind, type ASTNode, type DocumentNode, type SelectionSetNode } from 'graphql/language';
 
 import type {
   ArtifactKind,

@@ -18,7 +18,8 @@ import {
   OperationTypeNode,
   parse as parseGraphQL,
   type DocumentNode,
-} from 'graphql';
+} from 'graphql/language';
+import type * as OxcParser from 'oxc-parser';
 import type { OxcError, ParserOptions } from 'oxc-parser';
 
 import type { ArtifactKind } from './contract.js';
@@ -131,7 +132,7 @@ export interface PhaseTiming {
 export type PhaseObserver = (timing: PhaseTiming) => void;
 
 const require = createRequire(import.meta.url);
-let parser: typeof import('oxc-parser') | undefined;
+let parser: typeof OxcParser | undefined;
 
 /** Runs `body`, reporting its wall-clock time to `observe` under `phase`. */
 async function timed<T>(
@@ -436,7 +437,8 @@ export function scanCode(
 
   let ast: AstNode;
   try {
-    parser ??= require('oxc-parser') as typeof import('oxc-parser');
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Node require has no module-specific return type
+    parser ??= require('oxc-parser') as typeof OxcParser;
     const parsed = parser.parseSync(file, code, parserOptionsFor(lang));
     const failure = parsed.errors.find((entry) => (entry.severity as string) === 'Error');
     if (failure !== undefined) {

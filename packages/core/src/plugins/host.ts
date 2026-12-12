@@ -27,7 +27,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { isAbsolute, join, posix } from 'node:path';
 
-import { BREAK, visit } from 'graphql';
+import { BREAK, visit } from 'graphql/language';
 
 import type { FlammeConfig, ResolvedConfig } from '../config.js';
 import {

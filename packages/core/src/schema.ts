@@ -11,7 +11,7 @@
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 
-import { buildClientSchema, printSchema, type IntrospectionQuery } from 'graphql';
+import type { IntrospectionQuery } from 'graphql';
 
 import type { ScalarConfig, TypeConfig } from './config.js';
 import { SchemaError, errorMessage } from './diagnostics.js';
@@ -191,15 +191,16 @@ function parseJson(text: string, file: string): unknown {
   }
 }
 
-function fromIntrospection(
+async function fromIntrospection(
   payload: unknown,
   file: string,
-): { readonly sdl: string; readonly file: string } {
+): Promise<{ readonly sdl: string; readonly file: string }> {
   const inner: unknown = isRecord(payload) ? (payload['data'] ?? payload) : payload;
   if (!isIntrospectionPayload(inner)) {
     throw new SchemaError(`Introspection payload from "${file}" has no __schema field.`);
   }
   try {
+    const { buildClientSchema, printSchema } = await import('graphql/utilities');
     const schema = buildClientSchema(inner);
     return { sdl: printSchema(schema), file };
   } catch (error) {
