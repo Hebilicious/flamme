@@ -200,9 +200,21 @@ pub fn build_ir(
     }
 
     let paginated = state.paginated.first().cloned();
+    let mut wire;
+    let printed = if config.inline_leaf_fragments && !is_fragment && state.paginated.is_empty()
+        && !fragment_arguments::needs_resolution(definition, documents, index)
+    {
+        wire = definition.clone();
+        if let Definition::Operation(operation) = &mut wire {
+            inline_leaf_fragments(&mut operation.selection_set, &root_type, documents, index, schema);
+        }
+        &wire
+    } else {
+        definition
+    };
     let raw = print_raw(
         document,
-        definition,
+        printed,
         documents,
         index,
         schema,
@@ -2202,6 +2214,39 @@ fn mark_deferred_selection(
         fragments: selection.fragments.clone(),
         abstract_fields: selection.abstract_fields.clone(),
         fragment_aliases: selection.fragment_aliases.clone(),
+    }
+}
+
+/// Specializes only the wire tree. A sole spread leaves no sibling response keys to reorder.
+fn inline_leaf_fragments(
+    set: &mut SelectionSet,
+    parent: &str,
+    documents: &[RawDocument],
+    index: &DocumentIndex,
+    schema: &SchemaIndex,
+) {
+    for selection in &mut set.selections {
+        let Selection::Field(field) = selection else { continue };
+        let Some(child) = &mut field.selection_set else { continue };
+        let Some(ty) = schema.field_type(parent, &field.name.value) else { continue };
+        let name = named_type_of(ty);
+        let [Selection::FragmentSpread(spread)] = child.selections.as_slice() else {
+            inline_leaf_fragments(child, name, documents, index, schema);
+            continue;
+        };
+        let Some(fragment) = index.fragment_node(documents, &spread.name.value) else { continue };
+        if spread.directives.is_empty()
+            && spread.arguments.is_empty()
+            && fragment.type_condition.name.value == name
+            && fragment.directives.is_empty()
+            && fragment.variable_definitions.is_empty()
+            && fragment.selection_set.selections.iter().all(|entry| {
+                matches!(entry, Selection::Field(leaf) if leaf.selection_set.is_none()
+                    && leaf.directives.is_empty())
+            })
+        {
+            child.clone_from(&fragment.selection_set);
+        }
     }
 }
 

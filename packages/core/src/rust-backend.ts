@@ -228,6 +228,7 @@ function nativeConfig(config: ResolvedConfig): Record<string, unknown> {
     defaultListPosition: config.defaultListPosition,
     defaultListTarget: config.defaultListTarget,
     defaultFragmentMasking: config.defaultFragmentMasking,
+    inlineLeafFragments: config.inlineLeafFragments,
     logLevel: config.logLevel,
     routing: config.routing ?? {},
     ...(config.clientName === undefined ? {} : { client: config.clientName }),

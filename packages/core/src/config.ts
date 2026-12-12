@@ -228,6 +228,8 @@ export interface FlammeConfig {
   readonly defaultListTarget?: 'all' | 'single';
   /** Project-wide fragment masking default. */
   readonly defaultFragmentMasking?: 'enable' | 'disable';
+  /** Print eligible leaf fragment fields directly in operations, preserving the masked selection. */
+  readonly inlineLeafFragments?: boolean;
   /**
    * Filesystem routing conventions (`research/routing-report.md`): the pages directory, the
    * colocated document name and the per-route param renames. Read by the generator, validated here.
@@ -253,6 +255,7 @@ export interface ResolvedConfig extends FlammeConfig {
   readonly defaultListPosition: 'first' | 'last';
   readonly defaultListTarget: 'all' | 'single';
   readonly defaultFragmentMasking: 'enable' | 'disable';
+  readonly inlineLeafFragments: boolean;
   readonly scalars: Readonly<Record<string, ScalarConfig>>;
   readonly logLevel: 'error' | 'warn' | 'info' | 'debug';
   readonly plugins: readonly CompilerPlugin[];
@@ -470,6 +473,9 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
   if (config.defaultFragmentMasking !== undefined) {
     assertOneOf(config.defaultFragmentMasking, 'defaultFragmentMasking', ['enable', 'disable']);
   }
+  if (config.inlineLeafFragments !== undefined && typeof config.inlineLeafFragments !== 'boolean') {
+    throw new ConfigError('FLM2001', '"inlineLeafFragments" must be a boolean.');
+  }
   if (config.logLevel !== undefined) {
     assertOneOf(config.logLevel, 'logLevel', ['error', 'warn', 'info', 'debug']);
   }
@@ -523,6 +529,7 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
       defaultListPosition: config.defaultListPosition ?? 'last',
       defaultListTarget: config.defaultListTarget ?? 'single',
       defaultFragmentMasking: config.defaultFragmentMasking ?? 'enable',
+      inlineLeafFragments: config.inlineLeafFragments ?? false,
       logLevel: config.logLevel ?? 'info',
       plugins: config.plugins ?? [],
     };
@@ -571,6 +578,7 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
     defaultListPosition: config.defaultListPosition ?? 'last',
     defaultListTarget: config.defaultListTarget ?? 'single',
     defaultFragmentMasking: config.defaultFragmentMasking ?? 'enable',
+    inlineLeafFragments: config.inlineLeafFragments ?? false,
     logLevel: config.logLevel ?? 'info',
     plugins: config.plugins ?? [],
   };

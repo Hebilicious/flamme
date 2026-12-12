@@ -74,6 +74,7 @@ The schema source is chosen in this order:
 | `defaultPaginateMode` | `'SinglePage' \| 'Infinite'` | `'SinglePage'` | `mode` for a bare `@paginate`. |
 | `defaultListPosition` | `'first' \| 'last'` | `'last'` | Position of a generated list insert without `@prepend`. |
 | `defaultListTarget` | `'all' \| 'single'` | `'single'` | Target of a generated list operation without `@listTarget`. |
+| `inlineLeafFragments` | `boolean` | `false` | Print eligible fragment fields directly in requests. [How this affects persisted queries](/fragments#smaller-requests). |
 | `defaultFragmentMasking` | `'enable' \| 'disable'` | `'enable'` | Project-wide fragment-masking default. |
 | `routing` | `RoutingConfig` | `undefined` (the documented defaults) | Filesystem routing conventions: `pagesDir` (`'src/pages'`), `documentFile` (`'+page.gql'`), `layoutDocumentFile` (`'+layout.gql'`), `document` (`'auto' \| 'colocated' \| 'page-module'`) and `params` (per-route param renames). The convention also adds the colocated documents to `include`. |
 | `logLevel` | `'error' \| 'warn' \| 'info' \| 'debug'` | `'info'` | Verbosity of the compiler's own reporting. |
