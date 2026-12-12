@@ -38,6 +38,7 @@ assert.equal(run.order.length, ids.length, 'Incomplete rotation');
 for (const [index, order] of run.order.entries()) {
   assert.deepEqual(order, ids.slice(index).concat(ids.slice(0, index)), 'Invalid batch order');
 }
+const keys = ['detail', 'collection', 'warm', 'large'] as const;
 const stacks = ids.map((id) => {
   const samples = run.samples[id];
   const agent = agents[id];
@@ -54,10 +55,17 @@ const stacks = ids.map((id) => {
     'Incomplete run for ' + id,
   );
   for (const sample of samples) {
-    for (const key of ['detail', 'collection'] as const) {
-      const { cards, updates, journeys } = run.workloads[key];
+    for (const key of keys) {
+      const { cards, updates, journeys, warmup } = run.workloads[key];
       const batch = sample[key];
+      if (key === 'large' || key === 'warm') {
+        assert(Number.isInteger(batch.validated) && batch.validated > 0);
+        assert(batch.validated <= warmup * (cards + updates.length));
+      } else {
+        assert.equal(batch.validated, 0);
+      }
       assert.equal(batch.journeys, journeys);
+      assert.equal(batch.msPerJourney, batch.elapsedMs / journeys);
       assert.equal(batch.resolvers, journeys * (cards + updates.length));
       assert.equal(
         batch.cachedReads,
@@ -82,7 +90,7 @@ function table(label: string, headings: string[], rows: string[][]) {
   ].join('\n');
 }
 
-function range(samples: Sample[], select: (sample: Sample) => number, digits = 2) {
+function stats(samples: Sample[], select: (sample: Sample) => number) {
   const numbers = samples.map(select).toSorted((a, b) => a - b);
   assert(
     numbers.every((n) => Number.isFinite(n) && n >= 0),
@@ -90,14 +98,20 @@ function range(samples: Sample[], select: (sample: Sample) => number, digits = 2
   );
   const middle = Math.floor(numbers.length / 2);
   const median = (numbers[middle]! + numbers[numbers.length - 1 - middle]!) / 2;
-  const low = numbers[0]!.toFixed(digits);
-  const high = numbers.at(-1)!.toFixed(digits);
-  return `**${median.toFixed(digits)}** (${low}–${high})`;
+  return { median, low: numbers[0]!, high: numbers.at(-1)! };
+}
+
+function range(samples: Sample[], select: (sample: Sample) => number, digits = 2) {
+  const { median, low, high } = stats(samples, select);
+  if (low === high) return count(median);
+  return `**${median.toFixed(digits)}** (${low.toFixed(digits)}–${high.toFixed(digits)})`;
 }
 
 const count = (value?: number | null) =>
   value === null || value === undefined ? 'Unavailable' : value.toLocaleString('en-US');
-const all = stacks.flatMap(({ samples }) => samples.flatMap((s) => [s.detail, s.collection]));
+const all = stacks.flatMap(({ samples }) =>
+  samples.flatMap((sample) => keys.map((key) => sample[key])),
+);
 const total = (key: 'journeys' | 'resolvers' | 'cachedReads') =>
   count(all.reduce((sum, batch) => sum + batch[key], 0));
 const profiles = stacks.map(({ id }) => {
@@ -105,12 +119,22 @@ const profiles = stacks.map(({ id }) => {
   assert(profile && profile.samples > 0, 'Missing CPU profile for ' + id);
   return (100 * profile.graphqlServerAndClientLibrary) / profile.samples;
 });
-const { detail, collection } = run.workloads;
+const { detail, collection, warm, large } = run.workloads;
 const first = stacks[0]!.agent;
 const passed = stacks.filter(({ agent }) => !agent.verification.failed).length;
 const versions = run.packages;
+const byLargeJourney = stacks
+  .map(({ name, samples }) => ({ name, ...stats(samples, (s) => s.large.msPerJourney) }))
+  .sort((a, b) => a.median - b.median);
+const [fastest, next] = byLargeJourney;
+assert(fastest && next);
+const largeResult =
+  fastest.high < next.low
+    ? `At **${count(large.cards)} cards**, ${fastest.name} completed the warm-server journey in **${fastest.median.toFixed(2)} ms** at the median. That took ${((1 - fastest.median / next.median) * 100).toFixed(0)}% less time than ${next.name} (${next.median.toFixed(2)} ms), the next fastest stack.`
+    : `At **${count(large.cards)} cards**, the two lowest median times came from ${fastest.name} and ${next.name}. Their measured ranges overlap.`;
 const generated = [
-  `All **${stacks.length} stacks** passed both workloads. Removing the title selection caused a type error in every app. Across ${total('journeys')} journeys, the server handled ${total('resolvers')} resolver calls. The apps served **${total('cachedReads')} cached reads** without a transport request.`,
+  largeResult,
+  `All **${stacks.length} stacks** passed all four workloads. Removing the title selection caused a type error in every app. Across ${total('journeys')} journeys, the server handled ${total('resolvers')} resolver calls. The apps served **${total('cachedReads')} cached reads** without a transport request.`,
   `Each timing shows the **median** and range of ${run.order.length} rotated batches. The route and journey tables use the mean time per operation in each batch. Overlapping ranges make close rankings unreliable.`,
   table(
     'Complete workflows',
@@ -131,6 +155,25 @@ const generated = [
       range(samples, (s) => s.collection.msPerLoad * 1000, 0),
       range(samples, (s) => s.collection.msPerRename * 1000, 0),
       range(samples, (s) => s.collection.msPerCachedRoute * 1000, 0),
+    ]),
+  ),
+  '### Warm server and larger caches',
+  `The server parses and validates each query and mutation once during warmup. Every request still runs the resolvers. Each journey starts with an empty client cache, loads every card, makes ${large.updates.length} edits and checks the results. The document count shows distinct GraphQL sources validated during the large warmup. The cached GET column covers ${count(large.cards + large.updates.length)} reads per large journey.`,
+  table(
+    'Warm server workloads',
+    [
+      'Stack',
+      count(warm.cards) + ' cards (ms)',
+      count(large.cards) + ' cards (ms)',
+      'Cached GET (µs)',
+      'Documents',
+    ],
+    stacks.map(({ name, samples }) => [
+      name,
+      range(samples, (s) => s.warm.msPerJourney),
+      range(samples, (s) => s.large.msPerJourney),
+      range(samples, (s) => s.large.msPerCachedRoute * 1000, 1),
+      range(samples, (s) => s.large.validated, 0),
     ]),
   ),
   '### Clean builds',
@@ -166,7 +209,7 @@ const generated = [
     }),
   ),
   '### Run details',
-  `Each batch warmed up on ${detail.warmup} two-card journeys and timed ${detail.journeys}. For the larger workload it warmed up on ${collection.warmup} and timed ${collection.journeys}. Node ${run.node} ran on an ${run.cpu}. The one-minute load average went from ${run.load[0]} to ${run.loadAtEnd[0]}. In separate CPU profiles, graphql-js accounted for ${Math.min(...profiles).toFixed(0)}–${Math.max(...profiles).toFixed(0)}% of samples across the shared server and clients.`,
+  `Each batch warmed up on ${detail.warmup} two-card journeys and timed ${detail.journeys}. For repeated edits it warmed up on ${collection.warmup} and timed ${collection.journeys}. With a warm server, the ${warm.cards}-card workload used ${warm.warmup} warmups and ${warm.journeys} timed journeys. The ${count(large.cards)}-card workload used ${large.warmup} warmup and ${large.journeys} timed journeys. Node ${run.node} ran on an ${run.cpu}. The one-minute load average went from ${run.load[0]} to ${run.loadAtEnd[0]}. In separate CPU profiles of the first two workloads, graphql-js accounted for ${Math.min(...profiles).toFixed(0)}–${Math.max(...profiles).toFixed(0)}% of samples across the shared server and clients.`,
   `The timing run used Flamme at ${run.revision}, Relay Compiler ${versions['relay-compiler']} and Runtime ${versions['relay-runtime']}, Houdini ${versions.houdini}, Fate ${versions['@nkzw/fate']}, Codegen CLI ${versions['@graphql-codegen/cli']} with client preset ${versions['@graphql-codegen/client-preset']} and Apollo Client ${versions['@apollo/client']}, and gql.tada ${versions['gql.tada']} with urql core ${versions['@urql/core']} and Graphcache ${versions['@urql/exchange-graphcache']}.`,
 ].join('\n\n');
 
