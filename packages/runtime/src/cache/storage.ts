@@ -379,6 +379,17 @@ export class InMemoryStorage {
    * O(n²) and the SSR surface unusable at a few thousand records (C4).
    */
   serialize(top?: CacheLayer): StorageSnapshot {
+    if (top === this.#base || (top === undefined && this.layers.length === 1)) {
+      const records: Record<RecordId, SerializedRecordFields> = {};
+      const links: Record<RecordId, SerializedRecordLinks> = {};
+      for (const id of sortedKeys(this.#base.fields)) {
+        records[id] = sortedFields(this.#base.fields.get(id)!, this.#base.links.get(id));
+      }
+      for (const id of sortedKeys(this.#base.links)) {
+        links[id] = sortedLinks(this.#base.links.get(id)!);
+      }
+      return { records, links };
+    }
     const flattened = this.#flattenBoth(top);
 
     const records: Record<RecordId, SerializedRecordFields> = {};
@@ -665,10 +676,15 @@ function sortedKeys<T>(map: ReadonlyMap<string, T>): string[] {
 }
 
 /** The snapshot shape of one record's fields: keys sorted, values verbatim. */
-function sortedFields(fields: ReadonlyMap<string, unknown>): SerializedRecordFields {
+function sortedFields(
+  fields: ReadonlyMap<string, unknown>,
+  shadowed?: ReadonlyMap<string, unknown>,
+): SerializedRecordFields {
   const sorted: Record<string, unknown> = {};
   for (const field of sortedKeys(fields)) {
-    sorted[field] = fields.get(field);
+    if (!shadowed?.has(field)) {
+      sorted[field] = fields.get(field);
+    }
   }
   return sorted;
 }
