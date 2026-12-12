@@ -44,49 +44,25 @@ export function evaluateKey(keyRaw: string, variables: Variables): string {
   }
 
   let evaluated = '';
-  let index = 0;
+  let start = 0;
   let inString = false;
-  let variableName = '';
-
-  while (index < keyRaw.length) {
-    const char = keyRaw[index] ?? '';
-
-    if (variableName !== '') {
-      if (VARIABLE_CHARS.has(char)) {
-        variableName += char;
-        index += 1;
-        continue;
-      }
-      evaluated += jsonValue(variables[variableName.slice(1)]);
-      variableName = '';
-      continue;
-    }
-
-    if (char === '$' && !inString) {
-      variableName = '$';
-      index += 1;
-      continue;
-    }
-
+  for (let index = 0; index < keyRaw.length; index += 1) {
+    const char = keyRaw[index];
     if (inString && char === '\\') {
-      evaluated += char + (keyRaw[index + 1] ?? '');
-      index += 2;
-      continue;
-    }
-
-    if (char === '"') {
+      index += 1;
+    } else if (char === '"') {
       inString = !inString;
+    } else if (!inString && char === '$') {
+      evaluated += keyRaw.slice(start, index);
+      const name = index + 1;
+      while (VARIABLE_CHARS.has(keyRaw[index + 1] ?? '')) {
+        index += 1;
+      }
+      start = index + 1;
+      evaluated += jsonValue(variables[keyRaw.slice(name, start)]);
     }
-
-    evaluated += char;
-    index += 1;
   }
-
-  if (variableName !== '') {
-    evaluated += jsonValue(variables[variableName.slice(1)]);
-  }
-
-  return evaluated;
+  return evaluated + keyRaw.slice(start);
 }
 
 /**
