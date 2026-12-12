@@ -1,7 +1,7 @@
 /* oxlint-disable no-await-in-loop */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildSchema, graphql } from 'graphql';
+import { buildSchema, execute, graphql, parse, validate, type DocumentNode } from 'graphql';
 import type { Hono } from 'hono';
 import type { Transport } from './starter/contract.ts';
 
@@ -12,12 +12,20 @@ export type CreateApp = (send: Transport) => Pick<Hono, 'request'>;
 const schema = buildSchema(
   readFileSync(new URL('./starter/schema.graphql', import.meta.url), 'utf8'),
 );
+const edits = [0, 8, 16, 31, 0, 8, 16, 31];
 export const workloads = {
   detail: { cards: 2, updates: [0], warmup: 25, journeys: 100 },
-  collection: { cards: 32, updates: [0, 8, 16, 31, 0, 8, 16, 31], warmup: 1, journeys: 5 },
+  collection: { cards: 32, updates: edits, warmup: 1, journeys: 5 },
+  warm: { cards: 32, updates: edits, warmup: 5, journeys: 25 },
+  large: { cards: 1000, updates: [0, 249, 499, 999, 0, 249, 499, 999], warmup: 1, journeys: 2 },
 };
 
-export async function exercise(createApp: CreateApp, seed: number, workload = workloads.detail) {
+export async function exercise(
+  createApp: CreateApp,
+  seed: number,
+  workload = workloads.detail,
+  documents?: Map<string, DocumentNode>,
+) {
   const ids = Array.from({ length: workload.cards }, (_, i) => String(seed * workload.cards + i));
   const cards = new Map(ids.map((id) => [id, 'Card ' + id]));
   const calls: Call[] = [];
@@ -39,9 +47,22 @@ export async function exercise(createApp: CreateApp, seed: number, workload = wo
       return { id, title };
     },
   };
-  const app = createApp(async (source, variableValues) => {
+  const send: Transport = async (source, variableValues) => {
     requests++;
-    const result = await graphql({ schema, source, variableValues, rootValue });
+    const args = { schema, variableValues, rootValue };
+    if (documents) {
+      let document = documents.get(source);
+      if (!document) {
+        document = parse(source);
+        assert.deepEqual(validate(schema, document), []);
+        documents.set(source, document);
+      }
+      return execute({ ...args, document });
+    }
+    return graphql({ ...args, source });
+  };
+  const app = createApp(async (source, variables) => {
+    const result = await send(source, variables);
     assert.ifError(result.errors?.[0]);
     return result;
   });

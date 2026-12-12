@@ -14,7 +14,7 @@ pnpm exec moon run client-benchmark:measure
 
 The test generates each client, runs strict TypeScript and sends five HTTP requests through the app. Removing the title from a fresh fragment or Fate view must break the consuming read. The submissions task replays the saved edits offline. It applies each submission to a clean copy, checks protected inputs and runs the app in the same process as the route assertions.
 
-The measure task prints the absolute path of its new timing file. Each stack runs once in every position. Each batch gets a clean build and a fresh Node process. Both workloads use a fresh client per journey. The second workload updates the first, ninth, seventeenth and last of 32 cards twice. The server records the requested IDs and titles, and the client must return every expected card from cache with no further transport calls. A failed assertion stops the run. CPU profiles run separately.
+The measure task prints the absolute path of its new timing file. Each stack runs once in every position. Each batch gets a clean build and a fresh Node process. All four workloads use a fresh client per journey. The second workload updates the first, ninth, seventeenth and last of 32 cards twice. The server records the requested IDs and titles, and the client must return every expected card from cache with no further transport calls. A failed assertion stops the run. The warm server workloads keep a map of validated documents keyed by exact source for one batch. They run the same edits on 32 cards, then exercise 1,000 cards with edits at positions 1, 250, 500 and 1,000 twice each. A document first seen during measurement fails the run. CPU profiles cover the first two workloads separately.
 
 ## Evaluate an agent
 
