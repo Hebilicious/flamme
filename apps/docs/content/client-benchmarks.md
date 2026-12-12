@@ -79,14 +79,16 @@ Flamme shares repeated field names across records with `serializeJSON` and expan
 
 | Stack | Render (ms) | State (bytes) | Restore (ms) |
 | --- | --- | --- | --- |
-| Flamme | **0.24** (0.19–0.47) | 8,291 | **0.51** (0.42–2.15) |
-| Relay Compiler + Relay Runtime | **0.34** (0.31–0.63) | 12,980 | **0.90** (0.78–2.03) |
-| Houdini | **0.39** (0.34–1.83) | 11,534 | **8.06** (6.44–11.73) |
-| Fate + GraphQL transport | **0.77** (0.64–2.34) | 43,892 | **2.18** (1.68–4.44) |
-| GraphQL Code Generator + Apollo Client | **1.88** (1.63–6.85) | 13,449 | **5.16** (3.90–7.76) |
-| gql.tada + urql + Graphcache | **1.56** (1.34–3.13) | 14,633 | **3.58** (3.03–6.36) |
+| Flamme | **0.24** (0.18–1.02) | 8,291 | **0.48** (0.41–1.41) |
+| Relay Compiler + Relay Runtime | **0.34** (0.31–1.70) | 12,980 | **0.89** (0.77–2.12) |
+| Houdini | **0.39** (0.33–0.71) | 11,534 | **8.08** (6.33–11.48) |
+| Fate + GraphQL transport | **0.80** (0.62–1.97) | 43,892 | **2.05** (1.73–4.99) |
+| GraphQL Code Generator + Apollo Client | **1.85** (1.60–3.02) | 13,449 | **5.17** (3.83–8.47) |
+| gql.tada + urql + Graphcache | **1.49** (1.35–2.79) | 14,633 | **3.47** (2.96–4.90) |
 
 </div>
+
+The state column compares the encodings each app ships. A separate control alternated the two Flamme encodings over 42 pairs with identical cache reads, markup checks and mutation assertions. Plain snapshot JSON used 11,599 bytes, **0.27** (0.25–0.41) ms to render, **0.39** (0.36–0.64) ms to restore. Compact JSON used 8,291 bytes, **0.19** (0.17–0.33) ms to render, **0.42** (0.37–0.63) ms to restore. This isolates the encoding choice within Flamme. Other stacks could also benefit from custom compression.
 
 ### Reactive updates and optimistic edits
 
@@ -96,16 +98,16 @@ Of 159 subscribers, 32 watch the edited card. The other 127 each watch a differe
 
 | Stack | Fan-out (µs) | Callbacks | Pending (µs) | Commit (µs) | Rollback (µs) |
 | --- | --- | --- | --- | --- | --- |
-| Flamme | **317** (262–543) | 32 | **66** (53–143) | **282** (235–1994) | **404** (368–1705) |
-| Relay Compiler + Relay Runtime | **344** (278–1543) | 32 | **99** (77–1414) | **394** (314–1734) | **468** (401–1462) |
-| Houdini | **621** (437–1157) | 32 | **150** (109–1938) | **607** (457–2648) | **660** (544–1774) |
-| Fate + GraphQL transport | **574** (374–2058) | 32 | **167** (119–603) | **495** (354–1851) | **594** (457–1532) |
-| GraphQL Code Generator + Apollo Client | **1881** (1379–4290) | 32 | **803** (567–2209) | **2003** (1471–4732) | **1913** (1434–5082) |
-| gql.tada + urql + Graphcache | **579** (357–1866) | 64 | **145** (102–243) | **546** (371–934) | **681** (472–1334) |
+| Flamme | **290** (254–1473) | 32 | **65** (48–183) | **283** (224–494) | **407** (344–595) |
+| Relay Compiler + Relay Runtime | **327** (280–1010) | 32 | **100** (83–318) | **401** (327–1155) | **486** (413–2153) |
+| Houdini | **580** (409–1056) | 32 | **138** (110–254) | **566** (445–1989) | **633** (531–1089) |
+| Fate + GraphQL transport | **465** (367–1505) | 32 | **159** (118–380) | **426** (338–1716) | **532** (467–1731) |
+| GraphQL Code Generator + Apollo Client | **1799** (1474–4401) | 32 | **790** (591–2445) | **1895** (1534–3786) | **1859** (1534–4389) |
+| gql.tada + urql + Graphcache | **525** (390–831) | 64 | **132** (91–471) | **493** (351–923) | **609** (482–1148) |
 
 </div>
 
-Pending measures the time to observe the optimistic title on the successful edit while the transport waits. Commit and rollback include the pending read and the server response. The server returns a different title on success and a GraphQL error on rejection. Both paths must leave all 128 cards correct. Each stack ran one warmup and 42 measured passes (seven full rotations) in rotated order in one process on Intel(R) Core(TM) Ultra 9 185H with Node v22.23.2 at 4b56874.
+Pending measures the time to observe the optimistic title on the successful edit while the transport waits. Commit and rollback include the pending read and the server response. The server returns a different title on success and a GraphQL error on rejection. Both paths must leave all 128 cards correct. Each stack ran one warmup and 42 measured passes (seven full rotations) in rotated order in one process on Intel(R) Core(TM) Ultra 9 185H with Node v22.23.2 at f1481fc.
 
 ### Clean builds
 
