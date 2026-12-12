@@ -131,6 +131,17 @@ function range<T>(samples: T[], select: (sample: T) => number, digits = 2) {
 
 const count = (value?: number | null) =>
   value === null || value === undefined ? 'Unavailable' : value.toLocaleString('en-US');
+function encodingResult(key: 'plain' | 'compact') {
+  const samples = life.encoding[key];
+  assert.equal(samples.length, life.order.length);
+  assert(samples.every(({ bytes }) => Number.isInteger(bytes) && bytes > 0));
+  return [
+    range(samples, (sample) => sample.bytes, 0) + ' bytes',
+    range(samples, (sample) => sample.renderMs) + ' ms to render',
+    range(samples, (sample) => sample.hydrationMs) + ' ms to restore',
+  ].join(', ');
+}
+
 const all = stacks.flatMap(({ samples }) =>
   samples.flatMap((sample) => keys.map((key) => sample[key])),
 );
@@ -277,6 +288,13 @@ const generated = [
       range(samples, (s) => s.hydrationMs),
     ]),
   ),
+  'The state column compares the encodings each app ships. A separate control alternated the two Flamme encodings over ' +
+    life.order.length +
+    ' pairs with identical cache reads, markup checks and mutation assertions. Plain snapshot JSON used ' +
+    encodingResult('plain') +
+    '. Compact JSON used ' +
+    encodingResult('compact') +
+    '. This isolates the encoding choice within Flamme. Other stacks could also benefit from custom compression.',
   '### Reactive updates and optimistic edits',
   'Of 159 subscribers, 32 watch the edited card. The other 127 each watch a different card. Fan-out measures one mutation through completion. Every affected subscriber received a callback and no unrelated subscriber did. A client can emit more than once per subscriber.',
   table(

@@ -98,3 +98,14 @@ it.skipIf(process.platform === 'win32')('publishes the same static tree and fall
   await expect(execFileAsync(command, [], options)).rejects.toMatchObject({ code: 1 });
   expect(await project.snapshot('.flamme')).toEqual(updated);
 });
+
+it.skipIf(process.platform === 'win32')('reports unreadable static projects instead of retrying generation', async () => {
+  const project = await fixture();
+  await project.write('flamme.config.json', JSON.stringify({
+    schemaPath: './missing.graphql',
+    include: ['src/**/*.gql'],
+  }));
+  await expect(execFileAsync(join(packageRoot, 'bin', 'flamme-static'), [], {
+    cwd: project.root,
+  })).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining('flamme-static: ./missing.graphql') });
+});
