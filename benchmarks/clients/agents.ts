@@ -92,6 +92,8 @@ async function run([id, product]: [string, Product]) {
     '--tmpfs',
     join(here, 'solutions'),
     '--tmpfs',
+    join(here, 'adapters'),
+    '--tmpfs',
     join(here, 'results'),
     '--tmpfs',
     scratch,

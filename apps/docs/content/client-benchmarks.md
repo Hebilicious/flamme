@@ -7,7 +7,7 @@ slug: "client-benchmarks"
 
 # Client benchmark results
 
-Compare six GraphQL stacks on the same HTTP routes. Jump to [coding-agent results](#coding-agent-results), the [feature comparison](#feature-comparison) or [Flamme’s Vue features](#what-flamme-adds-to-the-card-screen).
+Compare six GraphQL stacks on the same HTTP routes. Jump to [server rendering](#server-rendering-and-hydration), [reactive and optimistic edits](#reactive-updates-and-optimistic-edits), [coding-agent results](#coding-agent-results), the [feature comparison](#feature-comparison) or [Flamme’s Vue features](#what-flamme-adds-to-the-card-screen).
 
 - **Two cards** measures opening two records, renaming one and rereading both from cache.
 - **Repeated edits** loads 32 records into one client. It renames four of them twice, checks each write immediately, then rereads all 32. A stale title, a changed neighbour or a request on a cache hit fails the run.
@@ -191,6 +191,7 @@ Codegen and gql.tada supply document types. Neither provides its own transport o
 pnpm install --frozen-lockfile
 pnpm exec moon run client-benchmark:test client-benchmark:submissions
 pnpm exec moon run client-benchmark:measure
+pnpm exec moon run client-benchmark:lifecycle
 ```
 
-The submissions task replays saved edits offline. The measure task prints the path to a fresh timing file. Run `pnpm exec moon run client-benchmark:evaluate` for DeepSeek or append `-- --muse` for Muse Code. The [benchmark README](https://github.com/Hebilicious/flamme/tree/main/benchmarks/clients) explains how to regenerate the measurements section from fresh timing and agent files.
+The submissions task replays saved edits offline. The measure and lifecycle tasks each print the path to a fresh timing file. Run `pnpm exec moon run client-benchmark:evaluate` for DeepSeek or append `-- --muse` for Muse Code. The [benchmark README](https://github.com/Hebilicious/flamme/tree/main/benchmarks/clients) explains how to regenerate the measurements section from fresh timing and agent files.

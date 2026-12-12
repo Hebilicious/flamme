@@ -3,7 +3,8 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { here, products, read } from './fixtures.ts';
-import type { Run, Sample } from './replay.ts';
+import type { LifecycleRun } from './lifecycle.ts';
+import type { Run } from './replay.ts';
 
 type Attempt = {
   id: string;
@@ -24,6 +25,7 @@ const { values } = parseArgs({
   options: {
     check: { type: 'boolean' },
     performance: { type: 'string' },
+    lifecycle: { type: 'string' },
     'guide-dsh': { type: 'string' },
     'guide-muse': { type: 'string' },
     muse: { type: 'string' },
@@ -31,6 +33,9 @@ const { values } = parseArgs({
   },
 });
 const page = join(here, '../../apps/docs/content/client-benchmarks.md');
+const lifePath = join(here, 'results/lifecycle.json');
+const lifeSource = read(values.lifecycle ?? lifePath);
+const life: LifecycleRun = JSON.parse(lifeSource);
 const timingPath = join(here, 'results/performance.json');
 const agentPath = join(here, 'results/agents.json');
 const musePath = join(here, 'results/muse.json');
@@ -44,6 +49,23 @@ assert.equal(run.order.length, ids.length, 'Incomplete rotation');
 for (const [index, order] of run.order.entries()) {
   assert.deepEqual(order, ids.slice(index).concat(ids.slice(0, index)), 'Invalid batch order');
 }
+assert.deepEqual(life.order, run.order, 'Incomplete lifecycle rotation');
+const lifecycle = ids.map((id) => {
+  const samples = life.samples[id];
+  assert(samples && samples.length === ids.length);
+  assert.equal(new Set(samples.map((row) => row.target)).size, ids.length);
+  for (const sample of samples) {
+    assert.equal(sample.cards, 128);
+    assert(sample.visibleMs <= sample.commitMs);
+    assert.equal(sample.hydrationRequests, 0);
+    assert.equal(sample.requests, 3);
+    assert.equal(sample.subscribers, 159);
+    assert.equal(sample.notified, 32);
+    assert(Number.isInteger(sample.callbacks) && sample.callbacks >= sample.notified);
+    assert(Number.isInteger(sample.bytes) && sample.bytes > 0);
+  }
+  return { name: products[id]!.name, samples };
+});
 const keys = ['detail', 'collection', 'warm', 'large', 'hot'] as const;
 const stacks = ids.map((id) => {
   const samples = run.samples[id];
@@ -87,7 +109,7 @@ function table(label: string, headings: string[], rows: string[][]) {
   ].join('\n');
 }
 
-function stats(samples: Sample[], select: (sample: Sample) => number) {
+function stats<T>(samples: T[], select: (sample: T) => number) {
   const numbers = samples.map(select).toSorted((a, b) => a - b);
   assert(
     numbers.every((n) => Number.isFinite(n) && n >= 0),
@@ -98,7 +120,7 @@ function stats(samples: Sample[], select: (sample: Sample) => number) {
   return { median, low: numbers[0]!, high: numbers.at(-1)! };
 }
 
-function range(samples: Sample[], select: (sample: Sample) => number, digits = 2) {
+function range<T>(samples: T[], select: (sample: T) => number, digits = 2) {
   const { median, low, high } = stats(samples, select);
   if (low === high) return count(median);
   return `**${median.toFixed(digits)}** (${low.toFixed(digits)}–${high.toFixed(digits)})`;
@@ -239,6 +261,39 @@ const generated = [
       range(samples, (s) => s.large.validated, 0),
     ]),
   ),
+  '### Server rendering and hydration',
+  'After fetching 128 cards, the server reads them from cache, renders an HTML list and embeds the serialized state. Restore includes creating a fresh client from the embedded JSON and loading every card again. All six clients made zero transport requests during restore. These measurements exclude prefetch and browser DOM work.',
+  table(
+    'SSR and hydration',
+    ['Stack', 'Render (ms)', 'State (bytes)', 'Restore (ms)'],
+    lifecycle.map(({ name, samples }) => [
+      name,
+      range(samples, (s) => s.renderMs),
+      range(samples, (s) => s.bytes, 0),
+      range(samples, (s) => s.hydrationMs),
+    ]),
+  ),
+  '### Reactive updates and optimistic edits',
+  'Of 159 subscribers, 32 watch the edited card. The other 127 each watch a different card. Fan-out measures one mutation through completion. Every affected subscriber received a callback and no unrelated subscriber did. A client can emit more than once per subscriber.',
+  table(
+    'Reactive and optimistic mutations',
+    ['Stack', 'Fan-out (µs)', 'Callbacks', 'Pending (µs)', 'Commit (µs)', 'Rollback (µs)'],
+    lifecycle.map(({ name, samples }) => [
+      name,
+      range(samples, (s) => 1000 * s.fanoutMs, 0),
+      range(samples, (s) => s.callbacks, 0),
+      range(samples, (s) => 1000 * s.visibleMs, 0),
+      range(samples, (s) => 1000 * s.commitMs, 0),
+      range(samples, (s) => 1000 * s.rollbackMs, 0),
+    ]),
+  ),
+  'Pending measures the time to observe the optimistic title on the successful edit while the transport waits. Commit and rollback include the pending read and the server response. The server returns a different title on success and a GraphQL error on rejection. Both paths must leave all 128 cards correct. Each stack ran one warmup and six measured passes in rotated order in one process on ' +
+    life.cpu +
+    ' with Node ' +
+    life.node +
+    ' at ' +
+    life.revision +
+    '.',
   '### Clean builds',
   'Each batch generates a new app copy and runs strict TypeScript. These wall times include pnpm and process startup. They measure the whole command on a small project.',
   table(
@@ -290,6 +345,7 @@ if (values.check) {
     'Run pnpm exec moon run client-benchmark:report to refresh the results page',
   );
 } else {
+  if (values.lifecycle) writeFileSync(lifePath, lifeSource);
   if (values.performance) writeFileSync(timingPath, timingSource);
   for (const trial of trials) if (values[trial.key]) writeFileSync(trial.path, trial.source);
   if (values.muse) writeFileSync(musePath, museSource);

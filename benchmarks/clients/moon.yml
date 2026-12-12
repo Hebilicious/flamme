@@ -11,15 +11,30 @@ fileGroups:
     - '*.json'
     - 'starter/**/*'
     - 'solutions/**/*'
+    - 'adapters/**/*'
     - '/pnpm-lock.yaml'
     - '/pnpm-workspace.yaml'
 tasks:
   test:
     command: 'node --import tsx replay.ts'
-    deps: ['~:check-report', 'cli:build', 'core:native', 'runtime:build', 'vue:build', 'router:build']
+    deps: ['~:check-report', '~:check-lifecycle', 'cli:build', 'core:native', 'runtime:build', 'vue:build', 'router:build']
     inputs: ['@group(comparison)']
     options:
       mergeArgs: replace
+  check-lifecycle:
+    command: 'node --import tsx lifecycle.ts'
+    env:
+      NODE_ENV: production
+    deps: ['cli:build', 'core:native', 'runtime:build', 'vue:build', 'router:build']
+    inputs: ['@group(comparison)']
+  lifecycle:
+    command: 'node --import tsx lifecycle.ts --measure'
+    env:
+      NODE_ENV: production
+    deps: ['cli:build', 'core:native', 'runtime:build', 'vue:build', 'router:build']
+    inputs: ['@group(comparison)']
+    options:
+      cache: false
   measure:
     command: 'node --import tsx replay.ts --measure'
     deps: ['cli:build', 'core:native', 'runtime:build', 'vue:build', 'router:build']
@@ -47,5 +62,5 @@ tasks:
     command: 'node --import tsx report.ts --check'
     inputs: ['@group(comparison)', 'results/*.json', '/apps/docs/content/client-benchmarks.md']
   lint:
-    command: 'oxlint --deny-warnings --ignore-pattern=solutions/** .'
+    command: 'oxlint --deny-warnings --ignore-pattern=solutions/** --ignore-pattern=adapters/** .'
     inputs: ['@group(comparison)', '/.oxlintrc.json', '/tsconfig.base.json']

@@ -10,11 +10,18 @@ From the repository root, use the toolchains in `.prototools`. pnpm resolves ext
 pnpm install --frozen-lockfile
 pnpm exec moon run client-benchmark:test client-benchmark:submissions
 pnpm exec moon run client-benchmark:measure
+pnpm exec moon run client-benchmark:lifecycle
 ```
 
 The test generates each client, runs strict TypeScript and sends five HTTP requests through the app. Removing the title from a fresh fragment or Fate view must break the consuming read. The submissions task replays the saved edits offline. It applies each submission to a clean copy, checks protected inputs and runs the app in the same process as the route assertions.
 
 The measure task prints the absolute path of its new timing file. Each stack runs once in every position. Each batch gets a clean build and a fresh Node process. All five workloads use a fresh client per journey. The second workload updates the first, ninth, seventeenth and last of 32 cards twice. The server records the requested IDs and titles, and the client must return every expected card from cache with no further transport calls. A failed assertion stops the run. The warm server workloads keep a map of validated documents keyed by exact source for one batch. They run the same edits on 32 cards, then exercise 1,000 cards with edits at positions 1, 250, 500 and 1,000 twice each. The sustained workload repeats the final 1,000-card sweep twelve times. Flamme reads the masked fragment by normalized key on cached GETs, just as Fate looks up the card view by reference. A document first seen during measurement fails the run. CPU profiles cover the first two workloads separately.
+
+## Server rendering, subscriptions and optimistic updates
+
+The lifecycle task generates fresh apps and typechecks the [adapters](adapters) against their generated documents. It warms up once per client and rotates all six through each position in one Node process. Each pass uses a new pair of server and client caches. The HTML carries each library’s serialized state, including urql’s SSR exchange results. The restore clock covers JSON decoding, initialization and 128 cache-backed loads.
+
+The mutation clock includes GraphQL execution. Each pass edits a different card with 32 listeners among 159 subscriptions. The oracle checks exactly which listeners ran and counts duplicate callbacks. It holds each optimistic request at the transport, reads the pending title, then releases the request. A successful edit must adopt the server’s revised title. A rejected edit must restore that confirmed value. The oracle rereads every neighbour after each edit. The test task exercises this path once without saving timings.
 
 ## Evaluate the coding agents
 
@@ -38,6 +45,6 @@ The two cohorts ran concurrently. The separate Flamme follow-ups add a pointer t
 The report task uses checked-in results unless you pass an absolute filename for a replacement. Each agent flag takes the corresponding run's `agents.json`. Only the section between “Measurements” and “How the comparison works” is generated.
 
 ```sh
-pnpm exec moon run client-benchmark:report -- --performance "$TIMING_FILE" --agents "$DSH_FILE" --muse "$MUSE_FILE" --guide-dsh "$DSH_GUIDE_FILE" --guide-muse "$MUSE_GUIDE_FILE"
+pnpm exec moon run client-benchmark:report -- --performance "$TIMING_FILE" --lifecycle "$LIFECYCLE_FILE" --agents "$DSH_FILE" --muse "$MUSE_FILE" --guide-dsh "$DSH_GUIDE_FILE" --guide-muse "$MUSE_GUIDE_FILE"
 pnpm exec moon run client-benchmark:check-report
 ```
