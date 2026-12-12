@@ -17,67 +17,67 @@ slug: "client-benchmarks"
 <label><input type="radio" name="workload" checked>1,000 cards</label>
 <div class="bench-plot" role="group" aria-label="1,000 cards">
 <div class="bench-description">Load 1,000 cards, make 8 edits and reread every card on a warm server.</div>
-<div class="bench-row" data-stack="flamme"><span class="bench-label">Flamme</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:11.531%"></span><span class="bench-range" style="left:10.422%;width:1.367%"></span></span><span class="bench-value"><b>66.51 ms</b><small>60.12–68.00</small></span></div>
-<div class="bench-row" data-stack="tada"><span class="bench-label">gql.tada + urql + Graphcache</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:18.389%"></span><span class="bench-range" style="left:16.103%;width:5.143%"></span></span><span class="bench-value"><b>106.08 ms</b><small>92.89–122.55</small></span></div>
-<div class="bench-row" data-stack="fate"><span class="bench-label">Fate + GraphQL transport</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:23.515%"></span><span class="bench-range" style="left:22.276%;width:7.345%"></span></span><span class="bench-value"><b>135.64 ms</b><small>128.49–170.86</small></span></div>
-<div class="bench-row" data-stack="houdini"><span class="bench-label">Houdini</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:27.795%"></span><span class="bench-range" style="left:27.141%;width:2.252%"></span></span><span class="bench-value"><b>160.33 ms</b><small>156.56–169.55</small></span></div>
-<div class="bench-row" data-stack="relay"><span class="bench-label">Relay Compiler + Relay Runtime</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:36.311%"></span><span class="bench-range" style="left:32.911%;width:8.298%"></span></span><span class="bench-value"><b>209.45 ms</b><small>189.84–237.71</small></span></div>
-<div class="bench-row" data-stack="apollo"><span class="bench-label">GraphQL Code Generator + Apollo Client</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:93.496%"></span><span class="bench-range" style="left:89.051%;width:10.949%"></span></span><span class="bench-value"><b>539.31 ms</b><small>513.67–576.83</small></span></div>
+<div class="bench-row" data-stack="flamme"><span class="bench-label">Flamme</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:11.921%"></span><span class="bench-range" style="left:9.454%;width:5.003%"></span></span><span class="bench-value"><b>69.76 ms</b><small>55.32–84.60</small></span></div>
+<div class="bench-row" data-stack="tada"><span class="bench-label">gql.tada + urql + Graphcache</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:15.744%"></span><span class="bench-range" style="left:15.229%;width:22.093%"></span></span><span class="bench-value"><b>92.13 ms</b><small>89.12–218.40</small></span></div>
+<div class="bench-row" data-stack="fate"><span class="bench-label">Fate + GraphQL transport</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:22.298%"></span><span class="bench-range" style="left:21.026%;width:4.660%"></span></span><span class="bench-value"><b>130.48 ms</b><small>123.04–150.31</small></span></div>
+<div class="bench-row" data-stack="houdini"><span class="bench-label">Houdini</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:27.166%"></span><span class="bench-range" style="left:25.368%;width:4.868%"></span></span><span class="bench-value"><b>158.97 ms</b><small>148.45–176.94</small></span></div>
+<div class="bench-row" data-stack="relay"><span class="bench-label">Relay Compiler + Relay Runtime</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:31.709%"></span><span class="bench-range" style="left:30.814%;width:5.873%"></span></span><span class="bench-value"><b>185.56 ms</b><small>180.32–214.69</small></span></div>
+<div class="bench-row" data-stack="apollo"><span class="bench-label">GraphQL Code Generator + Apollo Client</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:88.617%"></span><span class="bench-range" style="left:81.829%;width:18.171%"></span></span><span class="bench-value"><b>518.58 ms</b><small>478.85–585.19</small></span></div>
 </div>
 <label><input type="radio" name="workload">Two cards</label>
 <div class="bench-plot" role="group" aria-label="Two cards">
 <div class="bench-description">Load two cards, rename one and reread both from cache.</div>
-<div class="bench-row" data-stack="flamme"><span class="bench-label">Flamme</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:11.405%"></span><span class="bench-range" style="left:11.048%;width:1.730%"></span></span><span class="bench-value"><b>1.30 ms</b><small>1.26–1.45</small></span></div>
-<div class="bench-row" data-stack="relay"><span class="bench-label">Relay Compiler + Relay Runtime</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:13.066%"></span><span class="bench-range" style="left:12.525%;width:4.106%"></span></span><span class="bench-value"><b>1.49 ms</b><small>1.43–1.89</small></span></div>
-<div class="bench-row" data-stack="tada"><span class="bench-label">gql.tada + urql + Graphcache</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:13.847%"></span><span class="bench-range" style="left:13.431%;width:1.492%"></span></span><span class="bench-value"><b>1.58 ms</b><small>1.53–1.70</small></span></div>
-<div class="bench-row" data-stack="houdini"><span class="bench-label">Houdini</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:15.550%"></span><span class="bench-range" style="left:15.272%;width:1.153%"></span></span><span class="bench-value"><b>1.77 ms</b><small>1.74–1.87</small></span></div>
-<div class="bench-row" data-stack="fate"><span class="bench-label">Fate + GraphQL transport</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:15.937%"></span><span class="bench-range" style="left:15.112%;width:3.743%"></span></span><span class="bench-value"><b>1.81 ms</b><small>1.72–2.15</small></span></div>
-<div class="bench-row" data-stack="apollo"><span class="bench-label">GraphQL Code Generator + Apollo Client</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:38.026%"></span><span class="bench-range" style="left:25.204%;width:74.796%"></span></span><span class="bench-value"><b>4.33 ms</b><small>2.87–11.38</small></span></div>
+<div class="bench-row" data-stack="flamme"><span class="bench-label">Flamme</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:42.959%"></span><span class="bench-range" style="left:39.324%;width:9.829%"></span></span><span class="bench-value"><b>1.30 ms</b><small>1.19–1.49</small></span></div>
+<div class="bench-row" data-stack="relay"><span class="bench-label">Relay Compiler + Relay Runtime</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:47.994%"></span><span class="bench-range" style="left:46.554%;width:17.250%"></span></span><span class="bench-value"><b>1.46 ms</b><small>1.41–1.94</small></span></div>
+<div class="bench-row" data-stack="tada"><span class="bench-label">gql.tada + urql + Graphcache</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:51.516%"></span><span class="bench-range" style="left:49.158%;width:11.086%"></span></span><span class="bench-value"><b>1.56 ms</b><small>1.49–1.83</small></span></div>
+<div class="bench-row" data-stack="fate"><span class="bench-label">Fate + GraphQL transport</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:55.782%"></span><span class="bench-range" style="left:53.889%;width:16.540%"></span></span><span class="bench-value"><b>1.69 ms</b><small>1.64–2.14</small></span></div>
+<div class="bench-row" data-stack="houdini"><span class="bench-label">Houdini</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:61.243%"></span><span class="bench-range" style="left:54.559%;width:13.086%"></span></span><span class="bench-value"><b>1.86 ms</b><small>1.66–2.05</small></span></div>
+<div class="bench-row" data-stack="apollo"><span class="bench-label">GraphQL Code Generator + Apollo Client</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:97.091%"></span><span class="bench-range" style="left:88.523%;width:11.477%"></span></span><span class="bench-value"><b>2.95 ms</b><small>2.69–3.04</small></span></div>
 </div>
 <label><input type="radio" name="workload">Repeated edits</label>
 <div class="bench-plot" role="group" aria-label="Repeated edits">
 <div class="bench-description">Load 32 cards, rename four twice each and verify every cached title.</div>
-<div class="bench-row" data-stack="flamme"><span class="bench-label">Flamme</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:13.279%"></span><span class="bench-range" style="left:12.778%;width:3.528%"></span></span><span class="bench-value"><b>14.03 ms</b><small>13.50–17.22</small></span></div>
-<div class="bench-row" data-stack="relay"><span class="bench-label">Relay Compiler + Relay Runtime</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:15.874%"></span><span class="bench-range" style="left:15.216%;width:4.522%"></span></span><span class="bench-value"><b>16.77 ms</b><small>16.07–20.85</small></span></div>
-<div class="bench-row" data-stack="tada"><span class="bench-label">gql.tada + urql + Graphcache</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:16.856%"></span><span class="bench-range" style="left:15.952%;width:1.877%"></span></span><span class="bench-value"><b>17.80 ms</b><small>16.85–18.83</small></span></div>
-<div class="bench-row" data-stack="fate"><span class="bench-label">Fate + GraphQL transport</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:18.662%"></span><span class="bench-range" style="left:17.849%;width:2.460%"></span></span><span class="bench-value"><b>19.71 ms</b><small>18.85–21.45</small></span></div>
-<div class="bench-row" data-stack="houdini"><span class="bench-label">Houdini</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:18.856%"></span><span class="bench-range" style="left:18.338%;width:2.283%"></span></span><span class="bench-value"><b>19.92 ms</b><small>19.37–21.78</small></span></div>
-<div class="bench-row" data-stack="apollo"><span class="bench-label">GraphQL Code Generator + Apollo Client</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:33.656%"></span><span class="bench-range" style="left:27.515%;width:72.485%"></span></span><span class="bench-value"><b>35.55 ms</b><small>29.06–105.62</small></span></div>
+<div class="bench-row" data-stack="flamme"><span class="bench-label">Flamme</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:46.040%"></span><span class="bench-range" style="left:39.306%;width:10.627%"></span></span><span class="bench-value"><b>14.68 ms</b><small>12.53–15.92</small></span></div>
+<div class="bench-row" data-stack="relay"><span class="bench-label">Relay Compiler + Relay Runtime</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:53.894%"></span><span class="bench-range" style="left:50.054%;width:26.711%"></span></span><span class="bench-value"><b>17.18 ms</b><small>15.96–24.48</small></span></div>
+<div class="bench-row" data-stack="tada"><span class="bench-label">gql.tada + urql + Graphcache</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:54.431%"></span><span class="bench-range" style="left:52.652%;width:15.599%"></span></span><span class="bench-value"><b>17.35 ms</b><small>16.79–21.76</small></span></div>
+<div class="bench-row" data-stack="fate"><span class="bench-label">Fate + GraphQL transport</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:57.457%"></span><span class="bench-range" style="left:55.495%;width:26.513%"></span></span><span class="bench-value"><b>18.32 ms</b><small>17.69–26.15</small></span></div>
+<div class="bench-row" data-stack="houdini"><span class="bench-label">Houdini</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:61.930%"></span><span class="bench-range" style="left:60.798%;width:16.411%"></span></span><span class="bench-value"><b>19.75 ms</b><small>19.38–24.62</small></span></div>
+<div class="bench-row" data-stack="apollo"><span class="bench-label">GraphQL Code Generator + Apollo Client</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:89.742%"></span><span class="bench-range" style="left:86.458%;width:13.542%"></span></span><span class="bench-value"><b>28.61 ms</b><small>27.57–31.88</small></span></div>
 </div>
 <label><input type="radio" name="workload">Sustained GET</label>
 <div class="bench-plot" role="group" aria-label="Sustained GET">
 <div class="bench-description">Time per cached HTTP read across 12 sweeps of 1,000 cards.</div>
-<div class="bench-row" data-stack="flamme"><span class="bench-label">Flamme</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:30.050%"></span><span class="bench-range" style="left:27.791%;width:3.767%"></span></span><span class="bench-value"><b>10.0 µs</b><small>9.3–10.5</small></span></div>
-<div class="bench-row" data-stack="fate"><span class="bench-label">Fate + GraphQL transport</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:35.906%"></span><span class="bench-range" style="left:33.102%;width:40.414%"></span></span><span class="bench-value"><b>12.0 µs</b><small>11.0–24.5</small></span></div>
-<div class="bench-row" data-stack="relay"><span class="bench-label">Relay Compiler + Relay Runtime</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:40.729%"></span><span class="bench-range" style="left:36.662%;width:23.528%"></span></span><span class="bench-value"><b>13.6 µs</b><small>12.2–20.0</small></span></div>
-<div class="bench-row" data-stack="houdini"><span class="bench-label">Houdini</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:44.644%"></span><span class="bench-range" style="left:40.283%;width:28.681%"></span></span><span class="bench-value"><b>14.9 µs</b><small>13.4–23.0</small></span></div>
-<div class="bench-row" data-stack="apollo"><span class="bench-label">GraphQL Code Generator + Apollo Client</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:50.742%"></span><span class="bench-range" style="left:47.056%;width:8.338%"></span></span><span class="bench-value"><b>16.9 µs</b><small>15.7–18.4</small></span></div>
-<div class="bench-row" data-stack="tada"><span class="bench-label">gql.tada + urql + Graphcache</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:81.980%"></span><span class="bench-range" style="left:77.575%;width:22.425%"></span></span><span class="bench-value"><b>27.3 µs</b><small>25.8–33.3</small></span></div>
+<div class="bench-row" data-stack="flamme"><span class="bench-label">Flamme</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:16.122%"></span><span class="bench-range" style="left:13.924%;width:4.291%"></span></span><span class="bench-value"><b>9.8 µs</b><small>8.5–11.1</small></span></div>
+<div class="bench-row" data-stack="fate"><span class="bench-label">Fate + GraphQL transport</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:16.871%"></span><span class="bench-range" style="left:16.601%;width:6.432%"></span></span><span class="bench-value"><b>10.3 µs</b><small>10.1–14.1</small></span></div>
+<div class="bench-row" data-stack="relay"><span class="bench-label">Relay Compiler + Relay Runtime</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:20.665%"></span><span class="bench-range" style="left:19.503%;width:7.629%"></span></span><span class="bench-value"><b>12.6 µs</b><small>11.9–16.6</small></span></div>
+<div class="bench-row" data-stack="houdini"><span class="bench-label">Houdini</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:22.563%"></span><span class="bench-range" style="left:21.087%;width:5.040%"></span></span><span class="bench-value"><b>13.8 µs</b><small>12.9–16.0</small></span></div>
+<div class="bench-row" data-stack="apollo"><span class="bench-label">GraphQL Code Generator + Apollo Client</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:26.653%"></span><span class="bench-range" style="left:23.862%;width:6.499%"></span></span><span class="bench-value"><b>16.3 µs</b><small>14.6–18.5</small></span></div>
+<div class="bench-row" data-stack="tada"><span class="bench-label">gql.tada + urql + Graphcache</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:42.562%"></span><span class="bench-range" style="left:40.451%;width:59.549%"></span></span><span class="bench-value"><b>26.0 µs</b><small>24.7–61.1</small></span></div>
 </div>
 <label><input type="radio" name="workload">Generate</label>
 <div class="bench-plot" role="group" aria-label="Generate">
 <div class="bench-description">Generate client artifacts in a clean copy of each application.</div>
-<div class="bench-row" data-stack="flamme"><span class="bench-label">Flamme</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:2.097%"></span><span class="bench-range" style="left:2.024%;width:1.911%"></span></span><span class="bench-value"><b>20 ms</b><small>19–38</small></span></div>
-<div class="bench-row" data-stack="relay"><span class="bench-label">Relay Compiler + Relay Runtime</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:4.312%"></span><span class="bench-range" style="left:4.202%;width:0.421%"></span></span><span class="bench-value"><b>41 ms</b><small>40–44</small></span></div>
-<div class="bench-row" data-stack="fate"><span class="bench-label">Fate + GraphQL transport</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:24.528%"></span><span class="bench-range" style="left:22.509%;width:31.390%"></span></span><span class="bench-value"><b>234 ms</b><small>215–514</small></span></div>
-<div class="bench-row" data-stack="tada"><span class="bench-label">gql.tada + urql + Graphcache</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:36.170%"></span><span class="bench-range" style="left:35.311%;width:2.249%"></span></span><span class="bench-value"><b>345 ms</b><small>337–358</small></span></div>
-<div class="bench-row" data-stack="houdini"><span class="bench-label">Houdini</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:45.044%"></span><span class="bench-range" style="left:41.598%;width:7.302%"></span></span><span class="bench-value"><b>430 ms</b><small>397–466</small></span></div>
-<div class="bench-row" data-stack="apollo"><span class="bench-label">GraphQL Code Generator + Apollo Client</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:53.017%"></span><span class="bench-range" style="left:48.585%;width:51.415%"></span></span><span class="bench-value"><b>506 ms</b><small>463–954</small></span></div>
+<div class="bench-row" data-stack="flamme"><span class="bench-label">Flamme</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:3.774%"></span><span class="bench-range" style="left:3.408%;width:5.354%"></span></span><span class="bench-value"><b>20 ms</b><small>18–47</small></span></div>
+<div class="bench-row" data-stack="relay"><span class="bench-label">Relay Compiler + Relay Runtime</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:7.422%"></span><span class="bench-range" style="left:7.140%;width:6.053%"></span></span><span class="bench-value"><b>39 ms</b><small>38–70</small></span></div>
+<div class="bench-row" data-stack="fate"><span class="bench-label">Fate + GraphQL transport</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:44.429%"></span><span class="bench-range" style="left:41.852%;width:26.904%"></span></span><span class="bench-value"><b>236 ms</b><small>223–366</small></span></div>
+<div class="bench-row" data-stack="tada"><span class="bench-label">gql.tada + urql + Graphcache</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:63.311%"></span><span class="bench-range" style="left:61.303%;width:13.291%"></span></span><span class="bench-value"><b>337 ms</b><small>326–397</small></span></div>
+<div class="bench-row" data-stack="houdini"><span class="bench-label">Houdini</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:76.177%"></span><span class="bench-range" style="left:73.616%;width:11.615%"></span></span><span class="bench-value"><b>405 ms</b><small>392–453</small></span></div>
+<div class="bench-row" data-stack="apollo"><span class="bench-label">GraphQL Code Generator + Apollo Client</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:88.030%"></span><span class="bench-range" style="left:83.486%;width:16.514%"></span></span><span class="bench-value"><b>468 ms</b><small>444–532</small></span></div>
 </div>
 <label><input type="radio" name="workload">Typecheck</label>
 <div class="bench-plot" role="group" aria-label="Typecheck">
 <div class="bench-description">Run strict TypeScript checks on each generated application.</div>
-<div class="bench-row" data-stack="relay"><span class="bench-label">Relay Compiler + Relay Runtime</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:38.409%"></span><span class="bench-range" style="left:36.865%;width:16.370%"></span></span><span class="bench-value"><b>612 ms</b><small>587–848</small></span></div>
-<div class="bench-row" data-stack="flamme"><span class="bench-label">Flamme</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:39.506%"></span><span class="bench-range" style="left:36.292%;width:6.378%"></span></span><span class="bench-value"><b>630 ms</b><small>578–680</small></span></div>
-<div class="bench-row" data-stack="tada"><span class="bench-label">gql.tada + urql + Graphcache</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:44.159%"></span><span class="bench-range" style="left:43.216%;width:7.682%"></span></span><span class="bench-value"><b>704 ms</b><small>689–811</small></span></div>
-<div class="bench-row" data-stack="fate"><span class="bench-label">Fate + GraphQL transport</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:44.675%"></span><span class="bench-range" style="left:40.714%;width:59.286%"></span></span><span class="bench-value"><b>712 ms</b><small>649–1593</small></span></div>
-<div class="bench-row" data-stack="houdini"><span class="bench-label">Houdini</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:53.238%"></span><span class="bench-range" style="left:46.639%;width:11.572%"></span></span><span class="bench-value"><b>848 ms</b><small>743–928</small></span></div>
-<div class="bench-row" data-stack="apollo"><span class="bench-label">GraphQL Code Generator + Apollo Client</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:53.450%"></span><span class="bench-range" style="left:44.939%;width:38.875%"></span></span><span class="bench-value"><b>852 ms</b><small>716–1336</small></span></div>
+<div class="bench-row" data-stack="flamme"><span class="bench-label">Flamme</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:54.876%"></span><span class="bench-range" style="left:52.250%;width:40.625%"></span></span><span class="bench-value"><b>570 ms</b><small>543–965</small></span></div>
+<div class="bench-row" data-stack="relay"><span class="bench-label">Relay Compiler + Relay Runtime</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:56.265%"></span><span class="bench-range" style="left:54.488%;width:21.234%"></span></span><span class="bench-value"><b>585 ms</b><small>566–787</small></span></div>
+<div class="bench-row" data-stack="fate"><span class="bench-label">Fate + GraphQL transport</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:64.906%"></span><span class="bench-range" style="left:60.038%;width:38.477%"></span></span><span class="bench-value"><b>675 ms</b><small>624–1024</small></span></div>
+<div class="bench-row" data-stack="tada"><span class="bench-label">gql.tada + urql + Graphcache</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:66.405%"></span><span class="bench-range" style="left:64.720%;width:10.962%"></span></span><span class="bench-value"><b>690 ms</b><small>673–787</small></span></div>
+<div class="bench-row" data-stack="apollo"><span class="bench-label">GraphQL Code Generator + Apollo Client</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:70.087%"></span><span class="bench-range" style="left:63.989%;width:18.238%"></span></span><span class="bench-value"><b>728 ms</b><small>665–855</small></span></div>
+<div class="bench-row" data-stack="houdini"><span class="bench-label">Houdini</span><span class="bench-track" aria-hidden="true"><span class="bench-bar" style="width:79.486%"></span><span class="bench-range" style="left:69.380%;width:30.620%"></span></span><span class="bench-value"><b>826 ms</b><small>721–1039</small></span></div>
 </div>
 <div class="bench-key"><span>Median</span><span>Min–max</span><b>Lower is better ↓</b></div>
 </div>
 
-At **1,000 cards**, Flamme completed the warm-server journey in **66.51 ms** at the median. That took 37% less time than gql.tada + urql + Graphcache (106.08 ms), the next fastest stack.
+At **1,000 cards**, Flamme completed the warm-server journey in **69.76 ms** at the median. That took 24% less time than gql.tada + urql + Graphcache (92.13 ms), the next fastest stack.
 
 All **6 stacks** passed all five workloads. Removing the title selection caused a type error in every app. Across 4,788 journeys, the server handled 162,864 resolver calls. The apps served **555,264 cached reads** without a transport request.
 
@@ -87,12 +87,12 @@ Each HTTP and build timing shows the **median** and range of 6 rotated batches. 
 
 | Stack | Two cards (ms) | Repeated edits (ms) |
 | --- | --- | --- |
-| <span data-stack="flamme">Flamme</span> | **1.30** (1.26–1.45) | **14.03** (13.50–17.22) |
-| <span data-stack="relay">Relay Compiler + Relay Runtime</span> | **1.49** (1.43–1.89) | **16.77** (16.07–20.85) |
-| <span data-stack="houdini">Houdini</span> | **1.77** (1.74–1.87) | **19.92** (19.37–21.78) |
-| <span data-stack="fate">Fate + GraphQL transport</span> | **1.81** (1.72–2.15) | **19.71** (18.85–21.45) |
-| <span data-stack="apollo">GraphQL Code Generator + Apollo Client</span> | **4.33** (2.87–11.38) | **35.55** (29.06–105.62) |
-| <span data-stack="tada">gql.tada + urql + Graphcache</span> | **1.58** (1.53–1.70) | **17.80** (16.85–18.83) |
+| <span data-stack="flamme">Flamme</span> | **1.30** (1.19–1.49) | **14.68** (12.53–15.92) |
+| <span data-stack="relay">Relay Compiler + Relay Runtime</span> | **1.46** (1.41–1.94) | **17.18** (15.96–24.48) |
+| <span data-stack="houdini">Houdini</span> | **1.86** (1.66–2.05) | **19.75** (19.38–24.62) |
+| <span data-stack="fate">Fate + GraphQL transport</span> | **1.69** (1.64–2.14) | **18.32** (17.69–26.15) |
+| <span data-stack="apollo">GraphQL Code Generator + Apollo Client</span> | **2.95** (2.69–3.04) | **28.61** (27.57–31.88) |
+| <span data-stack="tada">gql.tada + urql + Graphcache</span> | **1.56** (1.49–1.83) | **17.35** (16.79–21.76) |
 
 </div>
 
@@ -104,12 +104,12 @@ The load and cached GET include JSON decoding. The PATCH includes the mutation r
 
 | Stack | Load (µs) | Rename (µs) | Cached GET (µs) |
 | --- | --- | --- | --- |
-| <span data-stack="flamme">Flamme</span> | **298** (287–381) | **320** (302–365) | **40** (39–46) |
-| <span data-stack="relay">Relay Compiler + Relay Runtime</span> | **369** (350–465) | **333** (316–383) | **50** (45–62) |
-| <span data-stack="houdini">Houdini</span> | **445** (427–487) | **432** (416–461) | **50** (47–54) |
-| <span data-stack="fate">Fate + GraphQL transport</span> | **441** (419–477) | **422** (405–486) | **47** (44–48) |
-| <span data-stack="apollo">GraphQL Code Generator + Apollo Client</span> | **801** (630–2149) | **728** (645–2185) | **94** (78–438) |
-| <span data-stack="tada">gql.tada + urql + Graphcache</span> | **354** (331–376) | **368** (367–375) | **79** (75–85) |
+| <span data-stack="flamme">Flamme</span> | **310** (266–342) | **327** (284–356) | **41** (37–46) |
+| <span data-stack="relay">Relay Compiler + Relay Runtime</span> | **377** (356–539) | **332** (308–452) | **53** (45–79) |
+| <span data-stack="houdini">Houdini</span> | **434** (419–547) | **444** (406–523) | **50** (47–62) |
+| <span data-stack="fate">Fate + GraphQL transport</span> | **410** (397–570) | **392** (369–588) | **43** (42–64) |
+| <span data-stack="apollo">GraphQL Code Generator + Apollo Client</span> | **631** (591–728) | **643** (596–659) | **72** (68–82) |
+| <span data-stack="tada">gql.tada + urql + Graphcache</span> | **347** (334–409) | **347** (334–506) | **80** (76–105) |
 
 </div>
 
@@ -121,12 +121,12 @@ The server parses and validates each query and mutation once during warmup. Ever
 
 | Stack | 32 cards (ms) | 1,000 cards (ms) | Cached GET (µs) | Sustained GET (µs) | Documents |
 | --- | --- | --- | --- | --- | --- |
-| <span data-stack="flamme">Flamme</span> | **5.49** (5.33–6.22) | **66.51** (60.12–68.00) | **10.9** (10.1–13.0) | **10.0** (9.3–10.5) | 2 |
-| <span data-stack="relay">Relay Compiler + Relay Runtime</span> | **7.64** (6.78–12.89) | **209.45** (189.84–237.71) | **14.5** (12.9–16.6) | **13.6** (12.2–20.0) | 2 |
-| <span data-stack="houdini">Houdini</span> | **9.95** (9.72–12.50) | **160.33** (156.56–169.55) | **17.2** (16.6–19.2) | **14.9** (13.4–23.0) | 2 |
-| <span data-stack="fate">Fate + GraphQL transport</span> | **9.11** (8.85–9.99) | **135.64** (128.49–170.86) | **13.5** (12.1–16.7) | **12.0** (11.0–24.5) | 1,008 |
-| <span data-stack="apollo">GraphQL Code Generator + Apollo Client</span> | **18.38** (15.57–24.70) | **539.31** (513.67–576.83) | **39.3** (38.7–44.9) | **16.9** (15.7–18.4) | 2 |
-| <span data-stack="tada">gql.tada + urql + Graphcache</span> | **7.38** (7.29–7.98) | **106.08** (92.89–122.55) | **31.3** (28.0–43.4) | **27.3** (25.8–33.3) | 2 |
+| <span data-stack="flamme">Flamme</span> | **5.89** (5.09–7.20) | **69.76** (55.32–84.60) | **12.5** (9.7–15.5) | **9.8** (8.5–11.1) | 2 |
+| <span data-stack="relay">Relay Compiler + Relay Runtime</span> | **6.71** (6.60–8.92) | **185.56** (180.32–214.69) | **13.7** (12.8–14.1) | **12.6** (11.9–16.6) | 2 |
+| <span data-stack="houdini">Houdini</span> | **9.55** (9.44–12.09) | **158.97** (148.45–176.94) | **17.1** (15.1–19.9) | **13.8** (12.9–16.0) | 2 |
+| <span data-stack="fate">Fate + GraphQL transport</span> | **8.43** (8.08–10.68) | **130.48** (123.04–150.31) | **12.3** (11.6–13.5) | **10.3** (10.1–14.1) | 1,008 |
+| <span data-stack="apollo">GraphQL Code Generator + Apollo Client</span> | **15.42** (14.71–19.53) | **518.58** (478.85–585.19) | **37.9** (34.2–54.1) | **16.3** (14.6–18.5) | 2 |
+| <span data-stack="tada">gql.tada + urql + Graphcache</span> | **7.05** (6.94–8.90) | **92.13** (89.12–218.40) | **27.9** (26.6–71.8) | **26.0** (24.7–61.1) | 2 |
 
 </div>
 
@@ -178,12 +178,12 @@ Each batch generates a new app copy and runs strict TypeScript. These wall times
 
 | Stack | Generate (ms) | Typecheck (ms) |
 | --- | --- | --- |
-| <span data-stack="flamme">Flamme</span> | **20** (19–38) | **630** (578–680) |
-| <span data-stack="relay">Relay Compiler + Relay Runtime</span> | **41** (40–44) | **612** (587–848) |
-| <span data-stack="houdini">Houdini</span> | **430** (397–466) | **848** (743–928) |
-| <span data-stack="fate">Fate + GraphQL transport</span> | **234** (215–514) | **712** (649–1593) |
-| <span data-stack="apollo">GraphQL Code Generator + Apollo Client</span> | **506** (463–954) | **852** (716–1336) |
-| <span data-stack="tada">gql.tada + urql + Graphcache</span> | **345** (337–358) | **704** (689–811) |
+| <span data-stack="flamme">Flamme</span> | **20** (18–47) | **570** (543–965) |
+| <span data-stack="relay">Relay Compiler + Relay Runtime</span> | **39** (38–70) | **585** (566–787) |
+| <span data-stack="houdini">Houdini</span> | **405** (392–453) | **826** (721–1039) |
+| <span data-stack="fate">Fate + GraphQL transport</span> | **236** (223–366) | **675** (624–1024) |
+| <span data-stack="apollo">GraphQL Code Generator + Apollo Client</span> | **468** (444–532) | **728** (665–855) |
+| <span data-stack="tada">gql.tada + urql + Graphcache</span> | **337** (326–397) | **690** (673–787) |
 
 </div>
 
@@ -240,9 +240,9 @@ In a separate attempt each agent received a link to the installed runtime README
 
 ### Run details
 
-Each batch warmed up on 25 two-card journeys and timed 100. For repeated edits it warmed up on 1 and timed 5. With a warm server, the 32-card workload used 5 warmups and 25 timed journeys. The 1,000-card workload used 1 warmup and 2 timed journeys. Node v22.23.2 ran on an Intel(R) Core(TM) Ultra 9 185H. The one-minute load average went from 5.08 to 6.9. In separate CPU profiles of the first two workloads, graphql-js accounted for 29–45% of samples across the shared server and clients.
+Each batch warmed up on 25 two-card journeys and timed 100. For repeated edits it warmed up on 1 and timed 5. With a warm server, the 32-card workload used 5 warmups and 25 timed journeys. The 1,000-card workload used 1 warmup and 2 timed journeys. Node v22.23.2 ran on an Intel(R) Core(TM) Ultra 9 185H. The one-minute load average went from 2.72 to 8.45. In separate CPU profiles of the first two workloads, graphql-js accounted for 27–41% of samples across the shared server and clients.
 
-The timing run used Flamme at 4b56874, Relay Compiler 21.0.1 and Runtime 21.0.1, Houdini 2.0.13, Fate 2.3.1, Codegen CLI 8.0.0 with client preset 7.0.1 and Apollo Client 4.3.9, and gql.tada 1.11.6 with urql core 6.0.4 and Graphcache 9.0.3.
+The timing run used Flamme at 5db82b8, Relay Compiler 21.0.1 and Runtime 21.0.1, Houdini 2.0.13, Fate 2.3.1, Codegen CLI 8.0.0 with client preset 7.0.1 and Apollo Client 4.3.9, and gql.tada 1.11.6 with urql core 6.0.4 and Graphcache 9.0.3.
 
 ## How the comparison works
 
