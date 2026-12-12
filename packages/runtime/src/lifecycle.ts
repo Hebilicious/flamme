@@ -143,6 +143,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     const cache = client.cache;
     const epoch = cache.dataEpoch;
     await Promise.resolve();
+    if (isClientDisposed(client)) return rejectDisposedMutation(entry, variables, requests);
     const layer = cache.createLayer(true);
     let response: TransportResponse | null = null;
     let failure: unknown;
@@ -152,6 +153,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     } catch (error) {
       failure = error;
     }
+    if (isClientDisposed(client)) return rejectDisposedMutation(entry, variables, requests);
     if (
       entry.refs !== 1 ||
       epoch !== cache.dataEpoch ||
@@ -759,6 +761,21 @@ function bridgeSignal(external: AbortSignal | undefined, controller: AbortContro
   };
   external.addEventListener('abort', onAbort);
   return () => external.removeEventListener('abort', onAbort);
+}
+
+function rejectDisposedMutation<T>(
+  entry: InFlightRequest<T>,
+  variables: Variables,
+  requests: RequestRegistry,
+): never {
+  const error = new ClientDisposedError(
+    'The client was disposed while this mutation was in flight (FLM4006).',
+    { hint: 'keep the client alive until the mutation settles' },
+  );
+  entry.failure = error;
+  entry.resolve(emptyResult<T>(variables));
+  requests.release(entry);
+  throw error;
 }
 
 /** The transport request one lifecycle fetch builds. */
