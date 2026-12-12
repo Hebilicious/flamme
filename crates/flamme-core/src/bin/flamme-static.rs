@@ -20,8 +20,16 @@ struct Project {
 fn main() -> ExitCode {
     match generate() {
         Ok(true) => ExitCode::SUCCESS,
-        Ok(false) | Err(_) => ExitCode::from(125),
+        Ok(false) => ExitCode::from(125),
+        Err(error) => {
+            eprintln!("flamme-static: {error}");
+            ExitCode::FAILURE
+        }
     }
+}
+
+fn read(path: &str) -> io::Result<String> {
+    fs::read_to_string(path).map_err(|err| io::Error::new(err.kind(), format!("{path}: {err}")))
 }
 
 fn generate() -> io::Result<bool> {
@@ -30,7 +38,16 @@ fn generate() -> io::Result<bool> {
     if output.try_exists()? || root.join("src/pages").try_exists()? {
         return Ok(false);
     }
-    let project: Project = serde_json::from_slice(&fs::read("flamme.config.json")?)?;
+    let project: Project = match serde_json::from_str(&read("flamme.config.json")?) {
+        Ok(project) => project,
+        Err(error) if error.is_data() => return Ok(false),
+        Err(error) => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("flamme.config.json: {error}"),
+            ));
+        }
+    };
     if !project.schema_path.ends_with(".graphql")
         || project.include.is_empty()
         || !project.include.iter().all(|pattern| {
@@ -46,14 +63,18 @@ fn generate() -> io::Result<bool> {
         project_dir: root.to_string_lossy().into_owned(),
         runtime_dir: output.to_string_lossy().into_owned(),
         include: project.include,
-        exclude: vec!["**/*.d.ts".into(), "**/node_modules/**".into(), ".flamme/**".into()],
+        exclude: vec![
+            "**/*.d.ts".into(),
+            "**/node_modules/**".into(),
+            ".flamme/**".into(),
+        ],
         inline_leaf_fragments: project.inline_leaf_fragments,
         ..RustConfig::default()
     };
     let response = compile_project(&CompileRequest {
         config,
         schema: SchemaInput {
-            sdl: fs::read_to_string(&project.schema_path)?,
+            sdl: read(&project.schema_path)?,
             file: project.schema_path,
         },
         files: None,
@@ -82,7 +103,10 @@ fn generate() -> io::Result<bool> {
 fn publish(files: &[OutFile], staging: &Path, output: &Path) -> io::Result<()> {
     for file in files {
         let path = Path::new(&file.path);
-        if !path.components().all(|part| matches!(part, Component::Normal(_))) {
+        if !path
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
+        {
             return Err(io::Error::other("invalid generated path"));
         }
         let destination = staging.join(path);
