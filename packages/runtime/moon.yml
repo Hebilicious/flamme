@@ -8,6 +8,7 @@ tasks:
   build:
     command: pnpm
     args: [run, build]
+    inputs: ['/pnpm-workspace.yaml', '/pnpm-lock.yaml']
     options:
       mergeArgs: replace
   test:
