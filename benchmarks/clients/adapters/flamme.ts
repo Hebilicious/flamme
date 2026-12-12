@@ -20,7 +20,7 @@ export const create: Create = (send, snapshot) => {
       }
       return client.query(CardDetail, { variables, policy: 'CacheOrNetwork' });
     },
-    read: (id) => client.readFragment(Card_summary, { parent: 'Card:' + id, variables: {} }).data,
+    read: (id) => readDocument(cache, Card_summary, {}, { parent: 'Card:' + id }).data,
     snapshot: () => JSON.stringify(cache.serialize()),
     subscribe: (id, notify) =>
       cache.subscribe({
