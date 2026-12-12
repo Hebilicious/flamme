@@ -170,6 +170,29 @@ describe('behaviour 8 — mutations', () => {
     expect(requestsFor(mock, 'ToggleFavorite')).toHaveLength(1);
   });
 
+  it('settles joined one-shot mutations from a single response and releases the layer', async () => {
+    const { client, mock } = subject();
+    const send = () => client.mutate(toggleFavoriteArtifact(), { variables: { id: 9 } });
+    const leader = send();
+    const joined = send();
+    mock.respond('ToggleFavorite', { data: togglePayload(9, true) });
+    const [first, second] = await Promise.all([leader, joined]);
+    expect(first.data?.toggleFavorite?.species?.favorite).toBe(true);
+    expect(second).toEqual(first);
+    expect(requestsFor(mock, 'ToggleFavorite')).toHaveLength(1);
+    expect(client.cache.storage.layers).toHaveLength(1);
+  });
+
+  it('releases a failed one-shot mutation before the next attempt', async () => {
+    const { client, mock } = subject();
+    const send = () => client.mutate(toggleFavoriteArtifact(), { variables: { id: 9 } });
+    mock.respond('ToggleFavorite', { fail: 'network' });
+    await expect(send()).rejects.toBeInstanceOf(NetworkError);
+    expect(client.cache.storage.layers).toHaveLength(1);
+    mock.respond('ToggleFavorite', { data: togglePayload(9, true) });
+    expect((await send()).data?.toggleFavorite?.species?.favorite).toBe(true);
+  });
+
   it('sends a second mutation with identical variables after the first settles', async () => {
     const { client, mock } = subject();
     mock.respond('ToggleFavorite', { data: togglePayload(9, true) });

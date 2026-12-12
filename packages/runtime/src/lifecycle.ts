@@ -24,10 +24,18 @@ import {
   type RequestRegistry,
 } from './requests.js';
 import { isLoadingFrame } from './loading.js';
-import { cacheDeferredState } from './incremental.js';
-import { ROOT_RECORD, readDocument, reportPartial } from './reader.js';
+import { applyOperations } from './plugins/mutation.js';
+import { recordTransportFailure } from './plugins/fetch.js';
+import { NO_DEFERRED, cacheDeferredState } from './incremental.js';
+import { ROOT_RECORD, readDocument, writeDocument, reportPartial } from './reader.js';
 import { marshalInputs } from './variables.js';
-import { isClientDisposed, mutationPolicy } from './client.js';
+import {
+  isClientDisposed,
+  mutationPolicy,
+  emptyResult,
+  clientRequests,
+  pluginsFor,
+} from './client.js';
 import { ClientDisposedError } from './errors.js';
 
 export interface QueryLifecycle<TData = unknown> {
@@ -118,6 +126,112 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       hasNext: Object.values(deferred).includes('pending'),
       deferred,
     });
+  }
+
+  /** A plain one-shot leader can settle a complete payload with one masked read. Joined,
+   * incremental and failed responses resume at afterNetwork with the original layer and epoch. */
+  static async mutate<T>(
+    this: void,
+    client: Client,
+    artifact: Artifact<'mutation', T>,
+    inputs: Variables,
+  ): Promise<QueryResult<T>> {
+    const variables = marshalInputs(artifact, inputs);
+    const requests = clientRequests(client);
+    const controller = new AbortController();
+    const entry = requests.create<T>(requestKey(artifact, variables), 1, controller);
+    const cache = client.cache;
+    const epoch = cache.dataEpoch;
+    await Promise.resolve();
+    const layer = cache.createLayer(true);
+    let response: TransportResponse | null = null;
+    let failure: unknown;
+    try {
+      const transport = client.config.fetch;
+      response = await transport(buildRequest(artifact, variables), controller.signal);
+    } catch (error) {
+      failure = error;
+    }
+    if (
+      entry.refs !== 1 ||
+      epoch !== cache.dataEpoch ||
+      response?.data === undefined ||
+      response.data === null ||
+      response.hasNext ||
+      response.errors?.length
+    ) {
+      const store = new DefaultLifecycle<T>({
+        client,
+        artifact,
+        variables,
+        requests,
+        plugins: pluginsFor(client, 'mutation'),
+      });
+      store.#variables = variables;
+      const ctx = store.#buildContext({
+        options: {},
+        controller,
+        requestId: ++store.#requestId,
+        setup: false,
+        policy: 'NetworkOnly',
+        resolved: variables,
+        send: {},
+        entry,
+      });
+      store.#context = ctx;
+      const state = requestStateOf(ctx);
+      state.layer = layer;
+      state.epoch = epoch;
+      state.shouldFetch = true;
+      state.fetched = true;
+      state.response = response;
+      if (response === null)
+        recordTransportFailure(state, failure, controller.signal, artifact.name);
+      const before = store.result;
+      try {
+        ctx.commit({ fetching: true, variables, errors: null });
+        const error = await store.#complete(
+          runPipeline(store.#plugins, ctx, { setup: true }),
+          entry,
+          store.#requestId,
+          store.#generation,
+          before,
+        );
+        if (error !== undefined) throw error;
+        return store.result;
+      } finally {
+        store.dispose();
+      }
+    }
+    try {
+      applyOperations(cache, artifact, response.data, variables, cache.storage.baseLayer());
+      writeDocument(cache, artifact, response.data, variables, { layer });
+      cache.capturePage(artifact, variables);
+      cache.clearLayer(layer, { resolve: true });
+      const read = readDocument<T>(cache, artifact, variables);
+      const result = freezeResult<T>({
+        data: read.data,
+        partial: reportPartial(read.partial, artifact.partial ?? client.config.partial),
+        stale: read.stale,
+        source: 'network',
+        errors: response.errors ?? null,
+        extensions: response.extensions ?? null,
+        fetching: false,
+        variables,
+        hasNext: false,
+        deferred: NO_DEFERRED,
+      });
+      entry.result = result;
+      entry.resolve(result);
+      return result;
+    } catch (error) {
+      entry.failure = error;
+      entry.resolve(emptyResult<T>(variables));
+      cache.clearLayer(layer, { resolve: false });
+      throw error;
+    } finally {
+      requests.release(entry);
+    }
   }
 
   /** The current result: a frozen object, replaced rather than mutated on every change. */
@@ -573,7 +687,11 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
  * `class DefaultQueryLifecycle`, so the frozen `DefaultQueryLifecycle` interface stays the only
  * *type* declaration of that name (REQ-2.9, D5).
  */
-export const DefaultQueryLifecycle = DefaultLifecycle;
+export const DefaultQueryLifecycle: new <TData = unknown>(
+  options: QueryLifecycleOptions<TData>,
+) => DefaultLifecycle<TData> = DefaultLifecycle;
+
+export const sendMutation = DefaultLifecycle.mutate;
 
 /** A `DefaultQueryLifecycle` or any lifecycle that can also replace its result (additive members). */
 export interface StoreLifecycle<TData = unknown> extends QueryLifecycle<TData> {

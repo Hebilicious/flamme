@@ -368,7 +368,7 @@ expected: The same document read twice, with the second read's field missing fro
 `CachePolicy` is `'CacheOrNetwork' | 'NetworkOnly' | 'CacheAndNetwork' | 'CacheOnly'`. The effective
 policy is the first of the send policy, artifact policy and explicit client policy. When all three are absent, mutations use `NetworkOnly` so repeating an edit sends a new request after the previous one settles. Queries default to `CacheOrNetwork`.
 
-For a fresh and complete cache hit, a plain one-shot `client.query` can return the masked snapshot without creating a subscription. Custom plugins and lifecycles still run.
+A plain one-shot `client.query` reads a snapshot without subscribing to future changes. Use `client.observe` for live updates. A plain network-only `client.mutate` can return the masked result as soon as the confirmed layer merges. Custom plugins and lifecycles still run.
 
 | Policy | What the reader sees |
 | --- | --- |

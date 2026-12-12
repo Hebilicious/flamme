@@ -94,12 +94,12 @@ describe('a request in flight across clearData()', () => {
     client.dispose();
   });
 
-  it('writes nothing and rolls back when a mutation answers after the clear', async () => {
+  it.each([true, false])('discards late mutation data after clear (optimistic=%s)', async (optimistic) => {
     const transport = heldTransport();
     const client = createClient({ fetch: transport.fetch, keys: KEYS, defaultKeys: DEFAULT_KEYS });
     const pending = client.mutate(toggleFavoriteArtifact(), {
       variables: { id: 1 },
-      optimistic: togglePayload(1, true),
+      ...(optimistic ? { optimistic: togglePayload(1, true) } : {}),
     });
     await flush();
 
