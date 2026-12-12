@@ -19,13 +19,7 @@ declare global {
   var flammeHydrate: SerializedCache | undefined;
 }
 
-/** `true` for the shape `client.serialize()` writes, as far as a page can check it cheaply. */
-function isSerializedCache(value: unknown): value is SerializedCache {
-  return typeof value === 'object' && value !== null && 'records' in value && 'version' in value;
-}
-
 /** The prerendered cache payload, or `undefined` on a page that has none (a dev server render). */
 export function readHydratePayload(): SerializedCache | undefined {
-  const payload = globalThis.flammeHydrate;
-  return isSerializedCache(payload) ? payload : undefined;
+  return globalThis.flammeHydrate;
 }

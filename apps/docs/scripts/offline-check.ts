@@ -238,6 +238,7 @@ async function main(): Promise<void> {
     await cli(['network-state-set', 'offline']);
     await cli(['reload']);
     check('offline: the content is rendered after a reload', await pageContains(CONTENT), 'yes');
+    check('offline: the badge reflects connectivity', await pageContains('Offline, nothing queued'), 'yes');
     check('offline: the build is the current generation', await pageBuild(), version ?? '(none)');
     check(
       'offline: the search index is answered from that generation\'s cache',
