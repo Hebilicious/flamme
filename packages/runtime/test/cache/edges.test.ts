@@ -1178,6 +1178,19 @@ describe('storage and gc internals (§6.1, §6.11)', () => {
     expect(base.operations).toEqual([operation]);
   });
 
+  it('keeps a detached layer out of a new operation log after reset', () => {
+    const storage = new InMemoryStorage();
+    const detached = storage.createLayer(true);
+    storage.reset();
+    const current = storage.createLayer(true);
+    const operation: ListOperation = { action: 'toggle', list: 'Favorites' };
+    storage.recordOperation(detached, operation);
+    expect(current.operations).toEqual([]);
+    storage.recordOperation(current, operation);
+    storage.resolveLayer(current);
+    expect(storage.baseLayer().operations).toEqual([operation]);
+  });
+
   it('knownRecords shrinks when a record is forgotten', () => {
     const storage = new InMemoryStorage();
     storage.set('Species:1', 'name', 'x', storage.topLayer());
