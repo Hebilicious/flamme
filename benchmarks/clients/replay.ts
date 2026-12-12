@@ -52,7 +52,14 @@ export function verify(dir: string) {
   };
 }
 
-export type Sample = { detail: Batch; collection: Batch; generateMs: number; typecheckMs: number };
+export type Sample = {
+  warm: Batch;
+  large: Batch;
+  detail: Batch;
+  collection: Batch;
+  generateMs: number;
+  typecheckMs: number;
+};
 export type Run = {
   workloads: typeof workloads;
   node: string;
