@@ -2559,12 +2559,16 @@ send({ policy })                                      wins over everything
                           that carry no baked policy, e.g. a hand-written one)
 ```
 
+When all three are absent, mutations default to `NetworkOnly` so a completed mutation cannot satisfy the next write. Other documents default to `CacheOrNetwork`. In-flight deduplication still applies (§5.6).
+
 `@cache` and `defaultCachePolicy` deliberately occupy the *same* slot, because both are compiler inputs
 baked into `artifact.policy`; a document that carries `@cache(policy: CacheOnly)` therefore keeps it
 unless the caller overrides it explicitly with `send({ policy })`. There is no separate runtime
 `cachePolicy` tier above `artifact.policy`. Pagination forces `NetworkOnly` for Infinite mode and uses
 `artifact.policy` (that is, the per-cursor cache key) for SinglePage, which is what makes
 back-navigation a cache hit `[houdini-architecture.md E.3]`.
+
+A one-shot `Client.query` may settle a complete fresh `CacheOrNetwork` hit without creating a store or subscription. Custom plugins, a custom lifecycle, signals, setup, incremental or loading state, send options and in-flight requests retain the full lifecycle. Clearing data before settlement discards the hit.
 
 ### 5.6 Dedupe, request ids, abort
 

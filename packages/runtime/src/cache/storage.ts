@@ -51,7 +51,6 @@ export class InMemoryStorage {
     const base = emptyLayer(0, false);
     this.layers.push(base);
     this.#base = base;
-    this.#operations.set(base.id, base.operations);
   }
 
   /** Layer 0, kept as a field because every write compares its target against it. */
@@ -59,9 +58,6 @@ export class InMemoryStorage {
 
   /** Every record id this storage has ever written, used as the GC's candidate universe. */
   readonly #known = new Set<RecordId>();
-
-  /** `layer.id` → that layer's append-only operation log (the same array the layer exposes). */
-  readonly #operations = new Map<number, ListOperation[]>();
 
   /**
    * Record ids whose base-layer entry changed since the previous {@link drainBaseChanges}.
@@ -99,17 +95,7 @@ export class InMemoryStorage {
 
   /** Pushes a layer and returns it; `optimistic` records whether a mutation owns it. */
   createLayer(optimistic: boolean): CacheLayer {
-    const operations: ListOperation[] = [];
-    const layer: CacheLayer = {
-      id: this.#nextLayerID,
-      optimistic,
-      fields: new Map(),
-      links: new Map(),
-      deleted: new Set(),
-      operations,
-    };
-    this.#nextLayerID += 1;
-    this.#operations.set(layer.id, operations);
+    const layer = emptyLayer(this.#nextLayerID++, optimistic);
     this.layers.push(layer);
     return layer;
   }
@@ -155,11 +141,7 @@ export class InMemoryStorage {
     for (const recordId of layer.fields.keys()) {
       this.#known.add(recordId);
     }
-    const merged = this.#operations.get(layer.id);
-    const target = this.#operations.get(below.id);
-    if (merged !== undefined && target !== undefined) {
-      target.push(...merged);
-    }
+    for (const operation of layer.operations) below.operations.push(operation);
 
     this.layers.splice(index, 1);
     if (before !== null) {
@@ -175,7 +157,6 @@ export class InMemoryStorage {
       return;
     }
     const index = this.#topmostIndex(layer, 'roll back');
-    this.#operations.delete(layer.id);
     this.layers.splice(index, 1);
     this.#prune(layer);
   }
@@ -505,7 +486,6 @@ export class InMemoryStorage {
     const base = emptyLayer(0, false);
     this.layers.push(base);
     this.#base = base;
-    this.#operations.clear();
     this.#nextLayerID = 1;
     this.#known.clear();
     this.#full = true;
@@ -515,7 +495,7 @@ export class InMemoryStorage {
 
   /** Appends a list operation to a layer's audit log (`CacheLayer.operations`). */
   recordOperation(layer: CacheLayer, operation: ListOperation): void {
-    this.#operations.get(layer.id)?.push(operation);
+    if (!this.isDetached(layer)) layer.operations.push(operation);
   }
 
   /**

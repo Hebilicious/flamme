@@ -27,7 +27,7 @@ import { isLoadingFrame } from './loading.js';
 import { cacheDeferredState } from './incremental.js';
 import { ROOT_RECORD, readDocument, reportPartial } from './reader.js';
 import { marshalInputs } from './variables.js';
-import { isClientDisposed } from './client.js';
+import { isClientDisposed, mutationPolicy } from './client.js';
 import { ClientDisposedError } from './errors.js';
 
 export interface QueryLifecycle<TData = unknown> {
@@ -173,7 +173,8 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     const pageRequest = send.cacheParams?.disableSubscriptions === true;
     const setup = options.setup === true;
     const resolved = marshalInputs(artifact, variables);
-    const policy = resolveCachePolicy(options.policy, artifact, client.config.cachePolicy);
+    const fallback = artifact.kind === 'mutation' ? mutationPolicy(client) : client.config.cachePolicy;
+    const policy = resolveCachePolicy(options.policy, artifact, fallback);
     const requestId = ++this.#requestId;
     const generation = this.#generation;
     if (!pageRequest) {
