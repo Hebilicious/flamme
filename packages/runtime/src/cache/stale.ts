@@ -21,6 +21,13 @@ export interface StaleManagerOptions {
   readonly onRefresh?: (recordIds: readonly RecordId[]) => void;
 }
 
+/** One uninterrupted run of writes. Explicit timestamps may move backwards. */
+interface FieldTime {
+  readonly layer: number;
+  time: number;
+  maximum: number;
+}
+
 /** The per-field staleness bookkeeping for one cache instance. */
 export class StaleManager {
   readonly #clock: () => number;
@@ -28,7 +35,7 @@ export class StaleManager {
   readonly #onRefresh: ((recordIds: readonly RecordId[]) => void) | undefined;
 
   /** `recordId → field → the write times recorded for it, oldest layer first`. */
-  readonly #fieldTimes = new Map<RecordId, Map<string, { readonly layer: number; readonly time: number }[]>>();
+  readonly #fieldTimes = new Map<RecordId, Map<string, FieldTime[]>>();
   /** Records marked stale as a whole. */
   readonly #staleRecords = new Set<RecordId>();
   /** `${recordId}\u0000${field}` pairs marked stale individually. */
@@ -95,9 +102,16 @@ export class StaleManager {
       fields = new Map();
       this.#fieldTimes.set(recordId, fields);
     }
-    const times = fields.get(field) ?? [];
-    times.push({ layer, time });
-    fields.set(field, times);
+    const times = fields.get(field);
+    const last = times?.at(-1);
+    if (last?.layer === layer) {
+      last.time = time;
+      last.maximum = Math.max(last.maximum, time);
+    } else if (times === undefined) {
+      fields.set(field, [{ layer, time, maximum: time }]);
+    } else {
+      times.push({ layer, time, maximum: time });
+    }
     if (layer === BASE_LAYER_ID && (this.#latestBase === null || time > this.#latestBase)) {
       this.#latestBase = time;
     }
@@ -186,8 +200,8 @@ export class StaleManager {
           if (baseLayer !== undefined && entry.layer !== baseLayer) {
             continue;
           }
-          if (latest === null || entry.time > latest) {
-            latest = entry.time;
+          if (latest === null || entry.maximum > latest) {
+            latest = entry.maximum;
           }
         }
       }

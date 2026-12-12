@@ -1213,6 +1213,17 @@ describe('stale manager internals (§6.9)', () => {
     expect(stale.fetchedAt()).toBe(1_000);
   });
 
+  it('keeps the last field time and the highest snapshot time across repeated writes and rollback', () => {
+    const stale = new StaleManager({ clock: () => 30 });
+    stale.setFieldTime(SPECIES, 'name', 20);
+    stale.setFieldTime(SPECIES, 'name', 10);
+    stale.markFresh(SPECIES, 'name', 1);
+    expect(stale.fetchedAt()).toBe(30);
+    stale.dropLayer(1);
+    expect(stale.getFieldTime(SPECIES, 'name')).toBe(10);
+    expect(stale.fetchedAt()).toBe(20);
+  });
+
   it('dropLayer restores the lower layer’s time and forget removes every trace', () => {
     const stale = new StaleManager({ clock: () => 10 });
     stale.setFieldTime(SPECIES, 'name', 10);
