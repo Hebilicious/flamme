@@ -101,7 +101,9 @@ export class StaleManager {
     if (layer === BASE_LAYER_ID && (this.#latestBase === null || time > this.#latestBase)) {
       this.#latestBase = time;
     }
-    this.#staleFields.delete(fieldKey(recordId, field));
+    if (this.#staleFields.size !== 0) {
+      this.#staleFields.delete(fieldKey(recordId, field));
+    }
     this.#staleRecords.delete(recordId);
   }
 
@@ -130,7 +132,10 @@ export class StaleManager {
 
   /** `true` when the record/field was invalidated or its write time is older than `staleTime`. */
   isStale(recordId: RecordId, field: string, staleTime: number | 'infinite'): boolean {
-    if (this.#staleRecords.has(recordId) || this.#staleFields.has(fieldKey(recordId, field))) {
+    if (
+      this.#staleRecords.has(recordId) ||
+      (this.#staleFields.size !== 0 && this.#staleFields.has(fieldKey(recordId, field)))
+    ) {
       return true;
     }
     if (staleTime === 'infinite') {
