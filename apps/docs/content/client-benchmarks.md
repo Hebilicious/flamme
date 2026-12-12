@@ -123,7 +123,7 @@ Tables show **medians**. Hover, tap or focus an underlined value for its minimum
 
 ### Direct client operations
 
-Each batch records a real GraphQL exchange, then replays the responses with 5 fresh clients. Each client loads 32 cards and makes 8 edits. We verify every request, check each edit and time the final sweep of 32 cached cards. No cache read can issue a request.
+Each batch records a real GraphQL exchange, then replays the responses with 5 fresh clients. Each client loads 32 cards and makes 8 edits. The harness verifies every request, checks each edit and times the final sweep of 32 cached cards. No cache read can issue a request.
 
 The clocks include client adapters and their transport wrappers. They exclude client construction, response cloning, Hono, GraphQL server execution and correctness checks. Each stack uses its own generated documents or views.
 

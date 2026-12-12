@@ -372,7 +372,7 @@ const generated = [
   `[Measured client harness ↗](https://github.com/Hebilicious/flamme/blob/${run.revision}/benchmarks/clients/direct.ts) · [HTTP harness ↗](https://github.com/Hebilicious/flamme/blob/${run.revision}/benchmarks/clients/replay.ts) · [Reproduction steps](#reproduce-the-comparison)`,
   `Tables show **medians**. Hover, tap or focus an underlined value for its minimum and maximum. Client, HTTP and build timings use ${run.order.length} rotated batches. Operation times are batch averages. Overlapping ranges make close rankings unreliable.`,
   '### Direct client operations',
-  `Each batch records a real GraphQL exchange, then replays the responses with ${collection.journeys} fresh clients. Each client loads ${collection.cards} cards and makes ${collection.updates.length} edits. We verify every request, check each edit and time the final sweep of ${collection.cards} cached cards. No cache read can issue a request.`,
+  `Each batch records a real GraphQL exchange, then replays the responses with ${collection.journeys} fresh clients. Each client loads ${collection.cards} cards and makes ${collection.updates.length} edits. The harness verifies every request, checks each edit and times the final sweep of ${collection.cards} cached cards. No cache read can issue a request.`,
   'The clocks include client adapters and their transport wrappers. They exclude client construction, response cloning, Hono, GraphQL server execution and correctness checks. Each stack uses its own generated documents or views.',
   table(
     'Direct client operations',
