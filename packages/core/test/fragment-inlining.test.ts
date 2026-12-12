@@ -13,6 +13,7 @@ import type { Diagnostic } from '../src/diagnostics.js';
 import type { IrDocument } from '../src/ir.js';
 import type { SchemaIndex } from '../src/schema.js';
 import { compileFixture } from './harness.js';
+import { hashDocument } from '../src/hash.js';
 
 const SCHEMA = `type Query {
   species(id: Int!): Species
@@ -300,4 +301,19 @@ describe('fragment field inlining', () => {
     expect(fragmentRead.data?.sprites.front).toBe('front.png');
     expect(fragmentRead.partial).toBe(false);
   });
+});
+
+it('prints a sole leaf spread directly without changing its masked selection or other uses', async () => {
+  const sources = {
+    'src/Q.gql': 'query Q($show: Boolean!) { species(id: 1) { ...SpeciesInfo } favorites { ...SpeciesInfo @include(if: $show) } }',
+    'src/F.gql': 'fragment SpeciesInfo on Species { id name }',
+  };
+  const original = queryArtifact(await compile(sources));
+  const compact = queryArtifact(await compile(sources, { inlineLeafFragments: true }));
+  expect(compact.selection).toEqual(original.selection);
+  expect(compact.raw).toContain('species(id: 1) {\n        __typename\n        id\n        name\n    }');
+  expect(compact.raw).toContain('...SpeciesInfo @include(if: $show)');
+  expect(compact.raw).toContain('fragment SpeciesInfo on Species');
+  expect(compact.hash).toBe(hashDocument(compact.raw));
+  expect(compact.hash).not.toBe(original.hash);
 });

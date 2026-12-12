@@ -1403,6 +1403,7 @@ export interface FlammeConfig {
   readonly defaultListPosition?: 'first' | 'last'
   readonly defaultListTarget?: 'all' | 'single'
   readonly defaultFragmentMasking?: 'enable' | 'disable'
+  readonly inlineLeafFragments?: boolean
   readonly logLevel?: 'error' | 'warn' | 'info' | 'debug'
   /** Compiler plugin hooks. Node-only; see §4.1.2. */
   readonly plugins?: readonly CompilerPlugin[]
@@ -1542,6 +1543,7 @@ Defaults (every option that has one):
 | `defaultListPosition` | `last` | Houdini's `defaultListPosition` `[houdini-architecture.md F]` |
 | `defaultListTarget` | `single` | Houdini's `defaultListTarget` |
 | `defaultFragmentMasking` | `enable` | D3, REQ-2.3 |
+| `inlineLeafFragments` | `false` | Inline eligible spreads on the wire (§4.4a). |
 | `logLevel` | `info` | |
 | `plugins` | `[]` | |
 
@@ -1769,6 +1771,13 @@ newline; `hash` is the sha256 of `raw` exactly as stored, trailing newline inclu
 never textually injected into application source*: the parent's source keeps `...SpriteInfo` and the
 artifact carries the resolved set. This is essential for colocation, because the fragment lives in a
 component file the parent never imports.
+
+With `inlineLeafFragments: true`, the printer can replace a field's sole spread with the
+fragment's leaf fields when the type condition matches the declared field type. The spread and
+fragment must be unbound and free of directives, and each leaf must be free of directives.
+Pagination and operations requiring fragment argument resolution keep their normal wire form.
+Only definitions still reachable after printing are included. Masking, source dependencies and
+fragment artifacts use the original tree. The operation hash covers the resulting bytes.
 
 **(b) Name resolution is project-global.** A fragment declared on any surface is visible to any document by
 name; there is no import statement for fragments and no per-file scoping. Consequences:

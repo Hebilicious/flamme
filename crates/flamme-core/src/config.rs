@@ -194,6 +194,9 @@ pub struct RustConfig {
     pub default_list_target: String,
     /// Project-wide fragment masking default.
     pub default_fragment_masking: String,
+    /// Inline unconditional scalar spreads in the wire operation only.
+    #[serde(default)]
+    pub inline_leaf_fragments: bool,
     /// Verbosity of the compiler's own reporting.
     pub log_level: String,
     /// Filesystem routing conventions.
@@ -236,6 +239,7 @@ impl Default for RustConfig {
             default_list_position: "last".into(),
             default_list_target: "single".into(),
             default_fragment_masking: "enable".into(),
+            inline_leaf_fragments: false,
             log_level: "info".into(),
             routing: RoutingConfig::default(),
             client: None,

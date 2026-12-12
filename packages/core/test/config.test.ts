@@ -192,6 +192,7 @@ describe('config', () => {
       { defaultListPosition: 'middle' },
       { defaultListTarget: 'some' },
       { defaultFragmentMasking: 'maybe' },
+      { inlineLeafFragments: 'true' },
       { logLevel: 'loud' },
       { plugins: 'plugin' },
       { routing: { documentExtensions: [] } },

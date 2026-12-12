@@ -495,3 +495,11 @@ parent: the alias becomes the parent's own property, as the fragment's fields be
 - [Types](/types) for `$key`, `$data`, `<Name>Prop` and `is<Name>Key`.
 - [Cache](/cache) for record ids, subscription granularity and structural sharing.
 - [Directives](/directives) for `@mask_enable`, `@mask_disable` and `@loading` on a spread.
+
+## Smaller requests
+
+Set `inlineLeafFragments: true` in the compiler config to reduce parsing and validation work on servers that process each request from scratch. For example, if `author { ...AuthorName }` selects a fragment containing only `id` and `name`, Flamme can send `author { __typename id name }`. The component still reads its masked fragment.
+
+The spread must be the only selection under the field and match its declared type. Directives on the spread, fragment or leaf fields prevent this optimization. Paginated operations and operations that require fragment argument resolution keep their usual form.
+
+This option defaults to `false`. Enabling it changes the hashes of affected operations. Regenerate and deploy the persisted query manifest with the client.
