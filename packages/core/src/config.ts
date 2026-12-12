@@ -1045,7 +1045,10 @@ export async function loadConfig(
   let config: FlammeConfig = options.fallback ?? {};
   if (file !== undefined) {
     try {
-      const loaded: unknown = await import(pathToFileURL(file).href);
+      const url = pathToFileURL(file).href;
+      const loaded: unknown = file.endsWith('.json')
+        ? await import(url, { with: { type: 'json' } })
+        : await import(url);
       const exported: unknown = Reflect.get(Object(loaded), 'default');
       if (isPromiseLike(exported)) {
         throw new ConfigError(

@@ -341,3 +341,17 @@ claim: `flamme check` exits 1 on a project with a broken document and 0 on a cle
 check: flamme-check-exit-code
 expected: The broken project exits 1 with its `FLM` diagnostic on stdout and the failure line on stderr; the clean project exits 0 with no output at all.
 ```
+
+### Clean builds with a local schema
+
+On Linux or macOS, a project with a local SDL schema and standalone GraphQL documents can run `pnpm exec flamme-static` from the directory containing `flamme.config.json`. For example, this configuration compiles the documents under `src/queries`.
+
+```json
+{
+  "schemaPath": "./schema.graphql",
+  "include": ["src/queries/**/*.graphql"],
+  "inlineLeafFragments": true
+}
+```
+
+The first build runs the native compiler and publishes the generated directory in one rename. Subsequent builds, projects with pages under `src/pages`, and builds that need diagnostics use `flamme generate --config flamme.config.json`. Use that explicit command on Windows. Keep the TypeScript configuration when using plugins.
