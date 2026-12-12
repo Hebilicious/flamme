@@ -1,11 +1,20 @@
 import type { Profiler } from 'node:inspector';
 import type { Batch } from './measure.ts';
 import { workloads, type exercise } from './scenario.ts';
-import { spawnSync, execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { cpus, loadavg } from 'node:os';
 import { join } from 'node:path';
-import { here, read, prepare, products, removeTitle, save, scratch } from './fixtures.ts';
+import {
+  benchmarkVersions,
+  here,
+  read,
+  prepare,
+  products,
+  removeTitle,
+  save,
+  scratch,
+} from './fixtures.ts';
 
 function command(cwd: string, bin: string, args: string[]) {
   const start = performance.now();
@@ -84,15 +93,7 @@ function replay(measure: boolean) {
   const ids = Object.keys(products);
   const results: Run = {
     workloads,
-    revision: execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim(),
-    packages: Object.fromEntries(
-      Object.keys(JSON.parse(read(join(here, 'package.json'))).dependencies)
-        .filter((name) => !name.startsWith('@flamme/'))
-        .map((name) => [
-          name,
-          JSON.parse(read(join(here, 'node_modules', name, 'package.json'))).version,
-        ]),
-    ),
+    ...benchmarkVersions(),
     profiles: {},
     loadAtEnd: [],
     node: process.version,

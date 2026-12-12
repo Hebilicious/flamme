@@ -2,6 +2,7 @@
   "flamme": {
     "id": "flamme",
     "version": "Muse Code 1.4.28 (1.4.28-R10562.1)",
+    "stackVersion": "107a7d1",
     "model": "muse-spark-1.3",
     "effort": "high",
     "elapsedSeconds": 48.845665066,

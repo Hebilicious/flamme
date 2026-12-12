@@ -77,22 +77,24 @@ slug: "client-benchmarks"
 <div class="bench-key"><span>Median</span><span>Min–max</span><b>Lower is better ↓</b></div>
 </div>
 
+[Benchmark source and reproduction steps ↗](https://github.com/Hebilicious/flamme/tree/5db82b8/benchmarks/clients)
+
 At **1,000 cards**, Flamme completed the warm-server journey in **69.76 ms** at the median. That took 24% less time than gql.tada + urql + Graphcache (92.13 ms), the next fastest stack.
 
 All **6 stacks** passed all five workloads. Removing the title selection caused a type error in every app. Across 4,788 journeys, the server handled 162,864 resolver calls. The apps served **555,264 cached reads** without a transport request.
 
-Each HTTP and build timing shows the **median** and range of 6 rotated batches. The route and journey tables use the mean time per operation in each batch. Overlapping ranges make close rankings unreliable.
+Tables show **medians**. Hover, tap or focus an underlined value for its minimum and maximum. HTTP and build timings use 6 rotated batches. The route and journey tables use the mean time per operation in each batch. Overlapping ranges make close rankings unreliable.
 
 <div class="benchmark-table" role="region" aria-label="Complete workflows" tabindex="0">
 
 | Stack | Two cards (ms) | Repeated edits (ms) |
 | --- | --- | --- |
-| <span data-stack="flamme">Flamme</span> | **1.30** (1.19–1.49) | **14.68** (12.53–15.92) |
-| <span data-stack="relay">Relay Compiler + Relay Runtime</span> | **1.46** (1.41–1.94) | **17.18** (15.96–24.48) |
-| <span data-stack="houdini">Houdini</span> | **1.86** (1.66–2.05) | **19.75** (19.38–24.62) |
-| <span data-stack="fate">Fate + GraphQL transport</span> | **1.69** (1.64–2.14) | **18.32** (17.69–26.15) |
-| <span data-stack="apollo">GraphQL Code Generator + Apollo Client</span> | **2.95** (2.69–3.04) | **28.61** (27.57–31.88) |
-| <span data-stack="tada">gql.tada + urql + Graphcache</span> | **1.56** (1.49–1.83) | **17.35** (16.79–21.76) |
+| <span data-stack="flamme">Flamme<small>5db82b8</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-1">1.30<span role="tooltip" id="range-1">1.19–1.49</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-2">14.68<span role="tooltip" id="range-2">12.53–15.92</span></span> |
+| <span data-stack="relay">Relay Compiler + Relay Runtime<small>Compiler 21.0.1 · Runtime 21.0.1</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-3">1.46<span role="tooltip" id="range-3">1.41–1.94</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-4">17.18<span role="tooltip" id="range-4">15.96–24.48</span></span> |
+| <span data-stack="houdini">Houdini<small>2.0.13</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-5">1.86<span role="tooltip" id="range-5">1.66–2.05</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-6">19.75<span role="tooltip" id="range-6">19.38–24.62</span></span> |
+| <span data-stack="fate">Fate + GraphQL transport<small>2.3.1</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-7">1.69<span role="tooltip" id="range-7">1.64–2.14</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-8">18.32<span role="tooltip" id="range-8">17.69–26.15</span></span> |
+| <span data-stack="apollo">GraphQL Code Generator + Apollo Client<small>CLI 8.0.0 · Preset 7.0.1 · Apollo 4.3.9</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-9">2.95<span role="tooltip" id="range-9">2.69–3.04</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-10">28.61<span role="tooltip" id="range-10">27.57–31.88</span></span> |
+| <span data-stack="tada">gql.tada + urql + Graphcache<small>tada 1.11.6 · urql 6.0.4 · Graphcache 9.0.3</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-11">1.56<span role="tooltip" id="range-11">1.49–1.83</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-12">17.35<span role="tooltip" id="range-12">16.79–21.76</span></span> |
 
 </div>
 
@@ -104,12 +106,12 @@ The load and cached GET include JSON decoding. The PATCH includes the mutation r
 
 | Stack | Load (µs) | Rename (µs) | Cached GET (µs) |
 | --- | --- | --- | --- |
-| <span data-stack="flamme">Flamme</span> | **310** (266–342) | **327** (284–356) | **41** (37–46) |
-| <span data-stack="relay">Relay Compiler + Relay Runtime</span> | **377** (356–539) | **332** (308–452) | **53** (45–79) |
-| <span data-stack="houdini">Houdini</span> | **434** (419–547) | **444** (406–523) | **50** (47–62) |
-| <span data-stack="fate">Fate + GraphQL transport</span> | **410** (397–570) | **392** (369–588) | **43** (42–64) |
-| <span data-stack="apollo">GraphQL Code Generator + Apollo Client</span> | **631** (591–728) | **643** (596–659) | **72** (68–82) |
-| <span data-stack="tada">gql.tada + urql + Graphcache</span> | **347** (334–409) | **347** (334–506) | **80** (76–105) |
+| <span data-stack="flamme">Flamme<small>5db82b8</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-13">310<span role="tooltip" id="range-13">266–342</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-14">327<span role="tooltip" id="range-14">284–356</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-15">41<span role="tooltip" id="range-15">37–46</span></span> |
+| <span data-stack="relay">Relay Compiler + Relay Runtime<small>Compiler 21.0.1 · Runtime 21.0.1</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-16">377<span role="tooltip" id="range-16">356–539</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-17">332<span role="tooltip" id="range-17">308–452</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-18">53<span role="tooltip" id="range-18">45–79</span></span> |
+| <span data-stack="houdini">Houdini<small>2.0.13</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-19">434<span role="tooltip" id="range-19">419–547</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-20">444<span role="tooltip" id="range-20">406–523</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-21">50<span role="tooltip" id="range-21">47–62</span></span> |
+| <span data-stack="fate">Fate + GraphQL transport<small>2.3.1</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-22">410<span role="tooltip" id="range-22">397–570</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-23">392<span role="tooltip" id="range-23">369–588</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-24">43<span role="tooltip" id="range-24">42–64</span></span> |
+| <span data-stack="apollo">GraphQL Code Generator + Apollo Client<small>CLI 8.0.0 · Preset 7.0.1 · Apollo 4.3.9</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-25">631<span role="tooltip" id="range-25">591–728</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-26">643<span role="tooltip" id="range-26">596–659</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-27">72<span role="tooltip" id="range-27">68–82</span></span> |
+| <span data-stack="tada">gql.tada + urql + Graphcache<small>tada 1.11.6 · urql 6.0.4 · Graphcache 9.0.3</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-28">347<span role="tooltip" id="range-28">334–409</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-29">347<span role="tooltip" id="range-29">334–506</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-30">80<span role="tooltip" id="range-30">76–105</span></span> |
 
 </div>
 
@@ -121,12 +123,12 @@ The server parses and validates each query and mutation once during warmup. Ever
 
 | Stack | 32 cards (ms) | 1,000 cards (ms) | Cached GET (µs) | Sustained GET (µs) | Documents |
 | --- | --- | --- | --- | --- | --- |
-| <span data-stack="flamme">Flamme</span> | **5.89** (5.09–7.20) | **69.76** (55.32–84.60) | **12.5** (9.7–15.5) | **9.8** (8.5–11.1) | 2 |
-| <span data-stack="relay">Relay Compiler + Relay Runtime</span> | **6.71** (6.60–8.92) | **185.56** (180.32–214.69) | **13.7** (12.8–14.1) | **12.6** (11.9–16.6) | 2 |
-| <span data-stack="houdini">Houdini</span> | **9.55** (9.44–12.09) | **158.97** (148.45–176.94) | **17.1** (15.1–19.9) | **13.8** (12.9–16.0) | 2 |
-| <span data-stack="fate">Fate + GraphQL transport</span> | **8.43** (8.08–10.68) | **130.48** (123.04–150.31) | **12.3** (11.6–13.5) | **10.3** (10.1–14.1) | 1,008 |
-| <span data-stack="apollo">GraphQL Code Generator + Apollo Client</span> | **15.42** (14.71–19.53) | **518.58** (478.85–585.19) | **37.9** (34.2–54.1) | **16.3** (14.6–18.5) | 2 |
-| <span data-stack="tada">gql.tada + urql + Graphcache</span> | **7.05** (6.94–8.90) | **92.13** (89.12–218.40) | **27.9** (26.6–71.8) | **26.0** (24.7–61.1) | 2 |
+| <span data-stack="flamme">Flamme<small>5db82b8</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-31">5.89<span role="tooltip" id="range-31">5.09–7.20</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-32">69.76<span role="tooltip" id="range-32">55.32–84.60</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-33">12.5<span role="tooltip" id="range-33">9.7–15.5</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-34">9.8<span role="tooltip" id="range-34">8.5–11.1</span></span> | 2 |
+| <span data-stack="relay">Relay Compiler + Relay Runtime<small>Compiler 21.0.1 · Runtime 21.0.1</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-35">6.71<span role="tooltip" id="range-35">6.60–8.92</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-36">185.56<span role="tooltip" id="range-36">180.32–214.69</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-37">13.7<span role="tooltip" id="range-37">12.8–14.1</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-38">12.6<span role="tooltip" id="range-38">11.9–16.6</span></span> | 2 |
+| <span data-stack="houdini">Houdini<small>2.0.13</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-39">9.55<span role="tooltip" id="range-39">9.44–12.09</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-40">158.97<span role="tooltip" id="range-40">148.45–176.94</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-41">17.1<span role="tooltip" id="range-41">15.1–19.9</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-42">13.8<span role="tooltip" id="range-42">12.9–16.0</span></span> | 2 |
+| <span data-stack="fate">Fate + GraphQL transport<small>2.3.1</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-43">8.43<span role="tooltip" id="range-43">8.08–10.68</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-44">130.48<span role="tooltip" id="range-44">123.04–150.31</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-45">12.3<span role="tooltip" id="range-45">11.6–13.5</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-46">10.3<span role="tooltip" id="range-46">10.1–14.1</span></span> | 1,008 |
+| <span data-stack="apollo">GraphQL Code Generator + Apollo Client<small>CLI 8.0.0 · Preset 7.0.1 · Apollo 4.3.9</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-47">15.42<span role="tooltip" id="range-47">14.71–19.53</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-48">518.58<span role="tooltip" id="range-48">478.85–585.19</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-49">37.9<span role="tooltip" id="range-49">34.2–54.1</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-50">16.3<span role="tooltip" id="range-50">14.6–18.5</span></span> | 2 |
+| <span data-stack="tada">gql.tada + urql + Graphcache<small>tada 1.11.6 · urql 6.0.4 · Graphcache 9.0.3</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-51">7.05<span role="tooltip" id="range-51">6.94–8.90</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-52">92.13<span role="tooltip" id="range-52">89.12–218.40</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-53">27.9<span role="tooltip" id="range-53">26.6–71.8</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-54">26.0<span role="tooltip" id="range-54">24.7–61.1</span></span> | 2 |
 
 </div>
 
@@ -140,16 +142,16 @@ Flamme shares repeated field names across records with `serializeJSON` and expan
 
 | Stack | Render (ms) | State (bytes) | Restore (ms) |
 | --- | --- | --- | --- |
-| <span data-stack="flamme">Flamme</span> | **0.24** (0.18–1.02) | 8,291 | **0.48** (0.41–1.41) |
-| <span data-stack="relay">Relay Compiler + Relay Runtime</span> | **0.34** (0.31–1.70) | 12,980 | **0.89** (0.77–2.12) |
-| <span data-stack="houdini">Houdini</span> | **0.39** (0.33–0.71) | 11,534 | **8.08** (6.33–11.48) |
-| <span data-stack="fate">Fate + GraphQL transport</span> | **0.80** (0.62–1.97) | 43,892 | **2.05** (1.73–4.99) |
-| <span data-stack="apollo">GraphQL Code Generator + Apollo Client</span> | **1.85** (1.60–3.02) | 13,449 | **5.17** (3.83–8.47) |
-| <span data-stack="tada">gql.tada + urql + Graphcache</span> | **1.49** (1.35–2.79) | 14,633 | **3.47** (2.96–4.90) |
+| <span data-stack="flamme">Flamme<small>f1481fc</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-55">0.24<span role="tooltip" id="range-55">0.18–1.02</span></span> | 8,291 | <span class="bench-median" tabindex="0" aria-describedby="range-56">0.48<span role="tooltip" id="range-56">0.41–1.41</span></span> |
+| <span data-stack="relay">Relay Compiler + Relay Runtime<small>Compiler 21.0.1 · Runtime 21.0.1</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-57">0.34<span role="tooltip" id="range-57">0.31–1.70</span></span> | 12,980 | <span class="bench-median" tabindex="0" aria-describedby="range-58">0.89<span role="tooltip" id="range-58">0.77–2.12</span></span> |
+| <span data-stack="houdini">Houdini<small>2.0.13</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-59">0.39<span role="tooltip" id="range-59">0.33–0.71</span></span> | 11,534 | <span class="bench-median" tabindex="0" aria-describedby="range-60">8.08<span role="tooltip" id="range-60">6.33–11.48</span></span> |
+| <span data-stack="fate">Fate + GraphQL transport<small>2.3.1</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-61">0.80<span role="tooltip" id="range-61">0.62–1.97</span></span> | 43,892 | <span class="bench-median" tabindex="0" aria-describedby="range-62">2.05<span role="tooltip" id="range-62">1.73–4.99</span></span> |
+| <span data-stack="apollo">GraphQL Code Generator + Apollo Client<small>CLI 8.0.0 · Preset 7.0.1 · Apollo 4.3.9</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-63">1.85<span role="tooltip" id="range-63">1.60–3.02</span></span> | 13,449 | <span class="bench-median" tabindex="0" aria-describedby="range-64">5.17<span role="tooltip" id="range-64">3.83–8.47</span></span> |
+| <span data-stack="tada">gql.tada + urql + Graphcache<small>tada 1.11.6 · urql 6.0.4 · Graphcache 9.0.3</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-65">1.49<span role="tooltip" id="range-65">1.35–2.79</span></span> | 14,633 | <span class="bench-median" tabindex="0" aria-describedby="range-66">3.47<span role="tooltip" id="range-66">2.96–4.90</span></span> |
 
 </div>
 
-The state column compares the encodings each app ships. A separate control alternated the two Flamme encodings over 42 pairs with identical cache reads, markup checks and mutation assertions. Plain snapshot JSON used 11,599 bytes, **0.27** (0.25–0.41) ms to render, **0.39** (0.36–0.64) ms to restore. Compact JSON used 8,291 bytes, **0.19** (0.17–0.33) ms to render, **0.42** (0.37–0.63) ms to restore. This isolates the encoding choice within Flamme. Other stacks could also benefit from custom compression.
+The state column compares the encodings each app ships. A separate control alternated the two Flamme encodings over 42 pairs with identical cache reads, markup checks and mutation assertions. Plain snapshot JSON used 11,599 bytes, <span class="bench-median" tabindex="0" aria-describedby="range-67">0.27<span role="tooltip" id="range-67">0.25–0.41</span></span> ms to render, <span class="bench-median" tabindex="0" aria-describedby="range-68">0.39<span role="tooltip" id="range-68">0.36–0.64</span></span> ms to restore. Compact JSON used 8,291 bytes, <span class="bench-median" tabindex="0" aria-describedby="range-69">0.19<span role="tooltip" id="range-69">0.17–0.33</span></span> ms to render, <span class="bench-median" tabindex="0" aria-describedby="range-70">0.42<span role="tooltip" id="range-70">0.37–0.63</span></span> ms to restore. This isolates the encoding choice within Flamme. Other stacks could also benefit from custom compression.
 
 ### Reactive updates and optimistic edits
 
@@ -159,12 +161,12 @@ Of 159 subscribers, 32 watch the edited card. The other 127 each watch a differe
 
 | Stack | Fan-out (µs) | Callbacks | Pending (µs) | Commit (µs) | Rollback (µs) |
 | --- | --- | --- | --- | --- | --- |
-| <span data-stack="flamme">Flamme</span> | **290** (254–1473) | 32 | **65** (48–183) | **283** (224–494) | **407** (344–595) |
-| <span data-stack="relay">Relay Compiler + Relay Runtime</span> | **327** (280–1010) | 32 | **100** (83–318) | **401** (327–1155) | **486** (413–2153) |
-| <span data-stack="houdini">Houdini</span> | **580** (409–1056) | 32 | **138** (110–254) | **566** (445–1989) | **633** (531–1089) |
-| <span data-stack="fate">Fate + GraphQL transport</span> | **465** (367–1505) | 32 | **159** (118–380) | **426** (338–1716) | **532** (467–1731) |
-| <span data-stack="apollo">GraphQL Code Generator + Apollo Client</span> | **1799** (1474–4401) | 32 | **790** (591–2445) | **1895** (1534–3786) | **1859** (1534–4389) |
-| <span data-stack="tada">gql.tada + urql + Graphcache</span> | **525** (390–831) | 64 | **132** (91–471) | **493** (351–923) | **609** (482–1148) |
+| <span data-stack="flamme">Flamme<small>f1481fc</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-71">290<span role="tooltip" id="range-71">254–1473</span></span> | 32 | <span class="bench-median" tabindex="0" aria-describedby="range-72">65<span role="tooltip" id="range-72">48–183</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-73">283<span role="tooltip" id="range-73">224–494</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-74">407<span role="tooltip" id="range-74">344–595</span></span> |
+| <span data-stack="relay">Relay Compiler + Relay Runtime<small>Compiler 21.0.1 · Runtime 21.0.1</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-75">327<span role="tooltip" id="range-75">280–1010</span></span> | 32 | <span class="bench-median" tabindex="0" aria-describedby="range-76">100<span role="tooltip" id="range-76">83–318</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-77">401<span role="tooltip" id="range-77">327–1155</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-78">486<span role="tooltip" id="range-78">413–2153</span></span> |
+| <span data-stack="houdini">Houdini<small>2.0.13</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-79">580<span role="tooltip" id="range-79">409–1056</span></span> | 32 | <span class="bench-median" tabindex="0" aria-describedby="range-80">138<span role="tooltip" id="range-80">110–254</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-81">566<span role="tooltip" id="range-81">445–1989</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-82">633<span role="tooltip" id="range-82">531–1089</span></span> |
+| <span data-stack="fate">Fate + GraphQL transport<small>2.3.1</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-83">465<span role="tooltip" id="range-83">367–1505</span></span> | 32 | <span class="bench-median" tabindex="0" aria-describedby="range-84">159<span role="tooltip" id="range-84">118–380</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-85">426<span role="tooltip" id="range-85">338–1716</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-86">532<span role="tooltip" id="range-86">467–1731</span></span> |
+| <span data-stack="apollo">GraphQL Code Generator + Apollo Client<small>CLI 8.0.0 · Preset 7.0.1 · Apollo 4.3.9</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-87">1799<span role="tooltip" id="range-87">1474–4401</span></span> | 32 | <span class="bench-median" tabindex="0" aria-describedby="range-88">790<span role="tooltip" id="range-88">591–2445</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-89">1895<span role="tooltip" id="range-89">1534–3786</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-90">1859<span role="tooltip" id="range-90">1534–4389</span></span> |
+| <span data-stack="tada">gql.tada + urql + Graphcache<small>tada 1.11.6 · urql 6.0.4 · Graphcache 9.0.3</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-91">525<span role="tooltip" id="range-91">390–831</span></span> | 64 | <span class="bench-median" tabindex="0" aria-describedby="range-92">132<span role="tooltip" id="range-92">91–471</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-93">493<span role="tooltip" id="range-93">351–923</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-94">609<span role="tooltip" id="range-94">482–1148</span></span> |
 
 </div>
 
@@ -172,18 +174,18 @@ Pending measures the time to observe the optimistic title on the successful edit
 
 ### Clean builds
 
-Each batch generates a new app copy and runs strict TypeScript. These wall times include pnpm and process startup. They measure the whole command on a small project.
+Each batch generates a new app copy and runs strict TypeScript 5.9.3. These wall times include pnpm and process startup. They measure the whole command on a small project.
 
 <div class="benchmark-table" role="region" aria-label="Clean build timings" tabindex="0">
 
 | Stack | Generate (ms) | Typecheck (ms) |
 | --- | --- | --- |
-| <span data-stack="flamme">Flamme</span> | **20** (18–47) | **570** (543–965) |
-| <span data-stack="relay">Relay Compiler + Relay Runtime</span> | **39** (38–70) | **585** (566–787) |
-| <span data-stack="houdini">Houdini</span> | **405** (392–453) | **826** (721–1039) |
-| <span data-stack="fate">Fate + GraphQL transport</span> | **236** (223–366) | **675** (624–1024) |
-| <span data-stack="apollo">GraphQL Code Generator + Apollo Client</span> | **468** (444–532) | **728** (665–855) |
-| <span data-stack="tada">gql.tada + urql + Graphcache</span> | **337** (326–397) | **690** (673–787) |
+| <span data-stack="flamme">Flamme<small>5db82b8</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-95">20<span role="tooltip" id="range-95">18–47</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-96">570<span role="tooltip" id="range-96">543–965</span></span> |
+| <span data-stack="relay">Relay Compiler + Relay Runtime<small>Compiler 21.0.1 · Runtime 21.0.1</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-97">39<span role="tooltip" id="range-97">38–70</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-98">585<span role="tooltip" id="range-98">566–787</span></span> |
+| <span data-stack="houdini">Houdini<small>2.0.13</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-99">405<span role="tooltip" id="range-99">392–453</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-100">826<span role="tooltip" id="range-100">721–1039</span></span> |
+| <span data-stack="fate">Fate + GraphQL transport<small>2.3.1</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-101">236<span role="tooltip" id="range-101">223–366</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-102">675<span role="tooltip" id="range-102">624–1024</span></span> |
+| <span data-stack="apollo">GraphQL Code Generator + Apollo Client<small>CLI 8.0.0 · Preset 7.0.1 · Apollo 4.3.9</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-103">468<span role="tooltip" id="range-103">444–532</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-104">728<span role="tooltip" id="range-104">665–855</span></span> |
+| <span data-stack="tada">gql.tada + urql + Graphcache<small>tada 1.11.6 · urql 6.0.4 · Graphcache 9.0.3</small></span> | <span class="bench-median" tabindex="0" aria-describedby="range-105">337<span role="tooltip" id="range-105">326–397</span></span> | <span class="bench-median" tabindex="0" aria-describedby="range-106">690<span role="tooltip" id="range-106">673–787</span></span> |
 
 </div>
 
@@ -199,12 +201,12 @@ Each agent had one attempt per stack. Input and cache reads follow each provider
 
 | Stack | Replay | Run | Calls | Seconds | Input | Cache read | Output |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| <span data-stack="flamme">Flamme</span> | Passed | completed | 14 | 90.5 | 34,940 | 332,416 | 5,076 |
-| <span data-stack="relay">Relay Compiler + Relay Runtime</span> | Passed | completed | 17 | 96.9 | 30,075 | 374,656 | 5,506 |
-| <span data-stack="houdini">Houdini</span> | Passed | completed | 19 | 149.6 | 43,263 | 515,712 | 10,940 |
-| <span data-stack="fate">Fate + GraphQL transport</span> | Passed | completed | 24 | 210.1 | 70,428 | 1,056,000 | 12,823 |
-| <span data-stack="apollo">GraphQL Code Generator + Apollo Client</span> | Passed | completed | 10 | 90.9 | 25,902 | 187,904 | 5,095 |
-| <span data-stack="tada">gql.tada + urql + Graphcache</span> | Passed | completed | 9 | 75.1 | 25,363 | 164,864 | 4,722 |
+| <span data-stack="flamme">Flamme<small>107a7d1</small></span> | Passed | completed | 14 | 90.5 | 34,940 | 332,416 | 5,076 |
+| <span data-stack="relay">Relay Compiler + Relay Runtime<small>Compiler 21.0.1 · Runtime 21.0.1</small></span> | Passed | completed | 17 | 96.9 | 30,075 | 374,656 | 5,506 |
+| <span data-stack="houdini">Houdini<small>2.0.13</small></span> | Passed | completed | 19 | 149.6 | 43,263 | 515,712 | 10,940 |
+| <span data-stack="fate">Fate + GraphQL transport<small>2.3.1</small></span> | Passed | completed | 24 | 210.1 | 70,428 | 1,056,000 | 12,823 |
+| <span data-stack="apollo">GraphQL Code Generator + Apollo Client<small>CLI 8.0.0 · Preset 7.0.1 · Apollo 4.3.9</small></span> | Passed | completed | 10 | 90.9 | 25,902 | 187,904 | 5,095 |
+| <span data-stack="tada">gql.tada + urql + Graphcache<small>tada 1.11.6 · urql 6.0.4 · Graphcache 9.0.3</small></span> | Passed | completed | 9 | 75.1 | 25,363 | 164,864 | 4,722 |
 
 </div>
 
@@ -216,12 +218,12 @@ Each agent had one attempt per stack. Input and cache reads follow each provider
 
 | Stack | Replay | Run | Calls | Seconds | Input | Cache read | Output |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| <span data-stack="flamme">Flamme</span> | Passed | completed | 20 | 100.3 | 991,149 | 934,484 | 6,191 |
-| <span data-stack="relay">Relay Compiler + Relay Runtime</span> | Passed | completed | 11 | 53.4 | 414,882 | 340,729 | 2,799 |
-| <span data-stack="houdini">Houdini</span> | Passed | completed | 16 | 81.7 | 645,193 | 542,766 | 5,090 |
-| <span data-stack="fate">Fate + GraphQL transport</span> | Passed | completed | 25 | 124.3 | 1,281,374 | 1,184,167 | 6,067 |
-| <span data-stack="apollo">GraphQL Code Generator + Apollo Client</span> | Passed | completed | 16 | 65.4 | 655,525 | 569,119 | 4,675 |
-| <span data-stack="tada">gql.tada + urql + Graphcache</span> | Passed | completed | 11 | 54.1 | 416,385 | 343,161 | 3,155 |
+| <span data-stack="flamme">Flamme<small>107a7d1</small></span> | Passed | completed | 20 | 100.3 | 991,149 | 934,484 | 6,191 |
+| <span data-stack="relay">Relay Compiler + Relay Runtime<small>Compiler 21.0.1 · Runtime 21.0.1</small></span> | Passed | completed | 11 | 53.4 | 414,882 | 340,729 | 2,799 |
+| <span data-stack="houdini">Houdini<small>2.0.13</small></span> | Passed | completed | 16 | 81.7 | 645,193 | 542,766 | 5,090 |
+| <span data-stack="fate">Fate + GraphQL transport<small>2.3.1</small></span> | Passed | completed | 25 | 124.3 | 1,281,374 | 1,184,167 | 6,067 |
+| <span data-stack="apollo">GraphQL Code Generator + Apollo Client<small>CLI 8.0.0 · Preset 7.0.1 · Apollo 4.3.9</small></span> | Passed | completed | 16 | 65.4 | 655,525 | 569,119 | 4,675 |
+| <span data-stack="tada">gql.tada + urql + Graphcache<small>tada 1.11.6 · urql 6.0.4 · Graphcache 9.0.3</small></span> | Passed | completed | 11 | 54.1 | 416,385 | 343,161 | 3,155 |
 
 </div>
 
@@ -233,8 +235,8 @@ In a separate attempt each agent received a link to the installed runtime README
 
 | Model | Replay | Calls | Seconds | Input | Cache read | Output |
 | --- | --- | --- | --- | --- | --- | --- |
-| opencode-go/deepseek-v4.1-flash | Passed | 14 | 102.9 | 34,490 | 320,256 | 5,768 |
-| muse-spark-1.3 | Passed | 11 | 48.8 | 428,450 | 354,297 | 2,941 |
+| opencode-go/deepseek-v4.1-flash<small>0.3.0-rc.1 · Flamme 107a7d1</small> | Passed | 14 | 102.9 | 34,490 | 320,256 | 5,768 |
+| muse-spark-1.3<small>Muse Code 1.4.28 (1.4.28-R10562.1) · Flamme 107a7d1</small> | Passed | 11 | 48.8 | 428,450 | 354,297 | 2,941 |
 
 </div>
 
@@ -267,12 +269,12 @@ The HTTP routes exercise a small part of each stack. This table describes the AP
 
 | Stack | Declaring and reading card data | Paging through cards | Updating before the server replies |
 | --- | --- | --- | --- |
-| **Flamme** | Runtime masking, fragment arguments and multiple bindings via `@as` | Cursor or offset pages, with separate windows or a merged list | Rollback and automatic replacement of temporary IDs |
-| Relay | Masked references, fragment arguments and `@alias` | Cursor pagination on a fragment | Optimistic layers, with restrictions for incremental operations |
-| Houdini | Runtime masking and arguments, one binding per fragment on a record | Cursor and offset pagination | Temporary IDs and rollback. Repeat spread fields in the optimistic selection |
-| Fate + GraphQL | Typed views that Fate converts into GraphQL operations | List views over Relay connections | Pending updates replay over confirmed data and roll back on failure |
-| Codegen + Apollo Client | Generated documents and type-level masking. Apollo also offers opt-in runtime masking | Apollo field policies for Relay connections or offsets | Apollo's optimistic response |
-| gql.tada + urql + Graphcache | Inferred types and type-level masking | Graphcache field resolvers for cursor or offset pages | Graphcache optimistic resolvers |
+| **Flamme**<small data-version="flamme">5db82b8</small> | Runtime masking, fragment arguments and multiple bindings via `@as` | Cursor or offset pages, with separate windows or a merged list | Rollback and automatic replacement of temporary IDs |
+| Relay<small data-version="relay">Compiler 21.0.1 · Runtime 21.0.1</small> | Masked references, fragment arguments and `@alias` | Cursor pagination on a fragment | Optimistic layers, with restrictions for incremental operations |
+| Houdini<small data-version="houdini">2.0.13</small> | Runtime masking and arguments, one binding per fragment on a record | Cursor and offset pagination | Temporary IDs and rollback. Repeat spread fields in the optimistic selection |
+| Fate + GraphQL<small data-version="fate">2.3.1</small> | Typed views that Fate converts into GraphQL operations | List views over Relay connections | Pending updates replay over confirmed data and roll back on failure |
+| Codegen + Apollo Client<small data-version="apollo">CLI 8.0.0 · Preset 7.0.1 · Apollo 4.3.9</small> | Generated documents and type-level masking. Apollo also offers opt-in runtime masking | Apollo field policies for Relay connections or offsets | Apollo's optimistic response |
+| gql.tada + urql + Graphcache<small data-version="tada">tada 1.11.6 · urql 6.0.4 · Graphcache 9.0.3</small> | Inferred types and type-level masking | Graphcache field resolvers for cursor or offset pages | Graphcache optimistic resolvers |
 
 </div>
 
@@ -282,7 +284,7 @@ Codegen and gql.tada supply document types. Neither provides its own transport o
 
 <div class="benchmark-table" role="region" aria-label="Flamme features" tabindex="0">
 
-| When the app needs to… | What Flamme provides |
+| When the app needs to… | What Flamme provides <small data-version="flamme">5db82b8</small> |
 | --- | --- |
 | Load a card and its surrounding layout | The [route compiler](/routing#what-a-navigation-issues) binds URL parameters and combines compatible page and layout documents into one request. Conflicts fall back to separate loaders. |
 | Show a thumbnail and a large image on the same card | Bind the [same fragment twice](/fragments#fragment-arguments) with different arguments. Each alias keeps its own typed reference and cache subscription. |
@@ -304,4 +306,4 @@ pnpm exec moon run client-benchmark:measure
 pnpm exec moon run client-benchmark:lifecycle
 ```
 
-The submissions task replays saved edits offline. The measure and lifecycle tasks each print the path to a fresh timing file. Run `pnpm exec moon run client-benchmark:evaluate` for DeepSeek or append `-- --muse` for Muse Code. The [benchmark README](https://github.com/Hebilicious/flamme/tree/main/benchmarks/clients) explains how to regenerate the measurements section from fresh timing and agent files.
+The submissions task replays saved edits offline. The measure and lifecycle tasks each print the path to a fresh timing file. Run `pnpm exec moon run client-benchmark:evaluate` for DeepSeek or append `-- --muse` for Muse Code. The source link under [Measurements](#measurements) opens the benchmark README at the measured revision.

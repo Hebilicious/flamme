@@ -6,7 +6,17 @@ import { promisify } from 'node:util';
 import { performance } from 'node:perf_hooks';
 import { sessionUsage } from './usage.ts';
 import { score } from './score.ts';
-import { type Product, here, products, read, save, scratch, startTask } from './fixtures.ts';
+import {
+  benchmarkVersions,
+  stackVersion,
+  type Product,
+  here,
+  products,
+  read,
+  save,
+  scratch,
+  startTask,
+} from './fixtures.ts';
 
 const exec = promisify(execFile);
 mkdirSync(scratch, { recursive: true });
@@ -16,6 +26,7 @@ const harness = muse ? 'muse' : 'dsh';
 const binary = muse && process.env.MUSE_BIN ? process.env.MUSE_BIN : harness;
 const output = mkdtempSync(join(scratch, harness + '-cards-'));
 console.log(output);
+const versions = benchmarkVersions();
 const instructions = read(join(here, 'task.md'));
 const { stdout: version } = await exec(binary, ['--version']);
 type Event =
@@ -183,6 +194,7 @@ async function run([id, product]: [string, Product]) {
   const record = {
     id,
     version: version.trim(),
+    stackVersion: stackVersion(id, versions),
     model,
     effort,
     elapsedSeconds,

@@ -2,6 +2,7 @@
   "flamme": {
     "id": "flamme",
     "version": "0.3.0-rc.1",
+    "stackVersion": "107a7d1",
     "model": "opencode-go/deepseek-v4.1-flash",
     "effort": "max",
     "elapsedSeconds": 102.92650065500001,
