@@ -11,6 +11,7 @@ type Attempt = {
   model: string;
   effort: string;
   elapsedSeconds: number;
+  modelCalls?: number;
   exitCode: number | string;
   reason: { kind: string; error?: { code?: string } } | null;
   inputTokens?: number | null;
@@ -23,16 +24,21 @@ const { values } = parseArgs({
   options: {
     check: { type: 'boolean' },
     performance: { type: 'string' },
+    'guide-dsh': { type: 'string' },
+    'guide-muse': { type: 'string' },
+    muse: { type: 'string' },
     agents: { type: 'string' },
   },
 });
 const page = join(here, '../../apps/docs/content/client-benchmarks.md');
 const timingPath = join(here, 'results/performance.json');
 const agentPath = join(here, 'results/agents.json');
+const musePath = join(here, 'results/muse.json');
+const museSource = read(values.muse ?? musePath);
 const timingSource = read(values.performance ?? timingPath);
 const agentSource = read(values.agents ?? agentPath);
 const run: Run = JSON.parse(timingSource);
-const agents: Record<string, Attempt> = JSON.parse(agentSource);
+
 const ids = Object.keys(products);
 assert.equal(run.order.length, ids.length, 'Incomplete rotation');
 for (const [index, order] of run.order.entries()) {
@@ -41,15 +47,6 @@ for (const [index, order] of run.order.entries()) {
 const keys = ['detail', 'collection', 'warm', 'large'] as const;
 const stacks = ids.map((id) => {
   const samples = run.samples[id];
-  const agent = agents[id];
-  assert(
-    agent && agent.id === id && Number.isFinite(agent.elapsedSeconds),
-    'Invalid attempt for ' + id,
-  );
-  assert(
-    agent.verification.failed || agent.verification.observed?.requests === 3,
-    'Missing replay for ' + id,
-  );
   assert(
     samples && samples.length === ids.length && run.verification[id]?.missingTitle.length,
     'Incomplete run for ' + id,
@@ -74,7 +71,7 @@ const stacks = ids.map((id) => {
       assert.equal(batch.verifiedReads, journeys * cards + batch.cachedReads);
     }
   }
-  return { id, name: products[id]!.name, samples, agent };
+  return { id, name: products[id]!.name, samples };
 });
 
 function table(label: string, headings: string[], rows: string[][]) {
@@ -120,8 +117,72 @@ const profiles = stacks.map(({ id }) => {
   return (100 * profile.graphqlServerAndClientLibrary) / profile.samples;
 });
 const { detail, collection, warm, large } = run.workloads;
-const first = stacks[0]!.agent;
-const passed = stacks.filter(({ agent }) => !agent.verification.failed).length;
+function cohort(label: string, source: string, model: string) {
+  const agents: Record<string, Attempt> = JSON.parse(source);
+  const first = agents[ids[0]!]!;
+  const rows = stacks.map(({ id, name }) => {
+    const agent = agents[id];
+    assert(
+      agent && agent.id === id && Number.isFinite(agent.elapsedSeconds),
+      'Invalid attempt for ' + id,
+    );
+    assert(
+      agent.verification.failed || agent.verification.observed?.requests === 3,
+      'Missing replay for ' + id,
+    );
+
+    assert.deepEqual(
+      [agent.version, agent.model, agent.effort],
+      [first.version, model, first.effort],
+    );
+    return [
+      name,
+      agent.verification.failed ?? 'Passed',
+      agent.reason?.error?.code ?? agent.reason?.kind ?? String(agent.exitCode),
+      count(agent.modelCalls),
+      agent.elapsedSeconds.toFixed(1),
+      count(agent.inputTokens),
+      count(agent.cacheReadTokens),
+      count(agent.outputTokens),
+    ];
+  });
+  const passed = ids.filter((id) => !agents[id]!.verification.failed).length;
+  return [
+    '#### ' + label,
+    '**' +
+      passed +
+      ' of ' +
+      ids.length +
+      ' submissions passed** clean generation, strict typechecking and the two-card replay. ' +
+      first.version +
+      ' ran ' +
+      first.model +
+      ' at ' +
+      first.effort +
+      ' effort.',
+    table(
+      label + ' outcomes and tokens',
+      ['Stack', 'Replay', 'Run', 'Calls', 'Seconds', 'Input', 'Cache read', 'Output'],
+      rows,
+    ),
+  ];
+}
+const guides = ['guide-dsh', 'guide-muse'] as const;
+const trials = guides.map((key, index) => {
+  const path = join(here, 'results', key + '.json');
+  const source = read(values[key] ?? path);
+  const { flamme: trial }: Record<string, Attempt> = JSON.parse(source);
+  const { flamme: control }: Record<string, Attempt> = JSON.parse(
+    index === 0 ? agentSource : museSource,
+  );
+  assert(trial && control && trial.id === 'flamme');
+  assert.deepEqual(
+    [trial.model, trial.version, trial.effort],
+    [control.model, control.version, control.effort],
+  );
+  assert(trial.verification.failed || trial.verification.observed?.requests === 3);
+  return { key, path, source, trial };
+});
 const versions = run.packages;
 const byLargeJourney = stacks
   .map(({ name, samples }) => ({ name, ...stats(samples, (s) => s.large.msPerJourney) }))
@@ -188,25 +249,23 @@ const generated = [
     ]),
   ),
   '### Coding-agent results',
-  `**${passed} of ${stacks.length} submissions passed** clean generation, strict typechecking and the two-card replay. DSH ${first.version} ran ${first.model} at ${first.effort} reasoning with one attempt per stack. Token counts separate uncached input, cache reads and output.`,
+  'Each agent had one attempt per stack. Input and cache reads follow each provider’s accounting. Compare stacks within a cohort. A single attempt cannot establish which stack consistently uses fewer tokens.',
+  ...cohort('DeepSeek Harness', agentSource, 'opencode-go/deepseek-v4.1-flash'),
+  ...cohort('Muse Code', museSource, 'muse-spark-1.3'),
+  '#### Flamme runtime guide',
+  'In a separate attempt each agent received a link to the installed runtime README. The six-stack tables above keep the original attempts. These follow-ups ran later and could benefit from provider caches.',
   table(
-    'Agent outcomes and tokens',
-    ['Stack', 'Replay', 'DSH', 'Seconds', 'Input', 'Cache read', 'Output'],
-    stacks.map(({ name, agent }) => {
-      assert.deepEqual(
-        [agent.version, agent.model, agent.effort],
-        [first.version, first.model, first.effort],
-      );
-      return [
-        name,
-        agent.verification.failed ?? 'Passed',
-        agent.reason?.error?.code ?? agent.reason?.kind ?? String(agent.exitCode),
-        agent.elapsedSeconds.toFixed(1),
-        count(agent.inputTokens),
-        count(agent.cacheReadTokens),
-        count(agent.outputTokens),
-      ];
-    }),
+    'Flamme with runtime guide',
+    ['Model', 'Replay', 'Calls', 'Seconds', 'Input', 'Cache read', 'Output'],
+    trials.map(({ trial }) => [
+      trial.model,
+      trial.verification.failed ?? 'Passed',
+      count(trial.modelCalls),
+      trial.elapsedSeconds.toFixed(1),
+      count(trial.inputTokens),
+      count(trial.cacheReadTokens),
+      count(trial.outputTokens),
+    ]),
   ),
   '### Run details',
   `Each batch warmed up on ${detail.warmup} two-card journeys and timed ${detail.journeys}. For repeated edits it warmed up on ${collection.warmup} and timed ${collection.journeys}. With a warm server, the ${warm.cards}-card workload used ${warm.warmup} warmups and ${warm.journeys} timed journeys. The ${count(large.cards)}-card workload used ${large.warmup} warmup and ${large.journeys} timed journeys. Node ${run.node} ran on an ${run.cpu}. The one-minute load average went from ${run.load[0]} to ${run.loadAtEnd[0]}. In separate CPU profiles of the first two workloads, graphql-js accounted for ${Math.min(...profiles).toFixed(0)}–${Math.max(...profiles).toFixed(0)}% of samples across the shared server and clients.`,
@@ -230,6 +289,8 @@ if (values.check) {
   );
 } else {
   if (values.performance) writeFileSync(timingPath, timingSource);
+  for (const trial of trials) if (values[trial.key]) writeFileSync(trial.path, trial.source);
+  if (values.muse) writeFileSync(musePath, museSource);
   if (values.agents) writeFileSync(agentPath, agentSource);
   writeFileSync(page, updated);
 }

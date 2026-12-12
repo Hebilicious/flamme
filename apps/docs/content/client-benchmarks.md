@@ -87,18 +87,52 @@ Each batch generates a new app copy and runs strict TypeScript. These wall times
 
 ### Coding-agent results
 
-**6 of 6 submissions passed** clean generation, strict typechecking and the two-card replay. DSH 0.2.2-alpha.2 ran opencode-go/deepseek-v4.1-flash at max reasoning with one attempt per stack. Token counts separate uncached input, cache reads and output.
+Each agent had one attempt per stack. Input and cache reads follow each provider’s accounting. Compare stacks within a cohort. A single attempt cannot establish which stack consistently uses fewer tokens.
 
-<div class="benchmark-table" role="region" aria-label="Agent outcomes and tokens" tabindex="0">
+#### DeepSeek Harness
 
-| Stack | Replay | DSH | Seconds | Input | Cache read | Output |
+**6 of 6 submissions passed** clean generation, strict typechecking and the two-card replay. 0.3.0-rc.1 ran opencode-go/deepseek-v4.1-flash at max effort.
+
+<div class="benchmark-table" role="region" aria-label="DeepSeek Harness outcomes and tokens" tabindex="0">
+
+| Stack | Replay | Run | Calls | Seconds | Input | Cache read | Output |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Flamme | Passed | completed | 35 | 189.4 | 55,342 | 1,170,816 | 11,567 |
+| Relay Compiler + Relay Runtime | Passed | completed | 17 | 143.0 | 38,015 | 430,208 | 8,734 |
+| Houdini | Passed | completed | 18 | 95.9 | 31,789 | 408,320 | 6,737 |
+| Fate + GraphQL transport | Passed | completed | 35 | 233.8 | 61,844 | 1,353,984 | 15,406 |
+| GraphQL Code Generator + Apollo Client | Passed | completed | 12 | 104.2 | 29,273 | 251,392 | 6,157 |
+| gql.tada + urql + Graphcache | Passed | completed | 21 | 105.1 | 31,731 | 481,664 | 6,823 |
+
+</div>
+
+#### Muse Code
+
+**6 of 6 submissions passed** clean generation, strict typechecking and the two-card replay. Muse Code 1.4.28 (1.4.28-R10562.1) ran muse-spark-1.3 at high effort.
+
+<div class="benchmark-table" role="region" aria-label="Muse Code outcomes and tokens" tabindex="0">
+
+| Stack | Replay | Run | Calls | Seconds | Input | Cache read | Output |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Flamme | Passed | completed | 16 | 99.7 | 684,273 | 624,415 | 5,561 |
+| Relay Compiler + Relay Runtime | Passed | completed | 15 | 82.6 | 581,827 | 506,045 | 4,171 |
+| Houdini | Passed | completed | 15 | 54.0 | 578,594 | 503,101 | 3,884 |
+| Fate + GraphQL transport | Passed | completed | 36 | 204.8 | 2,250,865 | 2,039,185 | 10,001 |
+| GraphQL Code Generator + Apollo Client | Passed | completed | 13 | 62.8 | 486,337 | 413,659 | 3,544 |
+| gql.tada + urql + Graphcache | Passed | completed | 10 | 48.6 | 371,688 | 285,192 | 2,593 |
+
+</div>
+
+#### Flamme runtime guide
+
+In a separate attempt each agent received a link to the installed runtime README. The six-stack tables above keep the original attempts. These follow-ups ran later and could benefit from provider caches.
+
+<div class="benchmark-table" role="region" aria-label="Flamme with runtime guide" tabindex="0">
+
+| Model | Replay | Calls | Seconds | Input | Cache read | Output |
 | --- | --- | --- | --- | --- | --- | --- |
-| Flamme | Passed | completed | 83.6 | 43,616 | 548,480 | 4,779 |
-| Relay Compiler + Relay Runtime | Passed | completed | 74.8 | 23,733 | 182,272 | 5,479 |
-| Houdini | Passed | completed | 117.4 | 41,189 | 515,584 | 7,572 |
-| Fate + GraphQL transport | Passed | completed | 192.7 | 75,630 | 1,514,368 | 10,866 |
-| GraphQL Code Generator + Apollo Client | Passed | completed | 68.7 | 24,708 | 157,696 | 4,772 |
-| gql.tada + urql + Graphcache | Passed | completed | 61.3 | 23,395 | 157,696 | 4,045 |
+| opencode-go/deepseek-v4.1-flash | Passed | 13 | 62.8 | 30,462 | 286,592 | 4,141 |
+| muse-spark-1.3 | Passed | 11 | 46.9 | 408,451 | 335,737 | 2,664 |
 
 </div>
 
@@ -158,4 +192,4 @@ pnpm exec moon run client-benchmark:test client-benchmark:submissions
 pnpm exec moon run client-benchmark:measure
 ```
 
-The submissions task replays saved edits offline. The measure task prints the path to a fresh timing file. Run `pnpm exec moon run client-benchmark:evaluate` for a new DeepSeek cohort. The [benchmark README](https://github.com/Hebilicious/flamme/tree/988cd5dd0d0fae5f2b4062ae03272405578d50b8/benchmarks/clients) explains how to regenerate the measurements section from either output.
+The submissions task replays saved edits offline. The measure task prints the path to a fresh timing file. Run `pnpm exec moon run client-benchmark:evaluate` for DeepSeek or append `-- --muse` for Muse Code. The [benchmark README](https://github.com/Hebilicious/flamme/tree/main/benchmarks/clients) explains how to regenerate the measurements section from fresh timing and agent files.

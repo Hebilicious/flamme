@@ -43,12 +43,12 @@ export function score(dir: string, id: string, output: string) {
   return { edits, ...judge(clean, id, edits) };
 }
 
-if (process.argv[1] === import.meta.filename) {
-  const records = JSON.parse(read(join(here, 'results/agents.json')));
+function replayCohort(file: string, ids = Object.keys(products)) {
+  const records = JSON.parse(read(join(here, 'results', file)));
   mkdirSync(scratch, { recursive: true });
   const output = mkdtempSync(join(scratch, 'card-submissions-'));
   try {
-    for (const id of Object.keys(products)) {
+    for (const id of ids) {
       const expected = records[id].verification;
       const clean = join(output, id);
       startTask(clean, id);
@@ -59,9 +59,16 @@ if (process.argv[1] === import.meta.filename) {
         for (const key of ['calls', 'reads', 'requests'] as const)
           deepStrictEqual(actual.observed[key], expected.observed[key]);
       }
-      console.log(id, actual.failed ?? 'passed');
+      console.log(file, id, actual.failed ?? 'passed');
     }
   } finally {
     rmSync(output, { recursive: true, force: true });
   }
+}
+
+if (process.argv[1] === import.meta.filename) {
+  replayCohort('agents.json');
+  replayCohort('muse.json');
+  replayCohort('guide-dsh.json', ['flamme']);
+  replayCohort('guide-muse.json', ['flamme']);
 }

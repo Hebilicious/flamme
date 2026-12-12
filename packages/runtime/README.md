@@ -1,0 +1,23 @@
+# @flamme/runtime
+
+Flamme stores GraphQL results by entity type and key. Use one client per browser app or server request. Pass the generated `cacheKeys` and `defaultKeys` to `createClient` alongside the transport.
+
+## Reading a masked fragment
+
+`client.query` takes a generated operation and its variables. `NetworkOnly` skips the cache lookup and writes the network result to the cache. `client.readQuery` reads synchronously without transport. Use the same variables for the same root field.
+
+A fragment spread gives the parent a reference. Read the selected fields through that reference.
+
+```ts
+const { data } = client.readQuery(AuthorDetail, { id })
+const reference = data?.author?.[' $fragments'].AuthorName
+const author = client.readFragment(AuthorName, reference)
+```
+
+Check for missing data before using it. The fragment owns its field selection. After editing a document, run `flamme generate` before typechecking. Generated artifacts and result types live in the configured output directory.
+
+## Updating existing records
+
+`client.mutate` writes the response into the same normalized cache. Select the entity key and the fields the server changed. A fragment spread can share that selection with a query. A response containing only a key cannot update other fields. The runtime does not infer server values from mutation inputs.
+
+An optimistic response is temporary. A successful response supplies the confirmed values. A failed mutation rolls back its layer. For list membership changes, see the [list directives](../../apps/docs/content/directives.md).
