@@ -1,4 +1,4 @@
-import { createClient, computeID } from '@flamme/runtime'
+import { createClient, readDocument } from '@flamme/runtime'
 import { Hono } from 'hono'
 import { CardDetail, Card_summary, RenameCard } from './.flamme/index.js'
 import type { CardDetail$input, Card_summary$key, RenameCard$input } from './.flamme/index.js'
@@ -43,10 +43,7 @@ export function createApp(send: Transport) {
     })
     .get('/cached/:id', c => {
       const id = c.req.param('id')
-      const { data, partial } = client.readFragment(Card_summary, {
-        parent: 'Card:' + computeID(client.cache.config, 'Card', { id }),
-        variables: {},
-      })
+      const { data, partial } = readDocument(client.cache, Card_summary, {}, { parent: 'Card:' + id })
       return data && !partial ? c.json(data) : c.json({ error: 'Card is not cached' }, 404)
     })
 }
