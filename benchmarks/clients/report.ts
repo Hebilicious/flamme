@@ -44,7 +44,7 @@ assert.equal(run.order.length, ids.length, 'Incomplete rotation');
 for (const [index, order] of run.order.entries()) {
   assert.deepEqual(order, ids.slice(index).concat(ids.slice(0, index)), 'Invalid batch order');
 }
-const keys = ['detail', 'collection', 'warm', 'large'] as const;
+const keys = ['detail', 'collection', 'warm', 'large', 'hot'] as const;
 const stacks = ids.map((id) => {
   const samples = run.samples[id];
   assert(
@@ -53,9 +53,9 @@ const stacks = ids.map((id) => {
   );
   for (const sample of samples) {
     for (const key of keys) {
-      const { cards, updates, journeys, warmup } = run.workloads[key];
+      const { cards, updates, journeys, warmup, sweeps } = run.workloads[key];
       const batch = sample[key];
-      if (key === 'large' || key === 'warm') {
+      if (key === 'large' || key === 'warm' || key === 'hot') {
         assert(Number.isInteger(batch.validated) && batch.validated > 0);
         assert(batch.validated <= warmup * (cards + updates.length));
       } else {
@@ -66,7 +66,7 @@ const stacks = ids.map((id) => {
       assert.equal(batch.resolvers, journeys * (cards + updates.length));
       assert.equal(
         batch.cachedReads,
-        journeys * (cards + (updates.length > 1 ? updates.length : 0)),
+        journeys * (cards * sweeps + (updates.length > 1 ? updates.length : 0)),
       );
       assert.equal(batch.verifiedReads, journeys * cards + batch.cachedReads);
     }
@@ -116,7 +116,7 @@ const profiles = stacks.map(({ id }) => {
   assert(profile && profile.samples > 0, 'Missing CPU profile for ' + id);
   return (100 * profile.graphqlServerAndClientLibrary) / profile.samples;
 });
-const { detail, collection, warm, large } = run.workloads;
+const { detail, collection, warm, large, hot } = run.workloads;
 function cohort(label: string, source: string, model: string) {
   const agents: Record<string, Attempt> = JSON.parse(source);
   const first = agents[ids[0]!]!;
@@ -195,7 +195,7 @@ const largeResult =
     : `At **${count(large.cards)} cards**, the two lowest median times came from ${fastest.name} and ${next.name}. Their measured ranges overlap.`;
 const generated = [
   largeResult,
-  `All **${stacks.length} stacks** passed all four workloads. Removing the title selection caused a type error in every app. Across ${total('journeys')} journeys, the server handled ${total('resolvers')} resolver calls. The apps served **${total('cachedReads')} cached reads** without a transport request.`,
+  `All **${stacks.length} stacks** passed all five workloads. Removing the title selection caused a type error in every app. Across ${total('journeys')} journeys, the server handled ${total('resolvers')} resolver calls. The apps served **${total('cachedReads')} cached reads** without a transport request.`,
   `Each timing shows the **median** and range of ${run.order.length} rotated batches. The route and journey tables use the mean time per operation in each batch. Overlapping ranges make close rankings unreliable.`,
   table(
     'Complete workflows',
@@ -219,7 +219,7 @@ const generated = [
     ]),
   ),
   '### Warm server and larger caches',
-  `The server parses and validates each query and mutation once during warmup. Every request still runs the resolvers. Each journey starts with an empty client cache, loads every card, makes ${large.updates.length} edits and checks the results. The document count shows distinct GraphQL sources validated during the large warmup. The cached GET column covers ${count(large.cards + large.updates.length)} reads per large journey.`,
+  `The server parses and validates each query and mutation once during warmup. Every request still runs the resolvers. Each journey starts with an empty client cache, loads every card, makes ${large.updates.length} edits and checks the results. The document count shows distinct GraphQL sources validated during the large warmup. The cached GET column covers ${count(large.cards + large.updates.length)} reads per large journey. A separate sustained run uses ${hot.warmup} warmup journey and ${hot.journeys} timed journey per batch, with ${hot.sweeps} full cache sweeps after eight edits. Both GET timings include the HTTP response and JSON decoding.`,
   table(
     'Warm server workloads',
     [
@@ -227,6 +227,7 @@ const generated = [
       count(warm.cards) + ' cards (ms)',
       count(large.cards) + ' cards (ms)',
       'Cached GET (µs)',
+      'Sustained GET (µs)',
       'Documents',
     ],
     stacks.map(({ name, samples }) => [
@@ -234,6 +235,7 @@ const generated = [
       range(samples, (s) => s.warm.msPerJourney),
       range(samples, (s) => s.large.msPerJourney),
       range(samples, (s) => s.large.msPerCachedRoute * 1000, 1),
+      range(samples, (s) => s.hot.msPerCachedRoute * 1000, 1),
       range(samples, (s) => s.large.validated, 0),
     ]),
   ),

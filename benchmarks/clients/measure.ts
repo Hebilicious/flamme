@@ -9,7 +9,10 @@ import { exercise, workloads, type CreateApp } from './scenario.ts';
 
 async function measure(createApp: CreateApp, key: keyof typeof workloads) {
   const workload = workloads[key];
-  const documents = key === 'warm' || key === 'large' ? new Map<string, DocumentNode>() : undefined;
+  const documents =
+    key === 'warm' || key === 'large' || key === 'hot'
+      ? new Map<string, DocumentNode>()
+      : undefined;
   const { journeys, warmup, cards, updates } = workload;
   for (let seed = 0; seed < warmup; seed++) await exercise(createApp, seed, workload, documents);
   let resolvers = 0;
@@ -64,5 +67,6 @@ if (profilePath) {
 if (!profilePath) {
   const warm = await measure(createApp, 'warm');
   const large = await measure(createApp, 'large');
-  console.log(JSON.stringify({ detail, collection, warm, large }));
+  const hot = await measure(createApp, 'hot');
+  console.log(JSON.stringify({ detail, collection, warm, large, hot }));
 }

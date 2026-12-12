@@ -53,6 +53,7 @@ export function verify(dir: string) {
 }
 
 export type Sample = {
+  hot: Batch;
   warm: Batch;
   large: Batch;
   detail: Batch;

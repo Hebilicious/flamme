@@ -12,12 +12,14 @@ export type CreateApp = (send: Transport) => Pick<Hono, 'request'>;
 const schema = buildSchema(
   readFileSync(new URL('./starter/schema.graphql', import.meta.url), 'utf8'),
 );
+const largeEdits = [0, 249, 499, 999, 0, 249, 499, 999];
 const edits = [0, 8, 16, 31, 0, 8, 16, 31];
 export const workloads = {
-  detail: { cards: 2, updates: [0], warmup: 25, journeys: 100 },
-  collection: { cards: 32, updates: edits, warmup: 1, journeys: 5 },
-  warm: { cards: 32, updates: edits, warmup: 5, journeys: 25 },
-  large: { cards: 1000, updates: [0, 249, 499, 999, 0, 249, 499, 999], warmup: 1, journeys: 2 },
+  detail: { sweeps: 1, cards: 2, updates: [0], warmup: 25, journeys: 100 },
+  collection: { sweeps: 1, cards: 32, updates: edits, warmup: 1, journeys: 5 },
+  warm: { sweeps: 1, cards: 32, updates: edits, warmup: 5, journeys: 25 },
+  hot: { sweeps: 12, cards: 1000, updates: largeEdits, warmup: 1, journeys: 1 },
+  large: { sweeps: 1, cards: 1000, updates: largeEdits, warmup: 1, journeys: 2 },
 };
 
 export async function exercise(
@@ -102,7 +104,9 @@ export async function exercise(
     assert.equal(cards.get(id), title);
     if (workload.updates.length > 1) await read('cached', id);
   }
-  for (const id of ids) await read('cached', id);
+  for (let pass = 0; pass < workload.sweeps; pass++) {
+    for (const id of ids) await read('cached', id);
+  }
   assert.deepEqual(calls, expected);
   return { calls, reads, loadMs, renameMs, cachedReadMs, requests };
 }
