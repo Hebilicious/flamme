@@ -181,6 +181,15 @@ describe('behaviour 8 — mutations', () => {
     expect(second.data?.toggleFavorite?.species?.favorite).toBe(false);
   });
 
+  it('honors an explicit client cache-only policy for mutations', async () => {
+    const mock = createMockTransport();
+    mock.respond('ToggleFavorite', { data: togglePayload(9, true) });
+    const client = createClient({ fetch: mock.fetch, cachePolicy: 'CacheOnly' });
+    const result = await client.mutate(toggleFavoriteArtifact(), { variables: { id: 9 } });
+    expect(result.errors?.[0]?.message).toBe('CacheMiss');
+    expect(mock.requests).toHaveLength(0);
+  });
+
   it('mutate threads an AbortSignal to the transport and rolls the layer back', async () => {
     const { client, mock } = subject();
     const controller = new AbortController();

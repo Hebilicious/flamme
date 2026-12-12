@@ -45,6 +45,22 @@ function seeded(options: { readonly cachePolicy?: 'CacheOrNetwork' | 'NetworkOnl
 }
 
 describe('behaviour 2 — the cache policies', () => {
+  it('preserves plugin results on a complete one-shot cache hit', async () => {
+    const { cache, mock } = seeded();
+    const { enableLoadingState: _loading, ...artifact } = infoArtifact();
+    const client = createClient({
+      cache,
+      fetch: mock.fetch,
+      plugins: [{
+        name: 'origin',
+        end: (ctx) => ctx.commit({ extensions: { origin: ctx.result.source } }),
+      }],
+    });
+    const result = await client.query(artifact, { variables: INFO_VARIABLES });
+    expect(result.extensions).toEqual({ origin: 'cache' });
+    expect(result.data?.species?.name).toBe('Bulbasaur');
+  });
+
   it('discards a pending one-shot cache hit when the account changes', async () => {
     const { client, mock } = seeded();
     const { enableLoadingState: _loading, ...artifact } = infoArtifact();
