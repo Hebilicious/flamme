@@ -1,10 +1,19 @@
 /* oxlint-disable no-await-in-loop */
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { cpus } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { benchmarkVersions, here, prepare, products, read, save, scratch } from './fixtures.ts';
+import {
+  benchmarkVersions,
+  here,
+  prepareAdapter,
+  prepare,
+  products,
+  read,
+  save,
+  scratch,
+} from './fixtures.ts';
 import { buildSchema, graphql } from 'graphql';
 import assert from 'node:assert/strict';
 import { html as render, raw } from 'hono/html';
@@ -150,16 +159,12 @@ async function loadAdapter(work: string, id: string): Promise<{ create: Create; 
   prepare(dir, id);
   const options = { cwd: dir, timeout: 120000, env: { ...process.env, NODE_ENV: 'production' } };
   execFileSync('pnpm', ['run', 'generate'], options);
-  cpSync(join(here, 'starter/api.ts'), join(dir, 'api.ts'));
-  cpSync(join(here, 'adapters', id + '.ts'), join(dir, 'lifecycle.ts'));
-  const config = JSON.parse(read(join(dir, 'tsconfig.json')));
-  config.files.push('lifecycle.ts');
-  save(join(dir, 'tsconfig.json'), config);
-  execFileSync('pnpm', ['exec', 'tsc', '--strict', '--noEmit', '-p', 'tsconfig.json'], {
+  prepareAdapter(dir, id);
+  execFileSync('pnpm', ['exec', 'tsc', '--strict', '--noEmit', '-p', 'tsconfig.client.json'], {
     ...options,
     stdio: 'inherit',
   });
-  return import(pathToFileURL(join(dir, 'lifecycle.ts')).href);
+  return import(pathToFileURL(join(dir, 'adapter.ts')).href);
 }
 
 async function run(work: string, measure: boolean) {
