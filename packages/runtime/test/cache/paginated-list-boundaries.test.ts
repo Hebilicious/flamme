@@ -949,4 +949,69 @@ describe('paginated list insert boundaries (FLM-10)', () => {
     expect(client.cache.lists.pendingIds('List_Moves', 'last')).toEqual([]);
     expect(client.cache.lists.ids('List_Moves')).toEqual(['Move:1', 'Move:2', 'Move:99']);
   });
+
+  it('moves a lower-layer pending id between edges without duplicating on fold, rollback, resolve, or double-edge reconcile', () => {
+    const cache = new Cache(CONFIG);
+    const selection: SubscriptionSelection = {
+      fields: { moves: cursorConnectionField('Infinite') },
+    };
+    cache.write({
+      selection,
+      parent: ROOT,
+      data: pageData(['tackle', 'growl'], { hasNextPage: true, hasPreviousPage: true }),
+      variables: {},
+    });
+
+    writeMove(cache, 'flamethrower');
+    cache.lists.apply(
+      { action: 'insert', list: 'List_Moves', position: 'last' },
+      'Move:flamethrower',
+      cache.storage.baseLayer(),
+    );
+    expect(cache.lists.pendingIds('List_Moves', 'last')).toEqual(['Move:flamethrower']);
+    expect(cache.lists.pendingIds('List_Moves', 'first')).toEqual([]);
+
+    const rollbackLayer = cache.createLayer(true);
+    cache.lists.apply(
+      { action: 'insert', list: 'List_Moves', position: 'first' },
+      'Move:flamethrower',
+      rollbackLayer,
+    );
+    expect(cache.lists.pendingIds('List_Moves', 'first')).toEqual(['Move:flamethrower']);
+    expect(cache.lists.pendingIds('List_Moves', 'last')).toEqual([]);
+
+    cache.clearLayer(rollbackLayer, { resolve: false });
+    expect(cache.lists.pendingIds('List_Moves', 'first')).toEqual([]);
+    expect(cache.lists.pendingIds('List_Moves', 'last')).toEqual(['Move:flamethrower']);
+
+    const resolveLayer = cache.createLayer(true);
+    cache.lists.apply(
+      { action: 'insert', list: 'List_Moves', position: 'first' },
+      'Move:flamethrower',
+      resolveLayer,
+    );
+    expect(cache.lists.pendingIds('List_Moves', 'first')).toEqual(['Move:flamethrower']);
+    expect(cache.lists.pendingIds('List_Moves', 'last')).toEqual([]);
+
+    cache.clearLayer(resolveLayer, { resolve: true });
+    expect(cache.lists.pendingIds('List_Moves', 'first')).toEqual(['Move:flamethrower']);
+    expect(cache.lists.pendingIds('List_Moves', 'last')).toEqual([]);
+
+    cache.write({
+      selection,
+      parent: ROOT,
+      data: pageData(['ember'], { hasNextPage: false, hasPreviousPage: false }),
+      variables: {},
+      applyUpdates: ['append'],
+    });
+    expect(cache.lists.pendingIds('List_Moves', 'first')).toEqual([]);
+    expect(cache.lists.pendingIds('List_Moves', 'last')).toEqual([]);
+    expect(cache.lists.ids('List_Moves')).toEqual([
+      'Move:flamethrower',
+      'Move:tackle',
+      'Move:growl',
+      'Move:ember',
+    ]);
+    expect(readEdgeNames(cache, selection)).toEqual(['flamethrower', 'tackle', 'growl', 'ember']);
+  });
 });

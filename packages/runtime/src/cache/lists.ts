@@ -37,8 +37,11 @@ export const LIST_PENDING_FIRST_FIELD = 'pendingFirst';
 /** Synthetic link array for `@append` inserts held while `hasNextPage` is true. */
 export const LIST_PENDING_LAST_FIELD = 'pendingLast';
 
-/** Synthetic link array recording pending ids dropped or flushed in this layer. */
-export const LIST_PENDING_DROPPED_FIELD = 'pendingDropped';
+/** Synthetic link array recording `pendingFirst` ids dropped or flushed in this layer. */
+export const LIST_PENDING_DROPPED_FIRST_FIELD = 'pendingDroppedFirst';
+
+/** Synthetic link array recording `pendingLast` ids dropped or flushed in this layer. */
+export const LIST_PENDING_DROPPED_LAST_FIELD = 'pendingDroppedLast';
 
 /** Synthetic field holding layer-scoped `{ hasNextPage, hasPreviousPage }` bounds on `List:<name>`. */
 export const LIST_BOUNDS_FIELD = 'bounds';
@@ -392,11 +395,13 @@ export class ListManager {
   /** Held inserts waiting at the unloaded front or back edge of a paginated list, folded across layers. */
   pendingIds(name: string, position: 'first' | 'last', layer?: CacheLayer): readonly RecordId[] {
     const field = position === 'first' ? LIST_PENDING_FIRST_FIELD : LIST_PENDING_LAST_FIELD;
+    const droppedField =
+      position === 'first' ? LIST_PENDING_DROPPED_FIRST_FIELD : LIST_PENDING_DROPPED_LAST_FIELD;
     const recordId = listRecordId(name);
     const layers = this.#layersUpTo(layer);
     const result: RecordId[] = [];
     for (const current of layers) {
-      const dropped = layerLinkArray(current, recordId, LIST_PENDING_DROPPED_FIELD);
+      const dropped = layerLinkArray(current, recordId, droppedField);
       if (dropped.length > 0) {
         const dropSet = new Set(dropped);
         for (let index = result.length - 1; index >= 0; index -= 1) {
@@ -844,11 +849,13 @@ export class ListManager {
   ): void {
     const recordId = listRecordId(name);
     const field = position === 'first' ? LIST_PENDING_FIRST_FIELD : LIST_PENDING_LAST_FIELD;
-    const ownDropped = layerLinkArray(layer, recordId, LIST_PENDING_DROPPED_FIELD);
+    const droppedField =
+      position === 'first' ? LIST_PENDING_DROPPED_FIRST_FIELD : LIST_PENDING_DROPPED_LAST_FIELD;
+    const ownDropped = layerLinkArray(layer, recordId, droppedField);
     if (ownDropped.includes(nodeId)) {
       this.#setLayerLinkArray(
         recordId,
-        LIST_PENDING_DROPPED_FIELD,
+        droppedField,
         ownDropped.filter((id) => id !== nodeId),
         layer,
       );
@@ -857,13 +864,13 @@ export class ListManager {
     this.#setLayerLinkArray(recordId, field, insertAt(own, nodeId, position), layer);
   }
 
-  /** Removes `nodeId` from both pending edges in `layer`, recording a tombstone when a lower layer holds it. */
+  /** Removes `nodeId` from both pending edges in `layer`, recording per-edge tombstones when lower layers hold it. */
   #dropPending(name: string, nodeId: RecordId, layer: CacheLayer): void {
     this.#dropPendingFromPosition(name, nodeId, 'first', layer);
     this.#dropPendingFromPosition(name, nodeId, 'last', layer);
   }
 
-  /** Removes `nodeId` from one pending edge in `layer`, recording a tombstone when a lower layer holds it. */
+  /** Removes `nodeId` from one pending edge in `layer`, recording a per-edge tombstone when a lower layer holds it. */
   #dropPendingFromPosition(
     name: string,
     nodeId: RecordId,
@@ -872,6 +879,8 @@ export class ListManager {
   ): void {
     const recordId = listRecordId(name);
     const field = position === 'first' ? LIST_PENDING_FIRST_FIELD : LIST_PENDING_LAST_FIELD;
+    const droppedField =
+      position === 'first' ? LIST_PENDING_DROPPED_FIRST_FIELD : LIST_PENDING_DROPPED_LAST_FIELD;
     const own = layerLinkArray(layer, recordId, field);
     if (own.includes(nodeId)) {
       this.#setLayerLinkArray(
@@ -889,14 +898,9 @@ export class ListManager {
       .slice(0, lowerIndex)
       .some((below) => layerLinkArray(below, recordId, field).includes(nodeId));
     if (heldBelow) {
-      const ownDropped = layerLinkArray(layer, recordId, LIST_PENDING_DROPPED_FIELD);
+      const ownDropped = layerLinkArray(layer, recordId, droppedField);
       if (!ownDropped.includes(nodeId)) {
-        this.#setLayerLinkArray(
-          recordId,
-          LIST_PENDING_DROPPED_FIELD,
-          [...ownDropped, nodeId],
-          layer,
-        );
+        this.#setLayerLinkArray(recordId, droppedField, [...ownDropped, nodeId], layer);
       }
     }
   }
