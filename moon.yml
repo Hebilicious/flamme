@@ -37,6 +37,5 @@ tasks:
       - 'packages/*/{package.json,LICENSE,README.md}'
       - 'packages/core/npm/*/{package.json,LICENSE,README.md}'
       - 'packages/*/dist/**/*'
-      - 'packages/cli/bin/**/*'
     options:
       cache: false

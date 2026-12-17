@@ -6,7 +6,16 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -204,14 +213,9 @@ try {
     ...platformOverrides,
   };
 
-  const hostTarball =
-    hostTarget !== undefined ? platformOverrides[hostTarget.packageName] : undefined;
-  const consumerDependencies: Record<string, string> = {
-    ...Object.fromEntries(packed.map((pkg) => [pkg.name, pkg.tarball])),
-    ...(hostTarget !== undefined && hostTarball !== undefined
-      ? { [hostTarget.packageName]: hostTarball }
-      : {}),
-  };
+  const consumerDependencies: Record<string, string> = Object.fromEntries(
+    packed.map((pkg) => [pkg.name, pkg.tarball]),
+  );
 
   const peerVersions: Record<string, string> = {
     '@types/node': installedVersion('.', '@types/node'),
@@ -280,6 +284,20 @@ try {
       '@flamme-graphql/core tarball must not bundle a raw host native/flamme.node binary',
     );
   }
+  const installedCoreManifest = readManifest(join(installedCoreDir, 'package.json'));
+  const expectedCoreVersion = installedCoreManifest.version;
+  if (typeof expectedCoreVersion !== 'string') {
+    throw new Error('Installed @flamme-graphql/core manifest is missing string version');
+  }
+  const coreOptionalDeps = installedCoreManifest.optionalDependencies ?? {};
+  for (const target of NATIVE_TARGETS) {
+    const declared: string | undefined = coreOptionalDeps[target.packageName];
+    if (declared !== expectedCoreVersion) {
+      throw new Error(
+        `Packed @flamme-graphql/core optionalDependencies.${target.packageName} is ${declared ?? 'missing'}, expected exact version ${expectedCoreVersion}`,
+      );
+    }
+  }
   const installedCliDir = join(consumerDir, 'node_modules', '@flamme-graphql', 'cli');
   if (existsSync(join(installedCliDir, 'native', 'flamme-static'))) {
     throw new Error(
@@ -287,10 +305,12 @@ try {
     );
   }
   if (hostTarget !== undefined) {
-    const installedPlatformDir = join(
-      consumerDir,
-      'node_modules',
-      ...hostTarget.packageName.split('/'),
+    const coreRequire = createRequire(realpathSync(join(installedCoreDir, 'package.json')));
+    const resolvedBinary = coreRequire.resolve(hostTarget.packageName);
+    const installedPlatformDir = dirname(resolvedBinary);
+    assertNoWorkspaceProtocol(
+      hostTarget.packageName,
+      readManifest(join(installedPlatformDir, 'package.json')),
     );
     for (const requiredFile of ['LICENSE', 'README.md', hostTarget.binaryName]) {
       if (!existsSync(join(installedPlatformDir, requiredFile))) {
@@ -521,18 +541,22 @@ try {
         'flamme generate from installed tarball did not emit .flamme/artifacts/Ping.ts',
       );
     }
-    if (process.platform !== 'win32') {
-      rmSync(join(fixtureDir, '.flamme'), { recursive: true, force: true });
-      execFileSync(join(consumerDir, 'node_modules', '.bin', 'flamme-static'), [], {
-        cwd: fixtureDir,
-        env: cleanEnv,
-        stdio: 'inherit',
-      });
-      if (!existsSync(join(fixtureDir, '.flamme', 'artifacts', 'Ping.ts'))) {
-        throw new Error(
-          'flamme-static fallback from installed tarball did not emit .flamme/artifacts/Ping.ts',
-        );
-      }
+    rmSync(join(fixtureDir, '.flamme'), { recursive: true, force: true });
+    const staticBin = join(
+      consumerDir,
+      'node_modules',
+      '.bin',
+      process.platform === 'win32' ? 'flamme-static.cmd' : 'flamme-static',
+    );
+    execFileSync(staticBin, [], {
+      cwd: fixtureDir,
+      env: cleanEnv,
+      stdio: 'inherit',
+    });
+    if (!existsSync(join(fixtureDir, '.flamme', 'artifacts', 'Ping.ts'))) {
+      throw new Error(
+        'flamme-static fallback from installed tarball did not emit .flamme/artifacts/Ping.ts',
+      );
     }
   }
 } finally {

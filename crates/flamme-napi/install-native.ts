@@ -12,71 +12,17 @@
  * directory without invoking cargo.
  */
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { NATIVE_TARGETS, detectNativeTarget } from '../../packages/core/src/native.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '../..');
 const LOCAL_TARGET = join(REPO, 'packages/core/native/flamme.node');
 
-const SUPPORTED_TRIPLETS = new Set([
-  'linux-x64-gnu',
-  'linux-arm64-gnu',
-  'linux-x64-musl',
-  'darwin-arm64',
-  'darwin-x64',
-  'win32-x64-msvc',
-]);
-
-/** Returns true on Linux hosts running musl libc. */
-function isHostMusl(): boolean {
-  if (process.platform !== 'linux') {
-    return false;
-  }
-  try {
-    const report = process.report?.getReport();
-    if (typeof report === 'object' && report !== null) {
-      const header: unknown = Reflect.get(report, 'header');
-      if (typeof header === 'object' && header !== null) {
-        const glibc: unknown = Reflect.get(header, 'glibcVersionRuntime');
-        if (typeof glibc === 'string' && glibc.length > 0) {
-          return false;
-        }
-      }
-    }
-  } catch {
-    return readLddMusl();
-  }
-  return readLddMusl();
-}
-
-/** Reads `/usr/bin/ldd` to detect musl when diagnostic reports lack glibc metadata. */
-function readLddMusl(): boolean {
-  try {
-    return readFileSync('/usr/bin/ldd', 'utf8').includes('musl');
-  } catch {
-    return true;
-  }
-}
-
-/** Resolves the host platform triplet, or `undefined` on unsupported targets. */
-function hostTriplet(): string | undefined {
-  const { platform, arch } = process;
-  if (platform === 'linux' && arch === 'x64') {
-    return isHostMusl() ? 'linux-x64-musl' : 'linux-x64-gnu';
-  }
-  if (platform === 'linux' && arch === 'arm64' && !isHostMusl()) {
-    return 'linux-arm64-gnu';
-  }
-  if (platform === 'darwin' && (arch === 'arm64' || arch === 'x64')) {
-    return `darwin-${arch}`;
-  }
-  if (platform === 'win32' && arch === 'x64') {
-    return 'win32-x64-msvc';
-  }
-  return undefined;
-}
+const SUPPORTED_TRIPLETS = new Set<string>(NATIVE_TARGETS.map((entry) => entry.triplet));
 
 /** Reads the value following a `--flag` in `argv`. */
 function flagValue(argv: readonly string[], flag: string): string | undefined {
@@ -147,9 +93,9 @@ rmSync(LOCAL_TARGET, { force: true });
 copyFileSync(built, LOCAL_TARGET);
 process.stdout.write(`flamme: native module at ${LOCAL_TARGET}\n`);
 
-const triplet = hostTriplet();
-if (triplet !== undefined) {
-  const staged = stagePlatformBinary(triplet, built);
+const hostTarget = detectNativeTarget();
+if (hostTarget !== undefined) {
+  const staged = stagePlatformBinary(hostTarget.triplet, built);
   process.stdout.write(`flamme: staged platform module at ${staged}\n`);
 }
 
