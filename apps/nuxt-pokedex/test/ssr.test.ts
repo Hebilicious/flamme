@@ -26,7 +26,7 @@ import { createApp, defineComponent, h, type Component } from 'vue';
 import { RouterView, createMemoryHistory, createRouter, type Router } from 'vue-router';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { cacheKeys, defaultKeys } from '../.flamme/index';
+import { cacheKeys, defaultKeys, schemaHash } from '../.flamme/index';
 import * as generationChildPage from '../.flamme/pages/generation__gen_';
 import * as generationPage from '../.flamme/pages/generation';
 import * as speciesPage from '../.flamme/pages/species__id_';
@@ -178,6 +178,7 @@ async function hydrate(snapshot: SerializedCache, path: string): Promise<Browser
     fetch: transport.fetch,
     keys: cacheKeys,
     defaultKeys,
+    schemaHash,
     hydrate: snapshot,
   });
   const reads = new Map<string, unknown>();
