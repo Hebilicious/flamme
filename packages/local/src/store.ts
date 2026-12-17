@@ -441,8 +441,6 @@ class LocalFirstStore implements LocalFirst {
   readonly #layers = new Map<string, CacheLayer>();
   /** Entries the server rejected, which no pass may re-send until `retry()` clears them. */
   readonly #parked = new Set<string>();
-  /** Deferred persist requested during `#load` while `#switching` was still `true`. */
-  #needsRotationPersist = false;
   /** The payload of each confirmed entry, handed to its `mutate()` caller exactly once. */
   readonly #settled = new Map<string, unknown>();
   readonly #listeners = new Set<(event: LocalEvent) => void>();
@@ -597,7 +595,7 @@ class LocalFirstStore implements LocalFirst {
     const generation = this.#generation;
     this.#loaded = false;
     const loaded = await this.#task(async () =>
-      generation === this.#generation ? this.#load() : false,
+      generation === this.#generation ? (await this.#load()).shouldFlush : false,
     );
     if (loaded && generation === this.#generation && this.#isOnline()) {
       await this.flush();
@@ -747,12 +745,14 @@ class LocalFirstStore implements LocalFirst {
 
   /**
    * Reads the current namespace's snapshot into the store: the cache is filled, the queue adopted
-   * and its local writes re-derived. `true` when a snapshot was adopted, so the caller may flush.
+   * and its local writes re-derived. Reports whether the caller may flush and whether a persist
+   * was deferred while switching users.
    */
-  async #load(): Promise<boolean> {
+  async #load(): Promise<{ readonly shouldFlush: boolean; readonly needsPersist: boolean }> {
     const client = this.#requireClient();
     const generation = this.#generation;
     const key = this.#storageKey;
+    const none = { shouldFlush: false, needsPersist: false } as const;
     this.#loaded = false;
     this.#cancelReload?.();
     this.#cancelReload = null;
@@ -764,7 +764,7 @@ class LocalFirstStore implements LocalFirst {
       raw = await this.#read(key);
     } catch (error) {
       if (generation !== this.#generation || key !== this.#storageKey) {
-        return false;
+        return none;
       }
       this.#unscopedPending = unscoped;
       this.#fail(
@@ -777,10 +777,10 @@ class LocalFirstStore implements LocalFirst {
       );
       this.#readError = this.#error;
       this.#scheduleReload(generation);
-      return false;
+      return none;
     }
     if (generation !== this.#generation || key !== this.#storageKey) {
-      return false;
+      return none;
     }
     this.#loaded = true;
     this.#unscopedPending = unscoped;
@@ -793,15 +793,18 @@ class LocalFirstStore implements LocalFirst {
     if (raw === null || raw === '') {
       this.#emitChange();
       if (this.#pending.length === 0) {
-        return false;
+        return none;
+      }
+      if (this.#switching) {
+        return { shouldFlush: true, needsPersist: true };
       }
       await this.persist();
-      return true;
+      return { shouldFlush: true, needsPersist: false };
     }
     const decoded = decodeSnapshot(raw);
     if (!decoded.ok) {
       this.#fail('storage', null, decoded.problem, null, null, false);
-      return false;
+      return none;
     }
     if (decoded.discarded !== undefined) {
       this.#fail('storage', null, decoded.discarded, null, null, false);
@@ -865,30 +868,30 @@ class LocalFirstStore implements LocalFirst {
             );
           }
         }
-        return false;
+        return none;
       }
       this.#fail('storage', null, message, null, null, false);
       if (isScopeMismatch) {
         this.#emitChange();
-        return false;
+        return none;
       }
     }
     this.#rebuild();
     this.#emitChange();
+    let needsPersist = false;
     if (unwritten) {
       if (this.#switching) {
-        this.#needsRotationPersist = true;
+        needsPersist = true;
       } else {
         await this.persist();
       }
     }
-    return this.#pending.some((entry) => !this.#parked.has(entry.id));
+    return {
+      shouldFlush: this.#pending.some((entry) => !this.#parked.has(entry.id)),
+      needsPersist,
+    };
   }
 
-  /**
-   * Classifies a stored snapshot's cache compatibility and local build scope using the runtime's
-   * shared {@link checkSnapshotScope} helper.
-   */
   #classifySnapshotScope(
     snapshot: LocalSnapshot,
   ):
@@ -968,7 +971,7 @@ class LocalFirstStore implements LocalFirst {
   /** The scheduled re-read, then a flush when it adopted anything. */
   async #reload(generation: number): Promise<void> {
     const loaded = await this.#task(async () =>
-      generation === this.#generation ? this.#load() : false,
+      generation === this.#generation ? (await this.#load()).shouldFlush : false,
     );
     if (loaded && generation === this.#generation && this.#isOnline()) {
       await this.flush();
@@ -1610,7 +1613,10 @@ class LocalFirstStore implements LocalFirst {
       if (generation !== this.#generation) {
         return false;
       }
-      let result = false;
+      let result: { readonly shouldFlush: boolean; readonly needsPersist: boolean } = {
+        shouldFlush: false,
+        needsPersist: false,
+      };
       try {
         result = await this.#load();
       } finally {
@@ -1621,12 +1627,11 @@ class LocalFirstStore implements LocalFirst {
       if (
         generation === this.#generation &&
         targetKey === this.#storageKey &&
-        this.#needsRotationPersist
+        result.needsPersist
       ) {
-        this.#needsRotationPersist = false;
         await this.persist();
       }
-      return result;
+      return result.shouldFlush;
     });
     if (loaded && generation === this.#generation && this.#isOnline()) {
       await this.flush();
@@ -1748,7 +1753,6 @@ class LocalFirstStore implements LocalFirst {
   #forgetSession(): void {
     this.#layers.clear();
     this.#parked.clear();
-    this.#needsRotationPersist = false;
     this.#settled.clear();
     this.#awaiting.clear();
     this.#sentHere.clear();
