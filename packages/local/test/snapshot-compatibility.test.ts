@@ -12,9 +12,30 @@ import {
   encodeSnapshot,
   memoryAdapter,
   type LocalEvent,
+  type LocalLockManager,
 } from '../src/index.js';
 import { infoArtifact, toggleFavoriteArtifact } from './fixture/documents.js';
 import { togglePayload } from './fixture/harness.js';
+
+function serialLocks(): LocalLockManager {
+  const queues = new Map<string, Promise<void>>();
+  return {
+    async request(name: string, run: () => Promise<void>): Promise<void> {
+      const prior = queues.get(name) ?? Promise.resolve();
+      let release: (() => void) | undefined;
+      const current = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      queues.set(name, current);
+      await prior;
+      try {
+        await run();
+      } finally {
+        release?.();
+      }
+    },
+  };
+}
 
 describe('local-first restore on incompatible snapshot scope (FLM-13)', () => {
   it('discards the old cache half, durably parks queued mutations across reload, and clears only on retry or discard', async () => {
@@ -182,5 +203,115 @@ describe('local-first restore on incompatible snapshot scope (FLM-13)', () => {
     ]);
 
     local.dispose();
+  });
+
+  it('keeps an offline coordinated retry() unparked when a stale peer tab persists afterward and across reload', async () => {
+    const adapter = memoryAdapter();
+    const locks = serialLocks();
+
+    const seedClient = createClient({
+      fetch: async () => ({ data: null }),
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+      schemaHash: 'schema-v2',
+    });
+    const parkedEntry = {
+      id: '1-0-ToggleFavorite-parked',
+      artifact: toggleFavoriteArtifact(),
+      variables: { id: 1 },
+      optimistic: togglePayload(true),
+      createdAt: 1,
+      attempts: 0,
+      parked: {
+        kind: 'storage' as const,
+        mutationId: '1-0-ToggleFavorite-parked',
+        message: 'incompatible scope',
+        errors: null,
+        status: null,
+        at: 1,
+      },
+      parkRevision: 1,
+    };
+    await adapter.set(
+      DEFAULT_KEY,
+      encodeSnapshot({
+        v: 2,
+        cache: seedClient.serialize(),
+        queue: [parkedEntry],
+        lastSyncedAt: null,
+      }),
+    );
+
+    const tabAClient = createClient({
+      fetch: async () => ({ data: togglePayload(true) }),
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+      schemaHash: 'schema-v2',
+    });
+    const tabA = createLocalFirst({
+      client: tabAClient,
+      adapter,
+      online: () => false,
+      events: null,
+      locks,
+      channel: null,
+    });
+    await tabA.restore();
+
+    const tabBClient = createClient({
+      fetch: async () => ({ data: togglePayload(true) }),
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+      schemaHash: 'schema-v2',
+    });
+    const tabB = createLocalFirst({
+      client: tabBClient,
+      adapter,
+      online: () => false,
+      events: null,
+      locks,
+      channel: null,
+    });
+    await tabB.restore();
+
+    expect(tabA.queue[0]?.parked?.kind).toBe('storage');
+    expect(tabB.queue[0]?.parked?.kind).toBe('storage');
+
+    await tabA.retry();
+    expect(tabA.queue[0]?.parked).toBeUndefined();
+    expect(tabA.queue[0]?.parkRevision).toBe(2);
+
+    tabBClient.cache.storage.set('Species:2', 'name', 'Ivysaur', tabBClient.cache.storage.baseLayer());
+    await tabB.persist();
+
+    expect(tabB.queue[0]?.parked).toBeUndefined();
+    expect(tabB.queue[0]?.parkRevision).toBe(2);
+
+    tabA.dispose();
+    tabB.dispose();
+
+    let delivered = 0;
+    const reloadedClient = createClient({
+      fetch: async () => {
+        delivered += 1;
+        return { data: togglePayload(true) };
+      },
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+      schemaHash: 'schema-v2',
+    });
+    const reloaded = createLocalFirst({
+      client: reloadedClient,
+      adapter,
+      online: () => true,
+      events: null,
+      locks,
+      channel: null,
+    });
+
+    await reloaded.restore();
+    expect(delivered).toBe(1);
+    expect(reloaded.queue).toHaveLength(0);
+    reloaded.dispose();
   });
 });

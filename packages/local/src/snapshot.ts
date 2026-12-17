@@ -266,6 +266,7 @@ export function validateEntry(value: unknown): StoredMutation | null {
   const createdAt = value['createdAt'];
   const attempts = value['attempts'];
   const parked = readLocalError(value['parked']);
+  const parkRevision = value['parkRevision'];
   return {
     id,
     artifact,
@@ -276,6 +277,9 @@ export function validateEntry(value: unknown): StoredMutation | null {
     ...(value['sent'] === true ? { sent: true } : {}),
     ...(typeof value['user'] === 'string' ? { user: value['user'] } : {}),
     ...(parked === null ? {} : { parked }),
+    ...(typeof parkRevision === 'number' && Number.isInteger(parkRevision) && parkRevision > 0
+      ? { parkRevision }
+      : {}),
   };
 }
 
