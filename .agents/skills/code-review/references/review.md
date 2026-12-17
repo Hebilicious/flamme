@@ -63,6 +63,18 @@ prior findings and the new delta.
 > uses, or a wrapper that only delegates. Formatting and lint belong to their
 > tools.
 >
+> When the diff adds, removes, or alters syntax, packages, CLI commands/flags,
+> diagnostics, schemas, or documented behavior, check that the governing docs
+> (`README.md`, touched package `README.md`, `spec/spec.md`, `spec/glossary.md`,
+> `apps/docs/content/`, and `apps/docs/src/` when user-facing surfaces change)
+> and owning skill under `.agents/skills/` were updated in the same change set;
+> report each stale doc or skill with its file path as a finding.
+>
+> Check that the linter and type checker actually cover all changed code and no
+> check was weakened, bypassed, or suppressed without cause; report any bypass
+> or undisclosed verification failure as a finding. Also verify that any deleted
+> test assertion has a complete `## Deletion record` in the pull request body.
+>
 > When the diff touches stateful, async, lifecycle, timer, or multi-store code
 > (flags, status strings, abort/disposal handles, queues, retries, optimistic
 > updates, or multi-step interactions), read

@@ -1,8 +1,14 @@
 # Branches and pull requests
 
-- Do all work in a fresh branch or a fresh worktree. Create it before the first write: never work on the default branch, and never on a branch that already carries someone else's work. The handoff names the branch, and the worktree path when one is used.
-- Create worktrees under `.worktrees/<branch>` (git ignores it). When the pull request merges or closes, remove its worktree (`git worktree remove .worktrees/<branch>`) and every other worktree you made for the task (a baseline, a comparison). Keep the branches.
-- Every handoff MUST ALWAYS include a link to a pull request. Push the branch, open the PR (or reuse the branch's existing one) before handing off, and give its URL. A branch name, a commit hash, or a diff summary does not satisfy this rule; a handoff without a PR link is incomplete.
+- The repository is `Hebilicious/flamme`, **PRIVATE** until the owner explicitly approves public launch. Never work directly on `main`: every change reaches `main` through a squash-merged pull request, with the pull request title as the commit on `main`.
+- Do all work in a fresh branch or a fresh worktree created from an up-to-date `main`. Create worktrees under `.worktrees/<branch>` (git ignores it) and keep the main checkout clean. Remove the worktree (`git worktree remove .worktrees/<branch>`) and any temporary worktrees once the pull request merges or closes; keep the branches.
+- **One issue = one branch and one pull request** (aligned with [`quadratique`](.agents/skills/quadratique/SKILL.md)). When working on multiple issues in one session, create a branch per issue — stacked with `gh-stack` if dependent, or from `main` if independent. When starting a subagent, tell it which branch and worktree it uses.
+- **Semantic commit and pull request titles:** `type(scope): subject`, for example `fix(core): reject conflicting fragment arguments`. Allowed types are `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, and `revert`. The scope is required; add `!` after the scope for a breaking change. Commits carry no AI attribution.
+- **Stack large or layered work with `gh stack`** ([`.agents/skills/gh-stack/SKILL.md`](.agents/skills/gh-stack/SKILL.md)): split dependent layers into one branch and one pull request per layer in one worktree. A branch starting from another unmerged branch is a layer of a stack: never open a pull request to `main` that holds the commits of another open pull request. Keep layers up to date by merging up, never rebasing. Link stacked pull requests on GitHub with `gh stack link` and merge with `gh stack merge <top pull request> --yes --squash`.
+- Every handoff MUST ALWAYS include a clickable pull request URL. Push the branch, open the PR (or reuse the branch's existing one) before handing off, and give its URL along with the branch and worktree path. A branch name, commit hash, or diff summary does not satisfy this rule.
+- Merge only after the owner accepts the work, or when the owner's current message says to merge without review (`implement`, `integrate`).
+- **"Merge" is atomic:** the work is on `main` both locally and on `origin`. Merge the pull request and fast-forward the main checkout (`git -C <main-worktree> pull --ff-only origin main`) in one step — never stop halfway, and verify `main` and `origin/main` point to the same commit before reporting a merge as done. When the pull refuses, stop and tell the owner.
+- Commit each finished change on its own; do not leave work uncommitted at the end of a task.
 
 # Comments
 
@@ -17,20 +23,43 @@ Generated trees are compiler output and are never hand-edited: `*.golden`, `apps
 
 # Source of truth
 
-Read [the specification](spec/spec.md), [the glossary](spec/glossary.md), and the [design decisions](spec/decisions.md) for the area you change. Update the [public documentation](apps/docs/content/) when behavior changes.
+- Read [the specification](spec/spec.md), [the glossary](spec/glossary.md), and the [design decisions](spec/decisions.md) for the area you change.
+- **Keep docs and skills in sync:** Any change that adds, removes, or alters syntax, packages, CLI commands/flags, diagnostics, schemas, or documented behavior updates its owning docs (`README.md`, touched package `README.md`, `spec/spec.md`, `spec/glossary.md`, `apps/docs/content/`, and `apps/docs/src/` when homepage or surface summaries change) and matching skill under `.agents/skills/` in the same pull request (or a dedicated PR in the same stack), enforced by [`$implement`](.agents/skills/implement/SKILL.md#working) and [`$code-review`](.agents/skills/code-review/references/review.md#2-dispatch-one-reviewer).
+- **Anti-ADR-slop rules (`spec/decisions.md`):**
+  - Code, `spec/spec.md`, `spec/glossary.md`, `AGENTS.md`, and package READMEs own what Flamme does; never duplicate them in a design decision.
+  - Never add a design decision to `spec/decisions.md` unasked. You may offer one in chat when a decision is hard to reverse, surprising without context, and resolves a real trade-off, but write nothing until the owner explicitly says yes.
+  - Record only **why** the owner made the decision and which real alternatives were rejected — never session diaries, commit logs, benchmark scoreboards, WIP branch notes, or incident post-mortems.
+- **Docs site verification (`apps/docs`):**
+  - The docs site deploys automatically on `hebilicious.workers.dev` via Cloudflare Workers Builds with pull request deploy previews.
+  - Before review of a docs site change (`apps/docs/`), open the built site (`pnpm docs:build && pnpm docs:serve`) at desktop and phone widths. Verify affected tabs and controls fit, and follow affected heading anchor links to verify the first click leaves the heading below any fixed header.
+  - Once Cloudflare Workers Builds previews are active, never hand off a docs site change without verifying the deploy preview of the latest commit and including its URL in the handoff; after merge, verify the change on the deployed site.
+
+# Packages and releases
+
+- The primary npm scope is `@flamme-graphql/*` (currently transitioning from `@flamme/*`).
+- Each published package includes the repository `LICENSE` and is verified by a tarball pack-and-install smoke check so packages are tested in the exact form npm receives.
+- Releases use **Kazix** (`kazix.pkl`, `.kazix/notes/*.json`, `Hebilicious/kazix@v1` with `kazix-app` OIDC) and **npm Trusted Publishing** (OIDC + SLSA provenance, never an npm token in CI). Never edit published versions or `CHANGELOG.md` by hand; release by merging the Kazix release pull request. See [`npm-release`](.agents/skills/npm-release/SKILL.md).
 
 # Toolchain
 
-Use the versions in `.prototools`. Use the repository’s pnpm scripts and Moon tasks. Check repository visibility before full verification. For this private repository, run `pnpm check` locally on the candidate and the landing commit. For a public repository, verify the workflow and runners, then use CI for full checks.
+- Use the versions pinned in `.prototools` and `rust-toolchain.toml` (managed by `proto`). Never set `CARGO_TARGET_DIR` or `--target-dir`.
+- Use the repository's Moon tasks (`moon run <project>:<task>`) and pnpm scripts (`pnpm check`, `pnpm docs:build`, `pnpm build:native`).
+- Check repository visibility (`gh repo view --json visibility`) before full verification. While `Hebilicious/flamme` is **PRIVATE**, run `pnpm check` locally on the candidate and the landing commit. Once public, verify the GitHub Actions workflows and runners, then use CI for full checks and run focused tests locally.
+- Never trick, weaken, or bypass a linter, type checker, or test check, and never raise a performance or size budget to make a change pass. Fix the underlying cause, or ask the owner before changing a budget. Disclose any verification failure encountered during implementation, even if a later run passed.
+- Any pull request that deletes a test assertion includes a `## Deletion record` table in the pull request body as [`$pr`](.agents/skills/pr/SKILL.md#deletion-record) specifies.
 
 # Skills
 
-Start with [Quadratique](.agents/skills/quadratique/SKILL.md) to find or claim the issue. Give each independently reviewable change one issue, branch and PR. Base dependent layers on the branch below and use [gh-stack](.agents/skills/gh-stack/SKILL.md). Link the issue in the PR and include its `Refs:` trailer.
+The skills live in [`.agents/skills`](.agents/skills); `.claude/skills` symlinks to `../.agents/skills` and `CLAUDE.md` symlinks to `AGENTS.md`.
 
-Follow [implement](.agents/skills/implement/SKILL.md) from the first change through review and maintainer acceptance. It selects the playbook, code or documentation review, and QA handoff. Use [pr](.agents/skills/pr/SKILL.md) for the PR body and [integrate](.agents/skills/integrate/SKILL.md) for an authorized merge.
+- Start with [`quadratique`](.agents/skills/quadratique/SKILL.md) to find or claim the issue. Give each independently reviewable change one issue, branch, and PR; link the issue in the PR and end commits and the PR body with `Refs: FLM-<n>`.
+- Follow [`implement`](.agents/skills/implement/SKILL.md) from the first change through review, [`razor`](.agents/skills/razor/SKILL.md) trimming, and maintainer acceptance. Use [`pr`](.agents/skills/pr/SKILL.md) for the PR title and body, [`gh-stack`](.agents/skills/gh-stack/SKILL.md) for stacked PRs, and [`integrate`](.agents/skills/integrate/SKILL.md) for an authorized merge.
+- Use [`code-review`](.agents/skills/code-review/SKILL.md) for implementation review, [`doc-review`](.agents/skills/doc-review/SKILL.md) for documentation review, and [`no-comments`](.agents/skills/no-comments/SKILL.md) for comment audits.
+- Use [`testing`](.agents/skills/testing/SKILL.md) for tests and evidence, [`model-with-state-machines`](.agents/skills/model-with-state-machines/SKILL.md) for state and event behavior, and [`statechart`](.agents/skills/statechart/SKILL.md) to check safety invariants.
+- Use [`npm-release`](.agents/skills/npm-release/SKILL.md) for Kazix release automation, npm Trusted Publishing, adding packages, or fixing failed publishes.
+- Use [`grill-with-docs`](.agents/skills/grill-with-docs/SKILL.md) for a design interview, [`domain-modeling`](.agents/skills/domain-modeling/SKILL.md) for glossary and domain terms, [`prototype`](.agents/skills/prototype/SKILL.md) for throwaway prototypes, [`writing-for-agents`](.agents/skills/writing-for-agents/SKILL.md) for agent instructions, and [`unslop`](.agents/skills/unslop/SKILL.md) for human-facing prose.
+- `principle-never-block-on-the-human` covers reversible work inside a task; it never covers a merge, which waits for the owner's acceptance.
 
-Use [testing](.agents/skills/testing/SKILL.md) for evidence, [model-with-state-machines](.agents/skills/model-with-state-machines/SKILL.md) for state and event behavior, and [statechart](.agents/skills/statechart/SKILL.md) to check safety invariants. Use [grill-with-docs](.agents/skills/grill-with-docs/SKILL.md) for a design interview, [writing-for-agents](.agents/skills/writing-for-agents/SKILL.md) for agent instructions, and [unslop](.agents/skills/unslop/SKILL.md) for human-facing prose.
-
-Keep temporary work under the worktree’s ignored `.tmp/` directory. Remove the paths you create when finished.
+Keep temporary work under the worktree's ignored `.tmp/` directory. Remove only the paths you create when finished.
 
 We use Quadratique for issues: every task is an issue there. Use the `quadratique` skill (`.agents/skills/quadratique/SKILL.md`) for anything about tasks.

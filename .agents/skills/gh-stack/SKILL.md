@@ -60,12 +60,12 @@ Create the stack before writing files, then put one dependent concern in each la
 
 ```bash
 gh stack init --base main fragment-parser  # create the bottom branch and record it on main
-git add ... && git commit -m "Parse fragment arguments"
+git add ... && git commit -m "feat(core): parse fragment arguments"
 gh stack add fragment-checker                # next layer, branched from the current one
-git add ... && git commit -m "Check fragment argument types"
+git add ... && git commit -m "feat(core): check fragment argument types"
 git push --atomic origin fragment-parser fragment-checker
-gh pr create --base main --head fragment-parser --title "..." --body-file <file>
-gh pr create --base fragment-parser --head fragment-checker --title "..." --body-file <file>
+gh pr create --base main --head fragment-parser --title "feat(core): parse fragment arguments" --body-file <file>
+gh pr create --base fragment-parser --head fragment-checker --title "feat(core): check fragment argument types" --body-file <file>
 gh stack link <bottom pr number> <next pr number>   # bottom to top; prints the stack's number
 ```
 
@@ -79,7 +79,7 @@ A change, such as a review fix, is a new commit in the branch that owns the code
 
 ```bash
 gh stack checkout fragment-parser      # or: gh stack down
-git add ... && git commit -m "Reject a fact without a source"
+git add ... && git commit -m "fix(core): reject duplicate fragment argument"
 ```
 
 Then merge up, as above. Merge up too when `main` has moved.

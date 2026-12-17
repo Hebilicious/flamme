@@ -1,6 +1,6 @@
 ---
 name: pr
-description: "Use when writing a PR body."
+description: "Use when writing a PR title or body."
 metadata:
   credits:
     skill: show-me
@@ -8,6 +8,8 @@ metadata:
     organisation: Humanlayer
     url: "https://github.com/humanlayer/skills/blob/main/plugins/show-me/skills/show-me/SKILL.md"
 ---
+
+Use a semantic Conventional Commits title with a required scope and short imperative summary, such as `fix(core): reject conflicting fragment arguments` (types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`; add `!` after the scope for a breaking change).
 
 Use this template for writing the PR body:
 
@@ -179,11 +181,22 @@ Describe whether it's a one-way or two-way door. You can walk back through two-w
 
 The blast radius is the potential impact or scope of the changes introduced by this PR. Consider all possibilities. Examples are layout shift, breakages for consumers, mobile responsiveness, etc.
 
+### Deletion record
+
+Include a `## Deletion record` section (between `## Merge Danger` and `## Scope`) whenever a pull request deletes a test assertion. Add one row per deleted assertion with these four columns:
+
+| Column | Content |
+| --- | --- |
+| **Rule** | The specification rule or guarantee that the deleted assertion checked. |
+| **Entry point** | The boundary or surface through which the check exercises the behavior. |
+| **Staying assertion** | The exact owning check and assertion that remains. |
+| **Fault detected** | One specific fault that the staying assertion catches through the same entry point. |
+
 ### Scope
 
 One to three short items: what the change covers, and what it deliberately leaves out. Something left out names where it went: the pull request that fixes it, or the product decision it waits on, as [problems a task finds](../implement/SKILL.md#problems-a-task-finds) says. No symbols, paths, or file-by-file lists. Something the task needs from the human, such as data only they have, goes in the handoff, not here.
 
-`$integrate`'s Check step refuses a body that breaks this template: an unknown, repeated, or out-of-order section, no Summary, no Evidence or Scope on Implementation work, a Merge Danger without its door and blast radius, or more than three Scope items.
+`$integrate`'s Check step refuses a body that breaks this template: an unknown, repeated, or out-of-order section, no Summary, no Evidence or Scope on Implementation work, a Merge Danger without its door and blast radius, a deleted test assertion without a Deletion record, or more than three Scope items.
 
 ### Refs
 
