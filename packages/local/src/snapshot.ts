@@ -283,28 +283,28 @@ export function validateEntry(value: unknown): StoredMutation | null {
   };
 }
 
-const LOCAL_ERROR_KINDS: ReadonlySet<string> = new Set<LocalErrorKind>([
-  'graphql',
-  'transport',
-  'storage',
-  'auth',
-  'forbidden',
-  'user',
-  'stack',
-]);
+function parseLocalErrorKind(value: unknown): LocalErrorKind | null {
+  switch (value) {
+    case 'graphql':
+    case 'transport':
+    case 'storage':
+    case 'auth':
+    case 'forbidden':
+    case 'user':
+    case 'stack':
+      return value;
+    default:
+      return null;
+  }
+}
 
-/** Validates a persisted {@link LocalError} payload, or returns `null`. */
 function readLocalError(value: unknown): LocalError | null {
   if (!isRecord(value)) {
     return null;
   }
-  const kind = value['kind'];
+  const kind = parseLocalErrorKind(value['kind']);
   const message = value['message'];
-  if (
-    typeof kind !== 'string' ||
-    !LOCAL_ERROR_KINDS.has(kind) ||
-    typeof message !== 'string'
-  ) {
+  if (kind === null || typeof message !== 'string') {
     return null;
   }
   const mutationId = value['mutationId'];
@@ -318,8 +318,7 @@ function readLocalError(value: unknown): LocalError | null {
       )
     : null;
   return {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- guarded by LOCAL_ERROR_KINDS membership
-    kind: kind as LocalErrorKind,
+    kind,
     mutationId: typeof mutationId === 'string' ? mutationId : null,
     message,
     errors,

@@ -1349,13 +1349,11 @@ interface ValidatedSnapshot {
   readonly fetchedAt: number;
 }
 
-/** Cumulative byte accumulator enforced across snapshot validation (`maxBytes`). */
 interface PayloadBudget {
   bytes: number;
   readonly maxBytes: number;
 }
 
-/** Validates a snapshot completely (version, compiler, scope, and limits), so hydration is atomic (§6.10). */
 function validateSnapshot(
   snapshot: unknown,
   expectedScope: string,
@@ -1638,7 +1636,6 @@ function validatePages(
   return out;
 }
 
-/** Merges caller-provided limits onto {@link DEFAULT_SNAPSHOT_LIMITS}. */
 function resolveLimits(limits: SnapshotLimits | undefined): Readonly<Required<SnapshotLimits>> {
   if (limits === undefined) {
     return DEFAULT_SNAPSHOT_LIMITS;
@@ -1655,7 +1652,6 @@ function resolveLimits(limits: SnapshotLimits | undefined): Readonly<Required<Sn
   };
 }
 
-/** Checks one inline scalar, array, or object value recursively against string, collection, byte, and depth limits. */
 function validateInlineValue(
   value: unknown,
   limits: Readonly<Required<SnapshotLimits>>,
@@ -1702,7 +1698,6 @@ function validateInlineValue(
   }
 }
 
-/** Counts UTF-8 bytes of `text` without allocating an intermediate buffer. */
 function utf8ByteLength(text: string): number {
   let bytes = 0;
   for (let index = 0; index < text.length; index += 1) {
@@ -1726,18 +1721,15 @@ function utf8ByteLength(text: string): number {
   return bytes;
 }
 
-/** Adds `delta` bytes to `budget` and throws FLM4023 immediately if `maxBytes` is exceeded. */
 function chargeBytes(budget: PayloadBudget, delta: number): void {
   budget.bytes += delta;
   checkLimit('maxBytes', budget.bytes, budget.maxBytes);
 }
 
-/** Charges the quoted UTF-8 byte size of `text` against `budget`. */
 function chargeString(budget: PayloadBudget, text: string): void {
   chargeBytes(budget, utf8ByteLength(text) + 2);
 }
 
-/** Throws {@link SnapshotLimitExceededError} when `actual` exceeds `max`. */
 function checkLimit(limit: SnapshotLimitKey, actual: number, max: number): void {
   if (actual > max) {
     throw new SnapshotLimitExceededError(

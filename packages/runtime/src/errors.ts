@@ -213,7 +213,6 @@ export type SnapshotLimitKey =
   | 'maxStringLength'
   | 'maxDepth';
 
-/** FLM4022: `hydrate` saw a snapshot whose scope does not match the cache's scope. */
 export class SnapshotScopeMismatchError extends FlammeRuntimeError {
   readonly code = 'FLM4022';
   readonly found: string | null;
@@ -232,7 +231,6 @@ export class SnapshotScopeMismatchError extends FlammeRuntimeError {
   }
 }
 
-/** FLM4023: `hydrate` rejected a snapshot that exceeded a configured size or nesting limit. */
 export class SnapshotLimitExceededError extends FlammeRuntimeError {
   readonly code = 'FLM4023';
   readonly limit: SnapshotLimitKey;

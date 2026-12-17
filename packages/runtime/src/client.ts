@@ -561,16 +561,12 @@ export class Client {
     return this.cache.hasSerializedChanges();
   }
 
-  /** Hydrates the cache from a serialized snapshot with scope, limit, and merge checks. */
   hydrate(snapshot: SerializedCache, options?: HydrateOptions): void {
     assertAlive(this, 'hydrate');
     this.cache.hydrate(snapshot, options);
   }
 
-  /**
-   * Fills the cache from a serialized snapshot without replacing what it already holds (§6.10).
-   * Equivalent to `hydrate(snapshot, { ...options, merge: 'preserve' })`.
-   */
+  /** Fills the cache from a serialized snapshot without replacing records it already holds (§6.10). */
   hydrateMissing(snapshot: SerializedCache, options?: Omit<HydrateOptions, 'merge'>): void {
     assertAlive(this, 'hydrateMissing');
     this.cache.hydrateMissing(snapshot, options);

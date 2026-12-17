@@ -60,7 +60,6 @@ export interface SnapshotLimits {
   readonly maxDepth?: number;
 }
 
-/** Conservative hydration defaults applied when `hydrate` receives no custom limits. */
 export const DEFAULT_SNAPSHOT_LIMITS: Readonly<Required<SnapshotLimits>> = Object.freeze({
   maxBytes: 16 * 1024 * 1024,
   maxRecords: 50_000,
@@ -72,21 +71,17 @@ export const DEFAULT_SNAPSHOT_LIMITS: Readonly<Required<SnapshotLimits>> = Objec
   maxDepth: 32,
 });
 
-/** How `hydrate` combines a snapshot with data already in the base layer. */
 export type HydrateMergeMode = 'preserve' | 'replace';
 
-/** Options accepted by `Cache.hydrate`, `Cache.hydrateJSON`, and `Client.hydrate`. */
 export interface HydrateOptions {
   /**
    * `'preserve'` (default) keeps existing base records, links, lists and pages and adds what is
    * missing. `'replace'` resets the base layer to the snapshot. Optimistic layers are never touched.
    */
   readonly merge?: HydrateMergeMode;
-  /** Size and nesting limits checked atomically before writing. */
   readonly limits?: SnapshotLimits;
 }
 
-/** Inputs used to derive a deterministic cache snapshot compatibility scope. */
 export interface SnapshotScopeInput {
   readonly keys?: Readonly<Record<string, readonly string[]>>;
   readonly defaultKeys?: readonly string[];
@@ -94,7 +89,6 @@ export interface SnapshotScopeInput {
   readonly version?: number;
 }
 
-/** Computes a deterministic compatibility scope hash from format version, schema hash, and key config. */
 export function computeSnapshotScope(input: SnapshotScopeInput = {}): string {
   const version = input.version ?? 2;
   const defaultKeys = input.defaultKeys ?? ['id'];
@@ -111,10 +105,6 @@ export function computeSnapshotScope(input: SnapshotScopeInput = {}): string {
   return `s${version}:${fnv1aPair(canonical)}`;
 }
 
-/**
- * Checks whether a snapshot's `scope` matches `expectedScope`, returning a
- * {@link SnapshotScopeMismatchError} (`FLM4022`) on mismatch or `null` when compatible.
- */
 export function checkSnapshotScope(
   scope: string | undefined,
   expectedScope: string,
@@ -146,7 +136,6 @@ export function checkSnapshotScope(
   return null;
 }
 
-/** Two independent 32-bit FNV-1a passes formatted as 16 lowercase hex chars. */
 function fnv1aPair(text: string): string {
   let h1 = 0x811c9dc5;
   let h2 = 0x050c5d1f;
