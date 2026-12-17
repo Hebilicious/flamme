@@ -41,6 +41,7 @@ interface PackageManifest {
   readonly exports?: Readonly<Record<string, unknown>>;
   readonly dependencies?: Readonly<Record<string, string>>;
   readonly peerDependencies?: Readonly<Record<string, string>>;
+  readonly optionalDependencies?: Readonly<Record<string, string>>;
 }
 
 /** Reads and parses a JSON file as a package manifest. */
@@ -108,6 +109,45 @@ function validateManifest(dir: string, expectedName: string, manifest: PackageMa
       throw new Error(`${expectedName} is missing ${requiredFile}`);
     }
   }
+}
+
+/** Verifies an installed tarball's manifest has no unresolved `workspace:` protocol specifiers. */
+function assertNoWorkspaceProtocol(pkgName: string, manifest: PackageManifest): void {
+  for (const field of ['dependencies', 'peerDependencies', 'optionalDependencies'] as const) {
+    const record = manifest[field];
+    if (record === undefined) {
+      continue;
+    }
+    for (const [dep, range] of Object.entries(record)) {
+      if (range.startsWith('workspace:')) {
+        throw new Error(
+          `Packed manifest for ${pkgName} kept unresolved ${field}.${dep} = ${range}`,
+        );
+      }
+    }
+  }
+}
+
+/** Runs Node inside `consumerDir` to dynamically import every specifier and return its exported value names. */
+function collectRuntimeExportNames(
+  specifiers: readonly string[],
+  cwd: string,
+): Record<string, string[]> {
+  const script = [
+    'const out = {};',
+    'for (const specifier of JSON.parse(process.argv[1])) {',
+    '  const mod = await import(specifier);',
+    '  out[specifier] = Object.keys(mod);',
+    '}',
+    'console.log(JSON.stringify(out));',
+  ].join('\n');
+  const raw = execFileSync(
+    process.execPath,
+    ['--input-type=module', '--eval', script, JSON.stringify(specifiers)],
+    { cwd, encoding: 'utf8' },
+  );
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- script outputs a JSON map of specifier to string[]
+  return JSON.parse(raw) as Record<string, string[]>;
 }
 
 /** Collects every file under `dir` recursively. */
@@ -220,6 +260,7 @@ try {
         throw new Error(`Installed tarball for ${pkg.name} is missing ${requiredFile}`);
       }
     }
+    assertNoWorkspaceProtocol(pkg.name, readManifest(join(installedDir, 'package.json')));
     const staleFiles = listFiles(installedDir).filter((file) => {
       if (file.endsWith('.node')) {
         return false;
@@ -267,6 +308,13 @@ try {
       .map((subpath) => (subpath === '.' ? pkg.name : `${pkg.name}${subpath.slice(1)}`))
       .filter((specifier) => !NUXT_VIRTUAL_SPECIFIERS.has(specifier));
   });
+  const runtimeExports = collectRuntimeExportNames(specifiers, consumerDir);
+  for (const specifier of specifiers) {
+    const names = runtimeExports[specifier];
+    if (names === undefined || names.length === 0) {
+      throw new Error(`Runtime import of ${specifier} exported no values`);
+    }
+  }
   const strictSpecifiers = specifiers.filter(
     (specifier) => !NUXT_SKIP_LIB_CHECK_SPECIFIERS.has(specifier),
   );
@@ -275,18 +323,30 @@ try {
   );
 
   const exportsSource = [
-    ...strictSpecifiers.map(
-      (specifier, index) => `import * as mod${index} from ${JSON.stringify(specifier)};`,
-    ),
+    ...strictSpecifiers.flatMap((specifier, index) => {
+      const entries = (runtimeExports[specifier] ?? [])
+        .map((name) => `${JSON.stringify(name)}: true`)
+        .join(', ');
+      return [
+        `import * as mod${index} from ${JSON.stringify(specifier)};`,
+        `export const runtimeNames${index} = { ${entries} } satisfies Record<keyof typeof mod${index}, true>;`,
+      ];
+    }),
     `export const loadedModules = [${strictSpecifiers.map((_, index) => `mod${index}`).join(', ')}];`,
     '',
   ].join('\n');
   writeFileSync(join(consumerDir, 'exports.ts'), exportsSource);
 
   const nuxtExportsSource = [
-    ...nuxtSpecifiers.map(
-      (specifier, index) => `import * as nuxtMod${index} from ${JSON.stringify(specifier)};`,
-    ),
+    ...nuxtSpecifiers.flatMap((specifier, index) => {
+      const entries = (runtimeExports[specifier] ?? [])
+        .map((name) => `${JSON.stringify(name)}: true`)
+        .join(', ');
+      return [
+        `import * as nuxtMod${index} from ${JSON.stringify(specifier)};`,
+        `export const nuxtRuntimeNames${index} = { ${entries} } satisfies Record<keyof typeof nuxtMod${index}, true>;`,
+      ];
+    }),
     `export const loadedNuxtModules = [${nuxtSpecifiers.map((_, index) => `nuxtMod${index}`).join(', ')}];`,
     '',
   ].join('\n');
@@ -298,7 +358,7 @@ try {
     "import { createFlamme, isPending } from '@flamme-graphql/vue';",
     "import { useRouteQuery } from '@flamme-graphql/router';",
     "import { createFlammeRouter } from '@flamme-graphql/router/auto';",
-    "import { defineConfig, hashDocument } from '@flamme-graphql/core';",
+    "import { defineConfig, hashDocument, readSchemaSourceForCompiler } from '@flamme-graphql/core';",
     "import { analyzeVueSfc } from '@flamme-graphql/core/sfc';",
     "import { flamme } from '@flamme-graphql/vite';",
     "import { parseArgs } from '@flamme-graphql/cli';",
@@ -313,6 +373,52 @@ try {
     "const cfg = defineConfig({ schemaPath: './schema.graphql', include: ['src/**/*.gql'] });",
     "const hash = hashDocument('query Ping { __typename }');",
     "const sfc = analyzeVueSfc('<script setup lang=\"ts\">const x = 1;</script>', 'Test.vue');",
+    'const introspection = {',
+    '  __schema: {',
+    "    queryType: { name: 'Query' },",
+    '    mutationType: null,',
+    '    subscriptionType: null,',
+    '    directives: [],',
+    '    types: [',
+    '      {',
+    "        kind: 'OBJECT',",
+    "        name: 'Query',",
+    '        description: null,',
+    '        interfaces: [],',
+    '        enumValues: null,',
+    '        inputFields: null,',
+    '        possibleTypes: null,',
+    '        fields: [',
+    '          {',
+    "            name: 'ping',",
+    '            description: null,',
+    '            args: [],',
+    "            type: { kind: 'NON_NULL', name: null, ofType: { kind: 'SCALAR', name: 'String', ofType: null } },",
+    '            isDeprecated: false,',
+    '            deprecationReason: null,',
+    '          },',
+    '        ],',
+    '      },',
+    '      {',
+    "        kind: 'SCALAR',",
+    "        name: 'String',",
+    '        description: null,',
+    '        fields: null,',
+    '        inputFields: null,',
+    '        interfaces: null,',
+    '        enumValues: null,',
+    '        possibleTypes: null,',
+    '      },',
+    '    ],',
+    '  },',
+    '};',
+    'const introspected = await readSchemaSourceForCompiler({',
+    '  projectDir: process.cwd(),',
+    '  schema: introspection,',
+    '});',
+    "if (!introspected.sdl.includes('type Query') || !introspected.sdl.includes('ping: String!')) {",
+    "  throw new Error('Introspection JSON smoke assertion failed');",
+    '}',
     'const plugins = flamme();',
     "const parsed = parseArgs(['--version']);",
     'const flammeApp = createFlamme({ client });',
