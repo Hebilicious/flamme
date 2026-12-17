@@ -2431,7 +2431,6 @@ pub fn emit_runtime_index(schema: &SchemaIndex, config: &RustConfig) -> String {
     format!("{}\n", lines.join("\n"))
 }
 
-/// Computes the deterministic v2 snapshot scope hash matching `@flamme/runtime`'s `computeSnapshotScope`.
 fn compute_snapshot_scope(
     schema: &SchemaIndex,
     config: &RustConfig,

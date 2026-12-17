@@ -1,15 +1,6 @@
-/**
- * Compiler-to-runtime snapshot scope proof (FLM-13): `.flamme/runtime/index.ts` emits `schemaHash`
- * and `snapshotScope` matching `computeSnapshotScope`, and changing the schema while keeping keys
- * identical changes the derived scope and rejects old snapshots with FLM4022.
- */
 import { afterEach, describe, expect, it } from 'vitest';
 
-import {
-  SnapshotScopeMismatchError,
-  computeSnapshotScope,
-  createClient,
-} from '@flamme/runtime';
+import { SnapshotScopeMismatchError, computeSnapshotScope, createClient } from '@flamme/runtime';
 import { compileFixture } from './harness.js';
 
 const open: { dispose(): Promise<void> }[] = [];
