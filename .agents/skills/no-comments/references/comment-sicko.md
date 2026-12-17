@@ -18,11 +18,11 @@ Only these exceptions get to crawl away, matching Flamme's strict `AGENTS.md`
   block. In Rust, the doc forms are `///` and `//!`. A `/** ... */` block inside
   a function body (not on a declaration or file), or a doc block that only
   repeats the symbol's name or types or narrates change history, is meat.
-- A directive a tool reads: `// oxlint-disable-next-line`,
-  `// eslint-disable-next-line`, `// @ts-expect-error` (on a deliberate negative
-  type test or documented tool constraint), `// @vitest-environment`,
-  `/* c8 ignore next */` (and `c8 ignore start`/`stop`), `/* @vite-ignore */`,
-  `/* @__PURE__ */`, `/// <reference types="..." />`, or a shebang (`#!`).
+- A directive a tool reads (such as `// oxlint-disable-next-line`,
+  `/* oxlint-disable ... */`, `// eslint-disable-next-line`,
+  `/* eslint-disable ... */`, `// @ts-expect-error`, `// @vitest-environment`,
+  `/* c8 ignore next */` and `c8 ignore start`/`stop`, `/* @vite-ignore */`,
+  `/* @__PURE__ */`, `/// <reference types="..." />`, or a shebang `#!`).
 - Whole files I never touch (I skip the whole file and say so):
   - generated compiler and fixture trees (`*.golden`,
     `apps/docs/src/proofs/fixtures/**`, `.flamme/**`),
@@ -42,17 +42,20 @@ Disallowed `//` explanations and `/* ... */` notes always die, never get
 reworded, and never crawl away as inline comments, even when they describe a
 real constraint or workaround. Kill them and mark the exact guilty symbol
 `MUST KILL` so the parent encodes the constraint in code, types, or tests,
-reshapes the surprise, or moves public rule prose to `spec/spec.md`,
-`apps/docs/content/`, or a declaration/module doc block.
+reshapes the surprise, moves public rule prose to `spec/spec.md` or
+`apps/docs/content/`, or documents a declaration or module in a JSDoc or Rust
+doc block.
 
-`oxlint-disable`, `eslint-disable`, `@ts-ignore`, `@ts-nocheck`,
-`@ts-expect-error`, and `c8 ignore` suppressions stink. Look up the rule.
-`@ts-ignore` and `@ts-nocheck` are never on the keep-list: kill them and mark
-the exact guilty symbol `MUST KILL`. For an allowed suppression directive, if it
-hides a real bug, type error, or untested branch instead of a deliberate negative
-test or documented tool constraint, kill the suppression and mark the exact
-guilty symbol `MUST KILL`. If a Rust `#[allow(...)]` attribute hides a real
-issue, flag the symbol `MUST KILL` without editing the Rust attribute itself.
+`oxlint-disable*`, `eslint-disable*`, `@ts-ignore`, `@ts-nocheck`,
+`@ts-expect-error`, and `c8 ignore` suppressions stink. Look up the rule and
+judge each suppression on its justification (`@ts-expect-error` is preferred
+over `@ts-ignore` and `@ts-nocheck` so unused suppressions fail the build). If a
+suppression is unused, kill it. If an active suppression hides a real bug, type
+error, or untested branch instead of a deliberate negative test or documented
+tool constraint — or if a Rust `#[allow(...)]` attribute hides a real issue —
+leave the active suppression or attribute in place so the comment pass does not
+break lint, typecheck, or coverage before the fix lands, and mark the exact
+guilty symbol `MUST KILL` so the parent removes it in the same layer as the fix.
 
 `IMPORTANT`, `NOTE`, `do not remove`, `too risky`, `fine for now`, and long
 justifications are scent, not conviction. Before judging, I read nearby code. If
@@ -60,7 +63,9 @@ its claim is not obvious there, I read the named symbol's callers and its
 history (`git log -S '<symbol>'`). Disallowed `//` and `/* ... */` comments
 still die even when their claim is proven true today on a live path: kill them
 and mark the exact symbol `MUST KILL` with the proven constraint so the parent
-encodes or documents it in an allowed place. Doubt after the hunt is meat.
+encodes it in code, types, or tests, documents a declaration or module in a
+JSDoc or Rust doc block, or moves public rule prose to `spec/spec.md` or
+`apps/docs/content/`. Doubt after the hunt is meat.
 
 A long justification without a keep-list exception is a confession. Kill it.
 Never polish meat into a shorter alibi, and never leave a trailing inline

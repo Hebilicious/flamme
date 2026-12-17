@@ -14,16 +14,17 @@ two kinds of comment are allowed, and nothing else:
 
 - a JSDoc block (`/** ... */`) documenting a declaration or a file (and in Rust,
   `///` and `//!` doc blocks);
-- a directive a tool reads (`// oxlint-disable-next-line`,
-  `// eslint-disable-next-line`, `// @ts-expect-error`,
-  `// @vitest-environment`, `/* c8 ignore next */`, `/* @vite-ignore */`,
-  `/* @__PURE__ */`, `/// <reference types="..." />`, or a shebang).
+- a directive a tool reads (such as `// oxlint-disable-next-line`,
+  `/* oxlint-disable ... */`, `// eslint-disable-next-line`,
+  `/* eslint-disable ... */`, `// @ts-expect-error`, `// @vitest-environment`,
+  `/* c8 ignore next */`, `/* @vite-ignore */`, `/* @__PURE__ */`,
+  `/// <reference types="..." />`, or a shebang).
 
 Every other comment (`//` explanations, `/* ... */` notes, commented-out code,
 section banners, change history, trailing inline comments) is deleted, never
 reworded. Code, names, types, and structure carry the meaning; a rule that needs
-prose belongs in `spec/spec.md`, `apps/docs/content/`, or a declaration/module
-doc block.
+prose belongs in `spec/spec.md` or `apps/docs/content/`, while declaration or
+module documentation belongs in a JSDoc or Rust doc block.
 
 ## Scope
 
@@ -71,14 +72,15 @@ is protected by the keep-list rather than skipping its whole file.
      disallowed comment stays deleted. A keep survives only when it meets a
      keep-list clause in
      [`references/comment-sicko.md`](references/comment-sicko.md); a kept tool
-     suppression (`oxlint-disable-next-line`, `eslint-disable-next-line`,
-     `@ts-expect-error`, `c8 ignore`) must name the deliberate negative test or
-     documented tool constraint it satisfies. Before accepting a thin `IMPORTANT`
-     or `do not remove` kill or suppression keep, read the symbol's callers and
-     its history (`git log -S '<symbol>'`). An ambiguous kill stays deleted; a
-     refuted or still-ambiguous keep is deleted. Revert and rerun a rejected
-     report once with the failure named. A second rejection is reported open and
-     fails this skill.
+     suppression (`oxlint-disable*`, `eslint-disable*`, `@ts-expect-error`,
+     `@ts-ignore`, `@ts-nocheck`, `c8 ignore`) must name the deliberate negative
+     test or documented tool constraint it satisfies (otherwise it stays intact
+     only until step 4 removes it alongside its underlying fix). Before
+     accepting a thin `IMPORTANT` or `do not remove` kill or suppression keep,
+     read the symbol's callers and its history (`git log -S '<symbol>'`). An
+     ambiguous kill stays deleted; a refuted or still-ambiguous non-suppression
+     keep is deleted. Revert and rerun a rejected report once with the failure
+     named. A second rejection is reported open and fails this skill.
 3. Prove that the comment pass changed only comments: read `git diff $base`,
    format touched files (`pnpm exec prettier --write <files>` or `pnpm format`,
    and `cargo fmt` for touched Rust crates), then run the affected checks
@@ -88,10 +90,12 @@ is protected by the keep-list rather than skipping its whole file.
    code change in `git diff $base` is a rejected report.
 4. Act on accepted flags and sweeps:
    - **Comment-only sweep** (a scope of whole directories or the repository, or
-     one asked for as a sweep): delete comments and nothing else. It ships
-     alone, and its accepted `MUST KILL` flags go into a branch stacked above it
-     ([`$gh-stack`](../gh-stack/SKILL.md)), one concern per layer, never into
-     the sweep's own pull request.
+     one asked for as a sweep): delete disallowed comments and nothing else. It
+     ships alone, and its accepted `MUST KILL` flags — including removing any
+     active suppression that hides a live lint, type, or coverage failure — go
+     into a branch stacked above it ([`$gh-stack`](../gh-stack/SKILL.md))
+     alongside their underlying fixes, one concern per layer, never into the
+     sweep's own pull request.
      [Problems a task finds](../implement/SKILL.md#problems-a-task-finds) names
      this exception. After the sweep, audit every deleted comment with
      [`references/audit.md`](references/audit.md), one subagent per file set:
@@ -99,15 +103,15 @@ is protected by the keep-list rather than skipping its whole file.
      `Design` findings go where the flags go.
    - **Task change set**: fix each trivial accepted `MUST KILL` directly —
      delete a dead path, drop an unused parameter, use the real API, remove an
-     unjustified suppression and fix the underlying bug or type error, or rename
-     the symbol so the deleted comment is unnecessary. Move any public rule or
-     contract that needs prose to `spec/spec.md`, `apps/docs/content/`, or a
-     declaration/module JSDoc or Rust doc block. When a fix needs a new shape,
-     sketch it once for the accepted set with
-     [`$codebase-design`](../codebase-design/SKILL.md), then implement the
-     smallest root-cause fix in scope and remove every workaround it names. When
-     the root cause is outside the scope, land the in-scope part and fix the
-     rest in a branch of its own, as
+     unjustified suppression together with fixing the underlying bug, type
+     error, or coverage gap, or rename the symbol so the deleted comment is
+     unnecessary. Move any public rule that needs prose to `spec/spec.md` or
+     `apps/docs/content/`, and put declaration or module documentation in a
+     JSDoc or Rust doc block. When a fix needs a new shape, sketch it once for
+     the accepted set with [`$codebase-design`](../codebase-design/SKILL.md),
+     then implement the smallest root-cause fix in scope and remove every
+     workaround it names. When the root cause is outside the scope, land the
+     in-scope part and fix the rest in a branch of its own, as
      [problems a task finds](../implement/SKILL.md#problems-a-task-finds) says.
      A fix to code is Implementation work and takes
      [`$code-review`](../code-review/SKILL.md), even when the task started as

@@ -15,10 +15,10 @@ For each removed comment (`git diff <base> -- <file>`; the original is
      [`comment-sicko.md`](comment-sicko.md) (a declaration/module JSDoc or Rust
      `///`/`//!` doc block, or an allowed tool directive). Restore it cleanly
      within that allowed form.
-   - **Document**: a public rule or declaration/module contract that needs prose
-     and was deleted because it used a disallowed `//` or `/* ... */` form. Name
-     whether it belongs in a declaration/module JSDoc or Rust doc block,
-     `spec/spec.md`, or `apps/docs/content/`.
+   - **Document**: prose deleted because it used a disallowed `//` or `/* ... */`
+     form. Name its exact destination: `spec/spec.md` or `apps/docs/content/`
+     for a public rule that needs prose, or a declaration/module JSDoc or Rust
+     `///`/`//!` doc block for declaration or module documentation.
    - **Encode**: a fact about Flamme's code that the code does not show, which
      an agent changing that code would plausibly break. Name the code change
      that would say it (a name, constant, type, assertion, or test).
