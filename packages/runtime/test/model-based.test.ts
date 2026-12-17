@@ -419,7 +419,7 @@ const listLayerSut: TestSut<ListLayerSnapshot, ListLayerEvent> = {
           case 'RESOLVE_LAYER': {
             const top = optimisticLayers.pop();
             if (top === undefined) {
-              return;
+              throw new Error('RESOLVE_LAYER sent with no open optimistic layer');
             }
             cache.clearLayer(top, { resolve: true });
             return;
@@ -427,7 +427,7 @@ const listLayerSut: TestSut<ListLayerSnapshot, ListLayerEvent> = {
           case 'ROLLBACK_LAYER': {
             const top = optimisticLayers.pop();
             if (top === undefined) {
-              return;
+              throw new Error('ROLLBACK_LAYER sent with no open optimistic layer');
             }
             cache.clearLayer(top, { resolve: false });
             return;
@@ -808,15 +808,21 @@ function normalizeOptimisticIds(ids: readonly string[]): readonly string[] {
   return ids.map((id) => (id.startsWith('Species:@@optimistic:') ? 'Species:@@optimistic:*' : id));
 }
 
-interface PendingMutation {
-  readonly kind: 'create' | 'toggle';
-  readonly promise: Promise<unknown>;
-  readonly controller: AbortController;
-  readonly name?: string;
-  readonly serverId?: number;
-  readonly toggleId?: number;
-  readonly tempDeleted?: boolean;
-}
+type PendingMutation =
+  | {
+      readonly kind: 'create';
+      readonly phase: 'active' | 'tempDeleted';
+      readonly promise: Promise<unknown>;
+      readonly controller: AbortController;
+      readonly name: string;
+      readonly serverId: number;
+    }
+  | {
+      readonly kind: 'toggle';
+      readonly promise: Promise<unknown>;
+      readonly controller: AbortController;
+      readonly toggleId: number;
+    };
 
 const optimisticClientSut: TestSut<OptimisticClientSnapshot, OptimisticClientEvent> = {
   async create() {
@@ -844,6 +850,9 @@ const optimisticClientSut: TestSut<OptimisticClientSnapshot, OptimisticClientEve
       async send(event: OptimisticClientEvent): Promise<void> {
         switch (event.type) {
           case 'START_CREATE': {
+            if (inFlight !== null) {
+              throw new Error(`START_CREATE sent while ${inFlight.kind} mutation is in flight`);
+            }
             const controller = new AbortController();
             const promise = client.mutate(clientCreateArtifact(), {
               variables: { name: event.name },
@@ -858,6 +867,7 @@ const optimisticClientSut: TestSut<OptimisticClientSnapshot, OptimisticClientEve
             });
             inFlight = {
               kind: 'create',
+              phase: 'active',
               promise,
               controller,
               name: event.name,
@@ -867,6 +877,9 @@ const optimisticClientSut: TestSut<OptimisticClientSnapshot, OptimisticClientEve
             return;
           }
           case 'START_TOGGLE': {
+            if (inFlight !== null) {
+              throw new Error(`START_TOGGLE sent while ${inFlight.kind} mutation is in flight`);
+            }
             const controller = new AbortController();
             const current = client.cache.lists
               .ids('FavoriteSpecies')
@@ -892,27 +905,28 @@ const optimisticClientSut: TestSut<OptimisticClientSnapshot, OptimisticClientEve
             return;
           }
           case 'DELETE_TEMP': {
-            if (inFlight === null || inFlight.kind !== 'create') {
-              return;
+            if (inFlight?.kind !== 'create' || inFlight.phase !== 'active') {
+              throw new Error('DELETE_TEMP sent without an active optimistic create');
             }
             const temporary = client.cache.lists
               .ids('FavoriteSpecies')
               .find((id) => id.startsWith('Species:@@optimistic:'));
-            if (temporary !== undefined) {
-              client.cache.delete(temporary, { layer: client.cache.storage.topLayer() });
-              inFlight = { ...inFlight, tempDeleted: true };
+            if (temporary === undefined) {
+              throw new Error('expected an optimistic temporary id in FavoriteSpecies');
             }
+            client.cache.delete(temporary, { layer: client.cache.storage.topLayer() });
+            inFlight = { ...inFlight, phase: 'tempDeleted' };
             return;
           }
           case 'SERVER_CONFIRM': {
             if (inFlight === null) {
-              return;
+              throw new Error('SERVER_CONFIRM sent with no in-flight mutation');
             }
             const current = inFlight;
             inFlight = null;
             if (current.kind === 'create') {
               const originalWarn = console.warn;
-              if (current.tempDeleted === true) {
+              if (current.phase === 'tempDeleted') {
                 console.warn = () => undefined;
               }
               try {
@@ -936,13 +950,12 @@ const optimisticClientSut: TestSut<OptimisticClientSnapshot, OptimisticClientEve
               }
               return;
             }
-            const toggleId = current.toggleId ?? 1;
             mock.respond('ToggleFavorite', {
               data: {
                 toggleFavorite: {
                   __typename: 'ToggleFavoriteOutput',
                   id: 't1',
-                  species: { __typename: 'Species', id: toggleId, favorite: true },
+                  species: { __typename: 'Species', id: current.toggleId, favorite: true },
                 },
               },
             });
@@ -952,7 +965,7 @@ const optimisticClientSut: TestSut<OptimisticClientSnapshot, OptimisticClientEve
           }
           case 'SERVER_FAIL': {
             if (inFlight === null) {
-              return;
+              throw new Error('SERVER_FAIL sent with no in-flight mutation');
             }
             const current = inFlight;
             inFlight = null;
@@ -965,7 +978,7 @@ const optimisticClientSut: TestSut<OptimisticClientSnapshot, OptimisticClientEve
           }
           case 'ABORT': {
             if (inFlight === null) {
-              return;
+              throw new Error('ABORT sent with no in-flight mutation');
             }
             const current = inFlight;
             inFlight = null;
@@ -983,19 +996,12 @@ const optimisticClientSut: TestSut<OptimisticClientSnapshot, OptimisticClientEve
         const liveIds = client.cache.lists.ids('FavoriteSpecies');
         const serialized = client.serialize();
         const serializedListIds = serialized.lists['FavoriteSpecies']?.ids ?? [];
-        const hasOptimisticRecordInSerialized = Object.keys(serialized.records).some((id) =>
-          id.includes('@@optimistic:'),
-        );
-        const hasOptimisticListIdInSerialized = serializedListIds.some((id) =>
-          id.includes('@@optimistic:'),
-        );
         return {
           layerDepth: client.cache.storage.layers.length,
           liveListIds: normalizeOptimisticIds(liveIds),
           serializedListIds,
           hasOptimisticIdInLiveList: liveIds.some((id) => id.includes('@@optimistic:')),
-          hasOptimisticIdInSerialized:
-            hasOptimisticRecordInSerialized || hasOptimisticListIdInSerialized,
+          hasOptimisticIdInSerialized: JSON.stringify(serialized).includes('@@optimistic:'),
         };
       },
       dispose(): void {
@@ -1079,7 +1085,7 @@ describe('runtime @list three-state and optimistic-layer model-based testing', (
     expect(results.every((entry) => entry.passed)).toBe(true);
   });
 
-  it('rejects unregistered list ops and base-layer pops without mutating cache state', async () => {
+  it('rejects unregistered list ops and repeated registration clears without mutating cache state', async () => {
     const { results } = await testPaths(listLayerMachine, {
       events: {
         WRITE_POPULATED: { generate: fc.constant({ ids: [1] }) },
@@ -1095,8 +1101,6 @@ describe('runtime @list three-state and optimistic-layer model-based testing', (
         REMOVE: true,
         TOGGLE: true,
         UPSERT: true,
-        RESOLVE_LAYER: true,
-        ROLLBACK_LAYER: true,
         CLEAR_REGISTRATIONS: true,
       },
       sut: listLayerSut,
@@ -1127,8 +1131,8 @@ describe('runtime @list three-state and optimistic-layer model-based testing', (
           position: fc.constantFrom('first' as const, 'last' as const),
         }),
         PUSH_LAYER: { generate: fc.constant({}), offModel: 'unsendable' },
-        RESOLVE_LAYER: fc.constant({}),
-        ROLLBACK_LAYER: fc.constant({}),
+        RESOLVE_LAYER: { generate: fc.constant({}), offModel: 'unsendable' },
+        ROLLBACK_LAYER: { generate: fc.constant({}), offModel: 'unsendable' },
         CLEAR_REGISTRATIONS: fc.constant({}),
       },
       sut: listLayerSut,
@@ -1198,7 +1202,7 @@ describe('runtime optimistic mutation and @optimisticKey model-based testing', (
     expect(results.every((entry) => entry.passed)).toBe(true);
   });
 
-  it('ignores off-model control events without perturbing cache or layer state', async () => {
+  it('keeps client.flushNow() a no-op across all optimistic mutation states', async () => {
     const { results } = await testPaths(optimisticClientMachine, {
       events: {
         START_CREATE: { generate: fc.constant({ name: 'Charmander', serverId: 42 }) },
@@ -1208,10 +1212,6 @@ describe('runtime optimistic mutation and @optimisticKey model-based testing', (
       serializeState: serializeOptimisticClientState,
       checkUnhandled: {
         FLUSH_CACHE: true,
-        DELETE_TEMP: true,
-        SERVER_CONFIRM: true,
-        SERVER_FAIL: true,
-        ABORT: true,
       },
       sut: optimisticClientSut,
     });
@@ -1237,10 +1237,10 @@ describe('runtime optimistic mutation and @optimisticKey model-based testing', (
           generate: fc.record({ id: fc.constantFrom(1, 2, 3) }),
           offModel: 'unsendable',
         },
-        DELETE_TEMP: fc.constant({}),
-        SERVER_CONFIRM: fc.constant({}),
-        SERVER_FAIL: fc.constant({}),
-        ABORT: fc.constant({}),
+        DELETE_TEMP: { generate: fc.constant({}), offModel: 'unsendable' },
+        SERVER_CONFIRM: { generate: fc.constant({}), offModel: 'unsendable' },
+        SERVER_FAIL: { generate: fc.constant({}), offModel: 'unsendable' },
+        ABORT: { generate: fc.constant({}), offModel: 'unsendable' },
         FLUSH_CACHE: fc.constant({}),
       },
       sut: optimisticClientSut,

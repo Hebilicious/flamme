@@ -533,10 +533,11 @@ const localFirstSut: TestSut<LocalSnapshot, LocalModelEvent> = {
             return;
           case 'DISCARD_HEAD': {
             const head = harness.local.queue[0];
-            if (head !== undefined) {
-              await harness.local.discard(head.id);
-              await flushQueue();
+            if (head === undefined) {
+              throw new Error('DISCARD_HEAD sent with an empty queue');
             }
+            await harness.local.discard(head.id);
+            await flushQueue();
             return;
           }
           case 'RELOAD':
