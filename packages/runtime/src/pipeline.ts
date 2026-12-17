@@ -153,9 +153,7 @@ export interface RequestContextInit<TData = unknown> {
   readonly currentResult: () => QueryResult<TData>;
   /** Re-send this store with another policy. */
   readonly resend: (policy: CachePolicy) => void;
-  /** Claims the one automatic partial-recovery resend allowed for the current partial episode. */
   readonly tryPartialRecovery?: () => boolean;
-  /** Clears the partial-recovery guard once a complete read or explicit fetch completes. */
   readonly resetPartialRecovery?: () => void;
   /** The `Client.subscribe` payload channel's open hook (additive). */
   readonly onSubscriptionOpen?: () => void;
