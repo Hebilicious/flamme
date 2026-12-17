@@ -17,8 +17,8 @@
  * the window the claim is about: a request the region owns is one the reader can watch arrive.
  */
 
-import type { TransportFn, TransportRequest, TransportResponse } from '@flamme/runtime';
-import { FLAMME_KEY } from '@flamme/vue';
+import type { TransportFn, TransportRequest, TransportResponse } from '@flamme-graphql/runtime';
+import { FLAMME_KEY } from '@flamme-graphql/vue';
 import { createApp, h, nextTick, type App } from 'vue';
 
 import { DocPage } from '$flamme';

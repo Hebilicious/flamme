@@ -6,7 +6,7 @@
  * app's client registry, then `DataLoaderPlugin` **before** the router (the order vue-router
  * documents, and what runs the generated loaders during a navigation), then the mount.
  */
-import { DataLoaderPlugin } from '@flamme/router';
+import { DataLoaderPlugin } from '@flamme-graphql/router';
 import { createApp, h } from 'vue';
 import { RouterView, createWebHistory } from 'vue-router';
 

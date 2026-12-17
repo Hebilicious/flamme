@@ -27,11 +27,11 @@ export default defineConfig({
   plugins: [vue()],
   resolve: {
     alias: {
-      '@flamme/core': fromHere('../../../packages/core/src/index.ts'),
-      '@flamme/runtime': fromHere('../../../packages/runtime/src/index.ts'),
-      '@flamme/vue': fromHere('../../../packages/vue/src/index.ts'),
-      '@flamme/vite': fromHere('../../../packages/vite/src/index.ts'),
-      '@flamme/cli': fromHere('../../../packages/cli/src/index.ts'),
+      '@flamme-graphql/core': fromHere('../../../packages/core/src/index.ts'),
+      '@flamme-graphql/runtime': fromHere('../../../packages/runtime/src/index.ts'),
+      '@flamme-graphql/vue': fromHere('../../../packages/vue/src/index.ts'),
+      '@flamme-graphql/vite': fromHere('../../../packages/vite/src/index.ts'),
+      '@flamme-graphql/cli': fromHere('../../../packages/cli/src/index.ts'),
     },
   },
   test: {

@@ -11,7 +11,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { clientConfig, resolveConfig } from '@flamme/core';
+import { clientConfig, resolveConfig } from '@flamme-graphql/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { composeClientRoutes, extractClients, planRoutesFor, runCodegen } from '../src/codegen.js';

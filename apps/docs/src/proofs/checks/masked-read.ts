@@ -13,7 +13,7 @@
  * a page mounts one.
  */
 
-import { FLAMME_KEY } from '@flamme/vue';
+import { FLAMME_KEY } from '@flamme-graphql/vue';
 import { createApp, h, nextTick } from 'vue';
 import { graphql } from '$flamme';
 import type { ProofMaskChild$key } from '$flamme';

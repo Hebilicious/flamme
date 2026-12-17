@@ -13,7 +13,7 @@ import {
   generate,
   toPosix,
   type ResolvedConfig,
-} from '@flamme/core';
+} from '@flamme-graphql/core';
 
 import { assertClientName } from '../client-scope.js';
 import { errorText } from '../errors.js';

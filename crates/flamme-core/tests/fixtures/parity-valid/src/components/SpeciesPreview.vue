@@ -4,7 +4,7 @@
  * spreads `SpriteInfo`, so the nested masking chain `SpeciesPreview → SpriteInfo` is exercised by
  * passing this component's masked object straight to `Sprite`.
  */
-import { isPending, useFragment } from '@flamme/vue';
+import { isPending, useFragment } from '@flamme-graphql/vue';
 import { graphql } from '$flamme';
 import type { SpeciesPreview$key } from '$flamme';
 import { computed } from 'vue';

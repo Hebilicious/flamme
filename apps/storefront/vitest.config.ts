@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import vue from '@vitejs/plugin-vue';
 import { defineConfig, type TestProjectConfiguration } from 'vitest/config';
 
-import { flamme } from '@flamme/vite';
+import { flamme } from '@flamme-graphql/vite';
 
 /**
  * The app's vitest entry point: the same plugin list as `vite.config.ts`, minus the two fixture
@@ -34,15 +34,15 @@ export default defineConfig({
   plugins: [flamme(), vue()],
   resolve: {
     alias: {
-      '@flamme/core': fromHere('../../packages/core/src/index.ts'),
-      '@flamme/router/auto': fromHere('../../packages/router/src/auto.ts'),
-      '@flamme/router': fromHere('../../packages/router/src/index.ts'),
-      '@flamme/runtime': fromHere('../../packages/runtime/src/index.ts'),
-      '@flamme/vue': fromHere('../../packages/vue/src/index.ts'),
-      '@flamme/vite': fromHere('../../packages/vite/src/index.ts'),
-      '@flamme/cli': fromHere('../../packages/cli/src/index.ts'),
-      '@flamme/local/vue': fromHere('../../packages/local/src/vue.ts'),
-      '@flamme/local': fromHere('../../packages/local/src/index.ts'),
+      '@flamme-graphql/core': fromHere('../../packages/core/src/index.ts'),
+      '@flamme-graphql/router/auto': fromHere('../../packages/router/src/auto.ts'),
+      '@flamme-graphql/router': fromHere('../../packages/router/src/index.ts'),
+      '@flamme-graphql/runtime': fromHere('../../packages/runtime/src/index.ts'),
+      '@flamme-graphql/vue': fromHere('../../packages/vue/src/index.ts'),
+      '@flamme-graphql/vite': fromHere('../../packages/vite/src/index.ts'),
+      '@flamme-graphql/cli': fromHere('../../packages/cli/src/index.ts'),
+      '@flamme-graphql/local/vue': fromHere('../../packages/local/src/vue.ts'),
+      '@flamme-graphql/local': fromHere('../../packages/local/src/index.ts'),
       $flamme: fromHere('.flamme'),
       '$flamme/*': fromHere('.flamme/*'),
     },

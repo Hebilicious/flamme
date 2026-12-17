@@ -8,7 +8,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 
-import * as runtime from '@flamme/runtime';
+import * as runtime from '@flamme-graphql/runtime';
 
 import { PendingValue, createFlamme, isLoaded, isPending } from '../src/index.js';
 import {

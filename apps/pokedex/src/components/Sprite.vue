@@ -41,7 +41,7 @@
  * and `src/sprite-preload.ts` (bounded concurrency, one request per URL, the scroll window replaced as
  * it moves, and the remainder of the list warmed at idle).
  */
-import { isPending, useFragment } from '@flamme/vue';
+import { isPending, useFragment } from '@flamme-graphql/vue';
 import { graphql } from '$flamme';
 import type { SpriteInfo$key } from '$flamme';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';

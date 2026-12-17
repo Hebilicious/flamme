@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import type { DocumentExplanation, FragmentReferences } from '@flamme/core';
+import type { DocumentExplanation, FragmentReferences } from '@flamme-graphql/core';
 
 import { formatExplanation, formatReferences } from '../src/index.js';
 

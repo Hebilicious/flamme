@@ -20,7 +20,7 @@ import { promisify } from 'node:util';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { Cache } from '@flamme/runtime';
+import { Cache } from '@flamme-graphql/runtime';
 
 import type { IrDocument } from '../src/ir.js';
 import { readFixtureSchema } from './fixtures.js';
@@ -32,7 +32,7 @@ const TSC = join(REPO_ROOT, 'node_modules/typescript/bin/tsc');
 
 /**
  * The runtime's poison `__typename` for an abstract parent whose required child is missing
- * (`REQUIRED_MISSING_TYPENAME`, pinned by `@flamme/runtime`'s exports test). Spelled literally here
+ * (`REQUIRED_MISSING_TYPENAME`, pinned by `@flamme-graphql/runtime`'s exports test). Spelled literally here
  * so this suite fails on the behaviour, not on an import.
  */
 const POISON_TYPENAME = "@required field missing; don't match this";
@@ -404,7 +404,7 @@ export const okNode: { readonly id: number } = node
 `,
         'utf8',
       );
-      const linkedModules = join(compiled.config.projectDir, 'node_modules/@flamme');
+      const linkedModules = join(compiled.config.projectDir, 'node_modules/@flamme-graphql');
       await mkdir(linkedModules, { recursive: true });
       await symlink(join(REPO_ROOT, 'packages/runtime'), join(linkedModules, 'runtime'), 'dir').catch(
         () => undefined,

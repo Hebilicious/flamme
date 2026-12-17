@@ -11,8 +11,8 @@
  * has no `name` field and no document selects one, so nothing in the app depends on
  * it (D4, `verification-findings.md` §2, spec §14.2 row 34). It is kept for fidelity.
  */
-import { defineConfig } from '@flamme/core';
-import { flammeRoutesPlugin } from '@flamme/vite';
+import { defineConfig } from '@flamme-graphql/core';
+import { flammeRoutesPlugin } from '@flamme-graphql/vite';
 
 export default defineConfig({
   schemaPath: './server/schema.graphql',

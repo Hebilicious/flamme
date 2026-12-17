@@ -1,6 +1,6 @@
 /**
  * Project setup shared by the commands: finding and loading
- * `flamme.config.ts` through `@flamme/core`.
+ * `flamme.config.ts` through `@flamme-graphql/core`.
  */
 
 import { existsSync } from 'node:fs';
@@ -13,7 +13,7 @@ import {
   loadConfig,
   type Diagnostic,
   type ResolvedConfig,
-} from '@flamme/core';
+} from '@flamme-graphql/core';
 
 import type { ResolvedIo } from '../io.js';
 

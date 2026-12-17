@@ -48,7 +48,7 @@ fields into every selection, so a document never repeats a key by hand, and the 
 the client is built with:
 
 ```ts:flamme.config.ts
-import { defineConfig } from '@flamme/core'
+import { defineConfig } from '@flamme-graphql/core'
 
 export default defineConfig({
   types: {
@@ -61,7 +61,7 @@ export default defineConfig({
 ```
 
 ```ts:src/client.ts
-import { createFlamme } from '@flamme/vue'
+import { createFlamme } from '@flamme-graphql/vue'
 import { cacheKeys, defaultKeys } from '$flamme/runtime'
 
 export const flamme = createFlamme({ fetch, keys: cacheKeys, defaultKeys })
@@ -239,7 +239,7 @@ A read answers from the topmost layer that has the field. The stack has three ki
 | --- | --- | --- |
 | Base, layer 0 | Every confirmed write. It is never removed. | The data a page paints from, and the half a snapshot carries. |
 | Optimistic | The payload of a mutation with `optimistic`, until the server answers. | The new value immediately, with `source: 'optimistic'`; a success merges the layer down, a failure rolls it back and the old value returns. |
-| Local | The writes `@flamme/local` queued and the server has not confirmed, re-derived on `restore()`. | An offline write reads like any other write: readable at once, durable, still there after a reload. |
+| Local | The writes `@flamme-graphql/local` queued and the server has not confirmed, re-derived on `restore()`. | An offline write reads like any other write: readable at once, durable, still there after a reload. |
 
 - `cache.createLayer(true)` pushes an optimistic layer.
 - A layer that deleted a record stops the walk, so the deleted record reads as absent while the layer
@@ -280,7 +280,7 @@ the string in a script element, escape each `<` as the six characters `\u003c`
 so a field value cannot close the element.
 
 There is no `snapshot`, `restore` or `deserialize` method on the client: `serialize()` and `hydrate()`
-are the pair. `restore()` belongs to `@flamme/local`'s store, which persists this snapshot next to the
+are the pair. `restore()` belongs to `@flamme-graphql/local`'s store, which persists this snapshot next to the
 queue of local writes. See [Local-first](/local-first).
 
 ```proof

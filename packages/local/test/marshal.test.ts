@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { createClient, type Artifact, type TransportRequest } from '@flamme/runtime';
+import { createClient, type Artifact, type TransportRequest } from '@flamme-graphql/runtime';
 
 import { createLocalFirst, DEFAULT_KEY } from '../src/index.js';
 import { recordingAdapter } from './helpers.js';

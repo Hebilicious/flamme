@@ -1,0 +1,40 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+id: 'root'
+layer: 'automation'
+language: 'typescript'
+
+workspace:
+  inheritedTasks:
+    exclude:
+      - 'build'
+      - 'typecheck'
+      - 'test'
+      - 'lint'
+      - 'format'
+      - 'format-check'
+
+tasks:
+  npm-install:
+    description: 'Pack every publishable @flamme-graphql/* package, install tarballs into an isolated project, typecheck with skipLibCheck: false, and run runtime and CLI smoke checks.'
+    command: 'node'
+    args:
+      - '--experimental-strip-types'
+      - 'scripts/check-npm-install.ts'
+    deps:
+      - 'runtime:build'
+      - 'local:build'
+      - 'vue:build'
+      - 'core:build'
+      - 'router:build'
+      - 'vite:build'
+      - 'cli:build'
+      - 'nuxt:build'
+      - 'effect:build'
+    inputs:
+      - 'scripts/check-npm-install.ts'
+      - 'packages/*/{package.json,LICENSE,README.md}'
+      - 'packages/*/dist/**/*'
+      - 'packages/cli/bin/**/*'
+    options:
+      cache: false

@@ -12,7 +12,7 @@
  * which is where the fragment is the contract: a component reads only the fields its own fragment
  * names, and the document decides which fragments a route pays for.
  */
-import { usePageQuery } from '@flamme/router/auto';
+import { usePageQuery } from '@flamme-graphql/router/auto';
 import { computed } from 'vue';
 import type { DocPage$result } from '$flamme';
 

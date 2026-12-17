@@ -7,7 +7,7 @@
  * client, the transport, the documents and the schema are the app's own in both.
  */
 
-import { browserAdapter, memoryAdapter, type LocalAdapter } from '@flamme/local';
+import { browserAdapter, memoryAdapter, type LocalAdapter } from '@flamme-graphql/local';
 import { createDocsClient, LOCAL_SNAPSHOT_KEY } from '../client.js';
 import { createLocalTransport, transportLogs } from '../transport.js';
 import type { ProofClient, ProofClientOptions, ProofHost } from './types.js';

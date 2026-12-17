@@ -24,8 +24,8 @@ import {
   type GenerateOptions,
   type RawDocument,
   type ResolvedConfig,
-} from '@flamme/core';
-import { planComposition, planRoutes, type RouteComposition } from '@flamme/router/codegen';
+} from '@flamme-graphql/core';
+import { planComposition, planRoutes, type RouteComposition } from '@flamme-graphql/router/codegen';
 
 /**
  * The per-project state one codegen pass hands the next. It is read off

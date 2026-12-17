@@ -16,7 +16,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 
-import { extractProject, generate, resolveConfig } from '@flamme/core';
+import { extractProject, generate, resolveConfig } from '@flamme-graphql/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createArtifactIndex } from '../src/indexes.js';
@@ -59,7 +59,7 @@ const ARTIFACTS: Readonly<Record<string, string>> = {
 /** One artifact module with a distinctive data type, in the generated shape. */
 function artifact(interfaceName: string, fields: string): string {
   return [
-    "import type { Artifact } from '@flamme/runtime'",
+    "import type { Artifact } from '@flamme-graphql/runtime'",
     '',
     `export interface ${interfaceName} {`,
     ...fields.split('\n').map((line) => `  ${line}`),
@@ -101,19 +101,19 @@ async function writeApp(dir: string): Promise<void> {
   await write(
     dir,
     'src/pages/+layout.vue',
-    page('@flamme/router/auto', 'const { data } = usePageQuery()\nvoid data'),
+    page('@flamme-graphql/router/auto', 'const { data } = usePageQuery()\nvoid data'),
   );
   await write(dir, 'src/pages/+layout.gql', 'query Chrome { message(id: 3) }\n');
   await write(
     dir,
     'src/pages/index.vue',
-    page('@flamme/router/auto', 'const { data } = usePageQuery()\nvoid data'),
+    page('@flamme-graphql/router/auto', 'const { data } = usePageQuery()\nvoid data'),
   );
   await write(dir, 'src/pages/index/+page.gql', 'query Home { message(id: 1) }\n');
   await write(
     dir,
     'src/pages/(types)/panel.vue',
-    page('@flamme/router/auto', 'const { data } = usePageQuery()\nvoid data'),
+    page('@flamme-graphql/router/auto', 'const { data } = usePageQuery()\nvoid data'),
   );
   await write(dir, 'src/pages/(types)/panel/+page.gql', 'query Types { message(id: 2) }\n');
 
@@ -196,7 +196,7 @@ async function writeTsconfig(dir: string): Promise<void> {
             '$flamme/*': ['./.flamme/*'],
             ...Object.fromEntries(
               ['core', 'runtime', 'vue', 'router', 'router/auto', 'router/codegen'].map((entry) => [
-                `@flamme/${entry}`,
+                `@flamme-graphql/${entry}`,
                 [
                   join(
                     REPO,

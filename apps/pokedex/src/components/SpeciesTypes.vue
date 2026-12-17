@@ -24,7 +24,7 @@
  * The chips are drawn from the same global `[data-type]` palette `TypeBadge` uses, so a species'
  * types read identically wherever they appear.
  */
-import { isPending, useFragment } from '@flamme/vue';
+import { isPending, useFragment } from '@flamme-graphql/vue';
 import { graphql } from '$flamme';
 import type { SpeciesTypes$key } from '$flamme';
 import { computed } from 'vue';

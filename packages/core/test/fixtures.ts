@@ -114,7 +114,7 @@ export const FAVORITE_PREVIEW_FRAGMENT = `fragment FavoritePreview on Species @l
 `;
 
 /** The PoC config, verbatim from `spec/spec.md` §4.1. */
-export const POC_CONFIG = `import { defineConfig } from '@flamme/core'
+export const POC_CONFIG = `import { defineConfig } from '@flamme-graphql/core'
 
 export default defineConfig({
   schemaPath: './server/schema.graphql',

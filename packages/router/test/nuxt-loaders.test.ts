@@ -35,9 +35,9 @@ import {
   toPosix,
   type IrDocument,
   type RawDocument,
-} from '@flamme/core';
-import type { Artifact, Client, TransportFn } from '@flamme/runtime';
-import { createFlamme, type FlammeApp } from '@flamme/vue';
+} from '@flamme-graphql/core';
+import type { Artifact, Client, TransportFn } from '@flamme-graphql/runtime';
+import { createFlamme, type FlammeApp } from '@flamme-graphql/vue';
 import { parse } from 'graphql';
 import {
   createApp,

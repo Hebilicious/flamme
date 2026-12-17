@@ -14,7 +14,7 @@ import { computed, ref } from 'vue';
 import { graphql } from '$flamme';
 import type { ProofCard$key } from '$flamme';
 
-import { useFragment } from '@flamme/vue';
+import { useFragment } from '@flamme-graphql/vue';
 import { runProof, type ProofRunResult } from '../proofs/run.js';
 
 const props = defineProps<{

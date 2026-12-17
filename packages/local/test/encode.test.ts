@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import type { SerializedCache, SerializedChanges } from '@flamme/runtime';
+import type { SerializedCache, SerializedChanges } from '@flamme-graphql/runtime';
 import { SnapshotEncoder } from '../src/encode.js';
 import { isRecord } from '../src/internal.js';
 import { encodeSnapshot } from '../src/snapshot.js';

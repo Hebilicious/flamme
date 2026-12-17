@@ -6,9 +6,9 @@
  * `local.mutate()` and `local.flush()` directly against the same artifacts and the same cache, so a
  * failure here is a failure of the store's rules rather than of a component.
  */
-import { createClient } from '@flamme/runtime';
-import type { Client, TransportFn, TransportRequest, TransportResponse } from '@flamme/runtime';
-import { createLocalFirst } from '@flamme/local';
+import { createClient } from '@flamme-graphql/runtime';
+import type { Client, TransportFn, TransportRequest, TransportResponse } from '@flamme-graphql/runtime';
+import { createLocalFirst } from '@flamme-graphql/local';
 import type {
   LocalChannelFactory,
   LocalEventTarget,
@@ -16,7 +16,7 @@ import type {
   LocalLockManager,
   LocalRetryOptions,
   LocalScheduler,
-} from '@flamme/local';
+} from '@flamme-graphql/local';
 
 import { recordingAdapter, type RecordingAdapter } from '../helpers.js';
 import {

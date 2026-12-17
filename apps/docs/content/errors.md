@@ -17,7 +17,7 @@ An error surfaces in one of three ways:
    rejects the promise a send returns; a GraphQL error payload is data and does not.
 
 `FLM1xxx` and `FLM2xxx` are compiler codes. `FLM3xxx` and `FLM4xxx` are runtime error classes, not
-diagnostics, and the `FLM3xxx` block is shared: `@flamme/runtime`'s error classes, the route
+diagnostics, and the `FLM3xxx` block is shared: `@flamme-graphql/runtime`'s error classes, the route
 generator's route-tree findings (`FLM3001`-`FLM3010`, `FLM3016`, `FLM3017`) and its composition findings
 (`FLM3011`-`FLM3015`) all number from 3001, and `FLM3004` is also the Vue development warning
 for a client with no subscribe transport. `FLM2004` doubles as the Vite seam error code.
@@ -133,7 +133,7 @@ through its exit code.
 
 ## Route-table findings (`FLM3001`-`FLM3010`, `FLM3016`, `FLM3017`)
 
-`@flamme/router`'s planner (`planRoutes`) reports a finding about the route tree through
+`@flamme-graphql/router`'s planner (`planRoutes`) reports a finding about the route tree through
 `flammeRoutesPlugin({ onError })`. The tree is still written, and the record a finding names is left
 out rather than half-built. Each message names the project-relative file (or directory) it concerns.
 
@@ -159,7 +159,7 @@ report, so a project that never registers the plugin still sees them as warnings
 
 ## Route composition findings (`FLM3011`-`FLM3015`)
 
-`@flamme/router`'s composer (`planComposition`) reports these through the same plugin, once per route
+`@flamme-graphql/router`'s composer (`planComposition`) reports these through the same plugin, once per route
 record whose chain of documents it merged. Every one is a **warning**: each participant is valid on
 its own, and a project that compiled before composition must keep compiling. Most fall the record back
 to one request per document; the two `FLM3014` meanings and the `FLM3013` variable default do not, and
@@ -204,19 +204,19 @@ no `Effect` program has to handle one.
 
 | Code | Thrown by | When |
 | --- | --- | --- |
-| `FLM4009` | `useRouteLoaders()` (`@flamme/router`) | No loaders map was provided: `app.provide(routeLoadersKey(), loaders)` did not run before the mount. |
-| `FLM4010` | `usePageQuery()` (`@flamme/router`) | The deepest matched page record carries no loader, or the route matches no page record. A record whose own loader is missing falls back to an ancestor page record before it reports. A **carrier** page (a page record with no document of its own, whose composed chain is its ancestors') reports here too rather than reading the composed artifact: a page reads its own document, and it has none. |
-| `FLM4011` | `createFlammeRouter()` (`@flamme/router/auto`) | The `$flamme/auto-routes` shim could not be resolved, threw while it evaluated, or loaded without a route table. Pass `routes` explicitly outside a generated build. A project with no `src/pages` is exempt when it passes `handwritten` records **and the shim is missing**: they compose onto an empty base instead of reporting `FLM4011`. A shim that exists and throws is always reported, with the original error as the cause. |
-| `FLM4012` | `defineFlammeRoutes()` (`@flamme/router/auto`) | A generated record names a `parent` no record declares: the generated tree is stale or hand-edited. |
-| `FLM4013` | `useFlammeAtoms()` (`@flamme/effect/vue`) | No atom client was provided: `app.use(flammeAtomsPlugin(atoms))` did not run before the mount. |
-| `FLM4014` | the getter `usePageAtom()` returns, from `pageSourceOf` (`@flamme/effect/vue`) | The route is a page but carries no loader, or there is no page record for the route. |
-| `FLM4015` | `usePageQuery({ document })` (`@flamme/router`) | The retired `document` option: a record reads its own document. The message names the fragment that replaces a second selection, or the standalone document a component owns. |
-| `FLM4016` | `composeFlammeRoutes()` (`@flamme/router/auto`) | A hand-written route names a `parent` that neither the generated table nor the hand-written records declare. |
-| `FLM4017` | `composeFlammeRoutes()` (`@flamme/router/auto`) | A record declares a `path` another record owns in the composed table, which would make one of the two unreachable: a hand-written record reusing one, or a replacement that moves onto a generated record's path. Ownership is read off the composed table, so the path a replacement moved away from is free. |
-| `FLM4018` | `composeFlammeRoutes()` (`@flamme/router/auto`) | Two hand-written routes share one `name`, which is what a record's `parent` points at. |
-| `FLM4019` | `defineFlammeRoutes()` (`@flamme/router/auto`) | A `parent` chain closes on itself (a self-parent, or two or more records in a cycle). The message names the cycle (`"A" -> "B" -> "A"`). No record in the cycle is a root, so the nesting pass would install none of them. |
-| `FLM4020` | `composeFlammeRoutes()` (`@flamme/router/auto`) | A replacement declares a different `path` from the generated record it replaces, and generated records still nest under that name. The message names the record, both paths and every such child: the children's URLs were planned against the generated path, and a pathless child renders at its parent's URL and moves with it. |
-| `FLM4021` | a page loader exported from a page component (`@flamme/router`) | The loader ran outside any injection context, so there is no app whose client it could read. vue-router runs loaders inside `app.runWithContext()`; a loader called by hand needs the same (`app.runWithContext(() => ...)`). See [Nuxt](/nuxt). |
+| `FLM4009` | `useRouteLoaders()` (`@flamme-graphql/router`) | No loaders map was provided: `app.provide(routeLoadersKey(), loaders)` did not run before the mount. |
+| `FLM4010` | `usePageQuery()` (`@flamme-graphql/router`) | The deepest matched page record carries no loader, or the route matches no page record. A record whose own loader is missing falls back to an ancestor page record before it reports. A **carrier** page (a page record with no document of its own, whose composed chain is its ancestors') reports here too rather than reading the composed artifact: a page reads its own document, and it has none. |
+| `FLM4011` | `createFlammeRouter()` (`@flamme-graphql/router/auto`) | The `$flamme/auto-routes` shim could not be resolved, threw while it evaluated, or loaded without a route table. Pass `routes` explicitly outside a generated build. A project with no `src/pages` is exempt when it passes `handwritten` records **and the shim is missing**: they compose onto an empty base instead of reporting `FLM4011`. A shim that exists and throws is always reported, with the original error as the cause. |
+| `FLM4012` | `defineFlammeRoutes()` (`@flamme-graphql/router/auto`) | A generated record names a `parent` no record declares: the generated tree is stale or hand-edited. |
+| `FLM4013` | `useFlammeAtoms()` (`@flamme-graphql/effect/vue`) | No atom client was provided: `app.use(flammeAtomsPlugin(atoms))` did not run before the mount. |
+| `FLM4014` | the getter `usePageAtom()` returns, from `pageSourceOf` (`@flamme-graphql/effect/vue`) | The route is a page but carries no loader, or there is no page record for the route. |
+| `FLM4015` | `usePageQuery({ document })` (`@flamme-graphql/router`) | The retired `document` option: a record reads its own document. The message names the fragment that replaces a second selection, or the standalone document a component owns. |
+| `FLM4016` | `composeFlammeRoutes()` (`@flamme-graphql/router/auto`) | A hand-written route names a `parent` that neither the generated table nor the hand-written records declare. |
+| `FLM4017` | `composeFlammeRoutes()` (`@flamme-graphql/router/auto`) | A record declares a `path` another record owns in the composed table, which would make one of the two unreachable: a hand-written record reusing one, or a replacement that moves onto a generated record's path. Ownership is read off the composed table, so the path a replacement moved away from is free. |
+| `FLM4018` | `composeFlammeRoutes()` (`@flamme-graphql/router/auto`) | Two hand-written routes share one `name`, which is what a record's `parent` points at. |
+| `FLM4019` | `defineFlammeRoutes()` (`@flamme-graphql/router/auto`) | A `parent` chain closes on itself (a self-parent, or two or more records in a cycle). The message names the cycle (`"A" -> "B" -> "A"`). No record in the cycle is a root, so the nesting pass would install none of them. |
+| `FLM4020` | `composeFlammeRoutes()` (`@flamme-graphql/router/auto`) | A replacement declares a different `path` from the generated record it replaces, and generated records still nest under that name. The message names the record, both paths and every such child: the children's URLs were planned against the generated path, and a pathless child renders at its parent's URL and moves with it. |
+| `FLM4021` | a page loader exported from a page component (`@flamme-graphql/router`) | The loader ran outside any injection context, so there is no app whose client it could read. vue-router runs loaders inside `app.runWithContext()`; a loader called by hand needs the same (`app.runWithContext(() => ...)`). See [Nuxt](/nuxt). |
 
 The FLM4015 message is the one a migrating caller sees:
 
@@ -237,7 +237,7 @@ with `useQuery(Document, variables)`.
 | `EmitError` | Writing the generated tree | `code = 'FLM2003'`. |
 
 The CLI maps these to exit codes and prints diagnostics to stderr (or stdout for `check`).
-`FLM2004` doubles as `VizeSeamError` from `@flamme/vite`, which has two throw sites, both about the
+`FLM2004` doubles as `VizeSeamError` from `@flamme-graphql/vite`, which has two throw sites, both about the
 Vize compiled-module rewrite: `@vizejs/native` could not be loaded while `sfc: 'vize'` was requested, and
 a `graphql()` document survived the rewrite in a module Vize compiled. The second is the fail-loudly
 seam: a surviving tag would otherwise reach the browser as the runtime's `graphql() must be compiled

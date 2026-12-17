@@ -73,7 +73,7 @@ export interface SfcAnalysis {
 /** Which SFC analysis backend produced an `SfcAnalysis`. */
 export type SfcAnalyzerName = 'vize' | 'vue-compiler-sfc';
 
-/** The backend-neutral SFC analysis seam (`@flamme/core/sfc`). */
+/** The backend-neutral SFC analysis seam (`@flamme-graphql/core/sfc`). */
 export interface SfcAnalyzer {
   /** Backend identifier, reported by the Vite plugin's analyzer choice. */
   readonly name: SfcAnalyzerName;

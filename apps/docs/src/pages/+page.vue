@@ -12,7 +12,7 @@
  * Its document is the colocated `+page.gql`. It selects the `index` page by literal slug (the route
  * has no parameter to coerce) and the site facts the hero reads.
  */
-import { usePageQuery } from '@flamme/router/auto';
+import { usePageQuery } from '@flamme-graphql/router/auto';
 import { computed } from 'vue';
 import type { Home$result } from '$flamme';
 

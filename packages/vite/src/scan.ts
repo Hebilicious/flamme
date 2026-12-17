@@ -1,7 +1,7 @@
 /**
  * Range-aware document scanning for the transform (`spec/spec.md` §4.3 step 5).
  *
- * Binding resolution is not duplicated here: `scanCode` from `@flamme/core`
+ * Binding resolution is not duplicated here: `scanCode` from `@flamme-graphql/core`
  * decides which `graphql` identifiers belong to us, and this module recovers the
  * exact source ranges (`graphql\`…\``, `graphql(…)`, `GraphQL<\`…\`>`) that the
  * rewrite has to replace. The ranges are found textually around the candidate
@@ -9,7 +9,7 @@
  * occurrences exist.
  */
 
-import { scanCode, type Diagnostic } from '@flamme/core';
+import { scanCode, type Diagnostic } from '@flamme-graphql/core';
 
 /** A document occurrence and the exact source range the rewrite replaces. */
 export interface DocumentRange {

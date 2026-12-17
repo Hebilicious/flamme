@@ -21,9 +21,9 @@
  * success, `{ errors }` for a malformed request or a bad document.
  *
  * A POSTed mutation whose `extensions` carry an `idempotencyKey` runs through
- * `runIdempotent` from `@flamme/local/server`: a key the handler already holds a receipt for answers
+ * `runIdempotent` from `@flamme-graphql/local/server`: a key the handler already holds a receipt for answers
  * that receipt without running again, and `replayOnly` answers 404 when there
- * is none. That is the server contract `@flamme/local`'s queue relies on. The check comes before
+ * is none. That is the server contract `@flamme-graphql/local`'s queue relies on. The check comes before
  * the incremental path: a keyed mutation that carries `@defer` is answered in one part, through the
  * same receipt rule, rather than streamed past it.
  */
@@ -50,7 +50,7 @@ import {
   refusalOf,
   runIdempotent,
   type ReceiptStore,
-} from '@flamme/local/server';
+} from '@flamme-graphql/local/server';
 import {
   hasIncrementalDirectives,
   planIncremental,

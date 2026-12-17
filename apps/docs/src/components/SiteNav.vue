@@ -6,7 +6,7 @@
  * list itself. The current page is marked from the router, not from the content: which page the
  * reader is on is a fact about the URL, and the content does not need to know it.
  */
-import { isPending, useFragment } from '@flamme/vue';
+import { isPending, useFragment } from '@flamme-graphql/vue';
 import { computed, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { graphql } from '$flamme';

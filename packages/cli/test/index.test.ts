@@ -15,7 +15,7 @@ afterEach(async () => {
   );
 });
 
-describe('@flamme/cli public surface', () => {
+describe('@flamme-graphql/cli public surface', () => {
   it('exports the documented entry points', () => {
     for (const name of [
       'main',

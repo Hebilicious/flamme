@@ -7,7 +7,7 @@
  * `RoutePlan`, so `planComposition` merges a parent page's document with its child's unchanged. The
  * emitter writes one loader module per page and the registry that registers them.
  */
-import { resolveConfig, type RawDocument } from '@flamme/core';
+import { resolveConfig, type RawDocument } from '@flamme-graphql/core';
 import { parse } from 'graphql';
 import { describe, expect, it } from 'vitest';
 

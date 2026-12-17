@@ -11,7 +11,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { Client, createFetchTransport, type Artifact, type FetchLike } from '@flamme/runtime';
+import { Client, createFetchTransport, type Artifact, type FetchLike } from '@flamme-graphql/runtime';
 
 import { hashDocument } from '../src/hash.js';
 import {

@@ -1,6 +1,6 @@
 /**
  * Micro-benchmark for the document-extraction parser swap (`@babel/parser` →
- * `oxc-parser` in `@flamme/core`).
+ * `oxc-parser` in `@flamme-graphql/core`).
  *
  * It measures `scanCode` — the parser plus the AST walk, which is exactly what
  * changed — over a corpus of the Pokedex application's real `<script>` blocks and

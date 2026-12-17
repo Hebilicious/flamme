@@ -10,7 +10,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { Cache, type Artifact, type RecordId, type Variables } from '@flamme/runtime';
+import { Cache, type Artifact, type RecordId, type Variables } from '@flamme-graphql/runtime';
 
 import type { FlammeConfig } from '../src/config.js';
 import type { Diagnostic } from '../src/diagnostics.js';

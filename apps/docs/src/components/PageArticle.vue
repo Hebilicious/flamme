@@ -10,7 +10,7 @@
  * The fragment makes the page's own fields the only ones this component can read: the home page and
  * the `[slug]` page both hand it their `page` object, and both spread `...ArticleBody`.
  */
-import { isPending, useFragment } from '@flamme/vue';
+import { isPending, useFragment } from '@flamme-graphql/vue';
 import { computed, ref } from 'vue';
 import { graphql } from '$flamme';
 import type { ArticleBody$key } from '$flamme';

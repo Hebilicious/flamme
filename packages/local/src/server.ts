@@ -1,5 +1,5 @@
 /**
- * `@flamme/local/server` — the server half of the local-first queue's delivery contract
+ * `@flamme-graphql/local/server` — the server half of the local-first queue's delivery contract
  * (`apps/docs/content/offline.md`), framework-agnostic.
  *
  * A queued mutation arrives with `extensions.idempotencyKey`, the same on every attempt, and with
@@ -12,7 +12,7 @@
  * hands the mutation a transaction-scoped context, so the receipt and the writes commit or roll back
  * together. {@link createMemoryReceiptStore} is the in-memory store for tests and examples.
  *
- * This entry imports no browser API, no `vue` and no GraphQL server; `@flamme/local/envelop` adapts
+ * This entry imports no browser API, no `vue` and no GraphQL server; `@flamme-graphql/local/envelop` adapts
  * it to an envelop or GraphQL Yoga server.
  */
 import {

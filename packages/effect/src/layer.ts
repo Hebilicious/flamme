@@ -14,7 +14,7 @@
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 
-import { createClient, createFetchTransport } from '@flamme/runtime';
+import { createClient, createFetchTransport } from '@flamme-graphql/runtime';
 import type {
   Cache,
   CachePolicy,
@@ -24,7 +24,7 @@ import type {
   SerializedCache,
   SubscribeFn,
   TransportFn,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 
 import type { FlammeQueue } from './queue.js';
 import { Flamme, makeFlammeService } from './service.js';
@@ -53,7 +53,7 @@ interface FlammeConfigBase {
   /** `false` installs the client with fetching disabled. */
   readonly enabled?: boolean;
   /**
-   * The local-first queue (`@flamme/local`'s store, or anything shaped like it). Given a factory,
+   * The local-first queue (`@flamme-graphql/local`'s store, or anything shaped like it). Given a factory,
    * it is built with the client this layer creates and disposed with it.
    */
   readonly local?: FlammeQueueInput;

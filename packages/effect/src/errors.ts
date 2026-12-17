@@ -1,10 +1,10 @@
 /**
- * The Effect error channel of `@flamme/effect`.
+ * The Effect error channel of `@flamme-graphql/effect`.
  *
  * Every failure the runtime can hand a caller becomes a `Data.TaggedError` with a `_tag`, so
  * `Effect.catchTag` and `Effect.catchTags` select it by name and TypeScript narrows the class. The
  * tags are a 1:1 map of the runtime taxonomy (`packages/runtime/src/errors.ts`) plus the three
- * states that are not rejections there: a `@flamme/runtime` cache miss (`CACHE_MISS`), a GraphQL
+ * states that are not rejections there: a `@flamme-graphql/runtime` cache miss (`CACHE_MISS`), a GraphQL
  * error list carried by a `QueryResult`, and a mutation the local-first queue parked. A thrown value
  * that is not in the taxonomy is a `FlammeUnknownError` carrying the value as `cause`.
  */
@@ -17,8 +17,8 @@ import {
   HttpError,
   NetworkError,
   SubscriptionTransportError,
-} from '@flamme/runtime';
-import type { GraphQLResponseError, Variables } from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
+import type { GraphQLResponseError, Variables } from '@flamme-graphql/runtime';
 
 /** FLM3001 in the Effect world: the transport rejected before a response existed. */
 export class FlammeTransportError extends Data.TaggedError('FlammeTransportError')<{

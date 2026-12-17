@@ -7,7 +7,7 @@
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 
-import type { CodegenResult } from '@flamme/core';
+import type { CodegenResult } from '@flamme-graphql/core';
 
 /** The fields of one artifact the transform needs. */
 export interface ArtifactRecord {

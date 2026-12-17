@@ -141,7 +141,7 @@ pub fn emit_props_module(documents: &[IrDocument], options: &EmitPropsOptions) -
     lines.push(String::new());
     lines.push("import type { PropType } from 'vue'".into());
     lines.push(String::new());
-    lines.push("import { hasFragment } from '@flamme/runtime'".into());
+    lines.push("import { hasFragment } from '@flamme-graphql/runtime'".into());
     for path in &order {
         let mut names = modules.get(path).cloned().unwrap_or_default();
         names.sort_by(|a, b| compare_names(a, b));

@@ -16,7 +16,7 @@ import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { extractProject, generate, loadConfig, resolveConfig, type ResolvedConfig } from '@flamme/core';
+import { extractProject, generate, loadConfig, resolveConfig, type ResolvedConfig } from '@flamme-graphql/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -82,7 +82,7 @@ const FILES: readonly FixtureFile[] = [
       '<template><nav /><RouterView /></template>',
       '',
       '<script setup lang="ts">',
-      "import { usePageQuery } from '@flamme/router/auto'",
+      "import { usePageQuery } from '@flamme-graphql/router/auto'",
       'const { data } = usePageQuery()',
       '</script>',
       '',
@@ -304,7 +304,7 @@ describe('the generated route table', () => {
     expect(code).toContain('export const pageQueries = {');
     expect(code).toContain("'[id]': null as unknown as PageData<typeof DocSpecies>,");
     expect(code).toContain("'teams.members.[memberId]': null as unknown as PageData<typeof DocMember>,");
-    expect(code).toContain("declare module '@flamme/router/auto' {");
+    expect(code).toContain("declare module '@flamme-graphql/router/auto' {");
     expect(code).toContain("    readonly '[id]': PageData<typeof DocSpecies>");
     expect(code).not.toContain("'plain': null as unknown as PageData");
     expect(code).not.toContain("readonly plain:");
@@ -379,11 +379,11 @@ describe('the generated route table', () => {
 });
 
 describe('the generated shim', () => {
-  it('installs the route table into @flamme/router/auto', async () => {
+  it('installs the route table into @flamme-graphql/router/auto', async () => {
     const { run } = await generateProject();
     const shim = run.files.get(ROUTES_SHIM_FILE);
 
-    expect(shim).toContain("import { setGeneratedRoutes } from '@flamme/router/auto'");
+    expect(shim).toContain("import { setGeneratedRoutes } from '@flamme-graphql/router/auto'");
     expect(shim).toContain("import { records } from '$flamme/routes'");
     expect(shim).toContain('setGeneratedRoutes(records)');
   });
@@ -429,8 +429,8 @@ describe('the CLI codegen path', () => {
       withConfig(
         FILES,
         [
-          "import { defineConfig } from '@flamme/core'",
-          "import { flammeRoutesPlugin } from '@flamme/vite'",
+          "import { defineConfig } from '@flamme-graphql/core'",
+          "import { flammeRoutesPlugin } from '@flamme-graphql/vite'",
           '',
           'export default defineConfig({',
           "  schema: './schema.graphql',",

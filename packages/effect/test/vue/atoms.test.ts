@@ -20,8 +20,8 @@ import * as Atom from 'effect/unstable/reactivity/Atom';
 import * as AtomRegistry from 'effect/unstable/reactivity/AtomRegistry';
 import * as Option from 'effect/Option';
 import { AsyncResult as AsyncResultVue, useAtom, useAtomValue } from '@effect/atom-vue';
-import { createClient } from '@flamme/runtime';
-import type { TransportResponse } from '@flamme/runtime';
+import { createClient } from '@flamme-graphql/runtime';
+import type { TransportResponse } from '@flamme-graphql/runtime';
 import { createApp, defineComponent, h } from 'vue';
 import { describe, expect, it } from 'vitest';
 

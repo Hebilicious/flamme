@@ -5,7 +5,7 @@
  * The fragment is the navigation, read from the content: the landing page and the sidebar cannot
  * disagree about which pages exist or what order they are in, because both render the same records.
  */
-import { isPending, useFragment } from '@flamme/vue';
+import { isPending, useFragment } from '@flamme-graphql/vue';
 import { computed } from 'vue';
 import { graphql } from '$flamme';
 import type { SiteSections$key } from '$flamme';

@@ -2,7 +2,7 @@
  * The fixture transport: a tiny in-memory GraphQL server for the three documents, with a switch for
  * "the device is offline" and one for "the endpoint is failing".
  *
- * `@flamme/effect` (and this app) never cares which transport answers: `flammeLayer({ transport })`
+ * `@flamme-graphql/effect` (and this app) never cares which transport answers: `flammeLayer({ transport })`
  * takes any `TransportFn`. The two switches are what the app's local-first story needs, though:
  *
  * - `setOnline(false)` makes the queue's `online` source report false, so a mutation is queued
@@ -10,8 +10,8 @@
  * - `setFailing(true)` keeps the platform "online" while the endpoint rejects, which is the case
  *   the queue retries and parks.
  */
-import { NetworkError } from '@flamme/runtime';
-import type { TransportFn, TransportRequest, TransportResponse } from '@flamme/runtime';
+import { NetworkError } from '@flamme-graphql/runtime';
+import type { TransportFn, TransportRequest, TransportResponse } from '@flamme-graphql/runtime';
 
 /** One species, as the fixture stores it. */
 export interface FixtureSpecies {

@@ -3,7 +3,7 @@
  * the sync status.
  *
  * The owner's rule this file pins: a local-first app writes the same component code as any other
- * app. There is no `@flamme/local` import below, no `createLocalFirst()`, no `localFirstPlugin` and
+ * app. There is no `@flamme-graphql/local` import below, no `createLocalFirst()`, no `localFirstPlugin` and
  * no `useLocalMutation`: the container builds and installs the store, and `useMutation` is
  * local-first because the store is there.
  *
@@ -24,13 +24,13 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 import { defineComponent, createApp, h } from 'vue';
 
-import { DEFAULT_KEY, memoryAdapter, type LocalAdapter } from '@flamme/local';
+import { DEFAULT_KEY, memoryAdapter, type LocalAdapter } from '@flamme-graphql/local';
 import type {
   SubscriptionSelection,
   TransportFn,
   TransportRequest,
   TransportResponse,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 
 import {
   createFlamme,

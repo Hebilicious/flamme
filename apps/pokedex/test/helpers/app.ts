@@ -22,9 +22,9 @@ import {
   type LocalAdapter,
   type LocalFirst,
   type OnlineSource,
-} from '@flamme/local';
-import { DataLoaderPlugin } from '@flamme/router';
-import type { Client, TransportFn } from '@flamme/runtime';
+} from '@flamme-graphql/local';
+import { DataLoaderPlugin } from '@flamme-graphql/router';
+import type { Client, TransportFn } from '@flamme-graphql/runtime';
 
 import { createAppClient } from '../../src/client.js';
 import { resetFavoriteState } from '../../src/favorite-machine.js';

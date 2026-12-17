@@ -17,7 +17,7 @@ import {
   type IncrementalPatch,
   type SubscriptionSelection,
   type TransportFn,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 
 import { createFlamme, Deferred, useDeferred, useFragment, useQuery } from '../src/index.js';
 

@@ -4,8 +4,8 @@
  * component renders through (`useRouteQuery`), the client-bound factory drops the client argument,
  * and `prefetchFragment` resolves the fragment's own data.
  */
-import type { Artifact, Client, GraphQLResponseError, QueryResult, Variables } from '@flamme/runtime';
-import type { QueryHandle } from '@flamme/vue';
+import type { Artifact, Client, GraphQLResponseError, QueryResult, Variables } from '@flamme-graphql/runtime';
+import type { QueryHandle } from '@flamme-graphql/vue';
 import { expectTypeOf, test } from 'vitest';
 import type { RouteLocation } from 'vue-router';
 

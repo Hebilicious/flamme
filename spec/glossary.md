@@ -6,7 +6,7 @@ and, where confusion is likely, what it does not mean.
 
 | Term | Meaning in this spec | Not to be confused with |
 |---|---|---|
-| **artifact** | One generated `.ts` module describing exactly one operation or fragment: `raw`, `hash`, `selection`, `rootType`, `input`, directive metadata and the generated types. The output of `@flamme/core`, the input of the runtime. | A "document" (the GraphQL source text), or a Houdini `.js` file (we emit `.ts`, §3.1) |
+| **artifact** | One generated `.ts` module describing exactly one operation or fragment: `raw`, `hash`, `selection`, `rootType`, `input`, directive metadata and the generated types. The output of `@flamme-graphql/core`, the input of the runtime. | A "document" (the GraphQL source text), or a Houdini `.js` file (we emit `.ts`, §3.1) |
 | **document** | One parsed GraphQL definition with a name, discovered on a supported surface (`.gql` file, `graphql()` tag, `<gql>` block). One document produces one artifact. A document is *not* a `.gql` file: a file holds exactly one document, but a `.vue` file may hold several. | "Document" as in `graphql.DocumentNode` containing many definitions |
 | **operation** | A `query`, `mutation` or `subscription` definition. Fragment definitions are documents but not operations. | "Operation" as a runtime unit of work; the runtime's unit is a *request* (§5.2) |
 | **selection / selection tree** | The normalized, runtime-readable form of a document's field set: `fields` keyed by response key, `fragments` keyed by fragment name, `abstractFields` keyed by type condition. Each field carries its own type, cache key, directives, visibility and loading metadata. | The GraphQL AST (compile-time only) and the `raw` text (for the wire) |

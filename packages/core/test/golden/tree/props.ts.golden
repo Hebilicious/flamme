@@ -36,7 +36,7 @@
 
 import type { PropType } from 'vue'
 
-import { hasFragment } from '@flamme/runtime'
+import { hasFragment } from '@flamme-graphql/runtime'
 import type { FavoritePreview$key } from './artifacts/FavoritePreview'
 import type { MoveDisplay$key } from './artifacts/MoveDisplay'
 import type { SpeciesPreview$key } from './artifacts/SpeciesPreview'

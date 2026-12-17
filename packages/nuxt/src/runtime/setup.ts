@@ -6,14 +6,14 @@
 import type { App } from 'vue';
 import type { Router } from 'vue-router';
 
-import { prefetchOnNavigate, prefetchRoute } from '@flamme/router';
-import type { SerializedCache } from '@flamme/runtime';
+import { prefetchOnNavigate, prefetchRoute } from '@flamme-graphql/router';
+import type { SerializedCache } from '@flamme-graphql/runtime';
 import {
   createFlamme,
   type FlammeApp,
   type FlammeClientOptions,
   type FlammeOptions,
-} from '@flamme/vue';
+} from '@flamme-graphql/vue';
 
 import { createNuxtTransport, type RawFetch } from './transport.js';
 

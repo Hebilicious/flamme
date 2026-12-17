@@ -23,7 +23,7 @@
  * `parked` carries the refusal and the queue entry to retry. `useMutation` hands back only data and
  * an errors ref, and its outcome is behind a shared ref that two calls can overwrite.
  */
-import { useLocalFirst } from '@flamme/local/vue';
+import { useLocalFirst } from '@flamme-graphql/local/vue';
 import { graphql } from '$flamme';
 
 import { clearDeviceMessage, setDeviceMessage } from './device-message.js';

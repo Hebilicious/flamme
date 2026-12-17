@@ -7,8 +7,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { createClient } from '@flamme/runtime';
-import type { Client } from '@flamme/runtime';
+import { createClient } from '@flamme-graphql/runtime';
+import type { Client } from '@flamme-graphql/runtime';
 
 import { DEFAULT_KEY, createLocalFirst, memoryAdapter } from '../src/index.js';
 import type {

@@ -9,7 +9,7 @@
  * parent's; the cache-write proof writes the parent's record and reads the last value the child
  * reported, which is what "the child re-rendered, with no request" means.
  */
-import { useFragment } from '@flamme/vue';
+import { useFragment } from '@flamme-graphql/vue';
 import { watch } from 'vue';
 import { graphql } from '$flamme';
 import type { ProofChildCache$key } from '$flamme';

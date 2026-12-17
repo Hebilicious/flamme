@@ -20,7 +20,7 @@
  * compared with each other.
  */
 
-import type { Artifact } from '@flamme/runtime';
+import type { Artifact } from '@flamme-graphql/runtime';
 
 import ExtensionsItems from '../fixtures/extensions/Items.js';
 import ExtensionsUserFriends from '../fixtures/extensions/UserFriends.js';

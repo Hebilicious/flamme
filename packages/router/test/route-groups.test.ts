@@ -11,7 +11,7 @@
  * compiler reports it (`FLM1050`) and this planner drops it. A file below a group's directory is an
  * ordinary route, not a stray.
  */
-import { resolveConfig, type DocumentSurface, type RawDocument } from '@flamme/core';
+import { resolveConfig, type DocumentSurface, type RawDocument } from '@flamme-graphql/core';
 import { parse } from 'graphql';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { describe, expect, it } from 'vitest';

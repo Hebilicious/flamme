@@ -22,8 +22,8 @@ import {
   type EffectScope,
   type InjectionKey,
 } from 'vue';
-import { createClient, createClientResolver } from '@flamme/runtime';
-import { createLocalFirst, DEFAULT_KEY } from '@flamme/local';
+import { createClient, createClientResolver } from '@flamme-graphql/runtime';
+import { createLocalFirst, DEFAULT_KEY } from '@flamme-graphql/local';
 import type {
   LocalAdapter,
   LocalChannelFactory,
@@ -33,8 +33,8 @@ import type {
   LocalRetryOptions,
   LocalScheduler,
   OnlineSource,
-} from '@flamme/local';
-import { LOCAL_KEY, localFirstKey } from '@flamme/local/vue';
+} from '@flamme-graphql/local';
+import { LOCAL_KEY, localFirstKey } from '@flamme-graphql/local/vue';
 import type {
   Cache,
   CachePolicy,
@@ -46,7 +46,7 @@ import type {
   SerializedCache,
   SubscribeFn,
   TransportFn,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 
 import { warnOnce } from './dev.js';
 
@@ -137,7 +137,7 @@ export interface FlammeOptions<N extends string = string> {
   readonly client?: Client;
   /**
    * Builds the client inside the detached scope. Defaults to `createClient` from
-   * `@flamme/runtime`, so `createFlamme({ fetch })` is the whole §8.1 entry point; pass a
+   * `@flamme-graphql/runtime`, so `createFlamme({ fetch })` is the whole §8.1 entry point; pass a
    * factory only to substitute a different client implementation.
    */
   readonly createClient?: (config: ClientConfig) => Client;

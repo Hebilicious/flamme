@@ -1,10 +1,31 @@
 {
-  "name": "@flamme/router",
+  "name": "@flamme-graphql/router",
   "version": "0.0.0",
-  "private": true,
   "type": "module",
   "description": "vue-router data-loader adapter and the loader-backed query handle.",
   "license": "MIT",
+  "homepage": "https://github.com/Hebilicious/flamme#readme",
+  "bugs": {
+    "url": "https://github.com/Hebilicious/flamme/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Hebilicious/flamme.git",
+    "directory": "packages/router"
+  },
+  "keywords": [
+    "flamme",
+    "graphql",
+    "vue",
+    "vue-router",
+    "data-loaders"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -25,17 +46,18 @@
     "dist"
   ],
   "dependencies": {
-    "@flamme/core": "workspace:*",
-    "@flamme/runtime": "workspace:*",
-    "@flamme/vue": "workspace:*",
-    "graphql": "17.0.2"
+    "@flamme-graphql/core": "workspace:*",
+    "@flamme-graphql/runtime": "workspace:*",
+    "@flamme-graphql/vue": "workspace:*"
   },
   "devDependencies": {
+    "graphql": "17.0.2",
     "vue": "3.5.44",
     "vue-router": "5.4.0"
   },
   "peerDependencies": {
-    "vue": "3.5.44",
+    "graphql": "^16.0.0 || ^17.0.0",
+    "vue": "^3.5.0",
     "vue-router": "^5.4.0"
   }
 }

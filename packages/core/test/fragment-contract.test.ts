@@ -1,7 +1,7 @@
 /**
  * The compiler↔cache contract for the ` $fragments` marker (K1/K1b/K1c/K1d).
  *
- * Each case compiles the review's four documents with `@flamme/core`, writes a real payload
+ * Each case compiles the review's four documents with `@flamme-graphql/core`, writes a real payload
  * through the runtime `Cache`, and asserts the runtime value against the type the compiler emitted
  * for the same position. The decisions these tests pin:
  *
@@ -16,7 +16,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { Cache, isFragmentRef, isLoaded } from '@flamme/runtime';
+import { Cache, isFragmentRef, isLoaded } from '@flamme-graphql/runtime';
 
 import type { IrDocument } from '../src/ir.js';
 import { compileFixture, type CompiledFixture } from './harness.js';

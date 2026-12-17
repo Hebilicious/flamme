@@ -57,7 +57,7 @@ async function run([id, product]: [string, Product]) {
     product.name +
     '. Documentation: ' +
     product.docs +
-    (guide ? '\nFor the runtime API, see node_modules/@flamme/runtime/README.md.' : '');
+    (guide ? '\nFor the runtime API, see node_modules/@flamme-graphql/runtime/README.md.' : '');
   const start = performance.now();
   const model = muse ? 'muse-spark-1.3' : 'opencode-go/deepseek-v4.1-flash';
   const effort = muse ? 'high' : 'max';

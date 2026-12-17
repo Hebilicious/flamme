@@ -18,7 +18,7 @@ import {
   OperationTypeNode,
   parse as parseGraphQL,
   type DocumentNode,
-} from 'graphql/language';
+} from 'graphql';
 import type * as OxcParser from 'oxc-parser';
 import type { OxcError, ParserOptions } from 'oxc-parser';
 

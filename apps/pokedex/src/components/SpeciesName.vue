@@ -15,7 +15,7 @@
  * The tooltip is a `title` attribute, the app's pattern for supplementary text (the generation chips
  * and the dex filters use it too).
  */
-import { isPending, useFragment } from '@flamme/vue';
+import { isPending, useFragment } from '@flamme-graphql/vue';
 import { graphql } from '$flamme';
 import type { SpeciesName$key } from '$flamme';
 import { computed } from 'vue';

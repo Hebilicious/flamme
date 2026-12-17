@@ -33,7 +33,7 @@ const TSC = join(REPO_ROOT, 'node_modules/typescript/bin/tsc');
  * `$key` carries no frame discriminant) and that every emitted import resolves.
  */
 const CHECK_FILE = `import type { PropType } from 'vue'
-import type { Artifact } from '@flamme/runtime'
+import type { Artifact } from '@flamme-graphql/runtime'
 import type { Info$result } from './artifacts/Info'
 import type { SpriteInfo$key } from './artifacts/SpriteInfo'
 import { SpriteInfoProp, isSpriteInfoKey } from './props'
@@ -77,7 +77,7 @@ import {
   isPreviewReady,
 } from './artifacts/Deferred'
 import type { Deferred$result, Deferred$unmasked } from './artifacts/Deferred'
-import type { QueryResult } from '@flamme/runtime'
+import type { QueryResult } from '@flamme-graphql/runtime'
 
 type DeferredSpecies = NonNullable<Deferred$unmasked['species']>
 declare const deferredSpecies: DeferredSpecies
@@ -327,7 +327,7 @@ describe('the generated tree', () => {
       }),
     );
     await writeFile(join(runtimeDir, 'check.ts'), CHECK_FILE, 'utf8');
-    const linkedModules = join(compiled.config.projectDir, 'node_modules/@flamme');
+    const linkedModules = join(compiled.config.projectDir, 'node_modules/@flamme-graphql');
     await mkdir(linkedModules, { recursive: true });
     await symlink(join(REPO_ROOT, 'packages/runtime'), join(linkedModules, 'runtime'), 'dir').catch(
       () => undefined,

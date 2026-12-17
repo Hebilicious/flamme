@@ -4,14 +4,14 @@
  * `createFlamme({ fetch, keys, defaultKeys, hydrate })` is the shape `spec/spec.md` §8.1 and
  * `research/slice4-report.md` §8.1 present, and the shape an app entry point uses. It used to throw
  * because the Vue layer refused to build a client itself: the error claimed
- * `@flamme/runtime` "does not export createClient as a value" although `index.ts` exports it
+ * `@flamme-graphql/runtime` "does not export createClient as a value" although `index.ts` exports it
  * (`research/review-slice34-adversarial.md` B3). These tests pin the real entry point and the
  * overrides it must keep supporting.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { createApp, defineComponent, h, nextTick } from 'vue';
 
-import { createClient, type TransportRequest } from '@flamme/runtime';
+import { createClient, type TransportRequest } from '@flamme-graphql/runtime';
 
 import { FlammePlugin, createFlamme, useQuery } from '../src/index.js';
 import { resetWarnings } from '../src/dev.js';

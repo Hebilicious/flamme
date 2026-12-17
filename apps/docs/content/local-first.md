@@ -25,7 +25,7 @@ The mode is **off until you set it**. `createFlamme({ local: true })` takes the 
 ## Turn it on
 
 ```ts:src/main.ts
-import { createFlamme } from '@flamme/vue'
+import { createFlamme } from '@flamme-graphql/vue'
 import { createApp } from 'vue'
 
 const flamme = createFlamme({ fetch, keys, defaultKeys, local: true })
@@ -60,9 +60,9 @@ the store first, so `local.plugin` can sit in the client's plugin list, which is
 after every request.
 
 ```ts:src/main.ts
-import { browserAdapter, createLocalFirst } from '@flamme/local'
-import { localFirstPlugin } from '@flamme/local/vue'
-import { createClient } from '@flamme/runtime'
+import { browserAdapter, createLocalFirst } from '@flamme-graphql/local'
+import { localFirstPlugin } from '@flamme-graphql/local/vue'
+import { createClient } from '@flamme-graphql/runtime'
 import { createApp } from 'vue'
 
 const local = createLocalFirst({ adapter: browserAdapter() })
@@ -335,7 +335,7 @@ const flamme = createFlamme({ fetch, keys, local: { user: session.userId } })   
   (`<key>:signed-out` for `null`), and so do the tabs' locks and channel: a tab signed in as one user
   and a tab signed in as another never share a queue or a message.
 - **Every entry is stamped.** An entry carries `user`, and every attempt sends it as
-  `extensions.queuedFor`. A server running `@flamme/local/server` refuses it under any other
+  `extensions.queuedFor`. A server running `@flamme-graphql/local/server` refuses it under any other
   authenticated user (HTTP 409), and the store parks it with `status.error.kind === 'user'`
   ([Offline](/offline#the-server-contract)).
 - **Signed out, nothing is queued.** `mutate()` throws while the user is `null`, because a write

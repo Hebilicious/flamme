@@ -15,7 +15,7 @@
  */
 
 import { DocPage, Home } from '$flamme';
-import type { SubscriptionSelection } from '@flamme/runtime';
+import type { SubscriptionSelection } from '@flamme-graphql/runtime';
 
 import type { ProofCheck, ProofClient, ProofOutcome } from '../types.js';
 

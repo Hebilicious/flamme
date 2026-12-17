@@ -11,8 +11,8 @@
  * and no document. `stripLoaders` is the test-only seam that reproduces the page-owned read
  * (behaviour 6's pending first paint); the app never uses it.
  */
-import { createFlammeRouter, type FlammeRoute, type FlammeRouter } from '@flamme/router/auto';
-import type { Client } from '@flamme/runtime';
+import { createFlammeRouter, type FlammeRoute, type FlammeRouter } from '@flamme-graphql/router/auto';
+import type { Client } from '@flamme-graphql/runtime';
 import type { RouteLocation, RouteLocationRaw, RouterHistory } from 'vue-router';
 
 import { records } from '$flamme/routes';

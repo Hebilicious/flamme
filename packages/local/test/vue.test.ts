@@ -1,5 +1,5 @@
 /**
- * `@flamme/local/vue`: the app plugin and the reactive handle.
+ * `@flamme-graphql/local/vue`: the app plugin and the reactive handle.
  *
  * The tests mount a real component, so the reactivity under test is Vue's own scheduler and the
  * handle's subscription, not a hand-rolled ref.

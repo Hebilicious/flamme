@@ -34,7 +34,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
-import { useSyncStatus } from '@flamme/vue';
+import { useSyncStatus } from '@flamme-graphql/vue';
 import { RouterView, useRoute, useRouter } from 'vue-router';
 
 import FavoritesContainer from '../components/FavoritesContainer.vue';

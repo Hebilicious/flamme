@@ -33,7 +33,7 @@ const VALUE_EXPORTS: readonly (readonly [name: string, value: unknown])[] = [
   ['REQUIRED_MISSING_TYPENAME', runtime.REQUIRED_MISSING_TYPENAME],
 ];
 
-describe('@flamme/runtime exports', () => {
+describe('@flamme-graphql/runtime exports', () => {
   it('exports every runtime value the spec lists', () => {
     for (const [name, value] of VALUE_EXPORTS) {
       expect(value, `missing export: ${name}`).toBeDefined();

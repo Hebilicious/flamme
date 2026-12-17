@@ -88,7 +88,7 @@ sends. Apollo's `generate-persisted-query-manifest` instead hashes
   exactly as Apollo's rule does; only top-level definitions are order-insensitive.
 
 The practical consequence: Apollo's tooling cannot verify Flamme ids. Use
-`flamme check --persisted` or the `persistedIdMap` helper from `@flamme/core`.
+`flamme check --persisted` or the `persistedIdMap` helper from `@flamme-graphql/core`.
 
 ## Generate it, and gate it in CI
 
@@ -121,7 +121,7 @@ version control. `flamme init` adds `.flamme/` to `.gitignore`; add a negation f
 ## Switch the client on
 
 ```ts
-import { createClient } from '@flamme/runtime';
+import { createClient } from '@flamme-graphql/runtime';
 
 const client = createClient({
   fetch: createFetchTransport({ url: '/graphql' }),
@@ -141,8 +141,8 @@ is on the runtime client, and the Vue plugin forwards a fixed set of client opti
 include it, so a Vue app passes a client it built or a factory:
 
 ```ts
-import { createClient } from '@flamme/runtime';
-import { createFlamme } from '@flamme/vue';
+import { createClient } from '@flamme-graphql/runtime';
+import { createFlamme } from '@flamme-graphql/vue';
 
 // The factory receives the config createFlamme would have used, plus the one field it does not forward.
 const flamme = createFlamme({

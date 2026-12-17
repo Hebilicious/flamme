@@ -10,7 +10,7 @@ import { createSSRApp, isReactive, reactive, toRaw } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 import { describe, expect, it } from 'vitest';
 
-import type { SerializedCache } from '@flamme/runtime';
+import type { SerializedCache } from '@flamme-graphql/runtime';
 
 import { createFlamme } from '../src/index.js';
 import { Info, registerFragments, speciesPayload } from './fakes/artifacts.js';

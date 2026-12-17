@@ -7,7 +7,7 @@ slug: "effect"
 
 # Effect
 
-`@flamme/effect` is the seam between Flamme and Effect v4, in two directions:
+`@flamme-graphql/effect` is the seam between Flamme and Effect v4, in two directions:
 
 - **Effect to Flamme.** The client is a `Context.Service` provided by a `Layer`. A query, a mutation,
   a subscription and an incremental response are `Effect`s and `Stream`s: failures are tagged errors,
@@ -18,12 +18,12 @@ slug: "effect"
 ## Install
 
 ```bash
-pnpm add @flamme/effect effect@4.0.0-rc.115 @effect/atom-vue@4.0.0-rc.115 vue
+pnpm add @flamme-graphql/effect effect@4.0.0-rc.115 @effect/atom-vue@4.0.0-rc.115 vue
 ```
 
 `effect` is pinned to `4.0.0-rc.115`, the newest published version of the Effect 4 line: the
 `latest` dist-tag on npm still points at Effect 3, which has a different API. `@effect/atom-vue` and
-`vue` are optional peers, needed only by the `/vue` entry. The package depends on `@flamme/runtime`
+`vue` are optional peers, needed only by the `/vue` entry. The package depends on `@flamme-graphql/runtime`
 and nothing else: the queue enters through one interface it declares.
 
 ::: warning The packages are not published yet
@@ -35,7 +35,7 @@ resolve from a registry; [Getting started](/getting-started) has the `link:`/`fi
 
 ```ts
 import { Effect } from 'effect';
-import { Flamme, flammeLayer } from '@flamme/effect';
+import { Flamme, flammeLayer } from '@flamme-graphql/effect';
 
 const program = Effect.gen(function* () {
   const flamme = yield* Flamme; // { client, queue, query, mutate, prefetch, subscribe, incremental }
@@ -67,7 +67,7 @@ takes your own `transport`), creates one client, and disposes it when the layer'
 
 ```ts
 import { Effect } from 'effect';
-import { flammeLayer, query } from '@flamme/effect';
+import { flammeLayer, query } from '@flamme-graphql/effect';
 import { SpeciesList } from './graphql/SpeciesList.js';
 
 const program = Effect.gen(function* () {
@@ -96,7 +96,7 @@ request.
 ## A mutation
 
 ```ts
-import { mutate } from '@flamme/effect';
+import { mutate } from '@flamme-graphql/effect';
 import { ToggleFavorite } from './graphql/ToggleFavorite.js';
 
 const toggle = Effect.gen(function* () {
@@ -126,7 +126,7 @@ can offer retry or discard.
 
 ```ts
 import { Effect, Stream } from 'effect';
-import { subscribe } from '@flamme/effect';
+import { subscribe } from '@flamme-graphql/effect';
 import { SpeciesToggled } from './graphql/SpeciesToggled.js';
 
 const program = subscribe(SpeciesToggled).pipe(
@@ -200,7 +200,7 @@ Every failure is a `Data.TaggedError`, so `Effect.catchTag`/`catchTags` and
 
 ```ts
 import { Effect } from 'effect';
-import { makeRuntime, query } from '@flamme/effect';
+import { makeRuntime, query } from '@flamme-graphql/effect';
 import { SpeciesList } from './graphql/SpeciesList.js';
 
 const runtime = makeRuntime({ url: 'https://api.example/graphql', headers: { authorization } });
@@ -222,11 +222,11 @@ across requests leaks one request's records into the next request's `serialize()
 
 ## The atoms entry
 
-`@flamme/effect/vue` builds atoms over the same client. One client per app:
+`@flamme-graphql/effect/vue` builds atoms over the same client. One client per app:
 
 ```ts
-import { flammeLayer } from '@flamme/effect';
-import { createFlammeAtoms, flammeAtomsPlugin } from '@flamme/effect/vue';
+import { flammeLayer } from '@flamme-graphql/effect';
+import { createFlammeAtoms, flammeAtomsPlugin } from '@flamme-graphql/effect/vue';
 
 const atoms = createFlammeAtoms(flammeLayer({ url: '/graphql' }));
 app.use(flammeAtomsPlugin(atoms)); // provides the registry and the client to `useAtom`/`useAtomValue`
@@ -339,11 +339,11 @@ loader convention.
 
 ## Local-first through the seam
 
-`@flamme/local`'s `LocalFirst` satisfies the package's `FlammeQueue` interface as it is:
+`@flamme-graphql/local`'s `LocalFirst` satisfies the package's `FlammeQueue` interface as it is:
 
 ```ts
-import { createLocalFirst, memoryAdapter } from '@flamme/local';
-import { buildClient, clientLayer } from '@flamme/effect';
+import { createLocalFirst, memoryAdapter } from '@flamme-graphql/local';
+import { buildClient, clientLayer } from '@flamme-graphql/effect';
 
 const client = buildClient({ url: '/graphql' });
 const local = createLocalFirst({ client, adapter: memoryAdapter(), online: () => navigator.onLine });

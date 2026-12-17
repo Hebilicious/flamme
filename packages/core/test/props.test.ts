@@ -89,7 +89,7 @@ function withGroupedImports(source: string): string {
     }
   }
   const grouped = perModule.reduce((text, line) => text.replace(line, ''), source);
-  const anchor = "import { hasFragment } from '@flamme/runtime'\n";
+  const anchor = "import { hasFragment } from '@flamme-graphql/runtime'\n";
   return grouped.replace(
     anchor,
     `${anchor}import type { SpeciesPreview$key, SpriteInfo$key } from './artifacts.js'\n`,
@@ -116,7 +116,7 @@ describe('the prop descriptor module', () => {
     expect(text).toContain('`@include`/`@skip` on a spread that excludes it leaves the entry `undefined`');
     expect(text).toContain('`@mask_disable` writes no marker at all');
     expect(text).toContain("import type { PropType } from 'vue'");
-    expect(text).toContain("import { hasFragment } from '@flamme/runtime'");
+    expect(text).toContain("import { hasFragment } from '@flamme-graphql/runtime'");
     expect(text).toContain("import type { SpeciesPreview$key } from './artifacts/SpeciesPreview'");
     expect(text).toContain("import type { SpriteInfo$key } from './artifacts/SpriteInfo'");
     expect(text).toContain(

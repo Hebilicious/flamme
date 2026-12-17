@@ -9,7 +9,7 @@
  */
 
 import { DocPage } from '$flamme';
-import { clientLayer, query } from '@flamme/effect';
+import { clientLayer, query } from '@flamme-graphql/effect';
 import { Effect } from 'effect';
 
 import type { ProofCheck, ProofOutcome } from '../types.js';

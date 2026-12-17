@@ -22,8 +22,8 @@ import {
   type Client,
   type TransportFn,
   type TransportRequest,
-} from '@flamme/runtime';
-import { FlammePlugin } from '@flamme/vue';
+} from '@flamme-graphql/runtime';
+import { FlammePlugin } from '@flamme-graphql/vue';
 import { describe, expect, it } from 'vitest';
 
 import { DataLoaderPlugin, QueryLoaderError, type RouteQueryLoader } from '../src/loader.js';

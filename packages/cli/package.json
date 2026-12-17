@@ -1,10 +1,31 @@
 {
-  "name": "@flamme/cli",
+  "name": "@flamme-graphql/cli",
   "version": "0.0.0",
-  "private": true,
   "type": "module",
   "description": "Codegen CLI for Flamme.",
   "license": "MIT",
+  "homepage": "https://github.com/Hebilicious/flamme#readme",
+  "bugs": {
+    "url": "https://github.com/Hebilicious/flamme/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Hebilicious/flamme.git",
+    "directory": "packages/cli"
+  },
+  "keywords": [
+    "flamme",
+    "graphql",
+    "vue",
+    "cli",
+    "codegen"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
@@ -23,7 +44,7 @@
     "native"
   ],
   "dependencies": {
-    "@flamme/core": "workspace:*"
+    "@flamme-graphql/core": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "22.20.2"

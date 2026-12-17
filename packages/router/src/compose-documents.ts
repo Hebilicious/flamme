@@ -42,7 +42,7 @@ import {
   type RawDocument,
   type ResolvedConfig,
   type SourceLocation,
-} from '@flamme/core';
+} from '@flamme-graphql/core';
 import {
   Kind,
   OperationTypeNode,

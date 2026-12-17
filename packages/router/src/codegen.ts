@@ -1,14 +1,14 @@
 /**
- * `@flamme/router/codegen` — the filesystem route **generator** (REQ-1, REQ-2, REQ-6).
+ * `@flamme-graphql/router/codegen` — the filesystem route **generator** (REQ-1, REQ-2, REQ-6).
  *
  * This entry is Node-side build tooling, not runtime: it walks the pages tree, plans the route table
- * and renders the module `$flamme/routes` (and the shim `@flamme/router/auto` imports to install it).
- * `@flamme/vite` is its only consumer inside the repo; it is a separate entry from
- * `@flamme/router/auto` because the generated module imports *that* entry from the browser bundle,
+ * and renders the module `$flamme/routes` (and the shim `@flamme-graphql/router/auto` imports to install it).
+ * `@flamme-graphql/vite` is its only consumer inside the repo; it is a separate entry from
+ * `@flamme-graphql/router/auto` because the generated module imports *that* entry from the browser bundle,
  * and a browser bundle must not pull in the compiler.
  *
  * ```ts
- * import { planRoutes, emitRoutesModule, emitRoutesShim } from '@flamme/router/codegen'
+ * import { planRoutes, emitRoutesModule, emitRoutesShim } from '@flamme-graphql/router/codegen'
  * ```
  */
 

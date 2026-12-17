@@ -1,5 +1,5 @@
 /**
- * `QueryLifecycle`: the seam for a future `@flamme/xstate` (§5.8, D5).
+ * `QueryLifecycle`: the seam for a future `@flamme-graphql/xstate` (§5.8, D5).
  *
  * `DocumentStore` **wraps** a lifecycle rather than implementing it: it is constructed with the
  * `createQueryLifecycle` result (or `ClientConfig.lifecycle`) and forwards `result`, `snapshot`,
@@ -51,7 +51,7 @@ export interface QueryLifecycle<TData = unknown> {
 }
 
 /**
- * The factory the `Client` accepts. A replacement implementation (e.g. `@flamme/xstate`) is
+ * The factory the `Client` accepts. A replacement implementation (e.g. `@flamme-graphql/xstate`) is
  * installed with `ClientConfig.lifecycle`; nothing else changes.
  */
 export interface QueryLifecycleOptions<TData> {

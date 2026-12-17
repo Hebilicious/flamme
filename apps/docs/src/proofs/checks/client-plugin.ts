@@ -9,7 +9,7 @@
  */
 
 import { DocPage } from '$flamme';
-import type { ClientPlugin } from '@flamme/runtime';
+import type { ClientPlugin } from '@flamme-graphql/runtime';
 
 import type { ProofCheck, ProofOutcome } from '../types.js';
 

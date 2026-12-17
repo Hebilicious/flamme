@@ -1,5 +1,5 @@
 /**
- * `@flamme/core` — the framework-agnostic GraphQL compiler: config, schema,
+ * `@flamme-graphql/core` — the framework-agnostic GraphQL compiler: config, schema,
  * extraction, validation, IR and the generated tree (`spec/spec.md` §2.1).
  */
 

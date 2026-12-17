@@ -1,8 +1,8 @@
 /**
  * The public surface of both entry points.
  *
- * The names are pinned deliberately: `@flamme/local` is framework-agnostic (nine value exports, no
- * `vue`), and `@flamme/local/vue` is the Vue binding (the plugin, the handle factory and the
+ * The names are pinned deliberately: `@flamme-graphql/local` is framework-agnostic (nine value exports, no
+ * `vue`), and `@flamme-graphql/local/vue` is the Vue binding (the plugin, the handle factory and the
  * injection key). A new export is a deliberate act, so this list is the place it gets noticed.
  */
 import { describe, expect, it } from 'vitest';
@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import * as local from '../src/index.js';
 import * as vue from '../src/vue.js';
 
-describe('@flamme/local public surface', () => {
+describe('@flamme-graphql/local public surface', () => {
   it('exports exactly the adapters, the store and the snapshot codec', () => {
     expect(Object.keys(local).toSorted()).toEqual(
       [
@@ -42,7 +42,7 @@ describe('@flamme/local public surface', () => {
   });
 });
 
-describe('@flamme/local/vue public surface', () => {
+describe('@flamme-graphql/local/vue public surface', () => {
   it('exports the plugin, the key and the two handle factories', () => {
     expect(Object.keys(vue).toSorted()).toEqual([
       'LOCAL_KEY',

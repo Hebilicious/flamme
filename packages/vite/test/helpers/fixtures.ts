@@ -1,5 +1,5 @@
 /**
- * Shared fixtures for the `@flamme/vite` tests: in-memory artifact indexes
+ * Shared fixtures for the `@flamme-graphql/vite` tests: in-memory artifact indexes
  * and throwaway projects created under the test's temp directory.
  */
 

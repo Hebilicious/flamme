@@ -8,7 +8,7 @@
  * name on an LCD strip under it. The numeral replaces the slot index the placeholder also renders,
  * so the slot reads `I`, `II`, `III` exactly as the reference does.
  */
-import { isPending, useFragment } from '@flamme/vue';
+import { isPending, useFragment } from '@flamme-graphql/vue';
 import { graphql } from '$flamme';
 import type { SpeciesPreview$key } from '$flamme';
 import { computed, watch } from 'vue';

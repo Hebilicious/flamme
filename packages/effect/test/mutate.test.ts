@@ -12,7 +12,7 @@ import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import { describe, expect, it } from 'vitest';
 
-import { NetworkError, createClient } from '@flamme/runtime';
+import { NetworkError, createClient } from '@flamme-graphql/runtime';
 
 import { Flamme, clientLayer, mutate, query, toFlammeError } from '../src/index.js';
 import { SpeciesFavourite, SetFavourite, favouritePayload } from './vue/fixture.js';

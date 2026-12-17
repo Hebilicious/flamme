@@ -9,7 +9,7 @@
  * checks one client of a multi-client project.
  */
 
-import { generate } from '@flamme/core';
+import { generate } from '@flamme-graphql/core';
 
 import { clientScopeOf } from '../client-scope.js';
 import type { ExitCode } from '../exit-codes.js';

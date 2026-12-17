@@ -10,7 +10,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { HttpError, type Artifact, type TransportRequest } from '@flamme/runtime';
+import { HttpError, type Artifact, type TransportRequest } from '@flamme-graphql/runtime';
 
 import { Chrome } from '$flamme/cms';
 import { Product } from '$flamme/shop';

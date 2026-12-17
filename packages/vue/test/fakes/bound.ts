@@ -4,7 +4,7 @@
  * `$locale`, and the query carries the aliased clones' fields hidden under their wire aliases plus
  * one `fragmentAliases` entry per binding, and a conditional spread with its condition recorded.
  */
-import type { Artifact, FieldSpec, FragmentRef, LoadingType, SubscriptionSelection } from '@flamme/runtime';
+import type { Artifact, FieldSpec, FragmentRef, LoadingType, SubscriptionSelection } from '@flamme-graphql/runtime';
 
 /** The masked marker a parent hands to `LocalizedName` (the emitter's `$key`). */
 export interface LocalizedName$key {

@@ -2,14 +2,14 @@
  * The route generator as a compiler plugin (REQ-1, REQ-2).
  *
  * `flamme()` writes `$flamme/routes` in its own codegen pass, but the compiler has a second driver:
- * `flamme generate` (the CLI, and `moon run <app>:codegen`) calls `@flamme/core`'s `generate()`
+ * `flamme generate` (the CLI, and `moon run <app>:codegen`) calls `@flamme-graphql/core`'s `generate()`
  * directly. A project whose typecheck or CI runs the CLI must get the same generated route table, so
  * the plugin below adds it to that pass:
  *
  * ```ts
  * // flamme.config.ts
- * import { defineConfig } from '@flamme/core'
- * import { flammeRoutesPlugin } from '@flamme/vite'
+ * import { defineConfig } from '@flamme-graphql/core'
+ * import { flammeRoutesPlugin } from '@flamme-graphql/vite'
  *
  * export default defineConfig({
  *   schemaPath: './server/schema.graphql',
@@ -46,7 +46,7 @@ import {
   type RawDocument,
   type ResolvedConfig,
   type RouteDocumentResult,
-} from '@flamme/core';
+} from '@flamme-graphql/core';
 import {
   PAGES_DIRECTORY,
   planComposition,
@@ -54,7 +54,7 @@ import {
   RECORDS_DIRECTORY,
   type RouteComposition,
   type RouteWarning,
-} from '@flamme/router/codegen';
+} from '@flamme-graphql/router/codegen';
 
 import { routeModuleFiles } from './routes.js';
 

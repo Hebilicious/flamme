@@ -11,7 +11,7 @@
  * and the card can never read `name`, which is what the generated types enforce at the call site and
  * what the cache enforces at run time.
  */
-import type { Artifact, FieldSpec, FragmentRef, SubscriptionSelection } from '@flamme/runtime';
+import type { Artifact, FieldSpec, FragmentRef, SubscriptionSelection } from '@flamme-graphql/runtime';
 
 /** `SpeciesList$data`: the list plus the key each row hands to the card fragment. */
 export interface SpeciesListData {

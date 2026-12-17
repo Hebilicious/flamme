@@ -16,7 +16,7 @@
 import type * as Atom from 'effect/unstable/reactivity/Atom';
 import type * as Effect from 'effect/Effect';
 
-import type { Artifact } from '@flamme/runtime';
+import type { Artifact } from '@flamme-graphql/runtime';
 
 import type { FlammeError } from '../errors.js';
 import { mutate } from '../fns.js';

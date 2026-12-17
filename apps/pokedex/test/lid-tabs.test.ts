@@ -16,7 +16,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { flushPromises } from '@vue/test-utils';
-import { memoryAdapter, type LocalAdapter } from '@flamme/local';
+import { memoryAdapter, type LocalAdapter } from '@flamme-graphql/local';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { mountApp, waitFor, type MountedApp } from './helpers/app.js';

@@ -16,8 +16,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { createLocalFirst } from '@flamme/local';
-import { Cache, createClient, type SerializedCache, type SerializedPage } from '@flamme/runtime';
+import { createLocalFirst } from '@flamme-graphql/local';
+import { Cache, createClient, type SerializedCache, type SerializedPage } from '@flamme-graphql/runtime';
 
 import { recordingAdapter } from './helpers.js';
 import { encodeSnapshot } from '../src/snapshot.js';

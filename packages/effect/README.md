@@ -1,4 +1,4 @@
-# @flamme/effect
+# @flamme-graphql/effect
 
 The Effect v4 seam for [Flamme](../../README.md), in two directions:
 
@@ -6,11 +6,11 @@ The Effect v4 seam for [Flamme](../../README.md), in two directions:
   as `Effect`s with the runtime's error taxonomy as tagged errors, subscriptions and incremental
   responses as scoped `Stream`s, and the local-first queue behind `mutate`.
 - **Flamme → Effect**: query, fragment, mutation and subscription atoms over the same client
-  (`@flamme/effect/vue`), whose values are the natural Effect shapes: `AsyncResult` for anything that
+  (`@flamme-graphql/effect/vue`), whose values are the natural Effect shapes: `AsyncResult` for anything that
   loads, `AtomResultFn` for a mutation.
 
-`effect` is a peer dependency. This package adds nothing to `@flamme/runtime`, and nothing to
-`@flamme/local`: the queue enters through one interface that package's store satisfies structurally.
+`effect` is a peer dependency. This package adds nothing to `@flamme-graphql/runtime`, and nothing to
+`@flamme-graphql/local`: the queue enters through one interface that package's store satisfies structurally.
 
 The full page is [apps/docs/content/effect.md](../../apps/docs/content/effect.md), and the worked app is
 [`example/`](./example).
@@ -19,7 +19,7 @@ The full page is [apps/docs/content/effect.md](../../apps/docs/content/effect.md
 
 ```ts
 import { Effect } from 'effect';
-import { Flamme, flammeLayer, query } from '@flamme/effect';
+import { Flamme, flammeLayer, query } from '@flamme-graphql/effect';
 import { SpeciesList } from './graphql/SpeciesList.js'; // a generated artifact
 
 const program = Effect.gen(function* () {
@@ -36,8 +36,8 @@ const data = await Effect.runPromise(
 ## A mutation, with the local-first queue
 
 ```ts
-import { buildClient, clientLayer, mutate } from '@flamme/effect';
-import { createLocalFirst, memoryAdapter } from '@flamme/local';
+import { buildClient, clientLayer, mutate } from '@flamme-graphql/effect';
+import { createLocalFirst, memoryAdapter } from '@flamme-graphql/local';
 import { ToggleFavorite } from './graphql/ToggleFavorite.js';
 
 const client = buildClient({ url: '/graphql' });
@@ -56,8 +56,8 @@ const toggle = mutate(ToggleFavorite, {
 ## The same documents, as atoms
 
 ```ts
-import { createFlammeAtoms, flammeAtomsPlugin } from '@flamme/effect/vue';
-import { flammeLayer } from '@flamme/effect';
+import { createFlammeAtoms, flammeAtomsPlugin } from '@flamme-graphql/effect/vue';
+import { flammeLayer } from '@flamme-graphql/effect';
 
 const atoms = createFlammeAtoms(flammeLayer({ url: '/graphql' }));
 app.use(flammeAtomsPlugin(atoms));
@@ -91,7 +91,7 @@ selectable with `Effect.catchTag`, all documented in
 ## Server
 
 ```ts
-import { makeRuntime } from '@flamme/effect';
+import { makeRuntime } from '@flamme-graphql/effect';
 
 const runtime = makeRuntime({ url: 'https://api.example/graphql', headers: { authorization } });
 try {

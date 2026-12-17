@@ -10,8 +10,8 @@ import { mount } from '@vue/test-utils';
 import { defineComponent, h, type App } from 'vue';
 import { describe, expect, it } from 'vitest';
 
-import { memoryAdapter } from '@flamme/local';
-import type { Artifact, SubscriptionSelection, TransportFn } from '@flamme/runtime';
+import { memoryAdapter } from '@flamme-graphql/local';
+import type { Artifact, SubscriptionSelection, TransportFn } from '@flamme-graphql/runtime';
 
 import { bindClient, createFlamme, useFlamme, useQuery } from '../src/index.js';
 

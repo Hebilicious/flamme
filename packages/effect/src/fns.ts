@@ -4,12 +4,12 @@
  * `Effect.gen(function* () { const species = yield* query(Species) })` needs the `Flamme` service,
  * so a program is provided once with {@link flammeLayer} or {@link clientLayer}. The service methods
  * of `Flamme` are the same operations with the requirement already discharged, which is what the
- * atom layer of `@flamme/effect/vue` uses.
+ * atom layer of `@flamme-graphql/effect/vue` uses.
  */
 import * as Effect from 'effect/Effect';
 import * as Stream from 'effect/Stream';
 
-import type { Artifact, QueryResult } from '@flamme/runtime';
+import type { Artifact, QueryResult } from '@flamme-graphql/runtime';
 
 import type { FlammeError } from './errors.js';
 import type {

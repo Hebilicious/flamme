@@ -1,12 +1,12 @@
 /**
- * `@flamme/router/auto` — the invisible call site (REQ-3).
+ * `@flamme-graphql/router/auto` — the invisible call site (REQ-3).
  *
  * This is the entry point the generated `$flamme/routes` shim and the app's `main.ts` import, so
  * neither of them names a document, a loader, a client or a variables getter:
  *
  * ```ts
  * // main.ts — the client is named once, and that is all
- * import { createFlammeRouter } from '@flamme/router/auto'
+ * import { createFlammeRouter } from '@flamme-graphql/router/auto'
  * const { router, dataLoader } = createFlammeRouter({ client, history: createWebHistory() })
  * ```
  * ```vue
@@ -21,21 +21,21 @@
  * component it is called from** (vue-router's `<RouterView>` provides it at each nesting level), so
  * a page and a page nested inside a route group each read their own document and neither can read
  * the other's. A selection a component *renders* is a fragment (`useFragment`), and a query a
- * component *owns* is a standalone document read with `useQuery` (`@flamme/vue`) - neither goes
+ * component *owns* is a standalone document read with `useQuery` (`@flamme-graphql/vue`) - neither goes
  * through `usePageQuery()`. The explicit API in the package's main entry
  * (`createRouteLoaders`, `queryLoader`, `useRouteQuery`, `prefetchFragment`) is unchanged and stays
  * the escape hatch for routes that do not follow the convention.
  *
  * The route *generator* is deliberately **not** part of this entry: it is Node-side code (it reads
- * the page tree and imports `@flamme/core`), and a browser bundle that pulled it in would drag the
- * compiler and its parser into the app. `@flamme/router/codegen` is where `@flamme/vite` imports it
+ * the page tree and imports `@flamme-graphql/core`), and a browser bundle that pulled it in would drag the
+ * compiler and its parser into the app. `@flamme-graphql/router/codegen` is where `@flamme-graphql/vite` imports it
  * from.
  */
 
 import { computed, inject } from 'vue';
 
-import { createClientResolver } from '@flamme/runtime';
-import type { Artifact, ArtifactData, Client, GraphQLResponseError } from '@flamme/runtime';
+import { createClientResolver } from '@flamme-graphql/runtime';
+import type { Artifact, ArtifactData, Client, GraphQLResponseError } from '@flamme-graphql/runtime';
 import type {
   RouteLocation,
   RouteRecordNormalized,
@@ -98,7 +98,7 @@ export type { RouteQueryHandle, UseRouteQueryOptions } from './query.js';
  * produces:
  *
  * ```ts
- * declare module '@flamme/router/auto' {
+ * declare module '@flamme-graphql/router/auto' {
  *   interface FlammeGeneratedRoutes {
  *     readonly '[id]': PageData<typeof DocInfo>
  *     readonly '[id].(types).panel': PageData<typeof DocPanel>
@@ -171,7 +171,7 @@ export type PageData<A extends Artifact<'query'>> = ArtifactData<A>;
  *
  * A record reads its **own** document: a second selection is a fragment (`useFragment`), and a
  * region that owns its request is a standalone document the component reads with
- * `useQuery(Document, variables)` from `@flamme/vue`. This call takes no argument and never names a
+ * `useQuery(Document, variables)` from `@flamme-graphql/vue`. This call takes no argument and never names a
  * document.
  */
 export function usePageQuery<TData extends GeneratedData = GeneratedData>(
@@ -297,8 +297,8 @@ function pageLoader(options?: UseRouteQueryOptions): ResolvedPageLoader {
   throw new Error(
     `usePageQuery() found no page record for "${route.path}" (FLM4010). Call it from a ` +
       'component rendered by a generated route: install the router with `createFlammeRouter()` ' +
-      'from `@flamme/router/auto`, or render a page whose component exports its generated loader ' +
-      '(`@flamme/nuxt`).',
+      'from `@flamme-graphql/router/auto`, or render a page whose component exports its generated loader ' +
+      '(`@flamme-graphql/nuxt`).',
   );
 }
 
@@ -560,7 +560,7 @@ function resolveOption(options: FlammeRouterOptions): Client | ClientResolverFn 
 /**
  * The generated route table, installed by the `$flamme/auto-routes` shim.
  *
- * `@flamme/router` cannot statically import a file that does not exist when the package is
+ * `@flamme-graphql/router` cannot statically import a file that does not exist when the package is
  * compiled, so {@link createFlammeRouter} imports the shim on demand (through
  * `importGeneratedShim`) and the shim calls this once at import time. The specifier is a literal, so
  * the Flamme Vite plugin's `resolveId`/`load` hooks answer it while the app is built and the
@@ -574,7 +574,7 @@ let generated: readonly FlammeRoute[] | undefined;
  * generated `$flamme/auto-routes` shim:
  *
  * ```ts
- * import { setGeneratedRoutes } from '@flamme/router/auto'
+ * import { setGeneratedRoutes } from '@flamme-graphql/router/auto'
  * import { records } from '$flamme/routes'
  * setGeneratedRoutes(records)
  * ```

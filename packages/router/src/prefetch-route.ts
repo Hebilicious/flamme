@@ -23,7 +23,7 @@
  * | `prefetch` | one query artifact you name, with variables you resolve yourself |
  * | `prefetchFragment` | one fragment's data for a known parent reference |
  */
-import type { Client, QueryResult } from '@flamme/runtime';
+import type { Client, QueryResult } from '@flamme-graphql/runtime';
 import type { RouteLocation, RouteLocationNormalized, RouteLocationRaw, Router } from 'vue-router';
 
 import { clientForLoader, type ClientResolverFn, type RouteQueryDefinition } from './loader.js';

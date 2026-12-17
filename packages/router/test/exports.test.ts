@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import * as router from '../src/index.js';
 
-describe('@flamme/router public surface', () => {
+describe('@flamme-graphql/router public surface', () => {
   it('exports exactly the adapter bindings', () => {
     expect(Object.keys(router).toSorted()).toEqual(
       [

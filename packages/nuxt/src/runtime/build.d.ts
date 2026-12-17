@@ -1,5 +1,5 @@
 /**
- * `#build/flamme.mjs`, the template `@flamme/nuxt` writes into Nuxt's build directory
+ * `#build/flamme.mjs`, the template `@flamme-graphql/nuxt` writes into Nuxt's build directory
  * (`../template.ts`), as the runtime plugin sees it.
  */
 declare module '#build/flamme.mjs' {

@@ -4,7 +4,7 @@
  * additive plugin rather than a change to `generate()`'s fixed path.
  *
  * Every import below comes from the package root, because a plugin author is a
- * consumer of `@flamme/core`, not of its internals.
+ * consumer of `@flamme-graphql/core`, not of its internals.
  *
  * The compiler is Rust, so the hooks that would change the compiler's own documents
  * (`transformDocument`, `validate`, `afterExtract`) fail the run with an `FLM2005`

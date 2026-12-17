@@ -20,7 +20,7 @@ import {
   type MaybeRefOrGetter,
   type PropType,
 } from 'vue';
-import type { DeferredState, DeferredStatus, QueryResult } from '@flamme/runtime';
+import type { DeferredState, DeferredStatus, QueryResult } from '@flamme-graphql/runtime';
 
 /** What the boundary reads: a result, or a handle's `deferred`/`hasNext` refs. */
 export interface DeferredSource {

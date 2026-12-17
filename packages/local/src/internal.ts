@@ -1,10 +1,10 @@
 /**
- * Module-private helpers of `@flamme/local`.
+ * Module-private helpers of `@flamme-graphql/local`.
  *
  * They exist so the public modules do not each grow their own copy of "is this an object", "run this
  * without letting it throw into a caller", and the layer bookkeeping the store repeats.
  */
-import type { Cache, CacheLayer, RecordId } from '@flamme/runtime';
+import type { Cache, CacheLayer, RecordId } from '@flamme-graphql/runtime';
 
 export { isRecord } from './protocol.js';
 

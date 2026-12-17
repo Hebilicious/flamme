@@ -22,8 +22,8 @@ import type {
   TransportFn,
   TransportRequest,
   TransportResponse,
-} from '@flamme/runtime';
-import { FLAMME_KEY, useDeferred, type DeferredSource } from '@flamme/vue';
+} from '@flamme-graphql/runtime';
+import { FLAMME_KEY, useDeferred, type DeferredSource } from '@flamme-graphql/vue';
 import {
   createApp,
   defineComponent,

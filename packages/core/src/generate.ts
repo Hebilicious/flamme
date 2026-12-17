@@ -156,7 +156,7 @@ export interface GenerateOptions {
    * The Vite codegen driver extracts once, plans the route composition from that extraction and
    * hands both back here, so one pass reads and parses the project once. The extraction must have
    * been made with the same config (and, for a change-set run, the same `files`/`previous`) the run
-   * would have used; `@flamme/vite` builds it exactly that way.
+   * would have used; `@flamme-graphql/vite` builds it exactly that way.
    */
   readonly extraction?: ExtractResult;
   /**
@@ -389,7 +389,7 @@ async function timed<T>(
 /**
  * Runs one native compile, composing the route documents when a plugin plans them.
  *
- * A caller that already extracted and planned (`@flamme/vite`'s codegen driver) passes
+ * A caller that already extracted and planned (`@flamme-graphql/vite`'s codegen driver) passes
  * `routeDocuments`, and the run is a single native call whose request carries them. A caller that
  * did not - `flamme generate`, where `generate()` is the only driver - has no extraction in
  * TypeScript, so this runs the native compiler twice: the first call compiles the project and

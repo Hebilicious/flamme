@@ -1,7 +1,7 @@
 /**
  * The wire names the local-first queue and a receipt-keeping server agree on.
  *
- * One module for both sides, so the store that sends a key and `@flamme/local/server` that reads it
+ * One module for both sides, so the store that sends a key and `@flamme-graphql/local/server` that reads it
  * can never drift apart. Nothing here touches a browser or Node API: the server entry imports it.
  */
 

@@ -13,7 +13,7 @@ A fragment is one component's data requirements, declared in that component's fi
 
 ```vue:src/components/Sprite.vue
 <script setup lang="ts">
-import { useFragment } from '@flamme/vue';
+import { useFragment } from '@flamme-graphql/vue';
 import { graphql } from '$flamme';
 import type { SpriteInfo$key } from '$flamme';
 
@@ -120,7 +120,7 @@ The consequences, in the order you hit them:
 
 ```vue:src/pages/species/[id]/[id].vue
 <script setup lang="ts">
-import { usePageQuery } from '@flamme/router/auto';
+import { usePageQuery } from '@flamme-graphql/router/auto';
 import Sprite from '../../../components/Sprite.vue';
 
 // The page's loader ran during navigation, so this is a cache read of the page's
@@ -148,8 +148,8 @@ expected: The child fragment reads `slug`, and `title`, which the parent documen
 
 ```ts
 import type { MaybeRefOrGetter } from 'vue';
-import type { Artifact, ArtifactData, ArtifactKey } from '@flamme/runtime';
-import type { FragmentHandle } from '@flamme/vue';
+import type { Artifact, ArtifactData, ArtifactKey } from '@flamme-graphql/runtime';
+import type { FragmentHandle } from '@flamme-graphql/vue';
 
 declare function useFragment<A extends Artifact<'fragment'>>(
   reference: MaybeRefOrGetter<ArtifactKey<A> | null | undefined>,
@@ -180,7 +180,7 @@ handle:
 
 ```vue:src/components/Friends.vue
 <script setup lang="ts">
-import { usePaginatedFragment } from '@flamme/vue';
+import { usePaginatedFragment } from '@flamme-graphql/vue';
 import { graphql } from '$flamme';
 import type { UserFriends$key } from '$flamme';
 

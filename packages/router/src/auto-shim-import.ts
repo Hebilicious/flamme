@@ -11,7 +11,7 @@
  * specifier (no Flamme plugin, no `$flamme` alias: vitest in a jsdom environment, a dev server
  * outside a Flamme setup) fails the transform of whatever module carries the literal, so keeping it
  * one hop down leaves the failure at the shim import the router catches and classifies, instead of
- * failing the transform of `@flamme/router/auto` itself.
+ * failing the transform of `@flamme-graphql/router/auto` itself.
  */
 
 /** Imports the generated shim for its side effect; the namespace is not read. */

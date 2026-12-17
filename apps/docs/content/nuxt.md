@@ -7,7 +7,7 @@ slug: "nuxt"
 
 # Nuxt
 
-`@flamme/nuxt` is the Nuxt module. A Nuxt app lists it, keeps its own `flamme.config.ts`, and writes
+`@flamme-graphql/nuxt` is the Nuxt module. A Nuxt app lists it, keeps its own `flamme.config.ts`, and writes
 no other Flamme wiring: the module builds the documents, creates one client per request, carries the
 cache in Nuxt's payload, auto-imports the composables, and gives every page that has a query a loader
 the page component exports.
@@ -22,16 +22,16 @@ loaders are exports of the page component. The module never installs `DataLoader
 ## Install
 
 ```sh
-pnpm add @flamme/nuxt nuxt vue-router
+pnpm add @flamme-graphql/nuxt nuxt vue-router
 ```
 
-`vue-router` is a peer of `@flamme/router` (`^5.4.0`), so the app's own copy, the one Nuxt ships, is
+`vue-router` is a peer of `@flamme-graphql/router` (`^5.4.0`), so the app's own copy, the one Nuxt ships, is
 the one the generated loaders belong to. Two copies would make two `DataLoaderPlugin`s, and the app's
 would not recognize Flamme's loaders. `pnpm why vue-router` in the app shows one version.
 
 ```ts:nuxt.config.ts
 export default defineNuxtConfig({
-  modules: ['@flamme/nuxt'],
+  modules: ['@flamme-graphql/nuxt'],
   flamme: {
     endpoint: '/graphql',
   },
@@ -42,7 +42,7 @@ export default defineNuxtConfig({
 ```
 
 ```ts:flamme.config.ts
-import { defineConfig } from '@flamme/core';
+import { defineConfig } from '@flamme-graphql/core';
 
 export default defineConfig({
   schemaPath: './server/schema.graphql',
@@ -61,7 +61,7 @@ plugin over a module because options such as `selectNavigationResult` and the er
 serialized into `nuxt.config.ts`:
 
 ```ts:app/plugins/data-loaders.ts
-import { QueryLoaderError } from '@flamme/router';
+import { QueryLoaderError } from '@flamme-graphql/router';
 import { DataLoaderPlugin, type DataLoaderPluginOptions } from 'vue-router/experimental';
 
 export default defineNuxtPlugin({
@@ -123,7 +123,7 @@ type argument is checked against the app's pages. Each page's generated module a
 ### What the build adds to the page
 
 For each page with a query, the generator writes a loader module under `.flamme/pages/` (it builds the
-page's loaders with `defineFlammePage` from `@flamme/router/auto`), and the Vite plugin adds its loader to the page component's non-setup `<script>` block, the way the guide exports a
+page's loaders with `defineFlammePage` from `@flamme-graphql/router/auto`), and the Vite plugin adds its loader to the page component's non-setup `<script>` block, the way the guide exports a
 loader by hand:
 
 ```vue
@@ -267,7 +267,7 @@ aliased to the generated directory and its files are part of Nuxt's generated `t
 - A page's query has to be in the document beside it: an inline query in a component is still
   `FLM1027`, and only `.vue` pages get a generated loader. A `.tsx` (or `.ts`, `.jsx`, `.js`) page
   with a document beside it is reported at build time (`FLM3017`).
-- `@flamme/local` is not wired by the module; persistence must not run during a server render.
+- `@flamme-graphql/local` is not wired by the module; persistence must not run during a server render.
 - There is no Nuxt DevTools tab, and no helper yet for running a document from a Nitro server route.
 - `@defer` keeps the server-render limit [Server rendering](/ssr) describes: a route loader settles
   on the first payload.

@@ -33,7 +33,7 @@
  */
 
 import { Kind, parse, type TypeNode, type ValueNode } from 'graphql';
-import type { Variables } from '@flamme/runtime';
+import type { Variables } from '@flamme-graphql/runtime';
 
 /** The scalar kinds the coercer knows, after unwrapping any custom-scalar mapping. */
 export type VariableCoercion = 'int' | 'float' | 'string' | 'boolean' | 'unknown';

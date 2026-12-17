@@ -5,7 +5,7 @@
  * re-renders on the next one, so an assertion about what a component rendered has to let both run.
  */
 import { nextTick } from 'vue';
-import { decodeSnapshot } from '@flamme/local';
+import { decodeSnapshot } from '@flamme-graphql/local';
 import type {
   LocalAdapter,
   LocalChannel,
@@ -13,7 +13,7 @@ import type {
   LocalEventTarget,
   LocalLockManager,
   LocalSnapshot,
-} from '@flamme/local';
+} from '@flamme-graphql/local';
 
 /** A {@link LocalEventTarget} a test can dispatch on, for the browser wiring. */
 export interface FakeEventTarget extends LocalEventTarget {

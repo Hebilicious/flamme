@@ -19,7 +19,7 @@
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { generate, hasErrors, loadConfig, resolveConfig, type ResolvedConfig } from '@flamme/core';
+import { generate, hasErrors, loadConfig, resolveConfig, type ResolvedConfig } from '@flamme-graphql/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { composeRoutes, runCodegen } from '../src/codegen.js';
@@ -373,7 +373,7 @@ describe('a derived @defer label that collides with an explicit one', () => {
       {
         path: 'flamme.config.ts',
         content:
-          "import { flammeRoutesPlugin } from '@flamme/vite'\n" +
+          "import { flammeRoutesPlugin } from '@flamme-graphql/vite'\n" +
           'export default {\n' +
           "  schema: './schema.graphql',\n" +
           "  include: ['src/**/*.{vue,ts,gql}'],\n" +
@@ -404,7 +404,7 @@ describe('the CLI driver (flammeRoutesPlugin)', () => {
       {
         path: 'flamme.config.ts',
         content:
-          "import { flammeRoutesPlugin } from '@flamme/vite'\n" +
+          "import { flammeRoutesPlugin } from '@flamme-graphql/vite'\n" +
           'export default {\n' +
           "  schema: './schema.graphql',\n" +
           "  include: ['src/**/*.{vue,ts,gql}'],\n" +
@@ -444,7 +444,7 @@ describe('the CLI driver (flammeRoutesPlugin)', () => {
       {
         path: 'flamme.config.ts',
         content:
-          "import { flammeRoutesPlugin } from '@flamme/vite'\n" +
+          "import { flammeRoutesPlugin } from '@flamme-graphql/vite'\n" +
           'export default {\n' +
           "  schema: './schema.graphql',\n" +
           "  include: ['src/**/*.{vue,ts,gql}'],\n" +
@@ -474,7 +474,7 @@ describe('the CLI driver (flammeRoutesPlugin)', () => {
       {
         path: 'flamme.config.ts',
         content:
-          "import { flammeRoutesPlugin } from '@flamme/vite'\n" +
+          "import { flammeRoutesPlugin } from '@flamme-graphql/vite'\n" +
           'export default {\n' +
           "  schema: './schema.graphql',\n" +
           "  include: ['src/**/*.{vue,ts,gql}'],\n" +

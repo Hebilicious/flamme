@@ -27,8 +27,8 @@ import {
   FLAMME_KEY,
   usePaginatedFragment,
   type PaginatedFragmentHandle,
-} from '@flamme/vue';
-import type { ArtifactData, ArtifactKey, Client, PageInfo } from '@flamme/runtime';
+} from '@flamme-graphql/vue';
+import type { ArtifactData, ArtifactKey, Client, PageInfo } from '@flamme-graphql/runtime';
 import { createApp, h, watch } from 'vue';
 
 import {

@@ -23,9 +23,9 @@ import {
   toPosix,
   type IrDocument,
   type RawDocument,
-} from '@flamme/core';
-import type { Artifact } from '@flamme/runtime';
-import { createClient } from '@flamme/runtime';
+} from '@flamme-graphql/core';
+import type { Artifact } from '@flamme-graphql/runtime';
+import { createClient } from '@flamme-graphql/runtime';
 import { parse } from 'graphql';
 import { describe, expect, it } from 'vitest';
 

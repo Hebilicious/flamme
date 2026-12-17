@@ -15,7 +15,7 @@ import { flushPromises } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import type { TransportFn, TransportRequest } from '@flamme/runtime';
+import type { TransportFn, TransportRequest } from '@flamme-graphql/runtime';
 
 import { createTransport } from '../src/client.js';
 import { createGraphqlHandler, type GraphQLHandler } from '../server/handler.js';

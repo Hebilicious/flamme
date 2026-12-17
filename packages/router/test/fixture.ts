@@ -3,13 +3,13 @@
  * variable (`message(id: $id)`), so a cache write is only visible to the read the subscription was
  * indexed with, and variables actually matter.
  */
-import { ROOT_RECORD } from '@flamme/runtime';
+import { ROOT_RECORD } from '@flamme-graphql/runtime';
 import type {
   Artifact,
   FieldSpec,
   SubscriptionSelection,
   Variables,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 
 /** The masked result of `query Hello($id: Int!) { message(id: $id) }`. */
 export interface HelloData {

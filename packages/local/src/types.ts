@@ -1,8 +1,8 @@
 /**
- * The public types of `@flamme/local` (the local-first layer).
+ * The public types of `@flamme-graphql/local` (the local-first layer).
  *
  * Nothing here imports `vue`: the framework-agnostic entry is the store, the queue, the adapters and
- * the status object, and the composable lives in `@flamme/local/vue` (a separate entry point that
+ * the status object, and the composable lives in `@flamme-graphql/local/vue` (a separate entry point that
  * may import `vue`).
  */
 import type {
@@ -12,7 +12,7 @@ import type {
   GraphQLResponseError,
   SerializedCache,
   Variables,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 
 /**
  * The persistence boundary: a string-keyed blob store, injectable so tests and non-browser hosts can

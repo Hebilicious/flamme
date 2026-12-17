@@ -10,7 +10,7 @@
  */
 import { expectTypeOf, test } from 'vitest';
 
-import { isLoaded, isPending, type LoadedBranchOf, type LoadingType } from '@flamme/runtime';
+import { isLoaded, isPending, type LoadedBranchOf, type LoadingType } from '@flamme-graphql/runtime';
 
 /** The loaded branch: a real list of resolved elements. */
 type LoadedSpecies = {

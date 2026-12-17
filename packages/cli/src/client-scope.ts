@@ -24,7 +24,7 @@ import {
   toPosix,
   type Diagnostic,
   type ResolvedConfig,
-} from '@flamme/core';
+} from '@flamme-graphql/core';
 
 /** A diagnostic plus the client it was reported for; `client` is absent for project-level ones. */
 export interface ClientDiagnostic {

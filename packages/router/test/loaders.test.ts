@@ -5,7 +5,7 @@
  * The factory is exercised against the real client so the assertions are about the wiring, not about
  * a stub: every call below reaches the same transport the client was built with.
  */
-import { createClient, type TransportFn, type TransportRequest } from '@flamme/runtime';
+import { createClient, type TransportFn, type TransportRequest } from '@flamme-graphql/runtime';
 import { describe, expect, it } from 'vitest';
 import type { RouteLocation } from 'vue-router';
 

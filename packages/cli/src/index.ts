@@ -1,6 +1,6 @@
 /**
- * `@flamme/cli` — the codegen CLI (`spec/spec.md` §10.5): `generate`,
- * `check` and `init` over `@flamme/core`.
+ * `@flamme-graphql/cli` — the codegen CLI (`spec/spec.md` §10.5): `generate`,
+ * `check` and `init` over `@flamme-graphql/core`.
  *
  * The executable is `dist/bin.js` (see `package.json#bin`); embedders and tests
  * use {@link run}. Every name re-exported here documents itself at its

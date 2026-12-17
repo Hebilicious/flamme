@@ -5,7 +5,7 @@
  * This suite mounts a real app (jsdom) because `usePageQuery()` runs in a component's `setup` and
  * reads vue-router's current route: the router, the client and the transport are the real ones.
  *
- * The client is the **real** `@flamme/runtime` client (real cache, real in-flight table, real
+ * The client is the **real** `@flamme-graphql/runtime` client (real cache, real in-flight table, real
  * subscription) and the transport is a counting one, so every number below is a count of wire
  * requests. The artifacts are the router suite's generated-shaped fixtures, the route table is what
  * `defineFlammeRoutes` turns the generator's plan into, and the pages read their query through the
@@ -23,9 +23,9 @@
  * `apps/pokedex/test/integration.test.ts` proves the same claims again with real `.vue` pages, real
  * generated artifacts and the emitted `$flamme/routes` module.
  */
-import type { Client, TransportFn } from '@flamme/runtime';
-import { createFlamme, useFragment } from '@flamme/vue';
-import { DataLoaderPlugin } from '@flamme/router';
+import type { Client, TransportFn } from '@flamme-graphql/runtime';
+import { createFlamme, useFragment } from '@flamme-graphql/vue';
+import { DataLoaderPlugin } from '@flamme-graphql/router';
 import { createApp, defineComponent, h, nextTick, type App } from 'vue';
 import { RouterView, createMemoryHistory, type Router } from 'vue-router';
 import { describe, expect, it } from 'vitest';

@@ -1,5 +1,5 @@
 /**
- * Error formatting shared by the commands. `@flamme/core` keeps its
+ * Error formatting shared by the commands. `@flamme-graphql/core` keeps its
  * `errorMessage` internal, so the CLI carries its own copy rather than widening
  * core's public surface for one line of text.
  */

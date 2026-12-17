@@ -15,7 +15,7 @@
  *      record is there, read back under the key `flamme.config.ts` gives `Frame`.
  */
 
-import type { SubscribeFn } from '@flamme/runtime';
+import type { SubscribeFn } from '@flamme-graphql/runtime';
 
 import FrameProbe from '../FrameProbe.vue';
 import { mountProbe } from '../probe.js';

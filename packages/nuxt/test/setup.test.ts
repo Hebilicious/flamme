@@ -3,10 +3,10 @@
  * payload written when the server render ends and hydrated in the browser, the container disposed
  * with its request, and `NuxtLink`'s prefetch answered with the target page's reads.
  */
-import type { Artifact } from '@flamme/runtime';
+import type { Artifact } from '@flamme-graphql/runtime';
 import { EventEmitter } from 'node:events';
 
-import { ClientDisposedError } from '@flamme/runtime';
+import { ClientDisposedError } from '@flamme-graphql/runtime';
 import { createApp } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { describe, expect, it } from 'vitest';

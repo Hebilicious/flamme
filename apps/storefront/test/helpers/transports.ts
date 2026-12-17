@@ -6,7 +6,7 @@
  * asked for. `gate` is the parallelism probe: a transport awaits it before producing its response, so
  * a test can hold both requests open and prove they overlap (see `createBarrier`).
  */
-import type { TransportFn, TransportRequest, TransportResponse } from '@flamme/runtime';
+import type { TransportFn, TransportRequest, TransportResponse } from '@flamme-graphql/runtime';
 
 /** One recorded request. */
 export interface RecordedCall {

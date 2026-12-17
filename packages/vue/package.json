@@ -1,10 +1,31 @@
 {
-  "name": "@flamme/vue",
+  "name": "@flamme-graphql/vue",
   "version": "0.0.0",
-  "private": true,
   "type": "module",
   "description": "Vue composables and bindings for Flamme artifacts.",
   "license": "MIT",
+  "homepage": "https://github.com/Hebilicious/flamme#readme",
+  "bugs": {
+    "url": "https://github.com/Hebilicious/flamme/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Hebilicious/flamme.git",
+    "directory": "packages/vue"
+  },
+  "keywords": [
+    "flamme",
+    "graphql",
+    "vue",
+    "composables",
+    "ssr"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -17,11 +38,11 @@
     "dist"
   ],
   "dependencies": {
-    "@flamme/local": "workspace:*",
-    "@flamme/runtime": "workspace:*"
+    "@flamme-graphql/local": "workspace:*",
+    "@flamme-graphql/runtime": "workspace:*"
   },
   "peerDependencies": {
-    "vue": "3.5.44"
+    "vue": "^3.5.0"
   },
   "devDependencies": {
     "@vue/test-utils": "2.5.0",

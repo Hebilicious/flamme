@@ -19,9 +19,9 @@
  *    own read joins it (one request, not two), and a second navigation to a route `prefetchRoute`
  *    warmed costs none.
  */
-import type { Artifact, Client, TransportFn } from '@flamme/runtime';
-import { createFlamme } from '@flamme/vue';
-import { DataLoaderPlugin } from '@flamme/router';
+import type { Artifact, Client, TransportFn } from '@flamme-graphql/runtime';
+import { createFlamme } from '@flamme-graphql/vue';
+import { DataLoaderPlugin } from '@flamme-graphql/router';
 import { createApp, defineComponent, h, nextTick, type App } from 'vue';
 import { RouterView, createMemoryHistory, createRouter, type Router } from 'vue-router';
 import { afterEach, describe, expect, it } from 'vitest';

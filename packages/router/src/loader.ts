@@ -1,5 +1,5 @@
 /**
- * `@flamme/router`'s vue-router data-loader adapter. **The only file in this package that
+ * `@flamme-graphql/router`'s vue-router data-loader adapter. **The only file in this package that
  * imports `vue-router/experimental`** (D9, §2.2 rule 5).
  *
  * Level 1 integration (`research/router-loaders-and-rstore.md` A.9): we wrap `defineBasicLoader`,
@@ -28,7 +28,7 @@ import {
   isFragmentRef,
   marshalInputs,
   stableStringify,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 import type {
   Artifact,
   ArtifactData,
@@ -41,9 +41,9 @@ import type {
   QueryOptions,
   QueryResult,
   Variables,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 
-import { useClientFor } from '@flamme/vue';
+import { useClientFor } from '@flamme-graphql/vue';
 
 import { createCacheView, type CacheView } from './view.js';
 
@@ -227,7 +227,7 @@ const pausedLoaders = new WeakSet<object>();
 /**
  * Runs `read` with `loader`'s own request paused, and restores the loader afterwards.
  *
- * Internal to `@flamme/router`: only `useRouteQuery()` calls it, for the single `loader()` read it
+ * Internal to `@flamme-graphql/router`: only `useRouteQuery()` calls it, for the single `loader()` read it
  * makes while the handle is disabled. The pause covers the synchronous body run that read starts,
  * which is where `client.query` would be called; a call that finds vue-router's entry already in
  * place runs no body at all, so the pause is a no-op there.

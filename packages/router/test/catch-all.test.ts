@@ -13,7 +13,7 @@
  * the child spelling `defineFlammeRoutes` nests by), so a change to what the emitter writes that
  * this suite does not model fails here rather than in an app.
  */
-import { resolveConfig, type DocumentSurface, type RawDocument } from '@flamme/core';
+import { resolveConfig, type DocumentSurface, type RawDocument } from '@flamme-graphql/core';
 import { parse } from 'graphql';
 import { createApp, defineComponent, h, nextTick } from 'vue';
 import { RouterView, createMemoryHistory, createRouter, type Router } from 'vue-router';

@@ -9,7 +9,7 @@
  * The document is compiled by the one compiler there is, through the shared harness, so the
  * IR fields and the diagnostics below are the ones a project sees.
  *
- * The runtime half is in `@flamme/runtime`'s `client/optimistic-key.test.ts`.
+ * The runtime half is in `@flamme-graphql/runtime`'s `client/optimistic-key.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
 

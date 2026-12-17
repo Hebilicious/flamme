@@ -7,7 +7,7 @@
  * gets two loaders over one artifact.
  */
 
-import { resolveConfig, type RawDocument } from '@flamme/core';
+import { resolveConfig, type RawDocument } from '@flamme-graphql/core';
 import { parse } from 'graphql';
 import { describe, expect, it } from 'vitest';
 

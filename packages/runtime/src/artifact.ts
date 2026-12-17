@@ -2,7 +2,7 @@
  * The artifact format (§3.2, D2).
  *
  * This is the canonical site for the artifact types: generated artifact modules import them from
- * `@flamme/runtime` directly, and `@flamme/core` imports them with `import type` only
+ * `@flamme-graphql/runtime` directly, and `@flamme-graphql/core` imports them with `import type` only
  * (§2.2 rule 2). An artifact is plain data and is never mutated by the runtime.
  */
 

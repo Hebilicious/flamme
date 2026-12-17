@@ -36,7 +36,7 @@
 
 import type { PropType } from 'vue'
 
-import { hasFragment } from '@flamme/runtime'
+import { hasFragment } from '@flamme-graphql/runtime'
 import type { SpeciesPreview$key, SpriteInfo$key } from './artifacts.js'
 
 /**

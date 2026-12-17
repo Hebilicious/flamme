@@ -1,6 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/tsconfig",
-  // The one ambient declaration every project needs: `@flamme/router`'s `auto-shim-import` holds a
+  // The one ambient declaration every project needs: `@flamme-graphql/router`'s `auto-shim-import` holds a
   // literal `import('$flamme/auto-routes')` (a bundler only resolves a literal), and the specifier
   // exists after codegen, not when `tsc` runs. `files` is inherited by every project that extends
   // this config, so a package whose program reaches the router's sources through the path mappings
@@ -29,20 +29,20 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "paths": {
-      "@flamme/core": ["./packages/core/src/index.ts"],
-      "@flamme/runtime": ["./packages/runtime/src/index.ts"],
-      "@flamme/vue": ["./packages/vue/src/index.ts"],
-      "@flamme/effect/vue": ["./packages/effect/src/vue/index.ts"],
-      "@flamme/effect": ["./packages/effect/src/index.ts"],
-      "@flamme/vite": ["./packages/vite/src/index.ts"],
-      "@flamme/cli": ["./packages/cli/src/index.ts"],
-      "@flamme/router": ["./packages/router/src/index.ts"],
-      "@flamme/router/auto": ["./packages/router/src/auto.ts"],
-      "@flamme/router/codegen": ["./packages/router/src/codegen.ts"],
-      "@flamme/local/server": ["./packages/local/src/server.ts"],
-      "@flamme/local/envelop": ["./packages/local/src/envelop.ts"],
-      "@flamme/local": ["./packages/local/src/index.ts"],
-      "@flamme/local/vue": ["./packages/local/src/vue.ts"]
+      "@flamme-graphql/core": ["./packages/core/src/index.ts"],
+      "@flamme-graphql/runtime": ["./packages/runtime/src/index.ts"],
+      "@flamme-graphql/vue": ["./packages/vue/src/index.ts"],
+      "@flamme-graphql/effect/vue": ["./packages/effect/src/vue/index.ts"],
+      "@flamme-graphql/effect": ["./packages/effect/src/index.ts"],
+      "@flamme-graphql/vite": ["./packages/vite/src/index.ts"],
+      "@flamme-graphql/cli": ["./packages/cli/src/index.ts"],
+      "@flamme-graphql/router": ["./packages/router/src/index.ts"],
+      "@flamme-graphql/router/auto": ["./packages/router/src/auto.ts"],
+      "@flamme-graphql/router/codegen": ["./packages/router/src/codegen.ts"],
+      "@flamme-graphql/local/server": ["./packages/local/src/server.ts"],
+      "@flamme-graphql/local/envelop": ["./packages/local/src/envelop.ts"],
+      "@flamme-graphql/local": ["./packages/local/src/index.ts"],
+      "@flamme-graphql/local/vue": ["./packages/local/src/vue.ts"]
     }
   }
 }

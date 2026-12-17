@@ -27,7 +27,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { isAbsolute, join, posix } from 'node:path';
 
-import { BREAK, visit } from 'graphql/language';
+import { BREAK, visit } from 'graphql';
 
 import type { FlammeConfig, ResolvedConfig } from '../config.js';
 import {
@@ -230,7 +230,7 @@ export interface CompilerPlugin {
    * Plans the project's composed route documents (`research/route-composition-design.md`).
    *
    * Called once after extraction, before validation, so the composed documents are compiled by the
-   * same pass as every other document. `@flamme/vite`'s `flammeRoutesPlugin()` is the implementation:
+   * same pass as every other document. `@flamme-graphql/vite`'s `flammeRoutesPlugin()` is the implementation:
    * it plans the route table, merges each record's chain and returns one query per composing
    * record. A plugin that returns nothing (or no plugin at all) composes nothing, and a caller that
    * passes `routeDocuments` to `generate()` supplies them itself.

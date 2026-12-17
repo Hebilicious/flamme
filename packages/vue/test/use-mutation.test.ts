@@ -9,7 +9,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 
 import { createFlamme } from '../src/index.js';
-import type { SubscriptionSelection } from '@flamme/runtime';
+import type { SubscriptionSelection } from '@flamme-graphql/runtime';
 
 import { Info, ToggleFavorite, registerFragments, speciesPayload } from './fakes/artifacts.js';
 import { FakeClient, asClient } from './fakes/fake-client.js';

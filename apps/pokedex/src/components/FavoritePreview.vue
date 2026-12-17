@@ -12,7 +12,7 @@
  * elements are this fragment's masked keys (`@flamme` fragment masking), so the container that owns
  * the mutation never looks inside one.
  */
-import { isPending, useFragment } from '@flamme/vue';
+import { isPending, useFragment } from '@flamme-graphql/vue';
 import { graphql } from '$flamme';
 import type { FavoritePreview$key } from '$flamme';
 import { computed } from 'vue';

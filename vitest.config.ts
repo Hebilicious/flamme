@@ -34,7 +34,7 @@ const COVERAGE_THRESHOLDS = {
  * GraphQL Yoga is loaded by Node and gets that entry, while a source file vite transforms would get
  * the `module` entry: two copies of `GraphQLError`. With two copies Yoga masks every error message
  * as "Unexpected error.", the resolvers' own included; a refusal's status and code still arrive,
- * because `@flamme/local/envelop` puts them on the result's `extensions` too (the envelop suite
+ * because `@flamme-graphql/local/envelop` puts them on the result's `extensions` too (the envelop suite
  * passes without this pin except for the test that compares a replayed error's message). The pin
  * gives the suite the one copy a deployed server has.
  */
@@ -82,20 +82,20 @@ export default defineConfig({
   plugins: [vue()],
   resolve: {
     alias: {
-      '@flamme/core': fromRoot('./packages/core/src/index.ts'),
-      '@flamme/runtime': fromRoot('./packages/runtime/src/index.ts'),
-      '@flamme/vue': fromRoot('./packages/vue/src/index.ts'),
-      '@flamme/effect/vue': fromRoot('./packages/effect/src/vue/index.ts'),
-      '@flamme/effect': fromRoot('./packages/effect/src/index.ts'),
-      '@flamme/vite': fromRoot('./packages/vite/src/index.ts'),
-      '@flamme/cli': fromRoot('./packages/cli/src/index.ts'),
-      '@flamme/router/auto': fromRoot('./packages/router/src/auto.ts'),
-      '@flamme/router/codegen': fromRoot('./packages/router/src/codegen.ts'),
-      '@flamme/router': fromRoot('./packages/router/src/index.ts'),
-      '@flamme/local/vue': fromRoot('./packages/local/src/vue.ts'),
-      '@flamme/local/server': fromRoot('./packages/local/src/server.ts'),
-      '@flamme/local/envelop': fromRoot('./packages/local/src/envelop.ts'),
-      '@flamme/local': fromRoot('./packages/local/src/index.ts'),
+      '@flamme-graphql/core': fromRoot('./packages/core/src/index.ts'),
+      '@flamme-graphql/runtime': fromRoot('./packages/runtime/src/index.ts'),
+      '@flamme-graphql/vue': fromRoot('./packages/vue/src/index.ts'),
+      '@flamme-graphql/effect/vue': fromRoot('./packages/effect/src/vue/index.ts'),
+      '@flamme-graphql/effect': fromRoot('./packages/effect/src/index.ts'),
+      '@flamme-graphql/vite': fromRoot('./packages/vite/src/index.ts'),
+      '@flamme-graphql/cli': fromRoot('./packages/cli/src/index.ts'),
+      '@flamme-graphql/router/auto': fromRoot('./packages/router/src/auto.ts'),
+      '@flamme-graphql/router/codegen': fromRoot('./packages/router/src/codegen.ts'),
+      '@flamme-graphql/router': fromRoot('./packages/router/src/index.ts'),
+      '@flamme-graphql/local/vue': fromRoot('./packages/local/src/vue.ts'),
+      '@flamme-graphql/local/server': fromRoot('./packages/local/src/server.ts'),
+      '@flamme-graphql/local/envelop': fromRoot('./packages/local/src/envelop.ts'),
+      '@flamme-graphql/local': fromRoot('./packages/local/src/index.ts'),
     },
   },
   test: {

@@ -17,7 +17,7 @@ import {
   toPosix,
   type Diagnostic,
   type ResolvedConfig,
-} from '@flamme/core';
+} from '@flamme-graphql/core';
 import type { UserConfig } from 'vite';
 
 import { injectAliases } from './aliases.js';
@@ -330,7 +330,7 @@ function reportRouteWarnings(
  * One full codegen pass for a project root, outside any Vite server or build: the artifacts, the
  * generated tsconfig and the route modules, exactly what `buildStart` writes.
  *
- * A host that prepares a project without starting Vite calls it (`@flamme/nuxt` runs it on
+ * A host that prepares a project without starting Vite calls it (`@flamme-graphql/nuxt` runs it on
  * `nuxi prepare`, so `nuxi typecheck` sees the artifacts). A compile error throws `CompileError`.
  */
 export async function generateProject(

@@ -209,7 +209,7 @@ describe('config', () => {
   });
 
   it('loads a config file, runs plugin hooks and reports a missing default export', async () => {
-    const config = await loadWith(`import { defineConfig } from '@flamme/core'
+    const config = await loadWith(`import { defineConfig } from '@flamme-graphql/core'
 export default defineConfig({
   schemaPath: './schema.graphql',
   plugins: [
@@ -227,7 +227,7 @@ export default defineConfig({
   });
 
   it('awaits an async config hook and orders the hooks by enforce', async () => {
-    const config = await loadWith(`import { defineConfig } from '@flamme/core'
+    const config = await loadWith(`import { defineConfig } from '@flamme-graphql/core'
 export default defineConfig({
   schemaPath: './schema.graphql',
   plugins: [

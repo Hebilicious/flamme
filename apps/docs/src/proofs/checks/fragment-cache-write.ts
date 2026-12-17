@@ -12,7 +12,7 @@
  *      re-render added none.
  */
 
-import type { TransportFn, TransportRequest, TransportResponse } from '@flamme/runtime';
+import type { TransportFn, TransportRequest, TransportResponse } from '@flamme-graphql/runtime';
 
 import { createDocsSource, createLocalTransport } from '../../transport.js';
 import CacheProbe from '../CacheProbe.vue';

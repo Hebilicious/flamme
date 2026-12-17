@@ -12,7 +12,7 @@
 import { describe, expect, it } from 'vitest';
 import { createApp, defineComponent, h, nextTick } from 'vue';
 
-import { createClient, type TransportRequest, type Variables } from '@flamme/runtime';
+import { createClient, type TransportRequest, type Variables } from '@flamme-graphql/runtime';
 
 import { FlammePlugin, useQuery } from '../src/index.js';
 import {

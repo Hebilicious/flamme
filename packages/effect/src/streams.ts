@@ -15,8 +15,8 @@ import * as Effect from 'effect/Effect';
 import * as Queue from 'effect/Queue';
 import * as Stream from 'effect/Stream';
 
-import { SubscriptionTransportError, createClient } from '@flamme/runtime';
-import type { Artifact, Client, QueryResult, SubscribeFn } from '@flamme/runtime';
+import { SubscriptionTransportError, createClient } from '@flamme-graphql/runtime';
+import type { Artifact, Client, QueryResult, SubscribeFn } from '@flamme-graphql/runtime';
 
 import { FlammeGraphQLError, toFlammeError } from './errors.js';
 import type { FlammeError } from './errors.js';

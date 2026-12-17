@@ -11,7 +11,7 @@ import * as Option from 'effect/Option';
 import * as Stream from 'effect/Stream';
 import { describe, expect, it } from 'vitest';
 
-import { createClient, isClientDisposed } from '@flamme/runtime';
+import { createClient, isClientDisposed } from '@flamme-graphql/runtime';
 
 import { clientLayer, incremental, mutate, query, subscribe } from '../src/index.js';
 import {

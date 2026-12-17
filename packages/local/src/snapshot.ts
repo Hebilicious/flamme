@@ -6,7 +6,7 @@
  * version, and the queue entries, which have to be trustworthy enough to write into the cache. An
  * entry that fails validation is dropped rather than replayed, and the caller reports it.
  */
-import type { Artifact, SerializedCache } from '@flamme/runtime';
+import type { Artifact, SerializedCache } from '@flamme-graphql/runtime';
 import { isRecord } from './internal.js';
 import type { ConfirmedMutation, LocalSnapshot, StoredMutation } from './types.js';
 

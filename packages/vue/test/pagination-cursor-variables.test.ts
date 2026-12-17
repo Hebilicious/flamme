@@ -20,7 +20,7 @@ import {
   type SubscriptionSelection,
   type TransportRequest,
   type Variables,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 
 import { FlammePlugin, useQuery } from '../src/index.js';
 import {

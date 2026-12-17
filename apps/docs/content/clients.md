@@ -16,8 +16,8 @@ this when the schemas are genuinely separate: two clients do not make one graph.
 ## The config
 
 ```ts:flamme.config.ts
-import { defineConfig } from '@flamme/core'
-import { flammeRoutesPlugin } from '@flamme/vite'
+import { defineConfig } from '@flamme-graphql/core'
+import { flammeRoutesPlugin } from '@flamme-graphql/vite'
 
 export default defineConfig({
   clients: {
@@ -76,7 +76,7 @@ reading the wrong cache.
 ## The runtime registry
 
 ```ts:src/main.ts
-import { createFlamme } from '@flamme/vue'
+import { createFlamme } from '@flamme-graphql/vue'
 import { cacheKeys as shopKeys, defaultKeys as shopDefaults } from '$flamme/shop'
 import { cacheKeys as cmsKeys, defaultKeys as cmsDefaults } from '$flamme/cms'
 import type { ClientName } from '$flamme/clients'
@@ -139,5 +139,5 @@ and a diagnostic names its client in both the human output and the `--json` reco
   one document, or import the artifact from the client's barrel instead of the document path.
 - **Two clients do not make one graph.** There is no stitching and no gateway; when two endpoints are
   one logical graph, a BFF is the right answer.
-- **`@flamme/effect` stays single-client in this version.** Its bindings build one client from one
+- **`@flamme-graphql/effect` stays single-client in this version.** Its bindings build one client from one
   config, and the fragment-reference behaviour is unchanged.

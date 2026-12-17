@@ -19,7 +19,7 @@ import {
   type FragmentSpreadSite,
   type ReferencesResult,
   type ResolvedConfig,
-} from '@flamme/core';
+} from '@flamme-graphql/core';
 
 import { attributeClient, type ClientDiagnostic } from '../client-scope.js';
 import { formatCliDiagnostic } from '../diagnostics-output.js';

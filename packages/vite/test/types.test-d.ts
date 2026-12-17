@@ -1,6 +1,6 @@
 import { expectTypeOf, test } from 'vitest';
 
-import type { CompilerPlugin, FlammeConfig } from '@flamme/core';
+import type { CompilerPlugin, FlammeConfig } from '@flamme-graphql/core';
 import type { Plugin } from 'vite';
 
 import type { RawSourceMapLike, TransformOutput } from '../src/context.js';

@@ -17,8 +17,8 @@
  * The client comes from the app (`useFlamme()`) and the router from vue-router (`useRouter()`), so no
  * call site passes either and no module-scope client is needed (one client per page load, spec §8.11).
  */
-import { prefetchRoute } from '@flamme/router';
-import { useFlamme } from '@flamme/vue';
+import { prefetchRoute } from '@flamme-graphql/router';
+import { useFlamme } from '@flamme-graphql/vue';
 import { useRouter } from 'vue-router';
 import { Info, SpriteInfo } from '$flamme';
 

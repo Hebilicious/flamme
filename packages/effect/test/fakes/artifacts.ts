@@ -1,12 +1,12 @@
 /**
  * Hand-written stand-ins for the generated artifact modules.
  *
- * This package must not depend on `@flamme/core` or on the compiler's generated tree, so the
+ * This package must not depend on `@flamme-graphql/core` or on the compiler's generated tree, so the
  * documents its tests need are declared here with the shapes the emitter produces: the selections
  * the cache reader walks, the key fields it uses, and the `deferred` list the incremental stream
  * matches patches against.
  */
-import type { Artifact, DeferredSpec, FieldSpec, SubscriptionSelection } from '@flamme/runtime';
+import type { Artifact, DeferredSpec, FieldSpec, SubscriptionSelection } from '@flamme-graphql/runtime';
 
 /** The query's data: `species(id: $id) { id name }`. */
 export interface SpeciesData {

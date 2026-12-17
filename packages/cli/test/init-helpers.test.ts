@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ConfigError } from '@flamme/core';
+import { ConfigError } from '@flamme-graphql/core';
 
 import {
   addExtendsEntry,

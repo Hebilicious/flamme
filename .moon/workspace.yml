@@ -1,7 +1,10 @@
 projects:
-  - 'packages/*'
-  - 'apps/*'
-  - 'benchmarks/clients'
+  globs:
+    - 'packages/*'
+    - 'apps/*'
+    - 'benchmarks/clients'
+  sources:
+    root: '.'
 
 vcs:
   client: 'git'

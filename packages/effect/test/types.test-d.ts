@@ -4,7 +4,7 @@
  *
  * These assertions are the contract of the package: what a query is, what a mutation resolves with,
  * what a subscription is, which services a program requires, what `catchTag` narrows to, and that
- * `@flamme/local`'s store fits the seam without an adapter.
+ * `@flamme-graphql/local`'s store fits the seam without an adapter.
  */
 import * as Effect from 'effect/Effect';
 import type * as Layer from 'effect/Layer';
@@ -12,8 +12,8 @@ import type * as ManagedRuntime from 'effect/ManagedRuntime';
 import type * as Stream from 'effect/Stream';
 import { expectTypeOf, test } from 'vitest';
 
-import type { LocalFirst } from '@flamme/local';
-import type { Client, GraphQLResponseError, QueryResult } from '@flamme/runtime';
+import type { LocalFirst } from '@flamme-graphql/local';
+import type { Client, GraphQLResponseError, QueryResult } from '@flamme-graphql/runtime';
 
 import type {
   Flamme,
@@ -93,7 +93,7 @@ test('the layers provide Flamme and demand nothing', () => {
 
 declare const store: FlammeQueue;
 
-test("@flamme/local's store is a FlammeQueue without an adapter", () => {
+test("@flamme-graphql/local's store is a FlammeQueue without an adapter", () => {
   expectTypeOf<LocalFirst>().toExtend<FlammeQueue>();
   expectTypeOf(clientLayer).parameter(1).toEqualTypeOf<
     | {

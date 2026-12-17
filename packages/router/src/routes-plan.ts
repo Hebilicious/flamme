@@ -74,7 +74,7 @@ import {
   toPosix,
   type RawDocument,
   type ResolvedConfig,
-} from '@flamme/core';
+} from '@flamme-graphql/core';
 import { Kind } from 'graphql';
 
 import {

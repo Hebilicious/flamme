@@ -271,22 +271,22 @@ importers:
 
   apps/docs:
     dependencies:
-      '@flamme/core':
+      '@flamme-graphql/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@flamme/effect':
+      '@flamme-graphql/effect':
         specifier: workspace:*
         version: link:../../packages/effect
-      '@flamme/local':
+      '@flamme-graphql/local':
         specifier: workspace:*
         version: link:../../packages/local
-      '@flamme/router':
+      '@flamme-graphql/router':
         specifier: workspace:*
         version: link:../../packages/router
-      '@flamme/runtime':
+      '@flamme-graphql/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
-      '@flamme/vue':
+      '@flamme-graphql/vue':
         specifier: workspace:*
         version: link:../../packages/vue
       vue:
@@ -296,10 +296,10 @@ importers:
         specifier: 5.4.0
         version: 5.4.0(@vue/compiler-sfc@3.5.44)(esbuild@0.28.2)(rolldown@1.2.14)(rollup@4.64.8)(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))(vue@3.5.44(typescript@5.9.3))
     devDependencies:
-      '@flamme/cli':
+      '@flamme-graphql/cli':
         specifier: workspace:*
         version: link:../../packages/cli
-      '@flamme/vite':
+      '@flamme-graphql/vite':
         specifier: workspace:*
         version: link:../../packages/vite
       '@types/node':
@@ -335,16 +335,16 @@ importers:
 
   apps/nuxt-pokedex:
     dependencies:
-      '@flamme/nuxt':
+      '@flamme-graphql/nuxt':
         specifier: workspace:*
         version: link:../../packages/nuxt
-      '@flamme/router':
+      '@flamme-graphql/router':
         specifier: workspace:*
         version: link:../../packages/router
-      '@flamme/runtime':
+      '@flamme-graphql/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
-      '@flamme/vue':
+      '@flamme-graphql/vue':
         specifier: workspace:*
         version: link:../../packages/vue
       graphql:
@@ -360,7 +360,7 @@ importers:
         specifier: 5.4.0
         version: 5.4.0(@vue/compiler-sfc@3.5.44)(esbuild@0.28.2)(rolldown@1.2.14)(rollup@4.64.8)(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))(vue@3.5.44(typescript@5.9.3))
     devDependencies:
-      '@flamme/core':
+      '@flamme-graphql/core':
         specifier: workspace:*
         version: link:../../packages/core
       '@types/node':
@@ -378,19 +378,19 @@ importers:
 
   apps/pokedex:
     dependencies:
-      '@flamme/core':
+      '@flamme-graphql/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@flamme/local':
+      '@flamme-graphql/local':
         specifier: workspace:*
         version: link:../../packages/local
-      '@flamme/router':
+      '@flamme-graphql/router':
         specifier: workspace:*
         version: link:../../packages/router
-      '@flamme/runtime':
+      '@flamme-graphql/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
-      '@flamme/vue':
+      '@flamme-graphql/vue':
         specifier: workspace:*
         version: link:../../packages/vue
       graphql:
@@ -403,10 +403,10 @@ importers:
         specifier: 5.4.0
         version: 5.4.0(@vue/compiler-sfc@3.5.44)(esbuild@0.28.2)(rolldown@1.2.14)(rollup@4.64.8)(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))(vue@3.5.44(typescript@5.9.3))
     devDependencies:
-      '@flamme/cli':
+      '@flamme-graphql/cli':
         specifier: workspace:*
         version: link:../../packages/cli
-      '@flamme/vite':
+      '@flamme-graphql/vite':
         specifier: workspace:*
         version: link:../../packages/vite
       '@types/node':
@@ -439,16 +439,16 @@ importers:
 
   apps/storefront:
     dependencies:
-      '@flamme/core':
+      '@flamme-graphql/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@flamme/router':
+      '@flamme-graphql/router':
         specifier: workspace:*
         version: link:../../packages/router
-      '@flamme/runtime':
+      '@flamme-graphql/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
-      '@flamme/vue':
+      '@flamme-graphql/vue':
         specifier: workspace:*
         version: link:../../packages/vue
       graphql:
@@ -461,10 +461,10 @@ importers:
         specifier: 5.4.0
         version: 5.4.0(@vue/compiler-sfc@3.5.44)(esbuild@0.28.2)(rolldown@1.2.14)(rollup@4.64.8)(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))(vue@3.5.44(typescript@5.9.3))
     devDependencies:
-      '@flamme/cli':
+      '@flamme-graphql/cli':
         specifier: workspace:*
         version: link:../../packages/cli
-      '@flamme/vite':
+      '@flamme-graphql/vite':
         specifier: workspace:*
         version: link:../../packages/vite
       '@types/node':
@@ -494,22 +494,22 @@ importers:
       '@apollo/client':
         specifier: 'catalog:'
         version: 4.3.9(graphql-ws@6.4.3(crossws@0.4.15(srvx@1.0.5))(graphql@16.15.0)(ws@8.23.1))(graphql@16.15.0)(rxjs@7.8.2)
-      '@flamme/cli':
+      '@flamme-graphql/cli':
         specifier: workspace:*
         version: link:../../packages/cli
-      '@flamme/core':
+      '@flamme-graphql/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@flamme/local':
+      '@flamme-graphql/local':
         specifier: workspace:*
         version: link:../../packages/local
-      '@flamme/router':
+      '@flamme-graphql/router':
         specifier: workspace:*
         version: link:../../packages/router
-      '@flamme/runtime':
+      '@flamme-graphql/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
-      '@flamme/vue':
+      '@flamme-graphql/vue':
         specifier: workspace:*
         version: link:../../packages/vue
       '@graphql-codegen/cli':
@@ -572,7 +572,7 @@ importers:
 
   packages/cli:
     dependencies:
-      '@flamme/core':
+      '@flamme-graphql/core':
         specifier: workspace:*
         version: link:../core
     devDependencies:
@@ -582,33 +582,33 @@ importers:
 
   packages/core:
     dependencies:
-      '@flamme/runtime':
+      '@flamme-graphql/runtime':
         specifier: workspace:*
         version: link:../runtime
       '@vue/compiler-sfc':
-        specifier: 3.5.44
+        specifier: ^3.5.0
         version: 3.5.44
-      graphql:
-        specifier: 17.0.2
-        version: 17.0.2
       oxc-parser:
-        specifier: 0.149.0
+        specifier: ^0.149.0
         version: 0.149.0
     devDependencies:
       '@types/node':
         specifier: 22.20.2
         version: 22.20.2
+      graphql:
+        specifier: 17.0.2
+        version: 17.0.2
 
   packages/effect:
     dependencies:
-      '@flamme/runtime':
+      '@flamme-graphql/runtime':
         specifier: workspace:*
         version: link:../runtime
     devDependencies:
       '@effect/atom-vue':
         specifier: 4.0.0-rc.115
         version: 4.0.0-rc.115(effect@4.0.0-rc.115)(vue@3.5.44(typescript@5.9.3))
-      '@flamme/router':
+      '@flamme-graphql/router':
         specifier: workspace:*
         version: link:../router
       effect:
@@ -623,17 +623,17 @@ importers:
 
   packages/local:
     dependencies:
-      '@flamme/runtime':
+      '@flamme-graphql/runtime':
         specifier: workspace:*
         version: link:../runtime
     devDependencies:
       '@envelop/core':
         specifier: 5.6.1
         version: 5.6.1
-      '@flamme/router':
+      '@flamme-graphql/router':
         specifier: workspace:*
         version: link:../router
-      '@flamme/vue':
+      '@flamme-graphql/vue':
         specifier: workspace:*
         version: link:../vue
       graphql:
@@ -651,23 +651,23 @@ importers:
 
   packages/nuxt:
     dependencies:
-      '@flamme/core':
+      '@flamme-graphql/core':
         specifier: workspace:*
         version: link:../core
-      '@flamme/router':
+      '@flamme-graphql/router':
         specifier: workspace:*
         version: link:../router
-      '@flamme/runtime':
+      '@flamme-graphql/runtime':
         specifier: workspace:*
         version: link:../runtime
-      '@flamme/vite':
+      '@flamme-graphql/vite':
         specifier: workspace:*
         version: link:../vite
-      '@flamme/vue':
+      '@flamme-graphql/vue':
         specifier: workspace:*
         version: link:../vue
       '@nuxt/kit':
-        specifier: 4.6.1
+        specifier: ^4.6.1
         version: 4.6.1(@nuxt/schema@4.6.1)(confbox@0.3.1)(dotenv@17.4.2)(giget@3.3.1)(jiti@2.7.0)(magic-string@1.4.3)(mlly@1.8.2)(oxc-parser@0.149.0)(rolldown@1.2.14)(unplugin@3.4.0(esbuild@0.28.2)(rolldown@1.2.14)(rollup@4.64.8)(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)))
     devDependencies:
       '@types/node':
@@ -688,19 +688,19 @@ importers:
 
   packages/router:
     dependencies:
-      '@flamme/core':
+      '@flamme-graphql/core':
         specifier: workspace:*
         version: link:../core
-      '@flamme/runtime':
+      '@flamme-graphql/runtime':
         specifier: workspace:*
         version: link:../runtime
-      '@flamme/vue':
+      '@flamme-graphql/vue':
         specifier: workspace:*
         version: link:../vue
+    devDependencies:
       graphql:
         specifier: 17.0.2
         version: 17.0.2
-    devDependencies:
       vue:
         specifier: 3.5.44
         version: 3.5.44(typescript@5.9.3)
@@ -716,24 +716,24 @@ importers:
 
   packages/vite:
     dependencies:
-      '@flamme/core':
+      '@flamme-graphql/core':
         specifier: workspace:*
         version: link:../core
-      '@flamme/router':
+      '@flamme-graphql/router':
         specifier: workspace:*
         version: link:../router
-      '@flamme/runtime':
+      '@flamme-graphql/runtime':
         specifier: workspace:*
         version: link:../runtime
       '@vizejs/native':
-        specifier: 0.419.0
+        specifier: ^0.419.0
         version: 0.419.0
       '@vue/compiler-sfc':
-        specifier: 3.5.44
+        specifier: ^3.5.0
         version: 3.5.44
       magic-string:
-        specifier: 1.3.1
-        version: 1.3.1
+        specifier: ^1.3.1
+        version: 1.4.3
     devDependencies:
       '@jridgewell/trace-mapping':
         specifier: 0.3.31
@@ -750,10 +750,10 @@ importers:
 
   packages/vue:
     dependencies:
-      '@flamme/local':
+      '@flamme-graphql/local':
         specifier: workspace:*
         version: link:../local
-      '@flamme/runtime':
+      '@flamme-graphql/runtime':
         specifier: workspace:*
         version: link:../runtime
     devDependencies:
@@ -4351,6 +4351,7 @@ packages:
   glob@13.0.6:
     resolution: {integrity: sha512-Wjlyrolmm8uDpm/ogGyXZXb1Z+Ca2B8NbJwqBVg0axK9GbBeoS7yGV6vjXnYdGm6X53iehEuxxbyiKp8QmN4Vw==}
     engines: {node: 18 || 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   global-directory@4.0.1:
     resolution: {integrity: sha512-wHTUcDUoZ1H5/0iVqEudYW4/kAlN5cZ3j/bXn0Dpbizl9iaUVeWSHqiOjsgk6OW2bkLclbBjzewBz6weQ1zA2Q==}
@@ -4907,9 +4908,6 @@ packages:
 
   magic-string@0.30.21:
     resolution: {integrity: sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ==}
-
-  magic-string@1.3.1:
-    resolution: {integrity: sha512-rm91zr2Ou+XueDTohjQQjdQEcYM6zVi8KVUCG8Ec3vHwUEKrhSdCNyfuIywkA6hcCAteIn0ZOtAHA6eGpiX+Pg==}
 
   magic-string@1.4.3:
     resolution: {integrity: sha512-z12OxmaPGE0F4xlpGdjuAUckipLpQlTAuAmyGhNoD7ODpYUzvDfvtxUbjM/jwznyP178oju/KDdyi220wNJ0RQ==}
@@ -6983,11 +6981,11 @@ snapshots:
   '@dxup/nuxt@0.5.10(@nuxt/schema@4.6.1)(confbox@0.3.1)(dotenv@17.4.2)(esbuild@0.28.2)(giget@3.3.1)(jiti@2.7.0)(mlly@1.8.2)(oxc-parser@0.149.0)(rolldown@1.2.14)(rollup@4.64.8)(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))':
     dependencies:
       '@dxup/unimport': 0.1.2
-      '@nuxt/kit': 4.6.1(@nuxt/schema@4.6.1)(confbox@0.3.1)(dotenv@17.4.2)(giget@3.3.1)(jiti@2.7.0)(magic-string@1.3.1)(mlly@1.8.2)(oxc-parser@0.149.0)(rolldown@1.2.14)(unplugin@3.4.0(esbuild@0.28.2)(rolldown@1.2.14)(rollup@4.64.8)(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)))
+      '@nuxt/kit': 4.6.1(@nuxt/schema@4.6.1)(confbox@0.3.1)(dotenv@17.4.2)(giget@3.3.1)(jiti@2.7.0)(magic-string@1.4.3)(mlly@1.8.2)(oxc-parser@0.149.0)(rolldown@1.2.14)(unplugin@3.4.0(esbuild@0.28.2)(rolldown@1.2.14)(rollup@4.64.8)(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)))
       '@vue/compiler-dom': 3.5.44
       chokidar: 5.0.0
       knitwork: 1.3.0
-      magic-string: 1.3.1
+      magic-string: 1.4.3
       pathe: 2.0.3
       tinyglobby: 0.2.17
       unplugin: 3.4.0(esbuild@0.28.2)(rolldown@1.2.14)(rollup@4.64.8)(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))
@@ -8175,39 +8173,6 @@ snapshots:
       - utf-8-validate
       - vue
 
-  '@nuxt/kit@4.6.1(@nuxt/schema@4.6.1)(confbox@0.3.1)(dotenv@17.4.2)(giget@3.3.1)(jiti@2.7.0)(magic-string@1.3.1)(mlly@1.8.2)(oxc-parser@0.149.0)(rolldown@1.2.14)(unplugin@3.4.0(esbuild@0.28.2)(rolldown@1.2.14)(rollup@4.64.8)(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)))':
-    dependencies:
-      consola: 3.4.2
-      defu: 6.1.7
-      destr: 2.0.5
-      errx: 0.2.2
-      exsolve: 1.1.3
-      ignore: 7.0.12
-      klona: 2.0.6
-      microdiff: 1.6.0
-      nostics: 1.3.0
-      package-manager-detector: 1.9.0
-      pathe: 2.0.3
-      rc9: 3.1.0
-      scule: 1.3.0
-      std-env: 4.3.0
-      tinyexec: 1.3.1
-      tinyglobby: 0.2.17
-      unctx: 3.0.1(magic-string@1.3.1)(oxc-parser@0.149.0)(rolldown@1.2.14)(unplugin@3.4.0(esbuild@0.28.2)(rolldown@1.2.14)(rollup@4.64.8)(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)))
-      verkit: 0.5.0
-    optionalDependencies:
-      '@nuxt/schema': 4.6.1
-      confbox: 0.3.1
-      dotenv: 17.4.2
-      giget: 3.3.1
-      jiti: 2.7.0
-      mlly: 1.8.2
-      oxc-parser: 0.149.0
-      rolldown: 1.2.14
-    transitivePeerDependencies:
-      - magic-string
-      - unplugin
-
   '@nuxt/kit@4.6.1(@nuxt/schema@4.6.1)(confbox@0.3.1)(dotenv@17.4.2)(giget@3.3.1)(jiti@2.7.0)(magic-string@1.4.3)(mlly@1.8.2)(oxc-parser@0.149.0)(rolldown@1.2.14)(unplugin@3.4.0(esbuild@0.28.2)(rolldown@1.2.14)(rollup@4.64.8)(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)))':
     dependencies:
       consola: 3.4.2
@@ -8980,7 +8945,7 @@ snapshots:
   '@types/fs-extra@11.0.4':
     dependencies:
       '@types/jsonfile': 6.1.4
-      '@types/node': 22.20.7
+      '@types/node': 22.20.2
 
   '@types/gensync@1.0.5': {}
 
@@ -8992,7 +8957,7 @@ snapshots:
 
   '@types/jsonfile@6.1.4':
     dependencies:
-      '@types/node': 22.20.7
+      '@types/node': 22.20.2
 
   '@types/mdast@4.0.4':
     dependencies:
@@ -9038,7 +9003,7 @@ snapshots:
 
   '@unhead/bundler@3.4.3(@oxc-project/types@0.154.0)(esbuild@0.28.2)(lightningcss@1.33.0)(oxc-parser@0.149.0)(rolldown@1.2.14)(rollup@4.64.8)(unhead@3.4.3(esbuild@0.28.2)(rolldown@1.2.14)(rollup@4.64.8)(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)))(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))':
     dependencies:
-      magic-string: 1.3.1
+      magic-string: 1.4.3
       oxc-walker: 1.1.1(@oxc-project/types@0.154.0)(oxc-parser@0.149.0)(rolldown@1.2.14)
       unhead: 3.4.3(esbuild@0.28.2)(rolldown@1.2.14)(rollup@4.64.8)(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))
       unplugin: 3.4.0(esbuild@0.28.2)(rolldown@1.2.14)(rollup@4.64.8)(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))
@@ -9156,7 +9121,7 @@ snapshots:
       '@jridgewell/trace-mapping': 0.3.31
       '@vitest/spy': 5.0.0
       estree-walker: 3.0.3
-      magic-string: 1.3.1
+      magic-string: 1.4.3
     optionalDependencies:
       vite: 8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
 
@@ -10839,10 +10804,6 @@ snapshots:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  magic-string@1.3.1:
-    dependencies:
-      '@jridgewell/sourcemap-codec': 1.6.0
-
   magic-string@1.4.3:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
@@ -11833,7 +11794,7 @@ snapshots:
 
   rolldown-string@0.3.1(rolldown@1.2.14):
     dependencies:
-      magic-string: 1.3.1
+      magic-string: 1.4.3
     optionalDependencies:
       rolldown: 1.2.14
 
@@ -12269,13 +12230,6 @@ snapshots:
       magic-string: 0.30.21
       unplugin: 2.3.11
 
-  unctx@3.0.1(magic-string@1.3.1)(oxc-parser@0.149.0)(rolldown@1.2.14)(unplugin@3.4.0(esbuild@0.28.2)(rolldown@1.2.14)(rollup@4.64.8)(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))):
-    optionalDependencies:
-      magic-string: 1.3.1
-      oxc-parser: 0.149.0
-      rolldown: 1.2.14
-      unplugin: 3.4.0(esbuild@0.28.2)(rolldown@1.2.14)(rollup@4.64.8)(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))
-
   unctx@3.0.1(magic-string@1.4.3)(oxc-parser@0.149.0)(rolldown@1.2.14)(unplugin@3.4.0(esbuild@0.28.2)(rolldown@1.2.14)(rollup@4.64.8)(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))):
     optionalDependencies:
       magic-string: 1.4.3
@@ -12318,7 +12272,7 @@ snapshots:
       escape-string-regexp: 5.0.0
       estree-walker: 3.0.3
       local-pkg: 1.2.1
-      magic-string: 1.3.1
+      magic-string: 1.4.3
       mlly: 1.8.2
       pathe: 2.0.3
       picomatch: 4.0.7
@@ -12347,7 +12301,7 @@ snapshots:
       escape-string-regexp: 5.0.0
       estree-walker: 3.0.3
       local-pkg: 1.2.1
-      magic-string: 1.3.1
+      magic-string: 1.4.3
       mlly: 1.8.2
       pathe: 2.0.3
       picomatch: 4.0.7
@@ -12555,7 +12509,7 @@ snapshots:
     dependencies:
       estree-walker: 3.0.3
       exsolve: 1.1.3
-      magic-string: 1.3.1
+      magic-string: 1.4.3
       pathe: 2.0.3
       source-map-js: 1.2.2
       vite: 8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
@@ -12600,7 +12554,7 @@ snapshots:
       chai: 6.3.0
       es-module-lexer: 2.3.2
       expect-type: 1.4.0
-      magic-string: 1.3.1
+      magic-string: 1.4.3
       obug: 2.2.1
       picomatch: 4.0.7
       std-env: 4.3.0

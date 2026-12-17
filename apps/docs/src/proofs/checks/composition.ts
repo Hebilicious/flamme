@@ -21,11 +21,11 @@
  *      `usePageQuery()` reads and what keeps masking written against the record's own selection.
  */
 
-import { localFirstPlugin } from '@flamme/local/vue';
-import { DataLoaderPlugin } from '@flamme/router';
-import { createFlammeRouter } from '@flamme/router/auto';
-import type { Artifact, TransportFn, TransportRequest, TransportResponse } from '@flamme/runtime';
-import { FLAMME_KEY } from '@flamme/vue';
+import { localFirstPlugin } from '@flamme-graphql/local/vue';
+import { DataLoaderPlugin } from '@flamme-graphql/router';
+import { createFlammeRouter } from '@flamme-graphql/router/auto';
+import type { Artifact, TransportFn, TransportRequest, TransportResponse } from '@flamme-graphql/runtime';
+import { FLAMME_KEY } from '@flamme-graphql/vue';
 import { createApp, h, type App } from 'vue';
 import { RouterView, createMemoryHistory, type Router } from 'vue-router';
 

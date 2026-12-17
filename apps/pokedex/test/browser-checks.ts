@@ -905,7 +905,7 @@ const TOGGLE_PROBE = `async (page) => {
  * Empties the app's durable snapshot, as page-side source a probe splices in and passes to
  * `page.evaluate`.
  *
- * `@flamme/local` keeps the snapshot in IndexedDB (`flamme-local`, `indexedDBAdapter`'s default
+ * `@flamme-graphql/local` keeps the snapshot in IndexedDB (`flamme-local`, `indexedDBAdapter`'s default
  * database and store) and falls back to `localStorage`; a record restored from either answers a read
  * with **no request at all**, which is what makes "exactly one read" and "the destination had to be
  * read" impossible to assert on a warm store. So a probe that needs an uncached read empties the
@@ -914,7 +914,7 @@ const TOGGLE_PROBE = `async (page) => {
  * The clear runs on a document that is **not the app**, which the caller reaches by navigating to one
  * of the preview's own static files (`/icons/icon-192.png`; a PNG, so the browser renders it as an
  * image document on the app's own origin). The app persists on a deferred schedule (the store's own
- * persist window, `@flamme/local`), so a clear issued while the app is loaded can be written over by
+ * persist window, `@flamme-graphql/local`), so a clear issued while the app is loaded can be written over by
  * a snapshot that was already scheduled. Navigating away tears the app's timers down first, and a
  * transaction the app had already created is ordered before this one by IndexedDB itself, so what the
  * second read reports is what the next page load will restore.
@@ -2724,7 +2724,7 @@ ${CLEAR_DURABLE_STORE}
   };
   page.on('request', watchRequests);
   /**
-   * Makes the next destination genuinely cold: the durable snapshot ('@flamme/local') carries records
+   * Makes the next destination genuinely cold: the durable snapshot ('@flamme-graphql/local') carries records
    * from the probes that ran before this one, and a restored record answers the destination's read
    * without a request. The clear runs on a document that does not run the app and is read back, so
    * what the next page load restores is known rather than hoped for.

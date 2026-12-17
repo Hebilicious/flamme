@@ -6,7 +6,7 @@
  * `Chrome` document is what spreads it. This component therefore cannot read `site.repo` unless the
  * fragment names it, and the compiler says so at build time.
  */
-import { isPending, useFragment } from '@flamme/vue';
+import { isPending, useFragment } from '@flamme-graphql/vue';
 import { graphql } from '$flamme';
 import type { SiteBrand$key } from '$flamme';
 import { computed, onMounted, ref } from 'vue';

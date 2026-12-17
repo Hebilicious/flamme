@@ -43,7 +43,7 @@ export function bindClient(name: string): BoundFlammeComposables {
       throw new Error(
         `This document belongs to the "${artifact.client}" client, but the composable is bound to ` +
           `"${name}". Import the artifact and the composable from the same client barrel ` +
-          `("$flamme/${artifact.client}"), or use the unbound composable from "@flamme/vue".`,
+          `("$flamme/${artifact.client}"), or use the unbound composable from "@flamme-graphql/vue".`,
       );
     }
     return artifact;

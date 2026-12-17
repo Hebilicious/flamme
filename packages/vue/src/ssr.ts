@@ -15,7 +15,7 @@
  */
 import type { MaybeRefOrGetter } from 'vue';
 import { inject } from 'vue';
-import type { Artifact, ArtifactData, ArtifactInput } from '@flamme/runtime';
+import type { Artifact, ArtifactData, ArtifactInput } from '@flamme-graphql/runtime';
 
 import { useQuery, type QueryHandle, type UseQueryOptions } from './query.js';
 
@@ -26,7 +26,7 @@ import { useQuery, type QueryHandle, type UseQueryOptions } from './query.js';
  * const { data } = await useAwaitedQuery(NoLoaderQuery, () => ({ id: props.id }))
  * ```
  *
- * With `@flamme/router` the page's own document is a route contract and belongs in a loader; this is
+ * With `@flamme-graphql/router` the page's own document is a route contract and belongs in a loader; this is
  * for the documents a loader does not cover.
  */
 export async function useAwaitedQuery<A extends Artifact<'query'>>(

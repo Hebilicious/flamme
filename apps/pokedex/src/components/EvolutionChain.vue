@@ -29,7 +29,7 @@
  */
 import { computed, shallowRef, watch } from 'vue';
 
-import { isPending } from '@flamme/vue';
+import { isPending } from '@flamme-graphql/vue';
 
 import { decodedSprite, decodeSprite } from '../sprite-preload.js';
 import { useSpriteUrl } from '../sprite-url.js';

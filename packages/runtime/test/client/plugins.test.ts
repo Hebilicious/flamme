@@ -3,7 +3,7 @@
  *
  * `ClientConfig.plugins` is the whole user-side surface: the client slots the list between the
  * artifact kind's plugin and `throwOnError`, so a user plugin sees the request the defaults built
- * and the result they wrote. `@flamme/vue`'s `createFlamme({ plugins })` and `@flamme/effect`'s
+ * and the result they wrote. `@flamme-graphql/vue`'s `createFlamme({ plugins })` and `@flamme-graphql/effect`'s
  * `flammeLayer({ plugins })` both forward this field unchanged; the runtime has no Vue dependency
  * (§2.2 rule 3), so this is where the composition itself is pinned.
  */

@@ -7,8 +7,8 @@
  * (`Artifact.client`). One navigation over a chain that touches two clients therefore runs one
  * request per client, in parallel, with no call site naming either.
  */
-import { createFlammeRouter, type FlammeRouter } from '@flamme/router/auto';
-import type { Client } from '@flamme/runtime';
+import { createFlammeRouter, type FlammeRouter } from '@flamme-graphql/router/auto';
+import type { Client } from '@flamme-graphql/runtime';
 import type { RouterHistory } from 'vue-router';
 
 import type { ClientName } from '$flamme/clients';

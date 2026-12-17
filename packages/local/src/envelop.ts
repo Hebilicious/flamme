@@ -1,5 +1,5 @@
 /**
- * `@flamme/local/envelop` — the receipt contract of `@flamme/local/server` as an envelop plugin,
+ * `@flamme-graphql/local/envelop` — the receipt contract of `@flamme-graphql/local/server` as an envelop plugin,
  * for GraphQL Yoga and any other envelop-based server.
  *
  * ```ts
@@ -15,7 +15,7 @@
  * a GraphQL error whose `extensions.http.status` Yoga sends as the response status (404, 422 or
  * 409, {@link IDEMPOTENCY_REFUSALS}), which is what the local-first queue reads.
  *
- * `@envelop/core` and `graphql` are optional peers of `@flamme/local`: an app that does not import
+ * `@envelop/core` and `graphql` are optional peers of `@flamme-graphql/local`: an app that does not import
  * this entry installs neither.
  */
 import type { Plugin } from '@envelop/core';

@@ -23,12 +23,12 @@
  * The star is the ordinary `useMutation`, and it is local-first because the app installed a local
  * store (`createFlamme({ local })` in `src/client.ts`): the write is queued durably, replayed when
  * connectivity returns, and the page shows one status banner while it waits. The component imports
- * nothing from `@flamme/local` to get that.
+ * nothing from `@flamme-graphql/local` to get that.
  */
 import { computed, shallowRef } from 'vue';
 
-import { usePageQuery } from '@flamme/router/auto';
-import { isLoaded, useMutation, useSyncStatus } from '@flamme/vue';
+import { usePageQuery } from '@flamme-graphql/router/auto';
+import { isLoaded, useMutation, useSyncStatus } from '@flamme-graphql/vue';
 import { RouterView, useRoute } from 'vue-router';
 import { graphql, type Info$result } from '$flamme';
 

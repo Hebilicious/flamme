@@ -1,4 +1,4 @@
-import { createClient, readDocument } from '@flamme/runtime'
+import { createClient, readDocument } from '@flamme-graphql/runtime'
 import { Hono } from 'hono'
 import { CardDetail, Card_summary, RenameCard } from './.flamme/index.js'
 import type { CardDetail$input, Card_summary$key, RenameCard$input } from './.flamme/index.js'

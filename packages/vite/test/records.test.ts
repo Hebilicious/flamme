@@ -9,13 +9,13 @@
  * 2. the transform rewrites a route component's import to its own record's module, and leaves a file
  *    that is not a route component alone;
  * The runtime half (the emitted module, imported verbatim, still resolves the **record's** loader)
- * lives in `@flamme/router`'s `records-runtime.test.ts`, where a mounted app can be driven; the type
+ * lives in `@flamme-graphql/router`'s `records-runtime.test.ts`, where a mounted app can be driven; the type
  * half is `records-types.test.ts`, which runs `vue-tsc` over a generated multi-record app.
  */
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { extractProject, resolveConfig } from '@flamme/core';
+import { extractProject, resolveConfig } from '@flamme-graphql/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { PluginContextLike } from '../src/context.js';
@@ -85,7 +85,7 @@ function page(template: string): string {
     `<template>${template}</template>`,
     '',
     '<script setup lang="ts">',
-    "import { usePageQuery } from '@flamme/router/auto'",
+    "import { usePageQuery } from '@flamme-graphql/router/auto'",
     'const { data } = usePageQuery()',
     'void data',
     '</script>',

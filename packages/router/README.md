@@ -1,4 +1,4 @@
-# @flamme/router
+# @flamme-graphql/router
 
 The bridge between a route and a GraphQL query, built on vue-router's experimental data loaders.
 
@@ -8,8 +8,8 @@ declares, so neither the router nor the page names a document, a variable or the
 
 ```ts
 // src/main.ts — the client is named once
-import { DataLoaderPlugin } from '@flamme/router'
-import { createFlammeRouter } from '@flamme/router/auto'
+import { DataLoaderPlugin } from '@flamme-graphql/router'
+import { createFlammeRouter } from '@flamme-graphql/router/auto'
 import { createApp } from 'vue'
 import { createWebHistory } from 'vue-router'
 import App from './pages/+layout.vue'
@@ -31,7 +31,7 @@ app.mount('#app')
 ```vue
 <!-- src/pages/[[id]].vue — no loader import, no client, no variables getter -->
 <script setup lang="ts">
-import { usePageQuery } from '@flamme/router/auto'
+import { usePageQuery } from '@flamme-graphql/router/auto'
 
 const { data, errors, fetching, loadNextPage, pageInfo } = usePageQuery()
 </script>
@@ -51,7 +51,7 @@ route-group shape), and a `path` collision or an unknown `parent` is a diagnosti
 
 ```ts
 // src/loaders.ts — the escape hatch: the one place the query is declared, client included
-import { createRouteLoaders, routeLoadersKey, type RouteQueryLoader } from '@flamme/router'
+import { createRouteLoaders, routeLoadersKey, type RouteQueryLoader } from '@flamme-graphql/router'
 import { Info, type Info$result } from '$flamme'
 import { client } from './client'
 
@@ -71,7 +71,7 @@ export const LOADERS_KEY = routeLoadersKey<AppLoaders>()
 ## Install
 
 ```sh
-pnpm add @flamme/router vue-router
+pnpm add @flamme-graphql/router vue-router
 ```
 
 `vue-router` is a **peer** dependency (`^5.4.0`, the line Nuxt 4.6 ships and the one this package is
@@ -91,9 +91,9 @@ installed. The factory binds the client **once**, at router-creation time, and e
 prefetch and fragment prefetch after it takes no client argument:
 
 ```ts
-import { createRouteLoaders } from '@flamme/router'
+import { createRouteLoaders } from '@flamme-graphql/router'
 
-const loaders = createRouteLoaders(client) // `client` is a `@flamme/runtime` Client
+const loaders = createRouteLoaders(client) // `client` is a `@flamme-graphql/runtime` Client
 
 const info = loaders.query({ artifact: Info, variables: (route) => ({ id: route.params.id }) })
 const warm = loaders.prefetch(Info, { id: 25 }) // a whole query
@@ -221,7 +221,7 @@ with no request of its own:
 ```vue
 <!-- SpeciesPreview.vue — the child declares only its fragment -->
 <script setup lang="ts">
-import { useFragment } from '@flamme/vue'
+import { useFragment } from '@flamme-graphql/vue'
 import { graphql } from '$flamme'
 import type { SpeciesPreview$key } from '$flamme'
 
@@ -279,7 +279,7 @@ await loaders.prefetch(Info, { id: 25 }, { policy: 'NetworkOnly' })
 `prefetchRoute` warms what a **navigation** will read, from a location, outside any navigation:
 
 ```ts
-import { prefetchRoute } from '@flamme/router'
+import { prefetchRoute } from '@flamme-graphql/router'
 
 // a row's hover, a viewport entry, idle time
 prefetchRoute(client, router, router.resolve(`/${id}`))
@@ -327,7 +327,7 @@ By default a thrown loader error also cancels the navigation. An app that render
 missing record, an error page) passes the error types it expects to `DataLoaderPlugin`:
 
 ```ts
-import { DataLoaderPlugin, QueryLoaderError } from '@flamme/router'
+import { DataLoaderPlugin, QueryLoaderError } from '@flamme-graphql/router'
 
 app.use(DataLoaderPlugin, { router, errors: [QueryLoaderError] })
 ```
@@ -343,7 +343,7 @@ the handle's `errors` (and the loader's `error`) once the request settles. The `
 what keeps an awaited route's expected failure from cancelling its navigation.
 
 ```ts
-import { reroute } from '@flamme/router'
+import { reroute } from '@flamme-graphql/router'
 
 const info = loaders.query({
   artifact: Info,

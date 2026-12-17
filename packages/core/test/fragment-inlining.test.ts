@@ -5,7 +5,7 @@
  * `registerFragment` call.
  */
 
-import { Cache } from '@flamme/runtime';
+import { Cache } from '@flamme-graphql/runtime';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { type FlammeConfig, type ResolvedConfig } from '../src/config.js';

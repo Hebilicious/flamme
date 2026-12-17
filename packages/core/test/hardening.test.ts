@@ -24,7 +24,7 @@ import {
 } from 'graphql';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { Cache } from '@flamme/runtime';
+import { Cache } from '@flamme-graphql/runtime';
 
 import type { FlammeConfig } from '../src/config.js';
 import { generate } from '../src/generate.js';

@@ -11,7 +11,7 @@ import { createServer, type Server } from 'node:http';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import type { TransportFn, TransportRequest } from '@flamme/runtime';
+import type { TransportFn, TransportRequest } from '@flamme-graphql/runtime';
 import SpeciesNameDocument from '$flamme/artifacts/SpeciesName';
 
 import { createTransport } from '../src/client.js';

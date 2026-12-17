@@ -5,7 +5,7 @@
  * This is the evidence for the install ordering, the abort bridge, the live cache view (a cache
  * write reaching the loader's `data` with no new request) and the stable reactive identity.
  */
-import { createClient, type QueryResult } from '@flamme/runtime';
+import { createClient, type QueryResult } from '@flamme-graphql/runtime';
 import { createApp, effect, nextTick, type App } from 'vue';
 import {
   createMemoryHistory,

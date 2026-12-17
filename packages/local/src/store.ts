@@ -28,7 +28,7 @@ import {
   marshalInputs,
   requestStateOf,
   writeDocument,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 import type {
   Artifact,
   CacheLayer,
@@ -40,7 +40,7 @@ import type {
   TransportRequest,
   TransportResponse,
   Variables,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 import { browserAdapter } from './adapter.js';
 import { SnapshotEncoder } from './encode.js';
 import { describeError, dropLayer, isRecord, notifyRecords, recordsOf } from './internal.js';

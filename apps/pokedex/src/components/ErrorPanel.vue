@@ -3,7 +3,7 @@
  * The single error surface (spec §12.3). It renders the fixture's `errors[].message` verbatim, so
  * `No Pokémon found with id 152` needs no client-side special case.
  */
-import type { GraphQLResponseError } from '@flamme/runtime';
+import type { GraphQLResponseError } from '@flamme-graphql/runtime';
 
 import Display from './Display.vue';
 import Panel from './Panel.vue';

@@ -10,8 +10,8 @@
 import * as Effect from 'effect/Effect';
 import { describe, expect, it } from 'vitest';
 
-import { createClient, isClientDisposed } from '@flamme/runtime';
-import type { Client, FetchLike } from '@flamme/runtime';
+import { createClient, isClientDisposed } from '@flamme-graphql/runtime';
+import type { Client, FetchLike } from '@flamme-graphql/runtime';
 
 import { Flamme, buildClient, clientLayer, flammeLayer } from '../src/index.js';
 import { Species, speciesPayload } from './fakes/artifacts.js';

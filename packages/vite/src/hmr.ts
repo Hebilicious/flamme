@@ -12,7 +12,7 @@ import {
   hasDocumentExtension,
   matchesAny,
   toPosix,
-} from '@flamme/core';
+} from '@flamme-graphql/core';
 
 import { ARTIFACT_UPDATE_EVENT } from './names.js';
 

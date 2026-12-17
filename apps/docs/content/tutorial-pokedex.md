@@ -53,8 +53,8 @@ number of milliseconds, and the handler writes `@defer` patches 600 ms after the
 ## The compiler config
 
 ```ts:flamme.config.ts
-import { defineConfig } from '@flamme/core';
-import { flammeRoutesPlugin } from '@flamme/vite';
+import { defineConfig } from '@flamme-graphql/core';
+import { flammeRoutesPlugin } from '@flamme-graphql/vite';
 
 export default defineConfig({
   schemaPath: './server/schema.graphql',

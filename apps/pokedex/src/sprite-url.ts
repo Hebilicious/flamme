@@ -10,8 +10,8 @@
  * The read is a cache read (`Client.readFragment`), so it is synchronous and costs no request: it is
  * called for the rows around the viewport and for a species' two neighbours, never for all 1025.
  */
-import { isPending, useFlamme } from '@flamme/vue';
-import type { FragmentReference } from '@flamme/runtime';
+import { isPending, useFlamme } from '@flamme-graphql/vue';
+import type { FragmentReference } from '@flamme-graphql/runtime';
 import { SpriteInfo } from '$flamme';
 
 /**

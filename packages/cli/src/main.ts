@@ -4,7 +4,7 @@
  * (an internal error) is allowed to print a stack trace.
  */
 
-import { CompileError, ConfigError, SchemaError } from '@flamme/core';
+import { CompileError, ConfigError, SchemaError } from '@flamme-graphql/core';
 
 import { parseArgs, usageLines, type CommandName, type ParsedArgs } from './args.js';
 import { runCheck } from './commands/check.js';

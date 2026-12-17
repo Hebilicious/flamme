@@ -9,7 +9,7 @@ import { createApp, defineComponent, effectScope, h, type PropType } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createFlamme, isPending, useFragment, useMutation, useSubscription } from '../src/index.js';
-import type { Client, ClientConfig, GraphQLResponseError, SubscribeFn } from '@flamme/runtime';
+import type { Client, ClientConfig, GraphQLResponseError, SubscribeFn } from '@flamme-graphql/runtime';
 import { resetWarnings, warnOnce } from '../src/dev.js';
 import {
   Info,

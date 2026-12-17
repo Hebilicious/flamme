@@ -12,7 +12,7 @@ import type {
   ExplainList,
   ExplainSelection,
   FragmentReferences,
-} from '@flamme/core';
+} from '@flamme-graphql/core';
 
 /** The label column every explanation line pads to. */
 const LABEL = 12;

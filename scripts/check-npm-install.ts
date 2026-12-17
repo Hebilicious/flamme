@@ -1,0 +1,338 @@
+/**
+ * Packs every publishable `@flamme-graphql/*` package, installs the tarballs into an isolated
+ * directory under `.tmp/`, verifies package metadata (`LICENSE`, `README.md`, public access, no
+ * stale `@flamme/` imports), type-checks every public export with `skipLibCheck: false`, and
+ * runs a runtime and CLI smoke check against the installed packages.
+ */
+
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+/** Published workspace packages in dependency order. */
+const PUBLISHED_PACKAGES = [
+  { name: '@flamme-graphql/runtime', dir: 'packages/runtime' },
+  { name: '@flamme-graphql/local', dir: 'packages/local' },
+  { name: '@flamme-graphql/vue', dir: 'packages/vue' },
+  { name: '@flamme-graphql/core', dir: 'packages/core' },
+  { name: '@flamme-graphql/router', dir: 'packages/router' },
+  { name: '@flamme-graphql/vite', dir: 'packages/vite' },
+  { name: '@flamme-graphql/cli', dir: 'packages/cli' },
+  { name: '@flamme-graphql/nuxt', dir: 'packages/nuxt' },
+  { name: '@flamme-graphql/effect', dir: 'packages/effect' },
+] as const;
+
+/** Specifiers whose transitive upstream Nuxt types (`@nuxt/schema`, `unplugin`, `h3`) require `skipLibCheck: true`. */
+const NUXT_SKIP_LIB_CHECK_SPECIFIERS = new Set(['@flamme-graphql/nuxt']);
+
+const STALE_SCOPE = /@flamme\/(?:core|runtime|vue|router|vite|cli|local|nuxt|effect)\b/;
+
+interface PackageManifest {
+  readonly name?: unknown;
+  readonly version?: unknown;
+  readonly private?: unknown;
+  readonly license?: unknown;
+  readonly publishConfig?: { readonly access?: unknown };
+  readonly exports?: Readonly<Record<string, unknown>>;
+  readonly dependencies?: Readonly<Record<string, string>>;
+  readonly peerDependencies?: Readonly<Record<string, string>>;
+}
+
+/** Reads and parses a JSON file as a package manifest. */
+function readManifest(file: string): PackageManifest {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- package.json is a JSON object
+  return JSON.parse(readFileSync(file, 'utf8')) as PackageManifest;
+}
+
+/** Reads the installed version of a dependency from a workspace directory. */
+function installedVersion(fromDir: string, pkgName: string): string {
+  const candidates = [
+    join(ROOT, fromDir, 'node_modules', pkgName, 'package.json'),
+    join(ROOT, 'node_modules', pkgName, 'package.json'),
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) {
+      const version = readManifest(candidate).version;
+      if (typeof version === 'string') {
+        return version;
+      }
+    }
+  }
+  throw new Error(`Could not resolve installed version for ${pkgName} from ${fromDir}`);
+}
+
+/** Runs a child process synchronously, inheriting stdio. */
+function run(command: string, args: readonly string[], cwd: string): void {
+  execFileSync(command, args, { cwd, stdio: 'inherit' });
+}
+
+/** Packs a workspace package into `destDir` and returns the tarball path. */
+function packPackage(dir: string, destDir: string): string {
+  const before = new Set(readdirSync(destDir));
+  execFileSync('pnpm', ['pack', '--pack-destination', destDir], {
+    cwd: join(ROOT, dir),
+    stdio: 'pipe',
+  });
+  const created = readdirSync(destDir).filter(
+    (entry) => !before.has(entry) && entry.endsWith('.tgz'),
+  );
+  if (created.length !== 1 || created[0] === undefined) {
+    throw new Error(`Expected one tarball from ${dir}, found: ${created.join(', ')}`);
+  }
+  return join(destDir, created[0]);
+}
+
+/** Validates manifest publish metadata before packing. */
+function validateManifest(dir: string, expectedName: string, manifest: PackageManifest): void {
+  if (manifest.name !== expectedName) {
+    throw new Error(
+      `${dir}/package.json has name ${String(manifest.name)}, expected ${expectedName}`,
+    );
+  }
+  if (manifest.private === true) {
+    throw new Error(`${expectedName} must not set "private": true`);
+  }
+  if (manifest.publishConfig?.access !== 'public') {
+    throw new Error(`${expectedName} must set "publishConfig": { "access": "public" }`);
+  }
+  if (manifest.license !== 'MIT') {
+    throw new Error(`${expectedName} must set "license": "MIT"`);
+  }
+  for (const requiredFile of ['LICENSE', 'README.md']) {
+    if (!existsSync(join(ROOT, dir, requiredFile))) {
+      throw new Error(`${expectedName} is missing ${requiredFile}`);
+    }
+  }
+}
+
+/** Collects every file under `dir` recursively. */
+function listFiles(dir: string): string[] {
+  const results: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...listFiles(full));
+    } else if (entry.isFile()) {
+      results.push(full);
+    }
+  }
+  return results;
+}
+
+const workDir = join(ROOT, '.tmp', `npm-install-${process.pid}`);
+const tarballsDir = join(workDir, 'tarballs');
+const consumerDir = join(workDir, 'consumer');
+
+try {
+  rmSync(workDir, { recursive: true, force: true });
+  mkdirSync(tarballsDir, { recursive: true });
+  mkdirSync(consumerDir, { recursive: true });
+
+  const packed = PUBLISHED_PACKAGES.map((pkg) => {
+    const manifestPath = join(ROOT, pkg.dir, 'package.json');
+    const manifest = readManifest(manifestPath);
+    validateManifest(pkg.dir, pkg.name, manifest);
+    const tarball = packPackage(pkg.dir, tarballsDir);
+    return { name: pkg.name, dir: pkg.dir, manifest, tarball: `file:${tarball}` };
+  });
+
+  const tarballOverrides = Object.fromEntries(packed.map((pkg) => [pkg.name, pkg.tarball]));
+
+  const peerVersions: Record<string, string> = {
+    '@types/node': installedVersion('.', '@types/node'),
+    vue: installedVersion('.', 'vue'),
+    'vue-router': installedVersion('packages/router', 'vue-router'),
+    vite: installedVersion('.', 'vite'),
+    '@vue/compiler-sfc': installedVersion('packages/core', '@vue/compiler-sfc'),
+    graphql: installedVersion('packages/local', 'graphql'),
+    effect: installedVersion('packages/effect', 'effect'),
+    '@effect/atom-vue': installedVersion('packages/effect', '@effect/atom-vue'),
+    '@envelop/core': installedVersion('packages/local', '@envelop/core'),
+    nuxt: installedVersion('packages/nuxt', 'nuxt'),
+  };
+
+  writeFileSync(
+    join(consumerDir, 'package.json'),
+    `${JSON.stringify(
+      {
+        name: 'flamme-tarball-smoke',
+        private: true,
+        type: 'module',
+        dependencies: {
+          ...tarballOverrides,
+          ...peerVersions,
+        },
+      },
+      null,
+      2,
+    )}\n`,
+  );
+
+  const overrideLines = Object.entries({ ...tarballOverrides, ...peerVersions })
+    .map(([name, value]) => `  ${JSON.stringify(name)}: ${JSON.stringify(value)}`)
+    .join('\n');
+  writeFileSync(
+    join(consumerDir, 'pnpm-workspace.yaml'),
+    `packages:\n  - '.'\nallowBuilds:\n  esbuild: true\noverrides:\n${overrideLines}\n`,
+  );
+
+  run('pnpm', ['install', '--prefer-offline'], consumerDir);
+
+  for (const pkg of packed) {
+    const installedDir = join(consumerDir, 'node_modules', ...pkg.name.split('/'));
+    for (const requiredFile of ['LICENSE', 'README.md']) {
+      if (!existsSync(join(installedDir, requiredFile))) {
+        throw new Error(`Installed tarball for ${pkg.name} is missing ${requiredFile}`);
+      }
+    }
+    const staleFiles = listFiles(installedDir).filter((file) => {
+      if (file.endsWith('.node')) {
+        return false;
+      }
+      return STALE_SCOPE.test(readFileSync(file, 'utf8'));
+    });
+    if (staleFiles.length > 0) {
+      throw new Error(
+        `Installed files for ${pkg.name} still reference stale @flamme/* scope:\n${staleFiles.join('\n')}`,
+      );
+    }
+  }
+
+  const NUXT_VIRTUAL_SPECIFIERS = new Set(['@flamme-graphql/nuxt/runtime/plugin']);
+  const specifiers = packed.flatMap((pkg) => {
+    const exportsMap = pkg.manifest.exports ?? {};
+    return Object.keys(exportsMap)
+      .map((subpath) => (subpath === '.' ? pkg.name : `${pkg.name}${subpath.slice(1)}`))
+      .filter((specifier) => !NUXT_VIRTUAL_SPECIFIERS.has(specifier));
+  });
+  const strictSpecifiers = specifiers.filter(
+    (specifier) => !NUXT_SKIP_LIB_CHECK_SPECIFIERS.has(specifier),
+  );
+  const nuxtSpecifiers = specifiers.filter((specifier) =>
+    NUXT_SKIP_LIB_CHECK_SPECIFIERS.has(specifier),
+  );
+
+  const exportsSource = [
+    ...strictSpecifiers.map(
+      (specifier, index) => `import * as mod${index} from ${JSON.stringify(specifier)};`,
+    ),
+    `export const loadedModules = [${strictSpecifiers.map((_, index) => `mod${index}`).join(', ')}];`,
+    '',
+  ].join('\n');
+  writeFileSync(join(consumerDir, 'exports.ts'), exportsSource);
+
+  const nuxtExportsSource = [
+    ...nuxtSpecifiers.map(
+      (specifier, index) => `import * as nuxtMod${index} from ${JSON.stringify(specifier)};`,
+    ),
+    `export const loadedNuxtModules = [${nuxtSpecifiers.map((_, index) => `nuxtMod${index}`).join(', ')}];`,
+    '',
+  ].join('\n');
+  writeFileSync(join(consumerDir, 'exports-nuxt.ts'), nuxtExportsSource);
+
+  const smokeSource = [
+    "import { createClient, readDocument } from '@flamme-graphql/runtime';",
+    "import { createLocalFirst, memoryAdapter } from '@flamme-graphql/local';",
+    "import { createFlamme, isPending } from '@flamme-graphql/vue';",
+    "import { useRouteQuery } from '@flamme-graphql/router';",
+    "import { createFlammeRouter } from '@flamme-graphql/router/auto';",
+    "import { defineConfig, hashDocument } from '@flamme-graphql/core';",
+    "import { analyzeVueSfc } from '@flamme-graphql/core/sfc';",
+    "import { flamme } from '@flamme-graphql/vite';",
+    "import { parseArgs } from '@flamme-graphql/cli';",
+    "import { flammeLayer, query } from '@flamme-graphql/effect';",
+    "import { createFlammeAtoms } from '@flamme-graphql/effect/vue';",
+    '',
+    'const client = createClient({',
+    '  fetch: async () => ({ data: null }),',
+    '});',
+    'const local = createLocalFirst({ client, adapter: memoryAdapter() });',
+    'await local.restore();',
+    "const cfg = defineConfig({ schemaPath: './schema.graphql', include: ['src/**/*.gql'] });",
+    "const hash = hashDocument('query Ping { __typename }');",
+    "const sfc = analyzeVueSfc('<script setup lang=\"ts\">const x = 1;</script>', 'Test.vue');",
+    'const plugins = flamme();',
+    "const parsed = parseArgs(['--version']);",
+    'const flammeApp = createFlamme({ client });',
+    "const layer = flammeLayer({ url: 'https://example.invalid/graphql' });",
+    'const atoms = createFlammeAtoms(layer);',
+    '',
+    'if (!cfg.schemaPath || hash.length === 0 || sfc.scripts.length !== 1 || plugins.length !== 2) {',
+    "  throw new Error('Core/Vite smoke assertions failed');",
+    '}',
+    "if (parsed.kind !== 'version') {",
+    "  throw new Error('CLI smoke assertion failed');",
+    '}',
+    'if (typeof readDocument !== "function" || typeof isPending !== "function" || typeof useRouteQuery !== "function" || typeof createFlammeRouter !== "function" || typeof query !== "function" || !flammeApp || !atoms) {',
+    "  throw new Error('Runtime/Vue/Router/Effect smoke assertions failed');",
+    '}',
+    'await local.dispose();',
+    'client.dispose();',
+    "console.log('flamme tarball smoke passed');",
+    '',
+  ].join('\n');
+  writeFileSync(join(consumerDir, 'smoke.ts'), smokeSource);
+
+  const nuxtSmokeSource = [
+    "import nuxtModule from '@flamme-graphql/nuxt';",
+    'if (typeof nuxtModule !== "function") {',
+    "  throw new Error('Nuxt module smoke assertion failed');",
+    '}',
+    "console.log('flamme nuxt tarball smoke passed');",
+    '',
+  ].join('\n');
+  writeFileSync(join(consumerDir, 'smoke-nuxt.ts'), nuxtSmokeSource);
+
+  writeFileSync(
+    join(consumerDir, 'tsconfig.json'),
+    `${JSON.stringify(
+      {
+        compilerOptions: {
+          target: 'ES2023',
+          lib: ['ES2023', 'DOM', 'DOM.Iterable'],
+          module: 'nodenext',
+          moduleResolution: 'nodenext',
+          strict: true,
+          skipLibCheck: false,
+          noEmit: true,
+          types: ['node'],
+        },
+        include: ['exports.ts', 'smoke.ts'],
+      },
+      null,
+      2,
+    )}\n`,
+  );
+
+  writeFileSync(
+    join(consumerDir, 'tsconfig.nuxt.json'),
+    `${JSON.stringify(
+      {
+        compilerOptions: {
+          target: 'ES2023',
+          lib: ['ES2023', 'DOM', 'DOM.Iterable'],
+          module: 'nodenext',
+          moduleResolution: 'nodenext',
+          strict: true,
+          skipLibCheck: true,
+          noEmit: true,
+          types: ['node'],
+        },
+        include: ['exports-nuxt.ts', 'smoke-nuxt.ts'],
+      },
+      null,
+      2,
+    )}\n`,
+  );
+
+  run(join(ROOT, 'node_modules', '.bin', 'tsc'), ['-p', '.'], consumerDir);
+  run(join(ROOT, 'node_modules', '.bin', 'tsc'), ['-p', 'tsconfig.nuxt.json'], consumerDir);
+  run(process.execPath, ['--experimental-strip-types', 'smoke.ts'], consumerDir);
+  run(process.execPath, ['--experimental-strip-types', 'smoke-nuxt.ts'], consumerDir);
+  run(join(consumerDir, 'node_modules', '.bin', 'flamme'), ['--version'], consumerDir);
+} finally {
+  rmSync(workDir, { recursive: true, force: true });
+}
