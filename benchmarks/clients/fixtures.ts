@@ -17,7 +17,7 @@ export function benchmarkVersions(): { revision: string; packages: Record<string
     revision: execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim(),
     packages: Object.fromEntries(
       Object.keys(JSON.parse(read(join(here, 'package.json'))).dependencies)
-        .filter((name) => !name.startsWith('@flamme-graphql/') && !name.startsWith('@flamme/'))
+        .filter((name) => !name.startsWith('@flamme-graphql/'))
         .map((name) => [
           name,
           JSON.parse(read(join(here, 'node_modules', name, 'package.json'))).version,
