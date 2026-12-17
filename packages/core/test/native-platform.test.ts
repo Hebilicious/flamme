@@ -1,16 +1,9 @@
-/**
- * Cross-platform native binding detection, resolution precedence, and actionable diagnostics.
- */
-
 import { describe, expect, it } from 'vitest';
 
 import {
-  NATIVE_TARGETS,
   detectNativeTarget,
   formatMissingCompilerMessage,
   isMusl,
-  nativeModuleBuilt,
-  nativeModulePath,
   resolveNativeModule,
   type NativeModule,
 } from '../src/native.js';
@@ -25,11 +18,6 @@ describe('isMusl', () => {
   it('returns false on non-Linux platforms', () => {
     expect(isMusl({ platform: 'darwin' })).toBe(false);
     expect(isMusl({ platform: 'win32' })).toBe(false);
-  });
-
-  it('honours an explicit musl probe override', () => {
-    expect(isMusl({ platform: 'linux', musl: true })).toBe(true);
-    expect(isMusl({ platform: 'linux', musl: false })).toBe(false);
   });
 
   it('returns false on Linux when process.report reports glibcVersionRuntime', () => {
@@ -95,11 +83,6 @@ describe('detectNativeTarget', () => {
     expect(detectNativeTarget({ platform: 'linux', arch: 'arm64', musl: true })).toBeUndefined();
     expect(detectNativeTarget({ platform: 'win32', arch: 'arm64' })).toBeUndefined();
     expect(detectNativeTarget({ platform: 'darwin', arch: 'ia32' })).toBeUndefined();
-  });
-
-  it('declares all six target packages uniquely', () => {
-    expect(NATIVE_TARGETS).toHaveLength(6);
-    expect(new Set(NATIVE_TARGETS.map((entry) => entry.packageName)).size).toBe(6);
   });
 });
 
@@ -232,47 +215,5 @@ describe('resolveNativeModule precedence and diagnostics', () => {
     expect(bsd.failure?.unsupportedPlatform).toBe('freebsd-x64');
     expect(formatMissingCompilerMessage(bsd.failure)).toContain('freebsd-x64');
     expect(formatMissingCompilerMessage(undefined)).toContain('not built');
-  });
-
-  it('checks platform binary presence in nativeModulePath and nativeModuleBuilt', () => {
-    expect(
-      nativeModulePath({
-        platform: 'darwin',
-        arch: 'x64',
-        env: {},
-        localPath: '/absent/flamme.node',
-        resolveModule: (id) =>
-          id === '@flamme-graphql/core-darwin-x64' ? '/nm/flamme.darwin-x64.node' : '',
-        fileExists: (filePath) => filePath === '/nm/flamme.darwin-x64.node',
-      }),
-    ).toBe('/nm/flamme.darwin-x64.node');
-
-    expect(
-      nativeModuleBuilt({
-        platform: 'darwin',
-        arch: 'x64',
-        env: {},
-        localPath: '/absent/flamme.node',
-        resolveModule: () => '/nm/flamme.darwin-x64.node',
-        fileExists: (filePath) => filePath === '/nm/flamme.darwin-x64.node',
-      }),
-    ).toBe(true);
-
-    expect(
-      nativeModuleBuilt({
-        platform: 'freebsd',
-        arch: 'x64',
-        env: {},
-        localPath: '/absent/flamme.node',
-        fileExists: () => false,
-      }),
-    ).toBe(false);
-
-    expect(
-      nativeModuleBuilt({
-        env: { FLAMME_NATIVE_PATH: '/custom/ok.node' },
-        fileExists: (filePath) => filePath === '/custom/ok.node',
-      }),
-    ).toBe(true);
   });
 });

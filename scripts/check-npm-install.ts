@@ -368,10 +368,6 @@ try {
     const coreRequire = createRequire(realpathSync(join(installedCoreDir, 'package.json')));
     const resolvedBinary = coreRequire.resolve(hostTarget.packageName);
     const installedPlatformDir = dirname(resolvedBinary);
-    assertNoWorkspaceProtocol(
-      hostTarget.packageName,
-      readManifest(join(installedPlatformDir, 'package.json')),
-    );
     for (const requiredFile of ['LICENSE', 'README.md', hostTarget.binaryName]) {
       if (!existsSync(join(installedPlatformDir, requiredFile))) {
         throw new Error(

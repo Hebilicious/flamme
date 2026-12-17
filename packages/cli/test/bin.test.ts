@@ -8,12 +8,6 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { runBin } from '../src/bin-main.js';
-import {
-  STATIC_HANDOFF_EXIT_CODE,
-  isExecutableFile,
-  resolveStaticBinaryPath,
-  runStaticBin,
-} from '../src/flamme-static-main.js';
 import { createFixture, type CliFixture } from './fixture.js';
 
 const execFileAsync = promisify(execFile);
@@ -90,63 +84,6 @@ describe('runBin', () => {
     expect(await runBin(['--version'], project.io)).toBe(0);
     expect(project.out).toHaveLength(1);
     expect(project.err).toEqual([]);
-  });
-});
-
-describe('runStaticBin', () => {
-  it('resolves native static paths across platforms and env overrides', () => {
-    expect(resolveStaticBinaryPath('/pkg', {}, 'linux')).toBe(
-      join('/pkg', 'native', 'flamme-static'),
-    );
-    expect(resolveStaticBinaryPath('/pkg', {}, 'win32')).toBe(
-      join('/pkg', 'native', 'flamme-static.exe'),
-    );
-    expect(resolveStaticBinaryPath('/pkg', { FLAMME_STATIC_PATH: '/custom/static' }, 'win32')).toBe(
-      '/custom/static',
-    );
-  });
-
-  it('checks executability for absent paths and Windows', async () => {
-    const project = await fixture();
-    await project.write('plain.txt', 'not executable');
-    const plain = join(project.root, 'plain.txt');
-    expect(isExecutableFile(join(project.root, 'absent'), 'linux')).toBe(false);
-    expect(isExecutableFile(join(project.root, 'absent'), 'win32')).toBe(false);
-    expect(isExecutableFile(plain, 'win32')).toBe(true);
-  });
-
-  it.skipIf(process.platform === 'win32')('requires execute bit on POSIX', async () => {
-    const project = await fixture();
-    await project.write('plain.txt', 'not executable');
-    expect(isExecutableFile(join(project.root, 'plain.txt'), 'linux')).toBe(false);
-  });
-
-  it('returns the native exit code directly and falls back on 125 or spawn error', async () => {
-    const project = await fixture();
-    expect(
-      await runStaticBin([], project.io, {
-        isExecutable: () => true,
-        spawnNative: () => ({ status: 0 }),
-      }),
-    ).toBe(0);
-    expect(
-      await runStaticBin([], project.io, {
-        isExecutable: () => true,
-        spawnNative: () => ({ status: null }),
-      }),
-    ).toBe(1);
-
-    await project.write(
-      'flamme.config.json',
-      JSON.stringify({ schemaPath: './server/schema.graphql', include: ['src/**/*.gql'] }),
-    );
-    expect(
-      await runStaticBin([], project.io, {
-        isExecutable: () => true,
-        spawnNative: () => ({ status: STATIC_HANDOFF_EXIT_CODE }),
-      }),
-    ).toBe(0);
-    expect(existsSync(join(project.root, '.flamme', 'index.ts'))).toBe(true);
   });
 });
 

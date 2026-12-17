@@ -1,16 +1,4 @@
-/**
- * Builds the napi module and installs it for local development and platform packaging.
- *
- *   pnpm build:native                                        # release build for the host
- *   pnpm build:native --debug                                # debug build for fast iteration
- *   node crates/flamme-napi/install-native.ts --stage --target <triplet> --binary <path>
- *
- * `cargo build` produces a cdylib; Node loads a cdylib whose extension is `.node`.
- * Local builds copy the artifact to both `packages/core/native/flamme.node` and
- * `packages/core/npm/<host-triplet>/flamme.<host-triplet>.node` (both gitignored).
- * `--stage` copies a prebuilt artifact from CI into its `packages/core/npm/<triplet>/`
- * directory without invoking cargo.
- */
+/** `cargo build` produces a cdylib; Node loads a cdylib whose extension is `.node`. */
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -24,7 +12,6 @@ const LOCAL_TARGET = join(REPO, 'packages/core/native/flamme.node');
 
 const SUPPORTED_TRIPLETS = new Set<string>(NATIVE_TARGETS.map((entry) => entry.triplet));
 
-/** Reads the value following a `--flag` in `argv`. */
 function flagValue(argv: readonly string[], flag: string): string | undefined {
   const index = argv.indexOf(flag);
   if (index === -1) {
@@ -33,7 +20,6 @@ function flagValue(argv: readonly string[], flag: string): string | undefined {
   return argv[index + 1];
 }
 
-/** Copies a `.node` artifact into `packages/core/npm/<triplet>/flamme.<triplet>.node`. */
 function stagePlatformBinary(triplet: string, binaryPath: string): string {
   if (!SUPPORTED_TRIPLETS.has(triplet)) {
     throw new Error(

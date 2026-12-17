@@ -113,12 +113,7 @@ export {
   type ResolvePageModuleInput,
 } from './page-module.js';
 export { type IrDocument } from './ir.js';
-export {
-  COMPILER_VERSION,
-  GENERATED_BANNER,
-  RUNTIME_VERSION,
-  emitTsconfig,
-} from './generated.js';
+export { COMPILER_VERSION, GENERATED_BANNER, RUNTIME_VERSION, emitTsconfig } from './generated.js';
 export {
   compileDocuments,
   compileProject,
@@ -183,19 +178,10 @@ export type {
 } from './contract.js';
 export { COMPILER_VERSION as version } from './generated.js';
 export {
-  NATIVE_TARGETS,
-  detectNativeTarget,
-  formatMissingCompilerMessage,
-  isMusl,
   loadNativeModule,
   missingCompilerMessage,
   nativeLoadFailure,
   nativeModuleBuilt,
   nativeModulePath,
-  resolveNativeModule,
-  type NativeLoadFailure,
   type NativeModule,
-  type NativeTarget,
-  type NativeTriplet,
-  type PlatformProbe,
 } from './native.js';
