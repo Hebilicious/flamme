@@ -16,6 +16,7 @@ import { requestStateOf } from '../pipeline.js';
 import { readDocument, reportPartial } from '../reader.js';
 import { SubscriptionTransportError } from '../errors.js';
 import type { TransportRequest } from '../client.js';
+import { applyOperations } from './mutation.js';
 
 /** The subscription transport: one open stream per store, closed on teardown. */
 export function subscriptionPlugin(): ClientPlugin {
@@ -62,6 +63,13 @@ export function subscriptionPlugin(): ClientPlugin {
                 data: response.data,
                 variables: ctx.variables,
               });
+              applyOperations(
+                cache,
+                ctx.artifact,
+                response.data,
+                ctx.variables,
+                cache.storage.baseLayer(),
+              );
             }
             const read = readDocument<unknown>(cache, ctx.artifact, state.storeVariables, {
               previous: ctx.result.data,
@@ -126,7 +134,10 @@ export function subscriptionPlugin(): ClientPlugin {
 }
 
 /** Fires the `Client.subscribe` open hook exactly once per request, on the first payload. */
-function reportOpened(state: { onSubscriptionOpen: (() => void) | undefined; subscriptionOpened: boolean }): void {
+function reportOpened(state: {
+  onSubscriptionOpen: (() => void) | undefined;
+  subscriptionOpened: boolean;
+}): void {
   if (state.subscriptionOpened) {
     return;
   }
@@ -135,7 +146,10 @@ function reportOpened(state: { onSubscriptionOpen: (() => void) | undefined; sub
 }
 
 /** Fires the `Client.subscribe` close hook exactly once per request. */
-function reportClosed(state: { onSubscriptionClose: (() => void) | undefined; subscriptionClosed: boolean }): void {
+function reportClosed(state: {
+  onSubscriptionClose: (() => void) | undefined;
+  subscriptionClosed: boolean;
+}): void {
   if (state.subscriptionClosed) {
     return;
   }

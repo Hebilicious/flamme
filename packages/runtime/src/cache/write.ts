@@ -188,15 +188,24 @@ function writeField(
   writeRecord(state, selectionForWrite(spec, type), target, single);
 
   if (spec.list?.connection === true) {
-    seedMembership(state, spec, connectionNodeIds(state, spec, single, target));
-    state.context.lists.rememberConnection({
+    const site = {
       name: spec.list.name,
       parentId: recordId,
       fieldKey,
       connectionId: target,
       field: spec,
       variables: state.variables,
-    });
+    };
+    const pageIds = connectionNodeIds(state, spec, single, target);
+    const edgesName = responseKeyFor(spec.selection, 'edges');
+    const edgesSpec = edgesName === undefined ? undefined : spec.selection?.fields?.[edgesName];
+    const direction = edgesSpec === undefined ? null : mergeDirection(state, edgesSpec);
+    state.context.lists.rememberConnection(site);
+    seedMembership(state, spec, pageIds, direction);
+    if (spec.pagination !== undefined) {
+      const bounds = connectionPageBounds(state, spec, target);
+      state.context.lists.reconcilePage(spec.list.name, pageIds, bounds, state.layer, site);
+    }
   }
 }
 
@@ -252,7 +261,12 @@ function writeArrayField(
   mark(state, recordId, fieldKey, before);
 
   if (spec.list !== undefined) {
-    seedMembership(state, spec, merged);
+    const direction = mergeDirection(state, spec);
+    seedMembership(state, spec, merged, direction);
+    if (spec.pagination?.method === 'offset') {
+      const bounds = offsetPageBounds(state, spec, targets.length, direction);
+      state.context.lists.reconcilePage(spec.list.name, targets, bounds, state.layer);
+    }
   }
 }
 
@@ -327,14 +341,33 @@ function inlineFieldValue(state: WriteState, spec: FieldSpec, value: unknown): u
  * the registration: a mutation operation's `@when`/`@when_not` compares the mutation's own
  * variables against exactly these values (§6.7).
  */
-function seedMembership(state: WriteState, spec: FieldSpec, ids: readonly RecordId[]): void {
+function seedMembership(
+  state: WriteState,
+  spec: FieldSpec,
+  ids: readonly RecordId[],
+  direction: 'append' | 'prepend' | null = null,
+): void {
   const list = spec.list;
   if (list === undefined) {
     return;
   }
   state.context.lists.register(list.name, list, resolveFilters(spec, state.variables));
+  if (spec.pagination?.mode === 'SinglePage' && direction === null) {
+    state.context.lists.seed(list.name, [...ids], state.layer);
+    return;
+  }
   const base = state.context.storage.baseLayer();
   const stored = state.layer === base ? state.context.lists.ids(list.name, base) : [];
+  if (direction === 'append') {
+    const next = [...stored];
+    for (const id of ids) {
+      if (!next.includes(id)) {
+        next.push(id);
+      }
+    }
+    state.context.lists.seed(list.name, next, state.layer);
+    return;
+  }
   const next = [...ids];
   for (const id of stored) {
     if (!next.includes(id)) {
@@ -342,6 +375,52 @@ function seedMembership(state: WriteState, spec: FieldSpec, ids: readonly Record
     }
   }
   state.context.lists.seed(list.name, next, state.layer);
+}
+
+/** Reads `hasNextPage` and `hasPreviousPage` from a written connection record's `pageInfo`. */
+function connectionPageBounds(
+  state: WriteState,
+  spec: FieldSpec,
+  connectionId: RecordId,
+): { readonly hasNextPage: boolean; readonly hasPreviousPage: boolean } {
+  const pageInfoKey = responseKeyFor(spec.selection, 'pageInfo') ?? 'pageInfo';
+  const pageInfoSpec = spec.selection?.fields?.[pageInfoKey];
+  const resolvedKey =
+    pageInfoSpec === undefined ? pageInfoKey : evaluateKey(pageInfoSpec.keyRaw, state.variables);
+  const resolved = state.context.storage.resolve(connectionId, resolvedKey, state.layer);
+  if (!resolved.found) {
+    return { hasNextPage: false, hasPreviousPage: false };
+  }
+  if (resolved.link && typeof resolved.value === 'string') {
+    return {
+      hasNextPage: state.context.storage.get(resolved.value, 'hasNextPage', state.layer) === true,
+      hasPreviousPage:
+        state.context.storage.get(resolved.value, 'hasPreviousPage', state.layer) === true,
+    };
+  }
+  const info = asRecord(resolved.value);
+  return {
+    hasNextPage: info?.['hasNextPage'] === true,
+    hasPreviousPage: info?.['hasPreviousPage'] === true,
+  };
+}
+
+/** Infers page boundaries for an offset-paginated list from the page size, returned count and offset. */
+function offsetPageBounds(
+  state: WriteState,
+  spec: FieldSpec,
+  returnedCount: number,
+  direction: 'append' | 'prepend' | null,
+): { readonly hasNextPage: boolean; readonly hasPreviousPage: boolean } {
+  const limitVar = state.variables['limit'];
+  const pageSize =
+    typeof limitVar === 'number' && limitVar > 0 ? limitVar : (spec.pagination?.pageSize ?? 0);
+  const offsetVar = state.variables['offset'];
+  const offset = typeof offsetVar === 'number' && offsetVar > 0 ? offsetVar : 0;
+  return {
+    hasNextPage: pageSize > 0 && returnedCount >= pageSize,
+    hasPreviousPage: direction !== 'append' && offset > 0,
+  };
 }
 
 /**
