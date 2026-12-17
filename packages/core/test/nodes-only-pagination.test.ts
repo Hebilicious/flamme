@@ -93,7 +93,7 @@ function page(...names: readonly string[]): Record<string, unknown> {
         __typename: 'PageInfo',
         startCursor: 'c0',
         endCursor: `c${names.length - 1}`,
-        hasNextPage: true,
+        hasNextPage: false,
         hasPreviousPage: false,
       },
     },
