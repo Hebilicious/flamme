@@ -5,6 +5,4 @@ Open the pull request against `main` with
 stack, each pull request is based on the branch below it:
 `gh pr create --base <branch below> --head <branch>`.
 
-**Title.** Use a semantic title naming the change, such as `fix(core): report conflicting fragment arguments`.
-
-Write the body with `$pr`, and the title and body with `$unslop`.
+Write the title and body with `$pr`.

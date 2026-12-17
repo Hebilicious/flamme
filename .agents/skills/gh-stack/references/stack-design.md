@@ -56,11 +56,11 @@ there:
 
 ```bash
 git add internal/models/user.go internal/models/session.go
-git commit -m "Add user and session models"
+git commit -m "feat(auth): add user and session models"
 
 gh stack add api-routes
 git add internal/api/routes.go internal/api/handlers.go
-git commit -m "Add user API routes"
+git commit -m "feat(api): add user API routes"
 ```
 
 Multiple commits per branch are fine. What matters is that every commit in a branch serves the same

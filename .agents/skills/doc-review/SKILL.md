@@ -24,7 +24,10 @@ One reviewer, one lane, before the human sees the change.
    > that contradict another instruction, sit beside the one they should replace,
    > or leave a stale reference behind. Find wording an agent could misread, and
    > anything the request did not ask for. Check each new or changed doc against
-   > the rules of `AGENTS.md`: check the specification and glossary, preserve captured research, and verify generated documentation against its source. Report each problem with its
+   > the rules of `AGENTS.md`: check `spec/spec.md` and `spec/glossary.md`, no
+   > unasked or unreviewed decisions and no code/spec duplication in
+   > `spec/decisions.md`, preserve captured research in `research/`, and verify
+   > generated documentation against its source. Report each problem with its
    > file:line and evidence. No findings is a valid review.
 
    Record the reviewer's agent id, provider, and model; a later round passes the

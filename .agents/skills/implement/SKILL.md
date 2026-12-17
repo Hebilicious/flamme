@@ -108,6 +108,21 @@ projects, with no repository-wide runs. Before `Review` on code changes:
   (`moon run <project>:<task>`, [AGENTS.md](../../../AGENTS.md#toolchain)).
 - If touching a schema, capability, or persisted state, run the evidence of each
   project that reads it to verify stored data still decodes.
+- Update every owning doc (`README.md`, touched package `README.md`,
+  `spec/spec.md`, `spec/glossary.md`, `apps/docs/content/`, and `apps/docs/src/`
+  when user-facing surfaces change) and matching skill under `.agents/skills/`
+  whenever the change adds, removes, or alters syntax, packages, CLI
+  commands/flags, diagnostics, schemas, or documented behavior (in the same PR
+  or a dedicated PR in the same stack).
+- For changes to `apps/docs/`, verify the built site (`pnpm docs:build && pnpm docs:serve`)
+  at desktop and phone widths (checking tabs/controls fit and heading anchor
+  scroll clearance). Once `FLM-50` activates Cloudflare Workers Builds previews,
+  also verify the deploy preview of the latest commit before handoff.
+- Never weaken or bypass a check; record every verification failure encountered
+  during implementation (even if a later run passed) so review and handoff
+  disclose what failed and how it was resolved. When deleting a test assertion,
+  include the proposed `## Deletion record` table in review evidence and in the
+  pull request body ([`$pr`](../pr/SKILL.md#deletion-record)).
 
 Finish when the change works on its real surface (browser, CLI, or API client),
 evidence is in place (new proofs need not fail on base first), and focused
@@ -116,7 +131,8 @@ checks pass. State what code or tests do only after reading and running them.
 ## Review
 
 Run `$code-review` before every human handoff, including after QA feedback. Fix
-Act-on findings in `Working`. Once clear, push and open or update the PR
+Act-on findings in `Working`. Once clear, run [`$razor`](../razor/SKILL.md) over
+the whole change set, then push and open or update the PR
 ([Pull requests](references/pull-request.md)).
 
 ## Doc-review
