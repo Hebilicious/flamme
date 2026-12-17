@@ -479,6 +479,9 @@ function mergeInlineSingle(
   if (hasSelectionMismatch(previous, incoming, selected)) {
     warnEmbeddedSelectionMismatch(type, recordId, fieldKey);
   }
+  if (!overlappingScalarsAgree(previous, incoming)) {
+    return incoming;
+  }
   return mergeInlineRecords(state, selection, previous, incoming, selected);
 }
 
@@ -558,6 +561,9 @@ function mergeInlineArrayElements(
       if (hasSelectionMismatch(prior, item, selected)) {
         selectionMismatch = true;
       }
+      if (!overlappingScalarsAgree(prior, item)) {
+        return item;
+      }
       return mergeInlineRecords(state, selection, prior, item, selected);
     });
     return { merged, selectionMismatch };
@@ -596,7 +602,8 @@ function mergeInlineRecords(
       nestedSelection !== undefined &&
       isRecord(prior) &&
       isRecord(value) &&
-      sameTypename(prior, value)
+      sameTypename(prior, value) &&
+      overlappingScalarsAgree(prior, value)
     ) {
       out[key] = mergeInlineRecords(
         state,
@@ -685,6 +692,25 @@ function sameTypename(
   const left = previous['__typename'];
   const right = incoming['__typename'];
   return typeof left !== 'string' || typeof right !== 'string' || left === right;
+}
+
+/** `true` when no overlapping scalar field outside `__typename` contradicts `previous`. */
+function overlappingScalarsAgree(
+  previous: Readonly<Record<string, unknown>>,
+  incoming: Readonly<Record<string, unknown>>,
+): boolean {
+  for (const [key, value] of Object.entries(incoming)) {
+    if (key === '__typename' || !Object.hasOwn(previous, key)) {
+      continue;
+    }
+    const prior = previous[key];
+    const incomingIsScalar = value === null || typeof value !== 'object';
+    const priorIsScalar = prior === null || typeof prior !== 'object';
+    if (incomingIsScalar && priorIsScalar && !Object.is(prior, value)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** `true` when `previous` has fields outside `selected`, or `incoming` adds fields `previous` lacked. */
