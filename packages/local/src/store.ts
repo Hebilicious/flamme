@@ -248,7 +248,6 @@ function mergeQueues(
   pending: readonly StoredMutation[],
   knownStored: ReadonlySet<string>,
   settled: ReadonlySet<string>,
-  unparked: ReadonlySet<string> = new Set(),
 ): StoredMutation[] {
   const storedIds = new Set(stored.map((entry) => entry.id));
   const own = new Map(pending.map((entry) => [entry.id, entry]));
@@ -258,7 +257,7 @@ function mergeQueues(
       continue;
     }
     const mine = own.get(entry.id);
-    next.push(mine === undefined ? entry : mergeEntry(mine, entry, unparked));
+    next.push(mine === undefined ? entry : mergeEntry(mine, entry));
   }
   for (const entry of pending) {
     if (!storedIds.has(entry.id) && !knownStored.has(entry.id)) {
@@ -286,23 +285,47 @@ interface OutgoingSnapshot {
   readonly settled: ReadonlySet<string>;
 }
 
-/** One entry known to two writers: the larger attempt count, either `sent` mark, and parked state win. */
-function mergeEntry(
-  own: StoredMutation,
-  stored: StoredMutation,
-  unparked: ReadonlySet<string>,
-): StoredMutation {
+/** The effective monotonic revision of an entry's parked/unparked state. */
+function parkRevisionOf(entry: StoredMutation): number {
+  return entry.parkRevision ?? (entry.parked !== undefined ? 1 : 0);
+}
+
+/** One entry known to two writers: the larger attempt count, either `sent` mark, and newer park revision win. */
+function mergeEntry(own: StoredMutation, stored: StoredMutation): StoredMutation {
   const attempts = Math.max(own.attempts, stored.attempts);
   const sent = own.sent === true || stored.sent === true;
-  const parked = own.parked ?? (unparked.has(own.id) ? undefined : stored.parked);
-  if (attempts === own.attempts && sent === (own.sent === true) && parked === own.parked) {
+  const ownRev = parkRevisionOf(own);
+  const storedRev = parkRevisionOf(stored);
+  let parked: LocalError | undefined;
+  let parkRevision: number;
+  if (storedRev > ownRev) {
+    parked = stored.parked;
+    parkRevision = storedRev;
+  } else if (ownRev > storedRev) {
+    parked = own.parked;
+    parkRevision = ownRev;
+  } else {
+    parked = own.parked ?? stored.parked;
+    parkRevision = ownRev;
+  }
+  const normalizedRevision = parkRevision > 0 ? parkRevision : undefined;
+  if (
+    attempts === own.attempts &&
+    sent === (own.sent === true) &&
+    parked === own.parked &&
+    normalizedRevision === own.parkRevision
+  ) {
     return own;
   }
+  const { parked: _prevParked, parkRevision: _prevRev, ...base } = own;
+  void _prevParked;
+  void _prevRev;
   return {
-    ...own,
+    ...base,
     attempts,
     ...(sent ? { sent: true } : {}),
     ...(parked === undefined ? {} : { parked }),
+    ...(normalizedRevision === undefined ? {} : { parkRevision: normalizedRevision }),
   };
 }
 
@@ -420,8 +443,6 @@ class LocalFirstStore implements LocalFirst {
   readonly #layers = new Map<string, CacheLayer>();
   /** Entries the server rejected, which no pass may re-send until `retry()` clears them. */
   readonly #parked = new Set<string>();
-  /** Entries explicitly unparked via `retry()` in this session, so a stale disk read cannot re-park them. */
-  readonly #unparked = new Set<string>();
   /** Deferred persist requested during `#load` while `#switching` was still `true`. */
   #needsRotationPersist = false;
   /** The payload of each confirmed entry, handed to its `mutate()` caller exactly once. */
@@ -822,7 +843,6 @@ class LocalFirstStore implements LocalFirst {
       waiting,
       new Set(),
       this.#settledIds,
-      this.#unparked,
     );
     this.#syncParkedFromQueue();
     const unwritten = localScopeRotated || this.#pending.length > decoded.snapshot.queue.length;
@@ -884,7 +904,7 @@ class LocalFirstStore implements LocalFirst {
   ): void {
     const owned = snapshot.queue.filter((entry) => this.#ownedByUser(entry));
     const waiting = this.#pending;
-    this.#pending = mergeQueues(owned, waiting, new Set(), this.#settledIds, this.#unparked);
+    this.#pending = mergeQueues(owned, waiting, new Set(), this.#settledIds);
     this.#stored = new Set(snapshot.queue.map((entry) => entry.id));
     this.#confirmations =
       this.#locks === null ? [] : mergeConfirmed(snapshot.confirmed ?? [], this.#confirmations);
@@ -926,7 +946,7 @@ class LocalFirstStore implements LocalFirst {
   ): Promise<boolean> {
     const owned = snapshot.queue.filter((entry) => this.#ownedByUser(entry));
     const waiting = this.#pending;
-    this.#pending = mergeQueues(owned, waiting, new Set(), this.#settledIds, this.#unparked);
+    this.#pending = mergeQueues(owned, waiting, new Set(), this.#settledIds);
     const unwritten = this.#pending.length > snapshot.queue.length;
     this.#stored = new Set(snapshot.queue.map((entry) => entry.id));
     this.#confirmations =
@@ -963,9 +983,14 @@ class LocalFirstStore implements LocalFirst {
   #syncParkedFromQueue(): void {
     let lastParkedError: LocalError | null = null;
     for (const entry of this.#pending) {
-      if (entry.parked !== undefined && !this.#unparked.has(entry.id)) {
+      if (entry.parked !== undefined) {
         this.#parked.add(entry.id);
         lastParkedError = entry.parked;
+      } else {
+        this.#parked.delete(entry.id);
+        if (this.#error?.mutationId === entry.id) {
+          this.#error = null;
+        }
       }
     }
     if (lastParkedError !== null && this.#error === null) {
@@ -1204,7 +1229,7 @@ class LocalFirstStore implements LocalFirst {
     const message = `the stored cache was discarded due to an incompatible scope: ${describeError(error)}`;
     const at = this.#now();
     return entries.map((entry) =>
-      entry.parked !== undefined || this.#unparked.has(entry.id)
+      entry.parked !== undefined
         ? entry
         : {
             ...entry,
@@ -1216,6 +1241,7 @@ class LocalFirstStore implements LocalFirst {
               status: null,
               at,
             },
+            parkRevision: parkRevisionOf(entry) + 1,
           },
     );
   }
@@ -1242,13 +1268,7 @@ class LocalFirstStore implements LocalFirst {
     stored: readonly StoredMutation[],
     confirmed: ReadonlyMap<string, unknown> = new Map(),
   ): boolean {
-    const next = mergeQueues(
-      stored,
-      this.#pending,
-      this.#stored,
-      this.#settledIds,
-      this.#unparked,
-    );
+    const next = mergeQueues(stored, this.#pending, this.#stored, this.#settledIds);
     this.#stored = new Set(stored.map((entry) => entry.id));
     const nextIds = new Set(next.map((entry) => entry.id));
     const removed = this.#pending.filter((entry) => !nextIds.has(entry.id));
@@ -1323,7 +1343,6 @@ class LocalFirstStore implements LocalFirst {
   #forget(id: string): void {
     this.#settledIds.add(id);
     this.#parked.delete(id);
-    this.#unparked.delete(id);
     this.#sentHere.delete(id);
     if (this.#error?.mutationId === id) {
       this.#error = null;
@@ -1409,10 +1428,9 @@ class LocalFirstStore implements LocalFirst {
         return entry;
       }
       clearedParked = true;
-      this.#unparked.add(entry.id);
       const { parked: _parked, ...rest } = entry;
       void _parked;
-      return rest;
+      return { ...rest, parkRevision: parkRevisionOf(entry) + 1 };
     });
     if (clearedParked) {
       this.#queueRevision += 1;
@@ -1799,7 +1817,6 @@ class LocalFirstStore implements LocalFirst {
   #forgetSession(): void {
     this.#layers.clear();
     this.#parked.clear();
-    this.#unparked.clear();
     this.#needsRotationPersist = false;
     this.#settled.clear();
     this.#awaiting.clear();
@@ -2171,13 +2188,16 @@ class LocalFirstStore implements LocalFirst {
 
   /** Parks an entry: it stays queued and no later pass re-sends it until `retry()`/`discard()`. */
   #park(entry: StoredMutation, error: LocalError, delivered: boolean): void {
-    this.#unparked.delete(entry.id);
     this.#parked.add(entry.id);
     const index = this.#pending.findIndex((queued) => queued.id === entry.id);
     if (index >= 0) {
       const current = this.#pending[index];
       if (current !== undefined) {
-        this.#pending[index] = { ...current, parked: error };
+        this.#pending[index] = {
+          ...current,
+          parked: error,
+          parkRevision: parkRevisionOf(current) + 1,
+        };
         this.#queueRevision += 1;
       }
     }
