@@ -40,8 +40,7 @@
   },
   "files": [
     "dist",
-    "bin",
-    "native"
+    "bin"
   ],
   "dependencies": {
     "@flamme-graphql/core": "workspace:*"

@@ -8,6 +8,7 @@ coverage/
 
 /target/
 packages/core/native/
+packages/core/npm/*/*.node
 packages/cli/native/
 
 .vite/

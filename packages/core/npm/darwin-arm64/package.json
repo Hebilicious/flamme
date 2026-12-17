@@ -1,0 +1,31 @@
+{
+  "name": "@flamme-graphql/core-darwin-arm64",
+  "version": "0.0.0",
+  "description": "Prebuilt native compiler binary for @flamme-graphql/core (darwin-arm64).",
+  "license": "MIT",
+  "homepage": "https://github.com/Hebilicious/flamme#readme",
+  "bugs": {
+    "url": "https://github.com/Hebilicious/flamme/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Hebilicious/flamme.git",
+    "directory": "packages/core/npm/darwin-arm64"
+  },
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "main": "flamme.darwin-arm64.node",
+  "files": [
+    "flamme.darwin-arm64.node"
+  ]
+}

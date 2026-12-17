@@ -47,6 +47,14 @@
     "@vue/compiler-sfc": "^3.5.0",
     "oxc-parser": "^0.149.0"
   },
+  "optionalDependencies": {
+    "@flamme-graphql/core-darwin-arm64": "workspace:*",
+    "@flamme-graphql/core-darwin-x64": "workspace:*",
+    "@flamme-graphql/core-linux-arm64-gnu": "workspace:*",
+    "@flamme-graphql/core-linux-x64-gnu": "workspace:*",
+    "@flamme-graphql/core-linux-x64-musl": "workspace:*",
+    "@flamme-graphql/core-win32-x64-msvc": "workspace:*"
+  },
   "peerDependencies": {
     "graphql": "^16.0.0 || ^17.0.0"
   },

@@ -183,10 +183,19 @@ export type {
 } from './contract.js';
 export { COMPILER_VERSION as version } from './generated.js';
 export {
+  NATIVE_TARGETS,
+  detectNativeTarget,
+  formatMissingCompilerMessage,
+  isMusl,
   loadNativeModule,
   missingCompilerMessage,
   nativeLoadFailure,
   nativeModuleBuilt,
   nativeModulePath,
+  resolveNativeModule,
+  type NativeLoadFailure,
   type NativeModule,
+  type NativeTarget,
+  type NativeTriplet,
+  type PlatformProbe,
 } from './native.js';

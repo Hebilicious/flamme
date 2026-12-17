@@ -109,3 +109,19 @@ it.skipIf(process.platform === 'win32')('reports unreadable static projects inst
     cwd: project.root,
   })).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining('flamme-static: ./missing.graphql') });
 });
+
+it.skipIf(process.platform === 'win32')(
+  'falls back cleanly to dist/bin.js when no native flamme-static binary is installed',
+  async () => {
+    const project = await fixture();
+    await project.write(
+      'flamme.config.json',
+      JSON.stringify({ schemaPath: './server/schema.graphql', include: ['src/**/*.gql'] }),
+    );
+    await execFileAsync(join(packageRoot, 'bin', 'flamme-static'), [], {
+      cwd: project.root,
+      env: { ...process.env, FLAMME_STATIC_PATH: join(project.root, 'missing-static-binary') },
+    });
+    expect(existsSync(join(project.root, '.flamme', 'index.ts'))).toBe(true);
+  },
+);

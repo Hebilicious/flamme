@@ -1,7 +1,8 @@
 #!/bin/sh
 dir=$(dirname "$0")
-if [ "$#" -eq 0 ] && [ -x "$dir/../native/flamme-static" ]; then
-  "$dir/../native/flamme-static"
+native="${FLAMME_STATIC_PATH:-$dir/../native/flamme-static}"
+if [ "$#" -eq 0 ] && [ -x "$native" ]; then
+  "$native"
   status=$?
   if [ "$status" -ne 125 ]; then
     exit "$status"

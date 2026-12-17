@@ -22,6 +22,7 @@ tasks:
       - '--experimental-strip-types'
       - 'scripts/check-npm-install.ts'
     deps:
+      - 'core:native'
       - 'runtime:build'
       - 'local:build'
       - 'vue:build'
@@ -34,6 +35,7 @@ tasks:
     inputs:
       - 'scripts/check-npm-install.ts'
       - 'packages/*/{package.json,LICENSE,README.md}'
+      - 'packages/core/npm/*/{package.json,LICENSE,README.md}'
       - 'packages/*/dist/**/*'
       - 'packages/cli/bin/**/*'
     options:

@@ -10,6 +10,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { NATIVE_TARGETS, detectNativeTarget } from '../packages/core/src/native.ts';
+
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Published workspace packages in dependency order. */
@@ -139,7 +141,37 @@ try {
     return { name: pkg.name, dir: pkg.dir, manifest, tarball: `file:${tarball}` };
   });
 
-  const tarballOverrides = Object.fromEntries(packed.map((pkg) => [pkg.name, pkg.tarball]));
+  const hostTarget = detectNativeTarget();
+  const platformOverrides: Record<string, string> = {};
+  for (const target of NATIVE_TARGETS) {
+    const platformDir = join('packages/core/npm', target.triplet);
+    const platformManifest = readManifest(join(ROOT, platformDir, 'package.json'));
+    validateManifest(platformDir, target.packageName, platformManifest);
+    if (hostTarget !== undefined && target.triplet === hostTarget.triplet) {
+      const platformBinary = join(ROOT, platformDir, target.binaryName);
+      if (!existsSync(platformBinary)) {
+        throw new Error(
+          `Missing staged host platform binary at ${platformBinary}. Run \`pnpm build:native\` first.`,
+        );
+      }
+    }
+    const platformTarball = packPackage(platformDir, tarballsDir);
+    platformOverrides[target.packageName] = `file:${platformTarball}`;
+  }
+
+  const tarballOverrides = {
+    ...Object.fromEntries(packed.map((pkg) => [pkg.name, pkg.tarball])),
+    ...platformOverrides,
+  };
+
+  const hostTarball =
+    hostTarget !== undefined ? platformOverrides[hostTarget.packageName] : undefined;
+  const consumerDependencies: Record<string, string> = {
+    ...Object.fromEntries(packed.map((pkg) => [pkg.name, pkg.tarball])),
+    ...(hostTarget !== undefined && hostTarball !== undefined
+      ? { [hostTarget.packageName]: hostTarball }
+      : {}),
+  };
 
   const peerVersions: Record<string, string> = {
     '@types/node': installedVersion('.', '@types/node'),
@@ -162,7 +194,7 @@ try {
         private: true,
         type: 'module',
         dependencies: {
-          ...tarballOverrides,
+          ...consumerDependencies,
           ...peerVersions,
         },
       },
@@ -198,6 +230,33 @@ try {
       throw new Error(
         `Installed files for ${pkg.name} still reference stale @flamme/* scope:\n${staleFiles.join('\n')}`,
       );
+    }
+  }
+
+  const installedCoreDir = join(consumerDir, 'node_modules', '@flamme-graphql', 'core');
+  if (existsSync(join(installedCoreDir, 'native', 'flamme.node'))) {
+    throw new Error(
+      '@flamme-graphql/core tarball must not bundle a raw host native/flamme.node binary',
+    );
+  }
+  const installedCliDir = join(consumerDir, 'node_modules', '@flamme-graphql', 'cli');
+  if (existsSync(join(installedCliDir, 'native', 'flamme-static'))) {
+    throw new Error(
+      '@flamme-graphql/cli tarball must not bundle a raw host native/flamme-static binary',
+    );
+  }
+  if (hostTarget !== undefined) {
+    const installedPlatformDir = join(
+      consumerDir,
+      'node_modules',
+      ...hostTarget.packageName.split('/'),
+    );
+    for (const requiredFile of ['LICENSE', 'README.md', hostTarget.binaryName]) {
+      if (!existsSync(join(installedPlatformDir, requiredFile))) {
+        throw new Error(
+          `Installed tarball for ${hostTarget.packageName} is missing ${requiredFile}`,
+        );
+      }
     }
   }
 
@@ -333,6 +392,43 @@ try {
   run(process.execPath, ['--experimental-strip-types', 'smoke.ts'], consumerDir);
   run(process.execPath, ['--experimental-strip-types', 'smoke-nuxt.ts'], consumerDir);
   run(join(consumerDir, 'node_modules', '.bin', 'flamme'), ['--version'], consumerDir);
+
+  if (hostTarget !== undefined) {
+    const fixtureDir = join(consumerDir, 'fixture');
+    mkdirSync(join(fixtureDir, 'src'), { recursive: true });
+    writeFileSync(join(fixtureDir, 'schema.graphql'), 'type Query { ping: String! }\n');
+    writeFileSync(join(fixtureDir, 'src', 'Ping.gql'), 'query Ping { ping }\n');
+    writeFileSync(
+      join(fixtureDir, 'flamme.config.json'),
+      `${JSON.stringify({ schemaPath: './schema.graphql', include: ['src/**/*.gql'] }, null, 2)}\n`,
+    );
+    const cleanEnv = { ...process.env };
+    delete cleanEnv['FLAMME_NATIVE_PATH'];
+    delete cleanEnv['FLAMME_STATIC_PATH'];
+    execFileSync(
+      join(consumerDir, 'node_modules', '.bin', 'flamme'),
+      ['generate', '--config', 'flamme.config.json'],
+      { cwd: fixtureDir, env: cleanEnv, stdio: 'inherit' },
+    );
+    if (!existsSync(join(fixtureDir, '.flamme', 'artifacts', 'Ping.ts'))) {
+      throw new Error(
+        'flamme generate from installed tarball did not emit .flamme/artifacts/Ping.ts',
+      );
+    }
+    if (process.platform !== 'win32') {
+      rmSync(join(fixtureDir, '.flamme'), { recursive: true, force: true });
+      execFileSync(join(consumerDir, 'node_modules', '.bin', 'flamme-static'), [], {
+        cwd: fixtureDir,
+        env: cleanEnv,
+        stdio: 'inherit',
+      });
+      if (!existsSync(join(fixtureDir, '.flamme', 'artifacts', 'Ping.ts'))) {
+        throw new Error(
+          'flamme-static fallback from installed tarball did not emit .flamme/artifacts/Ping.ts',
+        );
+      }
+    }
+  }
 } finally {
   rmSync(workDir, { recursive: true, force: true });
 }

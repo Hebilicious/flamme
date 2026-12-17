@@ -1,5 +1,6 @@
 packages:
   - 'packages/*'
+  - 'packages/core/npm/*'
   - 'apps/*'
   - 'benchmarks/clients'
 catalog:
