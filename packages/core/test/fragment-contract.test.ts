@@ -494,7 +494,7 @@ describe('K2 — a keyed composite under an embedded ancestor', () => {
   });
 
   it('keeps the inlined link across a serialize/hydrate round trip', () => {
-    const restored = new Cache({ defaultKeys: ['id'] });
+    const restored = new Cache({ keys: { Move: ['id'] }, defaultKeys: ['id'] });
     restored.hydrate(connCache.serialize());
     const read = restored.read<Record<string, unknown>>({
       selection: document.selection,
