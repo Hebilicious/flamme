@@ -132,9 +132,8 @@ checks pass. State what code or tests do only after reading and running them.
 
 Run `$code-review` before every human handoff, including after QA feedback. Fix
 Act-on findings in `Working`. Once clear, run the Occam subagent pass
-([`$razor`](../razor/SKILL.md)) over the whole change set (every code PR runs
-both the Comment Sicko and Occam subagent passes before QA handoff), then push
-and open or update the PR ([Pull requests](references/pull-request.md)).
+([`$razor`](../razor/SKILL.md)) over the whole change set, then push and open or
+update the PR ([Pull requests](references/pull-request.md)).
 
 ## Doc-review
 
