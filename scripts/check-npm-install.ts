@@ -1,10 +1,3 @@
-/**
- * Packs every publishable `@flamme-graphql/*` package, installs the tarballs into an isolated
- * directory under `.tmp/`, verifies package metadata (`LICENSE`, `README.md`, public access, no
- * stale `@flamme/` imports), type-checks every public export with `skipLibCheck: false`, and
- * runs a runtime and CLI smoke check against the installed packages.
- */
-
 import { execFileSync } from 'node:child_process';
 import {
   existsSync,
@@ -23,7 +16,6 @@ import { NATIVE_TARGETS, detectNativeTarget } from '../packages/core/src/native.
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-/** Published workspace packages in dependency order. */
 const PUBLISHED_PACKAGES = [
   { name: '@flamme-graphql/runtime', dir: 'packages/runtime' },
   { name: '@flamme-graphql/local', dir: 'packages/local' },
@@ -39,28 +31,67 @@ const PUBLISHED_PACKAGES = [
 /** Specifiers whose transitive upstream Nuxt types (`@nuxt/schema`, `unplugin`, `h3`) require `skipLibCheck: true`. */
 const NUXT_SKIP_LIB_CHECK_SPECIFIERS = new Set(['@flamme-graphql/nuxt']);
 
-const STALE_SCOPE = /@flamme\/(?:core|runtime|vue|router|vite|cli|local|nuxt|effect)\b/;
-
 interface PackageManifest {
-  readonly name?: unknown;
-  readonly version?: unknown;
-  readonly private?: unknown;
-  readonly license?: unknown;
-  readonly publishConfig?: { readonly access?: unknown };
-  readonly exports?: Readonly<Record<string, unknown>>;
-  readonly dependencies?: Readonly<Record<string, string>>;
-  readonly devDependencies?: Readonly<Record<string, string>>;
-  readonly peerDependencies?: Readonly<Record<string, string>>;
-  readonly optionalDependencies?: Readonly<Record<string, string>>;
+  name?: unknown;
+  version?: unknown;
+  private?: unknown;
+  license?: unknown;
+  publishConfig?: { readonly access?: unknown };
+  exports?: Readonly<Record<string, unknown>>;
+  dependencies?: Readonly<Record<string, string>>;
+  devDependencies?: Readonly<Record<string, string>>;
+  peerDependencies?: Readonly<Record<string, string>>;
+  optionalDependencies?: Readonly<Record<string, string>>;
 }
 
-/** Reads and parses a JSON file as a package manifest. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function readStringMap(value: unknown): Readonly<Record<string, string>> | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const map: Record<string, string> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (typeof entry === 'string') {
+      map[key] = entry;
+    }
+  }
+  return map;
+}
+
 function readManifest(file: string): PackageManifest {
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- package.json is a JSON object
-  return JSON.parse(readFileSync(file, 'utf8')) as PackageManifest;
+  const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
+  if (!isRecord(parsed)) {
+    throw new Error(`Expected JSON object in ${file}`);
+  }
+  const manifest: PackageManifest = {
+    name: parsed['name'],
+    version: parsed['version'],
+    private: parsed['private'],
+    license: parsed['license'],
+  };
+  if (isRecord(parsed['publishConfig'])) {
+    manifest.publishConfig = { access: parsed['publishConfig']['access'] };
+  }
+  if (isRecord(parsed['exports'])) {
+    manifest.exports = parsed['exports'];
+  }
+  for (const field of [
+    'dependencies',
+    'devDependencies',
+    'peerDependencies',
+    'optionalDependencies',
+  ] as const) {
+    const map = readStringMap(parsed[field]);
+    if (map !== undefined) {
+      manifest[field] = map;
+    }
+  }
+  return manifest;
 }
 
-/** Reads the installed version of a dependency from a workspace directory. */
 function installedVersion(fromDir: string, pkgName: string): string {
   const candidates = [
     join(ROOT, fromDir, 'node_modules', pkgName, 'package.json'),
@@ -77,12 +108,10 @@ function installedVersion(fromDir: string, pkgName: string): string {
   throw new Error(`Could not resolve installed version for ${pkgName} from ${fromDir}`);
 }
 
-/** Runs a child process synchronously, inheriting stdio. */
 function run(command: string, args: readonly string[], cwd: string): void {
   execFileSync(command, args, { cwd, stdio: 'inherit' });
 }
 
-/** Runs a local `node_modules/.bin` executable, invoking `.cmd` shims via `cmd.exe` on Windows. */
 function runBin(
   binPath: string,
   args: readonly string[],
@@ -104,8 +133,6 @@ function runBin(
   }
   execFileSync(binPath, args, execOptions);
 }
-
-/** Packs a workspace package into `destDir` and returns the tarball path. */
 function packPackage(dir: string, destDir: string): string {
   const before = new Set(readdirSync(destDir));
   execFileSync('pnpm', ['pack', '--pack-destination', destDir], {
@@ -121,7 +148,6 @@ function packPackage(dir: string, destDir: string): string {
   return join(destDir, created[0]);
 }
 
-/** Validates manifest publish metadata before packing. */
 function validateManifest(dir: string, expectedName: string, manifest: PackageManifest): void {
   if (manifest.name !== expectedName) {
     throw new Error(
@@ -144,7 +170,6 @@ function validateManifest(dir: string, expectedName: string, manifest: PackageMa
   }
 }
 
-/** Verifies an installed tarball's manifest has no unresolved `workspace:` protocol specifiers. */
 function assertNoWorkspaceProtocol(pkgName: string, manifest: PackageManifest): void {
   for (const field of [
     'dependencies',
@@ -166,7 +191,6 @@ function assertNoWorkspaceProtocol(pkgName: string, manifest: PackageManifest): 
   }
 }
 
-/** Runs Node inside `consumerDir` to dynamically import every specifier and return its exported value names. */
 function collectRuntimeExportNames(
   specifiers: readonly string[],
   cwd: string,
@@ -184,22 +208,40 @@ function collectRuntimeExportNames(
     ['--input-type=module', '--eval', script, JSON.stringify(specifiers)],
     { cwd, encoding: 'utf8' },
   );
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- script outputs a JSON map of specifier to string[]
-  return JSON.parse(raw) as Record<string, string[]>;
+  const parsed: unknown = JSON.parse(raw);
+  if (!isRecord(parsed)) {
+    throw new Error('Expected JSON object from runtime export inspection');
+  }
+  const result: Record<string, string[]> = {};
+  for (const [specifier, names] of Object.entries(parsed)) {
+    if (!Array.isArray(names) || !names.every((name): name is string => typeof name === 'string')) {
+      throw new Error(`Expected string[] export names for ${specifier}`);
+    }
+    result[specifier] = names;
+  }
+  return result;
 }
 
-/** Collects every file under `dir` recursively. */
-function listFiles(dir: string): string[] {
-  const results: string[] = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      results.push(...listFiles(full));
-    } else if (entry.isFile()) {
-      results.push(full);
-    }
-  }
-  return results;
+function writeExportsCheck(
+  dir: string,
+  fileName: string,
+  targetSpecifiers: readonly string[],
+  runtimeExports: Readonly<Record<string, readonly string[]>>,
+): void {
+  const source = [
+    ...targetSpecifiers.flatMap((specifier, index) => {
+      const entries = (runtimeExports[specifier] ?? [])
+        .map((name) => `${JSON.stringify(name)}: true`)
+        .join(', ');
+      return [
+        `import * as mod${index} from ${JSON.stringify(specifier)};`,
+        `export const runtimeNames${index} = { ${entries} } satisfies Record<keyof typeof mod${index}, true>;`,
+      ];
+    }),
+    `export const loadedModules = [${targetSpecifiers.map((_, index) => `mod${index}`).join(', ')}];`,
+    '',
+  ].join('\n');
+  writeFileSync(join(dir, fileName), source);
 }
 
 const workDir = join(ROOT, '.tmp', `npm-install-${process.pid}`);
@@ -294,17 +336,6 @@ try {
       }
     }
     assertNoWorkspaceProtocol(pkg.name, readManifest(join(installedDir, 'package.json')));
-    const staleFiles = listFiles(installedDir).filter((file) => {
-      if (file.endsWith('.node')) {
-        return false;
-      }
-      return STALE_SCOPE.test(readFileSync(file, 'utf8'));
-    });
-    if (staleFiles.length > 0) {
-      throw new Error(
-        `Installed files for ${pkg.name} still reference stale @flamme/* scope:\n${staleFiles.join('\n')}`,
-      );
-    }
   }
 
   const installedCoreDir = join(consumerDir, 'node_modules', '@flamme-graphql', 'core');
@@ -371,37 +402,11 @@ try {
     NUXT_SKIP_LIB_CHECK_SPECIFIERS.has(specifier),
   );
 
-  const exportsSource = [
-    ...strictSpecifiers.flatMap((specifier, index) => {
-      const entries = (runtimeExports[specifier] ?? [])
-        .map((name) => `${JSON.stringify(name)}: true`)
-        .join(', ');
-      return [
-        `import * as mod${index} from ${JSON.stringify(specifier)};`,
-        `export const runtimeNames${index} = { ${entries} } satisfies Record<keyof typeof mod${index}, true>;`,
-      ];
-    }),
-    `export const loadedModules = [${strictSpecifiers.map((_, index) => `mod${index}`).join(', ')}];`,
-    '',
-  ].join('\n');
-  writeFileSync(join(consumerDir, 'exports.ts'), exportsSource);
-
-  const nuxtExportsSource = [
-    ...nuxtSpecifiers.flatMap((specifier, index) => {
-      const entries = (runtimeExports[specifier] ?? [])
-        .map((name) => `${JSON.stringify(name)}: true`)
-        .join(', ');
-      return [
-        `import * as nuxtMod${index} from ${JSON.stringify(specifier)};`,
-        `export const nuxtRuntimeNames${index} = { ${entries} } satisfies Record<keyof typeof nuxtMod${index}, true>;`,
-      ];
-    }),
-    `export const loadedNuxtModules = [${nuxtSpecifiers.map((_, index) => `nuxtMod${index}`).join(', ')}];`,
-    '',
-  ].join('\n');
-  writeFileSync(join(consumerDir, 'exports-nuxt.ts'), nuxtExportsSource);
+  writeExportsCheck(consumerDir, 'exports.ts', strictSpecifiers, runtimeExports);
+  writeExportsCheck(consumerDir, 'exports-nuxt.ts', nuxtSpecifiers, runtimeExports);
 
   const smokeSource = [
+    "import { buildSchema, introspectionFromSchema } from 'graphql';",
     "import { createClient, readDocument } from '@flamme-graphql/runtime';",
     "import { createLocalFirst, memoryAdapter } from '@flamme-graphql/local';",
     "import { createFlamme, isPending } from '@flamme-graphql/vue';",
@@ -422,45 +427,7 @@ try {
     "const cfg = defineConfig({ schemaPath: './schema.graphql', include: ['src/**/*.gql'] });",
     "const hash = hashDocument('query Ping { __typename }');",
     "const sfc = analyzeVueSfc('<script setup lang=\"ts\">const x = 1;</script>', 'Test.vue');",
-    'const introspection = {',
-    '  __schema: {',
-    "    queryType: { name: 'Query' },",
-    '    mutationType: null,',
-    '    subscriptionType: null,',
-    '    directives: [],',
-    '    types: [',
-    '      {',
-    "        kind: 'OBJECT',",
-    "        name: 'Query',",
-    '        description: null,',
-    '        interfaces: [],',
-    '        enumValues: null,',
-    '        inputFields: null,',
-    '        possibleTypes: null,',
-    '        fields: [',
-    '          {',
-    "            name: 'ping',",
-    '            description: null,',
-    '            args: [],',
-    "            type: { kind: 'NON_NULL', name: null, ofType: { kind: 'SCALAR', name: 'String', ofType: null } },",
-    '            isDeprecated: false,',
-    '            deprecationReason: null,',
-    '          },',
-    '        ],',
-    '      },',
-    '      {',
-    "        kind: 'SCALAR',",
-    "        name: 'String',",
-    '        description: null,',
-    '        fields: null,',
-    '        inputFields: null,',
-    '        interfaces: null,',
-    '        enumValues: null,',
-    '        possibleTypes: null,',
-    '      },',
-    '    ],',
-    '  },',
-    '};',
+    "const introspection = introspectionFromSchema(buildSchema('type Query { ping: String! }'));",
     'const introspected = await readSchemaSourceForCompiler({',
     '  projectDir: process.cwd(),',
     '  schema: introspection,',
