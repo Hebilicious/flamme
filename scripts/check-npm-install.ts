@@ -108,8 +108,8 @@ function installedVersion(fromDir: string, pkgName: string): string {
   throw new Error(`Could not resolve installed version for ${pkgName} from ${fromDir}`);
 }
 
-function run(command: string, args: readonly string[], cwd: string): void {
-  execFileSync(command, args, { cwd, stdio: 'inherit' });
+function run(command: string, args: readonly string[], cwd: string, env?: NodeJS.ProcessEnv): void {
+  execFileSync(command, args, { cwd, ...(env !== undefined ? { env } : {}), stdio: 'inherit' });
 }
 
 function runBin(
@@ -525,6 +525,23 @@ try {
     const cleanEnv = { ...process.env };
     delete cleanEnv['FLAMME_NATIVE_PATH'];
     delete cleanEnv['FLAMME_STATIC_PATH'];
+    run(
+      process.execPath,
+      [
+        '--input-type=module',
+        '--eval',
+        [
+          "import { nativeModuleBuilt, nativeModulePath } from '@flamme-graphql/core';",
+          'const expected = process.argv[1];',
+          'if (!nativeModuleBuilt()) throw new Error("nativeModuleBuilt() returned false for installed platform tarball");',
+          'const resolved = nativeModulePath();',
+          'if (!resolved.endsWith(expected)) throw new Error(`nativeModulePath() returned ${resolved}, expected *${expected}`);',
+        ].join('\n'),
+        hostTarget.binaryName,
+      ],
+      consumerDir,
+      cleanEnv,
+    );
     runBin(
       join(consumerDir, 'node_modules', '.bin', 'flamme'),
       ['generate', '--config', 'flamme.config.json'],

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  NATIVE_TARGETS,
   detectNativeTarget,
   formatMissingCompilerMessage,
   isMusl,
@@ -79,6 +80,7 @@ describe('detectNativeTarget', () => {
   );
 
   it('returns undefined for unsupported platform/arch/libc combinations', () => {
+    expect(NATIVE_TARGETS).toHaveLength(6);
     expect(detectNativeTarget({ platform: 'freebsd', arch: 'x64' })).toBeUndefined();
     expect(detectNativeTarget({ platform: 'linux', arch: 'arm64', musl: true })).toBeUndefined();
     expect(detectNativeTarget({ platform: 'win32', arch: 'arm64' })).toBeUndefined();
