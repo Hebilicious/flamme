@@ -7,14 +7,37 @@ import { describe, expect, it } from 'vitest';
 import { createClient } from '@flamme/runtime';
 import { SnapshotEncoder } from '../src/encode.js';
 import {
+  DEFAULT_KEY,
   createLocalFirst,
   decodeSnapshot,
   encodeSnapshot,
   memoryAdapter,
+  type LocalLockManager,
   type LocalSnapshot,
 } from '../src/index.js';
+import { namespaceOf } from '../src/store.js';
 import { infoArtifact, toggleFavoriteArtifact } from './fixture/documents.js';
 import { togglePayload } from './fixture/harness.js';
+
+function serialLocks(): LocalLockManager {
+  const queues = new Map<string, Promise<void>>();
+  return {
+    async request(name: string, run: () => Promise<void>): Promise<void> {
+      const prior = queues.get(name) ?? Promise.resolve();
+      let release: (() => void) | undefined;
+      const current = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      queues.set(name, current);
+      await prior;
+      try {
+        await run();
+      } finally {
+        release?.();
+      }
+    },
+  };
+}
 
 describe('local-first build scope rotation (FLM-15)', () => {
   it('discards stale cached build data on scope rotation while preserving and replaying the pending queue', async () => {
@@ -236,5 +259,157 @@ describe('local-first build scope rotation (FLM-15)', () => {
       throw new Error(`expected decoded snapshot, got: ${decoded.problem}`);
     }
     expect(decoded.snapshot.scope).toBe('content-sha-abc');
+  });
+
+  it('persists a rotated scope after offline setUser() once switching finishes', async () => {
+    const adapter = memoryAdapter();
+
+    const oldClient = createClient({
+      fetch: async () => ({
+        data: {
+          species: { __typename: 'Species', id: 1, name: 'StaleMistyBuild1', favorite: false },
+        },
+      }),
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
+    const oldLocal = createLocalFirst({
+      client: oldClient,
+      adapter,
+      user: 'misty',
+      scope: 'build-1',
+      online: () => false,
+      events: null,
+      locks: null,
+      channel: null,
+    });
+    await oldClient.query(infoArtifact(), { variables: { id: 1 } });
+    await oldLocal.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+      optimistic: togglePayload(true),
+    });
+    await oldLocal.persist();
+    oldLocal.dispose();
+
+    const newClient = createClient({
+      fetch: async () => ({ data: togglePayload(true) }),
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
+    const newLocal = createLocalFirst({
+      client: newClient,
+      adapter,
+      user: 'ash',
+      scope: 'build-2',
+      online: () => false,
+      events: null,
+      locks: null,
+      channel: null,
+    });
+    await newLocal.restore();
+
+    await newLocal.setUser('misty');
+
+    expect(newLocal.queue).toHaveLength(1);
+    expect(newClient.cache.storage.get('Species:1', 'name')).toBeUndefined();
+    const rawMisty = await adapter.get(namespaceOf(DEFAULT_KEY, 'misty'));
+    const decodedMisty = decodeSnapshot(rawMisty ?? '');
+    expect(decodedMisty.ok).toBe(true);
+    expect(decodedMisty.ok ? decodedMisty.snapshot.scope : null).toBe('build-2');
+    expect(decodedMisty.ok ? decodedMisty.snapshot.queue.length : 0).toBe(1);
+    expect(decodedMisty.ok ? decodedMisty.snapshot.cache.records['Species:1'] : 'unexpected').toBeUndefined();
+    newLocal.dispose();
+  });
+
+  it('handles cross-tab coordinated adoption across rotated local scope and incompatible cache scope', async () => {
+    const adapter = memoryAdapter();
+    const locks = serialLocks();
+
+    const tab1Client = createClient({
+      fetch: async () => ({
+        data: {
+          species: { __typename: 'Species', id: 1, name: 'OldTabBuild1', favorite: false },
+        },
+      }),
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+      schemaHash: 'schema-v1',
+    });
+    const tab1 = createLocalFirst({
+      client: tab1Client,
+      adapter,
+      scope: 'build-1',
+      online: () => false,
+      events: null,
+      locks,
+      channel: null,
+    });
+    await tab1.restore();
+    await tab1Client.query(infoArtifact(), { variables: { id: 1 } });
+
+    const tab2Client = createClient({
+      fetch: async () => ({ data: togglePayload(true) }),
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+      schemaHash: 'schema-v1',
+    });
+    const tab2 = createLocalFirst({
+      client: tab2Client,
+      adapter,
+      scope: 'build-2',
+      online: () => false,
+      events: null,
+      locks,
+      channel: null,
+    });
+    await tab2.restore();
+    tab2Client.cache.storage.set('Species:1', 'name', 'NewTabBuild2', tab2Client.cache.storage.baseLayer());
+
+    await tab1.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+      optimistic: togglePayload(true),
+    });
+    await tab1.persist();
+
+    await tab2.persist();
+    expect(tab2Client.cache.storage.get('Species:1', 'name', tab2Client.cache.storage.baseLayer())).toBe(
+      'NewTabBuild2',
+    );
+    expect(tab2.queue).toHaveLength(1);
+    expect(tab2.queue[0]?.parked).toBeUndefined();
+    const afterRotate = decodeSnapshot((await adapter.get(DEFAULT_KEY)) ?? '');
+    expect(afterRotate.ok).toBe(true);
+    expect(afterRotate.ok ? afterRotate.snapshot.scope : null).toBe('build-2');
+    expect(afterRotate.ok ? afterRotate.snapshot.queue.length : 0).toBe(1);
+
+    let tab3Sent = 0;
+    const tab3Client = createClient({
+      fetch: async () => {
+        tab3Sent += 1;
+        return { data: togglePayload(true) };
+      },
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+      schemaHash: 'schema-v2',
+    });
+    const tab3 = createLocalFirst({
+      client: tab3Client,
+      adapter,
+      scope: 'build-3',
+      online: () => true,
+      events: null,
+      locks,
+      channel: null,
+    });
+    await tab3.persist();
+    await tab3.flush();
+
+    expect(tab3.queue).toHaveLength(1);
+    expect(tab3.queue[0]?.parked?.kind).toBe('storage');
+    expect(tab3Sent).toBe(0);
+
+    tab1.dispose();
+    tab2.dispose();
+    tab3.dispose();
   });
 });

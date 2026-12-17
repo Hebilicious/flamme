@@ -204,6 +204,7 @@ export class FrozenSnapshotError extends FlammeRuntimeError {
 
 /** Limit names enforced during snapshot hydration (FLM4023). */
 export type SnapshotLimitKey =
+  | 'maxBytes'
   | 'maxRecords'
   | 'maxFieldsPerRecord'
   | 'maxLists'

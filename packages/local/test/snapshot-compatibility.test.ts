@@ -4,13 +4,20 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { createClient } from '@flamme/runtime';
-import { createLocalFirst, memoryAdapter, type LocalEvent } from '../src/index.js';
+import { createClient, DEFAULT_SNAPSHOT_LIMITS } from '@flamme/runtime';
+import {
+  DEFAULT_KEY,
+  createLocalFirst,
+  decodeSnapshot,
+  encodeSnapshot,
+  memoryAdapter,
+  type LocalEvent,
+} from '../src/index.js';
 import { infoArtifact, toggleFavoriteArtifact } from './fixture/documents.js';
 import { togglePayload } from './fixture/harness.js';
 
 describe('local-first restore on incompatible snapshot scope (FLM-13)', () => {
-  it('discards the old cache half and parks queued mutations instead of dropping them', async () => {
+  it('discards the old cache half, durably parks queued mutations across reload, and clears only on retry or discard', async () => {
     const adapter = memoryAdapter();
     let sent = 0;
 
@@ -22,6 +29,7 @@ describe('local-first restore on incompatible snapshot scope (FLM-13)', () => {
       }),
       keys: { Species: ['id'] },
       defaultKeys: ['id'],
+      schemaHash: 'schema-v1',
     });
     const oldLocal = createLocalFirst({
       client: oldClient,
@@ -45,8 +53,9 @@ describe('local-first restore on incompatible snapshot scope (FLM-13)', () => {
         sent += 1;
         return { data: togglePayload(true) };
       },
-      keys: { Species: ['slug'] },
+      keys: { Species: ['id'] },
       defaultKeys: ['id'],
+      schemaHash: 'schema-v2',
     });
     const newLocal = createLocalFirst({
       client: newClient,
@@ -63,19 +72,115 @@ describe('local-first restore on incompatible snapshot scope (FLM-13)', () => {
 
     expect(newClient.cache.storage.hasRecord('Species:1')).toBe(false);
     expect(newLocal.queue).toHaveLength(1);
+    expect(newLocal.queue[0]?.parked?.kind).toBe('storage');
     expect(newLocal.status.pending).toBe(1);
     expect(newLocal.status.error?.kind).toBe('storage');
     expect(events.some((event) => event.type === 'parked')).toBe(true);
     expect(sent).toBe(0);
 
-    await newLocal.flush();
-    expect(sent).toBe(0);
-
-    const parkedId = newLocal.queue[0]?.id ?? '';
-    await newLocal.discard(parkedId);
-    expect(newLocal.queue).toHaveLength(0);
-    expect(newLocal.status.pending).toBe(0);
-
+    await newLocal.persist();
     newLocal.dispose();
+
+    const reloadedClient = createClient({
+      fetch: async () => {
+        sent += 1;
+        return { data: togglePayload(true) };
+      },
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+      schemaHash: 'schema-v2',
+    });
+    const reloadedLocal = createLocalFirst({
+      client: reloadedClient,
+      adapter,
+      online: () => true,
+      events: null,
+      locks: null,
+      channel: null,
+    });
+
+    await reloadedLocal.restore();
+    await reloadedLocal.flush();
+
+    expect(sent).toBe(0);
+    expect(reloadedLocal.queue).toHaveLength(1);
+    expect(reloadedLocal.queue[0]?.parked?.kind).toBe('storage');
+    expect(reloadedLocal.status.error?.kind).toBe('storage');
+    expect(reloadedClient.cache.storage.hasRecord('Species:1')).toBe(false);
+
+    await reloadedLocal.retry();
+    expect(sent).toBe(1);
+    expect(reloadedLocal.queue).toHaveLength(0);
+    expect(reloadedLocal.status.pending).toBe(0);
+
+    reloadedLocal.dispose();
+  });
+
+  it('recovers validated queue entries when cache hydration fails FLM4023 size limits without locks', async () => {
+    const adapter = memoryAdapter();
+    const client = createClient({
+      fetch: async () => ({ data: togglePayload(true) }),
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
+    const oversizedSnapshot = encodeSnapshot({
+      v: 2,
+      cache: {
+        v: 2,
+        compiler: '0.0.0',
+        scope: client.cache.scope,
+        records: {
+          'Species:1': {
+            __typename: 'Species',
+            id: 1,
+            bio: 'x'.repeat(DEFAULT_SNAPSHOT_LIMITS.maxStringLength + 1),
+          },
+        },
+        links: {},
+        lists: {},
+        pages: {},
+        fetchedAt: 1,
+      },
+      queue: [
+        {
+          id: '1-0-ToggleFavorite-offline',
+          artifact: toggleFavoriteArtifact(),
+          variables: { id: 1 },
+          optimistic: togglePayload(true),
+          createdAt: 1,
+          attempts: 0,
+        },
+      ],
+      lastSyncedAt: null,
+    });
+    await adapter.set(DEFAULT_KEY, oversizedSnapshot);
+
+    const local = createLocalFirst({
+      client,
+      adapter,
+      online: () => false,
+      events: null,
+      locks: null,
+      channel: null,
+    });
+    const errors: string[] = [];
+    local.subscribe((event) => {
+      if (event.type === 'error') {
+        errors.push(event.payload.message);
+      }
+    });
+
+    await local.restore();
+    expect(errors.some((message) => /the stored cache was refused/.test(message))).toBe(true);
+    expect(local.queue.map((entry) => entry.id)).toEqual(['1-0-ToggleFavorite-offline']);
+
+    await local.persist();
+    const persisted = decodeSnapshot((await adapter.get(DEFAULT_KEY)) ?? '');
+    expect(persisted.ok).toBe(true);
+    expect(persisted.ok ? persisted.snapshot.queue.map((entry) => entry.id) : []).toEqual([
+      '1-0-ToggleFavorite-offline',
+    ]);
+
+    local.dispose();
   });
 });

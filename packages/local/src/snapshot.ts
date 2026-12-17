@@ -6,9 +6,15 @@
  * version, and the queue entries, which have to be trustworthy enough to write into the cache. An
  * entry that fails validation is dropped rather than replayed, and the caller reports it.
  */
-import type { Artifact, SerializedCache } from '@flamme/runtime';
+import type { Artifact, GraphQLResponseError, SerializedCache } from '@flamme/runtime';
 import { isRecord } from './internal.js';
-import type { ConfirmedMutation, LocalSnapshot, StoredMutation } from './types.js';
+import type {
+  ConfirmedMutation,
+  LocalError,
+  LocalErrorKind,
+  LocalSnapshot,
+  StoredMutation,
+} from './types.js';
 
 /** The envelope version this package writes and accepts. */
 export const SNAPSHOT_VERSION = 2;
@@ -259,6 +265,7 @@ export function validateEntry(value: unknown): StoredMutation | null {
   const optimistic = value['optimistic'];
   const createdAt = value['createdAt'];
   const attempts = value['attempts'];
+  const parked = readLocalError(value['parked']);
   return {
     id,
     artifact,
@@ -268,6 +275,52 @@ export function validateEntry(value: unknown): StoredMutation | null {
     attempts: typeof attempts === 'number' ? attempts : 0,
     ...(value['sent'] === true ? { sent: true } : {}),
     ...(typeof value['user'] === 'string' ? { user: value['user'] } : {}),
+    ...(parked === null ? {} : { parked }),
+  };
+}
+
+const LOCAL_ERROR_KINDS: ReadonlySet<string> = new Set<LocalErrorKind>([
+  'graphql',
+  'transport',
+  'storage',
+  'auth',
+  'forbidden',
+  'user',
+  'stack',
+]);
+
+/** Validates a persisted {@link LocalError} payload, or returns `null`. */
+function readLocalError(value: unknown): LocalError | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const kind = value['kind'];
+  const message = value['message'];
+  if (
+    typeof kind !== 'string' ||
+    !LOCAL_ERROR_KINDS.has(kind) ||
+    typeof message !== 'string'
+  ) {
+    return null;
+  }
+  const mutationId = value['mutationId'];
+  const status = value['status'];
+  const at = value['at'];
+  const rawErrors = value['errors'];
+  const errors: readonly GraphQLResponseError[] | null = Array.isArray(rawErrors)
+    ? rawErrors.filter(
+        (entry): entry is GraphQLResponseError =>
+          isRecord(entry) && typeof entry['message'] === 'string',
+      )
+    : null;
+  return {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- guarded by LOCAL_ERROR_KINDS membership
+    kind: kind as LocalErrorKind,
+    mutationId: typeof mutationId === 'string' ? mutationId : null,
+    message,
+    errors,
+    status: typeof status === 'number' && Number.isFinite(status) ? status : null,
+    at: typeof at === 'number' && Number.isFinite(at) ? at : 0,
   };
 }
 

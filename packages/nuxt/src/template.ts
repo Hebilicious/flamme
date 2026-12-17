@@ -27,11 +27,11 @@ export interface ClientTemplateInput {
 export function clientTemplate(input: ClientTemplateInput): string {
   const lines: string[] = [];
   if (input.clients === undefined) {
-    lines.push("import { cacheKeys, defaultKeys } from '$flamme'");
+    lines.push("import { cacheKeys, defaultKeys, schemaHash } from '$flamme'");
   } else {
     input.clients.forEach((name, index) => {
       lines.push(
-        `import { cacheKeys as keys${String(index)}, defaultKeys as defaults${String(index)} } from ${JSON.stringify(`$flamme/${name}`)}`,
+        `import { cacheKeys as keys${String(index)}, defaultKeys as defaults${String(index)}, schemaHash as schemaHash${String(index)} } from ${JSON.stringify(`$flamme/${name}`)}`,
       );
     });
   }
@@ -41,11 +41,13 @@ export function clientTemplate(input: ClientTemplateInput): string {
   lines.push(`export const forwardHeadersTo = ${JSON.stringify(input.forwardHeadersTo)}`);
   lines.push(`export const prefetchLinks = ${JSON.stringify(input.prefetchLinks)}`);
   if (input.clients === undefined) {
-    lines.push('export const clients = [{ name: undefined, keys: cacheKeys, defaultKeys }]');
+    lines.push(
+      'export const clients = [{ name: undefined, keys: cacheKeys, defaultKeys, schemaHash }]',
+    );
   } else {
     const entries = input.clients.map(
       (name, index) =>
-        `{ name: ${JSON.stringify(name)}, keys: keys${String(index)}, defaultKeys: defaults${String(index)} }`,
+        `{ name: ${JSON.stringify(name)}, keys: keys${String(index)}, defaultKeys: defaults${String(index)}, schemaHash: schemaHash${String(index)} }`,
     );
     lines.push(`export const clients = [${entries.join(', ')}]`);
   }

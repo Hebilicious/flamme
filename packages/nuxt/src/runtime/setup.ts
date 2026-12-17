@@ -22,6 +22,7 @@ export interface BuildClient {
   readonly name: string | undefined;
   readonly keys: Readonly<Record<string, readonly string[]>>;
   readonly defaultKeys: readonly string[];
+  readonly schemaHash?: string;
 }
 
 /** The part of a Nuxt app the setup reads and writes. */
@@ -209,6 +210,7 @@ export function installFlamme(nuxtApp: NuxtAppLike, input: FlammeSetupInput): Fl
       fetch: createNuxtTransport(endpoint, forwarded, input.fetch),
       keys: entry.keys,
       defaultKeys: entry.defaultKeys,
+      ...(entry.schemaHash === undefined ? {} : { schemaHash: entry.schemaHash }),
       ...(snapshot === undefined ? {} : { hydrate: snapshot }),
     };
   };

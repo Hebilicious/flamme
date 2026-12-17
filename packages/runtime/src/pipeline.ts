@@ -27,7 +27,6 @@ export interface RequestContext<TData = unknown> {
   readonly artifact: Artifact<ArtifactKind, TData>;
   readonly variables: Variables;
   readonly policy: CachePolicy;
-  readonly subscriptionPolicy?: CachePolicy;
   readonly signal: AbortSignal;
   /** Monotonic per store; a plugin that sees a different id has been superseded. */
   readonly requestId: number;
@@ -108,6 +107,10 @@ export interface RequestState<TData = unknown> {
   readonly commitBackground: (patch: Partial<QueryResult<TData>>) => void;
   /** Re-sends this store with another policy (`kind: 'refetch'` cache messages). */
   readonly resend: (policy: CachePolicy) => void;
+  /** Claims the one automatic partial-recovery resend allowed for the current partial episode. */
+  readonly tryPartialRecovery: () => boolean;
+  /** Clears the partial-recovery guard once a complete read or explicit fetch completes. */
+  readonly resetPartialRecovery: () => void;
   /** Called on the first payload of a subscription transport (additive, `Client.subscribe`). */
   readonly onSubscriptionOpen: (() => void) | undefined;
   /** `true` once the open hook has fired, so it never fires twice for one request (additive). */
@@ -150,6 +153,10 @@ export interface RequestContextInit<TData = unknown> {
   readonly currentResult: () => QueryResult<TData>;
   /** Re-send this store with another policy. */
   readonly resend: (policy: CachePolicy) => void;
+  /** Claims the one automatic partial-recovery resend allowed for the current partial episode. */
+  readonly tryPartialRecovery?: () => boolean;
+  /** Clears the partial-recovery guard once a complete read or explicit fetch completes. */
+  readonly resetPartialRecovery?: () => void;
   /** The `Client.subscribe` payload channel's open hook (additive). */
   readonly onSubscriptionOpen?: () => void;
   /** The `Client.subscribe` payload channel's close hook (additive). */
@@ -189,6 +196,8 @@ export function createRequestContext<TData>(
     abortReason: undefined,
     epoch: init.cache.dataEpoch,
     resend: init.resend,
+    tryPartialRecovery: init.tryPartialRecovery ?? (() => true),
+    resetPartialRecovery: init.resetPartialRecovery ?? (() => {}),
     onSubscriptionOpen: init.onSubscriptionOpen,
     optimisticKeySites: [],
     onSubscriptionClose: init.onSubscriptionClose,

@@ -7,6 +7,7 @@
  */
 import type { RecordId } from './artifact.js';
 import type { PageInfo } from './cache.js';
+import { SnapshotScopeMismatchError } from './errors.js';
 
 /** `<document name>.<field path joined by '.'>|<root key raw>`. */
 export type PageKey = string;
@@ -49,6 +50,7 @@ export interface SerializedCache {
 
 /** Bounds enforced atomically by `hydrate` before writing to the cache. */
 export interface SnapshotLimits {
+  readonly maxBytes?: number;
   readonly maxRecords?: number;
   readonly maxFieldsPerRecord?: number;
   readonly maxLists?: number;
@@ -60,6 +62,7 @@ export interface SnapshotLimits {
 
 /** Conservative hydration defaults applied when `hydrate` receives no custom limits. */
 export const DEFAULT_SNAPSHOT_LIMITS: Readonly<Required<SnapshotLimits>> = Object.freeze({
+  maxBytes: 16 * 1024 * 1024,
   maxRecords: 50_000,
   maxFieldsPerRecord: 1_000,
   maxLists: 1_000,
@@ -106,6 +109,41 @@ export function computeSnapshotScope(input: SnapshotScopeInput = {}): string {
     keys: sortedKeys,
   });
   return `s${version}:${fnv1aPair(canonical)}`;
+}
+
+/**
+ * Checks whether a snapshot's `scope` matches `expectedScope`, returning a
+ * {@link SnapshotScopeMismatchError} (`FLM4022`) on mismatch or `null` when compatible.
+ */
+export function checkSnapshotScope(
+  scope: string | undefined,
+  expectedScope: string,
+  requireScope = false,
+): SnapshotScopeMismatchError | null {
+  if (scope !== undefined) {
+    if (scope !== expectedScope) {
+      return new SnapshotScopeMismatchError(
+        `Cannot hydrate the cache: snapshot scope "${scope}" does not match expected scope "${expectedScope}". The cache was left untouched.`,
+        scope,
+        expectedScope,
+        {
+          hint: 'discard the old snapshot and regenerate it against the current schema and key configuration',
+        },
+      );
+    }
+    return null;
+  }
+  if (requireScope) {
+    return new SnapshotScopeMismatchError(
+      `Cannot hydrate the cache: snapshot scope missing does not match expected scope "${expectedScope}". The cache was left untouched.`,
+      null,
+      expectedScope,
+      {
+        hint: 'discard the old snapshot and regenerate it against the current schema and key configuration',
+      },
+    );
+  }
+  return null;
 }
 
 /** Two independent 32-bit FNV-1a passes formatted as 16 lowercase hex chars. */

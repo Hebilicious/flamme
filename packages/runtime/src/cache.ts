@@ -62,8 +62,13 @@ export interface CacheConfig {
   readonly staleTime?: number | 'infinite';
   readonly gc?: { readonly maxRecords?: number };
   /**
+   * Hash of the compiled GraphQL schema (`schemaHash` from `.flamme/runtime/index.ts`), folded into
+   * the default snapshot compatibility scope.
+   */
+  readonly schemaHash?: string;
+  /**
    * Snapshot compatibility scope override. When omitted, the cache derives a scope hash from its
-   * resolved `keys`, `defaultKeys`, and snapshot format version.
+   * `schemaHash`, resolved `keys`, `defaultKeys`, and snapshot format version.
    */
   readonly scope?: string;
 }

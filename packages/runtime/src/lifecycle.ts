@@ -102,6 +102,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
   #variables: Variables;
   #subscriptionPolicy: CachePolicy | null = null;
   #resending = false;
+  #partialRecoveryAttempted = false;
   #result: QueryResult<TData>;
   #requestId = 0;
   #generation = 0;
@@ -304,6 +305,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     const policy = resolveCachePolicy(options.policy, artifact, fallback);
     if (!this.#resending) {
       this.#subscriptionPolicy = policy;
+      this.#partialRecoveryAttempted = false;
     }
     const subscriptionPolicy = this.#subscriptionPolicy ?? policy;
     const requestId = ++this.#requestId;
@@ -379,6 +381,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
 
   /** Marks the data stale and re-reads it, so the next `CacheOrNetwork` send refetches (§6.9). */
   invalidate(): void {
+    this.#partialRecoveryAttempted = false;
     this.#client.cache.markRecordStale(ROOT_RECORD);
     const read = readDocument<TData>(this.#client.cache, this.#artifact, this.#variables, {
       previous: this.#result.data,
@@ -395,6 +398,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
   dispose(): void {
     this.#generation += 1;
     this.#silentRequestId = null;
+    this.#partialRecoveryAttempted = false;
     this.#controller?.abort();
     this.#controller = null;
     this.#subscription?.();
@@ -510,6 +514,16 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         const pending = this.fetch(this.#variables, { policy });
         this.#resending = false;
         void pending.catch(() => {});
+      },
+      tryPartialRecovery: () => {
+        if (this.#partialRecoveryAttempted) {
+          return false;
+        }
+        this.#partialRecoveryAttempted = true;
+        return true;
+      },
+      resetPartialRecovery: () => {
+        this.#partialRecoveryAttempted = false;
       },
       ...(this.#onSubscriptionOpen === undefined
         ? {}
