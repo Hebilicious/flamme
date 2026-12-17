@@ -116,11 +116,13 @@ projects, with no repository-wide runs. Before `Review` on code changes:
   or a dedicated PR in the same stack).
 - For changes to `apps/docs/`, verify the built site (`pnpm docs:build && pnpm docs:serve`)
   at desktop and phone widths (checking tabs/controls fit and heading anchor
-  scroll clearance), and verify the deploy preview of the latest commit before
-  handoff once Cloudflare Workers Builds previews are active.
+  scroll clearance). Once `FLM-50` activates Cloudflare Workers Builds previews,
+  also verify the deploy preview of the latest commit before handoff.
 - Never weaken or bypass a check; record every verification failure encountered
   during implementation (even if a later run passed) so review and handoff
-  disclose what failed and how it was resolved.
+  disclose what failed and how it was resolved. When deleting a test assertion,
+  include the proposed `## Deletion record` table in review evidence and in the
+  pull request body ([`$pr`](../pr/SKILL.md#deletion-record)).
 
 Finish when the change works on its real surface (browser, CLI, or API client),
 evidence is in place (new proofs need not fail on base first), and focused

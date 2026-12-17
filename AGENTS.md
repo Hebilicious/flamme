@@ -30,15 +30,16 @@ Generated trees are compiler output and are never hand-edited: `*.golden`, `apps
   - Never add a design decision to `spec/decisions.md` unasked. You may offer one in chat when a decision is hard to reverse, surprising without context, and resolves a real trade-off, but write nothing until the owner explicitly says yes.
   - Record only **why** the owner made the decision and which real alternatives were rejected — never session diaries, commit logs, benchmark scoreboards, WIP branch notes, or incident post-mortems.
 - **Docs site verification (`apps/docs`):**
-  - The docs site deploys automatically on `hebilicious.workers.dev` via Cloudflare Workers Builds with pull request deploy previews.
   - Before review of a docs site change (`apps/docs/`), open the built site (`pnpm docs:build && pnpm docs:serve`) at desktop and phone widths. Verify affected tabs and controls fit, and follow affected heading anchor links to verify the first click leaves the heading below any fixed header.
-  - Once Cloudflare Workers Builds previews are active, never hand off a docs site change without verifying the deploy preview of the latest commit and including its URL in the handoff; after merge, verify the change on the deployed site.
+  - Cloudflare Workers Builds deployment to `hebilicious.workers.dev` and automatic PR deploy previews are wired in `FLM-50`. Once active, never hand off a docs site change without verifying the deploy preview of the latest commit and including its URL in the handoff, and verify the change on the deployed site after merge.
 
 # Packages and releases
 
-- The primary npm scope is `@flamme-graphql/*` (currently transitioning from `@flamme/*`).
-- Each published package includes the repository `LICENSE` and is verified by a tarball pack-and-install smoke check so packages are tested in the exact form npm receives.
-- Releases use **Kazix** (`kazix.pkl`, `.kazix/notes/*.json`, `Hebilicious/kazix@v1` with `kazix-app` OIDC) and **npm Trusted Publishing** (OIDC + SLSA provenance, never an npm token in CI). Never edit published versions or `CHANGELOG.md` by hand; release by merging the Kazix release pull request. See [`npm-release`](.agents/skills/npm-release/SKILL.md).
+The release pipeline below is the target setup, becoming active once `FLM-45` (package rename to `@flamme-graphql/*`, manifests, tarball smoke check), `FLM-47` (root `LICENSE`, CI workflows), and `FLM-48` (`kazix.pkl`, `kazix` in `.prototools`, `.github/workflows/release.yml`) land. Until then, workspace packages remain private under `@flamme/*`.
+
+- The target primary npm scope is `@flamme-graphql/*` (transitioning from `@flamme/*` in `FLM-45`).
+- Once `FLM-45` and `FLM-47` land, each published package includes the repository `LICENSE` and is verified by a tarball pack-and-install smoke check so packages are tested in the exact form npm receives.
+- Once `FLM-48` lands, releases use **Kazix** (`kazix.pkl`, `.kazix/notes/*.json`, `Hebilicious/kazix@v1` with `kazix-app` OIDC) and **npm Trusted Publishing** (OIDC + SLSA provenance, never an npm token in CI). Never edit published versions or `CHANGELOG.md` by hand; release by merging the Kazix release pull request. See [`npm-release`](.agents/skills/npm-release/SKILL.md).
 
 # Toolchain
 

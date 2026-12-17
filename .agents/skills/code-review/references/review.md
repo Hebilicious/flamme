@@ -73,7 +73,9 @@ prior findings and the new delta.
 > Check that the linter and type checker actually cover all changed code and no
 > check was weakened, bypassed, or suppressed without cause; report any bypass
 > or undisclosed verification failure as a finding. Also verify that any deleted
-> test assertion has a complete `## Deletion record` in the pull request body.
+> test assertion has a complete `## Deletion record` table (Rule, Entry point,
+> Staying assertion, Fault detected) supplied with the review evidence (and,
+> once the PR is opened, in the pull request body).
 >
 > When the diff touches stateful, async, lifecycle, timer, or multi-store code
 > (flags, status strings, abort/disposal handles, queues, retries, optimistic
