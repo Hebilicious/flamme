@@ -41,6 +41,19 @@ export function queryPlugin(): ClientPlugin {
             previous: ctx.result.data,
             ...(state.layer === null ? {} : { layer: state.layer }),
           });
+          if (
+            read.hasData &&
+            read.partial &&
+            !partialAllowed &&
+            artifact.enableLoadingState === undefined &&
+            !ctx.result.fetching &&
+            ctx.client.config.enabled &&
+            (state.subscriptionPolicy === 'CacheOrNetwork' ||
+              state.subscriptionPolicy === 'CacheAndNetwork')
+          ) {
+            state.resend('NetworkOnly');
+            return;
+          }
           state.commitBackground({
             data: read.data,
             partial: reportPartial(read.partial, partialAllowed),

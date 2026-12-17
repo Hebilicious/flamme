@@ -15,10 +15,11 @@ import type {
   Variables,
 } from '../artifact.js';
 import type { CacheLayer, WriteOptions } from '../cache.js';
+import { devWarn } from '../dev.js';
 import { evaluateValue, isIncluded, whenSatisfied } from '../directives.js';
 import type { FieldRef, WriteContext, WriteOutcome } from './internal.js';
 import { evaluateArguments } from './read.js';
-import { asRecord, computeID, evaluateKey, recordIdFor, responseKeyFor } from './keys.js';
+import { asRecord, computeID, evaluateKey, isRecord, recordIdFor, responseKeyFor } from './keys.js';
 import type { ResolvedField } from './storage.js';
 
 /** Per-write mutable state: the layer to write into, the merge directions and the touched sets. */
@@ -173,8 +174,10 @@ function writeField(
   const type = concreteType(spec, single);
   const id = recordIdFor(state.context.config, type, single);
   if (id === null && !needsRecord(spec)) {
-    const inlined = inlineComposite(state, selectionForWrite(spec, type), single);
-    state.context.storage.set(recordId, fieldKey, inlined, state.layer);
+    const selection = selectionForWrite(spec, type);
+    const inlined = inlineComposite(state, selection, single);
+    const merged = mergeInlineSingle(state, selection, before, inlined, type, recordId, fieldKey);
+    state.context.storage.set(recordId, fieldKey, merged, state.layer);
     mark(state, recordId, fieldKey, before);
     return;
   }
@@ -217,7 +220,8 @@ function writeArrayField(
   }
   const storedLinks = before.found && before.link && Array.isArray(before.value);
   const links = storedLinks || elements.some(([, , id]) => id !== null);
-  const embedded = !links && (value.length > 0 || state.context.config.keys?.[spec.type] === undefined);
+  const embedded =
+    !links && (value.length > 0 || state.context.config.keys?.[spec.type] === undefined);
 
   if (embedded) {
     const inlined = value.map((element) => {
@@ -227,7 +231,7 @@ function writeArrayField(
       }
       return inlineComposite(state, selectionForWrite(spec, concreteType(spec, single)), single);
     });
-    const merged = mergeInlineArray(state, spec, before, inlined);
+    const merged = mergeInlineArray(state, spec, before, inlined, recordId, fieldKey);
     state.context.storage.set(recordId, fieldKey, merged, state.layer);
     mark(state, recordId, fieldKey, before);
     if (spec.list !== undefined) {
@@ -238,8 +242,7 @@ function writeArrayField(
 
   const targets: RecordId[] = [];
   for (const [single, elementType, id] of elements) {
-    const target =
-      id ?? `${elementType}:${computeID(state.context.config, elementType, single)}`;
+    const target = id ?? `${elementType}:${computeID(state.context.config, elementType, single)}`;
     targets.push(target);
     writeRecord(state, selectionForWrite(spec, elementType), target, single);
   }
@@ -452,19 +455,263 @@ function mergeScalar(
   return direction === 'append' ? value : (before.value ?? value);
 }
 
+/** Candidate scalar field names used to match elements of an unkeyed embedded array. */
+const KEY_LIKE_FIELDS = ['id', 'slug', 'key', 'uuid', 'uid', 'code', 'name'] as const;
+
+/** Merges a single inlined composite with the existing inlined value at the same slot. */
+function mergeInlineSingle(
+  state: WriteState,
+  selection: SubscriptionSelection,
+  before: ResolvedField,
+  incoming: Readonly<Record<string, unknown>>,
+  type: string,
+  recordId: RecordId,
+  fieldKey: string,
+): Readonly<Record<string, unknown>> {
+  if (!before.found || before.link || !isRecord(before.value)) {
+    return incoming;
+  }
+  const previous = before.value;
+  if (!sameTypename(previous, incoming)) {
+    return incoming;
+  }
+  const selected = selectedFieldNames(state, selection);
+  if (hasSelectionMismatch(previous, incoming, selected)) {
+    warnEmbeddedSelectionMismatch(type, recordId, fieldKey);
+  }
+  return mergeInlineRecords(state, selection, previous, incoming, selected);
+}
+
 /** Merges an inlined array with the array already stored in the same place. */
 function mergeInlineArray(
   state: WriteState,
   spec: FieldSpec,
   before: ResolvedField,
   value: readonly unknown[],
+  recordId: RecordId,
+  fieldKey: string,
 ): readonly unknown[] {
-  const direction = mergeDirection(state, spec);
-  if (direction === null || !before.found || before.link || !Array.isArray(before.value)) {
+  if (!before.found || before.link || !Array.isArray(before.value)) {
     return value;
   }
   const previous = before.value;
-  return direction === 'append' ? [...previous, ...value] : [...value, ...previous];
+  const direction = mergeDirection(state, spec);
+  if (direction !== null) {
+    return direction === 'append' ? [...previous, ...value] : [...value, ...previous];
+  }
+  const selection = spec.selection ?? {};
+  const outcome = mergeInlineArrayElements(state, selection, previous, value);
+  if (outcome.selectionMismatch) {
+    warnEmbeddedSelectionMismatch(spec.type, recordId, fieldKey);
+  }
+  return outcome.merged;
+}
+
+/** Merges two inlined arrays element-by-element by key-like field or same-length position. */
+function mergeInlineArrayElements(
+  state: WriteState,
+  selection: SubscriptionSelection,
+  previous: readonly unknown[],
+  incoming: readonly unknown[],
+): { readonly merged: readonly unknown[]; readonly selectionMismatch: boolean } {
+  if (previous.length === 0 || incoming.length === 0) {
+    return { merged: incoming, selectionMismatch: false };
+  }
+
+  const selected = selectedFieldNames(state, selection);
+  const keyField = findUniqueKeyLikeField(previous, incoming);
+  if (keyField !== null) {
+    const byKey = new Map<string | number, Readonly<Record<string, unknown>>>();
+    for (const item of previous) {
+      if (isRecord(item)) {
+        const key = item[keyField];
+        if (typeof key === 'string' || typeof key === 'number') {
+          byKey.set(key, item);
+        }
+      }
+    }
+    let selectionMismatch = false;
+    const merged = incoming.map((item) => {
+      if (!isRecord(item)) {
+        return item;
+      }
+      const key = item[keyField];
+      const match = typeof key === 'string' || typeof key === 'number' ? byKey.get(key) : undefined;
+      if (match === undefined || !sameTypename(match, item)) {
+        return item;
+      }
+      if (hasSelectionMismatch(match, item, selected)) {
+        selectionMismatch = true;
+      }
+      return mergeInlineRecords(state, selection, match, item, selected);
+    });
+    return { merged, selectionMismatch };
+  }
+
+  if (previous.length === incoming.length) {
+    let selectionMismatch = false;
+    const merged = incoming.map((item, index) => {
+      const prior = previous[index];
+      if (!isRecord(prior) || !isRecord(item) || !sameTypename(prior, item)) {
+        return item;
+      }
+      if (hasSelectionMismatch(prior, item, selected)) {
+        selectionMismatch = true;
+      }
+      return mergeInlineRecords(state, selection, prior, item, selected);
+    });
+    return { merged, selectionMismatch };
+  }
+
+  const samplePrevious = previous.find((entry) => isRecord(entry));
+  const sampleIncoming = incoming.find((entry) => isRecord(entry));
+  const selectionMismatch =
+    samplePrevious !== undefined &&
+    sampleIncoming !== undefined &&
+    sameTypename(samplePrevious, sampleIncoming) &&
+    hasSelectionMismatch(samplePrevious, sampleIncoming, selected);
+
+  return { merged: incoming, selectionMismatch };
+}
+
+/** Recursively merges two compatible inlined records, preserving only keys outside `selected`. */
+function mergeInlineRecords(
+  state: WriteState,
+  selection: SubscriptionSelection,
+  previous: Readonly<Record<string, unknown>>,
+  incoming: Readonly<Record<string, unknown>>,
+  selected: ReadonlySet<string>,
+): Readonly<Record<string, unknown>> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(previous)) {
+    if (!selected.has(key)) {
+      out[key] = value;
+    }
+  }
+  const fields = selection.fields ?? {};
+  for (const [key, value] of Object.entries(incoming)) {
+    const prior = previous[key];
+    const nestedSelection = fields[key]?.selection;
+    if (
+      nestedSelection !== undefined &&
+      isRecord(prior) &&
+      isRecord(value) &&
+      sameTypename(prior, value)
+    ) {
+      out[key] = mergeInlineRecords(
+        state,
+        nestedSelection,
+        prior,
+        value,
+        selectedFieldNames(state, nestedSelection),
+      );
+    } else if (nestedSelection !== undefined && Array.isArray(prior) && Array.isArray(value)) {
+      out[key] = mergeInlineArrayElements(state, nestedSelection, prior, value).merged;
+    } else {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+/** Collects the active response keys declared by a selection and its included fragment spreads. */
+function selectedFieldNames(
+  state: WriteState,
+  selection: SubscriptionSelection,
+): ReadonlySet<string> {
+  const names = new Set<string>();
+  const visit = (current: SubscriptionSelection, currentState: WriteState): void => {
+    for (const [name, spec] of Object.entries(current.fields ?? {})) {
+      if (isIncluded(spec, currentState.variables)) {
+        names.add(name);
+      }
+    }
+    for (const [name, spread] of Object.entries(current.fragments ?? {})) {
+      if (spread.when !== undefined && !whenSatisfied(spread.when, currentState.variables)) {
+        continue;
+      }
+      if (!isIncluded(spread, currentState.variables)) {
+        continue;
+      }
+      const fragment = currentState.context.fragments.get(name);
+      if (fragment !== undefined) {
+        visit(fragment, spreadState(currentState, spread));
+      }
+    }
+  };
+  visit(selection, state);
+  return names;
+}
+
+/** Returns the first key-like scalar field unique across every record element in both arrays. */
+function findUniqueKeyLikeField(
+  previous: readonly unknown[],
+  incoming: readonly unknown[],
+): string | null {
+  for (const field of KEY_LIKE_FIELDS) {
+    if (hasUniquePrimitiveKey(previous, field) && hasUniquePrimitiveKey(incoming, field)) {
+      return field;
+    }
+  }
+  return null;
+}
+
+/** `true` when every record element in `items` has a unique string or number at `field`. */
+function hasUniquePrimitiveKey(items: readonly unknown[], field: string): boolean {
+  const seen = new Set<string | number>();
+  let recordCount = 0;
+  for (const item of items) {
+    if (!isRecord(item)) {
+      continue;
+    }
+    recordCount += 1;
+    const value = item[field];
+    if (typeof value !== 'string' && typeof value !== 'number') {
+      return false;
+    }
+    if (seen.has(value)) {
+      return false;
+    }
+    seen.add(value);
+  }
+  return recordCount > 0;
+}
+
+/** `true` when two records do not disagree on `__typename`. */
+function sameTypename(
+  previous: Readonly<Record<string, unknown>>,
+  incoming: Readonly<Record<string, unknown>>,
+): boolean {
+  const left = previous['__typename'];
+  const right = incoming['__typename'];
+  return typeof left !== 'string' || typeof right !== 'string' || left === right;
+}
+
+/** `true` when `previous` has fields outside `selected`, or `incoming` adds fields `previous` lacked. */
+function hasSelectionMismatch(
+  previous: Readonly<Record<string, unknown>>,
+  incoming: Readonly<Record<string, unknown>>,
+  selected: ReadonlySet<string>,
+): boolean {
+  for (const key of Object.keys(previous)) {
+    if (key !== '__typename' && !selected.has(key)) {
+      return true;
+    }
+  }
+  for (const key of Object.keys(incoming)) {
+    if (key !== '__typename' && !Object.hasOwn(previous, key)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Logs one DEV warning when two selections write different fields into an embedded value. */
+function warnEmbeddedSelectionMismatch(type: string, recordId: RecordId, fieldKey: string): void {
+  devWarn(
+    `Two selections wrote different fields into the embedded "${type}" value at ${recordId}.${fieldKey}.`,
+    `Configure keys for "${type}" in flamme.config.ts (or @key on the schema type) so each instance is normalized as a record.`,
+  );
 }
 
 /** Merges a link array with the ids already stored, honouring the field's direction metadata. */

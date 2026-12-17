@@ -27,6 +27,7 @@ export interface RequestContext<TData = unknown> {
   readonly artifact: Artifact<ArtifactKind, TData>;
   readonly variables: Variables;
   readonly policy: CachePolicy;
+  readonly subscriptionPolicy?: CachePolicy;
   readonly signal: AbortSignal;
   /** Monotonic per store; a plugin that sees a different id has been superseded. */
   readonly requestId: number;
@@ -60,6 +61,8 @@ export interface ClientPlugin {
  * see each other's fields.
  */
 export interface RequestState<TData = unknown> {
+  /** The store's own policy, preserved across internal `resend('NetworkOnly')` refetches. */
+  readonly subscriptionPolicy: CachePolicy;
   /** The variables the request was sent with (for a page request: the page's cursor variables). */
   readonly requestVariables: Variables;
   /** The store's own variables; what a commit read and a cache subscription use. */
@@ -125,6 +128,7 @@ export interface RequestContextInit<TData = unknown> {
   readonly variables: Variables;
   readonly storeVariables: Variables;
   readonly policy: CachePolicy;
+  readonly subscriptionPolicy?: CachePolicy;
   readonly signal: AbortSignal;
   readonly requestId: number;
   readonly setup: boolean;
@@ -160,6 +164,7 @@ export function createRequestContext<TData>(
   init: RequestContextInit<TData>,
 ): RequestContext<TData> {
   const state: RequestState<TData> = {
+    subscriptionPolicy: init.subscriptionPolicy ?? init.policy,
     requestVariables: init.variables,
     storeVariables: init.storeVariables,
     pageRequest: init.pageRequest,
