@@ -21,6 +21,19 @@ function seeded(config = CONFIG): Cache {
   return cache;
 }
 
+function stateOf(cache: Cache): Omit<SerializedCache, 'fetchedAt'> {
+  const snapshot = cache.serialize();
+  return {
+    v: snapshot.v,
+    compiler: snapshot.compiler,
+    ...(snapshot.scope === undefined ? {} : { scope: snapshot.scope }),
+    records: snapshot.records,
+    links: snapshot.links,
+    lists: snapshot.lists,
+    pages: snapshot.pages,
+  };
+}
+
 describe('snapshot scope compatibility (FLM-13)', () => {
   it('derives a deterministic scope from keys and rejects a snapshot when key config changes', () => {
     const first = seeded({ keys: { Species: ['id'] }, defaultKeys: ['id'] });
@@ -32,13 +45,13 @@ describe('snapshot scope compatibility (FLM-13)', () => {
 
     const changed = new Cache({ keys: { Species: ['slug'] }, defaultKeys: ['id'] });
     changed.storage.set('Species:ivysaur', 'slug', 'ivysaur', changed.storage.baseLayer());
-    const before = JSON.stringify(changed.serialize());
+    const before = stateOf(changed);
 
     const error = thrownBy(() => changed.hydrate(snapshot), SnapshotScopeMismatchError);
     expect(error.code).toBe('FLM4022');
     expect(error.found).toBe(snapshot.scope);
     expect(error.expected).toBe(changed.scope);
-    expect(JSON.stringify(changed.serialize())).toBe(before);
+    expect(stateOf(changed)).toEqual(before);
   });
 
   it('honors an explicit scope override on CacheConfig and ClientConfig', () => {
@@ -99,7 +112,7 @@ describe('snapshot scope compatibility (FLM-13)', () => {
 describe('snapshot hydration limits (FLM-13)', () => {
   it('rejects oversized record counts, collections, nesting depth, and strings without mutating the cache', () => {
     const target = seeded();
-    const before = JSON.stringify(target.serialize());
+    const before = stateOf(target);
     const baseSnapshot = seeded().serialize();
 
     const tooManyRecords = thrownBy(
@@ -109,7 +122,7 @@ describe('snapshot hydration limits (FLM-13)', () => {
     expect(tooManyRecords.code).toBe('FLM4023');
     expect(tooManyRecords.limit).toBe('maxRecords');
     expect(tooManyRecords.max).toBe(1);
-    expect(JSON.stringify(target.serialize())).toBe(before);
+    expect(stateOf(target)).toEqual(before);
 
     const longStringSnapshot: SerializedCache = {
       ...baseSnapshot,
@@ -125,7 +138,7 @@ describe('snapshot hydration limits (FLM-13)', () => {
     expect(tooLong.code).toBe('FLM4023');
     expect(tooLong.limit).toBe('maxStringLength');
     expect(tooLong.max).toBe(DEFAULT_SNAPSHOT_LIMITS.maxStringLength);
-    expect(JSON.stringify(target.serialize())).toBe(before);
+    expect(stateOf(target)).toEqual(before);
 
     const hugeCollectionSnapshot: SerializedCache = {
       ...baseSnapshot,
