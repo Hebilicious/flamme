@@ -16,14 +16,14 @@ describe('the #build/flamme.mjs template', () => {
     });
     expect(source).toBe(
       [
-        "import { cacheKeys, defaultKeys } from '$flamme'",
+        "import { cacheKeys, defaultKeys, schemaHash } from '$flamme'",
         "import '$flamme/routes'",
         '',
         `export const payloadKey = "${PAYLOAD_KEY}"`,
         'export const forwardHeaders = ["cookie"]',
         'export const forwardHeadersTo = []',
         'export const prefetchLinks = true',
-        'export const clients = [{ name: undefined, keys: cacheKeys, defaultKeys }]',
+        'export const clients = [{ name: undefined, keys: cacheKeys, defaultKeys, schemaHash }]',
         '',
       ].join('\n'),
     );
@@ -38,14 +38,14 @@ describe('the #build/flamme.mjs template', () => {
     });
     expect(source).toContain('export const forwardHeadersTo = ["https://api.example.com"]');
     expect(source).toContain(
-      'import { cacheKeys as keys0, defaultKeys as defaults0 } from "$flamme/shop"',
+      'import { cacheKeys as keys0, defaultKeys as defaults0, schemaHash as schemaHash0 } from "$flamme/shop"',
     );
     expect(source).toContain(
-      'import { cacheKeys as keys1, defaultKeys as defaults1 } from "$flamme/cms"',
+      'import { cacheKeys as keys1, defaultKeys as defaults1, schemaHash as schemaHash1 } from "$flamme/cms"',
     );
     expect(source).toContain('export const prefetchLinks = false');
     expect(source).toContain(
-      'export const clients = [{ name: "shop", keys: keys0, defaultKeys: defaults0 }, { name: "cms", keys: keys1, defaultKeys: defaults1 }]',
+      'export const clients = [{ name: "shop", keys: keys0, defaultKeys: defaults0, schemaHash: schemaHash0 }, { name: "cms", keys: keys1, defaultKeys: defaults1, schemaHash: schemaHash1 }]',
     );
   });
 });

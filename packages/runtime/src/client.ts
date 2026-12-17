@@ -161,6 +161,8 @@ export interface ClientConfig {
   readonly keys?: Readonly<Record<string, readonly string[]>>;
   readonly defaultKeys?: readonly string[];
   readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>;
+  /** Hash of the compiled GraphQL schema, forwarded to `CacheConfig.schemaHash`. */
+  readonly schemaHash?: string;
   /** Snapshot compatibility scope override, forwarded to `CacheConfig.scope`. */
   readonly scope?: string;
   /** `false` disables all fetching (tests, SSR of a fully hydrated page). */
@@ -212,6 +214,7 @@ export class Client {
         ...(config.keys === undefined ? {} : { keys: config.keys }),
         ...(config.defaultKeys === undefined ? {} : { defaultKeys: config.defaultKeys }),
         ...(config.scalars === undefined ? {} : { scalars: config.scalars }),
+        ...(config.schemaHash === undefined ? {} : { schemaHash: config.schemaHash }),
         ...(config.scope === undefined ? {} : { scope: config.scope }),
       });
     this.cache = cache;
