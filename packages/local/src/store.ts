@@ -363,6 +363,7 @@ class LocalFirstStore implements LocalFirst {
   #client: Client | undefined;
   readonly #adapter: LocalAdapter;
   readonly #key: string;
+  readonly #scope: string | undefined;
   readonly #online: () => boolean;
   readonly #retry: { readonly initial: number; readonly max: number; readonly factor: number };
   readonly #maxAttempts: number;
@@ -465,6 +466,7 @@ class LocalFirstStore implements LocalFirst {
     this.#client = options.client;
     this.#adapter = options.adapter ?? browserAdapter();
     this.#key = options.key ?? DEFAULT_KEY;
+    this.#scope = options.scope;
     this.#online = options.online ?? platformOnline;
     this.#retry = {
       initial: options.retry?.initialDelayMs ?? DEFAULT_INITIAL_DELAY_MS,
@@ -768,22 +770,41 @@ class LocalFirstStore implements LocalFirst {
     if (decoded.discarded !== undefined) {
       this.#fail('storage', null, decoded.discarded, null, null, false);
     }
-    try {
-      client.hydrateMissing(decoded.snapshot.cache);
-    } catch (error) {
-      if (error instanceof SnapshotScopeMismatchError) {
-        this.#adoptParkedOnIncompatibleScope(decoded.snapshot, error);
+    const localScopeRotated = this.#scope !== undefined && decoded.snapshot.scope !== this.#scope;
+    if (localScopeRotated) {
+      const cacheScope = decoded.snapshot.cache.scope;
+      const cacheScopeMismatch =
+        (cacheScope !== undefined && cacheScope !== client.cache.scope) ||
+        (cacheScope === undefined && client.cache.config.scope !== undefined);
+      if (cacheScopeMismatch) {
+        this.#adoptParkedOnIncompatibleScope(
+          decoded.snapshot,
+          new SnapshotScopeMismatchError(
+            `Cannot hydrate the cache: snapshot scope ${cacheScope === undefined ? 'missing' : `"${cacheScope}"`} does not match expected scope "${client.cache.scope}". The cache was left untouched.`,
+            cacheScope ?? null,
+            client.cache.scope,
+          ),
+        );
         return false;
       }
-      this.#fail(
-        'storage',
-        null,
-        `the stored cache was refused: ${describeError(error)}`,
-        null,
-        null,
-        false,
-      );
-      return false;
+    } else {
+      try {
+        client.hydrateMissing(decoded.snapshot.cache);
+      } catch (error) {
+        if (error instanceof SnapshotScopeMismatchError) {
+          this.#adoptParkedOnIncompatibleScope(decoded.snapshot, error);
+          return false;
+        }
+        this.#fail(
+          'storage',
+          null,
+          `the stored cache was refused: ${describeError(error)}`,
+          null,
+          null,
+          false,
+        );
+        return false;
+      }
     }
     if (decoded.dropped > 0) {
       this.#fail(
@@ -802,7 +823,7 @@ class LocalFirstStore implements LocalFirst {
       new Set(),
       this.#settledIds,
     );
-    const unwritten = this.#pending.length > decoded.snapshot.queue.length;
+    const unwritten = localScopeRotated || this.#pending.length > decoded.snapshot.queue.length;
     this.#stored = new Set(decoded.snapshot.queue.map((entry) => entry.id));
     this.#confirmations =
       this.#locks === null
@@ -811,7 +832,7 @@ class LocalFirstStore implements LocalFirst {
     this.#queueRevision += 1;
     this.#lastSyncedAt = decoded.snapshot.lastSyncedAt;
     this.#encoder = null;
-    this.#written = raw;
+    this.#written = localScopeRotated ? null : raw;
     this.#rebuild();
     this.#emitChange();
     if (unwritten) {
@@ -967,7 +988,7 @@ class LocalFirstStore implements LocalFirst {
     const generation = this.#generation;
     const key = this.#storageKey;
     const changes = this.#requireClient().serializeChanges();
-    const encoder = (this.#encoder ??= new SnapshotEncoder());
+    const encoder = (this.#encoder ??= new SnapshotEncoder(this.#scope));
     if (changes.full) {
       encoder.reset(changes.snapshot, this.#pending, this.#lastSyncedAt, this.#confirmations);
     } else {
@@ -1508,7 +1529,7 @@ class LocalFirstStore implements LocalFirst {
       return null;
     }
     const changes = client.serializeChanges();
-    const encoder = this.#encoder ?? new SnapshotEncoder();
+    const encoder = this.#encoder ?? new SnapshotEncoder(this.#scope);
     if (changes.full) {
       encoder.reset(changes.snapshot, this.#pending, this.#lastSyncedAt, this.#confirmations);
     } else {

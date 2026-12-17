@@ -41,6 +41,7 @@ function encodeConfirmed(confirmed: readonly ConfirmedMutation[]): string {
 
 /** The persisted envelope, held as fragments so a small change costs a small encode. */
 export class SnapshotEncoder {
+  readonly #localScope: string | undefined;
   /** `RecordId → the JSON of its sorted field entry`. */
   readonly #records = new Map<RecordId, string>();
   /** `RecordId → the JSON of its sorted link entry`. */
@@ -56,6 +57,10 @@ export class SnapshotEncoder {
   #lastSyncedAt: number | null = null;
   #confirmed = '';
   #encoded: string | null = null;
+
+  constructor(localScope?: string) {
+    this.#localScope = localScope;
+  }
 
   /**
    * Rebuilds every fragment from a whole snapshot.
@@ -162,6 +167,7 @@ export class SnapshotEncoder {
     const parts: string[] = [
       '{"v":',
       String(SNAPSHOT_VERSION),
+      ...(this.#localScope === undefined ? [] : [',"scope":', JSON.stringify(this.#localScope)]),
       ',"cache":{"v":',
       String(CACHE_SNAPSHOT_VERSION),
       ',"compiler":',

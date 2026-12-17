@@ -74,18 +74,23 @@ export function decodeSnapshot(raw: string): DecodeResult {
   for (const entry of entries) {
     const validated = validateEntry(entry);
     if (validated !== null) {
-      queue.push(previous ? { ...validated, artifact: upgradeKeys(validated.artifact) } : validated);
+      queue.push(
+        previous ? { ...validated, artifact: upgradeKeys(validated.artifact) } : validated,
+      );
     }
   }
   const lastSyncedAt = parsed['lastSyncedAt'];
   const confirmed = readConfirmed(parsed['confirmed']);
+  const scope = typeof parsed['scope'] === 'string' ? parsed['scope'] : undefined;
   return {
     ok: true,
     snapshot: {
       v: SNAPSHOT_VERSION,
+      ...(scope === undefined ? {} : { scope }),
       cache,
       queue,
-      lastSyncedAt: typeof lastSyncedAt === 'number' && Number.isFinite(lastSyncedAt) ? lastSyncedAt : null,
+      lastSyncedAt:
+        typeof lastSyncedAt === 'number' && Number.isFinite(lastSyncedAt) ? lastSyncedAt : null,
       ...(confirmed.length === 0 ? {} : { confirmed }),
     },
     dropped: entries.length - queue.length,
@@ -116,7 +121,8 @@ function upgradeKeys<T>(value: T): T {
   }
   const out: Record<string, unknown> = {};
   for (const [name, entry] of Object.entries(value)) {
-    out[name] = name === 'keyRaw' && typeof entry === 'string' ? upgradeKeyRaw(entry) : upgradeKeys(entry);
+    out[name] =
+      name === 'keyRaw' && typeof entry === 'string' ? upgradeKeyRaw(entry) : upgradeKeys(entry);
   }
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the same JSON shape, member by member
   return out as T;
@@ -156,7 +162,8 @@ function upgradeKeyRaw(keyRaw: string): string {
         end += 1;
       }
       const token = keyRaw.slice(index, end);
-      const literal = character === '$' || /^[-0-9]/u.test(token) || ['true', 'false', 'null'].includes(token);
+      const literal =
+        character === '$' || /^[-0-9]/u.test(token) || ['true', 'false', 'null'].includes(token);
       out += expectsValue && brackets.length > 0 && !literal ? JSON.stringify(token) : token;
       index = end;
       continue;

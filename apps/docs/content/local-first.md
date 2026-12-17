@@ -386,6 +386,25 @@ so neither can match a different mutation. One case is left uncovered: an earlie
 sent variables the operation does not declare, retried after both the client and the server were
 upgraded, gets `IDEMPOTENCY_KEY_REUSED` and the write is parked.
 
+**Rotating build-time cached data without losing the queue (`local: { scope }`).** When an app
+answers some documents from bundled build-time data (or deploys new content without changing the
+GraphQL schema or cache keys), pass a build or content identifier in `local: { scope }`:
+
+```ts
+const flamme = createFlamme({
+  fetch: transport,
+  keys: cacheKeys,
+  local: { scope: contentVersion },
+})
+```
+
+The `scope` string is stored in the local snapshot header. On reload, if `local.scope` changed while
+the schema and key configuration stayed compatible, `restore()` discards the previous build's cached
+records so the new build's data is never shadowed, re-derives the pending queue's optimistic layers,
+persists the clean snapshot under the new scope, and replays the pending mutations normally once
+online. If the schema or key configuration also changed, the incompatible cache is discarded and the
+queued mutations are parked for inspection instead.
+
 **A snapshot from an incompatible schema or key scope.** Every serialized cache carries a `scope`
 header derived from the snapshot format and key configuration (or overridden via `createClient({ scope })`
 / `createFlamme({ scope })`). When `restore()` loads a stored snapshot whose cache scope no longer
