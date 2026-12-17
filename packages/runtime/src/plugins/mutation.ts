@@ -1,10 +1,10 @@
 /**
  * `mutationPlugin` (§5.2, §6.2, §7.4).
  *
- * `start` opens the request's optimistic layer and writes the optimistic payload into it;
- * `afterNetwork` applies the payload's `@list` operations into the same layer; `end` resolves the
- * layer into the cache on success or rolls it back on failure, and re-reads so subscribers see the
- * real values again. Every operation is applied with `cache.lists.apply`, so an optimistic toggle
+ * `start` opens the request's optimistic layer and writes the optimistic payload into it; `end`
+ * applies the payload's `@list` operations into that layer once the network response has written
+ * its records, resolves the layer into the cache on success or rolls it back on failure, and
+ * re-reads so subscribers see the real values again. Every operation is applied with `cache.lists.apply`, so an optimistic toggle
  * and its rollback are one layer-scoped array write and no cache logic lives in the client.
  */
 import type {

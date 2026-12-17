@@ -1,6 +1,3 @@
-/**
- * Regression and contract proofs for FLM-13: snapshot scope, size limits, and merge modes.
- */
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -22,16 +19,8 @@ function seeded(config = CONFIG): Cache {
 }
 
 function stateOf(cache: Cache): Omit<SerializedCache, 'fetchedAt'> {
-  const snapshot = cache.serialize();
-  return {
-    v: snapshot.v,
-    compiler: snapshot.compiler,
-    ...(snapshot.scope === undefined ? {} : { scope: snapshot.scope }),
-    records: snapshot.records,
-    links: snapshot.links,
-    lists: snapshot.lists,
-    pages: snapshot.pages,
-  };
+  const { fetchedAt: _fetchedAt, ...rest } = cache.serialize();
+  return rest;
 }
 
 describe('snapshot scope compatibility (FLM-13)', () => {

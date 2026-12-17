@@ -1,12 +1,10 @@
-/**
- * Regression proofs for FLM-17: unkeyed embedded objects written by overlapping selections.
- */
 import { describe, expect, it, vi } from 'vitest';
 
 import {
   Cache,
   createClient,
   type Artifact,
+  type FieldSpec,
   type QueryResult,
   type SubscriptionSelection,
 } from '../../src/index.js';
@@ -40,203 +38,110 @@ interface SiteIndexData {
   }[];
 }
 
+interface CardsWideData {
+  readonly shelves: readonly {
+    readonly slug: string;
+    readonly cards: readonly { readonly heading: string; readonly cover: string }[];
+  }[];
+}
+
+interface CardsNarrowData {
+  readonly shelves: readonly {
+    readonly slug: string;
+    readonly cards: readonly { readonly heading: string }[];
+  }[];
+}
+
 const KEYS = {
   Shelf: ['slug'],
 } as const;
 
 const DEFAULT_KEYS = ['id'] as const;
 
-const wideProjectsSelection: SubscriptionSelection = {
-  fields: {
-    shelves: {
-      type: 'Shelf',
-      keyRaw: 'shelves',
-      modifiers: '[!]!',
-      visible: true,
-      selection: {
-        fields: {
-          slug: { type: 'String', keyRaw: 'slug', modifiers: '!', visible: true },
-          projects: {
-            type: 'Project',
-            keyRaw: 'projects',
-            modifiers: '[!]!',
-            visible: true,
-            selection: {
-              fields: {
-                name: { type: 'String', keyRaw: 'name', modifiers: '!', visible: true },
-                title: { type: 'String', keyRaw: 'title', modifiers: '!', visible: true },
-                tagline: { type: 'String', keyRaw: 'tagline', modifiers: '!', visible: true },
-                cover: { type: 'String', keyRaw: 'cover', modifiers: '!', visible: true },
-                featured: { type: 'Boolean', keyRaw: 'featured', modifiers: '!', visible: true },
-              },
+function scalarField(name: string, type: 'String' | 'Boolean' = 'String'): FieldSpec {
+  return { type, keyRaw: name, modifiers: '!', visible: true };
+}
+
+function shelvesSelection(
+  fieldName: string,
+  type: string,
+  modifiers: '[!]!' | '!',
+  nestedFields: Readonly<Record<string, FieldSpec>>,
+): SubscriptionSelection {
+  return {
+    fields: {
+      shelves: {
+        type: 'Shelf',
+        keyRaw: 'shelves',
+        modifiers: '[!]!',
+        visible: true,
+        selection: {
+          fields: {
+            slug: scalarField('slug'),
+            [fieldName]: {
+              type,
+              keyRaw: fieldName,
+              modifiers,
+              visible: true,
+              selection: { fields: nestedFields },
             },
           },
         },
       },
     },
-  },
-};
+  };
+}
 
-const narrowProjectsSelection: SubscriptionSelection = {
-  fields: {
-    shelves: {
-      type: 'Shelf',
-      keyRaw: 'shelves',
-      modifiers: '[!]!',
-      visible: true,
-      selection: {
-        fields: {
-          slug: { type: 'String', keyRaw: 'slug', modifiers: '!', visible: true },
-          projects: {
-            type: 'Project',
-            keyRaw: 'projects',
-            modifiers: '[!]!',
-            visible: true,
-            selection: {
-              fields: {
-                name: { type: 'String', keyRaw: 'name', modifiers: '!', visible: true },
-                title: { type: 'String', keyRaw: 'title', modifiers: '!', visible: true },
-                tagline: { type: 'String', keyRaw: 'tagline', modifiers: '!', visible: true },
-              },
-            },
-          },
-        },
-      },
-    },
-  },
-};
+function queryArtifact<TData>(
+  name: string,
+  selection: SubscriptionSelection,
+): Artifact<'query', TData> {
+  return {
+    name,
+    kind: 'query',
+    hash: `${name.toLowerCase()}-hash`,
+    raw: `query ${name} { shelves { slug } }`,
+    rootType: 'Query',
+    selection,
+    stripVariables: [],
+    pluginData: {},
+  };
+}
 
-const libraryArtifact: Artifact<'query', LibraryData> = {
-  name: 'Library',
-  kind: 'query',
-  hash: 'library-hash',
-  raw: 'query Library { shelves { slug projects { name title tagline cover featured } } }',
-  rootType: 'Query',
-  selection: wideProjectsSelection,
-  stripVariables: [],
-  pluginData: {},
-};
+const wideProjectsSelection = shelvesSelection('projects', 'Project', '[!]!', {
+  name: scalarField('name'),
+  title: scalarField('title'),
+  tagline: scalarField('tagline'),
+  cover: scalarField('cover'),
+  featured: scalarField('featured', 'Boolean'),
+});
 
-const siteIndexArtifact: Artifact<'query', SiteIndexData> = {
-  name: 'SiteIndex',
-  kind: 'query',
-  hash: 'site-index-hash',
-  raw: 'query SiteIndex { shelves { slug projects { name title tagline } } }',
-  rootType: 'Query',
-  selection: narrowProjectsSelection,
-  stripVariables: [],
-  pluginData: {},
-};
+const narrowProjectsSelection = shelvesSelection('projects', 'Project', '[!]!', {
+  name: scalarField('name'),
+  title: scalarField('title'),
+  tagline: scalarField('tagline'),
+});
 
-const positionalWideSelection: SubscriptionSelection = {
-  fields: {
-    shelves: {
-      type: 'Shelf',
-      keyRaw: 'shelves',
-      modifiers: '[!]!',
-      visible: true,
-      selection: {
-        fields: {
-          slug: { type: 'String', keyRaw: 'slug', modifiers: '!', visible: true },
-          cards: {
-            type: 'Card',
-            keyRaw: 'cards',
-            modifiers: '[!]!',
-            visible: true,
-            selection: {
-              fields: {
-                heading: { type: 'String', keyRaw: 'heading', modifiers: '!', visible: true },
-                cover: { type: 'String', keyRaw: 'cover', modifiers: '!', visible: true },
-              },
-            },
-          },
-        },
-      },
-    },
-  },
-};
+const positionalWideSelection = shelvesSelection('cards', 'Card', '[!]!', {
+  heading: scalarField('heading'),
+  cover: scalarField('cover'),
+});
 
-const positionalNarrowSelection: SubscriptionSelection = {
-  fields: {
-    shelves: {
-      type: 'Shelf',
-      keyRaw: 'shelves',
-      modifiers: '[!]!',
-      visible: true,
-      selection: {
-        fields: {
-          slug: { type: 'String', keyRaw: 'slug', modifiers: '!', visible: true },
-          cards: {
-            type: 'Card',
-            keyRaw: 'cards',
-            modifiers: '[!]!',
-            visible: true,
-            selection: {
-              fields: {
-                heading: { type: 'String', keyRaw: 'heading', modifiers: '!', visible: true },
-              },
-            },
-          },
-        },
-      },
-    },
-  },
-};
+const positionalNarrowSelection = shelvesSelection('cards', 'Card', '[!]!', {
+  heading: scalarField('heading'),
+});
 
-const singleEmbeddedWide: SubscriptionSelection = {
-  fields: {
-    shelves: {
-      type: 'Shelf',
-      keyRaw: 'shelves',
-      modifiers: '[!]!',
-      visible: true,
-      selection: {
-        fields: {
-          slug: { type: 'String', keyRaw: 'slug', modifiers: '!', visible: true },
-          meta: {
-            type: 'ShelfMeta',
-            keyRaw: 'meta',
-            modifiers: '!',
-            visible: true,
-            selection: {
-              fields: {
-                heading: { type: 'String', keyRaw: 'heading', modifiers: '!', visible: true },
-                accent: { type: 'String', keyRaw: 'accent', modifiers: '!', visible: true },
-              },
-            },
-          },
-        },
-      },
-    },
-  },
-};
+const singleEmbeddedWide = shelvesSelection('meta', 'ShelfMeta', '!', {
+  heading: scalarField('heading'),
+  accent: scalarField('accent'),
+});
 
-const singleEmbeddedNarrow: SubscriptionSelection = {
-  fields: {
-    shelves: {
-      type: 'Shelf',
-      keyRaw: 'shelves',
-      modifiers: '[!]!',
-      visible: true,
-      selection: {
-        fields: {
-          slug: { type: 'String', keyRaw: 'slug', modifiers: '!', visible: true },
-          meta: {
-            type: 'ShelfMeta',
-            keyRaw: 'meta',
-            modifiers: '!',
-            visible: true,
-            selection: {
-              fields: {
-                heading: { type: 'String', keyRaw: 'heading', modifiers: '!', visible: true },
-              },
-            },
-          },
-        },
-      },
-    },
-  },
-};
+const singleEmbeddedNarrow = shelvesSelection('meta', 'ShelfMeta', '!', {
+  heading: scalarField('heading'),
+});
+
+const libraryArtifact = queryArtifact<LibraryData>('Library', wideProjectsSelection);
+const siteIndexArtifact = queryArtifact<SiteIndexData>('SiteIndex', narrowProjectsSelection);
 
 async function waitFor<T>(
   subscribe: (run: (value: T) => void) => () => void,
@@ -256,6 +161,13 @@ async function waitFor<T>(
       }
     });
   });
+}
+
+async function flushMicrotasks(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
 }
 
 describe('unkeyed embedded object merge and partial refetch (FLM-17)', () => {
@@ -362,12 +274,7 @@ describe('unkeyed embedded object merge and partial refetch (FLM-17)', () => {
         },
       });
 
-      const read = cache.read<{
-        readonly shelves: readonly {
-          readonly slug: string;
-          readonly cards: readonly { readonly heading: string; readonly cover: string }[];
-        }[];
-      }>({ selection: positionalWideSelection });
+      const read = cache.read<CardsWideData>({ selection: positionalWideSelection });
 
       expect(read.partial).toBe(false);
       expect(read.data?.shelves[0]?.cards).toEqual([
@@ -384,42 +291,11 @@ describe('unkeyed embedded object merge and partial refetch (FLM-17)', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       const mock = createMockTransport();
-      const wideArtifact: Artifact<
-        'query',
-        {
-          readonly shelves: readonly {
-            readonly slug: string;
-            readonly cards: readonly { readonly heading: string; readonly cover: string }[];
-          }[];
-        }
-      > = {
-        name: 'CardsWide',
-        kind: 'query',
-        hash: 'cards-wide',
-        raw: 'query CardsWide { shelves { slug cards { heading cover } } }',
-        rootType: 'Query',
-        selection: positionalWideSelection,
-        stripVariables: [],
-        pluginData: {},
-      };
-      const narrowArtifact: Artifact<
-        'query',
-        {
-          readonly shelves: readonly {
-            readonly slug: string;
-            readonly cards: readonly { readonly heading: string }[];
-          }[];
-        }
-      > = {
-        name: 'CardsNarrow',
-        kind: 'query',
-        hash: 'cards-narrow',
-        raw: 'query CardsNarrow { shelves { slug cards { heading } } }',
-        rootType: 'Query',
-        selection: positionalNarrowSelection,
-        stripVariables: [],
-        pluginData: {},
-      };
+      const wideArtifact = queryArtifact<CardsWideData>('CardsWide', positionalWideSelection);
+      const narrowArtifact = queryArtifact<CardsNarrowData>(
+        'CardsNarrow',
+        positionalNarrowSelection,
+      );
 
       let wideCalls = 0;
       mock.respond('CardsWide', () => {
@@ -464,14 +340,7 @@ describe('unkeyed embedded object merge and partial refetch (FLM-17)', () => {
         { heading: 'B', cover: '/b.png' },
       ]);
 
-      const healed = waitFor<
-        QueryResult<{
-          readonly shelves: readonly {
-            readonly slug: string;
-            readonly cards: readonly { readonly heading: string; readonly cover: string }[];
-          }[];
-        }>
-      >(
+      const healed = waitFor<QueryResult<CardsWideData>>(
         (run) => wideStore.subscribe(run),
         (state) =>
           requestsFor(mock, 'CardsWide').length === 2 &&
@@ -542,216 +411,123 @@ describe('unkeyed embedded object merge and partial refetch (FLM-17)', () => {
     }
   });
 
-  it('refetches a subscribed CacheOrNetwork query instead of delivering partial data when an update introduces uncached fields', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      const mock = createMockTransport();
-      let libraryCalls = 0;
-      mock.respond('Library', () => {
-        libraryCalls += 1;
-        if (libraryCalls === 1) {
+  it.each(['CacheOrNetwork', 'CacheAndNetwork'] as const)(
+    'refetches a subscribed %s query instead of delivering partial data when an update introduces uncached fields',
+    async (policy) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const mock = createMockTransport();
+        let libraryCalls = 0;
+        mock.respond('Library', () => {
+          libraryCalls += 1;
           return {
             data: {
               shelves: [
                 {
                   slug: 'web',
-                  projects: [
-                    {
-                      name: 'flamme',
-                      title: 'Flamme',
-                      tagline: 'GraphQL for Vue',
-                      cover: '/flamme.png',
-                      featured: true,
-                    },
-                  ],
+                  projects:
+                    libraryCalls === 1
+                      ? [
+                          {
+                            name: 'flamme',
+                            title: 'Flamme',
+                            tagline: 'GraphQL for Vue',
+                            cover: '/flamme.png',
+                            featured: true,
+                          },
+                        ]
+                      : [
+                          {
+                            name: 'flamme',
+                            title: 'Flamme',
+                            tagline: 'GraphQL for Vue',
+                            cover: '/flamme.png',
+                            featured: true,
+                          },
+                          {
+                            name: 'nestor',
+                            title: 'Nestor',
+                            tagline: 'Automations',
+                            cover: '/nestor.png',
+                            featured: false,
+                          },
+                        ],
                 },
               ],
             },
           };
-        }
-        return {
+        });
+        mock.respond('SiteIndex', () => ({
           data: {
             shelves: [
               {
                 slug: 'web',
                 projects: [
-                  {
-                    name: 'flamme',
-                    title: 'Flamme',
-                    tagline: 'GraphQL for Vue',
-                    cover: '/flamme.png',
-                    featured: true,
-                  },
-                  {
-                    name: 'nestor',
-                    title: 'Nestor',
-                    tagline: 'Automations',
-                    cover: '/nestor.png',
-                    featured: false,
-                  },
+                  { name: 'flamme', title: 'Flamme', tagline: 'GraphQL for Vue' },
+                  { name: 'nestor', title: 'Nestor', tagline: 'Automations' },
                 ],
               },
             ],
           },
-        };
-      });
-      mock.respond('SiteIndex', () => ({
-        data: {
-          shelves: [
-            {
-              slug: 'web',
-              projects: [
-                { name: 'flamme', title: 'Flamme', tagline: 'GraphQL for Vue' },
-                { name: 'nestor', title: 'Nestor', tagline: 'Automations' },
-              ],
-            },
-          ],
-        },
-      }));
+        }));
 
-      const client = createClient({ fetch: mock.fetch, keys: KEYS, defaultKeys: DEFAULT_KEYS });
-      const libraryStore = client.observe<LibraryData>({
-        artifact: libraryArtifact,
-        variables: {},
-      });
-      const delivered: (LibraryData | null)[] = [];
-      const stop = libraryStore.subscribe((result) => {
-        if (result.data !== null) {
-          delivered.push(result.data);
+        const client = createClient({
+          fetch: mock.fetch,
+          keys: KEYS,
+          defaultKeys: DEFAULT_KEYS,
+          cachePolicy: policy,
+        });
+        const libraryStore = client.observe<LibraryData>({
+          artifact: libraryArtifact,
+          variables: {},
+          policy,
+        });
+        const delivered: (LibraryData | null)[] = [];
+        const stop = libraryStore.subscribe((result) => {
+          if (result.data !== null) {
+            delivered.push(result.data);
+          }
+        });
+
+        const initialDone = waitFor<QueryResult<LibraryData>>(
+          (run) => libraryStore.subscribe(run),
+          (state) =>
+            requestsFor(mock, 'Library').length === 1 && !state.fetching && state.data !== null,
+        );
+        await libraryStore.send({ variables: {}, policy });
+        await initialDone;
+        expect(requestsFor(mock, 'Library')).toHaveLength(1);
+
+        const refetched = waitFor<QueryResult<LibraryData>>(
+          (run) => libraryStore.subscribe(run),
+          (state) =>
+            requestsFor(mock, 'Library').length === 2 &&
+            !state.fetching &&
+            state.data?.shelves[0]?.projects.length === 2,
+        );
+
+        await client.query(siteIndexArtifact, { variables: {}, policy: 'NetworkOnly' });
+        client.flushNow();
+        await refetched;
+
+        expect(requestsFor(mock, 'Library')).toHaveLength(2);
+        expect(libraryStore.state.partial).toBe(false);
+        expect(libraryStore.state.data?.shelves[0]?.projects).toHaveLength(2);
+        expect(libraryStore.state.data?.shelves[0]?.projects[1]?.cover).toBe('/nestor.png');
+
+        for (const snapshot of delivered) {
+          for (const project of snapshot?.shelves[0]?.projects ?? []) {
+            expect(project.cover).toBeDefined();
+            expect(project.featured).toBeDefined();
+          }
         }
-      });
 
-      await libraryStore.send({ variables: {} });
-      expect(requestsFor(mock, 'Library')).toHaveLength(1);
-
-      const refetched = waitFor<QueryResult<LibraryData>>(
-        (run) => libraryStore.subscribe(run),
-        (state) =>
-          requestsFor(mock, 'Library').length === 2 &&
-          !state.fetching &&
-          state.data?.shelves[0]?.projects.length === 2,
-      );
-
-      await client.query(siteIndexArtifact, { variables: {}, policy: 'NetworkOnly' });
-      client.flushNow();
-      await refetched;
-
-      expect(requestsFor(mock, 'Library')).toHaveLength(2);
-      expect(libraryStore.state.partial).toBe(false);
-      expect(libraryStore.state.data?.shelves[0]?.projects).toHaveLength(2);
-      expect(libraryStore.state.data?.shelves[0]?.projects[1]?.cover).toBe('/nestor.png');
-
-      for (const snapshot of delivered) {
-        for (const project of snapshot?.shelves[0]?.projects ?? []) {
-          expect(project.cover).toBeDefined();
-          expect(project.featured).toBeDefined();
-        }
+        stop();
+      } finally {
+        warn.mockRestore();
       }
-
-      stop();
-    } finally {
-      warn.mockRestore();
-    }
-  });
-
-  it('refetches a subscribed CacheAndNetwork query when an update leaves it partial', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      const mock = createMockTransport();
-      let libraryCalls = 0;
-      mock.respond('Library', () => {
-        libraryCalls += 1;
-        return {
-          data: {
-            shelves: [
-              {
-                slug: 'web',
-                projects:
-                  libraryCalls === 1
-                    ? [
-                        {
-                          name: 'flamme',
-                          title: 'Flamme',
-                          tagline: 'GraphQL for Vue',
-                          cover: '/flamme.png',
-                          featured: true,
-                        },
-                      ]
-                    : [
-                        {
-                          name: 'flamme',
-                          title: 'Flamme',
-                          tagline: 'GraphQL for Vue',
-                          cover: '/flamme.png',
-                          featured: true,
-                        },
-                        {
-                          name: 'nestor',
-                          title: 'Nestor',
-                          tagline: 'Automations',
-                          cover: '/nestor.png',
-                          featured: false,
-                        },
-                      ],
-              },
-            ],
-          },
-        };
-      });
-      mock.respond('SiteIndex', () => ({
-        data: {
-          shelves: [
-            {
-              slug: 'web',
-              projects: [
-                { name: 'flamme', title: 'Flamme', tagline: 'GraphQL for Vue' },
-                { name: 'nestor', title: 'Nestor', tagline: 'Automations' },
-              ],
-            },
-          ],
-        },
-      }));
-
-      const client = createClient({
-        fetch: mock.fetch,
-        keys: KEYS,
-        defaultKeys: DEFAULT_KEYS,
-        cachePolicy: 'CacheAndNetwork',
-      });
-      const libraryStore = client.observe<LibraryData>({
-        artifact: libraryArtifact,
-        variables: {},
-        policy: 'CacheAndNetwork',
-      });
-      const stop = libraryStore.subscribe(() => {});
-      const initialDone = waitFor<QueryResult<LibraryData>>(
-        (run) => libraryStore.subscribe(run),
-        (state) =>
-          requestsFor(mock, 'Library').length === 1 && !state.fetching && state.data !== null,
-      );
-      await libraryStore.send({ variables: {}, policy: 'CacheAndNetwork' });
-      await initialDone;
-
-      const refetched = waitFor<QueryResult<LibraryData>>(
-        (run) => libraryStore.subscribe(run),
-        (state) =>
-          requestsFor(mock, 'Library').length === 2 &&
-          !state.fetching &&
-          state.data?.shelves[0]?.projects.length === 2,
-      );
-      await client.query(siteIndexArtifact, { variables: {}, policy: 'NetworkOnly' });
-      client.flushNow();
-      await refetched;
-
-      expect(requestsFor(mock, 'Library')).toHaveLength(2);
-      expect(libraryStore.state.partial).toBe(false);
-      expect(libraryStore.state.data?.shelves[0]?.projects[1]?.cover).toBe('/nestor.png');
-
-      stop();
-    } finally {
-      warn.mockRestore();
-    }
-  });
+    },
+  );
 
   it('does not refetch a CacheOnly query when an update leaves it partial', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -816,42 +592,8 @@ describe('unkeyed embedded object merge and partial refetch (FLM-17)', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       const mock = createMockTransport();
-      const queryA: Artifact<
-        'query',
-        {
-          readonly shelves: readonly {
-            readonly slug: string;
-            readonly cards: readonly { readonly heading: string; readonly cover: string }[];
-          }[];
-        }
-      > = {
-        name: 'IncompleteA',
-        kind: 'query',
-        hash: 'incomplete-a',
-        raw: 'query IncompleteA { shelves { slug cards { heading cover } } }',
-        rootType: 'Query',
-        selection: positionalWideSelection,
-        stripVariables: [],
-        pluginData: {},
-      };
-      const queryB: Artifact<
-        'query',
-        {
-          readonly shelves: readonly {
-            readonly slug: string;
-            readonly cards: readonly { readonly heading: string; readonly cover: string }[];
-          }[];
-        }
-      > = {
-        name: 'IncompleteB',
-        kind: 'query',
-        hash: 'incomplete-b',
-        raw: 'query IncompleteB { shelves { slug cards { heading cover } } }',
-        rootType: 'Query',
-        selection: positionalWideSelection,
-        stripVariables: [],
-        pluginData: {},
-      };
+      const queryA = queryArtifact<CardsWideData>('IncompleteA', positionalWideSelection);
+      const queryB = queryArtifact<CardsWideData>('IncompleteB', positionalWideSelection);
 
       let returnComplete = false;
       mock.respond('IncompleteA', () => ({
@@ -859,9 +601,7 @@ describe('unkeyed embedded object merge and partial refetch (FLM-17)', () => {
           shelves: [
             {
               slug: 'web',
-              cards: returnComplete
-                ? [{ heading: 'A', cover: '/a.png' }]
-                : [{ heading: 'A' }],
+              cards: returnComplete ? [{ heading: 'A', cover: '/a.png' }] : [{ heading: 'A' }],
             },
           ],
         },
@@ -884,9 +624,18 @@ describe('unkeyed embedded object merge and partial refetch (FLM-17)', () => {
       const stopB = storeB.subscribe(() => {});
 
       await storeA.send({ variables: {} });
+      const settledA = waitFor<QueryResult<CardsWideData>>(
+        (run) => storeA.subscribe(run),
+        (state) => requestsFor(mock, 'IncompleteA').length === 2 && !state.fetching,
+      );
+      const settledB = waitFor<QueryResult<CardsWideData>>(
+        (run) => storeB.subscribe(run),
+        (state) => requestsFor(mock, 'IncompleteB').length === 2 && !state.fetching,
+      );
       await storeB.send({ variables: {} });
       client.flushNow();
-      await new Promise((resolve) => setTimeout(resolve, 40));
+      await Promise.all([settledA, settledB]);
+      await flushMicrotasks();
 
       expect(requestsFor(mock, 'IncompleteA')).toHaveLength(2);
       expect(requestsFor(mock, 'IncompleteB')).toHaveLength(2);
@@ -896,7 +645,7 @@ describe('unkeyed embedded object merge and partial refetch (FLM-17)', () => {
         data: { shelves: [{ slug: 'web', cards: [{ heading: 'C' }] }] },
       });
       client.flushNow();
-      await new Promise((resolve) => setTimeout(resolve, 40));
+      await flushMicrotasks();
 
       expect(requestsFor(mock, 'IncompleteA')).toHaveLength(2);
       expect(requestsFor(mock, 'IncompleteB')).toHaveLength(2);
@@ -906,14 +655,7 @@ describe('unkeyed embedded object merge and partial refetch (FLM-17)', () => {
       expect(requestsFor(mock, 'IncompleteA')).toHaveLength(3);
       expect(storeA.state.data?.shelves[0]?.cards).toEqual([{ heading: 'A', cover: '/a.png' }]);
 
-      const recoveredAgain = waitFor<
-        QueryResult<{
-          readonly shelves: readonly {
-            readonly slug: string;
-            readonly cards: readonly { readonly heading: string; readonly cover: string }[];
-          }[];
-        }>
-      >(
+      const recoveredAgain = waitFor<QueryResult<CardsWideData>>(
         (run) => storeA.subscribe(run),
         (state) => requestsFor(mock, 'IncompleteA').length === 4 && !state.fetching,
       );

@@ -547,10 +547,8 @@ function mergeScalar(
   return direction === 'append' ? value : (before.value ?? value);
 }
 
-/** Candidate scalar field names used to match elements of an unkeyed embedded array. */
 const KEY_LIKE_FIELDS = ['id', 'slug', 'key', 'uuid', 'uid', 'code', 'name'] as const;
 
-/** Merges a single inlined composite with the existing inlined value at the same slot. */
 function mergeInlineSingle(
   state: WriteState,
   selection: SubscriptionSelection,
@@ -602,7 +600,6 @@ function mergeInlineArray(
   return outcome.merged;
 }
 
-/** Merges two inlined arrays element-by-element by key-like field or same-length position. */
 function mergeInlineArrayElements(
   state: WriteState,
   selection: SubscriptionSelection,
@@ -672,7 +669,6 @@ function mergeInlineArrayElements(
   return { merged: incoming, selectionMismatch };
 }
 
-/** Recursively merges two compatible inlined records, preserving only keys outside `selected`. */
 function mergeInlineRecords(
   state: WriteState,
   selection: SubscriptionSelection,
@@ -713,7 +709,6 @@ function mergeInlineRecords(
   return out;
 }
 
-/** Collects the active response keys declared by a selection and its included fragment spreads. */
 function selectedFieldNames(
   state: WriteState,
   selection: SubscriptionSelection,
@@ -742,7 +737,6 @@ function selectedFieldNames(
   return names;
 }
 
-/** Returns the first key-like scalar field unique across every record element in both arrays. */
 function findUniqueKeyLikeField(
   previous: readonly unknown[],
   incoming: readonly unknown[],
@@ -755,7 +749,6 @@ function findUniqueKeyLikeField(
   return null;
 }
 
-/** `true` when every record element in `items` has a unique string or number at `field`. */
 function hasUniquePrimitiveKey(items: readonly unknown[], field: string): boolean {
   const seen = new Set<string | number>();
   let recordCount = 0;
@@ -776,7 +769,6 @@ function hasUniquePrimitiveKey(items: readonly unknown[], field: string): boolea
   return recordCount > 0;
 }
 
-/** `true` when two records do not disagree on `__typename`. */
 function sameTypename(
   previous: Readonly<Record<string, unknown>>,
   incoming: Readonly<Record<string, unknown>>,
@@ -786,7 +778,6 @@ function sameTypename(
   return typeof left !== 'string' || typeof right !== 'string' || left === right;
 }
 
-/** `true` when no overlapping scalar field outside `__typename` contradicts `previous`. */
 function overlappingScalarsAgree(
   previous: Readonly<Record<string, unknown>>,
   incoming: Readonly<Record<string, unknown>>,
@@ -805,7 +796,6 @@ function overlappingScalarsAgree(
   return true;
 }
 
-/** `true` when `previous` has fields outside `selected`, or `incoming` adds fields `previous` lacked. */
 function hasSelectionMismatch(
   previous: Readonly<Record<string, unknown>>,
   incoming: Readonly<Record<string, unknown>>,
@@ -824,7 +814,6 @@ function hasSelectionMismatch(
   return false;
 }
 
-/** Logs one DEV warning when two selections write different fields into an embedded value. */
 function warnEmbeddedSelectionMismatch(type: string, recordId: RecordId, fieldKey: string): void {
   devWarn(
     `Two selections wrote different fields into the embedded "${type}" value at ${recordId}.${fieldKey}.`,

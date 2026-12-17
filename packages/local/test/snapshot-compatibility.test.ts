@@ -1,7 +1,3 @@
-/**
- * Local-first snapshot compatibility (FLM-13): incompatible cache scope discards the cache half
- * and parks queued mutations for inspection instead of dropping the user's work.
- */
 import { describe, expect, it } from 'vitest';
 
 import { createClient, DEFAULT_SNAPSHOT_LIMITS } from '@flamme/runtime';
@@ -12,30 +8,10 @@ import {
   encodeSnapshot,
   memoryAdapter,
   type LocalEvent,
-  type LocalLockManager,
 } from '../src/index.js';
 import { infoArtifact, toggleFavoriteArtifact } from './fixture/documents.js';
 import { togglePayload } from './fixture/harness.js';
-
-function serialLocks(): LocalLockManager {
-  const queues = new Map<string, Promise<void>>();
-  return {
-    async request(name: string, run: () => Promise<void>): Promise<void> {
-      const prior = queues.get(name) ?? Promise.resolve();
-      let release: (() => void) | undefined;
-      const current = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      queues.set(name, current);
-      await prior;
-      try {
-        await run();
-      } finally {
-        release?.();
-      }
-    },
-  };
-}
+import { fakeLocks } from './helpers.js';
 
 describe('local-first restore on incompatible snapshot scope (FLM-13)', () => {
   it('discards the old cache half, durably parks queued mutations across reload, and clears only on retry or discard', async () => {
@@ -207,7 +183,7 @@ describe('local-first restore on incompatible snapshot scope (FLM-13)', () => {
 
   it('keeps an offline coordinated retry() unparked when a stale peer tab persists afterward and across reload', async () => {
     const adapter = memoryAdapter();
-    const locks = serialLocks();
+    const locks = fakeLocks();
 
     const seedClient = createClient({
       fetch: async () => ({ data: null }),
@@ -281,7 +257,12 @@ describe('local-first restore on incompatible snapshot scope (FLM-13)', () => {
     expect(tabA.queue[0]?.parked).toBeUndefined();
     expect(tabA.queue[0]?.parkRevision).toBe(2);
 
-    tabBClient.cache.storage.set('Species:2', 'name', 'Ivysaur', tabBClient.cache.storage.baseLayer());
+    tabBClient.cache.storage.set(
+      'Species:2',
+      'name',
+      'Ivysaur',
+      tabBClient.cache.storage.baseLayer(),
+    );
     await tabB.persist();
 
     expect(tabB.queue[0]?.parked).toBeUndefined();
