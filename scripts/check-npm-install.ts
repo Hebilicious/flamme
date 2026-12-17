@@ -38,6 +38,7 @@ interface PackageManifest {
   readonly publishConfig?: { readonly access?: unknown };
   readonly exports?: Readonly<Record<string, unknown>>;
   readonly dependencies?: Readonly<Record<string, string>>;
+  readonly devDependencies?: Readonly<Record<string, string>>;
   readonly peerDependencies?: Readonly<Record<string, string>>;
   readonly optionalDependencies?: Readonly<Record<string, string>>;
 }
@@ -111,7 +112,12 @@ function validateManifest(dir: string, expectedName: string, manifest: PackageMa
 
 /** Verifies an installed tarball's manifest has no unresolved `workspace:` protocol specifiers. */
 function assertNoWorkspaceProtocol(pkgName: string, manifest: PackageManifest): void {
-  for (const field of ['dependencies', 'peerDependencies', 'optionalDependencies'] as const) {
+  for (const field of [
+    'dependencies',
+    'devDependencies',
+    'peerDependencies',
+    'optionalDependencies',
+  ] as const) {
     const record = manifest[field];
     if (record === undefined) {
       continue;
