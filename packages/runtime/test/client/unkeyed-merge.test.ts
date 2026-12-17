@@ -331,7 +331,7 @@ describe('unkeyed embedded object merge and partial refetch (FLM-17)', () => {
     }
   });
 
-  it('merges embedded arrays positionally when lengths match and no key-like field exists', () => {
+  it('merges embedded arrays positionally only when overlapping scalar fields agree', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       const cache = new Cache({ keys: KEYS, defaultKeys: DEFAULT_KEYS });
@@ -356,7 +356,7 @@ describe('unkeyed embedded object merge and partial refetch (FLM-17)', () => {
           shelves: [
             {
               slug: 'web',
-              cards: [{ heading: 'First updated' }, { heading: 'Second' }],
+              cards: [{ heading: 'First' }, { heading: 'Second' }],
             },
           ],
         },
@@ -371,7 +371,7 @@ describe('unkeyed embedded object merge and partial refetch (FLM-17)', () => {
 
       expect(read.partial).toBe(false);
       expect(read.data?.shelves[0]?.cards).toEqual([
-        { heading: 'First updated', cover: '/1.png' },
+        { heading: 'First', cover: '/1.png' },
         { heading: 'Second', cover: '/2.png' },
       ]);
       expect(warn).toHaveBeenCalledTimes(1);
@@ -380,7 +380,119 @@ describe('unkeyed embedded object merge and partial refetch (FLM-17)', () => {
     }
   });
 
-  it('merges a single embedded object so a narrower selection preserves existing fields', () => {
+  it('does not copy stale fields onto reordered equal-length unkeyed arrays and lets wider readers refetch', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const mock = createMockTransport();
+      const wideArtifact: Artifact<
+        'query',
+        {
+          readonly shelves: readonly {
+            readonly slug: string;
+            readonly cards: readonly { readonly heading: string; readonly cover: string }[];
+          }[];
+        }
+      > = {
+        name: 'CardsWide',
+        kind: 'query',
+        hash: 'cards-wide',
+        raw: 'query CardsWide { shelves { slug cards { heading cover } } }',
+        rootType: 'Query',
+        selection: positionalWideSelection,
+        stripVariables: [],
+        pluginData: {},
+      };
+      const narrowArtifact: Artifact<
+        'query',
+        {
+          readonly shelves: readonly {
+            readonly slug: string;
+            readonly cards: readonly { readonly heading: string }[];
+          }[];
+        }
+      > = {
+        name: 'CardsNarrow',
+        kind: 'query',
+        hash: 'cards-narrow',
+        raw: 'query CardsNarrow { shelves { slug cards { heading } } }',
+        rootType: 'Query',
+        selection: positionalNarrowSelection,
+        stripVariables: [],
+        pluginData: {},
+      };
+
+      let wideCalls = 0;
+      mock.respond('CardsWide', () => {
+        wideCalls += 1;
+        return {
+          data: {
+            shelves: [
+              {
+                slug: 'web',
+                cards:
+                  wideCalls === 1
+                    ? [
+                        { heading: 'A', cover: '/a.png' },
+                        { heading: 'B', cover: '/b.png' },
+                      ]
+                    : [
+                        { heading: 'B', cover: '/b.png' },
+                        { heading: 'A', cover: '/a.png' },
+                      ],
+              },
+            ],
+          },
+        };
+      });
+      mock.respond('CardsNarrow', () => ({
+        data: {
+          shelves: [
+            {
+              slug: 'web',
+              cards: [{ heading: 'B' }, { heading: 'A' }],
+            },
+          ],
+        },
+      }));
+
+      const client = createClient({ fetch: mock.fetch, keys: KEYS, defaultKeys: DEFAULT_KEYS });
+      const wideStore = client.observe({ artifact: wideArtifact, variables: {} });
+      const stop = wideStore.subscribe(() => {});
+      await wideStore.send({ variables: {} });
+      expect(wideStore.state.data?.shelves[0]?.cards).toEqual([
+        { heading: 'A', cover: '/a.png' },
+        { heading: 'B', cover: '/b.png' },
+      ]);
+
+      const healed = waitFor<
+        QueryResult<{
+          readonly shelves: readonly {
+            readonly slug: string;
+            readonly cards: readonly { readonly heading: string; readonly cover: string }[];
+          }[];
+        }>
+      >(
+        (run) => wideStore.subscribe(run),
+        (state) =>
+          requestsFor(mock, 'CardsWide').length === 2 &&
+          !state.fetching &&
+          state.data?.shelves[0]?.cards[0]?.heading === 'B',
+      );
+      await client.query(narrowArtifact, { variables: {}, policy: 'NetworkOnly' });
+      client.flushNow();
+      await healed;
+
+      expect(wideStore.state.data?.shelves[0]?.cards).toEqual([
+        { heading: 'B', cover: '/b.png' },
+        { heading: 'A', cover: '/a.png' },
+      ]);
+      stop();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('merges a single embedded object when overlapping scalars agree and avoids copying stale fields when they disagree', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       const cache = new Cache({ keys: KEYS, defaultKeys: DEFAULT_KEYS });
@@ -394,20 +506,37 @@ describe('unkeyed embedded object merge and partial refetch (FLM-17)', () => {
       cache.write({
         selection: singleEmbeddedNarrow,
         data: {
-          shelves: [{ slug: 'web', meta: { heading: 'Web tools' } }],
+          shelves: [{ slug: 'web', meta: { heading: 'Web' } }],
         },
       });
 
-      const read = cache.read<{
+      const agreed = cache.read<{
         readonly shelves: readonly {
           readonly slug: string;
           readonly meta: { readonly heading: string; readonly accent: string };
         }[];
       }>({ selection: singleEmbeddedWide });
 
-      expect(read.partial).toBe(false);
-      expect(read.data?.shelves[0]?.meta).toEqual({ heading: 'Web tools', accent: '#ff5500' });
-      expect(warn).toHaveBeenCalledTimes(1);
+      expect(agreed.partial).toBe(false);
+      expect(agreed.data?.shelves[0]?.meta).toEqual({ heading: 'Web', accent: '#ff5500' });
+
+      cache.write({
+        selection: singleEmbeddedNarrow,
+        data: {
+          shelves: [{ slug: 'web', meta: { heading: 'Tools' } }],
+        },
+      });
+
+      const disagreed = cache.read<{
+        readonly shelves: readonly {
+          readonly slug: string;
+          readonly meta: { readonly heading: string; readonly accent?: string };
+        }[];
+      }>({ selection: singleEmbeddedWide });
+
+      expect(disagreed.partial).toBe(true);
+      expect(disagreed.data?.shelves[0]?.meta).toEqual({ heading: 'Tools' });
+      expect(warn).toHaveBeenCalledTimes(2);
     } finally {
       warn.mockRestore();
     }
@@ -678,6 +807,126 @@ describe('unkeyed embedded object merge and partial refetch (FLM-17)', () => {
       expect(libraryStore.state.partial).toBe(true);
 
       stop();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('bounds automatic partial recovery to one attempt per partial episode and resets on explicit fetch', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const mock = createMockTransport();
+      const queryA: Artifact<
+        'query',
+        {
+          readonly shelves: readonly {
+            readonly slug: string;
+            readonly cards: readonly { readonly heading: string; readonly cover: string }[];
+          }[];
+        }
+      > = {
+        name: 'IncompleteA',
+        kind: 'query',
+        hash: 'incomplete-a',
+        raw: 'query IncompleteA { shelves { slug cards { heading cover } } }',
+        rootType: 'Query',
+        selection: positionalWideSelection,
+        stripVariables: [],
+        pluginData: {},
+      };
+      const queryB: Artifact<
+        'query',
+        {
+          readonly shelves: readonly {
+            readonly slug: string;
+            readonly cards: readonly { readonly heading: string; readonly cover: string }[];
+          }[];
+        }
+      > = {
+        name: 'IncompleteB',
+        kind: 'query',
+        hash: 'incomplete-b',
+        raw: 'query IncompleteB { shelves { slug cards { heading cover } } }',
+        rootType: 'Query',
+        selection: positionalWideSelection,
+        stripVariables: [],
+        pluginData: {},
+      };
+
+      let returnComplete = false;
+      mock.respond('IncompleteA', () => ({
+        data: {
+          shelves: [
+            {
+              slug: 'web',
+              cards: returnComplete
+                ? [{ heading: 'A', cover: '/a.png' }]
+                : [{ heading: 'A' }],
+            },
+          ],
+        },
+      }));
+      mock.respond('IncompleteB', () => ({
+        data: {
+          shelves: [
+            {
+              slug: 'web',
+              cards: [{ heading: 'B' }],
+            },
+          ],
+        },
+      }));
+
+      const client = createClient({ fetch: mock.fetch, keys: KEYS, defaultKeys: DEFAULT_KEYS });
+      const storeA = client.observe({ artifact: queryA, variables: {} });
+      const storeB = client.observe({ artifact: queryB, variables: {} });
+      const stopA = storeA.subscribe(() => {});
+      const stopB = storeB.subscribe(() => {});
+
+      await storeA.send({ variables: {} });
+      await storeB.send({ variables: {} });
+      client.flushNow();
+      await new Promise((resolve) => setTimeout(resolve, 40));
+
+      expect(requestsFor(mock, 'IncompleteA')).toHaveLength(2);
+      expect(requestsFor(mock, 'IncompleteB')).toHaveLength(2);
+
+      client.cache.write({
+        selection: positionalNarrowSelection,
+        data: { shelves: [{ slug: 'web', cards: [{ heading: 'C' }] }] },
+      });
+      client.flushNow();
+      await new Promise((resolve) => setTimeout(resolve, 40));
+
+      expect(requestsFor(mock, 'IncompleteA')).toHaveLength(2);
+      expect(requestsFor(mock, 'IncompleteB')).toHaveLength(2);
+
+      returnComplete = true;
+      await storeA.send({ variables: {} });
+      expect(requestsFor(mock, 'IncompleteA')).toHaveLength(3);
+      expect(storeA.state.data?.shelves[0]?.cards).toEqual([{ heading: 'A', cover: '/a.png' }]);
+
+      const recoveredAgain = waitFor<
+        QueryResult<{
+          readonly shelves: readonly {
+            readonly slug: string;
+            readonly cards: readonly { readonly heading: string; readonly cover: string }[];
+          }[];
+        }>
+      >(
+        (run) => storeA.subscribe(run),
+        (state) => requestsFor(mock, 'IncompleteA').length === 4 && !state.fetching,
+      );
+      client.cache.write({
+        selection: positionalNarrowSelection,
+        data: { shelves: [{ slug: 'web', cards: [{ heading: 'D' }] }] },
+      });
+      client.flushNow();
+      await recoveredAgain;
+
+      expect(requestsFor(mock, 'IncompleteA')).toHaveLength(4);
+      stopA();
+      stopB();
     } finally {
       warn.mockRestore();
     }
