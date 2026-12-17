@@ -134,7 +134,7 @@ describe('hydrateMissing — the fresh payload wins, the snapshot fills the gaps
   it('is a plain restore when the cache is empty', () => {
     const cache = new Cache(CONFIG, clock);
     cache.hydrateMissing(snapshot());
-    expect(cache.serialize()).toEqual({ ...snapshot(), v: 2 });
+    expect(cache.serialize()).toEqual({ ...snapshot(), v: 2, scope: cache.scope });
   });
 
   it('keeps the payload membership and seeds a list the payload never registered', () => {

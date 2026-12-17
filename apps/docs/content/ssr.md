@@ -188,8 +188,25 @@ optimistic layer and any page that exists only in it are excluded.
 `hydrate` validates the whole payload before writing anything. A snapshot whose `v` is not `2`, whose
 `compiler` has a different major, whose tables have the wrong shape, or whose `fetchedAt` is not a
 finite number throws `SnapshotVersionMismatchError` (`FLM4005`) and leaves the cache untouched, so a
-payload from an old deployment fails loudly instead of corrupting the cache. [Cache](/cache) has the
-full `SerializedCache` shape.
+payload from an old deployment fails loudly instead of corrupting the cache.
+
+Every serialized snapshot also stamps a `scope` header derived from the snapshot format version and
+the cache's resolved key configuration (`keys` and `defaultKeys`), or an explicit `scope` string
+passed to `createClient` / `createFlamme` (for example from `computeSnapshotScope({ keys, defaultKeys, schemaHash })`
+or a manual build identifier). Hydrating a snapshot whose `scope` does not match throws
+`SnapshotScopeMismatchError` (`FLM4022`) and leaves the cache untouched.
+
+`hydrate(snapshot, options?)` accepts two options:
+
+- `merge`: `'preserve'` (the default) keeps records, links, lists and pages already in the base
+  layer and fills only what is missing; `'replace'` resets the base layer to the snapshot. Open
+  optimistic layers are never touched in either mode.
+- `limits`: overrides the default payload bounds (`DEFAULT_SNAPSHOT_LIMITS`: `maxRecords` 50 000,
+  `maxFieldsPerRecord` 1 000, `maxLists` 1 000, `maxPages` 10 000, `maxCollectionLength` 10 000,
+  `maxStringLength` 1 MiB, `maxDepth` 32). Exceeding any limit throws
+  `SnapshotLimitExceededError` (`FLM4023`) before writing to the cache.
+
+[Cache](/cache) has the full `SerializedCache` shape.
 
 ### If hydration is skipped
 

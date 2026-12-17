@@ -51,7 +51,12 @@ export class HttpError extends FlammeRuntimeError {
   readonly status: number;
   readonly body: string;
 
-  constructor(message: string, status: number, body: string, options: FlammeRuntimeErrorOptions = {}) {
+  constructor(
+    message: string,
+    status: number,
+    body: string,
+    options: FlammeRuntimeErrorOptions = {},
+  ) {
     super(message, options);
     this.name = 'HttpError';
     this.status = status;
@@ -65,7 +70,12 @@ export class GraphQLHttpError extends FlammeRuntimeError {
   readonly status: number;
   readonly body: string;
 
-  constructor(message: string, status: number, body: string, options: FlammeRuntimeErrorOptions = {}) {
+  constructor(
+    message: string,
+    status: number,
+    body: string,
+    options: FlammeRuntimeErrorOptions = {},
+  ) {
     super(message, options);
     this.name = 'GraphQLHttpError';
     this.status = status;
@@ -101,7 +111,12 @@ export class MissingFragmentSpreadError extends FlammeRuntimeError {
   readonly fragment: string;
   readonly parent: RecordId;
 
-  constructor(message: string, fragment: string, parent: RecordId, options: FlammeRuntimeErrorOptions = {}) {
+  constructor(
+    message: string,
+    fragment: string,
+    parent: RecordId,
+    options: FlammeRuntimeErrorOptions = {},
+  ) {
     super(message, options);
     this.name = 'MissingFragmentSpreadError';
     this.fragment = fragment;
@@ -162,7 +177,12 @@ export class MaskedFieldReadError extends FlammeRuntimeError {
   readonly field: string;
   readonly recordId: RecordId;
 
-  constructor(message: string, field: string, recordId: RecordId, options: FlammeRuntimeErrorOptions = {}) {
+  constructor(
+    message: string,
+    field: string,
+    recordId: RecordId,
+    options: FlammeRuntimeErrorOptions = {},
+  ) {
     super(message, options);
     this.name = 'MaskedFieldReadError';
     this.field = field;
@@ -179,5 +199,56 @@ export class FrozenSnapshotError extends FlammeRuntimeError {
     super(message, options);
     this.name = 'FrozenSnapshotError';
     this.recordId = recordId;
+  }
+}
+
+/** Limit names enforced during snapshot hydration (FLM4023). */
+export type SnapshotLimitKey =
+  | 'maxRecords'
+  | 'maxFieldsPerRecord'
+  | 'maxLists'
+  | 'maxPages'
+  | 'maxCollectionLength'
+  | 'maxStringLength'
+  | 'maxDepth';
+
+/** FLM4022: `hydrate` saw a snapshot whose scope does not match the cache's scope. */
+export class SnapshotScopeMismatchError extends FlammeRuntimeError {
+  readonly code = 'FLM4022';
+  readonly found: string | null;
+  readonly expected: string;
+
+  constructor(
+    message: string,
+    found: string | null,
+    expected: string,
+    options: FlammeRuntimeErrorOptions = {},
+  ) {
+    super(message, options);
+    this.name = 'SnapshotScopeMismatchError';
+    this.found = found;
+    this.expected = expected;
+  }
+}
+
+/** FLM4023: `hydrate` rejected a snapshot that exceeded a configured size or nesting limit. */
+export class SnapshotLimitExceededError extends FlammeRuntimeError {
+  readonly code = 'FLM4023';
+  readonly limit: SnapshotLimitKey;
+  readonly actual: number;
+  readonly max: number;
+
+  constructor(
+    message: string,
+    limit: SnapshotLimitKey,
+    actual: number,
+    max: number,
+    options: FlammeRuntimeErrorOptions = {},
+  ) {
+    super(message, options);
+    this.name = 'SnapshotLimitExceededError';
+    this.limit = limit;
+    this.actual = actual;
+    this.max = max;
   }
 }

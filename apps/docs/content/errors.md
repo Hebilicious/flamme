@@ -194,6 +194,8 @@ is none, and `cause` is passed to `Error`.
 | `FLM4006` | `ClientDisposedError` | none | Any store or client call after `client.dispose()`. Throws in every build. |
 | `FLM4007` | `MaskedFieldReadError` | `field: string`, `recordId: RecordId` | A read of a field that masking excluded. Declared, not thrown anywhere in the runtime on this branch; a masked read omits the field. |
 | `FLM4008` | `FrozenSnapshotError` | `recordId: RecordId` | A write into a frozen snapshot. Declared, not thrown anywhere in the runtime on this branch. |
+| `FLM4022` | `SnapshotScopeMismatchError` | `found: string \| null`, `expected: string` | `hydrate` saw a snapshot whose compatibility `scope` differs from the cache's scope (for example after a key-config or schema change). Leaves the cache untouched. |
+| `FLM4023` | `SnapshotLimitExceededError` | `limit: SnapshotLimitKey`, `actual: number`, `max: number` | `hydrate` rejected a snapshot that exceeded one of `DEFAULT_SNAPSHOT_LIMITS` or a custom `hydrate({ limits })` bound. Leaves the cache untouched. |
 
 ### Wiring errors thrown as plain `Error`s (`FLM4009`-`FLM4021`)
 

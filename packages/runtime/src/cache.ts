@@ -61,6 +61,11 @@ export interface CacheConfig {
   /** Milliseconds after which a read is stale. Default `'infinite'`: staleness is invalidation-driven. */
   readonly staleTime?: number | 'infinite';
   readonly gc?: { readonly maxRecords?: number };
+  /**
+   * Snapshot compatibility scope override. When omitted, the cache derives a scope hash from its
+   * resolved `keys`, `defaultKeys`, and snapshot format version.
+   */
+  readonly scope?: string;
 }
 
 export interface ReadOptions {

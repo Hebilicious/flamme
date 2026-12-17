@@ -22,6 +22,7 @@
 import {
   GraphQLHttpError,
   HttpError,
+  SnapshotScopeMismatchError,
   applyOperations,
   isAbortError,
   isPersistedQueryMiss,
@@ -770,6 +771,10 @@ class LocalFirstStore implements LocalFirst {
     try {
       client.hydrateMissing(decoded.snapshot.cache);
     } catch (error) {
+      if (error instanceof SnapshotScopeMismatchError) {
+        this.#adoptParkedOnIncompatibleScope(decoded.snapshot, error);
+        return false;
+      }
       this.#fail(
         'storage',
         null,
@@ -813,6 +818,40 @@ class LocalFirstStore implements LocalFirst {
       await this.persist();
     }
     return true;
+  }
+
+  /**
+   * Discards an incompatible cached state on scope mismatch while preserving the user's queued
+   * mutations as parked entries for inspection (`retry()` or `discard()`).
+   */
+  #adoptParkedOnIncompatibleScope(
+    snapshot: LocalSnapshot,
+    error: SnapshotScopeMismatchError,
+  ): void {
+    const owned = snapshot.queue.filter((entry) => this.#ownedByUser(entry));
+    const waiting = this.#pending;
+    this.#pending = mergeQueues(owned, waiting, new Set(), this.#settledIds);
+    this.#stored = new Set(snapshot.queue.map((entry) => entry.id));
+    this.#confirmations =
+      this.#locks === null ? [] : mergeConfirmed(snapshot.confirmed ?? [], this.#confirmations);
+    this.#queueRevision += 1;
+    this.#lastSyncedAt = snapshot.lastSyncedAt;
+    this.#encoder = null;
+    this.#written = null;
+    const message = `the stored cache was discarded due to an incompatible scope: ${describeError(error)}`;
+    if (owned.length === 0) {
+      this.#fail('storage', null, message, null, null, false);
+      this.#emitChange();
+      return;
+    }
+    const at = this.#now();
+    for (const entry of owned) {
+      this.#park(
+        entry,
+        { kind: 'storage', mutationId: entry.id, message, errors: null, status: null, at },
+        false,
+      );
+    }
   }
 
   /** One snapshot read, failed when it does not settle within {@link READ_TIMEOUT_MS}. */
@@ -1206,7 +1245,10 @@ class LocalFirstStore implements LocalFirst {
     this.#cancelRetry = null;
     this.#parked.clear();
     this.#liftCredentialsHold();
-    if (this.#error !== null && this.#error.kind !== 'storage') {
+    if (
+      this.#error !== null &&
+      (this.#error.kind !== 'storage' || this.#error.mutationId !== null)
+    ) {
       this.#error = null;
     }
     this.#emitChange();

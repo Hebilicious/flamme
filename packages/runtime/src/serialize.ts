@@ -36,6 +36,8 @@ export type SerializedRecordLinks = Readonly<Record<string, string | readonly st
 export interface SerializedCache {
   readonly v: 2;
   readonly compiler: string;
+  /** Compatibility scope: hash of schema, key config and format, or an app-supplied override. */
+  readonly scope?: string;
   /** `Record<RecordId, Record<field, value>>` — scalars and **inlined embedded objects** only. */
   readonly records: Readonly<Record<RecordId, SerializedRecordFields>>;
   /** `Record<RecordId, Record<field, RecordId | RecordId[] | null>>` — one entry per composite link. */
@@ -43,6 +45,81 @@ export interface SerializedCache {
   readonly lists: Readonly<Record<string, SerializedList>>;
   readonly pages: Readonly<Record<PageKey, SerializedPage>>;
   readonly fetchedAt: number;
+}
+
+/** Bounds enforced atomically by `hydrate` before writing to the cache. */
+export interface SnapshotLimits {
+  readonly maxRecords?: number;
+  readonly maxFieldsPerRecord?: number;
+  readonly maxLists?: number;
+  readonly maxPages?: number;
+  readonly maxCollectionLength?: number;
+  readonly maxStringLength?: number;
+  readonly maxDepth?: number;
+}
+
+/** Conservative hydration defaults applied when `hydrate` receives no custom limits. */
+export const DEFAULT_SNAPSHOT_LIMITS: Readonly<Required<SnapshotLimits>> = Object.freeze({
+  maxRecords: 50_000,
+  maxFieldsPerRecord: 1_000,
+  maxLists: 1_000,
+  maxPages: 10_000,
+  maxCollectionLength: 10_000,
+  maxStringLength: 1_048_576,
+  maxDepth: 32,
+});
+
+/** How `hydrate` combines a snapshot with data already in the base layer. */
+export type HydrateMergeMode = 'preserve' | 'replace';
+
+/** Options accepted by `Cache.hydrate`, `Cache.hydrateJSON`, and `Client.hydrate`. */
+export interface HydrateOptions {
+  /**
+   * `'preserve'` (default) keeps existing base records, links, lists and pages and adds what is
+   * missing. `'replace'` resets the base layer to the snapshot. Optimistic layers are never touched.
+   */
+  readonly merge?: HydrateMergeMode;
+  /** Size and nesting limits checked atomically before writing. */
+  readonly limits?: SnapshotLimits;
+}
+
+/** Inputs used to derive a deterministic cache snapshot compatibility scope. */
+export interface SnapshotScopeInput {
+  readonly keys?: Readonly<Record<string, readonly string[]>>;
+  readonly defaultKeys?: readonly string[];
+  readonly schemaHash?: string;
+  readonly version?: number;
+}
+
+/** Computes a deterministic compatibility scope hash from format version, schema hash, and key config. */
+export function computeSnapshotScope(input: SnapshotScopeInput = {}): string {
+  const version = input.version ?? 2;
+  const defaultKeys = input.defaultKeys ?? ['id'];
+  const keys = input.keys ?? {};
+  const sortedKeys = Object.keys(keys)
+    .toSorted()
+    .map((type) => [type, keys[type] ?? []]);
+  const canonical = JSON.stringify({
+    v: version,
+    schemaHash: input.schemaHash ?? '',
+    defaultKeys,
+    keys: sortedKeys,
+  });
+  return `s${version}:${fnv1aPair(canonical)}`;
+}
+
+/** Two independent 32-bit FNV-1a passes formatted as 16 lowercase hex chars. */
+function fnv1aPair(text: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x050c5d1f;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    h1 ^= code;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= code;
+    h2 = Math.imul(h2, 0x01000193);
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
 }
 
 /**
@@ -66,6 +143,7 @@ export type SerializedChanges =
       readonly full: false;
       readonly v: 2;
       readonly compiler: string;
+      readonly scope?: string;
       readonly fetchedAt: number;
       /** Records whose field entry changed; `null` when the record left the snapshot. */
       readonly records: ReadonlyMap<RecordId, SerializedRecordFields | null>;
