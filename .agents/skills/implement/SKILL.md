@@ -82,7 +82,7 @@ effort; do not just file it:
   only if the task cannot hand off or merge without it.
 - **Needs a product decision:** leave out and name the decision in PR `Scope`.
 
-Use [no-comments](../no-comments/SKILL.md) for Flamme’s comment rules.
+A comment-only sweep ships alone and stacks its refactor flags separately ([`$no-comments`](../no-comments/SKILL.md)).
 
 Open a GitHub issue only when asked (with `$unslop`). Handoffs report what was
 fixed and what needs the owner; offer no follow-up work.
@@ -102,8 +102,8 @@ any settling prototype first ([Feature playbook](playbooks/feature.md) step 2).
 Keep the inner loop tight: run only focused tests and type checks for touched
 projects, with no repository-wide runs. Before `Review` on code changes:
 
-- Run [`$no-comments`](../no-comments/SKILL.md) over the change set (skip for
-  pure Markdown/docs changes).
+- Run the Comment Sicko subagent pass ([`$no-comments`](../no-comments/SKILL.md))
+  over the change set (skip for pure Markdown/docs changes).
 - Once, format, lint, and type-check each touched project via its Moon tasks
   (`moon run <project>:<task>`, [AGENTS.md](../../../AGENTS.md#toolchain)).
 - If touching a schema, capability, or persisted state, run the evidence of each
@@ -131,9 +131,10 @@ checks pass. State what code or tests do only after reading and running them.
 ## Review
 
 Run `$code-review` before every human handoff, including after QA feedback. Fix
-Act-on findings in `Working`. Once clear, run [`$razor`](../razor/SKILL.md) over
-the whole change set, then push and open or update the PR
-([Pull requests](references/pull-request.md)).
+Act-on findings in `Working`. Once clear, run the Occam subagent pass
+([`$razor`](../razor/SKILL.md)) over the whole change set (every code PR runs
+both the Comment Sicko and Occam subagent passes before QA handoff), then push
+and open or update the PR ([Pull requests](references/pull-request.md)).
 
 ## Doc-review
 
