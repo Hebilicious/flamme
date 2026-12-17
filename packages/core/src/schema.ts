@@ -200,7 +200,7 @@ async function fromIntrospection(
     throw new SchemaError(`Introspection payload from "${file}" has no __schema field.`);
   }
   try {
-    const { buildClientSchema, printSchema } = await import('graphql/utilities');
+    const { buildClientSchema, printSchema } = await import('graphql');
     const schema = buildClientSchema(inner);
     return { sdl: printSchema(schema), file };
   } catch (error) {
