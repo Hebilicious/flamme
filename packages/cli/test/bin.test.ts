@@ -95,20 +95,30 @@ describe('runBin', () => {
 
 describe('runStaticBin', () => {
   it('resolves native static paths across platforms and env overrides', () => {
-    expect(resolveStaticBinaryPath('/pkg', {}, 'linux')).toBe('/pkg/native/flamme-static');
-    expect(resolveStaticBinaryPath('/pkg', {}, 'win32')).toBe('/pkg/native/flamme-static.exe');
+    expect(resolveStaticBinaryPath('/pkg', {}, 'linux')).toBe(
+      join('/pkg', 'native', 'flamme-static'),
+    );
+    expect(resolveStaticBinaryPath('/pkg', {}, 'win32')).toBe(
+      join('/pkg', 'native', 'flamme-static.exe'),
+    );
     expect(resolveStaticBinaryPath('/pkg', { FLAMME_STATIC_PATH: '/custom/static' }, 'win32')).toBe(
       '/custom/static',
     );
   });
 
-  it('checks executability across POSIX and Windows', async () => {
+  it('checks executability for absent paths and Windows', async () => {
     const project = await fixture();
     await project.write('plain.txt', 'not executable');
     const plain = join(project.root, 'plain.txt');
     expect(isExecutableFile(join(project.root, 'absent'), 'linux')).toBe(false);
+    expect(isExecutableFile(join(project.root, 'absent'), 'win32')).toBe(false);
     expect(isExecutableFile(plain, 'win32')).toBe(true);
-    expect(isExecutableFile(plain, 'linux')).toBe(false);
+  });
+
+  it.skipIf(process.platform === 'win32')('requires execute bit on POSIX', async () => {
+    const project = await fixture();
+    await project.write('plain.txt', 'not executable');
+    expect(isExecutableFile(join(project.root, 'plain.txt'), 'linux')).toBe(false);
   });
 
   it('returns the native exit code directly and falls back on 125 or spawn error', async () => {

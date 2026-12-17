@@ -82,6 +82,29 @@ function run(command: string, args: readonly string[], cwd: string): void {
   execFileSync(command, args, { cwd, stdio: 'inherit' });
 }
 
+/** Runs a local `node_modules/.bin` executable, invoking `.cmd` shims via `cmd.exe` on Windows. */
+function runBin(
+  binPath: string,
+  args: readonly string[],
+  options: { readonly cwd: string; readonly env?: NodeJS.ProcessEnv },
+): void {
+  const execOptions = {
+    cwd: options.cwd,
+    ...(options.env !== undefined ? { env: options.env } : {}),
+    stdio: 'inherit' as const,
+  };
+  if (process.platform === 'win32') {
+    const cmdShim = binPath.endsWith('.cmd') ? binPath : `${binPath}.cmd`;
+    execFileSync(
+      process.env['ComSpec'] ?? 'cmd.exe',
+      ['/d', '/s', '/c', cmdShim, ...args],
+      execOptions,
+    );
+    return;
+  }
+  execFileSync(binPath, args, execOptions);
+}
+
 /** Packs a workspace package into `destDir` and returns the tarball path. */
 function packPackage(dir: string, destDir: string): string {
   const before = new Set(readdirSync(destDir));
@@ -519,11 +542,13 @@ try {
     )}\n`,
   );
 
-  run(join(ROOT, 'node_modules', '.bin', 'tsc'), ['-p', '.'], consumerDir);
-  run(join(ROOT, 'node_modules', '.bin', 'tsc'), ['-p', 'tsconfig.nuxt.json'], consumerDir);
+  runBin(join(ROOT, 'node_modules', '.bin', 'tsc'), ['-p', '.'], { cwd: consumerDir });
+  runBin(join(ROOT, 'node_modules', '.bin', 'tsc'), ['-p', 'tsconfig.nuxt.json'], {
+    cwd: consumerDir,
+  });
   run(process.execPath, ['--experimental-strip-types', 'smoke.ts'], consumerDir);
   run(process.execPath, ['--experimental-strip-types', 'smoke-nuxt.ts'], consumerDir);
-  run(join(consumerDir, 'node_modules', '.bin', 'flamme'), ['--version'], consumerDir);
+  runBin(join(consumerDir, 'node_modules', '.bin', 'flamme'), ['--version'], { cwd: consumerDir });
 
   if (hostTarget !== undefined) {
     const fixtureDir = join(consumerDir, 'fixture');
@@ -537,10 +562,10 @@ try {
     const cleanEnv = { ...process.env };
     delete cleanEnv['FLAMME_NATIVE_PATH'];
     delete cleanEnv['FLAMME_STATIC_PATH'];
-    execFileSync(
+    runBin(
       join(consumerDir, 'node_modules', '.bin', 'flamme'),
       ['generate', '--config', 'flamme.config.json'],
-      { cwd: fixtureDir, env: cleanEnv, stdio: 'inherit' },
+      { cwd: fixtureDir, env: cleanEnv },
     );
     if (!existsSync(join(fixtureDir, '.flamme', 'artifacts', 'Ping.ts'))) {
       throw new Error(
@@ -548,16 +573,9 @@ try {
       );
     }
     rmSync(join(fixtureDir, '.flamme'), { recursive: true, force: true });
-    const staticBin = join(
-      consumerDir,
-      'node_modules',
-      '.bin',
-      process.platform === 'win32' ? 'flamme-static.cmd' : 'flamme-static',
-    );
-    execFileSync(staticBin, [], {
+    runBin(join(consumerDir, 'node_modules', '.bin', 'flamme-static'), [], {
       cwd: fixtureDir,
       env: cleanEnv,
-      stdio: 'inherit',
     });
     if (!existsSync(join(fixtureDir, '.flamme', 'artifacts', 'Ping.ts'))) {
       throw new Error(
