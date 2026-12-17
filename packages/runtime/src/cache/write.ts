@@ -264,7 +264,7 @@ function writeArrayField(
     const direction = mergeDirection(state, spec);
     seedMembership(state, spec, merged, direction);
     if (spec.pagination?.method === 'offset') {
-      const bounds = offsetPageBounds(state, spec, targets.length, direction);
+      const bounds = offsetPageBounds(state, spec, spec.list.name, targets.length, direction);
       state.context.lists.reconcilePage(spec.list.name, targets, bounds, state.layer);
     }
   }
@@ -405,10 +405,11 @@ function connectionPageBounds(
   };
 }
 
-/** Infers page boundaries for an offset-paginated list from the page size, returned count and offset. */
+/** Infers page boundaries for an offset-paginated list, preserving the untouched edge of Infinite windows. */
 function offsetPageBounds(
   state: WriteState,
   spec: FieldSpec,
+  listName: string,
   returnedCount: number,
   direction: 'append' | 'prepend' | null,
 ): { readonly hasNextPage: boolean; readonly hasPreviousPage: boolean } {
@@ -417,9 +418,21 @@ function offsetPageBounds(
     typeof limitVar === 'number' && limitVar > 0 ? limitVar : (spec.pagination?.pageSize ?? 0);
   const offsetVar = state.variables['offset'];
   const offset = typeof offsetVar === 'number' && offsetVar > 0 ? offsetVar : 0;
+  const pageHasNext = pageSize > 0 && returnedCount >= pageSize;
+  const pageHasPrev = offset > 0;
+  if (direction === null || spec.pagination?.mode === 'SinglePage') {
+    return { hasNextPage: pageHasNext, hasPreviousPage: pageHasPrev };
+  }
+  const prior = state.context.lists.bounds(listName, state.layer);
+  if (direction === 'append') {
+    return {
+      hasNextPage: pageHasNext,
+      hasPreviousPage: prior?.hasPreviousPage ?? false,
+    };
+  }
   return {
-    hasNextPage: pageSize > 0 && returnedCount >= pageSize,
-    hasPreviousPage: direction !== 'append' && offset > 0,
+    hasNextPage: prior?.hasNextPage ?? pageHasNext,
+    hasPreviousPage: pageHasPrev,
   };
 }
 
@@ -558,6 +571,9 @@ function mergeInlineSingle(
   if (hasSelectionMismatch(previous, incoming, selected)) {
     warnEmbeddedSelectionMismatch(type, recordId, fieldKey);
   }
+  if (!overlappingScalarsAgree(previous, incoming)) {
+    return incoming;
+  }
   return mergeInlineRecords(state, selection, previous, incoming, selected);
 }
 
@@ -637,6 +653,9 @@ function mergeInlineArrayElements(
       if (hasSelectionMismatch(prior, item, selected)) {
         selectionMismatch = true;
       }
+      if (!overlappingScalarsAgree(prior, item)) {
+        return item;
+      }
       return mergeInlineRecords(state, selection, prior, item, selected);
     });
     return { merged, selectionMismatch };
@@ -675,7 +694,8 @@ function mergeInlineRecords(
       nestedSelection !== undefined &&
       isRecord(prior) &&
       isRecord(value) &&
-      sameTypename(prior, value)
+      sameTypename(prior, value) &&
+      overlappingScalarsAgree(prior, value)
     ) {
       out[key] = mergeInlineRecords(
         state,
@@ -764,6 +784,25 @@ function sameTypename(
   const left = previous['__typename'];
   const right = incoming['__typename'];
   return typeof left !== 'string' || typeof right !== 'string' || left === right;
+}
+
+/** `true` when no overlapping scalar field outside `__typename` contradicts `previous`. */
+function overlappingScalarsAgree(
+  previous: Readonly<Record<string, unknown>>,
+  incoming: Readonly<Record<string, unknown>>,
+): boolean {
+  for (const [key, value] of Object.entries(incoming)) {
+    if (key === '__typename' || !Object.hasOwn(previous, key)) {
+      continue;
+    }
+    const prior = previous[key];
+    const incomingIsScalar = value === null || typeof value !== 'object';
+    const priorIsScalar = prior === null || typeof prior !== 'object';
+    if (incomingIsScalar && priorIsScalar && !Object.is(prior, value)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** `true` when `previous` has fields outside `selected`, or `incoming` adds fields `previous` lacked. */

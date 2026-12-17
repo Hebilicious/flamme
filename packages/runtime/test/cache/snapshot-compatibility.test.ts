@@ -95,6 +95,30 @@ describe('snapshot scope compatibility (FLM-13)', () => {
     expect(missingScope.expected).toBe('build-2');
   });
 
+  it('folds schemaHash into the derived scope so a schema change with identical keys rejects old snapshots', () => {
+    const schemaA = createClient({
+      fetch: async () => ({ data: null }),
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+      schemaHash: 'schema-hash-v1',
+    });
+    schemaA.cache.write({ selection: infoSelection, data: infoPayload(), variables: { id: 1 } });
+    const snapshot = schemaA.serialize();
+
+    const schemaB = createClient({
+      fetch: async () => ({ data: null }),
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+      schemaHash: 'schema-hash-v2',
+    });
+
+    expect(schemaA.cache.scope).not.toBe(schemaB.cache.scope);
+    const error = thrownBy(() => schemaB.hydrate(snapshot), SnapshotScopeMismatchError);
+    expect(error.code).toBe('FLM4022');
+    expect(error.found).toBe(schemaA.cache.scope);
+    expect(error.expected).toBe(schemaB.cache.scope);
+  });
+
   it('enforces scope on hydrateJSON as well', () => {
     const first = new Cache({ keys: { Species: ['id'] }, defaultKeys: ['id'] });
     first.storage.set('Species:1', 'id', 1, first.storage.baseLayer());
@@ -169,12 +193,56 @@ describe('snapshot hydration limits (FLM-13)', () => {
     expect(tooDeep.code).toBe('FLM4023');
     expect(tooDeep.limit).toBe('maxDepth');
   });
+
+  it('enforces aggregate maxBytes before JSON.parse on hydrateJSON and cumulatively across object hydration', () => {
+    const cache = new Cache(CONFIG);
+    const before = stateOf(cache);
+
+    const unparseableOversized = '{not valid json ' + 'x'.repeat(256);
+    const jsonError = thrownBy(
+      () => cache.hydrateJSON(unparseableOversized, { limits: { maxBytes: 64 } }),
+      SnapshotLimitExceededError,
+    );
+    expect(jsonError.code).toBe('FLM4023');
+    expect(jsonError.limit).toBe('maxBytes');
+    expect(jsonError.max).toBe(64);
+    expect(stateOf(cache)).toEqual(before);
+
+    const manySmallRecords: Record<string, Record<string, unknown>> = {};
+    for (let index = 0; index < 30; index += 1) {
+      manySmallRecords[`Species:${index}`] = {
+        __typename: 'Species',
+        id: index,
+        name: `Pokemon-${index}`,
+      };
+    }
+    const bigObjectSnapshot: SerializedCache = {
+      v: 2,
+      compiler: '0.0.0',
+      scope: cache.scope,
+      records: manySmallRecords,
+      links: {},
+      lists: {},
+      pages: {},
+      fetchedAt: 10,
+    };
+
+    const objectError = thrownBy(
+      () => cache.hydrate(bigObjectSnapshot, { limits: { maxBytes: 256 } }),
+      SnapshotLimitExceededError,
+    );
+    expect(objectError.code).toBe('FLM4023');
+    expect(objectError.limit).toBe('maxBytes');
+    expect(objectError.max).toBe(256);
+    expect(stateOf(cache)).toEqual(before);
+  });
 });
 
 describe('snapshot hydration merge modes (FLM-13)', () => {
-  it('defaults to preserve: keeps existing base records, adds missing ones, and never touches optimistic layers', () => {
+  it('defaults to preserve: fills missing fields and links on existing records without overwriting or touching optimistic layers', () => {
     const cache = new Cache(CONFIG);
     cache.storage.set('Species:1', 'name', 'FreshServer', cache.storage.baseLayer());
+    cache.storage.setLink('Species:1', 'primary', 'Species:10', cache.storage.baseLayer());
     const optimistic = cache.createLayer(true);
     cache.storage.set('Species:1', 'favorite', true, optimistic);
 
@@ -183,10 +251,12 @@ describe('snapshot hydration merge modes (FLM-13)', () => {
       compiler: '0.0.0',
       scope: cache.scope,
       records: {
-        'Species:1': { name: 'OlderSnapshot' },
+        'Species:1': { name: 'OlderSnapshot', summary: 'FilledFromSnapshot' },
         'Species:2': { name: 'AddedFromSnapshot' },
       },
-      links: {},
+      links: {
+        'Species:1': { primary: 'Species:99', evolution: 'Species:2' },
+      },
       lists: {},
       pages: {},
       fetchedAt: 10,
@@ -195,6 +265,15 @@ describe('snapshot hydration merge modes (FLM-13)', () => {
     cache.hydrate(incoming);
 
     expect(cache.storage.get('Species:1', 'name', cache.storage.baseLayer())).toBe('FreshServer');
+    expect(cache.storage.get('Species:1', 'summary', cache.storage.baseLayer())).toBe(
+      'FilledFromSnapshot',
+    );
+    expect(cache.storage.getLink('Species:1', 'primary', cache.storage.baseLayer())).toBe(
+      'Species:10',
+    );
+    expect(cache.storage.getLink('Species:1', 'evolution', cache.storage.baseLayer())).toBe(
+      'Species:2',
+    );
     expect(cache.storage.get('Species:2', 'name', cache.storage.baseLayer())).toBe(
       'AddedFromSnapshot',
     );
@@ -202,10 +281,16 @@ describe('snapshot hydration merge modes (FLM-13)', () => {
     expect(cache.storage.layers).toHaveLength(2);
   });
 
-  it('replace resets the base layer to the snapshot while leaving optimistic layers untouched', () => {
+  it('replace resets the base layer and obsolete base lists while leaving optimistic layers untouched', () => {
     const cache = new Cache(CONFIG);
     cache.storage.set('Species:1', 'name', 'FreshServer', cache.storage.baseLayer());
     cache.storage.set('Species:99', 'name', 'OnlyInMemory', cache.storage.baseLayer());
+    cache.lists.register(
+      'Obsolete_List',
+      { name: 'Obsolete_List', type: 'Species', connection: false },
+      { region: 'kanto' },
+    );
+    cache.lists.seed('Obsolete_List', ['Species:99'], cache.storage.baseLayer());
     const optimistic = cache.createLayer(true);
     cache.storage.set('Species:1', 'favorite', true, optimistic);
 
@@ -218,7 +303,9 @@ describe('snapshot hydration merge modes (FLM-13)', () => {
         'Species:2': { name: 'AddedFromSnapshot' },
       },
       links: {},
-      lists: {},
+      lists: {
+        Fresh_List: { type: 'Species', connection: false, ids: ['Species:2'] },
+      },
       pages: {},
       fetchedAt: 10,
     };
@@ -232,6 +319,8 @@ describe('snapshot hydration merge modes (FLM-13)', () => {
       'AddedFromSnapshot',
     );
     expect(cache.storage.hasRecord('Species:99', cache.storage.baseLayer())).toBe(false);
+    expect(cache.lists.has('Obsolete_List')).toBe(false);
+    expect(Object.keys(cache.serialize().lists)).toEqual(['Fresh_List']);
     expect(cache.storage.get('Species:1', 'favorite')).toBe(true);
     expect(cache.storage.layers).toHaveLength(2);
   });

@@ -2398,6 +2398,7 @@ pub fn emit_index(documents: &[IrDocument]) -> String {
 pub fn emit_runtime_index(schema: &SchemaIndex, config: &RustConfig) -> String {
     let mut keys: Vec<&str> = schema.key_fields.keys();
     keys.sort_by(|a, b| compare_names(a, b));
+    let snapshot_scope = compute_snapshot_scope(schema, config, &keys);
     let mut lines = vec![
         GENERATED_BANNER.to_string(),
         String::new(),
@@ -2405,6 +2406,7 @@ pub fn emit_runtime_index(schema: &SchemaIndex, config: &RustConfig) -> String {
         String::new(),
         format!("export const COMPILER_VERSION = '{COMPILER_VERSION}'"),
         format!("export const RUNTIME_VERSION = '{RUNTIME_VERSION}'"),
+        format!("export const schemaHash = {}", json_string(&schema.hash)),
         String::new(),
         "/** Key fields per type, as resolved from the schema and the config. */".into(),
         "export const cacheKeys: Readonly<Record<string, readonly string[]>> = {".into(),
@@ -2423,7 +2425,55 @@ pub fn emit_runtime_index(schema: &SchemaIndex, config: &RustConfig) -> String {
         "export const defaultKeys: readonly string[] = [{}]",
         defaults.join(", ")
     ));
+    lines.push(String::new());
+    lines.push("/** Compatibility scope derived from schemaHash, cacheKeys, defaultKeys, and snapshot version. */".into());
+    lines.push(format!("export const snapshotScope = {}", json_string(&snapshot_scope)));
     format!("{}\n", lines.join("\n"))
+}
+
+/// Computes the deterministic v2 snapshot scope hash matching `@flamme/runtime`'s `computeSnapshotScope`.
+fn compute_snapshot_scope(
+    schema: &SchemaIndex,
+    config: &RustConfig,
+    sorted_keys: &[&str],
+) -> String {
+    let mut canonical = String::from("{\"v\":2,\"schemaHash\":");
+    canonical.push_str(&json_string(&schema.hash));
+    canonical.push_str(",\"defaultKeys\":[");
+    for (index, key) in config.default_keys.iter().enumerate() {
+        if index > 0 {
+            canonical.push(',');
+        }
+        canonical.push_str(&json_string(key));
+    }
+    canonical.push_str("],\"keys\":[");
+    for (index, name) in sorted_keys.iter().enumerate() {
+        if index > 0 {
+            canonical.push(',');
+        }
+        canonical.push('[');
+        canonical.push_str(&json_string(name));
+        canonical.push_str(",[");
+        let fields = schema.key_fields.get(name).cloned().unwrap_or_default();
+        for (field_index, field) in fields.iter().enumerate() {
+            if field_index > 0 {
+                canonical.push(',');
+            }
+            canonical.push_str(&json_string(field));
+        }
+        canonical.push_str("]]");
+    }
+    canonical.push_str("]}");
+
+    let mut h1: u32 = 0x811c_9dc5;
+    let mut h2: u32 = 0x050c_5d1f;
+    for unit in canonical.encode_utf16() {
+        h1 ^= u32::from(unit);
+        h1 = h1.wrapping_mul(0x0100_0193);
+        h2 ^= u32::from(unit);
+        h2 = h2.wrapping_mul(0x0100_0193);
+    }
+    format!("s2:{h1:08x}{h2:08x}")
 }
 
 /// The schema this artifact set was compiled against, with the compiler's directives (§7).

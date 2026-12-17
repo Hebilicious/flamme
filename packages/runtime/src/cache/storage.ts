@@ -133,7 +133,13 @@ export class InMemoryStorage {
     }
     for (const [recordId, links] of layer.links) {
       const target = ensureRecord(below.links, recordId);
+      if (recordId.startsWith('List:') && hasPendingLinkDelta(links)) {
+        mergePendingListLinks(target, links, below === this.#base);
+      }
       for (const [field, value] of links) {
+        if (recordId.startsWith('List:') && isPendingLinkField(field)) {
+          continue;
+        }
         target.set(field, value);
       }
       this.#known.add(recordId);
@@ -725,4 +731,71 @@ function isLinkTarget(value: unknown): value is string | readonly string[] | nul
     value === null ||
     (Array.isArray(value) && value.every((entry) => typeof entry === 'string'))
   );
+}
+
+/** `true` for the synthetic pending-delta fields on a `List:<name>` record. */
+function isPendingLinkField(field: string): boolean {
+  return field === 'pendingFirst' || field === 'pendingLast' || field === 'pendingDropped';
+}
+
+/** `true` when a `List:<name>` layer link map carries any pending-delta field. */
+function hasPendingLinkDelta(links: Map<string, string | string[] | null>): boolean {
+  return (
+    links.has('pendingFirst') || links.has('pendingLast') || links.has('pendingDropped')
+  );
+}
+
+/** Reads a link array from one layer's link map, returning an empty array when absent. */
+function readLinkStringArray(
+  links: Map<string, string | string[] | null>,
+  field: string,
+): readonly string[] {
+  const value = links.get(field);
+  return Array.isArray(value) ? value : [];
+}
+
+/** Merges layer-owned pending list deltas from an upper layer into the layer below on resolve. */
+function mergePendingListLinks(
+  below: Map<string, string | string[] | null>,
+  upper: Map<string, string | string[] | null>,
+  belowIsBase: boolean,
+): void {
+  const dropped = new Set(readLinkStringArray(upper, 'pendingDropped'));
+  const upperFirst = readLinkStringArray(upper, 'pendingFirst');
+  const upperLast = readLinkStringArray(upper, 'pendingLast');
+
+  const belowFirst = readLinkStringArray(below, 'pendingFirst').filter(
+    (id) => !dropped.has(id) && !upperFirst.includes(id),
+  );
+  const belowLast = readLinkStringArray(below, 'pendingLast').filter(
+    (id) => !dropped.has(id) && !upperLast.includes(id),
+  );
+
+  const mergedFirst = [...upperFirst, ...belowFirst];
+  const mergedLast = [...belowLast, ...upperLast];
+
+  if (mergedFirst.length > 0) {
+    below.set('pendingFirst', mergedFirst);
+  } else {
+    below.delete('pendingFirst');
+  }
+  if (mergedLast.length > 0) {
+    below.set('pendingLast', mergedLast);
+  } else {
+    below.delete('pendingLast');
+  }
+  if (belowIsBase) {
+    below.delete('pendingDropped');
+    return;
+  }
+  const mergedDropped = [
+    ...readLinkStringArray(below, 'pendingDropped'),
+    ...readLinkStringArray(upper, 'pendingDropped'),
+  ].filter((id) => !upperFirst.includes(id) && !upperLast.includes(id));
+  const uniqueDropped = [...new Set(mergedDropped)];
+  if (uniqueDropped.length > 0) {
+    below.set('pendingDropped', uniqueDropped);
+  } else {
+    below.delete('pendingDropped');
+  }
 }

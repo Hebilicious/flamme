@@ -602,4 +602,351 @@ describe('paginated list insert boundaries (FLM-10)', () => {
     ]);
     stop();
   });
+
+  it('preserves the untouched edge when appending or prepending in an Infinite offset window', () => {
+    const cache = new Cache(CONFIG);
+    const bidirectionalOffset: FieldSpec = {
+      ...offsetListField('Infinite'),
+      updates: ['append', 'prepend'],
+      pagination: {
+        path: ['moves'],
+        method: 'offset',
+        mode: 'Infinite',
+        pageSize: 2,
+        embedded: false,
+        targetType: 'Query',
+        paginated: true,
+        direction: 'both',
+        supportsForward: true,
+        supportsBackward: true,
+      },
+    };
+    const selection: SubscriptionSelection = { fields: { moves: bidirectionalOffset } };
+
+    cache.write({
+      selection,
+      parent: ROOT,
+      data: {
+        moves: [
+          { __typename: 'Move', name: 'm20' },
+          { __typename: 'Move', name: 'm21' },
+        ],
+      },
+      variables: { limit: 2, offset: 20 },
+    });
+    expect(cache.lists.bounds('Offset_Moves')).toEqual({
+      hasNextPage: true,
+      hasPreviousPage: true,
+    });
+
+    writeMove(cache, 'front-new');
+    cache.lists.apply(
+      { action: 'insert', list: 'Offset_Moves', position: 'first' },
+      'Move:front-new',
+      cache.storage.baseLayer(),
+    );
+    expect(cache.lists.pendingIds('Offset_Moves', 'first')).toEqual(['Move:front-new']);
+
+    cache.write({
+      selection,
+      parent: ROOT,
+      data: { moves: [{ __typename: 'Move', name: 'm22' }] },
+      variables: { limit: 2, offset: 22 },
+      applyUpdates: ['append'],
+    });
+    expect(cache.lists.bounds('Offset_Moves')).toEqual({
+      hasNextPage: false,
+      hasPreviousPage: true,
+    });
+    expect(cache.lists.pendingIds('Offset_Moves', 'first')).toEqual(['Move:front-new']);
+
+    cache.write({
+      selection,
+      parent: ROOT,
+      data: {
+        moves: [
+          { __typename: 'Move', name: 'm18' },
+          { __typename: 'Move', name: 'm19' },
+        ],
+      },
+      variables: { limit: 2, offset: 18 },
+      applyUpdates: ['prepend'],
+    });
+    expect(cache.lists.bounds('Offset_Moves')).toEqual({
+      hasNextPage: false,
+      hasPreviousPage: true,
+    });
+
+    cache.write({
+      selection,
+      parent: ROOT,
+      data: {
+        moves: [
+          { __typename: 'Move', name: 'm0' },
+          { __typename: 'Move', name: 'm1' },
+        ],
+      },
+      variables: { limit: 2, offset: 0 },
+      applyUpdates: ['prepend'],
+    });
+    expect(cache.lists.bounds('Offset_Moves')).toEqual({
+      hasNextPage: false,
+      hasPreviousPage: false,
+    });
+    expect(cache.lists.pendingIds('Offset_Moves', 'first')).toEqual([]);
+    expect(cache.lists.ids('Offset_Moves')[0]).toBe('Move:front-new');
+  });
+
+  it('scopes offset boundary updates to the layer so rolling back an optimistic page write restores prior bounds', () => {
+    const cache = new Cache(CONFIG);
+    const selection: SubscriptionSelection = { fields: { moves: offsetListField('Infinite') } };
+
+    cache.write({
+      selection,
+      parent: ROOT,
+      data: {
+        moves: [
+          { __typename: 'Move', name: 'tackle' },
+          { __typename: 'Move', name: 'growl' },
+        ],
+      },
+      variables: { limit: 2, offset: 0 },
+    });
+    expect(cache.lists.bounds('Offset_Moves')).toEqual({
+      hasNextPage: true,
+      hasPreviousPage: false,
+    });
+
+    const optimisticLayer = cache.createLayer(true);
+    cache.write({
+      selection,
+      parent: ROOT,
+      data: { moves: [{ __typename: 'Move', name: 'ember' }] },
+      variables: { limit: 2, offset: 2 },
+      applyUpdates: ['append'],
+      layer: optimisticLayer,
+    });
+    expect(cache.lists.bounds('Offset_Moves')).toEqual({
+      hasNextPage: false,
+      hasPreviousPage: false,
+    });
+
+    cache.clearLayer(optimisticLayer, { resolve: false });
+
+    expect(cache.lists.bounds('Offset_Moves')).toEqual({
+      hasNextPage: true,
+      hasPreviousPage: false,
+    });
+    writeMove(cache, 'flamethrower');
+    cache.lists.apply(
+      { action: 'insert', list: 'Offset_Moves', position: 'last' },
+      'Move:flamethrower',
+      cache.storage.baseLayer(),
+    );
+    expect(cache.lists.ids('Offset_Moves')).toEqual(['Move:tackle', 'Move:growl']);
+    expect(cache.lists.pendingIds('Offset_Moves', 'last')).toEqual(['Move:flamethrower']);
+  });
+
+  it('keeps pending inserts layer-owned so removing a lower optimistic layer does not leak its id into a surviving upper layer', () => {
+    const cache = new Cache(CONFIG);
+    const selection: SubscriptionSelection = {
+      fields: { moves: cursorConnectionField('Infinite') },
+    };
+    cache.write({
+      selection,
+      parent: ROOT,
+      data: pageData(['tackle', 'growl'], { hasNextPage: true, hasPreviousPage: false }),
+      variables: {},
+    });
+
+    const layer1 = cache.createLayer(true);
+    writeMove(cache, 'ember', layer1);
+    cache.lists.apply({ action: 'insert', list: 'List_Moves', position: 'last' }, 'Move:ember', layer1);
+
+    const layer2 = cache.createLayer(true);
+    writeMove(cache, 'flamethrower', layer2);
+    cache.lists.apply(
+      { action: 'insert', list: 'List_Moves', position: 'last' },
+      'Move:flamethrower',
+      layer2,
+    );
+
+    expect(cache.lists.pendingIds('List_Moves', 'last')).toEqual([
+      'Move:ember',
+      'Move:flamethrower',
+    ]);
+
+    const indexOfLayer1 = cache.storage.layers.indexOf(layer1);
+    cache.storage.layers.splice(indexOfLayer1, 1);
+
+    expect(cache.lists.pendingIds('List_Moves', 'last')).toEqual(['Move:flamethrower']);
+
+    cache.write({
+      selection,
+      parent: ROOT,
+      data: pageData(['water-gun'], { hasNextPage: false, hasPreviousPage: false }),
+      variables: {},
+      applyUpdates: ['append'],
+    });
+    expect(readEdgeNames(cache, selection)).toEqual([
+      'tackle',
+      'growl',
+      'water-gun',
+      'flamethrower',
+    ]);
+    expect(cache.lists.ids('List_Moves')).toEqual([
+      'Move:tackle',
+      'Move:growl',
+      'Move:water-gun',
+      'Move:flamethrower',
+    ]);
+  });
+
+  it('remaps @optimisticKey staged pending inserts on mutation confirmation and reconciles on final page', async () => {
+    const idConfig = { keys: { Move: ['id'] }, defaultKeys: ['id'] };
+    let resolveMutation: ((value: { readonly data: Record<string, unknown> }) => void) | undefined;
+    let markStarted: (() => void) | undefined;
+    const fetchStarted = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const client = createClient({
+      fetch: async () =>
+        new Promise<{ readonly data: Record<string, unknown> }>((resolve) => {
+          resolveMutation = resolve;
+          markStarted?.();
+        }),
+      keys: idConfig.keys,
+      defaultKeys: idConfig.defaultKeys,
+    });
+    const idField: FieldSpec = {
+      type: 'ID',
+      modifiers: 'ID!',
+      keyRaw: 'id',
+      visible: true,
+    };
+    const connectionSelection: SubscriptionSelection = {
+      fields: {
+        moves: {
+          ...cursorConnectionField('Infinite'),
+          selection: {
+            fields: {
+              __typename: TYPENAME,
+              edges: {
+                type: 'MoveEdge',
+                modifiers: '[MoveEdge!]!',
+                keyRaw: 'edges',
+                visible: true,
+                updates: ['append', 'prepend'],
+                selection: {
+                  fields: {
+                    __typename: TYPENAME,
+                    cursor: {
+                      type: 'String',
+                      modifiers: 'String',
+                      keyRaw: 'cursor',
+                      nullable: true,
+                      visible: false,
+                    },
+                    node: {
+                      type: 'Move',
+                      modifiers: 'Move!',
+                      keyRaw: 'node',
+                      visible: true,
+                      selection: {
+                        fields: { __typename: TYPENAME, id: idField, name: NAME_FIELD },
+                      },
+                    },
+                  },
+                },
+              },
+              pageInfo: cursorConnectionField('Infinite').selection!.fields!['pageInfo']!,
+            },
+          },
+        },
+      },
+    };
+
+    client.cache.write({
+      selection: connectionSelection,
+      parent: ROOT,
+      data: {
+        moves: {
+          __typename: 'MoveConnection',
+          edges: [
+            { __typename: 'MoveEdge', cursor: 'c1', node: { __typename: 'Move', id: '1', name: 'tackle' } },
+          ],
+          pageInfo: { __typename: 'PageInfo', hasNextPage: true, hasPreviousPage: false },
+        },
+      },
+      variables: {},
+    });
+
+    const addMoveArtifact: Artifact<'mutation'> = {
+      name: 'AddMove',
+      kind: 'mutation',
+      hash: 'add-move-opt-key',
+      raw: 'mutation AddMove { addMove { __typename id name } }',
+      rootType: 'Mutation',
+      optimisticKeys: true,
+      selection: {
+        fields: {
+          addMove: {
+            type: 'Move',
+            modifiers: 'Move!',
+            keyRaw: 'addMove',
+            visible: true,
+            operations: [{ action: 'insert', list: 'List_Moves', position: 'last' }],
+            selection: {
+              fields: {
+                __typename: TYPENAME,
+                id: { ...idField, optimisticKey: true },
+                name: NAME_FIELD,
+              },
+            },
+          },
+        },
+      },
+      stripVariables: [],
+      pluginData: {},
+    };
+
+    const pendingMutation = client.mutate(addMoveArtifact, {
+      variables: {},
+      optimistic: { addMove: { __typename: 'Move', name: 'flamethrower' } },
+    });
+    await fetchStarted;
+
+    const stagedOptimistic = client.cache.lists.pendingIds('List_Moves', 'last');
+    expect(stagedOptimistic).toHaveLength(1);
+    expect(stagedOptimistic[0]).toMatch(/^Move:@@optimistic:/);
+    expect(stagedOptimistic[0]).not.toBe('Move:99');
+    expect(client.cache.lists.ids('List_Moves')).toEqual(['Move:1']);
+
+    resolveMutation?.({
+      data: { addMove: { __typename: 'Move', id: '99', name: 'flamethrower' } },
+    });
+    await pendingMutation;
+
+    expect(client.cache.lists.pendingIds('List_Moves', 'last')).toEqual(['Move:99']);
+    expect(client.cache.lists.ids('List_Moves')).toEqual(['Move:1']);
+
+    client.cache.write({
+      selection: connectionSelection,
+      parent: ROOT,
+      data: {
+        moves: {
+          __typename: 'MoveConnection',
+          edges: [
+            { __typename: 'MoveEdge', cursor: 'c2', node: { __typename: 'Move', id: '2', name: 'growl' } },
+          ],
+          pageInfo: { __typename: 'PageInfo', hasNextPage: false, hasPreviousPage: false },
+        },
+      },
+      variables: {},
+      applyUpdates: ['append'],
+    });
+
+    expect(client.cache.lists.pendingIds('List_Moves', 'last')).toEqual([]);
+    expect(client.cache.lists.ids('List_Moves')).toEqual(['Move:1', 'Move:2', 'Move:99']);
+  });
 });

@@ -28,11 +28,11 @@ import type {
 } from '../cache.js';
 import {
   SnapshotLimitExceededError,
-  SnapshotScopeMismatchError,
   SnapshotVersionMismatchError,
   type SnapshotLimitKey,
 } from '../errors.js';
 import {
+  checkSnapshotScope,
   computeSnapshotScope,
   DEFAULT_SNAPSHOT_LIMITS,
   type HydrateOptions,
@@ -163,6 +163,7 @@ export class Cache {
       computeSnapshotScope({
         ...(config.keys === undefined ? {} : { keys: config.keys }),
         ...(config.defaultKeys === undefined ? {} : { defaultKeys: config.defaultKeys }),
+        ...(config.schemaHash === undefined ? {} : { schemaHash: config.schemaHash }),
         version: SNAPSHOT_VERSION,
       });
     this.stale = new StaleManager({
@@ -444,10 +445,12 @@ export class Cache {
   /** Restores a serializeJSON payload or an ordinary JSON snapshot after full validation. */
   hydrateJSON(text: string, options: HydrateOptions = {}): void {
     const limits = resolveLimits(options.limits);
+    checkLimit('maxBytes', utf8ByteLength(text), limits.maxBytes);
     const payload: unknown = JSON.parse(text);
+    const budget: PayloadBudget = { bytes: 0, maxBytes: limits.maxBytes };
     if (!Array.isArray(payload)) {
       this.#applyValidated(
-        validateSnapshot(payload, this.scope, this.config.scope !== undefined, limits),
+        validateSnapshot(payload, this.scope, this.config.scope !== undefined, limits, budget),
         options.merge ?? 'preserve',
       );
       return;
@@ -468,6 +471,7 @@ export class Cache {
     checkLimit('maxFieldsPerRecord', columns.length, limits.maxFieldsPerRecord);
     for (const column of columns) {
       checkLimit('maxStringLength', column.length, limits.maxStringLength);
+      chargeString(budget, column);
     }
     const records: ValidatedSnapshot['storage']['records'] = Object.create(null);
     for (const row of rows) {
@@ -480,16 +484,24 @@ export class Cache {
         fail(SNAPSHOT_VERSION, 'invalid snapshot row');
       }
       checkLimit('maxStringLength', row[0].length, limits.maxStringLength);
+      chargeString(budget, row[0]);
       const record: Record<string, unknown> = Object.create(null);
       for (let i = 0; i < columns.length; i++) {
         const cell = row[i + 1];
-        validateInlineValue(cell, limits, 0);
+        validateInlineValue(cell, limits, 0, budget);
         record[columns[i]!] = cell;
       }
       records[row[0]] = record;
     }
     this.#applyValidated(
-      validateSnapshot(metadata, this.scope, this.config.scope !== undefined, limits, records),
+      validateSnapshot(
+        metadata,
+        this.scope,
+        this.config.scope !== undefined,
+        limits,
+        budget,
+        records,
+      ),
       options.merge ?? 'preserve',
     );
   }
@@ -612,11 +624,13 @@ export class Cache {
    * `'replace'` resets the base layer. Optimistic layers are never touched in either mode.
    */
   hydrate(snapshot: SerializedCache, options: HydrateOptions = {}): void {
+    const limits = resolveLimits(options.limits);
     const validated = validateSnapshot(
       snapshot,
       this.scope,
       this.config.scope !== undefined,
-      resolveLimits(options.limits),
+      limits,
+      { bytes: 0, maxBytes: limits.maxBytes },
     );
     this.#applyValidated(validated, options.merge ?? 'preserve');
   }
@@ -626,11 +640,12 @@ export class Cache {
       this.#restoreReplace(validated);
       return;
     }
-    this.#restorePreserve(validated);
+    this.#restorePreserve(validated, 'field');
   }
 
   #restoreReplace(validated: ValidatedSnapshot): void {
     this.storage.hydrate(validated.storage);
+    this.lists.resetBase();
 
     for (const [name, list] of Object.entries(validated.lists)) {
       const spec: ListSpec = { name, type: list.type, connection: list.connection };
@@ -656,27 +671,71 @@ export class Cache {
   }
 
   /**
-   * Fills the cache from a snapshot **without replacing** what it already holds (§6.10 rule 4).
-   * Equivalent to `hydrate(snapshot, { ...options, merge: 'preserve' })`.
+   * Fills the cache from a snapshot **without replacing** records it already holds (§6.10 rule 4).
    */
   hydrateMissing(snapshot: SerializedCache, options: Omit<HydrateOptions, 'merge'> = {}): void {
-    this.hydrate(snapshot, { ...options, merge: 'preserve' });
+    const limits = resolveLimits(options.limits);
+    const validated = validateSnapshot(
+      snapshot,
+      this.scope,
+      this.config.scope !== undefined,
+      limits,
+      { bytes: 0, maxBytes: limits.maxBytes },
+    );
+    this.#restorePreserve(validated, 'record');
   }
 
-  #restorePreserve(validated: ValidatedSnapshot): void {
+  #restorePreserve(validated: ValidatedSnapshot, granularity: 'field' | 'record'): void {
     const base = this.storage.baseLayer();
     const hadRecords = this.storage.knownRecords().size > 0;
 
     const records: Record<RecordId, Record<string, unknown>> = {};
     const links: Record<RecordId, Record<string, string | readonly string[] | null>> = {};
-    for (const [recordId, fields] of Object.entries(validated.storage.records)) {
-      if (!this.storage.hasRecord(recordId, base)) {
-        records[recordId] = fields;
+    if (granularity === 'record') {
+      for (const [recordId, fields] of Object.entries(validated.storage.records)) {
+        if (!this.storage.hasRecord(recordId, base)) {
+          records[recordId] = fields;
+        }
       }
-    }
-    for (const [recordId, fields] of Object.entries(validated.storage.links)) {
-      if (!this.storage.hasRecord(recordId, base)) {
-        links[recordId] = fields;
+      for (const [recordId, fields] of Object.entries(validated.storage.links)) {
+        if (!this.storage.hasRecord(recordId, base)) {
+          links[recordId] = fields;
+        }
+      }
+    } else {
+      for (const [recordId, fields] of Object.entries(validated.storage.records)) {
+        if (!this.storage.hasRecord(recordId, base)) {
+          records[recordId] = fields;
+          continue;
+        }
+        const missing: Record<string, unknown> = {};
+        let hasMissing = false;
+        for (const [field, value] of Object.entries(fields)) {
+          if (!this.storage.has(recordId, field, base)) {
+            missing[field] = value;
+            hasMissing = true;
+          }
+        }
+        if (hasMissing) {
+          records[recordId] = missing;
+        }
+      }
+      for (const [recordId, fields] of Object.entries(validated.storage.links)) {
+        if (!this.storage.hasRecord(recordId, base)) {
+          links[recordId] = fields;
+          continue;
+        }
+        const missing: Record<string, string | readonly string[] | null> = {};
+        let hasMissing = false;
+        for (const [field, value] of Object.entries(fields)) {
+          if (!this.storage.has(recordId, field, base)) {
+            missing[field] = value;
+            hasMissing = true;
+          }
+        }
+        if (hasMissing) {
+          links[recordId] = missing;
+        }
       }
     }
     this.storage.fillMissing({ records, links });
@@ -1313,12 +1372,19 @@ interface ValidatedSnapshot {
   readonly fetchedAt: number;
 }
 
+/** Cumulative byte accumulator enforced across snapshot validation (`maxBytes`). */
+interface PayloadBudget {
+  bytes: number;
+  readonly maxBytes: number;
+}
+
 /** Validates a snapshot completely (version, compiler, scope, and limits), so hydration is atomic (§6.10). */
 function validateSnapshot(
   snapshot: unknown,
   expectedScope: string,
   requireScope: boolean,
   limits: Readonly<Required<SnapshotLimits>>,
+  budget: PayloadBudget,
   decoded?: ValidatedSnapshot['storage']['records'],
 ): ValidatedSnapshot {
   const root = asObject(snapshot);
@@ -1339,27 +1405,29 @@ function validateSnapshot(
   if (major(compiler) !== major(COMPILER_VERSION)) {
     fail(SNAPSHOT_VERSION, `the payload was built by compiler ${compiler}`);
   }
+  chargeString(budget, compiler);
   const scope = root['scope'];
   if (scope !== undefined && typeof scope !== 'string') {
     fail(SNAPSHOT_VERSION, 'the payload scope is not a string');
   }
   if (scope !== undefined) {
     checkLimit('maxStringLength', scope.length, limits.maxStringLength);
-    if (scope !== expectedScope) {
-      failScope(scope, expectedScope);
-    }
-  } else if (requireScope) {
-    failScope(null, expectedScope);
+    chargeString(budget, scope);
+  }
+  const scopeError = checkSnapshotScope(scope, expectedScope, requireScope);
+  if (scopeError !== null) {
+    throw scopeError;
   }
 
-  const records = decoded ?? validateRecords(root['records'], limits);
-  const links = validateLinks(root['links'], limits);
-  const lists = validateLists(root['lists'], limits);
-  const pages = validatePages(root['pages'], limits);
+  const records = decoded ?? validateRecords(root['records'], limits, budget);
+  const links = validateLinks(root['links'], limits, budget);
+  const lists = validateLists(root['lists'], limits, budget);
+  const pages = validatePages(root['pages'], limits, budget);
   const fetchedAt = root['fetchedAt'];
   if (typeof fetchedAt !== 'number' || !Number.isFinite(fetchedAt)) {
     fail(SNAPSHOT_VERSION, 'the payload has no fetchedAt timestamp');
   }
+  chargeBytes(budget, 16);
 
   return { storage: { records, links }, lists, pages, fetchedAt };
 }
@@ -1367,6 +1435,7 @@ function validateSnapshot(
 function validateRecords(
   value: unknown,
   limits: Readonly<Required<SnapshotLimits>>,
+  budget: PayloadBudget,
 ): Record<RecordId, Record<string, unknown>> {
   const table = asObject(value);
   if (table === null) {
@@ -1374,18 +1443,22 @@ function validateRecords(
   }
   const entries = Object.entries(table);
   checkLimit('maxRecords', entries.length, limits.maxRecords);
+  chargeBytes(budget, 2);
   const out: Record<RecordId, Record<string, unknown>> = Object.create(null);
   for (const [recordId, fields] of entries) {
     checkLimit('maxStringLength', recordId.length, limits.maxStringLength);
+    chargeString(budget, recordId);
     const record = asObject(fields);
     if (record === null) {
       fail(SNAPSHOT_VERSION, `record "${recordId}" is not an object`);
     }
     const fieldEntries = Object.entries(record);
     checkLimit('maxFieldsPerRecord', fieldEntries.length, limits.maxFieldsPerRecord);
+    chargeBytes(budget, 2);
     for (const [fieldKey, fieldValue] of fieldEntries) {
       checkLimit('maxStringLength', fieldKey.length, limits.maxStringLength);
-      validateInlineValue(fieldValue, limits, 0);
+      chargeString(budget, fieldKey);
+      validateInlineValue(fieldValue, limits, 0, budget);
     }
     out[recordId] = { ...record };
   }
@@ -1395,6 +1468,7 @@ function validateRecords(
 function validateLinks(
   value: unknown,
   limits: Readonly<Required<SnapshotLimits>>,
+  budget: PayloadBudget,
 ): Record<RecordId, Record<string, string | readonly string[] | null>> {
   const table = asObject(value);
   if (table === null) {
@@ -1402,27 +1476,35 @@ function validateLinks(
   }
   const entries = Object.entries(table);
   checkLimit('maxRecords', entries.length, limits.maxRecords);
+  chargeBytes(budget, 2);
   const out: Record<RecordId, Record<string, string | readonly string[] | null>> = {};
   for (const [recordId, fields] of entries) {
     checkLimit('maxStringLength', recordId.length, limits.maxStringLength);
+    chargeString(budget, recordId);
     const record = asObject(fields);
     if (record === null) {
       fail(SNAPSHOT_VERSION, `link record "${recordId}" is not an object`);
     }
     const fieldEntries = Object.entries(record);
     checkLimit('maxFieldsPerRecord', fieldEntries.length, limits.maxFieldsPerRecord);
+    chargeBytes(budget, 2);
     const links: Record<string, string | readonly string[] | null> = {};
     for (const [field, target] of fieldEntries) {
       checkLimit('maxStringLength', field.length, limits.maxStringLength);
+      chargeString(budget, field);
       if (target === null) {
+        chargeBytes(budget, 4);
         links[field] = null;
       } else if (typeof target === 'string') {
         checkLimit('maxStringLength', target.length, limits.maxStringLength);
+        chargeString(budget, target);
         links[field] = target;
       } else if (Array.isArray(target) && target.every((entry) => typeof entry === 'string')) {
         checkLimit('maxCollectionLength', target.length, limits.maxCollectionLength);
+        chargeBytes(budget, 2);
         for (const entry of target) {
           checkLimit('maxStringLength', entry.length, limits.maxStringLength);
+          chargeString(budget, entry);
         }
         links[field] = [...target];
       } else {
@@ -1440,6 +1522,7 @@ function validateLinks(
 function validateLists(
   value: unknown,
   limits: Readonly<Required<SnapshotLimits>>,
+  budget: PayloadBudget,
 ): Record<
   string,
   { readonly type: string; readonly connection: boolean; readonly ids: readonly RecordId[] }
@@ -1450,9 +1533,11 @@ function validateLists(
   }
   const entries = Object.entries(table);
   checkLimit('maxLists', entries.length, limits.maxLists);
+  chargeBytes(budget, 2);
   const out: Record<string, { type: string; connection: boolean; ids: readonly RecordId[] }> = {};
   for (const [name, list] of entries) {
     checkLimit('maxStringLength', name.length, limits.maxStringLength);
+    chargeString(budget, name);
     const entry = asObject(list);
     if (
       entry === null ||
@@ -1462,13 +1547,17 @@ function validateLists(
       fail(SNAPSHOT_VERSION, `list "${name}" has no type/connection`);
     }
     checkLimit('maxStringLength', entry['type'].length, limits.maxStringLength);
+    chargeString(budget, entry['type']);
+    chargeBytes(budget, 16);
     const ids = entry['ids'];
     if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) {
       fail(SNAPSHOT_VERSION, `list "${name}" has no id array`);
     }
     checkLimit('maxCollectionLength', ids.length, limits.maxCollectionLength);
+    chargeBytes(budget, 2);
     for (const id of ids) {
       checkLimit('maxStringLength', id.length, limits.maxStringLength);
+      chargeString(budget, id);
     }
     out[name] = { type: entry['type'], connection: entry['connection'], ids: [...ids] };
   }
@@ -1478,6 +1567,7 @@ function validateLists(
 function validatePages(
   value: unknown,
   limits: Readonly<Required<SnapshotLimits>>,
+  budget: PayloadBudget,
 ): Record<PageKey, SerializedPage> {
   const table = asObject(value);
   if (table === null) {
@@ -1485,9 +1575,11 @@ function validatePages(
   }
   const entries = Object.entries(table);
   checkLimit('maxPages', entries.length, limits.maxPages);
+  chargeBytes(budget, 2);
   const out: Record<PageKey, SerializedPage> = {};
   for (const [key, page] of entries) {
     checkLimit('maxStringLength', key.length, limits.maxStringLength);
+    chargeString(budget, key);
     const entry = asObject(page);
     if (entry === null) {
       fail(SNAPSHOT_VERSION, `page "${key}" is not an object`);
@@ -1497,14 +1589,17 @@ function validatePages(
       fail(SNAPSHOT_VERSION, `page "${key}" has no path`);
     }
     checkLimit('maxCollectionLength', path.length, limits.maxCollectionLength);
+    chargeBytes(budget, 2);
     for (const step of path) {
       checkLimit('maxStringLength', step.length, limits.maxStringLength);
+      chargeString(budget, step);
     }
     const edges = entry['edges'];
     if (!Array.isArray(edges)) {
       fail(SNAPSHOT_VERSION, `page "${key}" has no edges`);
     }
     checkLimit('maxCollectionLength', edges.length, limits.maxCollectionLength);
+    chargeBytes(budget, 2);
     const parsedEdges: { cursor: string | null; id: RecordId }[] = [];
     for (const edge of edges) {
       const parsed = asObject(edge);
@@ -1512,9 +1607,13 @@ function validatePages(
         fail(SNAPSHOT_VERSION, `page "${key}" has an edge without an id`);
       }
       checkLimit('maxStringLength', parsed['id'].length, limits.maxStringLength);
+      chargeString(budget, parsed['id']);
       const cursor = typeof parsed['cursor'] === 'string' ? parsed['cursor'] : null;
       if (cursor !== null) {
         checkLimit('maxStringLength', cursor.length, limits.maxStringLength);
+        chargeString(budget, cursor);
+      } else {
+        chargeBytes(budget, 4);
       }
       parsedEdges.push({ cursor, id: parsed['id'] });
     }
@@ -1528,17 +1627,22 @@ function validatePages(
         ? [...ids]
         : parsedEdges.map((edge) => edge.id);
     checkLimit('maxCollectionLength', parsedIds.length, limits.maxCollectionLength);
+    chargeBytes(budget, 2);
     for (const id of parsedIds) {
       checkLimit('maxStringLength', id.length, limits.maxStringLength);
+      chargeString(budget, id);
     }
     const startCursor = typeof info['startCursor'] === 'string' ? info['startCursor'] : null;
     const endCursor = typeof info['endCursor'] === 'string' ? info['endCursor'] : null;
     if (startCursor !== null) {
       checkLimit('maxStringLength', startCursor.length, limits.maxStringLength);
+      chargeString(budget, startCursor);
     }
     if (endCursor !== null) {
       checkLimit('maxStringLength', endCursor.length, limits.maxStringLength);
+      chargeString(budget, endCursor);
     }
+    chargeBytes(budget, 32);
     const mode = entry['mode'];
     out[key] = {
       path: [...path],
@@ -1563,6 +1667,7 @@ function resolveLimits(limits: SnapshotLimits | undefined): Readonly<Required<Sn
     return DEFAULT_SNAPSHOT_LIMITS;
   }
   return {
+    maxBytes: limits.maxBytes ?? DEFAULT_SNAPSHOT_LIMITS.maxBytes,
     maxRecords: limits.maxRecords ?? DEFAULT_SNAPSHOT_LIMITS.maxRecords,
     maxFieldsPerRecord: limits.maxFieldsPerRecord ?? DEFAULT_SNAPSHOT_LIMITS.maxFieldsPerRecord,
     maxLists: limits.maxLists ?? DEFAULT_SNAPSHOT_LIMITS.maxLists,
@@ -1573,34 +1678,86 @@ function resolveLimits(limits: SnapshotLimits | undefined): Readonly<Required<Sn
   };
 }
 
-/** Checks one inline scalar, array, or object value recursively against string, collection, and depth limits. */
+/** Checks one inline scalar, array, or object value recursively against string, collection, byte, and depth limits. */
 function validateInlineValue(
   value: unknown,
   limits: Readonly<Required<SnapshotLimits>>,
   depth: number,
+  budget: PayloadBudget,
 ): void {
   if (typeof value === 'string') {
     checkLimit('maxStringLength', value.length, limits.maxStringLength);
+    chargeString(budget, value);
     return;
   }
-  if (value === null || typeof value !== 'object') {
+  if (value === null) {
+    chargeBytes(budget, 4);
+    return;
+  }
+  if (typeof value === 'boolean') {
+    chargeBytes(budget, value ? 4 : 5);
+    return;
+  }
+  if (typeof value === 'number') {
+    chargeBytes(budget, String(value).length);
+    return;
+  }
+  if (typeof value !== 'object') {
     return;
   }
   const nextDepth = depth + 1;
   checkLimit('maxDepth', nextDepth, limits.maxDepth);
   if (Array.isArray(value)) {
     checkLimit('maxCollectionLength', value.length, limits.maxCollectionLength);
+    chargeBytes(budget, 2);
     for (const item of value) {
-      validateInlineValue(item, limits, nextDepth);
+      validateInlineValue(item, limits, nextDepth, budget);
     }
     return;
   }
   const entries = Object.entries(value);
   checkLimit('maxFieldsPerRecord', entries.length, limits.maxFieldsPerRecord);
+  chargeBytes(budget, 2);
   for (const [key, nested] of entries) {
     checkLimit('maxStringLength', key.length, limits.maxStringLength);
-    validateInlineValue(nested, limits, nextDepth);
+    chargeString(budget, key);
+    validateInlineValue(nested, limits, nextDepth, budget);
   }
+}
+
+/** Counts UTF-8 bytes of `text` without allocating an intermediate buffer. */
+function utf8ByteLength(text: string): number {
+  let bytes = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code <= 0x7f) {
+      bytes += 1;
+    } else if (code <= 0x7ff) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length) {
+      const next = text.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        index += 1;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
+/** Adds `delta` bytes to `budget` and throws FLM4023 immediately if `maxBytes` is exceeded. */
+function chargeBytes(budget: PayloadBudget, delta: number): void {
+  budget.bytes += delta;
+  checkLimit('maxBytes', budget.bytes, budget.maxBytes);
+}
+
+/** Charges the quoted UTF-8 byte size of `text` against `budget`. */
+function chargeString(budget: PayloadBudget, text: string): void {
+  chargeBytes(budget, utf8ByteLength(text) + 2);
 }
 
 /** Throws {@link SnapshotLimitExceededError} when `actual` exceeds `max`. */
@@ -1614,18 +1771,6 @@ function checkLimit(limit: SnapshotLimitKey, actual: number, max: number): void 
       { hint: 'trim the serialized payload or pass higher hydrate({ limits }) bounds' },
     );
   }
-}
-
-/** Throws {@link SnapshotScopeMismatchError} when a snapshot carries a foreign compatibility scope. */
-function failScope(found: string | null, expected: string): never {
-  throw new SnapshotScopeMismatchError(
-    `Cannot hydrate the cache: snapshot scope ${found === null ? 'missing' : `"${found}"`} does not match expected scope "${expected}". The cache was left untouched.`,
-    found,
-    expected,
-    {
-      hint: 'discard the old snapshot and regenerate it against the current schema and key configuration',
-    },
-  );
 }
 
 function asObject(value: unknown): Record<string, unknown> | null {

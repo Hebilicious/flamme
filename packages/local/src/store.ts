@@ -22,8 +22,10 @@
 import {
   GraphQLHttpError,
   HttpError,
+  SnapshotLimitExceededError,
   SnapshotScopeMismatchError,
   applyOperations,
+  checkSnapshotScope,
   isAbortError,
   isPersistedQueryMiss,
   marshalInputs,
@@ -246,6 +248,7 @@ function mergeQueues(
   pending: readonly StoredMutation[],
   knownStored: ReadonlySet<string>,
   settled: ReadonlySet<string>,
+  unparked: ReadonlySet<string> = new Set(),
 ): StoredMutation[] {
   const storedIds = new Set(stored.map((entry) => entry.id));
   const own = new Map(pending.map((entry) => [entry.id, entry]));
@@ -255,7 +258,7 @@ function mergeQueues(
       continue;
     }
     const mine = own.get(entry.id);
-    next.push(mine === undefined ? entry : mergeEntry(mine, entry));
+    next.push(mine === undefined ? entry : mergeEntry(mine, entry, unparked));
   }
   for (const entry of pending) {
     if (!storedIds.has(entry.id) && !knownStored.has(entry.id)) {
@@ -283,14 +286,24 @@ interface OutgoingSnapshot {
   readonly settled: ReadonlySet<string>;
 }
 
-/** One entry known to two writers: the larger attempt count and either `sent` mark win. */
-function mergeEntry(own: StoredMutation, stored: StoredMutation): StoredMutation {
+/** One entry known to two writers: the larger attempt count, either `sent` mark, and parked state win. */
+function mergeEntry(
+  own: StoredMutation,
+  stored: StoredMutation,
+  unparked: ReadonlySet<string>,
+): StoredMutation {
   const attempts = Math.max(own.attempts, stored.attempts);
   const sent = own.sent === true || stored.sent === true;
-  if (attempts === own.attempts && sent === (own.sent === true)) {
+  const parked = own.parked ?? (unparked.has(own.id) ? undefined : stored.parked);
+  if (attempts === own.attempts && sent === (own.sent === true) && parked === own.parked) {
     return own;
   }
-  return { ...own, attempts, ...(sent ? { sent: true } : {}) };
+  return {
+    ...own,
+    attempts,
+    ...(sent ? { sent: true } : {}),
+    ...(parked === undefined ? {} : { parked }),
+  };
 }
 
 /**
@@ -407,6 +420,10 @@ class LocalFirstStore implements LocalFirst {
   readonly #layers = new Map<string, CacheLayer>();
   /** Entries the server rejected, which no pass may re-send until `retry()` clears them. */
   readonly #parked = new Set<string>();
+  /** Entries explicitly unparked via `retry()` in this session, so a stale disk read cannot re-park them. */
+  readonly #unparked = new Set<string>();
+  /** Deferred persist requested during `#load` while `#switching` was still `true`. */
+  #needsRotationPersist = false;
   /** The payload of each confirmed entry, handed to its `mutate()` caller exactly once. */
   readonly #settled = new Map<string, unknown>();
   readonly #listeners = new Set<(event: LocalEvent) => void>();
@@ -770,42 +787,18 @@ class LocalFirstStore implements LocalFirst {
     if (decoded.discarded !== undefined) {
       this.#fail('storage', null, decoded.discarded, null, null, false);
     }
-    const localScopeRotated = this.#scope !== undefined && decoded.snapshot.scope !== this.#scope;
-    if (localScopeRotated) {
-      const cacheScope = decoded.snapshot.cache.scope;
-      const cacheScopeMismatch =
-        (cacheScope !== undefined && cacheScope !== client.cache.scope) ||
-        (cacheScope === undefined && client.cache.config.scope !== undefined);
-      if (cacheScopeMismatch) {
-        this.#adoptParkedOnIncompatibleScope(
-          decoded.snapshot,
-          new SnapshotScopeMismatchError(
-            `Cannot hydrate the cache: snapshot scope ${cacheScope === undefined ? 'missing' : `"${cacheScope}"`} does not match expected scope "${client.cache.scope}". The cache was left untouched.`,
-            cacheScope ?? null,
-            client.cache.scope,
-          ),
-        );
-        return false;
-      }
-    } else {
+    const compatibility = this.#classifySnapshotScope(decoded.snapshot);
+    let cacheRejected: unknown = null;
+    if (compatibility.kind === 'incompatible-cache') {
+      cacheRejected = compatibility.error;
+    } else if (compatibility.kind === 'compatible') {
       try {
         client.hydrateMissing(decoded.snapshot.cache);
       } catch (error) {
-        if (error instanceof SnapshotScopeMismatchError) {
-          this.#adoptParkedOnIncompatibleScope(decoded.snapshot, error);
-          return false;
-        }
-        this.#fail(
-          'storage',
-          null,
-          `the stored cache was refused: ${describeError(error)}`,
-          null,
-          null,
-          false,
-        );
-        return false;
+        cacheRejected = error;
       }
     }
+    const localScopeRotated = compatibility.kind === 'rotated-local';
     if (decoded.dropped > 0) {
       this.#fail(
         'storage',
@@ -816,13 +809,22 @@ class LocalFirstStore implements LocalFirst {
         false,
       );
     }
+    if (cacheRejected !== null) {
+      if (cacheRejected instanceof SnapshotScopeMismatchError) {
+        this.#adoptParkedOnIncompatibleScope(decoded.snapshot, cacheRejected);
+        return false;
+      }
+      return this.#recoverQueueAfterCacheRefusal(decoded.snapshot, cacheRejected);
+    }
     const waiting = this.#pending;
     this.#pending = mergeQueues(
       decoded.snapshot.queue.filter((entry) => this.#ownedByUser(entry)),
       waiting,
       new Set(),
       this.#settledIds,
+      this.#unparked,
     );
+    this.#syncParkedFromQueue();
     const unwritten = localScopeRotated || this.#pending.length > decoded.snapshot.queue.length;
     this.#stored = new Set(decoded.snapshot.queue.map((entry) => entry.id));
     this.#confirmations =
@@ -836,14 +838,45 @@ class LocalFirstStore implements LocalFirst {
     this.#rebuild();
     this.#emitChange();
     if (unwritten) {
-      await this.persist();
+      if (this.#switching) {
+        this.#needsRotationPersist = true;
+      } else {
+        await this.persist();
+      }
     }
-    return true;
+    return this.#pending.some((entry) => !this.#parked.has(entry.id));
+  }
+
+  /**
+   * Classifies a stored snapshot's cache compatibility and local build scope using the runtime's
+   * shared {@link checkSnapshotScope} helper.
+   */
+  #classifySnapshotScope(
+    snapshot: LocalSnapshot,
+  ):
+    | { readonly kind: 'compatible' }
+    | { readonly kind: 'rotated-local' }
+    | { readonly kind: 'incompatible-cache'; readonly error: SnapshotScopeMismatchError } {
+    const client = this.#client;
+    if (client !== undefined) {
+      const scopeError = checkSnapshotScope(
+        snapshot.cache.scope,
+        client.cache.scope,
+        client.cache.config.scope !== undefined,
+      );
+      if (scopeError !== null) {
+        return { kind: 'incompatible-cache', error: scopeError };
+      }
+    }
+    if (this.#scope !== undefined && snapshot.scope !== this.#scope) {
+      return { kind: 'rotated-local' };
+    }
+    return { kind: 'compatible' };
   }
 
   /**
    * Discards an incompatible cached state on scope mismatch while preserving the user's queued
-   * mutations as parked entries for inspection (`retry()` or `discard()`).
+   * mutations as durably parked entries for inspection (`retry()` or `discard()`).
    */
   #adoptParkedOnIncompatibleScope(
     snapshot: LocalSnapshot,
@@ -851,7 +884,7 @@ class LocalFirstStore implements LocalFirst {
   ): void {
     const owned = snapshot.queue.filter((entry) => this.#ownedByUser(entry));
     const waiting = this.#pending;
-    this.#pending = mergeQueues(owned, waiting, new Set(), this.#settledIds);
+    this.#pending = mergeQueues(owned, waiting, new Set(), this.#settledIds, this.#unparked);
     this.#stored = new Set(snapshot.queue.map((entry) => entry.id));
     this.#confirmations =
       this.#locks === null ? [] : mergeConfirmed(snapshot.confirmed ?? [], this.#confirmations);
@@ -869,9 +902,74 @@ class LocalFirstStore implements LocalFirst {
     for (const entry of owned) {
       this.#park(
         entry,
-        { kind: 'storage', mutationId: entry.id, message, errors: null, status: null, at },
+        entry.parked ?? {
+          kind: 'storage',
+          mutationId: entry.id,
+          message,
+          errors: null,
+          status: null,
+          at,
+        },
         false,
       );
+    }
+  }
+
+  /**
+   * Recovers validated queue entries independently when the cache half was refused (for example
+   * `FLM4023` size limits or `FLM4005` version mismatch), so subsequent persists without locks
+   * never overwrite or drop the user's queued mutations.
+   */
+  async #recoverQueueAfterCacheRefusal(
+    snapshot: LocalSnapshot,
+    error: unknown,
+  ): Promise<boolean> {
+    const owned = snapshot.queue.filter((entry) => this.#ownedByUser(entry));
+    const waiting = this.#pending;
+    this.#pending = mergeQueues(owned, waiting, new Set(), this.#settledIds, this.#unparked);
+    const unwritten = this.#pending.length > snapshot.queue.length;
+    this.#stored = new Set(snapshot.queue.map((entry) => entry.id));
+    this.#confirmations =
+      this.#locks === null ? [] : mergeConfirmed(snapshot.confirmed ?? [], this.#confirmations);
+    this.#queueRevision += 1;
+    this.#lastSyncedAt = snapshot.lastSyncedAt;
+    this.#encoder = null;
+    this.#written = null;
+    this.#syncParkedFromQueue();
+    const message = `the stored cache was refused: ${describeError(error)}`;
+    if (!(error instanceof SnapshotLimitExceededError) && owned.length > 0) {
+      const at = this.#now();
+      for (const entry of owned) {
+        if (entry.parked === undefined) {
+          this.#park(
+            entry,
+            { kind: 'storage', mutationId: entry.id, message, errors: null, status: null, at },
+            false,
+          );
+        }
+      }
+      return false;
+    }
+    this.#fail('storage', null, message, null, null, false);
+    this.#rebuild();
+    this.#emitChange();
+    if (unwritten) {
+      await this.persist();
+    }
+    return this.#pending.some((entry) => !this.#parked.has(entry.id));
+  }
+
+  /** Syncs in-memory `#parked` and status error from persisted `StoredMutation.parked` entries. */
+  #syncParkedFromQueue(): void {
+    let lastParkedError: LocalError | null = null;
+    for (const entry of this.#pending) {
+      if (entry.parked !== undefined && !this.#unparked.has(entry.id)) {
+        this.#parked.add(entry.id);
+        lastParkedError = entry.parked;
+      }
+    }
+    if (lastParkedError !== null && this.#error === null) {
+      this.#error = lastParkedError;
     }
   }
 
@@ -1084,9 +1182,41 @@ class LocalFirstStore implements LocalFirst {
     }
     const stored = decoded.snapshot.confirmed ?? [];
     this.#confirmations = mergeConfirmed(stored, this.#confirmations);
+    const compatibility = this.#classifySnapshotScope(decoded.snapshot);
+    if (compatibility.kind === 'rotated-local') {
+      this.#written = null;
+    }
+    const storedQueue =
+      compatibility.kind === 'incompatible-cache'
+        ? this.#parkStoredEntries(decoded.snapshot.queue, compatibility.error)
+        : decoded.snapshot.queue;
     return this.#adoptQueue(
-      decoded.snapshot.queue,
+      storedQueue,
       new Map(stored.map((confirmation) => [confirmation.id, confirmation.data])),
+    );
+  }
+
+  /** Marks entries from a foreign-scope snapshot as durably parked before coordinated adoption. */
+  #parkStoredEntries(
+    entries: readonly StoredMutation[],
+    error: SnapshotScopeMismatchError,
+  ): readonly StoredMutation[] {
+    const message = `the stored cache was discarded due to an incompatible scope: ${describeError(error)}`;
+    const at = this.#now();
+    return entries.map((entry) =>
+      entry.parked !== undefined || this.#unparked.has(entry.id)
+        ? entry
+        : {
+            ...entry,
+            parked: {
+              kind: 'storage',
+              mutationId: entry.id,
+              message,
+              errors: null,
+              status: null,
+              at,
+            },
+          },
     );
   }
 
@@ -1112,7 +1242,13 @@ class LocalFirstStore implements LocalFirst {
     stored: readonly StoredMutation[],
     confirmed: ReadonlyMap<string, unknown> = new Map(),
   ): boolean {
-    const next = mergeQueues(stored, this.#pending, this.#stored, this.#settledIds);
+    const next = mergeQueues(
+      stored,
+      this.#pending,
+      this.#stored,
+      this.#settledIds,
+      this.#unparked,
+    );
     this.#stored = new Set(stored.map((entry) => entry.id));
     const nextIds = new Set(next.map((entry) => entry.id));
     const removed = this.#pending.filter((entry) => !nextIds.has(entry.id));
@@ -1127,6 +1263,7 @@ class LocalFirstStore implements LocalFirst {
       this.#forget(entry.id);
     }
     this.#pending = next;
+    this.#syncParkedFromQueue();
     this.#queueRevision += 1;
     const answered = removed.filter((entry) => confirmed.has(entry.id));
     const unanswered = removed.flatMap((entry) => {
@@ -1186,6 +1323,7 @@ class LocalFirstStore implements LocalFirst {
   #forget(id: string): void {
     this.#settledIds.add(id);
     this.#parked.delete(id);
+    this.#unparked.delete(id);
     this.#sentHere.delete(id);
     if (this.#error?.mutationId === id) {
       this.#error = null;
@@ -1265,6 +1403,20 @@ class LocalFirstStore implements LocalFirst {
     this.#cancelRetry?.();
     this.#cancelRetry = null;
     this.#parked.clear();
+    let clearedParked = false;
+    this.#pending = this.#pending.map((entry) => {
+      if (entry.parked === undefined) {
+        return entry;
+      }
+      clearedParked = true;
+      this.#unparked.add(entry.id);
+      const { parked: _parked, ...rest } = entry;
+      void _parked;
+      return rest;
+    });
+    if (clearedParked) {
+      this.#queueRevision += 1;
+    }
     this.#liftCredentialsHold();
     if (
       this.#error !== null &&
@@ -1273,6 +1425,9 @@ class LocalFirstStore implements LocalFirst {
       this.#error = null;
     }
     this.#emitChange();
+    if (clearedParked) {
+      return this.persist().then(() => this.flush());
+    }
     return this.flush();
   }
 
@@ -1500,18 +1655,29 @@ class LocalFirstStore implements LocalFirst {
 
   /** The switch's second half: the next user's snapshot once the outgoing write is done, then a flush. */
   async #loadNext(generation: number): Promise<void> {
+    const targetKey = this.#storageKey;
     const loaded = await this.#task(async () => {
       await this.#writeChain;
       if (generation !== this.#generation) {
         return false;
       }
+      let result = false;
       try {
-        return await this.#load();
+        result = await this.#load();
       } finally {
         if (generation === this.#generation) {
           this.#switching = false;
         }
       }
+      if (
+        generation === this.#generation &&
+        targetKey === this.#storageKey &&
+        this.#needsRotationPersist
+      ) {
+        this.#needsRotationPersist = false;
+        await this.persist();
+      }
+      return result;
     });
     if (loaded && generation === this.#generation && this.#isOnline()) {
       await this.flush();
@@ -1633,6 +1799,8 @@ class LocalFirstStore implements LocalFirst {
   #forgetSession(): void {
     this.#layers.clear();
     this.#parked.clear();
+    this.#unparked.clear();
+    this.#needsRotationPersist = false;
     this.#settled.clear();
     this.#awaiting.clear();
     this.#sentHere.clear();
@@ -2003,7 +2171,16 @@ class LocalFirstStore implements LocalFirst {
 
   /** Parks an entry: it stays queued and no later pass re-sends it until `retry()`/`discard()`. */
   #park(entry: StoredMutation, error: LocalError, delivered: boolean): void {
+    this.#unparked.delete(entry.id);
     this.#parked.add(entry.id);
+    const index = this.#pending.findIndex((queued) => queued.id === entry.id);
+    if (index >= 0) {
+      const current = this.#pending[index];
+      if (current !== undefined) {
+        this.#pending[index] = { ...current, parked: error };
+        this.#queueRevision += 1;
+      }
+    }
     this.#fail(error.kind, entry.id, error.message, error.errors, error.status, true);
     this.#emit({ type: 'parked', payload: { mutation: entry, error } });
     if (delivered) {
@@ -2115,7 +2292,7 @@ class LocalFirstStore implements LocalFirst {
     }
     write?.();
     for (const entry of this.#pending) {
-      if (entry.optimistic === undefined) {
+      if (entry.optimistic === undefined || entry.parked?.kind === 'storage') {
         continue;
       }
       const layer = client.cache.createLayer(true);

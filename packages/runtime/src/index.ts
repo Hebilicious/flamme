@@ -234,7 +234,7 @@ export type {
   WriteOptions,
   WriteResult,
 } from './cache.js';
-export { computeSnapshotScope, DEFAULT_SNAPSHOT_LIMITS } from './serialize.js';
+export { checkSnapshotScope, computeSnapshotScope, DEFAULT_SNAPSHOT_LIMITS } from './serialize.js';
 export type {
   HydrateMergeMode,
   HydrateOptions,
