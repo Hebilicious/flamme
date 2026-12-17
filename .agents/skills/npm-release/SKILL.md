@@ -112,8 +112,9 @@ registry. Bootstrap each new package once before its first CI release:
    ```sh
    pkg=<package>
    name="@flamme-graphql/$pkg"
-   dir=".tmp/npm-bootstrap-${pkg}-$$"
-   mkdir -p "$dir"
+   mkdir -p .tmp
+   dir=$(mktemp -d ".tmp/npm-bootstrap-${pkg}.XXXXXXXX") || exit 1
+   trap 'rm -rf "$dir"' EXIT
    cat > "$dir/package.json" <<EOF
    {
      "name": "$name",
@@ -125,7 +126,6 @@ registry. Bootstrap each new package once before its first CI release:
    EOF
    printf '# %s\n\nPlaceholder package. Install a later version.\n' "$name" > "$dir/README.md"
    npm-totp exec -- npm publish "$dir" --access public
-   rm -rf "$dir"
    ```
 
 3. Configure `.github/workflows/release.yml` as the package's trusted publisher
