@@ -152,6 +152,11 @@ export interface StoredMutation {
    * refusal, or exhausted retries). Persisted across reloads until `retry()` or `discard()`.
    */
   readonly parked?: LocalError;
+  /**
+   * Monotonic counter incremented on every park and explicit `retry()` (unpark), so coordinated
+   * queue merges pick the newer park/unpark decision across tabs.
+   */
+  readonly parkRevision?: number;
 }
 
 /**
