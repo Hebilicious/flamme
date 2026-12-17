@@ -9,6 +9,12 @@
 import type { ListOperation, RecordId } from '../artifact.js';
 import type { CacheLayer, StorageSnapshot } from '../cache.js';
 import type { SerializedRecordFields, SerializedRecordLinks } from '../serialize.js';
+import {
+  LIST_PENDING_DROPPED_FIRST_FIELD,
+  LIST_PENDING_DROPPED_LAST_FIELD,
+  LIST_PENDING_FIRST_FIELD,
+  LIST_PENDING_LAST_FIELD,
+} from './lists.js';
 
 /** The joint resolution of one field: found or not, from the link table or the field table. */
 export interface ResolvedField {
@@ -111,14 +117,15 @@ export class InMemoryStorage {
       throw new Error(`layer ${layer.id} cannot be resolved: there is no layer below it`);
     }
     const base = below === this.#base;
-    const before = base && !this.#full
-      ? new Map<RecordId, boolean>(
-          [...layer.fields.keys(), ...layer.links.keys(), ...layer.deleted].map((recordId) => [
-            recordId,
-            this.#exists(this.#base, recordId),
-          ]),
-        )
-      : null;
+    const before =
+      base && !this.#full
+        ? new Map<RecordId, boolean>(
+            [...layer.fields.keys(), ...layer.links.keys(), ...layer.deleted].map((recordId) => [
+              recordId,
+              this.#exists(this.#base, recordId),
+            ]),
+          )
+        : null;
 
     for (const recordId of layer.deleted) {
       below.fields.delete(recordId);
@@ -733,27 +740,34 @@ function isLinkTarget(value: unknown): value is string | readonly string[] | nul
   );
 }
 
-/** `true` for the synthetic pending-delta fields on a `List:<name>` record. */
+const PENDING_EDGE_FIELDS = [
+  {
+    pending: LIST_PENDING_FIRST_FIELD,
+    dropped: LIST_PENDING_DROPPED_FIRST_FIELD,
+    prependUpper: true,
+  },
+  {
+    pending: LIST_PENDING_LAST_FIELD,
+    dropped: LIST_PENDING_DROPPED_LAST_FIELD,
+    prependUpper: false,
+  },
+] as const;
+
 function isPendingLinkField(field: string): boolean {
   return (
-    field === 'pendingFirst' ||
-    field === 'pendingLast' ||
-    field === 'pendingDroppedFirst' ||
-    field === 'pendingDroppedLast'
+    field === LIST_PENDING_FIRST_FIELD ||
+    field === LIST_PENDING_LAST_FIELD ||
+    field === LIST_PENDING_DROPPED_FIRST_FIELD ||
+    field === LIST_PENDING_DROPPED_LAST_FIELD
   );
 }
 
-/** `true` when a `List:<name>` layer link map carries any pending-delta field. */
 function hasPendingLinkDelta(links: Map<string, string | string[] | null>): boolean {
-  return (
-    links.has('pendingFirst') ||
-    links.has('pendingLast') ||
-    links.has('pendingDroppedFirst') ||
-    links.has('pendingDroppedLast')
+  return PENDING_EDGE_FIELDS.some(
+    ({ pending, dropped }) => links.has(pending) || links.has(dropped),
   );
 }
 
-/** Reads a link array from one layer's link map, returning an empty array when absent. */
 function readLinkStringArray(
   links: Map<string, string | string[] | null>,
   field: string,
@@ -762,62 +776,36 @@ function readLinkStringArray(
   return Array.isArray(value) ? value : [];
 }
 
-/** Merges layer-owned pending list deltas from an upper layer into the layer below on resolve. */
 function mergePendingListLinks(
   below: Map<string, string | string[] | null>,
   upper: Map<string, string | string[] | null>,
   belowIsBase: boolean,
 ): void {
-  const droppedFirst = new Set(readLinkStringArray(upper, 'pendingDroppedFirst'));
-  const droppedLast = new Set(readLinkStringArray(upper, 'pendingDroppedLast'));
-  const upperFirst = readLinkStringArray(upper, 'pendingFirst');
-  const upperLast = readLinkStringArray(upper, 'pendingLast');
-
-  const belowFirst = readLinkStringArray(below, 'pendingFirst').filter(
-    (id) => !droppedFirst.has(id) && !upperFirst.includes(id),
-  );
-  const belowLast = readLinkStringArray(below, 'pendingLast').filter(
-    (id) => !droppedLast.has(id) && !upperLast.includes(id),
-  );
-
-  const mergedFirst = [...upperFirst, ...belowFirst];
-  const mergedLast = [...belowLast, ...upperLast];
-
-  if (mergedFirst.length > 0) {
-    below.set('pendingFirst', mergedFirst);
-  } else {
-    below.delete('pendingFirst');
-  }
-  if (mergedLast.length > 0) {
-    below.set('pendingLast', mergedLast);
-  } else {
-    below.delete('pendingLast');
-  }
-  if (belowIsBase) {
-    below.delete('pendingDroppedFirst');
-    below.delete('pendingDroppedLast');
-    return;
-  }
-  const mergedDroppedFirst = [
-    ...new Set([
-      ...readLinkStringArray(below, 'pendingDroppedFirst'),
-      ...readLinkStringArray(upper, 'pendingDroppedFirst'),
-    ]),
-  ].filter((id) => !upperFirst.includes(id));
-  const mergedDroppedLast = [
-    ...new Set([
-      ...readLinkStringArray(below, 'pendingDroppedLast'),
-      ...readLinkStringArray(upper, 'pendingDroppedLast'),
-    ]),
-  ].filter((id) => !upperLast.includes(id));
-  if (mergedDroppedFirst.length > 0) {
-    below.set('pendingDroppedFirst', mergedDroppedFirst);
-  } else {
-    below.delete('pendingDroppedFirst');
-  }
-  if (mergedDroppedLast.length > 0) {
-    below.set('pendingDroppedLast', mergedDroppedLast);
-  } else {
-    below.delete('pendingDroppedLast');
+  for (const { pending, dropped, prependUpper } of PENDING_EDGE_FIELDS) {
+    const upperPending = readLinkStringArray(upper, pending);
+    const upperDropped = new Set(readLinkStringArray(upper, dropped));
+    const belowPending = readLinkStringArray(below, pending).filter(
+      (id) => !upperDropped.has(id) && !upperPending.includes(id),
+    );
+    const merged = prependUpper
+      ? [...upperPending, ...belowPending]
+      : [...belowPending, ...upperPending];
+    if (merged.length > 0) {
+      below.set(pending, merged);
+    } else {
+      below.delete(pending);
+    }
+    if (belowIsBase) {
+      below.delete(dropped);
+      continue;
+    }
+    const mergedDropped = [
+      ...new Set([...readLinkStringArray(below, dropped), ...readLinkStringArray(upper, dropped)]),
+    ].filter((id) => !upperPending.includes(id));
+    if (mergedDropped.length > 0) {
+      below.set(dropped, mergedDropped);
+    } else {
+      below.delete(dropped);
+    }
   }
 }

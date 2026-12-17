@@ -1,8 +1,3 @@
-/**
- * Regression proof for FLM-10: hydrating/restoring a partially loaded paginated list via
- * `@flamme/local` preserves its page-boundary metadata so replayed optimistic inserts wait for
- * unloaded pages before any fresh page query runs.
- */
 import { describe, expect, it } from 'vitest';
 
 import {

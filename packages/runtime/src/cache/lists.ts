@@ -31,22 +31,16 @@ const LIST_PREFIX = 'List:';
 /** The synthetic field the membership array lives under on `List:<name>`. */
 export const LIST_IDS_FIELD = 'ids';
 
-/** Synthetic link array for `@prepend` inserts held while `hasPreviousPage` is true. */
 export const LIST_PENDING_FIRST_FIELD = 'pendingFirst';
 
-/** Synthetic link array for `@append` inserts held while `hasNextPage` is true. */
 export const LIST_PENDING_LAST_FIELD = 'pendingLast';
 
-/** Synthetic link array recording `pendingFirst` ids dropped or flushed in this layer. */
 export const LIST_PENDING_DROPPED_FIRST_FIELD = 'pendingDroppedFirst';
 
-/** Synthetic link array recording `pendingLast` ids dropped or flushed in this layer. */
 export const LIST_PENDING_DROPPED_LAST_FIELD = 'pendingDroppedLast';
 
-/** Synthetic field holding layer-scoped `{ hasNextPage, hasPreviousPage }` bounds on `List:<name>`. */
-export const LIST_BOUNDS_FIELD = 'bounds';
+const LIST_BOUNDS_FIELD = 'bounds';
 
-/** Page-boundary flags tracked for a paginated list or connection. */
 export interface ListPageBounds {
   readonly hasNextPage: boolean;
   readonly hasPreviousPage: boolean;
@@ -375,7 +369,6 @@ export class ListManager {
     return null;
   }
 
-  /** Layer-scoped page boundary flags for a paginated list, or `null` when none are recorded. */
   bounds(name: string, layer?: CacheLayer): ListPageBounds | null {
     const stored = this.#storage.get(listRecordId(name), LIST_BOUNDS_FIELD, layer);
     const record = asRecord(stored);
@@ -677,7 +670,6 @@ export class ListManager {
     this.#filters.clear();
   }
 
-  /** One insert: held at the edge while more pages remain unless `insert: 'visible'` opts in. */
   #insert(
     spec: ListSpec,
     nodeId: RecordId,
@@ -707,7 +699,6 @@ export class ListManager {
     this.#onInsert(spec, nodeId, position, layer, edge);
   }
 
-  /** One upsert: an existing or already-held member keeps its place and touches no edge. */
   #upsert(
     spec: ListSpec,
     nodeId: RecordId,
@@ -726,7 +717,6 @@ export class ListManager {
     this.#insert(spec, nodeId, position, layer, edge, insertMode);
   }
 
-  /** One remove: the member leaves the array, any pending edge, and every targeted site drops its edge. */
   #remove(spec: ListSpec, nodeId: RecordId, layer: CacheLayer, edge: EdgeTarget | undefined): void {
     this.#dropPending(spec.name, nodeId, layer);
     this.#write(
@@ -765,7 +755,6 @@ export class ListManager {
     this.#insert(spec, nodeId, 'last', layer, edge, insertMode);
   }
 
-  /** One delete: the member leaves every array, any pending edge, the edges follow, then the record goes. */
   #delete(spec: ListSpec, nodeId: RecordId, layer: CacheLayer, edge: EdgeTarget | undefined): void {
     this.#dropPending(spec.name, nodeId, layer);
     this.#write(
@@ -778,7 +767,6 @@ export class ListManager {
     this.#onRecordsChanged?.([nodeId, listRecordId(spec.name)]);
   }
 
-  /** `true` when `position` targets an unloaded edge of a paginated list or connection. */
   #isBounded(
     spec: ListSpec,
     position: 'first' | 'last',
@@ -798,7 +786,6 @@ export class ListManager {
     return position === 'last' ? bounds.hasNextPage : bounds.hasPreviousPage;
   }
 
-  /** Reads `pageInfo` for a paginated connection site at `layer`. */
   #siteHasMore(site: ConnectionSite, position: 'first' | 'last', layer: CacheLayer): boolean {
     if (site.field.pagination === undefined) {
       return false;
@@ -819,7 +806,6 @@ export class ListManager {
     return info?.[flag] === true;
   }
 
-  /** Returns layers from base up to and including `layer` (or the top layer when omitted). */
   #layersUpTo(layer?: CacheLayer): readonly CacheLayer[] {
     if (layer === undefined) {
       return this.#storage.layers;
@@ -831,7 +817,6 @@ export class ListManager {
     return this.#storage.layers.slice(0, index + 1);
   }
 
-  /** Returns `layer` followed by any higher layers in the storage stack. */
   #layersFrom(layer: CacheLayer): readonly CacheLayer[] {
     const index = this.#storage.layers.indexOf(layer);
     if (index < 0) {
@@ -840,7 +825,6 @@ export class ListManager {
     return this.#storage.layers.slice(index);
   }
 
-  /** Stages `nodeId` in `layer`'s own pending delta without copying lower layers' pending entries. */
   #stagePending(
     name: string,
     nodeId: RecordId,
@@ -864,13 +848,11 @@ export class ListManager {
     this.#setLayerLinkArray(recordId, field, insertAt(own, nodeId, position), layer);
   }
 
-  /** Removes `nodeId` from both pending edges in `layer`, recording per-edge tombstones when lower layers hold it. */
   #dropPending(name: string, nodeId: RecordId, layer: CacheLayer): void {
     this.#dropPendingFromPosition(name, nodeId, 'first', layer);
     this.#dropPendingFromPosition(name, nodeId, 'last', layer);
   }
 
-  /** Removes `nodeId` from one pending edge in `layer`, recording a per-edge tombstone when a lower layer holds it. */
   #dropPendingFromPosition(
     name: string,
     nodeId: RecordId,
@@ -905,7 +887,6 @@ export class ListManager {
     }
   }
 
-  /** Writes a non-empty link array into `layer`, or deletes the field when empty to keep snapshots clean. */
   #setLayerLinkArray(
     recordId: RecordId,
     field: string,
@@ -1033,12 +1014,7 @@ function insertAt(
   return position === 'first' ? [recordId, ...without] : [...without, recordId];
 }
 
-/** Reads one layer's own link array for `(recordId, field)` without consulting lower layers. */
-function layerLinkArray(
-  layer: CacheLayer,
-  recordId: RecordId,
-  field: string,
-): readonly RecordId[] {
+function layerLinkArray(layer: CacheLayer, recordId: RecordId, field: string): readonly RecordId[] {
   const value = layer.links.get(recordId)?.get(field);
   return Array.isArray(value) ? value : [];
 }

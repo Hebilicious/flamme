@@ -1,7 +1,3 @@
-/**
- * Regression and contract proofs for FLM-10: paginated list inserts respect page boundaries
- * (`hasNextPage` / `hasPreviousPage` and offset page limits).
- */
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -34,6 +30,7 @@ function cursorConnectionField(
   mode: 'Infinite' | 'SinglePage',
   listOverrides: Partial<ListSpec> = {},
   keyRaw = mode === 'Infinite' ? 'moves::paginated' : 'moves(first: $first, after: $after)',
+  nodeFields: Readonly<Record<string, FieldSpec>> = { __typename: TYPENAME, name: NAME_FIELD },
 ): FieldSpec {
   return {
     type: 'MoveConnection',
@@ -78,7 +75,7 @@ function cursorConnectionField(
                 keyRaw: 'node',
                 visible: true,
                 selection: {
-                  fields: { __typename: TYPENAME, name: NAME_FIELD },
+                  fields: nodeFields,
                 },
               },
             },
@@ -747,7 +744,7 @@ describe('paginated list insert boundaries (FLM-10)', () => {
     expect(cache.lists.pendingIds('Offset_Moves', 'last')).toEqual(['Move:flamethrower']);
   });
 
-  it('keeps pending inserts layer-owned so removing a lower optimistic layer does not leak its id into a surviving upper layer', () => {
+  it('keeps pending inserts layer-owned so concurrent base updates neither get overwritten nor resurrect on resolve', () => {
     const cache = new Cache(CONFIG);
     const selection: SubscriptionSelection = {
       fields: { moves: cursorConnectionField('Infinite') },
@@ -759,16 +756,20 @@ describe('paginated list insert boundaries (FLM-10)', () => {
       variables: {},
     });
 
-    const layer1 = cache.createLayer(true);
-    writeMove(cache, 'ember', layer1);
-    cache.lists.apply({ action: 'insert', list: 'List_Moves', position: 'last' }, 'Move:ember', layer1);
+    const base = cache.storage.baseLayer();
+    writeMove(cache, 'ember', base);
+    cache.lists.apply(
+      { action: 'insert', list: 'List_Moves', position: 'last' },
+      'Move:ember',
+      base,
+    );
 
-    const layer2 = cache.createLayer(true);
-    writeMove(cache, 'flamethrower', layer2);
+    const layer = cache.createLayer(true);
+    writeMove(cache, 'flamethrower', layer);
     cache.lists.apply(
       { action: 'insert', list: 'List_Moves', position: 'last' },
       'Move:flamethrower',
-      layer2,
+      layer,
     );
 
     expect(cache.lists.pendingIds('List_Moves', 'last')).toEqual([
@@ -776,9 +777,10 @@ describe('paginated list insert boundaries (FLM-10)', () => {
       'Move:flamethrower',
     ]);
 
-    const indexOfLayer1 = cache.storage.layers.indexOf(layer1);
-    cache.storage.layers.splice(indexOfLayer1, 1);
+    cache.lists.apply({ action: 'remove', list: 'List_Moves' }, 'Move:ember', base);
+    expect(cache.lists.pendingIds('List_Moves', 'last')).toEqual(['Move:flamethrower']);
 
+    cache.clearLayer(layer, { resolve: true });
     expect(cache.lists.pendingIds('List_Moves', 'last')).toEqual(['Move:flamethrower']);
 
     cache.write({
@@ -826,43 +828,11 @@ describe('paginated list insert boundaries (FLM-10)', () => {
     };
     const connectionSelection: SubscriptionSelection = {
       fields: {
-        moves: {
-          ...cursorConnectionField('Infinite'),
-          selection: {
-            fields: {
-              __typename: TYPENAME,
-              edges: {
-                type: 'MoveEdge',
-                modifiers: '[MoveEdge!]!',
-                keyRaw: 'edges',
-                visible: true,
-                updates: ['append', 'prepend'],
-                selection: {
-                  fields: {
-                    __typename: TYPENAME,
-                    cursor: {
-                      type: 'String',
-                      modifiers: 'String',
-                      keyRaw: 'cursor',
-                      nullable: true,
-                      visible: false,
-                    },
-                    node: {
-                      type: 'Move',
-                      modifiers: 'Move!',
-                      keyRaw: 'node',
-                      visible: true,
-                      selection: {
-                        fields: { __typename: TYPENAME, id: idField, name: NAME_FIELD },
-                      },
-                    },
-                  },
-                },
-              },
-              pageInfo: cursorConnectionField('Infinite').selection!.fields!['pageInfo']!,
-            },
-          },
-        },
+        moves: cursorConnectionField('Infinite', {}, undefined, {
+          __typename: TYPENAME,
+          id: idField,
+          name: NAME_FIELD,
+        }),
       },
     };
 
@@ -873,7 +843,11 @@ describe('paginated list insert boundaries (FLM-10)', () => {
         moves: {
           __typename: 'MoveConnection',
           edges: [
-            { __typename: 'MoveEdge', cursor: 'c1', node: { __typename: 'Move', id: '1', name: 'tackle' } },
+            {
+              __typename: 'MoveEdge',
+              cursor: 'c1',
+              node: { __typename: 'Move', id: '1', name: 'tackle' },
+            },
           ],
           pageInfo: { __typename: 'PageInfo', hasNextPage: true, hasPreviousPage: false },
         },
@@ -937,7 +911,11 @@ describe('paginated list insert boundaries (FLM-10)', () => {
         moves: {
           __typename: 'MoveConnection',
           edges: [
-            { __typename: 'MoveEdge', cursor: 'c2', node: { __typename: 'Move', id: '2', name: 'growl' } },
+            {
+              __typename: 'MoveEdge',
+              cursor: 'c2',
+              node: { __typename: 'Move', id: '2', name: 'growl' },
+            },
           ],
           pageInfo: { __typename: 'PageInfo', hasNextPage: false, hasPreviousPage: false },
         },

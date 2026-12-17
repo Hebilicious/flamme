@@ -377,7 +377,6 @@ function seedMembership(
   state.context.lists.seed(list.name, next, state.layer);
 }
 
-/** Reads `hasNextPage` and `hasPreviousPage` from a written connection record's `pageInfo`. */
 function connectionPageBounds(
   state: WriteState,
   spec: FieldSpec,
@@ -405,7 +404,6 @@ function connectionPageBounds(
   };
 }
 
-/** Infers page boundaries for an offset-paginated list, preserving the untouched edge of Infinite windows. */
 function offsetPageBounds(
   state: WriteState,
   spec: FieldSpec,
