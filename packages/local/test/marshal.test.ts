@@ -30,7 +30,12 @@ function renameArtifact(): Artifact<'mutation'> {
           visible: true,
           selection: {
             fields: {
-              __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename', visible: true },
+              __typename: {
+                type: 'String',
+                modifiers: 'String!',
+                keyRaw: '__typename',
+                visible: true,
+              },
               id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
               name: { type: 'String', modifiers: 'String!', keyRaw: `name(format: $${STAND_IN})` },
             },
@@ -68,9 +73,19 @@ function slugArtifact(): Artifact<'query'> {
           visible: true,
           selection: {
             fields: {
-              __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename', visible: true },
+              __typename: {
+                type: 'String',
+                modifiers: 'String!',
+                keyRaw: '__typename',
+                visible: true,
+              },
               id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
-              name: { type: 'String', modifiers: 'String!', keyRaw: 'name(format: "Slug")', visible: true },
+              name: {
+                type: 'String',
+                modifiers: 'String!',
+                keyRaw: 'name(format: "Slug")',
+                visible: true,
+              },
             },
           },
         },
@@ -118,8 +133,11 @@ describe('a queued write', () => {
     online = false;
     const slugName = (): unknown => {
       const data: unknown = client.readQuery(slugArtifact(), {}).data;
-      const species: unknown = typeof data === 'object' && data !== null ? Reflect.get(data, 'species') : null;
-      return typeof species === 'object' && species !== null ? Reflect.get(species, 'name') : undefined;
+      const species: unknown =
+        typeof data === 'object' && data !== null ? Reflect.get(data, 'species') : null;
+      return typeof species === 'object' && species !== null
+        ? Reflect.get(species, 'name')
+        : undefined;
     };
 
     await local.mutate(renameArtifact(), {

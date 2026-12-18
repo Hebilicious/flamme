@@ -52,12 +52,7 @@
  * `server/dataset.ts` calls {@link decodeSnapshot} on the imported JSON, including in the jsdom test
  * environment, where no `file://` URL exists.
  */
-import type {
-  PokeapiSnapshot,
-  SnapshotMove,
-  SnapshotMoveRef,
-  SnapshotSpecies,
-} from './pokeapi.ts';
+import type { PokeapiSnapshot, SnapshotMove, SnapshotMoveRef, SnapshotSpecies } from './pokeapi.ts';
 
 /**
  * The stat names the app renders, in the order the file stores them: six integers per species, which
@@ -305,9 +300,7 @@ export function encodeSnapshot(snapshot: PokeapiSnapshot): CompactSnapshot {
     }),
     species: [...snapshot.species]
       .toSorted((left, right) => left.id - right.id)
-      .map((record) =>
-        encodeSpecies(record, moveIds, detailIds, details, maskIds, masks),
-      ),
+      .map((record) => encodeSpecies(record, moveIds, detailIds, details, maskIds, masks)),
   };
 }
 

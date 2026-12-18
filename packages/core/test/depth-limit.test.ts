@@ -86,79 +86,76 @@ async function chainProject(count: number): Promise<{
   return { root: project.root, config, dispose: async () => project.dispose() };
 }
 
-describe(
-  'the document depth limit',
-  () => {
-    it('reports a diagnostic for a 700-deep document on the full run', async () => {
-      const project = await deepProject(700);
-      try {
-        const result = await generate(project.config);
-        const errors = result.diagnostics.filter((diagnostic) => diagnostic.severity === 'error');
-        expect(errors.map((diagnostic) => diagnostic.code)).toEqual(['FLM1049']);
-        const [diagnostic] = errors;
-        expect(diagnostic?.message).toBe(
-          `src/Deep.gql:1:1 the document "Deep" nests 700 selection sets deep; the compiler's limit is ${LIMIT}.`,
-        );
-        expect(diagnostic?.location).toEqual({
-          file: 'src/Deep.gql',
-          line: 1,
-          column: 1,
-          length: 1,
-        });
-        expect(diagnostic?.hint).toBe(
-          `split the chain across fragments so no definition nests deeper than ${LIMIT} selection sets.`,
-        );
-        expect(result.written).toEqual([]);
-        expect(result.artifacts).toEqual([]);
-      } finally {
-        await project.dispose();
-      }
-    }, 60_000);
+describe('the document depth limit', () => {
+  it('reports a diagnostic for a 700-deep document on the full run', async () => {
+    const project = await deepProject(700);
+    try {
+      const result = await generate(project.config);
+      const errors = result.diagnostics.filter((diagnostic) => diagnostic.severity === 'error');
+      expect(errors.map((diagnostic) => diagnostic.code)).toEqual(['FLM1049']);
+      const [diagnostic] = errors;
+      expect(diagnostic?.message).toBe(
+        `src/Deep.gql:1:1 the document "Deep" nests 700 selection sets deep; the compiler's limit is ${LIMIT}.`,
+      );
+      expect(diagnostic?.location).toEqual({
+        file: 'src/Deep.gql',
+        line: 1,
+        column: 1,
+        length: 1,
+      });
+      expect(diagnostic?.hint).toBe(
+        `split the chain across fragments so no definition nests deeper than ${LIMIT} selection sets.`,
+      );
+      expect(result.written).toEqual([]);
+      expect(result.artifacts).toEqual([]);
+    } finally {
+      await project.dispose();
+    }
+  }, 60_000);
 
-    it('reports the same diagnostic on the change-set entry point', async () => {
-      const project = await deepProject(700);
-      try {
-        const result = await generate(project.config, { files: ['src/Deep.gql'] });
-        expect(result.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['FLM1049']);
-      } finally {
-        await project.dispose();
-      }
-    }, 60_000);
+  it('reports the same diagnostic on the change-set entry point', async () => {
+    const project = await deepProject(700);
+    try {
+      const result = await generate(project.config, { files: ['src/Deep.gql'] });
+      expect(result.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['FLM1049']);
+    } finally {
+      await project.dispose();
+    }
+  }, 60_000);
 
-    it('reports a parse diagnostic instead of crashing past the parser ceiling', async () => {
-      const project = await deepProject(PARSE_CEILING + 500);
-      try {
-        const result = await generate(project.config);
-        const errors = result.diagnostics.filter((diagnostic) => diagnostic.severity === 'error');
-        expect(errors.map((diagnostic) => diagnostic.code)).toEqual(['FLM1011']);
-        expect(errors[0]?.message).toContain(`nests deeper than ${PARSE_CEILING} levels`);
-      } finally {
-        await project.dispose();
-      }
-    }, 60_000);
+  it('reports a parse diagnostic instead of crashing past the parser ceiling', async () => {
+    const project = await deepProject(PARSE_CEILING + 500);
+    try {
+      const result = await generate(project.config);
+      const errors = result.diagnostics.filter((diagnostic) => diagnostic.severity === 'error');
+      expect(errors.map((diagnostic) => diagnostic.code)).toEqual(['FLM1011']);
+      expect(errors[0]?.message).toContain(`nests deeper than ${PARSE_CEILING} levels`);
+    } finally {
+      await project.dispose();
+    }
+  }, 60_000);
 
-    it('reports a spread chain past the limit instead of overflowing the stack', async () => {
-      const project = await chainProject(701);
-      try {
-        const result = await generate(project.config);
-        const errors = result.diagnostics.filter((diagnostic) => diagnostic.severity === 'error');
-        const overDeep = errors.filter((diagnostic) => diagnostic.code === 'FLM1049');
-        expect(overDeep.length).toBeGreaterThan(0);
-        expect(
-          overDeep.some((diagnostic) =>
-            diagnostic.message.includes(
-              'the document "F1" reaches 701 selection sets deep once its fragment spreads are expanded',
-            ),
+  it('reports a spread chain past the limit instead of overflowing the stack', async () => {
+    const project = await chainProject(701);
+    try {
+      const result = await generate(project.config);
+      const errors = result.diagnostics.filter((diagnostic) => diagnostic.severity === 'error');
+      const overDeep = errors.filter((diagnostic) => diagnostic.code === 'FLM1049');
+      expect(overDeep.length).toBeGreaterThan(0);
+      expect(
+        overDeep.some((diagnostic) =>
+          diagnostic.message.includes(
+            'the document "F1" reaches 701 selection sets deep once its fragment spreads are expanded',
           ),
-        ).toBe(true);
-        expect(result.artifacts).toEqual([]);
-        expect(result.written).toEqual([]);
-      } finally {
-        await project.dispose();
-      }
-    }, 60_000);
-  },
-);
+        ),
+      ).toBe(true);
+      expect(result.artifacts).toEqual([]);
+      expect(result.written).toEqual([]);
+    } finally {
+      await project.dispose();
+    }
+  }, 60_000);
+});
 
 describe('a deep document below the limit', () => {
   it(`compiles at exactly ${LIMIT} selection sets, with the IR and the cache serialized`, async () => {

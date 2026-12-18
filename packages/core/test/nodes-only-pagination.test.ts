@@ -102,11 +102,13 @@ function page(...names: readonly string[]): Record<string, unknown> {
 
 interface MovesData {
   readonly moves?: {
-    readonly edges?: readonly {
-      readonly __typename?: string;
-      readonly cursor?: string | null;
-      readonly node?: { readonly __typename?: string } | null;
-    }[] | null;
+    readonly edges?:
+      | readonly {
+          readonly __typename?: string;
+          readonly cursor?: string | null;
+          readonly node?: { readonly __typename?: string } | null;
+        }[]
+      | null;
     readonly nodes?: readonly { readonly name?: string }[] | null;
   } | null;
 }
@@ -129,10 +131,20 @@ describe('a @paginate connection that selects only nodes', () => {
 
     const artifact = artifactOf(document);
     const cache = new Cache({ keys: {}, defaultKeys: ['id'] });
-    cache.write({ selection: artifact.selection, parent: ROOT, data: page('tackle', 'growl'), variables: VARIABLES });
+    cache.write({
+      selection: artifact.selection,
+      parent: ROOT,
+      data: page('tackle', 'growl'),
+      variables: VARIABLES,
+    });
 
     const read = (): MovesData | null =>
-      cache.read<MovesData>({ selection: artifact.selection, parent: ROOT, variables: VARIABLES, mask: false }).data;
+      cache.read<MovesData>({
+        selection: artifact.selection,
+        parent: ROOT,
+        variables: VARIABLES,
+        mask: false,
+      }).data;
     expect(read()?.moves?.nodes?.map((move) => move.name)).toEqual(['tackle', 'growl']);
     expect(read()?.moves?.edges).toEqual([
       { __typename: 'MoveEdge', node: { __typename: 'Move', id: '1' } },

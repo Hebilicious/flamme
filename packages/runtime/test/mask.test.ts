@@ -72,7 +72,10 @@ describe('hasFragment', () => {
   it('accepts a value whose marker holds this fragment’s reference', () => {
     expect(hasFragment(masked, 'SpriteInfo')).toBe(true);
     expect(
-      hasFragment({ [fragmentKey]: { SpriteInfo: reference, SpeciesPreview: reference } }, 'SpriteInfo'),
+      hasFragment(
+        { [fragmentKey]: { SpriteInfo: reference, SpeciesPreview: reference } },
+        'SpriteInfo',
+      ),
     ).toBe(true);
   });
 
@@ -82,7 +85,9 @@ describe('hasFragment', () => {
   });
 
   it('rejects a plain object with the right field names and no marker', () => {
-    expect(hasFragment({ id: 1, name: 'Bulbasaur', sprites: { front: '/x.png' } }, 'SpriteInfo')).toBe(false);
+    expect(
+      hasFragment({ id: 1, name: 'Bulbasaur', sprites: { front: '/x.png' } }, 'SpriteInfo'),
+    ).toBe(false);
   });
 
   it('rejects null, primitives, an array and a missing or non-object marker', () => {
@@ -111,8 +116,12 @@ describe('hasFragment', () => {
 
   it('rejects a marker entry that is not a `{ parent, variables }` reference', () => {
     expect(hasFragment({ [fragmentKey]: { SpriteInfo: {} } }, 'SpriteInfo')).toBe(false);
-    expect(hasFragment({ [fragmentKey]: { SpriteInfo: { parent: 'Species:1' } } }, 'SpriteInfo')).toBe(false);
-    expect(hasFragment({ [fragmentKey]: { SpriteInfo: { variables: {} } } }, 'SpriteInfo')).toBe(false);
+    expect(
+      hasFragment({ [fragmentKey]: { SpriteInfo: { parent: 'Species:1' } } }, 'SpriteInfo'),
+    ).toBe(false);
+    expect(hasFragment({ [fragmentKey]: { SpriteInfo: { variables: {} } } }, 'SpriteInfo')).toBe(
+      false,
+    );
     expect(hasFragment({ [fragmentKey]: { SpriteInfo: 'Species:1' } }, 'SpriteInfo')).toBe(false);
   });
 

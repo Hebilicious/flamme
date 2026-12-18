@@ -1,11 +1,11 @@
 query Chrome {
-	site {
-		name
-		tagline
-		description
-		repo
-		...SiteBrand
-		...SiteNav
-		...SiteFooter
-	}
+  site {
+    name
+    tagline
+    description
+    repo
+    ...SiteBrand
+    ...SiteNav
+    ...SiteFooter
+  }
 }

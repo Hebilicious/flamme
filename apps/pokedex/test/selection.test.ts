@@ -40,7 +40,7 @@ const CONTROLS = [
   '.preview',
   '.preview-placeholder',
   '.species-nav a',
-  '.species-nav [data-disabled=\'true\']',
+  ".species-nav [data-disabled='true']",
   '.page-button',
   '.dpad',
   '.hinge',
@@ -50,7 +50,13 @@ const CONTROLS = [
 ] as const;
 
 /** The prose, which stays selectable: the flavour text, the move readout, the counters. */
-const PROSE = ['.flavor-text', '.move', '.move-counter', '.dex-count', '.dex-search-input'] as const;
+const PROSE = [
+  '.flavor-text',
+  '.move',
+  '.move-counter',
+  '.dex-count',
+  '.dex-search-input',
+] as const;
 
 /** Every declaration block of the stylesheet, as `{ selector, body }`. */
 function blocks(): readonly { readonly selector: string; readonly body: string }[] {
@@ -67,7 +73,9 @@ function blocks(): readonly { readonly selector: string; readonly body: string }
 /** The selectors of every block that sets `user-select` (or its prefixed twin). */
 function selectorsSettingUserSelect(): readonly string[] {
   return blocks()
-    .filter((block) => /(^|[;\s])-?webkit-?user-select\s*:|(^|[;\s])user-select\s*:/.test(block.body))
+    .filter((block) =>
+      /(^|[;\s])-?webkit-?user-select\s*:|(^|[;\s])user-select\s*:/.test(block.body),
+    )
     .flatMap((block) => block.selector.split(',').map((selector) => selector.trim()))
     .filter((selector) => selector !== '');
 }
@@ -82,7 +90,9 @@ describe('the selection rule', () => {
   });
 
   it('sets it to none, not to text', () => {
-    const unselectable = blocks().filter((block) => selectors.some((selector) => block.selector.includes(selector)));
+    const unselectable = blocks().filter((block) =>
+      selectors.some((selector) => block.selector.includes(selector)),
+    );
     expect(unselectable.length).toBeGreaterThan(0);
     for (const block of unselectable) {
       expect(block.body).toMatch(/user-select:\s*none/);

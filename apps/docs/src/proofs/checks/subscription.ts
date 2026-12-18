@@ -30,7 +30,9 @@ const FRAMES = [
 ] as const;
 
 /** The frame as the cache holds it, or `null` when the write never happened. */
-function readFrame(client: ProofClient): { readonly sequence: number; readonly title: string } | null {
+function readFrame(
+  client: ProofClient,
+): { readonly sequence: number; readonly title: string } | null {
   const read = client.client.cache.read<{ readonly sequence?: number; readonly title?: string }>({
     selection: {
       fields: {

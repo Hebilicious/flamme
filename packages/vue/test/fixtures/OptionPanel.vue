@@ -11,11 +11,9 @@ const props = defineProps<{
   enabled: boolean;
 }>();
 
-const handle = useQuery(
-  Info,
-  () => props.variables as { id: number },
-  { enabled: () => props.enabled },
-);
+const handle = useQuery(Info, () => props.variables as { id: number }, {
+  enabled: () => props.enabled,
+});
 
 defineExpose({ handle });
 </script>

@@ -670,8 +670,7 @@ async function readEvents(
     if (completed) {
       try {
         await reader.cancel();
-      } catch {
-      }
+      } catch {}
     }
     reader.releaseLock();
   }

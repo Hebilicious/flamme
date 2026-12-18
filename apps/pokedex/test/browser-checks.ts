@@ -128,12 +128,18 @@ function centreOf(box: ProbeBox): { readonly x: number; readonly y: number } {
 }
 
 /** How far apart two points are, rounded to a hundredth of a pixel. */
-function distance(a: { readonly x: number; readonly y: number }, b: { readonly x: number; readonly y: number }): number {
+function distance(
+  a: { readonly x: number; readonly y: number },
+  b: { readonly x: number; readonly y: number },
+): number {
   return Math.round(Math.hypot(a.x - b.x, a.y - b.y) * 100) / 100;
 }
 
 /** `true` when the box is inside the LCD rectangle, with a pixel of slack. */
-function insideLcd(box: ProbeBox, lcd: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }): boolean {
+function insideLcd(
+  box: ProbeBox,
+  lcd: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+): boolean {
   return (
     box.x >= lcd.x - 1 &&
     box.y >= lcd.y - 1 &&
@@ -300,8 +306,17 @@ interface SwitcherMeasure {
     readonly summary: BoxMeasure;
     readonly previous: BoxMeasure;
     readonly next: BoxMeasure;
-    readonly glyphs: readonly { readonly text: string; readonly transform: string; readonly top: number }[];
-    readonly lcd: { readonly top: number; readonly bottom: number; readonly left: number; readonly right: number };
+    readonly glyphs: readonly {
+      readonly text: string;
+      readonly transform: string;
+      readonly top: number;
+    }[];
+    readonly lcd: {
+      readonly top: number;
+      readonly bottom: number;
+      readonly left: number;
+      readonly right: number;
+    };
     readonly valueXs: readonly number[];
     readonly rowHeights: readonly number[];
     readonly disabledOpacity: string;
@@ -317,7 +332,12 @@ interface SwitcherMeasure {
 
 /** The plate's frames, the group's boxes, the source row plate and the destination hero plate. */
 interface BoundsMeasure {
-  readonly lcd: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  readonly lcd: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  };
   readonly baseline: { readonly outside: number; readonly inRuns: number };
   readonly frames: readonly { readonly outside: number; readonly inRuns: number }[];
   /** The plate of the row this probe activates, as `x,y,w,h`: the box the move starts from. */
@@ -328,7 +348,13 @@ interface BoundsMeasure {
    */
   readonly heroBoxes: readonly string[];
   /** The names at the destination: the hero plate, with its own box. */
-  readonly destination: { readonly names: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  readonly destination: {
+    readonly names: string;
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  };
   readonly path: string;
 }
 
@@ -338,7 +364,12 @@ interface PendingMeasure {
   readonly loaded: Readonly<Record<string, string>>;
   readonly differences: readonly string[];
   /** What the store clear left behind, read back before the list was loaded. */
-  readonly cleared: { readonly databases: readonly string[]; readonly records: number; readonly remaining: number; readonly localStorage: number };
+  readonly cleared: {
+    readonly databases: readonly string[];
+    readonly records: number;
+    readonly remaining: number;
+    readonly localStorage: number;
+  };
 }
 
 /** One navigation's cumulative layout shift. */
@@ -349,7 +380,15 @@ interface ShiftMeasure {
 
 /** The counter chip across the filter states. */
 interface CounterMeasure {
-  readonly states: readonly { readonly text: string; readonly width: number; readonly right: number; readonly left: number; readonly align: string; readonly minWidth: string; readonly tabular: string }[];
+  readonly states: readonly {
+    readonly text: string;
+    readonly width: number;
+    readonly right: number;
+    readonly left: number;
+    readonly align: string;
+    readonly minWidth: string;
+    readonly tabular: string;
+  }[];
   readonly widths: readonly number[];
   readonly sameWidth: boolean;
   readonly sameRight: boolean;
@@ -449,7 +488,12 @@ interface NavigationMeasure {
   /** How many frames the probe sampled. */
   readonly samples: number;
   /** The LCD, in viewport coordinates: every box is measured against it. */
-  readonly lcd: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  readonly lcd: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  };
   /** Per captured frame, the share of the LCD that differs from the screen before and after the move. */
   readonly frames: string;
   /**
@@ -616,7 +660,12 @@ interface SpritePresenceMeasure {
   readonly releasedChainFrames: number;
   readonly lastChain: string;
   /** What the store clear left behind for this case, or `null` when the case needed no clear. */
-  readonly store: { readonly databases: readonly string[]; readonly records: number; readonly remaining: number; readonly localStorage: number } | null;
+  readonly store: {
+    readonly databases: readonly string[];
+    readonly records: number;
+    readonly remaining: number;
+    readonly localStorage: number;
+  } | null;
   readonly emptyHeroFrames: number;
   readonly unpaintedChainFrames: number;
   readonly checkerFrames: number;
@@ -630,10 +679,20 @@ interface ListState {
   readonly scrollTop: number;
   readonly rows: readonly string[];
   readonly firstVisibleId: string;
-  readonly row: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | null;
+  readonly row: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  } | null;
   readonly visible: boolean;
   readonly inLcd: boolean;
-  readonly lcd: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  readonly lcd: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  };
 }
 
 /** One transition as the return probe sampled it: the named sets and the group's boxes. */
@@ -3289,12 +3348,16 @@ const URL_FILTER_PROBE = `async (page) => {
 }`;
 
 /** Opens a route at a viewport and flushes the shell's census. */
-async function censusAt(width: number, height: number, path: string): Promise<string> {  await cli(['run-code', `async (page) => {    await page.setViewportSize({ width: ${String(width)}, height: ${String(height)} });
+async function censusAt(width: number, height: number, path: string): Promise<string> {
+  await cli([
+    'run-code',
+    `async (page) => {    await page.setViewportSize({ width: ${String(width)}, height: ${String(height)} });
     await page.goto(${JSON.stringify(`${ORIGIN}${path}`)});
     await page.waitForSelector('.shell');
     await page.waitForTimeout(600);
     return 'ready';
-  }`]);
+  }`,
+  ]);
   return cli(['eval', SHELL_CENSUS]);
 }
 
@@ -3309,36 +3372,47 @@ async function main(): Promise<void> {
   mkdirSync(FRAMES_DIR, { recursive: true });
   try {
     await cli(['close']);
-  } catch {
-  }
+  } catch {}
   await cli(['open', `${ORIGIN}/dex`]);
   try {
     const scroll: FastScrollMeasure = JSON.parse(await cli(['run-code', FAST_SCROLL_PROBE]));
     note(
       'scroll: per step (scrollTop: visible rows, visible placeholders, visible undecoded, visible without an img)',
       scroll.steps
-        .map((step) => `${String(step.scrollTop)}:${String(step.visibleRows)},${String(step.placeholders)},${String(step.undecoded)},${String(step.withoutImage)}`)
+        .map(
+          (step) =>
+            `${String(step.scrollTop)}:${String(step.visibleRows)},${String(step.placeholders)},${String(step.undecoded)},${String(step.withoutImage)}`,
+        )
         .join(' '),
     );
     note('scroll: rows the gesture passed', String(scroll.rowsPassed));
-    note('scroll: the priming pass fetched this many sprites before the measured gesture', String(scroll.warmMs));
+    note(
+      'scroll: the priming pass fetched this many sprites before the measured gesture',
+      String(scroll.warmMs),
+    );
     note(
       'scroll: sprite requests',
       `${String(scroll.during)} during the gesture, ${String(scroll.after)} after it settled (${String(scroll.distinct)} distinct)`,
     );
     check(
       'scroll: no visible row ever shows a checkerboard',
-      scroll.worstPlaceholders === 0 ? 'none, at every step' : `${String(scroll.worstPlaceholders)} at the worst step`,
+      scroll.worstPlaceholders === 0
+        ? 'none, at every step'
+        : `${String(scroll.worstPlaceholders)} at the worst step`,
       'none, at every step',
     );
     check(
       'scroll: every visible row shows a decoded sprite',
-      scroll.worstUndecoded === 0 ? 'every row decoded, at every step' : `${String(scroll.worstUndecoded)} undecoded at the worst step`,
+      scroll.worstUndecoded === 0
+        ? 'every row decoded, at every step'
+        : `${String(scroll.worstUndecoded)} undecoded at the worst step`,
       'every row decoded, at every step',
     );
     check(
       'scroll: every visible row has its image',
-      scroll.worstWithoutImage === 0 ? 'every row has an img' : `${String(scroll.worstWithoutImage)} rows`,
+      scroll.worstWithoutImage === 0
+        ? 'every row has an img'
+        : `${String(scroll.worstWithoutImage)} rows`,
       'every row has an img',
     );
     check(
@@ -3354,7 +3428,10 @@ async function main(): Promise<void> {
     note(
       'scroll: the upward fling (scrollTop: visible placeholders, visible undecoded)',
       scroll.upward
-        .map((step) => `${String(step.scrollTop)}:${String(step.placeholders)},${String(step.undecoded)}`)
+        .map(
+          (step) =>
+            `${String(step.scrollTop)}:${String(step.placeholders)},${String(step.undecoded)}`,
+        )
         .join(' '),
     );
     check(
@@ -3365,7 +3442,10 @@ async function main(): Promise<void> {
       'decoded, at every step',
     );
 
-    await cli(['run-code', `async (page) => { await page.goto(${JSON.stringify(`${ORIGIN}/dex`)}); await page.waitForSelector('.dex-row'); await page.waitForTimeout(600); return 'ready'; }`]);
+    await cli([
+      'run-code',
+      `async (page) => { await page.goto(${JSON.stringify(`${ORIGIN}/dex`)}); await page.waitForSelector('.dex-row'); await page.waitForTimeout(600); return 'ready'; }`,
+    ]);
     const colours = (await cli(['eval', TYPE_COLOURS])).split('|');
     for (const [index, [type, expected]] of PALETTE.entries()) {
       const parts = field(colours, index).split('=');
@@ -3408,7 +3488,11 @@ async function main(): Promise<void> {
         // oxlint-disable-next-line no-await-in-loop -- sequential by construction
         const census = (await censusAt(viewport.width, viewport.height, path)).split('||');
         const where = `${String(viewport.width)}x${String(viewport.height)} ${path} (${label})`;
-        check(`overflow: nothing in the shell is wider than its box at ${where}`, field(census, 0), '');
+        check(
+          `overflow: nothing in the shell is wider than its box at ${where}`,
+          field(census, 0),
+          '',
+        );
         note(`scroll containers at ${where}`, field(census, 1) === '' ? 'none' : field(census, 1));
         check(`overflow: nothing is clipped without a scrollbar at ${where}`, field(census, 2), '');
         note(
@@ -3426,7 +3510,10 @@ async function main(): Promise<void> {
     check('scroll cue: hidden when the whole page fits', field(cue, 3), 'false');
 
     const random = (await cli(['run-code', RANDOM_PROBE])).split('|');
-    note('random: click-to-first-paint (the target screen is on display)', `${field(random, 0)} ms`);
+    note(
+      'random: click-to-first-paint (the target screen is on display)',
+      `${field(random, 0)} ms`,
+    );
     note('random: click-to-content (the payload in place)', `${field(random, 1)} ms`);
     note('random: click-to-route-change', `${field(random, 2)} ms`);
     note('random: landed on', field(random, 3));
@@ -3459,7 +3546,11 @@ async function main(): Promise<void> {
       firstPaint <= content ? `${firstPaint} ms, payload at ${content} ms` : `${firstPaint} ms`,
       `${firstPaint} ms, payload at ${content} ms`,
     );
-    check('random: exactly one read of the target, before the route changed', field(random, 5), '1');
+    check(
+      'random: exactly one read of the target, before the route changed',
+      field(random, 5),
+      '1',
+    );
     check('random: the navigation joined it instead of reading again', field(random, 6), '1');
     check(
       'random: the target read starts with the press, not with the push',
@@ -3516,7 +3607,9 @@ async function main(): Promise<void> {
     const boxesOf = (measured: NavigationMeasure): readonly ProbeBox[] =>
       measured.boxes.map((entry) => boxOf(entry)).filter((box): box is ProbeBox => box !== null);
     /** The `name@x,y,w,h` the probe read on one side of the move. */
-    const namedBoxOf = (entry: string): { readonly name: string; readonly box: ProbeBox } | null => {
+    const namedBoxOf = (
+      entry: string,
+    ): { readonly name: string; readonly box: ProbeBox } | null => {
       const match = /^([a-z-]+)@([-0-9,]+)$/.exec(entry.trim());
       const box = boxOf(match?.[2]);
       return match === null || box === null ? null : { name: match[1] ?? '', box };
@@ -3538,7 +3631,9 @@ async function main(): Promise<void> {
       const travelMove = travelling.has(name);
       const inked = measured.ink
         .map((entry) => inkOf(entry))
-        .filter((entry): entry is { readonly count: number; readonly box: ProbeBox } => entry !== null);
+        .filter(
+          (entry): entry is { readonly count: number; readonly box: ProbeBox } => entry !== null,
+        );
       const inkedBoxes = inked.map((entry) => entry.box);
       const firstInk = inkedBoxes[0] ?? null;
       const lastInk = inkedBoxes[inkedBoxes.length - 1] ?? null;
@@ -3600,7 +3695,11 @@ async function main(): Promise<void> {
           'the same box as the destination',
         );
       }
-      check(`${name}: the root snapshots carry no animation`, measured.rootAnimations, 'none / none');
+      check(
+        `${name}: the root snapshots carry no animation`,
+        measured.rootAnimations,
+        'none / none',
+      );
       check(`${name}: both root snapshots are painted opaque`, measured.rootOpacities, '1');
       check(
         `${name}: the plate is opaque on every frame`,
@@ -3670,7 +3769,10 @@ async function main(): Promise<void> {
           const inFlight = held.slice(0, -1);
           const firstHeld = inFlight[0] ?? 0;
           const lastHeld = inFlight[inFlight.length - 1] ?? 0;
-          note(`${name}: the hero plate's box still uncovered, frame by frame`, held.join(' -> ') || 'none');
+          note(
+            `${name}: the hero plate's box still uncovered, frame by frame`,
+            held.join(' -> ') || 'none',
+          );
           check(
             `${name}: frames hold the flight: the hero plate's box is not yet covered`,
             inFlight.filter((value) => value > 0).length >= 2
@@ -3697,15 +3799,19 @@ async function main(): Promise<void> {
             `${name}: the plate in flight is inside the LCD, and smaller than the hero plate`,
             inkedBoxes.length > 0 &&
               inkedBoxes.every(
-                (box) => insideLcd(box, measured.lcd) && (hero === null || box.width < hero.width + 1),
+                (box) =>
+                  insideLcd(box, measured.lcd) && (hero === null || box.width < hero.width + 1),
               )
               ? 'inside the LCD and smaller than the hero'
-              : inkedBoxes.map((box) => `${String(box.x)},${String(box.y)},${String(box.width)}`).join(' '),
+              : inkedBoxes
+                  .map((box) => `${String(box.x)},${String(box.y)},${String(box.width)}`)
+                  .join(' '),
             'inside the LCD and smaller than the hero',
           );
           note(
             `${name}: the plate's own paint, frame by frame`,
-            inkedBoxes.map((box) => `${String(box.width)}x${String(box.height)}`).join(' -> ') || 'none',
+            inkedBoxes.map((box) => `${String(box.width)}x${String(box.height)}`).join(' -> ') ||
+              'none',
           );
           check(
             `${name}: the plate travels toward the hero, frame by frame`,
@@ -3715,7 +3821,10 @@ async function main(): Promise<void> {
               distance(centreOf(lastInk), heroCentre) < distance(centreOf(firstInk), heroCentre)
               ? 'closer to the hero on the last frame that catches it'
               : inkedBoxes
-                  .map((box) => `${String(heroCentre === null ? 0 : distance(centreOf(box), heroCentre))}px`)
+                  .map(
+                    (box) =>
+                      `${String(heroCentre === null ? 0 : distance(centreOf(box), heroCentre))}px`,
+                  )
                   .join(' -> ') || 'no frames',
             'closer to the hero on the last frame that catches it',
           );
@@ -3826,14 +3935,19 @@ async function main(): Promise<void> {
     );
     check(
       'no trigger paints the plate outside the LCD',
-      measuredMoves.every((measured) => boxesOf(measured).every((box) => insideLcd(box, measured.lcd)))
+      measuredMoves.every((measured) =>
+        boxesOf(measured).every((box) => insideLcd(box, measured.lcd)),
+      )
         ? 'inside the LCD on every frame'
         : measuredMoves.map((measured) => measured.boxes[0] ?? 'none').join(' | '),
       'inside the LCD on every frame',
     );
     const labels: LabelMeasure[] = JSON.parse(await cli(['run-code', LABEL_PROBE]));
     for (const label of labels) {
-      note(`label ${label.selector} (${label.where})`, `font ${String(label.fontSize)}px, line box ${String(label.lineHeight)}px, box ${String(label.boxHeight)}px, ink ${String(label.inkTop)}..${String(label.inkBottom)}, ${label.whole ? 'whole' : 'cut'}`);
+      note(
+        `label ${label.selector} (${label.where})`,
+        `font ${String(label.fontSize)}px, line box ${String(label.lineHeight)}px, box ${String(label.boxHeight)}px, ink ${String(label.inkTop)}..${String(label.inkBottom)}, ${label.whole ? 'whole' : 'cut'}`,
+      );
       check(
         `labels: ${label.selector} states a line box with room for its descenders`,
         label.lineHeight > label.fontSize ? 'above 1' : `${String(label.lineHeight)}px`,
@@ -3841,7 +3955,10 @@ async function main(): Promise<void> {
       );
       check(
         `labels: ${label.selector}'s ink is inside its own box`,
-        label.inkTop !== null && label.inkBottom !== null && label.inkTop > 0 && label.inkBottom < label.boxHeight - 1
+        label.inkTop !== null &&
+          label.inkBottom !== null &&
+          label.inkTop > 0 &&
+          label.inkBottom < label.boxHeight - 1
           ? 'inside'
           : `${String(label.inkTop)}..${String(label.inkBottom)} of ${String(label.boxHeight)}`,
         'inside',
@@ -3856,31 +3973,48 @@ async function main(): Promise<void> {
     }
 
     const tabs = JSON.parse(await cli(['run-code', TAB_ACTIVE_PROBE]));
-    note('tabs: on the list', `dex ${tabs.onList.dex.paint} (current ${String(tabs.onList.dex.current)}), species ${tabs.onList.species.paint} (current ${String(tabs.onList.species.current)})`);
-    note('tabs: on a species reached by a row click', `dex ${tabs.onSpecies.dex.paint} (current ${String(tabs.onSpecies.dex.current)}), species ${tabs.onSpecies.species.paint} (current ${String(tabs.onSpecies.species.current)})`);
-    note('tabs: the pointer states of the non-current slab', `hover ${tabs.hovered} | press ${tabs.pressed}`);
+    note(
+      'tabs: on the list',
+      `dex ${tabs.onList.dex.paint} (current ${String(tabs.onList.dex.current)}), species ${tabs.onList.species.paint} (current ${String(tabs.onList.species.current)})`,
+    );
+    note(
+      'tabs: on a species reached by a row click',
+      `dex ${tabs.onSpecies.dex.paint} (current ${String(tabs.onSpecies.dex.current)}), species ${tabs.onSpecies.species.paint} (current ${String(tabs.onSpecies.species.current)})`,
+    );
+    note(
+      'tabs: the pointer states of the non-current slab',
+      `hover ${tabs.hovered} | press ${tabs.pressed}`,
+    );
     check(
       'tabs: the list marks the dex slab and only it',
-      tabs.onList.dex.current === 'page' && tabs.onList.species.current === null && tabs.onList.currentCount === 1
+      tabs.onList.dex.current === 'page' &&
+        tabs.onList.species.current === null &&
+        tabs.onList.currentCount === 1
         ? 'the dex slab'
         : `${String(tabs.onList.dex.current)} / ${String(tabs.onList.species.current)} (${String(tabs.onList.currentCount)})`,
       'the dex slab',
     );
     check(
       'tabs: a species reached by a row click marks the species slab',
-      tabs.onSpecies.species.current === 'page' && tabs.onSpecies.dex.current === null && tabs.onSpecies.currentCount === 1
+      tabs.onSpecies.species.current === 'page' &&
+        tabs.onSpecies.dex.current === null &&
+        tabs.onSpecies.currentCount === 1
         ? 'the species slab'
         : `${String(tabs.onSpecies.dex.current)} / ${String(tabs.onSpecies.species.current)} (${String(tabs.onSpecies.currentCount)})`,
       'the species slab',
     );
     check(
       'tabs: the current slab is painted differently from the one beside it',
-      tabs.onList.dex.paint !== tabs.onList.species.paint ? 'a distinct paint' : tabs.onList.dex.paint,
+      tabs.onList.dex.paint !== tabs.onList.species.paint
+        ? 'a distinct paint'
+        : tabs.onList.dex.paint,
       'a distinct paint',
     );
     check(
       'tabs: the mark follows the navigation',
-      tabs.onSpecies.species.paint !== tabs.onList.species.paint ? 'the paint moved' : tabs.onSpecies.species.paint,
+      tabs.onSpecies.species.paint !== tabs.onList.species.paint
+        ? 'the paint moved'
+        : tabs.onSpecies.species.paint,
       'the paint moved',
     );
     check(
@@ -3896,49 +4030,77 @@ async function main(): Promise<void> {
 
     const switcher: SwitcherMeasure = JSON.parse(await cli(['run-code', SWITCHER_PROBE]));
     const geometry = switcher.geometry;
-    note('switcher: button transforms', `${geometry.previous.transform}, ${geometry.next.transform}`);
-    note('switcher: glyph transforms', geometry.glyphs.map((glyph) => `${glyph.text} ${glyph.transform}`).join(', '));
-    note('switcher: targets', `${String(geometry.previous.width)}x${String(geometry.previous.height)} and ${String(geometry.next.width)}x${String(geometry.next.height)}`);
-    note('switcher: controls against the panel', `inner right ${String(geometry.innerRight)}, controls right ${String(geometry.controls.right)}`);
+    note(
+      'switcher: button transforms',
+      `${geometry.previous.transform}, ${geometry.next.transform}`,
+    );
+    note(
+      'switcher: glyph transforms',
+      geometry.glyphs.map((glyph) => `${glyph.text} ${glyph.transform}`).join(', '),
+    );
+    note(
+      'switcher: targets',
+      `${String(geometry.previous.width)}x${String(geometry.previous.height)} and ${String(geometry.next.width)}x${String(geometry.next.height)}`,
+    );
+    note(
+      'switcher: controls against the panel',
+      `inner right ${String(geometry.innerRight)}, controls right ${String(geometry.controls.right)}`,
+    );
     note('switcher: stat values start at x', geometry.valueXs.join(', '));
     note('switcher: stat row heights', geometry.rowHeights.join(', '));
     note('switcher: moves', JSON.stringify(switcher.moves));
     check(
       'switcher: the arrows carry no transform',
-      geometry.previous.transform === 'none' && geometry.next.transform === 'none' && geometry.glyphs.every((glyph) => glyph.transform === 'none')
+      geometry.previous.transform === 'none' &&
+        geometry.next.transform === 'none' &&
+        geometry.glyphs.every((glyph) => glyph.transform === 'none')
         ? 'none'
         : `${geometry.previous.transform} / ${geometry.next.transform}`,
       'none',
     );
     check(
       'switcher: at least a 44px hit target',
-      geometry.previous.width >= 44 && geometry.previous.height >= 44 && geometry.next.width >= 44 && geometry.next.height >= 44
+      geometry.previous.width >= 44 &&
+        geometry.previous.height >= 44 &&
+        geometry.next.width >= 44 &&
+        geometry.next.height >= 44
         ? '44px'
         : `${String(geometry.previous.width)}x${String(geometry.previous.height)}`,
       '44px',
     );
     check(
       'switcher: the arrows point up and down, in that order',
-      geometry.glyphs[0]?.text === '↑' && geometry.glyphs[1]?.text === '↓' && geometry.glyphs[0].top < geometry.glyphs[1].top
+      geometry.glyphs[0]?.text === '↑' &&
+        geometry.glyphs[1]?.text === '↓' &&
+        geometry.glyphs[0].top < geometry.glyphs[1].top
         ? 'up then down'
         : geometry.glyphs.map((glyph) => glyph.text).join(''),
       'up then down',
     );
     check(
       "switcher: the column is flush with the panel's inner right edge",
-      Math.abs(geometry.controls.right - geometry.innerRight) < 1 ? 'flush' : String(geometry.controls.right),
+      Math.abs(geometry.controls.right - geometry.innerRight) < 1
+        ? 'flush'
+        : String(geometry.controls.right),
       'flush',
     );
     check(
       'switcher: the column is centred on the readout',
-      Math.abs((geometry.controls.y + geometry.controls.height / 2) - (geometry.summary.y + geometry.summary.height / 2)) < 1
+      Math.abs(
+        geometry.controls.y +
+          geometry.controls.height / 2 -
+          (geometry.summary.y + geometry.summary.height / 2),
+      ) < 1
         ? 'centred'
         : String(geometry.controls.y + geometry.controls.height / 2),
       'centred',
     );
     check(
       'switcher: the arrows are inside the panel and the LCD',
-      geometry.previous.x >= geometry.innerLeft && geometry.controls.right <= geometry.innerRight + 1 && geometry.previous.y >= geometry.lcd.top && geometry.next.bottom <= geometry.lcd.bottom
+      geometry.previous.x >= geometry.innerLeft &&
+        geometry.controls.right <= geometry.innerRight + 1 &&
+        geometry.previous.y >= geometry.lcd.top &&
+        geometry.next.bottom <= geometry.lcd.bottom
         ? 'inside'
         : `${String(geometry.previous.x)}..${String(geometry.controls.right)}`,
       'inside',
@@ -3955,7 +4117,9 @@ async function main(): Promise<void> {
     );
     check(
       'switcher: next pages the move, and previous pages back',
-      switcher.moves.afterNext !== switcher.moves.before && switcher.moves.afterPrevious === switcher.moves.before && !switcher.moves.previousDisabledAfter
+      switcher.moves.afterNext !== switcher.moves.before &&
+        switcher.moves.afterPrevious === switcher.moves.before &&
+        !switcher.moves.previousDisabledAfter
         ? 'pages'
         : JSON.stringify(switcher.moves),
       'pages',
@@ -3966,7 +4130,10 @@ async function main(): Promise<void> {
     note('learnset: counter', learnset.counters.map((entry) => entry.text).join(' -> '));
     note('learnset: press latencies (ms)', learnset.latencies.join(', '));
     note('learnset: graphql reads caused by the presses', String(learnset.reads));
-    note('learnset: the counter box', `${learnset.widths.join(', ')} wide, right edge ${learnset.rights.join(', ')} (${learnset.counters[0]?.tabular ?? ''}, min-width ${learnset.counters[0]?.minWidth ?? ''})`);
+    note(
+      'learnset: the counter box',
+      `${learnset.widths.join(', ')} wide, right edge ${learnset.rights.join(', ')} (${learnset.counters[0]?.tabular ?? ''}, min-width ${learnset.counters[0]?.minWidth ?? ''})`,
+    );
     check(
       'learnset: the species has its whole learnset, not a page of eight',
       learnset.total > 8 ? `${String(learnset.total)} moves` : `${String(learnset.total)} moves`,
@@ -3975,59 +4142,92 @@ async function main(): Promise<void> {
     check('learnset: a press costs no request at all', String(learnset.reads), '0');
     check(
       'learnset: a press is local, not a round trip (the fixture delays 500ms)',
-      learnset.latencies.every((latency) => latency < 200) ? 'under 200ms' : learnset.latencies.join(', '),
+      learnset.latencies.every((latency) => latency < 200)
+        ? 'under 200ms'
+        : learnset.latencies.join(', '),
       'under 200ms',
     );
     check(
       'learnset: the arrows walk to the last move and stop there',
-      learnset.last.text === `${String(learnset.total)} / ${String(learnset.total)}` && learnset.end.nextDisabled && !learnset.end.previousDisabled
+      learnset.last.text === `${String(learnset.total)} / ${String(learnset.total)}` &&
+        learnset.end.nextDisabled &&
+        !learnset.end.previousDisabled
         ? `${learnset.last.text}, next disabled`
         : `${learnset.last.text}, next ${String(learnset.end.nextDisabled)}`,
       `${String(learnset.total)} / ${String(learnset.total)}, next disabled`,
     );
     check(
       'learnset: the counter box is the same for every value',
-      learnset.widths.length === 1 && learnset.rights.length === 1 ? 'one box' : `${learnset.widths.join(', ')} / ${learnset.rights.join(', ')}`,
+      learnset.widths.length === 1 && learnset.rights.length === 1
+        ? 'one box'
+        : `${learnset.widths.join(', ')} / ${learnset.rights.join(', ')}`,
       'one box',
     );
 
-    const generations: GenerationCounterMeasure = JSON.parse(await cli(['run-code', LEARNSET_GENERATIONS_PROBE]));
-    note('learnset: the counter per generation', Object.entries(generations.states).map(([name, box]) => `${name} ${box.text}`).join(' | '));
-    note('learnset: the generation counter box', `${generations.widths.join(', ')} wide, right edge ${generations.rights.join(', ')} (min-width ${generations.states['newest']?.minWidth ?? ''})`);
+    const generations: GenerationCounterMeasure = JSON.parse(
+      await cli(['run-code', LEARNSET_GENERATIONS_PROBE]),
+    );
+    note(
+      'learnset: the counter per generation',
+      Object.entries(generations.states)
+        .map(([name, box]) => `${name} ${box.text}`)
+        .join(' | '),
+    );
+    note(
+      'learnset: the generation counter box',
+      `${generations.widths.join(', ')} wide, right edge ${generations.rights.join(', ')} (min-width ${generations.states['newest']?.minWidth ?? ''})`,
+    );
     check(
       'learnset: the newest generation is the default',
-      generations.states['newest']?.text === '1 / 234' ? '1 / 234' : String(generations.states['newest']?.text),
+      generations.states['newest']?.text === '1 / 234'
+        ? '1 / 234'
+        : String(generations.states['newest']?.text),
       '1 / 234',
     );
     check(
       'learnset: a generation chip selects that partition, not the union',
-      generations.states['gen1']?.text === '1 / 23' ? '1 / 23' : String(generations.states['gen1']?.text),
+      generations.states['gen1']?.text === '1 / 23'
+        ? '1 / 23'
+        : String(generations.states['gen1']?.text),
       '1 / 23',
     );
     check(
       'learnset: the counter box holds every learnset it can show',
-      generations.sameWidth && generations.sameRight ? 'one box' : `${generations.widths.join(', ')} / ${generations.rights.join(', ')}`,
+      generations.sameWidth && generations.sameRight
+        ? 'one box'
+        : `${generations.widths.join(', ')} / ${generations.rights.join(', ')}`,
       'one box',
     );
 
     const switcherGenerations = JSON.parse(await cli(['run-code', SPECIES_GENERATION_PROBE]));
-    note('species generations: default', `${switcherGenerations.before.counter} (${switcherGenerations.before.active}) from ${switcherGenerations.before.chips}, first move ${switcherGenerations.before.move}`);
-    note('species generations: after the screen’s own Gen 1 chip', `${switcherGenerations.gen1.counter} (${switcherGenerations.gen1.active}), first move ${switcherGenerations.gen1.move}, ${String(switcherGenerations.pressReads)} request(s) for the press`);
+    note(
+      'species generations: default',
+      `${switcherGenerations.before.counter} (${switcherGenerations.before.active}) from ${switcherGenerations.before.chips}, first move ${switcherGenerations.before.move}`,
+    );
+    note(
+      'species generations: after the screen’s own Gen 1 chip',
+      `${switcherGenerations.gen1.counter} (${switcherGenerations.gen1.active}), first move ${switcherGenerations.gen1.move}, ${String(switcherGenerations.pressReads)} request(s) for the press`,
+    );
     check(
       'species generations: the newest generation is the default',
-      switcherGenerations.before.counter === '1 / 48' ? '1 / 48' : String(switcherGenerations.before.counter),
+      switcherGenerations.before.counter === '1 / 48'
+        ? '1 / 48'
+        : String(switcherGenerations.before.counter),
       '1 / 48',
     );
     check(
       'species generations: the chips are the species’ own generations, with the active one marked',
-      switcherGenerations.before.chips === 'I,II,III,IV,V,VI,VII,VIII,IX' && switcherGenerations.before.active === 'IX'
+      switcherGenerations.before.chips === 'I,II,III,IV,V,VI,VII,VIII,IX' &&
+        switcherGenerations.before.active === 'IX'
         ? 'the active one is IX'
         : `${String(switcherGenerations.before.chips)} active ${String(switcherGenerations.before.active)}`,
       'the active one is IX',
     );
     check(
       'species generations: a chip on the species screen selects that partition',
-      switcherGenerations.gen1.counter === '1 / 23' ? '1 / 23' : String(switcherGenerations.gen1.counter),
+      switcherGenerations.gen1.counter === '1 / 23'
+        ? '1 / 23'
+        : String(switcherGenerations.gen1.counter),
       '1 / 23',
     );
     check(
@@ -4037,17 +4237,30 @@ async function main(): Promise<void> {
     );
     check(
       'species generations: the counter’s box is the same across partitions',
-      switcherGenerations.sameWidth && switcherGenerations.sameRight ? 'one box' : `${String(switcherGenerations.before.width)} / ${String(switcherGenerations.gen1.width)}`,
+      switcherGenerations.sameWidth && switcherGenerations.sameRight
+        ? 'one box'
+        : `${String(switcherGenerations.before.width)} / ${String(switcherGenerations.gen1.width)}`,
       'one box',
     );
 
     const bounds: BoundsMeasure = JSON.parse(await cli(['run-code', SPRITE_BOUNDS_PROBE]));
-    note('sprite: sprite-panel pixels outside the LCD (baseline, then each frame)', `${String(bounds.baseline.outside)}/${String(bounds.baseline.inRuns)} in runs | ${bounds.frames.map((frame) => `${String(frame.outside)}/${String(frame.inRuns)}`).join(', ')}`);
-    note('sprite: the destination is the hero plate', `${bounds.destination.names} ${JSON.stringify(bounds.destination)}`);
+    note(
+      'sprite: sprite-panel pixels outside the LCD (baseline, then each frame)',
+      `${String(bounds.baseline.outside)}/${String(bounds.baseline.inRuns)} in runs | ${bounds.frames.map((frame) => `${String(frame.outside)}/${String(frame.inRuns)}`).join(', ')}`,
+    );
+    note(
+      'sprite: the destination is the hero plate',
+      `${bounds.destination.names} ${JSON.stringify(bounds.destination)}`,
+    );
     note('sprite: the row plate the move starts from', bounds.source);
-    note('sprite: the group’s box over the move (x,y,w,h)', bounds.heroBoxes.join(' -> ') || 'none');
+    note(
+      'sprite: the group’s box over the move (x,y,w,h)',
+      bounds.heroBoxes.join(' -> ') || 'none',
+    );
     check('sprite: the navigation landed on the species page', bounds.path, '/5');
-    const groupBoxes = bounds.heroBoxes.map((entry) => boxOf(entry)).filter((box): box is ProbeBox => box !== null);
+    const groupBoxes = bounds.heroBoxes
+      .map((entry) => boxOf(entry))
+      .filter((box): box is ProbeBox => box !== null);
     const sourcePlate = boxOf(bounds.source);
     const destinationPlate: ProbeBox = bounds.destination;
     check(
@@ -4069,14 +4282,18 @@ async function main(): Promise<void> {
       groupBoxes.length >= 3 &&
         Math.abs((groupBoxes[groupBoxes.length - 1]?.x ?? -1e9) - destinationPlate.x) <= 3 &&
         Math.abs((groupBoxes[groupBoxes.length - 1]?.y ?? -1e9) - destinationPlate.y) <= 3 &&
-        Math.abs((groupBoxes[groupBoxes.length - 1]?.width ?? -1e9) - destinationPlate.width) <= 3 &&
+        Math.abs((groupBoxes[groupBoxes.length - 1]?.width ?? -1e9) - destinationPlate.width) <=
+          3 &&
         Math.abs((groupBoxes[groupBoxes.length - 1]?.height ?? -1e9) - destinationPlate.height) <= 3
         ? 'the hero plate’s box'
         : `${bounds.heroBoxes[bounds.heroBoxes.length - 1] ?? 'none'} against ${JSON.stringify(destinationPlate)}`,
       'the hero plate’s box',
     );
     const lcdInside = (x: number, y: number): boolean =>
-      x >= bounds.lcd.x - 1 && x <= bounds.lcd.x + bounds.lcd.width + 1 && y >= bounds.lcd.y - 1 && y <= bounds.lcd.y + bounds.lcd.height + 1;
+      x >= bounds.lcd.x - 1 &&
+      x <= bounds.lcd.x + bounds.lcd.width + 1 &&
+      y >= bounds.lcd.y - 1 &&
+      y <= bounds.lcd.y + bounds.lcd.height + 1;
     check(
       'sprite: the plate is painted inside the LCD on every frame it is in flight',
       groupBoxes.length >= 1 &&
@@ -4084,7 +4301,8 @@ async function main(): Promise<void> {
           (box) =>
             lcdInside(box.x, box.y) &&
             lcdInside(box.x + box.width, box.y + box.height) &&
-            (box.width < bounds.destination.width + 1 || Math.abs(box.width - bounds.destination.width) < 2),
+            (box.width < bounds.destination.width + 1 ||
+              Math.abs(box.width - bounds.destination.width) < 2),
         )
         ? 'inside the LCD'
         : JSON.stringify(groupBoxes),
@@ -4093,7 +4311,9 @@ async function main(): Promise<void> {
     const outsideWorst = bounds.frames.reduce((worst, frame) => Math.max(worst, frame.inRuns), 0);
     check(
       'sprite: no sprite panel is painted outside the LCD during the navigation',
-      outsideWorst === 0 ? 'inside the LCD' : `${String(outsideWorst)} pixels in runs, baseline ${String(bounds.baseline.inRuns)}`,
+      outsideWorst === 0
+        ? 'inside the LCD'
+        : `${String(outsideWorst)} pixels in runs, baseline ${String(bounds.baseline.inRuns)}`,
       'inside the LCD',
     );
     check(
@@ -4106,7 +4326,9 @@ async function main(): Promise<void> {
       'inside',
     );
 
-    const pendingGeometry: PendingMeasure = JSON.parse(await cli(['run-code', PENDING_GEOMETRY_PROBE]));
+    const pendingGeometry: PendingMeasure = JSON.parse(
+      await cli(['run-code', PENDING_GEOMETRY_PROBE]),
+    );
     note('pending geometry: the pending screen', JSON.stringify(pendingGeometry.pending));
     note('pending geometry: the loaded screen', JSON.stringify(pendingGeometry.loaded));
     check(
@@ -4118,18 +4340,25 @@ async function main(): Promise<void> {
     );
     check(
       'pending: the screen renders its skeleton, then its data',
-      pendingGeometry.pending.loading === 'true' && pendingGeometry.loaded.loading === 'false' ? 'skeleton then data' : JSON.stringify([pendingGeometry.pending.loading, pendingGeometry.loaded.loading]),
+      pendingGeometry.pending.loading === 'true' && pendingGeometry.loaded.loading === 'false'
+        ? 'skeleton then data'
+        : JSON.stringify([pendingGeometry.pending.loading, pendingGeometry.loaded.loading]),
       'skeleton then data',
     );
     check(
       'pending: every reserved block has the loaded rect',
-      pendingGeometry.differences.length === 0 ? 'identical' : pendingGeometry.differences.join('; '),
+      pendingGeometry.differences.length === 0
+        ? 'identical'
+        : pendingGeometry.differences.join('; '),
       'identical',
     );
 
     const shifts: Record<string, ShiftMeasure> = JSON.parse(await cli(['run-code', CLS_PROBE]));
     for (const [name, measured] of Object.entries(shifts)) {
-      note(`CLS ${name}`, `${measured.total.toFixed(6)} ${measured.shifts.length === 0 ? '' : JSON.stringify(measured.shifts)}`);
+      note(
+        `CLS ${name}`,
+        `${measured.total.toFixed(6)} ${measured.shifts.length === 0 ? '' : JSON.stringify(measured.shifts)}`,
+      );
       check(
         `CLS: a ${name} navigation shifts the layout by less than 0.0005`,
         measured.total <= 0.0005 ? 'within' : measured.total.toFixed(6),
@@ -4139,16 +4368,36 @@ async function main(): Promise<void> {
 
     const counter: CounterMeasure = JSON.parse(await cli(['run-code', COUNTER_PROBE]));
     for (const state of counter.states) {
-      note('counter', `${JSON.stringify(state.text)} width ${String(state.width)} right ${String(state.right)} (${state.align}, ${state.tabular}, min-width ${state.minWidth})`);
+      note(
+        'counter',
+        `${JSON.stringify(state.text)} width ${String(state.width)} right ${String(state.right)} (${state.align}, ${state.tabular}, min-width ${state.minWidth})`,
+      );
     }
-    check('counter: the same box in every filter state', counter.sameWidth ? 'one width' : counter.widths.join(', '), 'one width');
-    check('counter: the chip stays flush with the row', counter.sameRight ? 'flush' : 'moved', 'flush');
-    check('counter: the count is right-aligned inside its reserved box', counter.states[0]?.align ?? 'none', 'right');
+    check(
+      'counter: the same box in every filter state',
+      counter.sameWidth ? 'one width' : counter.widths.join(', '),
+      'one width',
+    );
+    check(
+      'counter: the chip stays flush with the row',
+      counter.sameRight ? 'flush' : 'moved',
+      'flush',
+    );
+    check(
+      'counter: the count is right-aligned inside its reserved box',
+      counter.states[0]?.align ?? 'none',
+      'right',
+    );
 
-    const hover: { readonly controls: readonly HoverMeasure[]; readonly focus: readonly FocusMeasure[] } =
-      JSON.parse(await cli(['run-code', HOVER_PROBE]));
+    const hover: {
+      readonly controls: readonly HoverMeasure[];
+      readonly focus: readonly FocusMeasure[];
+    } = JSON.parse(await cli(['run-code', HOVER_PROBE]));
     for (const control of hover.controls) {
-      note(`hover ${control.selector}`, `${control.disabled ? 'disabled' : 'enabled'}: hover changes ${control.hover.join(', ') || 'nothing'}; press changes ${control.active.join(', ') || 'nothing'}`);
+      note(
+        `hover ${control.selector}`,
+        `${control.disabled ? 'disabled' : 'enabled'}: hover changes ${control.hover.join(', ') || 'nothing'}; press changes ${control.active.join(', ') || 'nothing'}`,
+      );
       if (control.disabled) {
         check(
           `hover: ${control.selector} is disabled, so it answers nothing`,
@@ -4168,28 +4417,45 @@ async function main(): Promise<void> {
         'changed',
       );
     }
-    const ringed = hover.focus.filter((entry) => entry.outline.startsWith('solid') && entry.outline.includes('250, 226, 10'));
-    note('focus: the controls the Tab walk reached', hover.focus.map((entry) => entry.element).join(', ') || 'none');
-    note('focus: the rings it gave them', ringed.map((entry) => entry.element).join(', ') || 'none');
+    const ringed = hover.focus.filter(
+      (entry) => entry.outline.startsWith('solid') && entry.outline.includes('250, 226, 10'),
+    );
+    note(
+      'focus: the controls the Tab walk reached',
+      hover.focus.map((entry) => entry.element).join(', ') || 'none',
+    );
+    note(
+      'focus: the rings it gave them',
+      ringed.map((entry) => entry.element).join(', ') || 'none',
+    );
     check(
       'focus: the keyboard reaches the app’s controls',
-      hover.focus.length >= 8 ? `${String(hover.focus.length)} stops` : `${String(hover.focus.length)} stops`,
+      hover.focus.length >= 8
+        ? `${String(hover.focus.length)} stops`
+        : `${String(hover.focus.length)} stops`,
       `${String(hover.focus.length)} stops`,
     );
     check(
       'focus: every control the keyboard reaches shows the app’s focus ring',
-      hover.focus.length > 0 && ringed.length === hover.focus.length ? 'ringed' : `${String(ringed.length)} of ${String(hover.focus.length)}`,
+      hover.focus.length > 0 && ringed.length === hover.focus.length
+        ? 'ringed'
+        : `${String(ringed.length)} of ${String(hover.focus.length)}`,
       'ringed',
     );
 
     const dpad: DpadMeasure = JSON.parse(await cli(['run-code', DPAD_PROBE]));
-    note('dpad', `${String(dpad.count)} children in ${String(dpad.width)}x${String(dpad.height)}px: ${dpad.children.map((child) => `(${String(child.cx)},${String(child.cy)}) ${String(child.width)}px`).join(' ')}`);
+    note(
+      'dpad',
+      `${String(dpad.count)} children in ${String(dpad.width)}x${String(dpad.height)}px: ${dpad.children.map((child) => `(${String(child.cx)},${String(child.cy)}) ${String(child.width)}px`).join(' ')}`,
+    );
     const dots = dpad.children.filter((child) => child.round);
     const centreX = dpad.width / 2;
     const centreY = dpad.height / 2;
     check(
       'dpad: the cross plus a dot on each of its four arms',
-      dpad.count === 6 && dots.length === 4 ? 'four dots' : `${String(dpad.count)} children, ${String(dots.length)} dots`,
+      dpad.count === 6 && dots.length === 4
+        ? 'four dots'
+        : `${String(dpad.count)} children, ${String(dots.length)} dots`,
       'four dots',
     );
     check(
@@ -4204,7 +4470,9 @@ async function main(): Promise<void> {
       'up, down, left, right',
     );
 
-    const paint: Record<string, HeroPaintMeasure> = JSON.parse(await cli(['run-code', HERO_PAINT_PROBE]));
+    const paint: Record<string, HeroPaintMeasure> = JSON.parse(
+      await cli(['run-code', HERO_PAINT_PROBE]),
+    );
     for (const [name, measured] of Object.entries(paint)) {
       note(
         `${name}: landed on`,
@@ -4250,11 +4518,11 @@ async function main(): Promise<void> {
         `${name}: the move`,
         `${measured.from} → ${measured.landed}, ${String(measured.frames)} frames, chain ${measured.before.chain} → ${measured.after.chain}`,
       );
-      note(`${name}: what the destination painted, in order`, measured.states.join(' | ') || 'none');
       note(
-        `${name}: the sprites the move itself fetched`,
-        measured.fetched.join(' ') || 'none',
+        `${name}: what the destination painted, in order`,
+        measured.states.join(' | ') || 'none',
       );
+      note(`${name}: the sprites the move itself fetched`, measured.fetched.join(' ') || 'none');
       note(
         `${name}: the chain the boxes kept while the new one was on the wire`,
         `${String(measured.staleFrames)} of ${String(measured.frames)} frames` +
@@ -4348,7 +4616,10 @@ async function main(): Promise<void> {
       .filter((box): box is ProbeBox => box !== null);
     const heroBox = boxOf(back.fromList.measured.hero);
     const listRow = back.fromList.list.row;
-    const rowBox = listRow === null ? null : { x: listRow.x, y: listRow.y, width: listRow.width, height: listRow.height };
+    const rowBox =
+      listRow === null
+        ? null
+        : { x: listRow.x, y: listRow.y, width: listRow.width, height: listRow.height };
     const source = namedBoxOf(back.fromList.measured.start);
     const destination = namedBoxOf(back.fromList.measured.ready);
     const urlDestination = namedBoxOf(back.fromUrl.measured.ready);
@@ -4360,7 +4631,11 @@ async function main(): Promise<void> {
       'return: the named elements at start / after the commit',
       `${back.fromList.measured.start} / ${back.fromList.measured.ready}`,
     );
-    note('return: the group’s box over the move (x,y,w,h)', returnBoxes.map((box) => [box.x, box.y, box.width, box.height].join(',')).join(' -> ') || 'none');
+    note(
+      'return: the group’s box over the move (x,y,w,h)',
+      returnBoxes.map((box) => [box.x, box.y, box.width, box.height].join(',')).join(' -> ') ||
+        'none',
+    );
     note(
       'return: from a URL, the named elements at start / after the commit',
       `${back.fromUrl.measured.start} / ${back.fromUrl.measured.ready}`,
@@ -4411,10 +4686,7 @@ async function main(): Promise<void> {
       sameBox(returnBoxes[0] ?? null, heroBox) &&
       sameBox(returnBoxes[returnBoxes.length - 1] ?? null, rowBox) &&
       returnBoxes.some((box) => areaOf(box) < areaOf(heroBox) && areaOf(box) > areaOf(rowBox));
-    note(
-      'return: the group’s box over the move, distinct frames only',
-      String(returnBoxes.length),
-    );
+    note('return: the group’s box over the move, distinct frames only', String(returnBoxes.length));
     check(
       'return: the group’s box interpolates from the hero down to the row',
       interpolated
@@ -4426,7 +4698,10 @@ async function main(): Promise<void> {
       'return: the plate only ever shrinks, and never leaves the LCD',
       returnBoxes.every((box, index) => {
         const previous = returnBoxes[index - 1];
-        return (previous === undefined || areaOf(box) <= areaOf(previous) + 1) && insideLcd(box, back.fromList.list.lcd);
+        return (
+          (previous === undefined || areaOf(box) <= areaOf(previous) + 1) &&
+          insideLcd(box, back.fromList.list.lcd)
+        );
       })
         ? 'shrinking, inside the LCD'
         : returnBoxes.map((box) => String(Math.round(areaOf(box)))).join(' '),
@@ -4458,8 +4733,16 @@ async function main(): Promise<void> {
       selectionWrong(selection.species.controls, 'none'),
       'every one',
     );
-    check('selection: every control on the list is unselectable', selectionWrong(selection.list.controls, 'none'), 'every one');
-    check('selection: the phone’s tabs are unselectable', selectionWrong(selection.phone.controls, 'none'), 'every one');
+    check(
+      'selection: every control on the list is unselectable',
+      selectionWrong(selection.list.controls, 'none'),
+      'every one',
+    );
+    check(
+      'selection: the phone’s tabs are unselectable',
+      selectionWrong(selection.phone.controls, 'none'),
+      'every one',
+    );
     check(
       'selection: the prose stays selectable',
       `${proseWrong(selection.species.prose)} / ${proseWrong(selection.list.prose)}`,
@@ -4467,7 +4750,9 @@ async function main(): Promise<void> {
     );
     check(
       'selection: the rule is on the controls, not on the page',
-      selection.shell.body !== 'none' && selection.shell.shell !== 'none' && selection.shell.device !== 'none'
+      selection.shell.body !== 'none' &&
+        selection.shell.shell !== 'none' &&
+        selection.shell.device !== 'none'
         ? 'the page itself selects'
         : `body=${selection.shell.body} shell=${selection.shell.shell} device=${selection.shell.device}`,
       'the page itself selects',
@@ -4484,7 +4769,9 @@ async function main(): Promise<void> {
     );
     check(
       'species slab: the species screen remembers itself',
-      slab.first.atSpecies.href === '/742' ? 'the species it is on' : String(slab.first.atSpecies.href),
+      slab.first.atSpecies.href === '/742'
+        ? 'the species it is on'
+        : String(slab.first.atSpecies.href),
       'the species it is on',
     );
     check(
@@ -4559,7 +4846,8 @@ async function main(): Promise<void> {
     );
     check(
       'url: the view follows what was typed (only the Charizard line matches)',
-      filters.typed.count === '1 of 1025' && (filters.typed.names[0] ?? '').toLowerCase() === 'charizard'
+      filters.typed.count === '1 of 1025' &&
+        (filters.typed.names[0] ?? '').toLowerCase() === 'charizard'
         ? '1 of 1025, Charizard'
         : `${filters.typed.count} ${JSON.stringify(filters.typed.names)}`,
       '1 of 1025, Charizard',
@@ -4575,7 +4863,9 @@ async function main(): Promise<void> {
     );
     check(
       'url: Back restores the view the chip was pressed from',
-      filters.back.url === filters.typed.url && filters.back.allTypes === 'true' && filters.back.fire === 'false'
+      filters.back.url === filters.typed.url &&
+        filters.back.allTypes === 'true' &&
+        filters.back.fire === 'false'
         ? 'the pre-chip view'
         : `${filters.back.url} (all types ${String(filters.back.allTypes)})`,
       'the pre-chip view',
@@ -4625,7 +4915,9 @@ async function main(): Promise<void> {
     );
     check(
       'url: the species screen reads ?gen= as its learnset',
-      filters.species.url === '/1?gen=1' && filters.species.counter === '1 / 23' && filters.species.gen1 === 'true'
+      filters.species.url === '/1?gen=1' &&
+        filters.species.counter === '1 / 23' &&
+        filters.species.gen1 === 'true'
         ? '/1?gen=1, 1 / 23'
         : `${filters.species.url} ${filters.species.counter}`,
       '/1?gen=1, 1 / 23',
@@ -4641,12 +4933,13 @@ async function main(): Promise<void> {
     );
 
     console.log(`browser-checks: the frames are in ${FRAMES_DIR}`);
-    console.log('browser-checks: the palette, the toggle, the shell, the random button, the one navigation transition, the lid’s current tab, the labels, the switcher, the moves, the species generations, the navigation plate, the pending geometry, the layout shift, the counter, the scroll, the controls, the D-pad, the hero plate’s frames, the sprite on every frame of a move between species, the move back into the list, the selection rule, the lid’s remembered species and the filters as URL state hold');
+    console.log(
+      'browser-checks: the palette, the toggle, the shell, the random button, the one navigation transition, the lid’s current tab, the labels, the switcher, the moves, the species generations, the navigation plate, the pending geometry, the layout shift, the counter, the scroll, the controls, the D-pad, the hero plate’s frames, the sprite on every frame of a move between species, the move back into the list, the selection rule, the lid’s remembered species and the filters as URL state hold',
+    );
   } finally {
     try {
       await cli(['close']);
-    } catch {
-    }
+    } catch {}
   }
 }
 

@@ -62,27 +62,22 @@ tasks:
       - '@group(configs)'
       - '/.oxlintrc.json'
   format:
-    command: 'prettier'
+    command: 'oxfmt'
     args:
-      - '--write'
       - '--config'
-      - '../../.prettierrc.json'
-      - '--ignore-path'
-      - '../../.prettierignore'
+      - '../../.oxfmtrc.json'
       - '.'
     options:
       cache: false
   format-check:
-    command: 'prettier'
+    command: 'oxfmt'
     args:
       - '--check'
       - '--config'
-      - '../../.prettierrc.json'
-      - '--ignore-path'
-      - '../../.prettierignore'
+      - '../../.oxfmtrc.json'
       - '.'
     inputs:
       - '@group(sources)'
       - '@group(tests)'
       - '@group(configs)'
-      - '/.prettierrc.json'
+      - '/.oxfmtrc.json'

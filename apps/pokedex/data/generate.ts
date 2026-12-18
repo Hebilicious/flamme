@@ -42,12 +42,7 @@ import {
 } from './pokeapi.ts';
 import { placeholderSprite, pwaIcon } from './png.ts';
 
-export type {
-  MoveRecord,
-  PokedexDataset,
-  SpeciesMoveRecord,
-  SpeciesRecord,
-} from './dataset.ts';
+export type { MoveRecord, PokedexDataset, SpeciesMoveRecord, SpeciesRecord } from './dataset.ts';
 export { deriveDataset, spritePath } from './dataset.ts';
 export type { PokeapiSnapshot } from './pokeapi.ts';
 export { NATIONAL_DEX_SIZE, SNAPSHOT_PATH, fetchSnapshot, loadSnapshot } from './pokeapi.ts';

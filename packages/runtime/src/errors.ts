@@ -51,7 +51,12 @@ export class HttpError extends FlammeRuntimeError {
   readonly status: number;
   readonly body: string;
 
-  constructor(message: string, status: number, body: string, options: FlammeRuntimeErrorOptions = {}) {
+  constructor(
+    message: string,
+    status: number,
+    body: string,
+    options: FlammeRuntimeErrorOptions = {},
+  ) {
     super(message, options);
     this.name = 'HttpError';
     this.status = status;
@@ -65,7 +70,12 @@ export class GraphQLHttpError extends FlammeRuntimeError {
   readonly status: number;
   readonly body: string;
 
-  constructor(message: string, status: number, body: string, options: FlammeRuntimeErrorOptions = {}) {
+  constructor(
+    message: string,
+    status: number,
+    body: string,
+    options: FlammeRuntimeErrorOptions = {},
+  ) {
     super(message, options);
     this.name = 'GraphQLHttpError';
     this.status = status;
@@ -101,7 +111,12 @@ export class MissingFragmentSpreadError extends FlammeRuntimeError {
   readonly fragment: string;
   readonly parent: RecordId;
 
-  constructor(message: string, fragment: string, parent: RecordId, options: FlammeRuntimeErrorOptions = {}) {
+  constructor(
+    message: string,
+    fragment: string,
+    parent: RecordId,
+    options: FlammeRuntimeErrorOptions = {},
+  ) {
     super(message, options);
     this.name = 'MissingFragmentSpreadError';
     this.fragment = fragment;
@@ -162,7 +177,12 @@ export class MaskedFieldReadError extends FlammeRuntimeError {
   readonly field: string;
   readonly recordId: RecordId;
 
-  constructor(message: string, field: string, recordId: RecordId, options: FlammeRuntimeErrorOptions = {}) {
+  constructor(
+    message: string,
+    field: string,
+    recordId: RecordId,
+    options: FlammeRuntimeErrorOptions = {},
+  ) {
     super(message, options);
     this.name = 'MaskedFieldReadError';
     this.field = field;

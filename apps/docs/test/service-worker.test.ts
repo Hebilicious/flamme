@@ -59,7 +59,9 @@ function manifestFiles(text: string): string[] {
   const parsed: unknown = JSON.parse(text);
   const files: unknown =
     typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'files') : undefined;
-  return Array.isArray(files) ? files.filter((file): file is string => typeof file === 'string') : [];
+  return Array.isArray(files)
+    ? files.filter((file): file is string => typeof file === 'string')
+    : [];
 }
 
 /** Three builds, and the chunks only one of them has. */
@@ -119,7 +121,9 @@ describe('the generated service worker', () => {
 
     it('carries the shared hashed-asset pattern, and gates the cache-first branch on it', () => {
       const script = renderServiceWorker({ version: 'abc123' });
-      expect(script).toContain(`const HASHED = new RegExp(${JSON.stringify(HASHED_ASSET_PATTERN_SOURCE)});`);
+      expect(script).toContain(
+        `const HASHED = new RegExp(${JSON.stringify(HASHED_ASSET_PATTERN_SOURCE)});`,
+      );
       expect(script).toContain("if (request.mode !== 'navigate' && isHashed(url.pathname))");
     });
 
@@ -159,9 +163,13 @@ describe('the generated service worker', () => {
         'assets/index-Bd3xY9z1.js.map',
       ];
       const manifest = resolve(appDir, 'dist/precache-manifest.json');
-      const built: string[] = existsSync(manifest) ? manifestFiles(readFileSync(manifest, 'utf8')) : [];
+      const built: string[] = existsSync(manifest)
+        ? manifestFiles(readFileSync(manifest, 'utf8'))
+        : [];
       const urls = [...precacheUrls(produced), ...built];
-      const wrong = urls.filter((url) => (strategyFor(url) === 'cache-first') !== isContentHashed(url));
+      const wrong = urls.filter(
+        (url) => (strategyFor(url) === 'cache-first') !== isContentHashed(url),
+      );
       expect(wrong).toEqual([]);
       const plainly = ['/', '/proofs', '/search-index.json', '/favicon.svg', '/index.html'];
       const hashed = ['/assets/index-Bd3xY9z1.js', '/assets/style-Bdo8ZKHe.css'];
@@ -175,9 +183,7 @@ describe('the generated service worker', () => {
       const state = newState();
       const harness = await publish(state, V1, buildFiles(V1, ENTRY_1));
       const cache = harness.cache(`${GENERATION_PREFIX}${V1}`);
-      expect([...cache.entries.keys()].toSorted()).toEqual(
-        [...buildFiles(V1, ENTRY_1)].toSorted(),
-      );
+      expect([...cache.entries.keys()].toSorted()).toEqual([...buildFiles(V1, ENTRY_1)].toSorted());
       expect(harness.fetched).toContain('/precache-manifest.json');
     });
 
@@ -233,24 +239,21 @@ describe('the generated service worker', () => {
 
     it('revalidates a document instead of serving the cached copy', async () => {
       const harness = await publish(newState(), V1, buildFiles(V1, ENTRY_1));
-      harness.cache(`${GENERATION_PREFIX}${V1}`).entries.set(
-        '/proofs',
-        new FakeResponse('POISONED DOCUMENT'),
-      );
+      harness
+        .cache(`${GENERATION_PREFIX}${V1}`)
+        .entries.set('/proofs', new FakeResponse('POISONED DOCUMENT'));
       const response = await harness.fetchEvent(navigation('/proofs'));
       expect(response.body).toBe(`${V1} /proofs`);
     });
 
     it('revalidates a non-hashed asset instead of serving the cached copy', async () => {
       const harness = await publish(newState(), V1, buildFiles(V1, ENTRY_1));
-      harness.cache(`${GENERATION_PREFIX}${V1}`).entries.set(
-        '/search-index.json',
-        new FakeResponse('POISONED INDEX'),
-      );
-      harness.cache(`${GENERATION_PREFIX}${V1}`).entries.set(
-        '/favicon.svg',
-        new FakeResponse('POISONED ICON'),
-      );
+      harness
+        .cache(`${GENERATION_PREFIX}${V1}`)
+        .entries.set('/search-index.json', new FakeResponse('POISONED INDEX'));
+      harness
+        .cache(`${GENERATION_PREFIX}${V1}`)
+        .entries.set('/favicon.svg', new FakeResponse('POISONED ICON'));
       expect((await harness.fetchEvent(asset('/search-index.json'))).body).toBe(
         `${V1} /search-index.json`,
       );
@@ -344,9 +347,7 @@ describe('the generated service worker', () => {
       await publish(state, V1, buildFiles(V1, ENTRY_1));
       state.caches.get(META_CACHE_NAME)?.entries.clear();
       const v2 = await publish(state, V2, buildFiles(V2, ENTRY_2));
-      expect(v2.cacheNames()).toEqual(
-        [`${GENERATION_PREFIX}${V2}`, META_CACHE_NAME].toSorted(),
-      );
+      expect(v2.cacheNames()).toEqual([`${GENERATION_PREFIX}${V2}`, META_CACHE_NAME].toSorted());
       expect((await v2.fetchEvent(asset(ENTRY_2))).body).toBe(`${V2} ${ENTRY_2}`);
     });
   });

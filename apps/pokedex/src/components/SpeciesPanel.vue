@@ -96,7 +96,9 @@ function onContextMenu(event: MouseEvent): void {
         :class="{ [FAVORITE_POP_CLASS]: props.starPopping === true }"
         data-testid="favorite"
         :data-favorite="String(props.favorite)"
-        :data-state="props.favoriteFailed === true ? 'failed' : props.favoriteBusy ? 'writing' : 'synced'"
+        :data-state="
+          props.favoriteFailed === true ? 'failed' : props.favoriteBusy ? 'writing' : 'synced'
+        "
         :disabled="props.favoriteBusy || props.species === null"
         @click="emit('toggle')"
         @contextmenu="onContextMenu"
@@ -129,8 +131,9 @@ function onContextMenu(event: MouseEvent): void {
     <p v-if="props.loading || !props.species" class="flavor-text is-pending" aria-hidden="true">
       <Shimmer width="90%" height="1em" />
     </p>
-    <p v-else class="flavor-text settles" data-testid="flavor-text">{{ props.species.flavor_text }}</p>
-
+    <p v-else class="flavor-text settles" data-testid="flavor-text">
+      {{ props.species.flavor_text }}
+    </p>
   </Panel>
 </template>
 

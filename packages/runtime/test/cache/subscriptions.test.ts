@@ -25,7 +25,11 @@ describe('property 8 — the subscription registry does not leak (REQ-2.4)', () 
   beforeEach(() => {
     cache = new Cache(CONFIG);
     cache.registerFragment('SpriteInfo', spriteInfoSelection);
-    cache.write({ selection: infoSelection, data: { species: speciesPayload() }, variables: VARIABLES });
+    cache.write({
+      selection: infoSelection,
+      data: { species: speciesPayload() },
+      variables: VARIABLES,
+    });
   });
 
   const subscribe = (onMessage: (message: CacheMessage) => void = () => {}): (() => void) =>
@@ -188,7 +192,11 @@ describe('property 8 — the subscription registry does not leak (REQ-2.4)', () 
     cache.subscribe(spec);
     const refetch: CacheMessage = { kind: 'refetch', session: { token: 'x' } };
     spec.onMessage(refetch);
-    cache.write({ selection: infoSelection, data: { species: speciesPayload() }, variables: VARIABLES });
+    cache.write({
+      selection: infoSelection,
+      data: { species: speciesPayload() },
+      variables: VARIABLES,
+    });
     cache.flush();
     await Promise.resolve();
     expect(seen[0]).toBe(refetch);
@@ -201,7 +209,11 @@ describe('§6.6 — coalescing, ordering and field granularity', () => {
   it('one microtask delivers every key dirty in the same tick', async () => {
     const cache = new Cache(CONFIG);
     cache.registerFragment('SpriteInfo', spriteInfoSelection);
-    cache.write({ selection: infoSelection, data: { species: speciesPayload() }, variables: VARIABLES });
+    cache.write({
+      selection: infoSelection,
+      data: { species: speciesPayload() },
+      variables: VARIABLES,
+    });
     let calls = 0;
     cache.subscribe({
       key: KEY,
@@ -234,7 +246,11 @@ describe('§6.6 — coalescing, ordering and field granularity', () => {
   it('a subscription only sees the fields its selection resolved', () => {
     const cache = new Cache(CONFIG);
     cache.registerFragment('SpriteInfo', spriteInfoSelection);
-    cache.write({ selection: infoSelection, data: { species: speciesPayload() }, variables: VARIABLES });
+    cache.write({
+      selection: infoSelection,
+      data: { species: speciesPayload() },
+      variables: VARIABLES,
+    });
     const seen: unknown[] = [];
     cache.subscribe({
       key: KEY,

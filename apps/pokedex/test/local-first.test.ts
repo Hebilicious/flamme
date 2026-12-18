@@ -179,11 +179,7 @@ async function openDex(
 
 /** The list has painted its rows (a reload answers the list document from the device). */
 async function waitForList(app: MountedApp): Promise<void> {
-  await waitFor(
-    () => app.wrapper.findAll('.dex-row').length > 0,
-    app.client,
-    'the dex list',
-  );
+  await waitFor(() => app.wrapper.findAll('.dex-row').length > 0, app.client, 'the dex list');
 }
 
 /** The "N of M" label of the list. */

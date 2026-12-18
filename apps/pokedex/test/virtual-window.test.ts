@@ -37,7 +37,9 @@ function mountWindow(count: number, overscan = 2) {
           h(
             'ul',
             { style: `height: ${String(virtual?.totalHeight.value ?? 0)}px` },
-            (virtual?.indexes.value ?? []).map((index) => h('li', { 'data-index': index }, String(index))),
+            (virtual?.indexes.value ?? []).map((index) =>
+              h('li', { 'data-index': index }, String(index)),
+            ),
           ),
         );
     },

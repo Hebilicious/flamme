@@ -253,9 +253,9 @@ describe('navigating from the list to a species', () => {
     );
 
     expect(app.wrapper.find('[data-testid="flavor-text"]').exists()).toBe(false);
-    expect(
-      app.wrapper.find('#species-panel .nameplate [data-testid="shimmer"]').exists(),
-    ).toBe(true);
+    expect(app.wrapper.find('#species-panel .nameplate [data-testid="shimmer"]').exists()).toBe(
+      true,
+    );
 
     await waitFor(
       () => app.wrapper.find('[data-testid="flavor-text"]').text().length > 0,

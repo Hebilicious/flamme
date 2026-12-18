@@ -121,7 +121,10 @@ export async function planRoutesFor(config: ResolvedConfig): Promise<RoutesRun> 
  */
 export async function extractClients(
   config: ResolvedConfig,
-  options: { readonly files?: readonly string[]; readonly previous?: Readonly<Record<string, ExtractResult>> },
+  options: {
+    readonly files?: readonly string[];
+    readonly previous?: Readonly<Record<string, ExtractResult>>;
+  },
 ): Promise<Readonly<Record<string, ExtractResult>>> {
   const extractions: Record<string, ExtractResult> = {};
   for (const client of clientsOf(config)) {
@@ -361,9 +364,7 @@ export async function composeRoutes(
 ): Promise<RouteComposition> {
   const routing = config.routing;
   const compose =
-    typeof routing === 'object' && routing !== null
-      ? Reflect.get(routing, 'compose')
-      : undefined;
+    typeof routing === 'object' && routing !== null ? Reflect.get(routing, 'compose') : undefined;
   if (compose === 'document') {
     return { documents: [], byRecord: new Map(), warnings: [], errors: [] };
   }
@@ -420,4 +421,3 @@ function mergeDiagnostics(
   }
   return [...diagnostics, ...composition];
 }
-

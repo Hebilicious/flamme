@@ -89,7 +89,9 @@ describe('read edges (§6.4)', () => {
       variables: {},
     });
     const { data, partial } = cache.read<Record<string, unknown>>({
-      selection: { fields: { other: { type: 'String', modifiers: 'String', keyRaw: 'other', visible: true } } },
+      selection: {
+        fields: { other: { type: 'String', modifiers: 'String', keyRaw: 'other', visible: true } },
+      },
       parent: SPECIES,
       variables: {},
     });
@@ -148,12 +150,18 @@ describe('read edges (§6.4)', () => {
           modifiers: '[String!]!',
           keyRaw: 'tags',
           visible: true,
-          selection: { fields: { length: { type: 'Int', modifiers: 'Int', keyRaw: 'length', visible: true } } },
+          selection: {
+            fields: { length: { type: 'Int', modifiers: 'Int', keyRaw: 'length', visible: true } },
+          },
         },
       },
     };
     cache.write({ selection, data: { tags: ['a', 2, true] }, parent: SPECIES, variables: {} });
-    const { data } = cache.read<Record<string, unknown>>({ selection, parent: SPECIES, variables: {} });
+    const { data } = cache.read<Record<string, unknown>>({
+      selection,
+      parent: SPECIES,
+      variables: {},
+    });
     expect(data?.['tags']).toEqual(['a', 2, true]);
   });
 
@@ -264,7 +272,10 @@ describe('read edges (§6.4)', () => {
                   e: { kind: 'EnumValue' as const, value: 'SinglePage' },
                   b: { kind: 'BooleanValue' as const, value: true },
                   n: { kind: 'NullValue' as const },
-                  l: { kind: 'ListValue' as const, values: [{ kind: 'IntValue' as const, value: '2' }] },
+                  l: {
+                    kind: 'ListValue' as const,
+                    values: [{ kind: 'IntValue' as const, value: '2' }],
+                  },
                   o: {
                     kind: 'ObjectValue' as const,
                     fields: { inner: { kind: 'Variable' as const, name: 'id' } },
@@ -468,7 +479,13 @@ describe('loading frames (§7.2)', () => {
                 loading: { kind: 'continue' as const, list: { depth: 1, count: 2 } },
                 selection: {
                   fields: {
-                    cursor: { type: 'String', modifiers: 'String', keyRaw: 'cursor', visible: true, loading: { kind: 'value' as const } },
+                    cursor: {
+                      type: 'String',
+                      modifiers: 'String',
+                      keyRaw: 'cursor',
+                      visible: true,
+                      loading: { kind: 'value' as const },
+                    },
                   },
                 },
               },
@@ -499,7 +516,13 @@ describe('loading frames (§7.2)', () => {
           selection: {
             fields: {
               name: field('String', 'name'),
-              favorite: { type: 'Boolean', modifiers: 'Boolean!', keyRaw: 'favorite', visible: true, loading: { kind: 'value' as const } },
+              favorite: {
+                type: 'Boolean',
+                modifiers: 'Boolean!',
+                keyRaw: 'favorite',
+                visible: true,
+                loading: { kind: 'value' as const },
+              },
             },
           },
         },
@@ -544,7 +567,12 @@ describe('write edges (§6.4, §6.8)', () => {
 
   it('stores a composite payload that is not an object as a raw value', () => {
     const cache = new Cache(CONFIG);
-    const bare = { type: movesField().type, modifiers: movesField().modifiers, keyRaw: 'moves', visible: true };
+    const bare = {
+      type: movesField().type,
+      modifiers: movesField().modifiers,
+      keyRaw: 'moves',
+      visible: true,
+    };
     cache.write({
       selection: { fields: { moves: bare } },
       data: { moves: 'not-a-connection' },
@@ -637,7 +665,10 @@ describe('write edges (§6.4, §6.8)', () => {
   });
 
   it('a scalar unmarshal runs once, at write time', () => {
-    const cache = new Cache({ ...CONFIG, scalars: { Int: { unmarshal: (value) => Number(value) * 2 } } });
+    const cache = new Cache({
+      ...CONFIG,
+      scalars: { Int: { unmarshal: (value) => Number(value) * 2 } },
+    });
     cache.write({
       selection: { fields: { pokedexNumber: field('Int', 'pokedexNumber') } },
       data: { pokedexNumber: 21 },
@@ -985,7 +1016,9 @@ describe('pagination helpers (§6.8, §6.10)', () => {
   });
 
   it('pageRequestVariables layers the cursor arguments over the document variables', () => {
-    expect(pageRequestVariables({ id: 1 }, { first: 1, after: '0', last: null, before: null })).toEqual({
+    expect(
+      pageRequestVariables({ id: 1 }, { first: 1, after: '0', last: null, before: null }),
+    ).toEqual({
       id: 1,
       first: 1,
       after: '0',
@@ -1078,7 +1111,13 @@ describe('cache lifecycle and hydration edges (§6.10, §6.11)', () => {
     expect(cache.subscriptions.size).toBe(0);
     expect(cache.page('Info.species.moves|species(id: 1, delay: 500)')).toBeNull();
     cache.write({ selection: infoSelection, data: infoPayload(), variables: VARIABLES });
-    expect(cache.read<Record<string, unknown>>({ selection: infoSelection, parent: '_ROOT_', variables: VARIABLES }).hasData).toBe(true);
+    expect(
+      cache.read<Record<string, unknown>>({
+        selection: infoSelection,
+        parent: '_ROOT_',
+        variables: VARIABLES,
+      }).hasData,
+    ).toBe(true);
   });
 
   it('hydrate keeps an Infinite page mode and derives ids from the edges', () => {
@@ -1092,7 +1131,10 @@ describe('cache lifecycle and hydration edges (§6.10, §6.11)', () => {
     if (page === undefined) {
       throw new Error('the seeded snapshot has no page');
     }
-    const withoutIds = { ...wire, pages: { [key]: { ...page, ids: [], mode: 'Infinite' as const } } };
+    const withoutIds = {
+      ...wire,
+      pages: { [key]: { ...page, ids: [], mode: 'Infinite' as const } },
+    };
 
     const cache = new Cache(CONFIG);
     cache.hydrate(withoutIds);
@@ -1104,9 +1146,21 @@ describe('cache lifecycle and hydration edges (§6.10, §6.11)', () => {
     const cache = seeded();
     const layer = cache.createLayer(true);
     cache.delete(SPECIES, { layer });
-    expect(cache.read<Record<string, unknown>>({ selection: speciesSelection, parent: SPECIES, variables: VARIABLES }).data).toBeNull();
+    expect(
+      cache.read<Record<string, unknown>>({
+        selection: speciesSelection,
+        parent: SPECIES,
+        variables: VARIABLES,
+      }).data,
+    ).toBeNull();
     cache.clearLayer(layer, { resolve: false });
-    expect(cache.read<Record<string, unknown>>({ selection: speciesSelection, parent: SPECIES, variables: VARIABLES }).hasData).toBe(true);
+    expect(
+      cache.read<Record<string, unknown>>({
+        selection: speciesSelection,
+        parent: SPECIES,
+        variables: VARIABLES,
+      }).hasData,
+    ).toBe(true);
     cache.refresh([SPECIES, 'Species:2']);
     expect(cache.getFieldTime(SPECIES, 'name')).toBeTypeOf('number');
   });
@@ -1133,7 +1187,11 @@ describe('cache lifecycle and hydration edges (§6.10, §6.11)', () => {
         calls += 1;
       },
     });
-    cache.write({ selection: infoSelection, data: { species: speciesPayload({ id: 5 }) }, variables: VARIABLES });
+    cache.write({
+      selection: infoSelection,
+      data: { species: speciesPayload({ id: 5 }) },
+      variables: VARIABLES,
+    });
     cache.gc.collect();
     cache.flush();
     expect(cache.storage.records().has(SPECIES)).toBe(true);
@@ -1201,7 +1259,10 @@ describe('storage and gc internals (§6.1, §6.11)', () => {
 
   it('the GC exposes its budget and clears its bookkeeping', () => {
     const evicted: RecordId[][] = [];
-    const collector = new GarbageCollector({ maxRecords: 4, onEvict: (ids) => evicted.push([...ids]) });
+    const collector = new GarbageCollector({
+      maxRecords: 4,
+      onEvict: (ids) => evicted.push([...ids]),
+    });
     expect(collector.maxRecords).toBe(4);
     collector.touch('a');
     collector.forget('a');
@@ -1254,7 +1315,13 @@ describe('stale manager internals (§6.9)', () => {
   it('markTypeStale ignores a type with no records', () => {
     const cache = seeded();
     cache.markTypeStale('NotAType');
-    expect(cache.read<Record<string, unknown>>({ selection: speciesSelection, parent: SPECIES, variables: VARIABLES }).stale).toBe(false);
+    expect(
+      cache.read<Record<string, unknown>>({
+        selection: speciesSelection,
+        parent: SPECIES,
+        variables: VARIABLES,
+      }).stale,
+    ).toBe(false);
   });
 
   it('a stale manager with no type index is a no-op', () => {
@@ -1355,7 +1422,9 @@ describe('branch edges: writer, lists, pages, reader', () => {
           },
         },
       },
-      data: { evolution_chain: ['not-an-object', { __typename: 'Species', id: 3, name: 'Venusaur' }] },
+      data: {
+        evolution_chain: ['not-an-object', { __typename: 'Species', id: 3, name: 'Venusaur' }],
+      },
       parent: SPECIES,
       variables: {},
     });
@@ -1379,7 +1448,11 @@ describe('branch edges: writer, lists, pages, reader', () => {
     });
     const layer = cache.createLayer(true);
     const list = cache.list('FavoriteSpecies');
-    cache.lists.apply({ action: 'insert', list: 'FavoriteSpecies', position: 'first' }, 'Species:2', layer);
+    cache.lists.apply(
+      { action: 'insert', list: 'FavoriteSpecies', position: 'first' },
+      'Species:2',
+      layer,
+    );
     expect(list.ids()).toEqual(['Species:2', 'Species:1']);
     cache.lists.apply({ action: 'upsert', list: 'FavoriteSpecies' }, 'Species:2', layer);
     expect(list.ids()).toEqual(['Species:2', 'Species:1']);
@@ -1398,7 +1471,9 @@ describe('branch edges: writer, lists, pages, reader', () => {
       throw new Error('fixture: the artifact has no refetch spec');
     }
     expect(cache.pageKey({ ...artifact, refetch: { ...refetch, path: [] } }, VARIABLES)).toBeNull();
-    expect(cache.connection({ ...artifact, refetch: { ...refetch, path: [] } }, VARIABLES)).toBeNull();
+    expect(
+      cache.connection({ ...artifact, refetch: { ...refetch, path: [] } }, VARIABLES),
+    ).toBeNull();
   });
 
   it('locating a connection needs every path step to be selectable and linked', () => {
@@ -1408,7 +1483,12 @@ describe('branch edges: writer, lists, pages, reader', () => {
     if (refetch === undefined) {
       throw new Error('fixture: the artifact has no refetch spec');
     }
-    expect(cache.connection({ ...artifact, refetch: { ...refetch, path: ['species', 'missing'] } }, VARIABLES)).toBeNull();
+    expect(
+      cache.connection(
+        { ...artifact, refetch: { ...refetch, path: ['species', 'missing'] } },
+        VARIABLES,
+      ),
+    ).toBeNull();
     expect(
       cache.connection(
         {
@@ -1443,7 +1523,9 @@ describe('branch edges: writer, lists, pages, reader', () => {
 
     cache.write({
       selection: { fields: { moves: movesField() } },
-      data: { moves: { __typename: 'SpeciesMoveConnection', edges: [null, { cursor: 7 }], pageInfo: {} } },
+      data: {
+        moves: { __typename: 'SpeciesMoveConnection', edges: [null, { cursor: 7 }], pageInfo: {} },
+      },
       parent: SPECIES,
       variables: {},
     });
@@ -1555,7 +1637,9 @@ it('matches generic scalar traversal for masked, missing and updated fields', ()
     for (const mask of [true, false]) {
       const result = actual.read({ selection: compiled, mask });
       expect(result).toEqual(reference.read({ selection: generic, mask }));
-      expect(actual.read({ selection: compiled, mask, previous: result.data }).data).toBe(result.data);
+      expect(actual.read({ selection: compiled, mask, previous: result.data }).data).toBe(
+        result.data,
+      );
     }
   }
 });
@@ -1635,10 +1719,15 @@ it('writes compiled scalar records both directly and through an embedded parent'
       selection: { fields: { species: leaf } },
     },
   };
-  writeDocument(cache, { ...infoArtifactWithoutRefetch(), selection: { fields: rootFields } }, {
-    species: { id: 1, name: 'direct' },
-    result: { species: { id: 2, name: 'embedded' } },
-  }, {});
+  writeDocument(
+    cache,
+    { ...infoArtifactWithoutRefetch(), selection: { fields: rootFields } },
+    {
+      species: { id: 1, name: 'direct' },
+      result: { species: { id: 2, name: 'embedded' } },
+    },
+    {},
+  );
   expect(cache.storage.get('Species:1', 'name')).toBe('direct');
   expect(cache.storage.get('Species:2', 'name')).toBe('embedded');
 });

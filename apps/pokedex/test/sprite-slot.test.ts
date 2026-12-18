@@ -133,7 +133,11 @@ describe('prepareSpriteMorph', () => {
   it('hands over the bitmap of the element the reader pressed', () => {
     const entry = chainEntry('/6', 6);
     stubRect(entry, { x: 500, y: 300, width: 96, height: 96 });
-    paintSlot(entry.querySelector('.preview-sprite') ?? entry, '/sprites/6.png', 'Charizard sprite');
+    paintSlot(
+      entry.querySelector('.preview-sprite') ?? entry,
+      '/sprites/6.png',
+      'Charizard sprite',
+    );
     prepareSpriteMorph(6, entry);
     expect(heroPendingSprite.value?.src.endsWith('/sprites/6.png')).toBe(true);
     expect(heroPendingSprite.value?.alt).toBe('Charizard sprite');
@@ -191,7 +195,11 @@ describe('prepareSpriteMorph', () => {
     paintSlot(hero ?? document.body, '/sprites/133.png', 'Eevee sprite');
     const entry = chainEntry('/135', 135);
     stubRect(entry, { x: 500, y: 300, width: 96, height: 96 });
-    paintSlot(entry.querySelector('.preview-sprite') ?? entry, '/sprites/135.png', 'Jolteon sprite');
+    paintSlot(
+      entry.querySelector('.preview-sprite') ?? entry,
+      '/sprites/135.png',
+      'Jolteon sprite',
+    );
     prepareSpriteMorph(135, entry);
     expect(heroPendingSprite.value?.src.endsWith('/sprites/135.png')).toBe(true);
   });

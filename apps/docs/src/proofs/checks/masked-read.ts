@@ -22,13 +22,13 @@ import MaskProbe from '../MaskProbe.vue';
 import type { ProofCheck, ProofClient, ProofOutcome } from '../types.js';
 
 const MaskParent = graphql(`
-	query ProofMaskParent($slug: String!) {
-		page(slug: $slug) {
-			slug
-			title
-			...ProofMaskChild
-		}
-	}
+  query ProofMaskParent($slug: String!) {
+    page(slug: $slug) {
+      slug
+      title
+      ...ProofMaskChild
+    }
+  }
 `);
 
 /** Mounts the probe over one value and resolves with the last keys it reported. */

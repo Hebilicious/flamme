@@ -59,7 +59,7 @@ around the fence says what the reader will observe; it does not explain the harn
 Direct, second person, present tense. British spelling (`behaviour`, `normalize` is an exception the
 codebase spells the American way, `initialise`, `cancelled`). Short sentences. A table when the rows
 share columns; prose when they do not. Code fences carry a caption when the file matters:
-```` ```ts:src/main.ts ````, ```` ```gql:src/pages/+page.gql ````.
+` ```ts:src/main.ts `, ` ```gql:src/pages/+page.gql `.
 
 ## Markdown the pipeline supports
 

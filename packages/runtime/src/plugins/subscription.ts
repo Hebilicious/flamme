@@ -126,7 +126,10 @@ export function subscriptionPlugin(): ClientPlugin {
 }
 
 /** Fires the `Client.subscribe` open hook exactly once per request, on the first payload. */
-function reportOpened(state: { onSubscriptionOpen: (() => void) | undefined; subscriptionOpened: boolean }): void {
+function reportOpened(state: {
+  onSubscriptionOpen: (() => void) | undefined;
+  subscriptionOpened: boolean;
+}): void {
   if (state.subscriptionOpened) {
     return;
   }
@@ -135,7 +138,10 @@ function reportOpened(state: { onSubscriptionOpen: (() => void) | undefined; sub
 }
 
 /** Fires the `Client.subscribe` close hook exactly once per request. */
-function reportClosed(state: { onSubscriptionClose: (() => void) | undefined; subscriptionClosed: boolean }): void {
+function reportClosed(state: {
+  onSubscriptionClose: (() => void) | undefined;
+  subscriptionClosed: boolean;
+}): void {
   if (state.subscriptionClosed) {
     return;
   }

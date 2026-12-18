@@ -55,7 +55,9 @@ function frontMatterPages(): readonly FrontMatterPage[] {
 }
 
 /** The sidebar section titles and item paths, in document order. */
-function sidebarOrder(html: string): readonly { readonly title: string; readonly paths: string[] }[] {
+function sidebarOrder(
+  html: string,
+): readonly { readonly title: string; readonly paths: string[] }[] {
   const container = document.createElement('div');
   container.innerHTML = html;
   const nav = container.querySelector('[data-testid="site-nav"]');

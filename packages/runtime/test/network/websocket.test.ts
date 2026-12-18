@@ -199,7 +199,9 @@ function nextSpeciesId(result: TransportResponse | undefined): unknown {
     return undefined;
   }
   const species = toggled.species;
-  return typeof species === 'object' && species !== null && 'id' in species ? species.id : undefined;
+  return typeof species === 'object' && species !== null && 'id' in species
+    ? species.id
+    : undefined;
 }
 
 /** One parsed client frame, or a failure: the fake socket only ever carries what the transport wrote. */
@@ -528,7 +530,11 @@ describe('createWebSocketTransport options', () => {
       },
     });
     const other = collect();
-    subscribe(request('OnSpecies'), { next: other.next, error: other.error, complete: other.complete });
+    subscribe(request('OnSpecies'), {
+      next: other.next,
+      error: other.error,
+      complete: other.complete,
+    });
 
     expect(seen).toEqual([
       { url: 'wss://example.test/OnSpecies', protocols: ['graphql-transport-ws', 'custom'] },
@@ -654,8 +660,14 @@ describe('createWebSocketTransport options', () => {
     const socket = connect();
     const id = subscriptionId(socket);
 
-    socket.message({ id, type: 'error', payload: { message: 'single', extensions: { code: 'NOPE' } } });
-    expect(seen.results).toEqual([{ errors: [{ message: 'single', extensions: { code: 'NOPE' } }] }]);
+    socket.message({
+      id,
+      type: 'error',
+      payload: { message: 'single', extensions: { code: 'NOPE' } },
+    });
+    expect(seen.results).toEqual([
+      { errors: [{ message: 'single', extensions: { code: 'NOPE' } }] },
+    ]);
 
     socket.message({ id, type: 'error', payload: 'not an error' });
     expect(seen.results[1]?.errors).toEqual([{ message: 'The subscription failed.' }]);
@@ -680,7 +692,11 @@ describe('createWebSocketTransport options', () => {
 
   it('reports when the platform has no WebSocket at all', () => {
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'WebSocket');
-    Object.defineProperty(globalThis, 'WebSocket', { value: undefined, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'WebSocket', {
+      value: undefined,
+      configurable: true,
+      writable: true,
+    });
     try {
       const subscribe = createWebSocketTransport({ url: 'wss://example.test/graphql' });
       const seen = collect();

@@ -69,10 +69,7 @@ export interface StampedOptimisticPayload {
  * field (or an artifact the emitter has not yet flagged) is returned untouched, so the pre-existing
  * optimistic path is byte-identical when `@optimisticKey` is not used.
  */
-export function stampOptimisticKeys(
-  artifact: Artifact,
-  data: unknown,
-): StampedOptimisticPayload {
+export function stampOptimisticKeys(artifact: Artifact, data: unknown): StampedOptimisticPayload {
   if (!hasOptimisticKeys(artifact)) {
     return { data, sites: [] };
   }
@@ -145,7 +142,9 @@ function walkValue(
   if (!Array.isArray(value)) {
     return walkRecord(selection, value, path, type, sites);
   }
-  return value.map((element, index) => walkRecord(selection, element, [...path, index], type, sites));
+  return value.map((element, index) =>
+    walkRecord(selection, element, [...path, index], type, sites),
+  );
 }
 
 /** Walks one record, stamping a generated id into every unresolved `@optimisticKey` field. */

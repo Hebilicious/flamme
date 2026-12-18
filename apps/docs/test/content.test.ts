@@ -68,13 +68,17 @@ describe('the generated content module', () => {
   });
 
   it('renders the figures scripts/figures.mjs draws', () => {
-    const withFigure = docs.pages.find((candidate) => candidate.html.includes('<figure class="diagram"'));
+    const withFigure = docs.pages.find((candidate) =>
+      candidate.html.includes('<figure class="diagram"'),
+    );
     expect(withFigure).toBeDefined();
     expect(withFigure?.html).toContain('figure-svg');
   });
 
   it('gives every page the proofs its own markdown declares', () => {
-    const proofs = docs.pages.flatMap((page) => page.proofs.map((proof) => ({ slug: page.slug, proof })));
+    const proofs = docs.pages.flatMap((page) =>
+      page.proofs.map((proof) => ({ slug: page.slug, proof })),
+    );
     expect(proofs.length).toBeGreaterThanOrEqual(8);
     for (const { slug, proof } of proofs) {
       const page = docs.pages.find((candidate) => candidate.slug === slug);
@@ -85,11 +89,13 @@ describe('the generated content module', () => {
     }
   });
 
-  it('reads a page\'s backlinks out of the anchors its prose renders', () => {
+  it("reads a page's backlinks out of the anchors its prose renders", () => {
     const routing = backlinksFor('routing');
     expect(routing.map((link) => link.slug)).toContain('concepts');
     expect(routing.map((link) => link.slug)).not.toContain('routing');
-    expect(routing.every((link) => link.path === (link.slug === 'index' ? '/' : `/${link.slug}`))).toBe(true);
+    expect(
+      routing.every((link) => link.path === (link.slug === 'index' ? '/' : `/${link.slug}`)),
+    ).toBe(true);
     expect(backlinksFor('index').map((link) => link.slug)).not.toContain('cache');
     expect(backlinksFor('no-such-page')).toEqual([]);
   });
@@ -152,13 +158,17 @@ describe('renderMarkdown', () => {
   });
 
   it('rewrites a relative markdown link to the app route, and leaves a URL alone', async () => {
-    const { html } = await render('[Offline](./offline.md#cache) and [repo](https://example.com/x.md)\n');
+    const { html } = await render(
+      '[Offline](./offline.md#cache) and [repo](https://example.com/x.md)\n',
+    );
     expect(html).toContain('href="/offline#cache"');
     expect(html).toContain('href="https://example.com/x.md"');
   });
 
   it('fails on a fence language with no highlighter', async () => {
-    await expect(render('```klingon\nnuqneH\n```\n')).rejects.toThrow('no highlighter for fence language');
+    await expect(render('```klingon\nnuqneH\n```\n')).rejects.toThrow(
+      'no highlighter for fence language',
+    );
   });
 
   it('fails on a proof block that is missing a key', async () => {

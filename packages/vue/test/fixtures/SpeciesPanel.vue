@@ -20,14 +20,10 @@ const props = withDefaults(
   { fetchOnMount: true, keepPreviousData: true },
 );
 
-const handle = useQuery(
-  Info,
-  () => ({ id: props.id }),
-  {
-    fetchOnMount: props.fetchOnMount ?? true,
-    keepPreviousData: props.keepPreviousData ?? true,
-  },
-);
+const handle = useQuery(Info, () => ({ id: props.id }), {
+  fetchOnMount: props.fetchOnMount ?? true,
+  keepPreviousData: props.keepPreviousData ?? true,
+});
 
 /** Loaded, or `null` while the frame is in place: the loaded branch only (§8.3). */
 const species = computed(() => {

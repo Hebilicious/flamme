@@ -14,12 +14,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { resolveConfig } from '../src/config.js';
 import { errorMessage, hasErrors, sortDiagnostics, createDiagnostic } from '../src/diagnostics.js';
-import {
-  compileDocuments,
-  compileProject,
-  generate,
-  type GenerateCache,
-} from '../src/generate.js';
+import { compileDocuments, compileProject, generate, type GenerateCache } from '../src/generate.js';
 import {
   loadNativeModule,
   missingCompilerMessage,
@@ -75,12 +70,14 @@ describe('the emit bag bounds', () => {
       { schemaPath: './schema.graphql', include: ['src/**/*.gql'] },
       project.root,
     );
-    let bag: {
-      has(path: string): boolean;
-      get(path: string): string | undefined;
-      delete(path: string): boolean;
-      add(path: string, content: string): void;
-    } | undefined;
+    let bag:
+      | {
+          has(path: string): boolean;
+          get(path: string): string | undefined;
+          delete(path: string): boolean;
+          add(path: string, content: string): void;
+        }
+      | undefined;
     await generate(
       {
         ...config,
@@ -104,7 +101,10 @@ describe('the emit bag bounds', () => {
 });
 
 /** One plugin that composes, so a run takes the two-pass path. */
-function composer(name: string, composed: readonly RouteDocument[]): ReturnType<typeof definePlugin> {
+function composer(
+  name: string,
+  composed: readonly RouteDocument[],
+): ReturnType<typeof definePlugin> {
   return definePlugin({
     name: `test:${name}`,
     routeDocuments: () => ({ documents: composed }),
@@ -197,7 +197,14 @@ describe('the cache hand-off', () => {
       project.root,
     );
     const cache: GenerateCache = {
-      extraction: { documents: [], diagnostics: [], imports: [], importedNames: [], files: [], byFile: new Map() },
+      extraction: {
+        documents: [],
+        diagnostics: [],
+        imports: [],
+        importedNames: [],
+        files: [],
+        byFile: new Map(),
+      },
       documents: new Map(),
       schemaHash: 'stale',
       lists: 'stale',
@@ -212,9 +219,7 @@ describe('the cache hand-off', () => {
 });
 
 /** The message of a rejected schema source, or the empty string when it resolved. */
-async function failure(
-  source: Parameters<typeof readSchemaSourceForCompiler>[0],
-): Promise<string> {
+async function failure(source: Parameters<typeof readSchemaSourceForCompiler>[0]): Promise<string> {
   try {
     await readSchemaSourceForCompiler(source);
     return '';
@@ -271,7 +276,11 @@ describe('the offset and diagnostic helpers', () => {
 
   it('normalizes win32 separators and sorts diagnostics by location', () => {
     expect(toPosix('src\\pages\\+page.gql')).toBe('src/pages/+page.gql');
-    const sorted = sortDiagnostics([at('b.gql', 1, 'FLM1002'), at('a.gql', 2, 'FLM1001'), at('a.gql', 1, 'FLM1001')]);
+    const sorted = sortDiagnostics([
+      at('b.gql', 1, 'FLM1002'),
+      at('a.gql', 2, 'FLM1001'),
+      at('a.gql', 1, 'FLM1001'),
+    ]);
     expect(sorted.map((entry) => `${entry.location.file}:${entry.location.line}`)).toEqual([
       'a.gql:1',
       'a.gql:2',
@@ -366,7 +375,9 @@ describe('a composed finding', () => {
       {
         ...config,
         runtimeDir,
-        plugins: [definePlugin({ name: 'test:compose', routeDocuments: () => ({ documents: [composed] }) })],
+        plugins: [
+          definePlugin({ name: 'test:compose', routeDocuments: () => ({ documents: [composed] }) }),
+        ],
       },
       { update: false },
     );

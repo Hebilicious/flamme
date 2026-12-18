@@ -11,11 +11,11 @@
 import { graphql } from '$flamme';
 
 export const RecordProofWrite = graphql(`
-	mutation RecordProofWrite($id: String!, $note: String!) {
-		recordProofWrite(id: $id, note: $note) {
-			id
-			note
-			at
-		}
-	}
+  mutation RecordProofWrite($id: String!, $note: String!) {
+    recordProofWrite(id: $id, note: $note) {
+      id
+      note
+      at
+    }
+  }
 `);

@@ -153,7 +153,7 @@ The scaffold's `tsconfig.base.json` sets `"types": []`, which is correct for `ru
 Node-side packages re-add node types explicitly rather than weakening the base
 (`research/scaffold-verification.md` MAJOR 3).
 
-The generated tree and the alias are gitignored; `.prettierignore` and `.oxlintrc.json` `ignorePatterns`
+The generated tree and the alias are gitignored; `.oxfmtrc.json` and `.oxlintrc.json` `ignorePatterns`
 gain `.flamme/**` (generated code is not ours to format or lint):
 
 ```gitignore

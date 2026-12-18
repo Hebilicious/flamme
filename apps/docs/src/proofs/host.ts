@@ -14,7 +14,8 @@ import type { ProofClient, ProofClientOptions, ProofHost } from './types.js';
 
 /** Builds a host for one environment. `createProofHost('browser')` is what the page's button uses. */
 export function createProofHost(environment: 'browser' | 'ci'): ProofHost {
-  const adapterOf = (): LocalAdapter => (environment === 'browser' ? browserAdapter() : memoryAdapter());
+  const adapterOf = (): LocalAdapter =>
+    environment === 'browser' ? browserAdapter() : memoryAdapter();
   let clients = 0;
   return {
     environment,

@@ -212,9 +212,9 @@ type B implements Thing {
       const things = doc.selection.find((entry) => entry.key === 'things');
       const inline = (things?.fields ?? []).filter((entry) => entry.kind === 'inline');
       expect(inline.map((entry) => entry.key)).toEqual(['on %other', 'on A', 'on B']);
-      expect(inline.find((entry) => entry.key === 'on A')?.fields?.map((entry) => entry.key)).toEqual(
-        ['__typename', 'id', 'a'],
-      );
+      expect(
+        inline.find((entry) => entry.key === 'on A')?.fields?.map((entry) => entry.key),
+      ).toEqual(['__typename', 'id', 'a']);
       expect(doc.keys.some((entry) => entry.type === 'A')).toBe(true);
     } finally {
       await compiled.dispose();
@@ -285,10 +285,7 @@ describe('findFragmentReferences', () => {
     const project = await createPocProject();
     try {
       const compiled = await compileDocuments(project.config);
-      const references = findFragmentReferences(
-        'FavoritePreview',
-        compiled.documents,
-      ).references;
+      const references = findFragmentReferences('FavoritePreview', compiled.documents).references;
       expect(references).toHaveLength(1);
       expect(references[0]?.document).toBe('Favorites');
       expect(references[0]?.kind).toBe('query');
