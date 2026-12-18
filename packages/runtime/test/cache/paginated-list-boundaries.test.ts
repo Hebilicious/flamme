@@ -531,7 +531,8 @@ describe('paginated list insert boundaries (FLM-10)', () => {
 
   it('applies the same page-boundary rule to subscription payloads carrying list inserts', async () => {
     let emit:
-      ((response: { readonly data: Readonly<Record<string, unknown>> | null }) => void) | undefined;
+      | ((response: { readonly data: Readonly<Record<string, unknown>> | null }) => void)
+      | undefined;
     let opened: (() => void) | undefined;
     const ready = new Promise<void>((resolve) => {
       opened = resolve;
