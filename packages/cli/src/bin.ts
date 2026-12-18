@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-import { readFileSync, realpathSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
 
 import { tryFastGenerate } from './fast-generate.js';
 import { ignoreBrokenPipes } from './pipe.js';
@@ -9,20 +8,6 @@ import { ignoreBrokenPipes } from './pipe.js';
 async function runCli(): Promise<void> {
   ignoreBrokenPipes();
   const argv = process.argv.slice(2);
-  if (argv.length === 1 && (argv[0] === '--version' || argv[0] === '-v')) {
-    const manifest: unknown = JSON.parse(
-      readFileSync(join(__dirname, '../../package.json'), 'utf8'),
-    );
-    const version: unknown =
-      typeof manifest === 'object' && manifest !== null
-        ? Reflect.get(manifest, 'version')
-        : undefined;
-    if (typeof version === 'string' && version.length > 0) {
-      process.stdout.write(`${version}\n`);
-      process.exitCode = 0;
-      return;
-    }
-  }
   const fastCode = tryFastGenerate(argv);
   if (fastCode !== undefined) {
     process.exitCode = fastCode;

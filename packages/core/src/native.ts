@@ -130,10 +130,29 @@ export function isMusl(probe: PlatformProbe = {}): boolean {
   if (probe.musl !== undefined) {
     return probe.musl;
   }
+  let ldd: string | undefined;
+  let lddRead = false;
+  const readLdd = (): string | undefined => {
+    if (!lddRead) {
+      lddRead = true;
+      const reader = probe.readFile ?? ((filePath: string) => readFileSync(filePath, 'utf8'));
+      try {
+        ldd = reader('/usr/bin/ldd');
+      } catch {
+        ldd = undefined;
+      }
+    }
+    return ldd;
+  };
   if (probe.getReport === undefined) {
-    const fast = tryProbeLdd(probe.readFile);
-    if (fast !== undefined) {
-      return fast;
+    const content = readLdd();
+    if (content !== undefined) {
+      if (content.includes('musl')) {
+        return true;
+      }
+      if (content.includes('GNU') || content.includes('GLIBC')) {
+        return false;
+      }
     }
   }
   const getReport =
@@ -146,35 +165,9 @@ export function isMusl(probe: PlatformProbe = {}): boolean {
     if (glibc !== undefined) {
       return false;
     }
-  } catch {
-    return probeLddForMusl(probe.readFile);
-  }
-  return probeLddForMusl(probe.readFile);
-}
-
-function tryProbeLdd(readFileFn?: (path: string) => string): boolean | undefined {
-  const reader = readFileFn ?? ((filePath: string) => readFileSync(filePath, 'utf8'));
-  try {
-    const content = reader('/usr/bin/ldd');
-    if (content.includes('musl')) {
-      return true;
-    }
-    if (content.includes('GNU') || content.includes('GLIBC')) {
-      return false;
-    }
-  } catch {
-    return undefined;
-  }
-  return undefined;
-}
-
-function probeLddForMusl(readFileFn?: (path: string) => string): boolean {
-  const reader = readFileFn ?? ((filePath: string) => readFileSync(filePath, 'utf8'));
-  try {
-    return reader('/usr/bin/ldd').includes('musl');
-  } catch {
-    return true;
-  }
+  } catch {}
+  const fallback = readLdd();
+  return fallback === undefined ? true : fallback.includes('musl');
 }
 
 export function detectNativeTarget(probe: PlatformProbe = {}): NativeTarget | undefined {

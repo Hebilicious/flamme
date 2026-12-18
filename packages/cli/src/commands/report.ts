@@ -23,11 +23,8 @@ import {
 
 import { attributeClient, type ClientDiagnostic } from '../client-scope.js';
 import { formatCliDiagnostic } from '../diagnostics-output.js';
-import { jsonFailure, type JsonFailure } from '../errors.js';
 import { EXIT_CODES, type ExitCode } from '../exit-codes.js';
 import type { ResolvedIo } from '../io.js';
-
-export { jsonFailure, type JsonFailure };
 
 /** Which command is reporting; it decides the destination of the diagnostics. */
 export type ReportMode = 'generate' | 'check';

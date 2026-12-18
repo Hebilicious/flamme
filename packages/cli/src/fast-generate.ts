@@ -18,7 +18,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
 interface FastArgs {
   readonly configFile: string;
@@ -65,27 +65,10 @@ const PLATFORM_PACKAGES: Readonly<Record<string, string>> = {
 
 function isMuslLinux(): boolean {
   try {
-    const content = readFileSync('/usr/bin/ldd', 'utf8');
-    if (content.includes('musl')) {
-      return true;
-    }
-    if (content.includes('GNU') || content.includes('GLIBC')) {
-      return false;
-    }
+    return readFileSync('/usr/bin/ldd', 'utf8').includes('musl');
   } catch {
     return false;
   }
-  const report: unknown = process.report?.getReport();
-  if (typeof report === 'object' && report !== null) {
-    const header: unknown = Reflect.get(report, 'header');
-    if (typeof header === 'object' && header !== null) {
-      const glibc: unknown = Reflect.get(header, 'glibcVersionRuntime');
-      if (typeof glibc === 'string' && glibc.length > 0) {
-        return false;
-      }
-    }
-  }
-  return true;
 }
 
 function isNativeAddon(value: unknown): value is NativeAddon {
@@ -244,15 +227,9 @@ function publishFiles(
   try {
     for (const file of files) {
       if (!isSafeRelativePath(file.path)) {
-        rmSync(staging, { recursive: true, force: true });
-        return false;
+        throw new Error('unsafe output path');
       }
       const destination = join(staging, file.path);
-      const rel = relative(staging, destination);
-      if (rel.startsWith('..') || isAbsolute(rel)) {
-        rmSync(staging, { recursive: true, force: true });
-        return false;
-      }
       mkdirSync(dirname(destination), { recursive: true });
       writeFileSync(destination, file.contents, 'utf8');
     }
@@ -262,10 +239,6 @@ function publishFiles(
     rmSync(staging, { recursive: true, force: true });
     return false;
   }
-}
-
-function compareCodeUnits(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 /**
@@ -351,7 +324,7 @@ export function tryFastGenerate(
     return undefined;
   }
   if (!parsed.silent) {
-    const lines = response.files.map((file) => `.flamme/${file.path}`).toSorted(compareCodeUnits);
+    const lines = response.files.map((file) => `.flamme/${file.path}`).toSorted();
     const write = io.writeStdout ?? ((text: string) => process.stdout.write(text));
     write(`${lines.join('\n')}\n`);
   }

@@ -11,18 +11,12 @@ import { pathToFileURL } from 'node:url';
 import type { CachePolicy } from './contract.js';
 import { ConfigError, errorMessage, formatDiagnostic, type Diagnostic } from './diagnostics.js';
 import { orderByEnforce, pluginFailureDiagnostic, type CompilerPlugin } from './plugins/host.js';
-
-/** The page-query module file name. */
-export const PAGE_MODULE_FILE = '+page.ts';
-
-/** The layout-query module file name. */
-export const LAYOUT_MODULE_FILE = '+layout.ts';
-
-/** The default colocated page document file name. */
-export const DEFAULT_PAGE_DOCUMENT_FILE = '+page.gql';
-
-/** The default colocated layout document file name. */
-export const DEFAULT_LAYOUT_DOCUMENT_FILE = '+layout.gql';
+import {
+  DEFAULT_LAYOUT_DOCUMENT_FILE,
+  DEFAULT_PAGE_DOCUMENT_FILE,
+  LAYOUT_MODULE_FILE,
+  PAGE_MODULE_FILE,
+} from './page-module.js';
 
 export { ConfigError };
 /**
