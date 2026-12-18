@@ -326,8 +326,7 @@ export const queueLifecycleModel = createMachine({
           context: ({ context }) => drainQueue({ ...context, queue: context.queue.slice(1) }),
         },
         RELOAD: {
-          target: 'synced',
-          context: ({ context }) => drainQueue(context),
+          target: 'parked',
         },
       },
     },
