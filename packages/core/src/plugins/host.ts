@@ -27,7 +27,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { isAbsolute, join, posix } from 'node:path';
 
-import { BREAK, visit } from 'graphql';
+import { loadGraphQL } from '../graphql-loader.js';
 
 import type { FlammeConfig, ResolvedConfig } from '../config.js';
 import {
@@ -346,6 +346,7 @@ const GRAPHQL_16_CODE = 'FLM2009' as const;
 
 /** `true` when a document declares or passes fragment arguments (the RFC syntax). */
 function usesFragmentArguments(document: RawDocument): boolean {
+  const { BREAK, visit } = loadGraphQL();
   let found = false;
   visit(document.ast, {
     FragmentSpread(node) {

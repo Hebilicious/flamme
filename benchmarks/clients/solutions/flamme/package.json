@@ -2,6 +2,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "generate": "flamme-static"
+    "generate": "flamme generate --config flamme.config.json"
   }
 }

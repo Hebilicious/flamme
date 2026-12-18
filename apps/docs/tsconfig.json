@@ -30,6 +30,7 @@
     ".content/**/*.ts",
     "src/**/*.ts",
     "src/**/*.vue",
+    "../../brand/hero/src/**/*.ts",
     "scripts/**/*.ts",
     "test/**/*.ts",
     "vite.config.ts",

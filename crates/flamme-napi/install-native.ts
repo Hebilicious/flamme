@@ -55,14 +55,10 @@ if (argv.includes('--stage')) {
 const debug = argv.includes('--debug');
 const profile = debug ? 'debug' : 'release';
 
-execFileSync(
-  'cargo',
-  ['build', '-p', 'flamme-napi', '-p', 'flamme-core', ...(debug ? [] : ['--release'])],
-  {
-    cwd: REPO,
-    stdio: 'inherit',
-  },
-);
+execFileSync('cargo', ['build', '-p', 'flamme-napi', ...(debug ? [] : ['--release'])], {
+  cwd: REPO,
+  stdio: 'inherit',
+});
 
 const candidates: Partial<Record<NodeJS.Platform, string>> = {
   linux: 'libflamme_napi.so',
@@ -83,11 +79,4 @@ const hostTarget = detectNativeTarget();
 if (hostTarget !== undefined) {
   const staged = stagePlatformBinary(hostTarget.triplet, built);
   process.stdout.write(`flamme: staged platform module at ${staged}\n`);
-}
-
-if (process.platform !== 'win32') {
-  const command = join(REPO, 'packages/cli/native/flamme-static');
-  mkdirSync(dirname(command), { recursive: true });
-  rmSync(command, { force: true });
-  copyFileSync(join(REPO, 'target', profile, 'flamme-static'), command);
 }

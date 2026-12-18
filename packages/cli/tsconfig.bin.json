@@ -1,0 +1,17 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "lib": ["ES2023"],
+    "module": "CommonJS",
+    "moduleResolution": "Node10",
+    "verbatimModuleSyntax": false,
+    "noEmit": false,
+    "declaration": false,
+    "sourceMap": false,
+    "outDir": "dist/bin",
+    "rootDir": "src",
+    "paths": {}
+  },
+  "include": ["src/bin.ts", "src/fast-generate.ts", "src/pipe.ts"]
+}

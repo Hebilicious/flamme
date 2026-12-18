@@ -4,17 +4,8 @@
  * (an internal error) is allowed to print a stack trace.
  */
 
-import { CompileError, ConfigError, SchemaError } from '@flamme-graphql/core';
-
 import { parseArgs, usageLines, type CommandName, type ParsedArgs } from './args.js';
-import { runCheck } from './commands/check.js';
-import { runExplain } from './commands/explain.js';
-import { runGenerate } from './commands/generate.js';
-import { runInit } from './commands/init.js';
-import { runRefs } from './commands/refs.js';
-import { jsonDiagnostics, jsonFailure } from './commands/report.js';
-import { formatCliDiagnostics } from './diagnostics-output.js';
-import { errorText } from './errors.js';
+import { errorText, jsonFailure } from './errors.js';
 import { EXIT_CODES, type ExitCode } from './exit-codes.js';
 import { resolveIo, type CliIo, type ResolvedIo } from './io.js';
 import { cliVersion } from './version.js';
@@ -42,11 +33,14 @@ function printUsage(write: (line: string) => void, command: CommandName | undefi
  * schema error. The human line stays on stderr, so the two channels keep their
  * jobs and stdout stays parseable whichever way the run ends.
  */
-export function reportFailure(error: unknown, io: ResolvedIo, json = false): ExitCode {
+async function reportFailure(error: unknown, io: ResolvedIo, json = false): Promise<ExitCode> {
+  const { CompileError, ConfigError, SchemaError } = await import('@flamme-graphql/core');
   if (error instanceof CompileError) {
     if (json) {
+      const { jsonDiagnostics } = await import('./commands/report.js');
       io.stdout(JSON.stringify(jsonDiagnostics(error.diagnostics), null, 2));
     }
+    const { formatCliDiagnostics } = await import('./diagnostics-output.js');
     for (const line of formatCliDiagnostics(error.diagnostics)) {
       io.stderr(line);
     }
@@ -85,6 +79,7 @@ function wantsJson(args: ParsedArgs): boolean {
 async function dispatch(args: ParsedArgs, io: ResolvedIo, options: RunOptions): Promise<ExitCode> {
   try {
     if (args.command === 'generate') {
+      const { runGenerate } = await import('./commands/generate.js');
       return await runGenerate({
         io,
         configFile: args.configFile,
@@ -97,6 +92,7 @@ async function dispatch(args: ParsedArgs, io: ResolvedIo, options: RunOptions): 
       });
     }
     if (args.command === 'check') {
+      const { runCheck } = await import('./commands/check.js');
       return await runCheck({
         io,
         configFile: args.configFile,
@@ -106,6 +102,7 @@ async function dispatch(args: ParsedArgs, io: ResolvedIo, options: RunOptions): 
       });
     }
     if (args.command === 'explain') {
+      const { runExplain } = await import('./commands/explain.js');
       return await runExplain({
         io,
         configFile: args.configFile,
@@ -116,6 +113,7 @@ async function dispatch(args: ParsedArgs, io: ResolvedIo, options: RunOptions): 
       });
     }
     if (args.command === 'refs') {
+      const { runRefs } = await import('./commands/refs.js');
       return await runRefs({
         io,
         configFile: args.configFile,
@@ -124,6 +122,7 @@ async function dispatch(args: ParsedArgs, io: ResolvedIo, options: RunOptions): 
         client: args.client,
       });
     }
+    const { runInit } = await import('./commands/init.js');
     return await runInit({ io, dryRun: args.dryRun });
   } catch (error) {
     return reportFailure(error, io, wantsJson(args));
