@@ -9,8 +9,7 @@
  *   `vite build --ssr`       → `dist-ssr/entry-server.js` (the render entry)
  *   `scripts/prerender.ts`   → `dist/<route>/index.html`, `dist/precache-manifest.json`, `dist/sw.js`
  *
- * The moon `build` task runs this file; `apps/docs/package.json`'s `build` script does the same, so an
- * app-scoped build needs no task runner.
+ * The moon `docs-app:build` task runs this file directly.
  */
 
 import { rm } from 'node:fs/promises';

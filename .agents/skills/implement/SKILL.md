@@ -114,7 +114,7 @@ projects, with no repository-wide runs. Before `Review` on code changes:
   whenever the change adds, removes, or alters syntax, packages, CLI
   commands/flags, diagnostics, schemas, or documented behavior (in the same PR
   or a dedicated PR in the same stack).
-- For changes to `apps/docs/`, verify the built site (`pnpm docs:build && pnpm docs:serve`)
+- For changes to `apps/docs/`, verify the built site (`moon run docs-app:build && moon run docs-app:serve`)
   at desktop and phone widths (checking tabs/controls fit and heading anchor
   scroll clearance). Once `FLM-50` activates Cloudflare Workers Builds previews,
   also verify the deploy preview of the latest commit before handoff.

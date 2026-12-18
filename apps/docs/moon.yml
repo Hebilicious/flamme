@@ -53,6 +53,12 @@ tasks:
       - 'flamme.config.ts'
     outputs:
       - '.flamme/**'
+  dev:
+    command: 'vite'
+    deps:
+      - '~:content'
+      - '~:codegen'
+    preset: 'server'
   api-reference:
     command: 'node'
     args:
@@ -63,6 +69,70 @@ tasks:
       - 'content/api-reference.md'
       - '/packages/*/src/**/*'
       - '/.oxfmtrc.json'
+  api-reference-write:
+    command: 'node'
+    args:
+      - 'scripts/api-rows.mjs'
+      - '--write'
+    options:
+      cache: false
+  fixtures:
+    command: 'node'
+    args:
+      - '--experimental-strip-types'
+      - 'scripts/proof-fixtures.ts'
+    deps:
+      - '^:build'
+      - 'core:native'
+      - 'cli:build'
+      - 'vite:build'
+    options:
+      cache: false
+  serve:
+    command: 'node'
+    args:
+      - '--experimental-strip-types'
+      - 'scripts/serve.ts'
+    preset: 'server'
+  checks:
+    command: 'vitest'
+    args:
+      - 'run'
+      - '--config'
+      - 'vitest.config.ts'
+      - 'test/checks.test.ts'
+    deps:
+      - '~:content'
+      - '~:codegen'
+      - '~:api-reference'
+  offline-check:
+    command: 'node'
+    args:
+      - '--experimental-strip-types'
+      - 'scripts/offline-check.ts'
+    options:
+      cache: false
+  interaction-check:
+    command: 'node'
+    args:
+      - '--experimental-strip-types'
+      - 'scripts/interaction-check.ts'
+    options:
+      cache: false
+  transition-check:
+    command: 'node'
+    args:
+      - '--experimental-strip-types'
+      - 'scripts/transition-check.ts'
+    options:
+      cache: false
+  update-check:
+    command: 'node'
+    args:
+      - '--experimental-strip-types'
+      - 'scripts/update-check.ts'
+    options:
+      cache: false
   test:
     deps:
       - '~:content'

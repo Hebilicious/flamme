@@ -59,11 +59,11 @@ pulled them into the diff, and flag that driver.
 3. Apply every accepted `KILL` and `SHRINK` in one batch (on the owning stack
    layer when working in a `gh stack`), deleting any helper, hook, test fixture,
    or generated artifact the cut makes unnecessary.
-4. Format touched files (`pnpm format` for TypeScript/Markdown, `cargo fmt` for
+4. Format touched files (`moon run root:format` for TypeScript/Markdown, `cargo fmt` for
    Rust crates), then re-run lint, type-check, and focused tests for every
    touched project through its Moon tasks (`moon run <project>:lint`,
    `<project>:typecheck`, `<project>:test`, `cargo test` when Rust crates
-   changed, and `pnpm docs:build` / `pnpm docs:checks` when `apps/docs/`
+   changed, and `moon run docs-app:build` / `moon run docs-app:checks` when `apps/docs/`
    changed).
 5. Run one [`$code-review`](../code-review/SKILL.md) delta round over the trim
    commit unless every cut is a pure deletion, a wrapper inlining, or a test

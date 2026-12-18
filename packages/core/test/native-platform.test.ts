@@ -121,7 +121,7 @@ describe('resolveNativeModule precedence and diagnostics', () => {
     const message = formatMissingCompilerMessage(failed.failure);
     expect(message).toContain('FLAMME_NATIVE_PATH');
     expect(message).toContain('/missing/flamme.node');
-    expect(message).toContain('pnpm build:native');
+    expect(message).toContain('node crates/flamme-napi/install-native.ts');
   });
 
   it('prefers the platform optional package over the local dev build', () => {
@@ -184,7 +184,7 @@ describe('resolveNativeModule precedence and diagnostics', () => {
     const message = formatMissingCompilerMessage(result.failure);
     expect(message).toContain('@flamme-graphql/core-win32-x64-msvc');
     expect(message).toContain('--no-optional');
-    expect(message).toContain('pnpm build:native');
+    expect(message).toContain('node crates/flamme-napi/install-native.ts');
   });
 
   it('reports unsupported platforms with the full list of supported targets', () => {

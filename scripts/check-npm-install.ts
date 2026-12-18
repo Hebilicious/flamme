@@ -271,7 +271,7 @@ try {
       const platformBinary = join(ROOT, platformDir, target.binaryName);
       if (!existsSync(platformBinary)) {
         throw new Error(
-          `Missing staged host platform binary at ${platformBinary}. Run \`pnpm build:native\` first.`,
+          `Missing staged host platform binary at ${platformBinary}. Run \`moon run core:native\` first.`,
         );
       }
     }

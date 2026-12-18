@@ -26,7 +26,7 @@
  *   v3    a second deploy: the grace moves on, and the first build's cache and chunks are gone
  *   off   with the network off, a reload must still render and run the new build from its own cache
  *
- * Run it after a build: `pnpm --filter @flamme/docs run update:check`. `DOCS_UPDATE_PORT` moves the
+ * Run it after a build: `moon run docs-app:update-check`. `DOCS_UPDATE_PORT` moves the
  * server.
  */
 
@@ -491,7 +491,7 @@ function markersExpression(version: string, marker: string): string {
 async function main(): Promise<void> {
   const dist = resolve(appDir, 'dist');
   if (!existsSync(resolve(dist, 'sw.js'))) {
-    throw new Error('no build: run `pnpm --filter @flamme/docs run build` first');
+    throw new Error('no build: run `moon run docs-app:build` first');
   }
   const served = await mkdtemp(join(tmpdir(), 'flamme-docs-update-'));
   await cp(dist, served, { recursive: true });

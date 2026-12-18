@@ -12,7 +12,7 @@ import { pokedexApi } from './vite.fixture-api.js';
  * uses `@vizejs/native` as its SFC analyzer (`sfc: 'auto'`, spec §10.1), which is
  * what exercises the Vize custom-block seam.
  *
- * `moon run pokedex:build-vize` builds it; `pnpm dev:vize` serves it.
+ * `moon run pokedex:build-vize` builds it; `moon run pokedex:dev-vize` serves it.
  *
  * Vize composes as an ordinary Vite plugin, but it resolves every `.vue` request to its own
  * compiled id (`<abs>.vue.ts?vue&vize`) before our transform sees the SFC. `flamme()` detects
