@@ -112,12 +112,16 @@ export const ssrRendersARoute: ProofCheck = async (host): Promise<ProofOutcome> 
   if (!isSerialized(rendered.cache)) {
     return { ok: false, observed: `the render entry (${entry.origin}) returned no cache payload` };
   }
+  let hydrationRequests = 0;
   const hydrated = await host.createClient({
     key: 'proof.ssr.hydrated',
     adapter: host.memoryAdapter(),
     local: false,
     hydrate: rendered.cache,
-    transport: () => Promise.reject(new Error('the hydrated client needed the network')),
+    transport: () => {
+      hydrationRequests += 1;
+      return Promise.reject(new Error('the hydrated client needed the network'));
+    },
   });
   try {
     const read = hydrated.client.readQuery(DocPage, { slug: SLUG });
@@ -127,16 +131,16 @@ export const ssrRendersARoute: ProofCheck = async (host): Promise<ProofOutcome> 
         ? 0
         : Object.keys(read.data.page).length;
     const htmlOk = rendered.html.length > 500;
-    const hydrateOk = title !== null && references > 0 && !read.partial;
+    const hydrateOk = title !== null && references > 0 && !read.partial && hydrationRequests === 0;
     const ok = htmlOk && hydrateOk;
     return {
       ok,
       observed: ok
-        ? `Server rendering ${ROUTE} produced ${String(rendered.html.length)} characters of HTML and a cache snapshot that hydrated "${title}" completely with 0 network requests.`
-        : `SSR produced ${String(rendered.html.length)} characters of HTML; hydrated read returned "${title ?? 'missing'}" (partial: ${String(read.partial)}).`,
+        ? `Server rendering ${ROUTE} produced ${String(rendered.html.length)} characters of HTML and a cache snapshot that hydrated "${title}" completely with ${String(hydrationRequests)} network requests.`
+        : `SSR produced ${String(rendered.html.length)} characters of HTML; hydrated read returned "${title ?? 'missing'}" (partial: ${String(read.partial)}, requests: ${String(hydrationRequests)}).`,
       metrics: [
         { label: 'Rendered HTML', value: `${String(rendered.html.length)} chars` },
-        { label: 'Hydration requests', value: '0 (transport blocked)' },
+        { label: 'Hydration requests', value: `${String(hydrationRequests)} (blocked)` },
         { label: 'Hydrated title', value: title ?? 'missing' },
         { label: 'Masked fields', value: `${String(references)} fields` },
       ],

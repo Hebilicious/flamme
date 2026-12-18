@@ -60,7 +60,7 @@ export function mountOptics(
   canvas: HTMLCanvasElement,
   glass: boolean,
   owner: AbortController,
-  display?: (backend: string) => void,
+  display?: (backend: string, interactive: boolean) => void,
 ) {
   const { signal } = owner;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -114,7 +114,7 @@ export function mountOptics(
         });
         if (canvas.dataset['gpu'] !== pass.backend) {
           canvas.dataset['gpu'] = pass.backend;
-          display?.(pass.backend === 'webgpu' ? 'WebGPU' : 'WebGL2');
+          display?.(pass.backend === 'webgpu' ? 'WebGPU' : 'WebGL2', !still);
         }
       } catch {
         fail();
@@ -237,7 +237,7 @@ export function mountOptics(
       cancelAnimationFrame(frame);
       pass?.destroy();
       delete canvas.dataset['gpu'];
-      display?.('HTML');
+      display?.('HTML', false);
     },
     { once: true },
   );

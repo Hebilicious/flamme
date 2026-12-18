@@ -42,7 +42,7 @@ function clear() {
           /{{ path }}
         </button>
       </div>
-      <button type="button" class="reset" @click="clear">↻ Clear cache</button>
+      <button type="button" class="reset" @click="clear">↻ Reset simulation</button>
     </div>
     <div class="comparison">
       <div class="timeline" :style="{ '--trip': latency + 'ms' }">
@@ -81,18 +81,18 @@ function clear() {
           </div>
         </div>
         <div class="explanation" aria-live="polite">
-          <b>{{ warm ? 'Warm revisit' : 'Cold visit' }} · /{{ slug }}</b>
+          <b>{{ warm ? 'Simulated warm revisit' : 'Simulated cold visit' }} · /{{ slug }}</b>
           <p>
             {{
               warm
-                ? 'Flamme already has every field. The loader reads the cached result without sending the operation.'
-                : 'The router sends Chrome and DocPage together. Click this route again to read it from cache.'
+                ? 'In this simulation, every field is already cached so the route loader skips the network.'
+                : 'Flamme sends Chrome and DocPage together as the generated operation on the right. Click this route again to simulate a warm cache revisit.'
             }}
           </p>
         </div>
         <small
-          >Illustrative network waits for three sequential reads with no cache versus the composed
-          loader. Component-owned queries are separate.</small
+          >Interactive simulation comparing three sequential fetch-on-mount reads against the real
+          compiled route operation on the right. Component-owned queries stay separate.</small
         >
       </div>
       <div class="wire">

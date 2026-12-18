@@ -5,10 +5,12 @@ import { mountOptics } from '../observatory.js';
 const canvas = ref<HTMLCanvasElement>();
 const owner = new AbortController();
 const renderer = ref('');
+const interactive = ref(false);
 onMounted(() => {
   if (canvas.value && typeof IntersectionObserver !== 'undefined')
-    mountOptics(canvas.value, false, owner, (name) => {
+    mountOptics(canvas.value, false, owner, (name, canOrbit) => {
       renderer.value = name;
+      interactive.value = canOrbit;
     });
 });
 onBeforeUnmount(() => owner.abort());
@@ -19,9 +21,14 @@ onBeforeUnmount(() => owner.abort());
     <div v-if="!renderer || renderer === 'HTML'" class="eclipse" aria-hidden="true"></div>
     <canvas
       ref="canvas"
-      aria-label="A turbulent sun suspended in metallic rings. Drag horizontally to orbit."
+      :class="{ interactive }"
+      :aria-label="
+        interactive
+          ? 'A turbulent sun suspended in metallic rings. Drag horizontally to orbit.'
+          : 'A turbulent sun suspended in metallic rings.'
+      "
     />
-    <figcaption v-if="renderer && renderer !== 'HTML'">
+    <figcaption v-if="interactive && renderer && renderer !== 'HTML'">
       <svg
         width="23"
         height="15"
@@ -48,13 +55,16 @@ canvas {
   width: 100%;
   height: 100%;
   touch-action: pan-y;
-  cursor: grab;
+  cursor: auto;
   mask-image:
     linear-gradient(90deg, transparent, #000 20%, #000 96%, transparent),
     linear-gradient(0deg, transparent, #000 12%, #000 91%, transparent);
   mask-composite: intersect;
 }
-canvas:active {
+canvas.interactive {
+  cursor: grab;
+}
+canvas.interactive:active {
   cursor: grabbing;
 }
 canvas:not([data-gpu]) {
