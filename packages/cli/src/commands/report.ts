@@ -23,8 +23,11 @@ import {
 
 import { attributeClient, type ClientDiagnostic } from '../client-scope.js';
 import { formatCliDiagnostic } from '../diagnostics-output.js';
+import { jsonFailure, type JsonFailure } from '../errors.js';
 import { EXIT_CODES, type ExitCode } from '../exit-codes.js';
 import type { ResolvedIo } from '../io.js';
+
+export { jsonFailure, type JsonFailure };
 
 /** Which command is reporting; it decides the destination of the diagnostics. */
 export type ReportMode = 'generate' | 'check';
@@ -55,24 +58,6 @@ export interface JsonDiagnostic {
   readonly column: number;
   readonly hint: string | null;
   readonly client?: string | null;
-}
-
-/**
- * The one JSON value a `--json` run prints when it stops before it can report: the command line was
- * unusable, or the config or schema could not be loaded. It is deliberately not a diagnostic record:
- * a usage error has no file or position, and inventing one would break the location contract.
- */
-export interface JsonFailure {
-  readonly error: {
-    readonly code: string;
-    readonly message: string;
-  };
-}
-
-/** One line of JSON carrying {@link JsonFailure}, ready for stdout. */
-export function jsonFailure(code: string, message: string): string {
-  const failure: JsonFailure = { error: { code, message } };
-  return JSON.stringify(failure, null, 2);
 }
 
 /**

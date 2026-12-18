@@ -121,7 +121,7 @@ function glibcVersionFromReport(report: unknown): string | undefined {
   return typeof glibc === 'string' && glibc.length > 0 ? glibc : undefined;
 }
 
-/** Uses Node's `process.report.getReport().header.glibcVersionRuntime`, falling back to inspecting `/usr/bin/ldd` when absent. */
+/** Detects musl on Linux via `/usr/bin/ldd` first, falling back to `process.report.getReport().header.glibcVersionRuntime`. */
 export function isMusl(probe: PlatformProbe = {}): boolean {
   const platform = probe.platform ?? process.platform;
   if (platform !== 'linux') {
@@ -129,6 +129,12 @@ export function isMusl(probe: PlatformProbe = {}): boolean {
   }
   if (probe.musl !== undefined) {
     return probe.musl;
+  }
+  if (probe.getReport === undefined) {
+    const fast = tryProbeLdd(probe.readFile);
+    if (fast !== undefined) {
+      return fast;
+    }
   }
   const getReport =
     probe.getReport ??
@@ -144,6 +150,22 @@ export function isMusl(probe: PlatformProbe = {}): boolean {
     return probeLddForMusl(probe.readFile);
   }
   return probeLddForMusl(probe.readFile);
+}
+
+function tryProbeLdd(readFileFn?: (path: string) => string): boolean | undefined {
+  const reader = readFileFn ?? ((filePath: string) => readFileSync(filePath, 'utf8'));
+  try {
+    const content = reader('/usr/bin/ldd');
+    if (content.includes('musl')) {
+      return true;
+    }
+    if (content.includes('GNU') || content.includes('GLIBC')) {
+      return false;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
 }
 
 function probeLddForMusl(readFileFn?: (path: string) => string): boolean {

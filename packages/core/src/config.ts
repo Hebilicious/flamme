@@ -4,18 +4,25 @@
  */
 
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import type { CachePolicy } from './contract.js';
 import { ConfigError, errorMessage, formatDiagnostic, type Diagnostic } from './diagnostics.js';
 import { orderByEnforce, pluginFailureDiagnostic, type CompilerPlugin } from './plugins/host.js';
-import {
-  DEFAULT_LAYOUT_DOCUMENT_FILE,
-  DEFAULT_PAGE_DOCUMENT_FILE,
-  LAYOUT_MODULE_FILE,
-  PAGE_MODULE_FILE,
-} from './page-module.js';
+
+/** The page-query module file name. */
+export const PAGE_MODULE_FILE = '+page.ts';
+
+/** The layout-query module file name. */
+export const LAYOUT_MODULE_FILE = '+layout.ts';
+
+/** The default colocated page document file name. */
+export const DEFAULT_PAGE_DOCUMENT_FILE = '+page.gql';
+
+/** The default colocated layout document file name. */
+export const DEFAULT_LAYOUT_DOCUMENT_FILE = '+layout.gql';
 
 export { ConfigError };
 /**
@@ -1047,11 +1054,9 @@ export async function loadConfig(
   let config: FlammeConfig = options.fallback ?? {};
   if (file !== undefined) {
     try {
-      const url = pathToFileURL(file).href;
-      const loaded: unknown = file.endsWith('.json')
-        ? await import(url, { with: { type: 'json' } })
-        : await import(url);
-      const exported: unknown = Reflect.get(Object(loaded), 'default');
+      const exported: unknown = file.endsWith('.json')
+        ? JSON.parse(await readFile(file, 'utf8'))
+        : Reflect.get(Object(await import(pathToFileURL(file).href)), 'default');
       if (isPromiseLike(exported)) {
         throw new ConfigError(
           'FLM2004',

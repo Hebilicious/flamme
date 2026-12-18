@@ -32,24 +32,25 @@
 
 import { dirname, extname, isAbsolute, resolve } from 'node:path';
 
-import { Kind, parse as parseGraphQL } from 'graphql';
+import { parseGraphQL } from './graphql-loader.js';
 
-import type { ResolvedConfig } from './config.js';
+import {
+  DEFAULT_LAYOUT_DOCUMENT_FILE,
+  DEFAULT_PAGE_DOCUMENT_FILE,
+  LAYOUT_MODULE_FILE,
+  PAGE_MODULE_FILE,
+  type ResolvedConfig,
+} from './config.js';
 import { createDiagnostic, type Diagnostic } from './diagnostics.js';
 import { scanCode, type RawDocument, type ScanBinding, type ScanResult } from './extract.js';
 import { locationAt, toPosix } from './offsets.js';
 
-/** The page-query module file name. */
-export const PAGE_MODULE_FILE = '+page.ts';
-
-/** The layout-query module file name. */
-export const LAYOUT_MODULE_FILE = '+layout.ts';
-
-/** The default colocated page document file name. */
-export const DEFAULT_PAGE_DOCUMENT_FILE = '+page.gql';
-
-/** The default colocated layout document file name. */
-export const DEFAULT_LAYOUT_DOCUMENT_FILE = '+layout.gql';
+export {
+  DEFAULT_LAYOUT_DOCUMENT_FILE,
+  DEFAULT_PAGE_DOCUMENT_FILE,
+  LAYOUT_MODULE_FILE,
+  PAGE_MODULE_FILE,
+};
 
 /** The export a page module declares its query with. */
 export const PAGE_EXPORT_NAME = 'Page';
@@ -278,15 +279,15 @@ function specifierCandidates(file: string, specifier: string): readonly string[]
 /** The document name of one candidate's text, or the empty string when it does not parse. */
 function documentNameOf(text: string): string {
   try {
-    const ast = parseGraphQL(text, { experimentalFragmentArguments: true });
+    const ast = parseGraphQL(text);
     const definition = ast.definitions[0];
     if (definition === undefined) {
       return '';
     }
-    if (definition.kind === Kind.OPERATION_DEFINITION) {
+    if (definition.kind === 'OperationDefinition') {
       return definition.name?.value ?? '';
     }
-    if (definition.kind === Kind.FRAGMENT_DEFINITION) {
+    if (definition.kind === 'FragmentDefinition') {
       return definition.name.value;
     }
     return '';

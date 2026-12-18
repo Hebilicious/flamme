@@ -5,9 +5,14 @@ language: 'typescript'
 tags: ['typescript', 'tool']
 
 tasks:
+  build:
+    command: 'node'
+    args: ['build.mjs']
+    inputs: ['build.mjs']
+    options:
+      mergeArgs: 'replace'
   test:
     deps: ['~:build']
-    inputs: ['/crates/flamme-core/src/bin/**/*']
     args:
       [
         '--project',

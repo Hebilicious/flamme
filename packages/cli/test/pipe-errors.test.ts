@@ -11,7 +11,7 @@ import { ignoreBrokenPipes, isBrokenPipe } from '../src/pipe.js';
 import { createFixture, type CliFixture } from './fixture.js';
 
 const packageRoot = fileURLToPath(new URL('..', import.meta.url));
-const distBin = join(packageRoot, 'dist', 'bin.js');
+const distBin = join(packageRoot, 'dist', 'bin', 'bin.js');
 const pipeSource = join(packageRoot, 'src', 'pipe.ts');
 
 const fixtures: CliFixture[] = [];

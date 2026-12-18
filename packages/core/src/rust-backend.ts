@@ -33,7 +33,9 @@
 import { readFile, stat } from 'node:fs/promises';
 import { join, relative, resolve as resolvePath } from 'node:path';
 
-import { parse } from 'graphql';
+import type { DocumentNode } from 'graphql';
+
+import { parseGraphQL } from './graphql-loader.js';
 
 import { type ResolvedConfig } from './config.js';
 import {
@@ -424,27 +426,22 @@ export async function runNative(
 
   options.onPhase?.({ phase: 'native', ms: performance.now() - nativeStarted });
   diagnostics.push(...response.diagnostics);
-  const extraction = rehydrateExtraction(response, response.sources, response.sources);
-  const client = config.clientName;
+  const extraction = rehydrateExtraction(
+    response,
+    response.sources,
+    response.sources,
+    config.clientName,
+  );
   return {
     host,
     response,
-    extraction: client === undefined ? extraction : tagDocuments(extraction, client),
+    extraction,
     discovered: response.sources.map((source) => ({
       relative: source.relative,
       absolute: source.absolute,
     })),
     prepared: true,
   };
-}
-
-/** One client's extraction: every document of the pass carries the client that owns it. */
-function tagDocuments(extraction: ExtractResult, client: string): ExtractResult {
-  const documents: RawDocument[] = [];
-  for (const document of extraction.documents) {
-    documents.push({ ...document, client });
-  }
-  return { ...extraction, documents };
 }
 
 /** The response of a run that never reached the native compiler. */
@@ -488,22 +485,30 @@ export function rehydrateExtraction(
   response: NativeResponse,
   sources: readonly { readonly relative: string; readonly text: string }[],
   discovered: readonly DiscoveredFile[],
+  client?: string,
 ): ExtractResult {
   const texts = new Map(sources.map((source) => [source.relative, source.text]));
-  const documents: RawDocument[] = response.documents.map((document) => ({
-    name: document.name,
-    kind: document.kind,
-    raw: document.raw,
-    file: document.file,
-    relativePath: document.relativePath,
-    surface: surfaceOf(document.surface),
-    offset: document.offset,
-    start: document.start,
-    end: document.end,
-    sourceOffsets: document.sourceOffsets,
-    ast: parse(document.raw, { experimentalFragmentArguments: true }),
-    source: texts.get(document.relativePath) ?? '',
-  }));
+  const documents: RawDocument[] = response.documents.map((document) => {
+    let parsedAst: DocumentNode | undefined;
+    return {
+      name: document.name,
+      kind: document.kind,
+      raw: document.raw,
+      file: document.file,
+      relativePath: document.relativePath,
+      surface: surfaceOf(document.surface),
+      offset: document.offset,
+      start: document.start,
+      end: document.end,
+      sourceOffsets: document.sourceOffsets,
+      ...(client === undefined ? {} : { client }),
+      get ast(): DocumentNode {
+        parsedAst ??= parseGraphQL(document.raw);
+        return parsedAst;
+      },
+      source: texts.get(document.relativePath) ?? '',
+    };
+  });
   const imports: GqlImport[] = response.imports.map((entry) => ({
     file: entry.file,
     relativePath: entry.relativePath,
@@ -620,7 +625,7 @@ function rehydrateDocument(document: NativeIrDocument, raw: RawDocument | undefi
       start: 0,
       end: 0,
       sourceOffsets: [],
-      ast: parse(document.raw, { experimentalFragmentArguments: true }),
+      ast: parseGraphQL(document.raw),
       source: '',
     };
     return {
@@ -650,7 +655,7 @@ function rehydrateDocument(document: NativeIrDocument, raw: RawDocument | undefi
       injectedKeys: pairMap(document.injectedKeys),
       fragmentTypes: pairMap(document.fragmentTypes),
       fragmentSelections: pairMap(document.fragmentSelections),
-      ast: raw?.ast ?? parse(document.raw, { experimentalFragmentArguments: true }),
+      ast: raw?.ast ?? parseGraphQL(document.raw),
       document: raw ?? fallback,
     };
   }

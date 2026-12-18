@@ -29,8 +29,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "flamme": "./dist/bin.js",
-    "flamme-static": "./dist/flamme-static.js"
+    "flamme": "./dist/bin/bin.js"
   },
   "exports": {
     ".": {

@@ -8,12 +8,12 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { runBin } from '../src/bin-main.js';
+import { tryFastGenerate } from '../src/fast-generate.js';
 import { createFixture, type CliFixture } from './fixture.js';
 
 const execFileAsync = promisify(execFile);
 const packageRoot = fileURLToPath(new URL('..', import.meta.url));
-const distBin = join(packageRoot, 'dist', 'bin.js');
-const distStaticBin = join(packageRoot, 'dist', 'flamme-static.js');
+const distBin = join(packageRoot, 'dist', 'bin', 'bin.js');
 
 const fixtures: CliFixture[] = [];
 
@@ -33,7 +33,7 @@ describe('bin', () => {
     expect(source.startsWith('#!/usr/bin/env node\n')).toBe(true);
     expect(source).toContain('runBin(process.argv.slice(2))');
     expect(source).toContain('process.exitCode');
-    expect(source).toContain('import.meta.url');
+    expect(source).toContain('__filename');
   });
 
   it('imports without running the CLI', async () => {
@@ -41,21 +41,11 @@ describe('bin', () => {
     expect(shim).toBeDefined();
   });
 
-  it('is published as the flamme and flamme-static executables', async () => {
+  it('is published as the single flamme executable', async () => {
     const manifest: unknown = JSON.parse(
       await readFile(new URL('../package.json', import.meta.url), 'utf8'),
     );
-    expect(manifest).toMatchObject({
-      bin: { flamme: './dist/bin.js', 'flamme-static': './dist/flamme-static.js' },
-    });
-  });
-
-  it('imports flamme-static without running it and guards main execution', async () => {
-    const source = await readFile(new URL('../src/flamme-static.ts', import.meta.url), 'utf8');
-    expect(source.startsWith('#!/usr/bin/env node\n')).toBe(true);
-    expect(source).toContain('runStaticBin(process.argv.slice(2))');
-    const shim: unknown = await import('../src/flamme-static.js');
-    expect(shim).toBeDefined();
+    expect(Reflect.get(Object(manifest), 'bin')).toEqual({ flamme: './dist/bin/bin.js' });
   });
 
   it.skipIf(!existsSync(distBin))(
@@ -87,9 +77,8 @@ describe('runBin', () => {
   });
 });
 
-it.skipIf(process.platform === 'win32')(
-  'publishes the same static tree and falls back for edits and errors',
-  async () => {
+describe('thin JSON generate path', () => {
+  it('handles clean declarative JSON configs in-process and defers edge cases to runBin', async () => {
     const project = await fixture();
     const reference = await fixture();
     const config = JSON.stringify({
@@ -98,55 +87,179 @@ it.skipIf(process.platform === 'win32')(
     });
     await project.write('flamme.config.json', config);
     await reference.write('flamme.config.json', config);
-    const options = { cwd: project.root };
-    const native = join(packageRoot, 'native', 'flamme-static');
-    await execFileAsync(native, [], options);
-    await execFileAsync(process.execPath, [distBin, 'generate', '--config', 'flamme.config.json'], {
-      cwd: reference.root,
-    });
-    expect(await project.snapshot('.flamme')).toEqual(await reference.snapshot('.flamme'));
-    await project.write('src/Info.gql', 'query Info { species(id: 1) { id } }');
-    await execFileAsync(process.execPath, [distStaticBin], options);
-    const updated = await project.snapshot('.flamme');
-    expect(updated).not.toEqual(await reference.snapshot('.flamme'));
-    await project.write('src/Info.gql', 'query Info { missing }');
-    await expect(execFileAsync(process.execPath, [distStaticBin], options)).rejects.toMatchObject({
-      code: 1,
-    });
-    expect(await project.snapshot('.flamme')).toEqual(updated);
-  },
-);
 
-it.skipIf(process.platform === 'win32')(
-  'reports unreadable static projects instead of retrying generation',
-  async () => {
-    const project = await fixture();
-    await project.write(
-      'flamme.config.json',
+    let captured = '';
+    expect(
+      tryFastGenerate(['generate', '--config=flamme.config.json'], {
+        cwd: project.root,
+        writeStdout: (text) => {
+          captured += text;
+        },
+      }),
+    ).toBe(0);
+    expect(await runBin(['generate', '--config', 'flamme.config.json'], reference.io)).toBe(0);
+    expect(await project.snapshot('.flamme')).toEqual(await reference.snapshot('.flamme'));
+    expect(captured.trim().split('\n')).toEqual(reference.out);
+
+    expect(
+      tryFastGenerate(['generate', '--config', 'flamme.config.json'], { cwd: project.root }),
+    ).toBeUndefined();
+
+    const silentProject = await fixture();
+    await silentProject.write('flamme.config.json', config);
+    let silentOut = '';
+    expect(
+      tryFastGenerate(['generate', '--silent', '--config', 'flamme.config.json'], {
+        cwd: silentProject.root,
+        writeStdout: (text) => {
+          silentOut += text;
+        },
+      }),
+    ).toBe(0);
+    expect(silentOut).toBe('');
+
+    const pagesProject = await fixture();
+    await pagesProject.write('flamme.config.json', config);
+    await pagesProject.write('src/pages/+page.gql', 'query Page { species(id: 1) { id } }');
+    expect(
+      tryFastGenerate(['generate', '--config', 'flamme.config.json'], { cwd: pagesProject.root }),
+    ).toBeUndefined();
+
+    const fallbackCases = await fixture();
+    await fallbackCases.write('bad.json', '{');
+    await fallbackCases.write(
+      'extra.json',
       JSON.stringify({
-        schemaPath: './missing.graphql',
+        schemaPath: './server/schema.graphql',
         include: ['src/**/*.gql'],
+        runtimeDir: '.out',
       }),
     );
-    await expect(
-      execFileAsync(process.execPath, [distStaticBin], {
-        cwd: project.root,
-      }),
-    ).rejects.toMatchObject({
-      code: 1,
-      stderr: expect.stringContaining('flamme-static: ./missing.graphql'),
-    });
-  },
-);
-it('falls back cleanly to dist/bin.js when no native flamme-static binary is installed', async () => {
-  const project = await fixture();
-  await project.write(
-    'flamme.config.json',
-    JSON.stringify({ schemaPath: './server/schema.graphql', include: ['src/**/*.gql'] }),
-  );
-  await execFileAsync(process.execPath, [distStaticBin], {
-    cwd: project.root,
-    env: { ...process.env, FLAMME_STATIC_PATH: join(project.root, 'missing-static-binary') },
+    await fallbackCases.write(
+      'bad-include.json',
+      JSON.stringify({ schemaPath: './server/schema.graphql', include: ['../escape.gql'] }),
+    );
+    await fallbackCases.write(
+      'missing-schema.json',
+      JSON.stringify({ schemaPath: './missing.graphql', include: ['src/**/*.gql'] }),
+    );
+    await fallbackCases.write(
+      'introspection.json',
+      JSON.stringify({ schemaPath: './schema.json', include: ['src/**/*.gql'] }),
+    );
+    await fallbackCases.write('schema.json', '{"__schema":{}}');
+    await fallbackCases.write(
+      'broken.json',
+      JSON.stringify({ schemaPath: './server/schema.graphql', include: ['src/Broken.gql'] }),
+    );
+    await fallbackCases.write('src/Broken.gql', 'query Broken { missing }');
+
+    for (const argv of [
+      ['check', '--config', 'flamme.config.json'],
+      ['generate', '--watch', '--config', 'flamme.config.json'],
+      ['generate', '--config'],
+      ['generate', '--config='],
+      ['generate', '--config', 'flamme.config.ts'],
+      ['generate', '--config', 'missing.json'],
+      ['generate', '--config', 'bad.json'],
+      ['generate', '--config', 'extra.json'],
+      ['generate', '--config', 'bad-include.json'],
+      ['generate', '--config', 'missing-schema.json'],
+      ['generate', '--config', 'introspection.json'],
+      ['generate', '--config', 'broken.json'],
+    ]) {
+      expect(tryFastGenerate(argv, { cwd: fallbackCases.root })).toBeUndefined();
+    }
   });
-  expect(existsSync(join(project.root, '.flamme', 'index.ts'))).toBe(true);
+
+  it.skipIf(!existsSync(distBin))(
+    'emits the exact same tree and output through dist/bin/bin.js and falls back for edits, errors, and missing schemas',
+    async () => {
+      const project = await fixture();
+      const reference = await fixture();
+      const config = JSON.stringify({
+        schemaPath: './server/schema.graphql',
+        include: ['src/**/*.gql'],
+      });
+      await project.write('flamme.config.json', config);
+      await reference.write('flamme.config.json', config);
+
+      const fastRun = await execFileAsync(
+        process.execPath,
+        [distBin, 'generate', '--config', 'flamme.config.json'],
+        { cwd: project.root },
+      );
+      expect(await runBin(['generate', '--config', 'flamme.config.json'], reference.io)).toBe(0);
+
+      expect(await project.snapshot('.flamme')).toEqual(await reference.snapshot('.flamme'));
+      expect(fastRun.stdout.trim().split('\n')).toEqual(reference.out);
+
+      await project.write('src/Info.gql', 'query Info { species(id: 1) { id } }');
+      await execFileAsync(
+        process.execPath,
+        [distBin, 'generate', '--config', 'flamme.config.json'],
+        { cwd: project.root },
+      );
+      const updated = await project.snapshot('.flamme');
+      expect(updated).not.toEqual(await reference.snapshot('.flamme'));
+
+      await project.write('src/Info.gql', 'query Info { missing }');
+      await expect(
+        execFileAsync(process.execPath, [distBin, 'generate', '--config', 'flamme.config.json'], {
+          cwd: project.root,
+        }),
+      ).rejects.toMatchObject({ code: 1 });
+      expect(await project.snapshot('.flamme')).toEqual(updated);
+
+      const broken = await fixture();
+      await broken.write(
+        'flamme.config.json',
+        JSON.stringify({
+          schemaPath: './missing.graphql',
+          include: ['src/**/*.gql'],
+        }),
+      );
+      await expect(
+        execFileAsync(process.execPath, [distBin, 'generate', '--config', 'flamme.config.json'], {
+          cwd: broken.root,
+        }),
+      ).rejects.toMatchObject({
+        code: 3,
+        stderr: expect.stringContaining('FLM2002'),
+      });
+    },
+  );
+
+  it.skipIf(!existsSync(distBin))(
+    'does not eagerly load graphql, oxc-parser, or @vue/compiler-sfc on generate or check',
+    async () => {
+      const project = await fixture();
+      await project.write(
+        'flamme.config.json',
+        JSON.stringify({
+          schemaPath: './server/schema.graphql',
+          include: ['src/**/*.gql'],
+        }),
+      );
+      const probe = `
+        import { createRequire } from 'node:module';
+        import { runBin } from ${JSON.stringify(new URL('../dist/bin-main.js', import.meta.url).href)};
+        const req = createRequire(import.meta.url);
+        const code = await runBin(['generate', '--config', 'flamme.config.json']);
+        const checkCode = await runBin(['check', '--config', 'flamme.config.json']);
+        const loaded = Object.keys(req.cache);
+        const heavy = loaded.filter((id) =>
+          id.includes('/graphql/') || id.includes('/oxc-parser/') || id.includes('/@vue/compiler-sfc/'),
+        );
+        process.stdout.write(JSON.stringify({ code, checkCode, heavy }));
+      `;
+      const { stdout } = await execFileAsync(
+        process.execPath,
+        ['--input-type=module', '--eval', probe],
+        { cwd: project.root },
+      );
+      const payload: unknown = JSON.parse(stdout.trim().split('\n').at(-1) ?? '{}');
+      expect(payload).toEqual({ code: 0, checkCode: 0, heavy: [] });
+    },
+  );
 });
