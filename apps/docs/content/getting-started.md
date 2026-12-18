@@ -19,7 +19,7 @@ pnpm add @flamme-graphql/vue @flamme-graphql/runtime @flamme-graphql/router vue 
 pnpm add -D @flamme-graphql/vite @flamme-graphql/cli @flamme-graphql/core
 ```
 
-For a compiler-only setup without Vite or route loaders, install `@flamme-graphql/vue`, `@flamme-graphql/runtime`, and `graphql`, plus `@flamme-graphql/cli` as a development dependency (the CLI pulls in `@flamme-graphql/core`). Optional packages add local-first persistence (`@flamme-graphql/local`), Effect bindings (`@flamme-graphql/effect`), and Nuxt integration (`@flamme-graphql/nuxt`).
+For a compiler-only setup without Vite or route loaders, install `@flamme-graphql/vue`, `@flamme-graphql/runtime`, and `graphql`, plus `@flamme-graphql/cli` and `@flamme-graphql/core` as development dependencies. Optional packages add local-first persistence (`@flamme-graphql/local`), Effect bindings (`@flamme-graphql/effect`), and Nuxt integration (`@flamme-graphql/nuxt`).
 
 ## 1. Point the compiler at a schema
 
