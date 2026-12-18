@@ -83,7 +83,12 @@ function routedLink(
 function scrollToTarget(): void {
   const hash = location.hash;
   if (hash.length > 1) {
-    const id = decodeURIComponent(hash.slice(1));
+    let id = '';
+    try {
+      id = decodeURIComponent(hash.slice(1));
+    } catch {
+      id = hash.slice(1);
+    }
     const anchor = document.getElementById(id);
     const element = anchor?.classList.contains('proof-anchor')
       ? (document.querySelector(`[data-proof="${CSS.escape(id.slice(6))}"]`) ?? anchor)
