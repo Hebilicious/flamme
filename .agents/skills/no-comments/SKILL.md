@@ -82,7 +82,7 @@ is protected by the keep-list rather than skipping its whole file.
      keep is deleted. Revert and rerun a rejected report once with the failure
      named. A second rejection is reported open and fails this skill.
 3. Prove that the comment pass changed only comments: read `git diff $base`,
-   format touched files (`pnpm exec prettier --write <files>` or `pnpm format`,
+   format touched files (`pnpm exec oxfmt <files>` or `pnpm format`,
    and `cargo fmt` for touched Rust crates), then run the affected checks
    (`moon run <project>:lint`, `moon run <project>:typecheck`,
    `pnpm format:check`, and `cargo clippy` / `cargo fmt --check` when Rust files
