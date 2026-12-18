@@ -70,6 +70,7 @@ function toggleTheme(): void {
 <template>
   <header class="header">
     <a class="brand" href="/" data-testid="site-brand">
+      <img class="brand-mark" src="/mark.svg" alt="" aria-hidden="true" width="24" height="24" />
       <span class="brand-name">{{ brand?.name ?? 'Flamme' }}</span>
       <span class="brand-tagline">{{ brand?.tagline ?? 'GraphQL for Vue' }}</span>
     </a>
@@ -103,9 +104,15 @@ function toggleTheme(): void {
 .brand {
   display: flex;
   gap: 0.55rem;
-  align-items: baseline;
+  align-items: center;
   text-decoration: none;
   color: inherit;
+}
+.brand-mark {
+  display: block;
+  width: 1.5rem;
+  height: 1.5rem;
+  flex-shrink: 0;
 }
 .brand-name {
   font-size: 1.08rem;

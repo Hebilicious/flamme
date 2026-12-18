@@ -346,7 +346,7 @@ expected: The broken project exits 1 with its `FLM` diagnostic on stdout and the
 
 ### Clean builds with a local schema
 
-On Linux or macOS, a project with a local SDL schema and standalone GraphQL documents can run `pnpm exec flamme-static` from the directory containing `flamme.config.json`. For example, this configuration compiles the documents under `src/queries`.
+A project with a local SDL schema and standalone GraphQL documents can pass a declarative JSON config file to `pnpm exec flamme generate --config flamme.config.json`. For example, this configuration compiles the documents under `src/queries`:
 
 ```json
 {
@@ -356,4 +356,4 @@ On Linux or macOS, a project with a local SDL schema and standalone GraphQL docu
 }
 ```
 
-The first build runs the native compiler and publishes the generated directory in one rename. Subsequent builds, projects with pages under `src/pages`, and builds that need diagnostics use `flamme generate --config flamme.config.json`. Use that explicit command on Windows. Keep the TypeScript configuration when using plugins.
+Clean builds with this configuration run directly through the prebuilt native compiler addon across Linux, macOS, and Windows and publish `.flamme/` in one rename. Subsequent builds, projects with pages under `src/pages`, and runs with diagnostics use the full compiler pipeline through the same command. Keep `flamme.config.ts` when using plugins or custom configuration hooks.

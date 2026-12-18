@@ -32,7 +32,7 @@
 
 import { dirname, extname, isAbsolute, resolve } from 'node:path';
 
-import { Kind, parse as parseGraphQL } from 'graphql';
+import { parseGraphQL } from './graphql-loader.js';
 
 import type { ResolvedConfig } from './config.js';
 import { createDiagnostic, type Diagnostic } from './diagnostics.js';
@@ -278,15 +278,15 @@ function specifierCandidates(file: string, specifier: string): readonly string[]
 /** The document name of one candidate's text, or the empty string when it does not parse. */
 function documentNameOf(text: string): string {
   try {
-    const ast = parseGraphQL(text, { experimentalFragmentArguments: true });
+    const ast = parseGraphQL(text);
     const definition = ast.definitions[0];
     if (definition === undefined) {
       return '';
     }
-    if (definition.kind === Kind.OPERATION_DEFINITION) {
+    if (definition.kind === 'OperationDefinition') {
       return definition.name?.value ?? '';
     }
-    if (definition.kind === Kind.FRAGMENT_DEFINITION) {
+    if (definition.kind === 'FragmentDefinition') {
       return definition.name.value;
     }
     return '';

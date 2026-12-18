@@ -1,4 +1,14 @@
-# Flamme
+<div align="center">
+
+<p>
+  <img src="docs/assets/flamme-banner.jpg" alt="Flamme: an incandescent miniature Sun cradled in split obsidian orbital rings and sweeping iridescent dichroic crystal blades inside a futuristic carbon-and-champagne orbital sanctuary above a golden planetary horizon." width="100%">
+</p>
+
+<h1>flamme</h1>
+
+<p><strong>Compiler-first, fragment-first GraphQL for Vue.</strong></p>
+
+</div>
 
 Flamme is a compiler-first, fragment-first GraphQL client for Vue, modeled on [Houdini](https://houdini.dev). GraphQL documents live next to the routes and components that read them, and a native Rust compiler turns those documents into typed artifact modules at build time. Components read masked fragments from a normalized cache, routes preload their queries before mounting, and optional packages add local-first persistence, Effect bindings, and Nuxt integration.
 

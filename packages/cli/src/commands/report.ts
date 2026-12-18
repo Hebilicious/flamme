@@ -58,24 +58,6 @@ export interface JsonDiagnostic {
 }
 
 /**
- * The one JSON value a `--json` run prints when it stops before it can report: the command line was
- * unusable, or the config or schema could not be loaded. It is deliberately not a diagnostic record:
- * a usage error has no file or position, and inventing one would break the location contract.
- */
-export interface JsonFailure {
-  readonly error: {
-    readonly code: string;
-    readonly message: string;
-  };
-}
-
-/** One line of JSON carrying {@link JsonFailure}, ready for stdout. */
-export function jsonFailure(code: string, message: string): string {
-  const failure: JsonFailure = { error: { code, message } };
-  return JSON.stringify(failure, null, 2);
-}
-
-/**
  * True when the diagnostics carry the schema load failure `FLM2002`, which is exit code `3`
  * whichever command reported it.
  */

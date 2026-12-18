@@ -20,8 +20,6 @@ import { errorText } from '../errors.js';
 
 import type { ExitCode } from '../exit-codes.js';
 import type { ResolvedIo } from '../io.js';
-import { createPipelineLock } from '../pipeline.js';
-import { watchDirectory } from '../watch.js';
 import { reportResult, runDiagnosticsOf } from './report.js';
 import { loadProjectConfig } from './project.js';
 
@@ -105,6 +103,10 @@ export async function runGenerate(context: GenerateContext): Promise<ExitCode> {
     return code;
   }
 
+  const [{ createPipelineLock }, { watchDirectory }] = await Promise.all([
+    import('../pipeline.js'),
+    import('../watch.js'),
+  ]);
   const lock = createPipelineLock();
   const runtimeDir = toPosix(relative(config.projectDir, config.runtimeDir));
   const session = watchDirectory({

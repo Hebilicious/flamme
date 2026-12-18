@@ -13,9 +13,11 @@ import { readFile, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { basename, dirname, extname, isAbsolute, relative, resolve } from 'node:path';
 
-import { Kind, OperationTypeNode, parse as parseGraphQL, type DocumentNode } from 'graphql';
+import type { DocumentNode } from 'graphql';
 import type * as OxcParser from 'oxc-parser';
 import type { OxcError, ParserOptions } from 'oxc-parser';
+
+import { parseGraphQL } from './graphql-loader.js';
 
 import type { ArtifactKind } from './contract.js';
 import {
@@ -756,18 +758,18 @@ function readTemplate(
 
 function kindOf(definition: DocumentNode['definitions'][number]): ArtifactKind | undefined {
   switch (definition.kind) {
-    case Kind.OPERATION_DEFINITION:
+    case 'OperationDefinition':
       switch (definition.operation) {
-        case OperationTypeNode.QUERY:
+        case 'query':
           return 'query';
-        case OperationTypeNode.MUTATION:
+        case 'mutation':
           return 'mutation';
-        case OperationTypeNode.SUBSCRIPTION:
+        case 'subscription':
           return 'subscription';
         default:
           return undefined;
       }
-    case Kind.FRAGMENT_DEFINITION:
+    case 'FragmentDefinition':
       return 'fragment';
     default:
       return undefined;
@@ -775,10 +777,10 @@ function kindOf(definition: DocumentNode['definitions'][number]): ArtifactKind |
 }
 
 function nameOf(definition: DocumentNode['definitions'][number]): string {
-  if (definition.kind === Kind.OPERATION_DEFINITION) {
+  if (definition.kind === 'OperationDefinition') {
     return definition.name?.value ?? '';
   }
-  if (definition.kind === Kind.FRAGMENT_DEFINITION) {
+  if (definition.kind === 'FragmentDefinition') {
     return definition.name.value;
   }
   return '';
@@ -795,7 +797,7 @@ function documentFromCandidate(
 ): RawDocument | undefined {
   let ast: DocumentNode;
   try {
-    ast = parseGraphQL(candidate.text, { experimentalFragmentArguments: true });
+    ast = parseGraphQL(candidate.text);
   } catch (error) {
     const position = parserLocation(error);
     const local =
