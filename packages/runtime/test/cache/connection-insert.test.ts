@@ -114,7 +114,7 @@ function page(...names: readonly string[]): Record<string, unknown> {
         cursor: `c${index}`,
         node: { __typename: 'Move', name },
       })),
-      pageInfo: { __typename: 'PageInfo', hasNextPage: true },
+      pageInfo: { __typename: 'PageInfo', hasNextPage: false },
     },
   };
 }
@@ -185,7 +185,7 @@ function keyedPage(...names: readonly string[]): Record<string, unknown> {
         cursor: `c${index}`,
         node: { __typename: 'Move', name },
       })),
-      pageInfo: { __typename: 'PageInfo', hasNextPage: true },
+      pageInfo: { __typename: 'PageInfo', hasNextPage: false },
     },
   };
 }

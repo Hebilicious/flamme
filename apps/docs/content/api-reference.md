@@ -38,7 +38,7 @@ Notes:
 - An export the generator cannot resolve through its entry point is listed as `unresolved` and
   fails the check, never dropped.
 
-Export counts: `@flamme/core` 162, `@flamme/runtime` 219, `@flamme/vue` 60, `@flamme/vite` 75, `@flamme/cli` 38, `@flamme/router` 23, `@flamme/effect` 41, `@flamme/local` 43, `@flamme/nuxt` 3, `@flamme/core/sfc` 7, `@flamme/router/auto` 35, `@flamme/router/codegen` 58, `@flamme/effect/vue` 20, `@flamme/local/vue` 7, `@flamme/local/server` 17, `@flamme/local/envelop` 3. Total 811.
+Export counts: `@flamme/core` 162, `@flamme/runtime` 221, `@flamme/vue` 60, `@flamme/vite` 75, `@flamme/cli` 38, `@flamme/router` 23, `@flamme/effect` 41, `@flamme/local` 43, `@flamme/nuxt` 3, `@flamme/core/sfc` 7, `@flamme/router/auto` 35, `@flamme/router/codegen` 58, `@flamme/effect/vue` 20, `@flamme/local/vue` 7, `@flamme/local/server` 17, `@flamme/local/envelop` 3. Total 813.
 
 ## `@flamme/core`
 
@@ -269,8 +269,9 @@ The client, document store, plugin pipeline and normalized cache. Framework-agno
 | `GraphQLValue`                 | type      | `type GraphQLValue = \| { readonly kind: 'Variable'; readonly name: string } \| { readonly kind: 'IntValue' \| 'FloatValue'; readonly value: string } \| {…`  | src/artifact.ts             |
 | `Incremental`                  | type      | `type Incremental<T> = \| T \| { [P in keyof T]?: P extends ' $fragments' \| '__typename' ? T[P] : never; };`                                                 | src/artifact.ts             |
 | `InputObject`                  | interface | `interface InputObject { readonly fields: Readonly<Record<string, string>>; readonly types: Readonly<Record<string, Readonly<Record<string,…`                 | src/artifact.ts             |
+| `ListInsertMode`               | type      | `type ListInsertMode = 'boundary' \| 'visible';`                                                                                                              | src/artifact.ts             |
 | `ListOperation`                | interface | `interface ListOperation { readonly action: 'insert' \| 'remove' \| 'delete' \| 'toggle' \| 'modify' \| 'upsert'; readonly list: string; readonly…`           | src/artifact.ts             |
-| `ListSpec`                     | interface | `interface ListSpec { readonly name: string; readonly connection: boolean; readonly type: string; readonly includeListID?: boolean; }`                        | src/artifact.ts             |
+| `ListSpec`                     | interface | `interface ListSpec { readonly name: string; readonly connection: boolean; readonly type: string; readonly includeListID?: boolean; readonly insert?:…`       | src/artifact.ts             |
 | `ListWhen`                     | interface | `interface ListWhen { readonly must?: Readonly<Record<string, GraphQLValue>>; readonly mustNot?: Readonly<Record<string, GraphQLValue>>; }`                   | src/artifact.ts             |
 | `LoadingSpec`                  | interface | `interface LoadingSpec { readonly kind: 'value' \| 'continue'; readonly list?: { readonly depth: number; readonly count: number }; }`                         | src/artifact.ts             |
 | `PaginationSpec`               | interface | `interface PaginationSpec { readonly path: readonly string[]; readonly method: 'cursor' \| 'offset'; readonly mode: 'SinglePage' \| 'Infinite'; readonly…`    | src/artifact.ts             |
@@ -412,6 +413,7 @@ The client, document store, plugin pipeline and normalized cache. Framework-agno
 | `CacheMessage`                 | type      | `type CacheMessage = \| { readonly kind: 'update'; readonly data: unknown } \| { readonly kind: 'refetch'; readonly session?: unknown };`                     | src/cache.ts                |
 | `ConnectionSnapshot`           | interface | `interface ConnectionSnapshot { readonly path: readonly string[]; readonly ids: readonly RecordId[]; readonly edges: readonly { readonly cursor:…`            | src/cache.ts                |
 | `ListHandle`                   | interface | `interface ListHandle { readonly name: string; readonly type: string; readonly connection: boolean; insert(recordId: RecordId, position: 'first' \|…`         | src/cache.ts                |
+| `ListMutationOptions`          | interface | `interface ListMutationOptions { readonly layer?: CacheLayer; readonly insert?: ListInsertMode; }`                                                            | src/cache.ts                |
 | `ListSnapshot`                 | interface | `interface ListSnapshot { readonly name: string; readonly type: string; readonly connection: boolean; readonly ids: readonly RecordId[]; }`                   | src/cache.ts                |
 | `OffsetHandlers`               | interface | `interface OffsetHandlers { offset(variables: Variables): number; loadNextPage(variables: Variables): Promise<void>; }`                                       | src/cache/pages.ts          |
 | `PageInfo`                     | interface | `interface PageInfo { readonly startCursor: string \| null; readonly endCursor: string \| null; readonly hasNextPage: boolean; readonly hasPreviousPage:…`    | src/cache.ts                |

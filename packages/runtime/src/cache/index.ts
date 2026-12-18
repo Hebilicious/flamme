@@ -1105,11 +1105,34 @@ export class Cache {
     if (located === null) {
       return;
     }
+    const existing = this.read<Readonly<Record<string, unknown>>>({
+      selection: { fields: { [located.edgesName]: located.edgesSpec } },
+      parent: info.site.connectionId,
+      variables: info.site.variables,
+      mask: false,
+      layer: info.layer,
+    });
+    const currentEdges = isRecord(existing.data) ? existing.data[located.edgesName] : undefined;
+    if (
+      Array.isArray(currentEdges) &&
+      currentEdges.some((entry) => {
+        const node = asRecord(asRecord(entry)?.[located.nodeName]);
+        if (node === null) {
+          return false;
+        }
+        const type =
+          typeof node['__typename'] === 'string' ? node['__typename'] : located.nodeSpec.type;
+        return recordIdFor(this.config, type, node) === info.nodeId;
+      })
+    ) {
+      return;
+    }
     const node = this.read<Readonly<Record<string, unknown>>>({
       selection: located.nodeSpec.selection ?? {},
       parent: info.nodeId,
       variables: info.site.variables,
       mask: false,
+      layer: info.layer,
     });
     if (!isRecord(node.data)) {
       return;

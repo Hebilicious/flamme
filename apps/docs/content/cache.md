@@ -239,6 +239,24 @@ so the edge is readable, `edges` reflects the insert immediately, and the next r
 it with the server's own edge. A remove drops the edge that points at the node, and a plain list has no
 edges to synthesize at all.
 
+### Page boundaries for paginated inserts
+
+On a paginated list or connection (`@paginate`), an insert checks whether the target edge still has
+unloaded pages:
+
+- **Append while `hasNextPage` is `true`** (or after a full offset page) holds the inserted record in
+  a layer-scoped pending tail instead of appending it into the middle of the loaded window.
+- **Prepend while `hasPreviousPage` is `true`** (or while an offset window starts past `0`) holds the
+  inserted record in a layer-scoped pending head, keeping multiple prepends in newer-first order.
+- As later pages arrive, any held id the server returns is deduplicated out of the pending edge. Once
+  the edge reaches its end (`hasNextPage: false` or `hasPreviousPage: false`, or a short offset page),
+  remaining held inserts flush into the visible list and synthesize their edges in order.
+- Because held edges live in the cache's layer stack, rolling back an optimistic layer drops any
+  inserts held in that layer automatically.
+- Streams that must display new items immediately regardless of page boundaries (chat, activity feeds)
+  can opt in with `insert: 'visible'` on the list spec, list operation, or `ListHandle` call
+  (`cache.list(name).insert(id, 'last', { insert: 'visible' })`).
+
 ## The layer stack
 
 A read answers from the topmost layer that has the field. The stack has three kinds of layer:

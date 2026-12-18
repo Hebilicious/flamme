@@ -543,6 +543,13 @@ mutation AddFavorite($id: Int!) {
 `defaultListPosition` (`'last'` by default) for that operation; a spread with neither keeps the
 configured default. Both are meaningful only on a list pseudo-fragment spread.
 
+On a paginated list (`@paginate`), appends while `hasNextPage` is `true` and prepends while
+`hasPreviousPage` is `true` are held at the unloaded edge until the server returns the item or that
+edge loads to its end. To show inserts immediately regardless of unloaded pages (for example in a
+live stream or chat feed), opt in with `insert: 'visible'` on the list spec, list operation, or
+`ListHandle` (`cache.list(name).insert(id, 'last', { insert: 'visible' })`). See
+[Cache](/cache#page-boundaries-for-paginated-inserts).
+
 ## `@key`
 
 ```graphql

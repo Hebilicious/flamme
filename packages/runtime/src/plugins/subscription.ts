@@ -16,6 +16,7 @@ import { requestStateOf } from '../pipeline.js';
 import { readDocument, reportPartial } from '../reader.js';
 import { SubscriptionTransportError } from '../errors.js';
 import type { TransportRequest } from '../client.js';
+import { applyOperations } from './mutation.js';
 
 /** The subscription transport: one open stream per store, closed on teardown. */
 export function subscriptionPlugin(): ClientPlugin {
@@ -62,6 +63,13 @@ export function subscriptionPlugin(): ClientPlugin {
                 data: response.data,
                 variables: ctx.variables,
               });
+              applyOperations(
+                cache,
+                ctx.artifact,
+                response.data,
+                ctx.variables,
+                cache.storage.baseLayer(),
+              );
             }
             const read = readDocument<unknown>(cache, ctx.artifact, state.storeVariables, {
               previous: ctx.result.data,

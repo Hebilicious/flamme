@@ -9,6 +9,12 @@
 import type { ListOperation, RecordId } from '../artifact.js';
 import type { CacheLayer, StorageSnapshot } from '../cache.js';
 import type { SerializedRecordFields, SerializedRecordLinks } from '../serialize.js';
+import {
+  LIST_PENDING_DROPPED_FIRST_FIELD,
+  LIST_PENDING_DROPPED_LAST_FIELD,
+  LIST_PENDING_FIRST_FIELD,
+  LIST_PENDING_LAST_FIELD,
+} from './lists.js';
 
 /** The joint resolution of one field: found or not, from the link table or the field table. */
 export interface ResolvedField {
@@ -134,7 +140,13 @@ export class InMemoryStorage {
     }
     for (const [recordId, links] of layer.links) {
       const target = ensureRecord(below.links, recordId);
+      if (recordId.startsWith('List:') && hasPendingLinkDelta(links)) {
+        mergePendingListLinks(target, links, below === this.#base);
+      }
       for (const [field, value] of links) {
+        if (recordId.startsWith('List:') && isPendingLinkField(field)) {
+          continue;
+        }
         target.set(field, value);
       }
       this.#known.add(recordId);
@@ -726,4 +738,74 @@ function isLinkTarget(value: unknown): value is string | readonly string[] | nul
     value === null ||
     (Array.isArray(value) && value.every((entry) => typeof entry === 'string'))
   );
+}
+
+const PENDING_EDGE_FIELDS = [
+  {
+    pending: LIST_PENDING_FIRST_FIELD,
+    dropped: LIST_PENDING_DROPPED_FIRST_FIELD,
+    prependUpper: true,
+  },
+  {
+    pending: LIST_PENDING_LAST_FIELD,
+    dropped: LIST_PENDING_DROPPED_LAST_FIELD,
+    prependUpper: false,
+  },
+] as const;
+
+function isPendingLinkField(field: string): boolean {
+  return (
+    field === LIST_PENDING_FIRST_FIELD ||
+    field === LIST_PENDING_LAST_FIELD ||
+    field === LIST_PENDING_DROPPED_FIRST_FIELD ||
+    field === LIST_PENDING_DROPPED_LAST_FIELD
+  );
+}
+
+function hasPendingLinkDelta(links: Map<string, string | string[] | null>): boolean {
+  return PENDING_EDGE_FIELDS.some(
+    ({ pending, dropped }) => links.has(pending) || links.has(dropped),
+  );
+}
+
+function readLinkStringArray(
+  links: Map<string, string | string[] | null>,
+  field: string,
+): readonly string[] {
+  const value = links.get(field);
+  return Array.isArray(value) ? value : [];
+}
+
+function mergePendingListLinks(
+  below: Map<string, string | string[] | null>,
+  upper: Map<string, string | string[] | null>,
+  belowIsBase: boolean,
+): void {
+  for (const { pending, dropped, prependUpper } of PENDING_EDGE_FIELDS) {
+    const upperPending = readLinkStringArray(upper, pending);
+    const upperDropped = new Set(readLinkStringArray(upper, dropped));
+    const belowPending = readLinkStringArray(below, pending).filter(
+      (id) => !upperDropped.has(id) && !upperPending.includes(id),
+    );
+    const merged = prependUpper
+      ? [...upperPending, ...belowPending]
+      : [...belowPending, ...upperPending];
+    if (merged.length > 0) {
+      below.set(pending, merged);
+    } else {
+      below.delete(pending);
+    }
+    if (belowIsBase) {
+      below.delete(dropped);
+      continue;
+    }
+    const mergedDropped = [
+      ...new Set([...readLinkStringArray(below, dropped), ...readLinkStringArray(upper, dropped)]),
+    ].filter((id) => !upperPending.includes(id));
+    if (mergedDropped.length > 0) {
+      below.set(dropped, mergedDropped);
+    } else {
+      below.delete(dropped);
+    }
+  }
 }
