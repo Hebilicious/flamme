@@ -18,8 +18,8 @@ pnpm add @flamme-graphql/local @flamme-graphql/runtime
 ## Usage
 
 ```ts
-import { createLocalFirst, browserAdapter } from '@flamme-graphql/local';
-import { localFirstPlugin } from '@flamme-graphql/local/vue';
+import { createLocalFirst, browserAdapter } from "@flamme-graphql/local";
+import { localFirstPlugin } from "@flamme-graphql/local/vue";
 
 const local = createLocalFirst({ client, adapter: browserAdapter() });
 await local.restore();

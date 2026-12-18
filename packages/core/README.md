@@ -11,11 +11,11 @@ pnpm add -D @flamme-graphql/core
 ## Usage
 
 ```ts
-import { defineConfig, generate } from '@flamme-graphql/core';
+import { defineConfig, generate } from "@flamme-graphql/core";
 
 export default defineConfig({
-  schemaPath: './schema.graphql',
-  include: ['src/**/*.{vue,ts,gql,graphql}'],
+  schemaPath: "./schema.graphql",
+  include: ["src/**/*.{vue,ts,gql,graphql}"],
 });
 ```
 

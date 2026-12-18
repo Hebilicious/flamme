@@ -381,7 +381,7 @@ function asVersionOne(raw: string): string {
 }
 
 describe('a version-1 envelope, written before the snapshot format moved to 2', () => {
-  it('keeps a signed-in user\'s queued write and delivers it', async () => {
+  it("keeps a signed-in user's queued write and delivers it", async () => {
     const adapter = recordingAdapter();
     const transport = createDemoTransport();
     const before = createHarness({ adapter, transport, user: 'ash' });

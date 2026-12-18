@@ -77,7 +77,11 @@ export function evaluateKey(keyRaw: string, variables: Variables): string {
 export function computeID(config: CacheConfig, type: string, data: unknown): string {
   const record = asRecord(data);
 
-  if (record !== null && typeof record['parent'] === 'string' && typeof record['keyRaw'] === 'string') {
+  if (
+    record !== null &&
+    typeof record['parent'] === 'string' &&
+    typeof record['keyRaw'] === 'string'
+  ) {
     return `${type}:${record['parent']}:${record['keyRaw']}`;
   }
 

@@ -656,8 +656,7 @@ async function main(): Promise<void> {
   try {
     try {
       await cli(['close']);
-    } catch {
-    }
+    } catch {}
     await cli(['open', 'about:blank']);
 
     const phase: PhaseResult = parsePhase(await cli(['run-code', CHROME_PHASE]));
@@ -723,8 +722,7 @@ async function main(): Promise<void> {
 
     try {
       await cli(['close'], LATENCY_SESSION);
-    } catch {
-    }
+    } catch {}
     await cli(['open', 'about:blank'], LATENCY_SESSION);
     const latency = parseLatency(await cli(['run-code', LATENCY_PHASE], LATENCY_SESSION));
     for (const item of latency.cases) {
@@ -769,12 +767,10 @@ async function main(): Promise<void> {
     server.close();
     try {
       await cli(['close'], SESSION);
-    } catch {
-    }
+    } catch {}
     try {
       await cli(['close'], LATENCY_SESSION);
-    } catch {
-    }
+    } catch {}
   }
 }
 

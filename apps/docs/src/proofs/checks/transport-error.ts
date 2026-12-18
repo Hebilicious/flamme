@@ -22,13 +22,15 @@ const SLUG = 'proofs';
 
 /** `true` for a value carrying a runtime error's `code` field. */
 function codeOf(error: unknown): string | null {
-  const code: unknown = typeof error === 'object' && error !== null ? Reflect.get(error, 'code') : null;
+  const code: unknown =
+    typeof error === 'object' && error !== null ? Reflect.get(error, 'code') : null;
   return typeof code === 'string' ? code : null;
 }
 
 /** `true` when the rejection carries the original failure as its `cause`. */
 function causedBy(error: unknown, cause: unknown): boolean {
-  const found: unknown = typeof error === 'object' && error !== null ? Reflect.get(error, 'cause') : null;
+  const found: unknown =
+    typeof error === 'object' && error !== null ? Reflect.get(error, 'cause') : null;
   return found === cause;
 }
 
@@ -38,7 +40,12 @@ async function rejectionOf(
   key: string,
   transport: TransportFn,
 ): Promise<unknown> {
-  const client = await host.createClient({ key, adapter: host.memoryAdapter(), transport, local: false });
+  const client = await host.createClient({
+    key,
+    adapter: host.memoryAdapter(),
+    transport,
+    local: false,
+  });
   try {
     await client.client.query(DocPage, { variables: { slug: SLUG } });
     return null;
@@ -51,18 +58,19 @@ async function rejectionOf(
 
 export const transportFailureIsNetworkError: ProofCheck = async (host): Promise<ProofOutcome> => {
   const original = new TypeError('fetch failed');
-  const network = await rejectionOf(host, 'proof.transport.offline', () => Promise.reject(original));
+  const network = await rejectionOf(host, 'proof.transport.offline', () =>
+    Promise.reject(original),
+  );
   const errorsOnly = await rejectionOf(host, 'proof.transport.errors', () =>
     Promise.resolve({ data: null, errors: [{ message: 'the server refused the selection' }] }),
   );
 
   const networkOk =
-    network instanceof NetworkError &&
-    network.code === 'FLM3001' &&
-    causedBy(network, original);
+    network instanceof NetworkError && network.code === 'FLM3001' && causedBy(network, original);
   const errorsOnlyRejected = errorsOnly !== null;
   const errorsOnlyMessage = errorsOnlyMessageOf(errorsOnly);
-  const ok = networkOk && errorsOnlyRejected && errorsOnlyMessage === 'the server refused the selection';
+  const ok =
+    networkOk && errorsOnlyRejected && errorsOnlyMessage === 'the server refused the selection';
   return {
     ok,
     observed:

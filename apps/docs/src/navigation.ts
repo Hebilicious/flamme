@@ -54,12 +54,13 @@ function prefetchRoute(router: Router, href: string): void {
         component().catch(() => {});
       }
     }
-  } catch {
-  }
+  } catch {}
 }
 
 /** The anchor a click is about to route, or `null` when the browser should keep it. */
-function routedLink(event: MouseEvent): { readonly anchor: HTMLAnchorElement; readonly url: URL } | null {
+function routedLink(
+  event: MouseEvent,
+): { readonly anchor: HTMLAnchorElement; readonly url: URL } | null {
   if (event.defaultPrevented || event.button !== 0) return null;
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
   const target = event.target;
@@ -173,15 +174,19 @@ export interface NavigationOptions {
  *
  * Returns a disposer, so a test (or a hot reload) can leave the page as it found it.
  */
-export function installClientNavigation(router: Router, options: NavigationOptions = {}): () => void {
+export function installClientNavigation(
+  router: Router,
+  options: NavigationOptions = {},
+): () => void {
   const onClick = (event: MouseEvent): void => {
     const link = routedLink(event);
     if (link === null) return;
     const current = new URL(location.href);
     if (link.url.pathname === current.pathname && link.url.search === current.search) return;
     event.preventDefault();
-    void navigateTo(router, `${link.url.pathname}${link.url.search}${link.url.hash}`).catch(() => {
-    });
+    void navigateTo(router, `${link.url.pathname}${link.url.search}${link.url.hash}`).catch(
+      () => {},
+    );
   };
 
   const onHover = (event: Event): void => prefetchFromEvent(router, event);

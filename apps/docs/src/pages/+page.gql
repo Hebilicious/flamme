@@ -1,13 +1,13 @@
 query Home {
-	page(slug: "index") {
-		slug
-		title
-		group
-		...ArticleBody
-	}
-	site {
-		name
-		tagline
-		...SiteSections
-	}
+  page(slug: "index") {
+    slug
+    title
+    group
+    ...ArticleBody
+  }
+  site {
+    name
+    tagline
+    ...SiteSections
+  }
 }

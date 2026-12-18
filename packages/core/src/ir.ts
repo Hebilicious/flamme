@@ -64,4 +64,3 @@ export interface IrDocument {
    */
   readonly client?: string;
 }
-

@@ -11,24 +11,24 @@ pnpm add @flamme-graphql/vue @flamme-graphql/runtime
 ## Usage
 
 ```ts
-import { createApp } from 'vue';
-import { createFlamme } from '@flamme-graphql/vue';
-import { cacheKeys, defaultKeys } from '$flamme/runtime';
-import App from './App.vue';
+import { createApp } from "vue";
+import { createFlamme } from "@flamme-graphql/vue";
+import { cacheKeys, defaultKeys } from "$flamme/runtime";
+import App from "./App.vue";
 
 const flamme = createFlamme({
-  url: '/graphql',
+  url: "/graphql",
   keys: cacheKeys,
   defaultKeys,
 });
 
-createApp(App).use(flamme).mount('#app');
+createApp(App).use(flamme).mount("#app");
 ```
 
 ```vue
 <script setup lang="ts">
-import { useQuery, useFragment, useMutation } from '@flamme-graphql/vue';
-import { SpeciesList } from '$flamme';
+import { useQuery, useFragment, useMutation } from "@flamme-graphql/vue";
+import { SpeciesList } from "$flamme";
 
 const { data, fetching, errors } = useQuery(SpeciesList);
 </script>

@@ -48,7 +48,12 @@ import {
 import { rewriteFile } from './rewrite.js';
 import { ROUTES_SHIM_FILE, writeRoutes } from './routes.js';
 import { selectAnalyzer } from './analyzer.js';
-import { createPluginState, includeGlobs, type PluginState, type RecordModuleLike } from './state.js';
+import {
+  createPluginState,
+  includeGlobs,
+  type PluginState,
+  type RecordModuleLike,
+} from './state.js';
 import {
   MANIFEST_RESOLVED_ID,
   MANIFEST_VIRTUAL_ID,
@@ -72,7 +77,8 @@ export function skipGenerateEnv(): boolean {
 /** Reads `server.watch.ignored` without depending on Vite's matcher type. */
 function userIgnored(userConfig: UserConfigLike): string[] {
   const server: unknown = userConfig.server;
-  const watch = typeof server === 'object' && server !== null ? Reflect.get(server, 'watch') : undefined;
+  const watch =
+    typeof server === 'object' && server !== null ? Reflect.get(server, 'watch') : undefined;
   const ignored =
     typeof watch === 'object' && watch !== null ? Reflect.get(watch, 'ignored') : undefined;
   if (typeof ignored === 'string') {
@@ -103,7 +109,10 @@ async function writeTsconfig(runtimeDir: string): Promise<boolean> {
 }
 
 /** The `config` hook: aliases, watcher ignores and the generated tsconfig. */
-export async function runConfig(state: PluginState, userConfig: UserConfigLike): Promise<UserConfig> {
+export async function runConfig(
+  state: PluginState,
+  userConfig: UserConfigLike,
+): Promise<UserConfig> {
   state.root = resolve(userConfig.root ?? process.cwd());
   try {
     state.config = await loadProjectConfig(state.root, state.options);
@@ -147,7 +156,11 @@ export async function runConfigResolved(
   state.hasVizePlugin = config.plugins.some(
     (plugin) => plugin.name === 'vize' || plugin.name.startsWith('vize:'),
   );
-  if (state.config === undefined || state.configError !== undefined || resolve(config.root) !== state.root) {
+  if (
+    state.config === undefined ||
+    state.configError !== undefined ||
+    resolve(config.root) !== state.root
+  ) {
     await resolveConfigForRoot(state, config.root);
   }
   warnOnPluginOrder(config.plugins, (message) => config.logger.warn(`flamme: ${message}`));
@@ -182,9 +195,9 @@ async function ensureRoutes(state: PluginState): Promise<void> {
     state.recordModules = run.records;
     reportRouteWarnings(state, { routes: run });
   } catch (error) {
-    state.warn?.(`flamme: route generation skipped: ${
-      error instanceof Error ? error.message : String(error)
-    }`);
+    state.warn?.(
+      `flamme: route generation skipped: ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
 }
 
@@ -263,7 +276,9 @@ async function loadIndexFromManifest(state: PluginState): Promise<void> {
   if (config === undefined) {
     return;
   }
-  const index = await indexFromManifest(config.projectDir, config.runtimeDir).catch(() => undefined);
+  const index = await indexFromManifest(config.projectDir, config.runtimeDir).catch(
+    () => undefined,
+  );
   if (index === undefined) {
     return;
   }
@@ -416,7 +431,10 @@ export async function runConfigureServer(
  * an absolute path matches no discovered file, so the change-set extraction would hold none of the
  * changed documents and the route composition would be planned from what the files said before.
  */
-async function regenerate(state: PluginState, files: readonly string[]): Promise<readonly ChangedArtifact[]> {
+async function regenerate(
+  state: PluginState,
+  files: readonly string[],
+): Promise<readonly ChangedArtifact[]> {
   const config = state.config;
   if (config === undefined) {
     return [];
@@ -454,10 +472,7 @@ async function regenerate(state: PluginState, files: readonly string[]): Promise
 }
 
 /** Invalidates the module-graph nodes of the changed artifacts. */
-function invalidateArtifacts(
-  server: DevServerLike,
-  artifacts: readonly ChangedArtifact[],
-): void {
+function invalidateArtifacts(server: DevServerLike, artifacts: readonly ChangedArtifact[]): void {
   for (const artifact of artifacts) {
     const modules = server.moduleGraph.getModulesByFile(artifact.path);
     if (modules === undefined) {
@@ -479,7 +494,11 @@ export function isOwnWrite(state: PluginState, file: string): boolean {
 }
 
 /** Adds the artifact a rewritten document points at to the watch list. */
-function watchArtifacts(state: PluginState, context: TransformContextLike, names: readonly string[]): void {
+function watchArtifacts(
+  state: PluginState,
+  context: TransformContextLike,
+  names: readonly string[],
+): void {
   const config = state.config;
   if (config === undefined) {
     return;
@@ -493,7 +512,11 @@ function watchArtifacts(state: PluginState, context: TransformContextLike, names
 }
 
 /** Serves a document file that reached the bundler as a module. */
-function serveDocumentFile(state: PluginState, context: TransformContextLike, file: string): TransformOutput {
+function serveDocumentFile(
+  state: PluginState,
+  context: TransformContextLike,
+  file: string,
+): TransformOutput {
   const record = state.index.byFile(file);
   if (record === undefined) {
     return null;
@@ -514,7 +537,9 @@ function assertNoSurvivingDocuments(code: string, file: string, relativePath: st
     return;
   }
   const names = [
-    ...new Set(scanned.candidates.map((candidate) => documentNameOf(candidate.text) ?? '(unparsable)')),
+    ...new Set(
+      scanned.candidates.map((candidate) => documentNameOf(candidate.text) ?? '(unparsable)'),
+    ),
   ];
   throw new VizeSeamError(
     `${scanned.candidates.length} graphql() document(s) in "${file}" survived the Vize ` +
@@ -684,7 +709,9 @@ async function manifestModule(state: PluginState): Promise<string | null> {
   if (config === undefined) {
     return null;
   }
-  const text = await readFile(join(config.runtimeDir, 'manifest.json'), 'utf8').catch(() => undefined);
+  const text = await readFile(join(config.runtimeDir, 'manifest.json'), 'utf8').catch(
+    () => undefined,
+  );
   return text === undefined ? 'export default null' : `export default ${text}`;
 }
 
@@ -733,8 +760,6 @@ export async function runHotUpdate(
     return undefined;
   }
   runner.enqueue({ file: event.file, type: event.type });
-  const extensions =
-    state.config === undefined ? [] : documentExtensionsOf(state.config.routing);
+  const extensions = state.config === undefined ? [] : documentExtensionsOf(state.config.routing);
   return hasDocumentExtension(event.file, extensions) ? [] : undefined;
 }
-

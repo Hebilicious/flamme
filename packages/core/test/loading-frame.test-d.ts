@@ -10,7 +10,12 @@
  */
 import { expectTypeOf, test } from 'vitest';
 
-import { isLoaded, isPending, type LoadedBranchOf, type LoadingType } from '@flamme-graphql/runtime';
+import {
+  isLoaded,
+  isPending,
+  type LoadedBranchOf,
+  type LoadingType,
+} from '@flamme-graphql/runtime';
 
 /** The loaded branch: a real list of resolved elements. */
 type LoadedSpecies = {
@@ -27,15 +32,17 @@ type FrameSpecies = {
   readonly evolution_chain: LoadingType;
   readonly moves: {
     readonly edges: ReadonlyArray<{
-      readonly node: { readonly " $loadingFrame": true } | null;
-      readonly " $loadingFrame": true;
+      readonly node: { readonly ' $loadingFrame': true } | null;
+      readonly ' $loadingFrame': true;
     }>;
-    readonly " $loadingFrame": true;
+    readonly ' $loadingFrame': true;
   };
-  readonly " $loadingFrame": true;
+  readonly ' $loadingFrame': true;
 };
 
-type Frames$result = { readonly species: LoadedSpecies | null } | { readonly species: FrameSpecies };
+type Frames$result =
+  | { readonly species: LoadedSpecies | null }
+  | { readonly species: FrameSpecies };
 
 test('a list without @loading(count:) is one Pending, not an array of frames', () => {
   expectTypeOf<FrameSpecies['evolution_chain']>().toEqualTypeOf<LoadingType>();
@@ -47,7 +54,10 @@ test('a list without @loading(count:) is one Pending, not an array of frames', (
 
 test('an @loading(count: n) list stays an array of frames', () => {
   expectTypeOf<FrameSpecies['moves']['edges']>().toEqualTypeOf<
-    ReadonlyArray<{ readonly node: { readonly " $loadingFrame": true } | null; readonly " $loadingFrame": true }>
+    ReadonlyArray<{
+      readonly node: { readonly ' $loadingFrame': true } | null;
+      readonly ' $loadingFrame': true;
+    }>
   >();
   expectTypeOf<FrameSpecies['moves']['edges'][number]>().toHaveProperty(' $loadingFrame');
 });
@@ -60,10 +70,10 @@ const loadedList = (species: LoadedSpecies): ReadonlyArray<{ readonly id: number
 test('the loaded branch keeps the array shape and narrows through the frame discriminant', () => {
   expectTypeOf<LoadedBranchOf<FrameSpecies | LoadedSpecies>>().toEqualTypeOf<LoadedSpecies>();
   expectTypeOf<
-    Extract<Frames$result, { readonly species: { readonly " $loadingFrame": true } }>
+    Extract<Frames$result, { readonly species: { readonly ' $loadingFrame': true } }>
   >().toEqualTypeOf<{ readonly species: FrameSpecies }>();
   expectTypeOf<
-    Exclude<Frames$result, { readonly species: { readonly " $loadingFrame": true } }>
+    Exclude<Frames$result, { readonly species: { readonly ' $loadingFrame': true } }>
   >().toEqualTypeOf<{ readonly species: LoadedSpecies | null }>();
   expectTypeOf<LoadedSpecies['evolution_chain']>().toEqualTypeOf<
     ReadonlyArray<{ readonly id: number }>

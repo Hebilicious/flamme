@@ -77,8 +77,7 @@ export function flammeRoutesPlugin(options: FlammeRoutesPluginOptions = {}): Com
   const severity: DiagnosticSeverity = onError === 'fail' ? 'error' : 'warning';
   return {
     name: 'flamme:routes',
-    routeDocuments: (input) =>
-      routeDocuments(input.config, input.documents, input.clients),
+    routeDocuments: (input) => routeDocuments(input.config, input.documents, input.clients),
     beforeEmit: (context: PluginContext) => {
       if (context.hasErrors) {
         return;
@@ -195,7 +194,12 @@ function routeDocuments(
 function clientGroups(
   config: ResolvedConfig,
   documents: readonly RawDocument[],
-): { readonly clients?: readonly { readonly name: string; readonly documents: readonly RawDocument[] }[] } {
+): {
+  readonly clients?: readonly {
+    readonly name: string;
+    readonly documents: readonly RawDocument[];
+  }[];
+} {
   if (config.clients === undefined) {
     return {};
   }
@@ -282,7 +286,6 @@ function walk(directory: string, files: Record<string, string>): void {
       if (statSync(absolute).isFile()) {
         files[toPosix(absolute)] = readFileSync(absolute, 'utf8');
       }
-    } catch {
-    }
+    } catch {}
   }
 }

@@ -22,12 +22,12 @@ const props = defineProps<{
 }>();
 
 const proofCard = graphql(`
-	fragment ProofCard on Proof {
-		id
-		claim
-		check
-		expected
-	}
+  fragment ProofCard on Proof {
+    id
+    claim
+    check
+    expected
+  }
 `);
 
 const { data } = useFragment(() => props.proof, proofCard);
@@ -53,17 +53,9 @@ async function run(): Promise<void> {
 <template>
   <section v-if="card" class="proof" :id="`proof-${card.id}`" :data-proof="card.id">
     <p class="claim" data-testid="proof-claim">{{ card.claim }}</p>
-    <p class="expected">
-      Expected: <span>{{ card.expected }}</span>
-    </p>
+    <p class="expected">Expected: <span>{{ card.expected }}</span></p>
     <div class="control">
-      <button
-        class="run"
-        type="button"
-        :disabled="running"
-        :data-check="card.check"
-        @click="run"
-      >
+      <button class="run" type="button" :disabled="running" :data-check="card.check" @click="run">
         {{ running ? 'Running…' : 'Run check' }}
       </button>
       <code class="check-name">{{ card.check }}</code>

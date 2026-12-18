@@ -37,9 +37,7 @@ interface Recorded {
 }
 
 /** A transport that answers each document with a payload only it produces, and records the calls. */
-function recordingTransport(
-  calls: Recorded[],
-): TransportFn {
+function recordingTransport(calls: Recorded[]): TransportFn {
   return (request: TransportRequest) => {
     calls.push({ name: request.operationName, variables: request.variables });
     if (request.operationName === 'SpeciesInfo') {
@@ -153,9 +151,7 @@ describe('a component-owned query', () => {
     const calls: Recorded[] = [];
     const mounted = await mountApp(calls);
 
-    expect(calls.map((call) => call.name).toSorted()).toEqual(
-      [ROUTE.name, CHILD.name].toSorted(),
-    );
+    expect(calls.map((call) => call.name).toSorted()).toEqual([ROUTE.name, CHILD.name].toSorted());
     expect(calls.find((call) => call.name === CHILD.name)?.variables).toEqual({ id: 1 });
     expect(mounted.text('[data-testid="route"]')).toBe('Bulbasaur');
     expect(mounted.text('[data-testid="child"]')).toBe('child document');
@@ -167,9 +163,7 @@ describe('a component-owned query', () => {
     const calls: Recorded[] = [];
     const flamme = createFlamme({ fetch: recordingTransport(calls) });
     const first = await mountApp(calls, flamme);
-    expect(calls.map((call) => call.name).toSorted()).toEqual(
-      [ROUTE.name, CHILD.name].toSorted(),
-    );
+    expect(calls.map((call) => call.name).toSorted()).toEqual([ROUTE.name, CHILD.name].toSorted());
 
     const before = calls.length;
     const second = await mountApp(calls, flamme);

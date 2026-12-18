@@ -164,7 +164,9 @@ beforeAll(async () => {
   open.push(compiled);
   const errors = compiled.diagnostics.filter((entry) => entry.severity === 'error');
   if (errors.length > 0) {
-    throw new Error(`unexpected compile errors: ${errors.map((entry) => entry.message).join('; ')}`);
+    throw new Error(
+      `unexpected compile errors: ${errors.map((entry) => entry.message).join('; ')}`,
+    );
   }
   info = compiled.document('Info');
   source = compiled.artifact('Info');
@@ -316,7 +318,8 @@ describe('K1d — unmasked reads and `@loading(count: n)` frames', () => {
 
   it('types the `@loading(count: 2)` list elements as frames and delivers frames', () => {
     const frame = block(source, 'export type Info$result');
-    const edges = /readonly edges: ReadonlyArray<\{\s*readonly node: \{[\s\S]*?\} \| null;\s*readonly " \$loadingFrame": true;/;
+    const edges =
+      /readonly edges: ReadonlyArray<\{\s*readonly node: \{[\s\S]*?\} \| null;\s*readonly " \$loadingFrame": true;/;
     expect(edges.test(frame)).toBe(true);
 
     const read = cache.read<Record<string, unknown>>({
@@ -494,7 +497,7 @@ describe('K2 — a keyed composite under an embedded ancestor', () => {
   });
 
   it('keeps the inlined link across a serialize/hydrate round trip', () => {
-    const restored = new Cache({ defaultKeys: ['id'] });
+    const restored = new Cache({ keys: { Move: ['id'] }, defaultKeys: ['id'] });
     restored.hydrate(connCache.serialize());
     const read = restored.read<Record<string, unknown>>({
       selection: document.selection,

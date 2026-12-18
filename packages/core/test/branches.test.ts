@@ -69,7 +69,8 @@ describe('extraction branches', () => {
   it('reads a <script src> target inside the project', async () => {
     const result = await compile({
       'src/Block.vue': `<script lang="ts" src="./Block.ts"></script>\n<template><div /></template>\n`,
-      'src/Block.ts': "import { graphql } from '$flamme'\nexport const q = graphql`fragment FromSrc on Species { name }`\n",
+      'src/Block.ts':
+        "import { graphql } from '$flamme'\nexport const q = graphql`fragment FromSrc on Species { name }`\n",
       'src/query.graphql': 'query FromGqlSrc { favorites { id ...FromSrc } }',
     });
     const names = result.artifacts.map((artifact) => artifact.name);
@@ -187,14 +188,19 @@ export const c = graphql(variable)
       'src/Broken.ts': 'import { graphql } from "$flamme"\nexport const x = graphql`query X {`\n',
       'src/Invalid.vue': '<script setup>\n',
     });
-    expect(codes(result.diagnostics).filter((code) => code === 'FLM1011').length).toBeGreaterThan(0);
+    expect(codes(result.diagnostics).filter((code) => code === 'FLM1011').length).toBeGreaterThan(
+      0,
+    );
   });
 
   it('walks an AST structurally', () => {
     const seen: string[] = [];
-    walkAst({ type: 'Program', body: [{ type: 'EmptyStatement' }], loc: { start: 0, end: 1 } }, (node) => {
-      seen.push(node.type);
-    });
+    walkAst(
+      { type: 'Program', body: [{ type: 'EmptyStatement' }], loc: { start: 0, end: 1 } },
+      (node) => {
+        seen.push(node.type);
+      },
+    );
     expect(seen).toEqual(['Program', 'EmptyStatement']);
     expect(scanCode('const x = 1', '/a.ts', 'a.ts', 0, 'const x = 1', 'ts').candidates).toEqual([]);
   });

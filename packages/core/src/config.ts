@@ -535,10 +535,7 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
     };
   }
 
-  const include = withRoutingDocuments(
-    config.include ?? defaultInclude(extensions),
-    routing,
-  );
+  const include = withRoutingDocuments(config.include ?? defaultInclude(extensions), routing);
   rejectRuntimeDirInInclude(
     config.include ?? defaultInclude(extensions),
     runtimeDirName,
@@ -724,10 +721,16 @@ function assertMultiClientOptions(config: FlammeConfig): void {
     for (const option of ['include', 'exclude'] as const) {
       const value: unknown = Reflect.get(client, option);
       if (value !== undefined && !Array.isArray(value)) {
-        throw new ConfigError('FLM2001', `"clients.${name}.${option}" must be an array of strings.`);
+        throw new ConfigError(
+          'FLM2001',
+          `"clients.${name}.${option}" must be an array of strings.`,
+        );
       }
       if (Array.isArray(value) && value.some((entry) => typeof entry !== 'string')) {
-        throw new ConfigError('FLM2001', `"clients.${name}.${option}" must be an array of strings.`);
+        throw new ConfigError(
+          'FLM2001',
+          `"clients.${name}.${option}" must be an array of strings.`,
+        );
       }
     }
     const headers: unknown = Reflect.get(client, 'headers');
@@ -737,10 +740,7 @@ function assertMultiClientOptions(config: FlammeConfig): void {
       }
       for (const [header, value] of Object.entries(headers)) {
         if (typeof value !== 'string') {
-          throw new ConfigError(
-            'FLM2001',
-            `"clients.${name}.headers.${header}" must be a string.`,
-          );
+          throw new ConfigError('FLM2001', `"clients.${name}.headers.${header}" must be a string.`);
         }
       }
     }
@@ -936,7 +936,9 @@ function withRoutingDocuments(
   }
   if (routing.convention === 'nuxt') {
     const extensions = documentExtensionsOf(routing);
-    return [...new Set([...include, ...extensions.map((extension) => `${pagesDir}/**/*${extension}`)])];
+    return [
+      ...new Set([...include, ...extensions.map((extension) => `${pagesDir}/**/*${extension}`)]),
+    ];
   }
   const names = [
     ...documentFileNames(routing, 'page'),

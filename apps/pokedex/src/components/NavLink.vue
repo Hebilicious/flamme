@@ -52,7 +52,11 @@ import { useRouter, type RouteLocationRaw } from 'vue-router';
 
 import { speciesIdOf } from '../species-id.js';
 import { prepareSpriteMorph } from '../sprite-slot.js';
-import { runViewTransition, viewTransitionInFlight, type TransitionDirection } from '../view-transition.js';
+import {
+  runViewTransition,
+  viewTransitionInFlight,
+  type TransitionDirection,
+} from '../view-transition.js';
 
 const props = withDefaults(
   defineProps<{
@@ -158,8 +162,7 @@ async function navigate(pressed: Element | null): Promise<void> {
       direction: props.direction,
       transition: animate,
     });
-  } catch {
-  }
+  } catch {}
 }
 
 function onClick(event: MouseEvent): void {

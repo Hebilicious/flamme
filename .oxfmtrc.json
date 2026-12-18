@@ -1,0 +1,47 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 100,
+  "singleQuote": true,
+  "semi": true,
+  "trailingComma": "all",
+  "arrowParens": "always",
+  "endOfLine": "lf",
+  "sortPackageJson": false,
+  "overrides": [
+    {
+      "files": ["**/*.md"],
+      "options": {
+        "singleQuote": false
+      }
+    }
+  ],
+  "ignorePatterns": [
+    "node_modules",
+    "dist",
+    "coverage",
+    ".moon",
+    "pnpm-lock.yaml",
+    "research",
+    "spec",
+    "target",
+    ".tmp",
+    ".worktrees",
+    "**/.flamme/**",
+    "**/.output/**",
+    "**/.nuxt/**",
+    "**/.content/**",
+    "**/*.golden",
+    "apps/docs/content/client-benchmarks.md",
+    "apps/docs/fixtures/**",
+    "apps/docs/src/proofs/fixtures/**",
+    "apps/pokedex/data/pokeapi.json",
+    "apps/pokedex/public/sprites/**",
+    "apps/pokedex/server/schema.graphql",
+    "benchmarks/clients/results/**",
+    "benchmarks/clients/solutions/**",
+    "crates/flamme-core/tests/fixtures/**",
+    "packages/cli/test/golden/**",
+    "packages/core/test/golden/**",
+    "packages/vue/test/fakes/props.ts"
+  ]
+}

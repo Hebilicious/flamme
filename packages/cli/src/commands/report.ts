@@ -102,10 +102,7 @@ export interface RunDiagnostics {
 }
 
 /** The run's diagnostics, tagged per client when the project declares clients. */
-export function runDiagnosticsOf(
-  result: CodegenResult,
-  config: ResolvedConfig,
-): RunDiagnostics {
+export function runDiagnosticsOf(result: CodegenResult, config: ResolvedConfig): RunDiagnostics {
   return {
     diagnostics: result.diagnostics,
     rows: isMultiClient(config) ? attributeClient(config, result.diagnostics) : undefined,

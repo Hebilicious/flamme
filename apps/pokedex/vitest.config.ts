@@ -46,7 +46,7 @@ export default defineConfig({
       '@flamme-graphql/local/vue': fromHere('../../packages/local/src/vue.ts'),
       '@flamme-graphql/local/server': fromHere('../../packages/local/src/server.ts'),
       '@flamme-graphql/local': fromHere('../../packages/local/src/index.ts'),
-      '$flamme': fromHere('.flamme'),
+      $flamme: fromHere('.flamme'),
       '$flamme/*': fromHere('.flamme/*'),
     },
   },

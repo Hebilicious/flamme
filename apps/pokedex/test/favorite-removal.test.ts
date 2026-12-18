@@ -53,9 +53,9 @@ async function openFavourite(): Promise<{ app: MountedApp; mock: MockTransport }
 describe('a right-click on a favourite', () => {
   it('removes the drawer entry optimistically, through its own local-first mutation', async () => {
     const { app, mock } = await openFavourite();
-    expect(app.wrapper.find('[data-testid="favorites-list"]').findAll('.favorite-entry')).toHaveLength(
-      1,
-    );
+    expect(
+      app.wrapper.find('[data-testid="favorites-list"]').findAll('.favorite-entry'),
+    ).toHaveLength(1);
     expect(app.wrapper.find('#favorite svg').attributes('fill')).toBe('goldenrod');
 
     const { event } = await rightClick(app, '[data-testid="favorites-list"] .favorite-entry');

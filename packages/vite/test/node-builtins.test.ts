@@ -33,9 +33,6 @@ describe('@flamme-graphql/vite node builtins', () => {
   });
 
   it('still returns the two plugins', () => {
-    expect(flamme().map((plugin) => plugin.name)).toEqual([
-      'vite:flamme:transform',
-      'vite:flamme',
-    ]);
+    expect(flamme().map((plugin) => plugin.name)).toEqual(['vite:flamme:transform', 'vite:flamme']);
   });
 });

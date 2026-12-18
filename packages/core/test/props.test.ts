@@ -26,8 +26,7 @@ const UPDATE_GOLDENS = process.env['UPDATE_GOLDENS'] === '1';
  */
 const FRAGMENTS = {
   'src/Info.gql': 'query Info { species(id: 1) { id ...SpeciesPreview } }',
-  'src/SpeciesPreview.gql':
-    'fragment SpeciesPreview on Species @loading { name id ...SpriteInfo }',
+  'src/SpeciesPreview.gql': 'fragment SpeciesPreview on Species @loading { name id ...SpriteInfo }',
   'src/SpriteInfo.gql': 'fragment SpriteInfo on Species @loading { name sprites { front } }',
   'src/MoveInfo.gql':
     'query MoveInfo { species(id: 1) { id moves(first: 1) { edges { node { ...MoveDisplay } } } } }',
@@ -39,8 +38,7 @@ const FRAGMENTS = {
 /** The two fragments the Vue suite's checked-in mirror covers. */
 const MIRROR_FRAGMENTS = {
   'src/Info.gql': 'query Info { species(id: 1) { id ...SpeciesPreview } }',
-  'src/SpeciesPreview.gql':
-    'fragment SpeciesPreview on Species @loading { name id ...SpriteInfo }',
+  'src/SpeciesPreview.gql': 'fragment SpeciesPreview on Species @loading { name id ...SpriteInfo }',
   'src/SpriteInfo.gql': 'fragment SpriteInfo on Species @loading { name sprites { front } }',
 };
 
@@ -113,7 +111,9 @@ describe('the prop descriptor module', () => {
     expect(text).toContain(GENERATED_BANNER);
     expect(text).toContain('A type argument alone cannot carry a runtime validator');
     expect(text).toContain('@vue/compiler-sfc');
-    expect(text).toContain('`@include`/`@skip` on a spread that excludes it leaves the entry `undefined`');
+    expect(text).toContain(
+      '`@include`/`@skip` on a spread that excludes it leaves the entry `undefined`',
+    );
     expect(text).toContain('`@mask_disable` writes no marker at all');
     expect(text).toContain("import type { PropType } from 'vue'");
     expect(text).toContain("import { hasFragment } from '@flamme-graphql/runtime'");
@@ -130,7 +130,6 @@ describe('the prop descriptor module', () => {
     expect(text).toContain(descriptor('SpriteInfo', 'species'));
     expect(text.indexOf('isSpeciesPreviewKey')).toBeLessThan(text.indexOf('isSpriteInfoKey'));
     await compiled.dispose();
-
   });
 
   it('emits a self-describing module when the project declares no fragments', async () => {

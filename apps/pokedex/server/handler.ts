@@ -82,10 +82,7 @@ export interface GraphQLHandlerOptions {
   scope?: (request: IncomingMessage) => string;
 }
 
-export type GraphQLHandler = (
-  request: IncomingMessage,
-  response: ServerResponse,
-) => Promise<void>;
+export type GraphQLHandler = (request: IncomingMessage, response: ServerResponse) => Promise<void>;
 
 interface GraphQLRequestPayload {
   query: unknown;
@@ -367,9 +364,7 @@ export function createGraphqlHandler(options: GraphQLHandlerOptions = {}): Graph
       ) {
         const operation = operationOf(document, operationName);
         const plan =
-          operation === undefined
-            ? null
-            : planIncremental(operation, document, variables ?? {});
+          operation === undefined ? null : planIncremental(operation, document, variables ?? {});
         if (plan !== null) {
           await writeIncremental(response, plan, {
             schema,
@@ -440,10 +435,7 @@ let sharedHandler: GraphQLHandler | undefined;
  * Module-level handler bound to one lazily created schema, for the common case
  * of a dev server that mounts `/graphql` once.
  */
-export function graphqlHandler(
-  request: IncomingMessage,
-  response: ServerResponse,
-): Promise<void> {
+export function graphqlHandler(request: IncomingMessage, response: ServerResponse): Promise<void> {
   sharedHandler ??= createGraphqlHandler();
   return sharedHandler(request, response);
 }

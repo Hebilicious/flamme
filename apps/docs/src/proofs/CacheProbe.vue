@@ -25,9 +25,9 @@ const props = defineProps<{
  * depends on a file of its own.
  */
 const childCache = graphql(`
-	fragment ProofChildCache on DocPage {
-		title
-	}
+  fragment ProofChildCache on DocPage {
+    title
+  }
 `);
 
 const { data } = useFragment(() => props.value, childCache);

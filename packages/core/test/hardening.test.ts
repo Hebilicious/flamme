@@ -117,7 +117,10 @@ describe('P0: escaping, collisions and masking shape', () => {
     const source = result.artifact(artifact.name);
     const hazard = source.split('\n').find((line) => line.includes('globalThis')) ?? '';
     expect(hazard).toContain('\\${globalThis}');
-    const rawBlock = source.slice(source.indexOf('"raw": `'), source.indexOf('`,\n', source.indexOf('"raw": `')));
+    const rawBlock = source.slice(
+      source.indexOf('"raw": `'),
+      source.indexOf('`,\n', source.indexOf('"raw": `')),
+    );
     expect(rawBlock).not.toMatch(/[^\\]\$\{/);
     const module = await importSource(source);
     expect(module['raw']).toBe(artifact.raw);
@@ -194,7 +197,9 @@ describe('P1: abstract types, inline fragments and aliases', () => {
   it('A1/A6/A15: every response key in raw exists in the selection', async () => {
     const result = await compile(CORPUS);
     expect(
-      result.diagnostics.filter((entry) => entry.severity === 'error').map((entry) => entry.message),
+      result.diagnostics
+        .filter((entry) => entry.severity === 'error')
+        .map((entry) => entry.message),
     ).toEqual([]);
     const problems = (
       await Promise.all(result.documents.map((artifact) => missingKeys(artifact, schemaOf(result))))
@@ -228,7 +233,10 @@ describe('P1: abstract types, inline fragments and aliases', () => {
     const artifact = artifactOf(result, 'Q');
     expect(Object.keys(artifact.selection.fields ?? {})).toContain('species');
     const source = result.artifact(artifact.name);
-    const result88 = source.slice(source.indexOf('export type Q$result'), source.indexOf('export type Q$input'));
+    const result88 = source.slice(
+      source.indexOf('export type Q$result'),
+      source.indexOf('export type Q$input'),
+    );
     expect(result88).toContain('readonly species: string;');
     expect(result88).not.toContain('Record<string, never>');
     const alias = await compile({ 'src/R.gql': 'query R { favorites { __typename: name } }' });
@@ -273,7 +281,10 @@ describe('P1: abstract types, inline fragments and aliases', () => {
     const friend = user.selection?.fields?.['bestFriend'];
     expect(friend?.selection?.fragments?.['UserBits']).toEqual({ arguments: {} });
     const source = result.artifact(artifact.name);
-    const result88 = source.slice(source.indexOf('export type Q$result'), source.indexOf('export type Q$input'));
+    const result88 = source.slice(
+      source.indexOf('export type Q$result'),
+      source.indexOf('export type Q$input'),
+    );
     expect(directKeysOf(objectBlockOf(result88, 'readonly user: '))).not.toContain(' $fragments');
     expect(directKeysOf(objectBlockOf(result88, 'readonly bestFriend: '))).toContain(' $fragments');
   });
@@ -383,7 +394,10 @@ const doc = graphql\`fragment Bad on Post {
       'src/Q.gql': 'query Q { user(id: "1") { id name email } }',
     });
     const source = result.artifact('Q');
-    const result88 = source.slice(source.indexOf('export type Q$result'), source.indexOf('export type Q$input'));
+    const result88 = source.slice(
+      source.indexOf('export type Q$result'),
+      source.indexOf('export type Q$input'),
+    );
     expect(result88).toContain('readonly email: string | null;');
     expect(result88).toMatch(/readonly user: \{[\s\S]*\} \| null;/);
   });
@@ -399,7 +413,9 @@ describe('coverage of the extraction and emission branches', () => {
     const escaped = result.documents[0]?.document;
     expect(escaped?.raw).toContain('aAbBcCdq');
     expect(escaped?.source.slice(escaped.start, escaped.end)).toBe(template);
-    const bad = await compile({ 'src/Bad.gql': 'query Bad {\n  post(id: "1") {\n    id!\n  }\n}\n' });
+    const bad = await compile({
+      'src/Bad.gql': 'query Bad {\n  post(id: "1") {\n    id!\n  }\n}\n',
+    });
     const diagnostic = bad.diagnostics.find((entry) => entry.code === 'FLM1011');
     expect(diagnostic?.location.line).toBe(3);
   });
@@ -417,17 +433,23 @@ import { Q } from '$flamme'
   });
 
   it('extracts from .tsx/.js/.graphql files and a <script src> target', async () => {
-    const result = await compile({
-      'src/App.vue.tsx': "import { graphql } from '$flamme'\nexport const q = graphql`query Tsx { post(id: \"1\") { id } }`\n",
-      'src/plain.js': "import { graphql } from '$flamme'\nexport const q = graphql`query Js { post(id: \"1\") { id } }`\n",
-      'src/Other.graphql': 'query GraphqlFile { post(id: "1") { id } }',
-      'src/script-target.ts': "import { graphql } from '$flamme'\nexport const q = graphql`fragment Sourced on Post { id }`\n",
-      'src/Sourced.vue': `<script lang="ts" src="./script-target.ts"></script>
+    const result = await compile(
+      {
+        'src/App.vue.tsx':
+          'import { graphql } from \'$flamme\'\nexport const q = graphql`query Tsx { post(id: "1") { id } }`\n',
+        'src/plain.js':
+          'import { graphql } from \'$flamme\'\nexport const q = graphql`query Js { post(id: "1") { id } }`\n',
+        'src/Other.graphql': 'query GraphqlFile { post(id: "1") { id } }',
+        'src/script-target.ts':
+          "import { graphql } from '$flamme'\nexport const q = graphql`fragment Sourced on Post { id }`\n",
+        'src/Sourced.vue': `<script lang="ts" src="./script-target.ts"></script>
 <template><div /></template>
 `,
-      'src/doc.gql': 'query FromSrc { post(id: "1") { id } }',
-      'src/uses-sourced.gql': 'query UsesSourced { post(id: "1") { ...Sourced } }',
-    }, { include: ['src/**/*.{gql,graphql,ts,tsx,js,jsx,vue}'] });
+        'src/doc.gql': 'query FromSrc { post(id: "1") { id } }',
+        'src/uses-sourced.gql': 'query UsesSourced { post(id: "1") { ...Sourced } }',
+      },
+      { include: ['src/**/*.{gql,graphql,ts,tsx,js,jsx,vue}'] },
+    );
     const names = result.documents.map((entry) => entry.name).toSorted();
     expect(names).toContain('Tsx');
     expect(names).toContain('Js');
@@ -442,7 +464,10 @@ import { Q } from '$flamme'
     });
     expect(result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
     const source = result.artifact('Q');
-    const result88 = source.slice(source.indexOf('export type Q$result'), source.indexOf('export type Q$input'));
+    const result88 = source.slice(
+      source.indexOf('export type Q$result'),
+      source.indexOf('export type Q$input'),
+    );
     expect(result88).toContain('readonly __typename: "User";');
     expect(result88).toContain('readonly __typename: "Bot";');
     expect(result88).toContain('readonly __typename: "%other";');
@@ -463,7 +488,8 @@ import { Q } from '$flamme'
 describe('P3: project-wide rules', () => {
   it('A14: @list(connection: false) stays false', async () => {
     const result = await compile({
-      'src/Q.gql': 'query Q { user(id: "1") { posts @list(name: "Posts", connection: false) { edges { node { id } } } } }',
+      'src/Q.gql':
+        'query Q { user(id: "1") { posts @list(name: "Posts", connection: false) { edges { node { id } } } } }',
     });
     const lists = explainDocument(artifactOf(result, 'Q'), schemaOf(result)).lists;
     expect(lists.map((entry) => ({ name: entry.name, connection: entry.connection }))).toEqual([
@@ -492,7 +518,9 @@ describe('P3: project-wide rules', () => {
     const cycles = result.diagnostics.filter((entry) => entry.code === 'FLM1006');
     expect(cycles.length).toBeGreaterThanOrEqual(1);
     const messages = result.diagnostics.map((entry) => entry.message);
-    expect(messages.filter((message) => message.includes('There can be only one fragment named'))).toEqual([]);
+    expect(
+      messages.filter((message) => message.includes('There can be only one fragment named')),
+    ).toEqual([]);
   });
 
   it('E3: emitted order is code-unit order, not the ambient locale', () => {
@@ -508,7 +536,9 @@ describe('P3: writing', () => {
     const artifacts = join(result.config.runtimeDir, 'artifacts');
     await writeFile(join(artifacts, 'Q.ts.999999-1.tmp'), 'litter\n', 'utf8');
     await generate(result.config);
-    const left = await readFile(join(artifacts, 'Q.ts.999999-1.tmp'), 'utf8').catch(() => undefined);
+    const left = await readFile(join(artifacts, 'Q.ts.999999-1.tmp'), 'utf8').catch(
+      () => undefined,
+    );
     expect(left).toBeUndefined();
   });
 
@@ -548,7 +578,9 @@ function directKeysOf(block: string): readonly string[] {
     if (depth !== 1 || !block.startsWith('readonly ', index)) {
       continue;
     }
-    const match = /^(?:"([^"]+)"|([A-Za-z_$][\w$]*)):/.exec(block.slice(index + 'readonly '.length));
+    const match = /^(?:"([^"]+)"|([A-Za-z_$][\w$]*)):/.exec(
+      block.slice(index + 'readonly '.length),
+    );
     if (match !== null) {
       keys.push(match[1] ?? match[2] ?? '');
     }
@@ -585,7 +617,10 @@ function objectBlockOf(text: string, marker: string): string {
 async function importSource(source: string): Promise<Record<string, unknown>> {
   const ts = await import('typescript');
   const js = ts.default.transpileModule(source, {
-    compilerOptions: { module: ts.default.ModuleKind.ESNext, target: ts.default.ScriptTarget.ES2022 },
+    compilerOptions: {
+      module: ts.default.ModuleKind.ESNext,
+      target: ts.default.ScriptTarget.ES2022,
+    },
   }).outputText;
   const url = `data:text/javascript;base64,${Buffer.from(js, 'utf8').toString('base64')}`;
   const module: unknown = await import(/* @vite-ignore */ url);
@@ -658,7 +693,9 @@ async function missingKeys(artifact: IrDocument, schema: SchemaIndex): Promise<r
       if (node.selectionSet !== undefined) {
         const owner = namedType(graphqlSchema, parentType);
         const fieldType =
-          owner !== undefined && isObjectType(owner) ? owner.getFields()[node.name.value]?.type : undefined;
+          owner !== undefined && isObjectType(owner)
+            ? owner.getFields()[node.name.value]?.type
+            : undefined;
         const child = fieldType === undefined ? parentType : getNamedType(fieldType).name;
         walk(node.selectionSet, child, spec.selection, here, depth + 1);
       }

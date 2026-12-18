@@ -83,9 +83,9 @@ Without the plugin the store still persists on every queue change, on `pagehide`
 hidden tab and on an explicit `persist()`:
 
 ```ts
-const client = createClient({ fetch, keys })
-const local = createLocalFirst({ client })
-await local.restore()
+const client = createClient({ fetch, keys });
+const local = createLocalFirst({ client });
+await local.restore();
 ```
 
 `restore()` must run before the app mounts, and it is safe to call twice: it replaces the base cache
@@ -127,14 +127,14 @@ it is delivered when the queue reaches it. The handle's shape does not change.
 
 ```vue
 <script setup lang="ts">
-const { mutate, pending, outcome } = useMutation(toggleFavoriteDocument)
+const { mutate, pending, outcome } = useMutation(toggleFavoriteDocument);
 
 async function toggleFavorite(): Promise<void> {
   await mutate({
     variables: { id: current.id },
     optimistic: { toggleFavorite: { species: { id: current.id, favorite: !current.favorite } } },
-  })
-  if (outcome.value?.status === 'parked') mutationError.value = outcome.value.error.message
+  });
+  if (outcome.value?.status === "parked") mutationError.value = outcome.value.error.message;
 }
 </script>
 ```
@@ -150,11 +150,11 @@ The write is visible to every reader immediately, including through a route load
 still there after a reload. The call resolves with the response's data (or `null`), and the handle's
 `outcome` ref carries the local verdict (`null` when the app has no store):
 
-| `outcome.value.status` | What the reader sees |
-| --- | --- |
-| `'confirmed'` | The server answered during this call, and its payload is in the cache. |
-| `'queued'` | The write is queued (offline, or an earlier entry is still pending) and visible locally. |
-| `'parked'` | The server rejected it; it stays queued until `retry()` or `discard(id)`. |
+| `outcome.value.status` | What the reader sees                                                                     |
+| ---------------------- | ---------------------------------------------------------------------------------------- |
+| `'confirmed'`          | The server answered during this call, and its payload is in the cache.                   |
+| `'queued'`             | The write is queued (offline, or an earlier entry is still pending) and visible locally. |
+| `'parked'`             | The server rejected it; it stays queued until `retry()` or `discard(id)`.                |
 
 With a store installed, `throwOnError` defaults to `false`: a parked write is a state the queue holds,
 not a failed call, so the promise resolves and `errors` and `outcome` report it. `throwOnError: true`
@@ -180,16 +180,16 @@ without a store.
 
 ```vue
 <script setup lang="ts">
-const { online, pending, retry } = useSyncStatus()      // the queue: online, pending, syncing, error
-const { mutate, pending: favoritePending, outcome } = useMutation(toggleFavoriteDocument)
+const { online, pending, retry } = useSyncStatus(); // the queue: online, pending, syncing, error
+const { mutate, pending: favoritePending, outcome } = useMutation(toggleFavoriteDocument);
 
 async function toggleFavorite(): Promise<void> {
-  mutationError.value = null
+  mutationError.value = null;
   await mutate({
     variables: { id: current.id },
     optimistic: { toggleFavorite: { species: { id: current.id, favorite: !current.favorite } } },
-  })
-  if (outcome.value?.status === 'parked') mutationError.value = outcome.value.error.message
+  });
+  if (outcome.value?.status === "parked") mutationError.value = outcome.value.error.message;
 }
 </script>
 
@@ -211,12 +211,12 @@ and the queue's actions (`flush`, `retry`, `resume`, `discard`, `setUser`):
 
 ```vue
 <script setup lang="ts">
-const { online, pending, syncing, lastSyncedAt, error, retry } = useSyncStatus()
+const { online, pending, syncing, lastSyncedAt, error, retry } = useSyncStatus();
 </script>
 
 <template>
   <p v-if="!online || pending > 0" data-testid="sync-status">
-    {{ online ? `${pending} change(s) waiting to sync` : 'Offline, changes are saved locally' }}
+    {{ online ? `${pending} change(s) waiting to sync` : "Offline, changes are saved locally" }}
   </p>
   <p v-if="error" class="warning">
     {{ error.message }}
@@ -242,8 +242,8 @@ change:
 
 ```ts
 const off = local.subscribe((event) => {
-  if (event.type === 'parked') console.warn(event.payload.error)
-})
+  if (event.type === "parked") console.warn(event.payload.error);
+});
 ```
 
 The event types are `change`, `queued`, `confirmed`, `parked`, `error` and `synced`. A listener that
@@ -300,12 +300,12 @@ and the server is authoritative once it answers.
 
 What this does not cover, and what to do instead:
 
-| Case | Today | What it needs |
-| --- | --- | --- |
-| A remote edit lands between the local write and its replay | the replay overwrites it | a version or `updatedAt` on the record and a mutation that refuses a stale one |
-| Two clients edit different fields of one record | the response's fields win; the others revert to base | a three-way merge against the base each entry was written from |
-| A rejected mutation the app wants to edit rather than drop | `retry()` re-sends it unchanged, `discard(id)` drops it | an API to rewrite an entry's payload before replaying |
-| Deleting a record while a write to it is queued | the cache's own delete semantics | a tombstone-aware queue |
+| Case                                                       | Today                                                   | What it needs                                                                  |
+| ---------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| A remote edit lands between the local write and its replay | the replay overwrites it                                | a version or `updatedAt` on the record and a mutation that refuses a stale one |
+| Two clients edit different fields of one record            | the response's fields win; the others revert to base    | a three-way merge against the base each entry was written from                 |
+| A rejected mutation the app wants to edit rather than drop | `retry()` re-sends it unchanged, `discard(id)` drops it | an API to rewrite an entry's payload before replaying                          |
+| Deleting a record while a write to it is queued            | the cache's own delete semantics                        | a tombstone-aware queue                                                        |
 
 If the app must not lose a remote edit, have the server reject a stale write with a version check and
 let it park: a parked entry keeps its local value visible and waits for the app.
@@ -328,7 +328,7 @@ user's scope the server has no receipt for it, so it would run again, as the wro
 store the signed-in user's stable id, the same id the server scopes its receipts by:
 
 ```ts
-const flamme = createFlamme({ fetch, keys, local: { user: session.userId } })   // null when signed out
+const flamme = createFlamme({ fetch, keys, local: { user: session.userId } }); // null when signed out
 ```
 
 - **One namespace per user.** The snapshot and the queue live under `<key>:user:<id>`
@@ -358,8 +358,8 @@ const flamme = createFlamme({ fetch, keys, local: { user: session.userId } })   
   (spec §6, "The data epoch").
 
 ```ts
-await local.setUser(null)            // sign-out: the previous user's queue waits on disk
-await local.setUser('user-42')       // sign-in: their snapshot paints, their queue drains
+await local.setUser(null); // sign-out: the previous user's queue waits on disk
+await local.setUser("user-42"); // sign-in: their snapshot paints, their queue drains
 ```
 
 Without `user`, the store keeps the one unattributed snapshot under `key`, as before.
@@ -386,6 +386,34 @@ so neither can match a different mutation. One case is left uncovered: an earlie
 sent variables the operation does not declare, retried after both the client and the server were
 upgraded, gets `IDEMPOTENCY_KEY_REUSED` and the write is parked.
 
+**Rotating build-time cached data without losing the queue (`local: { scope }`).** When an app
+answers some documents from bundled build-time data (or deploys new content without changing the
+GraphQL schema or cache keys), pass a build or content identifier in `local: { scope }`:
+
+```ts
+const flamme = createFlamme({
+  fetch: transport,
+  keys: cacheKeys,
+  local: { scope: contentVersion },
+});
+```
+
+The `scope` string is stored in the local snapshot header. On reload, if `local.scope` changed while
+the schema and key configuration stayed compatible, `restore()` discards the previous build's cached
+records so the new build's data is never shadowed, re-derives the pending queue's optimistic layers,
+persists the clean snapshot under the new scope, and replays the pending mutations normally once
+online. If the schema or key configuration also changed, the incompatible cache is discarded and the
+queued mutations are parked for inspection instead.
+
+**A snapshot from an incompatible schema or key scope.** Every serialized cache carries a `scope`
+header derived from the snapshot format and key configuration (or overridden via `createClient({ scope })`
+/ `createFlamme({ scope })`). When `restore()` loads a stored snapshot whose cache scope no longer
+matches (`SnapshotScopeMismatchError`, `FLM4022`), `@flamme-graphql/local` discards the incompatible cache
+half so stale record ids or field keys never enter the cache, reports a `storage` error, and **keeps
+every queued mutation as a parked entry** instead of dropping the user's work. Parked entries are
+held out of automatic replay until the app inspects `local.queue` and calls `retry()` or
+`discard(id)`.
+
 **A snapshot from before format 2.** The stored envelope is version 2, and its cache half uses the
 cache's snapshot format 2 (enum values in field keys are spelled as JSON strings). A version-1
 envelope is still read: its cache half is discarded, because today's cache would miss every such key,
@@ -409,7 +437,7 @@ next persist:
 
 ```ts
 if (local.status.unscopedPending > 0 && userWroteThemOnThisDevice) {
-  await local.adoptUnscoped()
+  await local.adoptUnscoped();
 }
 ```
 

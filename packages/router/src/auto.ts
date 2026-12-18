@@ -36,27 +36,14 @@ import { computed, inject } from 'vue';
 
 import { createClientResolver } from '@flamme-graphql/runtime';
 import type { Artifact, ArtifactData, Client, GraphQLResponseError } from '@flamme-graphql/runtime';
-import type {
-  RouteLocation,
-  RouteRecordNormalized,
-  Router,
-  RouterHistory,
-} from 'vue-router';
+import type { RouteLocation, RouteRecordNormalized, Router, RouterHistory } from 'vue-router';
 
-import {
-  composedRequestInFlight,
-  defineFlammeRoutes,
-  type FlammeRoute,
-} from './define.js';
+import { composedRequestInFlight, defineFlammeRoutes, type FlammeRoute } from './define.js';
 
 import { composeFlammeRoutes } from './compose.js';
 import { pageOfRecord, type FlammePage } from './page-exports.js';
 import { GENERATED_SHIM_ID, importGeneratedShim } from './auto-shim.js';
-import {
-  QueryLoaderError,
-  type ClientResolverFn,
-  type RouteQueryLoader,
-} from './loader.js';
+import { QueryLoaderError, type ClientResolverFn, type RouteQueryLoader } from './loader.js';
 import {
   isServerRender,
   readLoaderState,
@@ -210,7 +197,10 @@ function withComposedFailure<TData>(
   handle: RouteQueryHandle<TData>,
   route: RouteLocation,
 ): RouteQueryHandle<TData> {
-  const composed: { readonly loader: RouteQueryLoader<unknown>; readonly state: ReturnType<RouteQueryLoader<unknown>> }[] = [];
+  const composed: {
+    readonly loader: RouteQueryLoader<unknown>;
+    readonly state: ReturnType<RouteQueryLoader<unknown>>;
+  }[] = [];
   for (const record of route.matched) {
     for (const loader of composedLoadersOf(record)) {
       composed.push({ loader, state: readLoaderState(loader) });

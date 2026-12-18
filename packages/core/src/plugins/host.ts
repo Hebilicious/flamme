@@ -369,8 +369,13 @@ function usesFragmentArguments(document: RawDocument): boolean {
 /** The version of the `graphql` package the project resolves, or `undefined` when it has none. */
 function projectGraphqlVersion(projectDir: string): string | undefined {
   try {
-    const manifest = createRequire(join(projectDir, 'package.json')).resolve('graphql/package.json');
-    const version: unknown = Reflect.get(Object(JSON.parse(readFileSync(manifest, 'utf8'))), 'version');
+    const manifest = createRequire(join(projectDir, 'package.json')).resolve(
+      'graphql/package.json',
+    );
+    const version: unknown = Reflect.get(
+      Object(JSON.parse(readFileSync(manifest, 'utf8'))),
+      'version',
+    );
     return typeof version === 'string' ? version : undefined;
   } catch {
     return undefined;
@@ -607,7 +612,11 @@ export function createCompilerHost(
     },
     async afterExtract(documents: RawDocument[]): Promise<void> {
       state.rawDocuments = documents;
-      const outdated = graphql16Diagnostic(config.projectDir, options.plugins ?? config.plugins, documents);
+      const outdated = graphql16Diagnostic(
+        config.projectDir,
+        options.plugins ?? config.plugins,
+        documents,
+      );
       if (outdated !== undefined) {
         diagnostics.push(outdated);
       }

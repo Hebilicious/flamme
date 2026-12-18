@@ -113,16 +113,22 @@ test('the marker key is ` $fragments`, with its leading space', () => {
   void key;
   expectTypeOf<keyof SpriteInfoKey>().toEqualTypeOf<' $fragments'>();
   expectTypeOf<SpriteInfoKey>().not.toHaveProperty(' $loadingFrame');
-  expectTypeOf<SpriteInfoKey[' $fragments']>().toEqualTypeOf<{ readonly SpriteInfo: FragmentRef }>();
-  expectTypeOf<{ readonly $fragments: { readonly SpriteInfo: FragmentRef } }>().not.toExtend<SpriteInfoKey>();
-  expectTypeOf<{ readonly ' $fragments ': { readonly SpriteInfo: FragmentRef } }>().not.toExtend<SpriteInfoKey>();
+  expectTypeOf<SpriteInfoKey[' $fragments']>().toEqualTypeOf<{
+    readonly SpriteInfo: FragmentRef;
+  }>();
+  expectTypeOf<{
+    readonly $fragments: { readonly SpriteInfo: FragmentRef };
+  }>().not.toExtend<SpriteInfoKey>();
+  expectTypeOf<{
+    readonly ' $fragments ': { readonly SpriteInfo: FragmentRef };
+  }>().not.toExtend<SpriteInfoKey>();
 });
 
 test('FragmentMarker is the flat runtime shape stored under the marker key', () => {
   expectTypeOf<FragmentMarker>().toEqualTypeOf<
     Readonly<Record<string, FragmentReference | undefined>>
   >();
-})
+});
 
 test('FragmentRef is the { parent, variables } payload, and both fields are required', () => {
   expectTypeOf<FragmentRef>().toEqualTypeOf<FragmentReference>();
@@ -179,7 +185,19 @@ test('isPending narrows a leaf field to the placeholder, and the false branch is
 });
 
 test('isLoaded narrows a result or a field union to its loaded branch', () => {
-  const species: Species = Math.random() > 0.5 ? { id: 1, name: 'Bulbasaur', ' $fragments': { SpriteInfo: { parent: 'Species:1', variables: {} } } } : { id: PendingValue, name: PendingValue, ' $fragments': { SpriteInfo: { parent: 'Species:1', variables: {} } }, ' $loadingFrame': true };
+  const species: Species =
+    Math.random() > 0.5
+      ? {
+          id: 1,
+          name: 'Bulbasaur',
+          ' $fragments': { SpriteInfo: { parent: 'Species:1', variables: {} } },
+        }
+      : {
+          id: PendingValue,
+          name: PendingValue,
+          ' $fragments': { SpriteInfo: { parent: 'Species:1', variables: {} } },
+          ' $loadingFrame': true,
+        };
   if (isLoaded(species)) {
     expectTypeOf(species).toEqualTypeOf<LoadedSpecies>();
     expectTypeOf(species.name).toEqualTypeOf<string>();
@@ -209,7 +227,9 @@ test('a raw unmasked object is not assignable to a `$key` type (REQ-2.3)', () =>
 });
 
 test('every policy surface uses the one CachePolicy union', () => {
-  expectTypeOf<CachePolicy>().toEqualTypeOf<'CacheOrNetwork' | 'NetworkOnly' | 'CacheAndNetwork' | 'CacheOnly'>();
+  expectTypeOf<CachePolicy>().toEqualTypeOf<
+    'CacheOrNetwork' | 'NetworkOnly' | 'CacheAndNetwork' | 'CacheOnly'
+  >();
   expectTypeOf<NonNullable<ClientConfig['cachePolicy']>>().toEqualTypeOf<CachePolicy>();
   expectTypeOf<NonNullable<QueryOptions['policy']>>().toEqualTypeOf<CachePolicy>();
   expectTypeOf<NonNullable<SendOptions['policy']>>().toEqualTypeOf<CachePolicy>();
@@ -224,7 +244,10 @@ type InfoResult = {
   readonly species: {
     readonly id: number;
     readonly name: string;
-    readonly ' $fragments': { readonly SpeciesPreview: FragmentRef; readonly SpriteInfo: FragmentRef };
+    readonly ' $fragments': {
+      readonly SpeciesPreview: FragmentRef;
+      readonly SpriteInfo: FragmentRef;
+    };
     readonly ' $loadingFrame'?: undefined;
   } | null;
 };
@@ -258,8 +281,20 @@ const infoArtifact = {
         selection: {
           fields: {
             __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
-            id: { type: 'ID', modifiers: 'Int!', keyRaw: 'id', loading: { kind: 'value' }, visible: true },
-            name: { type: 'String', modifiers: 'String!', keyRaw: 'name', loading: { kind: 'value' }, visible: true },
+            id: {
+              type: 'ID',
+              modifiers: 'Int!',
+              keyRaw: 'id',
+              loading: { kind: 'value' },
+              visible: true,
+            },
+            name: {
+              type: 'String',
+              modifiers: 'String!',
+              keyRaw: 'name',
+              loading: { kind: 'value' },
+              visible: true,
+            },
             moves: {
               type: 'SpeciesMoveConnection',
               modifiers: 'SpeciesMoveConnection!',
@@ -268,7 +303,10 @@ const infoArtifact = {
               loading: { kind: 'continue' },
               visible: true,
               directives: [
-                { name: 'paginate', arguments: { mode: { kind: 'EnumValue', value: 'SinglePage' } } },
+                {
+                  name: 'paginate',
+                  arguments: { mode: { kind: 'EnumValue', value: 'SinglePage' } },
+                },
               ],
               pagination: {
                 path: ['species', 'moves'],
@@ -310,7 +348,11 @@ const infoArtifact = {
                           visible: true,
                           selection: {
                             fields: {
-                              __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+                              __typename: {
+                                type: 'String',
+                                modifiers: 'String!',
+                                keyRaw: '__typename',
+                              },
                             },
                             fragments: { MoveDisplay: { arguments: {}, loading: true } },
                           },
@@ -383,7 +425,9 @@ test('the Artifact type accepts the §3.3 worked example', () => {
   expectTypeOf(document).toExtend<Artifact>();
   expectTypeOf(document.kind).toEqualTypeOf<'query'>();
   expectTypeOf(document.selection.fields?.['species']).toExtend<FieldSpec | undefined>();
-  expectTypeOf(infoArtifact.hash).toEqualTypeOf<'f2e3a6dce54cc74c801622b8e1d2a4dd63a0928b6b41c380bb9b4cc69295bf76'>();
+  expectTypeOf(
+    infoArtifact.hash,
+  ).toEqualTypeOf<'f2e3a6dce54cc74c801622b8e1d2a4dd63a0928b6b41c380bb9b4cc69295bf76'>();
   expectTypeOf(infoArtifact.rootType).toEqualTypeOf<'Query'>();
   expectTypeOf(infoArtifact.policy).toEqualTypeOf<'CacheOrNetwork'>();
   expectTypeOf(document.hash).toEqualTypeOf<string>();
@@ -398,8 +442,12 @@ test('the phantom carriers are extracted by the ArtifactData/Input/Key helpers',
   expectTypeOf<ArtifactData<InfoHandle>>().toEqualTypeOf<InfoResult>();
   expectTypeOf<ArtifactInput<InfoHandle>>().toEqualTypeOf<InfoInput>();
   expectTypeOf<ArtifactKey<InfoHandle>>().toBeNever();
-  expectTypeOf<ArtifactData<Artifact<'fragment', InfoResult, never, SpriteInfoKey>>>().toEqualTypeOf<InfoResult>();
-  expectTypeOf<ArtifactKey<Artifact<'fragment', InfoResult, never, SpriteInfoKey>>>().toEqualTypeOf<SpriteInfoKey>();
+  expectTypeOf<
+    ArtifactData<Artifact<'fragment', InfoResult, never, SpriteInfoKey>>
+  >().toEqualTypeOf<InfoResult>();
+  expectTypeOf<
+    ArtifactKey<Artifact<'fragment', InfoResult, never, SpriteInfoKey>>
+  >().toEqualTypeOf<SpriteInfoKey>();
 });
 
 test('a malformed artifact is rejected: the required members are not optional', () => {
@@ -427,7 +475,11 @@ test('a malformed artifact is rejected: the required members are not optional', 
 
 test('the list and mutation-payload metadata are part of the artifact surface', () => {
   const list: ListSpec = { name: 'FavoriteSpecies', connection: false, type: 'Species' };
-  const operation = { action: 'toggle', list: 'FavoriteSpecies', target: 'single' } as const satisfies ListOperation;
+  const operation = {
+    action: 'toggle',
+    list: 'FavoriteSpecies',
+    target: 'single',
+  } as const satisfies ListOperation;
 
   const toggleFavorite: Artifact<'mutation', { readonly ok: boolean }, { readonly id: number }> = {
     name: 'ToggleFavorite',
@@ -457,14 +509,22 @@ test('the list and mutation-payload metadata are part of the artifact surface', 
 });
 
 test('the transport seam and the client config are the declared shapes', () => {
-  expectTypeOf<PipelineStage>().toEqualTypeOf<'start' | 'beforeNetwork' | 'network' | 'afterNetwork' | 'end'>();
+  expectTypeOf<PipelineStage>().toEqualTypeOf<
+    'start' | 'beforeNetwork' | 'network' | 'afterNetwork' | 'end'
+  >();
   expectTypeOf<TransportRequest['variables']>().toEqualTypeOf<Readonly<Record<string, unknown>>>();
   expectTypeOf<TransportRequest['artifact']>().toEqualTypeOf<Artifact>();
-  expectTypeOf<TransportResponse['data']>().toEqualTypeOf<Readonly<Record<string, unknown>> | null | undefined>();
+  expectTypeOf<TransportResponse['data']>().toEqualTypeOf<
+    Readonly<Record<string, unknown>> | null | undefined
+  >();
   expectTypeOf<ClientConfig['fetch']>().returns.toEqualTypeOf<Promise<TransportResponse>>();
   expectTypeOf<NonNullable<ClientConfig['plugins']>>().toEqualTypeOf<readonly ClientPlugin[]>();
-  expectTypeOf<NonNullable<MutationOptions['optimistic']>>().toEqualTypeOf<Readonly<Record<string, unknown>>>();
-  expectTypeOf<NonNullable<DocumentStoreOptions<unknown>['lifecycle']>>().toEqualTypeOf<QueryLifecycle>();
+  expectTypeOf<NonNullable<MutationOptions['optimistic']>>().toEqualTypeOf<
+    Readonly<Record<string, unknown>>
+  >();
+  expectTypeOf<
+    NonNullable<DocumentStoreOptions<unknown>['lifecycle']>
+  >().toEqualTypeOf<QueryLifecycle>();
 });
 
 test('the lifecycle seam is a factory of QueryLifecycle (REQ-2.9)', () => {
@@ -473,7 +533,9 @@ test('the lifecycle seam is a factory of QueryLifecycle (REQ-2.9)', () => {
   >();
   expectTypeOf<QueryLifecycle<InfoResult>['result']>().toEqualTypeOf<QueryResult<InfoResult>>();
   expectTypeOf<QueryLifecycle<InfoResult>['snapshot']>().toBeUnknown();
-  expectTypeOf<QueryLifecycle<InfoResult>['fetch']>().returns.toEqualTypeOf<Promise<QueryResult<InfoResult>>>();
+  expectTypeOf<QueryLifecycle<InfoResult>['fetch']>().returns.toEqualTypeOf<
+    Promise<QueryResult<InfoResult>>
+  >();
   expectTypeOf<QueryLifecycleOptions<InfoResult>['artifact']>().toEqualTypeOf<
     Artifact<'query' | 'fragment' | 'mutation' | 'subscription', InfoResult>
   >();
@@ -517,7 +579,12 @@ test('the error constructors take the message first, the code fields, then optio
     [message: string, status: number, body: string, options?: FlammeRuntimeErrorOptions | undefined]
   >();
   expectTypeOf<ConstructorParameters<typeof MissingFragmentSpreadError>>().toEqualTypeOf<
-    [message: string, fragment: string, parent: RecordId, options?: FlammeRuntimeErrorOptions | undefined]
+    [
+      message: string,
+      fragment: string,
+      parent: RecordId,
+      options?: FlammeRuntimeErrorOptions | undefined,
+    ]
   >();
   expectTypeOf<ConstructorParameters<typeof SnapshotVersionMismatchError>>().toEqualTypeOf<
     [message: string, found: number, options?: FlammeRuntimeErrorOptions | undefined]
@@ -526,7 +593,12 @@ test('the error constructors take the message first, the code fields, then optio
     [message: string, options?: FlammeRuntimeErrorOptions | undefined]
   >();
   expectTypeOf<ConstructorParameters<typeof MaskedFieldReadError>>().toEqualTypeOf<
-    [message: string, field: string, recordId: RecordId, options?: FlammeRuntimeErrorOptions | undefined]
+    [
+      message: string,
+      field: string,
+      recordId: RecordId,
+      options?: FlammeRuntimeErrorOptions | undefined,
+    ]
   >();
 });
 

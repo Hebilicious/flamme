@@ -17,9 +17,9 @@ files show the resulting types if a check fails.
 A fragment spread gives the parent a reference. Read the selected fields through that reference.
 
 ```ts
-const { data } = client.readQuery(AuthorDetail, { id })
-const reference = data?.author?.[' $fragments'].AuthorName
-const author = client.readFragment(AuthorName, reference)
+const { data } = client.readQuery(AuthorDetail, { id });
+const reference = data?.author?.[" $fragments"].AuthorName;
+const author = client.readFragment(AuthorName, reference);
 ```
 
 Check for missing data before using it. The fragment owns its field selection.
@@ -29,9 +29,9 @@ Check for missing data before using it. The fragment owns its field selection.
 For a synchronous lookup, `readDocument` from `@flamme-graphql/runtime` applies the generated selection and masking rules. Pass the resolved variables used to populate the cache. For a fragment, pass its normalized parent ID in the fourth argument, for example `{ parent: 'Author:' + id }` when the only key is `id`.
 
 ```ts
-const hit = readDocument(client.cache, AuthorDetail, { id })
-if (hit.hasData && !hit.partial && !hit.stale) return hit.data
-return (await client.query(AuthorDetail, { variables: { id } })).data
+const hit = readDocument(client.cache, AuthorDetail, { id });
+if (hit.hasData && !hit.partial && !hit.stale) return hit.data;
+return (await client.query(AuthorDetail, { variables: { id } })).data;
 ```
 
 A direct read skips request plugins. Use `client.query` when plugins must run on cache hits.

@@ -61,7 +61,12 @@ let reloading = false;
  */
 function documentBuild(): string | null {
   const content = document.querySelector('meta[name="flamme-build"]')?.getAttribute('content');
-  if (content === null || content === undefined || content === '' || content === BUILD_PLACEHOLDER) {
+  if (
+    content === null ||
+    content === undefined ||
+    content === '' ||
+    content === BUILD_PLACEHOLDER
+  ) {
     return null;
   }
   return content;
@@ -143,8 +148,7 @@ function reloadOnce(): void {
       if (version === from && recent) return;
       sessionStorage.setItem(RELOADED_KEY, JSON.stringify({ version: from, at: Date.now() }));
     }
-  } catch {
-  }
+  } catch {}
   if (document.readyState === 'complete') {
     location.reload();
     return;
@@ -293,8 +297,7 @@ function releaseWaiting(): void {
  */
 export function checkForUpdate(): void {
   releaseWaiting();
-  void registration?.update().catch(() => {
-  });
+  void registration?.update().catch(() => {});
 }
 
 /**

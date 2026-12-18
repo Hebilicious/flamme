@@ -70,14 +70,14 @@ const emit = defineEmits<{
 }>();
 
 const document = graphql(`
-	fragment DexRow on Species @loading {
-		id
-		pokedexNumber
-		name
-		types
-		favorite
-		...SpriteInfo
-	}
+  fragment DexRow on Species @loading {
+    id
+    pokedexNumber
+    name
+    types
+    favorite
+    ...SpriteInfo
+  }
 `);
 
 const { data, pending } = useFragment(() => props.species, document);

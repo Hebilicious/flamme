@@ -67,8 +67,8 @@ Nothing is imported: fragments are spread by project-wide name. The spread is a 
 ```ts
 const species = {
   id: 1,
-  ' $fragments': {
-    SpriteInfo: { parent: 'Species:1', variables: {} },
+  " $fragments": {
+    SpriteInfo: { parent: "Species:1", variables: {} },
   },
   // name and sprites are in the record, not in this projection
 };
@@ -78,12 +78,12 @@ The reference is a real `{ parent, variables }` pair: a record id plus the argum
 
 One document, one request, however many spreads:
 
-| | What is there |
-| --- | --- |
-| **What you write** | `+page.gql` with `...SpriteInfo`, and `Sprite.vue` with `fragment SpriteInfo on Species { … }` in its own `<script setup>`. Two files, no import between them. |
-| **What the wire document contains** | One operation, with every transitively spread fragment definition appended in name order. Every field the page and every spread fragment selected, in one request. |
-| **What the cache stores** | The root record and `Species:1`, holding every field in the operation's selection, the fragment's included. Masking is not a storage decision. |
-| **What each component reads** | The page reads `id` and the ` $fragments` marker for `SpriteInfo`. The component reads `name` and `sprites.front` through that marker. Both are cache reads; neither sends anything. |
+|                                     | What is there                                                                                                                                                                        |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **What you write**                  | `+page.gql` with `...SpriteInfo`, and `Sprite.vue` with `fragment SpriteInfo on Species { … }` in its own `<script setup>`. Two files, no import between them.                       |
+| **What the wire document contains** | One operation, with every transitively spread fragment definition appended in name order. Every field the page and every spread fragment selected, in one request.                   |
+| **What the cache stores**           | The root record and `Species:1`, holding every field in the operation's selection, the fragment's included. Masking is not a storage decision.                                       |
+| **What each component reads**       | The page reads `id` and the ` $fragments` marker for `SpriteInfo`. The component reads `name` and `sprites.front` through that marker. Both are cache reads; neither sends anything. |
 
 ::: diagram One operation, three spreads, one request
 one-operation
@@ -147,21 +147,21 @@ expected: The child fragment reads `slug`, and `title`, which the parent documen
 ## `useFragment`
 
 ```ts
-import type { MaybeRefOrGetter } from 'vue';
-import type { Artifact, ArtifactData, ArtifactKey } from '@flamme-graphql/runtime';
-import type { FragmentHandle } from '@flamme-graphql/vue';
+import type { MaybeRefOrGetter } from "vue";
+import type { Artifact, ArtifactData, ArtifactKey } from "@flamme-graphql/runtime";
+import type { FragmentHandle } from "@flamme-graphql/vue";
 
-declare function useFragment<A extends Artifact<'fragment'>>(
+declare function useFragment<A extends Artifact<"fragment">>(
   reference: MaybeRefOrGetter<ArtifactKey<A> | null | undefined>,
   artifact: A,
 ): FragmentHandle<ArtifactData<A>>;
 ```
 
-| Member | Type | Meaning |
-| --- | --- | --- |
-| `data` | `ComputedRef<TData \| null>` | The fragment's masked selection, or `null` when the parent did not spread the fragment. |
-| `pending` | `ComputedRef<boolean>` | The parent's frame for this fragment is a placeholder, or the read produced a loading frame. |
-| `partial` | `ComputedRef<boolean>` | Some of the fragment's fields are absent from the cache. A `@defer`ed fragment reports this before its patch lands: the reference exists, the fields do not, and `data` is an object with them missing rather than `null`. |
+| Member    | Type                         | Meaning                                                                                                                                                                                                                    |
+| --------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `data`    | `ComputedRef<TData \| null>` | The fragment's masked selection, or `null` when the parent did not spread the fragment.                                                                                                                                    |
+| `pending` | `ComputedRef<boolean>`       | The parent's frame for this fragment is a placeholder, or the read produced a loading frame.                                                                                                                               |
+| `partial` | `ComputedRef<boolean>`       | Some of the fragment's fields are absent from the cache. A `@defer`ed fragment reports this before its patch lands: the reference exists, the fields do not, and `data` is an object with them missing rather than `null`. |
 
 Four behaviours shape the handle:
 
@@ -204,15 +204,15 @@ const { data, pageInfo, hasNextPage, loadNextPage, loadingNextPage, partial } =
 </script>
 ```
 
-| Member | What it is |
-| --- | --- |
-| `data` | The fragment's masked selection, pages included. |
-| `pending` | The parent's frame is a placeholder, or the read produced a loading frame. |
-| `partial` | Some of the fragment's fields are absent from the cache. |
-| `pageInfo` | The connection's `pageInfo`, read out of the fragment's own data. `null` for an offset list. |
-| `hasNextPage`, `hasPreviousPage` | The flags under a cursor guard: a server that reports `hasNextPage: true` with a null `endCursor` reads as `false`, so an arrow is never enabled with nothing to ask for. |
-| `loadNextPage()`, `loadPreviousPage()` | One page request. An offset list has `loadNextPage()` only. |
-| `loadingNextPage`, `loadingPreviousPage` | True while that request is in flight. |
+| Member                                   | What it is                                                                                                                                                                |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `data`                                   | The fragment's masked selection, pages included.                                                                                                                          |
+| `pending`                                | The parent's frame is a placeholder, or the read produced a loading frame.                                                                                                |
+| `partial`                                | Some of the fragment's fields are absent from the cache.                                                                                                                  |
+| `pageInfo`                               | The connection's `pageInfo`, read out of the fragment's own data. `null` for an offset list.                                                                              |
+| `hasNextPage`, `hasPreviousPage`         | The flags under a cursor guard: a server that reports `hasNextPage: true` with a null `endCursor` reads as `false`, so an arrow is never enabled with nothing to ask for. |
+| `loadNextPage()`, `loadPreviousPage()`   | One page request. An offset list has `loadNextPage()` only.                                                                                                               |
+| `loadingNextPage`, `loadingPreviousPage` | True while that request is in flight.                                                                                                                                     |
 
 The compiler turns the fragment's `@paginate` into three things:
 
@@ -280,26 +280,26 @@ export const SpriteInfoProp = {
 } as const;
 ```
 
-| You want | Write | What checks it |
-| --- | --- | --- |
-| type safety only, and a nullable prop | `defineProps<{ species: SpriteInfo$key \| null }>()` | `vue-tsc`, at build time; the runtime check stays `{ type: Object }` |
-| a real runtime check | `defineProps(SpriteInfoProp)` | the `validator`, on every incoming value, plus `vue-tsc` through `PropType` |
-| a different prop name | `defineProps({ sprite: SpriteInfoProp.species })` | same as above |
-| the check in your own code | `isSpriteInfoKey(value)` | the same predicate, for a hand-written parent |
+| You want                              | Write                                                | What checks it                                                              |
+| ------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------- |
+| type safety only, and a nullable prop | `defineProps<{ species: SpriteInfo$key \| null }>()` | `vue-tsc`, at build time; the runtime check stays `{ type: Object }`        |
+| a real runtime check                  | `defineProps(SpriteInfoProp)`                        | the `validator`, on every incoming value, plus `vue-tsc` through `PropType` |
+| a different prop name                 | `defineProps({ sprite: SpriteInfoProp.species })`    | same as above                                                               |
+| the check in your own code            | `isSpriteInfoKey(value)`                             | the same predicate, for a hand-written parent                               |
 
 The prop key is the fragment's **root type** in lower camel (`Species` becomes `species`), and the descriptor's prop is required and non-null: it is the strict form. A nullable prop keeps the type-only form.
 
 `hasFragment(value, name)` is the runtime helper behind every validator and the same check `useFragment` performs: `value` is a non-null object, its ` $fragments` marker is a non-array object, and `marker[name]` is a `{ parent, variables }` reference.
 
-| Value | Validator | Why |
-| --- | --- | --- |
-| a masked value read from the cache | accept | a real reference |
-| a loading frame | accept | a frame keeps the references it was read with |
-| a plain object with the right field names | reject | no marker, so `useFragment` would have no parent record |
-| `null`, a primitive, an array | reject | there is no reference to read |
-| a marker for a different fragment only | reject | only the fragment's own entry is checked |
-| an `@when`/`@when_not` spread whose condition is false | accept | the read writes the marker whether or not the condition holds; only the spread's fields are conditional |
-| an `@mask_disable` spread | reject | the spread is inlined as the parent's own fields and writes no marker |
+| Value                                                  | Validator | Why                                                                                                     |
+| ------------------------------------------------------ | --------- | ------------------------------------------------------------------------------------------------------- |
+| a masked value read from the cache                     | accept    | a real reference                                                                                        |
+| a loading frame                                        | accept    | a frame keeps the references it was read with                                                           |
+| a plain object with the right field names              | reject    | no marker, so `useFragment` would have no parent record                                                 |
+| `null`, a primitive, an array                          | reject    | there is no reference to read                                                                           |
+| a marker for a different fragment only                 | reject    | only the fragment's own entry is checked                                                                |
+| an `@when`/`@when_not` spread whose condition is false | accept    | the read writes the marker whether or not the condition holds; only the spread's fields are conditional |
+| an `@mask_disable` spread                              | reject    | the spread is inlined as the parent's own fields and writes no marker                                   |
 
 ::: warning The two cases no validator can accept
 A `@mask_disable` spread and a fragment on a non-addressable embedded type (`FLM1023`) write no ` $fragments` marker, so there is nothing for an honest validator to accept, and the generated `$key` type rejects that shape too. A child of such a parent takes the field's type from the parent's own selection (an operation's `$unmasked`, a fragment's `$data`), not a `$key`. Masking works this way by design, not because the descriptors are incomplete.
@@ -332,7 +332,7 @@ query Info($id: Int!) {
 query Info($id: Int!) {
   species(id: $id) {
     id
-    ...SpriteInfo   # name, sprites.front, sprites.back: none of it readable here
+    ...SpriteInfo # name, sprites.front, sprites.back: none of it readable here
   }
 }
 ```
@@ -347,15 +347,15 @@ No parent edit is needed and none can be forgotten. The same applies to a field 
 nested-fragments
 :::
 
-| Situation | What happens |
-| --- | --- |
-| A fragment spread under `@include(if: $x)` | The server skips the fragment when `$x` is false, and the read writes the spread's ` $fragments` entry as `undefined`, even with the data cached, so the child reads and subscribes to nothing. The entry is typed `FragmentRef \| undefined`. |
-| A mutation payload spreading a list fragment | The list operation runs against the cache, which is how a list updates with no refetch. |
-| A fragment on an embedded type | There is no record id to use as `parent`, so a spread on an embedded selection cannot produce a marker. |
-| `@paginate` inside a fragment definition | The fragment pages: the compiler generates its companion query and `usePaginatedFragment` drives it. See [Pagination](#pagination). |
-| `@paginate` on a field inside a `@list` field | `FLM1046`, directly or through a spread fragment. |
-| A fragment that declares variables | Every spread passes arguments (or takes the defaults) and is sent as a clone with the bound values; the reference carries them. See [Fragment arguments](#fragment-arguments). |
-| One fragment under two bindings on one record | `@as(name: "x")` on each extra spread: each alias is its own reference, its own cache key and its own subscription. Two unaliased bindings in one selection are `FLM1056`. |
+| Situation                                     | What happens                                                                                                                                                                                                                                   |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A fragment spread under `@include(if: $x)`    | The server skips the fragment when `$x` is false, and the read writes the spread's ` $fragments` entry as `undefined`, even with the data cached, so the child reads and subscribes to nothing. The entry is typed `FragmentRef \| undefined`. |
+| A mutation payload spreading a list fragment  | The list operation runs against the cache, which is how a list updates with no refetch.                                                                                                                                                        |
+| A fragment on an embedded type                | There is no record id to use as `parent`, so a spread on an embedded selection cannot produce a marker.                                                                                                                                        |
+| `@paginate` inside a fragment definition      | The fragment pages: the compiler generates its companion query and `usePaginatedFragment` drives it. See [Pagination](#pagination).                                                                                                            |
+| `@paginate` on a field inside a `@list` field | `FLM1046`, directly or through a spread fragment.                                                                                                                                                                                              |
+| A fragment that declares variables            | Every spread passes arguments (or takes the defaults) and is sent as a clone with the bound values; the reference carries them. See [Fragment arguments](#fragment-arguments).                                                                 |
+| One fragment under two bindings on one record | `@as(name: "x")` on each extra spread: each alias is its own reference, its own cache key and its own subscription. Two unaliased bindings in one selection are `FLM1056`.                                                                     |
 
 ## Fragment arguments
 
@@ -451,7 +451,7 @@ aliased spread's clone aliases every field of the record whose arguments read a 
 written under its own cache key. That includes a field whose value is stored inline (an embedded type
 with no key fields) when its own arguments read the variable: `statsBy(format: $format) { label }` has
 one cache key per binding. An inline field whose own arguments do not depend keeps its name, because
-two response keys would write one inline slot, so two bindings that differ only *inside* an embedded
+two response keys would write one inline slot, so two bindings that differ only _inside_ an embedded
 value conflict on the wire (`FLM1007`). Renaming is never implicit: a parent that selects `name`
 itself next to `...LocalizedName(locale: "ja")` is the RFC's field conflict (`FLM1007`), and its hint
 says to give the spread its own reference with `@as(name: …)`.
@@ -474,20 +474,20 @@ parent: the alias becomes the parent's own property, as the fragment's fields be
   paginated fragment's variable cannot share a name with its companion query's key or page variables
   (`FLM1059`), because the companion declares the fragment's variables as its own.
 
-| Situation | What the compiler reports |
-| --- | --- |
-| A variable whose type is not an input type, or a variable declared twice | `FLM1051` |
-| A default that does not fit its variable's type | `FLM1052` |
-| An argument the fragment does not declare, or an argument passed twice | `FLM1053` |
-| An argument that does not fit its variable's type, or a list/object holding a variable | `FLM1054` |
-| A spread that does not pass a non-null variable with no default | `FLM1055` |
-| `...F(locale: "en") ...F(locale: "ja")` in one selection | `FLM1056`; give one of them `@as` |
-| `@as` misuse | `FLM1057` |
-| A spread condition inside a fragment on a variable the fragment does not declare | `FLM1058` |
-| A paginated fragment's variable named like a companion variable | `FLM1059` |
-| A declared variable the fragment never uses | `FLM1060` |
-| `@arguments` or `@with` | `FLM1061`, pointing to this syntax |
-| `moves(first: $count) @paginate` with `$count` a fragment variable | `FLM1034` |
+| Situation                                                                              | What the compiler reports          |
+| -------------------------------------------------------------------------------------- | ---------------------------------- |
+| A variable whose type is not an input type, or a variable declared twice               | `FLM1051`                          |
+| A default that does not fit its variable's type                                        | `FLM1052`                          |
+| An argument the fragment does not declare, or an argument passed twice                 | `FLM1053`                          |
+| An argument that does not fit its variable's type, or a list/object holding a variable | `FLM1054`                          |
+| A spread that does not pass a non-null variable with no default                        | `FLM1055`                          |
+| `...F(locale: "en") ...F(locale: "ja")` in one selection                               | `FLM1056`; give one of them `@as`  |
+| `@as` misuse                                                                           | `FLM1057`                          |
+| A spread condition inside a fragment on a variable the fragment does not declare       | `FLM1058`                          |
+| A paginated fragment's variable named like a companion variable                        | `FLM1059`                          |
+| A declared variable the fragment never uses                                            | `FLM1060`                          |
+| `@arguments` or `@with`                                                                | `FLM1061`, pointing to this syntax |
+| `moves(first: $count) @paginate` with `$count` a fragment variable                     | `FLM1034`                          |
 
 ## Where to read next
 

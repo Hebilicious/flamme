@@ -10,12 +10,7 @@
  */
 import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, h, type Component } from 'vue';
-import {
-  RouterView,
-  createMemoryHistory,
-  createRouter,
-  type Router,
-} from 'vue-router';
+import { RouterView, createMemoryHistory, createRouter, type Router } from 'vue-router';
 import { describe, expect, it } from 'vitest';
 
 import { DataLoaderPlugin, QueryLoaderError } from '@flamme-graphql/router';
@@ -175,9 +170,7 @@ function dexOf(wrapper: ReturnType<typeof mount>): string {
  * cost" claim below is about `id`'s own reads, which is what this returns.
  */
 function requestsFor(mock: MockTransport, id: number): readonly string[] {
-  return mock.calls
-    .filter((call) => !isWarmRequest(call, id))
-    .map((call) => call.operationName);
+  return mock.calls.filter((call) => !isWarmRequest(call, id)).map((call) => call.operationName);
 }
 
 /** Mounts one fragment component on the app's client and router, and nothing else. */
@@ -436,7 +429,8 @@ describe('REQ-3: navigation edge cases', () => {
     expect(
       mock.calls.filter(
         (call) =>
-          call.operationName === COMPOSED_PAGE_OPERATION && (call.variables['id'] === 1 || call.variables['id'] === 2),
+          call.operationName === COMPOSED_PAGE_OPERATION &&
+          (call.variables['id'] === 1 || call.variables['id'] === 2),
       ),
     ).toHaveLength(PAGE_OPERATIONS.length * 2);
 
@@ -447,5 +441,4 @@ describe('REQ-3: navigation edge cases', () => {
     expect(app.wrapper.find('[data-testid="flavor-text"]').text()).toContain('seed');
     app.dispose();
   });
-
 });

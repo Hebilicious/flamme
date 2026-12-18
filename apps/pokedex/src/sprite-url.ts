@@ -18,9 +18,7 @@ import { SpriteInfo } from '$flamme';
  * Returns the reader. A fragment reference that is missing, still loading, or whose leaf is a
  * loading frame yields `null`, which callers treat as "nothing to preload".
  */
-export function useSpriteUrl(): (
-  reference: FragmentReference | null | undefined,
-) => string | null {
+export function useSpriteUrl(): (reference: FragmentReference | null | undefined) => string | null {
   const client = useFlamme();
   return (reference) => {
     if (reference === null || reference === undefined) {

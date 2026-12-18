@@ -116,9 +116,8 @@ export async function indexFromManifest(
     const sources = Array.isArray(document.sources) ? document.sources : [];
     const source = sources.find((entry): entry is string => typeof entry === 'string');
     const client = typeof document.client === 'string' ? document.client : undefined;
-    const artifactFile = client === undefined || !file.startsWith(`${client}/`)
-      ? file
-      : file.slice(client.length + 1);
+    const artifactFile =
+      client === undefined || !file.startsWith(`${client}/`) ? file : file.slice(client.length + 1);
     records.push({
       name,
       artifactFile,
@@ -134,9 +133,7 @@ export async function indexFromManifest(
 /** The module specifier the transform imports an artifact from (§2.4). */
 export function artifactSpecifier(record: ArtifactRecord): string {
   const file = record.artifactFile.replace(/\.ts$/, '');
-  return record.client === undefined
-    ? `$flamme/${file}`
-    : `$flamme/${record.client}/${file}`;
+  return record.client === undefined ? `$flamme/${file}` : `$flamme/${record.client}/${file}`;
 }
 
 /** The document name inside a GraphQL text, or `undefined` when anonymous. */

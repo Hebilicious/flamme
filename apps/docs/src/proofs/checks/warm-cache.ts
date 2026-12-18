@@ -20,7 +20,10 @@ import type { ProofCheck, ProofOutcome } from '../types.js';
 const SLUG = 'proofs';
 
 export const warmCachePaints: ProofCheck = async (host): Promise<ProofOutcome> => {
-  const cold = await host.createClient({ key: 'proof.warm-cache.cold', adapter: host.memoryAdapter() });
+  const cold = await host.createClient({
+    key: 'proof.warm-cache.cold',
+    adapter: host.memoryAdapter(),
+  });
   try {
     const first = await cold.client.query(DocPage, { variables: { slug: SLUG } });
     const coldRequests = cold.requests().length;

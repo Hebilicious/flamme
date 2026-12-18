@@ -312,6 +312,9 @@ export interface LoadingSpec {
   readonly list?: { readonly depth: number; readonly count: number };
 }
 
+/** How list inserts behave when the target edge of a paginated list still has unloaded pages. */
+export type ListInsertMode = 'boundary' | 'visible';
+
 /** `@list(name:)`. */
 export interface ListSpec {
   readonly name: string;
@@ -321,10 +324,15 @@ export interface ListSpec {
   readonly type: string;
   /**
    * `@includeListID` on the list-declaring field: the read stamps the opaque list id
-   * `"<parentRecordId>::<listName>"` on the field's value as `__id`, so a mutation's
+   * `"<parentRecordId>::<name>"` on the field's value as `__id`, so a mutation's
    * `@listID(value:)` can name exactly that list instance (§6.7).
    */
   readonly includeListID?: boolean;
+  /**
+   * `'boundary'` (default) holds inserts at an unloaded page edge (`hasNextPage`/`hasPreviousPage`)
+   * until the edge loads or the server returns the item; `'visible'` shows inserts immediately.
+   */
+  readonly insert?: ListInsertMode;
 }
 
 /**
@@ -352,6 +360,8 @@ export interface ListOperation {
   readonly when?: ListWhen;
   /** `@listID(value:)`: an opaque list id `"<parentRecordId>::<listName>"`, literal or a variable. */
   readonly listID?: GraphQLValue;
+  /** Overrides `ListSpec.insert` for this operation (`'boundary'` default, `'visible'` immediate). */
+  readonly insert?: ListInsertMode;
 }
 
 /** `@paginate`. Attached to the paginated field; the artifact-level `refetch` is derived from it. */

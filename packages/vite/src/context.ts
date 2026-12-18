@@ -95,7 +95,10 @@ export interface RawSourceMapLike {
 }
 
 /** One entry of the transform plugin's result. */
-export type TransformOutput = { readonly code: string; readonly map: RawSourceMapLike | null } | null;
+export type TransformOutput = {
+  readonly code: string;
+  readonly map: RawSourceMapLike | null;
+} | null;
 
 /** The `hotUpdate` return value Vite accepts. */
 export type HotUpdateReturn = void | [] | EnvironmentModuleNode[];

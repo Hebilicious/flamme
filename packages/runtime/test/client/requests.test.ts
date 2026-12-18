@@ -14,7 +14,12 @@ import {
   type TransportFn,
   type TransportResponse,
 } from '../../src/index.js';
-import { createMockTransport, flush, requestsFor, type MockTransport } from '../helpers/mockTransport.js';
+import {
+  createMockTransport,
+  flush,
+  requestsFor,
+  type MockTransport,
+} from '../helpers/mockTransport.js';
 import {
   KEYS,
   DEFAULT_KEYS,
@@ -39,8 +44,14 @@ function client(): { client: Client; mock: MockTransport } {
 describe('behaviour 3 — two concurrent identical requests produce exactly one transport call', () => {
   it('shares one request between two stores and settles both with the same data', async () => {
     const { client: runtime, mock } = client();
-    const first = runtime.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
-    const second = runtime.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+    const first = runtime.observe<InfoData>({
+      artifact: infoArtifact(),
+      variables: INFO_VARIABLES,
+    });
+    const second = runtime.observe<InfoData>({
+      artifact: infoArtifact(),
+      variables: INFO_VARIABLES,
+    });
     first.subscribe(() => {});
     second.subscribe(() => {});
 
@@ -64,7 +75,10 @@ describe('behaviour 3 — two concurrent identical requests produce exactly one 
 
   it('shares one request between two sends of the same store', async () => {
     const { client: runtime, mock } = client();
-    const store = runtime.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+    const store = runtime.observe<InfoData>({
+      artifact: infoArtifact(),
+      variables: INFO_VARIABLES,
+    });
     store.subscribe(() => {});
 
     const a = store.send({ variables: INFO_VARIABLES });
@@ -89,7 +103,9 @@ describe('behaviour 3 — two concurrent identical requests produce exactly one 
     expect(requestsFor(mock, 'Info')).toHaveLength(2);
     expect(mock.inFlight).toBe(2);
 
-    mock.respond('Info', (request) => ({ data: infoPayload({ id: Number(request.variables['id']) }) }));
+    mock.respond('Info', (request) => ({
+      data: infoPayload({ id: Number(request.variables['id']) }),
+    }));
     await Promise.all([a, b]);
     expect(first.state.data?.species?.id).toBe(1);
     expect(second.state.data?.species?.id).toBe(2);
@@ -247,7 +263,10 @@ describe('behaviour 5 — disposing a store aborts its in-flight request and wri
     expect(mock.aborted).toBe(1);
 
     mock.respond('Info', () => ({ data: infoPayload() }));
-    const store = runtime.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+    const store = runtime.observe<InfoData>({
+      artifact: infoArtifact(),
+      variables: INFO_VARIABLES,
+    });
     const result = await store.send({ variables: INFO_VARIABLES });
     expect(result.errors).toBeNull();
     expect(result.data?.species?.name).toBe('Bulbasaur');

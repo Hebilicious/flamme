@@ -161,8 +161,7 @@ export interface QueryLoaderOptions<A extends Artifact<'query'>> {
   /** The generated query artifact. */
   readonly artifact: A;
   /** Static variables, or a function of the resolved route. */
-  readonly variables?:
-    ArtifactInput<A> | ((route: RouteLocation) => ArtifactInput<A>);
+  readonly variables?: ArtifactInput<A> | ((route: RouteLocation) => ArtifactInput<A>);
   /** Overrides the artifact's and the client's cache policy for this loader's request. */
   readonly policy?: CachePolicy;
   /** Skip the request for routes that cannot satisfy a precondition. */
@@ -426,7 +425,10 @@ export function buildQueryLoader<A extends Artifact<'query'>>(
       read.attached = key;
     }
     read.reloadOnClear ??= read.client.cache.onDataCleared(() => {
-      void read.client.query(query, { variables: read.resolved }).then(() => sync(read), () => undefined);
+      void read.client.query(query, { variables: read.resolved }).then(
+        () => sync(read),
+        () => undefined,
+      );
     });
     sync(read);
     return read.resolved;

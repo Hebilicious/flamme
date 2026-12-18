@@ -94,12 +94,12 @@ const props = defineProps<{
 }>();
 
 const document = graphql(`
-	fragment SpriteInfo on Species @loading {
-		name
-		sprites {
-			front
-		}
-	}
+  fragment SpriteInfo on Species @loading {
+    name
+    sprites {
+      front
+    }
+  }
 `);
 
 const { data, pending } = useFragment(() => props.species, document);
@@ -326,15 +326,11 @@ onMounted(() => {
     class="sprite"
     :class="props.className"
     :data-ready="String(decoded)"
-    :style="props.transitionName === undefined ? undefined : { viewTransitionName: props.transitionName }"
+    :style="
+      props.transitionName === undefined ? undefined : { viewTransitionName: props.transitionName }
+    "
   >
-    <Shimmer
-      v-if="shown === null"
-      width="60%"
-      height="60%"
-      radius="4px"
-      background="transparent"
-    />
+    <Shimmer v-if="shown === null" width="60%" height="60%" radius="4px" background="transparent" />
     <span v-else-if="broken" class="sprite-placeholder" aria-hidden="true"></span>
     <img
       v-if="shouldDraw"

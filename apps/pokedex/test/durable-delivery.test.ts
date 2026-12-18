@@ -12,7 +12,12 @@ import { createServer, type Server } from 'node:http';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createLocalFirst, memoryAdapter, type LocalAdapter, type LocalFirst } from '@flamme-graphql/local';
+import {
+  createLocalFirst,
+  memoryAdapter,
+  type LocalAdapter,
+  type LocalFirst,
+} from '@flamme-graphql/local';
 import {
   createClient,
   createFetchTransport,

@@ -6,7 +6,12 @@
  * the cache reader walks, the key fields it uses, and the `deferred` list the incremental stream
  * matches patches against.
  */
-import type { Artifact, DeferredSpec, FieldSpec, SubscriptionSelection } from '@flamme-graphql/runtime';
+import type {
+  Artifact,
+  DeferredSpec,
+  FieldSpec,
+  SubscriptionSelection,
+} from '@flamme-graphql/runtime';
 
 /** The query's data: `species(id: $id) { id name }`. */
 export interface SpeciesData {

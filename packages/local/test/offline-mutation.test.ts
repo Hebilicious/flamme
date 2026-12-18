@@ -35,7 +35,10 @@ describe('a mutation while offline', () => {
   it('applies the list membership the mutation carries', async () => {
     const harness = createHarness();
     harness.transport.online = false;
-    await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 }, optimistic: togglePayload(true) });
+    await harness.local.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+      optimistic: togglePayload(true),
+    });
     await flushQueue();
     expect(harness.readFavorites().map((species) => species.id)).toEqual([1]);
     harness.dispose();
@@ -45,7 +48,9 @@ describe('a mutation while offline', () => {
     const harness = createHarness();
     await harness.client.query(infoArtifact(), { variables: { id: 1 } });
     harness.transport.online = false;
-    const outcome = await harness.local.mutate(setNameArtifact(), { variables: { id: 1, name: 'Ivysaur' } });
+    const outcome = await harness.local.mutate(setNameArtifact(), {
+      variables: { id: 1, name: 'Ivysaur' },
+    });
     expect(outcome.status).toBe('queued');
     expect(harness.readSpecies()?.name).toBe('Bulbasaur');
     expect(harness.local.status.pending).toBe(1);
@@ -66,7 +71,10 @@ describe('a mutation while offline', () => {
     });
     expect(first.status).toBe('queued');
     expect(second.status).toBe('queued');
-    expect(harness.local.queue.map((entry) => entry.variables['name'])).toEqual(['Ivysaur', 'Venusaur']);
+    expect(harness.local.queue.map((entry) => entry.variables['name'])).toEqual([
+      'Ivysaur',
+      'Venusaur',
+    ]);
     expect(harness.readSpecies()?.name).toBe('Venusaur');
     harness.dispose();
   });
@@ -75,7 +83,10 @@ describe('a mutation while offline', () => {
     const harness = createHarness();
     await harness.client.query(infoArtifact(), { variables: { id: 1 } });
     harness.transport.online = false;
-    await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 }, optimistic: togglePayload(true) });
+    await harness.local.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+      optimistic: togglePayload(true),
+    });
     await flushQueue();
 
     const read = harness.client.readQuery(infoArtifact(), { id: 1 });
@@ -106,7 +117,10 @@ describe('a mutation while offline', () => {
     const harness = createHarness();
     harness.local.dispose();
     await expect(
-      harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 }, optimistic: togglePayload(true) }),
+      harness.local.mutate(toggleFavoriteArtifact(), {
+        variables: { id: 1 },
+        optimistic: togglePayload(true),
+      }),
     ).rejects.toThrow(/disposed/);
     harness.client.dispose();
   });

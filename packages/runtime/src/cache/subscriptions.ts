@@ -51,7 +51,9 @@ export class CacheSubscriptions {
   readonly #recordSubs = new Map<RecordId, Set<FragmentKey>>();
   readonly #dirty = new Set<FragmentKey>();
   readonly #read: ((spec: SubscriptionSpec, previous: unknown) => SnapshotRead) | undefined;
-  readonly #lookup: ((recordId: RecordId, field: string) => string | readonly string[] | null) | undefined;
+  readonly #lookup:
+    | ((recordId: RecordId, field: string) => string | readonly string[] | null)
+    | undefined;
 
   /**
    * Optional sink for a listener that threw. Assignable after construction (the `Cache` facade
@@ -161,7 +163,9 @@ export class CacheSubscriptions {
   }
 
   /** Surfaces the flush's listener failures without ever throwing out of the flush (C2). */
-  #reportFailures(failures: readonly { readonly error: unknown; readonly key: FragmentKey }[]): void {
+  #reportFailures(
+    failures: readonly { readonly error: unknown; readonly key: FragmentKey }[],
+  ): void {
     if (failures.length === 0) {
       return;
     }
@@ -170,8 +174,7 @@ export class CacheSubscriptions {
       for (const failure of failures) {
         try {
           hook(failure.error, failure.key);
-        } catch {
-        }
+        } catch {}
       }
       return;
     }

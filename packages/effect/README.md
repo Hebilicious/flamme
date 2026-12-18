@@ -18,9 +18,9 @@ The full page is [apps/docs/content/effect.md](../../apps/docs/content/effect.md
 ## A query, as an Effect
 
 ```ts
-import { Effect } from 'effect';
-import { Flamme, flammeLayer, query } from '@flamme-graphql/effect';
-import { SpeciesList } from './graphql/SpeciesList.js'; // a generated artifact
+import { Effect } from "effect";
+import { Flamme, flammeLayer, query } from "@flamme-graphql/effect";
+import { SpeciesList } from "./graphql/SpeciesList.js"; // a generated artifact
 
 const program = Effect.gen(function* () {
   const flamme = yield* Flamme; // { client, queue, query, mutate, prefetch, subscribe, incremental }
@@ -29,24 +29,24 @@ const program = Effect.gen(function* () {
 });
 
 const data = await Effect.runPromise(
-  program.pipe(Effect.provide(flammeLayer({ url: '/graphql' }))),
+  program.pipe(Effect.provide(flammeLayer({ url: "/graphql" }))),
 );
 ```
 
 ## A mutation, with the local-first queue
 
 ```ts
-import { buildClient, clientLayer, mutate } from '@flamme-graphql/effect';
-import { createLocalFirst, memoryAdapter } from '@flamme-graphql/local';
-import { ToggleFavorite } from './graphql/ToggleFavorite.js';
+import { buildClient, clientLayer, mutate } from "@flamme-graphql/effect";
+import { createLocalFirst, memoryAdapter } from "@flamme-graphql/local";
+import { ToggleFavorite } from "./graphql/ToggleFavorite.js";
 
-const client = buildClient({ url: '/graphql' });
+const client = buildClient({ url: "/graphql" });
 const local = createLocalFirst({ client, adapter: memoryAdapter() });
 await local.restore();
 
 const toggle = mutate(ToggleFavorite, {
   variables: { id: 1 },
-  optimistic: { toggleFavorite: { __typename: 'Species', id: 1, favorite: true } },
+  optimistic: { toggleFavorite: { __typename: "Species", id: 1, favorite: true } },
 }).pipe(Effect.provide(clientLayer(client, { local })));
 // => { status: 'confirmed', data } once the server took it
 // => { status: 'queued', id }      while the queue owns it (offline, or a retryable failure)
@@ -56,20 +56,20 @@ const toggle = mutate(ToggleFavorite, {
 ## The same documents, as atoms
 
 ```ts
-import { createFlammeAtoms, flammeAtomsPlugin } from '@flamme-graphql/effect/vue';
-import { flammeLayer } from '@flamme-graphql/effect';
+import { createFlammeAtoms, flammeAtomsPlugin } from "@flamme-graphql/effect/vue";
+import { flammeLayer } from "@flamme-graphql/effect";
 
-const atoms = createFlammeAtoms(flammeLayer({ url: '/graphql' }));
+const atoms = createFlammeAtoms(flammeLayer({ url: "/graphql" }));
 app.use(flammeAtomsPlugin(atoms));
 ```
 
 ```vue
 <script setup lang="ts">
-import { useAtom, useAtomValue } from '@effect/atom-vue';
+import { useAtom, useAtomValue } from "@effect/atom-vue";
 
 const list = useAtomValue(() => atoms.query(SpeciesList)); // AsyncResult<SpeciesList$data, FlammeError>
 const card = useAtomValue(() => atoms.fragment(SpeciesCard, keyOf(id))); // AsyncResult<SpeciesCard$data, …>
-const [outcome, toggle] = useAtom(() => atoms.mutate(ToggleFavorite), { mode: 'promise' });
+const [outcome, toggle] = useAtom(() => atoms.mutate(ToggleFavorite), { mode: "promise" });
 </script>
 ```
 
@@ -91,9 +91,9 @@ selectable with `Effect.catchTag`, all documented in
 ## Server
 
 ```ts
-import { makeRuntime } from '@flamme-graphql/effect';
+import { makeRuntime } from "@flamme-graphql/effect";
 
-const runtime = makeRuntime({ url: 'https://api.example/graphql', headers: { authorization } });
+const runtime = makeRuntime({ url: "https://api.example/graphql", headers: { authorization } });
 try {
   return await runtime.runPromise(query(SpeciesList));
 } finally {

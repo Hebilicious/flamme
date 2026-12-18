@@ -47,7 +47,9 @@ function acceptOf(init: RequestInit): string | null {
 }
 
 /** The frame as the cache holds it, or `null` when the write never happened. */
-function readFrame(client: ProofClient): { readonly sequence: number; readonly title: string } | null {
+function readFrame(
+  client: ProofClient,
+): { readonly sequence: number; readonly title: string } | null {
   const read = client.client.cache.read<{ readonly sequence?: number; readonly title?: string }>({
     selection: {
       fields: {
@@ -135,12 +137,14 @@ export const subscriptionRunsOverSse: ProofCheck = async (host): Promise<ProofOu
     const first = seen[0];
     const body: unknown = first === undefined ? null : JSON.parse(first.body);
     const document = typeof body === 'object' && body !== null ? Reflect.get(body, 'query') : null;
-    const variables = typeof body === 'object' && body !== null ? Reflect.get(body, 'variables') : null;
+    const variables =
+      typeof body === 'object' && body !== null ? Reflect.get(body, 'variables') : null;
     const operationName =
       typeof body === 'object' && body !== null ? Reflect.get(body, 'operationName') : null;
     const title = field(probe.log.values, 'frame');
     const parsed: unknown = title === null ? null : JSON.parse(title);
-    const reported = typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'proofFrame') : null;
+    const reported =
+      typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'proofFrame') : null;
     const ok =
       seen.length === 1 &&
       first?.method === 'POST' &&

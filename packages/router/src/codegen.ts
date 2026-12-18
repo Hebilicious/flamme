@@ -26,8 +26,18 @@ export type {
   RoutePlan,
   RouteWarning,
 } from './routes-plan.js';
-export { RECORDS_DIRECTORY, RECORDS_INDEX_FILE, emitRoutesModule, recordSpecifierOf } from './routes-module.js';
-export { PAGES_DIRECTORY, PAGE_LOADER_EXPORT, emitNuxtPagesModule, pageKeyOf } from './nuxt-module.js';
+export {
+  RECORDS_DIRECTORY,
+  RECORDS_INDEX_FILE,
+  emitRoutesModule,
+  recordSpecifierOf,
+} from './routes-module.js';
+export {
+  PAGES_DIRECTORY,
+  PAGE_LOADER_EXPORT,
+  emitNuxtPagesModule,
+  pageKeyOf,
+} from './nuxt-module.js';
 export { nuxtPathOf, parseNuxtSegment, planNuxtRoutes } from './nuxt-plan.js';
 export { PAGE_META_KEY } from './page-key.js';
 export type { EmittedRoutes, RecordModule, RouteImport } from './routes-module.js';

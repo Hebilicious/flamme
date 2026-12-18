@@ -50,7 +50,9 @@ const listsSelection: SubscriptionSelection = {
       keyRaw: 'favorites',
       visible: true,
       list: { name: 'FavoriteSpecies', connection: false, type: 'Species' },
-      selection: { fields: { __typename: TYPENAME, id: idField(), name: scalar('String', 'name') } },
+      selection: {
+        fields: { __typename: TYPENAME, id: idField(), name: scalar('String', 'name') },
+      },
     },
   },
 };
@@ -111,7 +113,9 @@ function createArtifact(): Artifact<'mutation', CreateData> {
                 keyRaw: 'species',
                 nullable: true,
                 visible: true,
-                operations: [{ action: 'insert', list: 'FavoriteSpecies', position: 'last', target: 'single' }],
+                operations: [
+                  { action: 'insert', list: 'FavoriteSpecies', position: 'last', target: 'single' },
+                ],
                 selection: {
                   fields: {
                     __typename: TYPENAME,
@@ -149,14 +153,20 @@ const OPTIMISTIC = {
   },
 } as const;
 
-function runtime(): { readonly client: ReturnType<typeof createClient>; readonly mock: MockTransport } {
+function runtime(): {
+  readonly client: ReturnType<typeof createClient>;
+  readonly mock: MockTransport;
+} {
   const mock = createMockTransport();
   const client = createClient({ fetch: mock.fetch, keys: KEYS, defaultKeys: ['id'] });
   return { client, mock };
 }
 
 /** Loads the favourites list so `FavoriteSpecies` is registered and populated. */
-async function loadLists(client: ReturnType<typeof createClient>, mock: MockTransport): Promise<void> {
+async function loadLists(
+  client: ReturnType<typeof createClient>,
+  mock: MockTransport,
+): Promise<void> {
   mock.respond('Lists', {
     data: {
       favorites: [
@@ -193,7 +203,9 @@ describe('@optimisticKey', () => {
     }
     expect(temporary.startsWith('Species:@@optimistic:')).toBe(true);
     expect(client.cache.storage.resolve(temporary, 'name').value).toBe('Bulbasaur');
-    expect(client.cache.storage.resolve('ToggleFavoriteOutput:p1', 'species').value).toBe(temporary);
+    expect(client.cache.storage.resolve('ToggleFavoriteOutput:p1', 'species').value).toBe(
+      temporary,
+    );
 
     mock.respond('CreateSpecies', CONFIRMED);
     await promise;
@@ -218,7 +230,9 @@ describe('@optimisticKey', () => {
     await flush();
 
     expect(listIds(client)).toEqual(['Species:1', 'Species:2', 'Species:42']);
-    expect(client.cache.storage.resolve('ToggleFavoriteOutput:p1', 'species').value).toBe('Species:42');
+    expect(client.cache.storage.resolve('ToggleFavoriteOutput:p1', 'species').value).toBe(
+      'Species:42',
+    );
     expect(client.cache.storage.resolve('Species:42', 'name').value).toBe('Bulbasaur');
     const serialized = client.serialize();
     expect(serialized.records['Species:42']?.['name']).toBe('Bulbasaur');

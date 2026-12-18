@@ -11,7 +11,12 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { Client, createFetchTransport, type Artifact, type FetchLike } from '@flamme-graphql/runtime';
+import {
+  Client,
+  createFetchTransport,
+  type Artifact,
+  type FetchLike,
+} from '@flamme-graphql/runtime';
 
 import { hashDocument } from '../src/hash.js';
 import {
@@ -185,7 +190,9 @@ describe('a persisted request against a manifest-registered endpoint', () => {
     manifest = jsonManifest(compiled.file(PERSISTED_FILE));
     const found = compiled.documents.find((entry) => entry.name === 'Favorites');
     if (found === undefined) {
-      throw new Error(`the Favorites document did not compile: ${JSON.stringify(compiled.diagnostics)}`);
+      throw new Error(
+        `the Favorites document did not compile: ${JSON.stringify(compiled.diagnostics)}`,
+      );
     }
     favorites = found;
   });
@@ -212,7 +219,9 @@ describe('a persisted request against a manifest-registered endpoint', () => {
     expect(server.calls[1]?.body['query']).toBe(favorites.raw);
     expect(server.registered.has(favorites.hash)).toBe(true);
     expect(server.registered.get(favorites.hash)).toBe(favorites.raw);
-    expect(manifest.operations.find((entry) => entry.name === 'Favorites')?.id).toBe(favorites.hash);
+    expect(manifest.operations.find((entry) => entry.name === 'Favorites')?.id).toBe(
+      favorites.hash,
+    );
   });
 
   it('never sends the document when the endpoint knows the id', async () => {

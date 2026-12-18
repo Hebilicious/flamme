@@ -138,7 +138,6 @@ it.skipIf(process.platform === 'win32')(
     });
   },
 );
-
 it('falls back cleanly to dist/bin.js when no native flamme-static binary is installed', async () => {
   const project = await fixture();
   await project.write(

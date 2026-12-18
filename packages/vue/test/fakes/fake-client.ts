@@ -230,7 +230,8 @@ class FakeDocumentStore<TData> {
     this.#requestId += 1;
     const requestId = this.#requestId;
     const variables = options.variables ?? this.#variables;
-    const policy: CachePolicy = options.policy ?? this.#artifact.policy ?? this.#client.cachePolicy();
+    const policy: CachePolicy =
+      options.policy ?? this.#artifact.policy ?? this.#client.cachePolicy();
     const cached = this.#client.readArtifact(this.#artifact, variables);
     const needsNetwork =
       policy !== 'CacheOnly' && (policy !== 'CacheOrNetwork' || cached.partial || cached.stale);
@@ -304,7 +305,11 @@ class FakeDocumentStore<TData> {
   }
 
   /** Writes a network payload into the cache and re-reads, exactly as the pipeline would. */
-  writePayload(data: unknown, variables: Variables, applyUpdates?: readonly ('append' | 'prepend')[]): void {
+  writePayload(
+    data: unknown,
+    variables: Variables,
+    applyUpdates?: readonly ('append' | 'prepend')[],
+  ): void {
     this.#client.writeArtifact(this.#artifact, data, variables, applyUpdates);
   }
 
@@ -386,7 +391,8 @@ export class FakeClient {
     const cacheConfig: CacheConfig = { defaultKeys: ['id'] };
     this.cache = options.cache ?? new Cache(cacheConfig);
     this.#subscribe = options.subscribe;
-    const fetch: TransportFn = options.fetch ?? ((request, signal) => this.#record(request, signal));
+    const fetch: TransportFn =
+      options.fetch ?? ((request, signal) => this.#record(request, signal));
     this.config = {
       fetch,
       plugins: [],
@@ -415,8 +421,14 @@ export class FakeClient {
     return store;
   }
 
-  async query<TData>(artifact: Artifact<'query', TData>, options: QueryOptions = {}): Promise<QueryResult<TData>> {
-    const store = this.observe<TData>({ artifact, ...(options.variables === undefined ? {} : { variables: options.variables }) });
+  async query<TData>(
+    artifact: Artifact<'query', TData>,
+    options: QueryOptions = {},
+  ): Promise<QueryResult<TData>> {
+    const store = this.observe<TData>({
+      artifact,
+      ...(options.variables === undefined ? {} : { variables: options.variables }),
+    });
     const unsubscribe = store.subscribe(() => undefined);
     const result = await store.send({
       ...(options.policy === undefined ? {} : { policy: options.policy }),
@@ -428,7 +440,10 @@ export class FakeClient {
   }
 
   /** The mutation pipeline: an optimistic layer, the response, then resolve or roll back (§5.2). */
-  async mutate<TData>(artifact: Artifact<'mutation', TData>, options: MutationOptions): Promise<QueryResult<TData>> {
+  async mutate<TData>(
+    artifact: Artifact<'mutation', TData>,
+    options: MutationOptions,
+  ): Promise<QueryResult<TData>> {
     const layer = this.cache.createLayer(true);
     if (options.optimistic !== undefined) {
       this.cache.write({ selection: artifact.selection, data: options.optimistic, layer });
@@ -482,7 +497,10 @@ export class FakeClient {
     }
   }
 
-  subscribe<TData>(artifact: Artifact<'subscription', TData>, options: QueryOptions = {}): () => void {
+  subscribe<TData>(
+    artifact: Artifact<'subscription', TData>,
+    options: QueryOptions = {},
+  ): () => void {
     const subscribe = this.#subscribe;
     if (subscribe === undefined) {
       throw new Error('the fake client was constructed without a subscribe transport');
@@ -539,17 +557,22 @@ export class FakeClient {
     return this.#readResult(artifact, '_ROOT_', variables);
   }
 
-  readConnection<TData>(artifact: Artifact<'query', TData>, variables: Variables): ConnectionSnapshot {
+  readConnection<TData>(
+    artifact: Artifact<'query', TData>,
+    variables: Variables,
+  ): ConnectionSnapshot {
     const data = this.readQuery(artifact, variables).data;
     const path = artifact.refetch?.path ?? [];
     const pageInfo = this.#pageInfo(data, path);
     const connection = readPath(data, path);
-    const edges = isPlainObject(connection) && Array.isArray(connection['edges']) ? connection['edges'] : [];
+    const edges =
+      isPlainObject(connection) && Array.isArray(connection['edges']) ? connection['edges'] : [];
     return {
       path,
       ids: [],
       edges: edges.flatMap((edge, index) => {
-        const cursor = isPlainObject(edge) && typeof edge['cursor'] === 'string' ? edge['cursor'] : null;
+        const cursor =
+          isPlainObject(edge) && typeof edge['cursor'] === 'string' ? edge['cursor'] : null;
         return [{ cursor, id: String(index) }];
       }),
       pageInfo,
@@ -557,11 +580,17 @@ export class FakeClient {
     };
   }
 
-  async fetchNextPage<TData>(artifact: Artifact<'query', TData>, variables: Variables): Promise<void> {
+  async fetchNextPage<TData>(
+    artifact: Artifact<'query', TData>,
+    variables: Variables,
+  ): Promise<void> {
     await this.#fetchPage(artifact, variables, 'next');
   }
 
-  async fetchPreviousPage<TData>(artifact: Artifact<'query', TData>, variables: Variables): Promise<void> {
+  async fetchPreviousPage<TData>(
+    artifact: Artifact<'query', TData>,
+    variables: Variables,
+  ): Promise<void> {
     await this.#fetchPage(artifact, variables, 'previous');
   }
 
@@ -657,13 +686,20 @@ export class FakeClient {
 
   /** A masked read of one record, typed by the caller: the double's untyped read boundary. */
   // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- the type parameter names the shape the caller expects and appears once by design
-  readMasked<TData>(selection: SubscriptionSelection, parent: string, variables: Variables = {}): TData | null {
+  readMasked<TData>(
+    selection: SubscriptionSelection,
+    parent: string,
+    variables: Variables = {},
+  ): TData | null {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the cache read is untyped by design and the caller names the shape it expects
     return this.cache.read({ selection, parent, variables, mask: true }).data as TData | null;
   }
 
   /** The masked, loading-aware read of one artifact rooted at a record. */
-  readArtifact<TData>(artifact: Artifact<ArtifactKind, TData>, variables: Variables): ReadOutcome<TData> {
+  readArtifact<TData>(
+    artifact: Artifact<ArtifactKind, TData>,
+    variables: Variables,
+  ): ReadOutcome<TData> {
     return this.#read(artifact, '_ROOT_', variables);
   }
 
@@ -720,7 +756,10 @@ export class FakeClient {
 
   #pageInfo(data: unknown, path: readonly string[]): PageInfo {
     const connection = readPath(data, path);
-    const raw = isPlainObject(connection) && isPlainObject(connection['pageInfo']) ? connection['pageInfo'] : {};
+    const raw =
+      isPlainObject(connection) && isPlainObject(connection['pageInfo'])
+        ? connection['pageInfo']
+        : {};
     return {
       startCursor: typeof raw['startCursor'] === 'string' ? raw['startCursor'] : null,
       endCursor: typeof raw['endCursor'] === 'string' ? raw['endCursor'] : null,
@@ -737,7 +776,10 @@ export class FakeClient {
     const pageInfo = this.pageInfoOf(artifact, variables);
     const cursor = direction === 'next' ? pageInfo.endCursor : pageInfo.startCursor;
     const response = await this.dispatch(
-      { artifact, variables: { ...variables, [direction === 'next' ? 'after' : 'before']: cursor } },
+      {
+        artifact,
+        variables: { ...variables, [direction === 'next' ? 'after' : 'before']: cursor },
+      },
       new AbortController().signal,
       { write: false },
     );

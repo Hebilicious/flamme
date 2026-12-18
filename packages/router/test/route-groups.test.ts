@@ -132,7 +132,12 @@ const GROUP_DOCUMENTS: readonly RawDocument[] = [
     'query Chrome { species(id: 2) { id } }',
     'file',
   ),
-  document('src/pages/(shell)/about/+page.gql', 'About', 'query About { species(id: 3) { id } }', 'file'),
+  document(
+    'src/pages/(shell)/about/+page.gql',
+    'About',
+    'query About { species(id: 3) { id } }',
+    'file',
+  ),
 ];
 
 describe('the route-group conventions', () => {
@@ -275,7 +280,9 @@ describe('a route group in the plan', () => {
     expect(
       planned.routes.flatMap((route) => route.loaders).map((loader) => loader.document),
     ).not.toContain('SpeciesTypes');
-    expect(planned.warnings.filter((warning) => warning.file.includes('(shell)/+page'))).toEqual([]);
+    expect(planned.warnings.filter((warning) => warning.file.includes('(shell)/+page'))).toEqual(
+      [],
+    );
   });
 
   it('plans the pages below a group with no layout as ordinary routes', () => {
@@ -317,15 +324,20 @@ describe('a route group in the plan', () => {
         '/app/src/pages/(shell)/+layout.gql': 'query Chrome { species(id: 2) { id } }',
         '/app/src/pages/(shell)/sub/note.vue': '<template><p /></template>',
       },
-      [document('src/pages/(shell)/+layout.gql', 'Chrome', 'query Chrome { species(id: 2) { id } }', 'file')],
+      [
+        document(
+          'src/pages/(shell)/+layout.gql',
+          'Chrome',
+          'query Chrome { species(id: 2) { id } }',
+          'file',
+        ),
+      ],
     );
 
     const warning = planned.warnings.find((entry) => entry.code === 'FLM3001');
     expect(warning?.file).toBe('src/pages/(shell)/+layout.vue');
     expect(warning?.message).toContain('no record of its own');
-    expect(record(planned, '(shell).sub.note').layout).toBe(
-      '/app/src/pages/(shell)/+layout.vue',
-    );
+    expect(record(planned, '(shell).sub.note').layout).toBe('/app/src/pages/(shell)/+layout.vue');
 
     const quiet = planOf(
       {
@@ -343,7 +355,12 @@ describe('a route group in the plan', () => {
         '/app/src/pages/[[id]].vue': '<template><p /></template>',
       },
       [
-        document('src/pages/+layout.gql', 'Chrome', 'query Chrome { species(id: 2) { id } }', 'file'),
+        document(
+          'src/pages/+layout.gql',
+          'Chrome',
+          'query Chrome { species(id: 2) { id } }',
+          'file',
+        ),
       ],
     );
     const rootWarnings = root.warnings.filter((entry) => entry.code === 'FLM3001');
@@ -381,9 +398,7 @@ describe('a route group in the plan', () => {
     expect(planned.routes.map((route) => route.name)).toEqual(['(shell).contact', 'about']);
     expect(planned.routes.some((route) => route.name === '(shell).+layout')).toBe(false);
     expect(record(planned, 'about').layout).toBe('/app/src/pages/+layout.vue');
-    expect(record(planned, '(shell).contact').layout).toBe(
-      '/app/src/pages/(shell)/+layout.vue',
-    );
+    expect(record(planned, '(shell).contact').layout).toBe('/app/src/pages/(shell)/+layout.vue');
     expect(planned.warnings.map((warning) => warning.code)).toContain('FLM3001');
   });
 });
@@ -474,7 +489,9 @@ describe('the generated module for a route group', () => {
     expect(code).toContain("component: () => import('../src/pages/(shell)/+layout.vue')");
     expect(code).toContain("    name: '(shell).about',");
     expect(code).toContain("    path: '/about',");
-    expect(code).toContain("  '(shell).about': { file: 'src/pages/(shell)/about.vue', path: '/about'");
+    expect(code).toContain(
+      "  '(shell).about': { file: 'src/pages/(shell)/about.vue', path: '/about'",
+    );
     expect(code).not.toContain('+page.vue');
   });
 });

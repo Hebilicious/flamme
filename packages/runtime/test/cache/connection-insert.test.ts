@@ -8,7 +8,12 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { Cache, type CacheConfig, type FieldSpec, type SubscriptionSelection } from '../../src/index.js';
+import {
+  Cache,
+  type CacheConfig,
+  type FieldSpec,
+  type SubscriptionSelection,
+} from '../../src/index.js';
 
 const CONFIG = { keys: { Move: ['name'] }, defaultKeys: ['id'] };
 const ROOT = '_ROOT_';
@@ -109,7 +114,7 @@ function page(...names: readonly string[]): Record<string, unknown> {
         cursor: `c${index}`,
         node: { __typename: 'Move', name },
       })),
-      pageInfo: { __typename: 'PageInfo', hasNextPage: true },
+      pageInfo: { __typename: 'PageInfo', hasNextPage: false },
     },
   };
 }
@@ -180,7 +185,7 @@ function keyedPage(...names: readonly string[]): Record<string, unknown> {
         cursor: `c${index}`,
         node: { __typename: 'Move', name },
       })),
-      pageInfo: { __typename: 'PageInfo', hasNextPage: true },
+      pageInfo: { __typename: 'PageInfo', hasNextPage: false },
     },
   };
 }
@@ -188,9 +193,19 @@ function keyedPage(...names: readonly string[]): Record<string, unknown> {
 /** A cache holding one keyed server page, plus the node a mutation would insert. */
 function seededKeyed(config: CacheConfig = KEYED_CONFIG): Cache {
   const cache = new Cache(config);
-  cache.write({ selection: keyedSelection, parent: ROOT, data: keyedPage('tackle', 'growl'), variables: {} });
   cache.write({
-    selection: { fields: { __typename: TYPENAME, name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true } } },
+    selection: keyedSelection,
+    parent: ROOT,
+    data: keyedPage('tackle', 'growl'),
+    variables: {},
+  });
+  cache.write({
+    selection: {
+      fields: {
+        __typename: TYPENAME,
+        name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+      },
+    },
     parent: 'Move:flamethrower',
     data: { __typename: 'Move', name: 'flamethrower' },
     variables: {},
@@ -256,11 +271,7 @@ describe('a connection insert synthesizes an edge', () => {
       cache.storage.baseLayer(),
     );
     const { edges } = readConnection(cache);
-    expect(edges.map((edge) => edge.node?.name)).toEqual([
-      'flamethrower',
-      'tackle',
-      'growl',
-    ]);
+    expect(edges.map((edge) => edge.node?.name)).toEqual(['flamethrower', 'tackle', 'growl']);
   });
 
   it('drops the edge again when the list loses the member', () => {

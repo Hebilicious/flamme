@@ -202,7 +202,9 @@ function shownSpecies(): number | null {
  * flight (or whose file failed) has nothing to hand over: the hero then keeps its own placeholder,
  * which is the state a cold move has always shown.
  */
-function elementSprite(element: Element | null): { readonly src: string; readonly alt: string } | null {
+function elementSprite(
+  element: Element | null,
+): { readonly src: string; readonly alt: string } | null {
   const image =
     element instanceof HTMLImageElement ? element : (element?.querySelector('img') ?? null);
   if (!(image instanceof HTMLImageElement) || !image.complete || image.naturalWidth === 0) {

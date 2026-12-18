@@ -225,12 +225,13 @@ interface Rebuilt {
  */
 async function rebuild(served: string, marker: string): Promise<Rebuilt> {
   const files = await listFiles(served);
-  const assets = files.filter(
-    (file) => file.startsWith('assets/') && /\.(js|mjs|css)$/.test(file),
-  );
+  const assets = files.filter((file) => file.startsWith('assets/') && /\.(js|mjs|css)$/.test(file));
   const previousBytes = new Map<string, Buffer>(
     await Promise.all(
-      files.map(async (file): Promise<[string, Buffer]> => [file, await readFile(join(served, file))]),
+      files.map(async (file): Promise<[string, Buffer]> => [
+        file,
+        await readFile(join(served, file)),
+      ]),
     ),
   );
 
@@ -415,14 +416,17 @@ async function diagnose(): Promise<void> {
     `      observed: worker states installing/waiting/active ${await bestEffort(['eval', states])}\n` +
       `        a handshake with the controller answers ${await bestEffort(['eval', handshake])}\n` +
       `        the caches are ${await bestEffort(['eval', 'caches.keys().then((names) => names.join(","))'])}\n` +
-      `        their sizes are ${await bestEffort(['eval', `(async () => {
+      `        their sizes are ${await bestEffort([
+        'eval',
+        `(async () => {
         const names = await caches.keys();
         const sizes = await Promise.all(names.map(async (name) => {
           const cache = await caches.open(name);
           return name + '=' + String((await cache.keys()).length);
         }));
         return sizes.join(' ');
-      })()`])}\n` +
+      })()`,
+      ])}\n` +
       `        the reload guard says ${await bestEffort(['eval', "String(sessionStorage.getItem('flamme-docs-reloaded-from'))"])}\n` +
       `        the tabs are:\n${await bestEffort(['tab-list'])}`,
   );
@@ -499,8 +503,7 @@ async function main(): Promise<void> {
   try {
     try {
       await cli(['close']);
-    } catch {
-    }
+    } catch {}
 
     await cli(['open', `${ORIGIN}${PAGE}`]);
     await cli(['eval', 'sessionStorage.clear()']);
@@ -527,8 +530,16 @@ async function main(): Promise<void> {
       await generations(),
       `${GENERATION_PREFIX}${first}`,
     );
-    check('v1: the page runs no rebuild marker', await cli(['eval', `String(globalThis.${PROBE_GLOBAL})`]), 'undefined');
-    check('v1: the search box cannot find the rebuild word', await searchFindsProbe(), '(no results)');
+    check(
+      'v1: the page runs no rebuild marker',
+      await cli(['eval', `String(globalThis.${PROBE_GLOBAL})`]),
+      'undefined',
+    );
+    check(
+      'v1: the search box cannot find the rebuild word',
+      await searchFindsProbe(),
+      '(no results)',
+    );
 
     await cli([
       'eval',
@@ -567,7 +578,11 @@ async function main(): Promise<void> {
     await cli(['tab-new', `${ORIGIN}${PAGE}`]);
     await cli(['eval', 'sessionStorage.clear()']);
     await cli(['reload']);
-    check('tab two: the worker controls it', await cli(['eval', "navigator.serviceWorker.controller ? 'yes' : 'no'"]), 'yes');
+    check(
+      'tab two: the worker controls it',
+      await cli(['eval', "navigator.serviceWorker.controller ? 'yes' : 'no'"]),
+      'yes',
+    );
     await cli([
       'eval',
       "(() => { const tag = document.querySelector('meta[name=\"flamme-build\"]'); if (tag) tag.remove(); return 'detached'; })()",
@@ -583,18 +598,25 @@ async function main(): Promise<void> {
     check('v2: every page carries the new build tag', String(second.stamped > 0), 'true');
     check('v2: the version changed', String(first !== secondOnDisk), 'true');
     check(
-      'v2: the first build\'s entry chunk is no longer served',
+      "v2: the first build's entry chunk is no longer served",
       String(existsSync(resolve(served, 'assets', second.previous))),
       'false',
     );
-    check('v2: the left-behind tab has no build tag, so nothing makes it reload', await pageBuild(), '(none)');
+    check(
+      'v2: the left-behind tab has no build tag, so nothing makes it reload',
+      await pageBuild(),
+      '(none)',
+    );
     check(
       'v2: the deploy has not reached the left-behind tab',
       await cli(['eval', `String(globalThis.${PROBE_GLOBAL})`]),
       'undefined',
     );
 
-    await cli(['eval', "document.querySelector('[data-testid=site-nav] a[href=\"/cache\"]').click()"]);
+    await cli([
+      'eval',
+      'document.querySelector(\'[data-testid=site-nav] a[href="/cache"]\').click()',
+    ]);
     await cli(['tab-select', String(TAB_FIRST)]);
     let seen = await waitForBuild(secondOnDisk, MARKER_TWO, Date.now(), UPDATE_WAIT_MS);
     let path = 'the takeover alone';
@@ -603,7 +625,7 @@ async function main(): Promise<void> {
       await diagnose();
       await bestEffort([
         'eval',
-        "document.querySelector('[data-testid=site-nav] a[href=\"/cache\"]').click()",
+        'document.querySelector(\'[data-testid=site-nav] a[href="/cache"]\').click()',
       ]);
       seen = await waitForBuild(secondOnDisk, MARKER_TWO, Date.now(), 20000);
     }
@@ -616,10 +638,32 @@ async function main(): Promise<void> {
     console.log(
       `      observed: the page reads ${await bestEffort(['eval', markersExpression(secondOnDisk, MARKER_TWO)])}`,
     );
-    check('v2: the HTML marker is on the page', (await cli(['eval', `(document.querySelector('[${PROBE_ATTRIBUTE}]') || { textContent: '(none)' }).textContent.trim()`])), MARKER_TWO);
-    check('v2: the title carries the new build', String((await cli(['eval', 'document.title'])).includes(`(${MARKER_TWO})`)), 'true');
-    check('v2: the stylesheet the page applied is the new one', await cli(['eval', `getComputedStyle(document.documentElement).getPropertyValue('${PROBE_PROPERTY}').trim()`]), MARKER_TWO);
-    check('v2: the JavaScript the page ran is the new one', await cli(['eval', `String(globalThis.${PROBE_GLOBAL})`]), MARKER_TWO);
+    check(
+      'v2: the HTML marker is on the page',
+      await cli([
+        'eval',
+        `(document.querySelector('[${PROBE_ATTRIBUTE}]') || { textContent: '(none)' }).textContent.trim()`,
+      ]),
+      MARKER_TWO,
+    );
+    check(
+      'v2: the title carries the new build',
+      String((await cli(['eval', 'document.title'])).includes(`(${MARKER_TWO})`)),
+      'true',
+    );
+    check(
+      'v2: the stylesheet the page applied is the new one',
+      await cli([
+        'eval',
+        `getComputedStyle(document.documentElement).getPropertyValue('${PROBE_PROPERTY}').trim()`,
+      ]),
+      MARKER_TWO,
+    );
+    check(
+      'v2: the JavaScript the page ran is the new one',
+      await cli(['eval', `String(globalThis.${PROBE_GLOBAL})`]),
+      MARKER_TWO,
+    );
     check(
       'v2: the search index the page fetches is the new one',
       await cli([
@@ -630,11 +674,16 @@ async function main(): Promise<void> {
     );
     check('v2: the search box finds the new index', await searchFindsProbe(), 'probe');
     check('v2: the document carries the new build tag', await pageBuild(), secondOnDisk);
-    check('v2: the rendered article has the new prose', await pageContains(`${PROSE} of ${MARKER_TWO}`), 'yes');
+    check(
+      'v2: the rendered article has the new prose',
+      await pageContains(`${PROSE} of ${MARKER_TWO}`),
+      'yes',
+    );
     check(
       'v2: the handshake reloaded the first tab away from the first build',
-      (await cli(['eval', "String(sessionStorage.getItem('flamme-docs-reloaded-from'))"]))
-        .includes(first)
+      (await cli(['eval', "String(sessionStorage.getItem('flamme-docs-reloaded-from'))"])).includes(
+        first,
+      )
         ? 'yes'
         : 'no',
       'yes',
@@ -656,15 +705,23 @@ async function main(): Promise<void> {
       'eval',
       "performance.getEntriesByType('resource').map((entry) => entry.name.split('/').pop()).join(',')",
     ]);
-    check('v2: the page loaded the new entry chunk', loaded.includes(second.entry) ? 'yes' : 'no', 'yes');
     check(
-      'v2: the page did not load the previous build\'s chunk',
+      'v2: the page loaded the new entry chunk',
+      loaded.includes(second.entry) ? 'yes' : 'no',
+      'yes',
+    );
+    check(
+      "v2: the page did not load the previous build's chunk",
       loaded.includes(second.previous) ? 'yes' : 'no',
       'no',
     );
 
     await cli(['tab-select', String(TAB_LEFT)]);
-    check('grace: the left-behind tab is still running the first build', await cli(['eval', `String(globalThis.${PROBE_GLOBAL})`]), 'undefined');
+    check(
+      'grace: the left-behind tab is still running the first build',
+      await cli(['eval', `String(globalThis.${PROBE_GLOBAL})`]),
+      'undefined',
+    );
     check(
       'grace: the first generation is still cached',
       await generations(),
@@ -679,8 +736,16 @@ async function main(): Promise<void> {
       'grace',
     );
     await cli(['reload']);
-    check('grace: a reload lands the left-behind tab on the new build', await pageBuild(), secondOnDisk);
-    check('grace: and it now runs the new JavaScript', await cli(['eval', `String(globalThis.${PROBE_GLOBAL})`]), MARKER_TWO);
+    check(
+      'grace: a reload lands the left-behind tab on the new build',
+      await pageBuild(),
+      secondOnDisk,
+    );
+    check(
+      'grace: and it now runs the new JavaScript',
+      await cli(['eval', `String(globalThis.${PROBE_GLOBAL})`]),
+      MARKER_TWO,
+    );
 
     const third = await rebuild(served, MARKER_THREE);
     const thirdOnDisk = await versionOfTree(served);
@@ -695,7 +760,7 @@ async function main(): Promise<void> {
       await diagnose();
       await bestEffort([
         'eval',
-        "document.querySelector('[data-testid=site-nav] a[href=\"/cache\"]').click()",
+        'document.querySelector(\'[data-testid=site-nav] a[href="/cache"]\').click()',
       ]);
       thirdSeen = await waitForBuild(thirdOnDisk, MARKER_THREE, Date.now(), 20000);
     }
@@ -703,7 +768,11 @@ async function main(): Promise<void> {
       `      observed: the third build arrived after ${String(thirdSeen.ms)} ms: ${thirdSeen.observed}`,
     );
     check('v3: the page is on the third build', await pageBuild(), thirdOnDisk);
-    check('v3: the worker serves the build the page carries', await controllerVersion(), thirdOnDisk);
+    check(
+      'v3: the worker serves the build the page carries',
+      await controllerVersion(),
+      thirdOnDisk,
+    );
     check(
       'v3: two generations, and the first one is gone',
       await generations(),
@@ -712,12 +781,12 @@ async function main(): Promise<void> {
         .join(','),
     );
     check(
-      'v3: the second build\'s entry chunk is no longer served',
+      "v3: the second build's entry chunk is no longer served",
       String(existsSync(resolve(served, 'assets', third.previous))),
       'false',
     );
     check(
-      'v3: the first build\'s chunk is gone with it',
+      "v3: the first build's chunk is gone with it",
       await cli([
         'eval',
         `fetch('/assets/${second.previous}', { cache: 'no-store' }).then((response) => response.ok ? 'served' : 'gone').catch(() => 'gone')`,
@@ -725,7 +794,7 @@ async function main(): Promise<void> {
       'gone',
     );
     check(
-      'v3: the second build\'s chunk is still in the grace',
+      "v3: the second build's chunk is still in the grace",
       await cli([
         'eval',
         `fetch('/assets/${third.previous}').then((response) => response.ok ? 'grace' : 'gone').catch(() => 'gone')`,
@@ -736,12 +805,22 @@ async function main(): Promise<void> {
     await cli(['network-state-set', 'offline']);
     await cli(['reload']);
     check('offline: the current build renders after a reload', await pageBuild(), thirdOnDisk);
-    check('offline: the HTML marker is on the page', await cli(['eval', `(document.querySelector('[${PROBE_ATTRIBUTE}]') || { textContent: '(none)' }).textContent.trim()`]), MARKER_THREE);
+    check(
+      'offline: the HTML marker is on the page',
+      await cli([
+        'eval',
+        `(document.querySelector('[${PROBE_ATTRIBUTE}]') || { textContent: '(none)' }).textContent.trim()`,
+      ]),
+      MARKER_THREE,
+    );
     check('offline: the sidebar is rendered', await pageContains('Proofs'), 'yes');
     await cli(['goto', `${ORIGIN}/cache`]);
     check(
       'offline: a page that is not the entry comes from the precache',
-      await cli(['eval', "document.querySelector('[data-check=\"warm-cache-paints\"]') ? 'yes' : 'no'"]),
+      await cli([
+        'eval',
+        "document.querySelector('[data-check=\"warm-cache-paints\"]') ? 'yes' : 'no'",
+      ]),
       'yes',
     );
     await cli(['click', '[data-check="warm-cache-paints"]']);
@@ -782,8 +861,7 @@ async function main(): Promise<void> {
     await rm(served, { recursive: true, force: true });
     try {
       await cli(['close']);
-    } catch {
-    }
+    } catch {}
   }
 }
 

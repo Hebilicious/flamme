@@ -6,7 +6,7 @@ tags: ['typescript', 'tool']
 
 tasks:
   test:
-    deps: ["~:build"]
+    deps: ['~:build']
     inputs: ['/crates/flamme-core/src/bin/**/*']
     args:
       [

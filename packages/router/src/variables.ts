@@ -204,7 +204,9 @@ export function variablesOfDocument(
  * The JS value of a GraphQL default, or `undefined` when the variable has no default or its default
  * is not a scalar literal (an enum or a variable is not a value a route param could carry).
  */
-export function literalOf(node: ValueNode | undefined): string | number | boolean | null | undefined {
+export function literalOf(
+  node: ValueNode | undefined,
+): string | number | boolean | null | undefined {
   if (node === undefined) {
     return undefined;
   }

@@ -18,11 +18,11 @@ const props = defineProps<{
 }>();
 
 const siteFooter = graphql(`
-	fragment SiteFooter on Site {
-		name
-		description
-		repo
-	}
+  fragment SiteFooter on Site {
+    name
+    description
+    repo
+  }
 `);
 
 const { data } = useFragment(() => props.site, siteFooter);

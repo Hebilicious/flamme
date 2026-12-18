@@ -22,9 +22,9 @@ pnpm exec flamme init              # scaffold flamme.config.ts
 ## Programmatic API
 
 ```ts
-import { run } from '@flamme-graphql/cli';
+import { run } from "@flamme-graphql/cli";
 
-const exitCode = await run(['check']);
+const exitCode = await run(["check"]);
 ```
 
 ## Static launcher

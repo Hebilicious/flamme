@@ -23,7 +23,11 @@ import { memoryAdapter } from '@flamme-graphql/local';
 import { HttpError, type TransportFn } from '@flamme-graphql/runtime';
 
 import { mountApp, waitFor, type MountedApp } from './helpers/app.js';
-import { createMockTransport, FIXTURE_SPECIES, type MockTransport } from './helpers/mock-transport.js';
+import {
+  createMockTransport,
+  FIXTURE_SPECIES,
+  type MockTransport,
+} from './helpers/mock-transport.js';
 
 /** A transport with a switch: while `online` is false, every request fails like a dead network. */
 interface Gated {
@@ -91,8 +95,7 @@ afterEach(() => {
   for (const app of mounted.splice(0)) {
     try {
       app.dispose();
-    } catch {
-    }
+    } catch {}
   }
 });
 

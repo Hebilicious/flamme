@@ -9,7 +9,11 @@
  * There is no handwritten route. The pokedex app has one (`/pokemon/:id`), because a file tree
  * cannot express a redirect; this app has no URL the tree does not already own.
  */
-import { createFlammeRouter, type FlammeRoute, type FlammeRouter } from '@flamme-graphql/router/auto';
+import {
+  createFlammeRouter,
+  type FlammeRoute,
+  type FlammeRouter,
+} from '@flamme-graphql/router/auto';
 import type { Client } from '@flamme-graphql/runtime';
 import type { RouterHistory } from 'vue-router';
 

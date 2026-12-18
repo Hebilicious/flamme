@@ -32,11 +32,7 @@ const DEX_SIZE = 300;
 async function open(path: string) {
   const mock = createMockTransport({ species: dexFixture(DEX_SIZE) });
   const app = await mountApp({ transport: mock.transport, path });
-  await waitFor(
-    () => app.wrapper.findAll('.dex-row').length > 0,
-    app.client,
-    'the dex rows',
-  );
+  await waitFor(() => app.wrapper.findAll('.dex-row').length > 0, app.client, 'the dex rows');
   return { app, mock };
 }
 
@@ -133,7 +129,11 @@ describe('the dex filters are the URL', () => {
 
     app.router.forward();
     await flushPromises();
-    await waitFor(() => fullPath(app) === '/dex?q=Testmon+4&gen=1', app.client, 'the chip’s view again');
+    await waitFor(
+      () => fullPath(app) === '/dex?q=Testmon+4&gen=1',
+      app.client,
+      'the chip’s view again',
+    );
     expect(pressed(app, 'dex-gen-1')).toBe(true);
     expect(searchText(app)).toBe('Testmon 4');
     app.dispose();
@@ -175,7 +175,11 @@ describe('the dex filters are the URL', () => {
 
     app.router.back();
     await flushPromises();
-    await waitFor(() => fullPath(app) === '/dex?q=Testmon+42&gen=1', app.client, 'the filtered list');
+    await waitFor(
+      () => fullPath(app) === '/dex?q=Testmon+42&gen=1',
+      app.client,
+      'the filtered list',
+    );
     expect(count(app)).toBe('1 of 300');
     expect(searchText(app)).toBe('Testmon 42');
     app.dispose();

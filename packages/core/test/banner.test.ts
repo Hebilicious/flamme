@@ -166,5 +166,4 @@ describe('the generated-file banner', () => {
       await compiled.dispose();
     }
   });
-
 });

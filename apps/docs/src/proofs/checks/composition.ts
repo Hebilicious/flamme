@@ -24,7 +24,12 @@
 import { localFirstPlugin } from '@flamme-graphql/local/vue';
 import { DataLoaderPlugin } from '@flamme-graphql/router';
 import { createFlammeRouter } from '@flamme-graphql/router/auto';
-import type { Artifact, TransportFn, TransportRequest, TransportResponse } from '@flamme-graphql/runtime';
+import type {
+  Artifact,
+  TransportFn,
+  TransportRequest,
+  TransportResponse,
+} from '@flamme-graphql/runtime';
 import { FLAMME_KEY } from '@flamme-graphql/vue';
 import { createApp, h, type App } from 'vue';
 import { RouterView, createMemoryHistory, type Router } from 'vue-router';
@@ -85,7 +90,10 @@ function metaOf(record: { readonly meta: unknown }): RecordMeta | undefined {
 }
 
 /** The first loader's artifact of one `meta` member, or `undefined`. */
-function artifactOf(meta: RecordMeta | undefined, member: 'loaders' | 'pageLoaders'): Artifact | undefined {
+function artifactOf(
+  meta: RecordMeta | undefined,
+  member: 'loaders' | 'pageLoaders',
+): Artifact | undefined {
   return meta?.[member]?.[0]?.artifact;
 }
 

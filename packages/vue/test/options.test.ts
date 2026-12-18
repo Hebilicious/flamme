@@ -8,8 +8,19 @@ import { mount } from '@vue/test-utils';
 import { createApp, defineComponent, effectScope, h, type PropType } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createFlamme, isPending, useFragment, useMutation, useSubscription } from '../src/index.js';
-import type { Client, ClientConfig, GraphQLResponseError, SubscribeFn } from '@flamme-graphql/runtime';
+import {
+  createFlamme,
+  isPending,
+  useFragment,
+  useMutation,
+  useSubscription,
+} from '../src/index.js';
+import type {
+  Client,
+  ClientConfig,
+  GraphQLResponseError,
+  SubscribeFn,
+} from '@flamme-graphql/runtime';
 import { resetWarnings, warnOnce } from '../src/dev.js';
 import {
   Info,
@@ -43,7 +54,9 @@ function harness(options: { subscribe?: SubscribeFn } = {}): {
   app: ReturnType<typeof createApp>;
   scope: ReturnType<typeof effectScope>;
 } {
-  const client = new FakeClient(options.subscribe === undefined ? {} : { subscribe: options.subscribe });
+  const client = new FakeClient(
+    options.subscribe === undefined ? {} : { subscribe: options.subscribe },
+  );
   registerFragments(client.cache);
   const app = createApp(defineComponent({ render: () => h('div') }));
   app.use(createFlamme({ client: asClient(client) }).plugin);
@@ -178,7 +191,7 @@ describe('createFlamme guards', () => {
       createFlamme({
         fetch: client.config.fetch,
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- deliberate: the guard under test is what a factory returning nothing hits
-      createClient: () => undefined as unknown as Client,
+        createClient: () => undefined as unknown as Client,
       }),
     ).toThrow(/could not create a client/);
   });
@@ -223,8 +236,9 @@ describe('useFragment diagnostics', () => {
     client.writeArtifact(Info, { species: speciesPayload() }, { id: 1 });
     const plugin = createFlamme({ client: asClient(client) }).plugin;
 
-    const parent = client.readMasked<{ species?: SpriteInfo$key }>(Info.selection, '_ROOT_', { id: 1 })
-      ?.species;
+    const parent = client.readMasked<{ species?: SpriteInfo$key }>(Info.selection, '_ROOT_', {
+      id: 1,
+    })?.species;
     if (parent === undefined) {
       throw new Error('the seeded read produced no masked species');
     }
@@ -234,7 +248,9 @@ describe('useFragment diagnostics', () => {
       setup(props) {
         const handle = useFragment(() => props.parent, SpriteInfo);
         return () =>
-          h('span', [typeof handle.data.value?.name === 'string' ? handle.data.value.name : 'pending']);
+          h('span', [
+            typeof handle.data.value?.name === 'string' ? handle.data.value.name : 'pending',
+          ]);
       },
     });
 
@@ -328,7 +344,9 @@ describe('detached useSubscription', () => {
       },
     });
 
-    const handle = app.runWithContext(() => useSubscription(SpeciesFavoriteToggled, () => ({ id: 1 })));
+    const handle = app.runWithContext(() =>
+      useSubscription(SpeciesFavoriteToggled, () => ({ id: 1 })),
+    );
 
     expect(handle?.connected.value).toBe(true);
     expect(

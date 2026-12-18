@@ -12,9 +12,9 @@ pnpm add @flamme-graphql/nuxt
 
 ```ts
 export default defineNuxtConfig({
-  modules: ['@flamme-graphql/nuxt'],
+  modules: ["@flamme-graphql/nuxt"],
   flamme: {
-    endpoint: '/graphql',
+    endpoint: "/graphql",
   },
   experimental: {
     typedPages: true,

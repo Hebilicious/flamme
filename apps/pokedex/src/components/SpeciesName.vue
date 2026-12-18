@@ -30,9 +30,9 @@ const props = defineProps<{
 }>();
 
 const document = graphql(`
-	fragment SpeciesName($format: NameFormat! = Display) on Species {
-		name(format: $format)
-	}
+  fragment SpeciesName($format: NameFormat! = Display) on Species {
+    name(format: $format)
+  }
 `);
 
 const display = useFragment(() => props.name, document);

@@ -301,8 +301,8 @@ function selectionRows(
       ...(spec.loading === true ? { loading: { kind: 'value' as const } } : {}),
     });
   }
-  for (const [condition, nested] of Object.entries(selection.abstractFields ?? {}).toSorted((a, b) =>
-    compareNames(a[0], b[0]),
+  for (const [condition, nested] of Object.entries(selection.abstractFields ?? {}).toSorted(
+    (a, b) => compareNames(a[0], b[0]),
   )) {
     keys.push(keyEntry(document, schema, path, condition));
     rows.push({
@@ -341,7 +341,10 @@ function astSpreads(ast: DocumentNode): ReadonlyMap<string, readonly string[]> {
     }
   };
   for (const definition of ast.definitions) {
-    if (definition.kind === Kind.OPERATION_DEFINITION || definition.kind === Kind.FRAGMENT_DEFINITION) {
+    if (
+      definition.kind === Kind.OPERATION_DEFINITION ||
+      definition.kind === Kind.FRAGMENT_DEFINITION
+    ) {
       visit(definition.selectionSet, []);
     }
   }
@@ -410,8 +413,7 @@ export async function explainDocumentOf(
 ): Promise<ExplainResult> {
   const compiled = await compileDocuments(config);
   const document = compiled.documents.find(
-    (entry) =>
-      entry.name === name && (options.fragment !== true || entry.kind === 'fragment'),
+    (entry) => entry.name === name && (options.fragment !== true || entry.kind === 'fragment'),
   );
   return {
     ...(document === undefined || compiled.schema === undefined

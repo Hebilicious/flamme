@@ -29,7 +29,9 @@ function routeSelection(): SubscriptionSelection {
 
 /** The pager as the cache holds it, read without the mask. */
 function nextOf(client: ProofClient, slug: string): string | null {
-  const read = client.client.cache.read<{ readonly page?: { readonly next?: { readonly path?: string } } }>({
+  const read = client.client.cache.read<{
+    readonly page?: { readonly next?: { readonly path?: string } };
+  }>({
     selection: DocPage.selection,
     mask: false,
     variables: { slug },
@@ -39,12 +41,20 @@ function nextOf(client: ProofClient, slug: string): string | null {
 
 /** The cache's own verdict on the route document's selection. */
 function cacheState(client: ProofClient): { readonly partial: boolean; readonly hasData: boolean } {
-  const read = client.client.cache.read({ selection: routeSelection(), mask: false, variables: { slug: SLUG } });
+  const read = client.client.cache.read({
+    selection: routeSelection(),
+    mask: false,
+    variables: { slug: SLUG },
+  });
   return { partial: read.partial, hasData: read.hasData };
 }
 
 export const partialReadReportsPartial: ProofCheck = async (host): Promise<ProofOutcome> => {
-  const client = await host.createClient({ key: 'proof.partial-read', adapter: host.memoryAdapter(), local: false });
+  const client = await host.createClient({
+    key: 'proof.partial-read',
+    adapter: host.memoryAdapter(),
+    local: false,
+  });
   try {
     const home = await client.client.query(Home);
     const requestsAfterHome = client.requests().length;

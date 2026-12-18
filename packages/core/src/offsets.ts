@@ -61,12 +61,7 @@ export function columnAt(lineIndex: readonly number[], offset: number): number {
  * place offset arithmetic happens; `file` is used verbatim (callers pass the
  * project-relative posix path).
  */
-export function locationAt(
-  text: string,
-  file: string,
-  offset: number,
-  length = 1,
-): SourceLocation {
+export function locationAt(text: string, file: string, offset: number, length = 1): SourceLocation {
   const lineIndex = buildLineIndex(text);
   const safeOffset = Math.max(0, Math.min(offset, text.length));
   return {

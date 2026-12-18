@@ -14,14 +14,14 @@ and the favourite write, idempotent as `setFavorite` now) are still there, the f
 `FavoriteSpecies_toggle`, `DexRow`), and the bundled fixture GraphQL API under `server/` serves the
 real data.
 
-| What | Where |
-|---|---|
-| 1025 species of real data, generated from PokeAPI | `data/generate.ts`, `data/pokeapi.ts` |
-| The sprite set, local and offline (1.93 MB, 2051 files) | `public/sprites/**` + `manifest.json` |
-| The list view, its window and its filters | `src/pages/dex/`, `src/components/DexList.vue`, `src/components/DexRow.vue`, `shared/dex-search.ts` |
-| View Transitions | `src/view-transition.ts`, `src/sprite-slot.ts`, `src/favorite-feedback.ts`, `src/styles.css` |
-| The mobile shell | `src/pages/+layout.vue`, `src/components/MobileTabBar.vue`, `src/use-swipe.ts` |
-| Installable + cold-start offline | `public/manifest.webmanifest`, `public/sw.js`, `src/pwa.ts` |
+| What                                                    | Where                                                                                               |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| 1025 species of real data, generated from PokeAPI       | `data/generate.ts`, `data/pokeapi.ts`                                                               |
+| The sprite set, local and offline (1.93 MB, 2051 files) | `public/sprites/**` + `manifest.json`                                                               |
+| The list view, its window and its filters               | `src/pages/dex/`, `src/components/DexList.vue`, `src/components/DexRow.vue`, `shared/dex-search.ts` |
+| View Transitions                                        | `src/view-transition.ts`, `src/sprite-slot.ts`, `src/favorite-feedback.ts`, `src/styles.css`        |
+| The mobile shell                                        | `src/pages/+layout.vue`, `src/components/MobileTabBar.vue`, `src/use-swipe.ts`                      |
+| Installable + cold-start offline                        | `public/manifest.webmanifest`, `public/sw.js`, `src/pwa.ts`                                         |
 
 ## Run it
 
@@ -36,14 +36,14 @@ both `vite dev` and `vite preview`, so there is no external service to start.
 
 Useful tasks (all runnable from the repository root):
 
-| Task | What it does |
-|---|---|
-| `moon run pokedex:codegen` | `flamme generate`; writes `.flamme/**` |
-| `moon run pokedex:typecheck` | `vue-tsc -p tsconfig.json` + the fixture's `tsc -p server/tsconfig.json` (depends on `codegen`) |
-| `moon run pokedex:test` | the app suite (jsdom) and the fixture suite (node) with coverage |
-| `moon run pokedex:build` | `vite build` → `dist/` (depends on `codegen` and `typecheck`) |
-| `moon run pokedex:build-vize` | `vite build --config vite.config.vize.ts` → `dist-vize/` |
-| `moon run pokedex:lint` | `oxlint --type-aware --deny-warnings` |
+| Task                          | What it does                                                                                    |
+| ----------------------------- | ----------------------------------------------------------------------------------------------- |
+| `moon run pokedex:codegen`    | `flamme generate`; writes `.flamme/**`                                                          |
+| `moon run pokedex:typecheck`  | `vue-tsc -p tsconfig.json` + the fixture's `tsc -p server/tsconfig.json` (depends on `codegen`) |
+| `moon run pokedex:test`       | the app suite (jsdom) and the fixture suite (node) with coverage                                |
+| `moon run pokedex:build`      | `vite build` → `dist/` (depends on `codegen` and `typecheck`)                                   |
+| `moon run pokedex:build-vize` | `vite build --config vite.config.vize.ts` → `dist-vize/`                                        |
+| `moon run pokedex:lint`       | `oxlint --type-aware --deny-warnings`                                                           |
 
 `pnpm dev:vize` and `pnpm build:vize` are the two Vize equivalents.
 
@@ -58,12 +58,12 @@ decodes it and derives the app-shaped records (local sprite paths, stats in rend
 the 18.9 MB expansion is never on disk, let alone in the tree twice. `data/generate.ts` also writes the
 sprite set:
 
-| Asset | Size |
-|---|---|
-| `public/sprites/**` (1025 front + 1025 back + placeholder + manifest) | 1.93 MB (2051 files, about 990 B each) |
-| `public/icons/icon-192.png`, `icon-512.png` | 9.3 KB |
-| `data/pokeapi.json` (committed) | 1.4 MB (every generation's learnset, 276,365 references in 111,877 generation-masked entries; the widest single learnset is Mew's 246 in Gen 8, the union of its nine is 375; the cap of eight that used to hold this at 1.86 MB is gone) |
-| `data/.cache/**` (gitignored, the raw responses) | 197 MB on disk, never committed |
+| Asset                                                                 | Size                                                                                                                                                                                                                                      |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `public/sprites/**` (1025 front + 1025 back + placeholder + manifest) | 1.93 MB (2051 files, about 990 B each)                                                                                                                                                                                                    |
+| `public/icons/icon-192.png`, `icon-512.png`                           | 9.3 KB                                                                                                                                                                                                                                    |
+| `data/pokeapi.json` (committed)                                       | 1.4 MB (every generation's learnset, 276,365 references in 111,877 generation-masked entries; the widest single learnset is Mew's 246 in Gen 8, the union of its nine is 375; the cap of eight that used to hold this at 1.86 MB is gone) |
+| `data/.cache/**` (gitignored, the raw responses)                      | 197 MB on disk, never committed                                                                                                                                                                                                           |
 
 The set is **local**: the app renders every sprite with the network off, and the largest generated
 directory is the sprite set (about 2 MB of content, 8.3 MB of disk blocks). It should be committed,
@@ -83,15 +83,15 @@ pnpm --filter ./apps/pokedex generate:report       # the footprints above
 `/dex` is one route, one document (`src/pages/dex/+page.gql`) and **one request**: `speciesCount`,
 the type list and all 1025 rows (105 KB of JSON). Everything after that is local:
 
-| Action | Requests |
-|---|---|
-| open `/dex` (cold) | 1 (plus the layout's `Favorites`, which every route renders) |
-| type in the search box | **0** - the cached rows are filtered with `shared/dex-search.ts` |
-| tap a type or generation chip | **0** |
-| open a species from a row | 1 (the route's composed `Info` document, which carries the chips row's `SpeciesTypes` fragment), or **0** when the hover/press warm answered it first |
-| arrow through species | **0** per step: the screen warms the species either side through its route's own composed read, so the walk is a run of cache reads |
-| scroll the dex fast | **0** per row for the reader: the sprites of 250 rows either side are fetched ahead of the viewport at six in flight, and the remainder of the list is warmed at idle once the scroll settles. Measured on the 15-step/800px fling: 73 requests during the gesture and 125 after it settled, one per URL, against 167 rows passed |
-| reload with the network off | **0** - the document comes from the durable store |
+| Action                        | Requests                                                                                                                                                                                                                                                                                                                          |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| open `/dex` (cold)            | 1 (plus the layout's `Favorites`, which every route renders)                                                                                                                                                                                                                                                                      |
+| type in the search box        | **0** - the cached rows are filtered with `shared/dex-search.ts`                                                                                                                                                                                                                                                                  |
+| tap a type or generation chip | **0**                                                                                                                                                                                                                                                                                                                             |
+| open a species from a row     | 1 (the route's composed `Info` document, which carries the chips row's `SpeciesTypes` fragment), or **0** when the hover/press warm answered it first                                                                                                                                                                             |
+| arrow through species         | **0** per step: the screen warms the species either side through its route's own composed read, so the walk is a run of cache reads                                                                                                                                                                                               |
+| scroll the dex fast           | **0** per row for the reader: the sprites of 250 rows either side are fetched ahead of the viewport at six in flight, and the remainder of the list is warmed at idle once the scroll settles. Measured on the 15-step/800px fling: 73 requests during the gesture and 125 after it settled, one per URL, against 167 rows passed |
+| reload with the network off   | **0** - the document comes from the durable store                                                                                                                                                                                                                                                                                 |
 
 The same rules run server-side (`Query.speciesList(search:, type:, generation:, limit:, offset:)`,
 `speciesListCount`, `types`), so a client that would rather page a filtered dex gets the same rows;
@@ -158,7 +158,7 @@ the handle's `errors`, because a background loader cannot cancel a navigation it
 committed.
 
 That is what the animations are built on. `router.push` used to resolve only when the loader had
-answered, so a transition wrapped around a *cold* navigation held the browser's snapshot of the old
+answered, so a transition wrapped around a _cold_ navigation held the browser's snapshot of the old
 screen for the whole round trip (500ms against this app's fixture) and the click felt stuck; the app
 answered with a gate — `src/species-cache.ts` asked "can the cache pay for this move?" and
 `NavLink`/`useDexNavigation` skipped the transition when it could not. The gate is gone, along with
@@ -197,7 +197,7 @@ data into a 297px box and 384px of moves into 298px, with no affordance and the 
 the fold.
 
 Because a platform scrollbar is not an affordance the app can rely on (an overlay scrollbar, which is
-what macOS, touch and headless Chromium draw, is invisible until the reader has *already* scrolled),
+what macOS, touch and headless Chromium draw, is invisible until the reader has _already_ scrolled),
 the layout draws its own cue: a shadow along the LCD's bottom edge, shown while an
 `IntersectionObserver` watching a sentinel after the routed page reports that the page continues
 below. `scrollbar-gutter: stable` reserves the scrollbar's width at every size, so crossing the
@@ -219,12 +219,12 @@ wait, green when everything is settled. The lid's two section slabs mark the scr
 the current one is lit with the LCD's own material, carries `aria-current="page"`, and is painted
 differently from the black default, from the hover and from the press (`+layout.vue`; the browser check
 reads all four computed paints). `pokedex.org` is the second reference, and what this app takes
-from it is the *behaviour* of its list: it never animates a filter, a search or a scroll.
+from it is the _behaviour_ of its list: it never animates a filter, a search or a scroll.
 
 ### The mobile layout
 
 The breakpoint strategy is **media queries**, because everything that switches is a viewport property:
-the device *is* the viewport on a phone, and the tab bar owns the safe-area inset. One DOM, so a resize
+the device _is_ the viewport on a phone, and the tab bar owns the safe-area inset. One DOM, so a resize
 cannot leave the app half-switched, and the desktop layout is untouched above 48rem.
 
 - the bottom of the device (`Dex`, `Search`, `Random`) with 52px targets and `padding-bottom: env(safe-area-inset-bottom)`;
@@ -249,13 +249,13 @@ would sit between Vite and the module graph.
 A worker was considered for the dataset load and the search index. Measured in the browser
 (`playwright-cli`, Chromium, on the built app):
 
-| Work | Cost on the main thread |
-|---|---|
-| `JSON.parse` of the durable snapshot (227 KB, 1025 species) | 1.1 ms |
-| building a normalized search index over those 1025 entries | 0.7 ms |
-| one keystroke's filter pass over the index | 0.05 ms |
-| `JSON.parse` of the list document's response (105 KB) | 0.3 ms |
-| navigation start to the first painted row (cold) | 212 ms |
+| Work                                                        | Cost on the main thread |
+| ----------------------------------------------------------- | ----------------------- |
+| `JSON.parse` of the durable snapshot (227 KB, 1025 species) | 1.1 ms                  |
+| building a normalized search index over those 1025 entries  | 0.7 ms                  |
+| one keystroke's filter pass over the index                  | 0.05 ms                 |
+| `JSON.parse` of the list document's response (105 KB)       | 0.3 ms                  |
+| navigation start to the first painted row (cold)            | 212 ms                  |
 
 Under 2 ms once per cold start, with 0.05 ms per keystroke. A worker's `postMessage` round trip and
 structured clone cost more than the work they would move, so there is none: a worker here would be for
@@ -304,13 +304,15 @@ specific to it:
 ```ts
 // src/client.ts — the factory builds the client, so the store's plugin is in its plugin list
 const flamme = createFlamme({
-  fetch, keys: cacheKeys, defaultKeys,
+  fetch,
+  keys: cacheKeys,
+  defaultKeys,
   local: { adapter: browserAdapter(), key: LOCAL_SNAPSHOT_KEY },
-})
+});
 
 // src/main.ts — before the router and before the first render
-await flamme.ready
-app.use(flamme.plugin)   // installs the client *and* the local store
+await flamme.ready;
+app.use(flamme.plugin); // installs the client *and* the local store
 ```
 
 `browserAdapter()` is IndexedDB, then `localStorage`, then memory; the snapshot lives under
@@ -323,10 +325,10 @@ a reload can neither lose a queued write nor apply one twice.
 its mutation with the ordinary `useMutation`. It imports nothing from `@flamme-graphql/local`. Going
 local-first cost exactly one thing there:
 
-| Was | Is |
-|---|---|
+| Was                                           | Is                                                                                                                                                                                                              |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `const { write, retry } = useFavoriteWrite()` | the same call, with the idempotent `setFavorite` documents and the favourite state machine; `useSyncStatus()` adds `online` and the queue's `pending`, and the star's disabled state is the machine's `writing` |
-| no sync UI | one banner: `data-testid="sync-status"`, offline or `N change(s) waiting to sync` |
+| no sync UI                                    | one banner: `data-testid="sync-status"`, offline or `N change(s) waiting to sync`                                                                                                                               |
 
 Everything else is unchanged: the favourites bar re-renders from the cache the moment the star moves
 (the mutation's `...FavoriteSpecies_toggle` operation lands in the same layer), online or offline, and
@@ -344,24 +346,24 @@ survives a reload and replays once (`SetFavoriteOn`).
 
 ## The tests
 
-| File | What it covers |
-|---|---|
-| `test/dex-list.test.ts` | the list view: one request for the whole dex, the window (not 1025 rows), search by name and number, the type and generation filters, the keyboard navigation, the row star, the error view |
-| `test/dex-search.test.ts` | the shared filter rules both the app and the API run |
-| `test/virtual-window.test.ts` | the windowing arithmetic: the viewport plus overscan, scrolling, clamping, a shrinking list |
-| `test/transitions.test.ts` | the app's animations: the navigation runs inside `startViewTransition`, the sprite names match across the two pages, a favourite toggle starts no transition and pops the star it was pressed on, the fallback and the reduced-motion path |
-| `test/view-transition.test.ts` | the wrapper itself, including the bounded history-transition wait, and the star's own feedback (the class is dropped and re-applied so the keyframe replays) |
-| `test/favorite-removal.test.ts` | a right-click removes one favourite: the drawer entry, the species star and a row star, the same optimistic write each time, the browser's menu suppressed only where the app acts |
-| `test/mobile.test.ts` | the bottom bar, the random button's warm and its immediate first paint, the swipe gesture, the arrow keys, the breakpoint, the shell's one-scroll-container model and the touch-target contract |
-| `test/browser-checks.ts` | the built app in Chromium: the computed type colours, the toggle's paint isolation (frames of the lid across a click), the shell's overflow invariant and scroll census, the LCD's scroll cue, the random button's click-to-content time, the move list's cost per press, the sprite census under a continuous scroll, every control's hover and press, the navigation's frames for all three triggers (the names each one publishes, the animations that run, and whether a group's box moves), and the D-pad (see below) |
-| `test/pwa.test.ts` | the manifest, the service worker's strategies, the document head, the registration paths |
-| `server/test/sprites.test.ts` | the sprite set on disk matches the dataset and stays under budget |
-| `server/test/dataset.test.ts` | the committed dataset is exactly what the committed extraction derives, all 1025 species, real values |
+| File                            | What it covers                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test/dex-list.test.ts`         | the list view: one request for the whole dex, the window (not 1025 rows), search by name and number, the type and generation filters, the keyboard navigation, the row star, the error view                                                                                                                                                                                                                                                                                                                                |
+| `test/dex-search.test.ts`       | the shared filter rules both the app and the API run                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `test/virtual-window.test.ts`   | the windowing arithmetic: the viewport plus overscan, scrolling, clamping, a shrinking list                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `test/transitions.test.ts`      | the app's animations: the navigation runs inside `startViewTransition`, the sprite names match across the two pages, a favourite toggle starts no transition and pops the star it was pressed on, the fallback and the reduced-motion path                                                                                                                                                                                                                                                                                 |
+| `test/view-transition.test.ts`  | the wrapper itself, including the bounded history-transition wait, and the star's own feedback (the class is dropped and re-applied so the keyframe replays)                                                                                                                                                                                                                                                                                                                                                               |
+| `test/favorite-removal.test.ts` | a right-click removes one favourite: the drawer entry, the species star and a row star, the same optimistic write each time, the browser's menu suppressed only where the app acts                                                                                                                                                                                                                                                                                                                                         |
+| `test/mobile.test.ts`           | the bottom bar, the random button's warm and its immediate first paint, the swipe gesture, the arrow keys, the breakpoint, the shell's one-scroll-container model and the touch-target contract                                                                                                                                                                                                                                                                                                                            |
+| `test/browser-checks.ts`        | the built app in Chromium: the computed type colours, the toggle's paint isolation (frames of the lid across a click), the shell's overflow invariant and scroll census, the LCD's scroll cue, the random button's click-to-content time, the move list's cost per press, the sprite census under a continuous scroll, every control's hover and press, the navigation's frames for all three triggers (the names each one publishes, the animations that run, and whether a group's box moves), and the D-pad (see below) |
+| `test/pwa.test.ts`              | the manifest, the service worker's strategies, the document head, the registration paths                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `server/test/sprites.test.ts`   | the sprite set on disk matches the dataset and stays under budget                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `server/test/dataset.test.ts`   | the committed dataset is exactly what the committed extraction derives, all 1025 species, real values                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 ### The browser check
 
 jsdom has no layout, resolves no `var()` and starts no view transition, so the claims about what the
-browser *paints* are measured in Chromium, against the **built** app (`vite preview` on 5312; point the
+browser _paints_ are measured in Chromium, against the **built** app (`vite preview` on 5312; point the
 script elsewhere with `POKEDEX_ORIGIN`):
 
 ```bash
@@ -373,29 +375,29 @@ node --experimental-strip-types apps/pokedex/test/browser-checks.ts   # or: pnpm
 It drives `playwright-cli` in its own session (the pattern `apps/docs/scripts/*-check.ts` uses) and
 prints every measurement. What it asserts:
 
-| Claim | Measurement |
-|---|---|
-| the type palette reaches the badges | computed `background-color` of fire `rgb(240, 128, 48)`, water `rgb(104, 144, 240)`, grass `rgb(120, 200, 80)`, for the chip and for the dex row's stripe |
-| a toggle does not blink the page | zero `startViewTransition` calls, the only running animation is `favorite-pop`, and the lid's pixels (a region outside the star) move by **0.10%** across sampled frames, against ~100% for a cross-fade; the star's own region moves 300px, so the probe can see a change |
-| the shell has no horizontal overflow | `scrollWidth <= clientWidth` for every element in `.shell` at 1280x900, 1280x720 and 390x844, on the list and on two species pages, and nothing clipped without a scrollbar |
-| the scroll model holds | the census: at 1280x720 and on a phone the **LCD** is the only species-page scroller (450>364 and 868>610); the list's windowed `.dex-scroll` is its own; nothing else scrolls |
-| the cue is honest | `.lcd-more` shown while the LCD overflows, hidden when the whole page fits and once the reader reaches the end |
-| the random button warms its target and paints it | exactly one read of the landed species, issued 3ms after the press (with the press, not with the push) and joined by the navigation: one request, not two. Click-to-first-paint ~70-110ms (the target screen is on display with its placeholders), click-to-content ~520ms (the fixture's own `Info` latency), and the move animates |
-| the trigger makes no difference | a warm and a cold row click, the lid's `species` slab, a next/previous move, an arrow key, a first load and the browser's back button each start exactly one view transition, name the hero at the destination, and run the same `sprite-morph` keyframe (240ms forward, 190ms back); the root snapshots carry no animation, are painted at opacity 1, and the panel behind the sprite never shows through |
-| the sprite grows and moves, on every trigger | the group's painted box, derived from its computed matrix every 8ms, starts at the source box (a dex row's 52px slot, or the hero), passes through boxes strictly between the two, ends on the hero's box, and stays inside the LCD on every frame |
-| the frames catch it in flight | four triggers photographed with the morph slowed to 4.2s: the sprite's own pixels outside the hero's box appear in more than one frame, grow, move from the row's centre toward the hero's, and are gone once the move is over |
-| the whole learnset, paged in memory | Bulbasaur in Gen 9: `1 / 48` -> `5 / 48` over four presses with **0** GraphQL reads and 36-49ms per press (the fixture's own latency is 500ms); the arrows walk to `48 / 48` and disable there |
-| one counter box across generations | the counter holds `1 / 234` (Mew's Gen 9 default), `1 / 246` (Mew's Gen 8, the widest partition in the dex) and `1 / 23` (Bulbasaur in Gen 1) at the same width and the same right edge, selected with the dex list's own generation chip |
-| a visible row is never imageless | the fast gesture (15 steps of 800px, one frame apart, ~167 rows): 0 visible checkerboards and 0 visible undecoded sprites at every step, in both directions, and 73 sprite requests during the gesture against 167 rows passed (one per URL, six in flight). The checkerboard is now the *failure* state only: a row whose sprite is on its way shows its framed panel |
-| every control answers | a real hover and a real press change a computed style for each of the 13 control classes (a disabled arrow stays inert, by design), and a 22-stop Tab walk shows the app's yellow `:focus-visible` ring on every control it reaches |
+| Claim                                            | Measurement                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| the type palette reaches the badges              | computed `background-color` of fire `rgb(240, 128, 48)`, water `rgb(104, 144, 240)`, grass `rgb(120, 200, 80)`, for the chip and for the dex row's stripe                                                                                                                                                                                                                                                  |
+| a toggle does not blink the page                 | zero `startViewTransition` calls, the only running animation is `favorite-pop`, and the lid's pixels (a region outside the star) move by **0.10%** across sampled frames, against ~100% for a cross-fade; the star's own region moves 300px, so the probe can see a change                                                                                                                                 |
+| the shell has no horizontal overflow             | `scrollWidth <= clientWidth` for every element in `.shell` at 1280x900, 1280x720 and 390x844, on the list and on two species pages, and nothing clipped without a scrollbar                                                                                                                                                                                                                                |
+| the scroll model holds                           | the census: at 1280x720 and on a phone the **LCD** is the only species-page scroller (450>364 and 868>610); the list's windowed `.dex-scroll` is its own; nothing else scrolls                                                                                                                                                                                                                             |
+| the cue is honest                                | `.lcd-more` shown while the LCD overflows, hidden when the whole page fits and once the reader reaches the end                                                                                                                                                                                                                                                                                             |
+| the random button warms its target and paints it | exactly one read of the landed species, issued 3ms after the press (with the press, not with the push) and joined by the navigation: one request, not two. Click-to-first-paint ~70-110ms (the target screen is on display with its placeholders), click-to-content ~520ms (the fixture's own `Info` latency), and the move animates                                                                       |
+| the trigger makes no difference                  | a warm and a cold row click, the lid's `species` slab, a next/previous move, an arrow key, a first load and the browser's back button each start exactly one view transition, name the hero at the destination, and run the same `sprite-morph` keyframe (240ms forward, 190ms back); the root snapshots carry no animation, are painted at opacity 1, and the panel behind the sprite never shows through |
+| the sprite grows and moves, on every trigger     | the group's painted box, derived from its computed matrix every 8ms, starts at the source box (a dex row's 52px slot, or the hero), passes through boxes strictly between the two, ends on the hero's box, and stays inside the LCD on every frame                                                                                                                                                         |
+| the frames catch it in flight                    | four triggers photographed with the morph slowed to 4.2s: the sprite's own pixels outside the hero's box appear in more than one frame, grow, move from the row's centre toward the hero's, and are gone once the move is over                                                                                                                                                                             |
+| the whole learnset, paged in memory              | Bulbasaur in Gen 9: `1 / 48` -> `5 / 48` over four presses with **0** GraphQL reads and 36-49ms per press (the fixture's own latency is 500ms); the arrows walk to `48 / 48` and disable there                                                                                                                                                                                                             |
+| one counter box across generations               | the counter holds `1 / 234` (Mew's Gen 9 default), `1 / 246` (Mew's Gen 8, the widest partition in the dex) and `1 / 23` (Bulbasaur in Gen 1) at the same width and the same right edge, selected with the dex list's own generation chip                                                                                                                                                                  |
+| a visible row is never imageless                 | the fast gesture (15 steps of 800px, one frame apart, ~167 rows): 0 visible checkerboards and 0 visible undecoded sprites at every step, in both directions, and 73 sprite requests during the gesture against 167 rows passed (one per URL, six in flight). The checkerboard is now the _failure_ state only: a row whose sprite is on its way shows its framed panel                                     |
+| every control answers                            | a real hover and a real press change a computed style for each of the 13 control classes (a disabled arrow stays inert, by design), and a 22-stop Tab walk shows the app's yellow `:focus-visible` ring on every control it reaches                                                                                                                                                                        |
 
 ## The three document surfaces
 
-| Surface | Where |
-|---|---|
-| `.gql` file not colocated with a page | `src/documents/Favorites.gql` → `src/components/FavoritesContainer.vue` |
-| `graphql()` tagged template | `Sprite.vue`, `SpeciesPreview.vue`, `FavoritePreview.vue`, `MoveDisplay.vue`, and the `SetFavoriteOn`/`SetFavoriteOff` documents in `src/favorite-write.ts` |
-| page document (`+page.gql`) | the `Info` query in `src/pages/[[id]]/+page.gql`, which the generator turns into the route's loader |
+| Surface                               | Where                                                                                                                                                       |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.gql` file not colocated with a page | `src/documents/Favorites.gql` → `src/components/FavoritesContainer.vue`                                                                                     |
+| `graphql()` tagged template           | `Sprite.vue`, `SpeciesPreview.vue`, `FavoritePreview.vue`, `MoveDisplay.vue`, and the `SetFavoriteOn`/`SetFavoriteOff` documents in `src/favorite-write.ts` |
+| page document (`+page.gql`)           | the `Info` query in `src/pages/[[id]]/+page.gql`, which the generator turns into the route's loader                                                         |
 
 `Info` reads the move connection **whole** (`moves(generation: 0) { edges { node { ... } } }`, with no
 window and no `@paginate`) and the species screen pages that array in memory: the arrows move a local
@@ -541,5 +543,5 @@ Browser caveats worth knowing when reading the offline check: Chromium's `setOff
 `playwright-cli` does not flip `navigator.onLine` in this environment, so the offline write is driven
 by dispatching the browser's own `offline` event (the same event DevTools' offline switch fires, and
 the one the store follows) while the network is genuinely down. The durable snapshot is written
-shortly after data lands, so a reload *immediately* after a first visit can paint less than a visit
+shortly after data lands, so a reload _immediately_ after a first visit can paint less than a visit
 that has settled; that is the store's persist window, not a missing cache entry.

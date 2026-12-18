@@ -55,11 +55,14 @@ export {
   MissingFragmentSpreadError,
   MissingRecordError,
   NetworkError,
+  SnapshotLimitExceededError,
+  SnapshotScopeMismatchError,
   SnapshotVersionMismatchError,
   SubscriptionTransportError,
   UnknownListError,
   UnknownPaginationError,
 } from './errors.js';
+export type { SnapshotLimitKey } from './errors.js';
 
 export type {
   Artifact,
@@ -84,6 +87,7 @@ export type {
   GraphQLValue,
   Incremental,
   InputObject,
+  ListInsertMode,
   ListOperation,
   ListSpec,
   ListWhen,
@@ -219,6 +223,7 @@ export type {
   CacheMessage,
   ConnectionSnapshot,
   ListHandle,
+  ListMutationOptions,
   ListSnapshot,
   OffsetHandlers,
   PageInfo,
@@ -229,7 +234,10 @@ export type {
   WriteOptions,
   WriteResult,
 } from './cache.js';
+export { checkSnapshotScope, computeSnapshotScope, DEFAULT_SNAPSHOT_LIMITS } from './serialize.js';
 export type {
+  HydrateMergeMode,
+  HydrateOptions,
   PageKey,
   SerializedCache,
   SerializedChanges,
@@ -237,6 +245,8 @@ export type {
   SerializedPage,
   SerializedRecordFields,
   SerializedRecordLinks,
+  SnapshotLimits,
+  SnapshotScopeInput,
 } from './serialize.js';
 
 export type { FlammeRuntimeErrorOptions } from './errors.js';

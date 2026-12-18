@@ -667,7 +667,7 @@ async function generateWithRust(
   } catch (error) {
     const code = error instanceof EmitError ? error.code : 'FLM2003';
     return {
-        artifacts,
+      artifacts,
       diagnostics: [
         ...diagnostics,
         createDiagnostic({
@@ -728,12 +728,9 @@ async function compileDocumentsWithRust(
   options: GenerateOptions,
 ): Promise<CompiledProject> {
   const diagnostics: Diagnostic[] = [];
-  const nativeRun = await runNativeComposed(
-    config,
-    { ...options, check: true },
-    diagnostics,
-    { includeIr: true },
-  );
+  const nativeRun = await runNativeComposed(config, { ...options, check: true }, diagnostics, {
+    includeIr: true,
+  });
   if (!nativeRun.prepared) {
     await nativeRun.host.resolveConfig();
     return { documents: [], diagnostics, schema: undefined };
@@ -1107,7 +1104,14 @@ async function runClientPasses(
       );
       composed = planned?.documents ?? [];
     }
-    const runs = await runClientPassesFor(configs, options, diagnostics, plugins, extra, composed ?? []);
+    const runs = await runClientPassesFor(
+      configs,
+      options,
+      diagnostics,
+      plugins,
+      extra,
+      composed ?? [],
+    );
     diagnostics.push(...(await clientOwnershipOf(config, Object.values(extracted))));
     return hasErrors(diagnostics) ? undefined : runs;
   }
@@ -1121,7 +1125,12 @@ async function runClientPasses(
       extra,
       provided ?? [],
     );
-    diagnostics.push(...(await clientOwnershipOf(config, runs.map((entry) => entry.run.extraction))));
+    diagnostics.push(
+      ...(await clientOwnershipOf(
+        config,
+        runs.map((entry) => entry.run.extraction),
+      )),
+    );
     return hasErrors(diagnostics) ? undefined : runs;
   }
 
@@ -1137,7 +1146,12 @@ async function runClientPasses(
   if (first.some((entry) => !entry.run.prepared)) {
     return undefined;
   }
-  diagnostics.push(...(await clientOwnershipOf(config, first.map((entry) => entry.run.extraction))));
+  diagnostics.push(
+    ...(await clientOwnershipOf(
+      config,
+      first.map((entry) => entry.run.extraction),
+    )),
+  );
   if (hasErrors(diagnostics)) {
     return undefined;
   }
@@ -1278,7 +1292,10 @@ function mergeExtractions(
  * The hash is the Rust schema index's own (`sha256` of the SDL plus the directives the compiler
  * merges in), and reading it back is what keeps this file from recomputing a hash it cannot.
  */
-function schemaHashesOf(host: CompilerHost, runs: readonly ClientCodegenRun[]): Record<string, string> {
+function schemaHashesOf(
+  host: CompilerHost,
+  runs: readonly ClientCodegenRun[],
+): Record<string, string> {
   const hashes: Record<string, string> = {};
   for (const entry of runs) {
     const manifest = host.emit.get(`${entry.name}/manifest.json`);
@@ -1291,8 +1308,7 @@ function schemaHashesOf(host: CompilerHost, runs: readonly ClientCodegenRun[]): 
       if (typeof hash === 'string') {
         hashes[entry.name] = hash;
       }
-    } catch {
-    }
+    } catch {}
   }
   return hashes;
 }
@@ -1381,7 +1397,10 @@ async function generateClients(
   host.emit.set('index.ts', emitRootIndex());
   host.emit.set('tsconfig.json', emitRootTsconfig(config));
   host.emit.set('ambient.d.ts', merged.contents);
-  host.emit.set('manifest.json', emitAggregateManifest(config, schemaHashesOf(host, runs), manifestDocuments));
+  host.emit.set(
+    'manifest.json',
+    emitAggregateManifest(config, schemaHashesOf(host, runs), manifestDocuments),
+  );
   const documentNames = runs.flatMap((entry) =>
     entry.run.response.artifacts.map((artifact) => `${entry.name}/${artifact.artifactFile}`),
   );

@@ -13,7 +13,12 @@ import {
   type DocumentStore,
   type QueryResult,
 } from '../../src/index.js';
-import { createMockTransport, flush, requestsFor, type MockTransport } from '../helpers/mockTransport.js';
+import {
+  createMockTransport,
+  flush,
+  requestsFor,
+  type MockTransport,
+} from '../helpers/mockTransport.js';
 import {
   KEYS,
   DEFAULT_KEYS,
@@ -132,12 +137,20 @@ describe('behaviour 7 — pagination', () => {
     expect(requestsFor(mock, 'Info')).toHaveLength(1);
 
     await pages.loadNextPage(INFO_VARIABLES);
-    expect(client.readConnection(infoArtifact(), INFO_VARIABLES)?.pageInfo.hasPreviousPage).toBe(true);
+    expect(client.readConnection(infoArtifact(), INFO_VARIABLES)?.pageInfo.hasPreviousPage).toBe(
+      true,
+    );
     await pages.loadPreviousPage(INFO_VARIABLES);
     expect(requestsFor(mock, 'Info')).toHaveLength(2);
     expect(client.readConnection(infoArtifact(), INFO_VARIABLES)?.pageInfo.endCursor).toBe('0');
 
-    expect(previousPageVariables('1')).toEqual({ id: 1, first: null, after: null, last: 1, before: '1' });
+    expect(previousPageVariables('1')).toEqual({
+      id: 1,
+      first: null,
+      after: null,
+      last: 1,
+      before: '1',
+    });
   });
 
   it('fetchNextPage in Infinite mode merges the page into the single connection', async () => {
@@ -170,7 +183,10 @@ describe('behaviour 7 — pagination', () => {
 
   it('silenceEcho suppresses the notification when only an existing page changed', async () => {
     const { client, mock } = await loaded();
-    const pageStore = client.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+    const pageStore = client.observe<InfoData>({
+      artifact: infoArtifact(),
+      variables: INFO_VARIABLES,
+    });
     const listener = vi.fn<(value: QueryResult) => void>();
     pageStore.subscribe(listener);
     await flush();
