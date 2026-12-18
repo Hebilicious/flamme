@@ -114,7 +114,15 @@ function diagnosticOf(value: unknown): CheckDiagnostic | null {
   ) {
     return null;
   }
-  return { code, severity, message, file, line, column, hint: typeof hint === 'string' ? hint : null };
+  return {
+    code,
+    severity,
+    message,
+    file,
+    line,
+    column,
+    hint: typeof hint === 'string' ? hint : null,
+  };
 }
 
 /**
@@ -135,7 +143,9 @@ export async function runCheckCommands(): Promise<CheckRun> {
     try {
       const parsed: unknown = JSON.parse(json.out.join('\n'));
       if (Array.isArray(parsed)) {
-        const records = parsed.map(diagnosticOf).filter((entry): entry is CheckDiagnostic => entry !== null);
+        const records = parsed
+          .map(diagnosticOf)
+          .filter((entry): entry is CheckDiagnostic => entry !== null);
         jsonParsed = records.length === parsed.length && records.length > 0;
         diagnostics = records;
       }

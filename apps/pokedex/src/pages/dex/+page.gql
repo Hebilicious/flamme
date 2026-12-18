@@ -1,11 +1,11 @@
-	query SpeciesList @loading {
-		speciesCount
-		types
-		speciesList(limit: 1025) @loading(count: 8) {
-			id
-			name
-			types
-			generation
-			...DexRow
-		}
-	}
+query SpeciesList @loading {
+  speciesCount
+  types
+  speciesList(limit: 1025) @loading(count: 8) {
+    id
+    name
+    types
+    generation
+    ...DexRow
+  }
+}

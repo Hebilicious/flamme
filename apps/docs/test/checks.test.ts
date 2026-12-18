@@ -32,9 +32,7 @@ describe('the content names checks that exist', () => {
 
   it('names every check in the registry', () => {
     const registered = new Set(checkNames());
-    const unknown = proofs
-      .map(({ proof }) => proof.check)
-      .filter((name) => !registered.has(name));
+    const unknown = proofs.map(({ proof }) => proof.check).filter((name) => !registered.has(name));
     expect(unknown).toEqual([]);
   });
 

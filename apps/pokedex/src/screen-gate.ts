@@ -41,7 +41,14 @@
  * to fly, and that bitmap is the destination's own when the move came from a row or a chain entry.
  * Everything the payload answers is held.
  */
-import { computed, inject, provide, shallowReactive, type ComputedRef, type InjectionKey } from 'vue';
+import {
+  computed,
+  inject,
+  provide,
+  shallowReactive,
+  type ComputedRef,
+  type InjectionKey,
+} from 'vue';
 
 import { usePageQuery } from '@flamme/router/auto';
 import type { FlammeGeneratedRoutes, RouteQueryHandle } from '@flamme/router/auto';
@@ -112,7 +119,9 @@ export function provideScreenGate(): ScreenGate {
  * or a failure the screen reports. `fetching` stays `true` for a background composed read until its
  * payload lands (`packages/router/src/auto.ts`), which is exactly the window the gate holds.
  */
-export function useScreenQuery<TData extends GeneratedData = GeneratedData>(): RouteQueryHandle<TData> {
+export function useScreenQuery<
+  TData extends GeneratedData = GeneratedData,
+>(): RouteQueryHandle<TData> {
   const handle = usePageQuery<TData>();
   const gate = inject(SCREEN_GATE, null);
   gate?.register(

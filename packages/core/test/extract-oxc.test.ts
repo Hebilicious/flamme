@@ -170,7 +170,8 @@ describe('Oxc AST shapes the walker has to visit', () => {
     const result = scan(code, 'tsx');
     expect(result.candidates).toEqual([]);
     expect(result.diagnostics.map((entry) => entry.code)).toEqual(['FLM1022', 'FLM1022']);
-    const lineOf = (needle: string): number => code.slice(0, code.indexOf(needle)).split('\n').length;
+    const lineOf = (needle: string): number =>
+      code.slice(0, code.indexOf(needle)).split('\n').length;
     expect(result.diagnostics.map((entry) => entry.location.line)).toEqual([
       lineOf('export interface A'),
       lineOf('export type B'),
@@ -181,7 +182,9 @@ describe('Oxc AST shapes the walker has to visit', () => {
     const js = `${IMPORT}export const a = graphql\`query FromJs { x }\`\n`;
     const jsx = `${IMPORT}export const B = () => <div>{graphql('query FromJsx { x }')}</div>\n`;
     const jsWithJsx = `${IMPORT}export const C = () => <div>{graphql\`query FromJsJsx { x }\`}</div>\n`;
-    expect(scan(js, 'js').candidates.map((candidate) => candidate.text)).toEqual(['query FromJs { x }']);
+    expect(scan(js, 'js').candidates.map((candidate) => candidate.text)).toEqual([
+      'query FromJs { x }',
+    ]);
     expect(scan(jsx, 'jsx').candidates.map((candidate) => candidate.text)).toEqual([
       'query FromJsx { x }',
     ]);

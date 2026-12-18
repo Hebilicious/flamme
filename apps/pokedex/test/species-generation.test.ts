@@ -71,8 +71,7 @@ afterEach(() => {
   for (const app of mounted.splice(0)) {
     try {
       app.dispose();
-    } catch {
-    }
+    } catch {}
   }
 });
 
@@ -172,14 +171,12 @@ describe('the learnset generation', () => {
     expect(app.router.currentRoute.value.path).toBe('/1');
 
     await app.wrapper.find('[data-testid="dex-slab"]').trigger('click');
-    await waitFor(
-      () => app.wrapper.findAll('.dex-row').length > 0,
-      app.client,
-      'the dex list',
-    );
+    await waitFor(() => app.wrapper.findAll('.dex-row').length > 0, app.client, 'the dex list');
     expect(app.router.currentRoute.value.fullPath).toBe('/dex?gen=1');
     expect(app.wrapper.find('[data-testid="dex-gen-1"]').attributes('aria-pressed')).toBe('true');
-    expect(app.wrapper.find('[data-testid="dex-gen-all"]').attributes('aria-pressed')).toBe('false');
+    expect(app.wrapper.find('[data-testid="dex-gen-all"]').attributes('aria-pressed')).toBe(
+      'false',
+    );
 
     await app.wrapper.find('[data-testid="dex-gen-all"]').trigger('click');
     await flushPromises();

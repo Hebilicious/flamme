@@ -59,7 +59,9 @@ function linksTo(html: string, path: string): boolean {
 
 /** The route each page is served at, by slug. The navigation carries the paths the app links to. */
 function pathsBySlug(): ReadonlyMap<string, string> {
-  return new Map(content.site.nav.flatMap((section) => section.items).map((item) => [item.slug, item.path]));
+  return new Map(
+    content.site.nav.flatMap((section) => section.items).map((item) => [item.slug, item.path]),
+  );
 }
 
 /**
@@ -78,10 +80,13 @@ export function backlinksFor(slug: string): readonly BacklinkContent[] {
   }
   return content.pages
     .filter((page) => page.slug !== slug && linksTo(page.html, target))
-    .map((page) => ({
-      __typename: 'Backlink',
-      title: page.title,
-      slug: page.slug,
-      path: paths.get(page.slug) ?? `/${page.slug}`,
-    } satisfies BacklinkContent));
+    .map(
+      (page) =>
+        ({
+          __typename: 'Backlink',
+          title: page.title,
+          slug: page.slug,
+          path: paths.get(page.slug) ?? `/${page.slug}`,
+        }) satisfies BacklinkContent,
+    );
 }

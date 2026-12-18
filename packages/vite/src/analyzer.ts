@@ -86,7 +86,8 @@ export function scriptBlocks(source: string): readonly SfcScriptBlock[] {
       continue;
     }
     const attrs: Record<string, string | true> = {};
-    const attributePattern = /([A-Za-z_:][-A-Za-z0-9_:.]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+    const attributePattern =
+      /([A-Za-z_:][-A-Za-z0-9_:.]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
     let attribute: RegExpExecArray | null;
     while ((attribute = attributePattern.exec(attributes)) !== null) {
       const name = attribute[1];
@@ -106,7 +107,9 @@ export function scriptBlocks(source: string): readonly SfcScriptBlock[] {
       ...(typeof attrs['src'] === 'string' ? { src: attrs['src'] } : {}),
     });
   }
-  return [...blocks].toSorted((a, b) => (a.kind === b.kind ? a.offset - b.offset : a.kind === 'setup' ? -1 : 1));
+  return [...blocks].toSorted((a, b) =>
+    a.kind === b.kind ? a.offset - b.offset : a.kind === 'setup' ? -1 : 1,
+  );
 }
 
 /**

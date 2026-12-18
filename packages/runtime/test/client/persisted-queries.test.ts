@@ -16,7 +16,12 @@ import {
 } from '../../src/index.js';
 import { GraphQLHttpError, HttpError } from '../../src/errors.js';
 import { createFetchTransport, type FetchLike } from '../../src/network/transport.js';
-import { createMockTransport, flush, requestsFor, type MockTransport } from '../helpers/mockTransport.js';
+import {
+  createMockTransport,
+  flush,
+  requestsFor,
+  type MockTransport,
+} from '../helpers/mockTransport.js';
 import {
   DEFAULT_KEYS,
   INFO_VARIABLES,
@@ -28,9 +33,10 @@ import {
 import { settled } from './support.js';
 
 /** A client over the mock transport, with persisted queries configured or off. */
-function mockClient(
-  persistedQueries?: boolean | { readonly retryOnNotFound?: boolean },
-): { readonly client: Client; readonly mock: MockTransport } {
+function mockClient(persistedQueries?: boolean | { readonly retryOnNotFound?: boolean }): {
+  readonly client: Client;
+  readonly mock: MockTransport;
+} {
   const mock = createMockTransport();
   const client = createClient({
     fetch: mock.fetch,
@@ -149,7 +155,10 @@ describe('composition with the rest of the client', () => {
   it('collapses two identical reads into one persisted request', async () => {
     const { client, mock } = mockClient(true);
     const first = client.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
-    const second = client.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+    const second = client.observe<InfoData>({
+      artifact: infoArtifact(),
+      variables: INFO_VARIABLES,
+    });
     const a = first.send({ variables: INFO_VARIABLES });
     const b = second.send({ variables: INFO_VARIABLES });
     await flush();

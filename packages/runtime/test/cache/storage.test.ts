@@ -7,7 +7,14 @@ import {
   type RecordId,
   type Variables,
 } from '../../src/index.js';
-import { CONFIG, infoArtifact, infoPayload, infoSelection, speciesPayload, spriteInfoSelection } from './fixture.js';
+import {
+  CONFIG,
+  infoArtifact,
+  infoPayload,
+  infoSelection,
+  speciesPayload,
+  spriteInfoSelection,
+} from './fixture.js';
 
 const VARIABLES: Variables = { id: 1 };
 const SPECIES = 'Species:1';
@@ -213,8 +220,16 @@ describe('§6.11 — the cache wires GC to its pins', () => {
       variables: () => VARIABLES,
       onMessage: () => {},
     });
-    cache.write({ selection: infoSelection, data: { species: speciesPayload({ id: 1 }) }, variables: VARIABLES });
-    cache.write({ selection: infoSelection, data: { species: speciesPayload({ id: 5 }) }, variables: VARIABLES });
+    cache.write({
+      selection: infoSelection,
+      data: { species: speciesPayload({ id: 1 }) },
+      variables: VARIABLES,
+    });
+    cache.write({
+      selection: infoSelection,
+      data: { species: speciesPayload({ id: 5 }) },
+      variables: VARIABLES,
+    });
     cache.gc.collect();
 
     expect(cache.storage.records().has(SPECIES)).toBe(true);

@@ -124,9 +124,9 @@ describe('behaviour 11 — disposal', () => {
     expect(() => store.send({ variables: INFO_VARIABLES })).toThrow(ClientDisposedError);
     expect(() => client.observe({ artifact: infoArtifact() })).toThrow(ClientDisposedError);
     expect(() => client.readQuery(infoArtifact(), INFO_VARIABLES)).toThrow(ClientDisposedError);
-    await expect(client.query(infoArtifact(), { variables: INFO_VARIABLES })).rejects.toBeInstanceOf(
-      ClientDisposedError,
-    );
+    await expect(
+      client.query(infoArtifact(), { variables: INFO_VARIABLES }),
+    ).rejects.toBeInstanceOf(ClientDisposedError);
   });
 
   it('a disposed store can be restarted by a later subscribe', async () => {
@@ -272,7 +272,13 @@ describe('the remaining public surface', () => {
   it('marshalInputs applies the artifact defaults and drops stripVariables', () => {
     const artifact = infoArtifact();
     expect(
-      marshalInputs({ ...artifact, input: { fields: { id: 'Int!' }, types: {}, defaults: { id: 1 }, runtimeScalars: {} } }, {}),
+      marshalInputs(
+        {
+          ...artifact,
+          input: { fields: { id: 'Int!' }, types: {}, defaults: { id: 1 }, runtimeScalars: {} },
+        },
+        {},
+      ),
     ).toEqual({ id: 1 });
     expect(
       marshalInputs({ ...artifact, stripVariables: ['delay'] }, { id: 4, delay: 500 }),
@@ -302,7 +308,12 @@ describe('the remaining public surface', () => {
     client.cache.write({
       selection: spriteInfoArtifact().selection,
       parent: 'Species:1',
-      data: { __typename: 'Species', id: 1, name: 'Bulbasaur', sprites: { __typename: 'SpeciesSprites', front: 'new.png' } },
+      data: {
+        __typename: 'Species',
+        id: 1,
+        name: 'Bulbasaur',
+        sprites: { __typename: 'SpeciesSprites', front: 'new.png' },
+      },
       variables: {},
     });
     client.flushNow();
@@ -373,7 +384,9 @@ describe('the remaining public surface', () => {
     const snapshot = client.serialize();
     const other = runtime();
     other.client.hydrate(snapshot);
-    expect(other.client.readQuery(infoArtifact(), INFO_VARIABLES).data?.species?.name).toBe('Bulbasaur');
+    expect(other.client.readQuery(infoArtifact(), INFO_VARIABLES).data?.species?.name).toBe(
+      'Bulbasaur',
+    );
   });
 
   it('fetchNextPage warns and resolves for an artifact with no @paginate field (FLM4004)', async () => {

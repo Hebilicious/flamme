@@ -48,7 +48,10 @@ function markerPosition(): { readonly line: number; readonly column: number } {
 }
 
 /** The 1-based line and 0-based column of `index` inside `code`. */
-function positionOf(code: string, index: number): { readonly line: number; readonly column: number } {
+function positionOf(
+  code: string,
+  index: number,
+): { readonly line: number; readonly column: number } {
   const before = code.slice(0, index);
   const lines = before.split('\n');
   return { line: lines.length, column: lines[lines.length - 1]?.length ?? 0 };

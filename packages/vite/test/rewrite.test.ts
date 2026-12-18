@@ -87,12 +87,7 @@ describe('rewriteFile: .ts tagged template', () => {
     });
 
     expect(result.code).toBe(
-      [
-        "import { graphql, Info } from '$flamme'",
-        '',
-        'const query = Info',
-        '',
-      ].join('\n'),
+      ["import { graphql, Info } from '$flamme'", '', 'const query = Info', ''].join('\n'),
     );
   });
 
@@ -140,9 +135,7 @@ describe('rewriteFile: .ts tagged template', () => {
   });
 
   it('leaves unbound graphql tags alone', () => {
-    const unbound = ['const query = graphql`query Info {', '  species { id }', '}`', ''].join(
-      '\n',
-    );
+    const unbound = ['const query = graphql`query Info {', '  species { id }', '}`', ''].join('\n');
 
     const result = rewriteFile(unbound, {
       filename: '/app/src/main.ts',
@@ -156,11 +149,9 @@ describe('rewriteFile: .ts tagged template', () => {
   });
 
   it('rewrites a .gql import specifier to the artifact module', () => {
-    const withImport = [
-      "import Info from './Info.gql'",
-      'export const query = Info',
-      '',
-    ].join('\n');
+    const withImport = ["import Info from './Info.gql'", 'export const query = Info', ''].join(
+      '\n',
+    );
 
     const result = rewriteFile(withImport, {
       filename: '/app/src/routes/+page.ts',
@@ -171,18 +162,14 @@ describe('rewriteFile: .ts tagged template', () => {
     });
 
     expect(result.code).toBe(
-      ["import Info from '$flamme/artifacts/Info'", 'export const query = Info', ''].join(
-        '\n',
-      ),
+      ["import Info from '$flamme/artifacts/Info'", 'export const query = Info', ''].join('\n'),
     );
   });
 
   it('rewrites a .graphql import specifier the same way, by default', () => {
-    const withImport = [
-      "import Info from './Info.graphql'",
-      'export const query = Info',
-      '',
-    ].join('\n');
+    const withImport = ["import Info from './Info.graphql'", 'export const query = Info', ''].join(
+      '\n',
+    );
 
     const result = rewriteFile(withImport, {
       filename: '/app/src/routes/+page.ts',

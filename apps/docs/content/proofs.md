@@ -43,31 +43,31 @@ What keeps this honest:
 
 ## Every check on the site
 
-| Check | What it measures |
-| --- | --- |
-| `warm-cache-paints` | A cold read costs one request; a second client hydrated from its `serialize()` output answers with the same title and **0** requests. |
-| `fragment-sees-cache-write` | A mounted fragment child reports a value written into the cache, and the transport count does not move. |
-| `partial-read-reports-partial` | A read whose fields are not all in the cache reports `partial`, and the missing field is absent rather than invented. |
-| `masked-read-hides-parent-fields` | The parent document reads `title`; the child fragment reads `slug` and cannot see `title`. |
-| `masked-read-is-compile-error` | The compiled selections show which fields the child may not read; `vue-tsc` checks the read that must fail. |
-| `direct-selection-drops-optional-field` | A field gated on a false variable is absent, and the cached second read makes no request. |
-| `defer-renders-fallback-first` | The first payload reports the label `pending` and the boundary renders its fallback; the patch fills the record without a refetch. |
-| `offline-write-replays-once` | A queued write survives a reload with its optimistic note, and the server records exactly one write when the queue drains. |
-| `optimistic-write-visible-first` | The optimistic note is readable while the response is still on the wire, and the server's value replaces it. |
-| `subscription-receives-frame` | Two frames are delivered through the client's own `subscribe` seam, the last one is the handle's data, and the record is in the cache. |
-| `subscription-runs-over-graphql-sse` | One `POST` asks for an event stream, the streamed frame is the handle's data, and the record is in the cache. |
-| `persisted-query-sends-id-first` | A persisted read sends the artifact's own `sha256` id alone first, then retries once with the document. |
-| `one-request-per-navigation` | A navigation to a page issues one request for the route's document, and a return navigation issues none. |
-| `component-query-owns-its-request` | The route's document selects no `backlinks` field; mounting the region sends one `LinkedFrom` request with the page's slug, renders its loading line while the request is open, and renders the pages that link there when it answers. |
-| `ssr-renders-a-route` | The built render entry produces the page's markup, and a client hydrated from its payload reads the document with no request. |
-| `hydration-keeps-the-cache` | The payload the server serializes is the cache the client starts from. |
-| `client-plugin-sees-request` | A client plugin sees a real request's `start` and `end`, and sees nothing for a cache hit. |
-| `transport-failure-is-network-error` | A rejecting transport becomes a `NetworkError` with `FLM3001` and its cause kept. |
-| `flamme-check-reports-error` | A broken document fails the check with its code, its file, its line and its column. |
-| `flamme-check-exit-code` | `flamme check` exits 1 on a broken document and 0 on a clean one. |
-| `flamme-check-json-diagnostic` | `flamme check --json` prints records with a code, a severity, a file, a line and a column. |
-| `effect-program-runs-a-query` | A query as an Effect program answers with the data a direct read of the same document sees. |
-| `every-registered-check-passes` | Every check above, in one verdict. |
+| Check                                   | What it measures                                                                                                                                                                                                                       |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `warm-cache-paints`                     | A cold read costs one request; a second client hydrated from its `serialize()` output answers with the same title and **0** requests.                                                                                                  |
+| `fragment-sees-cache-write`             | A mounted fragment child reports a value written into the cache, and the transport count does not move.                                                                                                                                |
+| `partial-read-reports-partial`          | A read whose fields are not all in the cache reports `partial`, and the missing field is absent rather than invented.                                                                                                                  |
+| `masked-read-hides-parent-fields`       | The parent document reads `title`; the child fragment reads `slug` and cannot see `title`.                                                                                                                                             |
+| `masked-read-is-compile-error`          | The compiled selections show which fields the child may not read; `vue-tsc` checks the read that must fail.                                                                                                                            |
+| `direct-selection-drops-optional-field` | A field gated on a false variable is absent, and the cached second read makes no request.                                                                                                                                              |
+| `defer-renders-fallback-first`          | The first payload reports the label `pending` and the boundary renders its fallback; the patch fills the record without a refetch.                                                                                                     |
+| `offline-write-replays-once`            | A queued write survives a reload with its optimistic note, and the server records exactly one write when the queue drains.                                                                                                             |
+| `optimistic-write-visible-first`        | The optimistic note is readable while the response is still on the wire, and the server's value replaces it.                                                                                                                           |
+| `subscription-receives-frame`           | Two frames are delivered through the client's own `subscribe` seam, the last one is the handle's data, and the record is in the cache.                                                                                                 |
+| `subscription-runs-over-graphql-sse`    | One `POST` asks for an event stream, the streamed frame is the handle's data, and the record is in the cache.                                                                                                                          |
+| `persisted-query-sends-id-first`        | A persisted read sends the artifact's own `sha256` id alone first, then retries once with the document.                                                                                                                                |
+| `one-request-per-navigation`            | A navigation to a page issues one request for the route's document, and a return navigation issues none.                                                                                                                               |
+| `component-query-owns-its-request`      | The route's document selects no `backlinks` field; mounting the region sends one `LinkedFrom` request with the page's slug, renders its loading line while the request is open, and renders the pages that link there when it answers. |
+| `ssr-renders-a-route`                   | The built render entry produces the page's markup, and a client hydrated from its payload reads the document with no request.                                                                                                          |
+| `hydration-keeps-the-cache`             | The payload the server serializes is the cache the client starts from.                                                                                                                                                                 |
+| `client-plugin-sees-request`            | A client plugin sees a real request's `start` and `end`, and sees nothing for a cache hit.                                                                                                                                             |
+| `transport-failure-is-network-error`    | A rejecting transport becomes a `NetworkError` with `FLM3001` and its cause kept.                                                                                                                                                      |
+| `flamme-check-reports-error`            | A broken document fails the check with its code, its file, its line and its column.                                                                                                                                                    |
+| `flamme-check-exit-code`                | `flamme check` exits 1 on a broken document and 0 on a clean one.                                                                                                                                                                      |
+| `flamme-check-json-diagnostic`          | `flamme check --json` prints records with a code, a severity, a file, a line and a column.                                                                                                                                             |
+| `effect-program-runs-a-query`           | A query as an Effect program answers with the data a direct read of the same document sees.                                                                                                                                            |
+| `every-registered-check-passes`         | Every check above, in one verdict.                                                                                                                                                                                                     |
 
 ## A subscription's frames
 

@@ -70,7 +70,10 @@ describe('Display', () => {
   });
 
   it('prefers the default slot', () => {
-    const wrapper = mount(Display, { props: { message: 'ignored' }, slots: { default: 'Ivysaur' } });
+    const wrapper = mount(Display, {
+      props: { message: 'ignored' },
+      slots: { default: 'Ivysaur' },
+    });
     expect(wrapper.text()).toBe('Ivysaur');
   });
 });

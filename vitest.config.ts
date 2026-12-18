@@ -63,7 +63,9 @@ const project = (
   environment: 'node' | 'jsdom',
 ): TestProjectConfiguration => ({
   extends: true,
-  ...(name === 'local' ? { resolve: { alias: [{ find: /^graphql$/, replacement: nodeGraphql }] } } : {}),
+  ...(name === 'local'
+    ? { resolve: { alias: [{ find: /^graphql$/, replacement: nodeGraphql }] } }
+    : {}),
   test: {
     name,
     environment,

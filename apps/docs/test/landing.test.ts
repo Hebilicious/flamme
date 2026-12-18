@@ -49,8 +49,8 @@ describe('the landing page', () => {
     const { html } = await render('/');
     const container = document.createElement('div');
     container.innerHTML = html;
-    const links = [...container.querySelectorAll('[data-testid="landing-claims"] a')].map((anchor) =>
-      anchor.getAttribute('href'),
+    const links = [...container.querySelectorAll('[data-testid="landing-claims"] a')].map(
+      (anchor) => anchor.getAttribute('href'),
     );
     expect(links).toEqual(CLAIMS.map((claim) => claimHref(claim)));
   });

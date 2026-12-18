@@ -14,7 +14,9 @@ import type { ProofCheck, ProofOutcome } from '../types.js';
 /** The slug the read uses. `proofs` is this app's own page. */
 const SLUG = 'proofs';
 
-export const directSelectionDropsOptionalField: ProofCheck = async (host): Promise<ProofOutcome> => {
+export const directSelectionDropsOptionalField: ProofCheck = async (
+  host,
+): Promise<ProofOutcome> => {
   const client = await host.createClient({ key: 'proof.gated', adapter: host.memoryAdapter() });
   try {
     const without = await client.client.query(ProofGated, {

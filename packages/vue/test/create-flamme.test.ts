@@ -118,10 +118,14 @@ describe('createFlamme entry point', () => {
     expect(withClient.client).toBe(existing);
     withClient.dispose();
 
-    const factory = vi.fn<(config: Parameters<typeof createClient>[0]) => ReturnType<typeof createClient>>(
-      createClient,
-    );
-    const withFactory = createFlamme({ createClient: factory, fetch: () => Promise.resolve({ data: {} }) });
+    const factory =
+      vi.fn<(config: Parameters<typeof createClient>[0]) => ReturnType<typeof createClient>>(
+        createClient,
+      );
+    const withFactory = createFlamme({
+      createClient: factory,
+      fetch: () => Promise.resolve({ data: {} }),
+    });
     expect(factory).toHaveBeenCalledOnce();
     expect(typeof withFactory.client.readQuery).toBe('function');
     withFactory.dispose();

@@ -62,7 +62,9 @@ async function build(out, copies) {
         if (block === null || block === undefined) {
           continue;
         }
-        const lang = ['ts', 'tsx', 'js', 'jsx'].includes(block.attrs.lang) ? block.attrs.lang : 'js';
+        const lang = ['ts', 'tsx', 'js', 'jsx'].includes(block.attrs.lang)
+          ? block.attrs.lang
+          : 'js';
         blocks.push({
           file,
           relativePath,
@@ -87,7 +89,13 @@ async function build(out, copies) {
   const bytes = corpus.reduce((total, entry) => total + entry.code.length, 0);
   writeFileSync(
     out,
-    JSON.stringify({ source: relative(ROOT, sourceDir), copies, blocks: blocks.length, bytes, corpus }),
+    JSON.stringify({
+      source: relative(ROOT, sourceDir),
+      copies,
+      blocks: blocks.length,
+      bytes,
+      corpus,
+    }),
   );
   console.log(
     `corpus: ${blocks.length} blocks x ${copies} copies = ${corpus.length} scans, ${bytes} characters -> ${out}`,

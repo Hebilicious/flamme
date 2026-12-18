@@ -185,12 +185,12 @@ The blast radius is the potential impact or scope of the changes introduced by t
 
 Include a `## Deletion record` section (between `## Merge Danger` and `## Scope`) whenever a pull request deletes a test assertion. Add one row per deleted assertion with these four columns:
 
-| Column | Content |
-| --- | --- |
-| **Rule** | The specification rule or guarantee that the deleted assertion checked. |
-| **Entry point** | The boundary or surface through which the check exercises the behavior. |
-| **Staying assertion** | The exact owning check and assertion that remains. |
-| **Fault detected** | One specific fault that the staying assertion catches through the same entry point. |
+| Column                | Content                                                                             |
+| --------------------- | ----------------------------------------------------------------------------------- |
+| **Rule**              | The specification rule or guarantee that the deleted assertion checked.             |
+| **Entry point**       | The boundary or surface through which the check exercises the behavior.             |
+| **Staying assertion** | The exact owning check and assertion that remains.                                  |
+| **Fault detected**    | One specific fault that the staying assertion catches through the same entry point. |
 
 ### Scope
 

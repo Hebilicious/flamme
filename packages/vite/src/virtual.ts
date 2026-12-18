@@ -27,7 +27,9 @@ export const ROUTES_RESOLVED_ID = '\0flamme:auto-routes';
 /** Splits an id into its path and its query string. */
 export function splitId(id: string): { readonly file: string; readonly query: string | undefined } {
   const at = id.indexOf('?');
-  return at === -1 ? { file: id, query: undefined } : { file: id.slice(0, at), query: id.slice(at + 1) };
+  return at === -1
+    ? { file: id, query: undefined }
+    : { file: id.slice(0, at), query: id.slice(at + 1) };
 }
 
 /**

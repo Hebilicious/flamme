@@ -155,7 +155,8 @@ describe('@paginate(name:) and offset pagination', () => {
 
   it('records the resolved mode for a bare @paginate', async () => {
     const compiled = await compile({
-      'src/B.gql': 'query B { moves(first: 3) @paginate(name: "Bare_Moves") { edges { node { name } } } }',
+      'src/B.gql':
+        'query B { moves(first: 3) @paginate(name: "Bare_Moves") { edges { node { name } } } }',
     });
     expect(compiled.diagnostics).toEqual([]);
     const source = await compiled.artifact('B');

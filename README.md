@@ -47,8 +47,8 @@ apps/pokedex      example Vite + Vue Pokédex app
 | `pnpm test`         | `moon run :test` (`vitest run --coverage` per project)                  |
 | `pnpm typecheck`    | `moon run :typecheck` plus the root config project                      |
 | `pnpm lint`         | `moon run :lint` (`oxlint --type-aware`)                                |
-| `pnpm format`       | `prettier --write .`                                                    |
-| `pnpm format:check` | `prettier --check .`                                                    |
+| `pnpm format`       | `oxfmt`                                                                 |
+| `pnpm format:check` | `oxfmt --check`                                                         |
 | `pnpm check`        | all four gates in one pipeline                                          |
 
 Scope a single project with moon: `moon run core:test`, `moon run pokedex:build`.

@@ -28,8 +28,7 @@ afterEach(() => {
   for (const app of mounted.splice(0)) {
     try {
       app.dispose();
-    } catch {
-    }
+    } catch {}
   }
 });
 
@@ -43,9 +42,7 @@ async function open(
     transport: mock.transport,
     path,
     ...(options.adapter === undefined ? {} : { adapter: options.adapter }),
-    ...(options.keepLastSpecies === undefined
-      ? {}
-      : { keepLastSpecies: options.keepLastSpecies }),
+    ...(options.keepLastSpecies === undefined ? {} : { keepLastSpecies: options.keepLastSpecies }),
   });
   mounted.push(app);
   return app;
@@ -120,7 +117,11 @@ describe('the lid’s tabs', () => {
     expect(currentSlab(app)).toBe('species');
 
     await app.wrapper.find('#move-panel .species-nav a[href="/5"]').trigger('click');
-    await waitFor(() => app.router.currentRoute.value.path === '/5', app.client, 'the next species');
+    await waitFor(
+      () => app.router.currentRoute.value.path === '/5',
+      app.client,
+      'the next species',
+    );
     expect(currentSlab(app)).toBe('species');
 
     await dexSlab(app).trigger('click');

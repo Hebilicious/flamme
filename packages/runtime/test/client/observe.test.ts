@@ -91,7 +91,12 @@ describe('behaviour 1 — observe creates a DocumentStore; the cache subscriptio
     store.subscribe(listener);
     await flush();
 
-    client.cache.write({ selection: infoSelection, parent: ROOT, data: infoPayload(), variables: INFO_VARIABLES });
+    client.cache.write({
+      selection: infoSelection,
+      parent: ROOT,
+      data: infoPayload(),
+      variables: INFO_VARIABLES,
+    });
     client.flushNow();
 
     expect(listener.mock.calls.length).toBeGreaterThan(1);

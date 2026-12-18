@@ -42,7 +42,11 @@ function isServerEntry(value: unknown): value is ServerEntry {
   }
   const render: unknown = Reflect.get(value, 'render');
   const routes: unknown = Reflect.get(value, 'routes');
-  return typeof render === 'function' && Array.isArray(routes) && routes.every((route) => typeof route === 'string');
+  return (
+    typeof render === 'function' &&
+    Array.isArray(routes) &&
+    routes.every((route) => typeof route === 'string')
+  );
 }
 
 /** Where the routes and the precached files are written. */
@@ -71,10 +75,7 @@ function inject(template: string, result: RenderResult): string {
       `$1${escapeHtml(result.description)}$2`,
     )
     .replace('<!--app-html-->', result.html)
-    .replace(
-      '</head>',
-      `  <script>globalThis.flammeHydrate = ${payload}\u003c/script>\n  </head>`,
-    );
+    .replace('</head>', `  <script>globalThis.flammeHydrate = ${payload}\u003c/script>\n  </head>`);
 }
 
 /** Renders one route and writes its file. Each call has its own client and cache (§8.11). */

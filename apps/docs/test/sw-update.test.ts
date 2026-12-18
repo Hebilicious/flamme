@@ -51,7 +51,9 @@ function field(value: unknown, key: string): unknown {
 
 /** `true` for a transferred message port, checked rather than asserted: the page sent it. */
 function isPort(value: unknown): value is PortLike {
-  return typeof value === 'object' && value !== null && typeof field(value, 'postMessage') === 'function';
+  return (
+    typeof value === 'object' && value !== null && typeof field(value, 'postMessage') === 'function'
+  );
 }
 
 /** The page module, as this test uses it. */
@@ -98,7 +100,8 @@ class StubContainer {
     const arriving = (): StubWorker | null => this.arriving;
     const installing = (): StubWorker | null =>
       arriving()?.state === 'installing' ? arriving() : null;
-    const waiting = (): StubWorker | null => (arriving()?.state === 'installed' ? arriving() : null);
+    const waiting = (): StubWorker | null =>
+      arriving()?.state === 'installed' ? arriving() : null;
     const active = (): StubWorker => {
       const state = arriving()?.state;
       const incoming = arriving();

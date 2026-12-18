@@ -95,7 +95,10 @@ const pageArtifact: Artifact<'query', { species?: Record<string, unknown> | null
 };
 
 /** The fragment artifact the child reads through the parent's reference. */
-const chainArtifact: Artifact<'fragment', { evolution_chain?: readonly { id: number; name: string }[] }> = {
+const chainArtifact: Artifact<
+  'fragment',
+  { evolution_chain?: readonly { id: number; name: string }[] }
+> = {
   name: 'EvolutionChain',
   kind: 'fragment',
   hash: 'chain-hash',
@@ -158,7 +161,9 @@ const ChainChild = defineComponent({
       h(
         'ul',
         { 'data-testid': 'chain' },
-        (fragment.data.value?.evolution_chain ?? []).map((entry) => h('li', { key: entry.id }, entry.name)),
+        (fragment.data.value?.evolution_chain ?? []).map((entry) =>
+          h('li', { key: entry.id }, entry.name),
+        ),
       );
   },
 });
@@ -205,7 +210,11 @@ async function mountPage(): Promise<{
   readonly transport: ReturnType<typeof parkedTransport>;
 }> {
   const transport = parkedTransport();
-  const client = createClient({ fetch: transport.fetch, keys: { Species: ['id'] }, defaultKeys: ['id'] });
+  const client = createClient({
+    fetch: transport.fetch,
+    keys: { Species: ['id'] },
+    defaultKeys: ['id'],
+  });
   client.cache.registerFragment('EvolutionChain', chainSelection);
   const flamme = createFlamme({ client });
   const wrapper = mount(Page, { global: { plugins: [flamme.plugin] } });
@@ -290,7 +299,11 @@ describe('the deferred boundary', () => {
   it('waits for the fragment reference before the fields: useFragment reports partial', async () => {
     const { wrapper, transport } = await mountPage();
     await settle();
-    const client = createClient({ fetch: transport.fetch, keys: { Species: ['id'] }, defaultKeys: ['id'] });
+    const client = createClient({
+      fetch: transport.fetch,
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
     client.cache.registerFragment('EvolutionChain', chainSelection);
     client.cache.write({
       selection: pageArtifact.selection,

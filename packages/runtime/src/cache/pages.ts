@@ -76,7 +76,11 @@ export function pageKeyFor(artifact: Artifact, variables: Variables): PageKey | 
 
 /** Finds the record and field spec a `refetch.path` addresses, following the parent's links. */
 export function locateConnection(
-  cache: { readonly storage: { getLink(recordId: RecordId, field: string): string | readonly string[] | null } },
+  cache: {
+    readonly storage: {
+      getLink(recordId: RecordId, field: string): string | readonly string[] | null;
+    };
+  },
   artifact: Artifact,
   variables: Variables,
 ): LocatedConnection | null {
@@ -135,7 +139,14 @@ export function buildConnection(
     return null;
   }
   const name = path[path.length - 1] ?? '';
-  const snapshot = readConnection(cache, located.parentId, name, located.field, located.fieldKey, variables);
+  const snapshot = readConnection(
+    cache,
+    located.parentId,
+    name,
+    located.field,
+    located.fieldKey,
+    variables,
+  );
   if (snapshot === null) {
     return null;
   }
@@ -212,7 +223,10 @@ function pageInfoOfConnection(
 }
 
 /** The wire form of an in-memory connection snapshot, carrying the pagination mode (§6.10). */
-export function toSerializedPage(page: ConnectionSnapshot, mode: 'SinglePage' | 'Infinite'): SerializedPage {
+export function toSerializedPage(
+  page: ConnectionSnapshot,
+  mode: 'SinglePage' | 'Infinite',
+): SerializedPage {
   return {
     path: [...page.path],
     ids: [...page.ids],
@@ -262,7 +276,12 @@ export function rewriteCursorArgs(fieldKey: string, page: Variables): string {
 /** The variables a forward/backward page request is sent with. */
 export function pageRequestVariables(
   variables: Variables,
-  cursors: { first: number | null; after: string | null; last: number | null; before: string | null },
+  cursors: {
+    first: number | null;
+    after: string | null;
+    last: number | null;
+    before: string | null;
+  },
 ): Variables {
   return { ...variables, ...cursors };
 }
@@ -299,14 +318,19 @@ export function cursorHandlers(
     return buildConnection(cache, artifact, variables);
   };
 
-  const loadPage = async (direction: 'forward' | 'backward', variables: Variables): Promise<void> => {
+  const loadPage = async (
+    direction: 'forward' | 'backward',
+    variables: Variables,
+  ): Promise<void> => {
     requireRefetch();
     const connection = buildConnection(cache, artifact, variables);
     if (connection === null) {
       return;
     }
     const forward = direction === 'forward';
-    const available = forward ? connection.pageInfo.hasNextPage : connection.pageInfo.hasPreviousPage;
+    const available = forward
+      ? connection.pageInfo.hasNextPage
+      : connection.pageInfo.hasPreviousPage;
     const cursor = forward ? connection.pageInfo.endCursor : connection.pageInfo.startCursor;
     if (!available) {
       return;
@@ -534,10 +558,7 @@ export function offsetHandlers(artifact: Artifact, client: Client): OffsetHandle
       requireRefetch();
       const offset = currentOffset ?? offsetOf(variables);
       const pageVariables: Variables =
-        pageSize > 0
-          ?
-            { ...variables, offset, limit: pageSize }
-          : { ...variables, offset };
+        pageSize > 0 ? { ...variables, offset, limit: pageSize } : { ...variables, offset };
       await client.fetchNextPage(artifact, pageVariables);
       currentOffset = offset + pageSize;
     },

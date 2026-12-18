@@ -130,7 +130,8 @@ async function harness(
     app,
     loaderOf(name) {
       const record = router.getRoutes().find((entry) => entry.name === name);
-      const loaders: unknown = record === undefined ? undefined : Reflect.get(record.meta, 'loaders');
+      const loaders: unknown =
+        record === undefined ? undefined : Reflect.get(record.meta, 'loaders');
       const first = Array.isArray(loaders) ? loaders[0] : undefined;
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the record's loader is the one the table built
       return typeof first === 'function' ? (first as RouteQueryLoader<unknown>) : undefined;
@@ -313,7 +314,12 @@ describe('prefetchRoute', () => {
     const transport = parkedTransport();
     const client = createClient({ fetch: transport.fetch });
     const { router } = await harness(client, [
-      { name: 'empty', path: '/empty', meta: { flamme: 'page' }, component: { render: () => null } },
+      {
+        name: 'empty',
+        path: '/empty',
+        meta: { flamme: 'page' },
+        component: { render: () => null },
+      },
     ]);
 
     const results: readonly QueryResult[] = await prefetchRoute(client, router, '/empty');
