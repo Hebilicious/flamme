@@ -30,7 +30,7 @@
   "types": "./dist/index.d.ts",
   "bin": {
     "flamme": "./dist/bin.js",
-    "flamme-static": "./bin/flamme-static"
+    "flamme-static": "./dist/flamme-static.js"
   },
   "exports": {
     ".": {
@@ -39,9 +39,7 @@
     }
   },
   "files": [
-    "dist",
-    "bin",
-    "native"
+    "dist"
   ],
   "dependencies": {
     "@flamme-graphql/core": "workspace:*"

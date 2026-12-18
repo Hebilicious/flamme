@@ -1,23 +1,58 @@
-/**
- * Builds the napi module and installs it where `@flamme-graphql/core` loads it from.
- *
- *   pnpm build:native            # release build (the default)
- *   pnpm build:native --debug    # debug build, for a fast edit/test loop
- *
- * `cargo build` produces a cdylib; Node loads a cdylib whose extension is `.node`,
- * so the artifact is copied to `packages/core/native/flamme.node` (gitignored).
- * The build is reproducible from a clean checkout: `cargo` resolves the pinned
- * toolchain from `rust-toolchain.toml` and the crate versions from `Cargo.lock`.
- */
+/** `cargo build` produces a cdylib; Node loads a cdylib whose extension is `.node`. */
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, rmSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { NATIVE_TARGETS, detectNativeTarget } from '../../packages/core/src/native.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '../..');
-const TARGET = join(REPO, 'packages/core/native/flamme.node');
-const debug = process.argv.includes('--debug');
+const LOCAL_TARGET = join(REPO, 'packages/core/native/flamme.node');
+
+const SUPPORTED_TRIPLETS = new Set<string>(NATIVE_TARGETS.map((entry) => entry.triplet));
+
+function flagValue(argv: readonly string[], flag: string): string | undefined {
+  const index = argv.indexOf(flag);
+  if (index === -1) {
+    return undefined;
+  }
+  return argv[index + 1];
+}
+
+function stagePlatformBinary(triplet: string, binaryPath: string): string {
+  if (!SUPPORTED_TRIPLETS.has(triplet)) {
+    throw new Error(
+      `flamme: unsupported target triplet "${triplet}". Supported: ${[...SUPPORTED_TRIPLETS].join(', ')}`,
+    );
+  }
+  const packageDir = join(REPO, 'packages/core/npm', triplet);
+  if (!existsSync(join(packageDir, 'package.json'))) {
+    throw new Error(`flamme: missing platform package manifest at ${packageDir}/package.json`);
+  }
+  const source = resolve(binaryPath);
+  if (!existsSync(source)) {
+    throw new Error(`flamme: native binary not found at ${source}`);
+  }
+  const destination = join(packageDir, `flamme.${triplet}.node`);
+  rmSync(destination, { force: true });
+  copyFileSync(source, destination);
+  return destination;
+}
+
+const argv = process.argv.slice(2);
+if (argv.includes('--stage')) {
+  const target = flagValue(argv, '--target');
+  const binary = flagValue(argv, '--binary');
+  if (target === undefined || binary === undefined) {
+    throw new Error('flamme: --stage requires --target <triplet> and --binary <path>');
+  }
+  const staged = stagePlatformBinary(target, binary);
+  process.stdout.write(`flamme: staged native module at ${staged}\n`);
+  process.exit(0);
+}
+
+const debug = argv.includes('--debug');
 const profile = debug ? 'debug' : 'release';
 
 execFileSync(
@@ -39,10 +74,16 @@ if (name === undefined) {
   throw new Error(`flamme: unsupported platform ${process.platform}`);
 }
 const built = join(REPO, 'target', profile, name);
-mkdirSync(dirname(TARGET), { recursive: true });
-rmSync(TARGET, { force: true });
-copyFileSync(built, TARGET);
-process.stdout.write(`flamme: native module at ${TARGET}\n`);
+mkdirSync(dirname(LOCAL_TARGET), { recursive: true });
+rmSync(LOCAL_TARGET, { force: true });
+copyFileSync(built, LOCAL_TARGET);
+process.stdout.write(`flamme: native module at ${LOCAL_TARGET}\n`);
+
+const hostTarget = detectNativeTarget();
+if (hostTarget !== undefined) {
+  const staged = stagePlatformBinary(hostTarget.triplet, built);
+  process.stdout.write(`flamme: staged platform module at ${staged}\n`);
+}
 
 if (process.platform !== 'win32') {
   const command = join(REPO, 'packages/cli/native/flamme-static');

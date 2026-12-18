@@ -1,22 +1,84 @@
-/**
- * The native compiler binding (`crates/flamme-napi`).
- *
- * Two JSON-in/JSON-out entry points over one pipeline: `compile(requestJson)` takes
- * the discovered files with their text, and `compileProject(requestJson)` walks the
- * project itself. The module is loaded lazily and cached, so a package that never
- * compiles anything never touches the filesystem for it.
- *
- * There is one compiler. A missing built module is a failed run with an `FLM2002`
- * diagnostic naming the build command (`pnpm build:native`), never a different
- * compiler; nothing here throws on a missing file, so the caller reports it.
- */
-
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath, URL } from 'node:url';
 
-/** Where the built module lives, relative to this package. */
 export const NATIVE_MODULE_FILE = 'native/flamme.node';
+
+export type NativeTriplet =
+  | 'linux-x64-gnu'
+  | 'linux-arm64-gnu'
+  | 'linux-x64-musl'
+  | 'darwin-arm64'
+  | 'darwin-x64'
+  | 'win32-x64-msvc';
+
+export interface NativeTarget {
+  readonly triplet: NativeTriplet;
+  readonly packageName: `@flamme-graphql/core-${NativeTriplet}`;
+  readonly binaryName: `flamme.${NativeTriplet}.node`;
+  readonly platform: 'linux' | 'darwin' | 'win32';
+  readonly arch: 'x64' | 'arm64';
+  readonly libc?: 'glibc' | 'musl';
+}
+
+export const NATIVE_TARGETS: readonly NativeTarget[] = [
+  {
+    triplet: 'linux-x64-gnu',
+    packageName: '@flamme-graphql/core-linux-x64-gnu',
+    binaryName: 'flamme.linux-x64-gnu.node',
+    platform: 'linux',
+    arch: 'x64',
+    libc: 'glibc',
+  },
+  {
+    triplet: 'linux-arm64-gnu',
+    packageName: '@flamme-graphql/core-linux-arm64-gnu',
+    binaryName: 'flamme.linux-arm64-gnu.node',
+    platform: 'linux',
+    arch: 'arm64',
+    libc: 'glibc',
+  },
+  {
+    triplet: 'linux-x64-musl',
+    packageName: '@flamme-graphql/core-linux-x64-musl',
+    binaryName: 'flamme.linux-x64-musl.node',
+    platform: 'linux',
+    arch: 'x64',
+    libc: 'musl',
+  },
+  {
+    triplet: 'darwin-arm64',
+    packageName: '@flamme-graphql/core-darwin-arm64',
+    binaryName: 'flamme.darwin-arm64.node',
+    platform: 'darwin',
+    arch: 'arm64',
+  },
+  {
+    triplet: 'darwin-x64',
+    packageName: '@flamme-graphql/core-darwin-x64',
+    binaryName: 'flamme.darwin-x64.node',
+    platform: 'darwin',
+    arch: 'x64',
+  },
+  {
+    triplet: 'win32-x64-msvc',
+    packageName: '@flamme-graphql/core-win32-x64-msvc',
+    binaryName: 'flamme.win32-x64-msvc.node',
+    platform: 'win32',
+    arch: 'x64',
+  },
+];
+
+export interface PlatformProbe {
+  readonly platform?: string;
+  readonly arch?: string;
+  readonly musl?: boolean;
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  readonly localPath?: string;
+  readonly getReport?: () => unknown;
+  readonly readFile?: (path: string) => string;
+  readonly requireModule?: (specifier: string) => unknown;
+}
 
 /** The shape of the built module. */
 export interface NativeModule {
@@ -30,22 +92,88 @@ export interface NativeModule {
 
 /** Why the native module could not be loaded. */
 export interface NativeLoadFailure {
-  /** The path the loader tried. */
+  /** The path or package specifier the loader tried. */
   readonly path: string;
   /** The thrown value's message. */
   readonly reason: string;
+  readonly target?: NativeTarget;
+  /** True when `FLAMME_NATIVE_PATH` explicitly overrode resolution. */
+  readonly fromOverride?: boolean;
+  readonly unsupportedPlatform?: string;
 }
 
 let loaded: NativeModule | undefined;
 let failure: NativeLoadFailure | undefined;
 
-/** The path the loader looks at, or the `FLAMME_NATIVE_PATH` override. */
-export function nativeModulePath(): string {
-  const override = process.env['FLAMME_NATIVE_PATH'];
-  if (override !== undefined && override.length > 0) {
-    return override;
-  }
+function localNativeModulePath(): string {
   return fileURLToPath(new URL(`../${NATIVE_MODULE_FILE}`, import.meta.url));
+}
+
+function glibcVersionFromReport(report: unknown): string | undefined {
+  if (typeof report !== 'object' || report === null) {
+    return undefined;
+  }
+  const header: unknown = Reflect.get(report, 'header');
+  if (typeof header !== 'object' || header === null) {
+    return undefined;
+  }
+  const glibc: unknown = Reflect.get(header, 'glibcVersionRuntime');
+  return typeof glibc === 'string' && glibc.length > 0 ? glibc : undefined;
+}
+
+/** Uses Node's `process.report.getReport().header.glibcVersionRuntime`, falling back to inspecting `/usr/bin/ldd` when absent. */
+export function isMusl(probe: PlatformProbe = {}): boolean {
+  const platform = probe.platform ?? process.platform;
+  if (platform !== 'linux') {
+    return false;
+  }
+  if (probe.musl !== undefined) {
+    return probe.musl;
+  }
+  const getReport =
+    probe.getReport ??
+    (() => {
+      return process.report?.getReport();
+    });
+  try {
+    const glibc = glibcVersionFromReport(getReport());
+    if (glibc !== undefined) {
+      return false;
+    }
+  } catch {
+    return probeLddForMusl(probe.readFile);
+  }
+  return probeLddForMusl(probe.readFile);
+}
+
+function probeLddForMusl(readFileFn?: (path: string) => string): boolean {
+  const reader = readFileFn ?? ((filePath: string) => readFileSync(filePath, 'utf8'));
+  try {
+    return reader('/usr/bin/ldd').includes('musl');
+  } catch {
+    return true;
+  }
+}
+
+export function detectNativeTarget(probe: PlatformProbe = {}): NativeTarget | undefined {
+  const platform = probe.platform ?? process.platform;
+  const arch = probe.arch ?? process.arch;
+  if (platform === 'linux') {
+    const libc = isMusl(probe) ? 'musl' : 'glibc';
+    return NATIVE_TARGETS.find(
+      (target) => target.platform === 'linux' && target.arch === arch && target.libc === libc,
+    );
+  }
+  return NATIVE_TARGETS.find((target) => target.platform === platform && target.arch === arch);
+}
+
+function describeHost(probe: PlatformProbe = {}): string {
+  const platform = probe.platform ?? process.platform;
+  const arch = probe.arch ?? process.arch;
+  if (platform === 'linux') {
+    return `${platform}-${arch}-${isMusl(probe) ? 'musl' : 'gnu'}`;
+  }
+  return `${platform}-${arch}`;
 }
 
 /** True when a loaded value has the binding's shape. */
@@ -61,25 +189,121 @@ function isNativeModule(value: unknown): value is NativeModule {
   );
 }
 
-/** Loads the native module once, returning `undefined` when it is not built. */
+/**
+ * The path the loader looks at: `FLAMME_NATIVE_PATH` when set, otherwise the local
+ * development build when present, otherwise the installed platform package binary,
+ * falling back to the local development path when neither exists yet.
+ */
+export function nativeModulePath(): string {
+  const override = process.env['FLAMME_NATIVE_PATH'];
+  if (override !== undefined && override.length > 0) {
+    return override;
+  }
+  const local = localNativeModulePath();
+  if (existsSync(local)) {
+    return local;
+  }
+  const target = detectNativeTarget();
+  if (target !== undefined) {
+    try {
+      const resolved = createRequire(import.meta.url).resolve(target.packageName);
+      if (existsSync(resolved)) {
+        return resolved;
+      }
+    } catch {
+      return local;
+    }
+  }
+  return local;
+}
+
+function tryLoadCandidate(
+  specifier: string,
+  requireModule: (id: string) => unknown,
+): { readonly module?: NativeModule; readonly reason?: string } {
+  let value: unknown;
+  try {
+    value = requireModule(specifier);
+  } catch (error) {
+    return { reason: error instanceof Error ? error.message : String(error) };
+  }
+  if (!isNativeModule(value)) {
+    return { reason: 'the module does not export compile() and compileProject()' };
+  }
+  return { module: value };
+}
+
+/**
+ * Resolves and loads the native binding without mutating the module-level cache.
+ *
+ * Resolution order: `FLAMME_NATIVE_PATH` -> `@flamme-graphql/core-<triplet>` -> local `../native/flamme.node`.
+ */
+export function resolveNativeModule(probe: PlatformProbe = {}): {
+  readonly module?: NativeModule;
+  readonly failure?: NativeLoadFailure;
+} {
+  const env = probe.env ?? process.env;
+  const requireModule = probe.requireModule ?? createRequire(import.meta.url);
+  const override = env['FLAMME_NATIVE_PATH'];
+  if (override !== undefined && override.length > 0) {
+    const attempt = tryLoadCandidate(override, requireModule);
+    if (attempt.module !== undefined) {
+      return { module: attempt.module };
+    }
+    return {
+      failure: {
+        path: override,
+        reason: attempt.reason ?? 'not built',
+        fromOverride: true,
+      },
+    };
+  }
+
+  const target = detectNativeTarget(probe);
+  const attempts: string[] = [];
+
+  if (target !== undefined) {
+    const pkgAttempt = tryLoadCandidate(target.packageName, requireModule);
+    if (pkgAttempt.module !== undefined) {
+      return { module: pkgAttempt.module };
+    }
+    attempts.push(`${target.packageName}: ${pkgAttempt.reason ?? 'not installed'}`);
+  }
+
+  const local = probe.localPath ?? localNativeModulePath();
+  const localAttempt = tryLoadCandidate(local, requireModule);
+  if (localAttempt.module !== undefined) {
+    return { module: localAttempt.module };
+  }
+  attempts.push(`${local}: ${localAttempt.reason ?? 'not built'}`);
+
+  if (target === undefined) {
+    return {
+      failure: {
+        path: local,
+        reason: attempts.join('; '),
+        unsupportedPlatform: describeHost(probe),
+      },
+    };
+  }
+
+  return {
+    failure: {
+      path: target.packageName,
+      reason: attempts.join('; '),
+      target,
+    },
+  };
+}
+
+/** Loads the native module once, returning `undefined` when it is not available. */
 export function loadNativeModule(): NativeModule | undefined {
   if (loaded !== undefined || failure !== undefined) {
     return loaded;
   }
-  const path = nativeModulePath();
-  let value: unknown;
-  try {
-    const require = createRequire(import.meta.url);
-    value = require(path);
-  } catch (error) {
-    failure = { path, reason: error instanceof Error ? error.message : String(error) };
-    return undefined;
-  }
-  if (!isNativeModule(value)) {
-    failure = { path, reason: 'the module does not export compile() and compileProject()' };
-    return undefined;
-  }
-  loaded = value;
+  const result = resolveNativeModule();
+  loaded = result.module;
+  failure = result.failure;
   return loaded;
 }
 
@@ -89,9 +313,38 @@ export function nativeLoadFailure(): NativeLoadFailure | undefined {
   return failure;
 }
 
-/** True when the built module is present (does not load it). */
+/** True when a native binding is present on disk (does not load it). */
 export function nativeModuleBuilt(): boolean {
   return loaded !== undefined || existsSync(nativeModulePath());
+}
+
+export function formatMissingCompilerMessage(info: NativeLoadFailure | undefined): string {
+  const detail = info?.reason ?? 'not built';
+  if (info?.fromOverride === true) {
+    return (
+      `flamme: the Rust compiler is not available at FLAMME_NATIVE_PATH (${info.path}: ${detail}). ` +
+      'Run `pnpm build:native` (or `moon run core:native`) to build it.'
+    );
+  }
+  if (info?.unsupportedPlatform !== undefined) {
+    const supported = NATIVE_TARGETS.map((entry) => entry.triplet).join(', ');
+    return (
+      `flamme: the Rust compiler is not available for unsupported platform "${info.unsupportedPlatform}" (${detail}). ` +
+      `Prebuilt binaries target: ${supported}. ` +
+      'Build from source with `pnpm build:native` (or `moon run core:native`) or set `FLAMME_NATIVE_PATH`.'
+    );
+  }
+  if (info?.target !== undefined) {
+    return (
+      `flamme: the Rust compiler is not available (${detail}). ` +
+      `Ensure optional dependency "${info.target.packageName}" is installed (avoid \`--no-optional\`), ` +
+      'or run `pnpm build:native` (or `moon run core:native`) in a source checkout.'
+    );
+  }
+  return (
+    `flamme: the Rust compiler is not available (${detail}). ` +
+    'Run `pnpm build:native` (or `moon run core:native`) to build it.'
+  );
 }
 
 /**
@@ -101,11 +354,7 @@ export function nativeModuleBuilt(): boolean {
  * failed run, not a different one.
  */
 export function missingCompilerMessage(): string {
-  const detail = nativeLoadFailure()?.reason ?? 'not built';
-  return (
-    `flamme: the Rust compiler is not available (${detail}). ` +
-    'Run `pnpm build:native` (or `moon run core:native`) to build it.'
-  );
+  return formatMissingCompilerMessage(nativeLoadFailure());
 }
 
 /** Test seam: forget the cached load so a rebuilt module can be picked up. */

@@ -1,0 +1,34 @@
+{
+  "name": "@flamme-graphql/core-linux-arm64-gnu",
+  "version": "0.0.0",
+  "description": "Prebuilt native compiler binary for @flamme-graphql/core (linux-arm64-gnu).",
+  "license": "MIT",
+  "homepage": "https://github.com/Hebilicious/flamme#readme",
+  "bugs": {
+    "url": "https://github.com/Hebilicious/flamme/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Hebilicious/flamme.git",
+    "directory": "packages/core/npm/linux-arm64-gnu"
+  },
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "libc": [
+    "glibc"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "main": "flamme.linux-arm64-gnu.node",
+  "files": [
+    "flamme.linux-arm64-gnu.node"
+  ]
+}

@@ -28,6 +28,19 @@ const result = await generate({ projectDir: process.cwd() });
 - `@flamme-graphql/core`: configuration loading (`defineConfig`, `loadConfig`), compilation (`generate`, `compileProject`, `compileDocuments`), diagnostics, inspection (`explainDocument`, `findReferences`), and compiler plugins (`definePlugin`, `createCompilerHost`).
 - `@flamme-graphql/core/sfc`: backend-neutral Vue SFC analysis (`analyzeVueSfc`, `createVueAnalyzer`).
 
+## Native compiler binaries
+
+Prebuilt Rust compiler binaries are distributed via platform `optionalDependencies`:
+
+- `@flamme-graphql/core-linux-x64-gnu`
+- `@flamme-graphql/core-linux-arm64-gnu`
+- `@flamme-graphql/core-linux-x64-musl`
+- `@flamme-graphql/core-darwin-arm64`
+- `@flamme-graphql/core-darwin-x64`
+- `@flamme-graphql/core-win32-x64-msvc`
+
+Resolution order: `FLAMME_NATIVE_PATH` override, then the matching platform package, then a local source-checkout build (`native/flamme.node`).
+
 ## License
 
 MIT

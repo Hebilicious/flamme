@@ -607,6 +607,37 @@ importers:
       graphql:
         specifier: 17.0.2
         version: 17.0.2
+    optionalDependencies:
+      '@flamme-graphql/core-darwin-arm64':
+        specifier: workspace:*
+        version: link:npm/darwin-arm64
+      '@flamme-graphql/core-darwin-x64':
+        specifier: workspace:*
+        version: link:npm/darwin-x64
+      '@flamme-graphql/core-linux-arm64-gnu':
+        specifier: workspace:*
+        version: link:npm/linux-arm64-gnu
+      '@flamme-graphql/core-linux-x64-gnu':
+        specifier: workspace:*
+        version: link:npm/linux-x64-gnu
+      '@flamme-graphql/core-linux-x64-musl':
+        specifier: workspace:*
+        version: link:npm/linux-x64-musl
+      '@flamme-graphql/core-win32-x64-msvc':
+        specifier: workspace:*
+        version: link:npm/win32-x64-msvc
+
+  packages/core/npm/darwin-arm64: {}
+
+  packages/core/npm/darwin-x64: {}
+
+  packages/core/npm/linux-arm64-gnu: {}
+
+  packages/core/npm/linux-x64-gnu: {}
+
+  packages/core/npm/linux-x64-musl: {}
+
+  packages/core/npm/win32-x64-msvc: {}
 
   packages/effect:
     dependencies:
@@ -9177,7 +9208,7 @@ snapshots:
   '@types/fs-extra@11.0.4':
     dependencies:
       '@types/jsonfile': 6.1.4
-      '@types/node': 22.20.2
+      '@types/node': 22.20.7
 
   '@types/gensync@1.0.5': {}
 
@@ -9189,7 +9220,7 @@ snapshots:
 
   '@types/jsonfile@6.1.4':
     dependencies:
-      '@types/node': 22.20.2
+      '@types/node': 22.20.7
 
   '@types/mdast@4.0.4':
     dependencies:
