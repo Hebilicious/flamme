@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
 
-export const GATES = ['rust', 'packages', 'docs', 'apps', 'benchmarks'];
+const GATES = ['rust', 'packages', 'docs', 'apps', 'benchmarks'];
 
 const INERT_RULES = [
   /^\.agents\//u,
@@ -39,7 +38,7 @@ const RULES = [
  * @param {boolean} [full]
  * @returns {Record<string, boolean>}
  */
-export function decide(files, full = false) {
+function decide(files, full = false) {
   if (full || files === null) {
     return Object.fromEntries(GATES.map((gate) => [gate, true]));
   }
@@ -63,22 +62,16 @@ export function decide(files, full = false) {
   return Object.fromEntries(GATES.map((gate) => [gate, active.has(gate)]));
 }
 
-function main() {
-  const args = process.argv.slice(2);
-  const full = args.includes('--full');
-  const pathsIndex = args.indexOf('--paths');
-  const files =
-    pathsIndex === -1
-      ? null
-      : readFileSync(args[pathsIndex + 1] ?? '', 'utf8')
-          .split(/\r?\n/u)
-          .filter((line) => line.length > 0);
-  const outputs = decide(files, full);
-  for (const [gate, enabled] of Object.entries(outputs)) {
-    process.stdout.write(`${gate}=${enabled ? 'true' : 'false'}\n`);
-  }
-}
-
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main();
+const args = process.argv.slice(2);
+const full = args.includes('--full');
+const pathsIndex = args.indexOf('--paths');
+const files =
+  pathsIndex === -1
+    ? null
+    : readFileSync(args[pathsIndex + 1] ?? '', 'utf8')
+        .split(/\r?\n/u)
+        .filter((line) => line.length > 0);
+const outputs = decide(files, full);
+for (const [gate, enabled] of Object.entries(outputs)) {
+  process.stdout.write(`${gate}=${enabled ? 'true' : 'false'}\n`);
 }
