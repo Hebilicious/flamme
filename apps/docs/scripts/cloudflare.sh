@@ -30,4 +30,4 @@ fi
 
 for tool in node pnpm moon; do proto install "$tool"; done
 pnpm install --frozen-lockfile
-moon exec --ci false --ignore-ci-checks --force "$task"
+moon exec --ci false --ignore-ci-checks --force --concurrency 1 "$task"
