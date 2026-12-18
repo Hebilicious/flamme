@@ -70,8 +70,8 @@ test('the generated runtime descriptor is checked by vue-tsc exactly like the ty
   mount(PropsHandoffChild, { props: { species: key } });
   // @ts-expect-error the descriptor's prop is required and non-null, so `null` is not a `$key`
   mount(PropsHandoffChild, { props: { species: null } });
-  // @ts-expect-error a marker for another fragment only is not this fragment's `$key`
   const wrongMarker: SpriteInfo$key[' $fragments'] = {
+    // @ts-expect-error a marker for another fragment only is not this fragment's `$key`
     NameOnly: { parent: 'Species:1', variables: {} },
   };
   const wrongFragment: SpriteInfo$key = { ' $fragments': wrongMarker };
