@@ -128,7 +128,8 @@ function mutateList(
   context: ListLayersContext,
   transform: (current: readonly number[]) => readonly number[],
 ):
-  { target: 'presentEmpty' | 'presentPopulated'; context: Partial<ListLayersContext> } | undefined {
+  | { target: 'presentEmpty' | 'presentPopulated'; context: Partial<ListLayersContext> }
+  | undefined {
   if (!context.registered) {
     return undefined;
   }
