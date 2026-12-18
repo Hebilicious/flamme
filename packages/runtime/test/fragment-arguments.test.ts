@@ -74,7 +74,9 @@ const SPECIES_SELECTION: SubscriptionSelection = {
     Sprite: {
       arguments: {},
       loading: true,
-      directives: [{ name: 'include', arguments: { if: { kind: 'Variable', name: 'withSprite' } } }],
+      directives: [
+        { name: 'include', arguments: { if: { kind: 'Variable', name: 'withSprite' } } },
+      ],
     },
   },
   fragmentAliases: {
@@ -157,7 +159,10 @@ async function seeded(withSprite = true): Promise<ReturnType<typeof createClient
 }
 
 /** The masked `species` of a `Names` read. */
-function species(client: ReturnType<typeof createClient>, withSprite = true): Record<string, unknown> {
+function species(
+  client: ReturnType<typeof createClient>,
+  withSprite = true,
+): Record<string, unknown> {
   const read = client.cache.read<Record<string, unknown>>({
     selection: NAMES_SELECTION,
     variables: { id: 1, withSprite },
@@ -205,9 +210,11 @@ describe('aliased spreads', () => {
     }
     const before = client.cache.subscriptions.size;
     const seen: string[] = [];
-    const listener = (label: string) => (result: QueryResult<Record<string, unknown>>): void => {
-      seen.push(`${label}:${String(result.data?.['name'])}`);
-    };
+    const listener =
+      (label: string) =>
+      (result: QueryResult<Record<string, unknown>>): void => {
+        seen.push(`${label}:${String(result.data?.['name'])}`);
+      };
     const stopEnglish = client.subscribeFragment(LocalizedName, english, listener('en'));
     const stopJapanese = client.subscribeFragment(LocalizedName, japanese, listener('ja'));
     expect(client.cache.subscriptions.size).toBe(before + 2);
@@ -232,7 +239,10 @@ describe('aliased spreads', () => {
 
   it('keep their identity across a write that does not change them', async () => {
     const client = await seeded();
-    const first = client.cache.read({ selection: NAMES_SELECTION, variables: { id: 1, withSprite: true } });
+    const first = client.cache.read({
+      selection: NAMES_SELECTION,
+      variables: { id: 1, withSprite: true },
+    });
     const second = client.cache.read({
       selection: NAMES_SELECTION,
       variables: { id: 1, withSprite: true },
@@ -273,7 +283,10 @@ describe('conditional spreads', () => {
 
   it('change the reference when the condition flips', async () => {
     const client = await seeded(true);
-    const first = client.cache.read({ selection: NAMES_SELECTION, variables: { id: 1, withSprite: true } });
+    const first = client.cache.read({
+      selection: NAMES_SELECTION,
+      variables: { id: 1, withSprite: true },
+    });
     const second = client.cache.read({
       selection: NAMES_SELECTION,
       variables: { id: 1, withSprite: false },
@@ -293,7 +306,9 @@ describe('a bound spread of a registered fragment', () => {
     cache.write({
       selection: {
         fields: { __typename: TYPENAME, id: ID },
-        fragments: { LocalizedName: { arguments: { locale: { kind: 'StringValue', value: 'ja' } } } },
+        fragments: {
+          LocalizedName: { arguments: { locale: { kind: 'StringValue', value: 'ja' } } },
+        },
       },
       parent: 'Species:1',
       data: { __typename: 'Species', id: 1, name: 'フシギダネ' },
@@ -317,13 +332,15 @@ describe('a bound spread of a registered fragment', () => {
 
 describe('fragmentSubscriptionKey', () => {
   it('is the parent and the hash for a reference without arguments', () => {
-    expect(fragmentSubscriptionKey({ parent: 'Species:1', variables: {} }, 'h')).toBe('Species:1::h');
+    expect(fragmentSubscriptionKey({ parent: 'Species:1', variables: {} }, 'h')).toBe(
+      'Species:1::h',
+    );
   });
 
   it('appends the stable variables of a bound reference', () => {
-    expect(
-      fragmentSubscriptionKey({ parent: 'Species:1', variables: { b: 2, a: 1 } }, 'h'),
-    ).toBe(fragmentSubscriptionKey({ parent: 'Species:1', variables: { a: 1, b: 2 } }, 'h'));
+    expect(fragmentSubscriptionKey({ parent: 'Species:1', variables: { b: 2, a: 1 } }, 'h')).toBe(
+      fragmentSubscriptionKey({ parent: 'Species:1', variables: { a: 1, b: 2 } }, 'h'),
+    );
   });
 });
 

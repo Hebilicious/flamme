@@ -28,7 +28,9 @@ const label = computed(() => {
 </script>
 
 <template>
-  <span class="sync" :data-online="mounted ? online : undefined" data-testid="sync-badge">{{ label }}</span>
+  <span class="sync" :data-online="mounted ? online : undefined" data-testid="sync-badge">{{
+    label
+  }}</span>
 </template>
 
 <style scoped>

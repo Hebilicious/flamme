@@ -27,7 +27,12 @@ const NAME_REQUIRED: FieldSpec = {
   required: true,
   visible: true,
 };
-const NAME_PLAIN: FieldSpec = { type: 'String', modifiers: 'String', keyRaw: 'name', visible: true };
+const NAME_PLAIN: FieldSpec = {
+  type: 'String',
+  modifiers: 'String',
+  keyRaw: 'name',
+  visible: true,
+};
 
 /** `species(id: $id) { id name }` with `species: Species` nullable and `name: String` nullable. */
 function speciesSelection(name: FieldSpec, visible = true): SubscriptionSelection {
@@ -190,7 +195,10 @@ describe('@required — the null bubbles no further than the nearest nullable po
     const cache = cacheWith(listSelection, {
       connection: { __typename: 'Connection', edges: [{ __typename: 'Edge' }] },
     });
-    const read = cache.read<Record<string, unknown>>({ selection: listSelection, variables: { id: 1 } });
+    const read = cache.read<Record<string, unknown>>({
+      selection: listSelection,
+      variables: { id: 1 },
+    });
     const connection = asRecord(read.data?.['connection']);
     expect(connection['edges']).toBeNull();
     expect(read.partial).toBe(true);
@@ -201,7 +209,10 @@ describe('@required — the null bubbles no further than the nearest nullable po
     const cache = cacheWith(listSelection, {
       connection: { __typename: 'Connection', edges: [{ __typename: 'Edge', cursor: 'a' }] },
     });
-    const read = cache.read<Record<string, unknown>>({ selection: listSelection, variables: { id: 1 } });
+    const read = cache.read<Record<string, unknown>>({
+      selection: listSelection,
+      variables: { id: 1 },
+    });
     expect(asRecord(read.data?.['connection'])['edges']).toEqual([{ cursor: 'a' }]);
   });
 

@@ -24,9 +24,12 @@
       // stylesheet and `src/style-switch.ts` read.
       try {
         var stored = localStorage.getItem('flamme-docs-theme');
-        var dark = stored === 'dark' || (stored === null && matchMedia('(prefers-color-scheme: dark)').matches);
+        var dark =
+          stored === 'dark' ||
+          (stored === null && matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset['theme'] = dark ? 'dark' : 'light';
-        document.documentElement.dataset['flammeStyle'] = localStorage.getItem('flamme-doc-style') === 'ts' ? 'ts' : 'gql';
+        document.documentElement.dataset['flammeStyle'] =
+          localStorage.getItem('flamme-doc-style') === 'ts' ? 'ts' : 'gql';
       } catch (error) {
         document.documentElement.dataset['theme'] = 'light';
         document.documentElement.dataset['flammeStyle'] = 'gql';
@@ -41,8 +44,10 @@
     -->
     <style>
       :root {
-        --sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', roboto, 'Helvetica Neue', sans-serif;
-        --mono: ui-monospace, sfmono-regular, 'SF Mono', menlo, consolas, 'Liberation Mono', monospace;
+        --sans:
+          ui-sans-serif, system-ui, -apple-system, 'Segoe UI', roboto, 'Helvetica Neue', sans-serif;
+        --mono:
+          ui-monospace, sfmono-regular, 'SF Mono', menlo, consolas, 'Liberation Mono', monospace;
         --bg: #ffffff;
         --bg-raised: #fafafa;
         --border: #e7e7e9;

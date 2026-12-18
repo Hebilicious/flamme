@@ -49,9 +49,7 @@ export const SpeciesPreviewHarness = defineComponent({
   props: { id: { type: Number, required: true } },
   setup(props) {
     const species = useSpecies(() => props.id);
-    const form = computed<EvolutionForm | null>(
-      () => species.value?.evolution_chain?.[0] ?? null,
-    );
+    const form = computed<EvolutionForm | null>(() => species.value?.evolution_chain?.[0] ?? null);
     return () =>
       form.value === null
         ? h('div', { 'data-testid': 'no-form' })
@@ -202,7 +200,11 @@ export const RouteQueryHarness = defineComponent({
           { 'data-testid': 'rq-loader-errors' },
           (handle.loaderError.value?.errors ?? []).map((error) => error.message).join('|'),
         ),
-        h('span', { 'data-testid': 'rq-next' }, String(handle.pageInfo?.value?.hasNextPage ?? 'none')),
+        h(
+          'span',
+          { 'data-testid': 'rq-next' },
+          String(handle.pageInfo?.value?.hasNextPage ?? 'none'),
+        ),
         h('span', { 'data-testid': 'rq-source' }, handle.source.value ?? 'none'),
         h(
           'button',

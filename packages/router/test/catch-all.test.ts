@@ -465,8 +465,7 @@ describe('404.vue and [...notFound].vue in one directory', () => {
       '/app/src/pages/+layout.vue': '<template><RouterView /></template>',
       '/app/src/pages/index.vue': '<template><p /></template>',
       '/app/src/pages/admin/settings.vue': '<template><p /></template>',
-      '/app/src/pages/admin/settings/+page.gql':
-        'query Settings { species(id: 1) { id name } }',
+      '/app/src/pages/admin/settings/+page.gql': 'query Settings { species(id: 1) { id name } }',
     });
 
     const generated = flatOf(planned);
@@ -485,5 +484,4 @@ describe('404.vue and [...notFound].vue in one directory', () => {
     await router.push('/admin/settings');
     expect(router.currentRoute.value.name).toBe('admin.settings');
   });
-
 });

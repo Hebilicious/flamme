@@ -24,14 +24,7 @@ import type {
   TransportResponse,
 } from '@flamme-graphql/runtime';
 import { FLAMME_KEY, useDeferred, type DeferredSource } from '@flamme-graphql/vue';
-import {
-  createApp,
-  defineComponent,
-  h,
-  nextTick,
-  shallowRef,
-  type PropType,
-} from 'vue';
+import { createApp, defineComponent, h, nextTick, shallowRef, type PropType } from 'vue';
 
 import { createDocsSource, createLocalTransport } from '../../transport.js';
 import ProofDefer from '../ProofDefer.gql';
@@ -48,7 +41,10 @@ const PATCH_HTML = '<p>deferred body</p>';
  * An async iterable of one patch, which the cache plugin consumes after the first payload has been
  * committed. The `await` is the latch: the patch is not delivered until the check releases it.
  */
-function patchStream(gate: Promise<void>, patch: IncrementalPatch): AsyncIterable<IncrementalPatch> {
+function patchStream(
+  gate: Promise<void>,
+  patch: IncrementalPatch,
+): AsyncIterable<IncrementalPatch> {
   return {
     async *[Symbol.asyncIterator](): AsyncGenerator<IncrementalPatch> {
       await gate;
@@ -185,9 +181,9 @@ export const deferRendersFallbackFirst: ProofCheck = async (host): Promise<Proof
  * for the first payload to be committed. A state with `hasNext` is that payload; the fallback timeout
  * is what keeps a broken transport from hanging the check instead of failing it.
  */
-async function firstPayload(
-  store: { readonly state: { readonly hasNext: boolean; readonly data: unknown } | undefined },
-): Promise<void> {
+async function firstPayload(store: {
+  readonly state: { readonly hasNext: boolean; readonly data: unknown } | undefined;
+}): Promise<void> {
   for (let attempt = 0; attempt < 100; attempt += 1) {
     if (store.state !== undefined && store.state.hasNext && store.state.data !== null) return;
     // oxlint-disable-next-line eslint/no-await-in-loop -- the wait is the point: each turn re-reads

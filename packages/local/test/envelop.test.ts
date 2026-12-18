@@ -18,7 +18,12 @@ import {
   type Receipt,
   type ReceiptStore,
 } from '@flamme-graphql/local/server';
-import { createClient, createFetchTransport, type Artifact, type FetchLike } from '@flamme-graphql/runtime';
+import {
+  createClient,
+  createFetchTransport,
+  type Artifact,
+  type FetchLike,
+} from '@flamme-graphql/runtime';
 
 /** The mutation every test sends: it adds `by` to a counter and answers the new total. */
 const BUMP = 'mutation Bump($by: Int!) { bump(by: $by) }';
@@ -162,7 +167,9 @@ describe('useIdempotency in GraphQL Yoga', () => {
     let drop = true;
     const fetch: FetchLike = async (input, init) => {
       const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : null;
-      sent.push(typeof body === 'object' && body !== null ? Reflect.get(body, 'variables') : undefined);
+      sent.push(
+        typeof body === 'object' && body !== null ? Reflect.get(body, 'variables') : undefined,
+      );
       const response = await yoga.fetch(input, init);
       if (drop) {
         drop = false;
@@ -191,7 +198,12 @@ describe('useIdempotency in GraphQL Yoga', () => {
       raw: 'mutation Bump($step__or_Step_by: Int = 3) { bump(by: $step__or_Step_by) }',
       selection: {
         fields: {
-          bump: { type: 'Int', modifiers: 'Int!', keyRaw: 'bump(by: $step__or_Step_by)', visible: true },
+          bump: {
+            type: 'Int',
+            modifiers: 'Int!',
+            keyRaw: 'bump(by: $step__or_Step_by)',
+            visible: true,
+          },
         },
       },
       stripVariables: ['step'],
@@ -238,8 +250,11 @@ describe('useIdempotency in GraphQL Yoga', () => {
     let first = true;
     const fetch: FetchLike = async (input, init) => {
       const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : null;
-      const extensions: unknown = typeof body === 'object' && body !== null ? Reflect.get(body, 'extensions') : null;
-      sent.push(typeof body === 'object' && body !== null ? Reflect.get(body, 'variables') : undefined);
+      const extensions: unknown =
+        typeof body === 'object' && body !== null ? Reflect.get(body, 'extensions') : null;
+      sent.push(
+        typeof body === 'object' && body !== null ? Reflect.get(body, 'variables') : undefined,
+      );
       if (first) {
         first = false;
         const request = readIdempotency(extensions);

@@ -186,9 +186,7 @@ export function dedupeConfigOf(artifact: Artifact): DedupeConfig {
 /** `` `${artifact.hash}::${stableStringify(variables)}` ``, or the hash alone for `match: 'all'`. */
 export function requestKey(artifact: Artifact, variables: Variables): string {
   const config = dedupeConfigOf(artifact);
-  return config.match === 'all'
-    ? artifact.hash
-    : `${artifact.hash}::${stableStringify(variables)}`;
+  return config.match === 'all' ? artifact.hash : `${artifact.hash}::${stableStringify(variables)}`;
 }
 
 /** Canonical JSON: object keys are sorted at every depth, so two equal records share one key. */

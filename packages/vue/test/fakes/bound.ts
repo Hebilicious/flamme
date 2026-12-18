@@ -4,7 +4,13 @@
  * `$locale`, and the query carries the aliased clones' fields hidden under their wire aliases plus
  * one `fragmentAliases` entry per binding, and a conditional spread with its condition recorded.
  */
-import type { Artifact, FieldSpec, FragmentRef, LoadingType, SubscriptionSelection } from '@flamme-graphql/runtime';
+import type {
+  Artifact,
+  FieldSpec,
+  FragmentRef,
+  LoadingType,
+  SubscriptionSelection,
+} from '@flamme-graphql/runtime';
 
 /** The masked marker a parent hands to `LocalizedName` (the emitter's `$key`). */
 export interface LocalizedName$key {
@@ -54,7 +60,12 @@ export const LocalizedName: Artifact<'fragment', LocalizedName$data, never, Loca
     fields: {
       __typename: TYPENAME,
       id: ID,
-      name: { type: 'String', modifiers: 'String!', keyRaw: 'name(locale: $locale)', visible: true },
+      name: {
+        type: 'String',
+        modifiers: 'String!',
+        keyRaw: 'name(locale: $locale)',
+        visible: true,
+      },
     },
   },
 };
@@ -70,12 +81,20 @@ const SPECIES: SubscriptionSelection = {
   fragments: {
     LocalizedName: {
       arguments: { locale: { kind: 'StringValue', value: 'fr' } },
-      directives: [{ name: 'include', arguments: { if: { kind: 'Variable', name: 'withFrench' } } }],
+      directives: [
+        { name: 'include', arguments: { if: { kind: 'Variable', name: 'withFrench' } } },
+      ],
     },
   },
   fragmentAliases: {
-    english: { fragment: 'LocalizedName', arguments: { locale: { kind: 'StringValue', value: 'en' } } },
-    japanese: { fragment: 'LocalizedName', arguments: { locale: { kind: 'StringValue', value: 'ja' } } },
+    english: {
+      fragment: 'LocalizedName',
+      arguments: { locale: { kind: 'StringValue', value: 'en' } },
+    },
+    japanese: {
+      fragment: 'LocalizedName',
+      arguments: { locale: { kind: 'StringValue', value: 'ja' } },
+    },
   },
 };
 

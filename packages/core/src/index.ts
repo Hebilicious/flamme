@@ -113,12 +113,7 @@ export {
   type ResolvePageModuleInput,
 } from './page-module.js';
 export { type IrDocument } from './ir.js';
-export {
-  COMPILER_VERSION,
-  GENERATED_BANNER,
-  RUNTIME_VERSION,
-  emitTsconfig,
-} from './generated.js';
+export { COMPILER_VERSION, GENERATED_BANNER, RUNTIME_VERSION, emitTsconfig } from './generated.js';
 export {
   compileDocuments,
   compileProject,

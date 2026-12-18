@@ -76,7 +76,10 @@ const FILES = [
     content: 'query Chrome { favorites { id } }\n',
   },
   { path: 'src/pages/(types)/panel.vue', content: page('<p>types</p>') },
-  { path: 'src/pages/(types)/panel/+page.gql', content: 'query Types { favorites { flavorText } }\n' },
+  {
+    path: 'src/pages/(types)/panel/+page.gql',
+    content: 'query Types { favorites { flavorText } }\n',
+  },
 ];
 
 /** One page component that reads its record's query with the untyped import the plugin rewrites. */
@@ -161,9 +164,7 @@ describe('the generated record modules', () => {
         await project.read('src/pages/(types)/panel.vue'),
         join(project.dir, 'src/pages/(types)/panel.vue'),
       );
-      expect(group?.code).toContain(
-        "import { usePageQuery } from '$flamme/records/_types__panel'",
-      );
+      expect(group?.code).toContain("import { usePageQuery } from '$flamme/records/_types__panel'");
 
       const panel = await runTransform(
         state,

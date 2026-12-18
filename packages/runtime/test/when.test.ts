@@ -55,7 +55,9 @@ const SPRITE_INFO: SubscriptionSelection = {
  * `species(id: $id) { id ...SpriteInfo @when(argument: "isLoggedIn") }`: the spread's fields are
  * masked (`visible: false`, so the parent's own result does not carry them) and conditional.
  */
-function speciesSelection(options: { visible?: boolean; polarity?: boolean } = {}): SubscriptionSelection {
+function speciesSelection(
+  options: { visible?: boolean; polarity?: boolean } = {},
+): SubscriptionSelection {
   const variable = 'isLoggedIn';
   const polarity = options.polarity ?? true;
   return {
@@ -157,7 +159,9 @@ describe('@when — the write path stores the spread only when the variable says
           ...speciesField(),
           selection: {
             fields: { __typename: TYPENAME, id: ID },
-            fragments: { SpriteInfo: { arguments: {}, when: [{ variable: 'isLoggedIn', polarity: true }] } },
+            fragments: {
+              SpriteInfo: { arguments: {}, when: [{ variable: 'isLoggedIn', polarity: true }] },
+            },
           },
         },
       },
@@ -171,7 +175,10 @@ describe('@when — the read path returns the fields absent, not null', () => {
   it('omits an invisible conditional field from the parent read and marker entry', () => {
     const selection = speciesSelection();
     const cache = seeded(selection, { id: 1, isLoggedIn: false });
-    const read = cache.read<Record<string, unknown>>({ selection, variables: { id: 1, isLoggedIn: false } });
+    const read = cache.read<Record<string, unknown>>({
+      selection,
+      variables: { id: 1, isLoggedIn: false },
+    });
     const species = asRecord(read.data?.['species']);
     expect('name' in species).toBe(false);
     expect(species['name']).toBeUndefined();

@@ -210,10 +210,9 @@ export function createWebSocketTransport(
     if (disposed || subscriptions.size === 0 || !reconnect || retries >= maxRetries) {
       if (subscriptions.size > 0 && !disposed) {
         failAll(
-          new NetworkError(
-            'The subscription socket closed before the stream completed.',
-            { hint: 'check that the GraphQL server supports graphql-transport-ws at this URL' },
-          ),
+          new NetworkError('The subscription socket closed before the stream completed.', {
+            hint: 'check that the GraphQL server supports graphql-transport-ws at this URL',
+          }),
         );
       }
       return;
@@ -314,7 +313,10 @@ export function createWebSocketTransport(
     });
   }
 
-  const transport = (request: TransportRequest, handlers: Parameters<SubscribeFn>[1]): (() => void) => {
+  const transport = (
+    request: TransportRequest,
+    handlers: Parameters<SubscribeFn>[1],
+  ): (() => void) => {
     if (disposed) {
       handlers.error(
         new NetworkError('The subscription transport was disposed, so no subscription can open.', {

@@ -33,7 +33,8 @@ export async function mountProbe(
   const values: string[] = [];
   const host = document.createElement('div');
   const app = createApp({
-    render: () => h(component, { ...props, record: (next: readonly string[]) => values.push(...next) }),
+    render: () =>
+      h(component, { ...props, record: (next: readonly string[]) => values.push(...next) }),
   });
   app.provide(FLAMME_KEY, client);
   app.mount(host);

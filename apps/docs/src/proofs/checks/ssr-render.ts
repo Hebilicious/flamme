@@ -50,7 +50,9 @@ function isSerialized(value: unknown): value is SerializedCache {
   if (typeof value !== 'object' || value === null) {
     return false;
   }
-  return typeof Reflect.get(value, 'v') === 'number' && typeof Reflect.get(value, 'records') === 'object';
+  return (
+    typeof Reflect.get(value, 'v') === 'number' && typeof Reflect.get(value, 'records') === 'object'
+  );
 }
 
 /**
@@ -64,7 +66,8 @@ async function loadEntry(): Promise<Entry | null> {
   const specifier: string = new URL(relative, import.meta.url).href;
   try {
     const loaded: unknown = await import(/* @vite-ignore */ specifier);
-    const render: unknown = typeof loaded === 'object' && loaded !== null ? Reflect.get(loaded, 'render') : null;
+    const render: unknown =
+      typeof loaded === 'object' && loaded !== null ? Reflect.get(loaded, 'render') : null;
     if (typeof render === 'function') {
       const built = render;
       return {
@@ -78,8 +81,7 @@ async function loadEntry(): Promise<Entry | null> {
         },
       };
     }
-  } catch {
-  }
+  } catch {}
   try {
     const source = await import('../../entry-server.js');
     return {
@@ -92,8 +94,7 @@ async function loadEntry(): Promise<Entry | null> {
         return result;
       },
     };
-  } catch {
-  }
+  } catch {}
   return null;
 }
 
@@ -119,7 +120,10 @@ export const ssrRendersARoute: ProofCheck = async (host): Promise<ProofOutcome> 
   try {
     const read = hydrated.client.readQuery(DocPage, { slug: SLUG });
     const title = read.data?.page?.title ?? null;
-    const references = read.data?.page === null || read.data?.page === undefined ? 0 : Object.keys(read.data.page).length;
+    const references =
+      read.data?.page === null || read.data?.page === undefined
+        ? 0
+        : Object.keys(read.data.page).length;
     const ok = rendered.html.length > 500 && title !== null && references > 0 && !read.partial;
     return {
       ok,

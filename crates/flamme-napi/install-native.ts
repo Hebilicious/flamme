@@ -20,10 +20,14 @@ const TARGET = join(REPO, 'packages/core/native/flamme.node');
 const debug = process.argv.includes('--debug');
 const profile = debug ? 'debug' : 'release';
 
-execFileSync('cargo', ['build', '-p', 'flamme-napi', '-p', 'flamme-core', ...(debug ? [] : ['--release'])], {
-  cwd: REPO,
-  stdio: 'inherit',
-});
+execFileSync(
+  'cargo',
+  ['build', '-p', 'flamme-napi', '-p', 'flamme-core', ...(debug ? [] : ['--release'])],
+  {
+    cwd: REPO,
+    stdio: 'inherit',
+  },
+);
 
 const candidates: Partial<Record<NodeJS.Platform, string>> = {
   linux: 'libflamme_napi.so',

@@ -8,32 +8,32 @@ declares, so neither the router nor the page names a document, a variable or the
 
 ```ts
 // src/main.ts — the client is named once
-import { DataLoaderPlugin } from '@flamme-graphql/router'
-import { createFlammeRouter } from '@flamme-graphql/router/auto'
-import { createApp } from 'vue'
-import { createWebHistory } from 'vue-router'
-import App from './pages/+layout.vue'
-import { createAppClient } from './client.js'
+import { DataLoaderPlugin } from "@flamme-graphql/router";
+import { createFlammeRouter } from "@flamme-graphql/router/auto";
+import { createApp } from "vue";
+import { createWebHistory } from "vue-router";
+import App from "./pages/+layout.vue";
+import { createAppClient } from "./client.js";
 
-const flamme = createAppClient()
+const flamme = createAppClient();
 const { router, dataLoader } = await createFlammeRouter({
   client: flamme.client,
   history: createWebHistory(),
-})
-const app = createApp(App)
+});
+const app = createApp(App);
 
-app.use(flamme.plugin)
-app.use(DataLoaderPlugin, dataLoader()) // before the router
-app.use(router)
-app.mount('#app')
+app.use(flamme.plugin);
+app.use(DataLoaderPlugin, dataLoader()); // before the router
+app.use(router);
+app.mount("#app");
 ```
 
 ```vue
 <!-- src/pages/[[id]].vue — no loader import, no client, no variables getter -->
 <script setup lang="ts">
-import { usePageQuery } from '@flamme-graphql/router/auto'
+import { usePageQuery } from "@flamme-graphql/router/auto";
 
-const { data, errors, fetching, loadNextPage, pageInfo } = usePageQuery()
+const { data, errors, fetching, loadNextPage, pageInfo } = usePageQuery();
 </script>
 ```
 
@@ -51,21 +51,21 @@ route-group shape), and a `path` collision or an unknown `parent` is a diagnosti
 
 ```ts
 // src/loaders.ts — the escape hatch: the one place the query is declared, client included
-import { createRouteLoaders, routeLoadersKey, type RouteQueryLoader } from '@flamme-graphql/router'
-import { Info, type Info$result } from '$flamme'
-import { client } from './client'
+import { createRouteLoaders, routeLoadersKey, type RouteQueryLoader } from "@flamme-graphql/router";
+import { Info, type Info$result } from "$flamme";
+import { client } from "./client";
 
-const loaders = createRouteLoaders(client)
+const loaders = createRouteLoaders(client);
 
 export const info = loaders.query({
   artifact: Info,
   variables: (route) => ({ id: Number(route.params.id ?? 1) }),
-})
+});
 
 export interface AppLoaders {
-  readonly info: RouteQueryLoader<Info$result>
+  readonly info: RouteQueryLoader<Info$result>;
 }
-export const LOADERS_KEY = routeLoadersKey<AppLoaders>()
+export const LOADERS_KEY = routeLoadersKey<AppLoaders>();
 ```
 
 ## Install
@@ -91,28 +91,28 @@ installed. The factory binds the client **once**, at router-creation time, and e
 prefetch and fragment prefetch after it takes no client argument:
 
 ```ts
-import { createRouteLoaders } from '@flamme-graphql/router'
+import { createRouteLoaders } from "@flamme-graphql/router";
 
-const loaders = createRouteLoaders(client) // `client` is a `@flamme-graphql/runtime` Client
+const loaders = createRouteLoaders(client); // `client` is a `@flamme-graphql/runtime` Client
 
-const info = loaders.query({ artifact: Info, variables: (route) => ({ id: route.params.id }) })
-const warm = loaders.prefetch(Info, { id: 25 }) // a whole query
+const info = loaders.query({ artifact: Info, variables: (route) => ({ id: route.params.id }) });
+const warm = loaders.prefetch(Info, { id: 25 }); // a whole query
 const fragment = loaders.prefetchFragment(SpriteInfo, reference, {
   // one fragment, for a known parent reference
   parent: Info,
   variables: { id: 25 },
-})
+});
 
-void warm
-void fragment
+void warm;
+void fragment;
 ```
 
-| member | purpose |
-| --- | --- |
-| `query({ artifact, variables, policy?, enabled?, background? })` | the route loader: list it in `meta.loaders` |
-| `prefetch(artifact, variables, { policy?, signal? }?)` | warm a whole query (hover, idle, a guard) |
+| member                                                                           | purpose                                        |
+| -------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `query({ artifact, variables, policy?, enabled?, background? })`                 | the route loader: list it in `meta.loaders`    |
+| `prefetch(artifact, variables, { policy?, signal? }?)`                           | warm a whole query (hover, idle, a guard)      |
 | `prefetchFragment(fragment, reference, { parent, variables, policy?, signal? })` | warm one fragment for a known parent reference |
-| `client` | the client the factory bound |
+| `client`                                                                         | the client the factory bound                   |
 
 `variables` is either a static object or a function of the resolved route; `enabled(route)` skips the
 request for routes that cannot satisfy a precondition; `policy` overrides the artifact's cache policy
@@ -153,12 +153,12 @@ const info = loaders.query({
   artifact: Info,
   variables: (route) => ({ id: route.params.id }),
   background: true, // the guard does not wait for the response
-})
+});
 ```
 
 ```vue
 <script setup lang="ts">
-const { data, errors, fetching } = usePageQuery()
+const { data, errors, fetching } = usePageQuery();
 // `fetching` is true from the first paint until the payload lands; `data` is null until then
 </script>
 ```
@@ -176,7 +176,7 @@ What a background loader guarantees:
 - **A failure lands on the page.** The navigation has already committed, so a failed background read
   cannot cancel it: the failure arrives in the handle's `errors` (and on the loader's `error` ref,
   which is also `loaderError`). `DataLoaderPlugin`'s `errors: [QueryLoaderError]` is still what keeps
-  an *awaited* route's failure from cancelling its navigation.
+  an _awaited_ route's failure from cancelling its navigation.
 - **SSR still awaits.** A server render cannot paint a pending state, so the option has no effect
   there: vue-router's guard awaits a background loader on the server, and the loader's own read
   settles before the navigation does, which is what the server renders from.
@@ -188,8 +188,8 @@ For a generated app the whole table is one setting (`flamme.config.ts`):
 
 ```ts
 export default defineConfig({
-  routing: { loaders: 'background' }, // every generated loader is background
-})
+  routing: { loaders: "background" }, // every generated loader is background
+});
 ```
 
 The generator writes the option into the composed loader and into every per-document loader, so a
@@ -205,7 +205,7 @@ const info = loaders.query({
   artifact: Info,
   // `/[[id]]` → `{ id }`, with the same fallback the route's `props` function uses
   variables: (route) => ({ id: Number(route.params.id ?? 1) }),
-})
+});
 ```
 
 When the param changes while the route stays the same (`/1` → `/2`), the loader re-runs for the new
@@ -221,13 +221,19 @@ with no request of its own:
 ```vue
 <!-- SpeciesPreview.vue — the child declares only its fragment -->
 <script setup lang="ts">
-import { useFragment } from '@flamme-graphql/vue'
-import { graphql } from '$flamme'
-import type { SpeciesPreview$key } from '$flamme'
+import { useFragment } from "@flamme-graphql/vue";
+import { graphql } from "$flamme";
+import type { SpeciesPreview$key } from "$flamme";
 
-const props = defineProps<{ readonly species: SpeciesPreview$key }>()
-const document = graphql(`fragment SpeciesPreview on Species @loading { name id pokedexNumber }`)
-const { data, pending } = useFragment(() => props.species, document)
+const props = defineProps<{ readonly species: SpeciesPreview$key }>();
+const document = graphql(`
+  fragment SpeciesPreview on Species @loading {
+    name
+    id
+    pokedexNumber
+  }
+`);
+const { data, pending } = useFragment(() => props.species, document);
 </script>
 ```
 
@@ -243,13 +249,17 @@ reference (a hover, a modal, a sidebar). A fragment has no request of its own, s
 is part of the call:
 
 ```ts
-const loaders = createRouteLoaders(client)
+const loaders = createRouteLoaders(client);
 
 // The reference a parent read produced: `{ parent: 'Species:25', variables: {} }`
-void loaders.prefetchFragment(SpeciesPreview, { parent: 'Species:25', variables: {} }, {
-  parent: Info, // the document whose selection spreads the fragment
-  variables: { id: 25 },
-})
+void loaders.prefetchFragment(
+  SpeciesPreview,
+  { parent: "Species:25", variables: {} },
+  {
+    parent: Info, // the document whose selection spreads the fragment
+    variables: { id: 25 },
+  },
+);
 ```
 
 - **Already warm** data is returned without a request: a hover over a record the current page already
@@ -268,10 +278,10 @@ of the same artifact and variables share one request: deduplication is the clien
 table, so a prefetch that races a component's `useQuery` also joins it.
 
 ```ts
-const loaders = createRouteLoaders(client)
+const loaders = createRouteLoaders(client);
 
-await loaders.prefetch(Info, { id: 25 })
-await loaders.prefetch(Info, { id: 25 }, { policy: 'NetworkOnly' })
+await loaders.prefetch(Info, { id: 25 });
+await loaders.prefetch(Info, { id: 25 }, { policy: "NetworkOnly" });
 ```
 
 ## Warm the route a link points at
@@ -279,11 +289,11 @@ await loaders.prefetch(Info, { id: 25 }, { policy: 'NetworkOnly' })
 `prefetchRoute` warms what a **navigation** will read, from a location, outside any navigation:
 
 ```ts
-import { prefetchRoute } from '@flamme-graphql/router'
+import { prefetchRoute } from "@flamme-graphql/router";
 
 // a row's hover, a viewport entry, idle time
-prefetchRoute(client, router, router.resolve(`/${id}`))
-void prefetchRoute(client, router, { name: '[id]', params: { id } })
+prefetchRoute(client, router, router.resolve(`/${id}`));
+void prefetchRoute(client, router, { name: "[id]", params: { id } });
 ```
 
 A record's documents compile into **one composed operation** and the record's loader reads it, so the
@@ -292,13 +302,13 @@ produces for the target (the route's params, coerced by the document's variable 
 come from the matched records' own meta (`meta.loaders`, else `meta.pageLoaders`), so the call site
 names no document and the table stays the single source of truth.
 
-| call | warms |
-| --- | --- |
-| `prefetchRoute(client, router, to, { signal? })` | the document a **navigation** of `to` reads, variables included |
-| `prefetch(artifact, variables)` | one query artifact you name, with variables you resolve yourself |
-| `prefetchFragment(fragment, reference, …)` | one fragment's data for a known parent reference |
+| call                                             | warms                                                            |
+| ------------------------------------------------ | ---------------------------------------------------------------- |
+| `prefetchRoute(client, router, to, { signal? })` | the document a **navigation** of `to` reads, variables included  |
+| `prefetch(artifact, variables)`                  | one query artifact you name, with variables you resolve yourself |
+| `prefetchFragment(fragment, reference, …)`       | one fragment's data for a known parent reference                 |
 
-The difference matters, and it is a request count. A warm through `prefetchRoute` is the *same*
+The difference matters, and it is a request count. A warm through `prefetchRoute` is the _same_
 `(artifact, variables)` the guard will read, so the navigation that follows is either a cache read or
 a **join** of the request the warm started (dedupe is the default: same document and variables, no
 `@dedupe(cancelFirst:)` opt-in). A loader settles on its own response's **first payload** for a
@@ -327,9 +337,9 @@ By default a thrown loader error also cancels the navigation. An app that render
 missing record, an error page) passes the error types it expects to `DataLoaderPlugin`:
 
 ```ts
-import { DataLoaderPlugin, QueryLoaderError } from '@flamme-graphql/router'
+import { DataLoaderPlugin, QueryLoaderError } from "@flamme-graphql/router";
 
-app.use(DataLoaderPlugin, { router, errors: [QueryLoaderError] })
+app.use(DataLoaderPlugin, { router, errors: [QueryLoaderError] });
 ```
 
 The loader opts into that list with `errors: true` (the adapter's own `defineBasicLoader` call), which
@@ -343,16 +353,16 @@ the handle's `errors` (and the loader's `error`) once the request settles. The `
 what keeps an awaited route's expected failure from cancelling its navigation.
 
 ```ts
-import { reroute } from '@flamme-graphql/router'
+import { reroute } from "@flamme-graphql/router";
 
 const info = loaders.query({
   artifact: Info,
   variables: (route) => ({ id: Number(route.params.id ?? 1) }),
   enabled: (route) => {
-    if (Number.isNaN(Number(route.params.id))) reroute({ name: 'not-found' })
-    return true
+    if (Number.isNaN(Number(route.params.id))) reroute({ name: "not-found" });
+    return true;
   },
-})
+});
 ```
 
 ## Why `defineBasicLoader`

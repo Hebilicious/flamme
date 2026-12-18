@@ -41,8 +41,7 @@ export function useSpeciesPrefetch(): (id: number) => Promise<void> {
   return async (id: number): Promise<void> => {
     try {
       await prefetchRoute(client, router, speciesPath(id));
-    } catch {
-    }
+    } catch {}
   };
 }
 
@@ -110,7 +109,6 @@ function chainSprites(
         urls.push(url);
       }
     }
-  } catch {
-  }
+  } catch {}
   return urls;
 }

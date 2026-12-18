@@ -215,9 +215,7 @@ export function emitRoutesModule(plan: RoutePlan, composition?: RouteComposition
         : artifactBinding(`${client.charAt(0).toUpperCase()}${client.slice(1)}${name}`);
     artifacts.set(key, local);
     const specifier =
-      client === undefined
-        ? `$flamme/artifacts/${name}`
-        : `$flamme/${client}/artifacts/${name}`;
+      client === undefined ? `$flamme/artifacts/${name}` : `$flamme/${client}/artifacts/${name}`;
     imports.push({ specifier, local });
     return local;
   };
@@ -588,7 +586,10 @@ function recordSource(
     lines.push('    ],');
   }
   lines.push(
-    `    composedChain: [${composed.flatMap((entry) => entry.chain).map((name) => quote(name)).join(', ')}],`,
+    `    composedChain: [${composed
+      .flatMap((entry) => entry.chain)
+      .map((name) => quote(name))
+      .join(', ')}],`,
   );
   lines.push('  },');
   return lines.join('\n');

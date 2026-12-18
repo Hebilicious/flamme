@@ -11,6 +11,8 @@ defineExpose({ handle });
 </script>
 
 <template>
-  <span data-testid="live">{{ String(handle.data.value?.speciesFavoriteToggled.favorite ?? '-') }}</span>
+  <span data-testid="live">{{
+    String(handle.data.value?.speciesFavoriteToggled.favorite ?? '-')
+  }}</span>
   <span data-testid="connected">{{ String(handle.connected.value) }}</span>
 </template>

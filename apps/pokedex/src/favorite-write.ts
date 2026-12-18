@@ -42,30 +42,30 @@ import {
  * `FavoriteSpecies` list.
  */
 const SetFavoriteOn = graphql(`
-	mutation SetFavoriteOn($id: Int!) {
-		setFavorite(id: $id, favorite: true) {
-			species {
-				id
-				favorite
-				...FavoriteSpecies_insert
-			}
-		}
-	}
+  mutation SetFavoriteOn($id: Int!) {
+    setFavorite(id: $id, favorite: true) {
+      species {
+        id
+        favorite
+        ...FavoriteSpecies_insert
+      }
+    }
+  }
 `);
 
 /**
  * Unstars a species: sets `favorite: false` and removes it from the cached `FavoriteSpecies` list.
  */
 const SetFavoriteOff = graphql(`
-	mutation SetFavoriteOff($id: Int!) {
-		setFavorite(id: $id, favorite: false) {
-			species {
-				id
-				favorite
-				...FavoriteSpecies_remove
-			}
-		}
-	}
+  mutation SetFavoriteOff($id: Int!) {
+    setFavorite(id: $id, favorite: false) {
+      species {
+        id
+        favorite
+        ...FavoriteSpecies_remove
+      }
+    }
+  }
 `);
 
 /** What the caller of {@link useFavoriteWrite} gets. */

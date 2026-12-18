@@ -237,9 +237,7 @@ export async function runIdempotent<Context, TransactionContext>(
           const same =
             receipt.fingerprint === options.fingerprint ||
             (options.acceptedFingerprints ?? []).includes(receipt.fingerprint);
-          return same
-            ? { kind: 'replayed', result: receipt.result }
-            : { kind: 'conflict' };
+          return same ? { kind: 'replayed', result: receipt.result } : { kind: 'conflict' };
         }
         if (request.replayOnly) {
           return { kind: 'missing' };

@@ -25,8 +25,18 @@ interface TaxonomyCase {
 
 /** §12.1/§12.2: every public runtime error, its `name` and its `FLMxxxx` code. */
 const TAXONOMY: readonly TaxonomyCase[] = [
-  { error: new NetworkError('the request failed'), name: 'NetworkError', code: 'FLM3001', message: 'the request failed' },
-  { error: new HttpError('bad status', 500, '<html>'), name: 'HttpError', code: 'FLM3002', message: 'bad status' },
+  {
+    error: new NetworkError('the request failed'),
+    name: 'NetworkError',
+    code: 'FLM3001',
+    message: 'the request failed',
+  },
+  {
+    error: new HttpError('bad status', 500, '<html>'),
+    name: 'HttpError',
+    code: 'FLM3002',
+    message: 'bad status',
+  },
   {
     error: new GraphQLHttpError('not json', 200, 'not json'),
     name: 'GraphQLHttpError',
@@ -39,14 +49,24 @@ const TAXONOMY: readonly TaxonomyCase[] = [
     code: 'FLM3004',
     message: 'closed early',
   },
-  { error: new MissingRecordError('no key', 'Species'), name: 'MissingRecordError', code: 'FLM4001', message: 'no key' },
+  {
+    error: new MissingRecordError('no key', 'Species'),
+    name: 'MissingRecordError',
+    code: 'FLM4001',
+    message: 'no key',
+  },
   {
     error: new MissingFragmentSpreadError('not spread', 'SpriteInfo', 'Species:1'),
     name: 'MissingFragmentSpreadError',
     code: 'FLM4002',
     message: 'not spread',
   },
-  { error: new UnknownListError('no list', 'Favorites'), name: 'UnknownListError', code: 'FLM4003', message: 'no list' },
+  {
+    error: new UnknownListError('no list', 'Favorites'),
+    name: 'UnknownListError',
+    code: 'FLM4003',
+    message: 'no list',
+  },
   {
     error: new UnknownPaginationError('no refetch', 'Info'),
     name: 'UnknownPaginationError',
@@ -59,7 +79,12 @@ const TAXONOMY: readonly TaxonomyCase[] = [
     code: 'FLM4005',
     message: 'version 2',
   },
-  { error: new ClientDisposedError('disposed'), name: 'ClientDisposedError', code: 'FLM4006', message: 'disposed' },
+  {
+    error: new ClientDisposedError('disposed'),
+    name: 'ClientDisposedError',
+    code: 'FLM4006',
+    message: 'disposed',
+  },
   {
     error: new MaskedFieldReadError('masked', 'sprites', 'Species:1'),
     name: 'MaskedFieldReadError',
@@ -79,20 +104,33 @@ const codeOf = (error: unknown): string | null =>
   error instanceof FlammeRuntimeError ? error.code : null;
 
 describe('the runtime error taxonomy (§12.1)', () => {
-  it.each(TAXONOMY)('$name carries its name, code and message', ({ error, name, code, message }) => {
-    expect(error).toBeInstanceOf(Error);
-    expect(error).toBeInstanceOf(FlammeRuntimeError);
-    expect(error.name).toBe(name);
-    expect(error.code).toBe(code);
-    expect(error.message).toBe(message);
-    expect(error.stack).toContain(message);
-  });
+  it.each(TAXONOMY)(
+    '$name carries its name, code and message',
+    ({ error, name, code, message }) => {
+      expect(error).toBeInstanceOf(Error);
+      expect(error).toBeInstanceOf(FlammeRuntimeError);
+      expect(error.name).toBe(name);
+      expect(error.code).toBe(code);
+      expect(error.message).toBe(message);
+      expect(error.stack).toContain(message);
+    },
+  );
 
   it('assigns exactly the documented codes, once each', () => {
     const codes = TAXONOMY.map((entry) => entry.code);
     expect(codes.toSorted()).toEqual([
-      'FLM3001', 'FLM3002', 'FLM3003', 'FLM3004',
-      'FLM4001', 'FLM4002', 'FLM4003', 'FLM4004', 'FLM4005', 'FLM4006', 'FLM4007', 'FLM4008',
+      'FLM3001',
+      'FLM3002',
+      'FLM3003',
+      'FLM3004',
+      'FLM4001',
+      'FLM4002',
+      'FLM4003',
+      'FLM4004',
+      'FLM4005',
+      'FLM4006',
+      'FLM4007',
+      'FLM4008',
     ]);
     for (const entry of TAXONOMY) {
       expect(entry.error.code).toBe(entry.code);

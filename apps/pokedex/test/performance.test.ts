@@ -206,9 +206,9 @@ describe('a cold navigation says so', () => {
 
     expect(app.wrapper.find('[data-testid="dex-number"]').text()).toBe('-');
     expect(app.wrapper.find('[data-testid="flavor-text"]').exists()).toBe(false);
-    expect(
-      app.wrapper.find('#species-panel .nameplate [data-testid="shimmer"]').exists(),
-    ).toBe(true);
+    expect(app.wrapper.find('#species-panel .nameplate [data-testid="shimmer"]').exists()).toBe(
+      true,
+    );
     expect(app.wrapper.find('[data-testid="device-status"]').text()).toBe('ready · synced');
 
     await waitFor(
@@ -217,9 +217,9 @@ describe('a cold navigation says so', () => {
       'the species data',
     );
     expect(app.wrapper.find('[data-testid="dex-number"]').text()).toBe('2');
-    expect(
-      app.wrapper.find('#species-panel .nameplate [data-testid="shimmer"]').exists(),
-    ).toBe(false);
+    expect(app.wrapper.find('#species-panel .nameplate [data-testid="shimmer"]').exists()).toBe(
+      false,
+    );
     expect(app.wrapper.find('[data-testid="device-status"]').text()).toBe('ready · synced');
     app.dispose();
   });
@@ -296,11 +296,14 @@ describe('sprites are warmed before they are needed', () => {
         });
       }
     }
-    Object.defineProperty(globalThis, 'Image', { configurable: true, writable: true, value: DecodingImage });
+    Object.defineProperty(globalThis, 'Image', {
+      configurable: true,
+      writable: true,
+      value: DecodingImage,
+    });
     try {
-      const { decodedSpriteCount, failedSpriteCount, preloadRest, preloadWindow } = await import(
-        '../src/sprite-preload.js'
-      );
+      const { decodedSpriteCount, failedSpriteCount, preloadRest, preloadWindow } =
+        await import('../src/sprite-preload.js');
       preloadWindow(['a.png', 'b.png']);
       for (const load of loads.values()) load();
       await Promise.resolve();
@@ -323,7 +326,11 @@ describe('sprites are warmed before they are needed', () => {
       expect(decoded).toContain('c.png');
       expect(decodedSpriteCount()).toBe(2);
     } finally {
-      Object.defineProperty(globalThis, 'Image', { configurable: true, writable: true, value: original });
+      Object.defineProperty(globalThis, 'Image', {
+        configurable: true,
+        writable: true,
+        value: original,
+      });
       resetPreloadedSprites();
     }
   });
@@ -357,7 +364,11 @@ describe('sprites are warmed before they are needed', () => {
         });
       }
     }
-    Object.defineProperty(globalThis, 'Image', { configurable: true, writable: true, value: DecodingImage });
+    Object.defineProperty(globalThis, 'Image', {
+      configurable: true,
+      writable: true,
+      value: DecodingImage,
+    });
     try {
       const { preloadWindow } = await import('../src/sprite-preload.js');
       preloadWindow(['a.png', 'b.png']);
@@ -369,14 +380,19 @@ describe('sprites are warmed before they are needed', () => {
       preloadWindow(['a.png', 'b.png', 'c.png']);
       expect(fetchedSpriteCount()).toBe(2);
     } finally {
-      Object.defineProperty(globalThis, 'Image', { configurable: true, writable: true, value: original });
+      Object.defineProperty(globalThis, 'Image', {
+        configurable: true,
+        writable: true,
+        value: original,
+      });
       resetPreloadedSprites();
     }
   });
 
   it('starts at most six requests at a time, in the order they were asked for', async () => {
     resetPreloadedSprites();
-    const { preloadWindow, preloadedSpriteCount: countHeld } = await import('../src/sprite-preload.js');
+    const { preloadWindow, preloadedSpriteCount: countHeld } =
+      await import('../src/sprite-preload.js');
     const started = withRecordingImages(() => {
       preloadWindow(
         Array.from({ length: 20 }, (_unused, index) => `https://sprites.test/${String(index)}.png`),
@@ -422,10 +438,8 @@ function installObserver(): FakeIntersection {
     constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
       callbacks.add(callback);
     }
-    observe(): void {
-    }
-    disconnect(): void {
-    }
+    observe(): void {}
+    disconnect(): void {}
     unobserve(): void {}
   }
   Object.defineProperty(globalThis, 'IntersectionObserver', {
@@ -563,7 +577,9 @@ describe('the species screen warms its neighbours', () => {
     await waitFor(() => app.wrapper.find('[data-testid="dex-number"]').text() === '5', app.client);
 
     await waitFor(
-      () => countForId(mock, COMPOSED_PAGE_OPERATION, 6) > 0 && countForId(mock, COMPOSED_PAGE_OPERATION, 4) > 0,
+      () =>
+        countForId(mock, COMPOSED_PAGE_OPERATION, 6) > 0 &&
+        countForId(mock, COMPOSED_PAGE_OPERATION, 4) > 0,
       app.client,
       'the neighbours',
     );
@@ -633,10 +649,8 @@ describe('the species screen warms its neighbours', () => {
       public fetchPriority = '';
       public onload: (() => void) | null = null;
       public onerror: (() => void) | null = null;
-      public addEventListener(): void {
-      }
-      public removeEventListener(): void {
-      }
+      public addEventListener(): void {}
+      public removeEventListener(): void {}
       public set src(value: string) {
         started.push({ src: value, priority: this.fetchPriority });
       }
@@ -649,7 +663,10 @@ describe('the species screen warms its neighbours', () => {
     try {
       const mock = createMockTransport({ species: dexFixture(6) });
       const app = await mountApp({ transport: mock.transport, path: '/1' });
-      await waitFor(() => app.wrapper.find('[data-testid="dex-number"]').text() === '1', app.client);
+      await waitFor(
+        () => app.wrapper.find('[data-testid="dex-number"]').text() === '1',
+        app.client,
+      );
       await waitFor(
         () => app.wrapper.findAll('#move-panel .evolution a').length === 3,
         app.client,

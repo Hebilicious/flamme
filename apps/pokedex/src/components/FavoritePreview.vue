@@ -35,14 +35,14 @@ const route = useRoute();
 const chosenGeneration = computed(() => generationFromQuery(route.query[GENERATION_QUERY_KEY]));
 
 const document = graphql(`
-	fragment FavoritePreview on Species @loading {
-		id
-		pokedexNumber
-		name
-		sprites {
-			front
-		}
-	}
+  fragment FavoritePreview on Species @loading {
+    id
+    pokedexNumber
+    name
+    sprites {
+      front
+    }
+  }
 `);
 
 const { data, pending } = useFragment(() => props.species, document);

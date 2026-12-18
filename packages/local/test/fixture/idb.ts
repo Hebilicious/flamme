@@ -31,7 +31,10 @@ export interface FakeIndexedDB {
 }
 
 /** A request whose event fires on a microtask. */
-function request(result: unknown, error: unknown = null): {
+function request(
+  result: unknown,
+  error: unknown = null,
+): {
   readonly result: unknown;
   readonly error: unknown;
   addEventListener(type: string, listener: () => void): void;

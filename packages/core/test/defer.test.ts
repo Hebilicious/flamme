@@ -85,7 +85,9 @@ describe('@defer on a fragment spread', () => {
     const module = result.artifact(artifact.name);
     expect(module).not.toContain('readonly name: string;');
     expect(module).toContain('readonly name?: string;');
-    expect(module).toContain('export function isPreviewReady(result: QueryResult<Page$result>): boolean');
+    expect(module).toContain(
+      'export function isPreviewReady(result: QueryResult<Page$result>): boolean',
+    );
     expect(module).toContain('export function hasPreview(');
     expect(module).toContain('return result.deferred["preview"] === \'ready\';');
     await result.dispose();
@@ -124,12 +126,10 @@ describe('@defer on an inline fragment', () => {
     expect(errors(result.diagnostics)).toEqual([]);
     const artifact = artifactOf(result);
     expect(artifact.raw).toContain('@defer(label: "flavor")');
-    expect(artifact.deferred).toEqual([
-      { label: 'flavor', path: ['species'], kind: 'fragment' },
-    ]);
-    expect(artifact.selection.fields?.['species']?.selection?.fields?.['flavor_text']?.defer).toEqual(
-      artifact.deferred?.[0],
-    );
+    expect(artifact.deferred).toEqual([{ label: 'flavor', path: ['species'], kind: 'fragment' }]);
+    expect(
+      artifact.selection.fields?.['species']?.selection?.fields?.['flavor_text']?.defer,
+    ).toEqual(artifact.deferred?.[0]);
     const module = result.artifact(artifact.name);
     expect(module).toContain('readonly flavor_text?: string;');
     expect(module).toContain('export function hasFlavor(');
@@ -182,7 +182,9 @@ describe('@stream', () => {
     ).toBe('list');
     const module = result.artifact(artifact.name);
     expect(module).toContain('"defer": {');
-    expect(module).toContain('export function isChainReady(result: QueryResult<Page$result>): boolean');
+    expect(module).toContain(
+      'export function isChainReady(result: QueryResult<Page$result>): boolean',
+    );
     await result.dispose();
   });
 
@@ -309,8 +311,8 @@ describe('the generated tree', () => {
     expect(artifact).toBeDefined();
     const page = result.artifact('Page');
     expect(page).toContain('"deferred": [');
-    expect(page).toContain("return result.deferred[\"flavor\"] === 'ready';");
-    expect(page).not.toContain("import { isDeferred }");
+    expect(page).toContain('return result.deferred["flavor"] === \'ready\';');
+    expect(page).not.toContain('import { isDeferred }');
     expect(page).toContain('Incremental');
     await result.dispose();
   });

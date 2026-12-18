@@ -187,7 +187,12 @@ describe('the dex list position', () => {
           captured.push(namedRows());
           released?.();
         })();
-        return { finished, ready: finished, updateCallbackDone: finished, skipTransition: () => {} };
+        return {
+          finished,
+          ready: finished,
+          updateCallbackDone: finished,
+          skipTransition: () => {},
+        };
       },
     });
     try {
@@ -209,7 +214,11 @@ describe('the dex list position', () => {
       path: '/1000',
       attachTo: document.body,
     });
-    await waitFor(() => app.wrapper.find('[data-testid="flavor-text"]').exists(), app.client, 'the species');
+    await waitFor(
+      () => app.wrapper.find('[data-testid="flavor-text"]').exists(),
+      app.client,
+      'the species',
+    );
     expect(spriteSlotTarget.value).toBeNull();
     await app.wrapper.find('[data-testid="dex-slab"]').trigger('click');
     await waitFor(() => app.router.currentRoute.value.path === '/dex', app.client, 'the list');
@@ -228,9 +237,7 @@ describe('the dex list position', () => {
     await waitFor(() => app.wrapper.findAll('.dex-row').length > 0, app.client, 'the dex rows');
     expect(spriteSlotTarget.value).toBeNull();
     expect(
-      app.wrapper
-        .findAll('.dex-row-sprite')
-        .filter((sprite) => isNamed(sprite.element)),
+      app.wrapper.findAll('.dex-row-sprite').filter((sprite) => isNamed(sprite.element)),
     ).toHaveLength(0);
     app.dispose();
   });

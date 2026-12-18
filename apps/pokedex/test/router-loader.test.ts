@@ -37,9 +37,7 @@ function speciesRequestsFor(
   mock: ReturnType<typeof createMockTransport>,
   id: number,
 ): readonly Readonly<Record<string, unknown>>[] {
-  return mock.calls
-    .filter((call) => call.variables['id'] === id)
-    .map((call) => call.variables);
+  return mock.calls.filter((call) => call.variables['id'] === id).map((call) => call.variables);
 }
 
 /**

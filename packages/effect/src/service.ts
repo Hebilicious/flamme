@@ -58,7 +58,9 @@ export interface FlammeService {
 }
 
 /** The context key of {@link FlammeService}; `yield* Flamme` yields the service. */
-export class Flamme extends Context.Service<Flamme, FlammeService>()('@flamme-graphql/effect/Flamme') {}
+export class Flamme extends Context.Service<Flamme, FlammeService>()(
+  '@flamme-graphql/effect/Flamme',
+) {}
 
 /** Binds the operations to one client and one queue; this is what every layer provides. */
 export function makeFlammeService(client: Client, queue: FlammeQueue | null = null): FlammeService {

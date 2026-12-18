@@ -206,6 +206,7 @@ export function cachePlugin(): ClientPlugin {
           ...(layer === undefined ? {} : { layer }),
         },
       );
+      state.read = read;
       const incremental = response.hasNext === true;
       state.deferred = initialDeferredState(ctx.artifact, ctx.variables, incremental);
       ctx.commit({
@@ -265,6 +266,7 @@ async function consumePatches(
       state.pageRequest ? state.storeVariables : ctx.variables,
       { previous: ctx.result.data },
     );
+    state.read = read;
     ctx.commit({
       data: read.data,
       partial: reportPartial(read.partial, partialOk),
@@ -318,7 +320,9 @@ async function consumePatches(
     const failure =
       error instanceof FlammeRuntimeError
         ? error
-        : new NetworkError('The incremental response ended before its last patch.', { cause: error });
+        : new NetworkError('The incremental response ended before its last patch.', {
+            cause: error,
+          });
     ctx.commit({
       errors: [...initialErrors, ...collected, failure],
       hasNext: false,

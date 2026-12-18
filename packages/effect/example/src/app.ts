@@ -27,11 +27,21 @@ import * as Atom from 'effect/unstable/reactivity/Atom';
 import type * as AtomRegistry from 'effect/unstable/reactivity/AtomRegistry';
 import type * as AsyncResult from 'effect/unstable/reactivity/AsyncResult';
 import { createLocalFirst, memoryAdapter } from '@flamme-graphql/local';
-import type { LocalAdapter, LocalEventTarget, LocalFirst, LocalStatus } from '@flamme-graphql/local';
+import type {
+  LocalAdapter,
+  LocalEventTarget,
+  LocalFirst,
+  LocalStatus,
+} from '@flamme-graphql/local';
 import { flammeLayer } from '@flamme-graphql/effect';
 import type { FlammeError } from '@flamme-graphql/effect';
 import { createFlammeAtoms, flammeAtomsPlugin } from '@flamme-graphql/effect/vue';
-import type { FlammeAtoms, FragmentAtom, MutationAtom, QueryAtom } from '@flamme-graphql/effect/vue';
+import type {
+  FlammeAtoms,
+  FragmentAtom,
+  MutationAtom,
+  QueryAtom,
+} from '@flamme-graphql/effect/vue';
 import type { TransportFn } from '@flamme-graphql/runtime';
 import { inject, type App as VueApp, type InjectionKey } from 'vue';
 

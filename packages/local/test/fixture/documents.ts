@@ -67,7 +67,11 @@ export interface SetNameInput {
 }
 
 /** The list the favourites bar reads. */
-export const FAVORITES_LIST: ListSpec = { name: 'FavoriteSpecies', type: 'Species', connection: false };
+export const FAVORITES_LIST: ListSpec = {
+  name: 'FavoriteSpecies',
+  type: 'Species',
+  connection: false,
+};
 
 /** A visible leaf field of the species record. */
 function field(type: string, modifiers: string, keyRaw: string): FieldSpec {
@@ -148,7 +152,11 @@ export function favoritesArtifact(): Artifact<'query', FavoritesData> {
  * The `species` field carries the list operation the compiler emits for a `...FavoriteSpecies_toggle`
  * spread, which is what makes an offline toggle move the favourites bar.
  */
-export function toggleFavoriteArtifact(): Artifact<'mutation', ToggleFavoriteData, ToggleFavoriteInput> {
+export function toggleFavoriteArtifact(): Artifact<
+  'mutation',
+  ToggleFavoriteData,
+  ToggleFavoriteInput
+> {
   const species: FieldSpec = {
     type: 'Species',
     modifiers: 'Species',
@@ -156,7 +164,9 @@ export function toggleFavoriteArtifact(): Artifact<'mutation', ToggleFavoriteDat
     nullable: true,
     visible: true,
     selection: { fields: { id: ID_FIELD, favorite: FAVORITE_FIELD } },
-    operations: [{ action: 'toggle', list: FAVORITES_LIST.name, position: 'last', target: 'single' }],
+    operations: [
+      { action: 'toggle', list: FAVORITES_LIST.name, position: 'last', target: 'single' },
+    ],
   };
   const selection: SubscriptionSelection = {
     fields: {

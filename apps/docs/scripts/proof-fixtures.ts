@@ -97,7 +97,8 @@ async function runGenerate(root: string): Promise<{ code: number; out: string; e
     return { code: 0, out: result.stdout, err: result.stderr };
   } catch (error) {
     const value: unknown = error;
-    const reported = typeof value === 'object' && value !== null ? Reflect.get(value, 'code') : null;
+    const reported =
+      typeof value === 'object' && value !== null ? Reflect.get(value, 'code') : null;
     const code = typeof reported === 'number' ? reported : 4;
     const stream = (name: 'stdout' | 'stderr'): string => {
       const text = typeof value === 'object' && value !== null ? Reflect.get(value, name) : null;
@@ -150,9 +151,15 @@ export function compileExtensionsTree(): Promise<FixtureTree> {
 }
 
 /** Writes one compiled tree into `outputDir`, replacing whatever was there. */
-async function writeTree(outputDir: string, tree: FixtureTree, project: string): Promise<readonly string[]> {
+async function writeTree(
+  outputDir: string,
+  tree: FixtureTree,
+  project: string,
+): Promise<readonly string[]> {
   if (tree.diagnostics.length > 0) {
-    throw new Error(`the ${project} fixture project does not compile:\n${tree.diagnostics.join('\n')}`);
+    throw new Error(
+      `the ${project} fixture project does not compile:\n${tree.diagnostics.join('\n')}`,
+    );
   }
   await rm(outputDir, { recursive: true, force: true });
   await mkdir(outputDir, { recursive: true });

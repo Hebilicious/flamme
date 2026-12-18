@@ -153,7 +153,7 @@ The scaffold's `tsconfig.base.json` sets `"types": []`, which is correct for `ru
 Node-side packages re-add node types explicitly rather than weakening the base
 (`research/scaffold-verification.md` MAJOR 3).
 
-The generated tree and the alias are gitignored; `.prettierignore` and `.oxlintrc.json` `ignorePatterns`
+The generated tree and the alias are gitignored; `.oxfmtrc.json` and `.oxlintrc.json` `ignorePatterns`
 gain `.flamme/**` (generated code is not ours to format or lint):
 
 ```gitignore
@@ -3218,6 +3218,8 @@ before restoring, and applies the same version and metadata checks as `hydrate`.
 export interface SerializedCache {
   readonly v: 2
   readonly compiler: string
+  /** Compatibility scope: hash of schemaHash, key config and format, or an app-supplied override. */
+  readonly scope?: string
   /** `Record<RecordId, Record<field, value>>` — scalars and **inlined embedded objects** only. */
   readonly records: Readonly<Record<RecordId, Readonly<Record<string, unknown>>>>
   /** `Record<RecordId, Record<field, RecordId | RecordId[] | null>>` — one entry per composite link. */
@@ -3227,6 +3229,26 @@ export interface SerializedCache {
   >
   readonly pages: Readonly<Record<PageKey, SerializedPage>>
   readonly fetchedAt: number
+}
+
+export type HydrateMergeMode = 'preserve' | 'replace'
+
+export interface SnapshotLimits {
+  readonly maxBytes?: number
+  readonly maxRecords?: number
+  readonly maxFieldsPerRecord?: number
+  readonly maxLists?: number
+  readonly maxPages?: number
+  readonly maxCollectionLength?: number
+  readonly maxStringLength?: number
+  readonly maxDepth?: number
+}
+
+export interface HydrateOptions {
+  /** `'preserve'` (default) fills missing fields/links without overwriting existing base values; `'replace'` resets the base layer. Optimistic layers are never touched. */
+  readonly merge?: HydrateMergeMode
+  /** Size, payload-byte, and nesting bounds enforced atomically before writing. */
+  readonly limits?: SnapshotLimits
 }
 
 /** `<document name>.<field path joined by '.'>|<root key raw>`. See the grammar below. */
@@ -3388,9 +3410,18 @@ Rules, each of which is a concrete failure mode when broken `[vue-reactivity-ssr
    does not refetch and re-render the server HTML.
 6. Optimistic layers are dropped at serialize time (only the resolved base layer is written); an in-flight
    mutation is not part of the payload.
-7. A version mismatch (`snapshot.v !== 1`, or a `compiler` major change) is **rejected with a typed
-   `SnapshotVersionMismatchError` (FLM4005)**, and the cache is left untouched: nothing from the
-   snapshot is applied, rather than the mismatch being ignored with a warning.
+7. Validation runs atomically before anything is written to the cache: a version or compiler major
+   mismatch (`snapshot.v !== 2`, or a `compiler` major change) throws `SnapshotVersionMismatchError`
+   (`FLM4005`); an incompatible `scope` (derived from `schemaHash`, `keys`, `defaultKeys`, and format
+   version, or an explicit `scope` override) throws `SnapshotScopeMismatchError` (`FLM4022`); and
+   exceeding any configured `SnapshotLimits` bound (`maxBytes` — checked before `JSON.parse` on
+   `hydrateJSON` and cumulatively across object hydration — `maxRecords`, `maxFieldsPerRecord`,
+   `maxLists`, `maxPages`, `maxCollectionLength`, `maxStringLength`, `maxDepth`) throws
+   `SnapshotLimitExceededError` (`FLM4023`). On any failure, the cache is left untouched.
+   `hydrate(snapshot, options?)` defaults to `merge: 'preserve'` (field-level fill into the base
+   layer without overwriting existing base values or touching optimistic layers); `merge: 'replace'`
+   resets the base layer and obsolete base list registrations while still leaving live optimistic
+   layers untouched. `hydrateMissing(snapshot, options?)` keeps the record-level fill contract.
 8. **The payload is JSON with data-only values, and the transport is
    `<script type="application/json" id="__FLAMME__">` read with `JSON.parse`.** There is no `devalue`
    on either side: the encoder is `JSON.stringify(snapshot)` and the decoder is `JSON.parse`. The

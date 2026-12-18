@@ -50,7 +50,13 @@ describe('createTransport', () => {
   it('posts the operation and returns the fixture payload', async () => {
     const post = createTransport(endpoint);
     const response = await post(
-      { query: Info.raw, operationName: 'Info', hash: Info.hash, variables: { id: 1 }, artifact: Info },
+      {
+        query: Info.raw,
+        operationName: 'Info',
+        hash: Info.hash,
+        variables: { id: 1 },
+        artifact: Info,
+      },
       new AbortController().signal,
     );
     expect(response.errors).toBeUndefined();
@@ -73,7 +79,13 @@ describe('createTransport', () => {
       const post = createTransport(`http://127.0.0.1:${address.port}/graphql`);
       await expect(
         post(
-          { query: Info.raw, operationName: 'Info', hash: Info.hash, variables: { id: 1 }, artifact: Info },
+          {
+            query: Info.raw,
+            operationName: 'Info',
+            hash: Info.hash,
+            variables: { id: 1 },
+            artifact: Info,
+          },
           new AbortController().signal,
         ),
       ).rejects.toThrow(/non-object body/);
@@ -93,7 +105,13 @@ describe('createTransport', () => {
   it('raises an HttpError for a non-2xx answer', async () => {
     const post = createTransport(endpoint);
     const failing = post(
-      { query: 'query Nope { nope }', operationName: 'Nope', hash: 'x', variables: {}, artifact: Info },
+      {
+        query: 'query Nope { nope }',
+        operationName: 'Nope',
+        hash: 'x',
+        variables: {},
+        artifact: Info,
+      },
       new AbortController().signal,
     );
     await expect(failing).rejects.toBeInstanceOf(HttpError);

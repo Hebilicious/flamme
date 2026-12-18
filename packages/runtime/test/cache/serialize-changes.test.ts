@@ -125,6 +125,7 @@ function applyChanges(mirror: SerializedCache, changes: SerializedChanges): Seri
   return {
     v: changes.v,
     compiler: changes.compiler,
+    ...(changes.scope === undefined ? {} : { scope: changes.scope }),
     fetchedAt: changes.fetchedAt,
     records,
     links,

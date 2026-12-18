@@ -209,9 +209,7 @@ const fragment = graphql\`${FAVORITE_PREVIEW_FRAGMENT}\`
 }
 
 /** A project that exercises every extraction surface plus the import diagnostics. */
-export async function createSurfaceProject(): Promise<
-  FixtureProject & { config: ResolvedConfig }
-> {
+export async function createSurfaceProject(): Promise<FixtureProject & { config: ResolvedConfig }> {
   const project = await createFixtureProject({
     'server/schema.graphql': await readFixtureSchema(),
     'src/routes/+page.gql': INFO_QUERY,
@@ -243,8 +241,10 @@ const fragment = graphql\`${FAVORITE_PREVIEW_FRAGMENT}\`
 `,
     'src/mutations/toggle.ts': `import { graphql } from '$flamme'\n\nexport const ToggleFavorite = graphql(${JSON.stringify(TOGGLE_FAVORITE_MUTATION)})\n`,
     'src/other/Outside.gql': MOVE_DISPLAY_FRAGMENT,
-    'src/unbound.ts': 'const graphql = (value: string): string => value\n\nexport const notADocument = graphql(`query Local { nope }`)\n',
-    'src/outside-import.ts': "import Outside from './outside/Outside.gql'\n\nexport default Outside\n",
+    'src/unbound.ts':
+      'const graphql = (value: string): string => value\n\nexport const notADocument = graphql(`query Local { nope }`)\n',
+    'src/outside-import.ts':
+      "import Outside from './outside/Outside.gql'\n\nexport default Outside\n",
   });
   const config = resolveConfig(
     {

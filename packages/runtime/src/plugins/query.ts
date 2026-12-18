@@ -25,6 +25,9 @@ export function queryPlugin(): ClientPlugin {
       const cache = ctx.client.cache;
       const artifact = ctx.artifact;
       const partialAllowed = artifact.partial ?? ctx.client.config.partial;
+      if (state.read !== null && state.read.hasData && !state.read.partial) {
+        state.resetPartialRecovery();
+      }
 
       const dispose = cache.subscribe({
         key: `${ROOT_RECORD}::${artifact.hash}`,
@@ -34,6 +37,7 @@ export function queryPlugin(): ClientPlugin {
         variables: () => state.storeVariables,
         onMessage: (message: CacheMessage) => {
           if (message.kind === 'refetch') {
+            state.resetPartialRecovery();
             state.resend('NetworkOnly');
             return;
           }
@@ -41,6 +45,23 @@ export function queryPlugin(): ClientPlugin {
             previous: ctx.result.data,
             ...(state.layer === null ? {} : { layer: state.layer }),
           });
+          if (read.hasData && !read.partial) {
+            state.resetPartialRecovery();
+          }
+          if (
+            read.hasData &&
+            read.partial &&
+            !partialAllowed &&
+            artifact.enableLoadingState === undefined &&
+            !ctx.result.fetching &&
+            ctx.client.config.enabled &&
+            (state.subscriptionPolicy === 'CacheOrNetwork' ||
+              state.subscriptionPolicy === 'CacheAndNetwork') &&
+            state.tryPartialRecovery()
+          ) {
+            state.resend('NetworkOnly');
+            return;
+          }
           state.commitBackground({
             data: read.data,
             partial: reportPartial(read.partial, partialAllowed),

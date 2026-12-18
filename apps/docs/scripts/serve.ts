@@ -46,7 +46,11 @@ async function isFile(path: string): Promise<boolean> {
 }
 
 /** Serves one request from `root`, with a directory index and an app-shell fallback for navigations. */
-async function respond(root: string, request: IncomingMessage, response: ServerResponse): Promise<void> {
+async function respond(
+  root: string,
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
   const url = new URL(request.url ?? '/', 'http://localhost');
   const pathname = decodeURIComponent(url.pathname);
   const target = join(root, normalize(pathname).replace(/^(\.\.[/\\])+/, ''));

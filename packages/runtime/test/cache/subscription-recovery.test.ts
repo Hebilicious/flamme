@@ -36,7 +36,11 @@ function collector(sink: unknown[]): (message: CacheMessage) => void {
 function seeded(): Cache {
   const cache = new Cache(CONFIG);
   cache.registerFragment('SpriteInfo', spriteInfoSelection);
-  cache.write({ selection: infoSelection, data: { species: speciesPayload() }, variables: VARIABLES });
+  cache.write({
+    selection: infoSelection,
+    data: { species: speciesPayload() },
+    variables: VARIABLES,
+  });
   return cache;
 }
 
@@ -153,7 +157,11 @@ describe('C1 — a deleted record leaves the key indexed (§6.6, §6.12)', () =>
   it('recovers after a GC eviction and refetch', () => {
     const cache = new Cache({ ...CONFIG, gc: { maxRecords: 2 } });
     cache.registerFragment('SpriteInfo', spriteInfoSelection);
-    cache.write({ selection: infoSelection, data: { species: speciesPayload() }, variables: VARIABLES });
+    cache.write({
+      selection: infoSelection,
+      data: { species: speciesPayload() },
+      variables: VARIABLES,
+    });
     const hits: unknown[] = [];
     cache.subscribe({
       key: KEY,

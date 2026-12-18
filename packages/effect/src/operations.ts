@@ -10,7 +10,13 @@
 import * as Effect from 'effect/Effect';
 
 import { isCacheMiss } from '@flamme-graphql/runtime';
-import type { Artifact, CachePolicy, Client, QueryResult, Variables } from '@flamme-graphql/runtime';
+import type {
+  Artifact,
+  CachePolicy,
+  Client,
+  QueryResult,
+  Variables,
+} from '@flamme-graphql/runtime';
 
 import { FlammeCacheMissError, FlammeParkedError, toFlammeError } from './errors.js';
 import type { FlammeError } from './errors.js';

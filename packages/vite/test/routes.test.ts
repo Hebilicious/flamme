@@ -16,7 +16,13 @@ import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { extractProject, generate, loadConfig, resolveConfig, type ResolvedConfig } from '@flamme-graphql/core';
+import {
+  extractProject,
+  generate,
+  loadConfig,
+  resolveConfig,
+  type ResolvedConfig,
+} from '@flamme-graphql/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -274,12 +280,18 @@ describe('the generated route table', () => {
   it('emits the coerced param mapping for Int and ID variables', async () => {
     const { code } = await generateProject();
 
-    expect(code).toContain("createPageLoader(client, DocSpecies, [{ variable: 'id', param: 'id', coercion: 'int' }])");
-    expect(code).toContain("createPageLoader(client, DocTeam, [{ variable: 'teamId', param: 'teamId', coercion: 'int' }])");
+    expect(code).toContain(
+      "createPageLoader(client, DocSpecies, [{ variable: 'id', param: 'id', coercion: 'int' }])",
+    );
+    expect(code).toContain(
+      "createPageLoader(client, DocTeam, [{ variable: 'teamId', param: 'teamId', coercion: 'int' }])",
+    );
     expect(code).toContain(
       "createPageLoader(client, DocMember, [{ variable: 'memberId', param: 'memberId', coercion: 'string' }])",
     );
-    expect(code).toContain("createPageLoader(client, DocSearch, [{ variable: 'term', param: 'term', coercion: 'string' }])");
+    expect(code).toContain(
+      "createPageLoader(client, DocSearch, [{ variable: 'term', param: 'term', coercion: 'string' }])",
+    );
     expect(code).toContain(
       "createPageLoader(client, DocOptional, [{ variable: 'optional', param: 'optional', coercion: 'int' }])",
     );
@@ -303,11 +315,13 @@ describe('the generated route table', () => {
 
     expect(code).toContain('export const pageQueries = {');
     expect(code).toContain("'[id]': null as unknown as PageData<typeof DocSpecies>,");
-    expect(code).toContain("'teams.members.[memberId]': null as unknown as PageData<typeof DocMember>,");
+    expect(code).toContain(
+      "'teams.members.[memberId]': null as unknown as PageData<typeof DocMember>,",
+    );
     expect(code).toContain("declare module '@flamme-graphql/router/auto' {");
     expect(code).toContain("    readonly '[id]': PageData<typeof DocSpecies>");
     expect(code).not.toContain("'plain': null as unknown as PageData");
-    expect(code).not.toContain("readonly plain:");
+    expect(code).not.toContain('readonly plain:');
   });
 
   it('reports the findings the plugin logs, and none for a conventional project', async () => {
@@ -373,8 +387,12 @@ describe('the generated route table', () => {
     ]);
 
     expect(code).toContain("path: '/pokemon/:pokemonId'");
-    expect(code).toContain("createPageLoader(client, DocPokemon, [{ variable: 'id', param: 'pokemonId', coercion: 'int' }])");
-    expect(pageEntry(code, 'pokemon.[pokemonId]')).toContain("file: 'src/routes/pokemon/[pokemonId].vue'");
+    expect(code).toContain(
+      "createPageLoader(client, DocPokemon, [{ variable: 'id', param: 'pokemonId', coercion: 'int' }])",
+    );
+    expect(pageEntry(code, 'pokemon.[pokemonId]')).toContain(
+      "file: 'src/routes/pokemon/[pokemonId].vue'",
+    );
   });
 });
 
@@ -448,7 +466,7 @@ describe('the CLI codegen path', () => {
     const routes = await readFile(join(config.runtimeDir, ROUTES_FILE), 'utf8');
     const shim = await readFile(join(config.runtimeDir, ROUTES_SHIM_FILE), 'utf8');
     expect(routes).toContain("name: '[[optional]]',");
-    expect(routes).toContain("createPageLoader(client, DocOptional,");
+    expect(routes).toContain('createPageLoader(client, DocOptional,');
     expect(shim).toContain('setGeneratedRoutes(records)');
     const records = await readdir(join(config.runtimeDir, 'records'));
     expect(records.toSorted()).toEqual([
@@ -525,9 +543,9 @@ describe('the colocated documents a narrow include would have missed', () => {
     expect(result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
     expect(extraction.documents.map((document) => document.name)).toContain('Layout');
     expect(run.files.get(ROUTES_FILE)).toContain("documents: ['Layout']");
-    await expect(readFile(join(config.runtimeDir, 'artifacts/Layout.ts'), 'utf8')).resolves.toContain(
-      'query Layout',
-    );
+    await expect(
+      readFile(join(config.runtimeDir, 'artifacts/Layout.ts'), 'utf8'),
+    ).resolves.toContain('query Layout');
   });
 });
 
@@ -546,7 +564,10 @@ describe('the convention with a routing configuration of its own', () => {
         ].join('\n'),
       ),
       { path: 'app/routes/index.vue', content: '<template><p>home</p></template>\n' },
-      { path: 'app/routes/+query.graphql', content: 'query Home {\n  favorites {\n    id\n  }\n}\n' },
+      {
+        path: 'app/routes/+query.graphql',
+        content: 'query Home {\n  favorites {\n    id\n  }\n}\n',
+      },
     ]);
 
     expect(config.include).toEqual([

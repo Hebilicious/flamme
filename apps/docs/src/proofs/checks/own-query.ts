@@ -116,7 +116,9 @@ export const componentQueryOwnsItsRequest: ProofCheck = async (host): Promise<Pr
     const listBefore = root.querySelector('[data-testid=linked-from-list]') !== null;
 
     gated.release();
-    const rendered = await until(() => root.querySelector('[data-testid=linked-from-list]') !== null);
+    const rendered = await until(
+      () => root.querySelector('[data-testid=linked-from-list]') !== null,
+    );
     const anchors = [...root.querySelectorAll('[data-testid=linked-from-list] a')];
     const paths = anchors.map((anchor) => anchor.getAttribute('href'));
     const after = gated.requests().length;

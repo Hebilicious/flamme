@@ -1,6 +1,6 @@
 query Favorites @loading {
-	favorites @list(name: "FavoriteSpecies") {
-		id
-		...FavoritePreview
-	}
+  favorites @list(name: "FavoriteSpecies") {
+    id
+    ...FavoritePreview
+  }
 }

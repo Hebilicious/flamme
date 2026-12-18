@@ -117,8 +117,12 @@ describe('@optimisticKey', () => {
     });
 
     const found = messages(result);
-    expect(found.filter((message) => message.startsWith('FLM1008:')).length).toBeGreaterThanOrEqual(2);
-    expect(found.filter((message) => message.includes('@optimisticKey')).length).toBeGreaterThanOrEqual(2);
+    expect(found.filter((message) => message.startsWith('FLM1008:')).length).toBeGreaterThanOrEqual(
+      2,
+    );
+    expect(
+      found.filter((message) => message.includes('@optimisticKey')).length,
+    ).toBeGreaterThanOrEqual(2);
     await result.dispose();
   });
 });

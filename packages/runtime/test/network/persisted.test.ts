@@ -30,9 +30,10 @@ function recordOf(value: unknown): Record<string, unknown> {
 }
 
 /** A fake `fetch` that records bodies and answers from a per-call responder. */
-function recorder(
-  respond: (body: Record<string, unknown>, index: number) => Response,
-): { readonly fetch: FetchLike; readonly calls: readonly Call[] } {
+function recorder(respond: (body: Record<string, unknown>, index: number) => Response): {
+  readonly fetch: FetchLike;
+  readonly calls: readonly Call[];
+} {
   const calls: Call[] = [];
   const fetch: FetchLike = (_input, init) => {
     const raw = typeof init.body === 'string' ? init.body : '';
@@ -222,9 +223,9 @@ describe('the not-found retry', () => {
     const fake = recorder(() => json(NOT_FOUND));
     const transport = createFetchTransport({ url: '/graphql', fetch: fake.fetch });
 
-    await expect(transport(persistedRequest(), new AbortController().signal)).rejects.toBeInstanceOf(
-      GraphQLHttpError,
-    );
+    await expect(
+      transport(persistedRequest(), new AbortController().signal),
+    ).rejects.toBeInstanceOf(GraphQLHttpError);
     expect(fake.calls).toHaveLength(2);
   });
 
@@ -248,9 +249,9 @@ describe('the not-found retry', () => {
     const fake = recorder(() => json({ errors: [{ message: 'Kaboom' }] }));
     const transport = createFetchTransport({ url: '/graphql', fetch: fake.fetch });
 
-    await expect(transport(persistedRequest(), new AbortController().signal)).rejects.toBeInstanceOf(
-      GraphQLHttpError,
-    );
+    await expect(
+      transport(persistedRequest(), new AbortController().signal),
+    ).rejects.toBeInstanceOf(GraphQLHttpError);
     expect(fake.calls).toHaveLength(1);
   });
 

@@ -15,8 +15,7 @@ async function toggle(): Promise<void> {
       variables: { id: 1 },
       optimistic: { toggleFavorite: { id: 1, favorite: true } },
     });
-  } catch {
-  }
+  } catch {}
 }
 
 defineExpose({ handle, toggle });

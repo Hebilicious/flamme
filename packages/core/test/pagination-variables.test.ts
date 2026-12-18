@@ -16,7 +16,12 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { Client, cursorHandlers, type Artifact, type TransportRequest } from '@flamme-graphql/runtime';
+import {
+  Client,
+  cursorHandlers,
+  type Artifact,
+  type TransportRequest,
+} from '@flamme-graphql/runtime';
 
 import type { IrDocument } from '../src/ir.js';
 import { readFixtureSchema } from './fixtures.js';
@@ -146,7 +151,9 @@ describe('item 2 — @paginate cursors are per-request variables', () => {
     try {
       expect(compiled.diagnostics).toEqual([]);
       const document = query(compiled);
-      expect(document.raw).toContain('moves(first: $first, after: $after, last: $last, before: $before)');
+      expect(document.raw).toContain(
+        'moves(first: $first, after: $after, last: $last, before: $before)',
+      );
       expect(document.raw).toContain(
         'query Paged($id: Int!, $first: Int, $after: String, $last: Int, $before: String)',
       );

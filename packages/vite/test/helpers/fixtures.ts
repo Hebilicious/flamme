@@ -7,11 +7,7 @@ import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 
-import {
-  createArtifactIndex,
-  type ArtifactIndex,
-  type ArtifactRecord,
-} from '../../src/indexes.js';
+import { createArtifactIndex, type ArtifactIndex, type ArtifactRecord } from '../../src/indexes.js';
 
 /** Builds one artifact record from the two fields the transform needs. */
 export function record(

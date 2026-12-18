@@ -43,23 +43,29 @@ describe('computeKey (§6.3)', () => {
     ).toBe('moves(after: null, before: null, first: 1, last: null)');
 
     expect(computeKey('f', { s: str('a "b"') })).toBe('f(s: "a \\"b\\"")');
-    expect(computeKey('f', { e: { kind: 'EnumValue', value: 'SinglePage' } })).toBe('f(e: "SinglePage")');
+    expect(computeKey('f', { e: { kind: 'EnumValue', value: 'SinglePage' } })).toBe(
+      'f(e: "SinglePage")',
+    );
     expect(computeKey('f', { b: { kind: 'BooleanValue', value: false } })).toBe('f(b: false)');
     expect(computeKey('f', { n: { kind: 'FloatValue', value: '1.5' } })).toBe('f(n: 1.5)');
     expect(computeKey('f', { l: { kind: 'ListValue', values: [int('1'), str('a')] } })).toBe(
       'f(l: [1, "a"])',
     );
-    expect(computeKey('f', { o: { kind: 'ObjectValue', fields: { b: int('2'), a: int('1') } } })).toBe(
-      'f(o: {a: 1, b: 2})',
-    );
+    expect(
+      computeKey('f', { o: { kind: 'ObjectValue', fields: { b: int('2'), a: int('1') } } }),
+    ).toBe('f(o: {a: 1, b: 2})');
   });
 });
 
 describe('evaluateKey (§6.3)', () => {
   it('interpolates `$var` with the same value rules the writer uses', () => {
-    expect(evaluateKey('species(id: $id, delay: 500)', { id: 1 })).toBe('species(id: 1, delay: 500)');
+    expect(evaluateKey('species(id: $id, delay: 500)', { id: 1 })).toBe(
+      'species(id: 1, delay: 500)',
+    );
     expect(evaluateKey('species(id: $id)', { id: 'abc' })).toBe('species(id: "abc")');
-    expect(evaluateKey('field(a: $a, b: $b)', { a: true, b: null })).toBe('field(a: true, b: null)');
+    expect(evaluateKey('field(a: $a, b: $b)', { a: true, b: null })).toBe(
+      'field(a: true, b: null)',
+    );
   });
 
   it('a missing variable evaluates to null rather than throwing', () => {
@@ -115,7 +121,10 @@ describe('computeID (§6.3)', () => {
   });
 
   it('raises MissingRecordError (FLM4001) when a configured key field has no value', () => {
-    const error = thrownBy(() => computeID(CONFIG, 'Species', { id: undefined }), MissingRecordError);
+    const error = thrownBy(
+      () => computeID(CONFIG, 'Species', { id: undefined }),
+      MissingRecordError,
+    );
     expect(error.code).toBe('FLM4001');
     expect(error.type).toBe('Species');
   });

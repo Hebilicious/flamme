@@ -20,12 +20,12 @@ const props = defineProps<{
  * the app's only subscription: the check is the only thing that ever mounts this probe.
  */
 const framesDocument = graphql(`
-	subscription ProofFrames($sequence: Int!) {
-		proofFrame(sequence: $sequence) {
-			sequence
-			title
-		}
-	}
+  subscription ProofFrames($sequence: Int!) {
+    proofFrame(sequence: $sequence) {
+      sequence
+      title
+    }
+  }
 `);
 
 const frames = useSubscription(framesDocument, () => ({ sequence: props.sequence }));

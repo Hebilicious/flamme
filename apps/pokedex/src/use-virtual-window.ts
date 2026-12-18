@@ -88,10 +88,7 @@ export function useVirtualWindow(options: VirtualWindowOptions): VirtualWindow {
       Math.max(0, count - 1),
       Math.max(0, Math.floor(scrollTop / options.rowHeight) - overscan),
     );
-    const last = Math.min(
-      count,
-      Math.ceil((scrollTop + height) / options.rowHeight) + overscan,
-    );
+    const last = Math.min(count, Math.ceil((scrollTop + height) / options.rowHeight) + overscan);
     start.value = first;
     end.value = Math.max(first, Math.min(count, Math.max(first, last)));
   }

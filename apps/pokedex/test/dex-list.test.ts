@@ -331,7 +331,8 @@ describe('the list rows', () => {
     expect(star.attributes('aria-pressed')).toBe('false');
     await star.trigger('click');
     await waitFor(
-      () => app.wrapper.find('[data-testid="dex-favorite-1"]').attributes('aria-pressed') === 'true',
+      () =>
+        app.wrapper.find('[data-testid="dex-favorite-1"]').attributes('aria-pressed') === 'true',
       app.client,
       'the optimistic star',
     );

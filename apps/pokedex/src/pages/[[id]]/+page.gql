@@ -1,65 +1,65 @@
-	query Info($id: Int! = 1) @loading {
-		# The screen's **one** read, with nothing artificial in it and nothing staged.
-		#
-		# No `delay`: the fixture's `Species.delay` argument still exists (`server/schema.graphql`) and
-		# its resolver still sleeps for it (tests drive it), but no document the reader looks at asks
-		# for latency. It used to be `delay: 500` here, which is why the name and the flavour arrived
-		# half a second after the sprite and the moves: this document's payload was the slow one.
-		#
-		# No `@defer`: the evolution chain used to be a deferred fragment, so the chain was a second
-		# stage by construction (the fixture holds a deferred patch back by `deferDelayMs`, 600ms by
-		# default). `@defer` is still supported and still covered -- the fixture's multipart writer and
-		# its delay in `server/test/incremental.test.ts`, the client's patch merging in
-		# `packages/runtime/test/incremental.test.ts`, the boundary in
-		# `packages/vue/test/deferred.test.ts` -- it is simply not used on a screen a reader looks at,
-		# because the reader must not be able to see the screen assemble itself.
-		#
-		# `types` is selected exactly once, by the `SpeciesTypes` fragment the chips row declares
-		# next to itself (`src/components/SpeciesTypes.vue`) and which is spread here. Nothing else
-		# on the species screen reads the species' types (`SpeciesPanel` renders the row in its
-		# `types` slot, it does not read them itself), so the fragment is the field's one home and
-		# this payload resolves it once.
-		species(id: $id) {
-			id
-			pokedexNumber
-			name
-			flavor_text
-			favorite
-			...SpeciesTypes
-			...SpriteInfo
-			...SpeciesName @as(name: "displayName")
-			...SpeciesName(format: Slug) @as(name: "slug")
-			evolution_chain @loading(count: 3) {
-				id
-				...SpeciesPreview
-			}
-			# The **whole** learnset, every generation of it, in the screen's one read. The list is
-			# not paginated over the wire any more: `first: 1` + `@paginate` made every arrow press a
-			# round trip and hid the moves the reader had not reached, so the species screen reads
-			# every edge once and `MoveBrowser` moves a local index over them (zero requests per
-			# press).
-			#
-			# `generation: 0` is "every generation" (`shared/learnset.ts`): a learnset is per game
-			# and the connection is partitioned, so one read of every partition is what makes the
-			# generation chips a local filter instead of a request per chip. (The argument is left
-			# out by a client that wants the newest generation only; the counter reads the filtered
-			# list's length, not this connection's `totalCount`, which counts every generation.)
-			moves(generation: 0) {
-				edges @loading(count: 1) {
-					node {
-						learned_at
-						method
-						generation
-						move {
-							name
-							accuracy
-							power
-							pp
-							type
-						}
-						...MoveDisplay
-					}
-				}
-			}
-		}
-	}
+query Info($id: Int! = 1) @loading {
+  # The screen's **one** read, with nothing artificial in it and nothing staged.
+  #
+  # No `delay`: the fixture's `Species.delay` argument still exists (`server/schema.graphql`) and
+  # its resolver still sleeps for it (tests drive it), but no document the reader looks at asks
+  # for latency. It used to be `delay: 500` here, which is why the name and the flavour arrived
+  # half a second after the sprite and the moves: this document's payload was the slow one.
+  #
+  # No `@defer`: the evolution chain used to be a deferred fragment, so the chain was a second
+  # stage by construction (the fixture holds a deferred patch back by `deferDelayMs`, 600ms by
+  # default). `@defer` is still supported and still covered -- the fixture's multipart writer and
+  # its delay in `server/test/incremental.test.ts`, the client's patch merging in
+  # `packages/runtime/test/incremental.test.ts`, the boundary in
+  # `packages/vue/test/deferred.test.ts` -- it is simply not used on a screen a reader looks at,
+  # because the reader must not be able to see the screen assemble itself.
+  #
+  # `types` is selected exactly once, by the `SpeciesTypes` fragment the chips row declares
+  # next to itself (`src/components/SpeciesTypes.vue`) and which is spread here. Nothing else
+  # on the species screen reads the species' types (`SpeciesPanel` renders the row in its
+  # `types` slot, it does not read them itself), so the fragment is the field's one home and
+  # this payload resolves it once.
+  species(id: $id) {
+    id
+    pokedexNumber
+    name
+    flavor_text
+    favorite
+    ...SpeciesTypes
+    ...SpriteInfo
+    ...SpeciesName @as(name: "displayName")
+    ...SpeciesName(format: Slug) @as(name: "slug")
+    evolution_chain @loading(count: 3) {
+      id
+      ...SpeciesPreview
+    }
+    # The **whole** learnset, every generation of it, in the screen's one read. The list is
+    # not paginated over the wire any more: `first: 1` + `@paginate` made every arrow press a
+    # round trip and hid the moves the reader had not reached, so the species screen reads
+    # every edge once and `MoveBrowser` moves a local index over them (zero requests per
+    # press).
+    #
+    # `generation: 0` is "every generation" (`shared/learnset.ts`): a learnset is per game
+    # and the connection is partitioned, so one read of every partition is what makes the
+    # generation chips a local filter instead of a request per chip. (The argument is left
+    # out by a client that wants the newest generation only; the counter reads the filtered
+    # list's length, not this connection's `totalCount`, which counts every generation.)
+    moves(generation: 0) {
+      edges @loading(count: 1) {
+        node {
+          learned_at
+          method
+          generation
+          move {
+            name
+            accuracy
+            power
+            pp
+            type
+          }
+          ...MoveDisplay
+        }
+      }
+    }
+  }
+}

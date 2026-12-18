@@ -10,12 +10,7 @@ import { nextTick } from 'vue';
 import { describe, expect, it } from 'vitest';
 
 import { createFlamme, isPending } from '../src/index.js';
-import {
-  MovesQuery,
-  infoPayload,
-  movesPagePayload,
-  registerFragments,
-} from './fakes/artifacts.js';
+import { MovesQuery, infoPayload, movesPagePayload, registerFragments } from './fakes/artifacts.js';
 import { FakeClient, asClient } from './fakes/fake-client.js';
 import MovesPanel from './fixtures/MovesPanel.vue';
 import SpeciesPanel from './fixtures/SpeciesPanel.vue';
@@ -183,8 +178,16 @@ describe('useQuery pagination', () => {
           moves: {
             __typename: 'SpeciesMoveConnection',
             edges: [
-              { __typename: 'SpeciesMoveEdge', cursor: 'c1', node: { __typename: 'SpeciesMove', id: 'm1', name: 'Tackle' } },
-              { __typename: 'SpeciesMoveEdge', cursor: 'c2', node: { __typename: 'SpeciesMove', id: 'm2', name: 'Growl' } },
+              {
+                __typename: 'SpeciesMoveEdge',
+                cursor: 'c1',
+                node: { __typename: 'SpeciesMove', id: 'm1', name: 'Tackle' },
+              },
+              {
+                __typename: 'SpeciesMoveEdge',
+                cursor: 'c2',
+                node: { __typename: 'SpeciesMove', id: 'm2', name: 'Growl' },
+              },
             ],
             pageInfo: {
               __typename: 'PageInfo',

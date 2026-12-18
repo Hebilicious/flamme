@@ -265,7 +265,9 @@ describe('@required — compiler', () => {
       await listOperation.dispose();
     }
 
-    const wrongLocation = await compile({ 'src/Q.gql': 'query Q @required { species(id: 1) { id } }' });
+    const wrongLocation = await compile({
+      'src/Q.gql': 'query Q @required { species(id: 1) { id } }',
+    });
     try {
       expect(wrongLocation.diagnostics.map((entry) => entry.code)).toContain('FLM1007');
     } finally {
@@ -337,7 +339,10 @@ describe('@required — runtime', () => {
         data: { item: { __typename: 'Book', id: 'b1' } },
         variables: {},
       });
-      const read = cache.read<Record<string, unknown>>({ selection: artifact.selection, variables: {} });
+      const read = cache.read<Record<string, unknown>>({
+        selection: artifact.selection,
+        variables: {},
+      });
       const item = asRecord(asRecord(read.data)['item']);
       expect(item['__typename']).toBe(POISON_TYPENAME);
       expect(read.partial).toBe(true);
@@ -406,15 +411,17 @@ export const okNode: { readonly id: number } = node
       );
       const linkedModules = join(compiled.config.projectDir, 'node_modules/@flamme-graphql');
       await mkdir(linkedModules, { recursive: true });
-      await symlink(join(REPO_ROOT, 'packages/runtime'), join(linkedModules, 'runtime'), 'dir').catch(
-        () => undefined,
-      );
+      await symlink(
+        join(REPO_ROOT, 'packages/runtime'),
+        join(linkedModules, 'runtime'),
+        'dir',
+      ).catch(() => undefined);
       await writeFile(
         join(runtimeDir, 'tsconfig.check.json'),
         JSON.stringify({
           compilerOptions: {
             baseUrl: '.',
-            paths: { '$flamme': ['./index.ts'], '$flamme/*': ['./*'] },
+            paths: { $flamme: ['./index.ts'], '$flamme/*': ['./*'] },
             target: 'ES2023',
             lib: ['ES2023'],
             module: 'ESNext',
@@ -438,7 +445,11 @@ export const okNode: { readonly id: number } = node
         }),
         'utf8',
       );
-      const { stderr } = await execFileAsync('node', [TSC, '-p', join(runtimeDir, 'tsconfig.check.json')]);
+      const { stderr } = await execFileAsync('node', [
+        TSC,
+        '-p',
+        join(runtimeDir, 'tsconfig.check.json'),
+      ]);
       expect(stderr).toBe('');
     } finally {
       await compiled.dispose();

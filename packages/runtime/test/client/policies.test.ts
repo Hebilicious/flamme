@@ -51,10 +51,12 @@ describe('behaviour 2 — the cache policies', () => {
     const client = createClient({
       cache,
       fetch: mock.fetch,
-      plugins: [{
-        name: 'origin',
-        end: (ctx) => ctx.commit({ extensions: { origin: ctx.result.source } }),
-      }],
+      plugins: [
+        {
+          name: 'origin',
+          end: (ctx) => ctx.commit({ extensions: { origin: ctx.result.source } }),
+        },
+      ],
     });
     const result = await client.query(artifact, { variables: INFO_VARIABLES });
     expect(result.extensions).toEqual({ origin: 'cache' });

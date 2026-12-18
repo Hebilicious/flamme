@@ -145,8 +145,7 @@ const FragmentChild = defineComponent({
           (props.species as NameOnlyKey)
         : null;
     const handle = useFragment<typeof NAME_ONLY>(reference, NAME_ONLY);
-    return () =>
-      h('span', { 'data-testid': 'fragment' }, handle.data.value?.name ?? 'cold');
+    return () => h('span', { 'data-testid': 'fragment' }, handle.data.value?.name ?? 'cold');
   },
 });
 
@@ -239,11 +238,7 @@ interface Mounted {
  * repeat what `apps/pokedex` asserts with real pages. `usePageQuery()` is still called in a real
  * component's setup, through `pageComponent`'s `setup()`, so its injection context is the real one.
  */
-async function mountAt(
-  transport: Counting,
-  path: string,
-  extra?: () => void,
-): Promise<Mounted> {
+async function mountAt(transport: Counting, path: string, extra?: () => void): Promise<Mounted> {
   const flamme = createFlamme({ fetch: transport.fetch });
   let setups = 0;
   const Page = defineComponent({
@@ -281,7 +276,9 @@ async function mountAt(
   await created.router.isReady();
   await nextTick();
 
-  const recordOf = (name: string): { readonly meta?: { readonly loaders?: readonly unknown[] } } => {
+  const recordOf = (
+    name: string,
+  ): { readonly meta?: { readonly loaders?: readonly unknown[] } } => {
     const record = created.router.getRoutes().find((entry) => entry.name === name);
     if (record === undefined) {
       throw new Error(`the fixture route table lost the "${name}" record`);
@@ -298,7 +295,7 @@ async function mountAt(
   };
   const pageLoader = firstLoader('[id]');
   const layoutLoader = firstLoader('+layout');
-  const run = <T,>(call: () => T): T => app.runWithContext(call);
+  const run = <T>(call: () => T): T => app.runWithContext(call);
   return {
     app,
     router: created.router,

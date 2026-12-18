@@ -1,10 +1,10 @@
 /**
  * `mutationPlugin` (§5.2, §6.2, §7.4).
  *
- * `start` opens the request's optimistic layer and writes the optimistic payload into it;
- * `afterNetwork` applies the payload's `@list` operations into the same layer; `end` resolves the
- * layer into the cache on success or rolls it back on failure, and re-reads so subscribers see the
- * real values again. Every operation is applied with `cache.lists.apply`, so an optimistic toggle
+ * `start` opens the request's optimistic layer and writes the optimistic payload into it; `end`
+ * applies the payload's `@list` operations into that layer once the network response has written
+ * its records, resolves the layer into the cache on success or rolls it back on failure, and
+ * re-reads so subscribers see the real values again. Every operation is applied with `cache.lists.apply`, so an optimistic toggle
  * and its rollback are one layer-scoped array write and no cache logic lives in the client.
  */
 import type {
@@ -74,22 +74,6 @@ export function mutationPlugin(): ClientPlugin {
         errors: null,
       });
     },
-    afterNetwork: (ctx: RequestContext) => {
-      const state = requestStateOf(ctx);
-      if (ctx.artifact.kind !== 'mutation' || state.layer === null) {
-        return;
-      }
-      if (failed(ctx, state.response)) {
-        return;
-      }
-      applyOperations(
-        ctx.client.cache,
-        ctx.artifact,
-        state.response?.data ?? null,
-        ctx.variables,
-        ctx.client.cache.storage.baseLayer(),
-      );
-    },
     end: (ctx: RequestContext) => {
       const state = requestStateOf(ctx);
       if (ctx.artifact.kind !== 'mutation' || state.layer === null) {
@@ -124,6 +108,13 @@ export function mutationPlugin(): ClientPlugin {
       }
 
       remapOptimisticKeys(ctx, layer);
+      applyOperations(
+        cache,
+        ctx.artifact,
+        state.response?.data ?? null,
+        ctx.variables,
+        cache.storage.baseLayer(),
+      );
       state.layer = null;
       cache.clearLayer(layer, { resolve: true });
       const read = readDocument<unknown>(cache, ctx.artifact, state.storeVariables, {
@@ -255,8 +246,7 @@ function rollbackLayer(cache: Cache, layer: CacheLayer): unknown {
       cache.storage.removeLayer(layer);
       cache.stale.dropLayer(layer.id);
       cache.refresh(recordsOfLayer(layer));
-    } catch {
-    }
+    } catch {}
     return error;
   }
 }

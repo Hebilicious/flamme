@@ -4,7 +4,13 @@
  * component renders through (`useRouteQuery`), the client-bound factory drops the client argument,
  * and `prefetchFragment` resolves the fragment's own data.
  */
-import type { Artifact, Client, GraphQLResponseError, QueryResult, Variables } from '@flamme-graphql/runtime';
+import type {
+  Artifact,
+  Client,
+  GraphQLResponseError,
+  QueryResult,
+  Variables,
+} from '@flamme-graphql/runtime';
 import type { QueryHandle } from '@flamme-graphql/vue';
 import { expectTypeOf, test } from 'vitest';
 import type { RouteLocation } from 'vue-router';
@@ -23,7 +29,12 @@ import type { HelloData, HelloInput, NameOnlyData } from './fixture.js';
 
 declare const client: Client;
 declare const artifact: Artifact<'query', HelloData, HelloInput>;
-declare const fragment: Artifact<'fragment', NameOnlyData, never, { readonly ' $fragments': object }>;
+declare const fragment: Artifact<
+  'fragment',
+  NameOnlyData,
+  never,
+  { readonly ' $fragments': object }
+>;
 declare const handle: RouteQueryHandle<HelloData>;
 
 test('queryLoader returns a basic loader whose data is the artifact data or null', () => {
@@ -70,10 +81,14 @@ test('the client-bound factory drops the client argument', () => {
     Promise<QueryResult<HelloData>>
   >();
   expectTypeOf(
-    loaders.prefetchFragment(fragment, { parent: 'Species:1', variables: {} }, {
-      parent: artifact,
-      variables: { id: 1 },
-    }),
+    loaders.prefetchFragment(
+      fragment,
+      { parent: 'Species:1', variables: {} },
+      {
+        parent: artifact,
+        variables: { id: 1 },
+      },
+    ),
   ).toEqualTypeOf<Promise<QueryResult<NameOnlyData>>>();
 });
 

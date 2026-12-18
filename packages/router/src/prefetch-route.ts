@@ -99,8 +99,10 @@ export function prefetchRoute(
  * ```
  */
 export function prefetchOnNavigate(router: Router, client: Client | ClientResolverFn): () => void {
-  let pending: { readonly to: RouteLocationNormalized; readonly controller: AbortController } | null =
-    null;
+  let pending: {
+    readonly to: RouteLocationNormalized;
+    readonly controller: AbortController;
+  } | null = null;
   const removeBefore = router.beforeEach((to) => {
     pending?.controller.abort();
     const controller = new AbortController();
