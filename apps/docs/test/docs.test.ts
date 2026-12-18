@@ -468,6 +468,7 @@ describe('the prose a reader reads', () => {
       /\bpnpm\s+--filter\b/,
       /\bpnpm\s+build:native\b/,
       /\bplaywright-cli\b/,
+      /\bcargo\s+test\b/,
       /\binstall-native\.ts\b/,
       /\bnode\s+--experimental-strip-types\s+(?:apps|packages|crates|scripts)\//,
     ];
