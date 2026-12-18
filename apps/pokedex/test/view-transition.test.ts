@@ -182,7 +182,11 @@ describe('the favourite star feedback', () => {
 
   it('removes and re-applies the class on a second write, so the keyframe replays', async () => {
     const events: boolean[] = [];
-    const stop = watch(() => favoritePopping(4), (value) => events.push(value), { flush: 'sync' });
+    const stop = watch(
+      () => favoritePopping(4),
+      (value) => events.push(value),
+      { flush: 'sync' },
+    );
 
     await withFavoriteFeedback(4, () => undefined);
     await withFavoriteFeedback(4, () => undefined);

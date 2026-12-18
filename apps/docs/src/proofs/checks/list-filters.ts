@@ -33,7 +33,9 @@ const ITEMS = [
 ];
 
 /** The mutation's payload: the record the server created, whatever the filter says. */
-function addedItem(variables: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
+function addedItem(
+  variables: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
   const name = typeof variables['name'] === 'string' ? variables['name'] : 'unknown';
   const status = typeof variables['status'] === 'string' ? variables['status'] : 'unknown';
   return {

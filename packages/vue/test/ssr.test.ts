@@ -26,7 +26,11 @@ function seededClient(): FakeClient {
 }
 
 /** Renders the tree on the server and returns the HTML plus the payload the entry point would emit. */
-async function renderOnServer(): Promise<{ html: string; payload: SerializedCache; client: FakeClient }> {
+async function renderOnServer(): Promise<{
+  html: string;
+  payload: SerializedCache;
+  client: FakeClient;
+}> {
   const client = seededClient();
   const flamme = createFlamme({ client: asClient(client) });
   const app = createSSRApp(SsrTree, { id: 1 });

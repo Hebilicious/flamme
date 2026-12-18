@@ -90,7 +90,11 @@ describe('the snapshot codec', () => {
     const decoded = decodeSnapshot(
       JSON.stringify({
         v: 1,
-        cache: { ...cachePayload(), v: 1, records: { 'Species:1': { id: 1, 'name(format: Slug)': 'x' } } },
+        cache: {
+          ...cachePayload(),
+          v: 1,
+          records: { 'Species:1': { id: 1, 'name(format: Slug)': 'x' } },
+        },
         queue: [storedEntry()],
         lastSyncedAt: 4,
         confirmed: [{ id: 'done', data: { ok: true }, at: 3 }],
@@ -114,8 +118,14 @@ describe('the snapshot codec', () => {
   it('re-spells the enum literals in a version-1 queued artifact’s keys and nothing else', () => {
     const keys = [
       ['name(format: Slug)', 'name(format: "Slug")'],
-      ['moves(sort: Desc, first: 2, after: $after)::paginated', 'moves(sort: "Desc", first: 2, after: $after)::paginated'],
-      ['items(filter: {kind: Fire, tags: [A, B], on: true, off: null, n: -1.5e3}, q: "a, b: C")', 'items(filter: {kind: "Fire", tags: ["A", "B"], on: true, off: null, n: -1.5e3}, q: "a, b: C")'],
+      [
+        'moves(sort: Desc, first: 2, after: $after)::paginated',
+        'moves(sort: "Desc", first: 2, after: $after)::paginated',
+      ],
+      [
+        'items(filter: {kind: Fire, tags: [A, B], on: true, off: null, n: -1.5e3}, q: "a, b: C")',
+        'items(filter: {kind: "Fire", tags: ["A", "B"], on: true, off: null, n: -1.5e3}, q: "a, b: C")',
+      ],
       ['label(text: "say \\"Hi\\": Ok")', 'label(text: "say \\"Hi\\": Ok")'],
       ['species', 'species'],
     ];
@@ -124,21 +134,37 @@ describe('the snapshot codec', () => {
       ...artifact,
       selection: {
         fields: Object.fromEntries(
-          keys.map(([before], index) => [`f${String(index)}`, { type: 'String', keyRaw: before, selection: { fields: { inner: { keyRaw: before } } } }]),
+          keys.map(([before], index) => [
+            `f${String(index)}`,
+            {
+              type: 'String',
+              keyRaw: before,
+              selection: { fields: { inner: { keyRaw: before } } },
+            },
+          ]),
         ),
       },
     };
     const decoded = decodeSnapshot(
-      JSON.stringify({ v: 1, cache: { ...cachePayload(), v: 1 }, queue: [{ ...storedEntry(), artifact: v1 }] }),
+      JSON.stringify({
+        v: 1,
+        cache: { ...cachePayload(), v: 1 },
+        queue: [{ ...storedEntry(), artifact: v1 }],
+      }),
     );
     if (!decoded.ok) {
       throw new Error(decoded.problem);
     }
     const fields = decoded.snapshot.queue[0]?.artifact.selection.fields ?? {};
-    expect(Object.values(fields).map((field) => [field.keyRaw, field.selection?.fields?.['inner']?.keyRaw])).toEqual(
-      keys.map(([, after]) => [after, after]),
+    expect(
+      Object.values(fields).map((field) => [
+        field.keyRaw,
+        field.selection?.fields?.['inner']?.keyRaw,
+      ]),
+    ).toEqual(keys.map(([, after]) => [after, after]));
+    const current = decodeSnapshot(
+      JSON.stringify({ v: 2, cache: cachePayload(), queue: [{ ...storedEntry(), artifact: v1 }] }),
     );
-    const current = decodeSnapshot(JSON.stringify({ v: 2, cache: cachePayload(), queue: [{ ...storedEntry(), artifact: v1 }] }));
     expect(current.ok && current.snapshot.queue[0]?.artifact).toEqual(v1);
   });
 
@@ -245,7 +271,11 @@ describe('persist and restore', () => {
     const adapter = recordingAdapter({
       [DEFAULT_KEY]: JSON.stringify({
         v: 1,
-        cache: { ...cachePayload(), v: 1, records: { 'Species:1': { id: 1, 'name(format: Slug)': 'x' } } },
+        cache: {
+          ...cachePayload(),
+          v: 1,
+          records: { 'Species:1': { id: 1, 'name(format: Slug)': 'x' } },
+        },
         queue: [storedEntry()],
         lastSyncedAt: null,
       }),
@@ -259,12 +289,16 @@ describe('persist and restore', () => {
     });
     harness.transport.online = false;
     await harness.local.restore();
-    expect(errors[0]).toMatch(/version 1, expected 2: its cache was discarded and its queued writes were kept/);
+    expect(errors[0]).toMatch(
+      /version 1, expected 2: its cache was discarded and its queued writes were kept/,
+    );
     expect(harness.local.status.pending).toBe(1);
     await harness.local.persist();
     const stored = decodeSnapshot(adapter.read(DEFAULT_KEY) ?? '');
     expect(stored.ok && stored.snapshot.v).toBe(2);
-    expect(stored.ok && stored.snapshot.queue.map((entry) => entry.id)).toEqual(['1-0-ToggleFavorite']);
+    expect(stored.ok && stored.snapshot.queue.map((entry) => entry.id)).toEqual([
+      '1-0-ToggleFavorite',
+    ]);
     expect(stored.ok && stored.discarded).toBeUndefined();
     harness.dispose();
   });
@@ -272,12 +306,24 @@ describe('persist and restore', () => {
   it('replays a version-1 queued write under the keys today’s readers resolve', async () => {
     const nameKey = '"keyRaw":"name"';
     const v1SetName = respelled(setNameArtifact(), nameKey, '"keyRaw":"name(format: Slug)"');
-    const slugInfo: Artifact<'query'> = respelled(infoArtifact(), nameKey, String.raw`"keyRaw":"name(format: \"Slug\")"`);
+    const slugInfo: Artifact<'query'> = respelled(
+      infoArtifact(),
+      nameKey,
+      String.raw`"keyRaw":"name(format: \"Slug\")"`,
+    );
     const adapter = recordingAdapter({
       [DEFAULT_KEY]: JSON.stringify({
         v: 1,
         cache: { ...cachePayload(), v: 1, records: {} },
-        queue: [{ ...storedEntry(), id: '1-0-SetName', artifact: v1SetName, variables: { id: 1, name: 'Ivysaur' }, optimistic: undefined }],
+        queue: [
+          {
+            ...storedEntry(),
+            id: '1-0-SetName',
+            artifact: v1SetName,
+            variables: { id: 1, name: 'Ivysaur' },
+            optimistic: undefined,
+          },
+        ],
         lastSyncedAt: null,
       }),
     });
@@ -288,7 +334,9 @@ describe('persist and restore', () => {
     await flushQueue();
 
     expect(harness.local.status.pending).toBe(0);
-    expect(harness.client.readQuery(slugInfo, { id: 1 }).data).toMatchObject({ species: { name: 'Ivysaur' } });
+    expect(harness.client.readQuery(slugInfo, { id: 1 }).data).toMatchObject({
+      species: { name: 'Ivysaur' },
+    });
     harness.dispose();
   });
 

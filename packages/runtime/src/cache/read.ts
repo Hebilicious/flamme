@@ -224,7 +224,13 @@ function readRecord(
   }
   if (state.mask && selection.fragmentAliases !== undefined) {
     for (const [alias, spec] of Object.entries(selection.fragmentAliases)) {
-      out[alias] = aliasReference(spec, recordId, state.variables, false, previousValue(previous, alias));
+      out[alias] = aliasReference(
+        spec,
+        recordId,
+        state.variables,
+        false,
+        previousValue(previous, alias),
+      );
       found += 1;
     }
   }
@@ -371,12 +377,7 @@ function readElementArray(
     const entry = value[index];
     const read =
       typeof entry === 'string'
-        ? readRecord(
-            state,
-            selectionFor(state, spec, entry),
-            entry,
-            previousValue(previous, index),
-          )
+        ? readRecord(state, selectionFor(state, spec, entry), entry, previousValue(previous, index))
         : readInline(state, spec, entry, previousValue(previous, index));
     if (read.cascaded === true) {
       if (spec.abstractHasRequired === true) {

@@ -72,8 +72,7 @@ function createFsWatcher(
 }
 
 /** A do-nothing function, used until a promise resolver is installed. */
-function noop(): void {
-}
+function noop(): void {}
 
 /** Watches `directory` recursively and reports debounced batches to `onChange`. */
 export function watchDirectory(options: WatchOptions): WatchSession {

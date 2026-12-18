@@ -20,8 +20,16 @@ function plan(
   variables: Readonly<Record<string, unknown>> = {},
 ): {
   readonly initial: string;
-  readonly defers: readonly { readonly label?: string; readonly path: readonly string[]; readonly query: string }[];
-  readonly streams: readonly { readonly label?: string; readonly path: readonly string[]; readonly initialCount: number }[];
+  readonly defers: readonly {
+    readonly label?: string;
+    readonly path: readonly string[];
+    readonly query: string;
+  }[];
+  readonly streams: readonly {
+    readonly label?: string;
+    readonly path: readonly string[];
+    readonly initialCount: number;
+  }[];
 } | null {
   const document = parse(source);
   const operation = document.definitions.find(
@@ -66,10 +74,14 @@ describe('hasIncrementalDirectives', () => {
   it('is true only when a defer or stream is present', () => {
     expect(hasIncrementalDirectives(parse('query { species(id: 1) { id } }'))).toBe(false);
     expect(
-      hasIncrementalDirectives(parse('query { species(id: 1) { ... on Species @defer { name } } }')),
+      hasIncrementalDirectives(
+        parse('query { species(id: 1) { ... on Species @defer { name } } }'),
+      ),
     ).toBe(true);
     expect(
-      hasIncrementalDirectives(parse('query { species(id: 1) { moves @stream(initialCount: 1) { id } } }')),
+      hasIncrementalDirectives(
+        parse('query { species(id: 1) { moves @stream(initialCount: 1) { id } } }'),
+      ),
     ).toBe(true);
   });
 });
@@ -81,14 +93,19 @@ describe('planIncremental', () => {
       plan('query { species(id: 1) { ... on Species @defer(if: false, label: "x") { name } } }'),
     ).toBeNull();
     expect(
-      plan('query Q($on: Boolean!) { species(id: 1) { ... on Species @defer(if: $on) { name } } }', {
-        on: false,
-      }),
+      plan(
+        'query Q($on: Boolean!) { species(id: 1) { ... on Species @defer(if: $on) { name } } }',
+        {
+          on: false,
+        },
+      ),
     ).toBeNull();
   });
 
   it('treats an if: that is neither a boolean nor a variable as enabled', () => {
-    const result = plan('query { species(id: 1) { ... on Species @defer(if: "yes", label: "x") { name } } }');
+    const result = plan(
+      'query { species(id: 1) { ... on Species @defer(if: "yes", label: "x") { name } } }',
+    );
     expect(result?.defers).toHaveLength(1);
   });
 
@@ -142,7 +159,9 @@ describe('planIncremental', () => {
 describe('the stream helpers', () => {
   it('produces the tail of a streamed list as an items patch', () => {
     const data = { species: { moves: [{ name: 'a' }, { name: 'b' }, { name: 'c' }] } };
-    expect(streamPatches(data, { label: 'moves', path: ['species', 'moves'], initialCount: 1 })).toEqual([
+    expect(
+      streamPatches(data, { label: 'moves', path: ['species', 'moves'], initialCount: 1 }),
+    ).toEqual([
       { items: [{ name: 'b' }, { name: 'c' }], path: ['species', 'moves', 1], label: 'moves' },
     ]);
     expect(streamPatches(data, { path: ['species', 'moves'], initialCount: 3 })).toEqual([]);

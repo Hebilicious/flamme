@@ -246,9 +246,11 @@ const moves = computed<readonly MoveEntry[]>(() =>
  * read answered with, in order. The dex list's chips are the generations the *dex* covers; these are
  * the species' own, because a species' learnset only has the games it appears in.
  */
-const generations = computed<readonly number[]>(() => [
-  ...new Set(learnset.value.map((entry) => entry.generation)),
-].toSorted((left, right) => left - right));
+const generations = computed<readonly number[]>(() =>
+  [...new Set(learnset.value.map((entry) => entry.generation))].toSorted(
+    (left, right) => left - right,
+  ),
+);
 
 /**
  * The counter's denominator: the filtered list's own length.
@@ -418,9 +420,7 @@ const failedBitmaps = ref<ReadonlySet<string>>(new Set());
 
 /** `true` once every bitmap this screen paints can be painted, or has failed to arrive. */
 const bitmapsDecoded = computed(() =>
-  paintedBitmaps.value.every(
-    (url) => readyBitmaps.value.has(url) || failedBitmaps.value.has(url),
-  ),
+  paintedBitmaps.value.every((url) => readyBitmaps.value.has(url) || failedBitmaps.value.has(url)),
 );
 
 watch(
@@ -430,9 +430,7 @@ watch(
     if (held.length > 0) {
       readyBitmaps.value = new Set([...readyBitmaps.value, ...held]);
     }
-    const missing = urls.filter(
-      (url) => !held.includes(url) && !failedBitmaps.value.has(url),
-    );
+    const missing = urls.filter((url) => !held.includes(url) && !failedBitmaps.value.has(url));
     if (missing.length === 0) {
       return;
     }
@@ -532,7 +530,12 @@ async function retryFavorite(): Promise<void> {
 
 <template>
   <ErrorPanel v-if="failed" :errors="errors ?? []" :retry="refetch" />
-  <Container v-else :data-species-id="id" @touchstart.passive="swipe.onTouchStart" @touchend="swipe.onTouchEnd">
+  <Container
+    v-else
+    :data-species-id="id"
+    @touchstart.passive="swipe.onTouchStart"
+    @touchend="swipe.onTouchEnd"
+  >
     <SpeciesPanel
       :species="shown"
       :loading="loading"
@@ -565,5 +568,4 @@ async function retryFavorite(): Promise<void> {
   </Container>
 </template>
 
-<style scoped>
-</style>
+<style scoped></style>

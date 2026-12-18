@@ -20,9 +20,7 @@ export interface ApiReferenceCheck {
 }
 
 /** Regenerates the page in memory and compares it with the committed one. */
-export function checkPage(options?: {
-  readonly repoRoot?: string;
-}): Promise<ApiReferenceCheck>;
+export function checkPage(options?: { readonly repoRoot?: string }): Promise<ApiReferenceCheck>;
 
 /** The page this script owns, as an absolute path. */
 export const pagePath: string;

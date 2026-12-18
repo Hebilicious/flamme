@@ -20,8 +20,9 @@ import PropsHandoffChild from './fixtures/PropsHandoffChild.vue';
 
 /** The masked species object a real cache read produces for `species(id: id)`. */
 function parentFor(client: FakeClient, id: number): SpriteInfo$key {
-  const species = client.readMasked<{ species?: SpriteInfo$key }>(Info.selection, '_ROOT_', { id })
-    ?.species;
+  const species = client.readMasked<{ species?: SpriteInfo$key }>(Info.selection, '_ROOT_', {
+    id,
+  })?.species;
   if (species === undefined) {
     throw new Error(`no masked species for id ${String(id)}`);
   }
@@ -99,9 +100,9 @@ describe('the generated fragment prop descriptor', () => {
     expect(validatorWarning(warn)).toContain(
       'Invalid prop: custom validator check failed for prop "species"',
     );
-    expect(warn.mock.calls.some((entry) => String(entry[0]).includes('without a `SpriteInfo` spread'))).toBe(
-      true,
-    );
+    expect(
+      warn.mock.calls.some((entry) => String(entry[0]).includes('without a `SpriteInfo` spread')),
+    ).toBe(true);
     expect(wrapper.get('[data-testid="sprite"]').text()).toBe('-');
 
     warn.mockRestore();
@@ -140,9 +141,9 @@ describe('the generated fragment prop descriptor', () => {
       global: { plugins: [plugin] },
     });
 
-    expect(warn.mock.calls.some((entry) => String(entry[0]).includes('Expected Object, got Null'))).toBe(
-      true,
-    );
+    expect(
+      warn.mock.calls.some((entry) => String(entry[0]).includes('Expected Object, got Null')),
+    ).toBe(true);
 
     warn.mockRestore();
     wrapper.unmount();

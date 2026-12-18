@@ -55,7 +55,9 @@ describe('useMutation', () => {
     await flushPromises();
     expect(wrapper.get('[data-testid="favorite"]').attributes('data-pending')).toBe('true');
 
-    client.resolveNext({ data: { toggleFavorite: { __typename: 'Species', id: 1, favorite: true } } });
+    client.resolveNext({
+      data: { toggleFavorite: { __typename: 'Species', id: 1, favorite: true } },
+    });
     const data = await pending;
 
     expect(data).toEqual({ toggleFavorite: { id: 1, favorite: true } });
@@ -144,7 +146,9 @@ describe('useMutation', () => {
     const pending = handle.mutate({ variables: { id: 7 } });
     expect(client.sentRequests[0]?.request.artifact).toBe(ToggleFavorite);
     expect(client.sentRequests[0]?.request.variables).toEqual({ id: 7 });
-    client.resolveNext({ data: { toggleFavorite: { __typename: 'Species', id: 7, favorite: true } } });
+    client.resolveNext({
+      data: { toggleFavorite: { __typename: 'Species', id: 7, favorite: true } },
+    });
     await pending;
     expect(handle.data.value?.toggleFavorite.id).toBe(7);
     wrapper.unmount();

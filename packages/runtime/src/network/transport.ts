@@ -88,7 +88,12 @@ function post(
   const persisted = Object.keys(extensions).length === 0 ? {} : { extensions };
   const body =
     spec !== undefined && !document
-      ? { variables: request.variables, operationName: request.operationName, ...extra, ...persisted }
+      ? {
+          variables: request.variables,
+          operationName: request.operationName,
+          ...extra,
+          ...persisted,
+        }
       : {
           query: request.query,
           variables: request.variables,

@@ -81,7 +81,9 @@ export interface SfcAnalyzer {
   analyze(source: string, filename: string): SfcAnalysis;
 }
 
-function normalizeAttrs(attrs: Readonly<Record<string, string | true>>): Record<string, string | true> {
+function normalizeAttrs(
+  attrs: Readonly<Record<string, string | true>>,
+): Record<string, string | true> {
   const normalized: Record<string, string | true> = {};
   for (const [name, value] of Object.entries(attrs)) {
     normalized[name] = value === '' ? true : value;

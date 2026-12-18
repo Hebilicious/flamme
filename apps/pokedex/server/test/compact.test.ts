@@ -130,7 +130,12 @@ describe('the committed fixture encoding', () => {
           [0, 20],
         ],
         gen_masks: [1, 2],
-        species: [species([[0, 0, 0], [0, 1, 1]])],
+        species: [
+          species([
+            [0, 0, 0],
+            [0, 1, 1],
+          ]),
+        ],
       }),
     );
 
@@ -231,9 +236,7 @@ describe('the committed fixture encoding', () => {
   });
 
   it('refuses a type outside the table', () => {
-    expect(() => decodeSnapshot(fixture({ moves: [['Tackle', 99, 40, 100, 35]] }))).toThrow(
-      /Type/,
-    );
+    expect(() => decodeSnapshot(fixture({ moves: [['Tackle', 99, 40, 100, 35]] }))).toThrow(/Type/);
   });
 
   it('refuses a stat record of the wrong length', () => {

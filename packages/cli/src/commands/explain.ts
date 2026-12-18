@@ -80,7 +80,9 @@ export async function runExplain(context: ExplainContext): Promise<ExitCode> {
   if (result.explanation === undefined) {
     const what = context.fragment === undefined ? 'document' : 'fragment';
     context.io.stderr(`flamme: no ${what} named "${name}".`);
-    context.io.stderr(`flamme: ${what}s: ${result.names.length === 0 ? '(none)' : result.names.join(', ')}`);
+    context.io.stderr(
+      `flamme: ${what}s: ${result.names.length === 0 ? '(none)' : result.names.join(', ')}`,
+    );
     return EXIT_CODES.configError;
   }
   for (const text of formatExplanation(result.explanation, context.client)) {

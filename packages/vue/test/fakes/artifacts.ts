@@ -149,7 +149,15 @@ function composite(
   selection: SubscriptionSelection,
   extra: Partial<FieldSpec> = {},
 ): FieldSpec {
-  return { type, modifiers, keyRaw, visible: true, selection, loading: { kind: 'continue' }, ...extra };
+  return {
+    type,
+    modifiers,
+    keyRaw,
+    visible: true,
+    selection,
+    loading: { kind: 'continue' },
+    ...extra,
+  };
 }
 
 const spritesSelection: SubscriptionSelection = {
@@ -184,7 +192,12 @@ const pageInfoSelection: SubscriptionSelection = {
     startCursor: { type: 'String', modifiers: 'String', keyRaw: 'startCursor', visible: true },
     endCursor: { type: 'String', modifiers: 'String', keyRaw: 'endCursor', visible: true },
     hasNextPage: { type: 'Boolean', modifiers: 'Boolean!', keyRaw: 'hasNextPage', visible: true },
-    hasPreviousPage: { type: 'Boolean', modifiers: 'Boolean!', keyRaw: 'hasPreviousPage', visible: true },
+    hasPreviousPage: {
+      type: 'Boolean',
+      modifiers: 'Boolean!',
+      keyRaw: 'hasPreviousPage',
+      visible: true,
+    },
   },
 };
 
@@ -243,10 +256,16 @@ const speciesSelection: SubscriptionSelection = {
     pokedexNumber: leaf('Int', 'Int!', 'pokedexNumber'),
     favorite: leaf('Boolean', 'Boolean!', 'favorite'),
     sprites: composite('SpeciesSprites', 'SpeciesSprites!', 'sprites', spritesSelection),
-    moves: composite('SpeciesMoveConnection', 'SpeciesMoveConnection!', 'moves::paginated', movesSelection, {
-      pagination,
-      updates: ['append', 'prepend'],
-    }),
+    moves: composite(
+      'SpeciesMoveConnection',
+      'SpeciesMoveConnection!',
+      'moves::paginated',
+      movesSelection,
+      {
+        pagination,
+        updates: ['append', 'prepend'],
+      },
+    ),
   },
   fragments: {
     SpriteInfo: { arguments: {}, loading: true },
@@ -327,7 +346,11 @@ export const NameOnly: Artifact<'fragment', NameOnly$data, never, NameOnly$key> 
   rootType: 'Species',
   enableLoadingState: 'global',
   selection: {
-    fields: { __typename: TYPENAME, id: leaf('ID', 'ID!', 'id'), name: leaf('String', 'String!', 'name') },
+    fields: {
+      __typename: TYPENAME,
+      id: leaf('ID', 'ID!', 'id'),
+      name: leaf('String', 'String!', 'name'),
+    },
   },
 });
 
@@ -376,10 +399,16 @@ export const MovesQuery: Artifact<'query', MovesQuery$result, { id: number }> = 
           fields: {
             __typename: TYPENAME,
             id: leaf('ID', 'ID!', 'id'),
-            moves: composite('SpeciesMoveConnection', 'SpeciesMoveConnection!', 'moves::paginated', movesSelection, {
-              pagination,
-              updates: ['append', 'prepend'],
-            }),
+            moves: composite(
+              'SpeciesMoveConnection',
+              'SpeciesMoveConnection!',
+              'moves::paginated',
+              movesSelection,
+              {
+                pagination,
+                updates: ['append', 'prepend'],
+              },
+            ),
           },
         },
       },
@@ -388,27 +417,33 @@ export const MovesQuery: Artifact<'query', MovesQuery$result, { id: number }> = 
 });
 
 /** `mutation ToggleFavorite($id: Int!) { toggleFavorite(id: $id) { id favorite } }` (the PoC payload). */
-export const ToggleFavorite: Artifact<'mutation', ToggleFavorite$result, { id: number }> = artifact({
-  name: 'ToggleFavorite',
-  kind: 'mutation',
-  hash: 'hash-toggle-favorite',
-  raw: 'mutation ToggleFavorite($id: Int!) {\n    toggleFavorite(id: $id) {\n        id\n        favorite\n    }\n}\n',
-  rootType: 'Mutation',
-  selection: {
-    fields: {
-      __typename: TYPENAME,
-      toggleFavorite: {
-        type: 'Species',
-        modifiers: 'Species!',
-        keyRaw: 'toggleFavorite(id: $id)',
-        visible: true,
-        selection: {
-          fields: { __typename: TYPENAME, id: leaf('ID', 'ID!', 'id'), favorite: leaf('Boolean', 'Boolean!', 'favorite') },
+export const ToggleFavorite: Artifact<'mutation', ToggleFavorite$result, { id: number }> = artifact(
+  {
+    name: 'ToggleFavorite',
+    kind: 'mutation',
+    hash: 'hash-toggle-favorite',
+    raw: 'mutation ToggleFavorite($id: Int!) {\n    toggleFavorite(id: $id) {\n        id\n        favorite\n    }\n}\n',
+    rootType: 'Mutation',
+    selection: {
+      fields: {
+        __typename: TYPENAME,
+        toggleFavorite: {
+          type: 'Species',
+          modifiers: 'Species!',
+          keyRaw: 'toggleFavorite(id: $id)',
+          visible: true,
+          selection: {
+            fields: {
+              __typename: TYPENAME,
+              id: leaf('ID', 'ID!', 'id'),
+              favorite: leaf('Boolean', 'Boolean!', 'favorite'),
+            },
+          },
         },
       },
     },
   },
-});
+);
 
 /** `subscription SpeciesFavoriteToggled($id: Int!) { speciesFavoriteToggled(id: $id) { id favorite } }`. */
 export const SpeciesFavoriteToggled: Artifact<
@@ -430,7 +465,11 @@ export const SpeciesFavoriteToggled: Artifact<
         keyRaw: 'speciesFavoriteToggled(id: $id)',
         visible: true,
         selection: {
-          fields: { __typename: TYPENAME, id: leaf('ID', 'ID!', 'id'), favorite: leaf('Boolean', 'Boolean!', 'favorite') },
+          fields: {
+            __typename: TYPENAME,
+            id: leaf('ID', 'ID!', 'id'),
+            favorite: leaf('Boolean', 'Boolean!', 'favorite'),
+          },
         },
       },
     },

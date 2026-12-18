@@ -60,7 +60,6 @@ const setup = graphql\`fragment Two on Post { id }\`
     expect(where.line).toBe(10);
     expect(where.column).toBe(23);
   });
-
 });
 
 describe('extraction', () => {

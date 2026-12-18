@@ -30,7 +30,11 @@ const ID: FieldSpec = { type: 'ID', modifiers: 'Int!', keyRaw: 'id', visible: tr
 
 function seeded(): Cache {
   const cache = new Cache(CONFIG);
-  cache.write({ selection: infoSelection, data: { species: speciesPayload() }, variables: VARIABLES });
+  cache.write({
+    selection: infoSelection,
+    data: { species: speciesPayload() },
+    variables: VARIABLES,
+  });
   return cache;
 }
 

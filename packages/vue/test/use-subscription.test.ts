@@ -19,7 +19,11 @@ import LiveFavorite from './fixtures/LiveFavorite.vue';
 /** A controllable subscription transport: handlers the test pushes payloads into, and close counts. */
 function fakeSubscribe(): {
   subscribe: SubscribeFn;
-  handlers: { next(value: TransportResponse): void; error(error: unknown): void; complete(): void }[];
+  handlers: {
+    next(value: TransportResponse): void;
+    error(error: unknown): void;
+    complete(): void;
+  }[];
   closes: number;
   requests: string[];
 } {
@@ -79,7 +83,11 @@ describe('useSubscription', () => {
     expect(wrapper.get('[data-testid="live"]').text()).toBe('true');
     expect(handle.data.value?.speciesFavoriteToggled.favorite).toBe(true);
     const favorite = client.readMasked<{ favorite?: unknown }>(
-      { fields: { favorite: { type: 'Boolean', modifiers: 'Boolean!', keyRaw: 'favorite', visible: true } } },
+      {
+        fields: {
+          favorite: { type: 'Boolean', modifiers: 'Boolean!', keyRaw: 'favorite', visible: true },
+        },
+      },
       'Species:1',
     );
     expect(favorite?.favorite).toBe(true);
@@ -97,7 +105,11 @@ describe('useSubscription', () => {
     const handle = wrapper.vm.handle;
     const favoriteOf = (): unknown =>
       client.readMasked<{ favorite?: unknown }>(
-        { fields: { favorite: { type: 'Boolean', modifiers: 'Boolean!', keyRaw: 'favorite', visible: true } } },
+        {
+          fields: {
+            favorite: { type: 'Boolean', modifiers: 'Boolean!', keyRaw: 'favorite', visible: true },
+          },
+        },
         'Species:1',
       )?.favorite;
 

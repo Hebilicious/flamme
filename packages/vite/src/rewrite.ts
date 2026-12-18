@@ -171,7 +171,9 @@ function pageQueryImports(
     if (!PAGE_QUERY_SPECIFIERS.has(specifier) || match.index === undefined) {
       continue;
     }
-    const clause = match[0].replace(/^[ \t]*import\b/u, '').replace(/from\s*['"][^'"]+['"][ \t]*;?\s*$/u, '');
+    const clause = match[0]
+      .replace(/^[ \t]*import\b/u, '')
+      .replace(/from\s*['"][^'"]+['"][ \t]*;?\s*$/u, '');
     const statementType = /^\s*type\b/u.test(clause);
     const bindings = statementType ? clause.replace(/^\s*type\s*/u, '') : clause;
     const named = namedSpecifiers(bindings);
@@ -214,7 +216,12 @@ function bindingsFromImports(text: string): Map<string, string> {
       const parts = item.split(/\s+as\s+/);
       const imported = parts[0]?.trim();
       const local = (parts[1] ?? parts[0])?.trim();
-      if (imported !== undefined && imported.length > 0 && local !== undefined && local.length > 0) {
+      if (
+        imported !== undefined &&
+        imported.length > 0 &&
+        local !== undefined &&
+        local.length > 0
+      ) {
         bindings.set(imported, local);
       }
     }
@@ -251,7 +258,10 @@ function planImports(args: {
   readonly needed: readonly { readonly name: string; readonly specifier: string }[];
   readonly bindings: ReadonlyMap<string, string>;
   readonly used: ReadonlySet<string>;
-}): { readonly imports: readonly { readonly local: string; readonly specifier: string }[]; readonly locals: ReadonlyMap<string, string> } {
+}): {
+  readonly imports: readonly { readonly local: string; readonly specifier: string }[];
+  readonly locals: ReadonlyMap<string, string>;
+} {
   const used = new Set(args.used);
   const locals = new Map<string, string>();
   const imports: { local: string; specifier: string }[] = [];
@@ -356,7 +366,8 @@ export function rewriteFile(source: string, options: RewriteOptions): RewriteRes
       needed.push({ name, specifier: artifactSpecifier(record) });
     }
     for (const entry of block.scan.imports) {
-      const record = entry.resolved === undefined ? undefined : options.index.byFile(entry.resolved);
+      const record =
+        entry.resolved === undefined ? undefined : options.index.byFile(entry.resolved);
       if (record === undefined) {
         continue;
       }

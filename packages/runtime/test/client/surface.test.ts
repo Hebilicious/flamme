@@ -88,7 +88,10 @@ describe('the fragment store path (§5.2 fragmentPlugin)', () => {
   it('installs a parent-keyed subscription and follows every update', async () => {
     const { client, mock } = subject();
     mock.respond('Info', { data: infoPayload() });
-    const document = client.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+    const document = client.observe<InfoData>({
+      artifact: infoArtifact(),
+      variables: INFO_VARIABLES,
+    });
     document.subscribe(() => {});
     await document.send({ variables: INFO_VARIABLES });
 
@@ -130,7 +133,10 @@ describe('the fragment store path (§5.2 fragmentPlugin)', () => {
       warnings.push(message);
     };
     try {
-      const fragment = client.observe<SpeciesData>({ artifact: spriteInfoArtifact(), variables: {} });
+      const fragment = client.observe<SpeciesData>({
+        artifact: spriteInfoArtifact(),
+        variables: {},
+      });
       fragment.subscribe(() => {});
       await flush();
       expect(client.cache.subscriptions.size).toBe(0);
@@ -355,7 +361,10 @@ describe('the client surface', () => {
   it('subscribeFragment pushes the first value and follows writes', async () => {
     const { client, mock } = subject();
     mock.respond('Info', { data: infoPayload() });
-    const document = client.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+    const document = client.observe<InfoData>({
+      artifact: infoArtifact(),
+      variables: INFO_VARIABLES,
+    });
     document.subscribe(() => {});
     await document.send({ variables: INFO_VARIABLES });
 
@@ -479,9 +488,18 @@ describe('the client surface', () => {
         derived: { fmt__or_Name_format: 'fmt' },
       },
     };
-    expect(marshalInputs(artifact, { id: 1, extra: true })).toEqual({ id: 1, fmt__or_Name_format: 'Display' });
-    expect(marshalInputs(artifact, { id: 1, fmt: null })).toEqual({ id: 1, fmt__or_Name_format: null });
-    expect(marshalInputs(artifact, { id: 1, fmt: 'Slug' })).toEqual({ id: 1, fmt__or_Name_format: 'Slug' });
+    expect(marshalInputs(artifact, { id: 1, extra: true })).toEqual({
+      id: 1,
+      fmt__or_Name_format: 'Display',
+    });
+    expect(marshalInputs(artifact, { id: 1, fmt: null })).toEqual({
+      id: 1,
+      fmt__or_Name_format: null,
+    });
+    expect(marshalInputs(artifact, { id: 1, fmt: 'Slug' })).toEqual({
+      id: 1,
+      fmt__or_Name_format: 'Slug',
+    });
   });
 
   it('devWarn is silent in production', () => {

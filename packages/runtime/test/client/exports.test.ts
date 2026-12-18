@@ -58,12 +58,7 @@ describe('the client slice exports every value the spec names', () => {
 
   it('places the seven default plugins in the §5.2 order', () => {
     const names = runtime.defaultPlugins('query').map((plugin) => plugin.name);
-    expect(names).toEqual([
-      'cachePlugin',
-      'fetchPlugin',
-      'queryPlugin',
-      'throwOnError',
-    ]);
+    expect(names).toEqual(['cachePlugin', 'fetchPlugin', 'queryPlugin', 'throwOnError']);
     expect(runtime.defaultPlugins('mutation').map((plugin) => plugin.name)).toEqual([
       'cachePlugin',
       'fetchPlugin',

@@ -219,9 +219,13 @@ export function useQuery<A extends Artifact<'query'>>(
     releaseStore(client, previous);
   }
 
-  const stopVariables = watch(() => (variables === undefined ? null : readVariables(variables)), switchVariables, {
-    flush: 'pre',
-  });
+  const stopVariables = watch(
+    () => (variables === undefined ? null : readVariables(variables)),
+    switchVariables,
+    {
+      flush: 'pre',
+    },
+  );
   const stopEnabled = watch(
     () => enabled(),
     (on) => {

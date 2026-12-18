@@ -98,7 +98,10 @@ function readState(input: DeferredInput | null | undefined): {
  * `query` may be a `useQuery`/`useFragment` handle and `result` a whole `QueryResult`; both expose
  * `deferred` and `hasNext`, which is all the boundary reads.
  */
-export function useDeferred(input: DeferredInput | null | undefined, label: string): DeferredBoundary {
+export function useDeferred(
+  input: DeferredInput | null | undefined,
+  label: string,
+): DeferredBoundary {
   const state = computed(() => readState(input));
   const status = computed<DeferredStatus>(() => state.value.deferred[label] ?? 'ready');
   const pending = computed(() => status.value === 'pending');

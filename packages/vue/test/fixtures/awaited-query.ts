@@ -26,13 +26,19 @@ const awaitedSelection: SubscriptionSelection = {
       keyRaw: 'species(id: $id)',
       nullable: true,
       visible: true,
-      selection: { fields: { __typename: TYPENAME, id: scalar('ID', 'id'), name: scalar('String', 'name') } },
+      selection: {
+        fields: { __typename: TYPENAME, id: scalar('ID', 'id'), name: scalar('String', 'name') },
+      },
     },
   },
 };
 
 export interface AwaitedData {
-  readonly species: { readonly __typename?: string; readonly id?: number; readonly name?: string } | null;
+  readonly species: {
+    readonly __typename?: string;
+    readonly id?: number;
+    readonly name?: string;
+  } | null;
 }
 
 export const AWAITED_KEYS: Readonly<Record<string, readonly string[]>> = { Species: ['id'] };

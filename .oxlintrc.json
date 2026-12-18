@@ -65,5 +65,13 @@
       }
     }
   ],
-  "ignorePatterns": ["**/node_modules/**", "**/dist/**", "**/dist-vize/**", "**/coverage/**", "**/.flamme/**", "**/.graphql/**", ".moon/**"]
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/dist-vize/**",
+    "**/coverage/**",
+    "**/.flamme/**",
+    "**/.graphql/**",
+    ".moon/**"
+  ]
 }

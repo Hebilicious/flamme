@@ -77,7 +77,8 @@ function decode(value: string): string {
 
 /** The exit code a failed `execFile` carries, or `?` when it carries none. */
 function exitCodeOf(error: unknown): string {
-  const code: unknown = typeof error === 'object' && error !== null ? Reflect.get(error, 'code') : undefined;
+  const code: unknown =
+    typeof error === 'object' && error !== null ? Reflect.get(error, 'code') : undefined;
   return typeof code === 'number' ? String(code) : '?';
 }
 
@@ -150,7 +151,7 @@ async function runProofInBrowser(checkName: string): Promise<string> {
       '  const tick = () => {',
       `    const text = document.querySelector('[data-check="${checkName}"]')`,
       "      ?.closest('.proof')?.querySelector('[data-testid=proof-result]')?.innerText;",
-      "    if (text) resolve(text);",
+      '    if (text) resolve(text);',
       "    else if (Date.now() - started > 10000) resolve('(no result)');",
       '    else setTimeout(tick, 50);',
       '  };',
@@ -204,8 +205,7 @@ async function main(): Promise<void> {
   try {
     try {
       await cli(['close']);
-    } catch {
-    }
+    } catch {}
     await cli(['open', `${ORIGIN}${PAGE}`]);
     check('online: the content is rendered', await pageContains(CONTENT), 'yes');
 
@@ -238,10 +238,14 @@ async function main(): Promise<void> {
     await cli(['network-state-set', 'offline']);
     await cli(['reload']);
     check('offline: the content is rendered after a reload', await pageContains(CONTENT), 'yes');
-    check('offline: the badge reflects connectivity', await pageContains('Offline, nothing queued'), 'yes');
+    check(
+      'offline: the badge reflects connectivity',
+      await pageContains('Offline, nothing queued'),
+      'yes',
+    );
     check('offline: the build is the current generation', await pageBuild(), version ?? '(none)');
     check(
-      'offline: the search index is answered from that generation\'s cache',
+      "offline: the search index is answered from that generation's cache",
       await cli([
         'eval',
         `fetch('/search-index.json').then((response) => response.text()).then((text) => text.includes('"entries"') ? 'cached' : 'missing').catch(() => 'missing')`,
@@ -251,12 +255,22 @@ async function main(): Promise<void> {
     check('offline: the sidebar is rendered', await pageContains('Proofs'), 'yes');
     check(
       'offline: the proofs page renders its proof',
-      await cli(['eval', "document.querySelectorAll('[data-testid=proof-claim]').length > 0 ? 'yes' : 'no'"]),
+      await cli([
+        'eval',
+        "document.querySelectorAll('[data-testid=proof-claim]').length > 0 ? 'yes' : 'no'",
+      ]),
       'yes',
     );
 
     await cli(['goto', `${ORIGIN}/cache`]);
-    check('offline: a page that is not the entry gets its proof', await cli(['eval', "document.querySelector('[data-check=\"warm-cache-paints\"]') ? 'yes' : 'no'"]), 'yes');
+    check(
+      'offline: a page that is not the entry gets its proof',
+      await cli([
+        'eval',
+        "document.querySelector('[data-check=\"warm-cache-paints\"]') ? 'yes' : 'no'",
+      ]),
+      'yes',
+    );
     checkProofInBrowser('warm-cache-paints', await runProofInBrowser('warm-cache-paints'));
 
     await cli(['goto', `${ORIGIN}/persisted-queries`]);
@@ -307,8 +321,7 @@ async function main(): Promise<void> {
     server.close();
     try {
       await cli(['close']);
-    } catch {
-    }
+    } catch {}
   }
 }
 

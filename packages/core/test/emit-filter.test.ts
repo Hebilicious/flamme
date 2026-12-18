@@ -69,7 +69,10 @@ describe('the incremental emit filter', () => {
 
     const other = join(runtimeDir, 'artifacts/Other.ts');
     const before = (await stat(other)).mtimeMs;
-    await writeFile(join(root, 'src/Info.gql'), `query Info { species(id: 1) { id name types } }\n`);
+    await writeFile(
+      join(root, 'src/Info.gql'),
+      `query Info { species(id: 1) { id name types } }\n`,
+    );
     const incremental = await run(['src/Info.gql']);
     expect([...incremental.written].toSorted()).toEqual([
       'artifacts/Info.ts',
@@ -79,7 +82,7 @@ describe('the incremental emit filter', () => {
     expect(incremental.written).not.toContain('artifacts/Other.ts');
     expect((await stat(other)).mtimeMs).toBe(before);
     expect([...(seen[1] ?? [])]).toEqual(['Info']);
-    expect(await readFile(other, "utf8")).toContain('"name": "Other"');
+    expect(await readFile(other, 'utf8')).toContain('"name": "Other"');
     expect(await readFile(join(runtimeDir, 'artifacts/Info.ts'), 'utf8')).toContain('types');
   });
 });

@@ -23,11 +23,7 @@
  * with the modules the browser drove, so the claim rests on the compiler's current output.
  */
 
-import {
-  FLAMME_KEY,
-  usePaginatedFragment,
-  type PaginatedFragmentHandle,
-} from '@flamme/vue';
+import { FLAMME_KEY, usePaginatedFragment, type PaginatedFragmentHandle } from '@flamme/vue';
 import type { ArtifactData, ArtifactKey, Client, PageInfo } from '@flamme/runtime';
 import { createApp, h, watch } from 'vue';
 

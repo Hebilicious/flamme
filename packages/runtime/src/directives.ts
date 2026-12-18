@@ -76,10 +76,7 @@ export function isIncluded(
 }
 
 /** `true` when a spread's `when` metadata holds under `variables` (a disjunction). */
-export function whenSatisfied(
-  conditions: readonly WhenCondition[],
-  variables: Variables,
-): boolean {
+export function whenSatisfied(conditions: readonly WhenCondition[], variables: Variables): boolean {
   return conditions.some(
     (condition) => (variables[condition.variable] === true) === condition.polarity,
   );

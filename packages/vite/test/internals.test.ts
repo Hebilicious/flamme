@@ -35,7 +35,7 @@ describe('scan primitives', () => {
   });
 
   it('rejects a call whose callee is separated by a comment', () => {
-    const source = "const a = graphql /* why */ (`query Info { id }`)";
+    const source = 'const a = graphql /* why */ (`query Info { id }`)';
     const offset = source.indexOf('query Info');
 
     expect(rangeFor(source, offset, 'query Info { id }')).toBeUndefined();

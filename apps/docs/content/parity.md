@@ -24,15 +24,15 @@ For measured route timings, cache updates and coding-agent edits, see the [clien
 
 ## Compile and types
 
-| Capability | Flamme | Relay | Houdini | urql | Codegen preset | gql.tada |
-| --- | --- | --- | --- | --- | --- | --- |
-| Compiler and codegen model | Yes | Yes | Yes | No | Yes | Partial |
-| Fragment masking | Yes | Yes | Yes | Partial | Partial | Partial |
-| Fragment colocation | Yes | Yes | Yes | Yes | Yes | Yes |
-| Unused or unreachable fragment diagnostics | Yes | Partial | No | Partial | Partial | Partial |
-| Type inference source | Yes | Yes | Yes | Yes | Yes | Yes |
-| Fragment arguments | Yes | Yes | Yes | No | No | No |
-| One fragment under two bindings on one record | Yes | Yes | No | No | No | No |
+| Capability                                    | Flamme | Relay   | Houdini | urql    | Codegen preset | gql.tada |
+| --------------------------------------------- | ------ | ------- | ------- | ------- | -------------- | -------- |
+| Compiler and codegen model                    | Yes    | Yes     | Yes     | No      | Yes            | Partial  |
+| Fragment masking                              | Yes    | Yes     | Yes     | Partial | Partial        | Partial  |
+| Fragment colocation                           | Yes    | Yes     | Yes     | Yes     | Yes            | Yes      |
+| Unused or unreachable fragment diagnostics    | Yes    | Partial | No      | Partial | Partial        | Partial  |
+| Type inference source                         | Yes    | Yes     | Yes     | Yes     | Yes            | Yes      |
+| Fragment arguments                            | Yes    | Yes     | Yes     | No      | No             | No       |
+| One fragment under two bindings on one record | Yes    | Yes     | No      | No      | No             | No       |
 
 **Compiler and codegen model.** Flamme compiles ahead of time: the Rust compiler writes one artifact
 module per document under `.flamme/artifacts/`, driven by the Vite plugin or by `flamme generate`. An
@@ -125,19 +125,19 @@ parameters to bind twice.
 
 ## Runtime and data
 
-| Capability | Flamme | Relay | Houdini | urql | Codegen preset | gql.tada |
-| --- | --- | --- | --- | --- | --- | --- |
-| Normalized cache | Yes | Yes | Yes | Partial | No | No |
-| Key configuration | Yes | Yes | Yes | Yes | No | No |
-| Lists and connections | Yes | Yes | Yes | Partial | No | No |
-| Query-level cursor pagination | Yes | No | Yes | Partial | No | No |
-| Fragment-level cursor pagination | Partial | Partial | Partial | No | No | No |
-| Offset pagination | Yes | No | Yes | Partial | No | No |
-| Optimistic updates and rollback | Yes | Partial | Partial | Yes | No | No |
-| Optimistic temporary ids | Yes | Partial | Yes | Unverified | No | No |
-| Subscriptions | Yes | Partial | Partial | Partial | No | No |
-| `@defer` / `@stream` | Yes | Partial | No | Partial | Partial | Partial |
-| Persisted queries | Partial | Partial | Partial | Partial | Partial | Partial |
+| Capability                       | Flamme  | Relay   | Houdini | urql       | Codegen preset | gql.tada |
+| -------------------------------- | ------- | ------- | ------- | ---------- | -------------- | -------- |
+| Normalized cache                 | Yes     | Yes     | Yes     | Partial    | No             | No       |
+| Key configuration                | Yes     | Yes     | Yes     | Yes        | No             | No       |
+| Lists and connections            | Yes     | Yes     | Yes     | Partial    | No             | No       |
+| Query-level cursor pagination    | Yes     | No      | Yes     | Partial    | No             | No       |
+| Fragment-level cursor pagination | Partial | Partial | Partial | No         | No             | No       |
+| Offset pagination                | Yes     | No      | Yes     | Partial    | No             | No       |
+| Optimistic updates and rollback  | Yes     | Partial | Partial | Yes        | No             | No       |
+| Optimistic temporary ids         | Yes     | Partial | Yes     | Unverified | No             | No       |
+| Subscriptions                    | Yes     | Partial | Partial | Partial    | No             | No       |
+| `@defer` / `@stream`             | Yes     | Partial | No      | Partial    | Partial        | Partial  |
+| Persisted queries                | Partial | Partial | Partial | Partial    | Partial        | Partial  |
 
 **Normalized cache.** Flamme stores records under `Type:key` ids with layered storage (optimistic
 layers hold overrides), a refcounted, microtask-coalesced read subscription registry behind
@@ -315,14 +315,14 @@ GraphQLSP hash diagnostics, with no server half.
 
 ## SSR, integration and ecosystem
 
-| Capability | Flamme | Relay | Houdini | urql | Codegen preset | gql.tada |
-| --- | --- | --- | --- | --- | --- | --- |
-| SSR and hydration | Partial | Partial | Partial | Partial | No | No |
-| Router integration | Yes | No | Partial | No | No | No |
-| Framework support | Yes | Yes | Yes | Yes | Partial | Partial |
-| Framework integration | Yes | No | Yes | Yes | No | No |
-| Editor tooling | Partial | Yes | Yes | Partial | Partial | Partial |
-| Client bundle size | Yes | Yes | Unverified | Yes | Partial | Yes |
+| Capability            | Flamme  | Relay   | Houdini    | urql    | Codegen preset | gql.tada |
+| --------------------- | ------- | ------- | ---------- | ------- | -------------- | -------- |
+| SSR and hydration     | Partial | Partial | Partial    | Partial | No             | No       |
+| Router integration    | Yes     | No      | Partial    | No      | No             | No       |
+| Framework support     | Yes     | Yes     | Yes        | Yes     | Partial        | Partial  |
+| Framework integration | Yes     | No      | Yes        | Yes     | No             | No       |
+| Editor tooling        | Partial | Yes     | Yes        | Partial | Partial        | Partial  |
+| Client bundle size    | Yes     | Yes     | Unverified | Yes     | Partial        | Yes      |
 
 **SSR and hydration.** Flamme is Partial. One client per request, route loaders run during the server
 navigation, `serialize()` and `hydrate()` carry the cache, and `useAwaitedQuery` awaits a document no
@@ -403,7 +403,7 @@ measured: an entry re-exporting `{ graphql, readFragment }` from 1.11.3 is 2,761
 ## What is landing
 
 | Item | Today | Landing |
-| --- | --- | --- |
+| ---- | ----- | ------- |
 
 ## Reuse or reimplementation
 

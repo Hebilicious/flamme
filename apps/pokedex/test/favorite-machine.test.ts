@@ -29,22 +29,42 @@ afterEach(() => {
 
 describe('the transitions', () => {
   it('request moves to writing, and the machine holds the optimistic value', () => {
-    expect(requestFavorite(1, true)).toEqual({ write: true, discard: null, epoch: expect.any(Number), seq: expect.any(Number) });
+    expect(requestFavorite(1, true)).toEqual({
+      write: true,
+      discard: null,
+      epoch: expect.any(Number),
+      seq: expect.any(Number),
+    });
     expect(favoriteStateOf(1)).toMatchObject({ status: 'writing', favorite: true });
     expect(favoriteValue(1, false)).toBe(true);
   });
 
   it('a request for the value already held writes nothing', () => {
     reconcileFavorite(1, true);
-    expect(requestFavorite(1, true)).toEqual({ write: false, discard: null, epoch: expect.any(Number), seq: expect.any(Number) });
+    expect(requestFavorite(1, true)).toEqual({
+      write: false,
+      discard: null,
+      epoch: expect.any(Number),
+      seq: expect.any(Number),
+    });
     expect(favoriteStateOf(1)).toMatchObject({ status: 'syncedOn' });
 
     requestFavorite(2, true);
-    expect(requestFavorite(2, true)).toEqual({ write: false, discard: null, epoch: expect.any(Number), seq: expect.any(Number) });
+    expect(requestFavorite(2, true)).toEqual({
+      write: false,
+      discard: null,
+      epoch: expect.any(Number),
+      seq: expect.any(Number),
+    });
     expect(favoriteStateOf(2)).toMatchObject({ status: 'writing', favorite: true });
 
     queueFavorite(2);
-    expect(requestFavorite(2, true)).toEqual({ write: false, discard: null, epoch: expect.any(Number), seq: expect.any(Number) });
+    expect(requestFavorite(2, true)).toEqual({
+      write: false,
+      discard: null,
+      epoch: expect.any(Number),
+      seq: expect.any(Number),
+    });
     expect(favoriteStateOf(2)).toMatchObject({ status: 'queued', favorite: true });
   });
 
