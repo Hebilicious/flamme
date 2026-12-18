@@ -99,9 +99,14 @@ export const createWebgl2Pass = (
       const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       if (fence === null) return;
       gl.flush();
-      while (!gl.isContextLost() && gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) {
+      const waitFence = async (): Promise<void> => {
+        if (gl.isContextLost() || gl.getSyncParameter(fence, gl.SYNC_STATUS) === gl.SIGNALED) {
+          return;
+        }
         await pause(4);
-      }
+        await waitFence();
+      };
+      await waitFence();
       gl.deleteSync(fence);
     },
     destroy: () => {

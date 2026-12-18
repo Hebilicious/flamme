@@ -6,6 +6,8 @@ export interface PlateFraming {
   readonly zoom: number;
 }
 
+const clamp = (value: number, size: number) => Math.min(1 - size / 2, Math.max(size / 2, value));
+
 /** Computes the normalized UV span and center for cover-fitting the hero plate into `width x height`. */
 export const framingSpan = (
   width: number,
@@ -19,7 +21,6 @@ export const framingSpan = (
       : [viewAspect / framing.aspect, 1];
   span[0] /= framing.zoom;
   span[1] /= framing.zoom;
-  const clamp = (value: number, size: number) => Math.min(1 - size / 2, Math.max(size / 2, value));
   const centerX = clamp(framing.focusX - (framing.targetX - 0.5) * span[0], span[0]);
   return { span, center: [centerX, clamp(0.5, span[1])] };
 };

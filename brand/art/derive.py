@@ -50,7 +50,15 @@ def main() -> None:
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
 
-    model = AutoModelForImageSegmentation.from_pretrained("ZhengPeng7/BiRefNet", trust_remote_code=True).to(device).eval()
+    model = (
+        AutoModelForImageSegmentation.from_pretrained(
+            "ZhengPeng7/BiRefNet",
+            revision="e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4",
+            trust_remote_code=True,
+        )
+        .to(device)
+        .eval()
+    )
     if device == "cuda":
         model = model.half()
     prep = transforms.Compose(

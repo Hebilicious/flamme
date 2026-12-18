@@ -9,6 +9,8 @@ tags: ['typescript', 'application', 'vue']
 fileGroups:
   sources:
     - 'src/**/*'
+    - 'public/**/*'
+    - '/brand/hero/src/**/*'
     - 'content/**/*'
     - 'content-source/**/*'
     - 'scripts/**/*'
@@ -92,8 +94,6 @@ tasks:
     inputs:
       - 'index.html'
       - 'vite.config.ts'
-      - 'public/**/*'
-      - '/brand/hero/src/**/*'
       - '@group(sources)'
     outputs:
       - 'dist'
@@ -102,8 +102,17 @@ tasks:
       - '~:codegen'
     options:
       mergeArgs: 'replace'
+      runFromWorkspaceRoot: true
+    inputs:
+      - '@group(sources)'
+      - '@group(tests)'
+      - '@group(configs)'
+      - '/.oxlintrc.json'
     args:
       - '--type-aware'
       - '--deny-warnings'
-      - '--ignore-pattern=src/proofs/fixtures/**'
-      - '.'
+      - '--tsconfig'
+      - 'apps/docs/tsconfig.json'
+      - '--ignore-pattern=apps/docs/src/proofs/fixtures/**'
+      - 'apps/docs'
+      - 'brand/hero/src'

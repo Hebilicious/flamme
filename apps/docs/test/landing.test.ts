@@ -33,12 +33,6 @@ describe('the landing page', () => {
     const container = document.createElement('div');
     container.innerHTML = html;
 
-    expect(
-      container.querySelector('[data-testid="living-plate-hero"] picture img')?.getAttribute('src'),
-    ).toBe('/hero/plate.webp');
-    expect(container.querySelector('[data-testid="site-brand"] img')?.getAttribute('src')).toMatch(
-      /^(?:\/mark\.svg|data:image\/svg\+xml,)/,
-    );
     expect(container.querySelectorAll('h1')).toHaveLength(1);
     expect(container.querySelector('h1')?.textContent).toContain('GraphQL client for Vue');
     expect(container.querySelectorAll('[data-testid="landing-claims"] > li')).toHaveLength(

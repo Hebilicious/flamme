@@ -2,6 +2,7 @@ import { hardwareGpu } from './gpu/support.ts';
 import { art, phoneCrop, phoneMedia } from './plate-crop.ts';
 import { framingSpan } from './plate-framing.ts';
 import type { PlateFraming } from './plate-framing.ts';
+import type { PlateHandle } from './plate-renderer.ts';
 
 /** Progressive texture assets fetched only when a hardware GPU is available and motion is enabled. */
 export interface PlateAssets {
@@ -9,6 +10,8 @@ export interface PlateAssets {
   readonly cleanWebp: string;
   readonly data: string;
 }
+
+type GpuLifecycle = 'loading' | 'live' | 'disposed';
 
 const focusX = 0.5;
 const fullRect = [0, 1] as const;
@@ -18,7 +21,8 @@ const phoneRect = [phoneCrop.x / art.width, phoneCrop.width / art.width] as cons
  * Mounts Flamme's hybrid hero:
  * 1. Immediate still `<picture>` + multi-plane CSS parallax for native RGBA `z-mid`/`z-near` layers.
  * 2. Progressive hardware-GPU `LivingPlate` WebGPU/WebGL2 shader for depth parallax and solar radiance.
- * 3. Zero GPU downloads or motion under `prefers-reduced-motion: reduce` (or `?reducedMotion=1`).
+ * 3. Zero GPU downloads or motion under `prefers-reduced-motion: reduce` (or `?reducedMotion=1`),
+ *    and immediate teardown if reduced motion is enabled while mounted.
  */
 export const mountPlate = (root: HTMLElement, signal: AbortSignal, assets: PlateAssets): void => {
   const canvas = root.querySelector('canvas');
@@ -65,19 +69,78 @@ export const mountPlate = (root: HTMLElement, signal: AbortSignal, assets: Plate
   signal.addEventListener('abort', () => resizes.disconnect(), { once: true });
   still.addEventListener('load', place, { signal });
 
-  const reducedMotion =
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+  const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const forcedReducedMotion =
     new URLSearchParams(window.location.search).get('reducedMotion') === '1';
-  if (reducedMotion) {
+  if (reducedMotionQuery.matches || forcedReducedMotion) {
     canvas.remove();
     return;
   }
 
+  const motionAbort = new AbortController();
+  const gpuAbort = new AbortController();
+  let gpuState: GpuLifecycle = 'loading';
+  let activePlate: PlateHandle | undefined;
+  let visible = true;
+  let pointerRaf = 0;
+
+  const isActive = () => visible && document.visibilityState === 'visible';
+
+  const teardownGpu = () => {
+    if (gpuState === 'disposed') return;
+    gpuState = 'disposed';
+    gpuAbort.abort();
+    activePlate?.dispose();
+    activePlate = undefined;
+    canvas.remove();
+    root.classList.remove('is-live');
+    delete root.dataset['gpu'];
+  };
+
+  const teardownMotion = () => {
+    cancelAnimationFrame(pointerRaf);
+    pointerRaf = 0;
+    motionAbort.abort();
+    if (midPlane !== null) midPlane.style.removeProperty('transform');
+    if (nearPlane !== null) nearPlane.style.removeProperty('transform');
+    teardownGpu();
+  };
+
+  signal.addEventListener('abort', teardownMotion, { once: true });
+  reducedMotionQuery.addEventListener(
+    'change',
+    (event) => {
+      if (event.matches) teardownMotion();
+    },
+    { signal: motionAbort.signal },
+  );
+
+  const syncActivity = () => {
+    if (!isActive()) {
+      cancelAnimationFrame(pointerRaf);
+      pointerRaf = 0;
+      activePlate?.stop();
+      return;
+    }
+    if (gpuState === 'live') activePlate?.start();
+  };
+
+  const visibility = new IntersectionObserver(([entry]) => {
+    visible = entry?.isIntersecting ?? false;
+    syncActivity();
+  });
+  visibility.observe(root);
+  motionAbort.signal.addEventListener('abort', () => visibility.disconnect(), { once: true });
+  document.addEventListener('visibilitychange', syncActivity, { signal: motionAbort.signal });
+
   if (window.matchMedia('(pointer: fine)').matches && (nearPlane !== null || midPlane !== null)) {
     const target = { x: 0, y: 0 };
     const current = { x: 0, y: 0 };
-    let raf = 0;
     const step = () => {
+      if (motionAbort.signal.aborted || !isActive()) {
+        pointerRaf = 0;
+        return;
+      }
       current.x += (target.x - current.x) * 0.07;
       current.y += (target.y - current.y) * 0.07;
       if (midPlane !== null) {
@@ -87,9 +150,9 @@ export const mountPlate = (root: HTMLElement, signal: AbortSignal, assets: Plate
         nearPlane.style.transform = `scale(1.06) translate3d(${(-current.x * 22).toFixed(2)}px, ${(-current.y * 12).toFixed(2)}px, 0)`;
       }
       if (Math.abs(target.x - current.x) > 0.002 || Math.abs(target.y - current.y) > 0.002) {
-        raf = requestAnimationFrame(step);
+        pointerRaf = requestAnimationFrame(step);
       } else {
-        raf = 0;
+        pointerRaf = 0;
       }
     };
     window.addEventListener(
@@ -97,11 +160,10 @@ export const mountPlate = (root: HTMLElement, signal: AbortSignal, assets: Plate
       (event) => {
         target.x = (event.clientX / window.innerWidth) * 2 - 1;
         target.y = (event.clientY / window.innerHeight) * 2 - 1;
-        if (raf === 0) raf = requestAnimationFrame(step);
+        if (pointerRaf === 0 && isActive()) pointerRaf = requestAnimationFrame(step);
       },
-      { passive: true, signal },
+      { passive: true, signal: motionAbort.signal },
     );
-    signal.addEventListener('abort', () => cancelAnimationFrame(raf), { once: true });
   }
 
   let shown = '';
@@ -117,59 +179,55 @@ export const mountPlate = (root: HTMLElement, signal: AbortSignal, assets: Plate
     };
   };
 
-  void still
-    .decode()
-    .catch(() => undefined)
-    .then(async () => {
-      if (signal.aborted || !(await hardwareGpu())) return undefined;
+  const bootGpu = async () => {
+    try {
+      await still.decode().catch(() => undefined);
+      if (gpuAbort.signal.aborted || !(await hardwareGpu()) || gpuAbort.signal.aborted) {
+        teardownGpu();
+        return;
+      }
       const { createPlate } = await import('./plate-renderer.ts');
-      return createPlate(canvas, sources(), framing, signal);
-    })
-    .then(
-      (plate) => {
-        if (plate === undefined) {
-          if (!signal.aborted) canvas.remove();
-          return;
-        }
-        root.classList.add('is-live');
-        root.dataset['gpu'] = plate.backend;
-        let visible = true;
-        const sync = () =>
-          visible && document.visibilityState === 'visible' ? plate.start() : plate.stop();
-        let swap = Promise.resolve();
-        const followStillPlate = () => {
-          const source = still.currentSrc;
-          const rect = plateRect();
-          swap = swap.then(async () => {
-            if (source === shown || !still.complete || signal.aborted) return;
-            shown = source;
-            await plate.setPlate(source, rect);
-          });
-          swap.catch(() => {
-            plate.stop();
-            canvas.remove();
-            root.classList.remove('is-live');
-          });
-        };
-        still.addEventListener('load', followStillPlate, { signal });
-        followStillPlate();
-        const visibility = new IntersectionObserver(([entry]) => {
-          visible = entry?.isIntersecting ?? false;
-          sync();
+      const plate = await createPlate(canvas, sources(), framing, gpuAbort.signal);
+      if (plate === undefined || gpuAbort.signal.aborted) {
+        plate?.dispose();
+        teardownGpu();
+        return;
+      }
+      activePlate = plate;
+      gpuState = 'live';
+      root.classList.add('is-live');
+      root.dataset['gpu'] = plate.backend;
+
+      let swap: Promise<void> = Promise.resolve();
+      const followStillPlate = () => {
+        if (gpuState !== 'live') return;
+        const source = still.currentSrc;
+        const rect = plateRect();
+        const previous = swap;
+        swap = (async () => {
+          await previous;
+          if (source === shown || !still.complete || gpuState !== 'live') return;
+          shown = source;
+          await plate.setPlate(source, rect);
+        })().catch(() => {
+          teardownGpu();
         });
-        visibility.observe(root);
-        signal.addEventListener('abort', () => visibility.disconnect(), { once: true });
-        document.addEventListener('visibilitychange', sync, { signal });
-        document.addEventListener(
-          'flamme:surface',
-          (event) => {
+      };
+      still.addEventListener('load', followStillPlate, { signal: gpuAbort.signal });
+      document.addEventListener(
+        'flamme:surface',
+        (event) => {
+          if (gpuState === 'live') {
             plate.setActive(event instanceof CustomEvent && typeof event.detail === 'string');
-          },
-          { signal },
-        );
-      },
-      () => {
-        canvas.remove();
-      },
-    );
+          }
+        },
+        { signal: gpuAbort.signal },
+      );
+      followStillPlate();
+      syncActivity();
+    } catch {
+      teardownGpu();
+    }
+  };
+  void bootGpu();
 };
