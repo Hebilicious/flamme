@@ -27,10 +27,12 @@
     "apps/docs/src/proofs/fixtures/**",
     "apps/pokedex/data/pokeapi.json",
     "apps/pokedex/public/sprites/**",
+    "apps/pokedex/server/schema.graphql",
     "benchmarks/clients/results/**",
     "benchmarks/clients/solutions/**",
     "crates/flamme-core/tests/fixtures/**",
     "packages/cli/test/golden/**",
-    "packages/core/test/golden/**"
+    "packages/core/test/golden/**",
+    "packages/vue/test/fakes/props.ts"
   ]
 }

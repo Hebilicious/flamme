@@ -7,153 +7,147 @@
 scalar Map
 
 type Query {
-  pokemon(first: Int, after: String): SpeciesConnection!
-  species(id: Int!, delay: Int): Species
-  # The list view's one read: the whole dex, or a filtered window of it. `search` matches the name
-  # (either spelling), the slug and a dex-number prefix; `type` and `generation` are exact filters;
-  # `limit`/`offset` window the filtered result, so a client can page a filtered dex without any
-  # cursor bookkeeping. `speciesListCount` is the number of matches, before the window.
-  speciesList(search: String, type: Type, generation: Int, limit: Int, offset: Int): [Species!]!
-  speciesListCount(search: String, type: Type, generation: Int): Int!
-  # The filter bar's own data: every type the type filter accepts, in the enum's order.
-  types: [Type!]!
-  # The size of the National Dex this fixture serves (1025, Gen 1..9).
-  speciesCount: Int!
-  favorites: [Species!]!
+	pokemon(first: Int, after: String): SpeciesConnection!
+	species(id: Int!, delay: Int): Species
+	# The list view's one read: the whole dex, or a filtered window of it. `search` matches the name
+	# (either spelling), the slug and a dex-number prefix; `type` and `generation` are exact filters;
+	# `limit`/`offset` window the filtered result, so a client can page a filtered dex without any
+	# cursor bookkeeping. `speciesListCount` is the number of matches, before the window.
+	speciesList(search: String, type: Type, generation: Int, limit: Int, offset: Int): [Species!]!
+	speciesListCount(search: String, type: Type, generation: Int): Int!
+	# The filter bar's own data: every type the type filter accepts, in the enum's order.
+	types: [Type!]!
+	# The size of the National Dex this fixture serves (1025, Gen 1..9).
+	speciesCount: Int!
+	favorites: [Species!]!
 }
 
 # How a species name is written: the display name a reader sees (`Mr. Mime`), or the API slug the
 # dataset is keyed by (`mr-mime`). Both come from the same PokeAPI record.
 enum NameFormat {
-  Display
-  Slug
+	Display
+	Slug
 }
 
 type Species {
-  id: Int!
-  pokedexNumber: Int!
-  name(format: NameFormat = Display): String!
-  flavor_text: String!
-  base_stats: Map!
-  favorite: Boolean!
-  evolution_chain: [Species!]!
-  # The learnset of **one** generation: a species' moves differ per game, so the connection is
-  # partitioned rather than unioned. `generation` (1..9) picks the partition; absent, it is the
-  # newest generation the species appears in (248 species stop before Gen 9); and `0` asks for every
-  # generation at once, which is what a client that filters the partitions in memory wants (the app's
-  # one read per species, with the generation chips free). `totalCount` is the served count, so a
-  # client can show "3 / 48" without reading every generation.
-  moves(
-    first: Int
-    after: String
-    last: Int
-    before: String
-    generation: Int
-  ): SpeciesMoveConnection!
-  types: [Type!]!
-  sprites: SpeciesSprites!
-  # Decimetres and hectograms, as PokeAPI reports them; the app renders both units.
-  height: Int!
-  weight: Int!
-  # The generation the species was introduced in, 1..9.
-  generation: Int!
+	id: Int!
+	pokedexNumber: Int!
+	name(format: NameFormat = Display): String!
+	flavor_text: String!
+	base_stats: Map!
+	favorite: Boolean!
+	evolution_chain: [Species!]!
+	# The learnset of **one** generation: a species' moves differ per game, so the connection is
+	# partitioned rather than unioned. `generation` (1..9) picks the partition; absent, it is the
+	# newest generation the species appears in (248 species stop before Gen 9); and `0` asks for every
+	# generation at once, which is what a client that filters the partitions in memory wants (the app's
+	# one read per species, with the generation chips free). `totalCount` is the served count, so a
+	# client can show "3 / 48" without reading every generation.
+	moves(first: Int, after: String, last: Int, before: String, generation: Int): SpeciesMoveConnection!
+	types: [Type!]!
+	sprites: SpeciesSprites!
+	# Decimetres and hectograms, as PokeAPI reports them; the app renders both units.
+	height: Int!
+	weight: Int!
+	# The generation the species was introduced in, 1..9.
+	generation: Int!
 }
 
 type SpeciesSprites {
-  front: String!
-  back: String!
+	front: String!
+	back: String!
 }
 
 type SpeciesMove {
-  learned_at: Int!
-  method: String!
-  # The generation whose games list this entry, 1..9. A move can appear in several generations (with
-  # a different method or level in each), so the entry carries the games it belongs to.
-  generation: Int!
-  move: Move!
+	learned_at: Int!
+	method: String!
+	# The generation whose games list this entry, 1..9. A move can appear in several generations (with
+	# a different method or level in each), so the entry carries the games it belongs to.
+	generation: Int!
+	move: Move!
 }
 
 type Move {
-  name: String!
-  power: Int
-  accuracy: Int
-  pp: Int!
-  type: Type
+	name: String!
+	power: Int
+	accuracy: Int
+	pp: Int!
+	type: Type
 }
 
 enum Type {
-  Grass
-  Poison
-  Fire
-  Flying
-  Water
-  Bug
-  Normal
-  Electric
-  Ground
-  Fairy
-  Fighting
-  Psychic
-  Rock
-  Steel
-  Ice
-  Ghost
-  Dragon
-  Dark
+	Grass
+	Poison
+	Fire
+	Flying
+	Water
+	Bug
+	Normal
+	Electric
+	Ground
+	Fairy
+	Fighting
+	Psychic
+	Rock
+	Steel
+	Ice
+	Ghost
+	Dragon
+	Dark
 }
 
 type SpeciesConnection {
-  edges: [SpeciesEdge!]!
-  pageInfo: PageInfo!
-  totalCount: Int!
+	edges: [SpeciesEdge!]!
+	pageInfo: PageInfo!
+	totalCount: Int!
 }
 
 type SpeciesEdge {
-  cursor: String
-  node: Species
+	cursor: String
+	node: Species
 }
 
 type SpeciesMoveConnection {
-  edges: [SpeciesMoveEdge!]!
-  pageInfo: PageInfo!
-  totalCount: Int!
+	edges: [SpeciesMoveEdge!]!
+	pageInfo: PageInfo!
+	totalCount: Int!
 }
 
 type SpeciesMoveEdge {
-  cursor: String
-  node: SpeciesMove
+	cursor: String
+	node: SpeciesMove
 }
 
 type PageInfo {
-  endCursor: String
-  hasNextPage: Boolean!
-  hasPreviousPage: Boolean!
-  startCursor: String
+	endCursor: String
+	hasNextPage: Boolean!
+	hasPreviousPage: Boolean!
+	startCursor: String
 }
 
 type Mutation {
-  # Flips the favourite. Kept for the documents that want a flip and for the subscription below; the
-  # app writes with `setFavorite`, because a flip is not idempotent and a replayed flip inverts.
-  toggleFavorite(id: Int!): ToggleFavoriteOutput
-  # The **idempotent** write: it sets the state rather than flipping it, and answers with the species
-  # and its state. Writing the same value twice is the same as writing it once, so a duplicated or
-  # replayed write (a double click, an offline queue drained after a reload, two tabs) cannot leave
-  # the client showing the opposite of the server's set.
-  setFavorite(id: Int!, favorite: Boolean!): SetFavoriteOutput
+	# Flips the favourite. Kept for the documents that want a flip and for the subscription below; the
+	# app writes with `setFavorite`, because a flip is not idempotent and a replayed flip inverts.
+	toggleFavorite(id: Int!): ToggleFavoriteOutput
+	# The **idempotent** write: it sets the state rather than flipping it, and answers with the species
+	# and its state. Writing the same value twice is the same as writing it once, so a duplicated or
+	# replayed write (a double click, an offline queue drained after a reload, two tabs) cannot leave
+	# the client showing the opposite of the server's set.
+	setFavorite(id: Int!, favorite: Boolean!): SetFavoriteOutput
 }
 
 type ToggleFavoriteOutput {
-  species: Species
+	species: Species
 }
 
 type SetFavoriteOutput {
-  species: Species
+	species: Species
 }
 
 type Subscription {
-  speciesFavoriteToggled: SpeciesFavoriteToggledOutput!
+	speciesFavoriteToggled: SpeciesFavoriteToggledOutput!
 }
 
 type SpeciesFavoriteToggledOutput {
-  species: Species!
+	species: Species!
 }

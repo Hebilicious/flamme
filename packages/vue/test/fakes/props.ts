@@ -34,10 +34,10 @@
  * only repeat Vue's `Object` check. Spread a fragment in the query and hand the child that `$key`.
  */
 
-import type { PropType } from 'vue';
+import type { PropType } from 'vue'
 
-import { hasFragment } from '@flamme/runtime';
-import type { SpeciesPreview$key, SpriteInfo$key } from './artifacts.js';
+import { hasFragment } from '@flamme/runtime'
+import type { SpeciesPreview$key, SpriteInfo$key } from './artifacts.js'
 
 /**
  * The runtime validator behind `SpeciesPreviewProp`: `true` when `value` carries a real `SpeciesPreview`
@@ -46,7 +46,7 @@ import type { SpeciesPreview$key, SpriteInfo$key } from './artifacts.js';
  * hand-written parent needs the check before handing a value over.
  */
 export function isSpeciesPreviewKey(value: unknown): value is SpeciesPreview$key {
-  return hasFragment(value, 'SpeciesPreview');
+  return hasFragment(value, 'SpeciesPreview')
 }
 
 /**
@@ -61,7 +61,7 @@ export const SpeciesPreviewProp = {
     required: true,
     validator: isSpeciesPreviewKey,
   },
-} as const;
+} as const
 
 /**
  * The runtime validator behind `SpriteInfoProp`: `true` when `value` carries a real `SpriteInfo`
@@ -70,7 +70,7 @@ export const SpeciesPreviewProp = {
  * hand-written parent needs the check before handing a value over.
  */
 export function isSpriteInfoKey(value: unknown): value is SpriteInfo$key {
-  return hasFragment(value, 'SpriteInfo');
+  return hasFragment(value, 'SpriteInfo')
 }
 
 /**
@@ -85,4 +85,4 @@ export const SpriteInfoProp = {
     required: true,
     validator: isSpriteInfoKey,
   },
-} as const;
+} as const
