@@ -162,8 +162,7 @@ export async function runViewTransition(
 
   /** The animation's own end: the name comes off the shared element on every path. */
   const animationDone = transition.finished
-    .catch(() => {
-    })
+    .catch(() => {})
     .then(() => {
       running -= 1;
       clearSpriteMorph();

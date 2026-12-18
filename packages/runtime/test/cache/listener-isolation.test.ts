@@ -17,9 +17,17 @@ const FIRST: FragmentKey = `${SPECIES}::a`;
 const SECOND: FragmentKey = `${SPECIES}::b`;
 
 /** A cache with one record and two subscriptions on the same field; `a` throws. */
-function twoKeys(): { cache: Cache; calls: string[]; errors: { error: unknown; key: FragmentKey }[] } {
+function twoKeys(): {
+  cache: Cache;
+  calls: string[];
+  errors: { error: unknown; key: FragmentKey }[];
+} {
   const cache = new Cache(CONFIG);
-  cache.write({ selection: infoSelection, data: { species: speciesPayload() }, variables: VARIABLES });
+  cache.write({
+    selection: infoSelection,
+    data: { species: speciesPayload() },
+    variables: VARIABLES,
+  });
   const calls: string[] = [];
   const errors: { error: unknown; key: FragmentKey }[] = [];
   cache.onListenerError = (error, key) => {
@@ -81,7 +89,11 @@ describe('C2 — listener isolation in a flush (§6.6)', () => {
   it('aggregates into one console.error when no hook is installed', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const cache = new Cache(CONFIG);
-    cache.write({ selection: infoSelection, data: { species: speciesPayload() }, variables: VARIABLES });
+    cache.write({
+      selection: infoSelection,
+      data: { species: speciesPayload() },
+      variables: VARIABLES,
+    });
     let later = 0;
     cache.subscribe({
       key: FIRST,

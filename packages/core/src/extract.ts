@@ -321,8 +321,18 @@ export function cookTemplate(
     offsets.push(at);
   };
   const simple: Readonly<Record<string, string>> = {
-    n: '\n', r: '\r', t: '\t', b: '\b', f: '\f', v: '\v', '0': '\0',
-    '`': '`', '\\': '\\', $: '$', "'": "'", '"': '"',
+    n: '\n',
+    r: '\r',
+    t: '\t',
+    b: '\b',
+    f: '\f',
+    v: '\v',
+    '0': '\0',
+    '`': '`',
+    '\\': '\\',
+    $: '$',
+    "'": "'",
+    '"': '"',
   };
   let index = 0;
   while (index < slice.length) {
@@ -631,7 +641,11 @@ export function scanCode(
         }
         return;
       }
-      if (args.length === 1 && argument?.type === 'Literal' && typeof argument['value'] === 'string') {
+      if (
+        args.length === 1 &&
+        argument?.type === 'Literal' &&
+        typeof argument['value'] === 'string'
+      ) {
         const start = offset + numberField(argument, 'start') + 1;
         const end = offset + numberField(argument, 'end') - 1;
         const cooked = cookTemplate(source.slice(start, end), start);
@@ -654,8 +668,13 @@ export function scanCode(
     }
     const annotation = childNode(node, 'typeAnnotation');
     const type =
-      annotation?.type === 'TSTypeAnnotation' ? childNode(annotation, 'typeAnnotation') : annotation;
-    if (type?.type !== 'TSTypeReference' || stringField(childNode(type, 'typeName'), 'name') !== 'GraphQL') {
+      annotation?.type === 'TSTypeAnnotation'
+        ? childNode(annotation, 'typeAnnotation')
+        : annotation;
+    if (
+      type?.type !== 'TSTypeReference' ||
+      stringField(childNode(type, 'typeName'), 'name') !== 'GraphQL'
+    ) {
       return;
     }
     const parameters = childNode(type, 'typeArguments');
@@ -784,7 +803,8 @@ function documentFromCandidate(
     ast = parseGraphQL(candidate.text, { experimentalFragmentArguments: true });
   } catch (error) {
     const position = parserLocation(error);
-    const local = position === undefined ? 0 : localIndex(candidate, position.line, position.column);
+    const local =
+      position === undefined ? 0 : localIndex(candidate, position.line, position.column);
     const where = locationAt(source, relativePath, absoluteAt(candidate, local));
     diagnostics.push(
       createDiagnostic({
@@ -848,7 +868,9 @@ function plainCandidate(text: string, start: number): Candidate {
 }
 
 /** The first `locations[0]` of a `graphql` syntax error, without asserting its shape. */
-function parserLocation(error: unknown): { readonly line: number; readonly column: number } | undefined {
+function parserLocation(
+  error: unknown,
+): { readonly line: number; readonly column: number } | undefined {
   if (typeof error !== 'object' || error === null) {
     return undefined;
   }
@@ -926,10 +948,7 @@ interface FileResidue {
  * Scans one prepared file: the per-file half of extraction, with no project-wide
  * state (de-duplication, page modules, `.gql` import reachability) involved.
  */
-function extractFile(
-  prepared: PreparedFile,
-  config: ResolvedConfig,
-): FileResidue {
+function extractFile(prepared: PreparedFile, config: ResolvedConfig): FileResidue {
   const residue: FileResidue = {
     documents: [],
     diagnostics: [],
@@ -1061,7 +1080,14 @@ function extractFile(
     for (const candidate of scanned.candidates) {
       pushDocument(
         documents,
-        documentFromCandidate(candidate, entry.absolute, entry.relative, source, 'tag', diagnostics),
+        documentFromCandidate(
+          candidate,
+          entry.absolute,
+          entry.relative,
+          source,
+          'tag',
+          diagnostics,
+        ),
       );
     }
     for (const offset of scanned.unbound) {
@@ -1147,28 +1173,29 @@ export async function extractProject(
     }
   }
   const reusable = (path: string): boolean =>
-    previous !== undefined &&
-    changed !== undefined &&
-    !changed.has(path) &&
-    !dependents.has(path);
+    previous !== undefined && changed !== undefined && !changed.has(path) && !dependents.has(path);
 
   const records = new Map<string, FileExtraction>();
   const stale: DiscoveredFile[] = [];
   if (previous === undefined || changed === undefined) {
     stale.push(
-      ...(changed === undefined ? allFiles : allFiles.filter((entry) => changed.has(entry.relative))),
+      ...(changed === undefined
+        ? allFiles
+        : allFiles.filter((entry) => changed.has(entry.relative))),
     );
   } else {
     await timed(observe, 'extract:stat', async () => {
       const verdicts = await Promise.all(
-        allFiles.map(async (entry): Promise<readonly [DiscoveredFile, FileExtraction | undefined]> => {
-          if (!reusable(entry.relative)) {
-            return [entry, undefined];
-          }
-          const stamp = await fileStamp(entry.absolute);
-          const record = previous.byFile.get(entry.relative);
-          return [entry, recordIsCurrent(record, stamp) ? record : undefined];
-        }),
+        allFiles.map(
+          async (entry): Promise<readonly [DiscoveredFile, FileExtraction | undefined]> => {
+            if (!reusable(entry.relative)) {
+              return [entry, undefined];
+            }
+            const stamp = await fileStamp(entry.absolute);
+            const record = previous.byFile.get(entry.relative);
+            return [entry, recordIsCurrent(record, stamp) ? record : undefined];
+          },
+        ),
       );
       for (const [entry, record] of verdicts) {
         if (record === undefined) {
@@ -1276,9 +1303,14 @@ export async function extractProject(
 
   for (const entry of imports) {
     const relativeTarget =
-      entry.resolved === undefined ? entry.specifier : toPosix(relative(config.projectDir, entry.resolved));
+      entry.resolved === undefined
+        ? entry.specifier
+        : toPosix(relative(config.projectDir, entry.resolved));
     const lexical = relativeTarget.startsWith('..') || isAbsolute(relativeTarget);
-    const included = !lexical && matchesAny(config.include, relativeTarget) && !matchesAny(config.exclude, relativeTarget);
+    const included =
+      !lexical &&
+      matchesAny(config.include, relativeTarget) &&
+      !matchesAny(config.exclude, relativeTarget);
     const hasDocument = documents.some((document) => document.relativePath === relativeTarget);
     if (included && hasDocument) {
       continue;
@@ -1423,7 +1455,10 @@ interface PreparedFile {
   readonly readError: string | undefined;
   /** Position of an SFC parse error, so it is not reported as I/O at 1:1 (F6). */
   readonly parseError?: { readonly line: number; readonly column: number };
-  readonly srcSources: ReadonlyMap<string, { readonly content: string } | { readonly error: string }>;
+  readonly srcSources: ReadonlyMap<
+    string,
+    { readonly content: string } | { readonly error: string }
+  >;
   readonly diagnostics: readonly Diagnostic[];
 }
 
@@ -1464,17 +1499,19 @@ async function prepareFile(entry: DiscoveredFile, config: ResolvedConfig): Promi
 
   const targets = analysis.scripts.flatMap((block) => (block.src === undefined ? [] : [block.src]));
   const entries = await Promise.all(
-    targets.map(async (src): Promise<readonly [string, { content: string } | { error: string }]> => {
-      const resolved = resolveScriptTarget(src, entry, source, 0, config, []);
-      if (resolved === undefined) {
-        return [src, { error: 'resolves outside the project' }];
-      }
-      try {
-        return [src, { content: await readFile(resolved.absolute, 'utf8') }];
-      } catch (error) {
-        return [src, { error: errorMessage(error) }];
-      }
-    }),
+    targets.map(
+      async (src): Promise<readonly [string, { content: string } | { error: string }]> => {
+        const resolved = resolveScriptTarget(src, entry, source, 0, config, []);
+        if (resolved === undefined) {
+          return [src, { error: 'resolves outside the project' }];
+        }
+        try {
+          return [src, { content: await readFile(resolved.absolute, 'utf8') }];
+        } catch (error) {
+          return [src, { error: errorMessage(error) }];
+        }
+      },
+    ),
   );
   return { entry, source, readError: undefined, srcSources: new Map(entries), diagnostics };
 }

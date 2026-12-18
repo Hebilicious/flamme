@@ -135,7 +135,10 @@ export function addExtendsEntry(text: string, entry: string): string {
   const match = EXTENDS_PATTERN.exec(text);
   if (match === null) {
     if (!text.trimStart().startsWith('{')) {
-      throw new ConfigError('FLM2001', 'tsconfig.json must contain a JSON object to add "extends".');
+      throw new ConfigError(
+        'FLM2001',
+        'tsconfig.json must contain a JSON object to add "extends".',
+      );
     }
     return insertExtendsProperty(text, entry);
   }

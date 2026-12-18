@@ -217,7 +217,9 @@ describe('the composed document over the whole chain', () => {
     expect(group?.[1].raw).toContain('@include(if: true)');
     expect(group?.[1].raw).toContain('$slug: Int! = 1');
     const sources = await composeRoutes(first.config, firstRun.result.extraction?.documents ?? []);
-    const groupSource = sources.documents.find((document) => document.record === '[slug].(body).+layout');
+    const groupSource = sources.documents.find(
+      (document) => document.record === '[slug].(body).+layout',
+    );
     expect(groupSource?.raw).toContain('@list(name: "Favorites")');
     expect(groupSource?.participants).toEqual(['Chrome', 'DocPage', 'Body']);
     expect(group?.[1].raw).toContain('label: "DocPage_1"');

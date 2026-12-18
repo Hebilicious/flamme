@@ -54,43 +54,44 @@ export function flush(): Promise<void> {
 
 /** Delivers one response to a parked request, honouring failures, delays and the abort signal. */
 function deliver(entry: Parked, response: MockResponse): void {
+  if (entry.signal.aborted) {
+    return;
+  }
+  if (response.fail === 'network') {
+    entry.reject(new Error(`mock transport: network failure for ${entry.request.operationName}`));
+    return;
+  }
+  if (response.fail !== undefined) {
+    entry.reject(
+      new HttpError(
+        `mock transport: HTTP ${response.fail.status} for ${entry.request.operationName}`,
+        response.fail.status,
+        `{"status":${response.fail.status}}`,
+      ),
+    );
+    return;
+  }
+  const settle = (): void => {
     if (entry.signal.aborted) {
       return;
     }
-    if (response.fail === 'network') {
-      entry.reject(new Error(`mock transport: network failure for ${entry.request.operationName}`));
-      return;
-    }
-    if (response.fail !== undefined) {
-      entry.reject(
-        new HttpError(
-          `mock transport: HTTP ${response.fail.status} for ${entry.request.operationName}`,
-          response.fail.status,
-          `{"status":${response.fail.status}}`,
-        ),
-      );
-      return;
-    }
-    const settle = (): void => {
-      if (entry.signal.aborted) {
-        return;
-      }
-      entry.resolve({
-        ...(response.data === undefined ? {} : { data: response.data }),
-        ...(response.errors === undefined ? {} : { errors: response.errors }),
-      });
-    };
-    if (response.delayMs === undefined || response.delayMs <= 0) {
-      settle();
-      return;
-    }
-    const timer = setTimeout(settle, response.delayMs);
-    entry.signal.addEventListener('abort', () => {
-      clearTimeout(timer);
+    entry.resolve({
+      ...(response.data === undefined ? {} : { data: response.data }),
+      ...(response.errors === undefined ? {} : { errors: response.errors }),
     });
   };
+  if (response.delayMs === undefined || response.delayMs <= 0) {
+    settle();
+    return;
+  }
+  const timer = setTimeout(settle, response.delayMs);
+  entry.signal.addEventListener('abort', () => {
+    clearTimeout(timer);
+  });
+}
 
-export function createMockTransport(): MockTransport {  const requests: TransportRequest[] = [];
+export function createMockTransport(): MockTransport {
+  const requests: TransportRequest[] = [];
   const queues = new Map<string, MockResponse[]>();
   const responders = new Map<string, (request: TransportRequest) => MockResponse>();
   const parked: Parked[] = [];

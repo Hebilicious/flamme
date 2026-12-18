@@ -71,8 +71,7 @@ export function useDexNavigation(): DexNavigation {
         transition: !viewTransitionInFlight(),
         settle: 'update',
       });
-    } catch {
-    }
+    } catch {}
   }
   async function open(
     to: RouteLocationRaw,

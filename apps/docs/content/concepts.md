@@ -9,17 +9,17 @@ slug: "concepts"
 
 Nine terms carry the model, and each one is defined here by what you do with it.
 
-| Term | What you do with it |
-| --- | --- |
-| [Document](#document) | Write the one GraphQL definition the compiler compiles. |
-| [Artifact and compiled selection](#artifact-and-compiled-selection) | Import the generated module, and know why a masked field is absent from a read. |
-| [The masked read](#the-masked-read) | Hand a child its own fields and nothing else. |
-| [Page query](#page-query) | Give a page its one document and let the router find it. |
-| [Route loader](#route-loader) | Get the page's data into the cache before the page renders. |
+| Term                                                                          | What you do with it                                                                |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| [Document](#document)                                                         | Write the one GraphQL definition the compiler compiles.                            |
+| [Artifact and compiled selection](#artifact-and-compiled-selection)           | Import the generated module, and know why a masked field is absent from a read.    |
+| [The masked read](#the-masked-read)                                           | Hand a child its own fields and nothing else.                                      |
+| [Page query](#page-query)                                                     | Give a page its one document and let the router find it.                           |
+| [Route loader](#route-loader)                                                 | Get the page's data into the cache before the page renders.                        |
 | [Components and route-level documents](#components-and-route-level-documents) | Give a component a fragment, a region its own query, or put chrome above the page. |
-| [The normalized cache](#the-normalized-cache) | Rely on one copy of a record and reads that update themselves. |
-| [Key fields](#key-fields) | Make records addressable, so a write and a read meet at the same record. |
-| [Local-first](#local-first) | Keep the app usable when the network is not. |
+| [The normalized cache](#the-normalized-cache)                                 | Rely on one copy of a record and reads that update themselves.                     |
+| [Key fields](#key-fields)                                                     | Make records addressable, so a write and a read meet at the same record.           |
+| [Local-first](#local-first)                                                   | Keep the app usable when the network is not.                                       |
 
 ## Document
 
@@ -36,11 +36,11 @@ Two diagnostics catch most mistakes:
 
 ### Where a document is declared
 
-| Surface | Looks like | Choose it when | The cost |
-| --- | --- | --- | --- |
-| Document file | `+page.gql` | the query is the page's contract, and it reads as a document on its own | a second file per page |
-| Page module | `+page.ts` exporting `Page` | several pages share one document, or the document is easier to build in TypeScript | the query sits one import away from the page |
-| Inline fragment | `graphql()` in `<script setup>` | every component that reads fragment fields | none: this is the only form a fragment takes |
+| Surface         | Looks like                      | Choose it when                                                                     | The cost                                     |
+| --------------- | ------------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------- |
+| Document file   | `+page.gql`                     | the query is the page's contract, and it reads as a document on its own            | a second file per page                       |
+| Page module     | `+page.ts` exporting `Page`     | several pages share one document, or the document is easier to build in TypeScript | the query sits one import away from the page |
+| Inline fragment | `graphql()` in `<script setup>` | every component that reads fragment fields                                         | none: this is the only form a fragment takes |
 
 Ownership decides the surface:
 
@@ -130,6 +130,7 @@ The same artifact carries `selection`: the **compiled selection**, the tree the 
 ```
 
 Read the two halves together and the masking rule is visible before any prose about it: `id` is the page's own field, so it stays `visible: true`; `initials` and `avatarUrl` came from the spread, so they are in the cache selection and invisible to a masked read of `UserPage`.
+
 ## The masked read
 
 A masked read projects only the fields `visible` for the document doing the reading, plus the fragment references that document may hand on. The page's own read of `UserPage` therefore yields `id` and a ` $fragments` entry, and not `initials` or `avatarUrl`; the component that declared `UserAvatar` reads those two through the reference. `data.user.avatarUrl` is `undefined` in the parent at runtime and a `vue-tsc` error before that, while the record for `User:1` in the cache holds every field the request selected: masking is a read-time projection, not a storage decision. [Fragments](/fragments) covers the prop types, the runtime validator and the per-spread opt-out.
@@ -278,23 +279,23 @@ The mode rests on one invariant: **the serialized cache is the confirmed state; 
 
 What `mutate()` did with one call is the **outcome**, its type is `MutationOutcome`, and `useMutation`'s `outcome` ref carries it:
 
-| Outcome | What happened |
-| --- | --- |
+| Outcome       | What happened                                                              |
+| ------------- | -------------------------------------------------------------------------- |
 | `'confirmed'` | The server answered during the call, and its payload is in the base cache. |
-| `'queued'` | The change is visible locally and waits for a delivery pass. |
-| `'parked'` | The server rejected it; it stays queued until `retry()` or `discard(id)`. |
+| `'queued'`    | The change is visible locally and waits for a delivery pass.               |
+| `'parked'`    | The server rejected it; it stays queued until `retry()` or `discard(id)`.  |
 
 The object a UI renders is the **status**, its type is `LocalStatus`, and `useSyncStatus()` from `@flamme/vue` is that object as refs plus the queue's `flush()`, `retry()`, `resume()` and `discard(id)` controls:
 
-| Field | What a UI renders |
-| --- | --- |
-| `online` | Whether a delivery pass can run. |
-| `pending` | The queue's count of unconfirmed writes. |
-| `syncing` | A delivery pass is running. |
-| `lastSyncedAt` | When a pass last confirmed an entry. |
-| `error` | The failure that stopped the queue. |
+| Field                 | What a UI renders                                                                                           |
+| --------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `online`              | Whether a delivery pass can run.                                                                            |
+| `pending`             | The queue's count of unconfirmed writes.                                                                    |
+| `syncing`             | A delivery pass is running.                                                                                 |
+| `lastSyncedAt`        | When a pass last confirmed an entry.                                                                        |
+| `error`               | The failure that stopped the queue.                                                                         |
 | `awaitingCredentials` | A 401 or an `UNAUTHENTICATED` error holds the queue until `resume()`; a 403 or `FORBIDDEN` parks the entry. |
-| `durable` | `false` while the adapter refuses writes: the queue still delivers, but crash recovery is off. |
+| `durable`             | `false` while the adapter refuses writes: the queue still delivers, but crash recovery is off.              |
 
 Two counts are easy to confuse. The queue's `pending` is not one call's lifetime: a control that disables itself while its own write is on the wire takes `pending` from `useMutation`'s handle instead.
 

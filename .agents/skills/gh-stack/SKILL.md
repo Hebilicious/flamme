@@ -1,8 +1,9 @@
 ---
 description: |
-    Stacked pull requests: split multi-part work into branches with one pull request each, record the chain with gh stack, link them on GitHub, and keep every branch up to date by merging up, never rebasing. Use when creating a stack or adding a layer, after part of a stack lands, when dropping or moving a layer, when a lower branch changes or main moves under a stack, when a merge-up hits a conflict, or whenever a user mentions a stack, branch layers, or dependent PRs.
+  Stacked pull requests: split multi-part work into branches with one pull request each, record the chain with gh stack, link them on GitHub, and keep every branch up to date by merging up, never rebasing. Use when creating a stack or adding a layer, after part of a stack lands, when dropping or moving a layer, when a lower branch changes or main moves under a stack, when a merge-up hits a conflict, or whenever a user mentions a stack, branch layers, or dependent PRs.
 name: gh-stack
 ---
+
 # Stacks
 
 A stack is an ordered chain of branches rooted on `main`, each with one pull request based on
@@ -193,14 +194,14 @@ part; what remains is then a new stack.
 
 Under a PTY, `gh stack` opens prompts and full-screen views that block forever. Always pass:
 
-| Run | Instead of |
-|---|---|
-| `gh stack view --json` | `gh stack view` |
-| `gh stack init --base main <branch>...` | `gh stack init` |
-| `gh stack add <branch>` | `gh stack add` |
-| `gh stack checkout <branch>` | `gh stack checkout` |
-| `gh stack up` / `down` / `top` / `bottom` | `gh stack switch` |
-| `gh stack merge <pr number> --yes --squash` | `gh stack merge` |
+| Run                                         | Instead of          |
+| ------------------------------------------- | ------------------- |
+| `gh stack view --json`                      | `gh stack view`     |
+| `gh stack init --base main <branch>...`     | `gh stack init`     |
+| `gh stack add <branch>`                     | `gh stack add`      |
+| `gh stack checkout <branch>`                | `gh stack checkout` |
+| `gh stack up` / `down` / `top` / `bottom`   | `gh stack switch`   |
+| `gh stack merge <pr number> --yes --squash` | `gh stack merge`    |
 
 `gh stack view --json` prints `trunk`, `currentBranch`, and `branches[]` with each `name` and its
 `pr` when one exists. Its `needsRebase` flag measures the rebase workflow this repository does not

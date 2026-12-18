@@ -64,7 +64,8 @@ describe('remaining branches', () => {
   it('skips entries whose stat fails and compiles the document it finds', async () => {
     const fixture = await createFixtureProject({
       'schema.graphql': SCHEMA,
-      'src/real.ts': "import { graphql } from '$flamme'\nexport const q = graphql`query Abs { favorites { id } }`\n",
+      'src/real.ts':
+        "import { graphql } from '$flamme'\nexport const q = graphql`query Abs { favorites { id } }`\n",
       'src/dangling.ts': '',
     });
     open.push(fixture);
@@ -76,7 +77,8 @@ describe('remaining branches', () => {
     const compiled = await compileFixture(
       {
         'schema.graphql': SCHEMA,
-        'src/real.ts': "import { graphql } from '$flamme'\nexport const q = graphql`query Abs { favorites { id } }`\n",
+        'src/real.ts':
+          "import { graphql } from '$flamme'\nexport const q = graphql`query Abs { favorites { id } }`\n",
         'src/dangling.ts': '',
       },
       { include: ['src/**/*.{ts,vue}'] },
@@ -208,7 +210,8 @@ export const q = graphql\`query Typed { favorites { id } }\`
 
   it('records forward and backward pagination directions from the schema', async () => {
     const backward = await compile({
-      'src/Back.gql': 'query Back { back(last: 2) @paginate(mode: Infinite, name: "Back_Items") { edges { node { id } } } }',
+      'src/Back.gql':
+        'query Back { back(last: 2) @paginate(mode: Infinite, name: "Back_Items") { edges { node { id } } } }',
     });
     expect(backward.diagnostics).toEqual([]);
     const backwardSelection = JSON.stringify(backward.artifacts[0]?.selection);
@@ -217,7 +220,8 @@ export const q = graphql\`query Typed { favorites { id } }\`
     expect(backwardSelection).not.toContain('cursorType');
 
     const forward = await compile({
-      'src/Fwd.gql': 'query Fwd { fwd(first: 2) @paginate(mode: Infinite, name: "Fwd_Items") { edges { node { id } } } }',
+      'src/Fwd.gql':
+        'query Fwd { fwd(first: 2) @paginate(mode: Infinite, name: "Fwd_Items") { edges { node { id } } } }',
     });
     expect(forward.diagnostics).toEqual([]);
     expect(JSON.stringify(forward.artifacts[0]?.selection)).toContain('"direction":"forward"');

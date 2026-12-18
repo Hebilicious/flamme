@@ -20,11 +20,7 @@ import { filterDex } from '../shared/dex-search.js';
 import { EVERY_GENERATION, newestGeneration } from '../shared/learnset.js';
 import type { MoveRecord, SpeciesMoveRecord, SpeciesRecord } from '../data/dataset.js';
 
-import {
-  connectionFromArray,
-  type Connection,
-  type ConnectionArgs,
-} from './connections.js';
+import { connectionFromArray, type Connection, type ConnectionArgs } from './connections.js';
 import { dataset } from './dataset.js';
 import type { PokedexContext, SpeciesFavoriteToggledEvent } from './context.js';
 

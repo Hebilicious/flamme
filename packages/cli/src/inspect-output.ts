@@ -111,10 +111,7 @@ function treeLine(row: ExplainSelection, depth: number): string {
 
 /** The whole tree, depth first. */
 function treeLines(rows: readonly ExplainSelection[], depth = 0): readonly string[] {
-  return rows.flatMap((row) => [
-    treeLine(row, depth),
-    ...treeLines(row.fields ?? [], depth + 1),
-  ]);
+  return rows.flatMap((row) => [treeLine(row, depth), ...treeLines(row.fields ?? [], depth + 1)]);
 }
 
 /** Every line `flamme explain` prints for one document. */

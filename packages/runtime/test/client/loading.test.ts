@@ -6,7 +6,17 @@ import { describe, expect, it } from 'vitest';
 
 import { createClient, isLoaded, isPending, Pending } from '../../src/index.js';
 import { createMockTransport, flush } from '../helpers/mockTransport.js';
-import { KEYS, DEFAULT_KEYS, INFO_VARIABLES, ROOT, infoArtifact, infoArtifactWithoutLoading, infoPayload, infoSelection, type InfoData } from './fixture.js';
+import {
+  KEYS,
+  DEFAULT_KEYS,
+  INFO_VARIABLES,
+  ROOT,
+  infoArtifact,
+  infoArtifactWithoutLoading,
+  infoPayload,
+  infoSelection,
+  type InfoData,
+} from './fixture.js';
 
 function client() {
   const mock = createMockTransport();
@@ -19,7 +29,10 @@ function client() {
 describe('behaviour 9 — @loading frames', () => {
   it('produces a cascading frame with count placeholders while the first query is in flight', async () => {
     const { client: runtime, mock } = client();
-    const store = runtime.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+    const store = runtime.observe<InfoData>({
+      artifact: infoArtifact(),
+      variables: INFO_VARIABLES,
+    });
     store.subscribe(() => {});
 
     const pending = store.send({ variables: INFO_VARIABLES });
@@ -51,7 +64,10 @@ describe('behaviour 9 — @loading frames', () => {
 
   it('uses the stored value for a field outside the loading subtree', async () => {
     const { client: runtime, mock } = client();
-    const store = runtime.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+    const store = runtime.observe<InfoData>({
+      artifact: infoArtifact(),
+      variables: INFO_VARIABLES,
+    });
     store.subscribe(() => {});
     const pending = store.send({ variables: INFO_VARIABLES });
     await flush();
@@ -82,7 +98,10 @@ describe('behaviour 9 — @loading frames', () => {
 
   it('fills only the missing @loading fields once the parent composite resolves (continue, §7.1)', async () => {
     const { client: runtime } = client();
-    const store = runtime.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+    const store = runtime.observe<InfoData>({
+      artifact: infoArtifact(),
+      variables: INFO_VARIABLES,
+    });
     store.subscribe(() => {});
     await flush();
 
@@ -122,7 +141,10 @@ describe('behaviour 9 — @loading frames', () => {
 
   it('keeps the previous data visible instead of framing over it', async () => {
     const { client: runtime, mock } = client();
-    const store = runtime.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+    const store = runtime.observe<InfoData>({
+      artifact: infoArtifact(),
+      variables: INFO_VARIABLES,
+    });
     store.subscribe(() => {});
     mock.respond('Info', { data: infoPayload() });
     await store.send({ variables: INFO_VARIABLES });

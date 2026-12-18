@@ -4,12 +4,7 @@
  * indexed with, and variables actually matter.
  */
 import { ROOT_RECORD } from '@flamme/runtime';
-import type {
-  Artifact,
-  FieldSpec,
-  SubscriptionSelection,
-  Variables,
-} from '@flamme/runtime';
+import type { Artifact, FieldSpec, SubscriptionSelection, Variables } from '@flamme/runtime';
 
 /** The masked result of `query Hello($id: Int!) { message(id: $id) }`. */
 export interface HelloData {
@@ -89,7 +84,9 @@ export interface NameOnlyData {
 
 /** `NameOnly`'s parent marker: the reference the parent read hands the child. */
 export interface NameOnlyKey {
-  readonly ' $fragments': { readonly NameOnly: { readonly parent: string; readonly variables: Variables } };
+  readonly ' $fragments': {
+    readonly NameOnly: { readonly parent: string; readonly variables: Variables };
+  };
 }
 
 /** The `Species` record's own selection, with the fragment spread the parent declares. */

@@ -15,18 +15,18 @@ const props = defineProps<{
 }>();
 
 const siteSections = graphql(`
-	fragment SiteSections on Site {
-		nav {
-			title
-			slug
-			items {
-				title
-				slug
-				path
-				group
-			}
-		}
-	}
+  fragment SiteSections on Site {
+    nav {
+      title
+      slug
+      items {
+        title
+        slug
+        path
+        group
+      }
+    }
+  }
 `);
 
 const { data } = useFragment(() => props.site, siteSections);

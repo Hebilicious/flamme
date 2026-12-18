@@ -78,8 +78,7 @@ function RECORD_FILES(component: string): Record<string, string> {
 /** One plan's route table, as the fields a spelling change must not move. */
 function tableOf(planned: RoutePlan): readonly string[] {
   return planned.routes.map(
-    (route) =>
-      `${route.name}|${route.path}|${route.segment}|${route.parent ?? '-'}|${route.kind}`,
+    (route) => `${route.name}|${route.path}|${route.segment}|${route.parent ?? '-'}|${route.kind}`,
   );
 }
 
@@ -200,7 +199,14 @@ describe('the +page.vue spelling', () => {
 export const Page = graphql\`query About { species(id: 1) { id } }\`
 `,
       },
-      [document('src/pages/about/+page.ts', 'About', 'query About { species(id: 1) { id } }', 'tag')],
+      [
+        document(
+          'src/pages/about/+page.ts',
+          'About',
+          'query About { species(id: 1) { id } }',
+          'tag',
+        ),
+      ],
     );
 
     expect(planned.routes.map((route) => route.name)).toEqual(['about']);
@@ -292,14 +298,12 @@ export const Page = graphql\`query About { species(id: 1) { id } }\`
       {
         '/app/src/pages/+layout.vue': '<template><RouterView /></template>',
         '/app/src/pages/[[id]].vue': '<template><h1>Species</h1></template>',
-        '/app/src/pages/[[id]]/+page.gql':
-          'query Info($id: Int! = 1) { species(id: $id) { id } }',
+        '/app/src/pages/[[id]]/+page.gql': 'query Info($id: Int! = 1) { species(id: $id) { id } }',
         '/app/src/pages/dex.vue': '<template><h1>Dex</h1></template>',
         '/app/src/pages/dex/+page.gql': 'query Dex { species(id: 2) { id } }',
         '/app/src/pages/admin/+layout.vue': '<template><RouterView /></template>',
         '/app/src/pages/admin/settings.vue': '<template><p /></template>',
-        '/app/src/pages/admin/settings/+page.gql':
-          'query Settings { species(id: 3) { id } }',
+        '/app/src/pages/admin/settings/+page.gql': 'query Settings { species(id: 3) { id } }',
       },
       documents,
     );
@@ -307,14 +311,12 @@ export const Page = graphql\`query About { species(id: 1) { id } }\`
       {
         '/app/src/pages/+layout.vue': '<template><RouterView /></template>',
         '/app/src/pages/[[id]]/+page.vue': '<template><h1>Species</h1></template>',
-        '/app/src/pages/[[id]]/+page.gql':
-          'query Info($id: Int! = 1) { species(id: $id) { id } }',
+        '/app/src/pages/[[id]]/+page.gql': 'query Info($id: Int! = 1) { species(id: $id) { id } }',
         '/app/src/pages/dex/+page.vue': '<template><h1>Dex</h1></template>',
         '/app/src/pages/dex/+page.gql': 'query Dex { species(id: 2) { id } }',
         '/app/src/pages/admin/+layout.vue': '<template><RouterView /></template>',
         '/app/src/pages/admin/settings/+page.vue': '<template><p /></template>',
-        '/app/src/pages/admin/settings/+page.gql':
-          'query Settings { species(id: 3) { id } }',
+        '/app/src/pages/admin/settings/+page.gql': 'query Settings { species(id: 3) { id } }',
       },
       documents,
     );
@@ -345,8 +347,7 @@ export const Page = graphql\`query About { species(id: 1) { id } }\`
       {
         '/app/src/pages/+layout.vue': '<template><RouterView /></template>',
         '/app/src/pages/[[id]]/+page.vue': '<template><h1>Species</h1></template>',
-        '/app/src/pages/[[id]]/+page.gql':
-          'query Info($id: Int! = 1) { species(id: $id) { id } }',
+        '/app/src/pages/[[id]]/+page.gql': 'query Info($id: Int! = 1) { species(id: $id) { id } }',
       },
       [
         document(
@@ -396,8 +397,7 @@ export const Page = graphql\`query About { species(id: 1) { id } }\`
         '/app/src/pages/+layout.vue': '<template><RouterView /></template>',
         '/app/src/pages/[[id]]/+page.vue': '<template><h1>Species</h1></template>',
         '/app/src/pages/[[id]]/index.vue': '<template><h1>Species again</h1></template>',
-        '/app/src/pages/[[id]]/+page.gql':
-          'query Info($id: Int! = 1) { species(id: $id) { id } }',
+        '/app/src/pages/[[id]]/+page.gql': 'query Info($id: Int! = 1) { species(id: $id) { id } }',
       },
       [
         document(
@@ -434,7 +434,14 @@ export const Page = graphql\`query About { species(id: 1) { id } }\`
         '/app/src/pages/(shell)/about/+page.vue': '<template><p>about</p></template>',
         '/app/src/pages/(shell)/about/+page.gql': 'query About { species(id: 1) { id } }',
       },
-      [document('src/pages/(shell)/about/+page.gql', 'About', 'query About { species(id: 1) { id } }', 'file')],
+      [
+        document(
+          'src/pages/(shell)/about/+page.gql',
+          'About',
+          'query About { species(id: 1) { id } }',
+          'file',
+        ),
+      ],
     );
 
     expect(record(planned, '(shell).about').path).toBe('/about');
@@ -459,7 +466,11 @@ export const Page = graphql\`query About { species(id: 1) { id } }\`
       '/app/src/pages/(shell)/+page.gql': 'query Fake { species(id: 1) { id } }',
     });
 
-    expect(planned.routes.map((route) => route.name)).toEqual(['+layout', 'index', '(shell).+layout']);
+    expect(planned.routes.map((route) => route.name)).toEqual([
+      '+layout',
+      'index',
+      '(shell).+layout',
+    ]);
     expect(
       planned.routes.flatMap((route) => route.loaders).map((loader) => loader.document),
     ).not.toContain('Fake');

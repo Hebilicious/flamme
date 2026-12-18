@@ -56,7 +56,10 @@ export const maskedReadIsCompileError: ProofCheck = async (): Promise<ProofOutco
   }
   const page = pageSelection(parent);
   if (page === null) {
-    return { ok: false, observed: 'ProofMaskParent does not select a page, so there is nothing to mask' };
+    return {
+      ok: false,
+      observed: 'ProofMaskParent does not select a page, so there is nothing to mask',
+    };
   }
   const parentReads = keysOf(page, true);
   const parentHolds = keysOf(page, false);

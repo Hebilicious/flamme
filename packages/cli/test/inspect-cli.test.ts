@@ -127,7 +127,9 @@ describe('flamme explain', () => {
   });
 
   it('reports compile errors and exits 1', async () => {
-    const project = await fixture({ 'src/Broken.gql': 'query Broken { species(id: 1) { nope } }\n' });
+    const project = await fixture({
+      'src/Broken.gql': 'query Broken { species(id: 1) { nope } }\n',
+    });
     expect(await run(['explain', 'Favorites'], project.io)).toBe(1);
     expect(project.out.some((line) => /^src\/Broken\.gql:\d+:\d+ {2}FLM1007 {2}/.test(line))).toBe(
       true,
@@ -184,7 +186,9 @@ describe('flamme refs', () => {
   });
 
   it('reports compile errors and exits 1', async () => {
-    const project = await fixture({ 'src/Broken.gql': 'query Broken { species(id: 1) { nope } }\n' });
+    const project = await fixture({
+      'src/Broken.gql': 'query Broken { species(id: 1) { nope } }\n',
+    });
     expect(await run(['refs', 'SpeciesPreview'], project.io)).toBe(1);
     expect(project.out.some((line) => /^src\/Broken\.gql:\d+:\d+ {2}FLM1007 {2}/.test(line))).toBe(
       true,
@@ -210,7 +214,9 @@ describe('flamme check --json', () => {
   });
 
   it('prints diagnostics as objects with a stable shape', async () => {
-    const project = await fixture({ 'src/Broken.gql': 'query Broken { species(id: 1) { nope } }\n' });
+    const project = await fixture({
+      'src/Broken.gql': 'query Broken { species(id: 1) { nope } }\n',
+    });
     expect(await run(['check', '--json'], project.io)).toBe(1);
     const parsed: unknown = JSON.parse(out(project));
     const entries = Array.isArray(parsed) ? parsed : [];
@@ -257,7 +263,9 @@ describe('flamme check --json', () => {
   });
 
   it('keeps the human format when --json is absent', async () => {
-    const project = await fixture({ 'src/Broken.gql': 'query Broken { species(id: 1) { nope } }\n' });
+    const project = await fixture({
+      'src/Broken.gql': 'query Broken { species(id: 1) { nope } }\n',
+    });
     expect(await run(['check'], project.io)).toBe(1);
     expect(project.out).toHaveLength(2);
     expect(project.out[0]).toMatch(

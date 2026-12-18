@@ -11,12 +11,7 @@ import { describe, expect, it } from 'vitest';
 import * as runtime from '@flamme/runtime';
 
 import { PendingValue, createFlamme, isLoaded, isPending } from '../src/index.js';
-import {
-  Info,
-  infoPayload,
-  registerFragments,
-  speciesWithoutMoves,
-} from './fakes/artifacts.js';
+import { Info, infoPayload, registerFragments, speciesWithoutMoves } from './fakes/artifacts.js';
 import { FakeClient, asClient } from './fakes/fake-client.js';
 import SpeciesPanel from './fixtures/SpeciesPanel.vue';
 

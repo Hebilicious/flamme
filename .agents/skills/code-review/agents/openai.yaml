@@ -1,3 +1,3 @@
 interface:
-  display_name: "Code Review"
-  short_description: "One adversarial review before QA; the lead acts on real findings"
+  display_name: 'Code Review'
+  short_description: 'One adversarial review before QA; the lead acts on real findings'

@@ -177,7 +177,10 @@ describe('composition per client', () => {
   it('composes one document per client, named and hashed with its client', () => {
     const config = resolveConfig({ schema: SCHEMA, include: ['src/**/*'] }, '/app');
     const shopDocuments = [
-      { ...extractedDocument('Chrome', 'query Chrome { site }', 'src/pages/+layout.gql'), client: 'shop' },
+      {
+        ...extractedDocument('Chrome', 'query Chrome { site }', 'src/pages/+layout.gql'),
+        client: 'shop',
+      },
       {
         ...extractedDocument('ShopPage', 'query ShopPage { site }', 'src/pages/[slug]/+layout.gql'),
         client: 'shop',
@@ -185,7 +188,11 @@ describe('composition per client', () => {
     ];
     const cmsDocuments = [
       {
-        ...extractedDocument('CmsPage', 'query CmsPage { site }', 'src/pages/[slug]/(body)/+layout.gql'),
+        ...extractedDocument(
+          'CmsPage',
+          'query CmsPage { site }',
+          'src/pages/[slug]/(body)/+layout.gql',
+        ),
         client: 'cms',
       },
     ];
@@ -240,14 +247,19 @@ describe('the composed document', () => {
     expect(raw).toContain('query Route_slug___body___layout_');
     expect(raw).toContain('site');
     expect(raw).toContain('species(id: 1)');
-    expect(composedRecordsOf(composition, '[slug].+layout')[0]?.chain).toEqual(['Chrome', 'DocPage']);
+    expect(composedRecordsOf(composition, '[slug].+layout')[0]?.chain).toEqual([
+      'Chrome',
+      'DocPage',
+    ]);
     expect(composed(composition, '[slug].+layout')).not.toContain('species');
   });
 
   it('names the composed document Route<Sanitized(record)>_<base36(fnv1a32(record), 6)>', () => {
     expect(composedDocumentName('index')).toBe('Routeindex_1pcgrc');
     expect(composedDocumentName('[slug].+layout')).toMatch(/^Route_slug___layout_[0-9a-z]{6}$/u);
-    expect(composedDocumentName('[slug].(body).+layout')).toMatch(/^Route_slug___body___layout_[0-9a-z]{6}$/u);
+    expect(composedDocumentName('[slug].(body).+layout')).toMatch(
+      /^Route_slug___body___layout_[0-9a-z]{6}$/u,
+    );
     expect(composedDocumentName('[slug].+layout')).toBe(composedDocumentName('[slug].+layout'));
   });
 
@@ -514,7 +526,10 @@ describe('an operation-level directive', () => {
     expect(warning?.message).toContain('carries none');
     const raw = composed(composition, '[slug].+layout');
     expect(raw).not.toContain('@dedupe');
-    expect(composedRecordsOf(composition, '[slug].+layout')[0]?.chain).toEqual(['Chrome', 'DocPage']);
+    expect(composedRecordsOf(composition, '[slug].+layout')[0]?.chain).toEqual([
+      'Chrome',
+      'DocPage',
+    ]);
   });
 
   it('copies one participant’s @dedupe', () => {

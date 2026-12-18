@@ -15,7 +15,9 @@ import type { LocalAdapter, StorageLike } from '../src/index.js';
 import { fakeIndexedDB } from './fixture/idb.js';
 
 /** A `Storage` double that records what it was asked to do. */
-function fakeStorage(initial: Record<string, string> = {}): StorageLike & { readonly values: Map<string, string> } {
+function fakeStorage(
+  initial: Record<string, string> = {},
+): StorageLike & { readonly values: Map<string, string> } {
   const values = new Map(Object.entries(initial));
   return {
     values,

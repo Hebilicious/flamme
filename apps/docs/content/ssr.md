@@ -119,11 +119,11 @@ const { data, errors, fetching, refetch } = usePageQuery();
 
 Two consequences:
 
-- The client runs the *same* loaders during its first navigation. Against the hydrated cache and the
+- The client runs the _same_ loaders during its first navigation. Against the hydrated cache and the
   default `CacheOrNetwork` policy each one is a cache hit: a request goes out only when the read has
   no data, is partial, or is stale, and a hydrated snapshot is none of those. The page issues nothing
   on the client for the documents the server fetched.
-- A document the server did *not* prefetch has no loader to run it. A component-level `useQuery`
+- A document the server did _not_ prefetch has no loader to run it. A component-level `useQuery`
   starts its request at setup, on the server too, but `renderToString` does not await it: the HTML
   carries the loading frame and the request is dropped when the app's scope stops. Give the document
   a loader, await it with `useAwaitedQuery`, or prefetch it with `client.query(...)` before rendering.

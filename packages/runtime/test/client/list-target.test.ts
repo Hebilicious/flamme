@@ -31,7 +31,12 @@ const listsSelection: SubscriptionSelection = {
       keyRaw: 'favorites',
       visible: true,
       list: { name: 'FavoriteSpecies', connection: false, type: 'Species' },
-      selection: { fields: { __typename: TYPENAME, id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true } } },
+      selection: {
+        fields: {
+          __typename: TYPENAME,
+          id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+        },
+      },
     },
     recent: {
       type: 'Species',
@@ -39,7 +44,12 @@ const listsSelection: SubscriptionSelection = {
       keyRaw: 'recent',
       visible: true,
       list: { name: 'RecentSpecies', connection: false, type: 'Species' },
-      selection: { fields: { __typename: TYPENAME, id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true } } },
+      selection: {
+        fields: {
+          __typename: TYPENAME,
+          id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+        },
+      },
     },
   },
 };
@@ -76,7 +86,12 @@ function insertArtifact(position: 'first' | 'last'): Artifact<'mutation', Toggle
     nullable: true,
     visible: true,
     operations: [{ action: 'insert', list: 'RecentSpecies', position, target: 'single' }],
-    selection: { fields: { __typename: TYPENAME, id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true } } },
+    selection: {
+      fields: {
+        __typename: TYPENAME,
+        id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+      },
+    },
   };
   return {
     name: 'ToggleFavorite',
@@ -120,7 +135,13 @@ function tableTransport(responses: Readonly<Record<string, TransportResponse>>):
 }
 
 const listsPayload = {
-  data: { favorites: [{ __typename: 'Species', id: 1 }, { __typename: 'Species', id: 2 }], recent: [{ __typename: 'Species', id: 7 }] },
+  data: {
+    favorites: [
+      { __typename: 'Species', id: 1 },
+      { __typename: 'Species', id: 2 },
+    ],
+    recent: [{ __typename: 'Species', id: 7 }],
+  },
 } as const;
 
 /** Builds a client whose two lists are loaded, then inserts `id` through the mutation. */
@@ -131,7 +152,12 @@ async function insert(
   const transport = tableTransport({
     Lists: listsPayload,
     ToggleFavorite: {
-      data: { toggleFavorite: { __typename: 'ToggleFavoriteOutput', species: { __typename: 'Species', id } } },
+      data: {
+        toggleFavorite: {
+          __typename: 'ToggleFavoriteOutput',
+          species: { __typename: 'Species', id },
+        },
+      },
     },
   });
   const client = createClient({

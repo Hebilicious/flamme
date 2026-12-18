@@ -46,9 +46,10 @@ test('a @required field is non-null, so a null check can never be true', () => {
 });
 
 test('the direct parent of a required field is nullable, because the runtime nulls it', () => {
-  expectTypeOf<Q$result['pokemon']['edges']>().toEqualTypeOf<
-    ReadonlyArray<{ readonly cursor: string; readonly node: { readonly id: number } }> | null
-  >();
+  expectTypeOf<Q$result['pokemon']['edges']>().toEqualTypeOf<ReadonlyArray<{
+    readonly cursor: string;
+    readonly node: { readonly id: number };
+  }> | null>();
   if (connection.edges === null) {
     const stopped: null = connection.edges;
     void stopped;
@@ -61,7 +62,8 @@ test('the direct parent of a required field is nullable, because the runtime nul
 test('a field without @required keeps its schema nullability', () => {
   expectTypeOf<NonNullable<Q$result['species']>['id']>().toEqualTypeOf<number>();
   expectTypeOf(species).toEqualTypeOf<{ readonly id: number; readonly name: string } | null>();
-  expectTypeOf<Q$result['species']>().toEqualTypeOf<
-    { readonly id: number; readonly name: string } | null
-  >();
+  expectTypeOf<Q$result['species']>().toEqualTypeOf<{
+    readonly id: number;
+    readonly name: string;
+  } | null>();
 });

@@ -87,7 +87,9 @@ function check(label: string, observed: string, expected: string): void {
   const ok = observed === expected;
   console.log(`${ok ? 'PASS' : 'FAIL'} ${label}: ${JSON.stringify(observed)}`);
   if (!ok) {
-    throw new Error(`${label}: expected ${JSON.stringify(expected)}, observed ${JSON.stringify(observed)}`);
+    throw new Error(
+      `${label}: expected ${JSON.stringify(expected)}, observed ${JSON.stringify(observed)}`,
+    );
   }
 }
 
@@ -108,7 +110,10 @@ function figure(value: number): string {
 }
 
 /** The order the front matter asks for, as sections of page paths in order. */
-function frontMatterOrder(): readonly { readonly group: string; readonly paths: readonly string[] }[] {
+function frontMatterOrder(): readonly {
+  readonly group: string;
+  readonly paths: readonly string[];
+}[] {
   const dir = resolve(appDir, 'content');
   const pages = readdirSync(dir)
     .filter((file) => file.endsWith('.md'))
@@ -281,7 +286,11 @@ async function clickAndObserve(
   check(`${label}: the document did not reload (window marker survived)`, field(parts, 2), 'kept');
   check(`${label}: no view transition for this click`, field(parts, 3), '0');
   check(`${label}: the sidebar kept its scroll position`, field(parts, 4), field(parts, 5));
-  check(`${label}: the sidebar had scrolled before the click`, String(numberField(parts, 5) > 0), 'true');
+  check(
+    `${label}: the sidebar had scrolled before the click`,
+    String(numberField(parts, 5) > 0),
+    'true',
+  );
   check(`${label}: the sidebar is the same node`, field(parts, 6), 'true');
   check(`${label}: the performance timeline is the first document's`, field(parts, 7), 'true');
   check(`${label}: one navigation entry`, field(parts, 8), '1');
@@ -305,8 +314,7 @@ async function main(): Promise<void> {
   try {
     try {
       await cli(['close']);
-    } catch {
-    }
+    } catch {}
     await cli(['open', 'about:blank']);
 
     const measured = (await cli(['run-code', ARM_AND_MEASURE])).split(',');
@@ -320,7 +328,11 @@ async function main(): Promise<void> {
       `      observed: cold load of / unthrottled: cls ${figure(coldCls)} over ${field(measured, 3)} shift(s)`,
     );
     check('cls: the cold load of / stays under 0.1', coldCls < 0.1 ? 'yes' : 'no', 'yes');
-    check('cls: the throttled cold load of / stays under 0.1', throttledCls < 0.1 ? 'yes' : 'no', 'yes');
+    check(
+      'cls: the throttled cold load of / stays under 0.1',
+      throttledCls < 0.1 ? 'yes' : 'no',
+      'yes',
+    );
 
     await cli(['resize', '1100', '500']);
     const armed = (await cli(['eval', ARM_CLICK])).split('\n');
@@ -331,13 +343,21 @@ async function main(): Promise<void> {
     });
     const expected = frontMatterOrder();
     check('navigation: the browser has the View Transitions API', field(counters, 1), 'function');
-    check('sidebar: the list scrolls before the click', String(numberField(counters, 0) > 0), 'true');
+    check(
+      'sidebar: the list scrolls before the click',
+      String(numberField(counters, 0) > 0),
+      'true',
+    );
     check(
       'navigation: no scroll container is named for a view transition',
       field(counters, 3),
       '0',
     );
-    check('navigation: no element the app renders is named for a view transition', field(counters, 4), '0');
+    check(
+      'navigation: no element the app renders is named for a view transition',
+      field(counters, 4),
+      '0',
+    );
     check(
       'navigation: the sidebar and the page are the scroll containers the check assumes',
       String(numberField(counters, 5) >= 1),
@@ -354,13 +374,19 @@ async function main(): Promise<void> {
       JSON.stringify(expected.flatMap((section) => section.paths)),
     );
 
-    await clickAndObserve('navigation (content link)', '[data-testid=page-body] a[href="/local-first"]', {
-      path: '/local-first',
-    });
+    await clickAndObserve(
+      'navigation (content link)',
+      '[data-testid=page-body] a[href="/local-first"]',
+      {
+        path: '/local-first',
+      },
+    );
     await clickAndObserve('navigation (sidebar link)', '[data-testid=site-nav] a[href="/cache"]', {
       path: '/cache',
     });
-    await clickAndObserve('navigation (brand link home)', '[data-testid=site-brand]', { path: '/' });
+    await clickAndObserve('navigation (brand link home)', '[data-testid=site-brand]', {
+      path: '/',
+    });
     await clickAndObserve(
       'navigation (claim link with a fragment)',
       '[data-testid=landing-claims] a[href="/routing#proof-one-composed-request-per-navigation"]',
@@ -394,8 +420,7 @@ async function main(): Promise<void> {
     server.close();
     try {
       await cli(['close']);
-    } catch {
-    }
+    } catch {}
   }
 }
 

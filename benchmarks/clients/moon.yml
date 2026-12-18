@@ -17,7 +17,16 @@ fileGroups:
 tasks:
   test:
     command: 'node --import tsx replay.ts'
-    deps: ['~:check-report', '~:check-lifecycle', 'cli:build', 'core:native', 'runtime:build', 'vue:build', 'router:build']
+    deps:
+      [
+        '~:check-report',
+        '~:check-lifecycle',
+        'cli:build',
+        'core:native',
+        'runtime:build',
+        'vue:build',
+        'router:build',
+      ]
     inputs: ['@group(comparison)']
     options:
       mergeArgs: replace

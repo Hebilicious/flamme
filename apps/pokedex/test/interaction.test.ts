@@ -39,19 +39,79 @@ interface Control {
  */
 const CONTROLS: readonly Control[] = [
   { name: 'lid tab (dex)', className: 'nav-slab', file: 'src/pages/+layout.vue', press: 'navlink' },
-  { name: 'lid title link', className: 'device-title', file: 'src/pages/+layout.vue', press: 'navlink' },
-  { name: 'move arrow (up)', className: 'page-button', file: 'src/components/UpButton.vue', press: 'own' },
-  { name: 'move arrow (down)', className: 'page-button', file: 'src/components/DownButton.vue', press: 'own' },
-  { name: 'species slab', className: 'species-nav', file: 'src/components/MoveBrowser.vue', press: 'navlink' },
-  { name: 'favourite star', className: 'favorite-button', file: 'src/components/SpeciesPanel.vue', press: 'own' },
-  { name: 'row star', className: 'dex-row-favorite', file: 'src/components/DexRow.vue', press: 'own' },
+  {
+    name: 'lid title link',
+    className: 'device-title',
+    file: 'src/pages/+layout.vue',
+    press: 'navlink',
+  },
+  {
+    name: 'move arrow (up)',
+    className: 'page-button',
+    file: 'src/components/UpButton.vue',
+    press: 'own',
+  },
+  {
+    name: 'move arrow (down)',
+    className: 'page-button',
+    file: 'src/components/DownButton.vue',
+    press: 'own',
+  },
+  {
+    name: 'species slab',
+    className: 'species-nav',
+    file: 'src/components/MoveBrowser.vue',
+    press: 'navlink',
+  },
+  {
+    name: 'favourite star',
+    className: 'favorite-button',
+    file: 'src/components/SpeciesPanel.vue',
+    press: 'own',
+  },
+  {
+    name: 'row star',
+    className: 'dex-row-favorite',
+    file: 'src/components/DexRow.vue',
+    press: 'own',
+  },
   { name: 'list row', className: 'dex-row', file: 'src/components/DexRow.vue', press: 'navlink' },
-  { name: 'type/generation chip', className: 'dex-chip', file: 'src/components/DexList.vue', press: 'own' },
-  { name: 'clear button', className: 'dex-clear', file: 'src/components/DexList.vue', press: 'own' },
-  { name: 'search box', className: 'dex-search-input', file: 'src/components/DexList.vue', press: 'own' },
-  { name: 'tab bar tab', className: 'tab', file: 'src/components/MobileTabBar.vue', press: 'navlink' },
-  { name: 'drawer entry', className: 'favorite-preview', file: 'src/components/FavoritePreview.vue', press: 'navlink' },
-  { name: 'evolution slot', className: 'preview', file: 'src/components/SpeciesPreview.vue', press: 'navlink' },
+  {
+    name: 'type/generation chip',
+    className: 'dex-chip',
+    file: 'src/components/DexList.vue',
+    press: 'own',
+  },
+  {
+    name: 'clear button',
+    className: 'dex-clear',
+    file: 'src/components/DexList.vue',
+    press: 'own',
+  },
+  {
+    name: 'search box',
+    className: 'dex-search-input',
+    file: 'src/components/DexList.vue',
+    press: 'own',
+  },
+  {
+    name: 'tab bar tab',
+    className: 'tab',
+    file: 'src/components/MobileTabBar.vue',
+    press: 'navlink',
+  },
+  {
+    name: 'drawer entry',
+    className: 'favorite-preview',
+    file: 'src/components/FavoritePreview.vue',
+    press: 'navlink',
+  },
+  {
+    name: 'evolution slot',
+    className: 'preview',
+    file: 'src/components/SpeciesPreview.vue',
+    press: 'navlink',
+  },
   { name: 'retry', className: 'retry', file: 'src/components/ErrorPanel.vue', press: 'own' },
 ];
 
@@ -97,7 +157,10 @@ describe('every control answers the pointer and the keyboard', () => {
     });
 
     it(`${control.name} (${control.className}) has a pressed state`, () => {
-      const pressed = control.press === 'own' ? hasRule(own, control.className, ':active') : hasRule(navLink, 'nav-link', ':active');
+      const pressed =
+        control.press === 'own'
+          ? hasRule(own, control.className, ':active')
+          : hasRule(navLink, 'nav-link', ':active');
       expect(pressed).toBe(true);
     });
   }
