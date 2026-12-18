@@ -1,8 +1,0 @@
-node_modules
-dist
-coverage
-.moon
-pnpm-lock.yaml
-
-research
-spec

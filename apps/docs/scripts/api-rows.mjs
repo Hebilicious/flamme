@@ -28,7 +28,7 @@
  * script is exercised against a copy of the workspace. The default is computed from this file's own
  * location (`apps/docs/scripts` -> three levels up), never hardcoded.
  *
- * The page is formatted with Prettier before it is written or compared, because the app's own format
+ * The page is formatted with Oxfmt before it is written or compared, because the app's own format
  * check reads `content/**` as markdown: a generator that emitted its own table padding would make
  * every regeneration a formatting failure.
  */
@@ -37,7 +37,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { format } from 'prettier';
+import { format } from 'oxfmt';
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** `apps/docs`. */
@@ -124,8 +124,8 @@ const SECTIONS = [
     title: '@flamme/nuxt',
     entry: 'packages/nuxt/src/module.ts',
     blurb:
-      '**Node only.** The Nuxt module (`modules: [\'@flamme/nuxt\']`) and the two seams it is ' +
-      'built from: the routing plugin that points Flamme at Nuxt\'s pages, and the page key it ' +
+      "**Node only.** The Nuxt module (`modules: ['@flamme/nuxt']`) and the two seams it is " +
+      "built from: the routing plugin that points Flamme at Nuxt's pages, and the page key it " +
       'stamps on each page record.',
   },
   {
@@ -141,8 +141,8 @@ const SECTIONS = [
     title: '@flamme/router/auto',
     entry: 'packages/router/src/auto.ts',
     blurb:
-      "**The entry an app imports.** Filesystem routing with automatic loaders: " +
-      '`createFlammeRouter`, `usePageQuery`, the route table types and the generator\'s runtime ' +
+      '**The entry an app imports.** Filesystem routing with automatic loaders: ' +
+      "`createFlammeRouter`, `usePageQuery`, the route table types and the generator's runtime " +
       'contract.',
   },
   {
@@ -285,7 +285,13 @@ function declaration(source, name) {
     const open = clean.indexOf('{', start);
     const semi = clean.indexOf(';', start);
     if (open === -1 || (semi !== -1 && semi < open)) {
-      return { kind: 'function', text: clean.slice(start, semi + 1).replace(/\s+/g, ' ').trim() };
+      return {
+        kind: 'function',
+        text: clean
+          .slice(start, semi + 1)
+          .replace(/\s+/g, ' ')
+          .trim(),
+      };
     }
     const params = clean.indexOf('(', start);
     let depth = 0;
@@ -305,7 +311,13 @@ function declaration(source, name) {
       else if (c === ')') {
         depth -= 1;
         if (depth === 0) {
-          return { kind: 'function', text: clean.slice(start, i + 1).replace(/\s+/g, ' ').trim() };
+          return {
+            kind: 'function',
+            text: clean
+              .slice(start, i + 1)
+              .replace(/\s+/g, ' ')
+              .trim(),
+          };
         }
       }
     }
@@ -317,7 +329,10 @@ function declaration(source, name) {
     const end = endOfBlock(clean, open);
     return {
       kind,
-      text: clean.slice(start, end + 1).replace(/\s+/g, ' ').trim(),
+      text: clean
+        .slice(start, end + 1)
+        .replace(/\s+/g, ' ')
+        .trim(),
     };
   }
   let depth = 0;
@@ -338,7 +353,10 @@ function declaration(source, name) {
     else if (c === ';' && depth <= 0) {
       return {
         kind: kind === 'let' || kind === 'var' ? 'const' : kind,
-        text: clean.slice(start, i + 1).replace(/\s+/g, ' ').trim(),
+        text: clean
+          .slice(start, i + 1)
+          .replace(/\s+/g, ' ')
+          .trim(),
       };
     }
   }
@@ -885,7 +903,9 @@ function rowOf(name, resolution) {
 /** The one line a section uses for the names another section documents. */
 function crossReference(group) {
   const names = group.names
-    .map((entry) => (entry.file === '' ? `\`${entry.name}\`` : `\`${entry.name}\` (\`${entry.file}\`)`))
+    .map((entry) =>
+      entry.file === '' ? `\`${entry.name}\`` : `\`${entry.name}\` (\`${entry.file}\`)`,
+    )
     .join(', ');
   if (group.kind === 'foreign') {
     return `Re-exported from \`${group.owner.title}\`, documented in that section: ${names}.`;
@@ -979,7 +999,18 @@ function countsLine(surface) {
   return `Export counts: ${parts.join(', ')}. Total ${surface.total}.`;
 }
 
-/** The page, formatted with the repository's Prettier configuration. */
+function loadOxfmtOptions(root) {
+  const configPath = resolve(root, '.oxfmtrc.json');
+  if (!existsSync(configPath)) {
+    return {};
+  }
+  const parsed = JSON.parse(readFileSync(configPath, 'utf8'));
+  delete parsed.$schema;
+  delete parsed.ignorePatterns;
+  return parsed;
+}
+
+/** The page, formatted with the repository's Oxfmt configuration. */
 export async function renderPage(surface) {
   const lines = [];
   lines.push('---');
@@ -1021,7 +1052,14 @@ export async function renderPage(surface) {
   lines.push('');
   lines.push(...RELATED);
   lines.push('');
-  return format(lines.join('\n'), { filepath: pageIn(repoRoot) });
+  const target = pageIn(repoRoot);
+  const result = await format(target, lines.join('\n'), loadOxfmtOptions(repoRoot));
+  if (result.errors.length > 0) {
+    throw new Error(
+      `oxfmt failed on ${target}: ${result.errors.map((err) => err.message).join('; ')}`,
+    );
+  }
+  return result.code;
 }
 
 /**
@@ -1061,7 +1099,9 @@ function compare(actual, generated) {
       };
     }
   }
-  return { difference: `the page has ${pageLines.length} lines, the generated page has ${generatedLines.length}` };
+  return {
+    difference: `the page has ${pageLines.length} lines, the generated page has ${generatedLines.length}`,
+  };
 }
 
 /** Reads `--root <dir>` / `--root=<dir>` from an argument list, or `undefined` when absent. */
@@ -1080,7 +1120,9 @@ function rootOf(argv) {
 /** The default mode: one line per export, per section, with the unresolved names called out. */
 function list(surface) {
   for (const section of surface.sections) {
-    console.log(`${section.title}: ${section.names.length} exports, ${section.rows.length} rows here`);
+    console.log(
+      `${section.title}: ${section.names.length} exports, ${section.rows.length} rows here`,
+    );
     for (const row of section.rows) {
       console.log(`  ${row.name}\t${row.kind}\t${row.text.slice(0, 120)}\t${row.file}`);
     }
