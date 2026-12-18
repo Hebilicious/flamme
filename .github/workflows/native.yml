@@ -50,37 +50,31 @@ jobs:
             rust_target: x86_64-unknown-linux-gnu
             lib_name: libflamme_napi.so
             cross: false
-            musl: false
           - triplet: linux-arm64-gnu
             os: ubuntu-latest
             rust_target: aarch64-unknown-linux-gnu
             lib_name: libflamme_napi.so
             cross: true
-            musl: false
           - triplet: linux-x64-musl
             os: ubuntu-latest
             rust_target: x86_64-unknown-linux-musl
             lib_name: libflamme_napi.so
             cross: true
-            musl: true
           - triplet: darwin-arm64
             os: macos-latest
             rust_target: aarch64-apple-darwin
             lib_name: libflamme_napi.dylib
             cross: false
-            musl: false
           - triplet: darwin-x64
             os: macos-latest
             rust_target: x86_64-apple-darwin
             lib_name: libflamme_napi.dylib
             cross: true
-            musl: false
           - triplet: win32-x64-msvc
             os: windows-latest
             rust_target: x86_64-pc-windows-msvc
             lib_name: flamme_napi.dll
             cross: false
-            musl: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
@@ -101,7 +95,7 @@ jobs:
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
 
       - name: Install Linux musl cross-linker
-        if: matrix.musl
+        if: matrix.triplet == 'linux-x64-musl'
         shell: bash
         run: |
           sudo apt-get update
