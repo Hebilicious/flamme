@@ -92,6 +92,8 @@ tasks:
     inputs:
       - 'index.html'
       - 'vite.config.ts'
+      - 'public/**/*'
+      - '/brand/hero/src/**/*'
       - '@group(sources)'
     outputs:
       - 'dist'

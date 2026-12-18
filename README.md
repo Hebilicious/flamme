@@ -1,4 +1,14 @@
-# flamme
+<div align="center">
+
+<p>
+  <img src="docs/assets/flamme-banner.jpg" alt="Flamme: an incandescent miniature Sun cradled in split obsidian orbital rings and sweeping iridescent dichroic crystal blades inside a futuristic carbon-and-champagne orbital sanctuary above a golden planetary horizon." width="100%">
+</p>
+
+<h1>flamme</h1>
+
+<p><strong>Compiler-first, fragment-first GraphQL for Vue.</strong></p>
+
+</div>
 
 Flamme is GraphQL for Vue, in the shape of [Houdini](https://houdini.dev): documents live next to the
 components that use them and are compiled into typed artifact modules at build time. The design is
