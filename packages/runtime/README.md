@@ -1,4 +1,4 @@
-# @flamme/runtime
+# @flamme-graphql/runtime
 
 Flamme stores GraphQL results by entity type and key. Use one client per browser app or server request. Pass the generated `cacheKeys` and `defaultKeys` to `createClient` alongside the transport.
 
@@ -26,7 +26,7 @@ Check for missing data before using it. The fragment owns its field selection.
 
 ## Reading a hydrated cache
 
-For a synchronous lookup, `readDocument` from `@flamme/runtime` applies the generated selection and masking rules. Pass the resolved variables used to populate the cache. For a fragment, pass its normalized parent ID in the fourth argument, for example `{ parent: 'Author:' + id }` when the only key is `id`.
+For a synchronous lookup, `readDocument` from `@flamme-graphql/runtime` applies the generated selection and masking rules. Pass the resolved variables used to populate the cache. For a fragment, pass its normalized parent ID in the fourth argument, for example `{ parent: 'Author:' + id }` when the only key is `id`.
 
 ```ts
 const hit = readDocument(client.cache, AuthorDetail, { id });

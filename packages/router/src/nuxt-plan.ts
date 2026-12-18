@@ -28,7 +28,7 @@
  * `<script>` block, which only a single-file component has.
  */
 
-import { documentExtensionsOf, toPosix, type RawDocument } from '@flamme/core';
+import { documentExtensionsOf, toPosix, type RawDocument } from '@flamme-graphql/core';
 import { Kind } from 'graphql';
 
 import type { RouteSegment } from './conventions.js';

@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { Cache, isLoaded, isPending, PendingValue } from '@flamme/runtime';
+import { Cache, isLoaded, isPending, PendingValue } from '@flamme-graphql/runtime';
 
 import { readFixtureSchema } from './fixtures.js';
 import { compileFixture, type CompiledFixture } from './harness.js';

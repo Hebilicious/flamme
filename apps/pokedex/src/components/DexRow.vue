@@ -17,7 +17,7 @@
  */
 import { computed, watch } from 'vue';
 
-import { isPending, useFragment } from '@flamme/vue';
+import { isPending, useFragment } from '@flamme-graphql/vue';
 import { graphql, type DexRow$key } from '$flamme';
 
 import { formatDexNumber } from '../../shared/dex-search.js';

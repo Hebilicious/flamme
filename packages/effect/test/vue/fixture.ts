@@ -7,7 +7,12 @@
  * fragment-level re-rendering observable), a mutation that writes that field back into the same
  * record, and a subscription on it.
  */
-import type { Artifact, FieldSpec, FragmentRef, SubscriptionSelection } from '@flamme/runtime';
+import type {
+  Artifact,
+  FieldSpec,
+  FragmentRef,
+  SubscriptionSelection,
+} from '@flamme-graphql/runtime';
 
 /** The parent query's masked data: `species(id: $id) { id name ...FavouriteBadge }`. */
 export interface SpeciesInfoData {

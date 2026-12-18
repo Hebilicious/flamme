@@ -6,7 +6,7 @@
  * - `?status=<code>` fails the request from a plugin with `createError`, the way an app's auth
  *   plugin answers 401.
  */
-import { isClientDisposed } from '@flamme/runtime';
+import { isClientDisposed } from '@flamme-graphql/runtime';
 
 import { clientLedger } from '#shared/client-ledger';
 

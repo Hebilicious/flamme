@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { DOMWrapper } from '@vue/test-utils';
 
-import type { TransportFn } from '@flamme/runtime';
+import type { TransportFn } from '@flamme-graphql/runtime';
 
 import { mountApp, waitFor, type MountedApp } from './helpers/app.js';
 import {

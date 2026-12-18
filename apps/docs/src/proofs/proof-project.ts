@@ -12,7 +12,7 @@
  * with a response rather than about how a response was produced.
  */
 
-import type { TransportFn, TransportRequest, TransportResponse } from '@flamme/runtime';
+import type { TransportFn, TransportRequest, TransportResponse } from '@flamme-graphql/runtime';
 
 import FixtureAddItem from './fixtures/AddItem.js';
 import FixtureItems from './fixtures/Items.js';

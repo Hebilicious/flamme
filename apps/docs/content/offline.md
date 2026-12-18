@@ -12,7 +12,7 @@ A reload with the network off still renders, from two layers:
 | Layer                           | What it owns                                                                      | What it makes possible                                                                                                                             |
 | ------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A service worker (`dist/sw.js`) | The shell: the HTML of every route, the JavaScript, the CSS and the search index. | A cold reload with the network off still gets a page.                                                                                              |
-| `@flamme/local`                 | The Flamme cache and the queue of local writes.                                   | A warm reload paints from the device, and a write made offline runs once on a server that keeps [idempotency receipts](#a-queued-write-runs-once). |
+| `@flamme-graphql/local`         | The Flamme cache and the queue of local writes.                                   | A warm reload paints from the device, and a write made offline runs once on a server that keeps [idempotency receipts](#a-queued-write-runs-once). |
 
 The service worker checks the network first for HTML and the search index. It falls back to the
 cached copy when offline. Only assets with a content hash in their filename use the cache first.
@@ -38,35 +38,22 @@ A client-side route change never asks the browser for `sw.js`, so the page asks 
 behalf: every completed navigation calls `registration.update()`, which is how a deploy becomes
 visible on the reader's next navigation rather than on their next reload.
 
-## The check the reader can run
+## Verifying offline behaviour
 
-The check drives a real browser against the built app with the network off:
+You can verify the offline layer directly on this documentation site in any browser:
 
-```bash
-node --experimental-strip-types apps/docs/scripts/build.ts
-node --experimental-strip-types apps/docs/scripts/serve.ts &  # http://127.0.0.1:4179
-playwright-cli open http://127.0.0.1:4179/proofs
-playwright-cli eval "navigator.serviceWorker.ready.then((r) => r.active.state)"
-playwright-cli reload
-playwright-cli network-state-set offline
-playwright-cli reload
-playwright-cli eval "document.body.innerText.includes('Every actionable claim in this documentation')"
-```
+1. Load any page online and confirm `navigator.serviceWorker.ready` resolves with an `active` worker in DevTools (Application → Service Workers).
+2. Reload once so the active worker controls the page, then switch the browser to **Offline** in the Network panel.
+3. Reload again: the HTML, JavaScript, CSS, search index and cached GraphQL records render with zero network requests.
 
-The last command prints `true` if the article appears offline. `node --experimental-strip-types
-apps/docs/scripts/offline-check.ts` runs that sequence and prints the observed result.
-
-The other half of the story, a rebuild that reaches a reader who is already on the page, is
-`node --experimental-strip-types apps/docs/scripts/update-check.ts`: it loads the built app, rebuilds the served tree with a
-changed page and a renamed chunk, then checks that the rendered article contains the new text
-after the automatic reload.
+Across deploys of the site, navigating to another route while online calls `registration.update()`; once the new build's service worker installs and activates, the document reloads once onto the new asset generation.
 
 ## A queued write runs once
 
 A queue that retries cannot tell "the request failed" from "the answer failed". When the server
 commits a mutation and the connection drops before the answer arrives, the entry is still pending,
 and the next attempt would run the mutation a second time. Two tabs that both restore the same queue
-have the same problem. `@flamme/local` closes both with a key the server remembers; the client half is
+have the same problem. `@flamme-graphql/local` closes both with a key the server remembers; the client half is
 built in, and the server half is the contract below.
 
 ### What the client sends
@@ -114,7 +101,7 @@ attempt is not a replay answer and still parks the entry.
 
 A server that wants the guarantee implements five rules. Without them the queue is at-least-once:
 the client still sends the key, and a server that ignores it runs a repeated attempt again.
-`@flamme/local/server` implements all five over your database, and `@flamme/local/envelop` installs
+`@flamme-graphql/local/server` implements all five over your database, and `@flamme-graphql/local/envelop` installs
 them in a GraphQL Yoga or envelop server; [Implementing the server](#implementing-the-server) shows
 both.
 
@@ -159,7 +146,7 @@ outbox.
 
 ### Implementing the server
 
-Both options run the same rule, `runIdempotent` from `@flamme/local/server`. What you provide is a
+Both options run the same rule, `runIdempotent` from `@flamme-graphql/local/server`. What you provide is a
 `ReceiptStore`: a `transaction(context, scope, key, run)` that opens **one** database transaction,
 takes the per-key lock, and hands `run` a transaction-scoped context plus `read()` and `write()` for
 the receipt. The mutation's resolvers run with that context, so their writes and the receipt commit
@@ -178,7 +165,7 @@ create table mutation_receipts (
 ```
 
 ```ts:server/receipts.ts
-import type { ReceiptStore } from '@flamme/local/server'
+import type { ReceiptStore } from '@flamme-graphql/local/server'
 import type { Pool, PoolClient } from 'pg'
 
 interface AppContext { readonly db: Pool; readonly userId: string }
@@ -222,11 +209,11 @@ The advisory lock is released when the transaction ends, and it is what serializ
 one key across processes. Resolvers must write through `context.db`, the transaction's connection,
 never through the pool.
 
-**Any server, with `@flamme/local/server`.** Read the extensions, run the attempt, and answer the
+**Any server, with `@flamme-graphql/local/server`.** Read the extensions, run the attempt, and answer the
 outcome:
 
 ```ts:server/graphql.ts
-import { fingerprintOf, readIdempotency, refusalOf, runIdempotent } from '@flamme/local/server'
+import { fingerprintOf, readIdempotency, refusalOf, runIdempotent } from '@flamme-graphql/local/server'
 
 export async function handleMutation(body: GraphQLBody, context: AppContext): Promise<Response> {
   const request = readIdempotency(body.extensions)
@@ -271,10 +258,10 @@ avoids them:
   server answers a keyed mutation in one part, through the rule), or refuse the combination; the
   envelop plugin refuses a streamed result with an error.
 
-**GraphQL Yoga or envelop, with `@flamme/local/envelop`.** The plugin does all of the above:
+**GraphQL Yoga or envelop, with `@flamme-graphql/local/envelop`.** The plugin does all of the above:
 
 ```ts:server/yoga.ts
-import { useIdempotency } from '@flamme/local/envelop'
+import { useIdempotency } from '@flamme-graphql/local/envelop'
 import { createYoga } from 'graphql-yoga'
 
 export const yoga = createYoga<AppContext>({
@@ -294,16 +281,14 @@ reaches the client, which parks or holds instead of retrying. A replayed receipt
 rebuilt as `GraphQLError`s, with their path, extensions and locations, because a receipt read back
 from a database holds plain objects that Yoga would otherwise mask. It reads the extensions from Yoga's
 `context.params.extensions`; another envelop server passes `extensions: (context) => …`.
-`@envelop/core` and `graphql` are optional peers of `@flamme/local`: an app that never imports this
-entry installs neither. `packages/local/test/envelop.test.ts` runs it in a real Yoga server against
-the real queue.
+`@envelop/core` and `graphql` are optional peers of `@flamme-graphql/local`: an app that never imports this
+entry installs neither.
 
-**The worked example.** The Pokedex fixture server (`apps/pokedex/server/handler.ts`) is the first
-option over `createMemoryReceiptStore()`, the in-memory store for tests and single-process servers.
-`apps/pokedex/test/durable-delivery.test.ts` drives the real queue against it over HTTP: the server
-commits, the answer is dropped, the retry gets the receipt, and the server's write counter moves by
-exactly one; a second page load that finds the entry `sent` recovers it with `replayOnly` and the
-counter still reads one; and an entry queued for another user is refused without running.
+**In-memory store for tests and single-process servers.** `createMemoryReceiptStore()` implements
+the receipt store in memory without a database. Against a server using it, a committed write whose
+response is dropped returns the stored receipt on retry so the mutation executes once; a reload that
+finds an entry marked `sent` recovers the stored result with `replayOnly`; and an entry replayed
+under a different user scope is refused without executing.
 
 ### Tabs
 

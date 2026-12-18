@@ -5,7 +5,7 @@
  * transport to prove the two properties that matter: already-warm data costs no request, and a
  * prefetch that races an identical in-flight read joins it instead of issuing a second one.
  */
-import { createClient } from '@flamme/runtime';
+import { createClient } from '@flamme-graphql/runtime';
 import { describe, expect, it } from 'vitest';
 
 import { prefetchFragment } from '../src/loader.js';

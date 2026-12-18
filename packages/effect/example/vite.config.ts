@@ -11,10 +11,10 @@ export default defineConfig({
   plugins: [vue()],
   resolve: {
     alias: {
-      '@flamme/effect/vue': new URL('../src/vue/index.ts', import.meta.url).pathname,
-      '@flamme/effect': new URL('../src/index.ts', import.meta.url).pathname,
-      '@flamme/runtime': new URL('../../runtime/src/index.ts', import.meta.url).pathname,
-      '@flamme/local': new URL('../../local/src/index.ts', import.meta.url).pathname,
+      '@flamme-graphql/effect/vue': new URL('../src/vue/index.ts', import.meta.url).pathname,
+      '@flamme-graphql/effect': new URL('../src/index.ts', import.meta.url).pathname,
+      '@flamme-graphql/runtime': new URL('../../runtime/src/index.ts', import.meta.url).pathname,
+      '@flamme-graphql/local': new URL('../../local/src/index.ts', import.meta.url).pathname,
     },
   },
 });

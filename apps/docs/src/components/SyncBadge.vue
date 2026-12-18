@@ -2,11 +2,11 @@
 /**
  * The sync badge: what the local-first store is doing, in one line.
  *
- * `useSyncStatus` is `@flamme/vue`'s read of the store's status, so this component is the app's own
+ * `useSyncStatus` is `@flamme-graphql/vue`'s read of the store's status, so this component is the app's own
  * use of the same surface the offline proof asserts on: `online` (the platform's connectivity),
  * `pending` (writes the device has not delivered) and `syncing` (a delivery pass is running).
  */
-import { useSyncStatus } from '@flamme/vue';
+import { useSyncStatus } from '@flamme-graphql/vue';
 import { computed, onMounted, ref } from 'vue';
 
 const { online, pending, syncing } = useSyncStatus();

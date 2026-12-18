@@ -140,7 +140,7 @@ When the value is missing, `move` reads as `null` and the read reports `partial:
 which is the signal to branch on. In development a warning names the field and the record:
 `@required field "power" is null or missing on "Move:1", so the value the type promises is not there; the read reports partial: true.`
 On an abstract parent the value is not nulled: it reads as `{ __typename: "@required field missing;
-don't match this" }` (`REQUIRED_MISSING_TYPENAME` from `@flamme/runtime`), which matches no generated
+don't match this" }` (`REQUIRED_MISSING_TYPENAME` from `@flamme-graphql/runtime`), which matches no generated
 union branch, so a `switch` falls through to its `default`. `@cache(partial: true)` still suppresses the
 `partial` flag, as it does for a cache miss.
 
@@ -502,7 +502,7 @@ reference to it. A confirmation that leaves the key unresolved keeps the tempora
 DEV (deleting data a user can see would be worse), and the rewrite still runs, so no generated id
 survives in the cache; a multi-field key (`keys: ['a', 'b']`) cannot be completed by stamping one
 field, so the confirmation reports the unresolved key. `isOptimisticId(value)` and
-`OPTIMISTIC_ID_PREFIX` from `@flamme/runtime` let a row render its pending state. Only a field may carry
+`OPTIMISTIC_ID_PREFIX` from `@flamme-graphql/runtime` let a row render its pending state. Only a field may carry
 the directive: on a spread, an inline fragment or a definition it is `FLM1008`.
 
 ## `@listTarget`

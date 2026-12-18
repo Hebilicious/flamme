@@ -7,7 +7,7 @@ slug: "router"
 
 # Router integration (explicit API)
 
-`@flamme/router` ships two layers. The default one is the filesystem convention: `src/pages/**` is the
+`@flamme-graphql/router` ships two layers. The default one is the filesystem convention: `src/pages/**` is the
 route table, the loaders are generated, and a page reads its own query with `usePageQuery()`. It is
 documented on [routing.md](/routing), and **most apps never need this page**.
 
@@ -39,9 +39,9 @@ navigation, outside any component. It has no injection context, so the client mu
 explicitly.
 
 ```ts:src/loaders.ts
-import { createRouteLoaders, routeLoadersKey, useRouteLoaders } from '@flamme/router';
-import type { RouteLoaders, RouteQueryLoader } from '@flamme/router';
-import type { Client } from '@flamme/runtime';
+import { createRouteLoaders, routeLoadersKey, useRouteLoaders } from '@flamme-graphql/router';
+import type { RouteLoaders, RouteQueryLoader } from '@flamme-graphql/router';
+import type { Client } from '@flamme-graphql/runtime';
 import { Info, type Info$result } from '$flamme';
 import { speciesIdOf } from './species-id.js';
 
@@ -69,7 +69,7 @@ export function useAppLoaders(): AppLoaders {
 ```
 
 ```ts:src/router.ts
-import { QueryLoaderError } from '@flamme/router';
+import { QueryLoaderError } from '@flamme-graphql/router';
 import { createRouter, createWebHistory } from 'vue-router';
 
 import SpeciesPage from './pages/SpeciesPage.vue';
@@ -113,7 +113,7 @@ app.mount('#app');
 
 ```vue:src/pages/SpeciesPage.vue
 <script setup lang="ts">
-import { useRouteQuery } from '@flamme/router';
+import { useRouteQuery } from '@flamme-graphql/router';
 
 import { useAppLoaders } from '../loaders.js';
 
@@ -162,7 +162,7 @@ record is an ordinary `FlammeRoute`, the shape the generator emits, so the vocab
 hand-written page gets its loader, and the result is the router one table would have produced.
 
 ```ts:src/routes.ts
-import { createFlammeRouter, type FlammeRoute } from '@flamme/router/auto';
+import { createFlammeRouter, type FlammeRoute } from '@flamme-graphql/router/auto';
 import { records } from '$flamme/routes';
 
 /** `/pokemon/:id` is the app's legacy URL: it renders nothing and loads nothing of its own. */
@@ -210,8 +210,8 @@ navigation's loader, or a component's own read, is one wire request: the second 
 request in flight and settles at its first payload.
 
 ```ts:src/prefetch.ts
-import { prefetch, prefetchFragment, prefetchRoute } from '@flamme/router';
-import type { Client, QueryResult } from '@flamme/runtime';
+import { prefetch, prefetchFragment, prefetchRoute } from '@flamme-graphql/router';
+import type { Client, QueryResult } from '@flamme-graphql/runtime';
 import type { Router } from 'vue-router';
 import { Info, SpeciesCard, type Info$result, type SpeciesCard$key } from '$flamme';
 

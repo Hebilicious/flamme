@@ -13,7 +13,7 @@ import {
   readMultipartResponse,
   type TransportFn,
   type TransportResponse,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 
 /** The part of a `$fetch.raw` response the transport reads; the body is its `_data` member. */
 export interface RawFetchResponse {

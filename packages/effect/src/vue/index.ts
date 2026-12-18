@@ -1,5 +1,5 @@
 /**
- * `@flamme/effect/vue` — the Flamme-to-Effect direction of the seam: atoms over the same client.
+ * `@flamme-graphql/effect/vue` — the Flamme-to-Effect direction of the seam: atoms over the same client.
  *
  * The package's main entry is Effect-shaped: queries, mutations and subscriptions as `Effect`s and
  * `Stream`s. This entry is the other half. An app builds one atom client ({@link createFlammeAtoms})

@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * `@flamme/local/envelop` in a real GraphQL Yoga server, driven by the local-first queue through the
+ * `@flamme-graphql/local/envelop` in a real GraphQL Yoga server, driven by the local-first queue through the
  * real fetch transport: a lost response runs the mutation once, and every refusal reaches the client
  * with the HTTP status its handling depends on.
  */
@@ -8,8 +8,8 @@ import { GraphQLError, parse, print } from 'graphql';
 import { createSchema, createYoga, type YogaInitialContext } from 'graphql-yoga';
 import { describe, expect, it } from 'vitest';
 
-import { createLocalFirst, memoryAdapter } from '@flamme/local';
-import { useIdempotency } from '@flamme/local/envelop';
+import { createLocalFirst, memoryAdapter } from '@flamme-graphql/local';
+import { useIdempotency } from '@flamme-graphql/local/envelop';
 import {
   createMemoryReceiptStore,
   fingerprintOf,
@@ -17,8 +17,13 @@ import {
   runIdempotent,
   type Receipt,
   type ReceiptStore,
-} from '@flamme/local/server';
-import { createClient, createFetchTransport, type Artifact, type FetchLike } from '@flamme/runtime';
+} from '@flamme-graphql/local/server';
+import {
+  createClient,
+  createFetchTransport,
+  type Artifact,
+  type FetchLike,
+} from '@flamme-graphql/runtime';
 
 /** The mutation every test sends: it adds `by` to a counter and answers the new total. */
 const BUMP = 'mutation Bump($by: Int!) { bump(by: $by) }';

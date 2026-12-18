@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { SnapshotScopeMismatchError, computeSnapshotScope, createClient } from '@flamme/runtime';
+import {
+  SnapshotScopeMismatchError,
+  computeSnapshotScope,
+  createClient,
+} from '@flamme-graphql/runtime';
 import { compileFixture } from './harness.js';
 
 const open: { dispose(): Promise<void> }[] = [];

@@ -16,9 +16,9 @@ import { flushPromises } from '@vue/test-utils';
 import { createApp, h } from 'vue';
 import { RouterView, createMemoryHistory, type Router } from 'vue-router';
 
-import { DataLoaderPlugin } from '@flamme/router';
-import type { Client, TransportFn } from '@flamme/runtime';
-import type { FlammeApp } from '@flamme/vue';
+import { DataLoaderPlugin } from '@flamme-graphql/router';
+import type { Client, TransportFn } from '@flamme-graphql/runtime';
+import type { FlammeApp } from '@flamme-graphql/vue';
 
 import { createStorefrontClient } from '../../src/client.js';
 import { createStorefrontRouter } from '../../src/routes.js';

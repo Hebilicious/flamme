@@ -19,7 +19,7 @@
  * list straight from the cache and sends nothing at all. A navigation to another page re-points the
  * query by itself, because the `slug` getter is reactive and the handle switches with it.
  */
-import { useQuery } from '@flamme/vue';
+import { useQuery } from '@flamme-graphql/vue';
 import { computed, onMounted, ref } from 'vue';
 
 import LinkedFrom from './LinkedFrom.gql';

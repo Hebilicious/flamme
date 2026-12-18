@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { sortDiagnostics, type Diagnostic } from '@flamme/core';
+import { sortDiagnostics, type Diagnostic } from '@flamme-graphql/core';
 
 import { formatCliDiagnostic, formatCliDiagnostics } from '../src/index.js';
 

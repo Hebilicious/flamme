@@ -37,7 +37,7 @@ describe('emitter', () => {
   it('emits a compiling artifact for a plain query, with only the used imports', async () => {
     const compiled = await compile({ 'src/A.gql': 'query A { species(id: 1) { id name } }' });
     const source = compiled.artifact('A');
-    expect(source).toContain("import type { Artifact } from '@flamme/runtime'");
+    expect(source).toContain("import type { Artifact } from '@flamme-graphql/runtime'");
     expect(source).not.toContain('LoadingType');
     expect(source).toContain('query A {');
     expect(source).toContain('export type A$result = {');
@@ -55,7 +55,7 @@ describe('emitter', () => {
       'src/T.gql': 'query T { species(id: 1) { id } }',
     });
     const source = compiled.artifact('T');
-    expect(source).toContain("import type { Artifact } from '@flamme/runtime'");
+    expect(source).toContain("import type { Artifact } from '@flamme-graphql/runtime'");
     expect(compiled.file('graphql/enums.ts')).toContain('export type Type$options =');
     expect(compiled.file('graphql/enums.ts')).toContain('| "Grass"');
     expect(compiled.file('graphql/inputs.ts')).toContain('export interface SpeciesFilter');

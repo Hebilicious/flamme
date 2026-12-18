@@ -1,0 +1,45 @@
+# @flamme-graphql/vue
+
+Vue 3 composables and app plugin for [Flamme](https://github.com/Hebilicious/flamme).
+
+## Install
+
+```sh
+pnpm add @flamme-graphql/vue @flamme-graphql/runtime
+```
+
+## Usage
+
+```ts
+import { createApp } from "vue";
+import { createFlamme } from "@flamme-graphql/vue";
+import { cacheKeys, defaultKeys } from "$flamme/runtime";
+import App from "./App.vue";
+
+const flamme = createFlamme({
+  url: "/graphql",
+  keys: cacheKeys,
+  defaultKeys,
+});
+
+createApp(App).use(flamme).mount("#app");
+```
+
+```vue
+<script setup lang="ts">
+import { useQuery, useFragment, useMutation } from "@flamme-graphql/vue";
+import { SpeciesList } from "$flamme";
+
+const { data, fetching, errors } = useQuery(SpeciesList);
+</script>
+```
+
+## Exports
+
+- App setup: `createFlamme`, `FlammePlugin`, `useFlamme`, `useClientFor`, `bindClient`.
+- Composables: `useQuery`, `useAwaitedQuery`, `useFragment`, `usePaginatedFragment`, `useMutation`, `useSubscription`, `useDeferred`, `useSyncStatus`.
+- Components & helpers: `Deferred`, `Pending`, `PendingValue`, `isLoaded`, `isPending`, `fragmentKey`, `isFragmentRef`.
+
+## License
+
+MIT

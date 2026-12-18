@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import { vize } from '@vizejs/vite-plugin';
 
-import { flamme } from '@flamme/vite';
+import { flamme } from '@flamme-graphql/vite';
 
 import { pokedexApi } from './vite.fixture-api.js';
 

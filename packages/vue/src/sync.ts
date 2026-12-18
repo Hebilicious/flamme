@@ -2,17 +2,17 @@
  * The local-first sync status of the app: the §8-facing half of `createFlamme({ local })`.
  *
  * The status is part of the main surface because the whole mode is: a page that renders "offline,
- * your change is saved here" imports this composable from `@flamme/vue`, the same package it
- * imports `useMutation` and `usePageQuery` from, and never names `@flamme/local`. The store's own
- * Vue binding (`@flamme/local/vue`) stays the explicit path, for an app that installs a store
+ * your change is saved here" imports this composable from `@flamme-graphql/vue`, the same package it
+ * imports `useMutation` and `usePageQuery` from, and never names `@flamme-graphql/local`. The store's own
+ * Vue binding (`@flamme-graphql/local/vue`) stays the explicit path, for an app that installs a store
  * itself.
  *
  * Writing is deliberately absent: {@link useSyncStatus} is the read side plus the queue's controls,
  * and `useMutation` is the one mutation entry point. `useLocalFirst()` (the explicit path) still
  * exposes the store's own `mutate`.
  */
-import { useLocalFirst } from '@flamme/local/vue';
-import type { LocalError, LocalStatus, StoredMutation } from '@flamme/local';
+import { useLocalFirst } from '@flamme-graphql/local/vue';
+import type { LocalError, LocalStatus, StoredMutation } from '@flamme-graphql/local';
 import type { ComputedRef, ShallowRef } from 'vue';
 
 /** The reactive sync state of the app's local-first store, plus the queue's controls. */

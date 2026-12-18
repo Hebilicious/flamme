@@ -29,18 +29,18 @@ Notes:
   that owns it, because its source is not in this repository.
 - A symbol exported from a module but not re-exported by an entry point is not public; the
   [limitations page](/limitations) explains why other deep imports are unsupported.
-- Each subpath entry (`@flamme/core/sfc`, `@flamme/router/auto`, `@flamme/router/codegen`,
-  `@flamme/effect/vue`, `@flamme/local/vue`, `@flamme/local/server`, `@flamme/local/envelop`)
+- Each subpath entry (`@flamme-graphql/core/sfc`, `@flamme-graphql/router/auto`, `@flamme-graphql/router/codegen`,
+  `@flamme-graphql/effect/vue`, `@flamme-graphql/local/vue`, `@flamme-graphql/local/server`, `@flamme-graphql/local/envelop`)
   has its own section: an app imports
-  `@flamme/router/auto`, not the package root.
+  `@flamme-graphql/router/auto`, not the package root.
 - Export counts count a name once per entry point that exports it, so a symbol republished by a
   second entry point is counted twice and carries one row.
 - An export the generator cannot resolve through its entry point is listed as `unresolved` and
   fails the check, never dropped.
 
-Export counts: `@flamme/core` 162, `@flamme/runtime` 221, `@flamme/vue` 60, `@flamme/vite` 75, `@flamme/cli` 38, `@flamme/router` 23, `@flamme/effect` 41, `@flamme/local` 43, `@flamme/nuxt` 3, `@flamme/core/sfc` 7, `@flamme/router/auto` 35, `@flamme/router/codegen` 58, `@flamme/effect/vue` 20, `@flamme/local/vue` 7, `@flamme/local/server` 17, `@flamme/local/envelop` 3. Total 813.
+Export counts: `@flamme-graphql/core` 162, `@flamme-graphql/runtime` 221, `@flamme-graphql/vue` 60, `@flamme-graphql/vite` 75, `@flamme-graphql/cli` 38, `@flamme-graphql/router` 23, `@flamme-graphql/effect` 41, `@flamme-graphql/local` 43, `@flamme-graphql/nuxt` 3, `@flamme-graphql/core/sfc` 7, `@flamme-graphql/router/auto` 35, `@flamme-graphql/router/codegen` 58, `@flamme-graphql/effect/vue` 20, `@flamme-graphql/local/vue` 7, `@flamme-graphql/local/server` 17, `@flamme-graphql/local/envelop` 3. Total 813.
 
-## `@flamme/core`
+## `@flamme-graphql/core`
 
 The framework-agnostic GraphQL compiler: config, schema, extraction, validation, IR, inspection and the generated tree. Node only.
 
@@ -189,11 +189,11 @@ The framework-agnostic GraphQL compiler: config, schema, extraction, validation,
 | `nativeModulePath`             | function  | `function nativeModulePath()`                                                                                                                                                                                                                                                                                                                                                                                                                              | src/native.ts       |
 | `NativeModule`                 | interface | `interface NativeModule { version(): string; compile(requestJson: string): string; compileProject(requestJson: string): string; }`                                                                                                                                                                                                                                                                                                                         | src/native.ts       |
 
-Documented in the `@flamme/core/sfc` section: `analyzeVueSfc`, `createVueAnalyzer`, `SfcAnalysis`, `SfcAnalyzer`, `SfcAnalyzerName`, `SfcScriptBlock`.
+Documented in the `@flamme-graphql/core/sfc` section: `analyzeVueSfc`, `createVueAnalyzer`, `SfcAnalysis`, `SfcAnalyzer`, `SfcAnalyzerName`, `SfcScriptBlock`.
 
-Re-exported from `@flamme/runtime`, documented in that section: `Artifact`, `ArtifactKind`, `CachePolicy`, `DirectiveSpec`, `FieldSpec`, `FragmentSpec`, `GraphQLValue`, `InputObject`, `ListOperation`, `ListSpec`, `LoadingSpec`, `PaginationSpec`, `RefetchSpec`, `SubscriptionSelection`.
+Re-exported from `@flamme-graphql/runtime`, documented in that section: `Artifact`, `ArtifactKind`, `CachePolicy`, `DirectiveSpec`, `FieldSpec`, `FragmentSpec`, `GraphQLValue`, `InputObject`, `ListOperation`, `ListSpec`, `LoadingSpec`, `PaginationSpec`, `RefetchSpec`, `SubscriptionSelection`.
 
-## `@flamme/runtime`
+## `@flamme-graphql/runtime`
 
 The client, document store, plugin pipeline and normalized cache. Framework-agnostic and free of workspace dependencies.
 
@@ -439,9 +439,9 @@ The client, document store, plugin pipeline and normalized cache. Framework-agno
 | `SnapshotScopeInput`           | interface | `interface SnapshotScopeInput { readonly keys?: Readonly<Record<string, readonly string[]>>; readonly defaultKeys?: readonly string[]; readonly…`             | src/serialize.ts            |
 | `FlammeRuntimeErrorOptions`    | interface | `interface FlammeRuntimeErrorOptions { readonly hint?: string; readonly cause?: unknown; }`                                                                   | src/errors.ts               |
 
-Separate declarations, documented in the `@flamme/core` section: `ClientConfig` (`src/client.ts`), `ResolvedClientConfig` (`src/client.ts`).
+Separate declarations, documented in the `@flamme-graphql/core` section: `ClientConfig` (`src/client.ts`), `ResolvedClientConfig` (`src/client.ts`).
 
-## `@flamme/vue`
+## `@flamme-graphql/vue`
 
 The app plugin and the composables, plus the runtime bindings a template needs.
 
@@ -484,9 +484,9 @@ The app plugin and the composables, plus the runtime bindings a template needs.
 | `useSubscription`          | function  | `function useSubscription<A extends Artifact<'subscription'>>(artifact: A, variables?: MaybeRefOrGetter<ArtifactInput<A>>)`                                 | src/subscription.ts |
 | `SubscriptionHandle`       | interface | `interface SubscriptionHandle<TData> { readonly data: ShallowRef<TData \| null>; readonly errors: ShallowRef<readonly GraphQLResponseError[] \| null>;…`    | src/subscription.ts |
 
-Re-exported from `@flamme/runtime`, documented in that section: `Pending`, `PendingValue`, `isLoaded`, `isPending`, `fragmentKey`, `isFragmentRef`, `Artifact`, `ArtifactData`, `ArtifactInput`, `ArtifactKey`, `CachePolicy`, `Client`, `DataSource`, `DeferredState`, `DeferredStatus`, `FragmentRef`, `FragmentReference`, `GraphQLResponseError`, `LoadedBranchOf`, `LoadingType`, `PageInfo`, `QueryResult`, `SerializedCache`, `Variables`.
+Re-exported from `@flamme-graphql/runtime`, documented in that section: `Pending`, `PendingValue`, `isLoaded`, `isPending`, `fragmentKey`, `isFragmentRef`, `Artifact`, `ArtifactData`, `ArtifactInput`, `ArtifactKey`, `CachePolicy`, `Client`, `DataSource`, `DeferredState`, `DeferredStatus`, `FragmentRef`, `FragmentReference`, `GraphQLResponseError`, `LoadedBranchOf`, `LoadingType`, `PageInfo`, `QueryResult`, `SerializedCache`, `Variables`.
 
-## `@flamme/vite`
+## `@flamme-graphql/vite`
 
 One `flamme()` call returning the SFC rewrite plugin and the codegen/HMR plugin, and the seams they are built from.
 
@@ -566,11 +566,11 @@ One `flamme()` call returning the SFC rewrite plugin and the codegen/HMR plugin,
 | `RoutesDocument`            | type      | `type RoutesDocument = Parameters<typeof planRoutes>[0]['documents'][number];`                                                                             | src/routes.ts        |
 | `RoutesRun`                 | interface | `interface RoutesRun { readonly plan: RoutePlan; readonly files: ReadonlyMap<string, string>; readonly records: ReadonlyMap<string, RecordModule>;…`       | src/routes.ts        |
 
-Separate declarations, documented in the `@flamme/vue` section: `FlammePluginOptions` (`src/options.ts`).
+Separate declarations, documented in the `@flamme-graphql/vue` section: `FlammePluginOptions` (`src/options.ts`).
 
-Re-exported from `@flamme/core/sfc`, documented in that section: `createVueAnalyzer`.
+Re-exported from `@flamme-graphql/core/sfc`, documented in that section: `createVueAnalyzer`.
 
-## `@flamme/cli`
+## `@flamme-graphql/cli`
 
 The `flamme` executable and its programmatic surface: generate, check, explain, refs and init.
 
@@ -615,7 +615,7 @@ The `flamme` executable and its programmatic surface: generate, check, explain, 
 | `WatchSession`         | interface | `interface WatchSession { readonly closed: Promise<void>; close(): void; }`                                                                                  | src/watch.ts              |
 | `cliVersion`           | function  | `function cliVersion()`                                                                                                                                      | src/version.ts            |
 
-## `@flamme/router`
+## `@flamme-graphql/router`
 
 The vue-router data-loader adapter and the loader-backed query handle.
 
@@ -645,13 +645,13 @@ The vue-router data-loader adapter and the loader-backed query handle.
 | `RouteQueryHandle`        | interface | `interface RouteQueryHandle<TData> extends Omit<QueryHandle<TData>, 'errors'> { readonly errors: ComputedRef<readonly GraphQLResponseError[] \| null>;…` | src/query.ts            |
 | `UseRouteQueryOptions`    | interface | `interface UseRouteQueryOptions { readonly fetchOnMount?: boolean; readonly keepPreviousData?: boolean; readonly enabled?: () => boolean; }`             | src/query.ts            |
 
-## `@flamme/effect`
+## `@flamme-graphql/effect`
 
 The Effect-native client: a `Context.Service` over a Flamme client, the layers that build it, and queries, mutations and subscriptions as `Effect`s and `Stream`s. `effect` is a peer dependency.
 
 | Export                    | Kind      | Signature                                                                                                                                                   | File              |
 | ------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| `Flamme`                  | class     | `class Flamme extends Context.Service<Flamme, FlammeService>()('@flamme/effect/Flamme') {}`                                                                 | src/service.ts    |
+| `Flamme`                  | class     | `class Flamme extends Context.Service<Flamme, FlammeService>()('@flamme-graphql/effect/Flamme') {}`                                                         | src/service.ts    |
 | `makeFlammeService`       | function  | `function makeFlammeService(client: Client, queue: FlammeQueue \| null = null)`                                                                             | src/service.ts    |
 | `FlammeService`           | interface | `interface FlammeService { readonly client: Client; readonly queue: FlammeQueue \| null; query<TData>(artifact: Artifact<'query', TData>, options?:…`       | src/service.ts    |
 | `buildClient`             | function  | `function buildClient(config: FlammeConfig)`                                                                                                                | src/layer.ts      |
@@ -691,11 +691,11 @@ The Effect-native client: a `Context.Service` over a Flamme client, the layers t
 | `makeClientRuntime`       | function  | `function makeClientRuntime(client: Client, options: ClientLayerOptions = {})`                                                                              | src/runtime.ts    |
 | `makeRuntime`             | function  | `function makeRuntime(config: FlammeConfig)`                                                                                                                | src/runtime.ts    |
 
-Separate declarations, documented in the `@flamme/core` section: `FlammeConfig` (`src/layer.ts`).
+Separate declarations, documented in the `@flamme-graphql/core` section: `FlammeConfig` (`src/layer.ts`).
 
-Separate declarations, documented in the `@flamme/router` section: `prefetch` (`src/fns.ts`).
+Separate declarations, documented in the `@flamme-graphql/router` section: `prefetch` (`src/fns.ts`).
 
-## `@flamme/local`
+## `@flamme-graphql/local`
 
 The local-first store: a durable normalized cache, queued local mutations with replay, the adapters it persists through, and the sync status a UI renders.
 
@@ -744,11 +744,11 @@ The local-first store: a durable normalized cache, queued local mutations with r
 | `OnlineSource`               | type      | `type OnlineSource = () => boolean;`                                                                                                                      | src/types.ts    |
 | `StoredMutation`             | interface | `interface StoredMutation { readonly id: string; readonly artifact: Artifact<'mutation'>; readonly variables: Variables; readonly optimistic?:…`          | src/types.ts    |
 
-Re-exported from `@flamme/runtime`, documented in that section: `SerializedCache`.
+Re-exported from `@flamme-graphql/runtime`, documented in that section: `SerializedCache`.
 
-## `@flamme/nuxt`
+## `@flamme-graphql/nuxt`
 
-**Node only.** The Nuxt module (`modules: ['@flamme/nuxt']`) and the two seams it is built from: the routing plugin that points Flamme at Nuxt's pages, and the page key it stamps on each page record.
+**Node only.** The Nuxt module (`modules: ['@flamme-graphql/nuxt']`) and the two seams it is built from: the routing plugin that points Flamme at Nuxt's pages, and the page key it stamps on each page record.
 
 | Export              | Kind      | Signature                                                                                                                                          | File          |
 | ------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
@@ -756,7 +756,7 @@ Re-exported from `@flamme/runtime`, documented in that section: `SerializedCache
 | `nuxtRoutingPlugin` | function  | `function nuxtRoutingPlugin(pagesDir: string)`                                                                                                     | src/pages.ts  |
 | `stampPages`        | function  | `function stampPages(pages: NuxtPage[], pagesDir: string)`                                                                                         | src/pages.ts  |
 
-## `@flamme/core/sfc`
+## `@flamme-graphql/core/sfc`
 
 **Node only.** The SFC analyzer seam: the Vize and `@vue/compiler-sfc` backends behind one interface.
 
@@ -770,7 +770,7 @@ Re-exported from `@flamme/runtime`, documented in that section: `SerializedCache
 | `analyzeVueSfc`     | function  | `function analyzeVueSfc(source: string, filename: string)`                                                                                                   | src/sfc.ts |
 | `createVueAnalyzer` | function  | `function createVueAnalyzer()`                                                                                                                               | src/sfc.ts |
 
-## `@flamme/router/auto`
+## `@flamme-graphql/router/auto`
 
 **The entry an app imports.** Filesystem routing with automatic loaders: `createFlammeRouter`, `usePageQuery`, the route table types and the generator's runtime contract.
 
@@ -801,13 +801,13 @@ Re-exported from `@flamme/runtime`, documented in that section: `SerializedCache
 | `createRouter`             | external  | `re-exported from vue-router, whose source is outside this repository`                                                                                    | vue-router          |
 | `createWebHistory`         | external  | `re-exported from vue-router, whose source is outside this repository`                                                                                    | vue-router          |
 
-Documented in the `@flamme/router` section: `DataLoaderPlugin`, `QueryLoaderError`, `reroute`, `RouteQueryDefinition`, `RouteQueryLoader`, `prefetchOnNavigate`, `prefetchRoute`, `PrefetchRouteOptions`, `RouteQueryHandle`, `UseRouteQueryOptions`.
+Documented in the `@flamme-graphql/router` section: `DataLoaderPlugin`, `QueryLoaderError`, `reroute`, `RouteQueryDefinition`, `RouteQueryLoader`, `prefetchOnNavigate`, `prefetchRoute`, `PrefetchRouteOptions`, `RouteQueryHandle`, `UseRouteQueryOptions`.
 
-Documented in the `@flamme/router/codegen` section: `PAGE_META_KEY`.
+Documented in the `@flamme-graphql/router/codegen` section: `PAGE_META_KEY`.
 
-## `@flamme/router/codegen`
+## `@flamme-graphql/router/codegen`
 
-**Node only.** The filesystem route generator: the conventions, the planner, the document composition planner and the emitters `@flamme/vite` calls.
+**Node only.** The filesystem route generator: the conventions, the planner, the document composition planner and the emitters `@flamme-graphql/vite` calls.
 
 | Export                       | Kind      | Signature                                                                                                                                                    | File                     |
 | ---------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------ |
@@ -870,7 +870,7 @@ Documented in the `@flamme/router/codegen` section: `PAGE_META_KEY`.
 | `RouteVariable`              | interface | `interface RouteVariable { readonly name: string; readonly type: string; readonly namedType: string; readonly list: boolean; readonly required:…`            | src/variables.ts         |
 | `VariableCoercion`           | type      | `type VariableCoercion = 'int' \| 'float' \| 'string' \| 'boolean' \| 'unknown';`                                                                            | src/variables.ts         |
 
-## `@flamme/effect/vue`
+## `@flamme-graphql/effect/vue`
 
 The atoms half of the Effect seam: atoms over the same client, the plugin that installs them, the accessor a component reads, and the atom types per document kind.
 
@@ -892,9 +892,9 @@ The atoms half of the Effect seam: atoms over the same client, the plugin that i
 | `MutationInput`      | interface | `interface MutationInput<TInput> { readonly variables: TInput; readonly optimistic?: Readonly<Record<string, unknown>> \| undefined; }`                | src/vue/mutation.ts     |
 | `SubscriptionAtom`   | type      | `type SubscriptionAtom<TData> = Atom.Atom< AsyncResult.AsyncResult<TData, FlammeError \| Cause.NoSuchElementError> >;`                                 | src/vue/subscription.ts |
 
-Documented in the `@flamme/effect` section: `FlammeError`, `FlammeMutationResult`, `FlammeParkedError`, `FlammeQueue`, `FlammeQueueOutcome`.
+Documented in the `@flamme-graphql/effect` section: `FlammeError`, `FlammeMutationResult`, `FlammeParkedError`, `FlammeQueue`, `FlammeQueueOutcome`.
 
-## `@flamme/local/vue`
+## `@flamme-graphql/local/vue`
 
 The Vue binding of the local-first store: the plugin, the sync handle and the per-call mutation handle. `vue` is a peer dependency of this entry point only.
 
@@ -908,7 +908,7 @@ The Vue binding of the local-first store: the plugin, the sync handle and the pe
 | `useLocalMutation`    | function  | `function useLocalMutation(name?: string)`                                                                                                              | src/vue.ts |
 | `useLocalFirst`       | function  | `function useLocalFirst(name?: string)`                                                                                                                 | src/vue.ts |
 
-## `@flamme/local/server`
+## `@flamme-graphql/local/server`
 
 **Server only.** The receipt contract of the local-first queue, framework-agnostic: read the idempotency extensions, run a mutation at most once per user and key inside your own database transaction, and answer each refusal with its status.
 
@@ -932,7 +932,7 @@ The Vue binding of the local-first store: the plugin, the sync handle and the pe
 | `REPLAY_ONLY_EXTENSION`     | const     | `const REPLAY_ONLY_EXTENSION = 'replayOnly';`                                                                                                             | src/protocol.ts |
 | `IdempotencyRefusal`        | type      | `type IdempotencyRefusal = keyof typeof IDEMPOTENCY_REFUSALS;`                                                                                            | src/protocol.ts |
 
-## `@flamme/local/envelop`
+## `@flamme-graphql/local/envelop`
 
 **Server only.** The receipt contract as an envelop plugin for GraphQL Yoga. `@envelop/core` and `graphql` are optional peer dependencies used by this entry point only.
 
@@ -941,11 +941,11 @@ The Vue binding of the local-first store: the plugin, the sync handle and the pe
 | `IdempotencyPluginOptions` | interface | `interface IdempotencyPluginOptions<Context, TransactionContext = Context> { readonly store: ReceiptStore<Context, TransactionContext>; readonly…` | src/envelop.ts |
 | `useIdempotency`           | function  | `function useIdempotency< Context extends Record<string, any>, TransactionContext = Context, >(options: IdempotencyPluginOptions<Context,…`        | src/envelop.ts |
 
-Documented in the `@flamme/local/server` section: `IDEMPOTENCY_REFUSALS`.
+Documented in the `@flamme-graphql/local/server` section: `IDEMPOTENCY_REFUSALS`.
 
 ## Related pages
 
 - [getting-started.md](/getting-started) for usage.
-- [routing.md](/routing) for the filesystem conventions behind `@flamme/router/auto`.
+- [routing.md](/routing) for the filesystem conventions behind `@flamme-graphql/router/auto`.
 - [errors.md](/errors) for the diagnostic and error taxonomy.
 - [limitations.md](/limitations) for what is declared but not wired.

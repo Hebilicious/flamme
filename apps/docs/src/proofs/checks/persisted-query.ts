@@ -15,7 +15,7 @@
  *   4. the read resolves with the page's title, so the retry's document really executed.
  */
 
-import type { TransportFn } from '@flamme/runtime';
+import type { TransportFn } from '@flamme-graphql/runtime';
 import { DocPage } from '$flamme';
 
 import { createLocalTransport } from '../../transport.js';

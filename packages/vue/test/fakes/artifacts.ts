@@ -1,7 +1,7 @@
 /**
  * Hand-written stand-ins for the generated artifact modules (§3.3, §3.4).
  *
- * The Vue layer's tests must not depend on `@flamme/core` (D1) or on the compiler's generated
+ * The Vue layer's tests must not depend on `@flamme-graphql/core` (D1) or on the compiler's generated
  * tree, so the four documents this suite needs are declared here with the same shapes the emitter
  * produces (`packages/core/test/golden/tree/artifacts/*.golden`): the same ` $fragments` spreads, the
  * same `loading` metadata, the same `pagination`/`refetch` metadata and the same `$key`/`$result`
@@ -16,7 +16,7 @@ import type {
   RefetchSpec,
   SubscriptionSelection,
   Variables,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 
 /** The frame discriminant (§8.7): `undefined` on a loaded branch, `true` on a frame. */
 export interface FrameKey {

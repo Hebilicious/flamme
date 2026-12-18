@@ -25,7 +25,7 @@
  */
 import { computed, watch } from 'vue';
 
-import { useQuery } from '@flamme/vue';
+import { useQuery } from '@flamme-graphql/vue';
 
 import FavoritesQuery from '../documents/Favorites.gql';
 import { inFavorites, reconcileFavorites } from '../favorite-machine.js';

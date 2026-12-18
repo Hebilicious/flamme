@@ -89,7 +89,7 @@ const legacy: FlammeRoute = {
 };
 
 /**
- * A fresh `@flamme/router/auto` for one test: the module caches the shim's table in module state, so
+ * A fresh `@flamme-graphql/router/auto` for one test: the module caches the shim's table in module state, so
  * a test that installs one would otherwise leak it into the next. The replacement importer is
  * installed on the same fresh `src/auto-shim.ts` instance the router reads, which is why the reset
  * comes first.

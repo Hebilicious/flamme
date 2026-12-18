@@ -7,13 +7,13 @@
  */
 import { expectTypeOf, test } from 'vitest';
 
-import { createLocalFirst } from '@flamme/local';
+import { createLocalFirst } from '@flamme-graphql/local';
 import type {
   LocalFirst,
   LocalFirstOptions,
   LocalPersistOptions,
   LocalScheduler,
-} from '@flamme/local';
+} from '@flamme-graphql/local';
 
 const schedule: LocalScheduler = (run: () => void, delayMs: number): (() => void) => {
   expectTypeOf(delayMs).toEqualTypeOf<number>();

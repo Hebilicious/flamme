@@ -22,19 +22,19 @@ const page = readFileSync(pagePath, 'utf8');
 
 /** Every entry point the page has a section for: the eight package roots and the five subpaths. */
 const ENTRIES = [
-  '@flamme/core',
-  '@flamme/runtime',
-  '@flamme/vue',
-  '@flamme/vite',
-  '@flamme/cli',
-  '@flamme/router',
-  '@flamme/effect',
-  '@flamme/local',
-  '@flamme/core/sfc',
-  '@flamme/router/auto',
-  '@flamme/router/codegen',
-  '@flamme/effect/vue',
-  '@flamme/local/vue',
+  '@flamme-graphql/core',
+  '@flamme-graphql/runtime',
+  '@flamme-graphql/vue',
+  '@flamme-graphql/vite',
+  '@flamme-graphql/cli',
+  '@flamme-graphql/router',
+  '@flamme-graphql/effect',
+  '@flamme-graphql/local',
+  '@flamme-graphql/core/sfc',
+  '@flamme-graphql/router/auto',
+  '@flamme-graphql/router/codegen',
+  '@flamme-graphql/effect/vue',
+  '@flamme-graphql/local/vue',
 ];
 
 /** One row of the page, with the section it appears under. */

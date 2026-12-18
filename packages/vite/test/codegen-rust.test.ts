@@ -19,7 +19,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { loadConfig, nativeModuleBuilt } from '@flamme/core';
+import { loadConfig, nativeModuleBuilt } from '@flamme-graphql/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { runCodegen, type GenerateCache } from '../src/codegen.js';

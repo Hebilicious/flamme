@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * End to end: `@flamme/local`'s queue against the fixture server over real HTTP, with the response
+ * End to end: `@flamme-graphql/local`'s queue against the fixture server over real HTTP, with the response
  * of a committed mutation lost on the way back.
  *
  * The server is the fixture handler (`server/handler.ts`) with its receipt store; the client is a
@@ -12,14 +12,19 @@ import { createServer, type Server } from 'node:http';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createLocalFirst, memoryAdapter, type LocalAdapter, type LocalFirst } from '@flamme/local';
+import {
+  createLocalFirst,
+  memoryAdapter,
+  type LocalAdapter,
+  type LocalFirst,
+} from '@flamme-graphql/local';
 import {
   createClient,
   createFetchTransport,
   type Artifact,
   type Client,
   type FieldSpec,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 
 import { createContext, type PokedexContext } from '../server/context.js';
 import { createGraphqlHandler } from '../server/handler.js';

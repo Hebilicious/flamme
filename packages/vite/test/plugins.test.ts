@@ -18,7 +18,7 @@ import {
   definePlugin,
   type CompilerPlugin,
   type ResolvedConfig,
-} from '@flamme/core';
+} from '@flamme-graphql/core';
 import { describe, expect, it } from 'vitest';
 import type { Plugin } from 'vite';
 

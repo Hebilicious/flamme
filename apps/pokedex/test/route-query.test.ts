@@ -13,10 +13,10 @@ import { defineComponent, h, type Component } from 'vue';
 import { RouterView, createMemoryHistory, createRouter, type Router } from 'vue-router';
 import { describe, expect, it } from 'vitest';
 
-import { DataLoaderPlugin, QueryLoaderError } from '@flamme/router';
-import { defineFlammeRoutes } from '@flamme/router/auto';
-import { memoryAdapter } from '@flamme/local';
-import type { Client, TransportFn } from '@flamme/runtime';
+import { DataLoaderPlugin, QueryLoaderError } from '@flamme-graphql/router';
+import { defineFlammeRoutes } from '@flamme-graphql/router/auto';
+import { memoryAdapter } from '@flamme-graphql/local';
+import type { Client, TransportFn } from '@flamme-graphql/runtime';
 
 import FavoritePreview from '../src/components/FavoritePreview.vue';
 import SpeciesPage from '../src/pages/[[id]]/+page.vue';

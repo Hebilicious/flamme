@@ -32,7 +32,7 @@ import {
   type SubscriptionSelection,
   type TransportRequest,
   type Variables,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 
 import { FlammePlugin, usePaginatedFragment, type PaginatedFragmentHandle } from '../src/index.js';
 import { resetWarnings } from '../src/dev.js';

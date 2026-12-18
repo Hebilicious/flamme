@@ -208,7 +208,7 @@ are `:focus-visible` on `--accent-bright`.
 
 Two layers, with different jobs. **The service worker** (`dist/sw.js`, rendered from
 `scripts/service-worker.ts`) owns the build's bytes: the shell, every route, the chunks, the
-stylesheet, the search index and the favicon. **`@flamme/local`** owns the data: the app's client is
+stylesheet, the search index and the favicon. **`@flamme-graphql/local`** owns the data: the app's client is
 built with `local`, so `await flamme.ready` restores the durable snapshot before the router exists, a
 warm load paints from the device, and a write made offline is queued, visible optimistically and
 replayed once when connectivity returns.
@@ -409,7 +409,7 @@ the same paths plus its own `/proofs` and `/offline`. `test/docs.test.ts` pins t
 - **There is one compiler.** `flamme.config.ts` pins nothing: the Rust compiler is what the CLI, the
   Vite plugin and this app's codegen run, and the composed route documents the app ships are emitted by
   it. A checkout without the built native module fails the run with `FLM2002` and the build command.
-- **`vue-tsc` is checked against the packages' built types** (`tsconfig.json` maps `@flamme/*` to
+- **`vue-tsc` is checked against the packages' built types** (`tsconfig.json` maps `@flamme-graphql/*` to
   `packages/*/dist/*.d.ts`), not their sources. `moon run docs-app:typecheck` builds them through
   `docs-app:codegen`'s `^:build` first.
 - **The SSR proof prefers the built entry.** It imports `dist-ssr/entry-server.js` when the build has

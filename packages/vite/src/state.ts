@@ -4,7 +4,7 @@
  * config, an index or an HMR queue.
  */
 
-import { DEFAULT_INCLUDE, type ResolvedConfig, type SfcAnalyzer } from '@flamme/core';
+import { DEFAULT_INCLUDE, type ResolvedConfig, type SfcAnalyzer } from '@flamme-graphql/core';
 
 import { createVueAnalyzer } from './analyzer.js';
 import type { AnalyzerReason } from './analyzer.js';
@@ -61,7 +61,7 @@ export interface PluginState {
    * Route component (absolute path) -> the generated record module that types its
    * `usePageQuery()`. The transform rewrites the component's import to that module, so a page gets
    * its own record's data type with no type argument; a file that is not a route component is absent
-   * and keeps the untyped `@flamme/router/auto` import.
+   * and keeps the untyped `@flamme-graphql/router/auto` import.
    */
   recordModules: ReadonlyMap<string, RecordModuleLike>;
   /** Files the plugin wrote itself, with timestamps. */

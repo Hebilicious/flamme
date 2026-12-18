@@ -17,17 +17,17 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import * as cli from '@flamme/cli';
-import * as core from '@flamme/core';
-import * as effect from '@flamme/effect';
-import * as effectVue from '@flamme/effect/vue';
-import * as local from '@flamme/local';
-import * as localVue from '@flamme/local/vue';
-import * as router from '@flamme/router';
-import * as routerAuto from '@flamme/router/auto';
-import * as runtime from '@flamme/runtime';
-import * as vite from '@flamme/vite';
-import * as vue from '@flamme/vue';
+import * as cli from '@flamme-graphql/cli';
+import * as core from '@flamme-graphql/core';
+import * as effect from '@flamme-graphql/effect';
+import * as effectVue from '@flamme-graphql/effect/vue';
+import * as local from '@flamme-graphql/local';
+import * as localVue from '@flamme-graphql/local/vue';
+import * as router from '@flamme-graphql/router';
+import * as routerAuto from '@flamme-graphql/router/auto';
+import * as runtime from '@flamme-graphql/runtime';
+import * as vite from '@flamme-graphql/vite';
+import * as vue from '@flamme-graphql/vue';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -213,17 +213,17 @@ function indexSignature(entries: readonly SearchEntry[]): readonly string[] {
 
 /** The package entry points a documented name can come from, as the namespace each one exports. */
 const PACKAGE_ENTRIES = {
-  '@flamme/core': core,
-  '@flamme/runtime': runtime,
-  '@flamme/vue': vue,
-  '@flamme/local': local,
-  '@flamme/local/vue': localVue,
-  '@flamme/router': router,
-  '@flamme/router/auto': routerAuto,
-  '@flamme/effect': effect,
-  '@flamme/effect/vue': effectVue,
-  '@flamme/cli': cli,
-  '@flamme/vite': vite,
+  '@flamme-graphql/core': core,
+  '@flamme-graphql/runtime': runtime,
+  '@flamme-graphql/vue': vue,
+  '@flamme-graphql/local': local,
+  '@flamme-graphql/local/vue': localVue,
+  '@flamme-graphql/router': router,
+  '@flamme-graphql/router/auto': routerAuto,
+  '@flamme-graphql/effect': effect,
+  '@flamme-graphql/effect/vue': effectVue,
+  '@flamme-graphql/cli': cli,
+  '@flamme-graphql/vite': vite,
 } as const;
 
 type PackageEntry = keyof typeof PACKAGE_ENTRIES;
@@ -242,65 +242,65 @@ function exportedNames(entry: PackageEntry): ReadonlySet<string> {
  * API that does not exist.
  */
 const DOCUMENTED_APIS: readonly { readonly name: string; readonly owner: PackageEntry }[] = [
-  { name: 'createFlamme', owner: '@flamme/vue' },
-  { name: 'useQuery', owner: '@flamme/vue' },
-  { name: 'usePageQuery', owner: '@flamme/router/auto' },
-  { name: 'useFragment', owner: '@flamme/vue' },
-  { name: 'usePaginatedFragment', owner: '@flamme/vue' },
-  { name: 'useMutation', owner: '@flamme/vue' },
-  { name: 'useSubscription', owner: '@flamme/vue' },
-  { name: 'useSyncStatus', owner: '@flamme/vue' },
-  { name: 'useAwaitedQuery', owner: '@flamme/vue' },
-  { name: 'useDeferred', owner: '@flamme/vue' },
-  { name: 'useFlamme', owner: '@flamme/vue' },
-  { name: 'useRouteQuery', owner: '@flamme/router' },
-  { name: 'createRouteLoaders', owner: '@flamme/router' },
-  { name: 'queryLoader', owner: '@flamme/router' },
-  { name: 'prefetch', owner: '@flamme/router' },
-  { name: 'prefetchFragment', owner: '@flamme/router' },
-  { name: 'QueryLoaderError', owner: '@flamme/router' },
-  { name: 'reroute', owner: '@flamme/router' },
-  { name: 'DataLoaderPlugin', owner: '@flamme/router' },
-  { name: 'prefetchRoute', owner: '@flamme/router' },
-  { name: 'prefetchOnNavigate', owner: '@flamme/router' },
-  { name: 'defineFlammePage', owner: '@flamme/router/auto' },
-  { name: 'createFlammeRouter', owner: '@flamme/router/auto' },
-  { name: 'defineFlammeRoutes', owner: '@flamme/router/auto' },
-  { name: 'composeFlammeRoutes', owner: '@flamme/router/auto' },
-  { name: 'createPageLoader', owner: '@flamme/router/auto' },
-  { name: 'setGeneratedRoutes', owner: '@flamme/router/auto' },
-  { name: 'createLocalFirst', owner: '@flamme/local' },
-  { name: 'browserAdapter', owner: '@flamme/local' },
-  { name: 'indexedDBAdapter', owner: '@flamme/local' },
-  { name: 'localStorageAdapter', owner: '@flamme/local' },
-  { name: 'memoryAdapter', owner: '@flamme/local' },
-  { name: 'useLocalMutation', owner: '@flamme/local/vue' },
-  { name: 'localFirstPlugin', owner: '@flamme/local/vue' },
-  { name: 'createClient', owner: '@flamme/runtime' },
-  { name: 'countPage', owner: '@flamme/runtime' },
-  { name: 'createFetchTransport', owner: '@flamme/runtime' },
-  { name: 'createSseTransport', owner: '@flamme/runtime' },
-  { name: 'createWebSocketTransport', owner: '@flamme/runtime' },
-  { name: 'NetworkError', owner: '@flamme/runtime' },
-  { name: 'FlammeRuntimeError', owner: '@flamme/runtime' },
-  { name: 'GraphQLHttpError', owner: '@flamme/runtime' },
-  { name: 'hasFragment', owner: '@flamme/runtime' },
-  { name: 'definePlugin', owner: '@flamme/core' },
-  { name: 'generate', owner: '@flamme/core' },
-  { name: 'explainDocument', owner: '@flamme/core' },
-  { name: 'findReferences', owner: '@flamme/core' },
-  { name: 'formatDiagnostic', owner: '@flamme/core' },
-  { name: 'formatDiagnostics', owner: '@flamme/core' },
-  { name: 'clientLayer', owner: '@flamme/effect' },
-  { name: 'flammeLayer', owner: '@flamme/effect' },
-  { name: 'FlammeGraphQLError', owner: '@flamme/effect' },
-  { name: 'createFlammeAtoms', owner: '@flamme/effect/vue' },
-  { name: 'flammeAtomsPlugin', owner: '@flamme/effect/vue' },
-  { name: 'useFlammeAtoms', owner: '@flamme/effect/vue' },
-  { name: 'flammeRoutesPlugin', owner: '@flamme/vite' },
-  { name: 'formatDiagnosticList', owner: '@flamme/vite' },
-  { name: 'parseArgs', owner: '@flamme/cli' },
-  { name: 'formatCliDiagnostic', owner: '@flamme/cli' },
+  { name: 'createFlamme', owner: '@flamme-graphql/vue' },
+  { name: 'useQuery', owner: '@flamme-graphql/vue' },
+  { name: 'usePageQuery', owner: '@flamme-graphql/router/auto' },
+  { name: 'useFragment', owner: '@flamme-graphql/vue' },
+  { name: 'usePaginatedFragment', owner: '@flamme-graphql/vue' },
+  { name: 'useMutation', owner: '@flamme-graphql/vue' },
+  { name: 'useSubscription', owner: '@flamme-graphql/vue' },
+  { name: 'useSyncStatus', owner: '@flamme-graphql/vue' },
+  { name: 'useAwaitedQuery', owner: '@flamme-graphql/vue' },
+  { name: 'useDeferred', owner: '@flamme-graphql/vue' },
+  { name: 'useFlamme', owner: '@flamme-graphql/vue' },
+  { name: 'useRouteQuery', owner: '@flamme-graphql/router' },
+  { name: 'createRouteLoaders', owner: '@flamme-graphql/router' },
+  { name: 'queryLoader', owner: '@flamme-graphql/router' },
+  { name: 'prefetch', owner: '@flamme-graphql/router' },
+  { name: 'prefetchFragment', owner: '@flamme-graphql/router' },
+  { name: 'QueryLoaderError', owner: '@flamme-graphql/router' },
+  { name: 'reroute', owner: '@flamme-graphql/router' },
+  { name: 'DataLoaderPlugin', owner: '@flamme-graphql/router' },
+  { name: 'prefetchRoute', owner: '@flamme-graphql/router' },
+  { name: 'prefetchOnNavigate', owner: '@flamme-graphql/router' },
+  { name: 'defineFlammePage', owner: '@flamme-graphql/router/auto' },
+  { name: 'createFlammeRouter', owner: '@flamme-graphql/router/auto' },
+  { name: 'defineFlammeRoutes', owner: '@flamme-graphql/router/auto' },
+  { name: 'composeFlammeRoutes', owner: '@flamme-graphql/router/auto' },
+  { name: 'createPageLoader', owner: '@flamme-graphql/router/auto' },
+  { name: 'setGeneratedRoutes', owner: '@flamme-graphql/router/auto' },
+  { name: 'createLocalFirst', owner: '@flamme-graphql/local' },
+  { name: 'browserAdapter', owner: '@flamme-graphql/local' },
+  { name: 'indexedDBAdapter', owner: '@flamme-graphql/local' },
+  { name: 'localStorageAdapter', owner: '@flamme-graphql/local' },
+  { name: 'memoryAdapter', owner: '@flamme-graphql/local' },
+  { name: 'useLocalMutation', owner: '@flamme-graphql/local/vue' },
+  { name: 'localFirstPlugin', owner: '@flamme-graphql/local/vue' },
+  { name: 'createClient', owner: '@flamme-graphql/runtime' },
+  { name: 'countPage', owner: '@flamme-graphql/runtime' },
+  { name: 'createFetchTransport', owner: '@flamme-graphql/runtime' },
+  { name: 'createSseTransport', owner: '@flamme-graphql/runtime' },
+  { name: 'createWebSocketTransport', owner: '@flamme-graphql/runtime' },
+  { name: 'NetworkError', owner: '@flamme-graphql/runtime' },
+  { name: 'FlammeRuntimeError', owner: '@flamme-graphql/runtime' },
+  { name: 'GraphQLHttpError', owner: '@flamme-graphql/runtime' },
+  { name: 'hasFragment', owner: '@flamme-graphql/runtime' },
+  { name: 'definePlugin', owner: '@flamme-graphql/core' },
+  { name: 'generate', owner: '@flamme-graphql/core' },
+  { name: 'explainDocument', owner: '@flamme-graphql/core' },
+  { name: 'findReferences', owner: '@flamme-graphql/core' },
+  { name: 'formatDiagnostic', owner: '@flamme-graphql/core' },
+  { name: 'formatDiagnostics', owner: '@flamme-graphql/core' },
+  { name: 'clientLayer', owner: '@flamme-graphql/effect' },
+  { name: 'flammeLayer', owner: '@flamme-graphql/effect' },
+  { name: 'FlammeGraphQLError', owner: '@flamme-graphql/effect' },
+  { name: 'createFlammeAtoms', owner: '@flamme-graphql/effect/vue' },
+  { name: 'flammeAtomsPlugin', owner: '@flamme-graphql/effect/vue' },
+  { name: 'useFlammeAtoms', owner: '@flamme-graphql/effect/vue' },
+  { name: 'flammeRoutesPlugin', owner: '@flamme-graphql/vite' },
+  { name: 'formatDiagnosticList', owner: '@flamme-graphql/vite' },
+  { name: 'parseArgs', owner: '@flamme-graphql/cli' },
+  { name: 'formatCliDiagnostic', owner: '@flamme-graphql/cli' },
 ];
 
 /** `true` when any page names the identifier, in prose or in an example. */
@@ -454,6 +454,42 @@ describe('the prose a reader reads', () => {
 
   it('writes the prose in the third person', () => {
     expect(proseHits(/\b(we|our|us)\b/gi)).toEqual([]);
+  });
+
+  it('keeps monorepo-checkout paths and commands out of end-user pages', () => {
+    const contentDir = resolve(appDir, 'content');
+    const files = readdirSync(contentDir)
+      .filter((name) => name.endsWith('.md'))
+      .toSorted();
+    const monorepoOnly = [
+      /\bapps\/(?:docs|pokedex|nuxt-pokedex|storefront)\b/,
+      /\bpackages\/[a-z*-]+\/(?:src|test|bench)\b/,
+      /\bcrates\/flamme-/,
+      /\bpnpm\s+--filter\b/,
+      /\bpnpm\s+build:native\b/,
+      /\bplaywright-cli\b/,
+      /\bcargo\s+test\b/,
+      /\binstall-native\.ts\b/,
+      /\bnode\s+--experimental-strip-types\s+(?:apps|packages|crates|scripts)\//,
+    ];
+    const found: string[] = [];
+    for (const file of files) {
+      const source = readFileSync(resolve(contentDir, file), 'utf8');
+      for (const pattern of monorepoOnly) {
+        const match = pattern.exec(source);
+        if (match !== null) {
+          found.push(`${file}: ${match[0]}`);
+        }
+      }
+      const checkedForMoon =
+        file === 'client-benchmarks.md'
+          ? source.replace(/\n## Reproduce the comparison\b[\s\S]*?(?=\n## |$)/, '')
+          : source;
+      if (/\bmoon\s+run\b/.test(checkedForMoon)) {
+        found.push(`${file}: moon run`);
+      }
+    }
+    expect(found).toEqual([]);
   });
 });
 

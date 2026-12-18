@@ -1,7 +1,7 @@
 import vue from '@vitejs/plugin-vue';
 import { defineConfig } from 'vite';
 
-import { flamme } from '@flamme/vite';
+import { flamme } from '@flamme-graphql/vite';
 
 import { docsContent } from './scripts/content-plugin.js';
 
@@ -25,6 +25,6 @@ export default defineConfig({
     cssCodeSplit: false,
   },
   ssr: {
-    external: ['@flamme/core', '@flamme/vite'],
+    external: ['@flamme-graphql/core', '@flamme-graphql/vite'],
   },
 });

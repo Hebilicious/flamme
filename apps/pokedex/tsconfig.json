@@ -9,16 +9,16 @@
     "paths": {
       "$flamme": ["./.flamme/index.ts"],
       "$flamme/*": ["./.flamme/*"],
-      "@flamme/core": ["../../packages/core/src/index.ts"],
-      "@flamme/runtime": ["../../packages/runtime/src/index.ts"],
-      "@flamme/vue": ["../../packages/vue/src/index.ts"],
-      "@flamme/vite": ["../../packages/vite/src/index.ts"],
-      "@flamme/cli": ["../../packages/cli/src/index.ts"],
-      "@flamme/local/vue": ["../../packages/local/src/vue.ts"],
-      "@flamme/local/server": ["../../packages/local/src/server.ts"],
-      "@flamme/local": ["../../packages/local/src/index.ts"],
-      "@flamme/router/auto": ["../../packages/router/src/auto.ts"],
-      "@flamme/router": ["../../packages/router/src/index.ts"]
+      "@flamme-graphql/core": ["../../packages/core/src/index.ts"],
+      "@flamme-graphql/runtime": ["../../packages/runtime/src/index.ts"],
+      "@flamme-graphql/vue": ["../../packages/vue/src/index.ts"],
+      "@flamme-graphql/vite": ["../../packages/vite/src/index.ts"],
+      "@flamme-graphql/cli": ["../../packages/cli/src/index.ts"],
+      "@flamme-graphql/local/vue": ["../../packages/local/src/vue.ts"],
+      "@flamme-graphql/local/server": ["../../packages/local/src/server.ts"],
+      "@flamme-graphql/local": ["../../packages/local/src/index.ts"],
+      "@flamme-graphql/router/auto": ["../../packages/router/src/auto.ts"],
+      "@flamme-graphql/router": ["../../packages/router/src/index.ts"]
     }
   },
   "include": [

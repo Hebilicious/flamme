@@ -17,7 +17,7 @@ import type {
   TransportFn,
   TransportRequest,
   TransportResponse,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 
 import DexComposed from '$flamme/artifacts/Routedex_pei7hc';
 import InfoDocument from '$flamme/artifacts/Info';

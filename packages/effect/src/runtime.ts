@@ -8,7 +8,7 @@
  */
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 
-import type { Client } from '@flamme/runtime';
+import type { Client } from '@flamme-graphql/runtime';
 
 import type { ClientLayerOptions, FlammeConfig } from './layer.js';
 import { clientLayer, flammeLayer } from './layer.js';

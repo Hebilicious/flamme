@@ -2,7 +2,7 @@
  * Where the module meets Nuxt's pages: the compiler plugin that points Flamme's routing at Nuxt's
  * pages directory, and the page key stamped on every record Nuxt generates.
  */
-import type { FlammeConfig } from '@flamme/core';
+import type { FlammeConfig } from '@flamme-graphql/core';
 import type { NuxtPage } from 'nuxt/schema';
 import { describe, expect, it } from 'vitest';
 

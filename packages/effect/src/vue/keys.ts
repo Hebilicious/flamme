@@ -7,8 +7,8 @@
  * to its document default one key, so two components that spell the same request differently still
  * share one atom, one store and one request.
  */
-import { marshalInputs, stableStringify } from '@flamme/runtime';
-import type { Artifact, Variables } from '@flamme/runtime';
+import { marshalInputs, stableStringify } from '@flamme-graphql/runtime';
+import type { Artifact, Variables } from '@flamme-graphql/runtime';
 
 /** `true` for an object usable as a variables record: never `null`, never an array. */
 export function isRecord(value: unknown): value is Variables {

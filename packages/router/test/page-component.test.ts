@@ -14,7 +14,7 @@
  * document and no colocated `+page.vue`; neither requires the other. Inside a parenthesised route
  * group, `+page.vue` is still `FLM1050`, which the compiler reports.
  */
-import { resolveConfig, type DocumentSurface, type RawDocument } from '@flamme/core';
+import { resolveConfig, type DocumentSurface, type RawDocument } from '@flamme-graphql/core';
 import { parse } from 'graphql';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { describe, expect, it } from 'vitest';

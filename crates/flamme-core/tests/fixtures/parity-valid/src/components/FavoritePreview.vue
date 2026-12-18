@@ -5,7 +5,7 @@
  * fragment in the `ToggleFavorite` payload carries exactly this selection, which is what makes the
  * bar update from the mutation response with no refetch (PoC behaviour 5).
  */
-import { isPending, useFragment } from '@flamme/vue';
+import { isPending, useFragment } from '@flamme-graphql/vue';
 import { graphql } from '$flamme';
 import type { FavoritePreview$key } from '$flamme';
 import { computed } from 'vue';

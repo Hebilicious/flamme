@@ -18,7 +18,7 @@ import {
   type QueryResult,
   type TransportFn,
   type TransportResponse,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 import { createApp, type App } from 'vue';
 import { createMemoryHistory, type Router } from 'vue-router';
 import { describe, expect, it } from 'vitest';

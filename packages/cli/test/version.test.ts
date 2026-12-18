@@ -10,7 +10,7 @@ describe('cliVersion', () => {
 
 describe('manifestVersion', () => {
   it('returns the version field of a manifest', () => {
-    expect(manifestVersion({ name: '@flamme/cli', version: '1.2.3' })).toBe('1.2.3');
+    expect(manifestVersion({ name: '@flamme-graphql/cli', version: '1.2.3' })).toBe('1.2.3');
   });
 
   it('rejects a manifest without a usable version', () => {

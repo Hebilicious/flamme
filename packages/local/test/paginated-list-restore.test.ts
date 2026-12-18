@@ -5,7 +5,7 @@ import {
   type Artifact,
   type FieldSpec,
   type SubscriptionSelection,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 import { createLocalFirst, memoryAdapter } from '../src/index.js';
 
 const TYPENAME: FieldSpec = {

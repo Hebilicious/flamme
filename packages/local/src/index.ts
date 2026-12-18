@@ -1,14 +1,14 @@
 /**
- * `@flamme/local` — local-first support for a Flamme app: a durable normalized cache, local
+ * `@flamme-graphql/local` — local-first support for a Flamme app: a durable normalized cache, local
  * mutations that survive a reload, an ordered offline queue with replay, and a reactive sync status.
  *
- * This entry is framework-agnostic: it imports `@flamme/runtime`, never `vue`. The composable and the
- * app plugin live in the `./vue` entry point (`@flamme/local/vue`), which is where `vue` is a peer.
+ * This entry is framework-agnostic: it imports `@flamme-graphql/runtime`, never `vue`. The composable and the
+ * app plugin live in the `./vue` entry point (`@flamme-graphql/local/vue`), which is where `vue` is a peer.
  *
  * ```ts
  * const local = createLocalFirst({ client })
  * await local.restore()                       // before the first render
- * app.use(localFirstPlugin(local))            // from '@flamme/local/vue'
+ * app.use(localFirstPlugin(local))            // from '@flamme-graphql/local/vue'
  * await local.mutate(ToggleFavorite, { variables: { id }, optimistic: { … } })
  * ```
  *
@@ -65,7 +65,7 @@ export type {
 } from './snapshot.js';
 
 /** The cache payload a snapshot carries, re-exported so an adapter or a test can name it. */
-export type { SerializedCache } from '@flamme/runtime';
+export type { SerializedCache } from '@flamme-graphql/runtime';
 
 export type {
   /** A recent confirmation the envelope keeps for the other tabs. */

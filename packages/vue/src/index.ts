@@ -1,10 +1,10 @@
 /**
- * `@flamme/vue` — the Vue side of a Flamme artifact: the app plugin and one composable per
+ * `@flamme-graphql/vue` — the Vue side of a Flamme artifact: the app plugin and one composable per
  * document kind, all reading the injected client (§8).
  *
  * Everything reactive this package owns is a `shallowRef` written by a cache callback plus
  * `computed` selectors over it; the cache itself is never wrapped in `reactive`/`ref` (D6). The two
- * loading predicates come from `@flamme/runtime` and are re-exported for template use (§8.7).
+ * loading predicates come from `@flamme-graphql/runtime` and are re-exported for template use (§8.7).
  */
 export {
   FLAMME_CLIENTS_KEY,
@@ -51,8 +51,8 @@ export type { DeepPartial, MutateOptions, MutationHandle, MutationOutcome } from
 export { useSubscription } from './subscription.js';
 export type { SubscriptionHandle } from './subscription.js';
 
-export { Pending, PendingValue, isLoaded, isPending } from '@flamme/runtime';
-export { fragmentKey, isFragmentRef } from '@flamme/runtime';
+export { Pending, PendingValue, isLoaded, isPending } from '@flamme-graphql/runtime';
+export { fragmentKey, isFragmentRef } from '@flamme-graphql/runtime';
 
 export type {
   Artifact,
@@ -73,4 +73,4 @@ export type {
   QueryResult,
   SerializedCache,
   Variables,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';

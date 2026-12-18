@@ -74,7 +74,7 @@ request-scoped automatically and a disposed client takes its registry with it.
 The server builds the same router as the browser with one argument changed: `createMemoryHistory()`
 in place of `createWebHistory()`. A memory history takes the request's URL as a value instead of
 reading `window.location`, which a server does not have. `createMemoryHistory` is re-exported from
-`@flamme/router/auto`, so the server names one module for the router, its history and
+`@flamme-graphql/router/auto`, so the server names one module for the router, its history and
 `DataLoaderPlugin`.
 
 The router must then be awaited before `renderToString`. The generated loaders are navigation
@@ -109,7 +109,7 @@ the generator turned it into the route's loader, and the component only reads th
 
 ```vue:src/pages/[[id]]/+page.vue
 <script setup lang="ts">
-import { usePageQuery } from '@flamme/router/auto';
+import { usePageQuery } from '@flamme-graphql/router/auto';
 
 // No document import, no client, no variables getter: the loader ran during the navigation and
 // the cache already holds this page's read.
@@ -137,7 +137,7 @@ cache policy sees a complete read, and no request goes out.
 
 ```vue:src/components/SpeciesCard.vue
 <script setup lang="ts">
-import { useAwaitedQuery } from '@flamme/vue';
+import { useAwaitedQuery } from '@flamme-graphql/vue';
 import { SpeciesCard as document } from '$flamme';
 
 // `await` makes this an async component: it needs a <Suspense> boundary above it.
@@ -247,8 +247,8 @@ serialize, close. Change the endpoint and the app import, and it runs.
 import { createSSRApp } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 
-import { DataLoaderPlugin, createFlammeRouter, createMemoryHistory } from '@flamme/router/auto';
-import { createFlamme } from '@flamme/vue';
+import { DataLoaderPlugin, createFlammeRouter, createMemoryHistory } from '@flamme-graphql/router/auto';
+import { createFlamme } from '@flamme-graphql/vue';
 import { cacheKeys, defaultKeys } from '$flamme';
 
 import App from './src/pages/+layout.vue';
@@ -319,9 +319,9 @@ ran:
 
 ```ts:src/entry-client.ts
 import { createApp } from 'vue';
-import { DataLoaderPlugin, createFlammeRouter } from '@flamme/router/auto';
-import { createFlamme } from '@flamme/vue';
-import type { SerializedCache } from '@flamme/runtime';
+import { DataLoaderPlugin, createFlammeRouter } from '@flamme-graphql/router/auto';
+import { createFlamme } from '@flamme-graphql/vue';
+import type { SerializedCache } from '@flamme-graphql/runtime';
 import { cacheKeys, defaultKeys } from '$flamme';
 
 import App from './pages/+layout.vue';
@@ -355,4 +355,4 @@ app.mount('#app');
 
 [Routing](/routing) has the loader convention, the coercion rules and the request counts;
 [Errors](/errors) has `SnapshotVersionMismatchError` and the rest of the error surface. In a Nuxt
-app, `@flamme/nuxt` applies all three rules with Nuxt's own payload: see [Nuxt](/nuxt).
+app, `@flamme-graphql/nuxt` applies all three rules with Nuxt's own payload: see [Nuxt](/nuxt).

@@ -12,7 +12,7 @@ import * as Context from 'effect/Context';
 import type * as Effect from 'effect/Effect';
 import type * as Stream from 'effect/Stream';
 
-import type { Artifact, Client, QueryResult } from '@flamme/runtime';
+import type { Artifact, Client, QueryResult } from '@flamme-graphql/runtime';
 
 import type { FlammeError } from './errors.js';
 import type {
@@ -58,7 +58,9 @@ export interface FlammeService {
 }
 
 /** The context key of {@link FlammeService}; `yield* Flamme` yields the service. */
-export class Flamme extends Context.Service<Flamme, FlammeService>()('@flamme/effect/Flamme') {}
+export class Flamme extends Context.Service<Flamme, FlammeService>()(
+  '@flamme-graphql/effect/Flamme',
+) {}
 
 /** Binds the operations to one client and one queue; this is what every layer provides. */
 export function makeFlammeService(client: Client, queue: FlammeQueue | null = null): FlammeService {

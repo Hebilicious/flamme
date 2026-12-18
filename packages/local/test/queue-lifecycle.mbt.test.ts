@@ -1,5 +1,5 @@
 /**
- * Model-based tests for `@flamme/local`'s queue, persistence, conflict, idempotency, and recovery
+ * Model-based tests for `@flamme-graphql/local`'s queue, persistence, conflict, idempotency, and recovery
  * lifecycle against the real `createHarness()`.
  */
 import * as fc from 'fast-check';

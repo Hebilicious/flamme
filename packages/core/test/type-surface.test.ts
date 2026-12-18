@@ -117,7 +117,7 @@ const HUMAN_EXTRA = 'fragment HumanExtra on Human { createdAt }\n';
  * the way an application would: a child's `$key` from a parent value, a fragment's own `$data`, the
  * unmasked view, the readiness predicates, and the variables object.
  */
-const CHECK_FILE = `import type { FragmentRef, QueryResult } from '@flamme/runtime'
+const CHECK_FILE = `import type { FragmentRef, QueryResult } from '@flamme-graphql/runtime'
 import type { HumanFriends$key, HumanFriends$data } from './artifacts/HumanFriends'
 import type { Search$result, Search$input, Search$unmasked } from './artifacts/Search'
 import { hasHeroExtra, hasHumanExtra, isHeroExtraReady, isHumanExtraReady } from './artifacts/Search'
@@ -356,7 +356,7 @@ describe('the generated type surface', () => {
     expect(search).toContain('\treturn "createdAt" in value && value["createdAt"] !== undefined;');
     expect(search).toContain('\treturn value["createdAt"] !== undefined;');
     expect(search).toContain(
-      "import type { Artifact, FragmentRef, Incremental, QueryResult } from '@flamme/runtime'",
+      "import type { Artifact, FragmentRef, Incremental, QueryResult } from '@flamme-graphql/runtime'",
     );
   });
 
@@ -388,7 +388,7 @@ describe('the generated type surface', () => {
   it('compiles a hand-written check file over the generated tree', async () => {
     const runtimeDir = corpus.compiled.config.runtimeDir;
     await writeFile(join(runtimeDir, 'check.ts'), CHECK_FILE, 'utf8');
-    const linkedModules = join(corpus.compiled.config.projectDir, 'node_modules/@flamme');
+    const linkedModules = join(corpus.compiled.config.projectDir, 'node_modules/@flamme-graphql');
     await mkdir(linkedModules, { recursive: true });
     await symlink(join(REPO_ROOT, 'packages/runtime'), join(linkedModules, 'runtime'), 'dir').catch(
       () => undefined,

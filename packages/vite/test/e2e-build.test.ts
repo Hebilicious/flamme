@@ -1,4 +1,4 @@
-import { loadConfig, generate } from '@flamme/core';
+import { loadConfig, generate } from '@flamme-graphql/core';
 import { describe, expect, it } from 'vitest';
 
 import { buildProject, countOccurrences, hashOf, readBundle } from './helpers/build.js';

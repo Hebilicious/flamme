@@ -6,7 +6,7 @@
  * It declares no document of its own and holds no state of its own, so what the check reads is the
  * handle's: `connected`, the last frame, and the errors. That is exactly what a component would render.
  */
-import { useSubscription } from '@flamme/vue';
+import { useSubscription } from '@flamme-graphql/vue';
 import { watch } from 'vue';
 import { graphql } from '$flamme';
 

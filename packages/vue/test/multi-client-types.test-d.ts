@@ -8,7 +8,7 @@
 import { expectTypeOf, test } from 'vitest';
 
 import { createFlamme, type FlammeApp, type FlammeOptions } from '../src/index.js';
-import type { Client, ClientResolver, FlammeClients, TransportFn } from '@flamme/runtime';
+import type { Client, ClientResolver, FlammeClients, TransportFn } from '@flamme-graphql/runtime';
 
 /** What `$flamme/clients` generates for a two-client project. */
 type ClientName = 'shop' | 'cms';

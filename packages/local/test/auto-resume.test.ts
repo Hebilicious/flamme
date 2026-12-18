@@ -5,8 +5,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { HttpError } from '@flamme/runtime';
-import type { TransportRequest, TransportResponse } from '@flamme/runtime';
+import { HttpError } from '@flamme-graphql/runtime';
+import type { TransportRequest, TransportResponse } from '@flamme-graphql/runtime';
 
 import { infoArtifact, toggleFavoriteArtifact } from './fixture/documents.js';
 import { createHarness, flushQueue, speciesData, type Harness } from './fixture/harness.js';

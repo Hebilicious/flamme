@@ -6,11 +6,11 @@
  * The document has no `+page` prefix, so it is not a page document: it is a query some component
  * owns, read with `useQuery(Artifact, variables)`. This suite compiles a real project through the
  * plugin's codegen and pins the compiler half; the runtime half (its own request, its own cache
- * read, the route's document untouched) is `@flamme/router`'s `child-query.test.ts`.
+ * read, the route's document untouched) is `@flamme-graphql/router`'s `child-query.test.ts`.
  */
 import { rm } from 'node:fs/promises';
 
-import { extractProject, resolveConfig } from '@flamme/core';
+import { extractProject, resolveConfig } from '@flamme-graphql/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { PluginContextLike } from '../src/context.js';

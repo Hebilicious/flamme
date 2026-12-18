@@ -12,7 +12,7 @@ import { createSSRApp, toRaw } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 import { describe, expect, it } from 'vitest';
 
-import { createClient, type TransportRequest } from '@flamme/runtime';
+import { createClient, type TransportRequest } from '@flamme-graphql/runtime';
 
 import { createFlamme } from '../src/index.js';
 import AwaitedRoot from './fixtures/AwaitedRoot.vue';

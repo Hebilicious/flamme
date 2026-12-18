@@ -8,7 +8,7 @@
  * can mix a loaded field with a pending one, §9.2). `isPending` is the predicate that narrows a leaf
  * to its loaded branch, so the computed below is where the narrowing happens once (§8.7).
  */
-import { isPending, useFragment } from '@flamme/vue';
+import { isPending, useFragment } from '@flamme-graphql/vue';
 import { graphql } from '$flamme';
 import type { SpriteInfo$key } from '$flamme';
 import { computed } from 'vue';

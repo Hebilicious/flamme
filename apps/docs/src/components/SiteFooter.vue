@@ -3,10 +3,10 @@
  * The footer: the site's name, its description and the repository link, from its own fragment.
  *
  * The sync badge beside it is the local-first story on every page: it reads the store's status
- * (`useSyncStatus` from `@flamme/vue`), so a queued write or a lost connection is visible without the
+ * (`useSyncStatus` from `@flamme-graphql/vue`), so a queued write or a lost connection is visible without the
  * reader opening a developer tool.
  */
-import { isPending, useFragment } from '@flamme/vue';
+import { isPending, useFragment } from '@flamme-graphql/vue';
 import { computed } from 'vue';
 import { graphql } from '$flamme';
 import type { SiteFooter$key } from '$flamme';

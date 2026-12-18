@@ -353,7 +353,7 @@ is Partial: `.ts` and `.tsx` are first class through the TypeScript plugin, whil
 are supported only by the CLI `check` command, with no editor hints.
 
 **Framework integration.** A first-party integration with the meta-framework a team server-renders
-with. Flamme is Yes: `@flamme/nuxt` is a Nuxt module that builds the documents, creates one client per
+with. Flamme is Yes: `@flamme-graphql/nuxt` is a Nuxt module that builds the documents, creates one client per
 request, carries the cache in Nuxt's payload, and gives each page in `app/pages/` a generated loader
 the page component exports for the app's own vue-router `DataLoaderPlugin`. See [Nuxt](/nuxt).
 **Relay** is No: there is no first-party Next.js package, and `relay-nextjs` (3.0.1) is maintained
@@ -376,11 +376,11 @@ find-references and rename for fragments, but it does not run in `.vue` or `.sve
 **Client bundle size.** Method: an entry is bundled with esbuild
 `--bundle --minify --format=esm --target=es2022 --define:process.env.NODE_ENV='"production"'`, the
 framework packages named in the row external, then `gzip -9`. Flamme is Yes, measured from this
-repository on 2026-09-15. An entry re-exporting `@flamme/runtime`, `@flamme/vue`, `@flamme/router` and
-`@flamme/router/auto`, with `vue` and `vue-router` external and the generated `$flamme/*` alias
+repository on 2026-09-15. An entry re-exporting `@flamme-graphql/runtime`, `@flamme-graphql/vue`, `@flamme-graphql/router` and
+`@flamme-graphql/router/auto`, with `vue` and `vue-router` external and the generated `$flamme/*` alias
 external, is **45,794 B gzip** (147,531 B minified). The parts, each entry adding the next package to
-the one before it: `@flamme/runtime` alone 32,430 B gzip (107,174 B minified), plus `@flamme/vue`
-40,623 B (132,637 B), plus `@flamme/router` and `@flamme/router/auto` 45,794 B (147,531 B). The
+the one before it: `@flamme-graphql/runtime` alone 32,430 B gzip (107,174 B minified), plus `@flamme-graphql/vue`
+40,623 B (132,637 B), plus `@flamme-graphql/router` and `@flamme-graphql/router/auto` 45,794 B (147,531 B). The
 compiler is Node-side and ships nothing to the browser. **Relay** is Yes. Published bundlephobia
 figures for 21.0.1: `react-relay` 70,453 B gzip and `relay-runtime` 50,419 B gzip. Measured here: an
 entry re-exporting `graphql`, `useFragment`, `usePaginationFragment`, `useRefetchableFragment`,
@@ -442,12 +442,9 @@ tree to read.
 
 ## Sources and method
 
-**Flamme cells.** Every Flamme marker was read from this repository on 2026-09-15, not from an earlier
-edition of this page. The compiler and codegen claims are in the Rust crate and in
-`packages/core/src/**`, the runtime claims in `packages/runtime/src/**` (`cache/`, `network/`,
-`incremental.ts`, `optimistic.ts`, `serialize.ts`) and the Vue and router claims in
-`packages/vue/src/**` and `packages/router/src/**`; the tests that exercise them are in the matching
-`packages/*/test/` directories. Every Flamme `Partial` cell names its limit in the note above.
+**Flamme cells.** Every Flamme marker reflects the implemented behaviour across `@flamme-graphql/core`,
+`@flamme-graphql/runtime`, `@flamme-graphql/vue` and `@flamme-graphql/router`. Every Flamme `Partial`
+cell names its limit in the note above.
 
 **Other tools.** The facts about Relay, Houdini, urql, the client preset and gql.tada come from their
 published documentation and package sources at these versions, all checked 2026-09-14:

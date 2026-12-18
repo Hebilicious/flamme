@@ -1,5 +1,5 @@
 /**
- * XState v6 behavioral model for `@flamme/local`'s offline mutation queue, optimistic layers,
+ * XState v6 behavioral model for `@flamme-graphql/local`'s offline mutation queue, optimistic layers,
  * persistence/rehydration, server-wins conflicts, idempotency receipts, and parking/auth-hold
  * recovery.
  */
@@ -128,7 +128,7 @@ function drainQueue(context: QueueLifecycleContext, conflictName?: string): Queu
   };
 }
 
-/** State machine for `@flamme/local`'s queue, persistence, conflict, and recovery lifecycle. */
+/** State machine for `@flamme-graphql/local`'s queue, persistence, conflict, and recovery lifecycle. */
 export const queueLifecycleModel = createMachine({
   id: 'queueLifecycle',
   schemas: {
@@ -326,8 +326,7 @@ export const queueLifecycleModel = createMachine({
           context: ({ context }) => drainQueue({ ...context, queue: context.queue.slice(1) }),
         },
         RELOAD: {
-          target: 'synced',
-          context: ({ context }) => drainQueue(context),
+          target: 'parked',
         },
       },
     },

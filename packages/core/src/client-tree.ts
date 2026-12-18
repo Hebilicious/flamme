@@ -262,7 +262,7 @@ export function emitClientBindings(name: string): string {
     '// The composables of this client, bound to it: an artifact imported from this barrel is read',
     '// through the cache and transport it was compiled for, with no client argument at the call site.',
     '',
-    "import { bindClient } from '@flamme/vue'",
+    "import { bindClient } from '@flamme-graphql/vue'",
     '',
     `export const { useQuery, useFragment, usePaginatedFragment, useMutation, useSubscription } =`,
     `  bindClient('${name}')`,

@@ -23,7 +23,7 @@
  * is the other half of that: a client-side route change never asks the browser for `sw.js`, so every
  * completed navigation asks it whether a newer build has been deployed.
  */
-import { DataLoaderPlugin } from '@flamme/router';
+import { DataLoaderPlugin } from '@flamme-graphql/router';
 import { createApp, createSSRApp, h } from 'vue';
 import { RouterView, createWebHistory } from 'vue-router';
 

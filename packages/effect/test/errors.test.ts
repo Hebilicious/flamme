@@ -17,7 +17,7 @@ import {
   MissingRecordError,
   NetworkError,
   SubscriptionTransportError,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 
 import {
   FlammeCacheMissError,

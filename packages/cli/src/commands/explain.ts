@@ -7,7 +7,7 @@
  * line naming what does exist.
  */
 
-import { explainDocumentOf, type ExplainResult } from '@flamme/core';
+import { explainDocumentOf, type ExplainResult } from '@flamme-graphql/core';
 
 import { clientScopeOf } from '../client-scope.js';
 import { formatCliDiagnostics } from '../diagnostics-output.js';

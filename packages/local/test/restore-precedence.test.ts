@@ -10,8 +10,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import type { SerializedCache, SubscriptionSelection } from '@flamme/runtime';
-import { DEFAULT_KEY, encodeSnapshot } from '@flamme/local';
+import type { SerializedCache, SubscriptionSelection } from '@flamme-graphql/runtime';
+import { DEFAULT_KEY, encodeSnapshot } from '@flamme-graphql/local';
 
 import { recordingAdapter } from './helpers.js';
 import { createHarness, flushQueue, type Harness } from './fixture/harness.js';

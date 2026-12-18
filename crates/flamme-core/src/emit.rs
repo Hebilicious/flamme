@@ -1401,7 +1401,7 @@ pub fn emitted_imports(
     if contains_word_then(body, "QueryResult", "<") {
         runtime.push("QueryResult");
     }
-    let mut lines = vec![format!("import type {{ {} }} from '@flamme/runtime'", runtime.join(", "))];
+    let mut lines = vec![format!("import type {{ {} }} from '@flamme-graphql/runtime'", runtime.join(", "))];
     let mut enums = collect_enum_unions(body);
     enums.sort_by(|a, b| compare_names(a, b));
     enums.dedup();
@@ -2402,7 +2402,7 @@ pub fn emit_runtime_index(schema: &SchemaIndex, config: &RustConfig) -> String {
     let mut lines = vec![
         GENERATED_BANNER.to_string(),
         String::new(),
-        "export * from '@flamme/runtime'".into(),
+        "export * from '@flamme-graphql/runtime'".into(),
         String::new(),
         format!("export const COMPILER_VERSION = '{COMPILER_VERSION}'"),
         format!("export const RUNTIME_VERSION = '{RUNTIME_VERSION}'"),

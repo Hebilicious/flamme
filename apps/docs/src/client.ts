@@ -19,7 +19,7 @@ import {
   type LocalAdapter,
   type LocalFirst,
   type OnlineSource,
-} from '@flamme/local';
+} from '@flamme-graphql/local';
 import {
   createClient,
   type ClientPlugin,
@@ -27,8 +27,8 @@ import {
   type SerializedCache,
   type SubscribeFn,
   type TransportFn,
-} from '@flamme/runtime';
-import { createFlamme, type FlammeApp } from '@flamme/vue';
+} from '@flamme-graphql/runtime';
+import { createFlamme, type FlammeApp } from '@flamme-graphql/vue';
 import { cacheKeys, defaultKeys } from '$flamme';
 
 import { createLocalTransport } from './transport.js';

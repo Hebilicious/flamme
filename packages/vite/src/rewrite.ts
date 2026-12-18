@@ -6,7 +6,7 @@
  * MagicString, which is the bug §4.3 step 5.4 records).
  */
 
-import { analyzeVueSfc, type DocumentSurface, type SfcAnalysis } from '@flamme/core';
+import { analyzeVueSfc, type DocumentSurface, type SfcAnalysis } from '@flamme-graphql/core';
 import { MagicString, type SourceMap } from 'magic-string';
 
 import { scanBlock, type BlockScan, type DocumentRange } from './scan.js';
@@ -62,7 +62,7 @@ export interface RewriteOptions {
    * The generated record module that types this file's `usePageQuery()`, when the file is a route
    * component (a page, a layout or a route-group component).
    *
-   * With it, `import { usePageQuery } from '@flamme/router/auto'` becomes
+   * With it, `import { usePageQuery } from '@flamme-graphql/router/auto'` becomes
    * `import { usePageQuery } from '$flamme/records/<record>'`: the call site keeps writing
    * `usePageQuery()` and reads the data of the document **its own record** loads. A file that is not
    * a route component passes nothing and keeps the untyped import (its own read is not a page's).
@@ -100,8 +100,8 @@ function langOf(filename: string): 'js' | 'jsx' | 'ts' | 'tsx' {
 
 /** The entry points that re-export `usePageQuery` at runtime. */
 const PAGE_QUERY_SPECIFIERS: ReadonlySet<string> = new Set([
-  '@flamme/router/auto',
-  '@flamme/router',
+  '@flamme-graphql/router/auto',
+  '@flamme-graphql/router',
 ]);
 
 /** One import statement of a `usePageQuery` binding, and the statement that replaces it. */

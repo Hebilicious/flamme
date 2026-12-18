@@ -13,12 +13,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { basename, dirname, extname, isAbsolute, relative, resolve } from 'node:path';
 
-import {
-  Kind,
-  OperationTypeNode,
-  parse as parseGraphQL,
-  type DocumentNode,
-} from 'graphql/language';
+import { Kind, OperationTypeNode, parse as parseGraphQL, type DocumentNode } from 'graphql';
 import type * as OxcParser from 'oxc-parser';
 import type { OxcError, ParserOptions } from 'oxc-parser';
 

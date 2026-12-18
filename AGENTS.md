@@ -35,11 +35,9 @@ Generated trees are compiler output and are never hand-edited: `*.golden`, `apps
 
 # Packages and releases
 
-The release pipeline below is the target setup, becoming active once `FLM-45` (package rename to `@flamme-graphql/*`, manifests, tarball smoke check), `FLM-47` (root `LICENSE`, CI workflows), and `FLM-48` (`kazix.pkl`, `kazix` in `.prototools`, `.github/workflows/release.yml`) land. Until then, workspace packages remain private under `@flamme/*`.
-
-- The target primary npm scope is `@flamme-graphql/*` (transitioning from `@flamme/*` in `FLM-45`).
-- Once `FLM-45` and `FLM-47` land, each published package includes the repository `LICENSE` and is verified by a tarball pack-and-install smoke check so packages are tested in the exact form npm receives.
-- Once `FLM-48` lands, releases use **Kazix** (`kazix.pkl`, `.kazix/notes/*.json`, `Hebilicious/kazix@v1` with `kazix-app` OIDC) and **npm Trusted Publishing** (OIDC + SLSA provenance, never an npm token in CI). Never edit published versions or `CHANGELOG.md` by hand; release by merging the Kazix release pull request. See [`npm-release`](.agents/skills/npm-release/SKILL.md).
+- The primary npm scope is `@flamme-graphql/*`. Internal apps (`apps/*`, `benchmarks/clients`) stay private.
+- Each published package includes an MIT `LICENSE`, `README.md`, and is verified by the `npm-install` tarball pack-and-install smoke check (`moon run root:npm-install`) so packages are tested in the exact form npm receives.
+- Once `FLM-47` (CI workflows) and `FLM-48` (`kazix.pkl`, `kazix` in `.prototools`, `.github/workflows/release.yml`) land, releases use **Kazix** (`kazix.pkl`, `.kazix/notes/*.json`, `Hebilicious/kazix@v1` with `kazix-app` OIDC) and **npm Trusted Publishing** (OIDC + SLSA provenance, never an npm token in CI). Never edit published versions or `CHANGELOG.md` by hand; release by merging the Kazix release pull request. See [`npm-release`](.agents/skills/npm-release/SKILL.md).
 
 # Toolchain
 
@@ -54,8 +52,8 @@ The release pipeline below is the target setup, becoming active once `FLM-45` (p
 The skills live in [`.agents/skills`](.agents/skills); `.claude/skills` symlinks to `../.agents/skills` and `CLAUDE.md` symlinks to `AGENTS.md`.
 
 - Start with [`quadratique`](.agents/skills/quadratique/SKILL.md) to find or claim the issue. Give each independently reviewable change one issue, branch, and PR; link the issue in the PR and end commits and the PR body with `Refs: FLM-<n>`.
-- Follow [`implement`](.agents/skills/implement/SKILL.md) from the first change through review, [`razor`](.agents/skills/razor/SKILL.md) trimming, and maintainer acceptance. Use [`pr`](.agents/skills/pr/SKILL.md) for the PR title and body, [`gh-stack`](.agents/skills/gh-stack/SKILL.md) for stacked PRs, and [`integrate`](.agents/skills/integrate/SKILL.md) for an authorized merge.
-- Use [`code-review`](.agents/skills/code-review/SKILL.md) for implementation review, [`doc-review`](.agents/skills/doc-review/SKILL.md) for documentation review, and [`no-comments`](.agents/skills/no-comments/SKILL.md) for comment audits.
+- Follow [`implement`](.agents/skills/implement/SKILL.md) from the first change through review and maintainer acceptance. Use [`pr`](.agents/skills/pr/SKILL.md) for the PR title and body, [`gh-stack`](.agents/skills/gh-stack/SKILL.md) for stacked PRs, and [`integrate`](.agents/skills/integrate/SKILL.md) for an authorized merge.
+- Use [`code-review`](.agents/skills/code-review/SKILL.md) for implementation review, [`doc-review`](.agents/skills/doc-review/SKILL.md) for documentation review, [`no-comments`](.agents/skills/no-comments/SKILL.md) for Comment Sicko comment audits, and [`razor`](.agents/skills/razor/SKILL.md) for Occam diff trimming.
 - Use [`testing`](.agents/skills/testing/SKILL.md) for tests and evidence, [`model-with-state-machines`](.agents/skills/model-with-state-machines/SKILL.md) for state and event behavior, and [`statechart`](.agents/skills/statechart/SKILL.md) to check safety invariants.
 - Use [`npm-release`](.agents/skills/npm-release/SKILL.md) for Kazix release automation, npm Trusted Publishing, adding packages, or fixing failed publishes.
 - Use [`grill-with-docs`](.agents/skills/grill-with-docs/SKILL.md) for a design interview, [`domain-modeling`](.agents/skills/domain-modeling/SKILL.md) for glossary and domain terms, [`prototype`](.agents/skills/prototype/SKILL.md) for throwaway prototypes, [`writing-for-agents`](.agents/skills/writing-for-agents/SKILL.md) for agent instructions, and [`unslop`](.agents/skills/unslop/SKILL.md) for human-facing prose.

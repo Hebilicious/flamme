@@ -11,7 +11,7 @@
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { ConfigError } from '@flamme/core';
+import { ConfigError } from '@flamme-graphql/core';
 
 import { errorText } from '../errors.js';
 
@@ -31,7 +31,7 @@ export const INIT_TSCONFIG_EXTENDS = './.flamme/tsconfig.json';
 export const INIT_GITIGNORE_ENTRY = '.flamme/';
 
 /** The default config file contents, with the schema source left to the user. */
-export const INIT_CONFIG_TEMPLATE = `import { defineConfig } from '@flamme/core';
+export const INIT_CONFIG_TEMPLATE = `import { defineConfig } from '@flamme-graphql/core';
 
 export default defineConfig({
   // Point at your schema: an SDL file, an introspection JSON file, or a URL.

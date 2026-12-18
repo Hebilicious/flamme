@@ -7,20 +7,18 @@ slug: "tutorial-pokedex"
 
 # Pokedex tutorial
 
-The worked example is `apps/pokedex`, a Vue port of Houdini's Pokedex: one route, four documents, a
-fragment per component, a paginated move browser, a favourite toggle, an error view and a local-first
-store. The files under `apps/pokedex/src` are the source of truth, and every snippet below matches the
-code that runs. Each step says what appears in the browser.
+This tutorial walks through the Flamme layer of a Pokedex application in Vue: one route, four
+documents, a fragment per component, a paginated move browser, a favourite toggle, an error view and
+a local-first store. For the minimal five-file starter setup (`package.json`, `vite.config.ts`,
+`flamme.config.ts`, `main.ts` and a page), start on [Getting started](/getting-started); the excerpts
+below show how each feature composes on top of that setup and what appears in the browser.
 
-## The schema and the fixture server
+## The schema
 
-`apps/pokedex/server/` is a GraphQL API bundled with the app, so nothing external has to run:
-`schema.graphql` is the SDL the compiler validates against; `resolvers.ts` and `context.ts` hold the
-resolvers and the per-request state (`favorites` starts empty); `dataset.ts` and `data/dataset.json` are
-the fixture data (151 species, 38 moves); `connections.ts` builds the two connections from cursors; and
-`incremental.ts`, `handler.ts` and `test/**` handle requests, including the `multipart/mixed` `@defer` path.
+The snippets target a GraphQL schema (`schema.graphql`) exposing a `species(id)` query, a `favorites`
+list, cursor-paginated moves, a `toggleFavorite` mutation and `@defer` on the evolution chain:
 
-```graphql:server/schema.graphql (excerpt)
+```graphql:schema.graphql (excerpt)
 type Query {
   species(id: Int!, delay: Int): Species
   favorites: [Species!]!
@@ -45,19 +43,18 @@ type Mutation {
 }
 ```
 
-`Move.power`, `Move.accuracy` and `Move.type` are nullable on purpose: the page renders a dash for each when
-the fixture has no value. Two arguments exist for the browser: `species(id:, delay:)` sleeps for the given
-number of milliseconds, and the handler writes `@defer` patches 600 ms after the initial payload.
-`vite.fixture-api.ts` mounts the handler at `/graphql` for both `vite dev` and `vite preview`.
+`Move.power`, `Move.accuracy` and `Move.type` are nullable on purpose: the page renders a dash for each
+when the server returns `null`. The optional `delay` argument on `species(id:, delay:)` lets a
+server simulate slow responses alongside deferred `@defer` patches.
 
 ## The compiler config
 
 ```ts:flamme.config.ts
-import { defineConfig } from '@flamme/core';
-import { flammeRoutesPlugin } from '@flamme/vite';
+import { defineConfig } from '@flamme-graphql/core';
+import { flammeRoutesPlugin } from '@flamme-graphql/vite';
 
 export default defineConfig({
-  schemaPath: './server/schema.graphql',
+  schemaPath: './schema.graphql',
   include: ['src/**/*.{vue,ts,gql}'],
   runtimeDir: '.flamme',
   types: { SpeciesMove: { keys: ['name'] } },
@@ -268,7 +265,7 @@ const loading = computed(() => species.value === null && !failed.value);
 In the browser: the left panel shows the star, the sprite, the species name, the dex number, the type chips
 and the flavour text; the right panel shows one move with its method, type, power, accuracy and PP, the up
 and down arrows, and previous and next species links. A slow request shows the same layout with
-placeholders. `/152` shows the error panel instead: the fixture answers
+placeholders. `/152` shows the error panel instead: the server answers
 `{ "data": null, "errors": [{ "message": "No Pokémon found with id 152" }] }`, and the panel renders that
 message with a **Retry** button wired to `refetch()`. That view is reachable because the router's
 `dataLoader()` lists `QueryLoaderError`, so a failed loader read lands on the page's `errors`.
@@ -454,20 +451,22 @@ boundary around the three slots:
 ```
 
 The name, dex number, sprite, flavour text and move arrive with the first payload, so the panel paints
-immediately. The evolution row shows three placeholders for the 600 ms the fixture holds the patch, then
+immediately. The evolution row shows three placeholders while the server streams the deferred patch, then
 the forms appear with their mini sprites and links. The patch belongs to the same request, so nothing is
 refetched, and if it fails the boundary's `failed` slot renders the warning instead of leaving the row
 empty. `<Deferred>` reads the label's state from the page's query handle (`props.result`), which is the
 `hasNext` and `deferred` surface every query result carries.
 
-## Running it
+## Running your app
+
+In a Vue + Vite project wired as in [Getting started](/getting-started) and pointed at a matching
+GraphQL endpoint, use the standard Flamme and Vite CLIs:
 
 ```bash
-pnpm --filter ./apps/pokedex exec vite                                  # Vite dev server with the fixture API at /graphql
-pnpm --filter ./apps/pokedex exec flamme generate                       # writes .flamme/**
-pnpm --filter ./apps/pokedex exec vitest run --config vitest.config.ts  # the app suite and the fixture suite
-pnpm --filter ./apps/pokedex exec flamme check                          # compile without writing, the way CI does
+flamme generate  # compile documents and write .flamme/**
+vite             # start the Vite dev server
+flamme check     # compile without writing, for CI
 ```
 
-Open the printed URL for `/`, click the star, page through the moves with the arrows, and navigate to
-`/152` for the error panel; the fixture keeps its favourites in memory, so a restart empties the bar.
+Open `/`, click the star to toggle a favourite, page through the moves with the arrows, and navigate
+to an unknown id such as `/152` to observe the error panel.

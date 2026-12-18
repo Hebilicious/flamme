@@ -1,12 +1,12 @@
 /**
- * `@flamme/nuxt`: the Nuxt module (`apps/docs/content/nuxt.md`).
+ * `@flamme-graphql/nuxt`: the Nuxt module (`apps/docs/content/nuxt.md`).
  *
  * A Nuxt app lists the module and writes no Flamme wiring of its own:
  *
  * ```ts
  * // nuxt.config.ts
  * export default defineNuxtConfig({
- *   modules: ['@flamme/nuxt'],
+ *   modules: ['@flamme-graphql/nuxt'],
  *   flamme: { endpoint: '/graphql' },
  *   experimental: { typedPages: true },
  * })
@@ -45,8 +45,8 @@ import {
   useLogger,
 } from '@nuxt/kit';
 
-import { clientsOf, loadConfig, toPosix, type ResolvedConfig } from '@flamme/core';
-import { flamme, generateProject, type FlammePluginOptions } from '@flamme/vite';
+import { clientsOf, loadConfig, toPosix, type ResolvedConfig } from '@flamme-graphql/core';
+import { flamme, generateProject, type FlammePluginOptions } from '@flamme-graphql/vite';
 
 import { barrelImports } from './imports.js';
 import { nuxtRoutingPlugin, stampPages } from './pages.js';
@@ -93,20 +93,20 @@ export interface ModuleOptions {
 
 /** The composables the module auto-imports, and the package each comes from. */
 const IMPORTS: readonly { readonly name: string; readonly from: string }[] = [
-  { name: 'useQuery', from: '@flamme/vue' },
-  { name: 'useFragment', from: '@flamme/vue' },
-  { name: 'usePaginatedFragment', from: '@flamme/vue' },
-  { name: 'useMutation', from: '@flamme/vue' },
-  { name: 'useSubscription', from: '@flamme/vue' },
-  { name: 'useAwaitedQuery', from: '@flamme/vue' },
-  { name: 'useFlamme', from: '@flamme/vue' },
-  { name: 'usePageQuery', from: '@flamme/router/auto' },
-  { name: 'useRouteQuery', from: '@flamme/router' },
+  { name: 'useQuery', from: '@flamme-graphql/vue' },
+  { name: 'useFragment', from: '@flamme-graphql/vue' },
+  { name: 'usePaginatedFragment', from: '@flamme-graphql/vue' },
+  { name: 'useMutation', from: '@flamme-graphql/vue' },
+  { name: 'useSubscription', from: '@flamme-graphql/vue' },
+  { name: 'useAwaitedQuery', from: '@flamme-graphql/vue' },
+  { name: 'useFlamme', from: '@flamme-graphql/vue' },
+  { name: 'usePageQuery', from: '@flamme-graphql/router/auto' },
+  { name: 'useRouteQuery', from: '@flamme-graphql/router' },
 ];
 
 export default defineNuxtModule<ModuleOptions>({
   meta: {
-    name: '@flamme/nuxt',
+    name: '@flamme-graphql/nuxt',
     configKey: 'flamme',
     compatibility: { nuxt: '>=4.0.0' },
   },

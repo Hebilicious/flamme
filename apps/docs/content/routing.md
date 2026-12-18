@@ -63,8 +63,8 @@ pages. With `flammeRoutesPlugin()` configured, a clean `flamme generate` produce
 param whose name differs from the variable it feeds:
 
 ```ts:flamme.config.ts
-import { defineConfig } from '@flamme/core';
-import { flammeRoutesPlugin } from '@flamme/vite';
+import { defineConfig } from '@flamme-graphql/core';
+import { flammeRoutesPlugin } from '@flamme-graphql/vite';
 
 export default defineConfig({
   schemaPath: './server/schema.graphql',
@@ -173,7 +173,7 @@ navigation it has already committed.
 
 ```vue:src/pages/[slug]/+page.vue
 <script setup lang="ts">
-import { usePageQuery } from '@flamme/router/auto';
+import { usePageQuery } from '@flamme-graphql/router/auto';
 
 const { data, errors, fetching } = usePageQuery();
 </script>
@@ -198,7 +198,7 @@ committed by the time a background response arrives.
 
 ```vue:src/pages/[slug]/+page.vue
 <script setup lang="ts">
-import { usePageQuery } from '@flamme/router/auto';
+import { usePageQuery } from '@flamme-graphql/router/auto';
 
 const { data, errors, fetching, hasNextPage, loadNextPage } = usePageQuery();
 </script>
@@ -219,7 +219,7 @@ The type argument is the union of the app's generated records. A component that 
 record's data names it, and an invented type is a compile error:
 
 ```ts
-import { type PageData } from "@flamme/router/auto";
+import { type PageData } from "@flamme-graphql/router/auto";
 import { DocPage } from "$flamme";
 
 const { data } = usePageQuery<PageData<typeof DocPage>>();
@@ -235,7 +235,7 @@ fragment. The route's component then hands the masked object down, and each comp
 fragment:
 
 ```ts:src/components/PageArticle.vue (excerpt)
-import { useFragment } from '@flamme/vue';
+import { useFragment } from '@flamme-graphql/vue';
 import { graphql } from '$flamme';
 import type { ArticleBody$key } from '$flamme';
 
@@ -316,7 +316,7 @@ query LinkedFrom($slug: String!) {
 
 ```vue:src/components/LinkedFrom.vue (excerpt)
 <script setup lang="ts">
-import { useQuery } from '@flamme/vue';
+import { useQuery } from '@flamme-graphql/vue';
 import { computed, onMounted, ref } from 'vue';
 
 import LinkedFrom from './LinkedFrom.gql';
@@ -402,7 +402,7 @@ the chain fetches in the same request as the page. Two places hold one.
 
   ```vue:src/pages/+layout.vue
   <script setup lang="ts">
-  import { useQuery } from '@flamme/vue';
+  import { useQuery } from '@flamme-graphql/vue';
   import { Chrome } from '$flamme';
 
   const { data } = useQuery(Chrome);
@@ -416,7 +416,7 @@ A route's components then render fragments of what the chain fetched:
 
 ```vue:src/components/SiteBrand.vue
 <script setup lang="ts">
-import { useFragment } from '@flamme/vue';
+import { useFragment } from '@flamme-graphql/vue';
 
 const props = defineProps<{ site: SiteChrome }>();
 
@@ -428,7 +428,7 @@ const { data } = useFragment(() => props.site, siteBrand);
 explicit API:
 
 ```ts
-import { prefetchFragment } from "@flamme/router";
+import { prefetchFragment } from "@flamme-graphql/router";
 
 // Warm one fragment's data for a reference the current page already read.
 await prefetchFragment(client, SpeciesCard, { parent: species, variables: {} });
@@ -442,8 +442,8 @@ its own table. The next page documents it.
 Three files, and nothing in them names a document, a loader or a variables getter.
 
 ```ts:src/main.ts
-import { DataLoaderPlugin } from '@flamme/router';
-import { createFlammeRouter } from '@flamme/router/auto';
+import { DataLoaderPlugin } from '@flamme-graphql/router';
+import { createFlammeRouter } from '@flamme-graphql/router/auto';
 import { createApp } from 'vue';
 import { createWebHistory } from 'vue-router';
 
@@ -469,7 +469,7 @@ void start();
 
 ```vue:src/pages/[id]/+page.vue
 <script setup lang="ts">
-import { usePageQuery } from '@flamme/router/auto';
+import { usePageQuery } from '@flamme-graphql/router/auto';
 
 const { data, fetching, errors } = usePageQuery();
 </script>

@@ -13,6 +13,7 @@ import { createFixture, type CliFixture } from './fixture.js';
 const execFileAsync = promisify(execFile);
 const packageRoot = fileURLToPath(new URL('..', import.meta.url));
 const distBin = join(packageRoot, 'dist', 'bin.js');
+const distStaticBin = join(packageRoot, 'dist', 'flamme-static.js');
 
 const fixtures: CliFixture[] = [];
 
@@ -40,11 +41,21 @@ describe('bin', () => {
     expect(shim).toBeDefined();
   });
 
-  it('is published as the flamme executable', async () => {
+  it('is published as the flamme and flamme-static executables', async () => {
     const manifest: unknown = JSON.parse(
       await readFile(new URL('../package.json', import.meta.url), 'utf8'),
     );
-    expect(manifest).toMatchObject({ bin: { flamme: './dist/bin.js' } });
+    expect(manifest).toMatchObject({
+      bin: { flamme: './dist/bin.js', 'flamme-static': './dist/flamme-static.js' },
+    });
+  });
+
+  it('imports flamme-static without running it and guards main execution', async () => {
+    const source = await readFile(new URL('../src/flamme-static.ts', import.meta.url), 'utf8');
+    expect(source.startsWith('#!/usr/bin/env node\n')).toBe(true);
+    expect(source).toContain('runStaticBin(process.argv.slice(2))');
+    const shim: unknown = await import('../src/flamme-static.js');
+    expect(shim).toBeDefined();
   });
 
   it.skipIf(!existsSync(distBin))(
@@ -89,18 +100,19 @@ it.skipIf(process.platform === 'win32')(
     await reference.write('flamme.config.json', config);
     const options = { cwd: project.root };
     const native = join(packageRoot, 'native', 'flamme-static');
-    const command = join(packageRoot, 'bin', 'flamme-static');
     await execFileAsync(native, [], options);
     await execFileAsync(process.execPath, [distBin, 'generate', '--config', 'flamme.config.json'], {
       cwd: reference.root,
     });
     expect(await project.snapshot('.flamme')).toEqual(await reference.snapshot('.flamme'));
     await project.write('src/Info.gql', 'query Info { species(id: 1) { id } }');
-    await execFileAsync(command, [], options);
+    await execFileAsync(process.execPath, [distStaticBin], options);
     const updated = await project.snapshot('.flamme');
     expect(updated).not.toEqual(await reference.snapshot('.flamme'));
     await project.write('src/Info.gql', 'query Info { missing }');
-    await expect(execFileAsync(command, [], options)).rejects.toMatchObject({ code: 1 });
+    await expect(execFileAsync(process.execPath, [distStaticBin], options)).rejects.toMatchObject({
+      code: 1,
+    });
     expect(await project.snapshot('.flamme')).toEqual(updated);
   },
 );
@@ -117,7 +129,7 @@ it.skipIf(process.platform === 'win32')(
       }),
     );
     await expect(
-      execFileAsync(join(packageRoot, 'bin', 'flamme-static'), [], {
+      execFileAsync(process.execPath, [distStaticBin], {
         cwd: project.root,
       }),
     ).rejects.toMatchObject({
@@ -126,3 +138,15 @@ it.skipIf(process.platform === 'win32')(
     });
   },
 );
+it('falls back cleanly to dist/bin.js when no native flamme-static binary is installed', async () => {
+  const project = await fixture();
+  await project.write(
+    'flamme.config.json',
+    JSON.stringify({ schemaPath: './server/schema.graphql', include: ['src/**/*.gql'] }),
+  );
+  await execFileAsync(process.execPath, [distStaticBin], {
+    cwd: project.root,
+    env: { ...process.env, FLAMME_STATIC_PATH: join(project.root, 'missing-static-binary') },
+  });
+  expect(existsSync(join(project.root, '.flamme', 'index.ts'))).toBe(true);
+});

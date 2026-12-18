@@ -11,10 +11,10 @@ export const MANIFEST_VIRTUAL_ID = 'virtual:flamme/manifest';
 export const MANIFEST_RESOLVED_ID = '\0flamme:manifest';
 
 /**
- * The virtual module `@flamme/router/auto` imports to install the generated route table.
+ * The virtual module `@flamme-graphql/router/auto` imports to install the generated route table.
  *
  * The router package cannot statically import a file that does not exist until codegen has run, so
- * `@flamme/router`'s `auto-shim-import` module holds a **literal** dynamic import of this specifier
+ * `@flamme-graphql/router`'s `auto-shim-import` module holds a **literal** dynamic import of this specifier
  * and our `resolveId`/`load` answer it. The literal matters: a specifier held in a variable reaches
  * the browser bundle unresolved. The same module is also written to disk as
  * `<runtimeDir>/auto-routes.ts`, so the generated tree stays inspectable.

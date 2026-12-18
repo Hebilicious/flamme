@@ -16,7 +16,7 @@ and the CI gate. The server half is a contract you implement, described below.
 
 | Benefit                         | Detail                                                                                                                                                                                                                                              |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Smaller requests                | The document is replaced by a 64-character id. In this repository's Pokedex, `Info`'s printed body is 1634 bytes; the id-only request carries none of it.                                                                                           |
+| Smaller requests                | The document is replaced by a 64-character id. In the Pokedex example, `Info`'s printed body is 1634 bytes; the id-only request carries none of it.                                                                                                 |
 | A server-side allowlist         | The set of documents the server will execute is the set in the manifest, fixed when the server is deployed rather than when a client asks.                                                                                                          |
 | No arbitrary documents accepted | A request that carries an unknown id, or a document body whose `sha256` is not in the manifest, is refused. That is the difference between APQ and an allowlist, and it is a server-side decision: see [the server contract](#the-server-contract). |
 | One id, everywhere              | The manifest id is the artifact's own `hash`, so the dedupe key, the HMR key, the request's hash and the advertised id are one value.                                                                                                               |
@@ -88,7 +88,7 @@ sends. Apollo's `generate-persisted-query-manifest` instead hashes
   exactly as Apollo's rule does; only top-level definitions are order-insensitive.
 
 The practical consequence: Apollo's tooling cannot verify Flamme ids. Use
-`flamme check --persisted` or the `persistedIdMap` helper from `@flamme/core`.
+`flamme check --persisted` or the `persistedIdMap` helper from `@flamme-graphql/core`.
 
 ## Generate it, and gate it in CI
 
@@ -121,7 +121,7 @@ version control. `flamme init` adds `.flamme/` to `.gitignore`; add a negation f
 ## Switch the client on
 
 ```ts
-import { createClient } from "@flamme/runtime";
+import { createClient } from "@flamme-graphql/runtime";
 
 const client = createClient({
   fetch: createFetchTransport({ url: "/graphql" }),
@@ -141,8 +141,8 @@ is on the runtime client, and the Vue plugin forwards a fixed set of client opti
 include it, so a Vue app passes a client it built or a factory:
 
 ```ts
-import { createClient } from "@flamme/runtime";
-import { createFlamme } from "@flamme/vue";
+import { createClient } from "@flamme-graphql/runtime";
+import { createFlamme } from "@flamme-graphql/vue";
 
 // The factory receives the config createFlamme would have used, plus the one field it does not forward.
 const flamme = createFlamme({
@@ -216,7 +216,7 @@ only has to honour the marker. The default HTTP transport does both, which is wh
 
 ## The server contract
 
-Nothing in this repository registers ids with a GraphQL server or serves the manifest. The server must
+Flamme does not register ids with a GraphQL server or serve the manifest. The server must
 do all of the following.
 
 1. **Load the manifest.** Read `persisted.json` at deploy time and build a map of

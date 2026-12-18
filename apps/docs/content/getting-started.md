@@ -16,13 +16,13 @@ here. An app reaches them through the workspace; a project of your own depends o
 `file:` entries.
 :::
 
-An app needs `@flamme/vue` and `@flamme/runtime`, plus `@flamme/vite`, `@flamme/cli` and `@flamme/core` to
-compile; a compiler-only setup needs `@flamme/cli` and `@flamme/vue`, and the CLI pulls in `@flamme/core`.
+An app needs `@flamme-graphql/vue` and `@flamme-graphql/runtime`, plus `@flamme-graphql/vite`, `@flamme-graphql/cli` and `@flamme-graphql/core` to
+compile; a compiler-only setup needs `@flamme-graphql/cli` and `@flamme-graphql/vue`, and the CLI pulls in `@flamme-graphql/core`.
 
 ## 1. Point the compiler at a schema
 
 ```ts:flamme.config.ts
-import { defineConfig } from '@flamme/core';
+import { defineConfig } from '@flamme-graphql/core';
 
 export default defineConfig({
   schemaPath: './schema.graphql',
@@ -136,7 +136,7 @@ Everything lands in `.flamme/` (`runtimeDir`):
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `artifacts/<Name>.ts` | One module per document: the artifact literal, `<Name>$artifact` and, for an operation, `<Name>$result`, `<Name>$input` and `<Name>$unmasked` (`<Name>$optimistic` as well for a mutation); for a fragment, `<Name>$data`, `<Name>$key` and the default document. |
 | `index.ts`            | The barrel documents are imported from, plus the `DocumentMap` type and the `graphql()` overloads.                                                                                                                                                                |
-| `runtime/index.ts`    | `export * from '@flamme/runtime'`, the compiler and runtime versions, `cacheKeys` and `defaultKeys`.                                                                                                                                                              |
+| `runtime/index.ts`    | `export * from '@flamme-graphql/runtime'`, the compiler and runtime versions, `cacheKeys` and `defaultKeys`.                                                                                                                                                      |
 | `routes.ts`           | The filesystem route table, written when a `src/pages/` tree exists: `records`, `routes`, `pages`, `pageQueries` and the `FlammeGeneratedRoutes` augmentation.                                                                                                    |
 | `auto-routes.ts`      | The shim `createFlammeRouter()` imports when nothing has installed the generated table yet.                                                                                                                                                                       |
 | `props.ts`            | One runtime prop descriptor and validator per fragment for `defineProps(...)`; import from `$flamme/props`. It is deliberately not re-exported from `index.ts`, so a project that never uses it pulls no `vue` type dependency.                                   |
@@ -185,7 +185,7 @@ the types as `Info$result`, `SpriteInfo$key`), and an artifact module is reachab
 ```ts:vite.config.ts
 import vue from '@vitejs/plugin-vue';
 import { defineConfig } from 'vite';
-import { flamme } from '@flamme/vite';
+import { flamme } from '@flamme-graphql/vite';
 
 export default defineConfig({
   plugins: [flamme(), vue()],
@@ -207,8 +207,8 @@ without changing the config: the plugin then loads the artifact index from `.fla
 
 ```ts:src/main.ts
 import { createApp } from 'vue';
-import { createFetchTransport } from '@flamme/runtime';
-import { createFlamme } from '@flamme/vue';
+import { createFetchTransport } from '@flamme-graphql/runtime';
+import { createFlamme } from '@flamme-graphql/vue';
 import { cacheKeys, defaultKeys } from '$flamme/runtime';
 import App from './App.vue';
 
@@ -237,8 +237,8 @@ collide or miss. The generated module exists so the config is never duplicated b
 ## 6. Add the router
 
 ```ts:src/main.ts
-import { DataLoaderPlugin } from '@flamme/router';
-import { createFlammeRouter } from '@flamme/router/auto';
+import { DataLoaderPlugin } from '@flamme-graphql/router';
+import { createFlammeRouter } from '@flamme-graphql/router/auto';
 import { createWebHistory } from 'vue-router';
 
 const { router, dataLoader } = await createFlammeRouter({
@@ -272,7 +272,7 @@ mount issues nothing; a return navigation issues zero requests. `useRouteQuery` 
 
 ```vue:src/pages/species/[id]/+page.vue
 <script setup lang="ts">
-import { usePageQuery } from '@flamme/router/auto';
+import { usePageQuery } from '@flamme-graphql/router/auto';
 
 // No argument, no document, no client: the generated route loader owns this read.
 const { data, fetching, errors } = usePageQuery();

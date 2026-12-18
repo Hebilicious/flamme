@@ -6,7 +6,7 @@
  * and position that spreads the fragment, plus where the fragment is defined.
  */
 
-import { findReferences, type ReferencesResult } from '@flamme/core';
+import { findReferences, type ReferencesResult } from '@flamme-graphql/core';
 
 import { clientScopeOf } from '../client-scope.js';
 import { formatCliDiagnostics } from '../diagnostics-output.js';

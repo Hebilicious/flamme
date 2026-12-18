@@ -6,7 +6,7 @@
     // resolve under pnpm's strict layout.
     "types": ["node"],
     // The runtime barrel's transport seam is DOM-typed and the plugin typechecks
-    // it through `@flamme/core`; see the note in packages/core/tsconfig.json.
+    // it through `@flamme-graphql/core`; see the note in packages/core/tsconfig.json.
     "lib": ["ES2023", "DOM"]
   },
   "include": ["src/**/*.ts", "test/**/*.ts"]

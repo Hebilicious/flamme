@@ -1,7 +1,7 @@
 /**
- * `@flamme/local/vue` — the Vue binding of the local-first layer (§8 conventions).
+ * `@flamme-graphql/local/vue` — the Vue binding of the local-first layer (§8 conventions).
  *
- * `vue` is a **peer dependency of this entry point only**: `@flamme/local` itself imports nothing from
+ * `vue` is a **peer dependency of this entry point only**: `@flamme-graphql/local` itself imports nothing from
  * Vue (the runtime's rule for the framework-agnostic half), and an app that never renders the sync
  * status never loads this module. Every reactive value is a `shallowRef` written by a store
  * subscription plus `computed` selectors over it; the store and its cache are never wrapped in
@@ -19,7 +19,7 @@
  *
  * The main entry point does not need any of this: `createFlamme({ local: true })` builds the store,
  * `await flamme.ready` restores it, `app.use(flamme.plugin)` installs it, and the ordinary
- * `useMutation` from `@flamme/vue` is local-first because the store is there. These exports are the
+ * `useMutation` from `@flamme-graphql/vue` is local-first because the store is there. These exports are the
  * explicit path, for a store the app owns itself.
  */
 import {
@@ -33,7 +33,7 @@ import {
   type InjectionKey,
   type ShallowRef,
 } from 'vue';
-import type { Artifact } from '@flamme/runtime';
+import type { Artifact } from '@flamme-graphql/runtime';
 
 import type {
   LocalError,
@@ -133,7 +133,7 @@ function useLocalStore(name?: string): LocalFirst {
 /**
  * One mutation surface of the component: `mutate`, plus the lifetime of the calls made through it.
  *
- * This is `useMutation`'s shape (`@flamme/vue`) with the queue behind it, and it is what a control
+ * This is `useMutation`'s shape (`@flamme-graphql/vue`) with the queue behind it, and it is what a control
  * needs to disable itself: `pending` is `true` only between a call through **this** handle and that
  * call's outcome, so the star does not re-enable itself because some other entry's delivery pass is
  * running, and a store that is still replaying a queued write does not disable a control that is

@@ -28,7 +28,7 @@ import type {
   SubscribeFn,
   TransportRequest,
   Variables,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 
 import { useClientFor } from './client.js';
 import { warnOnce } from './dev.js';

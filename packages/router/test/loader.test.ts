@@ -3,7 +3,7 @@
  * the live cache view. These tests drive the real navigation guard (through the harness) against a
  * fake `Client` that extends the real one, so the adapter is checked against the frozen contract.
  */
-import { CACHE_MISS, type QueryResult } from '@flamme/runtime';
+import { CACHE_MISS, type QueryResult } from '@flamme-graphql/runtime';
 import { describe, expect, it } from 'vitest';
 import type { RouteRecordRaw } from 'vue-router';
 

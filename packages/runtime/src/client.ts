@@ -169,7 +169,7 @@ export interface ClientConfig {
   readonly enabled?: boolean;
   /**
    * Replaces `createQueryLifecycle` (§5.8) for every store this client creates. Type-only hook for
-   * a future `@flamme/xstate`; `DocumentStore` wraps the result (REQ-2.9, D5).
+   * a future `@flamme-graphql/xstate`; `DocumentStore` wraps the result (REQ-2.9, D5).
    */
   readonly lifecycle?: <TData>(options: QueryLifecycleOptions<TData>) => QueryLifecycle<TData>;
   /** `false` makes `send` resolve with the errors in the state instead of rejecting (additive, §12.1). */
@@ -713,7 +713,7 @@ export interface QueryOptions {
    * A `@defer`/`@stream` response is several payloads on one request: this read's own when it leads,
    * the leader's when it joins an identical in-flight one. The hook runs with that request's result
    * (`hasNext: true`, every declared target `pending`) while the remaining patches are still on
-   * the wire, which is what a route loader settles its navigation on (`@flamme/router`'s
+   * the wire, which is what a route loader settles its navigation on (`@flamme-graphql/router`'s
    * `queryLoader`). The read itself still settles with the whole response, so a caller that awaits
    * it sees the last patch like any other read.
    */

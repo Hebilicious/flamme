@@ -2,7 +2,7 @@
 /**
  * The app's layout. A Nuxt layout is not a route record, so it has no loader: it reads its own data
  * with a component-owned query, awaited so the server renders it. `DexSize` (`app/documents/`) and
- * `useAwaitedQuery` are both auto-imported by `@flamme/nuxt`.
+ * `useAwaitedQuery` are both auto-imported by `@flamme-graphql/nuxt`.
  */
 const { data } = await useAwaitedQuery(DexSize);
 </script>

@@ -11,8 +11,8 @@ import * as AtomRegistry from 'effect/unstable/reactivity/AtomRegistry';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import { registryKey } from '@effect/atom-vue';
-import { createClient } from '@flamme/runtime';
-import type { Client } from '@flamme/runtime';
+import { createClient } from '@flamme-graphql/runtime';
+import type { Client } from '@flamme-graphql/runtime';
 import { createApp, defineComponent, h, inject } from 'vue';
 import { describe, expect, it } from 'vitest';
 

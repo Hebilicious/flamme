@@ -10,7 +10,7 @@ import type {
   TransportFn,
   TransportRequest,
   TransportResponse,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 
 /** One transport call: the request and the signal the client handed it. */
 export interface RecordedCall {

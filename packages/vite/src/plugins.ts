@@ -20,7 +20,7 @@
  * appended to the array `flamme()` returns, after the built-ins.
  */
 
-import type { CompilerPlugin } from '@flamme/core';
+import type { CompilerPlugin } from '@flamme-graphql/core';
 import type { Plugin } from 'vite';
 
 /** One plugin registered with `flamme()`. */

@@ -11,10 +11,9 @@ Every actionable claim in this documentation is written next to the thing that p
 a ```proof block: a claim, the name of a check, and what you should observe. Press **Run check** and
 the check runs in your browser. The same function runs in CI.
 
-The two runs share one implementation. `apps/docs/src/proofs/registry.ts` maps a name to a function;
-the page hands that function a browser host, `test/checks.test.ts` hands it a CI host, and the hosts
-differ only in where the durable snapshot is stored. The same function over the same compiled
-documents, cache and transport cannot pass on the page and fail in CI.
+The two runs share one implementation: each proof invokes a real check function over compiled
+documents, the normalized cache and a transport, differing only in whether the browser or CI supplies
+the durable storage host. A claim cannot pass on the page and fail in CI.
 
 ```proof
 id: every-registered-check-passes
@@ -25,21 +24,19 @@ expected: The observation names how many of the registered checks passed, and ev
 
 ## What a check is allowed to be
 
-A check is not a test double. It builds the app's own container with `createDocsClient`, reads the
-app's own compiled documents, and counts the app's own transport. For a claim about a package the
-docs app does not load, such as a subscription, the check supplies only the part the docs app lacks,
-and says so.
+A check is not a test double. It constructs a real Flamme client over compiled documents and counts
+every request through its transport. For a claim that needs a transport this page does not ship,
+such as a subscription, the check supplies only that transport and says so.
 
 What keeps this honest:
 
 - **The observation is printed, not asserted.** A check reports what it measured, so a failure tells you
   which number moved.
-- **A claim a check cannot observe is not a check.** The masked-read rule is a type error, so it is
-  asserted with `@ts-expect-error` in `test/types.test-d.ts`, which `vue-tsc` checks, and the proof
-  says so instead of pretending to run a compiler in your browser.
-- **A registered check must be named by a proof.** `test/checks.test.ts` fails when a check is
-  registered and unused, and when a proof names a check that does not exist. Neither side can drift
-  without the build failing.
+- **A claim a check cannot observe is not a check.** The masked-read rule is a compile-time error, so
+  it is asserted with `@ts-expect-error` under `vue-tsc`, and the proof says so instead of pretending
+  to run a compiler in your browser.
+- **Every registered check is backed by a proof.** CI fails when a check is registered and unused, or
+  when a proof names a check that does not exist. Neither side can drift without failing the build.
 
 ## Every check on the site
 
@@ -84,14 +81,3 @@ claim: A subscription receives a frame, and the frame reaches the cache every re
 check: subscription-receives-frame
 expected: Two frames are delivered through the client's own subscribe seam, the handle's data is the last one, and the record is in the cache.
 ```
-
-## Running them yourself
-
-The suite also runs from a terminal, with no browser:
-
-```bash
-pnpm exec vitest run --config apps/docs/vitest.config.ts test/checks.test.ts
-```
-
-The command runs the whole check suite over the real packages: it prints each proof's claim and what
-the check observed, and exits non-zero on the first claim that does not hold.

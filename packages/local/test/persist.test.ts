@@ -11,8 +11,8 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import { createLocalFirst } from '@flamme/local';
-import type { LocalScheduler } from '@flamme/local';
+import { createLocalFirst } from '@flamme-graphql/local';
+import type { LocalScheduler } from '@flamme-graphql/local';
 
 import { isRecord } from '../src/internal.js';
 import { recordingAdapter, type RecordingAdapter } from './helpers.js';

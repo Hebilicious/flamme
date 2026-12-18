@@ -18,8 +18,8 @@
 import { flushPromises } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 
-import { memoryAdapter, type LocalAdapter } from '@flamme/local';
-import { HttpError, type TransportFn } from '@flamme/runtime';
+import { memoryAdapter, type LocalAdapter } from '@flamme-graphql/local';
+import { HttpError, type TransportFn } from '@flamme-graphql/runtime';
 
 import { LOCAL_SNAPSHOT_KEY } from '../src/client.js';
 import { mountApp, waitFor, type MountedApp } from './helpers/app.js';
@@ -49,7 +49,7 @@ interface GatedNetwork {
 /**
  * Builds the switchable network.
  *
- * The offline failure is a 503, which `@flamme/local` classifies as retryable (a 4xx would park the
+ * The offline failure is a 503, which `@flamme-graphql/local` classifies as retryable (a 4xx would park the
  * entry instead), so the app has to survive a dead socket rather than a rejected request. Nothing is
  * recorded as delivered while the gate is shut: "zero network requests" counts what the server saw,
  * not what the store attempted.

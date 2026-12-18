@@ -4,7 +4,7 @@
  * `$flamme/records/<record>` still reads **its own record's** loader.
  *
  * The module under test is the one `emitRoutesModule` writes, imported verbatim from a directory
- * inside the repository (so `@flamme/router/auto` resolves to the sources). Each record's module
+ * inside the repository (so `@flamme-graphql/router/auto` resolves to the sources). Each record's module
  * fixes a type; the runtime is the same composable, which reads the loader off the record
  * vue-router is rendering. Two records with two documents are mounted together, so a swap (the
  * page's composable reading the layout's loader, or a module that hardcodes one document) would be
@@ -19,10 +19,10 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { resolveConfig } from '@flamme/core';
-import { emitRoutesModule, planRoutes, type RoutePlan } from '@flamme/router/codegen';
-import type { TransportFn } from '@flamme/runtime';
-import { createFlamme } from '@flamme/vue';
+import { resolveConfig } from '@flamme-graphql/core';
+import { emitRoutesModule, planRoutes, type RoutePlan } from '@flamme-graphql/router/codegen';
+import type { TransportFn } from '@flamme-graphql/runtime';
+import { createFlamme } from '@flamme-graphql/vue';
 import { createApp, defineComponent, h, nextTick } from 'vue';
 import { RouterView, createMemoryHistory } from 'vue-router';
 import { afterEach, describe, expect, it } from 'vitest';

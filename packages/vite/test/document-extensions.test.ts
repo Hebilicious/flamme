@@ -14,7 +14,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 
-import { extractProject, generate, loadConfig } from '@flamme/core';
+import { extractProject, generate, loadConfig } from '@flamme-graphql/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { generateRoutes, writeRoutes } from '../src/routes.js';
@@ -119,7 +119,7 @@ async function writeTsconfig(dir: string): Promise<void> {
   };
   for (const entry of ['core', 'runtime', 'vue', 'router', 'router/auto']) {
     const [packageName, subpath] = entry.split('/');
-    paths[`@flamme/${entry}`] = [
+    paths[`@flamme-graphql/${entry}`] = [
       join(REPO, `packages/${packageName}/src/${subpath ?? 'index'}.ts`),
     ];
   }

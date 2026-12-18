@@ -7,7 +7,7 @@
  * reach into the cache, it mounts the same call a page makes. `record` is called on every read, so the
  * check holds the fragment's own view of the object and can compare it with the parent's.
  */
-import { useFragment } from '@flamme/vue';
+import { useFragment } from '@flamme-graphql/vue';
 import { watchEffect } from 'vue';
 import { graphql } from '$flamme';
 import type { ProofMaskChild$key } from '$flamme';

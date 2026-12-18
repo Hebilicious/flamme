@@ -8,7 +8,7 @@
  * GraphQL error rather than a silent `null`.
  */
 
-import type { TransportRequest } from '@flamme/runtime';
+import type { TransportRequest } from '@flamme-graphql/runtime';
 import { DocPage } from '$flamme';
 import { describe, expect, it } from 'vitest';
 

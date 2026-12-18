@@ -17,7 +17,7 @@
  * optimistic layer, not the offline queue (which `offline-write-replays-once` covers).
  */
 
-import type { TransportFn, TransportRequest, TransportResponse } from '@flamme/runtime';
+import type { TransportFn, TransportRequest, TransportResponse } from '@flamme-graphql/runtime';
 
 import { createDocsSource, createLocalTransport } from '../../transport.js';
 import { RecordProofWrite } from '../harness-write.js';

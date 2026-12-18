@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_KEY, decodeSnapshot, encodeSnapshot } from '../src/index.js';
 import type { SerializedCache, StoredMutation } from '../src/index.js';
-import type { Artifact } from '@flamme/runtime';
+import type { Artifact } from '@flamme-graphql/runtime';
 
 import { infoArtifact, setNameArtifact, toggleFavoriteArtifact } from './fixture/documents.js';
 import { createHarness, flushQueue, togglePayload } from './fixture/harness.js';

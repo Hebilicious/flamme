@@ -9,7 +9,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_KEY, createLocalFirst, memoryAdapter } from '../src/index.js';
-import type { TransportResponse } from '@flamme/runtime';
+import type { TransportResponse } from '@flamme-graphql/runtime';
 import type { LocalChannel, LocalChannelFactory } from '../src/index.js';
 import { infoArtifact, setNameArtifact, toggleFavoriteArtifact } from './fixture/documents.js';
 import {

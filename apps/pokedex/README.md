@@ -322,7 +322,7 @@ a reload can neither lose a queued write nor apply one twice.
 
 **The page did not change shape.** `src/pages/[[id]]/+page.vue` still reads its query with `usePageQuery()`
 (no argument, no document, no variables), its fragments through the components that declare them, and
-its mutation with the ordinary `useMutation`. It imports nothing from `@flamme/local`. Going
+its mutation with the ordinary `useMutation`. It imports nothing from `@flamme-graphql/local`. Going
 local-first cost exactly one thing there:
 
 | Was                                           | Is                                                                                                                                                                                                              |

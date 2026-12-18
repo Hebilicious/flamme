@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import vue from '@vitejs/plugin-vue';
 import { defineConfig } from 'vitest/config';
 
-import { flamme } from '@flamme/vite';
+import { flamme } from '@flamme-graphql/vite';
 
 /**
  * The app's vitest entry point, which the moon `test` task runs.
@@ -14,7 +14,7 @@ import { flamme } from '@flamme/vite';
  * `deps: ['~:codegen', '~:content']`, so both generated trees exist before vitest starts and are part
  * of the task's input hash.
  *
- * Unlike the pokedex app's config, this one does not alias `@flamme/*` to package sources: the
+ * Unlike the pokedex app's config, this one does not alias `@flamme-graphql/*` to package sources: the
  * documentation app is checked against the same built packages the browser bundle uses, so a check
  * that passes here cannot fail in the browser because of a different module instance.
  */

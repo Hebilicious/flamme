@@ -6,7 +6,7 @@
  * framework: a check builds clients, reads documents and reports what it observed.
  */
 
-import type { LocalAdapter, LocalFirst } from '@flamme/local';
+import type { LocalAdapter, LocalFirst } from '@flamme-graphql/local';
 import type {
   Client,
   ClientPlugin,
@@ -14,7 +14,7 @@ import type {
   SerializedCache,
   SubscribeFn,
   TransportFn,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 
 import type { TransportLogs, TransportRequestRecord } from '../transport.js';
 

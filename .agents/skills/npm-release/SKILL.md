@@ -6,12 +6,11 @@ description: |
 
 # npm releases
 
-> **Target pipeline status:** This workflow becomes active once `FLM-45`
-> (renaming packages to `@flamme-graphql/*`, manifests, tarball smoke check),
-> `FLM-47` (root `LICENSE`, CI workflows), and `FLM-48` (`kazix.pkl`, `kazix`
-> pinned in `.prototools`, `.github/workflows/release.yml`) land on `main`.
-> Until then, workspace packages remain private under `@flamme/*` and these
-> files and commands are not yet in the repository.
+> **Pipeline status:** Packages now publish under `@flamme-graphql/*` with MIT
+> `LICENSE` files and the `npm-install` tarball smoke check. Automated CI
+> publishing becomes active once `FLM-47` (root `LICENSE`, CI workflows) and
+> `FLM-48` (`kazix.pkl`, `kazix` pinned in `.prototools`,
+> `.github/workflows/release.yml`) land on `main`.
 
 Flamme's target release pipeline publishes npm packages under `@flamme-graphql/*`.
 **Kazix** (`kazix.pkl`, `.kazix/notes/*.json`, and `Hebilicious/kazix@v1` with

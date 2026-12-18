@@ -16,7 +16,12 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { Client, cursorHandlers, type Artifact, type TransportRequest } from '@flamme/runtime';
+import {
+  Client,
+  cursorHandlers,
+  type Artifact,
+  type TransportRequest,
+} from '@flamme-graphql/runtime';
 
 import type { IrDocument } from '../src/ir.js';
 import { readFixtureSchema } from './fixtures.js';
