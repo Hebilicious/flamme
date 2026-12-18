@@ -1,8 +1,8 @@
 ---
-title: 'Routing and route loaders'
-group: 'Guides'
+title: "Routing and route loaders"
+group: "Guides"
 order: 2
-slug: 'routing'
+slug: "routing"
 ---
 
 # Routing and route loaders
@@ -219,8 +219,8 @@ The type argument is the union of the app's generated records. A component that 
 record's data names it, and an invented type is a compile error:
 
 ```ts
-import { type PageData } from '@flamme/router/auto';
-import { DocPage } from '$flamme';
+import { type PageData } from "@flamme/router/auto";
+import { DocPage } from "$flamme";
 
 const { data } = usePageQuery<PageData<typeof DocPage>>();
 ```
@@ -428,7 +428,7 @@ const { data } = useFragment(() => props.site, siteBrand);
 explicit API:
 
 ```ts
-import { prefetchFragment } from '@flamme/router';
+import { prefetchFragment } from "@flamme/router";
 
 // Warm one fragment's data for a reference the current page already read.
 await prefetchFragment(client, SpeciesCard, { parent: species, variables: {} });

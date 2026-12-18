@@ -1,12 +1,12 @@
 ---
 name: pr
-description: 'Use when writing a PR title or body.'
+description: "Use when writing a PR title or body."
 metadata:
   credits:
     skill: show-me
     author: Dex Horthy
     organisation: Humanlayer
-    url: 'https://github.com/humanlayer/skills/blob/main/plugins/show-me/skills/show-me/SKILL.md'
+    url: "https://github.com/humanlayer/skills/blob/main/plugins/show-me/skills/show-me/SKILL.md"
 ---
 
 Use a semantic Conventional Commits title with a required scope and short imperative summary, such as `fix(core): reject conflicting fragment arguments` (types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`; add `!` after the scope for a breaking change).

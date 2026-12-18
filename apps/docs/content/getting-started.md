@@ -1,8 +1,8 @@
 ---
-title: 'Getting started'
-group: 'Start here'
+title: "Getting started"
+group: "Start here"
 order: 2
-slug: 'getting-started'
+slug: "getting-started"
 ---
 
 # Getting started

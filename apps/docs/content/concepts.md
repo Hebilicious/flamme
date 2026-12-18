@@ -1,8 +1,8 @@
 ---
-title: 'Core concepts'
-group: 'Core concepts'
+title: "Core concepts"
+group: "Core concepts"
 order: 1
-slug: 'concepts'
+slug: "concepts"
 ---
 
 # Core concepts

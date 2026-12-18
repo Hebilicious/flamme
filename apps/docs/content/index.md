@@ -1,8 +1,8 @@
 ---
-title: 'Overview'
-group: 'Start here'
+title: "Overview"
+group: "Start here"
 order: 1
-slug: 'index'
+slug: "index"
 ---
 
 Three properties carry the design. The landing page links each one to the check that decides it.

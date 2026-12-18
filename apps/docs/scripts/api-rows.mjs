@@ -1005,8 +1005,20 @@ function loadOxfmtOptions(root) {
     return {};
   }
   const parsed = JSON.parse(readFileSync(configPath, 'utf8'));
+  const overrides = Array.isArray(parsed.overrides) ? parsed.overrides : [];
   delete parsed.$schema;
   delete parsed.ignorePatterns;
+  delete parsed.overrides;
+  for (const override of overrides) {
+    if (
+      Array.isArray(override?.files) &&
+      override.files.some((pattern) => typeof pattern === 'string' && pattern.endsWith('.md')) &&
+      override.options &&
+      typeof override.options === 'object'
+    ) {
+      Object.assign(parsed, override.options);
+    }
+  }
   return parsed;
 }
 

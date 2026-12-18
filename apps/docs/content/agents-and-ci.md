@@ -1,8 +1,8 @@
 ---
-title: 'For agents and CI'
-group: 'Operating'
+title: "For agents and CI"
+group: "Operating"
 order: 2
-slug: 'agents-and-ci'
+slug: "agents-and-ci"
 ---
 
 # For agents and CI

@@ -1,8 +1,8 @@
 ---
-title: 'Persisted queries'
-group: 'Operating'
+title: "Persisted queries"
+group: "Operating"
 order: 4
-slug: 'persisted-queries'
+slug: "persisted-queries"
 ---
 
 # Persisted queries
@@ -121,10 +121,10 @@ version control. `flamme init` adds `.flamme/` to `.gitignore`; add a negation f
 ## Switch the client on
 
 ```ts
-import { createClient } from '@flamme/runtime';
+import { createClient } from "@flamme/runtime";
 
 const client = createClient({
-  fetch: createFetchTransport({ url: '/graphql' }),
+  fetch: createFetchTransport({ url: "/graphql" }),
   persistedQueries: true,
 });
 ```
@@ -141,12 +141,12 @@ is on the runtime client, and the Vue plugin forwards a fixed set of client opti
 include it, so a Vue app passes a client it built or a factory:
 
 ```ts
-import { createClient } from '@flamme/runtime';
-import { createFlamme } from '@flamme/vue';
+import { createClient } from "@flamme/runtime";
+import { createFlamme } from "@flamme/vue";
 
 // The factory receives the config createFlamme would have used, plus the one field it does not forward.
 const flamme = createFlamme({
-  fetch: createFetchTransport({ url: '/graphql' }),
+  fetch: createFetchTransport({ url: "/graphql" }),
   createClient: (config) => createClient({ ...config, persistedQueries: true }),
 });
 ```

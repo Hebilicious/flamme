@@ -1,8 +1,8 @@
 ---
-title: 'Proofs'
-group: 'Operating'
+title: "Proofs"
+group: "Operating"
 order: 8
-slug: 'proofs'
+slug: "proofs"
 ---
 
 # Proofs

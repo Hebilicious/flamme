@@ -1,6 +1,6 @@
 ---
 name: unslop
-description: 'Edit prose a human reads, such as pull request bodies, issues, handoffs, commit messages, and docs, to remove AI writing tics. Use when writing or cleaning up any of them.'
+description: "Edit prose a human reads, such as pull request bodies, issues, handoffs, commit messages, and docs, to remove AI writing tics. Use when writing or cleaning up any of them."
 ---
 
 # Unslop

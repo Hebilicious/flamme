@@ -1,8 +1,8 @@
 ---
-title: 'Server rendering'
-group: 'Guides'
+title: "Server rendering"
+group: "Guides"
 order: 4
-slug: 'ssr'
+slug: "ssr"
 ---
 
 # Server rendering

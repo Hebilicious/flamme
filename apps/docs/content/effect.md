@@ -1,8 +1,8 @@
 ---
-title: 'Effect'
-group: 'Guides'
+title: "Effect"
+group: "Guides"
 order: 5
-slug: 'effect'
+slug: "effect"
 ---
 
 # Effect
@@ -34,14 +34,14 @@ resolve from a registry; [Getting started](/getting-started) has the `link:`/`fi
 ## The service and the layer
 
 ```ts
-import { Effect } from 'effect';
-import { Flamme, flammeLayer } from '@flamme/effect';
+import { Effect } from "effect";
+import { Flamme, flammeLayer } from "@flamme/effect";
 
 const program = Effect.gen(function* () {
   const flamme = yield* Flamme; // { client, queue, query, mutate, prefetch, subscribe, incremental }
   return flamme.client;
 });
-const layer = flammeLayer({ url: 'https://api.example/graphql', headers: { authorization } });
+const layer = flammeLayer({ url: "https://api.example/graphql", headers: { authorization } });
 ```
 
 `Flamme` is a `Context.Service`: the class is the context key, and `yield* Flamme` yields the
@@ -66,15 +66,15 @@ takes your own `transport`), creates one client, and disposes it when the layer'
 ## A query
 
 ```ts
-import { Effect } from 'effect';
-import { flammeLayer, query } from '@flamme/effect';
-import { SpeciesList } from './graphql/SpeciesList.js';
+import { Effect } from "effect";
+import { flammeLayer, query } from "@flamme/effect";
+import { SpeciesList } from "./graphql/SpeciesList.js";
 
 const program = Effect.gen(function* () {
   const result = yield* query(SpeciesList);
   return result.data; // QueryResult<SpeciesList$data>['data']
 });
-await Effect.runPromise(program.pipe(Effect.provide(flammeLayer({ url: '/graphql' }))));
+await Effect.runPromise(program.pipe(Effect.provide(flammeLayer({ url: "/graphql" }))));
 ```
 
 The result is the runtime's `QueryResult`, unchanged: `data`, `errors`, `fetching`, `partial`,
@@ -96,16 +96,16 @@ request.
 ## A mutation
 
 ```ts
-import { mutate } from '@flamme/effect';
-import { ToggleFavorite } from './graphql/ToggleFavorite.js';
+import { mutate } from "@flamme/effect";
+import { ToggleFavorite } from "./graphql/ToggleFavorite.js";
 
 const toggle = Effect.gen(function* () {
   const outcome = yield* mutate(ToggleFavorite, {
     variables: { id: 1 },
-    optimistic: { toggleFavorite: { __typename: 'Species', id: 1, favorite: true } },
+    optimistic: { toggleFavorite: { __typename: "Species", id: 1, favorite: true } },
   });
-  if (outcome.status === 'queued') return 'saved on this device';
-  return outcome.data?.toggleFavorite.favorite === true ? 'favourite' : 'not favourite';
+  if (outcome.status === "queued") return "saved on this device";
+  return outcome.data?.toggleFavorite.favorite === true ? "favourite" : "not favourite";
 });
 ```
 
@@ -125,9 +125,9 @@ can offer retry or discard.
 ## A subscription
 
 ```ts
-import { Effect, Stream } from 'effect';
-import { subscribe } from '@flamme/effect';
-import { SpeciesToggled } from './graphql/SpeciesToggled.js';
+import { Effect, Stream } from "effect";
+import { subscribe } from "@flamme/effect";
+import { SpeciesToggled } from "./graphql/SpeciesToggled.js";
 
 const program = subscribe(SpeciesToggled).pipe(
   Stream.take(3),
@@ -165,10 +165,10 @@ the client's request carries the `AbortSignal` that interruption aborts.
 
 ```ts
 // aborted through the client's AbortSignal when the timeout fires
-const patient = query(SpeciesList).pipe(Effect.timeoutOption('2 seconds'));
+const patient = query(SpeciesList).pipe(Effect.timeoutOption("2 seconds"));
 // retried with jittered exponential backoff, or exactly three times
 const resilient = query(SpeciesList).pipe(
-  Effect.retry(Schedule.jittered(Schedule.exponential('50 millis'))),
+  Effect.retry(Schedule.jittered(Schedule.exponential("50 millis"))),
 );
 const bounded = query(SpeciesList).pipe(Effect.retry(Schedule.recurs(3)));
 ```
@@ -203,11 +203,11 @@ Every failure is a `Data.TaggedError`, so `Effect.catchTag`/`catchTags` and
 ## Server: one `ManagedRuntime` per request
 
 ```ts
-import { Effect } from 'effect';
-import { makeRuntime, query } from '@flamme/effect';
-import { SpeciesList } from './graphql/SpeciesList.js';
+import { Effect } from "effect";
+import { makeRuntime, query } from "@flamme/effect";
+import { SpeciesList } from "./graphql/SpeciesList.js";
 
-const runtime = makeRuntime({ url: 'https://api.example/graphql', headers: { authorization } });
+const runtime = makeRuntime({ url: "https://api.example/graphql", headers: { authorization } });
 try {
   return await runtime.runPromise(
     Effect.gen(function* () {
@@ -229,10 +229,10 @@ across requests leaks one request's records into the next request's `serialize()
 `@flamme/effect/vue` builds atoms over the same client. One client per app:
 
 ```ts
-import { flammeLayer } from '@flamme/effect';
-import { createFlammeAtoms, flammeAtomsPlugin } from '@flamme/effect/vue';
+import { flammeLayer } from "@flamme/effect";
+import { createFlammeAtoms, flammeAtomsPlugin } from "@flamme/effect/vue";
 
-const atoms = createFlammeAtoms(flammeLayer({ url: '/graphql' }));
+const atoms = createFlammeAtoms(flammeLayer({ url: "/graphql" }));
 app.use(flammeAtomsPlugin(atoms)); // provides the registry and the client to `useAtom`/`useAtomValue`
 ```
 
@@ -264,8 +264,8 @@ anyway, which is why `atoms.query(SpeciesList)` inline is fine while a hand-buil
 
 ```vue
 <script setup lang="ts">
-import { AsyncResult, useAtomValue } from '@effect/atom-vue';
-import * as Option from 'effect/Option';
+import { AsyncResult, useAtomValue } from "@effect/atom-vue";
+import * as Option from "effect/Option";
 
 const list = useAtomValue(() => app.list);
 const rows = computed(() => Option.getOrNull(AsyncResult.value(list.value))?.species ?? []);
@@ -305,14 +305,14 @@ fragment key says "the row, when the list has one".
 
 ```vue
 <script setup lang="ts">
-import { AsyncResult, useAtom } from '@effect/atom-vue';
+import { AsyncResult, useAtom } from "@effect/atom-vue";
 
-const [outcome, toggle] = useAtom(() => atoms.mutate(ToggleFavorite), { mode: 'promise' });
+const [outcome, toggle] = useAtom(() => atoms.mutate(ToggleFavorite), { mode: "promise" });
 
 function onToggle(): void {
   void toggle({
     variables: { id: props.id },
-    optimistic: { toggleFavorite: { __typename: 'Species', id: props.id, favorite: true } },
+    optimistic: { toggleFavorite: { __typename: "Species", id: props.id, favorite: true } },
   });
 }
 </script>
@@ -333,7 +333,7 @@ record's loader, and the loader runs against the client the atoms share, so the 
 before the page renders.
 
 ```ts
-const atoms = createFlammeAtoms(flammeLayer({ url: '/graphql' }));
+const atoms = createFlammeAtoms(flammeLayer({ url: "/graphql" }));
 const { router, dataLoader } = await createFlammeRouter({ client: atoms.client });
 ```
 
@@ -346,10 +346,10 @@ loader convention.
 `@flamme/local`'s `LocalFirst` satisfies the package's `FlammeQueue` interface as it is:
 
 ```ts
-import { createLocalFirst, memoryAdapter } from '@flamme/local';
-import { buildClient, clientLayer } from '@flamme/effect';
+import { createLocalFirst, memoryAdapter } from "@flamme/local";
+import { buildClient, clientLayer } from "@flamme/effect";
 
-const client = buildClient({ url: '/graphql' });
+const client = buildClient({ url: "/graphql" });
 const local = createLocalFirst({
   client,
   adapter: memoryAdapter(),

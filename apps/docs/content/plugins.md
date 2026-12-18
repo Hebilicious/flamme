@@ -1,8 +1,8 @@
 ---
-title: 'Plugins'
-group: 'Operating'
+title: "Plugins"
+group: "Operating"
 order: 3
-slug: 'plugins'
+slug: "plugins"
 ---
 
 # Plugins
@@ -196,15 +196,15 @@ The list a client runs is `cachePlugin`, `fetchPlugin`, the artifact kind's plug
 `throwOnError`. `pluginsFor(client, kind)` returns that list.
 
 ```ts
-import { createFetchTransport } from '@flamme/runtime';
-import type { ClientPlugin } from '@flamme/runtime';
-import { createFlamme } from '@flamme/vue';
+import { createFetchTransport } from "@flamme/runtime";
+import type { ClientPlugin } from "@flamme/runtime";
+import { createFlamme } from "@flamme/vue";
 
 const started = new Map<number, number>();
 
 /** Logs how long each request took, without touching the cache or the result. */
 const timing: ClientPlugin = {
-  name: 'timing',
+  name: "timing",
   start(context) {
     started.set(context.requestId, performance.now());
   },
@@ -218,7 +218,7 @@ const timing: ClientPlugin = {
 };
 
 export const flamme = createFlamme({
-  fetch: createFetchTransport({ url: '/graphql' }),
+  fetch: createFetchTransport({ url: "/graphql" }),
   plugins: [timing],
 });
 ```

@@ -7,6 +7,14 @@
   "arrowParens": "always",
   "endOfLine": "lf",
   "sortPackageJson": false,
+  "overrides": [
+    {
+      "files": ["**/*.md"],
+      "options": {
+        "singleQuote": false
+      }
+    }
+  ],
   "ignorePatterns": [
     "node_modules",
     "dist",

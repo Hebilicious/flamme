@@ -1,8 +1,8 @@
 ---
-title: 'Architecture'
-group: 'Start here'
+title: "Architecture"
+group: "Start here"
 order: 3
-slug: 'architecture'
+slug: "architecture"
 ---
 
 # Architecture
@@ -260,7 +260,7 @@ one entry:
 
 ```ts
 flamme({
-  plugins: [{ name: 'flamme:routes', compiler: flammeRoutesPlugin() }],
+  plugins: [{ name: "flamme:routes", compiler: flammeRoutesPlugin() }],
 });
 ```
 

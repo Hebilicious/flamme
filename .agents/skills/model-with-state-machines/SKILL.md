@@ -122,7 +122,7 @@ Use `@xstate/store` when you need simple event-based state management. A store
 is a good fit when events update data without a statechart.
 
 ```ts
-import { createStore } from '@xstate/store';
+import { createStore } from "@xstate/store";
 
 const counter = createStore({
   context: { count: 0 },

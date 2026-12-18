@@ -1,8 +1,8 @@
 ---
-title: 'Comparison with other clients'
-group: 'Start here'
+title: "Comparison with other clients"
+group: "Start here"
 order: 4
-slug: 'parity'
+slug: "parity"
 ---
 
 # Comparison with other clients

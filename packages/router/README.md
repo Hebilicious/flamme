@@ -8,12 +8,12 @@ declares, so neither the router nor the page names a document, a variable or the
 
 ```ts
 // src/main.ts — the client is named once
-import { DataLoaderPlugin } from '@flamme/router';
-import { createFlammeRouter } from '@flamme/router/auto';
-import { createApp } from 'vue';
-import { createWebHistory } from 'vue-router';
-import App from './pages/+layout.vue';
-import { createAppClient } from './client.js';
+import { DataLoaderPlugin } from "@flamme/router";
+import { createFlammeRouter } from "@flamme/router/auto";
+import { createApp } from "vue";
+import { createWebHistory } from "vue-router";
+import App from "./pages/+layout.vue";
+import { createAppClient } from "./client.js";
 
 const flamme = createAppClient();
 const { router, dataLoader } = await createFlammeRouter({
@@ -25,13 +25,13 @@ const app = createApp(App);
 app.use(flamme.plugin);
 app.use(DataLoaderPlugin, dataLoader()); // before the router
 app.use(router);
-app.mount('#app');
+app.mount("#app");
 ```
 
 ```vue
 <!-- src/pages/[[id]].vue — no loader import, no client, no variables getter -->
 <script setup lang="ts">
-import { usePageQuery } from '@flamme/router/auto';
+import { usePageQuery } from "@flamme/router/auto";
 
 const { data, errors, fetching, loadNextPage, pageInfo } = usePageQuery();
 </script>
@@ -51,9 +51,9 @@ route-group shape), and a `path` collision or an unknown `parent` is a diagnosti
 
 ```ts
 // src/loaders.ts — the escape hatch: the one place the query is declared, client included
-import { createRouteLoaders, routeLoadersKey, type RouteQueryLoader } from '@flamme/router';
-import { Info, type Info$result } from '$flamme';
-import { client } from './client';
+import { createRouteLoaders, routeLoadersKey, type RouteQueryLoader } from "@flamme/router";
+import { Info, type Info$result } from "$flamme";
+import { client } from "./client";
 
 const loaders = createRouteLoaders(client);
 
@@ -91,7 +91,7 @@ installed. The factory binds the client **once**, at router-creation time, and e
 prefetch and fragment prefetch after it takes no client argument:
 
 ```ts
-import { createRouteLoaders } from '@flamme/router';
+import { createRouteLoaders } from "@flamme/router";
 
 const loaders = createRouteLoaders(client); // `client` is a `@flamme/runtime` Client
 
@@ -188,7 +188,7 @@ For a generated app the whole table is one setting (`flamme.config.ts`):
 
 ```ts
 export default defineConfig({
-  routing: { loaders: 'background' }, // every generated loader is background
+  routing: { loaders: "background" }, // every generated loader is background
 });
 ```
 
@@ -221,9 +221,9 @@ with no request of its own:
 ```vue
 <!-- SpeciesPreview.vue — the child declares only its fragment -->
 <script setup lang="ts">
-import { useFragment } from '@flamme/vue';
-import { graphql } from '$flamme';
-import type { SpeciesPreview$key } from '$flamme';
+import { useFragment } from "@flamme/vue";
+import { graphql } from "$flamme";
+import type { SpeciesPreview$key } from "$flamme";
 
 const props = defineProps<{ readonly species: SpeciesPreview$key }>();
 const document = graphql(`
@@ -254,7 +254,7 @@ const loaders = createRouteLoaders(client);
 // The reference a parent read produced: `{ parent: 'Species:25', variables: {} }`
 void loaders.prefetchFragment(
   SpeciesPreview,
-  { parent: 'Species:25', variables: {} },
+  { parent: "Species:25", variables: {} },
   {
     parent: Info, // the document whose selection spreads the fragment
     variables: { id: 25 },
@@ -281,7 +281,7 @@ table, so a prefetch that races a component's `useQuery` also joins it.
 const loaders = createRouteLoaders(client);
 
 await loaders.prefetch(Info, { id: 25 });
-await loaders.prefetch(Info, { id: 25 }, { policy: 'NetworkOnly' });
+await loaders.prefetch(Info, { id: 25 }, { policy: "NetworkOnly" });
 ```
 
 ## Warm the route a link points at
@@ -289,11 +289,11 @@ await loaders.prefetch(Info, { id: 25 }, { policy: 'NetworkOnly' });
 `prefetchRoute` warms what a **navigation** will read, from a location, outside any navigation:
 
 ```ts
-import { prefetchRoute } from '@flamme/router';
+import { prefetchRoute } from "@flamme/router";
 
 // a row's hover, a viewport entry, idle time
 prefetchRoute(client, router, router.resolve(`/${id}`));
-void prefetchRoute(client, router, { name: '[id]', params: { id } });
+void prefetchRoute(client, router, { name: "[id]", params: { id } });
 ```
 
 A record's documents compile into **one composed operation** and the record's loader reads it, so the
@@ -337,7 +337,7 @@ By default a thrown loader error also cancels the navigation. An app that render
 missing record, an error page) passes the error types it expects to `DataLoaderPlugin`:
 
 ```ts
-import { DataLoaderPlugin, QueryLoaderError } from '@flamme/router';
+import { DataLoaderPlugin, QueryLoaderError } from "@flamme/router";
 
 app.use(DataLoaderPlugin, { router, errors: [QueryLoaderError] });
 ```
@@ -353,13 +353,13 @@ the handle's `errors` (and the loader's `error`) once the request settles. The `
 what keeps an awaited route's expected failure from cancelling its navigation.
 
 ```ts
-import { reroute } from '@flamme/router';
+import { reroute } from "@flamme/router";
 
 const info = loaders.query({
   artifact: Info,
   variables: (route) => ({ id: Number(route.params.id ?? 1) }),
   enabled: (route) => {
-    if (Number.isNaN(Number(route.params.id))) reroute({ name: 'not-found' });
+    if (Number.isNaN(Number(route.params.id))) reroute({ name: "not-found" });
     return true;
   },
 });

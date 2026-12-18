@@ -1,8 +1,8 @@
 ---
-title: 'Local-first'
-group: 'Core concepts'
+title: "Local-first"
+group: "Core concepts"
 order: 5
-slug: 'local-first'
+slug: "local-first"
 ---
 
 # Local-first
@@ -134,7 +134,7 @@ async function toggleFavorite(): Promise<void> {
     variables: { id: current.id },
     optimistic: { toggleFavorite: { species: { id: current.id, favorite: !current.favorite } } },
   });
-  if (outcome.value?.status === 'parked') mutationError.value = outcome.value.error.message;
+  if (outcome.value?.status === "parked") mutationError.value = outcome.value.error.message;
 }
 </script>
 ```
@@ -189,7 +189,7 @@ async function toggleFavorite(): Promise<void> {
     variables: { id: current.id },
     optimistic: { toggleFavorite: { species: { id: current.id, favorite: !current.favorite } } },
   });
-  if (outcome.value?.status === 'parked') mutationError.value = outcome.value.error.message;
+  if (outcome.value?.status === "parked") mutationError.value = outcome.value.error.message;
 }
 </script>
 
@@ -216,7 +216,7 @@ const { online, pending, syncing, lastSyncedAt, error, retry } = useSyncStatus()
 
 <template>
   <p v-if="!online || pending > 0" data-testid="sync-status">
-    {{ online ? `${pending} change(s) waiting to sync` : 'Offline, changes are saved locally' }}
+    {{ online ? `${pending} change(s) waiting to sync` : "Offline, changes are saved locally" }}
   </p>
   <p v-if="error" class="warning">
     {{ error.message }}
@@ -242,7 +242,7 @@ change:
 
 ```ts
 const off = local.subscribe((event) => {
-  if (event.type === 'parked') console.warn(event.payload.error);
+  if (event.type === "parked") console.warn(event.payload.error);
 });
 ```
 
@@ -359,7 +359,7 @@ const flamme = createFlamme({ fetch, keys, local: { user: session.userId } }); /
 
 ```ts
 await local.setUser(null); // sign-out: the previous user's queue waits on disk
-await local.setUser('user-42'); // sign-in: their snapshot paints, their queue drains
+await local.setUser("user-42"); // sign-in: their snapshot paints, their queue drains
 ```
 
 Without `user`, the store keeps the one unattributed snapshot under `key`, as before.

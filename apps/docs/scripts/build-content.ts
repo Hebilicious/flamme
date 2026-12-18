@@ -793,7 +793,7 @@ function parseOxfmtConfig(text: string): FormatConfig {
   }
   const config: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(raw)) {
-    if (key !== '$schema' && key !== 'ignorePatterns') {
+    if (key !== '$schema' && key !== 'ignorePatterns' && key !== 'overrides') {
       config[key] = value;
     }
   }

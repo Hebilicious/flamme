@@ -1,8 +1,8 @@
 ---
-title: 'API reference'
-group: 'Operating'
+title: "API reference"
+group: "Operating"
 order: 5
-slug: 'api-reference'
+slug: "api-reference"
 ---
 
 # API reference

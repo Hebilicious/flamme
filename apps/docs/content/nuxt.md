@@ -1,8 +1,8 @@
 ---
-title: 'Nuxt'
-group: 'Guides'
+title: "Nuxt"
+group: "Guides"
 order: 5
-slug: 'nuxt'
+slug: "nuxt"
 ---
 
 # Nuxt
@@ -129,7 +129,7 @@ loader by hand:
 ```vue
 <!-- app/pages/species/[id].vue, as the bundler sees it -->
 <script lang="ts">
-import { useFlammePage } from '$flamme/pages/species__id_';
+import { useFlammePage } from "$flamme/pages/species__id_";
 export { useFlammePage };
 </script>
 ```

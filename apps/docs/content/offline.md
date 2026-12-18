@@ -1,8 +1,8 @@
 ---
-title: 'Offline and the service worker'
-group: 'Operating'
+title: "Offline and the service worker"
+group: "Operating"
 order: 9
-slug: 'offline'
+slug: "offline"
 ---
 
 # Offline and the service worker

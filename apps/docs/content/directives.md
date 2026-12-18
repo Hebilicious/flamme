@@ -1,8 +1,8 @@
 ---
-title: 'Directives'
-group: 'Core concepts'
+title: "Directives"
+group: "Core concepts"
 order: 6
-slug: 'directives'
+slug: "directives"
 ---
 
 # Directives

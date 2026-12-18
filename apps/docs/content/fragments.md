@@ -1,8 +1,8 @@
 ---
-title: 'Fragments'
-group: 'Core concepts'
+title: "Fragments"
+group: "Core concepts"
 order: 2
-slug: 'fragments'
+slug: "fragments"
 ---
 
 # Fragments
@@ -67,8 +67,8 @@ Nothing is imported: fragments are spread by project-wide name. The spread is a 
 ```ts
 const species = {
   id: 1,
-  ' $fragments': {
-    SpriteInfo: { parent: 'Species:1', variables: {} },
+  " $fragments": {
+    SpriteInfo: { parent: "Species:1", variables: {} },
   },
   // name and sprites are in the record, not in this projection
 };
@@ -147,11 +147,11 @@ expected: The child fragment reads `slug`, and `title`, which the parent documen
 ## `useFragment`
 
 ```ts
-import type { MaybeRefOrGetter } from 'vue';
-import type { Artifact, ArtifactData, ArtifactKey } from '@flamme/runtime';
-import type { FragmentHandle } from '@flamme/vue';
+import type { MaybeRefOrGetter } from "vue";
+import type { Artifact, ArtifactData, ArtifactKey } from "@flamme/runtime";
+import type { FragmentHandle } from "@flamme/vue";
 
-declare function useFragment<A extends Artifact<'fragment'>>(
+declare function useFragment<A extends Artifact<"fragment">>(
   reference: MaybeRefOrGetter<ArtifactKey<A> | null | undefined>,
   artifact: A,
 ): FragmentHandle<ArtifactData<A>>;

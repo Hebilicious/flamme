@@ -18,7 +18,7 @@ A fragment spread gives the parent a reference. Read the selected fields through
 
 ```ts
 const { data } = client.readQuery(AuthorDetail, { id });
-const reference = data?.author?.[' $fragments'].AuthorName;
+const reference = data?.author?.[" $fragments"].AuthorName;
 const author = client.readFragment(AuthorName, reference);
 ```
 

@@ -1,8 +1,8 @@
 ---
-title: 'Router integration (explicit API)'
-group: 'Guides'
+title: "Router integration (explicit API)"
+group: "Guides"
 order: 3
-slug: 'router'
+slug: "router"
 ---
 
 # Router integration (explicit API)

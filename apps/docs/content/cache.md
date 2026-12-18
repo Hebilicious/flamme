@@ -1,8 +1,8 @@
 ---
-title: 'Cache'
-group: 'Core concepts'
+title: "Cache"
+group: "Core concepts"
 order: 4
-slug: 'cache'
+slug: "cache"
 ---
 
 # Cache

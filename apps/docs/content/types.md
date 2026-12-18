@@ -1,8 +1,8 @@
 ---
-title: 'Types'
-group: 'Core concepts'
+title: "Types"
+group: "Core concepts"
 order: 3
-slug: 'types'
+slug: "types"
 ---
 
 # Types

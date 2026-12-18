@@ -1,8 +1,8 @@
 ---
-title: 'Pokedex tutorial'
-group: 'Guides'
+title: "Pokedex tutorial"
+group: "Guides"
 order: 1
-slug: 'tutorial-pokedex'
+slug: "tutorial-pokedex"
 ---
 
 # Pokedex tutorial
