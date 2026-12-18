@@ -51,7 +51,7 @@ jobs:
           fi
 
   checks:
-    name: Format check
+    name: Format & script lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -61,7 +61,7 @@ jobs:
         with:
           cache-key: node
           save-pnpm-store: 'true'
-      - run: moon run root:format-check
+      - run: moon run root:format-check root:lint-scripts
 
   rust:
     name: Rust compiler

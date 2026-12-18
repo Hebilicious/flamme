@@ -19,6 +19,15 @@ tasks:
       - '--check'
     options:
       cache: false
+  lint-scripts:
+    command: 'oxlint'
+    args:
+      - '--type-aware'
+      - '--deny-warnings'
+      - 'scripts'
+    inputs:
+      - 'scripts/**/*'
+      - '.oxlintrc.json'
   typecheck-tools:
     command: 'tsc'
     args:
