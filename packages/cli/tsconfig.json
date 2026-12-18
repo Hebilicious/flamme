@@ -9,5 +9,5 @@
     // through `@flamme-graphql/core`; see the note in packages/core/tsconfig.json.
     "lib": ["ES2023", "DOM"]
   },
-  "include": ["src/**/*.ts", "test/**/*.ts"]
+  "include": ["src/**/*.ts", "test/**/*.ts", "build.ts"]
 }

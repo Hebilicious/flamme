@@ -27,10 +27,6 @@ import { run } from "@flamme-graphql/cli";
 const exitCode = await run(["check"]);
 ```
 
-## Static launcher
-
-`flamme-static` invokes a local native static binary when available (`FLAMME_STATIC_PATH` or a source-checkout build) and otherwise falls back cleanly to `flamme generate --config flamme.config.json` across Linux, macOS, and Windows.
-
 ## License
 
 MIT

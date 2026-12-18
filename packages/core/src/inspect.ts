@@ -8,7 +8,7 @@
  * semantics and no schema re-read: an agent asking "what does this document
  * actually compile to" gets one answer instead of a 32KB generated artifact.
  */
-import { Kind, type ASTNode, type DocumentNode, type SelectionSetNode } from 'graphql';
+import type { ASTNode, DocumentNode, SelectionSetNode } from 'graphql';
 
 import type {
   ArtifactKind,
@@ -330,21 +330,18 @@ function astSpreads(ast: DocumentNode): ReadonlyMap<string, readonly string[]> {
       return;
     }
     for (const selection of set.selections) {
-      if (selection.kind === Kind.FIELD) {
+      if (selection.kind === 'Field') {
         visit(selection.selectionSet, [...path, selection.alias?.value ?? selection.name.value]);
-      } else if (selection.kind === Kind.INLINE_FRAGMENT) {
+      } else if (selection.kind === 'InlineFragment') {
         visit(selection.selectionSet, path);
-      } else if (selection.kind === Kind.FRAGMENT_SPREAD) {
+      } else if (selection.kind === 'FragmentSpread') {
         const key = path.join('.');
         spreads.set(key, [...(spreads.get(key) ?? []), selection.name.value]);
       }
     }
   };
   for (const definition of ast.definitions) {
-    if (
-      definition.kind === Kind.OPERATION_DEFINITION ||
-      definition.kind === Kind.FRAGMENT_DEFINITION
-    ) {
+    if (definition.kind === 'OperationDefinition' || definition.kind === 'FragmentDefinition') {
       visit(definition.selectionSet, []);
     }
   }
@@ -450,7 +447,7 @@ export function findFragmentReferences(
   let definition: FragmentDefinitionSite | undefined;
   for (const document of documents) {
     for (const node of walk(document.document.ast)) {
-      if (node.kind === Kind.FRAGMENT_SPREAD && node.name.value === fragment) {
+      if (node.kind === 'FragmentSpread' && node.name.value === fragment) {
         const where = locationOf(document, node);
         references.push({
           document: document.name,
@@ -461,7 +458,7 @@ export function findFragmentReferences(
         });
       }
       if (
-        node.kind === Kind.FRAGMENT_DEFINITION &&
+        node.kind === 'FragmentDefinition' &&
         node.name.value === fragment &&
         definition === undefined
       ) {

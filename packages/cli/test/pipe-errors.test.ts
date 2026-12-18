@@ -11,7 +11,7 @@ import { ignoreBrokenPipes, isBrokenPipe } from '../src/pipe.js';
 import { createFixture, type CliFixture } from './fixture.js';
 
 const packageRoot = fileURLToPath(new URL('..', import.meta.url));
-const distBin = join(packageRoot, 'dist', 'bin.js');
+const distBin = join(packageRoot, 'dist', 'bin', 'bin.js');
 const pipeSource = join(packageRoot, 'src', 'pipe.ts');
 
 const fixtures: CliFixture[] = [];
@@ -66,11 +66,17 @@ describe('broken output pipes', () => {
     expect(source).toContain('ignoreBrokenPipes()');
   });
 
-  it.skipIf(!distHasGuard())(
-    'exits 0 when the stdout consumer goes away (generate | head -1)',
-    async () => {
+  it.skipIf(!distHasGuard()).each(['generate', 'generate --config flamme.config.json'])(
+    'exits 0 when the stdout consumer goes away (%s | head -1)',
+    async (command) => {
       const project = await fixture();
-      const child = spawn(process.execPath, [distBin, 'generate'], {
+      if (command !== 'generate') {
+        await project.write(
+          'flamme.config.json',
+          JSON.stringify({ schemaPath: './server/schema.graphql', include: ['src/**/*.gql'] }),
+        );
+      }
+      const child = spawn(process.execPath, [distBin, ...command.split(' ')], {
         cwd: project.root,
         stdio: ['ignore', 'pipe', 'pipe'],
       });
