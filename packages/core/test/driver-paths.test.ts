@@ -54,7 +54,10 @@ describe('the native loader', () => {
     expect(loadNativeModule()).toBeUndefined();
     expect(nativeLoadFailure()?.reason).toContain('does not export compile()');
     expect(missingCompilerMessage()).toContain('does not export compile()');
-    expect(missingCompilerMessage()).toContain('node crates/flamme-napi/install-native.ts');
+    expect(missingCompilerMessage()).toContain(
+      'Run `node crates/flamme-napi/install-native.ts` to build it.',
+    );
+    expect(missingCompilerMessage()).not.toContain('moon run');
   });
 });
 
