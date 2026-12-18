@@ -86,14 +86,10 @@ tasks:
       - 'root:format-check'
     options:
       cache: false
-  npm-install:
-    description: 'Pack every publishable @flamme-graphql/* package, install tarballs into an isolated project, typecheck with skipLibCheck: false, and run runtime and CLI smoke checks.'
-    command: 'node'
-    args:
-      - '--experimental-strip-types'
-      - 'scripts/check-npm-install.ts'
+  build-packages:
+    description: 'Build all 9 publishable @flamme-graphql/* JavaScript/TypeScript packages.'
+    command: 'noop'
     deps:
-      - 'core:native'
       - 'runtime:build'
       - 'local:build'
       - 'vue:build'
@@ -103,6 +99,30 @@ tasks:
       - 'cli:build'
       - 'nuxt:build'
       - 'effect:build'
+  npm-install-staged:
+    description: 'Build all publishable packages and verify packed tarballs against already-staged native platform modules.'
+    command: 'node'
+    args:
+      - '--experimental-strip-types'
+      - 'scripts/check-npm-install.ts'
+    deps:
+      - '~:build-packages'
+    inputs:
+      - 'scripts/check-npm-install.ts'
+      - 'packages/*/{package.json,LICENSE,README.md}'
+      - 'packages/core/npm/*/{package.json,LICENSE,README.md}'
+      - 'packages/*/dist/**/*'
+    options:
+      cache: false
+  npm-install:
+    description: 'Pack every publishable @flamme-graphql/* package, install tarballs into an isolated project, typecheck with skipLibCheck: false, and run runtime and CLI smoke checks.'
+    command: 'node'
+    args:
+      - '--experimental-strip-types'
+      - 'scripts/check-npm-install.ts'
+    deps:
+      - 'core:native'
+      - '~:build-packages'
     inputs:
       - 'scripts/check-npm-install.ts'
       - 'packages/*/{package.json,LICENSE,README.md}'

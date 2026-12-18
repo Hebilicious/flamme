@@ -8,7 +8,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { NATIVE_TARGETS } from '../packages/core/src/native.ts';
 
@@ -42,13 +42,13 @@ const JS_PACKAGES: readonly PublishTarget[] = [
   {
     name: '@flamme-graphql/cli',
     dir: 'packages/cli',
-    requiredPaths: ['dist/index.js', 'dist/bin.cjs'],
+    requiredPaths: ['dist/index.js', 'dist/bin/bin.js', 'dist/bin/package.json'],
   },
   { name: '@flamme-graphql/nuxt', dir: 'packages/nuxt', requiredPaths: ['dist/module.js'] },
   { name: '@flamme-graphql/effect', dir: 'packages/effect', requiredPaths: ['dist/index.js'] },
 ];
 
-const PUBLISH_TARGETS: readonly PublishTarget[] = [
+export const PUBLISH_TARGETS: readonly PublishTarget[] = [
   ...NATIVE_TARGETS.map((target) => ({
     name: target.packageName,
     dir: join('packages/core/npm', target.triplet),
@@ -61,7 +61,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function readManifest(dir: string): PackageManifest {
+export function readManifest(dir: string): PackageManifest {
   const manifestPath = join(ROOT, dir, 'package.json');
   const parsed: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'));
   if (
@@ -83,7 +83,7 @@ function readManifest(dir: string): PackageManifest {
   };
 }
 
-function validateTarget(target: PublishTarget, manifest: PackageManifest): void {
+export function validateTarget(target: PublishTarget, manifest: PackageManifest): void {
   if (manifest.name !== target.name) {
     throw new Error(
       `${target.dir}/package.json has name ${manifest.name}, expected ${target.name}`,
@@ -175,7 +175,6 @@ async function publishSequentially(
   if (manifest.version === '0.0.0') {
     console.log(`npm: ${manifest.name}@0.0.0 is unreleased placeholder, skipping`);
   } else {
-    validateTarget(target, manifest);
     const alreadyPublished = await isNpmVersionPublished(manifest.name, manifest.version);
     if (alreadyPublished) {
       console.log(`npm: ${manifest.name}@${manifest.version} is already published, skipping`);
@@ -209,7 +208,15 @@ async function main(): Promise<void> {
     }
   }
 
+  for (const { target, manifest } of manifests) {
+    if (manifest.version !== '0.0.0') {
+      validateTarget(target, manifest);
+    }
+  }
+
   await publishSequentially(manifests, dryRun);
 }
 
-await main();
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await main();
+}
