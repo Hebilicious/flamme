@@ -482,7 +482,7 @@ describe('the prose a reader reads', () => {
       }
       const checkedForMoon =
         file === 'client-benchmarks.md'
-          ? source.replace(/\n## Reproduce the comparison[\s\S]*$/, '')
+          ? source.replace(/\n## Reproduce the comparison\b[\s\S]*?(?=\n## |$)/, '')
           : source;
       if (/\bmoon\s+run\b/.test(checkedForMoon)) {
         found.push(`${file}: moon run`);

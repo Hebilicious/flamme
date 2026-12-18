@@ -43,10 +43,9 @@ type Mutation {
 }
 ```
 
-`Move.power`, `Move.accuracy` and `Move.type` are nullable on purpose: the page renders a dash for each when
-the fixture has no value. Two arguments exist for the browser: `species(id:, delay:)` sleeps for the given
-number of milliseconds, and the handler writes `@defer` patches 600 ms after the initial payload.
-`vite.fixture-api.ts` mounts the handler at `/graphql` for both `vite dev` and `vite preview`.
+`Move.power`, `Move.accuracy` and `Move.type` are nullable on purpose: the page renders a dash for each
+when the server returns `null`. The optional `delay` argument on `species(id:, delay:)` lets a
+server simulate slow responses alongside deferred `@defer` patches.
 
 ## The compiler config
 
@@ -55,7 +54,7 @@ import { defineConfig } from '@flamme-graphql/core';
 import { flammeRoutesPlugin } from '@flamme-graphql/vite';
 
 export default defineConfig({
-  schemaPath: './server/schema.graphql',
+  schemaPath: './schema.graphql',
   include: ['src/**/*.{vue,ts,gql}'],
   runtimeDir: '.flamme',
   types: { SpeciesMove: { keys: ['name'] } },
@@ -266,7 +265,7 @@ const loading = computed(() => species.value === null && !failed.value);
 In the browser: the left panel shows the star, the sprite, the species name, the dex number, the type chips
 and the flavour text; the right panel shows one move with its method, type, power, accuracy and PP, the up
 and down arrows, and previous and next species links. A slow request shows the same layout with
-placeholders. `/152` shows the error panel instead: the fixture answers
+placeholders. `/152` shows the error panel instead: the server answers
 `{ "data": null, "errors": [{ "message": "No Pokémon found with id 152" }] }`, and the panel renders that
 message with a **Retry** button wired to `refetch()`. That view is reachable because the router's
 `dataLoader()` lists `QueryLoaderError`, so a failed loader read lands on the page's `errors`.
@@ -452,7 +451,7 @@ boundary around the three slots:
 ```
 
 The name, dex number, sprite, flavour text and move arrive with the first payload, so the panel paints
-immediately. The evolution row shows three placeholders for the 600 ms the fixture holds the patch, then
+immediately. The evolution row shows three placeholders while the server streams the deferred patch, then
 the forms appear with their mini sprites and links. The patch belongs to the same request, so nothing is
 refetched, and if it fails the boundary's `failed` slot renders the warning instead of leaving the row
 empty. `<Deferred>` reads the label's state from the page's query handle (`props.result`), which is the
