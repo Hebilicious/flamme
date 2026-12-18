@@ -1,7 +1,4 @@
 {
   "private": true,
-  "type": "module",
-  "scripts": {
-    "generate": "houdini generate"
-  }
+  "type": "module"
 }

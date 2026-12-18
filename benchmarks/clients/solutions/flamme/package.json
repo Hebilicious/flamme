@@ -1,7 +1,4 @@
 {
   "private": true,
-  "type": "module",
-  "scripts": {
-    "generate": "flamme-static"
-  }
+  "type": "module"
 }

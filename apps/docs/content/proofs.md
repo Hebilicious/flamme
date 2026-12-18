@@ -90,7 +90,7 @@ expected: Two frames are delivered through the client's own subscribe seam, the 
 The suite also runs from a terminal, with no browser:
 
 ```bash
-pnpm --filter @flamme/docs run checks
+pnpm exec vitest run --config apps/docs/vitest.config.ts test/checks.test.ts
 ```
 
 The command runs the whole check suite over the real packages: it prints each proof's claim and what

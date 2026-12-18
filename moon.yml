@@ -1,0 +1,80 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+id: 'root'
+layer: 'configuration'
+language: 'typescript'
+workspace:
+  inheritedTasks:
+    include: []
+
+tasks:
+  format:
+    command: 'oxfmt'
+    options:
+      cache: false
+  format-check:
+    command: 'oxfmt'
+    args:
+      - '--check'
+    options:
+      cache: false
+  typecheck-tools:
+    command: 'tsc'
+    args:
+      - '-p'
+      - 'tsconfig.tools.json'
+    inputs:
+      - 'vitest.config.ts'
+      - 'tsconfig.tools.json'
+      - 'tsconfig.base.json'
+      - 'package.json'
+  test-watch:
+    command: 'vitest'
+    options:
+      cache: false
+      interactive: true
+  bench-native:
+    command: 'node'
+    args:
+      - 'packages/core/bench/native-bench.mjs'
+    deps:
+      - 'core:native'
+    options:
+      cache: false
+  check:
+    command: 'moon'
+    args:
+      - 'run'
+      - ':lint'
+      - ':typecheck'
+      - ':test'
+      - ':build'
+      - 'root:format-check'
+      - '--concurrency'
+      - '1'
+    options:
+      cache: false
+  check-fast:
+    command: 'moon'
+    args:
+      - 'run'
+      - ':lint'
+      - ':typecheck'
+      - ':test'
+      - ':build'
+      - 'root:format-check'
+      - '--concurrency'
+      - '2'
+    options:
+      cache: false
+  check-all:
+    command: 'moon'
+    args:
+      - 'run'
+      - ':lint'
+      - ':typecheck'
+      - ':test'
+      - ':build'
+      - 'root:format-check'
+    options:
+      cache: false

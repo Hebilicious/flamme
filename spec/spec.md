@@ -5330,7 +5330,7 @@ under `apps/docs/content/` (`getting-started.md`, `fragments.md`, `cache.md`, `s
 FLM1008, the reserved directive list, no `@defer`/`@stream`, no persisted-query manifest, no editor
 language-service plugin) so a reader never has to infer them from an error message. The app builds and
 checks itself through its own moon tasks (`docs-app:content`, `docs-app:typecheck`, `docs-app:test`,
-`docs-app:build`), and `pnpm docs:serve` serves the built site. Every code block that is claimed to run is extracted from a file under
+`docs-app:build`), and `moon run docs-app:serve` serves the built site. Every code block that is claimed to run is extracted from a file under
 `apps/pokedex/src` or `apps/pokedex/test` and is compiled by `moon run pokedex:typecheck` and exercised by the
 tests in §13.3; a code block that cannot be traced to a test file is not allowed in the documentation. This is the
 mechanical half of REQ-5.3 ("runnable examples that are executed by tests").

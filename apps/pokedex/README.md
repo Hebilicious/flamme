@@ -28,7 +28,7 @@ real data.
 ```bash
 pnpm install                       # workspace root
 moon run pokedex:codegen           # writes apps/pokedex/.flamme (gitignored)
-moon run pokedex:dev               # or: cd apps/pokedex && pnpm dev
+moon run pokedex:dev               # vite dev server with the fixture API
 ```
 
 `vite.config.ts` mounts the fixture API from `server/handler.ts` at `/graphql` for
@@ -45,7 +45,7 @@ Useful tasks (all runnable from the repository root):
 | `moon run pokedex:build-vize` | `vite build --config vite.config.vize.ts` → `dist-vize/`                                        |
 | `moon run pokedex:lint`       | `oxlint --type-aware --deny-warnings`                                                           |
 
-`pnpm dev:vize` and `pnpm build:vize` are the two Vize equivalents.
+`moon run pokedex:dev-vize` and `moon run pokedex:build-vize` are the two Vize equivalents.
 
 ### The dataset
 
@@ -72,10 +72,10 @@ not gitignored: it is an app asset, not build output (`public/**` is a build inp
 Regenerating, and the provenance and licensing of the data: [data/NOTICE.md](data/NOTICE.md).
 
 ```bash
-pnpm --filter ./apps/pokedex generate              # decode + derive the committed fixture (offline)
-pnpm --filter ./apps/pokedex generate -- --dump    # also write the expanded data/dataset.json
-pnpm --filter ./apps/pokedex generate:fetch        # refresh the fixture and the sprites (network)
-pnpm --filter ./apps/pokedex generate:report       # the footprints above
+moon run pokedex:generate              # decode + derive the committed fixture (offline)
+moon run pokedex:generate -- --dump    # also write the expanded data/dataset.json
+moon run pokedex:generate-fetch        # refresh the fixture and the sprites (network)
+moon run pokedex:generate-report       # the footprints above
 ```
 
 ### The list view, and what it costs on the wire
@@ -368,8 +368,8 @@ script elsewhere with `POKEDEX_ORIGIN`):
 
 ```bash
 moon run pokedex:build
-pnpm --filter @flamme/pokedex exec vite preview --port 5312 --strictPort &
-node --experimental-strip-types apps/pokedex/test/browser-checks.ts   # or: pnpm --filter @flamme/pokedex run browser:check
+moon run pokedex:preview -- --port 5312 --strictPort &
+moon run pokedex:browser-check
 ```
 
 It drives `playwright-cli` in its own session (the pattern `apps/docs/scripts/*-check.ts` uses) and
@@ -500,7 +500,7 @@ test/                     component, page, list, transition, mobile, pwa, integr
 ## The Vize build
 
 `vite.config.vize.ts` compiles the same app with `vize()` instead of `@vitejs/plugin-vue`
-(`moon run pokedex:build-vize`, `pnpm dev:vize`). Vize's plugin is also `enforce: 'pre'` and resolves
+(`moon run pokedex:build-vize`, `moon run pokedex:dev-vize`). Vize's plugin is also `enforce: 'pre'` and resolves
 every `.vue` request to its own compiled module `<abs>.vue.ts?vue&vize`, so `flamme()`'s primary
 SFC rewrite never sees the file. Its transform instead recognises that id (`vizeCompiledFile`),
 rewrites the `graphql()` tags and `.gql` imports that survive in the compiled module, appends the

@@ -90,6 +90,59 @@ tasks:
       - '@group(sources)'
     outputs:
       - 'dist-vize'
+  dev:
+    command: 'vite'
+    deps:
+      - '~:codegen'
+    preset: 'server'
+  dev-vize:
+    command: 'vite'
+    args:
+      - '--config'
+      - 'vite.config.vize.ts'
+    deps:
+      - '~:codegen'
+    preset: 'server'
+  preview:
+    command: 'vite'
+    args:
+      - 'preview'
+    deps:
+      - '~:build'
+    preset: 'server'
+  generate:
+    command: 'node'
+    args:
+      - '--experimental-strip-types'
+      - 'data/generate.ts'
+    options:
+      cache: false
+  generate-fetch:
+    command: 'node'
+    args:
+      - '--experimental-strip-types'
+      - 'data/generate.ts'
+      - '--fetch'
+      - '--sprites'
+    options:
+      cache: false
+  generate-report:
+    command: 'node'
+    args:
+      - '--experimental-strip-types'
+      - 'data/generate.ts'
+      - '--report'
+    options:
+      cache: false
+  browser-check:
+    command: 'node'
+    args:
+      - '--experimental-strip-types'
+      - 'test/browser-checks.ts'
+    deps:
+      - '~:build'
+    options:
+      cache: false
   lint:
     deps:
       - '~:codegen'

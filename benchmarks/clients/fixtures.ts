@@ -53,6 +53,21 @@ export function stackVersion(
   }
 }
 
+export const generateCommands: Record<string, readonly string[]> = {
+  apollo: ['graphql-codegen', '--config', 'codegen.yml'],
+  fate: ['fate', 'generate'],
+  flamme: ['flamme-static'],
+  houdini: ['houdini', 'generate'],
+  relay: ['relay-compiler', '--noWatchman'],
+  tada: ['gql-tada', 'generate', 'output'],
+};
+
+export function generateCommand(id: string): readonly string[] {
+  const args = generateCommands[id];
+  if (!args) throw new Error('Unknown stack ' + id);
+  return args;
+}
+
 export function prepare(dir: string, id: string) {
   mkdirSync(dir, { recursive: true });
   cpSync(join(here, 'solutions', id), dir, { recursive: true });
@@ -103,9 +118,6 @@ export function startTask(dir: string, id: string) {
       /(mutation \w+[\s\S]*?renameCard\([^)]*\)\s*\{\s*)\.\.\.Card_summary/,
       '$1id',
     );
-  const pkg = JSON.parse(read(join(dir, 'package.json')));
-  pkg.scripts.smoke = 'node --import tsx smoke.ts .';
-  save(join(dir, 'package.json'), pkg);
   cpSync(join(here, 'smoke.ts'), join(dir, 'smoke.ts'));
   cpSync(join(here, 'scenario.ts'), join(dir, 'scenario.ts'));
   mkdirSync(join(dir, 'starter'));

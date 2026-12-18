@@ -1,7 +1,4 @@
 {
   "private": true,
-  "type": "module",
-  "scripts": {
-    "generate": "graphql-codegen --config codegen.yml"
-  }
+  "type": "module"
 }

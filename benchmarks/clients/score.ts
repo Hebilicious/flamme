@@ -28,7 +28,7 @@ function judge(clean: string, id: string, edits: Edits) {
     if (!allowed.has(file)) return { failed: 'modified input', file };
     writeFileSync(join(clean, file), source);
   }
-  return verify(clean);
+  return verify(clean, id);
 }
 
 export function score(dir: string, id: string, output: string) {

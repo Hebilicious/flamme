@@ -1,8 +1,8 @@
 /**
  * Builds the napi module and installs it where `@flamme/core` loads it from.
  *
- *   pnpm build:native            # release build (the default)
- *   pnpm build:native --debug    # debug build, for a fast edit/test loop
+ *   moon run core:native             # release build (the default)
+ *   moon run core:native -- --debug  # debug build, for a fast edit/test loop
  *
  * `cargo build` produces a cdylib; Node loads a cdylib whose extension is `.node`,
  * so the artifact is copied to `packages/core/native/flamme.node` (gitignored).

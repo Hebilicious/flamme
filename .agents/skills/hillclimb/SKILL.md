@@ -18,7 +18,7 @@ comparison.
    attempts". Use the user's numbers when given.
 2. **Freeze the harness.** One repeatable command emits the metric, sampled
    enough to clear the noise (the median of several runs, never one run), with
-   output parity checked on every run. Use `pnpm bench:native` for the native compiler. For another metric, use its existing benchmark or write a focused harness under the worktree’s `.tmp/` and record its command in the log. Show it
+   output parity checked on every run. Use `moon run root:bench-native` for the native compiler. For another metric, use its existing benchmark or write a focused harness under the worktree’s `.tmp/` and record its command in the log. Show it
    separates the target case from easier ones, and make it print its error
    count and a count of the work done, such as documents checked. Vet it with the
    questions of `$benchmark-checklist`, then stop changing it. Record the

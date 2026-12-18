@@ -57,6 +57,18 @@ tasks:
       - '^:build'
       - '~:codegen'
       - '~:typecheck'
+  dev:
+    command: 'vite'
+    deps:
+      - '~:codegen'
+    preset: 'server'
+  preview:
+    command: 'vite'
+    args:
+      - 'preview'
+    deps:
+      - '~:build'
+    preset: 'server'
   lint:
     deps:
       - '~:codegen'

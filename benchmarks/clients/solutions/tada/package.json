@@ -1,7 +1,4 @@
 {
   "private": true,
-  "type": "module",
-  "scripts": {
-    "generate": "gql-tada generate output"
-  }
+  "type": "module"
 }

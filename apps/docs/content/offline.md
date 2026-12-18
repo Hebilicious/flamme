@@ -43,8 +43,8 @@ visible on the reader's next navigation rather than on their next reload.
 The check drives a real browser against the built app with the network off:
 
 ```bash
-pnpm --filter @flamme/docs run build
-pnpm --filter @flamme/docs run serve &          # http://127.0.0.1:4179
+node --experimental-strip-types apps/docs/scripts/build.ts
+node --experimental-strip-types apps/docs/scripts/serve.ts &  # http://127.0.0.1:4179
 playwright-cli open http://127.0.0.1:4179/proofs
 playwright-cli eval "navigator.serviceWorker.ready.then((r) => r.active.state)"
 playwright-cli reload
@@ -53,11 +53,11 @@ playwright-cli reload
 playwright-cli eval "document.body.innerText.includes('Every actionable claim in this documentation')"
 ```
 
-The last command prints `true` if the article appears offline. `pnpm --filter
-@flamme/docs run offline:check` runs that sequence and prints the observed result.
+The last command prints `true` if the article appears offline. `node --experimental-strip-types
+apps/docs/scripts/offline-check.ts` runs that sequence and prints the observed result.
 
 The other half of the story, a rebuild that reaches a reader who is already on the page, is
-`pnpm --filter @flamme/docs run update:check`: it loads the built app, rebuilds the served tree with a
+`node --experimental-strip-types apps/docs/scripts/update-check.ts`: it loads the built app, rebuilds the served tree with a
 changed page and a renamed chunk, then checks that the rendered article contains the new text
 after the automatic reload.
 

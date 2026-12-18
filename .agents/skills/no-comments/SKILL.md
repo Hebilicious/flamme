@@ -52,13 +52,13 @@ Never touch:
 4. For a comment-only sweep (a whole directory or repository), delete comments
    and nothing else in that PR:
    - before editing, record `git add -A && base=$(git write-tree)`;
-   - after editing and formatting (`pnpm format`, `cargo fmt`), inspect
+   - after editing and formatting (`moon run root:format`, `cargo fmt`), inspect
      `git diff $base` to verify executable code and allowed directives are
      preserved (whitespace-only formatter reflows are expected);
    - put any code refactors or behavior fixes exposed by deleted comments in a
      stacked follow-up branch, never inside the sweep PR.
 5. Run the affected lint and format checks (`moon run <project>:lint`,
-   `pnpm format:check`, and `cargo clippy` / `cargo fmt --check` when Rust files
+   `moon run root:format-check`, and `cargo clippy` / `cargo fmt --check` when Rust files
    changed).
 6. Report touched files, deleted comment count, any suppressions removed, and
    any follow-up code clarity fixes.

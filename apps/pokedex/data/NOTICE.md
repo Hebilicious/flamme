@@ -39,10 +39,10 @@ fan-maintained mirror above; check its terms before reusing them anywhere public
 ## Regenerating
 
 ```bash
-pnpm --filter ./apps/pokedex generate              # decode + derive the committed fixture, report
-pnpm --filter ./apps/pokedex generate -- --dump    # also write the expanded data/dataset.json
-pnpm --filter ./apps/pokedex generate:fetch        # refresh the fixture AND the sprites (network)
-pnpm --filter ./apps/pokedex generate:report       # print the footprints
+moon run pokedex:generate              # decode + derive the committed fixture, report
+moon run pokedex:generate -- --dump    # also write the expanded data/dataset.json
+moon run pokedex:generate-fetch        # refresh the fixture AND the sprites (network)
+moon run pokedex:generate-report       # print the footprints
 ```
 
 `apps/pokedex/server/test/dataset.test.ts` pins the decoded dataset (whole records for Ditto,

@@ -9,6 +9,7 @@ import { cpus, loadavg } from 'node:os';
 import { join } from 'node:path';
 import {
   benchmarkVersions,
+  generateCommand,
   here,
   read,
   prepare,
@@ -41,8 +42,8 @@ function success(result: ReturnType<typeof command>) {
   return result.output;
 }
 
-export function verify(dir: string) {
-  const generate = command(dir, 'pnpm', ['run', 'generate']);
+export function verify(dir: string, id: string) {
+  const generate = command(dir, 'pnpm', ['exec', ...generateCommand(id)]);
   if (generate.status !== 0) return { failed: 'generate', diagnostic: generate.output };
   const types = command(dir, 'pnpm', [
     'exec',
@@ -136,7 +137,7 @@ function replay(measure: boolean) {
     for (const id of ids) {
       const dir = join(work, id);
       prepare(dir, id);
-      const proof = verify(dir);
+      const proof = verify(dir, id);
       if (proof.failed) throw new Error(id + ': ' + proof.diagnostic);
       directRun(dir, id, true);
       results.verification[id] = {
@@ -154,7 +155,7 @@ function replay(measure: boolean) {
         for (const id of order) {
           const dir = join(work, String(i), id);
           prepare(dir, id);
-          const proof = verify(dir);
+          const proof = verify(dir, id);
           if (proof.failed) throw new Error(id + ': ' + proof.diagnostic);
           const output = success(
             command(dir, process.execPath, ['--import', 'tsx', join(here, 'measure.ts'), dir]),
@@ -172,7 +173,7 @@ function replay(measure: boolean) {
       const dir = join(work, 'control', id);
       prepare(dir, id);
       removeTitle(dir, id);
-      success(command(dir, 'pnpm', ['run', 'generate']));
+      success(command(dir, 'pnpm', ['exec', ...generateCommand(id)]));
       const control = command(dir, 'pnpm', [
         'exec',
         'tsc',
@@ -201,7 +202,7 @@ function replay(measure: boolean) {
       for (const id of ids) {
         const dir = join(work, 'profile', id);
         prepare(dir, id);
-        success(command(dir, 'pnpm', ['run', 'generate']));
+        success(command(dir, 'pnpm', ['exec', ...generateCommand(id)]));
         const path = join(dir, 'cpu.json');
         success(
           command(dir, process.execPath, ['--import', 'tsx', join(here, 'measure.ts'), dir, path]),

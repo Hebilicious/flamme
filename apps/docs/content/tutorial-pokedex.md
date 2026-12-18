@@ -463,10 +463,10 @@ empty. `<Deferred>` reads the label's state from the page's query handle (`props
 ## Running it
 
 ```bash
-pnpm --filter ./apps/pokedex dev                # Vite dev server with the fixture API at /graphql
-pnpm --filter ./apps/pokedex codegen            # flamme generate: writes .flamme/**
-pnpm --filter ./apps/pokedex test               # the app suite and the fixture suite
-pnpm --filter ./apps/pokedex exec flamme check  # compile without writing, the way CI does
+pnpm --filter ./apps/pokedex exec vite                                  # Vite dev server with the fixture API at /graphql
+pnpm --filter ./apps/pokedex exec flamme generate                       # writes .flamme/**
+pnpm --filter ./apps/pokedex exec vitest run --config vitest.config.ts  # the app suite and the fixture suite
+pnpm --filter ./apps/pokedex exec flamme check                          # compile without writing, the way CI does
 ```
 
 Open the printed URL for `/`, click the star, page through the moves with the arrows, and navigate to

@@ -110,7 +110,7 @@ is a cost the compiler still pays. Making validation incremental is the next ite
 ### One compiler
 
 There is no backend to select: the Rust crate is the compiler, and a checkout without the built module
-fails the run with `FLM2002` and the build command (`pnpm build:native`) instead of compiling with
+fails the run with `FLM2002` and the build command (`node crates/flamme-napi/install-native.ts`) instead of compiling with
 something else. Plugins that observe (`config`, `configResolved`, `beforeExtract`) or contribute files
 (`beforeEmit`, `afterEmit`, `routeDocuments`) run unchanged, and a hook that reads `context.documents`
 makes the request ask for the full IR. `transformDocument`, `validate` and `afterExtract` change what

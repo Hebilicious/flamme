@@ -30,6 +30,6 @@ scenarios work on any route: `?status=401` fails the request from a plugin (`cre
 server created and how many are still alive.
 
 ```sh
-pnpm dev                      # nuxi dev
+moon run nuxt-pokedex:dev     # nuxi dev
 moon run nuxt-pokedex:test    # nuxi build, then the tests against the built server
 ```

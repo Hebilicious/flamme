@@ -37,7 +37,7 @@ const NATIVE_MODULE = fileURLToPath(new URL('../../core/native/flamme.node', imp
 const NATIVE_BUILT = nativeModuleBuilt();
 if (!NATIVE_BUILT) {
   console.warn(
-    `the Rust compiler is not built at ${NATIVE_MODULE}, skipping the plugin codegen test. Run \`pnpm build:native\` and re-run.`,
+    `the Rust compiler is not built at ${NATIVE_MODULE}, skipping the plugin codegen test. Run \`moon run core:native\` and re-run.`,
   );
 }
 
