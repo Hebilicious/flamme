@@ -9,6 +9,7 @@ tags: ['typescript', 'application', 'vue']
 fileGroups:
   sources:
     - 'src/**/*'
+    - '/brand/hero/src/**/*'
     - 'content/**/*'
     - 'content-source/**/*'
     - 'scripts/**/*'
@@ -22,6 +23,7 @@ fileGroups:
     - 'vite.config.ts'
     - 'vitest.config.ts'
     - 'flamme.config.ts'
+    - 'cloudflare.config.ts'
 
 tasks:
   content:
@@ -35,10 +37,22 @@ tasks:
       - 'scripts/figures.mjs'
       - 'content-source/**/*'
       - 'content/**/*'
+      - '/brand/favicon.*'
+      - '/brand/favicon-*.png'
+      - '/brand/apple-touch-icon.png'
+      - '/brand/mark.svg'
+      - '/brand/wordmark.svg'
+      - '/brand/hero/assets/**/*'
       - '/.oxfmtrc.json'
     outputs:
       - '.content/**'
       - 'public/search-index.json'
+      - 'public/favicon.*'
+      - 'public/favicon-*.png'
+      - 'public/apple-touch-icon.png'
+      - 'public/mark.svg'
+      - 'public/wordmark.svg'
+      - 'public/hero/**'
   codegen:
     command: 'flamme'
     args:
@@ -162,16 +176,45 @@ tasks:
     inputs:
       - 'index.html'
       - 'vite.config.ts'
+      - 'public/**/*'
       - '@group(sources)'
     outputs:
       - 'dist'
+  deploy:
+    description: 'Deploy apps/docs/dist to https://flamme.hebilicious.workers.dev with cf.'
+    command: 'cf'
+    args:
+      - 'deploy'
+      - 'dist'
+    options:
+      cache: false
+      runInCI: false
+  deploy-preview:
+    description: 'Deploy apps/docs/dist as a Cloudflare Worker Preview named after the CI or Git branch.'
+    command: 'cf'
+    args:
+      - 'previews'
+      - 'deploy'
+      - 'dist'
+    options:
+      cache: false
+      runInCI: false
   lint:
     deps:
       - '~:codegen'
     options:
       mergeArgs: 'replace'
+      runFromWorkspaceRoot: true
+    inputs:
+      - '@group(sources)'
+      - '@group(tests)'
+      - '@group(configs)'
+      - '/.oxlintrc.json'
     args:
       - '--type-aware'
       - '--deny-warnings'
-      - '--ignore-pattern=src/proofs/fixtures/**'
-      - '.'
+      - '--tsconfig'
+      - 'apps/docs/tsconfig.json'
+      - '--ignore-pattern=apps/docs/src/proofs/fixtures/**'
+      - 'apps/docs'
+      - 'brand/hero/src'

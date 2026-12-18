@@ -16,7 +16,7 @@
   ],
   "runtimeDir": "/tmp/flamme-oracle-3m1umV",
   "compiler": "ts",
-  "projectDir": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_invalid_schema_more",
+  "projectDir": "/fixtures/validate_invalid_schema_more",
   "routing": {
    "pagesDir": "src/pages",
    "documentFile": "+page.gql",
@@ -44,12 +44,12 @@
  },
  "schema": {
   "sdl": "schema {\n  query: Query\n  subscription: NotAnObject\n}\n\ntype Query {\n  a(x: Int! @deprecated(reason: \"no\")): Int\n  b: [Int]\n  c(__a: Int): Int\n}\n\ninput NotAnObject {\n  a: Int\n}\n\ninput BadInput {\n  f: Query\n  __b: Int\n}\n\nunion Dup = Query | Query\n\nenum BadEnum {\n  __a\n  OK\n}\n\ninterface L {\n  xs: [Int]\n  x: Int!\n}\n\ntype LT implements L {\n  xs: [String]\n  x: Int\n}\n\ninterface A1 implements A2 {\n  x: Int\n}\n\ninterface A2 implements A1 {\n  x: Int\n}\n\ndirective @badArg(x: Int! @deprecated(reason: \"no\")) on FIELD\n",
-  "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_invalid_schema_more/server/schema.graphql"
+  "file": "/fixtures/validate_invalid_schema_more/server/schema.graphql"
  },
  "inputs": [
   {
    "relative": "src/Only.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_invalid_schema_more/src/Only.gql",
+   "absolute": "/fixtures/validate_invalid_schema_more/src/Only.gql",
    "text": "query Only {\n  a\n}\n",
    "size": 19,
    "mtimeMs": 1789501859998.8408

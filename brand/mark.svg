@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="corona">
+      <stop offset=".51" stop-color="#ffb300" stop-opacity=".23"/>
+      <stop offset=".69" stop-color="#ff9300" stop-opacity=".1"/>
+      <stop offset="1" stop-color="#f97316" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sun" cx=".41" cy=".22" r=".72">
+      <stop stop-color="#fff"/>
+      <stop offset=".22" stop-color="#fffbe6"/>
+      <stop offset=".45" stop-color="#ffdf73"/>
+      <stop offset=".65" stop-color="#ffac00"/>
+      <stop offset=".84" stop-color="#f66207"/>
+      <stop offset="1" stop-color="#b83205"/>
+    </radialGradient>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="#ffb300"/>
+      <stop offset=".28" stop-color="#fffbe6"/>
+      <stop offset=".64" stop-color="#ffc11f"/>
+      <stop offset="1" stop-color="#ff7300"/>
+    </linearGradient>
+    <linearGradient id="metal">
+      <stop stop-color="#90603b"/>
+      <stop offset=".09" stop-color="#ecd4b0"/>
+      <stop offset=".19" stop-color="#ab7947"/>
+      <stop offset=".36" stop-color="#db9947"/>
+      <stop offset=".48" stop-color="#fff6cd"/>
+      <stop offset=".62" stop-color="#c19361"/>
+      <stop offset=".75" stop-color="#9c6c41"/>
+      <stop offset=".89" stop-color="#ecd4b0"/>
+      <stop offset="1" stop-color="#815633"/>
+    </linearGradient>
+    <linearGradient id="edge">
+      <stop stop-color="#c5945c"/>
+      <stop offset=".23" stop-color="#492513"/>
+      <stop offset=".43" stop-color="#8f4c19"/>
+      <stop offset=".58" stop-color="#9d541b"/>
+      <stop offset=".82" stop-color="#45251b"/>
+      <stop offset="1" stop-color="#ae814d"/>
+    </linearGradient>
+    <linearGradient id="wing" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#ecd4b0"/>
+      <stop offset=".2" stop-color="#cd5517"/>
+      <stop offset=".51" stop-color="#ffb300"/>
+      <stop offset=".74" stop-color="#ffd461"/>
+      <stop offset=".9" stop-color="#ff8c00"/>
+      <stop offset="1" stop-color="#c2410c"/>
+    </linearGradient>
+    <linearGradient id="prism" x2="0" y2="1">
+      <stop stop-color="#fffbe6"/>
+      <stop offset=".17" stop-color="#a78bfa"/>
+      <stop offset=".32" stop-color="#67e8f9"/>
+      <stop offset=".41" stop-color="#fffbe6"/>
+      <stop offset=".56" stop-color="#e97816"/>
+      <stop offset=".75" stop-color="#ffac17"/>
+      <stop offset=".91" stop-color="#ffde85"/>
+      <stop offset="1" stop-color="#fd7a16"/>
+    </linearGradient>
+    <clipPath id="lower">
+      <path d="M-33 0C-33 22.5 33 22.5 33 0V38H-33Z"/>
+    </clipPath>
+    <clipPath id="upper">
+      <path d="M-28 0C-28 8 28 8 28 0V-36H-28Z"/>
+    </clipPath>
+    <clipPath id="rear">
+      <path clip-rule="evenodd" d="M-34-18H34V18H-34ZM-17.4 0a17.4 17.4 0 1 0 34.8 0a17.4 17.4 0 1 0-34.8 0Z"/>
+    </clipPath>
+    <g id="blade">
+      <path fill="url(#wing)" d="M16 5C-6 26 6 51 31 59C10 41 7 27 16 5Z"/>
+      <path fill="url(#prism)" d="M16 5C-6 26 6 51 31 59C11 49 1 24 16 5Z"/>
+      <path fill="#fffbe6" fill-opacity=".53" d="M16 5C-6 26 6 51 31 59C7 50-5 26 16 5Z"/>
+      <path fill="#b23809" fill-opacity=".63" d="M16 5C1 24 11 49 31 59C11 46 3 25 16 5Z"/>
+      <path fill="#fffbe6" fill-opacity=".32" d="M16 5L8.84 23.15L5.547 21.172C7.125 15.75 10.5 10.25 16 5Z"/>
+      <path fill="#fffbe6" d="M16 5C5 27 10 43 31 59C10 41 7 27 16 5Z"/>
+    </g>
+    <g id="crown" transform="rotate(23) translate(-32 -28)">
+      <use href="#blade"/>
+      <use href="#blade" transform="translate(64 0) scale(-1 1)"/>
+    </g>
+  </defs>
+  <circle cx="32" cy="28" r="27" fill="url(#corona)"/>
+  <g transform="translate(32 28) rotate(-23)">
+    <g clip-path="url(#rear)">
+      <path fill="url(#metal)" d="M-32.5 .3V0C-32.5-17.8 32.5-17.8 32.5 0V.3H29V0C29-13.5-29-13.5-29 0V.3Z"/>
+      <path fill="url(#edge)" d="M-29 0C-29-13.6 29-13.6 29 0C28-11-28-11-29 0Z"/>
+    </g>
+    <g clip-path="url(#lower)">
+      <use href="#crown"/>
+    </g>
+    <g clip-path="url(#upper)">
+      <use href="#crown"/>
+      <circle r="16" fill="url(#rim)"/>
+      <circle r="15.15" fill="url(#sun)"/>
+      <path fill="#fffbe6" d="M-15.1-5.3A16 16 0 0 1 8-13.86C-2-18.3-11-13.8-15.1-5.3Z"/>
+    </g>
+    <path fill="url(#edge)" d="M-32.5 0C-32.5 6.5-20.7 11.6-6 12.6L-6 14.5C-20.7 13.5-32.5 8-32.5 1.5ZM-2.3 12.8C16.4 13.3 32.5 7.6 32.5 0V1.5C32.5 9.4 16.4 15.3-2.3 14.7Z"/>
+    <path fill="#cc8233" d="M-6 12.6L-3.5 8.1V10L-6 14.5Z"/>
+    <path fill="url(#metal)" d="M-32.5 0C-32.5 6.5-20.7 11.6-6 12.6L-3.5 8.1C-17.6 7.65-29 4.2-29 0ZM-2.3 12.8C16.4 13.3 32.5 7.6 32.5 0H29C29 4.5 16 8.2.2 8.2Z"/>
+    <path fill="#fffbe6" d="M-29 0C-29 4.2-17.6 7.65-3.5 8.1L-3.9 8.8C-19 8-29 5-29 0ZM.2 8.2C16 8.2 29 4.5 29 0C29 5 16 8.9-.2 8.9Z"/>
+  </g>
+</svg>

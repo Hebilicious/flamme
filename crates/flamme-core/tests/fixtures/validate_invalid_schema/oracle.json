@@ -16,7 +16,7 @@
   ],
   "runtimeDir": "/tmp/flamme-oracle-jzbPQ5",
   "compiler": "ts",
-  "projectDir": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_invalid_schema",
+  "projectDir": "/fixtures/validate_invalid_schema",
   "routing": {
    "pagesDir": "src/pages",
    "documentFile": "+page.gql",
@@ -44,19 +44,19 @@
  },
  "schema": {
   "sdl": "schema {\n  query: NotAnObject\n}\n\ninput NotAnObject {\n  a: Int\n}\n\ntype Empty\n\nunion EmptyUnion\n\nenum EmptyEnum\n\ninput EmptyInput\n",
-  "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_invalid_schema/server/schema.graphql"
+  "file": "/fixtures/validate_invalid_schema/server/schema.graphql"
  },
  "inputs": [
   {
    "relative": "src/First.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_invalid_schema/src/First.gql",
+   "absolute": "/fixtures/validate_invalid_schema/src/First.gql",
    "text": "query First {\n  field\n}\n",
    "size": 24,
    "mtimeMs": 1789501256477.2705
   },
   {
    "relative": "src/Second.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_invalid_schema/src/Second.gql",
+   "absolute": "/fixtures/validate_invalid_schema/src/Second.gql",
    "text": "query Second {\n  field\n}\n",
    "size": 25,
    "mtimeMs": 1789501256477.932

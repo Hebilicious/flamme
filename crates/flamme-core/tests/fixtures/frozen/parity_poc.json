@@ -24,7 +24,7 @@
    },
    "runtimeDir": "/tmp/flamme-oracle-CyUt8m",
    "compiler": "ts",
-   "projectDir": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc",
+   "projectDir": "/fixtures/poc",
    "routing": {
     "pagesDir": "src/pages",
     "documentFile": "+page.gql",
@@ -51,54 +51,54 @@
   },
   "schema": {
    "sdl": "# Schema shape for the Pok\u00e9dex fixture API.\n#\n# Independent reimplementation written for interoperability testing: type,\n# field and argument names (and their nullability) follow the shape documented\n# in research/pokedex-example-spec.md section D, because that shape is the\n# interface Houdini's documents need. No schema source was copied.\nscalar Map\n\ntype Query {\n\tpokemon(first: Int, after: String): SpeciesConnection!\n\tspecies(id: Int!, delay: Int): Species\n\tfavorites: [Species!]!\n}\n\ntype Species {\n\tid: Int!\n\tpokedexNumber: Int!\n\tname: String!\n\tflavor_text: String!\n\tbase_stats: Map!\n\tfavorite: Boolean!\n\tevolution_chain: [Species!]!\n\tmoves(first: Int, after: String, last: Int, before: String): SpeciesMoveConnection!\n\ttypes: [Type!]!\n\tsprites: SpeciesSprites!\n}\n\ntype SpeciesSprites {\n\tfront: String!\n\tback: String!\n}\n\ntype SpeciesMove {\n\tlearned_at: Int!\n\tmethod: String!\n\tmove: Move!\n}\n\ntype Move {\n\tname: String!\n\tpower: Int\n\taccuracy: Int\n\tpp: Int!\n\ttype: Type\n}\n\nenum Type {\n\tGrass\n\tPoison\n\tFire\n\tFlying\n\tWater\n\tBug\n\tNormal\n\tElectric\n\tGround\n\tFairy\n\tFighting\n\tPsychic\n\tRock\n\tSteel\n\tIce\n\tGhost\n\tDragon\n\tDark\n}\n\ntype SpeciesConnection {\n\tedges: [SpeciesEdge!]!\n\tpageInfo: PageInfo!\n\ttotalCount: Int!\n}\n\ntype SpeciesEdge {\n\tcursor: String\n\tnode: Species\n}\n\ntype SpeciesMoveConnection {\n\tedges: [SpeciesMoveEdge!]!\n\tpageInfo: PageInfo!\n\ttotalCount: Int!\n}\n\ntype SpeciesMoveEdge {\n\tcursor: String\n\tnode: SpeciesMove\n}\n\ntype PageInfo {\n\tendCursor: String\n\thasNextPage: Boolean!\n\thasPreviousPage: Boolean!\n\tstartCursor: String\n}\n\ntype Mutation {\n\ttoggleFavorite(id: Int!): ToggleFavoriteOutput\n}\n\ntype ToggleFavoriteOutput {\n\tspecies: Species\n}\n\ntype Subscription {\n\tspeciesFavoriteToggled: SpeciesFavoriteToggledOutput!\n}\n\ntype SpeciesFavoriteToggledOutput {\n\tspecies: Species!\n}\n",
-   "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/server/schema.graphql"
+   "file": "/fixtures/poc/server/schema.graphql"
   },
   "inputs": [
    {
     "relative": "src/components/FavoritePreview.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/components/FavoritePreview.vue",
+    "absolute": "/fixtures/poc/src/components/FavoritePreview.vue",
     "text": "<script setup lang=\"ts\">\nimport { graphql } from '$flamme'\n\nconst fragment = graphql`fragment FavoritePreview on Species @loading {\n\tid\n\tpokedexNumber\n\tname\n\tsprites {\n\t\tfront\n\t}\n}\n`\n</script>\n\n<template>\n  <div>{{ fragment.name }}</div>\n</template>\n",
     "size": 250,
     "mtimeMs": 1789393839014.603
    },
    {
     "relative": "src/components/MoveDisplay.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/components/MoveDisplay.vue",
+    "absolute": "/fixtures/poc/src/components/MoveDisplay.vue",
     "text": "<script setup lang=\"ts\">\nimport { graphql } from '$flamme'\nimport { MoveDisplay } from '$flamme'\n\nconst document = graphql`fragment MoveDisplay on SpeciesMove @loading {\n\tlearned_at\n\tmethod\n\tmove {\n\t\tname\n\t\taccuracy\n\t\tpower\n\t\tpp\n\t\ttype\n\t}\n}\n`\n</script>\n\n<template>\n  <div>{{ document.name }}</div>\n</template>\n",
     "size": 310,
     "mtimeMs": 1789393839014.253
    },
    {
     "relative": "src/components/SpeciesPreview.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/components/SpeciesPreview.vue",
+    "absolute": "/fixtures/poc/src/components/SpeciesPreview.vue",
     "text": "<script setup lang=\"ts\">\nimport { graphql } from '$flamme'\nimport { SpeciesPreview } from '$flamme'\n\nconst document = graphql`fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n\tpokedexNumber\n\t...SpriteInfo\n}\n`\n</script>\n\n<template>\n  <div>{{ document.name }}</div>\n</template>\n",
     "size": 283,
     "mtimeMs": 1789393839013.7502
    },
    {
     "relative": "src/components/Sprite.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/components/Sprite.vue",
+    "absolute": "/fixtures/poc/src/components/Sprite.vue",
     "text": "<script setup lang=\"ts\">\nimport { graphql } from '$flamme'\nimport { SpriteInfo } from '$flamme'\n\nconst document = graphql`fragment SpriteInfo on Species @loading {\n\tname\n\tsprites {\n\t\tfront\n\t}\n}\n`\n</script>\n\n<template>\n  <div>{{ document.name }}</div>\n</template>\n",
     "size": 263,
     "mtimeMs": 1789393839012.5784
    },
    {
     "relative": "src/mutations/ToggleFavorite.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/mutations/ToggleFavorite.ts",
+    "absolute": "/fixtures/poc/src/mutations/ToggleFavorite.ts",
     "text": "import { graphql } from '$flamme'\n\nexport const ToggleFavorite = graphql`mutation ToggleFavorite($id: Int!) {\n\ttoggleFavorite(id: $id) {\n\t\tspecies {\n\t\t\tid\n\t\t\tfavorite\n\t\t\t...FavoriteSpecies_toggle\n\t\t}\n\t}\n}\n`\n",
     "size": 207,
     "mtimeMs": 1789393839012.5784
    },
    {
     "relative": "src/routes/+layout.gql",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/routes/+layout.gql",
+    "absolute": "/fixtures/poc/src/routes/+layout.gql",
     "text": "query Favorites @loading {\n\tfavorites @list(name: \"FavoriteSpecies\") {\n\t\tid\n\t\t...FavoritePreview\n\t}\n}\n",
     "size": 102,
     "mtimeMs": 1789393839012.5784
    },
    {
     "relative": "src/routes/[[id]]/+page.gql",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/routes/[[id]]/+page.gql",
+    "absolute": "/fixtures/poc/src/routes/[[id]]/+page.gql",
     "text": "query Info($id: Int! = 1) @loading {\n\tspecies(id: $id, delay: 500) {\n\t\tid\n\t\tpokedexNumber\n\t\tname\n\t\tflavor_text\n\t\tfavorite\n\t\t...SpriteInfo\n\t\tevolution_chain {\n\t\t\tid\n\t\t\t...SpeciesPreview\n\t\t}\n\t\tmoves(first: 1) @paginate(mode: SinglePage, name: \"Species_Moves\") {\n\t\t\tedges @loading(count: 1) {\n\t\t\t\tnode {\n\t\t\t\t\t...MoveDisplay @mask_enable\n\t\t\t\t}\n\t\t\t}\n\t\t\tpageInfo {\n\t\t\t\thasNextPage\n\t\t\t\thasPreviousPage\n\t\t\t}\n\t\t}\n\t}\n}\n",
     "size": 409,
     "mtimeMs": 1789402952561.8462
@@ -190,7 +190,7 @@
     "kind": "fragment",
     "hash": "2a3df680bbc90508f14b3936e44acab364b7b4471748766ce44b68c5398c09c9",
     "raw": "fragment FavoritePreview on Species {\n    id\n    pokedexNumber\n    name\n    sprites {\n        front\n        __typename\n    }\n    __typename\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/components/FavoritePreview.vue",
+    "file": "/fixtures/poc/src/components/FavoritePreview.vue",
     "source": "src/components/FavoritePreview.vue",
     "artifactFile": "artifacts/FavoritePreview.ts",
     "paginated": [],
@@ -201,7 +201,7 @@
     "kind": "fragment",
     "hash": "909878fb73ae8877b56b7cfa067aa197e73b6977d1792eaeaa041c1681bc3e81",
     "raw": "fragment MoveDisplay on SpeciesMove {\n    learned_at\n    method\n    move {\n        name\n        accuracy\n        power\n        pp\n        type\n        __typename\n    }\n    __typename\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/components/MoveDisplay.vue",
+    "file": "/fixtures/poc/src/components/MoveDisplay.vue",
     "source": "src/components/MoveDisplay.vue",
     "artifactFile": "artifacts/MoveDisplay.ts",
     "paginated": [],
@@ -212,7 +212,7 @@
     "kind": "fragment",
     "hash": "f9b050b773c489b6b6dc65017e22fdd095f76042562f8d5d1a37eebc366551c9",
     "raw": "fragment SpeciesPreview on Species {\n    name\n    id\n    pokedexNumber\n    ...SpriteInfo\n    __typename\n}\n\nfragment SpriteInfo on Species {\n    __typename\n    name\n    sprites {\n        __typename\n        front\n    }\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/components/SpeciesPreview.vue",
+    "file": "/fixtures/poc/src/components/SpeciesPreview.vue",
     "source": "src/components/SpeciesPreview.vue",
     "artifactFile": "artifacts/SpeciesPreview.ts",
     "paginated": [],
@@ -223,7 +223,7 @@
     "kind": "fragment",
     "hash": "24dc349133e0fb906ce51acf439d49b0ef3eeb6b984df4a3422fd8b2fd810e2c",
     "raw": "fragment SpriteInfo on Species {\n    name\n    sprites {\n        front\n        __typename\n    }\n    __typename\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/components/Sprite.vue",
+    "file": "/fixtures/poc/src/components/Sprite.vue",
     "source": "src/components/Sprite.vue",
     "artifactFile": "artifacts/SpriteInfo.ts",
     "paginated": [],
@@ -234,7 +234,7 @@
     "kind": "mutation",
     "hash": "d11777e5f740f2c1a4566ca389b544b86d22d32e3be5d332d5cd30662bbf1272",
     "raw": "mutation ToggleFavorite($id: Int!) {\n    toggleFavorite(id: $id) {\n        __typename\n        species {\n            __typename\n            favorite\n            id\n        }\n    }\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/mutations/ToggleFavorite.ts",
+    "file": "/fixtures/poc/src/mutations/ToggleFavorite.ts",
     "source": "src/mutations/ToggleFavorite.ts",
     "artifactFile": "artifacts/ToggleFavorite.ts",
     "paginated": [],
@@ -245,7 +245,7 @@
     "kind": "query",
     "hash": "f82cf68488ff4d1e838081cd6418923f32df976b896e755b59c35321c6c14fef",
     "raw": "query Favorites {\n    favorites {\n        __typename\n        id\n        ...FavoritePreview\n    }\n}\n\nfragment FavoritePreview on Species {\n    __typename\n    id\n    name\n    pokedexNumber\n    sprites {\n        __typename\n        front\n    }\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/routes/+layout.gql",
+    "file": "/fixtures/poc/src/routes/+layout.gql",
     "source": "src/routes/+layout.gql",
     "artifactFile": "artifacts/Favorites.ts",
     "paginated": [],
@@ -256,7 +256,7 @@
     "kind": "query",
     "hash": "f540c359fcefc0e20e8363ba700a99189b959c754af04fc6205c7e1f0b5a4e50",
     "raw": "query Info($id: Int! = 1, $first: Int = 1, $after: String, $last: Int, $before: String) {\n    species(id: $id, delay: 500) {\n        __typename\n        evolution_chain {\n            __typename\n            id\n            ...SpeciesPreview\n        }\n        favorite\n        flavor_text\n        id\n        moves(first: $first, after: $after, last: $last, before: $before) {\n            __typename\n            edges {\n                __typename\n                cursor\n                node {\n                    __typename\n                    ...MoveDisplay\n                }\n            }\n            pageInfo {\n                __typename\n                endCursor\n                hasNextPage\n                hasPreviousPage\n                startCursor\n            }\n        }\n        name\n        pokedexNumber\n        ...SpriteInfo\n    }\n}\n\nfragment MoveDisplay on SpeciesMove {\n    __typename\n    learned_at\n    method\n    move {\n        __typename\n        accuracy\n        name\n        power\n        pp\n        type\n    }\n}\n\nfragment SpeciesPreview on Species {\n    __typename\n    id\n    name\n    pokedexNumber\n    ...SpriteInfo\n}\n\nfragment SpriteInfo on Species {\n    __typename\n    name\n    sprites {\n        __typename\n        front\n    }\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/routes/[[id]]/+page.gql",
+    "file": "/fixtures/poc/src/routes/[[id]]/+page.gql",
     "source": "src/routes/[[id]]/+page.gql",
     "artifactFile": "artifacts/Info.ts",
     "paginated": [
