@@ -224,27 +224,33 @@ export function createProofHost(
       }
 
       const transport = traced(transportImpl, transportKind);
-      const flamme = createDocsClient({
-        transport,
-        adapter: options.adapter ?? adapterOf(),
-        key: options.key ?? `${LOCAL_SNAPSHOT_KEY}.proof.${environment}.${clients}`,
-        ...(options.online === undefined ? {} : { online: options.online }),
-        ...(options.hydrate === undefined ? {} : { hydrate: options.hydrate }),
-        ...(options.local === undefined ? {} : { local: options.local }),
-        ...(options.subscribe === undefined
-          ? {}
-          : {
-              subscribe: traced(
-                options.subscribe,
-                useServiceWorkerHttp && options.usesSseFetch ? 'http-sw' : 'custom',
-              ),
-            }),
-        ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
-        ...(options.persistedQueries === undefined
-          ? {}
-          : { persistedQueries: options.persistedQueries }),
-      });
-      await flamme.ready;
+      let flamme: ReturnType<typeof createDocsClient>;
+      try {
+        flamme = createDocsClient({
+          transport,
+          adapter: options.adapter ?? adapterOf(),
+          key: options.key ?? `${LOCAL_SNAPSHOT_KEY}.proof.${environment}.${clients}`,
+          ...(options.online === undefined ? {} : { online: options.online }),
+          ...(options.hydrate === undefined ? {} : { hydrate: options.hydrate }),
+          ...(options.local === undefined ? {} : { local: options.local }),
+          ...(options.subscribe === undefined
+            ? {}
+            : {
+                subscribe: traced(
+                  options.subscribe,
+                  useServiceWorkerHttp && options.usesSseFetch ? 'http-sw' : 'custom',
+                ),
+              }),
+          ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
+          ...(options.persistedQueries === undefined
+            ? {}
+            : { persistedQueries: options.persistedQueries }),
+        });
+        await flamme.ready;
+      } catch (error) {
+        unregisterBridge?.();
+        throw error;
+      }
       return {
         client: flamme.client,
         local: flamme.local,

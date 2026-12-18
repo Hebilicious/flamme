@@ -9,7 +9,7 @@ slug: "proofs"
 
 Every actionable claim in this documentation is paired with an executable proof card. Click **Run check** on any card to execute that verification live in your browser against Flamme's real runtime, normalized cache, router, and compiled artifacts. The exact same check functions also run in CI.
 
-Open **DevTools → Network** and filter for `/__flamme-proof/` before you run a check. The service worker handles GraphQL and SSE requests on this device, even offline. Inspect the POST body to see the variables and query or persisted hash. The network error check deliberately fails one request.
+Open **DevTools → Network** and filter for `/__flamme-proof/` before you run a check. The service worker intercepts each GraphQL or SSE request and relays it back to the issuing tab for local execution on this device, even offline. Inspect the POST body to see the variables and query or persisted hash. The network error check deliberately fails one request.
 
 If your browser blocks service workers, proofs run directly in the tab. The wire trace still shows each operation and its variables. CI uses an in-memory storage adapter.
 
