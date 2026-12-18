@@ -2,8 +2,8 @@
 # variable, so the same document with `$withTag: true` and `$withTag: false` shows the reader exactly
 # what a conditional selection does to the result.
 query ProofGated($slug: String!, $withTag: Boolean!) {
-	page(slug: $slug) {
-		slug
-		title @include(if: $withTag)
-	}
+  page(slug: $slug) {
+    slug
+    title @include(if: $withTag)
+  }
 }

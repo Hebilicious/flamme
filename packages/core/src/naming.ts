@@ -27,7 +27,9 @@ export function base36(value: number, length: number): string {
 }
 
 /** Canonical JSON for a resolved fragment-argument map: keys sorted, no whitespace. */
-export function canonicalJson(value: GraphQLValue | Readonly<Record<string, GraphQLValue>>): string {
+export function canonicalJson(
+  value: GraphQLValue | Readonly<Record<string, GraphQLValue>>,
+): string {
   if (isGraphQLValue(value)) {
     return canonicalValue(value);
   }
@@ -108,11 +110,54 @@ export function compareNames(a: string, b: string): number {
  * with FLM1019 instead (A11).
  */
 const RESERVED_TYPE_NAMES = new Set([
-  'break', 'case', 'catch', 'class', 'const', 'continue', 'debugger', 'default', 'delete', 'do',
-  'else', 'enum', 'export', 'extends', 'false', 'finally', 'for', 'function', 'if', 'import', 'in',
-  'instanceof', 'new', 'null', 'return', 'super', 'switch', 'this', 'throw', 'true', 'try',
-  'typeof', 'var', 'void', 'while', 'with', 'let', 'static', 'yield', 'await', 'implements',
-  'interface', 'package', 'private', 'protected', 'public', 'arguments', 'eval',
+  'break',
+  'case',
+  'catch',
+  'class',
+  'const',
+  'continue',
+  'debugger',
+  'default',
+  'delete',
+  'do',
+  'else',
+  'enum',
+  'export',
+  'extends',
+  'false',
+  'finally',
+  'for',
+  'function',
+  'if',
+  'import',
+  'in',
+  'instanceof',
+  'new',
+  'null',
+  'return',
+  'super',
+  'switch',
+  'this',
+  'throw',
+  'true',
+  'try',
+  'typeof',
+  'var',
+  'void',
+  'while',
+  'with',
+  'let',
+  'static',
+  'yield',
+  'await',
+  'implements',
+  'interface',
+  'package',
+  'private',
+  'protected',
+  'public',
+  'arguments',
+  'eval',
 ]);
 
 /** True when `name` is safe to emit verbatim as an exported type alias and binding. */

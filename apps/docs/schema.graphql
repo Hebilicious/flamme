@@ -5,11 +5,17 @@
 # documents the app writes and the content the markdown pipeline produces. The compiler validates
 # every document in `src/**` against it (`flamme.config.ts`).
 
-"""The reads and the one write the documentation app makes."""
+"""
+The reads and the one write the documentation app makes.
+"""
 type Query {
-  """The chrome: the site facts and the navigation every route renders."""
+  """
+  The chrome: the site facts and the navigation every route renders.
+  """
   site: Site!
-  """One page by its slug, or `null` when the slug names no page."""
+  """
+  One page by its slug, or `null` when the slug names no page.
+  """
   page(slug: String!): DocPage
   """
   Every page whose prose links to the page this slug names, in reading order, and never the page
@@ -36,13 +42,17 @@ type Subscription {
   proofFrame(sequence: Int!): Frame!
 }
 
-"""One payload of the subscription proof's harness stream."""
+"""
+One payload of the subscription proof's harness stream.
+"""
 type Frame {
   sequence: Int!
   title: String!
 }
 
-"""The site-wide facts the header, the nav and the footer read."""
+"""
+The site-wide facts the header, the nav and the footer read.
+"""
 type Site {
   name: String!
   tagline: String!
@@ -51,14 +61,18 @@ type Site {
   nav: [NavSection!]!
 }
 
-"""One sidebar section: a group of pages in reading order."""
+"""
+One sidebar section: a group of pages in reading order.
+"""
 type NavSection {
   title: String!
   slug: String!
   items: [NavItem!]!
 }
 
-"""One page as a navigation entry (the sidebar, the pager)."""
+"""
+One page as a navigation entry (the sidebar, the pager).
+"""
 type NavItem {
   title: String!
   slug: String!
@@ -66,29 +80,39 @@ type NavItem {
   group: String!
 }
 
-"""One page that links to another: the reverse edge the `LinkedFrom` region reads."""
+"""
+One page that links to another: the reverse edge the `LinkedFrom` region reads.
+"""
 type Backlink {
   title: String!
   slug: String!
   path: String!
 }
 
-"""One page of the site, rendered from its markdown source."""
+"""
+One page of the site, rendered from its markdown source.
+"""
 type DocPage {
   slug: String!
   title: String!
   group: String!
   order: Int!
-  """The page body, rendered to HTML at build time (no client markdown runtime)."""
+  """
+  The page body, rendered to HTML at build time (no client markdown runtime).
+  """
   html: String!
   headings: [Heading!]!
-  """The proof blocks the page's markdown declares."""
+  """
+  The proof blocks the page's markdown declares.
+  """
   proofs: [Proof!]!
   prev: NavItem
   next: NavItem
 }
 
-"""One heading of a page, for the outline."""
+"""
+One heading of a page, for the outline.
+"""
 type Heading {
   id: String!
   text: String!
@@ -104,11 +128,15 @@ type Proof {
   id: String!
   claim: String!
   check: String!
-  """What the reader should observe when the claim holds."""
+  """
+  What the reader should observe when the claim holds.
+  """
   expected: String!
 }
 
-"""The payload of the harness write."""
+"""
+The payload of the harness write.
+"""
 type ProofWrite {
   id: String!
   note: String!

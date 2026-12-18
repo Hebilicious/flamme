@@ -19,7 +19,13 @@
  * this entry installs neither.
  */
 import type { Plugin } from '@envelop/core';
-import { GraphQLError, OperationTypeNode, getOperationAST, print, valueFromASTUntyped } from 'graphql';
+import {
+  GraphQLError,
+  OperationTypeNode,
+  getOperationAST,
+  print,
+  valueFromASTUntyped,
+} from 'graphql';
 import type { DocumentNode, OperationDefinitionNode, Source } from 'graphql';
 
 import { isRecord } from './protocol.js';

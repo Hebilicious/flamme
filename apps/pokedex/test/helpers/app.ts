@@ -192,7 +192,8 @@ export function mountWithClient(
     readonly transport: TransportFn;
     readonly props?: Readonly<Record<string, unknown>>;
     readonly slots?: Readonly<Record<string, string>>;
-  }): { readonly wrapper: VueWrapper; readonly client: Client; dispose(): void } {
+  },
+): { readonly wrapper: VueWrapper; readonly client: Client; dispose(): void } {
   resetFavoriteState();
   const flamme = createAppClient({ fetch: options.transport, adapter: memoryAdapter() });
   const router = testRouter();

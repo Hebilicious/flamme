@@ -67,7 +67,11 @@ function writePage(
 
 /** The Infinite connection field spec: one `::paginated` record for every page (§6.8). */
 function infiniteMovesField() {
-  return { ...movesField(), keyRaw: 'moves(first: 1)::paginated', selection: infiniteConnectionSelection };
+  return {
+    ...movesField(),
+    keyRaw: 'moves(first: 1)::paginated',
+    selection: infiniteConnectionSelection,
+  };
 }
 
 /** One page whose `endCursor` is null while `hasNextPage` is true (C5's degenerate server). */
@@ -121,7 +125,13 @@ function seeded(): { cache: Cache; client: FakeClient } {
 
 describe('extractPageInfo (§6.8)', () => {
   it('walks the refetch path and reads pageInfo off the connection', () => {
-    const data = { species: { moves: { pageInfo: { startCursor: 'a', endCursor: 'b', hasNextPage: true, hasPreviousPage: false } } } };
+    const data = {
+      species: {
+        moves: {
+          pageInfo: { startCursor: 'a', endCursor: 'b', hasNextPage: true, hasPreviousPage: false },
+        },
+      },
+    };
     expect(extractPageInfo(data, ['species', 'moves'])).toEqual({
       startCursor: 'a',
       endCursor: 'b',
@@ -133,7 +143,9 @@ describe('extractPageInfo (§6.8)', () => {
   it('is total: null data and a missing path produce the null page info', () => {
     expect(extractPageInfo(null, ['species', 'moves'])).toEqual(EMPTY_PAGE_INFO);
     expect(extractPageInfo({ species: null }, ['species', 'moves'])).toEqual(EMPTY_PAGE_INFO);
-    expect(extractPageInfo({ species: { moves: {} } }, ['species', 'moves'])).toEqual(EMPTY_PAGE_INFO);
+    expect(extractPageInfo({ species: { moves: {} } }, ['species', 'moves'])).toEqual(
+      EMPTY_PAGE_INFO,
+    );
   });
 
   it('reads the masked shape too: the booleans survive, the injected cursors are absent', () => {
@@ -155,8 +167,12 @@ describe('extractPageInfo (§6.8)', () => {
 describe('the page key grammar (§6.10)', () => {
   it('is `<artifact name>.<pagination path>|<evaluated root key raw>`', () => {
     const cache = new Cache(CONFIG);
-    expect(cache.pageKey(infoArtifact(), VARIABLES)).toBe('Info.species.moves|species(id: 1, delay: 500)');
-    expect(cache.pageKey(infoArtifact(), { id: 4 })).toBe('Info.species.moves|species(id: 4, delay: 500)');
+    expect(cache.pageKey(infoArtifact(), VARIABLES)).toBe(
+      'Info.species.moves|species(id: 1, delay: 500)',
+    );
+    expect(cache.pageKey(infoArtifact(), { id: 4 })).toBe(
+      'Info.species.moves|species(id: 4, delay: 500)',
+    );
   });
 
   it('an artifact with no refetch spec has no page key', () => {
@@ -228,7 +244,13 @@ describe('property 6 — pagination serves cached pages and replaces in SinglePa
     await handlers.loadNextPage(VARIABLES);
 
     expect(client.fetches).toHaveLength(1);
-    expect(client.fetches[0]?.variables).toEqual({ id: 1, first: 1, after: '0', last: null, before: null });
+    expect(client.fetches[0]?.variables).toEqual({
+      id: 1,
+      first: 1,
+      after: '0',
+      last: null,
+      before: null,
+    });
     const connection = client.readConnection(infoArtifact(), VARIABLES);
     expect(connection.pageInfo.endCursor).toBe('1');
     expect(connection.pageInfo.hasNextPage).toBe(false);
@@ -358,7 +380,6 @@ describe('§6.8 — Infinite pagination appends through the cache', () => {
 });
 
 describe('§6.7/§6.4 — a synthesized edge has no cursor, and that is not partial data', () => {
-
   it('suppresses the missing cursor for a bare @paginate connection with no list name', () => {
     const bare = movesField();
     expect(bare.list).toBeUndefined();
@@ -368,7 +389,9 @@ describe('§6.7/§6.4 — a synthesized edge has no cursor, and that is not part
     const selection: SubscriptionSelection = { fields: { moves: bare } };
     cache.write({ selection, data: pageWithoutCursor(), parent: SPECIES, variables: VARIABLES });
 
-    const result = cache.read<{ readonly moves?: { readonly edges?: readonly Record<string, unknown>[] } }>({
+    const result = cache.read<{
+      readonly moves?: { readonly edges?: readonly Record<string, unknown>[] };
+    }>({
       selection,
       parent: SPECIES,
       variables: VARIABLES,

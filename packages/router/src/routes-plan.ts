@@ -611,10 +611,7 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
     }
     const inside = pagesPrefix === '' ? relative : relative.slice(pagesPrefix.length);
     const { dir, file } = splitPath(inside);
-    if (
-      isGroupDirectory(lastSegmentOf(dir)) &&
-      isGroupPageFile(file, routing.documentExtensions)
-    ) {
+    if (isGroupDirectory(lastSegmentOf(dir)) && isGroupPageFile(file, routing.documentExtensions)) {
       continue;
     }
     const pageHandle = routing.documentFiles
@@ -1156,7 +1153,12 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
     const { path, params } = pathOfPage(segments, 'index.vue');
     const indexPage = recordFileOf(dir);
     const indexPath = path !== '/' || indexPage !== undefined ? undefined : staticAnchor();
-    if (path === '/' && parent === undefined && indexPage === undefined && indexPath === undefined) {
+    if (
+      path === '/' &&
+      parent === undefined &&
+      indexPage === undefined &&
+      indexPath === undefined
+    ) {
       const declaresDocument =
         isGroupDirectory(lastSegmentOf(dir)) &&
         (layoutDocuments.has(dir) ||

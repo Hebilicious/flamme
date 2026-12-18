@@ -415,7 +415,9 @@ export function createFlamme<N extends string = string>(options: FlammeOptions<N
   if (defaultName !== undefined && clients[defaultName] === undefined) {
     throw new Error(
       `createFlamme({ defaultClient: "${defaultName}" }) names a client the app does not declare ` +
-        `(it has ${Object.keys(clients).map((name) => `"${name}"`).join(', ')}).`,
+        `(it has ${Object.keys(clients)
+          .map((name) => `"${name}"`)
+          .join(', ')}).`,
     );
   }
   const resolver = createClientResolver(clients, defaultName, primary.client);

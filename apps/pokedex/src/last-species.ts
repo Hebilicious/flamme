@@ -57,8 +57,7 @@ export function rememberSpecies(id: number): void {
   lastSpeciesId.value = id;
   try {
     globalThis.sessionStorage?.setItem(LAST_SPECIES_STORAGE_KEY, String(id));
-  } catch {
-  }
+  } catch {}
 }
 
 /** Forgets the remembered species. Tests use it so one case cannot open where another left off. */
@@ -66,6 +65,5 @@ export function resetLastSpecies(): void {
   lastSpeciesId.value = DEFAULT_SPECIES_ID;
   try {
     globalThis.sessionStorage?.removeItem(LAST_SPECIES_STORAGE_KEY);
-  } catch {
-  }
+  } catch {}
 }

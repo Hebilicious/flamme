@@ -77,35 +77,36 @@ describe('generate', () => {
     const barrel = await readFile(join(config.runtimeDir, 'index.ts'), 'utf8');
     const other = await readFile(join(config.runtimeDir, 'artifacts/Other.ts'), 'utf8');
     const limited = await generate(config, { files: ['src/Info.gql'] });
-    expect(limited.artifacts.map((artifact) => artifact.name).toSorted()).toEqual(['Info', 'Other']);
+    expect(limited.artifacts.map((artifact) => artifact.name).toSorted()).toEqual([
+      'Info',
+      'Other',
+    ]);
     expect(await readFile(join(config.runtimeDir, 'artifacts/Other.ts'), 'utf8')).toBe(other);
     expect(await readFile(join(config.runtimeDir, 'index.ts'), 'utf8')).toBe(barrel);
   });
 
   it('runs every plugin hook the compiler serves, in order, including emit hooks', async () => {
     const calls: string[] = [];
-    const config = await makeProject({}, {
-      plugins: [
-        {
-          name: 'spy',
-          config: (current) => {
-            calls.push('config');
-            return current;
+    const config = await makeProject(
+      {},
+      {
+        plugins: [
+          {
+            name: 'spy',
+            config: (current) => {
+              calls.push('config');
+              return current;
+            },
+            configResolved: () => calls.push('configResolved'),
+            beforeExtract: () => calls.push('beforeExtract'),
+            beforeEmit: (context) => calls.push(`beforeEmit:${context.written.length}`),
+            afterEmit: (context) => calls.push(`afterEmit:${context.written.length > 0}`),
           },
-          configResolved: () => calls.push('configResolved'),
-          beforeExtract: () => calls.push('beforeExtract'),
-          beforeEmit: (context) => calls.push(`beforeEmit:${context.written.length}`),
-          afterEmit: (context) => calls.push(`afterEmit:${context.written.length > 0}`),
-        },
-      ],
-    });
+        ],
+      },
+    );
     await generate(config);
-    expect(calls).toEqual([
-      'configResolved',
-      'beforeExtract',
-      'beforeEmit:0',
-      'afterEmit:true',
-    ]);
+    expect(calls).toEqual(['configResolved', 'beforeExtract', 'beforeEmit:0', 'afterEmit:true']);
   });
 
   it('reports FLM2005 for a plugin hook the Rust compiler cannot run', async () => {

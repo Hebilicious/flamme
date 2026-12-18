@@ -318,7 +318,9 @@ async function consumePatches(
     const failure =
       error instanceof FlammeRuntimeError
         ? error
-        : new NetworkError('The incremental response ended before its last patch.', { cause: error });
+        : new NetworkError('The incremental response ended before its last patch.', {
+            cause: error,
+          });
     ctx.commit({
       errors: [...initialErrors, ...collected, failure],
       hasNext: false,

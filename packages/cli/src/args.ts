@@ -326,11 +326,15 @@ function parseCommand(command: CommandName, flags: readonly string[]): ParseResu
   let client: string | undefined;
   let flag = queue.shift();
   while (flag !== undefined) {
-    const inlineConfig = flag.startsWith(CONFIG_PREFIX) ? flag.slice(CONFIG_PREFIX.length) : undefined;
+    const inlineConfig = flag.startsWith(CONFIG_PREFIX)
+      ? flag.slice(CONFIG_PREFIX.length)
+      : undefined;
     const inlineFragment = flag.startsWith(FRAGMENT_PREFIX)
       ? flag.slice(FRAGMENT_PREFIX.length)
       : undefined;
-    const inlineClient = flag.startsWith(CLIENT_PREFIX) ? flag.slice(CLIENT_PREFIX.length) : undefined;
+    const inlineClient = flag.startsWith(CLIENT_PREFIX)
+      ? flag.slice(CLIENT_PREFIX.length)
+      : undefined;
     if (command !== 'init' && (flag === '--config' || inlineConfig !== undefined)) {
       const value = inlineConfig ?? queue.shift();
       if (value === undefined || value.length === 0) {

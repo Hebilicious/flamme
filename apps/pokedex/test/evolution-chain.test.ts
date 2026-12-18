@@ -174,9 +174,9 @@ describe('the chain across a move between species', () => {
       'the route to species 4',
     );
     expect(chainLinks(app)).toHaveLength(0);
-    expect(app.wrapper.findAll('[data-testid="evolution-chain"] .preview-placeholder')).toHaveLength(
-      3,
-    );
+    expect(
+      app.wrapper.findAll('[data-testid="evolution-chain"] .preview-placeholder'),
+    ).toHaveLength(3);
     expect(chainSprites(app)).toEqual([
       'https://sprites.test/1.png',
       'https://sprites.test/2.png',

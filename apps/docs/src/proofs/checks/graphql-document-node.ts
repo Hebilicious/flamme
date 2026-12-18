@@ -44,7 +44,10 @@ async function shippedTree(directory: string): Promise<ReadonlyMap<string, strin
 const withoutSource = (text: string): string => text.replace(/^\/\/ source:.*$/mu, '');
 
 /** The differences between two trees, in the words the observation reports. */
-function difference(left: ReadonlyMap<string, string>, right: ReadonlyMap<string, string>): string[] {
+function difference(
+  left: ReadonlyMap<string, string>,
+  right: ReadonlyMap<string, string>,
+): string[] {
   const found: string[] = [];
   for (const name of left.keys()) {
     if (!right.has(name)) {
@@ -77,7 +80,10 @@ export async function extensionMatchesCompiler(): Promise<ExtensionFreshness> {
   }
   const revision = await fixtureDifferences();
   if (revision.length > 0) {
-    return { ok: false, observed: `the two extensions do not compile alike: ${revision.join(', ')}` };
+    return {
+      ok: false,
+      observed: `the two extensions do not compile alike: ${revision.join(', ')}`,
+    };
   }
   return {
     ok: true,

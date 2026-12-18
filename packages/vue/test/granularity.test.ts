@@ -10,7 +10,13 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 
 import { createFlamme } from '../src/index.js';
-import { Info, SpeciesPreview, SpriteInfo, registerFragments, speciesPayload } from './fakes/artifacts.js';
+import {
+  Info,
+  SpeciesPreview,
+  SpriteInfo,
+  registerFragments,
+  speciesPayload,
+} from './fakes/artifacts.js';
 import type { SpeciesPreview$key } from './fakes/artifacts.js';
 import { FakeClient, asClient } from './fakes/fake-client.js';
 import PreviewDexPanel from './fixtures/PreviewDexPanel.vue';
@@ -18,7 +24,9 @@ import PreviewPanel from './fixtures/PreviewPanel.vue';
 
 /** The masked species object a parent hands to a child for `species(id: id)`. */
 function parentFor(client: FakeClient, id: number): SpeciesPreview$key {
-  const species = client.readMasked<{ species?: SpeciesPreview$key }>(Info.selection, '_ROOT_', { id })?.species;
+  const species = client.readMasked<{ species?: SpeciesPreview$key }>(Info.selection, '_ROOT_', {
+    id,
+  })?.species;
   if (species === undefined) {
     throw new Error(`no masked species for id ${String(id)}`);
   }
@@ -58,7 +66,11 @@ describe('reactivity granularity', () => {
     expect(second.count).toBe(1);
     expect(one.get('[data-testid="preview-name"]').text()).toBe('Bulbasaur');
 
-    write(client, SpeciesPreview, 'Species:1', { __typename: 'Species', id: 1, name: 'Bulbasaur!' });
+    write(client, SpeciesPreview, 'Species:1', {
+      __typename: 'Species',
+      id: 1,
+      name: 'Bulbasaur!',
+    });
     await flushPromises();
     expect(first.count).toBe(1);
     expect(second.count).toBe(1);

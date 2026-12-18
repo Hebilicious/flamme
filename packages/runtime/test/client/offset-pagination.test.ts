@@ -225,7 +225,9 @@ interface Send {
 function recording(): { client: Client; mock: MockTransport; sends: Send[] } {
   const sends: Send[] = [];
   const mock = createMockTransport();
-  const answer = (request: { readonly variables: Variables }): { readonly data: Readonly<Record<string, unknown>> } => {
+  const answer = (request: {
+    readonly variables: Variables;
+  }): { readonly data: Readonly<Record<string, unknown>> } => {
     const offset =
       typeof request.variables['offset'] === 'number' ? request.variables['offset'] : 0;
     const limit = typeof request.variables['limit'] === 'number' ? request.variables['limit'] : 2;
@@ -250,9 +252,7 @@ function recording(): { client: Client; mock: MockTransport; sends: Send[] } {
       const original = base.fetch.bind(base);
       return Object.assign(base, {
         fetch: (variables: Variables, init?: Parameters<typeof original>[1]) => {
-          sends.push(
-            init?.sendOptions === undefined ? {} : { sendOptions: init.sendOptions },
-          );
+          sends.push(init?.sendOptions === undefined ? {} : { sendOptions: init.sendOptions });
           return original(variables, init);
         },
       });

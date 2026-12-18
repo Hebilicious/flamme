@@ -27,7 +27,11 @@ import RowsHost from './fixtures/RowsHost.vue';
 import SharedRows from './fixtures/SharedRows.vue';
 
 /** A client with the fixture fragments registered plus an app that installs it. */
-function harness(): { client: FakeClient; app: App; plugin: ReturnType<typeof createFlamme>['plugin'] } {
+function harness(): {
+  client: FakeClient;
+  app: App;
+  plugin: ReturnType<typeof createFlamme>['plugin'];
+} {
   const client = new FakeClient();
   registerFragments(client.cache);
   const flamme = createFlamme({ client: asClient(client) });
@@ -72,7 +76,10 @@ describe('teardown', () => {
 
   it('shares one store between two components with the same variables', async () => {
     const { client, plugin } = harness();
-    const wrapper = mount(SharedRows, { props: { showFirst: true }, global: { plugins: [plugin] } });
+    const wrapper = mount(SharedRows, {
+      props: { showFirst: true },
+      global: { plugins: [plugin] },
+    });
     let rows = wrapper.findAllComponents(QueryRow);
 
     expect(rows).toHaveLength(2);
@@ -99,8 +106,9 @@ describe('teardown', () => {
 
 /** The masked parent object a fragment child reads its ` $fragments` entry from. */
 function parentFor(client: FakeClient, id: number): SpeciesPreview$key {
-  const species = client.readMasked<{ species?: SpeciesPreview$key }>(Info.selection, '_ROOT_', { id })
-    ?.species;
+  const species = client.readMasked<{ species?: SpeciesPreview$key }>(Info.selection, '_ROOT_', {
+    id,
+  })?.species;
   if (species === undefined) {
     throw new Error(`no masked species for id ${String(id)}`);
   }
@@ -125,7 +133,6 @@ describe('teardown while the app stays mounted', () => {
 
     wrapper.unmount();
   });
-
 });
 
 describe('effectScope awareness', () => {

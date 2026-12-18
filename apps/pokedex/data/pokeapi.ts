@@ -513,7 +513,9 @@ export async function fetchSnapshot(options: FetchSnapshotOptions = {}): Promise
       weight: pair.pokemon.weight,
       generation: generationNumber(pair.species.generation.name),
       flavor_text: flavorText(pair.species),
-      evo_chain: family.includes(pair.pokemon.id) ? family : [...family, pair.pokemon.id].toSorted((a, b) => a - b),
+      evo_chain: family.includes(pair.pokemon.id)
+        ? family
+        : [...family, pair.pokemon.id].toSorted((a, b) => a - b),
       moves: selectMoves(pair.pokemon, generationOf),
     };
   });
@@ -562,4 +564,3 @@ export function loadSnapshot(path: string = SNAPSHOT_PATH): PokeapiSnapshot {
 export function writeSnapshot(snapshot: PokeapiSnapshot, path: string = SNAPSHOT_PATH): void {
   writeFileSync(path, `${JSON.stringify(encodeSnapshot(snapshot))}\n`, 'utf8');
 }
-

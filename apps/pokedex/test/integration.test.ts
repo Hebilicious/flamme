@@ -275,7 +275,9 @@ describe('behaviour 4: the whole learnset in one read, paged in memory', () => {
     expect(counter()).toBe('2 / 2');
 
     expect(app.wrapper.find('[data-testid="move-next"]').attributes('disabled')).toBeDefined();
-    expect(app.wrapper.find('[data-testid="move-previous"]').attributes('disabled')).toBeUndefined();
+    expect(
+      app.wrapper.find('[data-testid="move-previous"]').attributes('disabled'),
+    ).toBeUndefined();
 
     expect(fixture.countFor(COMPOSED_PAGE_OPERATION, 789)).toBe(1);
     expect(fixture.infoAfterCursors()).toHaveLength(0);

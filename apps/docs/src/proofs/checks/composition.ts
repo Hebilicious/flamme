@@ -85,7 +85,10 @@ function metaOf(record: { readonly meta: unknown }): RecordMeta | undefined {
 }
 
 /** The first loader's artifact of one `meta` member, or `undefined`. */
-function artifactOf(meta: RecordMeta | undefined, member: 'loaders' | 'pageLoaders'): Artifact | undefined {
+function artifactOf(
+  meta: RecordMeta | undefined,
+  member: 'loaders' | 'pageLoaders',
+): Artifact | undefined {
   return meta?.[member]?.[0]?.artifact;
 }
 

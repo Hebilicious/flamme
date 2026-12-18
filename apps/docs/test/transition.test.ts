@@ -74,7 +74,7 @@ describe('a page knows which build it is', () => {
     const shell = readFileSync(resolve(appDir, 'index.html'), 'utf8');
     expect(shell).toContain(`<meta name="flamme-build" content="${BUILD_PLACEHOLDER}" />`);
     const worker = readFileSync(resolve(appDir, 'src/sw.ts'), 'utf8');
-    expect(worker).toContain("meta[name=\"flamme-build\"]");
+    expect(worker).toContain('meta[name="flamme-build"]');
     expect(worker).toContain('BUILD_PLACEHOLDER');
   });
 });

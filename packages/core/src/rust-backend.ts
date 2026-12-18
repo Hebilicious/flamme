@@ -330,7 +330,13 @@ export async function runNative(
       run: { check: options.check === true || options.update === false, persisted: false },
       diagnostics,
     });
-    return { host, response: emptyResponse(), extraction: emptyExtraction(), discovered: [], prepared: false };
+    return {
+      host,
+      response: emptyResponse(),
+      extraction: emptyExtraction(),
+      discovered: [],
+      prepared: false,
+    };
   }
 
   const inputsStarted = performance.now();

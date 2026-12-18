@@ -16,7 +16,9 @@ describe('cursor encoding', () => {
 
   it('rejects cursors that are malformed, foreign or negative', () => {
     expect(decodeCursor('not-base64!!')).toBeUndefined();
-    expect(decodeCursor(Buffer.from('something-else:3', 'utf8').toString('base64'))).toBeUndefined();
+    expect(
+      decodeCursor(Buffer.from('something-else:3', 'utf8').toString('base64')),
+    ).toBeUndefined();
     expect(decodeCursor(Buffer.from('offset:-2', 'utf8').toString('base64'))).toBeUndefined();
     expect(decodeCursor(Buffer.from('offset:abc', 'utf8').toString('base64'))).toBeUndefined();
   });

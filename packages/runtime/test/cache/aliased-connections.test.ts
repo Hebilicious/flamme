@@ -168,7 +168,12 @@ describe('C3 — aliased connection fields (§6.8, §7.4)', () => {
   it('reads the aliased edges through an unmasked read as well', () => {
     const cache = seeded({ list: false });
     const field = aliasedMoves({ list: false });
-    const read = cache.read({ selection: { fields: { moves: field } }, parent: 'Species:1', variables: VARIABLES, mask: false });
+    const read = cache.read({
+      selection: { fields: { moves: field } },
+      parent: 'Species:1',
+      variables: VARIABLES,
+      mask: false,
+    });
     const connection = asRecord(asRecord(read.data)['moves']);
     expect(connection['myEdges']).toBeDefined();
     expect(connection['edges']).toBeUndefined();

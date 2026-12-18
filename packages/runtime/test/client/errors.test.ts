@@ -15,7 +15,14 @@ import {
   type TransportRequest,
 } from '../../src/index.js';
 import { createMockTransport, flush, type MockTransport } from '../helpers/mockTransport.js';
-import { KEYS, DEFAULT_KEYS, INFO_VARIABLES, infoArtifact, infoPayload, type InfoData } from './fixture.js';
+import {
+  KEYS,
+  DEFAULT_KEYS,
+  INFO_VARIABLES,
+  infoArtifact,
+  infoPayload,
+  type InfoData,
+} from './fixture.js';
 import { settled } from './support.js';
 
 const REQUEST: TransportRequest = {
@@ -46,7 +53,9 @@ function store(target: { client: Client }) {
 describe('behaviour 10 — errors', () => {
   it('never throws out of observe', () => {
     const { client } = subject();
-    expect(() => client.observe({ artifact: infoArtifact(), variables: INFO_VARIABLES })).not.toThrow();
+    expect(() =>
+      client.observe({ artifact: infoArtifact(), variables: INFO_VARIABLES }),
+    ).not.toThrow();
     expect(() => client.observe({ artifact: infoArtifact() })).not.toThrow();
   });
 
@@ -131,7 +140,10 @@ describe('behaviour 10 — errors', () => {
       defaultKeys: DEFAULT_KEYS,
       throwOnError: false,
     });
-    const target = client.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+    const target = client.observe<InfoData>({
+      artifact: infoArtifact(),
+      variables: INFO_VARIABLES,
+    });
     const pending = target.send({ variables: INFO_VARIABLES });
     mock.respond('Info', { data: null, errors: [{ message: 'nope' }] });
 
@@ -169,7 +181,9 @@ describe('behaviour 10 — errors', () => {
 });
 
 /** A transport whose injected `fetch` answers with one fixed response (or rejects). */
-function transportRespondingWith(response: Response | Error): ReturnType<typeof createFetchTransport> {
+function transportRespondingWith(
+  response: Response | Error,
+): ReturnType<typeof createFetchTransport> {
   return createFetchTransport({
     url: 'http://fixture.test/graphql',
     fetch: () => (response instanceof Error ? Promise.reject(response) : Promise.resolve(response)),
@@ -186,7 +200,9 @@ describe('createFetchTransport — the HTTP transport maps its failures to the t
       url: 'http://fixture.test/graphql',
       fetch: (input, init) => {
         seen.push({ url: input, body: init.body });
-        return Promise.resolve(new Response(JSON.stringify({ data: { ok: true } }), { status: 200 }));
+        return Promise.resolve(
+          new Response(JSON.stringify({ data: { ok: true } }), { status: 200 }),
+        );
       },
     });
 
@@ -206,7 +222,9 @@ describe('createFetchTransport — the HTTP transport maps its failures to the t
 
   it('a non-2xx response rejects with HttpError', async () => {
     const transport = transportWith(new Response('boom', { status: 500 }));
-    await expect(transport(REQUEST, new AbortController().signal)).rejects.toBeInstanceOf(HttpError);
+    await expect(transport(REQUEST, new AbortController().signal)).rejects.toBeInstanceOf(
+      HttpError,
+    );
   });
 
   it('a 2xx body that is not JSON rejects with GraphQLHttpError', async () => {

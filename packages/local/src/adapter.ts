@@ -218,8 +218,12 @@ export function browserAdapter(options: BrowserAdapterOptions = {}): LocalAdapte
 function commit(tx: IDBTransactionLike): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     tx.addEventListener('complete', () => resolve());
-    tx.addEventListener('error', () => reject(tx.error ?? new Error('the IndexedDB transaction failed')));
-    tx.addEventListener('abort', () => reject(tx.error ?? new Error('the IndexedDB transaction was aborted')));
+    tx.addEventListener('error', () =>
+      reject(tx.error ?? new Error('the IndexedDB transaction failed')),
+    );
+    tx.addEventListener('abort', () =>
+      reject(tx.error ?? new Error('the IndexedDB transaction was aborted')),
+    );
   });
 }
 

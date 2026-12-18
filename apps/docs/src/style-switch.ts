@@ -33,8 +33,7 @@ export function applyStyle(style: string): void {
   }
   try {
     localStorage.setItem(STYLE_KEY, style);
-  } catch {
-  }
+  } catch {}
 }
 
 /**

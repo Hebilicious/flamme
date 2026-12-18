@@ -18,9 +18,9 @@ const props = defineProps<{
 }>();
 
 const maskChild = graphql(`
-	fragment ProofMaskChild on DocPage {
-		slug
-	}
+  fragment ProofMaskChild on DocPage {
+    slug
+  }
 `);
 
 const { data } = useFragment(() => props.value, maskChild);
