@@ -11,18 +11,39 @@ export interface PlateAssets {
   readonly data: string;
 }
 
-type GpuLifecycle = 'loading' | 'live' | 'disposed';
+type HeroState =
+  | { readonly tag: 'reduced'; readonly visible: boolean }
+  | { readonly tag: 'loading'; readonly visible: boolean; readonly abort: AbortController }
+  | {
+      readonly tag: 'live';
+      readonly visible: boolean;
+      readonly plate: PlateHandle;
+      readonly abort: AbortController;
+      swap: Promise<void>;
+    }
+  | { readonly tag: 'still'; readonly visible: boolean }
+  | { readonly tag: 'disposed' };
+
+type HeroEvent =
+  | { readonly type: 'VISIBILITY'; readonly visible: boolean }
+  | { readonly type: 'REDUCED_MOTION'; readonly reduced: boolean }
+  | { readonly type: 'POINTER'; readonly x: number; readonly y: number }
+  | { readonly type: 'STILL_LOAD' }
+  | { readonly type: 'SURFACE'; readonly active: boolean }
+  | { readonly type: 'GPU_READY'; readonly plate: PlateHandle; readonly abort: AbortController }
+  | { readonly type: 'GPU_FAILED'; readonly abort: AbortController }
+  | { readonly type: 'DISPOSE' };
 
 const focusX = 0.5;
 const fullRect = [0, 1] as const;
 const phoneRect = [phoneCrop.x / art.width, phoneCrop.width / art.width] as const;
 
 /**
- * Mounts Flamme's hybrid hero:
+ * Mounts Flamme's hybrid hero with a single explicit lifecycle state machine:
  * 1. Immediate still `<picture>` + multi-plane CSS parallax for native RGBA `z-mid`/`z-near` layers.
  * 2. Progressive hardware-GPU `LivingPlate` WebGPU/WebGL2 shader for depth parallax and solar radiance.
  * 3. Zero GPU downloads or motion under `prefers-reduced-motion: reduce` (or `?reducedMotion=1`),
- *    and immediate teardown if reduced motion is enabled while mounted.
+ *    with clean live transitions when reduced motion or viewport visibility changes.
  */
 export const mountPlate = (root: HTMLElement, signal: AbortSignal, assets: PlateAssets): void => {
   const canvas = root.querySelector('canvas');
@@ -30,8 +51,11 @@ export const mountPlate = (root: HTMLElement, signal: AbortSignal, assets: Plate
   const phoneSource = root.querySelector<HTMLSourceElement>('source[data-phone]');
   if (canvas === null || still === null || phoneSource === null) return;
 
+  const canvasAnchor = canvas.nextSibling;
   const midPlane = root.querySelector<HTMLElement>("[data-plane='mid']");
   const nearPlane = root.querySelector<HTMLElement>("[data-plane='near']");
+  const finePointer =
+    window.matchMedia('(pointer: fine)').matches && (nearPlane !== null || midPlane !== null);
 
   const phone = window.matchMedia(phoneMedia);
   const framing = (): PlateFraming => ({
@@ -72,101 +96,78 @@ export const mountPlate = (root: HTMLElement, signal: AbortSignal, assets: Plate
   const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   const forcedReducedMotion =
     new URLSearchParams(window.location.search).get('reducedMotion') === '1';
-  if (reducedMotionQuery.matches || forcedReducedMotion) {
-    canvas.remove();
-    return;
-  }
 
-  const motionAbort = new AbortController();
-  const gpuAbort = new AbortController();
-  let gpuState: GpuLifecycle = 'loading';
-  let activePlate: PlateHandle | undefined;
-  let visible = true;
+  const target = { x: 0, y: 0 };
+  const current = { x: 0, y: 0 };
   let pointerRaf = 0;
+  let shown = '';
+  let state: HeroState = { tag: 'reduced', visible: document.visibilityState === 'visible' };
 
-  const isActive = () => visible && document.visibilityState === 'visible';
+  const stopPointerRaf = () => {
+    if (pointerRaf !== 0) {
+      cancelAnimationFrame(pointerRaf);
+      pointerRaf = 0;
+    }
+  };
 
-  const teardownGpu = () => {
-    if (gpuState === 'disposed') return;
-    gpuState = 'disposed';
-    gpuAbort.abort();
-    activePlate?.dispose();
-    activePlate = undefined;
+  const clearPlaneTransforms = () => {
+    stopPointerRaf();
+    target.x = 0;
+    target.y = 0;
+    current.x = 0;
+    current.y = 0;
+    if (midPlane !== null) midPlane.style.removeProperty('transform');
+    if (nearPlane !== null) nearPlane.style.removeProperty('transform');
+  };
+
+  const needsPointerStep = () =>
+    Math.abs(target.x - current.x) > 0.002 || Math.abs(target.y - current.y) > 0.002;
+
+  const stepPointer = () => {
+    if (state.tag === 'reduced' || state.tag === 'disposed' || !state.visible) {
+      pointerRaf = 0;
+      return;
+    }
+    current.x += (target.x - current.x) * 0.07;
+    current.y += (target.y - current.y) * 0.07;
+    if (midPlane !== null) {
+      midPlane.style.transform = `translate3d(${(-current.x * 6).toFixed(2)}px, ${(-current.y * 4).toFixed(2)}px, 0)`;
+    }
+    if (nearPlane !== null) {
+      nearPlane.style.transform = `scale(1.06) translate3d(${(-current.x * 22).toFixed(2)}px, ${(-current.y * 12).toFixed(2)}px, 0)`;
+    }
+    pointerRaf = needsPointerStep() ? requestAnimationFrame(stepPointer) : 0;
+  };
+
+  const syncPointerRaf = () => {
+    if (
+      finePointer &&
+      state.tag !== 'reduced' &&
+      state.tag !== 'disposed' &&
+      state.visible &&
+      needsPointerStep()
+    ) {
+      if (pointerRaf === 0) pointerRaf = requestAnimationFrame(stepPointer);
+    } else {
+      stopPointerRaf();
+    }
+  };
+
+  const detachCanvas = () => {
     canvas.remove();
     root.classList.remove('is-live');
     delete root.dataset['gpu'];
   };
 
-  const teardownMotion = () => {
-    cancelAnimationFrame(pointerRaf);
-    pointerRaf = 0;
-    motionAbort.abort();
-    if (midPlane !== null) midPlane.style.removeProperty('transform');
-    if (nearPlane !== null) nearPlane.style.removeProperty('transform');
-    teardownGpu();
-  };
-
-  signal.addEventListener('abort', teardownMotion, { once: true });
-  reducedMotionQuery.addEventListener(
-    'change',
-    (event) => {
-      if (event.matches) teardownMotion();
-    },
-    { signal: motionAbort.signal },
-  );
-
-  const syncActivity = () => {
-    if (!isActive()) {
-      cancelAnimationFrame(pointerRaf);
-      pointerRaf = 0;
-      activePlate?.stop();
-      return;
+  const attachCanvas = () => {
+    if (canvas.isConnected) return;
+    if (canvasAnchor !== null && canvasAnchor.parentNode === root) {
+      root.insertBefore(canvas, canvasAnchor);
+    } else {
+      root.append(canvas);
     }
-    if (gpuState === 'live') activePlate?.start();
   };
 
-  const visibility = new IntersectionObserver(([entry]) => {
-    visible = entry?.isIntersecting ?? false;
-    syncActivity();
-  });
-  visibility.observe(root);
-  motionAbort.signal.addEventListener('abort', () => visibility.disconnect(), { once: true });
-  document.addEventListener('visibilitychange', syncActivity, { signal: motionAbort.signal });
-
-  if (window.matchMedia('(pointer: fine)').matches && (nearPlane !== null || midPlane !== null)) {
-    const target = { x: 0, y: 0 };
-    const current = { x: 0, y: 0 };
-    const step = () => {
-      if (motionAbort.signal.aborted || !isActive()) {
-        pointerRaf = 0;
-        return;
-      }
-      current.x += (target.x - current.x) * 0.07;
-      current.y += (target.y - current.y) * 0.07;
-      if (midPlane !== null) {
-        midPlane.style.transform = `translate3d(${(-current.x * 6).toFixed(2)}px, ${(-current.y * 4).toFixed(2)}px, 0)`;
-      }
-      if (nearPlane !== null) {
-        nearPlane.style.transform = `scale(1.06) translate3d(${(-current.x * 22).toFixed(2)}px, ${(-current.y * 12).toFixed(2)}px, 0)`;
-      }
-      if (Math.abs(target.x - current.x) > 0.002 || Math.abs(target.y - current.y) > 0.002) {
-        pointerRaf = requestAnimationFrame(step);
-      } else {
-        pointerRaf = 0;
-      }
-    };
-    window.addEventListener(
-      'pointermove',
-      (event) => {
-        target.x = (event.clientX / window.innerWidth) * 2 - 1;
-        target.y = (event.clientY / window.innerHeight) * 2 - 1;
-        if (pointerRaf === 0 && isActive()) pointerRaf = requestAnimationFrame(step);
-      },
-      { passive: true, signal: motionAbort.signal },
-    );
-  }
-
-  let shown = '';
   const sources = () => {
     shown = still.currentSrc;
     const avif = shown.endsWith('.avif');
@@ -179,55 +180,188 @@ export const mountPlate = (root: HTMLElement, signal: AbortSignal, assets: Plate
     };
   };
 
-  const bootGpu = async () => {
-    try {
-      await still.decode().catch(() => undefined);
-      if (gpuAbort.signal.aborted || !(await hardwareGpu()) || gpuAbort.signal.aborted) {
-        teardownGpu();
-        return;
+  const startGpuLoad = (visible: boolean): HeroState => {
+    attachCanvas();
+    const abort = new AbortController();
+    const boot = async () => {
+      try {
+        await still.decode().catch(() => undefined);
+        if (abort.signal.aborted || !(await hardwareGpu()) || abort.signal.aborted) {
+          dispatch({ type: 'GPU_FAILED', abort });
+          return;
+        }
+        const { createPlate } = await import('./plate-renderer.ts');
+        const plate = await createPlate(canvas, sources(), framing, abort.signal);
+        if (plate === undefined || abort.signal.aborted) {
+          plate?.dispose();
+          dispatch({ type: 'GPU_FAILED', abort });
+          return;
+        }
+        dispatch({ type: 'GPU_READY', plate, abort });
+      } catch {
+        dispatch({ type: 'GPU_FAILED', abort });
       }
-      const { createPlate } = await import('./plate-renderer.ts');
-      const plate = await createPlate(canvas, sources(), framing, gpuAbort.signal);
-      if (plate === undefined || gpuAbort.signal.aborted) {
-        plate?.dispose();
-        teardownGpu();
-        return;
-      }
-      activePlate = plate;
-      gpuState = 'live';
-      root.classList.add('is-live');
-      root.dataset['gpu'] = plate.backend;
+    };
+    void boot();
+    return { tag: 'loading', visible, abort };
+  };
 
-      let swap: Promise<void> = Promise.resolve();
-      const followStillPlate = () => {
-        if (gpuState !== 'live') return;
-        const source = still.currentSrc;
-        const rect = plateRect();
-        const previous = swap;
-        swap = (async () => {
-          await previous;
-          if (source === shown || !still.complete || gpuState !== 'live') return;
-          shown = source;
-          await plate.setPlate(source, rect);
-        })().catch(() => {
-          teardownGpu();
-        });
-      };
-      still.addEventListener('load', followStillPlate, { signal: gpuAbort.signal });
-      document.addEventListener(
-        'flamme:surface',
-        (event) => {
-          if (gpuState === 'live') {
-            plate.setActive(event instanceof CustomEvent && typeof event.detail === 'string');
-          }
-        },
-        { signal: gpuAbort.signal },
-      );
-      followStillPlate();
-      syncActivity();
-    } catch {
-      teardownGpu();
+  const enqueuePlateSwap = () => {
+    if (state.tag !== 'live') return;
+    const currentState = state;
+    const source = still.currentSrc;
+    const rect = plateRect();
+    const previous = currentState.swap;
+    currentState.swap = (async () => {
+      await previous;
+      if (source === shown || !still.complete || state !== currentState) return;
+      shown = source;
+      await currentState.plate.setPlate(source, rect);
+    })().catch(() => {
+      dispatch({ type: 'GPU_FAILED', abort: currentState.abort });
+    });
+  };
+
+  const releaseGpu = (currentState: HeroState) => {
+    if (currentState.tag === 'loading') {
+      currentState.abort.abort();
+      detachCanvas();
+    } else if (currentState.tag === 'live') {
+      currentState.abort.abort();
+      currentState.plate.dispose();
+      detachCanvas();
     }
   };
-  void bootGpu();
+
+  const dispatch = (event: HeroEvent): void => {
+    if (state.tag === 'disposed') {
+      if (event.type === 'GPU_READY') event.plate.dispose();
+      return;
+    }
+
+    switch (event.type) {
+      case 'DISPOSE': {
+        clearPlaneTransforms();
+        releaseGpu(state);
+        state = { tag: 'disposed' };
+        return;
+      }
+      case 'REDUCED_MOTION': {
+        if (event.reduced) {
+          if (state.tag === 'reduced') return;
+          const visible = state.visible;
+          clearPlaneTransforms();
+          releaseGpu(state);
+          detachCanvas();
+          state = { tag: 'reduced', visible };
+          return;
+        }
+        if (state.tag !== 'reduced') return;
+        state = startGpuLoad(state.visible);
+        syncPointerRaf();
+        return;
+      }
+      case 'VISIBILITY': {
+        if (state.visible === event.visible) return;
+        state = { ...state, visible: event.visible };
+        if (state.tag === 'live') {
+          if (event.visible) state.plate.start();
+          else state.plate.stop();
+        }
+        syncPointerRaf();
+        return;
+      }
+      case 'POINTER': {
+        if (state.tag === 'reduced') return;
+        target.x = event.x;
+        target.y = event.y;
+        syncPointerRaf();
+        return;
+      }
+      case 'GPU_READY': {
+        if (state.tag !== 'loading' || state.abort !== event.abort) {
+          event.plate.dispose();
+          return;
+        }
+        state = {
+          tag: 'live',
+          visible: state.visible,
+          plate: event.plate,
+          abort: event.abort,
+          swap: Promise.resolve(),
+        };
+        root.classList.add('is-live');
+        root.dataset['gpu'] = event.plate.backend;
+        if (state.visible) event.plate.start();
+        enqueuePlateSwap();
+        return;
+      }
+      case 'GPU_FAILED': {
+        if ((state.tag === 'loading' || state.tag === 'live') && state.abort === event.abort) {
+          const visible = state.visible;
+          releaseGpu(state);
+          state = { tag: 'still', visible };
+        }
+        return;
+      }
+      case 'STILL_LOAD': {
+        enqueuePlateSwap();
+        return;
+      }
+      case 'SURFACE': {
+        if (state.tag === 'live') state.plate.setActive(event.active);
+        return;
+      }
+    }
+  };
+
+  let intersecting = true;
+  const emitVisibility = () => {
+    dispatch({
+      type: 'VISIBILITY',
+      visible: intersecting && document.visibilityState === 'visible',
+    });
+  };
+
+  const visibility = new IntersectionObserver(([entry]) => {
+    intersecting = entry?.isIntersecting ?? false;
+    emitVisibility();
+  });
+  visibility.observe(root);
+  signal.addEventListener('abort', () => visibility.disconnect(), { once: true });
+  document.addEventListener('visibilitychange', emitVisibility, { signal });
+  still.addEventListener('load', () => dispatch({ type: 'STILL_LOAD' }), { signal });
+  document.addEventListener(
+    'flamme:surface',
+    (event) =>
+      dispatch({
+        type: 'SURFACE',
+        active: event instanceof CustomEvent && typeof event.detail === 'string',
+      }),
+    { signal },
+  );
+  if (finePointer) {
+    window.addEventListener(
+      'pointermove',
+      (event) =>
+        dispatch({
+          type: 'POINTER',
+          x: (event.clientX / window.innerWidth) * 2 - 1,
+          y: (event.clientY / window.innerHeight) * 2 - 1,
+        }),
+      { passive: true, signal },
+    );
+  }
+  reducedMotionQuery.addEventListener(
+    'change',
+    (event) => dispatch({ type: 'REDUCED_MOTION', reduced: event.matches || forcedReducedMotion }),
+    { signal },
+  );
+  signal.addEventListener('abort', () => dispatch({ type: 'DISPOSE' }), { once: true });
+
+  if (reducedMotionQuery.matches || forcedReducedMotion) {
+    detachCanvas();
+    return;
+  }
+  state = startGpuLoad(intersecting && document.visibilityState === 'visible');
 };

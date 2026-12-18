@@ -1,5 +1,5 @@
 import { createPass } from './gpu/pass.ts';
-import type { Backend } from './gpu/pass.ts';
+import type { Backend, Pass } from './gpu/pass.ts';
 import { hardwareGpu } from './gpu/support.ts';
 import { framingSpan } from './plate-framing.ts';
 import type { PlateFraming } from './plate-framing.ts';
@@ -38,10 +38,15 @@ const closeBitmaps = (...bitmaps: readonly (ImageBitmap | undefined)[]) => {
   for (const bitmap of bitmaps) bitmap?.close();
 };
 
+const settledValue = <T>(result: PromiseSettledResult<T>): T | undefined =>
+  result.status === 'fulfilled' ? result.value : undefined;
+
 const loadImage = async (source: string, signal: AbortSignal): Promise<ImageBitmap> => {
   const response = await fetch(source, { signal });
   if (!response.ok) throw new Error(`${source}: ${response.status}`);
-  return createImageBitmap(await response.blob(), { premultiplyAlpha: 'none' });
+  const blob = await response.blob();
+  if (signal.aborted) throw new Error('Aborted');
+  return createImageBitmap(blob, { premultiplyAlpha: 'none' });
 };
 
 /** Creates and uploads Flamme's hardware-GPU LivingPlate render loop on `canvas`. */
@@ -65,66 +70,87 @@ export const createPlate = async (
   };
   resize();
 
-  const [pass, plate, clean, data] = await Promise.all([
+  const [passResult, plateResult, cleanResult, dataResult] = await Promise.allSettled([
     createPass(canvas, plateShader, { alpha: false }),
     loadImage(sources.plate, signal),
     loadImage(sources.clean, signal),
     loadImage(sources.data, signal),
   ]);
 
-  if (pass === undefined) {
+  const pass: Pass | undefined = settledValue(passResult);
+  const plate = settledValue(plateResult);
+  const clean = settledValue(cleanResult);
+  const data = settledValue(dataResult);
+
+  if (
+    signal.aborted ||
+    pass === undefined ||
+    plate === undefined ||
+    clean === undefined ||
+    data === undefined
+  ) {
     closeBitmaps(plate, clean, data);
+    pass?.destroy();
     return undefined;
   }
 
-  let disposed = false;
-  let running = false;
+  let state: 'uploading' | 'paused' | 'running' | 'disposed' = 'uploading';
   let frame = 0;
 
+  const isDisposed = (): boolean => state === 'disposed' || signal.aborted;
+
   const dispose = () => {
-    if (disposed) return;
-    disposed = true;
-    running = false;
+    if (state === 'disposed') return;
+    state = 'disposed';
     cancelAnimationFrame(frame);
+    frame = 0;
     pass.destroy();
   };
 
   signal.addEventListener('abort', dispose, { once: true });
-  if (signal.aborted) {
-    closeBitmaps(plate, clean, data);
-    dispose();
-    return undefined;
-  }
 
   let plateRect = sources.plateRect;
   const imageSize = [data.width, data.height] as const;
 
-  const uploads: readonly (readonly [string, ImageBitmap])[] = [
+  const pending: (readonly [string, ImageBitmap])[] = [
     ['uClean', clean],
     ['uData', data],
     ['uPlate', plate],
   ];
-  const uploadAll = async (index: number): Promise<boolean> => {
-    const entry = uploads[index];
-    if (entry === undefined) return true;
-    const [name, image] = entry;
-    if (disposed || signal.aborted) {
-      closeBitmaps(...uploads.slice(index).map((item) => item[1]));
-      dispose();
-      return false;
-    }
-    pass.setImage(name, image);
-    image.close();
-    await pass.idle();
-    if (disposed || signal.aborted) {
-      closeBitmaps(...uploads.slice(index + 1).map((item) => item[1]));
-      dispose();
-      return false;
-    }
-    return uploadAll(index + 1);
-  };
-  if (!(await uploadAll(0))) return undefined;
 
+  const uploadNext = async (): Promise<boolean> => {
+    const entry = pending.shift();
+    if (entry === undefined) return !isDisposed();
+    const [name, image] = entry;
+    if (isDisposed()) {
+      image.close();
+      return false;
+    }
+    try {
+      pass.setImage(name, image);
+    } finally {
+      image.close();
+    }
+    await pass.idle();
+    if (isDisposed()) return false;
+    return uploadNext();
+  };
+
+  try {
+    const uploaded = await uploadNext();
+    if (!uploaded || isDisposed()) {
+      dispose();
+      return undefined;
+    }
+  } catch {
+    dispose();
+    return undefined;
+  } finally {
+    closeBitmaps(...pending.map((item) => item[1]));
+    pending.length = 0;
+  }
+
+  state = 'paused';
   const pointer = { x: 0, y: 0, active: 0 };
   const eased = { x: 0, y: 0, active: 0 };
   const started = performance.now();
@@ -133,13 +159,13 @@ export const createPlate = async (
   let budgetTime = 0;
   let last = 0;
 
-  const render = (state: PlateState = {}) => {
-    if (disposed) return;
+  const render = (override: PlateState = {}) => {
+    if (state === 'disposed') return;
     resize();
     const { span, center } = framingSpan(canvas.width, canvas.height, framing());
     const elapsed = (performance.now() - started) / 1000;
-    const time = state.time ?? elapsed;
-    const camera: readonly [number, number] = state.camera ?? [
+    const time = override.time ?? elapsed;
+    const camera: readonly [number, number] = override.camera ?? [
       eased.x + Math.sin(time * 0.29) * 0.2,
       eased.y + Math.cos(time * 0.21) * 0.1,
     ];
@@ -150,7 +176,7 @@ export const createPlate = async (
       uCamera: camera,
       uLight: [eased.x * 1.4, -eased.y * 1.4 + 0.35],
       uTime: time,
-      uReveal: state.reveal ?? Math.min(1, elapsed / 2.2),
+      uReveal: override.reveal ?? Math.min(1, elapsed / 2.2),
       uFocus: FOCUS_DEPTH,
       uActive: eased.active,
       uImageSize: imageSize,
@@ -174,13 +200,13 @@ export const createPlate = async (
   };
 
   const tick = (now: number) => {
-    if (disposed || !running) return;
+    if (state !== 'running') return;
     measure(now);
     eased.x += (pointer.x - eased.x) * 0.05;
     eased.y += (pointer.y - eased.y) * 0.05;
     eased.active += (pointer.active - eased.active) * 0.06;
     render();
-    if (running && !disposed) frame = requestAnimationFrame(tick);
+    if (state === 'running') frame = requestAnimationFrame(tick);
   };
 
   const fine = window.matchMedia('(pointer: fine)');
@@ -209,27 +235,32 @@ export const createPlate = async (
     backend: pass.backend,
     render,
     start: () => {
-      if (running || disposed) return;
-      running = true;
+      if (state !== 'paused') return;
+      state = 'running';
       last = 0;
       frame = requestAnimationFrame(tick);
     },
     stop: () => {
-      running = false;
+      if (state !== 'running') return;
+      state = 'paused';
       cancelAnimationFrame(frame);
+      frame = 0;
     },
     setActive: (active) => {
       pointer.active = active ? 1 : 0;
     },
     setPlate: async (source, rect) => {
-      if (disposed || signal.aborted) return;
+      if (isDisposed()) return;
       const image = await loadImage(source, signal);
-      if (disposed || signal.aborted) {
+      if (isDisposed()) {
         image.close();
         return;
       }
-      pass.setImage('uPlate', image);
-      image.close();
+      try {
+        pass.setImage('uPlate', image);
+      } finally {
+        image.close();
+      }
       plateRect = rect;
       await pass.idle();
     },
