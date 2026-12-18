@@ -34,6 +34,7 @@
     "test/**/*.ts",
     "vite.config.ts",
     "vitest.config.ts",
-    "flamme.config.ts"
+    "flamme.config.ts",
+    "cloudflare.config.ts"
   ]
 }

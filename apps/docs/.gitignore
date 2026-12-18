@@ -3,4 +3,5 @@ dist/
 dist-ssr/
 .flamme/
 .content/
+.cloudflare/
 public/search-index.json
