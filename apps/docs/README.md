@@ -19,6 +19,8 @@ From the repository root:
 moon run docs-app:dev                 # vite dev (content regenerated on a markdown change)
 moon run docs-app:build               # content + client + SSR + prerender + service worker
 moon run docs-app:serve               # the built app on http://127.0.0.1:4179
+moon run docs-app:deploy              # deploy apps/docs/dist to https://flamme.hebilicious.workers.dev
+moon run docs-app:deploy-preview      # deploy apps/docs/dist as a Cloudflare Worker Preview
 moon run docs-app:test                # the whole check suite
 moon run docs-app:checks              # the proofs alone (test/checks.test.ts)
 moon run docs-app:api-reference-write # regenerate content/api-reference.md
@@ -50,6 +52,24 @@ static host serves it. `moon run docs-app:serve` starts `scripts/serve.ts` on
 `http://127.0.0.1:4179`, which resolves a directory route such as `/proofs` to its `index.html` and
 sends JavaScript with the content type the service worker needs; a production host has to do both.
 The service worker needs HTTPS, or `localhost` for a local check.
+
+## Deployment
+
+Cloudflare Workers Builds deploys `apps/docs` automatically to `https://flamme.hebilicious.workers.dev`
+when commits land on `main` and publishes branch previews at
+`https://<branch>-flamme.hebilicious.workers.dev` for pull requests.
+
+- `cloudflare.config.ts` defines the `flamme` assets-only Worker with `htmlHandling: 'drop-trailing-slash'`
+  (serving prerendered directory routes such as `/proofs` directly with status 200) and
+  `notFoundHandling: 'single-page-application'`.
+- `public/_headers` caches content-hashed `/assets/*` files for one year (`immutable`) and marks
+  `/sw.js` and `/precache-manifest.json` as `no-cache, no-store, must-revalidate`.
+- `scripts/cloudflare.sh` is the Workers Builds entrypoint run from the repository root (`build` and
+  `deploy` on `main`; `preview-build` and `preview` on non-main branches). It installs `proto`,
+  `rustup` (for `core:native` during builds), workspace dependencies, and runs the corresponding Moon
+  task (`docs-app:build`, `docs-app:deploy`, or `docs-app:deploy-preview`).
+- Local deploys require `CLOUDFLARE_ACCOUNT_ID` and an authenticated `cf` session (`moon run docs-app:build docs-app:deploy-preview`
+  builds and uploads a branch preview without changing production).
 
 ## Layout
 
