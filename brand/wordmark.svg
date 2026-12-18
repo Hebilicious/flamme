@@ -1,22 +1,53 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="600" height="120" viewBox="0 0 600 120" fill="none" role="img" aria-label="Flamme">
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="120" viewBox="0 0 600 120">
   <defs>
-    <linearGradient id="flamme-wordmark-metal" x1="0" y1="26" x2="0" y2="94" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#fff7d6"/>
-      <stop offset="0.55" stop-color="#f5d08a"/>
+    <linearGradient id="alloy" x1="0" y1="0" x2=".01" y2="1">
+      <stop stop-color="#fffbe6"/>
+      <stop offset=".29" stop-color="#f9e6c4"/>
+      <stop offset=".6" stop-color="#cfab76"/>
+      <stop offset=".66" stop-color="#bd925c"/>
+      <stop offset=".96" stop-color="#f6dda9"/>
+      <stop offset="1" stop-color="#ffedc9"/>
+    </linearGradient>
+    <linearGradient id="light" gradientUnits="userSpaceOnUse" x1="33" x2="520" y1="0" y2="190">
+      <stop stop-color="#62381a" stop-opacity=".47"/>
+      <stop offset=".12" stop-color="#fffbe6" stop-opacity=".7"/>
+      <stop offset=".19" stop-color="#865526" stop-opacity=".32"/>
+      <stop offset=".3" stop-color="#fff6d9" stop-opacity=".33"/>
+      <stop offset=".37" stop-color="#ef9718" stop-opacity=".32"/>
+      <stop offset=".46" stop-color="#fffbe6" stop-opacity=".45"/>
+      <stop offset=".52" stop-color="#723c15" stop-opacity=".35"/>
+      <stop offset=".64" stop-color="#fffbe6" stop-opacity=".78"/>
+      <stop offset=".73" stop-color="#60361b" stop-opacity=".4"/>
+      <stop offset=".82" stop-color="#fffbe6" stop-opacity=".5"/>
+      <stop offset=".94" stop-color="#804416" stop-opacity=".34"/>
+      <stop offset="1" stop-color="#fffbe6" stop-opacity=".26"/>
+    </linearGradient>
+    <linearGradient id="bevel" x2="0" y2="1">
+      <stop stop-color="#fffbe6"/>
+      <stop offset=".4" stop-color="#edc99a"/>
+      <stop offset=".7" stop-color="#986738"/>
       <stop offset="1" stop-color="#d6b68a"/>
     </linearGradient>
-    <linearGradient id="flamme-wordmark-solar" x1="212.49" y1="0" x2="240.51" y2="0" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#ffb300"/>
-      <stop offset="1" stop-color="#ea580c"/>
-    </linearGradient>
-    <linearGradient id="flamme-wordmark-prism" x1="218.32" y1="0" x2="234.68" y2="0" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#67e8f9"/>
+    <linearGradient id="flare">
+      <stop stop-color="#c2410c"/>
+      <stop offset=".34" stop-color="#ffb300"/>
+      <stop offset=".58" stop-color="#fffbe6"/>
+      <stop offset=".8" stop-color="#67e8f9"/>
       <stop offset="1" stop-color="#a78bfa"/>
     </linearGradient>
+    <g id="type">
+      <path d="M33 91V46Q33 29 51 29H101L95 38.5H52.5Q45 38.5 45 45.5V55H92L86 64.5H45V91Z"/>
+      <path d="M115 29H127V74.5Q127 81.5 134.5 81.5H177L171 91H133Q115 91 115 74Z"/>
+      <path d="M181 91L217 32.8Q219.6 28.5 224 28.5T231 32.8L267 91H253L224 42.2L195 91Z"/>
+      <path d="M278 91V29h7q5 0 8 4l32.5 41.5L358 33q3-4 8-4h7V91h-11.5V47l-31 39q-2 2.5-5 2.5t-5-2.5l-31-39V91Z"/>
+      <path d="M390.5 91V29h7q5 0 8 4l32.5 41.5L470.5 33q3-4 8-4h7V91H474V47l-31 39q-2 2.5-5 2.5t-5-2.5l-31-39V91Z"/>
+      <path d="M567 29L561 38.5H522.5Q515 38.5 515 45.5V55H559L553 64.5H515V74.5Q515 81.5 522.5 81.5H567L561 91H521Q503 91 503 74V46Q503 29 521 29Z"/>
+    </g>
   </defs>
-  <path d="M65.5 32L71.5 26L119.5 26L114.5 38L78.5 38L78.5 53L111.5 53L106.5 65L78.5 65L78.5 94L65.5 94ZM131.5 32L137.5 26L144.5 26L144.5 82L181.5 82L176.5 94L131.5 94ZM186.5 94L219.5 26L233.5 26L266.5 94L251.5 94L226.5 42.48L201.5 94ZM276.5 94L276.5 32L282.5 26L292.5 26L318.5 60L344.5 26L354.5 26L360.5 32L360.5 94L347.5 94L347.5 43.48L318.5 81.4L289.5 43.48L289.5 94ZM378.5 94L378.5 32L384.5 26L394.5 26L420.5 60L446.5 26L456.5 26L462.5 32L462.5 94L449.5 94L449.5 43.48L420.5 81.4L391.5 43.48L391.5 94ZM480.5 32L486.5 26L534.5 26L529.5 38L493.5 38L493.5 53L526.5 53L521.5 65L493.5 65L493.5 82L534.5 82L529.5 94L480.5 94ZM218.32 68L234.68 68L240.51 80L212.49 80Z" fill="#0a0b10" fill-opacity="0.4" transform="translate(0 3)"/>
-  <path d="M65.5 32L71.5 26L119.5 26L114.5 38L78.5 38L78.5 53L111.5 53L106.5 65L78.5 65L78.5 94L65.5 94ZM131.5 32L137.5 26L144.5 26L144.5 82L181.5 82L176.5 94L131.5 94ZM186.5 94L219.5 26L233.5 26L266.5 94L251.5 94L226.5 42.48L201.5 94ZM276.5 94L276.5 32L282.5 26L292.5 26L318.5 60L344.5 26L354.5 26L360.5 32L360.5 94L347.5 94L347.5 43.48L318.5 81.4L289.5 43.48L289.5 94ZM378.5 94L378.5 32L384.5 26L394.5 26L420.5 60L446.5 26L456.5 26L462.5 32L462.5 94L449.5 94L449.5 43.48L420.5 81.4L391.5 43.48L391.5 94ZM480.5 32L486.5 26L534.5 26L529.5 38L493.5 38L493.5 53L526.5 53L521.5 65L493.5 65L493.5 82L534.5 82L529.5 94L480.5 94ZM218.32 68L234.68 68L240.51 80L212.49 80Z" stroke="#0a0b10" stroke-width="4" stroke-linejoin="miter"/>
-  <path d="M65.5 32L71.5 26L119.5 26L114.5 38L78.5 38L78.5 53L111.5 53L106.5 65L78.5 65L78.5 94L65.5 94ZM131.5 32L137.5 26L144.5 26L144.5 82L181.5 82L176.5 94L131.5 94ZM186.5 94L219.5 26L233.5 26L266.5 94L251.5 94L226.5 42.48L201.5 94ZM276.5 94L276.5 32L282.5 26L292.5 26L318.5 60L344.5 26L354.5 26L360.5 32L360.5 94L347.5 94L347.5 43.48L318.5 81.4L289.5 43.48L289.5 94ZM378.5 94L378.5 32L384.5 26L394.5 26L420.5 60L446.5 26L456.5 26L462.5 32L462.5 94L449.5 94L449.5 43.48L420.5 81.4L391.5 43.48L391.5 94ZM480.5 32L486.5 26L534.5 26L529.5 38L493.5 38L493.5 53L526.5 53L521.5 65L493.5 65L493.5 82L534.5 82L529.5 94L480.5 94Z" fill="url(#flamme-wordmark-metal)"/>
-  <path d="M218.32 68L234.68 68L240.51 80L212.49 80Z" fill="url(#flamme-wordmark-solar)"/>
-  <path d="M219.52 69.3L233.48 69.3" stroke="url(#flamme-wordmark-prism)" stroke-width="1.6" stroke-linecap="round"/>
+  <use href="#type" fill="#765030" y="1" stroke="#805a35" stroke-width="1" stroke-linejoin="round"/>
+  <use href="#type" fill="url(#alloy)" stroke="url(#bevel)" stroke-width=".8"/>
+  <use href="#type" fill="url(#light)"/>
+  <path fill="url(#flare)" d="M206 83L221.2 64.5L236.5 68Q219 72 206 83Z"/>
+  <path fill="#fffbe6" d="M206 83L221.2 64.5L236.5 68L222 66Z"/>
+  <path fill="#c2410c" fill-opacity=".45" d="M206 83L222 66L224 72Q215 75 206 83Z"/>
 </svg>

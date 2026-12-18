@@ -6,12 +6,12 @@ Visual identity assets and the hybrid multi-plane + WebGPU/WebGL2 `LivingPlate` 
 
 | Role                | Hex                   | Usage                                                                     |
 | ------------------- | --------------------- | ------------------------------------------------------------------------- |
-| Deep space obsidian | `#0a0b10`             | Favicon tile, dark hero backdrop, wordmark stroke definition              |
-| Carbon slate        | `#161922`             | Mark bevel outlines, dark architectural contrast                          |
+| Deep space obsidian | `#0a0b10`             | Favicon tile perimeter and dark hero backdrop                             |
+| Brushed bronze      | `#765030`             | Wordmark extrusion bevel and metallic ring shadow edges                   |
 | Champagne titanium  | `#d6b68a`             | Orbital containment ring, sculptural arches, metallic highlights          |
-| Photosphere core    | `#fff7d6`             | Incandescent solar center and wordmark zenith stop                        |
+| Photosphere core    | `#fffbe6`             | Incandescent solar center, rim speculars, and wordmark zenith stop        |
 | Solar gold          | `#ffb300`             | Primary solar radiance, orbital floor conduits, crescent body             |
-| Corona amber        | `#ea580c`             | Deep solar prominence warmth and flame-edge gradient stop                 |
+| Corona amber        | `#c2410c`             | Deep solar prominence warmth and flame-edge gradient stop                 |
 | Dichroic prism      | `#a78bfa` / `#67e8f9` | Restrained iridescent crystal highlights on `mark.svg` and `wordmark.svg` |
 
 ## Assets
