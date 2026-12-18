@@ -1,0 +1,135 @@
+amends "package://pkg.pkl-lang.org/github.com/Hebilicious/kazix/kazix@0.4.0#/Kazix.pkl"
+
+base = "origin/main"
+
+local nativeTriplets: Listing<String> = new {
+  "darwin-arm64"
+  "darwin-x64"
+  "linux-arm64-gnu"
+  "linux-x64-gnu"
+  "linux-x64-musl"
+  "win32-x64-msvc"
+}
+
+packages {
+  for (triplet in nativeTriplets) {
+    ["core-\(triplet)"] = (module.npmPackage("packages/core/npm/\(triplet)")) {
+      changelog = null
+    }
+  }
+  ["runtime"] = module.npmPackage("packages/runtime")
+  ["local"] = (module.npmPackage("packages/local")) {
+    dependsOn { "runtime" }
+  }
+  ["vue"] = (module.npmPackage("packages/vue")) {
+    dependsOn {
+      "local"
+      "runtime"
+    }
+  }
+  ["core"] = (module.npmPackage("packages/core")) {
+    paths {
+      "packages/core/**"
+      "crates/**"
+      "Cargo.toml"
+      "Cargo.lock"
+      "rust-toolchain.toml"
+    }
+    dependsOn { "runtime" }
+  }
+  ["router"] = (module.npmPackage("packages/router")) {
+    dependsOn {
+      "core"
+      "runtime"
+      "vue"
+    }
+  }
+  ["vite"] = (module.npmPackage("packages/vite")) {
+    dependsOn {
+      "core"
+      "router"
+      "runtime"
+    }
+  }
+  ["cli"] = (module.npmPackage("packages/cli")) {
+    dependsOn { "core" }
+  }
+  ["nuxt"] = (module.npmPackage("packages/nuxt")) {
+    dependsOn {
+      "core"
+      "router"
+      "runtime"
+      "vite"
+      "vue"
+    }
+  }
+  ["effect"] = (module.npmPackage("packages/effect")) {
+    dependsOn { "runtime" }
+  }
+  ["tooling"] = module.toolingPackage(new Listing {
+    ".agents/**"
+    ".claude/**"
+    ".github/**"
+    ".moon/**"
+    "apps/**"
+    "benchmarks/**"
+    "research/**"
+    "scripts/**"
+    "spec/**"
+    "*.md"
+    "LICENSE"
+    "moon.yml"
+    "package.json"
+    "pnpm-lock.yaml"
+    "pnpm-workspace.yaml"
+    "tsconfig.json"
+    "tsconfig.base.json"
+    "tsconfig.tools.json"
+    "vitest.config.ts"
+    ".editorconfig"
+    ".gitignore"
+    ".npmrc"
+    ".oxfmtrc.json"
+    ".oxlintrc.json"
+    ".prototools"
+    "kazix.pkl"
+  })
+}
+
+groups {
+  ["core"] {
+    mode = "fixed"
+    packages {
+      "core"
+      for (triplet in nativeTriplets) {
+        "core-\(triplet)"
+      }
+    }
+    tag = "core@{version}"
+    publish = "release"
+    replacePackageTags = true
+  }
+}
+
+release {
+  mode = "deterministic"
+  templates {
+    prTitle = "chore(release): publish {{package_summary}}"
+  }
+}
+
+branchCheck {
+  prComment = true
+}
+
+app {
+  enabled = true
+  webhookReleasePr = false
+  oidcToken = true
+  allowedRefs {
+    "refs/heads/main"
+  }
+  allowedWorkflows {
+    ".github/workflows/release.yml"
+  }
+}

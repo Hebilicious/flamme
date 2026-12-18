@@ -11,11 +11,12 @@ to Flamme, and the path is left alone so existing checkouts, scripts and editor 
 
 Toolchain versions are pinned in `.prototools` and managed by [proto](https://moonrepo.dev/proto):
 
-| Tool | Version   |
-| ---- | --------- |
-| node | `22.23.2` |
-| pnpm | `11.7.0`  |
-| moon | `2.5.4`   |
+| Tool  | Version   |
+| ----- | --------- |
+| node  | `22.23.2` |
+| pnpm  | `12.4.1`  |
+| moon  | `2.5.4`   |
+| kazix | `0.4.0`   |
 
 Node 22 LTS is required, not Node 25: `vitest@5` declares
 `engines.node: ^22.12.0 || ^24.0.0 || >=26.0.0`.
