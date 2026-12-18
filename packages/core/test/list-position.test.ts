@@ -7,7 +7,7 @@
  * spread's own directive decides the position, `@listTarget(name:)` pins the operation to a named
  * list, and a name that no document declares is `FLM1016`.
  *
- * The runtime half (an insert into a named list at each position) is in `@flamme/runtime`'s
+ * The runtime half (an insert into a named list at each position) is in `@flamme-graphql/runtime`'s
  * `client/list-target.test.ts`.
  */
 import { describe, expect, it } from 'vitest';

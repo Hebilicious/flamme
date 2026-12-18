@@ -11,7 +11,7 @@ import { flamme } from '../src/index.js';
  * at runtime. Before `"types": ["node"]` was added to this package's
  * `tsconfig.json`, these imports were TS2307.
  */
-describe('@flamme/vite node builtins', () => {
+describe('@flamme-graphql/vite node builtins', () => {
   it('resolves plugin paths through node:path', () => {
     const here = dirname(fileURLToPath(import.meta.url));
 

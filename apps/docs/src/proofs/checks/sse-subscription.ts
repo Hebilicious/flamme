@@ -14,7 +14,7 @@
  *   4. the transport is idle again once the server sent `complete`.
  */
 
-import { createSseTransport, type FetchLike } from '@flamme/runtime';
+import { createSseTransport, type FetchLike } from '@flamme-graphql/runtime';
 
 import FrameProbe from '../FrameProbe.vue';
 import { mountProbe } from '../probe.js';

@@ -4,7 +4,7 @@
  * ordered exactly like a `CompileError` orders them.
  */
 
-import { sortDiagnostics, type Diagnostic } from '@flamme/core';
+import { sortDiagnostics, type Diagnostic } from '@flamme-graphql/core';
 
 /**
  * Renders one diagnostic as `file:line:col  FLMxxxx  message`.

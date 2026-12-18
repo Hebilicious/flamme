@@ -23,11 +23,11 @@
     "tsx": "catalog:",
     "typescript": "catalog:",
     "wonka": "catalog:",
-    "@flamme/cli": "workspace:*",
-    "@flamme/core": "workspace:*",
-    "@flamme/runtime": "workspace:*",
-    "@flamme/router": "workspace:*",
-    "@flamme/vue": "workspace:*",
-    "@flamme/local": "workspace:*"
+    "@flamme-graphql/cli": "workspace:*",
+    "@flamme-graphql/core": "workspace:*",
+    "@flamme-graphql/runtime": "workspace:*",
+    "@flamme-graphql/router": "workspace:*",
+    "@flamme-graphql/vue": "workspace:*",
+    "@flamme-graphql/local": "workspace:*"
   }
 }

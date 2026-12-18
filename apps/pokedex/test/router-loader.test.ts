@@ -12,7 +12,7 @@
 import { flushPromises } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 
-import type { TransportFn } from '@flamme/runtime';
+import type { TransportFn } from '@flamme-graphql/runtime';
 
 import { mountApp, waitFor } from './helpers/app.js';
 import {

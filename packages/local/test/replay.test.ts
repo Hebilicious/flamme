@@ -4,8 +4,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { GraphQLHttpError } from '@flamme/runtime';
-import type { TransportResponse } from '@flamme/runtime';
+import { GraphQLHttpError } from '@flamme-graphql/runtime';
+import type { TransportResponse } from '@flamme-graphql/runtime';
 
 import { DEFAULT_KEY } from '../src/index.js';
 import { infoArtifact, setNameArtifact, toggleFavoriteArtifact } from './fixture/documents.js';

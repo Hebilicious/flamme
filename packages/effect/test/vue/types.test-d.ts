@@ -11,7 +11,7 @@ import * as AsyncResult from 'effect/unstable/reactivity/AsyncResult';
 import type * as Cause from 'effect/Cause';
 import { expectTypeOf, test } from 'vitest';
 
-import type { FragmentReference } from '@flamme/runtime';
+import type { FragmentReference } from '@flamme-graphql/runtime';
 
 import type { FlammeError } from '../../src/errors.js';
 import type { FlammeMutationResult } from '../../src/operations.js';

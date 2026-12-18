@@ -6,7 +6,7 @@ import { createServer, type Server } from 'node:http';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { HttpError } from '@flamme/runtime';
+import { HttpError } from '@flamme-graphql/runtime';
 import { Info } from '$flamme';
 
 import { ENDPOINT, createAppClient, createTransport, transport } from '../src/client.js';

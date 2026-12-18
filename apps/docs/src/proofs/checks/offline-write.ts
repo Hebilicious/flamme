@@ -17,7 +17,7 @@
  * be a second entry in `source.writes`.
  */
 
-import type { StoredMutation } from '@flamme/local';
+import type { StoredMutation } from '@flamme-graphql/local';
 
 import { createDocsSource, createLocalTransport } from '../../transport.js';
 import { RecordProofWrite } from '../harness-write.js';

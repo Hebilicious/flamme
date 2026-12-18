@@ -51,20 +51,20 @@ Three commitments, in priority order:
 
 ```
  1  document surfaces            ┌──────────────────────────────────────────────────────────┐
- 2  graphql(``) · .gql · +page.ts ─►│ @flamme/core — compiler (framework-agnostic)      │
+ 2  graphql(``) · .gql · +page.ts ─►│ @flamme-graphql/core — compiler (framework-agnostic)      │
  3                               │ walk → extract offsets → Babel scan → validate → name →   │
  4                               │ print+hash → emit artifact(.ts)+types+tsconfig+manifest   │
  5                               └───────────────────────────┬──────────────────────────────┘
- 6  @flamme/vite: transform (tag → artifact import)      │  .flamme/artifacts/<Name>.ts
- 7  @flamme/cli:  same pipeline for CI                   ▼
+ 6  @flamme-graphql/vite: transform (tag → artifact import)      │  .flamme/artifacts/<Name>.ts
+ 7  @flamme-graphql/cli:  same pipeline for CI                   ▼
  8  component  ◄── composables ◄──────── Client ──────► DocumentStore ──► plugin pipeline
- 9     ▲           @flamme/vue   @flamme/runtime   (start|beforeNetwork|network|
+ 9     ▲           @flamme-graphql/vue   @flamme-graphql/runtime   (start|beforeNetwork|network|
 10     │                 │                                     afterNetwork|end; §5.2)
 11     │            shallowRef snapshot                              │
 12     │                 │  ▲                                        ▼
 13     │         (identity-gated computed) └── subscription ──► Cache: InMemoryStorage +
 14     └──── re-render only when a fragment snapshot changes ◄──── layers, lists, pages, stale
-15  @flamme/router: loader/prefetch seeds the same cache (cache is the source of truth)
+15  @flamme-graphql/router: loader/prefetch seeds the same cache (cache is the source of truth)
 ```
 
 Data flow in one line: `document → compiler → artifact → Client → DocumentStore → cache → subscription → shallowRef → computed → component`.
@@ -89,13 +89,13 @@ backend. Each of these is listed in `apps/docs/content/limitations.md` (§13.8).
 
 | Package | Vue-aware | Runtime peer | Exports (public surface) |
 |---|---|---|---|
-| `@flamme/core` | no | none | `defineConfig`, `loadConfig`, `resolveConfig`, `FlammeConfig`, `ResolvedConfig`, `compileProject`, `validateProject`, `emitProject`, `CodegenResult`, `SchemaIndex`, `loadSchema`, `printDocument`, `hashDocument`, `cloneFragmentName`, `fnv1a32`, the compiler plugin host (`definePlugin`, `createCompilerHost`, `defaultPlugins`, the six built-in factories `artifactsPlugin`/`propsPlugin`/`schemaPlugin`/`tsconfigPlugin`/`runtimePlugin`/`persistedPlugin`, `CompilerPlugin`, `PluginContext`, `EmitBag`, `PLUGIN_ERROR_CODE`), error classes. **No artifact or runtime types** (they live in `runtime`, including `CacheConfig`; core imports them `import type` only, §2.2 rule 2) |
-| `@flamme/core/sfc` | compiler-only | `@vue/compiler-sfc` (optional), `@vizejs/native` (optional) | `analyzeVueSfc`, `SfcScriptBlock`, `SfcCustomBlock`, `SfcAnalysis`, `SfcAnalyzer`, `createVueAnalyzer`, `createVizeAnalyzer`, `SfcAnalyzerName` |
-| `@flamme/runtime` | no | none | **All artifact and runtime types, and §5/§6 are the authoritative lists** (this row is the summary): types `Artifact`, `ArtifactKind`, `ArtifactData`, `ArtifactInput`, `ArtifactKey`, `SubscriptionSelection`, `FieldSpec`, `FragmentSpec`, `DirectiveSpec`, `GraphQLValue`, `LoadingSpec`, `ListSpec`, `ListOperation`, `PaginationSpec`, `RefetchSpec`, `InputObject`, `CachePolicy`, `DataSource`, `QueryResult`, `QueryLifecycle`, `QueryLifecycleOptions`, `DefaultQueryLifecycle`, `SerializedCache`, `StorageSnapshot`, `FragmentReference`, `FragmentRef`, `FrameKey`, `FragmentKey`, `RecordId`, `Variables`, `FragmentMarker`, `CacheConfig`, `CacheLayer`, `ReadOptions`, `ReadResult`, `WriteOptions`, `WriteResult`, `SubscriptionSpec`, `CacheMessage`, `ListHandle`, `ListSnapshot`, `PageInfo`, `ConnectionSnapshot`, `DocumentStoreOptions`, `SendOptions`, `ObserveOptions`, `QueryOptions`, `MutationOptions`, `ClientConfig`, `ResolvedClientConfig`, `TransportRequest`, `TransportResponse`, `GraphQLResponseError`, `TransportFn`, `SubscribeFn`, `PipelineStage`, `RequestContext`, `ClientPlugin`; values `Client`, `createClient`, `createQueryLifecycle`, `DocumentStore`, `Cache`, `InMemoryStorage`, `CacheSubscriptions`, `ListManager`, `StaleManager`, `GarbageCollector`, `DisposalStack`, `Pending`, `PendingValue`, `LoadingType`, `isPending`, `isLoaded`, `fragmentKey`, `marshalInputs`, `extractPageInfo`, `cursorHandlers`, plugin factories (`cachePlugin`, `queryPlugin`, `fragmentPlugin`, `mutationPlugin`, `subscriptionPlugin`, `fetchPlugin`, `throwOnError`), and the runtime error classes (`NetworkError`, `HttpError`, `GraphQLHttpError`, `SubscriptionTransportError`, `MissingRecordError`, `MissingFragmentSpreadError`, `UnknownListError`, `UnknownPaginationError`, `SnapshotVersionMismatchError`, `ClientDisposedError`, `MaskedFieldReadError`, `FrozenSnapshotError`) |
-| `@flamme/vue` | yes | `vue@3.5.42` | `createFlamme`, `FlammePlugin`, `FLAMME_KEY`, `useFlamme`, `useQuery`, `useFragment`, `useMutation`, `useSubscription`, `QueryHandle`, `UseQueryOptions`, `FragmentHandle`, `MutationHandle`, `MutateOptions`, `SubscriptionHandle`, `FlammeOptions`, `FlammePluginOptions`, `FlammeApp`, `DeepPartial`, `ReactiveQueryLifecycle` (re-exports `isPending`, `isLoaded`, `Pending`, `LoadingType` for template use) |
-| `@flamme/vite` | yes (bundler layer) | `vite@8.3.0` | `flamme(options)`, `FlammePluginOptions`, `runCodegen`, `virtualIds` (`\0flamme:manifest`, `\0flamme:auto-routes`) |
-| `@flamme/cli` | no | none | `run(argv, io)`, `generate`, `check`, `ExitCode`, `CliIo` (bin: `flamme`) |
-| `@flamme/router` | yes | `vue-router@5.x` (pinned exact) | `queryLoader`, `prefetch`, `QueryLoaderOptions`, `QueryLoader` |
+| `@flamme-graphql/core` | no | none | `defineConfig`, `loadConfig`, `resolveConfig`, `FlammeConfig`, `ResolvedConfig`, `compileProject`, `validateProject`, `emitProject`, `CodegenResult`, `SchemaIndex`, `loadSchema`, `printDocument`, `hashDocument`, `cloneFragmentName`, `fnv1a32`, the compiler plugin host (`definePlugin`, `createCompilerHost`, `defaultPlugins`, the six built-in factories `artifactsPlugin`/`propsPlugin`/`schemaPlugin`/`tsconfigPlugin`/`runtimePlugin`/`persistedPlugin`, `CompilerPlugin`, `PluginContext`, `EmitBag`, `PLUGIN_ERROR_CODE`), error classes. **No artifact or runtime types** (they live in `runtime`, including `CacheConfig`; core imports them `import type` only, §2.2 rule 2) |
+| `@flamme-graphql/core/sfc` | compiler-only | `@vue/compiler-sfc` (optional), `@vizejs/native` (optional) | `analyzeVueSfc`, `SfcScriptBlock`, `SfcCustomBlock`, `SfcAnalysis`, `SfcAnalyzer`, `createVueAnalyzer`, `createVizeAnalyzer`, `SfcAnalyzerName` |
+| `@flamme-graphql/runtime` | no | none | **All artifact and runtime types, and §5/§6 are the authoritative lists** (this row is the summary): types `Artifact`, `ArtifactKind`, `ArtifactData`, `ArtifactInput`, `ArtifactKey`, `SubscriptionSelection`, `FieldSpec`, `FragmentSpec`, `DirectiveSpec`, `GraphQLValue`, `LoadingSpec`, `ListSpec`, `ListOperation`, `PaginationSpec`, `RefetchSpec`, `InputObject`, `CachePolicy`, `DataSource`, `QueryResult`, `QueryLifecycle`, `QueryLifecycleOptions`, `DefaultQueryLifecycle`, `SerializedCache`, `StorageSnapshot`, `FragmentReference`, `FragmentRef`, `FrameKey`, `FragmentKey`, `RecordId`, `Variables`, `FragmentMarker`, `CacheConfig`, `CacheLayer`, `ReadOptions`, `ReadResult`, `WriteOptions`, `WriteResult`, `SubscriptionSpec`, `CacheMessage`, `ListHandle`, `ListSnapshot`, `PageInfo`, `ConnectionSnapshot`, `DocumentStoreOptions`, `SendOptions`, `ObserveOptions`, `QueryOptions`, `MutationOptions`, `ClientConfig`, `ResolvedClientConfig`, `TransportRequest`, `TransportResponse`, `GraphQLResponseError`, `TransportFn`, `SubscribeFn`, `PipelineStage`, `RequestContext`, `ClientPlugin`; values `Client`, `createClient`, `createQueryLifecycle`, `DocumentStore`, `Cache`, `InMemoryStorage`, `CacheSubscriptions`, `ListManager`, `StaleManager`, `GarbageCollector`, `DisposalStack`, `Pending`, `PendingValue`, `LoadingType`, `isPending`, `isLoaded`, `fragmentKey`, `marshalInputs`, `extractPageInfo`, `cursorHandlers`, plugin factories (`cachePlugin`, `queryPlugin`, `fragmentPlugin`, `mutationPlugin`, `subscriptionPlugin`, `fetchPlugin`, `throwOnError`), and the runtime error classes (`NetworkError`, `HttpError`, `GraphQLHttpError`, `SubscriptionTransportError`, `MissingRecordError`, `MissingFragmentSpreadError`, `UnknownListError`, `UnknownPaginationError`, `SnapshotVersionMismatchError`, `ClientDisposedError`, `MaskedFieldReadError`, `FrozenSnapshotError`) |
+| `@flamme-graphql/vue` | yes | `vue@3.5.42` | `createFlamme`, `FlammePlugin`, `FLAMME_KEY`, `useFlamme`, `useQuery`, `useFragment`, `useMutation`, `useSubscription`, `QueryHandle`, `UseQueryOptions`, `FragmentHandle`, `MutationHandle`, `MutateOptions`, `SubscriptionHandle`, `FlammeOptions`, `FlammePluginOptions`, `FlammeApp`, `DeepPartial`, `ReactiveQueryLifecycle` (re-exports `isPending`, `isLoaded`, `Pending`, `LoadingType` for template use) |
+| `@flamme-graphql/vite` | yes (bundler layer) | `vite@8.3.0` | `flamme(options)`, `FlammePluginOptions`, `runCodegen`, `virtualIds` (`\0flamme:manifest`, `\0flamme:auto-routes`) |
+| `@flamme-graphql/cli` | no | none | `run(argv, io)`, `generate`, `check`, `ExitCode`, `CliIo` (bin: `flamme`) |
+| `@flamme-graphql/router` | yes | `vue-router@5.x` (pinned exact) | `queryLoader`, `prefetch`, `QueryLoaderOptions`, `QueryLoader` |
 
 Example app: `apps/pokedex` (`@flamme/pokedex`, `layer: application`).
 
@@ -114,17 +114,17 @@ pokedex  ──► vue, router, core (dev: `defineConfig` in flamme.config.ts), 
 
 Rules enforced by lint and by review:
 
-1. **Artifact and runtime type definitions live in `@flamme/runtime`.** Generated artifacts import
-   their helpers and types from `@flamme/runtime` directly, exactly as Houdini's artifacts import from
+1. **Artifact and runtime type definitions live in `@flamme-graphql/runtime`.** Generated artifacts import
+   their helpers and types from `@flamme-graphql/runtime` directly, exactly as Houdini's artifacts import from
    `flamme/runtime` `[houdini-architecture.md G]`. User code imports *documents* from `$flamme`.
 2. **`core` imports `runtime` with `import type` only.** The allowed edge is `core → runtime`
    (type-only, erased); `runtime` never imports `core`. This keeps the graph acyclic and keeps compiler code
    out of the runtime bundle. Verified by a test that asserts `packages/core/dist/index.js` and
-   `packages/core/dist/sfc.js` contain no `@flamme/runtime` specifier.
+   `packages/core/dist/sfc.js` contain no `@flamme-graphql/runtime` specifier.
 3. **`runtime` must not import `vue` and must not import `core`.** This is what keeps REQ-2.9 honest: the
-   lifecycle, the cache and the subscription registry are plain TypeScript, and `@flamme/vue` is the
+   lifecycle, the cache and the subscription registry are plain TypeScript, and `@flamme-graphql/vue` is the
    only place a `ref` exists.
-4. **`@flamme/vue` may not depend on `core`** (nor may `router`). The Vue layer has no compiler
+4. **`@flamme-graphql/vue` may not depend on `core`** (nor may `router`). The Vue layer has no compiler
    knowledge; it consumes artifact *values* and runtime *types* only.
 5. **`vue-router/experimental` is imported in exactly one file**, `packages/router/src/loader.ts`
    (D9, `[router-loaders-and-rstore.md A.9]`).
@@ -139,13 +139,13 @@ The scaffold already provides the six package directories, `moon.yml` per projec
 
 | Project | Change |
 |---|---|
-| `packages/runtime` | **remove** the `@flamme/core` dependency; no deps at all |
-| `packages/core` | add deps `graphql@16.x` and `@flamme/runtime` (type-only imports); add optional peers `@vue/compiler-sfc`, `@vizejs/native`; add export `./sfc`; **add `"types": ["node"]` to `tsconfig.json`/`tsconfig.build.json` and `@types/node` as a devDependency** (the compiler does file I/O and hashing) |
-| `packages/vue` | peer `vue@3.5.42`; dependency `@flamme/runtime` only; keeps `"types": []` (it must stay environment-neutral) |
-| `packages/vite` | deps `@flamme/core`, `@flamme/runtime` (types), `@flamme/core/sfc`; peer `vite@8.3.0`; optional peers `@vizejs/native`, `@vue/compiler-sfc`; **`"types": ["node"]` + `@types/node` devDependency** |
-| `packages/cli` | deps `@flamme/core`, `@flamme/runtime` (types), `@flamme/core/sfc`; **`"types": ["node"]` + `@types/node` devDependency**; add `"bin": { "flamme": "./dist/bin.js" }` with the source at `packages/cli/src/bin.ts` compiled by the package build (REQ-1.2 forbids a hand-written `.js` entry) |
-| `packages/router` | peer `vue-router@5.0.0` (exact); dependency `@flamme/runtime`; `vue-router` must be installed in the workspace (it is currently absent, `research/scaffold-verification.md` "Missing tooling") |
-| `apps/pokedex` | deps `@flamme/vue`, `@flamme/router`, `vue-router@5.0.0`; devDeps `@flamme/core` (for `defineConfig`), `@flamme/vite`, `@flamme/cli`, `vize` + `@vizejs/vite-plugin` (the second, bundler-neutrality config uses `@vitejs/plugin-vue`, D8) |
+| `packages/runtime` | **remove** the `@flamme-graphql/core` dependency; no deps at all |
+| `packages/core` | add deps `graphql@16.x` and `@flamme-graphql/runtime` (type-only imports); add optional peers `@vue/compiler-sfc`, `@vizejs/native`; add export `./sfc`; **add `"types": ["node"]` to `tsconfig.json`/`tsconfig.build.json` and `@types/node` as a devDependency** (the compiler does file I/O and hashing) |
+| `packages/vue` | peer `vue@3.5.42`; dependency `@flamme-graphql/runtime` only; keeps `"types": []` (it must stay environment-neutral) |
+| `packages/vite` | deps `@flamme-graphql/core`, `@flamme-graphql/runtime` (types), `@flamme-graphql/core/sfc`; peer `vite@8.3.0`; optional peers `@vizejs/native`, `@vue/compiler-sfc`; **`"types": ["node"]` + `@types/node` devDependency** |
+| `packages/cli` | deps `@flamme-graphql/core`, `@flamme-graphql/runtime` (types), `@flamme-graphql/core/sfc`; **`"types": ["node"]` + `@types/node` devDependency**; add `"bin": { "flamme": "./dist/bin.js" }` with the source at `packages/cli/src/bin.ts` compiled by the package build (REQ-1.2 forbids a hand-written `.js` entry) |
+| `packages/router` | peer `vue-router@5.0.0` (exact); dependency `@flamme-graphql/runtime`; `vue-router` must be installed in the workspace (it is currently absent, `research/scaffold-verification.md` "Missing tooling") |
+| `apps/pokedex` | deps `@flamme-graphql/vue`, `@flamme-graphql/router`, `vue-router@5.0.0`; devDeps `@flamme-graphql/core` (for `defineConfig`), `@flamme-graphql/vite`, `@flamme-graphql/cli`, `vize` + `@vizejs/vite-plugin` (the second, bundler-neutrality config uses `@vitejs/plugin-vue`, D8) |
 | root | `@vue/test-utils` devDependency, `@vitejs/plugin-vue` registered in `vitest.config.ts` (§13.7), and `typescript/no-explicit-any` + `typescript/ban-ts-comment` set to `error` in `.oxlintrc.json` (REQ-1.5 enforcement) |
 
 The scaffold's `tsconfig.base.json` sets `"types": []`, which is correct for `runtime`/`vue` but makes
@@ -183,7 +183,7 @@ const aliases = {
 
 3. **Generated-code-internal imports.** Generated modules import each other by *relative* path inside
    `.flamme/` (`./artifacts/Info`) and import runtime helpers from the real specifier
-   `@flamme/runtime`. They never import through `$flamme` themselves, which keeps them resolvable
+   `@flamme-graphql/runtime`. They never import through `$flamme` themselves, which keeps them resolvable
    by plain `tsc` even when the alias is not configured.
 
 Exact generated `.flamme/tsconfig.json`:
@@ -308,9 +308,9 @@ independently and what keeps HMR scoped to one document.
 
 ### 3.2 Types
 
-All of these are exported from `@flamme/runtime` — the canonical site for artifact and runtime types.
-`@flamme/core` imports them with `import type` only (§2.2 rule 2), and generated artifacts import them
-from `@flamme/runtime` directly.
+All of these are exported from `@flamme-graphql/runtime` — the canonical site for artifact and runtime types.
+`@flamme-graphql/core` imports them with `import type` only (§2.2 rule 2), and generated artifacts import them
+from `@flamme-graphql/runtime` directly.
 
 ```ts
 /** The four document kinds. Lowercase deliberately (D2); Houdini's literals are HoudiniQuery, … */
@@ -643,7 +643,7 @@ sha256sum .flamme/artifacts/Info.raw      # the exact bytes between the backtick
 ```ts
 /** This file is automatically generated by Flamme. Do not edit. */
 // source: src/routes/[[id]]/+page.gql
-import type { Artifact, LoadingType } from '@flamme/runtime'
+import type { Artifact, LoadingType } from '@flamme-graphql/runtime'
 
 const artifact = {
     "name": "Info",
@@ -1211,7 +1211,7 @@ bytes stored, trailing newline included (§4.6), verified with `sha256sum`.
 ```ts
 /** This file is automatically generated by Flamme. Do not edit. */
 // source: src/components/Sprite.vue
-import type { Artifact, LoadingType } from '@flamme/runtime'
+import type { Artifact, LoadingType } from '@flamme-graphql/runtime'
 
 const artifact = {
     "name": "SpriteInfo",
@@ -1361,9 +1361,9 @@ record of its own (§4.5, §6.1).
 
 ## 4. Compiler pipeline
 
-The compiler lives in `@flamme/core` and is framework-agnostic; the only Vue-aware part is the SFC
-analysis layer in `@flamme/core/sfc`, reached through the `SfcAnalyzer` interface. `@flamme/vite`
-and `@flamme/cli` are thin drivers over the same `compileProject()` entry point, which is what makes
+The compiler lives in `@flamme-graphql/core` and is framework-agnostic; the only Vue-aware part is the SFC
+analysis layer in `@flamme-graphql/core/sfc`, reached through the `SfcAnalyzer` interface. `@flamme-graphql/vite`
+and `@flamme-graphql/cli` are thin drivers over the same `compileProject()` entry point, which is what makes
 build-vs-CI output identical (REQ-2.9, D7).
 
 ### 4.1 Config: `flamme.config.ts`
@@ -1374,7 +1374,7 @@ enabled by default from Node 22.18. The config file therefore uses type annotati
 `namespace` or decorator, because Node strips types without transforming them (`.mjs`/`.js` remain accepted).
 
 ```ts
-import type { CachePolicy } from '@flamme/runtime'
+import type { CachePolicy } from '@flamme-graphql/runtime'
 
 export interface FlammeConfig {
   /** Path to an SDL file. Relative to `projectDir`. Mutually exclusive with `url`/`schema`. */
@@ -1550,7 +1550,7 @@ Defaults (every option that has one):
 The PoC's config, verbatim:
 
 ```ts
-import { defineConfig } from '@flamme/core'
+import { defineConfig } from '@flamme-graphql/core'
 
 export default defineConfig({
   schemaPath: './server/schema.graphql',
@@ -1934,7 +1934,7 @@ semantic and never sorted.
 .flamme/
 ├── ambient.d.ts          # module declarations for .gql/.graphql imports (one per basename, FLM1010)
 ├── index.ts              # export * from './runtime/index'; artifact barrel; typed graphql()
-├── runtime/index.ts      # re-export of @flamme/runtime + the generated cacheKeys/defaultKeys constants
+├── runtime/index.ts      # re-export of @flamme-graphql/runtime + the generated cacheKeys/defaultKeys constants
 │                         #   and the compiler/runtime version stamps
 ├── artifacts/
 │   ├── Info.ts
@@ -2090,7 +2090,7 @@ export class SchemaError extends Error { readonly code: 'FLM2002' }
 export class EmitError extends Error { readonly code: 'FLM2003' }
 ```
 
-All four are exported from `@flamme/core`. `CompileError.diagnostics` is stable-sorted by
+All four are exported from `@flamme-graphql/core`. `CompileError.diagnostics` is stable-sorted by
 `(file, line, column, code)` so CI output is diffable. Runtime errors are in §12.
 
 ### 4.10 Multiple clients: two schemas in one app
@@ -2214,7 +2214,7 @@ Rejected alternatives, for the record:
 
 ## 5. Runtime
 
-`@flamme/runtime` is plain TypeScript: no `vue` import, no `graphql` import, no DOM assumption. It is
+`@flamme-graphql/runtime` is plain TypeScript: no `vue` import, no `graphql` import, no DOM assumption. It is
 the whole framework-agnostic half of the client, and it is where the artifact *types* live (§2.2).
 
 ### 5.1 `Client`
@@ -2271,7 +2271,7 @@ export interface ClientConfig {
   readonly enabled?: boolean
   /**
    * Replaces `createQueryLifecycle` (§5.8) for every store this client creates. Type-only hook for
-   * a future `@flamme/xstate`; `DocumentStore` wraps the result (REQ-2.9, D5).
+   * a future `@flamme-graphql/xstate`; `DocumentStore` wraps the result (REQ-2.9, D5).
    */
   readonly lifecycle?: <TData>(options: QueryLifecycleOptions<TData>) => QueryLifecycle<TData>
 }
@@ -2617,7 +2617,7 @@ its listener registry). `dispose()` is idempotent and never throws: the first er
 after every entry has run. This is the one idea from Effect's `Scope` that transfers for free
 `[xstate-effect.md F.2 item 3]`.
 
-### 5.8 `QueryLifecycle`: the seam for a future `@flamme/xstate`
+### 5.8 `QueryLifecycle`: the seam for a future `@flamme-graphql/xstate`
 
 The lifecycle is hand-rolled (D5): `xstate` and Effect are rejected because the only integration package is
 unpublished and targets unreleased majors, and because the hard parts (dedupe, fragment granularity,
@@ -2638,7 +2638,7 @@ export interface QueryLifecycle<TData = unknown> {
 }
 
 /**
- * The factory the `Client` accepts. A replacement implementation (e.g. `@flamme/xstate`) is
+ * The factory the `Client` accepts. A replacement implementation (e.g. `@flamme-graphql/xstate`) is
  * installed with `ClientConfig.lifecycle`; nothing else changes.
  */
 export interface QueryLifecycleOptions<TData> {
@@ -2682,7 +2682,7 @@ readonly lifecycle?: QueryLifecycle<TData>
 The Vue layer wraps it rather than extending it, so a replacement implementation needs no Vue changes:
 
 ```ts
-// @flamme/vue
+// @flamme-graphql/vue
 export interface ReactiveQueryLifecycle<TData> extends QueryLifecycle<TData> {
   readonly ref: Readonly<ShallowRef<QueryResult<TData>>>
 }
@@ -2690,7 +2690,7 @@ export interface ReactiveQueryLifecycle<TData> extends QueryLifecycle<TData> {
 
 Two hedges are mandatory and cost nothing: `fetch` stays injectable as `(request, signal) => Promise<TransportResponse>`
 at the transport seam, and the lifecycle is constructed by a factory (`createQueryLifecycle`) that the
-`Client` accepts, so `@flamme/xstate` can be added later as a peer-`xstate@^5` package without touching
+`Client` accepts, so `@flamme-graphql/xstate` can be added later as a peer-`xstate@^5` package without touching
 the cache (REQ-2.9). The flip condition that would reopen the decision is recorded in `decisions.md` D5 and
 `[xstate-effect.md F.4]`.
 
@@ -2787,7 +2787,7 @@ export class Cache {
 }
 ```
 
-**The data epoch.** `clearData()` is how an account switch empties the cache (`@flamme/local`'s
+**The data epoch.** `clearData()` is how an account switch empties the cache (`@flamme-graphql/local`'s
 `setUser()` calls it): every record, list, page and freshness mark goes, the listeners stay and are
 told to re-read, and `dataEpoch` advances. Every request records `dataEpoch` when its context is
 built (§5.2), and every write path compares it with the cache's before writing: the response write
@@ -3131,7 +3131,7 @@ export function extractPageInfo(data: unknown, path: readonly string[]): PageInf
 /**
  * The imperative page helpers the Vue layer builds its handle on. Deliberately **not reactive**:
  * `runtime` has no Vue dependency (§2.2 rule 3), so anything that has to trigger a re-render lives
- * in `@flamme/vue` (§6.8.1).
+ * in `@flamme-graphql/vue` (§6.8.1).
  */
 export function cursorHandlers(artifact: Artifact, client: Client): {
   /** Fetch one page and write it into the cache. Resolves when the cache write is done. */
@@ -3528,7 +3528,7 @@ enum DedupeMatchMode { variables all }
 | Artifact | `enableLoadingState: 'global'` for a document-level directive, `'local'` otherwise. Each affected visible field gets `loading: { kind }`: `kind: 'value'` for a leaf (the field's whole value becomes the `Pending` sentinel) and `kind: 'continue'` for a composite with a selection (descend and let the children supply placeholders). Each affected spread gets `loading: true`. |
 | Runtime | `cache.read({ selection, loading: true })` returns a **loading frame**: fields with `kind: 'value'` are `PendingValue`; composites with `kind: 'continue'` are objects whose leaves are `PendingValue`; every fragment entry keeps its `FragmentRef` (only fragments with `loading: true` appear in ` $fragments`, and the marker object itself is `{ loading: true, values: {…} }`). A frame read has no payload to decide embeddedness from: a composite whose link is not written yet names the **containing** record as `parent`, and a target under an embedded ancestor is addressable only when the config declares the type's key fields (§6.3). The frame object carries the runtime's non-enumerable `LOADING_FRAME` symbol, and the *generated type* for it carries `' $loadingFrame': true`; `isPending(value)` detects a `Pending` at any depth of a frame, including inside arrays, and `isLoaded(value)` treats a frame as unloaded (§8.7). |
 | Consequence of `continue` | A composite keeps its **shape** while loading, so "is this level loading?" is asked at the level being rendered: `isPending(species)` is true while `species` is a frame and **false once the composite resolves, even if a nested leaf is still pending**; the nested check is `isPending(species.moves)`. This is the deliberate difference from `kind: 'value'`, which would make the whole subtree unusable (§8.7 property 1, §14 row 17, pinned by a test in §13.1) |
-| Generated types | `$result = <normal> | <loading variant>`; in the loading variant every `kind: 'value'` field is `LoadingType`, composites recurse, and `loading: true` spreads are `LoadingType`. Field nullability is not repeated in the loading variant. `LoadingType` is exported from `@flamme/runtime` and is imported by the artifact module. |
+| Generated types | `$result = <normal> | <loading variant>`; in the loading variant every `kind: 'value'` field is `LoadingType`, composites recurse, and `loading: true` spreads are `LoadingType`. Field nullability is not repeated in the loading variant. `LoadingType` is exported from `@flamme-graphql/runtime` and is imported by the artifact module. |
 | Misuse | `@loading` on a spread whose fragment has no `@loading` is legal and produces `loading: true`; `@loading` on a selection that has neither children nor a spread (an empty selection set) is FLM1011. |
 
 PoC usage: the page query is `@loading` at the document level (React final) or on selected fields (Svelte
@@ -3691,7 +3691,7 @@ a draft at RFC stage 2 that continues #1081, which graphql-js 17 implements behi
 
 | | |
 |---|---|
-| Syntax | `fragment LocalizedName($locale: String! = "en") on Species { name(locale: $locale) }`; `...LocalizedName(locale: "ja")`; `...LocalizedName(locale: "ja") @as(name: "japanese")`. The Rust parser, the printer and graphql-js 17 (`experimentalFragmentArguments`, in `@flamme/core` and `@flamme/router`) all read it. `@arguments` and `@with`, an earlier design, are `FLM1061` |
+| Syntax | `fragment LocalizedName($locale: String! = "en") on Species { name(locale: $locale) }`; `...LocalizedName(locale: "ja")`; `...LocalizedName(locale: "ja") @as(name: "japanese")`. The Rust parser, the printer and graphql-js 17 (`experimentalFragmentArguments`, in `@flamme-graphql/core` and `@flamme-graphql/router`) all read it. `@arguments` and `@with`, an earlier design, are `FLM1061` |
 | Locations | `@as`: `FRAGMENT_SPREAD` |
 | Declaration | Variable definitions on the fragment, as on an operation: a name, an input type of the schema and an optional constant default. A fragment variable is scoped to the fragment that declares it, non-transitively, and shadows an operation variable of the same name; any other variable a fragment reads is its operation's. Names are unique (`FLM1051`), types are input types (`FLM1051`), defaults fit (`FLM1052`), and every variable is used in the fragment's own selection without following named spreads (`FLM1060`). |
 | Binding | Each spread resolves every declared variable: its argument seen through the enclosing scope (a literal, an operation variable, or, inside another fragment, that fragment's own parameter, resolved by the outer spread in turn), else the default, else **unbound** (a nullable argument with no default: the argument is left out of the wire field, so the server applies its own default, and out of the spread's `arguments`, so the reference and every page request omit it too; the spread lists it in `unbound` instead, which keeps it distinct from an explicit `...F(name: null)`. Both sides key it as `null`: the parent's inlined field is written `name(locale: null)`, the fragment's read evaluates a missing variable as `null`, and the writer writes a registered fragment's selection with the spread's arguments over the parent's variables and its unbound names unset, so a parent variable that shares a name never leaks in). An argument that passes a variable which may be unset where it is read (a nullable operation variable without a default, or an unbound parameter of the enclosing fragment) gives way to the declared default when unset, the RFC's `CoerceArgumentValues`: an unbound enclosing parameter resolves to the default outright; an operation variable is replaced in the clone by a synthesized operation variable `<source>__or_<Fragment>_<parameter>` declared with the parameter's type and default, which `input.derived` maps to its source so `marshalInputs` copies the source in whenever the caller provides it (an explicit `null` included), and the source's own definition is dropped from the wire when nothing else reads it (the artifact lists it in `stripVariables`, so it is not sent either); the spread's `defaults` give the reference the same fallback. The fragment's default does not let a nullable variable into a non-null parameter (`FLM1054`), as in graphql-js 17. An unbound parameter inside an input-object literal leaves that object field out of the wire, so the input field's own default applies; inside a list it is `null`. |
@@ -3701,7 +3701,7 @@ a draft at RFC stage 2 that continues #1081, which graphql-js 17 implements behi
 | Runtime | The reference is `{ parent, variables }` with `variables` = the binding, so `useFragment(F, ref)` reads with it and never rebuilds it; the subscription key appends the binding (§6.6). The writer writes a registered fragment's own selection under the spread's binding. |
 | Types | `$key` and `$data` are unchanged by a binding; a `$key` entry accepts `undefined` only for a fragment used under a condition somewhere in the project (§7.6, §9.2). An alias is `readonly x: { readonly " $fragments": { readonly F: FragmentRef; … } }`, assignable to `F$key`, with `\| undefined` under a variable condition (§7.6). |
 | Pagination | A paginated fragment's companion declares the fragment's parameters as variables with their types and defaults, so a page request carries the reference's binding. A parameter named like the companion's own key or page variables is `FLM1059`, and a page size (`first`/`last`) that reads a parameter is `FLM1034`: a page size cannot be bound per spread. |
-| Keys | An enum literal in a `keyRaw` is written as a JSON string (`name(format: "Slug")`), a `SinglePage` page key's other arguments included, which is what the runtime key maker writes for a variable or a binding holding the same value, so the three spellings address one cache field. The wire keeps the GraphQL spelling. Snapshots carry format `v: 2` since this spelling; a version-1 cache snapshot is refused (§6.10), and a version-1 `@flamme/local` envelope keeps its queue with each queued artifact's `keyRaw` re-spelled this way and discards its cache half. |
+| Keys | An enum literal in a `keyRaw` is written as a JSON string (`name(format: "Slug")`), a `SinglePage` page key's other arguments included, which is what the runtime key maker writes for a variable or a binding holding the same value, so the three spellings address one cache field. The wire keeps the GraphQL spelling. Snapshots carry format `v: 2` since this spelling; a version-1 cache snapshot is refused (§6.10), and a version-1 `@flamme-graphql/local` envelope keeps its queue with each queued artifact's `keyRaw` re-spelled this way and discards its cache half. |
 | Stricter than the RFC | A spread condition inside a fragment reads only the fragment's own variables (`FLM1058`, §7.6); a list or object argument holding a variable is `FLM1054`; a page size cannot read a fragment variable (`FLM1034`). |
 | Misuse | `FLM1051` a variable that is not an input type or is declared twice, `FLM1052` default that does not fit, `FLM1053` undeclared or repeated argument, `FLM1054` argument that does not fit (or a list/object literal containing a variable, whose cache key the two sides would spell differently), `FLM1055` required variable not passed, `FLM1056` two bindings in one unaliased slot, `FLM1057` `@as` misuse, `FLM1058` a spread condition inside a fragment on a variable the fragment does not declare, `FLM1059` a paginated fragment's variable named like a companion variable, `FLM1060` an unused fragment variable, `FLM1061` `@arguments`/`@with`. |
 
@@ -3715,15 +3715,15 @@ Import discipline for users, stated once because it is the most common source of
 |---|---|
 | Documents and `graphql()` | `$flamme` (generated) |
 | Generated types (`Info$result`, `SpriteInfo$key`, …) | `$flamme` |
-| Composables, `createFlamme`, `isPending` | `@flamme/vue` |
-| Artifact/runtime types (`Artifact`, `QueryResult`, `CachePolicy`) | `@flamme/runtime` |
-| Router adapter | `@flamme/router` |
+| Composables, `createFlamme`, `isPending` | `@flamme-graphql/vue` |
+| Artifact/runtime types (`Artifact`, `QueryResult`, `CachePolicy`) | `@flamme-graphql/runtime` |
+| Router adapter | `@flamme-graphql/router` |
 
 ### 8.1 The app plugin
 
 ```ts
 import type { App, EffectScope, InjectionKey, ShallowRef } from 'vue'
-import type { CachePolicy, Client, ClientPlugin, SerializedCache, SubscribeFn, TransportFn } from '@flamme/runtime'
+import type { CachePolicy, Client, ClientPlugin, SerializedCache, SubscribeFn, TransportFn } from '@flamme-graphql/runtime'
 
 /** Injection key for the per-app (per-request on the server) client. */
 export const FLAMME_KEY: InjectionKey<Client> = Symbol.for('flamme') as InjectionKey<Client>
@@ -3808,13 +3808,13 @@ generated tree so the compiler config is never duplicated at runtime:
 
 ```ts
 // apps/pokedex/src/client.ts
-import { createFlamme } from '@flamme/vue'
+import { createFlamme } from '@flamme-graphql/vue'
 import {
   HttpError,
   type SerializedCache,
   type TransportRequest,
   type TransportResponse,
-} from '@flamme/runtime'
+} from '@flamme-graphql/runtime'
 import { cacheKeys, defaultKeys } from '$flamme'
 
 const ENDPOINT = '/graphql'
@@ -3886,7 +3886,7 @@ Why each piece is not optional:
   client, its cache subscription registry and its detached scope for the process lifetime. On the server
   that is exactly the cross-request retention REQ-3.4 forbids, which is why the SSR path (§8.11) calls
   `flamme.dispose()` explicitly after `renderToString` as well.
-* **`markRaw`.** It is applied here, in `@flamme/vue`, never inside `createClient`: `runtime` has no Vue
+* **`markRaw`.** It is applied here, in `@flamme-graphql/vue`, never inside `createClient`: `runtime` has no Vue
   dependency at all (§2.2 rule 3, §5 intro), so the plugin installs `markRaw(client)` into the app and keeps
   the raw object in `FlammeApp.client` for non-reactive use. `reactive({ flamme })` is then a no-op instead
   of silently deep-proxying the cache `[vue-reactivity-ssr.md D.2]`.
@@ -4006,7 +4006,7 @@ narrowing decidable (§8.7, §8.9).
 ```vue
 <script setup lang="ts">
 import { computed } from 'vue'
-import { isLoaded, isPending, useQuery } from '@flamme/vue'
+import { isLoaded, isPending, useQuery } from '@flamme-graphql/vue'
 import { Info } from '$flamme'
 import Sprite from '../components/Sprite.vue'
 
@@ -4092,7 +4092,7 @@ Semantics (D3, `[houdini-architecture.md C]`):
 ```vue
 <!-- src/components/Sprite.vue -->
 <script setup lang="ts">
-import { useFragment } from '@flamme/vue'
+import { useFragment } from '@flamme-graphql/vue'
 import { SpriteInfo } from '$flamme'
 import type { SpriteInfo$key } from '$flamme'
 
@@ -4185,7 +4185,7 @@ live with no refetch and rolls back on error (REQ-2.6, PoC behaviour 5).
 
 ```vue
 <script setup lang="ts">
-import { useMutation } from '@flamme/vue'
+import { useMutation } from '@flamme-graphql/vue'
 import { ToggleFavorite } from '$flamme'
 
 const { mutate, pending, errors } = useMutation(ToggleFavorite)
@@ -4233,7 +4233,7 @@ const { data, connected } = useSubscription(SpeciesFavoriteToggled, () => ({ id:
 
 ### 8.7 `isPending`, `isLoaded` and the frame marker
 
-Two predicates, both exported from `@flamme/runtime` and re-exported by `@flamme/vue` for
+Two predicates, both exported from `@flamme-graphql/runtime` and re-exported by `@flamme-graphql/vue` for
 template use. They answer two different questions and neither replaces the other.
 
 ```ts
@@ -4324,7 +4324,7 @@ placeholder per form with `isPending`, and the loaded branch with `isLoaded`:
 
 ```vue
 <script setup lang="ts">
-import { isLoaded, isPending } from '@flamme/vue'
+import { isLoaded, isPending } from '@flamme-graphql/vue'
 import type { Info$result, SpriteInfo$key } from '$flamme'
 
 type Species = NonNullable<Info$result['species']>
@@ -4382,7 +4382,7 @@ Realistic use: an imperative cache edit from a component, with no query involved
 
 ```vue
 <script setup lang="ts">
-import { useFlamme } from '@flamme/vue'
+import { useFlamme } from '@flamme-graphql/vue'
 
 const client = useFlamme()
 
@@ -4473,7 +4473,7 @@ file and the checker never has to correlate two generated outputs
 
 ### 9.1 Schema-derived types
 
-`SchemaIndex` is the compiler's read-only view of the schema; it is exported from `@flamme/core`
+`SchemaIndex` is the compiler's read-only view of the schema; it is exported from `@flamme-graphql/core`
 (§2.1) and is the argument of the `schema` plugin hook (§4.1.2):
 
 ```ts
@@ -4570,7 +4570,7 @@ Rules:
   `marshalInputs` also fills the synthesized variables of fragment defaults (`input.derived`, §7.15) and
   keeps only the variables the printed operation declares (`input.fields`, `input.defaults` and
   `input.derived`, minus `stripVariables`), so a strict server never sees an undeclared variable; the
-  persisted-query mode and `@flamme/local`'s queue send the same marshalled variables.
+  persisted-query mode and `@flamme-graphql/local`'s queue send the same marshalled variables.
 * Mutations additionally get `$optimistic` (recursively optional) used by `MutateOptions.optimistic`.
 
 ### 9.3 How `graphql()` and `.gql` imports are typed
@@ -4805,7 +4805,7 @@ output), and `deps: ['~:codegen']` is the same-project form, with no `optional: 
 application must have a `codegen` task and a missing one should fail loudly. `moon run` fails fast by
 default, so a broken document stops before `vue-tsc` runs.
 
-The generated-tree dependency is only load-bearing for `@flamme/vite` (and through it
+The generated-tree dependency is only load-bearing for `@flamme-graphql/vite` (and through it
 `apps/pokedex`): the CLI and the Vite plugin both write the same tree, so a project that generates in CI
 and only typechecks there has no ambiguity about which task owns it.
 
@@ -4862,7 +4862,7 @@ alone still generates first because of `deps: ['~:codegen']`.
 
 ## 11. Router integration
 
-One thin adapter package, `@flamme/router`, pinning `vue-router >= 5.0.0` and importing
+One thin adapter package, `@flamme-graphql/router`, pinning `vue-router >= 5.0.0` and importing
 `vue-router/experimental` in exactly one file (D9, `[router-loaders-and-rstore.md A.1, A.9]`). The adapter
 uses **level 1 integration**: it wraps `defineBasicLoader`, whose only contract is "return the data". Level 2
 (reimplementing the Pinia-Colada loader) would depend on `LOADER_ENTRIES_KEY`, `STAGED_NO_VALUE`,
@@ -4925,7 +4925,7 @@ Usage in a route component:
 
 ```ts
 // src/routes/[[id]]/+page.ts
-import { queryLoader } from '@flamme/router'
+import { queryLoader } from '@flamme-graphql/router'
 import { Info } from '$flamme'
 import { client } from '../client'
 
@@ -4938,7 +4938,7 @@ export const useInfo = queryLoader({
 
 ```vue
 <script setup lang="ts">
-import { useQuery } from '@flamme/vue'
+import { useQuery } from '@flamme-graphql/vue'
 import { Info } from '$flamme'
 import { useInfo } from './+page'
 
@@ -5065,7 +5065,7 @@ candidate wins. The retirement of the named-document handle API is recorded in `
 | **GraphQL execution** | no code of ours; the server's `errors[]` | `QueryResult.errors` with `data` present or `null` | `errors.length > 0 && data !== null` → render the data and an inline warning row; `data === null` → the error view |
 | **Cache / masking misuse** | FLM4001 `MissingRecordError` (warn), FLM4002 `MissingFragmentSpreadError` (warn once per key), FLM4003 `UnknownListError` (warn), FLM4004 `UnknownPaginationError` (warn), FLM4005 `SnapshotVersionMismatchError` (warn and ignore the snapshot), FLM4006 `ClientDisposedError` (**throw in every build**), FLM4007 `MaskedFieldReadError` (**throw in DEV**, return `undefined` in production), FLM4008 `FrozenSnapshotError` (**throw in every build**) | per code, as listed: DEV-only `console.warn` for FLM4001–FLM4005, a throw for FLM4006/FLM4008 everywhere and for FLM4007 in DEV | a developer-facing message, never a user-facing one |
 
-The runtime error classes are declared and exported from `@flamme/runtime` (§2.1). Every one
+The runtime error classes are declared and exported from `@flamme-graphql/runtime` (§2.1). Every one
 extends `FlammeRuntimeError` so a caller can catch the family, and every one carries its `FLMxxxx` code
 as a literal field so tests assert the taxonomy rather than the message text:
 
@@ -5104,7 +5104,7 @@ export class FrozenSnapshotError extends FlammeRuntimeError { readonly code: 'FL
 ```
 
 The compile-time errors (`CompileError`, `ConfigError`, `SchemaError`, `EmitError`, §4.9) are exported from
-`@flamme/core`; `VizeSeamError` (§10.3) carries FLM2004 and is exported from `@flamme/vite`. No
+`@flamme-graphql/core`; `VizeSeamError` (§10.3) carries FLM2004 and is exported from `@flamme-graphql/vite`. No
 runtime error class is thrown for a GraphQL `errors[]` payload: that is data, and it travels in
 `QueryResult.errors` (§5.4). §5.5's `errors: [CacheMiss]` is the one exception and is a plain marker object,
 not a class, because a `CacheOnly` miss is an expected state rather than a failure.
@@ -5139,7 +5139,7 @@ Three rules make the taxonomy usable:
 
 ```vue
 <script setup lang="ts">
-import type { GraphQLResponseError } from '@flamme/runtime'
+import type { GraphQLResponseError } from '@flamme-graphql/runtime'
 const props = defineProps<{
   readonly errors: readonly GraphQLResponseError[] | null
   readonly retry?: () => void
@@ -5192,12 +5192,12 @@ Four layers, all in the scaffold's vitest projects (`core`, `runtime`, `vue`, `v
 | `router` | adapter variables resolution, abort bridging, `QueryLoaderError`, prefetch dedupe |
 | `cli` | exit codes, `check` writes nothing, `generate` byte-identical to the plugin driver |
 
-Multi-client behaviour (§4.10) is covered at every layer: `@flamme/core` (the `clients` config, the
+Multi-client behaviour (§4.10) is covered at every layer: `@flamme-graphql/core` (the `clients` config, the
 ownership diagnostics `FLM2006`/`FLM2007`, one generated tree per client, per-client persisted
-manifests, IR tagged with its client), `@flamme/vue` (two clients in one container, per-client
-hydration and durable snapshots, `bindClient`), `@flamme/router` (one composed document per client,
-distinct names and hashes), `@flamme/vite` (one codegen pass over two schemas writing one route table)
-and `@flamme/cli` (per-client reporting and allowlists). The worked example is
+manifests, IR tagged with its client), `@flamme-graphql/vue` (two clients in one container, per-client
+hydration and durable snapshots, `bindClient`), `@flamme-graphql/router` (one composed document per client,
+distinct names and hashes), `@flamme-graphql/vite` (one codegen pass over two schemas writing one route table)
+and `@flamme-graphql/cli` (per-client reporting and allowlists). The worked example is
 `apps/storefront`: two endpoints, one screen whose route chain spans both, and a test asserting one
 navigation costs exactly two parallel requests.
 
@@ -5348,7 +5348,7 @@ where Houdini's runtime and type generator disagree.
 
 | # | Example (React/Svelte) | PoC (Vue) | Justification |
 |---|---|---|---|
-| 1 | SvelteKit `+page.js` load / React adapter route props | `@flamme/router` `queryLoader` + `useQuery` in the component | D9: vue-router data loaders are the supported seam; the loader seeds the cache and the component reads it |
+| 1 | SvelteKit `+page.js` load / React adapter route props | `@flamme-graphql/router` `queryLoader` + `useQuery` in the component | D9: vue-router data loaders are the supported seam; the loader seeds the cache and the component reads it |
 | 2 | React `<Link to params disabled>` | `RouterLink` plus a 20-line `NavLink.vue` that suppresses navigation when `disabled` | No Vue equivalent ships the `disabled`-that-still-renders behaviour; the semantics (PoC behaviour 2) are preserved |
 | 3 | `const [toggleFavorite, pending] = useMutation(doc)` (React tuple), `new ToggleFavoriteStore()` (Svelte) | `const { mutate, pending, errors } = useMutation(doc)` | Vue has no tuple-destructuring idiom; `errors` is needed by the error view and a tuple would have to grow a third slot |
 | 4 | `useFragment(value, doc)` returns a value; Svelte wraps in `$derived` | `useFragment(() => props.species, doc)` returns `{ data, pending }` and watches the reference | Prop identity changes are a `watch`, which is strictly simpler than React's rules-of-hooks workaround `[houdini-architecture.md H item 3]`; `pending` is needed because a required brand forbids passing a loading frame |

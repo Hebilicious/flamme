@@ -19,7 +19,7 @@
  * `provideScreenGate()` is called once, by the page, and provides the gate to its subtree. Every
  * thing the screen paints registers a `settled` predicate with it: the page's own read registers
  * through {@link useScreenQuery} (the record's own page query, read through this module instead of
- * `@flamme/router/auto`), and the page registers the bitmaps' decode state itself
+ * `@flamme-graphql/router/auto`), and the page registers the bitmaps' decode state itself
  * (`src/pages/[[id]]/+page.vue`). `ready` is "every registered predicate answers `true`".
  *
  * The predicates are reactive (the gate is a computed over them), so a gate is never held open by a
@@ -50,8 +50,8 @@ import {
   type InjectionKey,
 } from 'vue';
 
-import { usePageQuery } from '@flamme/router/auto';
-import type { FlammeGeneratedRoutes, RouteQueryHandle } from '@flamme/router/auto';
+import { usePageQuery } from '@flamme-graphql/router/auto';
+import type { FlammeGeneratedRoutes, RouteQueryHandle } from '@flamme-graphql/router/auto';
 
 /**
  * The data of one of the app's own generated records, which is the constraint `usePageQuery()` puts
@@ -112,7 +112,7 @@ export function provideScreenGate(): ScreenGate {
 /**
  * `usePageQuery()`, registered with the screen's gate.
  *
- * The handle is the record's own (`@flamme/router/auto` reads the loader of the record that renders
+ * The handle is the record's own (`@flamme-graphql/router/auto` reads the loader of the record that renders
  * the calling component), so the page reads its own document; what this adds is the registration.
  *
  * A read is **settled** when it is no longer in flight and it has something to paint: readable data,

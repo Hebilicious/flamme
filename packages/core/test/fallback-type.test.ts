@@ -24,7 +24,7 @@ const TSC = join(REPO_ROOT, 'node_modules/typescript/bin/tsc');
 
 /** The stale call, a valid call, and a use that forces the stale type into view. */
 function probeSource(): string {
-  return `import type { Artifact } from '@flamme/runtime'
+  return `import type { Artifact } from '@flamme-graphql/runtime'
 import { graphql } from './index'
 
 // The stale template: the document was edited (or never generated) and the text
@@ -46,7 +46,7 @@ describe('the graphql() fallback type', () => {
     await generate(project.root);
     const probe = join(project.config.runtimeDir, 'probe.ts');
     await writeFile(probe, probeSource(), 'utf8');
-    const linkedModules = join(project.root, 'node_modules/@flamme');
+    const linkedModules = join(project.root, 'node_modules/@flamme-graphql');
     await mkdir(linkedModules, { recursive: true });
     await symlink(join(REPO_ROOT, 'packages/runtime'), join(linkedModules, 'runtime'), 'dir').catch(
       () => undefined,

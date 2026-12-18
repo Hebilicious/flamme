@@ -14,8 +14,8 @@
  * `flammeRoutesPlugin()` writes the filesystem route table (`$flamme/routes`) during
  * `flamme generate`, so `vue-tsc` sees the generated tree without the Vite plugin having started.
  */
-import { defineConfig } from '@flamme/core';
-import { flammeRoutesPlugin } from '@flamme/vite';
+import { defineConfig } from '@flamme-graphql/core';
+import { flammeRoutesPlugin } from '@flamme-graphql/vite';
 
 export default defineConfig({
   schemaPath: './schema.graphql',

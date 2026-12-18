@@ -1,6 +1,6 @@
 /**
  * The runtime half of filesystem routing (REQ-1, REQ-3): what the generated `$flamme/routes` module
- * and `@flamme/router/auto` call.
+ * and `@flamme-graphql/router/auto` call.
  *
  * The generated module is a **flat** list of {@link FlammeRoute} records with a `parent` name, so it
  * stays a pure data table. `defineFlammeRoutes` nests that list for vue-router and materialises each
@@ -10,7 +10,7 @@
 
 import { defineAsyncComponent, defineComponent, h, markRaw, ref, type Ref } from 'vue';
 
-import { stableStringify } from '@flamme/runtime';
+import { stableStringify } from '@flamme-graphql/runtime';
 import type {
   Artifact,
   ArtifactData,
@@ -18,7 +18,7 @@ import type {
   Client,
   QueryOptions,
   QueryResult,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 import type { RouteLocation, RouteRecordRaw } from 'vue-router';
 
 import {

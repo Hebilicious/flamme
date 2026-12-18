@@ -41,7 +41,7 @@ const FUNCTIONS = [
 /** The namespace as a plain record: an export is looked up by name, never by a computed reference. */
 const exported = (name: string): unknown => ({ ...runtime })[name];
 
-describe('@flamme/runtime cache exports', () => {
+describe('@flamme-graphql/runtime cache exports', () => {
   it('exports every cache value the spec lists', () => {
     for (const [name, value] of CACHE_VALUES) {
       expect(value, `missing export: ${name}`).toBeDefined();

@@ -2,7 +2,7 @@
  * The SFC analyzer seam (`spec/spec.md` §10.3 step 1, §10.4). `@vizejs/native`
  * is an **optional peer**: it is reached through a guarded dynamic import and the
  * package builds and runs with Vize absent, in which case
- * `@vue/compiler-sfc` (through `@flamme/core`) is the analyzer.
+ * `@vue/compiler-sfc` (through `@flamme-graphql/core`) is the analyzer.
  *
  * Both backends produce the same thing since the `<gql>` block surface was
  * removed (§4.3): the file's `<script>`/`<script setup>` blocks with
@@ -19,7 +19,7 @@ import {
   type SfcAnalysis,
   type SfcAnalyzer,
   type SfcScriptBlock,
-} from '@flamme/core';
+} from '@flamme-graphql/core';
 
 import { VizeSeamError } from './errors.js';
 

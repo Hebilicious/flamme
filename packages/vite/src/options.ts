@@ -15,7 +15,7 @@ import {
   type Diagnostic,
   type FlammeConfig,
   type ResolvedConfig,
-} from '@flamme/core';
+} from '@flamme-graphql/core';
 
 import { CODEGEN_PLUGIN_NAME, TRANSFORM_PLUGIN_NAME } from './names.js';
 import { compilerPluginsOf, type FlammeVitePlugin } from './plugins.js';

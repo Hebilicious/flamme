@@ -1,4 +1,4 @@
-import { analyzeVueSfc } from '@flamme/core';
+import { analyzeVueSfc } from '@flamme-graphql/core';
 import { TraceMap, originalPositionFor } from '@jridgewell/trace-mapping';
 import { describe, expect, it } from 'vitest';
 
@@ -418,7 +418,7 @@ describe('rewriteFile: the usePageQuery import of a route component', () => {
     '<template>{{ data }}</template>',
     '',
     '<script setup lang="ts">',
-    "import { usePageQuery } from '@flamme/router/auto'",
+    "import { usePageQuery } from '@flamme-graphql/router/auto'",
     'const { data } = usePageQuery()',
     '</script>',
     '',
@@ -433,7 +433,9 @@ describe('rewriteFile: the usePageQuery import of a route component', () => {
     });
 
     expect(result.changed).toBe(true);
-    expect(result.code).toBe(page.replace("'@flamme/router/auto'", "'$flamme/records/_id_'"));
+    expect(result.code).toBe(
+      page.replace("'@flamme-graphql/router/auto'", "'$flamme/records/_id_'"),
+    );
     expect(result.code).toContain('const { data } = usePageQuery()');
   });
 
@@ -451,7 +453,7 @@ describe('rewriteFile: the usePageQuery import of a route component', () => {
   it('moves only usePageQuery when the file imports other names too', () => {
     const source = [
       '<script setup lang="ts">',
-      "import { createFlammeRouter, usePageQuery, type RouteQueryHandle } from '@flamme/router/auto'",
+      "import { createFlammeRouter, usePageQuery, type RouteQueryHandle } from '@flamme-graphql/router/auto'",
       'const { data } = usePageQuery()',
       'const handle: RouteQueryHandle<unknown> | undefined = undefined',
       'console.log(createFlammeRouter, handle)',
@@ -468,8 +470,8 @@ describe('rewriteFile: the usePageQuery import of a route component', () => {
 
     expect(result.code).toBe(
       source.replace(
-        "import { createFlammeRouter, usePageQuery, type RouteQueryHandle } from '@flamme/router/auto'",
-        "import { createFlammeRouter, type RouteQueryHandle } from '@flamme/router/auto'" +
+        "import { createFlammeRouter, usePageQuery, type RouteQueryHandle } from '@flamme-graphql/router/auto'",
+        "import { createFlammeRouter, type RouteQueryHandle } from '@flamme-graphql/router/auto'" +
           ";import { usePageQuery } from '$flamme/records/index'",
       ),
     );
@@ -478,7 +480,7 @@ describe('rewriteFile: the usePageQuery import of a route component', () => {
   it('keeps the statement-level `type` of a type-only import', () => {
     const all = [
       '<script setup lang="ts">',
-      "import type { usePageQuery } from '@flamme/router/auto'",
+      "import type { usePageQuery } from '@flamme-graphql/router/auto'",
       'type Data = ReturnType<typeof usePageQuery>',
       '</script>',
       '',
@@ -491,14 +493,14 @@ describe('rewriteFile: the usePageQuery import of a route component', () => {
     });
     expect(result.code).toBe(
       all.replace(
-        "import type { usePageQuery } from '@flamme/router/auto'",
+        "import type { usePageQuery } from '@flamme-graphql/router/auto'",
         "import type { usePageQuery } from '$flamme/records/index'",
       ),
     );
 
     const kept = [
       '<script setup lang="ts">',
-      "import type { usePageQuery, RouteQueryHandle } from '@flamme/router/auto'",
+      "import type { usePageQuery, RouteQueryHandle } from '@flamme-graphql/router/auto'",
       'type Data = ReturnType<typeof usePageQuery>',
       'const handle: RouteQueryHandle<unknown> | undefined = undefined',
       'void handle',
@@ -513,8 +515,8 @@ describe('rewriteFile: the usePageQuery import of a route component', () => {
     });
     expect(split.code).toBe(
       kept.replace(
-        "import type { usePageQuery, RouteQueryHandle } from '@flamme/router/auto'",
-        "import type { RouteQueryHandle } from '@flamme/router/auto'" +
+        "import type { usePageQuery, RouteQueryHandle } from '@flamme-graphql/router/auto'",
+        "import type { RouteQueryHandle } from '@flamme-graphql/router/auto'" +
           ";import type { usePageQuery } from '$flamme/records/index'",
       ),
     );
@@ -523,7 +525,7 @@ describe('rewriteFile: the usePageQuery import of a route component', () => {
   it('keeps the local alias of an aliased import and is idempotent', () => {
     const source = [
       '<script setup lang="ts">',
-      "import { usePageQuery as useQuery } from '@flamme/router'",
+      "import { usePageQuery as useQuery } from '@flamme-graphql/router'",
       'const { data } = useQuery()',
       '</script>',
       '',
@@ -537,7 +539,7 @@ describe('rewriteFile: the usePageQuery import of a route component', () => {
     });
     expect(result.code).toBe(
       source.replace(
-        "import { usePageQuery as useQuery } from '@flamme/router'",
+        "import { usePageQuery as useQuery } from '@flamme-graphql/router'",
         "import { usePageQuery as useQuery } from '$flamme/records/index'",
       ),
     );

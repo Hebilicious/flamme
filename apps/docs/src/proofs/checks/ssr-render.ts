@@ -16,7 +16,7 @@
  */
 
 import { DocPage } from '$flamme';
-import type { SerializedCache } from '@flamme/runtime';
+import type { SerializedCache } from '@flamme-graphql/runtime';
 
 import type { ProofCheck, ProofOutcome } from '../types.js';
 

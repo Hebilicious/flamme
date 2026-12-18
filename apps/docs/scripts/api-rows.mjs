@@ -55,13 +55,13 @@ const computedRepoRoot = resolve(here, '../../..');
  *
  * `title` is both the heading and the specifier an app imports, so the same string keys the entry
  * table below. A subpath is its own section because it is its own public surface: an app imports
- * `@flamme/router/auto`, not the package root, and a page that folded the two together would
+ * `@flamme-graphql/router/auto`, not the package root, and a page that folded the two together would
  * document neither.
  */
 const SECTIONS = [
   {
     key: 'core',
-    title: '@flamme/core',
+    title: '@flamme-graphql/core',
     entry: 'packages/core/src/index.ts',
     blurb:
       'The framework-agnostic GraphQL compiler: config, schema, extraction, validation, IR, ' +
@@ -69,7 +69,7 @@ const SECTIONS = [
   },
   {
     key: 'runtime',
-    title: '@flamme/runtime',
+    title: '@flamme-graphql/runtime',
     entry: 'packages/runtime/src/index.ts',
     blurb:
       'The client, document store, plugin pipeline and normalized cache. Framework-agnostic and ' +
@@ -77,13 +77,13 @@ const SECTIONS = [
   },
   {
     key: 'vue',
-    title: '@flamme/vue',
+    title: '@flamme-graphql/vue',
     entry: 'packages/vue/src/index.ts',
     blurb: 'The app plugin and the composables, plus the runtime bindings a template needs.',
   },
   {
     key: 'vite',
-    title: '@flamme/vite',
+    title: '@flamme-graphql/vite',
     entry: 'packages/vite/src/index.ts',
     blurb:
       'One `flamme()` call returning the SFC rewrite plugin and the codegen/HMR plugin, and the ' +
@@ -91,20 +91,20 @@ const SECTIONS = [
   },
   {
     key: 'cli',
-    title: '@flamme/cli',
+    title: '@flamme-graphql/cli',
     entry: 'packages/cli/src/index.ts',
     blurb:
       'The `flamme` executable and its programmatic surface: generate, check, explain, refs and init.',
   },
   {
     key: 'router',
-    title: '@flamme/router',
+    title: '@flamme-graphql/router',
     entry: 'packages/router/src/index.ts',
     blurb: 'The vue-router data-loader adapter and the loader-backed query handle.',
   },
   {
     key: 'effect',
-    title: '@flamme/effect',
+    title: '@flamme-graphql/effect',
     entry: 'packages/effect/src/index.ts',
     blurb:
       'The Effect-native client: a `Context.Service` over a Flamme client, the layers that build ' +
@@ -113,7 +113,7 @@ const SECTIONS = [
   },
   {
     key: 'local',
-    title: '@flamme/local',
+    title: '@flamme-graphql/local',
     entry: 'packages/local/src/index.ts',
     blurb:
       'The local-first store: a durable normalized cache, queued local mutations with replay, the ' +
@@ -121,16 +121,16 @@ const SECTIONS = [
   },
   {
     key: 'nuxt',
-    title: '@flamme/nuxt',
+    title: '@flamme-graphql/nuxt',
     entry: 'packages/nuxt/src/module.ts',
     blurb:
-      "**Node only.** The Nuxt module (`modules: ['@flamme/nuxt']`) and the two seams it is " +
+      "**Node only.** The Nuxt module (`modules: ['@flamme-graphql/nuxt']`) and the two seams it is " +
       "built from: the routing plugin that points Flamme at Nuxt's pages, and the page key it " +
       'stamps on each page record.',
   },
   {
     key: 'core/sfc',
-    title: '@flamme/core/sfc',
+    title: '@flamme-graphql/core/sfc',
     entry: 'packages/core/src/sfc.ts',
     blurb:
       '**Node only.** The SFC analyzer seam: the Vize and `@vue/compiler-sfc` backends behind one ' +
@@ -138,7 +138,7 @@ const SECTIONS = [
   },
   {
     key: 'router/auto',
-    title: '@flamme/router/auto',
+    title: '@flamme-graphql/router/auto',
     entry: 'packages/router/src/auto.ts',
     blurb:
       '**The entry an app imports.** Filesystem routing with automatic loaders: ' +
@@ -147,15 +147,15 @@ const SECTIONS = [
   },
   {
     key: 'router/codegen',
-    title: '@flamme/router/codegen',
+    title: '@flamme-graphql/router/codegen',
     entry: 'packages/router/src/codegen.ts',
     blurb:
       '**Node only.** The filesystem route generator: the conventions, the planner, the document ' +
-      'composition planner and the emitters `@flamme/vite` calls.',
+      'composition planner and the emitters `@flamme-graphql/vite` calls.',
   },
   {
     key: 'effect/vue',
-    title: '@flamme/effect/vue',
+    title: '@flamme-graphql/effect/vue',
     entry: 'packages/effect/src/vue/index.ts',
     blurb:
       'The atoms half of the Effect seam: atoms over the same client, the plugin that installs ' +
@@ -163,7 +163,7 @@ const SECTIONS = [
   },
   {
     key: 'local/vue',
-    title: '@flamme/local/vue',
+    title: '@flamme-graphql/local/vue',
     entry: 'packages/local/src/vue.ts',
     blurb:
       'The Vue binding of the local-first store: the plugin, the sync handle and the per-call ' +
@@ -171,7 +171,7 @@ const SECTIONS = [
   },
   {
     key: 'local/server',
-    title: '@flamme/local/server',
+    title: '@flamme-graphql/local/server',
     entry: 'packages/local/src/server.ts',
     blurb:
       '**Server only.** The receipt contract of the local-first queue, framework-agnostic: read the ' +
@@ -180,7 +180,7 @@ const SECTIONS = [
   },
   {
     key: 'local/envelop',
-    title: '@flamme/local/envelop',
+    title: '@flamme-graphql/local/envelop',
     entry: 'packages/local/src/envelop.ts',
     blurb:
       '**Server only.** The receipt contract as an envelop plugin for GraphQL Yoga. `@envelop/core` ' +
@@ -423,7 +423,7 @@ const resolveSpecifier = (file, specifier) =>
  * Where a specifier points: another module of the workspace, a declared entry point, or a dependency.
  *
  * The distinction is what makes the page's ownership rule possible: a binding reached through
- * `@flamme/runtime` is documented in that package's section, and a binding reached through
+ * `@flamme-graphql/runtime` is documented in that package's section, and a binding reached through
  * `vue-router/experimental` has no declaration in this repository to transcribe.
  */
 function targetOf(file, specifier) {
@@ -560,7 +560,7 @@ function resolveName(entryFile, name) {
   return external ?? { distance: Number.POSITIVE_INFINITY };
 }
 
-/** The package a section belongs to: `@flamme/router/auto` is `@flamme/router`. */
+/** The package a section belongs to: `@flamme-graphql/router/auto` is `@flamme-graphql/router`. */
 const packageOf = (title) => title.split('/').slice(0, 2).join('/');
 
 /** The file a row names: relative to the package, e.g. `packages/core/src/config.ts` -> `src/config.ts`. */
@@ -975,10 +975,10 @@ const NOTES = [
   '  that owns it, because its source is not in this repository.',
   '- A symbol exported from a module but not re-exported by an entry point is not public; the',
   '  [limitations page](/limitations) explains why other deep imports are unsupported.',
-  '- Each subpath entry (`@flamme/core/sfc`, `@flamme/router/auto`, `@flamme/router/codegen`,',
-  '  `@flamme/effect/vue`, `@flamme/local/vue`, `@flamme/local/server`, `@flamme/local/envelop`)',
+  '- Each subpath entry (`@flamme-graphql/core/sfc`, `@flamme-graphql/router/auto`, `@flamme-graphql/router/codegen`,',
+  '  `@flamme-graphql/effect/vue`, `@flamme-graphql/local/vue`, `@flamme-graphql/local/server`, `@flamme-graphql/local/envelop`)',
   '  has its own section: an app imports',
-  '  `@flamme/router/auto`, not the package root.',
+  '  `@flamme-graphql/router/auto`, not the package root.',
   '- Export counts count a name once per entry point that exports it, so a symbol republished by a',
   '  second entry point is counted twice and carries one row.',
   '- An export the generator cannot resolve through its entry point is listed as `unresolved` and',
@@ -988,7 +988,7 @@ const NOTES = [
 /** The related pages, written as slugs because the pipeline rewrites a `.md` link to its route. */
 const RELATED = [
   '- [getting-started.md](/getting-started) for usage.',
-  '- [routing.md](/routing) for the filesystem conventions behind `@flamme/router/auto`.',
+  '- [routing.md](/routing) for the filesystem conventions behind `@flamme-graphql/router/auto`.',
   '- [errors.md](/errors) for the diagnostic and error taxonomy.',
   '- [limitations.md](/limitations) for what is declared but not wired.',
 ];

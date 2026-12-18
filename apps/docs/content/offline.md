@@ -12,7 +12,7 @@ A reload with the network off still renders, from two layers:
 | Layer                           | What it owns                                                                      | What it makes possible                                                                                                                             |
 | ------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A service worker (`dist/sw.js`) | The shell: the HTML of every route, the JavaScript, the CSS and the search index. | A cold reload with the network off still gets a page.                                                                                              |
-| `@flamme/local`                 | The Flamme cache and the queue of local writes.                                   | A warm reload paints from the device, and a write made offline runs once on a server that keeps [idempotency receipts](#a-queued-write-runs-once). |
+| `@flamme-graphql/local`         | The Flamme cache and the queue of local writes.                                   | A warm reload paints from the device, and a write made offline runs once on a server that keeps [idempotency receipts](#a-queued-write-runs-once). |
 
 The service worker checks the network first for HTML and the search index. It falls back to the
 cached copy when offline. Only assets with a content hash in their filename use the cache first.
@@ -66,7 +66,7 @@ after the automatic reload.
 A queue that retries cannot tell "the request failed" from "the answer failed". When the server
 commits a mutation and the connection drops before the answer arrives, the entry is still pending,
 and the next attempt would run the mutation a second time. Two tabs that both restore the same queue
-have the same problem. `@flamme/local` closes both with a key the server remembers; the client half is
+have the same problem. `@flamme-graphql/local` closes both with a key the server remembers; the client half is
 built in, and the server half is the contract below.
 
 ### What the client sends
@@ -114,7 +114,7 @@ attempt is not a replay answer and still parks the entry.
 
 A server that wants the guarantee implements five rules. Without them the queue is at-least-once:
 the client still sends the key, and a server that ignores it runs a repeated attempt again.
-`@flamme/local/server` implements all five over your database, and `@flamme/local/envelop` installs
+`@flamme-graphql/local/server` implements all five over your database, and `@flamme-graphql/local/envelop` installs
 them in a GraphQL Yoga or envelop server; [Implementing the server](#implementing-the-server) shows
 both.
 
@@ -159,7 +159,7 @@ outbox.
 
 ### Implementing the server
 
-Both options run the same rule, `runIdempotent` from `@flamme/local/server`. What you provide is a
+Both options run the same rule, `runIdempotent` from `@flamme-graphql/local/server`. What you provide is a
 `ReceiptStore`: a `transaction(context, scope, key, run)` that opens **one** database transaction,
 takes the per-key lock, and hands `run` a transaction-scoped context plus `read()` and `write()` for
 the receipt. The mutation's resolvers run with that context, so their writes and the receipt commit
@@ -178,7 +178,7 @@ create table mutation_receipts (
 ```
 
 ```ts:server/receipts.ts
-import type { ReceiptStore } from '@flamme/local/server'
+import type { ReceiptStore } from '@flamme-graphql/local/server'
 import type { Pool, PoolClient } from 'pg'
 
 interface AppContext { readonly db: Pool; readonly userId: string }
@@ -222,11 +222,11 @@ The advisory lock is released when the transaction ends, and it is what serializ
 one key across processes. Resolvers must write through `context.db`, the transaction's connection,
 never through the pool.
 
-**Any server, with `@flamme/local/server`.** Read the extensions, run the attempt, and answer the
+**Any server, with `@flamme-graphql/local/server`.** Read the extensions, run the attempt, and answer the
 outcome:
 
 ```ts:server/graphql.ts
-import { fingerprintOf, readIdempotency, refusalOf, runIdempotent } from '@flamme/local/server'
+import { fingerprintOf, readIdempotency, refusalOf, runIdempotent } from '@flamme-graphql/local/server'
 
 export async function handleMutation(body: GraphQLBody, context: AppContext): Promise<Response> {
   const request = readIdempotency(body.extensions)
@@ -271,10 +271,10 @@ avoids them:
   server answers a keyed mutation in one part, through the rule), or refuse the combination; the
   envelop plugin refuses a streamed result with an error.
 
-**GraphQL Yoga or envelop, with `@flamme/local/envelop`.** The plugin does all of the above:
+**GraphQL Yoga or envelop, with `@flamme-graphql/local/envelop`.** The plugin does all of the above:
 
 ```ts:server/yoga.ts
-import { useIdempotency } from '@flamme/local/envelop'
+import { useIdempotency } from '@flamme-graphql/local/envelop'
 import { createYoga } from 'graphql-yoga'
 
 export const yoga = createYoga<AppContext>({
@@ -294,7 +294,7 @@ reaches the client, which parks or holds instead of retrying. A replayed receipt
 rebuilt as `GraphQLError`s, with their path, extensions and locations, because a receipt read back
 from a database holds plain objects that Yoga would otherwise mask. It reads the extensions from Yoga's
 `context.params.extensions`; another envelop server passes `extensions: (context) => …`.
-`@envelop/core` and `graphql` are optional peers of `@flamme/local`: an app that never imports this
+`@envelop/core` and `graphql` are optional peers of `@flamme-graphql/local`: an app that never imports this
 entry installs neither. `packages/local/test/envelop.test.ts` runs it in a real Yoga server against
 the real queue.
 

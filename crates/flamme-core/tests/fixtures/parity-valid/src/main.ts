@@ -20,7 +20,7 @@
  * then the router. `DataLoaderPlugin` installs the navigation guards that run each route's
  * generated loaders, so the page's request is already issued while the navigation resolves (REQ-4).
  */
-import { DataLoaderPlugin } from '@flamme/router';
+import { DataLoaderPlugin } from '@flamme-graphql/router';
 import { createApp, h } from 'vue';
 import { RouterView, createWebHistory } from 'vue-router';
 

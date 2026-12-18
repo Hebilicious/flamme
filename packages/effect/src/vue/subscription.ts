@@ -14,7 +14,7 @@ import type * as AsyncResult from 'effect/unstable/reactivity/AsyncResult';
 import type * as Atom from 'effect/unstable/reactivity/Atom';
 import type * as Cause from 'effect/Cause';
 
-import type { Artifact, Variables } from '@flamme/runtime';
+import type { Artifact, Variables } from '@flamme-graphql/runtime';
 
 import type { FlammeError } from '../errors.js';
 import { subscribe } from '../fns.js';

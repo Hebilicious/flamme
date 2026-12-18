@@ -8,8 +8,8 @@
  */
 import { computed, defineComponent, h, ref, type ComputedRef } from 'vue';
 
-import { usePageQuery } from '@flamme/router/auto';
-import { isLoaded, useQuery } from '@flamme/vue';
+import { usePageQuery } from '@flamme-graphql/router/auto';
+import { isLoaded, useQuery } from '@flamme-graphql/vue';
 import { Favorites, Info } from '$flamme';
 
 import { newestGeneration } from '../../shared/learnset.js';

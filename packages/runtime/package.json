@@ -1,10 +1,32 @@
 {
-  "name": "@flamme/runtime",
+  "name": "@flamme-graphql/runtime",
   "version": "0.0.0",
-  "private": true,
   "type": "module",
   "description": "Network layer, normalized cache and reactive stores.",
   "license": "MIT",
+  "homepage": "https://github.com/Hebilicious/flamme#readme",
+  "bugs": {
+    "url": "https://github.com/Hebilicious/flamme/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Hebilicious/flamme.git",
+    "directory": "packages/runtime"
+  },
+  "keywords": [
+    "flamme",
+    "graphql",
+    "cache",
+    "client",
+    "runtime",
+    "normalized-cache"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "main": "./dist/index.js",
   "types": "./dist/public.d.ts",
   "exports": {

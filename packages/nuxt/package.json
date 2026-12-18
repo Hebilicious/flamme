@@ -1,10 +1,32 @@
 {
-  "name": "@flamme/nuxt",
+  "name": "@flamme-graphql/nuxt",
   "version": "0.0.0",
-  "private": true,
   "type": "module",
   "description": "Nuxt module: the Flamme build, one client per request, the SSR payload and the page loaders.",
   "license": "MIT",
+  "homepage": "https://github.com/Hebilicious/flamme#readme",
+  "bugs": {
+    "url": "https://github.com/Hebilicious/flamme/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Hebilicious/flamme.git",
+    "directory": "packages/nuxt"
+  },
+  "keywords": [
+    "flamme",
+    "graphql",
+    "nuxt",
+    "nuxt-module",
+    "vue",
+    "ssr"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "main": "./dist/module.js",
   "types": "./dist/module.d.ts",
   "exports": {
@@ -25,16 +47,16 @@
     "dist"
   ],
   "dependencies": {
-    "@flamme/core": "workspace:*",
-    "@flamme/router": "workspace:*",
-    "@flamme/runtime": "workspace:*",
-    "@flamme/vite": "workspace:*",
-    "@flamme/vue": "workspace:*",
-    "@nuxt/kit": "4.6.1"
+    "@flamme-graphql/core": "workspace:*",
+    "@flamme-graphql/router": "workspace:*",
+    "@flamme-graphql/runtime": "workspace:*",
+    "@flamme-graphql/vite": "workspace:*",
+    "@flamme-graphql/vue": "workspace:*",
+    "@nuxt/kit": "^4.6.1"
   },
   "peerDependencies": {
     "nuxt": "^4.6.1",
-    "vue": "3.5.44",
+    "vue": "^3.5.0",
     "vue-router": "^5.4.0"
   },
   "devDependencies": {

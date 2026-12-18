@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { generate, loadConfig } from '@flamme/core';
+import { generate, loadConfig } from '@flamme-graphql/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { run } from '../src/index.js';

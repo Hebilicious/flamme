@@ -30,7 +30,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import type { FlammeConfig } from '@flamme/core';
+import type { FlammeConfig } from '@flamme-graphql/core';
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** `apps/docs`. */
@@ -81,9 +81,9 @@ export interface FixtureTree {
   readonly diagnostics: readonly string[];
 }
 
-/** The executable `@flamme/cli` publishes, resolved from the package the app depends on. */
+/** The executable `@flamme-graphql/cli` publishes, resolved from the package the app depends on. */
 function executable(): string {
-  return new URL('bin.js', import.meta.resolve('@flamme/cli')).pathname;
+  return new URL('bin.js', import.meta.resolve('@flamme-graphql/cli')).pathname;
 }
 
 /** Runs `flamme generate` in one directory and returns its exit code and streams. */

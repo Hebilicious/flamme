@@ -10,8 +10,8 @@
  * config declares and the runtime forgets is a compile error here, and a name the config never
  * declared has no key.
  */
-import { HttpError, type TransportFn, type TransportResponse } from '@flamme/runtime';
-import { createFlamme, type FlammeApp } from '@flamme/vue';
+import { HttpError, type TransportFn, type TransportResponse } from '@flamme-graphql/runtime';
+import { createFlamme, type FlammeApp } from '@flamme-graphql/vue';
 
 import { cacheKeys as cmsCacheKeys, defaultKeys as cmsDefaultKeys } from '$flamme/cms';
 import type { ClientName } from '$flamme/clients';

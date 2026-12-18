@@ -1,7 +1,7 @@
 /**
  * The one import of the generated `$flamme/auto-routes` shim.
  *
- * `@flamme/router` cannot statically import a file that does not exist when the package is
+ * `@flamme-graphql/router` cannot statically import a file that does not exist when the package is
  * compiled, so {@link createFlammeRouter} imports the shim dynamically and the shim calls
  * `setGeneratedRoutes` once at import time. The specifier is a **literal**, written in
  * `auto-shim-import.ts`, so a bundler resolves the import while it builds: the Flamme Vite plugin
@@ -13,7 +13,7 @@
  * The literal sits one dynamic hop down for the environments that have no answer for the specifier
  * at all: a transform that cannot resolve it fails, and failing here, at the import the router
  * catches, is what lets `isMissingShimError` (`auto.ts`) read the failure as "there is no shim".
- * Failing in this module instead would fail the transform of `@flamme/router/auto` itself, before a
+ * Failing in this module instead would fail the transform of `@flamme-graphql/router/auto` itself, before a
  * router can be created.
  *
  * The default importer is replaceable through {@link setGeneratedShimImporter} so this package's

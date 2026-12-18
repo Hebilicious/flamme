@@ -23,7 +23,7 @@ import * as AsyncResult from 'effect/unstable/reactivity/AsyncResult';
 import * as Atom from 'effect/unstable/reactivity/Atom';
 import * as Option from 'effect/Option';
 
-import { fragmentKey, isFragmentRef } from '@flamme/runtime';
+import { fragmentKey, isFragmentRef } from '@flamme-graphql/runtime';
 import type {
   Artifact,
   ArtifactData,
@@ -31,7 +31,7 @@ import type {
   Client,
   FragmentReference,
   QueryResult,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 
 import { FlammeFragmentError } from '../errors.js';
 import type { FlammeError } from '../errors.js';

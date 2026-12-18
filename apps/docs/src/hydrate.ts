@@ -12,7 +12,7 @@
  * The payload is the app's own `client.serialize()` output, not a bespoke shape.
  */
 
-import type { SerializedCache } from '@flamme/runtime';
+import type { SerializedCache } from '@flamme-graphql/runtime';
 
 /** The global the prerendered page carries. No underscores: the repository's linter bans them. */
 declare global {

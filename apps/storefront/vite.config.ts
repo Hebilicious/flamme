@@ -1,7 +1,7 @@
 import vue from '@vitejs/plugin-vue';
 import { defineConfig, type Connect, type Plugin } from 'vite';
 
-import { flamme } from '@flamme/vite';
+import { flamme } from '@flamme-graphql/vite';
 
 import { cmsHandler } from './server/cms.js';
 import type { GraphqlHandler } from './server/handler.js';

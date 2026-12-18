@@ -19,7 +19,7 @@ import type {
   Client,
   FragmentReference,
   QueryResult,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 
 import {
   prefetch,

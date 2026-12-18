@@ -1,5 +1,5 @@
 /**
- * `@flamme/vite` — the Vite plugin and codegen integration
+ * `@flamme-graphql/vite` — the Vite plugin and codegen integration
  * (`spec/spec.md` §10). `flamme()` returns the two plugins; the analysis
  * helpers are exported so the same seams can be exercised by tests and by
  * consumers who need the ids.

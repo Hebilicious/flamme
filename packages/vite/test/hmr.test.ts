@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 
-import { loadConfig } from '@flamme/core';
+import { loadConfig } from '@flamme-graphql/core';
 import { describe, expect, it } from 'vitest';
 
 import { runCodegen, type GenerateCache } from '../src/codegen.js';

@@ -1,5 +1,5 @@
 /**
- * The fixture handler applies `@flamme/local/server`: a mutation key runs once, a repeated key
+ * The fixture handler applies `@flamme-graphql/local/server`: a mutation key runs once, a repeated key
  * answers the receipt, a replay-only request never runs, a key reused for another mutation is
  * refused, and so is an entry queued for another user.
  */

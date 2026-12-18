@@ -18,8 +18,8 @@
  * With more than one client the routing convention adds nothing to `include` (it cannot guess an
  * owner), which is why `src/pages/+layout.gql` is named here rather than left to the convention.
  */
-import { defineConfig } from '@flamme/core';
-import { flammeRoutesPlugin } from '@flamme/vite';
+import { defineConfig } from '@flamme-graphql/core';
+import { flammeRoutesPlugin } from '@flamme-graphql/vite';
 
 export default defineConfig({
   clients: {

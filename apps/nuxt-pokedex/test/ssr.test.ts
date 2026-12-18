@@ -17,10 +17,10 @@ import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { DataLoaderPlugin, QueryLoaderError } from '@flamme/router';
-import { usePageQuery } from '@flamme/router/auto';
-import type { SerializedCache, TransportFn } from '@flamme/runtime';
-import { createFlamme, type FlammeApp } from '@flamme/vue';
+import { DataLoaderPlugin, QueryLoaderError } from '@flamme-graphql/router';
+import { usePageQuery } from '@flamme-graphql/router/auto';
+import type { SerializedCache, TransportFn } from '@flamme-graphql/runtime';
+import { createFlamme, type FlammeApp } from '@flamme-graphql/vue';
 import { parse } from 'devalue';
 import { createApp, defineComponent, h, type Component } from 'vue';
 import { RouterView, createMemoryHistory, createRouter, type Router } from 'vue-router';

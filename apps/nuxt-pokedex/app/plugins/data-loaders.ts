@@ -6,7 +6,7 @@
  * `errors: [QueryLoaderError]` is the one Flamme-specific option: a page whose query fails renders
  * its own error state instead of cancelling the navigation.
  */
-import { QueryLoaderError } from '@flamme/router';
+import { QueryLoaderError } from '@flamme-graphql/router';
 import { DataLoaderPlugin, type DataLoaderPluginOptions } from 'vue-router/experimental';
 
 export default defineNuxtPlugin({

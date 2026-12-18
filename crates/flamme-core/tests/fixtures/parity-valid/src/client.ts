@@ -16,7 +16,7 @@ import {
   type LocalAdapter,
   type LocalFirst,
   type OnlineSource,
-} from '@flamme/local';
+} from '@flamme-graphql/local';
 import {
   HttpError,
   INCREMENTAL_ACCEPT,
@@ -25,15 +25,15 @@ import {
   type SerializedCache,
   type TransportFn,
   type TransportResponse,
-} from '@flamme/runtime';
-import { createFlamme, type FlammeApp } from '@flamme/vue';
+} from '@flamme-graphql/runtime';
+import { createFlamme, type FlammeApp } from '@flamme-graphql/vue';
 import { cacheKeys, defaultKeys } from '$flamme';
 
 /** The fixture endpoint `vite.config.ts` mounts from `server/handler.ts`. */
 export const ENDPOINT = '/graphql';
 
 /**
- * The adapter key of the app's durable snapshot (`@flamme/local`'s own default is
+ * The adapter key of the app's durable snapshot (`@flamme-graphql/local`'s own default is
  * `'flamme.local.v1'`). Named here so a test can read exactly what the app wrote.
  */
 export const LOCAL_SNAPSHOT_KEY = 'pokedex.local.v1';

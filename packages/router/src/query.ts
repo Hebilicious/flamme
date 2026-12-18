@@ -14,8 +14,8 @@
 import { computed, hasInjectionContext, inject, type ComputedRef } from 'vue';
 import { useRoute } from 'vue-router';
 
-import { useQuery, type QueryHandle } from '@flamme/vue';
-import type { GraphQLResponseError } from '@flamme/runtime';
+import { useQuery, type QueryHandle } from '@flamme-graphql/vue';
+import type { GraphQLResponseError } from '@flamme-graphql/runtime';
 
 import {
   QueryLoaderError,

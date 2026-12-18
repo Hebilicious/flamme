@@ -14,17 +14,17 @@
     "browser:check": "node --experimental-strip-types test/browser-check.ts"
   },
   "dependencies": {
-    "@flamme/nuxt": "workspace:*",
-    "@flamme/router": "workspace:*",
-    "@flamme/runtime": "workspace:*",
-    "@flamme/vue": "workspace:*",
+    "@flamme-graphql/nuxt": "workspace:*",
+    "@flamme-graphql/router": "workspace:*",
+    "@flamme-graphql/runtime": "workspace:*",
+    "@flamme-graphql/vue": "workspace:*",
     "graphql": "16.14.2",
     "nuxt": "4.6.1",
     "vue": "3.5.44",
     "vue-router": "5.4.0"
   },
   "devDependencies": {
-    "@flamme/core": "workspace:*",
+    "@flamme-graphql/core": "workspace:*",
     "@types/node": "22.20.2",
     "devalue": "6.0.3",
     "vitest": "5.0.0",

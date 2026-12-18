@@ -2,19 +2,19 @@
  * The client-side harness: a real `Client` over a counting transport, a real Vue app, and the
  * helpers a test needs to read what the atoms produced.
  *
- * The client is the real `@flamme/runtime` one (real cache, real in-flight table, real store
+ * The client is the real `@flamme-graphql/runtime` one (real cache, real in-flight table, real store
  * lifecycle) and the transport is a counting one, so every number a test asserts is a count of wire
  * requests.
  */
 import * as AtomRegistry from 'effect/unstable/reactivity/AtomRegistry';
-import { createClient } from '@flamme/runtime';
+import { createClient } from '@flamme-graphql/runtime';
 import type {
   Client,
   SubscribeFn,
   TransportFn,
   TransportRequest,
   TransportResponse,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 import { createApp, h, nextTick, type App, type Component } from 'vue';
 
 import { clientLayer } from '../../src/layer.js';

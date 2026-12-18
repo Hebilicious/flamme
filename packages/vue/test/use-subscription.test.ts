@@ -8,7 +8,7 @@
  */
 import { flushPromises, mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
-import type { SubscribeFn, TransportResponse } from '@flamme/runtime';
+import type { SubscribeFn, TransportResponse } from '@flamme-graphql/runtime';
 
 import { createFlamme } from '../src/index.js';
 import { resetWarnings } from '../src/dev.js';

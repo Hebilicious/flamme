@@ -2,7 +2,7 @@
  * The `Pending` sentinel, the loading-frame marker and the two predicates (§8.7, D3).
  *
  * This is the whole framework-agnostic half of the loading state: `cache.read({ loading: true })`
- * builds frames with these primitives, and `@flamme/vue` re-exports the predicates for
+ * builds frames with these primitives, and `@flamme-graphql/vue` re-exports the predicates for
  * template use. Nothing here imports `vue`.
  */
 

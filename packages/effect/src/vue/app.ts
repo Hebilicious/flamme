@@ -35,8 +35,8 @@ import * as Option from 'effect/Option';
 import type * as Layer from 'effect/Layer';
 
 import { registryKey } from '@effect/atom-vue';
-import { fragmentKey, stableStringify } from '@flamme/runtime';
-import type { Artifact, ArtifactData, Client } from '@flamme/runtime';
+import { fragmentKey, stableStringify } from '@flamme-graphql/runtime';
+import type { Artifact, ArtifactData, Client } from '@flamme-graphql/runtime';
 import { inject, type App, type InjectionKey } from 'vue';
 
 import { Flamme } from '../service.js';

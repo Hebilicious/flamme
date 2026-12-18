@@ -14,17 +14,17 @@
     "build": "vite build"
   },
   "dependencies": {
-    "@flamme/core": "workspace:*",
-    "@flamme/router": "workspace:*",
-    "@flamme/runtime": "workspace:*",
-    "@flamme/vue": "workspace:*",
+    "@flamme-graphql/core": "workspace:*",
+    "@flamme-graphql/router": "workspace:*",
+    "@flamme-graphql/runtime": "workspace:*",
+    "@flamme-graphql/vue": "workspace:*",
     "graphql": "16.14.2",
     "vue": "3.5.44",
     "vue-router": "5.4.0"
   },
   "devDependencies": {
-    "@flamme/cli": "workspace:*",
-    "@flamme/vite": "workspace:*",
+    "@flamme-graphql/cli": "workspace:*",
+    "@flamme-graphql/vite": "workspace:*",
     "@types/node": "22.20.2",
     "@vitejs/plugin-vue": "6.0.10",
     "@vitest/coverage-v8": "5.0.0",

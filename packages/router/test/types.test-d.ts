@@ -10,8 +10,8 @@ import type {
   GraphQLResponseError,
   QueryResult,
   Variables,
-} from '@flamme/runtime';
-import type { QueryHandle } from '@flamme/vue';
+} from '@flamme-graphql/runtime';
+import type { QueryHandle } from '@flamme-graphql/vue';
 import { expectTypeOf, test } from 'vitest';
 import type { RouteLocation } from 'vue-router';
 

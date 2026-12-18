@@ -10,13 +10,13 @@
  * definition, with its surface and its AST), which binds this suite to the real extraction seams
  * rather than to a second scanner.
  */
-import { resolveConfig, type DocumentSurface, type RawDocument } from '@flamme/core';
+import { resolveConfig, type DocumentSurface, type RawDocument } from '@flamme-graphql/core';
 import { parse } from 'graphql';
 import { describe, expect, it } from 'vitest';
 
 import { planRoutes, type PlanRoutesInput, type RoutePlan } from '../src/routes-plan.js';
 import { helloArtifact } from './fixture.js';
-import type { Client } from '@flamme/runtime';
+import type { Client } from '@flamme-graphql/runtime';
 
 const SCHEMA = 'type Query { species(id: Int): Species } type Species { id: ID }';
 

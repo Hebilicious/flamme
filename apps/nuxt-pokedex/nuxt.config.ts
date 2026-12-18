@@ -3,7 +3,7 @@
  * guide for Nuxt describes (https://router.vuejs.org/data-loaders/nuxt.html).
  *
  * Nuxt owns the route table (`app/pages/`, typed with `experimental.typedPages`), the app owns
- * `DataLoaderPlugin` (`app/plugins/data-loaders.ts`), and `@flamme/nuxt` is the only Flamme wiring:
+ * `DataLoaderPlugin` (`app/plugins/data-loaders.ts`), and `@flamme-graphql/nuxt` is the only Flamme wiring:
  * it builds the documents, creates a client per request, carries the cache in the payload, and
  * gives every page with a document beside it a loader the page component exports.
  *
@@ -12,7 +12,7 @@
  */
 export default defineNuxtConfig({
   compatibilityDate: '2026-10-01',
-  modules: ['@flamme/nuxt'],
+  modules: ['@flamme-graphql/nuxt'],
   flamme: {
     endpoint: '/graphql',
   },

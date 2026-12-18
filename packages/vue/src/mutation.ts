@@ -15,9 +15,14 @@
  * `throwOnError: true`.
  */
 import { computed, inject, shallowRef, type ComputedRef, type ShallowRef } from 'vue';
-import type { Artifact, ArtifactData, ArtifactInput, GraphQLResponseError } from '@flamme/runtime';
-import type { LocalError, LocalFirst, LocalMutationOutcome } from '@flamme/local';
-import { LOCAL_KEY, localFirstKey } from '@flamme/local/vue';
+import type {
+  Artifact,
+  ArtifactData,
+  ArtifactInput,
+  GraphQLResponseError,
+} from '@flamme-graphql/runtime';
+import type { LocalError, LocalFirst, LocalMutationOutcome } from '@flamme-graphql/local';
+import { LOCAL_KEY, localFirstKey } from '@flamme-graphql/local/vue';
 
 import { useClientFor } from './client.js';
 import { asVariables, isRecord } from './keys.js';

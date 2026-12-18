@@ -11,11 +11,11 @@ Flamme is a core plus three plugin hosts. The compiler, the client and the Vite 
 define a hook interface and take your plugins the same way; the client and the Vite integration also
 run every built-in feature through theirs.
 
-| Host     | Interface                              | Registered with                                                                         | Built-ins                                                                                                           |
-| -------- | -------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Compiler | `CompilerPlugin` from `@flamme/core`   | `plugins` in `flamme.config.ts`, and `plugins` on `flamme()` for the Vite-driven passes | none: the compiler owns the generated tree, and `flammeRoutesPlugin()` is the one compiler plugin the apps register |
-| Client   | `ClientPlugin` from `@flamme/runtime`  | `plugins` on `createFlamme()`, `createClient()` or `flammeLayer()`                      | `cachePlugin`, `fetchPlugin`, the artifact-kind plugin, `throwOnError`                                              |
-| Vite     | `FlammeVitePlugin` from `@flamme/vite` | `plugins` on `flamme()`                                                                 | `vite:flamme:transform` and `vite:flamme`                                                                           |
+| Host     | Interface                                      | Registered with                                                                         | Built-ins                                                                                                           |
+| -------- | ---------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Compiler | `CompilerPlugin` from `@flamme-graphql/core`   | `plugins` in `flamme.config.ts`, and `plugins` on `flamme()` for the Vite-driven passes | none: the compiler owns the generated tree, and `flammeRoutesPlugin()` is the one compiler plugin the apps register |
+| Client   | `ClientPlugin` from `@flamme-graphql/runtime`  | `plugins` on `createFlamme()`, `createClient()` or `flammeLayer()`                      | `cachePlugin`, `fetchPlugin`, the artifact-kind plugin, `throwOnError`                                              |
+| Vite     | `FlammeVitePlugin` from `@flamme-graphql/vite` | `plugins` on `flamme()`                                                                 | `vite:flamme:transform` and `vite:flamme`                                                                           |
 
 A plugin is an object with a `name` and any subset of the host's hooks. Plugins see one shared context
 and run in a defined order, so a plugin does not need to know another plugin exists.
@@ -26,7 +26,7 @@ and run in a defined order, so a plugin does not need to know another plugin exi
 completion, the same way `defineConfig()` does for the config.
 
 ```ts:flamme.config.ts
-import { defineConfig, definePlugin } from '@flamme/core';
+import { defineConfig, definePlugin } from '@flamme-graphql/core';
 
 /** Writes the compiled document names beside the artifacts. */
 const documentIndex = definePlugin({
@@ -196,9 +196,9 @@ The list a client runs is `cachePlugin`, `fetchPlugin`, the artifact kind's plug
 `throwOnError`. `pluginsFor(client, kind)` returns that list.
 
 ```ts
-import { createFetchTransport } from "@flamme/runtime";
-import type { ClientPlugin } from "@flamme/runtime";
-import { createFlamme } from "@flamme/vue";
+import { createFetchTransport } from "@flamme-graphql/runtime";
+import type { ClientPlugin } from "@flamme-graphql/runtime";
+import { createFlamme } from "@flamme-graphql/vue";
 
 const started = new Map<number, number>();
 
@@ -234,10 +234,10 @@ expected: Two reads through the app's client are seen by the plugin as `start` a
 `AbortSignal`, the monotonic `requestId`, `commit()` and `fetchNetwork()`. A plugin that reads the
 result during a stage reads `context.result`, which is live: `end` sees what the write side committed.
 
-`@flamme/local` is the worked example of a larger one. Its store exposes `plugin`, a `ClientPlugin`
+`@flamme-graphql/local` is the worked example of a larger one. Its store exposes `plugin`, a `ClientPlugin`
 whose `end` persists after every request, and an app passes it as
 `createFlamme({ plugins: [local.plugin], ... })` (or lets `createFlamme({ local: true })` do the
-same). `@flamme/effect` forwards its own `plugins` option into the same `ClientConfig` field.
+same). `@flamme-graphql/effect` forwards its own `plugins` option into the same `ClientConfig` field.
 
 ## A Vite plugin
 
@@ -252,8 +252,8 @@ Vite plugin, or both:
 ```ts:vite.config.ts
 import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';
-import { flamme } from '@flamme/vite';
-import { definePlugin } from '@flamme/core';
+import { flamme } from '@flamme-graphql/vite';
+import { definePlugin } from '@flamme-graphql/core';
 import type { Plugin } from 'vite';
 
 /** A Vite plugin of your own, contributed through the same host. */

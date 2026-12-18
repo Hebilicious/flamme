@@ -1,7 +1,7 @@
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { CompileError } from '@flamme/core';
+import { CompileError } from '@flamme-graphql/core';
 import { describe, expect, it } from 'vitest';
 
 import {

@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * `@flamme/local/server`: the receipt rule over a store whose transaction is the mutation's, the
+ * `@flamme-graphql/local/server`: the receipt rule over a store whose transaction is the mutation's, the
  * extensions reader, the stable fingerprint and the refusals.
  */
 import { describe, expect, it } from 'vitest';
@@ -12,14 +12,14 @@ import {
   readIdempotency,
   refusalOf,
   runIdempotent,
-} from '@flamme/local/server';
+} from '@flamme-graphql/local/server';
 import type {
   IdempotencyRequest,
   Receipt,
   ReceiptResult,
   ReceiptStore,
   RunIdempotentOptions,
-} from '@flamme/local/server';
+} from '@flamme-graphql/local/server';
 
 /** A request for `key`, sent for real, by the user `ash`. */
 function request(overrides: Partial<IdempotencyRequest> = {}): IdempotencyRequest {

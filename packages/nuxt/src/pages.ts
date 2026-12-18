@@ -7,8 +7,8 @@ import { relative } from 'node:path';
 
 import type { NuxtPage } from 'nuxt/schema';
 
-import { toPosix, type CompilerPlugin } from '@flamme/core';
-import { PAGE_META_KEY } from '@flamme/router/codegen';
+import { toPosix, type CompilerPlugin } from '@flamme-graphql/core';
+import { PAGE_META_KEY } from '@flamme-graphql/router/codegen';
 
 /**
  * The compiler plugin that points Flamme's routing at Nuxt's pages directory, with Nuxt's file

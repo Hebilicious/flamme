@@ -40,7 +40,7 @@ import {
   type PageInfo,
   type QueryResult,
   type Variables,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 
 import { useClientFor } from './client.js';
 import { warnOnce } from './dev.js';

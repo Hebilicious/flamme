@@ -1,4 +1,4 @@
-# The `@flamme/effect` example
+# The `@flamme-graphql/effect` example
 
 A small Vue app that is written the way an Effect v4 app is written, with Flamme slotted in: atoms
 for state, `AsyncResult` for loading, a mutation atom for the action, and a local-first queue behind
@@ -46,7 +46,7 @@ pnpm exec vitest run --root ../.. --project effect test/example
 
 ## Note on dependencies
 
-The example imports `@flamme/local` for the queue and `@vitejs/plugin-vue` for the Vite config. Both
+The example imports `@flamme-graphql/local` for the queue and `@vitejs/plugin-vue` for the Vite config. Both
 resolve through the workspace (`tsconfig.json` paths for the typechecker, `vite.config.ts` aliases for
 the bundler, the root `vitest.config.ts` aliases for the tests). When `packages/effect/package.json`
 is next touched, they belong in its `devDependencies` as `workspace:*` / a pinned plugin version.

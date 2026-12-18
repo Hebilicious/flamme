@@ -27,7 +27,7 @@ import * as Atom from 'effect/unstable/reactivity/Atom';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 
-import { isCacheMiss } from '@flamme/runtime';
+import { isCacheMiss } from '@flamme-graphql/runtime';
 import type {
   Artifact,
   CachePolicy,
@@ -38,7 +38,7 @@ import type {
   GraphQLResponseError,
   QueryResult,
   Variables,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 
 import { resultError } from '../errors.js';
 import type { FlammeError } from '../errors.js';

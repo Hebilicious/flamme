@@ -1,5 +1,5 @@
 /**
- * Builds the napi module and installs it where `@flamme/core` loads it from.
+ * Builds the napi module and installs it where `@flamme-graphql/core` loads it from.
  *
  *   pnpm build:native            # release build (the default)
  *   pnpm build:native --debug    # debug build, for a fast edit/test loop

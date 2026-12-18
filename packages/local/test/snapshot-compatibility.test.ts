@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createClient, DEFAULT_SNAPSHOT_LIMITS } from '@flamme/runtime';
+import { createClient, DEFAULT_SNAPSHOT_LIMITS } from '@flamme-graphql/runtime';
 import {
   DEFAULT_KEY,
   createLocalFirst,

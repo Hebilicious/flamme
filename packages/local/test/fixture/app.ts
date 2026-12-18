@@ -7,21 +7,26 @@
  * `$flamme/auto-routes` shim makes), `createFlammeRouter` binds the loaders, `usePageQuery()` reads
  * the page's query with no argument, and the local-first layer is the package under test.
  */
-import { createClient } from '@flamme/runtime';
-import type { Client } from '@flamme/runtime';
+import { createClient } from '@flamme-graphql/runtime';
+import type { Client } from '@flamme-graphql/runtime';
 import {
   createFlammeRouter,
   createPageLoader,
   setGeneratedRoutes,
   usePageQuery,
-} from '@flamme/router/auto';
-import type { FlammeRoute } from '@flamme/router/auto';
-import { DataLoaderPlugin } from '@flamme/router';
-import { createFlamme, useQuery } from '@flamme/vue';
-import type { QueryHandle } from '@flamme/vue';
-import { createLocalFirst, memoryAdapter } from '@flamme/local';
-import type { LocalAdapter, LocalError, LocalFirst, LocalMutationOutcome } from '@flamme/local';
-import { localFirstPlugin, useLocalFirst } from '@flamme/local/vue';
+} from '@flamme-graphql/router/auto';
+import type { FlammeRoute } from '@flamme-graphql/router/auto';
+import { DataLoaderPlugin } from '@flamme-graphql/router';
+import { createFlamme, useQuery } from '@flamme-graphql/vue';
+import type { QueryHandle } from '@flamme-graphql/vue';
+import { createLocalFirst, memoryAdapter } from '@flamme-graphql/local';
+import type {
+  LocalAdapter,
+  LocalError,
+  LocalFirst,
+  LocalMutationOutcome,
+} from '@flamme-graphql/local';
+import { localFirstPlugin, useLocalFirst } from '@flamme-graphql/local/vue';
 import { createApp, defineComponent, h, type App as VueApp } from 'vue';
 import { createMemoryHistory, RouterView, type Router } from 'vue-router';
 
@@ -35,7 +40,7 @@ import {
 import { createDemoTransport, type DemoTransport } from './transport.js';
 
 /** The loader data the fixture's page declares, registered for `usePageQuery()`'s typing. */
-declare module '@flamme/router/auto' {
+declare module '@flamme-graphql/router/auto' {
   interface FlammeGeneratedRoutes {
     readonly species: SpeciesData;
   }

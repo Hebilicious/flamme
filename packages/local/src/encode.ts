@@ -17,7 +17,12 @@
  * from `Client.serialize()`. `snapshot.ts`'s one-shot `encodeSnapshot` stays the reference
  * implementation, and `test/encode.test.ts` asserts the two produce the same bytes.
  */
-import type { PageKey, RecordId, SerializedCache, SerializedChanges } from '@flamme/runtime';
+import type {
+  PageKey,
+  RecordId,
+  SerializedCache,
+  SerializedChanges,
+} from '@flamme-graphql/runtime';
 import { SNAPSHOT_VERSION } from './snapshot.js';
 import type { ConfirmedMutation, StoredMutation } from './types.js';
 

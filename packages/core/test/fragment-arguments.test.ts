@@ -24,7 +24,7 @@ import {
   type ArtifactKind,
   type FragmentReference,
   type TransportRequest,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 
 import type { IrDocument } from '../src/ir.js';
 import { compileFixture, type CompiledFixture } from './harness.js';
@@ -583,7 +583,7 @@ type Species { id: Int! name(format: NameFormat = Display): String! sprite: Stri
 
     const runtimeDir = compiled.config.runtimeDir;
     await writeFile(join(runtimeDir, 'check.ts'), CHECK, 'utf8');
-    const modules = join(compiled.config.projectDir, 'node_modules/@flamme');
+    const modules = join(compiled.config.projectDir, 'node_modules/@flamme-graphql');
     await mkdir(modules, { recursive: true });
     await symlink(join(REPO_ROOT, 'packages/runtime'), join(modules, 'runtime'), 'dir').catch(
       () => undefined,

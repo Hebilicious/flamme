@@ -10,7 +10,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, h } from 'vue';
 import { describe, expect, it } from 'vitest';
 
-import { bindClient } from '@flamme/vue';
+import { bindClient } from '@flamme-graphql/vue';
 
 import { Chrome } from '$flamme/cms';
 import { Product, useQuery as useShopQuery } from '$flamme/shop';

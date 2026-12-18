@@ -11,7 +11,7 @@
  * what lets the page filter on those fields while the row component renders from its own masked
  * fragment.
  */
-import { isPending } from '@flamme/vue';
+import { isPending } from '@flamme-graphql/vue';
 
 import type { SpeciesList$result } from '$flamme';
 

@@ -9,7 +9,7 @@
  * `ToggleFavorite` mutation whose `species` field carries the `FavoriteSpecies_toggle` list
  * operation, so a favourite toggles both the record's `favorite` field and the list's membership.
  */
-import type { Artifact, FieldSpec, ListSpec, SubscriptionSelection } from '@flamme/runtime';
+import type { Artifact, FieldSpec, ListSpec, SubscriptionSelection } from '@flamme-graphql/runtime';
 
 /** The masked result of the demo's `Info` query. */
 export interface SpeciesData {

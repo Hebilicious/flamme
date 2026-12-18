@@ -32,10 +32,10 @@ import {
   toPosix,
   type IrDocument,
   type RawDocument,
-} from '@flamme/core';
-import type { Artifact, Client, IncrementalPatch, TransportFn } from '@flamme/runtime';
-import { createFlamme } from '@flamme/vue';
-import { DataLoaderPlugin } from '@flamme/router';
+} from '@flamme-graphql/core';
+import type { Artifact, Client, IncrementalPatch, TransportFn } from '@flamme-graphql/runtime';
+import { createFlamme } from '@flamme-graphql/vue';
+import { DataLoaderPlugin } from '@flamme-graphql/router';
 import { parse } from 'graphql';
 import { createApp, defineComponent, h, nextTick, type App } from 'vue';
 import { RouterView, createMemoryHistory, type Router } from 'vue-router';
@@ -98,7 +98,7 @@ for (const [path, content] of Object.entries(PAGE_FILES)) {
 
 /**
  * jsdom installs its own `URL`, bound to the document's `http://localhost` base, so a relative
- * resolution against a module's `file:` URL yields an http URL and `@flamme/core`'s own
+ * resolution against a module's `file:` URL yields an http URL and `@flamme-graphql/core`'s own
  * `nativeModulePath()` cannot find the built binding in this environment. `FLAMME_NATIVE_PATH` is
  * the loader's documented seam for exactly that; the path is built with node's `fileURLToPath` on
  * this file's URL string, never through jsdom's `URL`.

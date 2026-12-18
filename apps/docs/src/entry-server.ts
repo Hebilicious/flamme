@@ -12,9 +12,9 @@
  * its first write, rendered from the same component, so hydration has nothing to reconcile.
  */
 
-import { memoryAdapter } from '@flamme/local';
-import { DataLoaderPlugin } from '@flamme/router';
-import type { SerializedCache } from '@flamme/runtime';
+import { memoryAdapter } from '@flamme-graphql/local';
+import { DataLoaderPlugin } from '@flamme-graphql/router';
+import type { SerializedCache } from '@flamme-graphql/runtime';
 import { createSSRApp, h } from 'vue';
 import { RouterView, createMemoryHistory } from 'vue-router';
 import { renderToString } from 'vue/server-renderer';

@@ -47,7 +47,7 @@ describe('init', () => {
 
     const config = await project.read('flamme.config.ts');
     expect(config).toContain('defineConfig(');
-    expect(config).toContain("from '@flamme/core'");
+    expect(config).toContain("from '@flamme-graphql/core'");
     expect(config).toContain('// schemaPath:');
     expect(config).toMatch(/export default/);
 

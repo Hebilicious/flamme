@@ -7,9 +7,9 @@
  * `app.provide(FLAMME_KEY, client)` pair `MaskProbe`'s check has always used.
  */
 
-import { FLAMME_KEY } from '@flamme/vue';
+import { FLAMME_KEY } from '@flamme-graphql/vue';
 import { createApp, h, nextTick, type Component } from 'vue';
-import type { Client } from '@flamme/runtime';
+import type { Client } from '@flamme-graphql/runtime';
 
 /** What a probe reported: every value the component handed to `record`, oldest first. */
 export interface ProbeLog {

@@ -2,7 +2,7 @@
 /**
  * The seam against the real local-first store.
  *
- * `@flamme/effect` does not depend on `@flamme/local`; it declares the one method it calls, and this
+ * `@flamme-graphql/effect` does not depend on `@flamme-graphql/local`; it declares the one method it calls, and this
  * suite passes the real `LocalFirst` in to prove the declaration fits. What it pins is the whole
  * point of the seam: a write made offline **resolves through the Effect path** with `queued`, the
  * optimistic write is visible in the atoms while it is queued, the queue's own status counts it, and
@@ -12,9 +12,9 @@ import * as AsyncResult from 'effect/unstable/reactivity/AsyncResult';
 import type * as Atom from 'effect/unstable/reactivity/Atom';
 import * as AtomRegistry from 'effect/unstable/reactivity/AtomRegistry';
 import * as Option from 'effect/Option';
-import { createLocalFirst, memoryAdapter } from '@flamme/local';
-import type { LocalFirst } from '@flamme/local';
-import { NetworkError, createClient } from '@flamme/runtime';
+import { createLocalFirst, memoryAdapter } from '@flamme-graphql/local';
+import type { LocalFirst } from '@flamme-graphql/local';
+import { NetworkError, createClient } from '@flamme-graphql/runtime';
 import { describe, expect, it } from 'vitest';
 
 import { Flamme, clientLayer, mutate } from '../src/index.js';

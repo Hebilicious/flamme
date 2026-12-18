@@ -24,7 +24,7 @@
  * The table shapes are the generator's (`research/routing-report.md`): a root layout at `/`, the
  * page at `/:id?` nested under it, and the `(types)` group as a pathless child of the page.
  */
-import type { Client } from '@flamme/runtime';
+import type { Client } from '@flamme-graphql/runtime';
 import { createApp, defineComponent, h, nextTick } from 'vue';
 import { RouterView, createMemoryHistory, createRouter } from 'vue-router';
 import { describe, expect, it } from 'vitest';

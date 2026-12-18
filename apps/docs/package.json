@@ -23,18 +23,18 @@
     "update:check": "node --experimental-strip-types scripts/update-check.ts"
   },
   "dependencies": {
-    "@flamme/core": "workspace:*",
-    "@flamme/effect": "workspace:*",
-    "@flamme/local": "workspace:*",
-    "@flamme/router": "workspace:*",
-    "@flamme/runtime": "workspace:*",
-    "@flamme/vue": "workspace:*",
+    "@flamme-graphql/core": "workspace:*",
+    "@flamme-graphql/effect": "workspace:*",
+    "@flamme-graphql/local": "workspace:*",
+    "@flamme-graphql/router": "workspace:*",
+    "@flamme-graphql/runtime": "workspace:*",
+    "@flamme-graphql/vue": "workspace:*",
     "vue": "3.5.44",
     "vue-router": "5.4.0"
   },
   "devDependencies": {
-    "@flamme/cli": "workspace:*",
-    "@flamme/vite": "workspace:*",
+    "@flamme-graphql/cli": "workspace:*",
+    "@flamme-graphql/vite": "workspace:*",
     "@types/node": "22.20.2",
     "@vitejs/plugin-vue": "6.0.10",
     "effect": "4.0.0-rc.115",

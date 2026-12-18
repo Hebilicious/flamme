@@ -6,7 +6,7 @@
   // DOM API, and every request it makes goes through `Client`.
   //
   // `example/**` is the worked example. Its components are `.vue`, so `moon run effect:typecheck`
-  // runs `vue-tsc` (see `moon.yml`), exactly as `@flamme/vue` does.
+  // runs `vue-tsc` (see `moon.yml`), exactly as `@flamme-graphql/vue` does.
   "compilerOptions": {
     "lib": ["ES2023", "DOM", "DOM.Iterable"]
   },

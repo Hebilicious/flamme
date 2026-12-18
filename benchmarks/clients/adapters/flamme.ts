@@ -1,4 +1,4 @@
-import { createClient, readDocument } from '@flamme/runtime';
+import { createClient, readDocument } from '@flamme-graphql/runtime';
 import { CardDetail, Card_summary, RenameCard, cacheKeys, defaultKeys } from './.flamme/index.js';
 import type { Create } from './api.js';
 

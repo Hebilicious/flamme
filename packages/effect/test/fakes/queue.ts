@@ -2,11 +2,11 @@
  * A local-first queue stand-in: it records what the seam handed it and answers with the outcome the
  * test chose.
  *
- * The real store is `@flamme/local`'s `LocalFirst` (see `local-first.test.ts`, which drives the real
+ * The real store is `@flamme-graphql/local`'s `LocalFirst` (see `local-first.test.ts`, which drives the real
  * one); this fake is for the seam's own rules: the artifact and options that reach `mutate`, the
  * outcome and failure mapping, and the disposal the layer performs.
  */
-import type { Artifact, Variables } from '@flamme/runtime';
+import type { Artifact, Variables } from '@flamme-graphql/runtime';
 
 import type { FlammeQueue, FlammeQueueOutcome } from '../../src/queue.js';
 

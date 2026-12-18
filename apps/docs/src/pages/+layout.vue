@@ -12,7 +12,7 @@
  * `...SiteBrand`, `...SiteNav` and `...SiteFooter` in the document are for: the layout names the
  * fragments, each component declares one, and neither can read a field the other selected.
  */
-import { useQuery } from '@flamme/vue';
+import { useQuery } from '@flamme-graphql/vue';
 import { computed } from 'vue';
 import { RouterView } from 'vue-router';
 import { Chrome } from '$flamme';

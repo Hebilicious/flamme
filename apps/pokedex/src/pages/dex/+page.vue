@@ -14,7 +14,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
-import { usePageQuery } from '@flamme/router/auto';
+import { usePageQuery } from '@flamme-graphql/router/auto';
 import { type SpeciesList$result } from '$flamme';
 import { useRoute } from 'vue-router';
 

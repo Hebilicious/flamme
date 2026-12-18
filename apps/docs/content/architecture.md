@@ -45,7 +45,7 @@ compile-pipeline
 ## The boundary: Rust compiles, TypeScript orchestrates
 
 The compiler is a Rust crate (`crates/flamme-core`) reached through a napi binding
-(`crates/flamme-napi`); `@flamme/core` loads it, resolves the config, runs the plugin host and writes
+(`crates/flamme-napi`); `@flamme-graphql/core` loads it, resolves the config, runs the plugin host and writes
 the tree it returns. There is one compiler, and no backend to select.
 
 | Concern                            | Owner      | Where it lives                                                                                                                                                                        |
@@ -129,11 +129,11 @@ plus a runner that composes its built-ins with the plugins the caller registered
 no built-ins, because the compiler owns the generated tree. [Plugins](/plugins) is the guide to writing
 one; this is the map of where they attach.
 
-| Host     | Where it runs                                                | Plugins it runs                                                          | Built-ins                                                                                                           |
-| -------- | ------------------------------------------------------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| Compiler | Node, at build time (`@flamme/core`, over the Rust compiler) | `CompilerPlugin`, from `flamme.config.ts` and from `flamme({ plugins })` | none: the compiler owns the generated tree, and `flammeRoutesPlugin()` is the one compiler plugin the apps register |
-| Client   | In the app (`@flamme/runtime`)                               | `ClientPlugin`, from `createFlamme()` and `createClient()`               | `cachePlugin`, `fetchPlugin`, the artifact kind's plugin and `throwOnError`                                         |
-| Vite     | The dev server and the build (`@flamme/vite`)                | `FlammeVitePlugin`, from `flamme({ plugins })`                           | the document transform and the codegen and HMR plugin                                                               |
+| Host     | Where it runs                                                        | Plugins it runs                                                          | Built-ins                                                                                                           |
+| -------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| Compiler | Node, at build time (`@flamme-graphql/core`, over the Rust compiler) | `CompilerPlugin`, from `flamme.config.ts` and from `flamme({ plugins })` | none: the compiler owns the generated tree, and `flammeRoutesPlugin()` is the one compiler plugin the apps register |
+| Client   | In the app (`@flamme-graphql/runtime`)                               | `ClientPlugin`, from `createFlamme()` and `createClient()`               | `cachePlugin`, `fetchPlugin`, the artifact kind's plugin and `throwOnError`                                         |
+| Vite     | The dev server and the build (`@flamme-graphql/vite`)                | `FlammeVitePlugin`, from `flamme({ plugins })`                           | the document transform and the codegen and HMR plugin                                                               |
 
 The three share a shape: a plugin is an object with a `name` and optional hooks, and the order is
 fixed and documented. A throwing plugin fails its own host: the compiler writes nothing and reports
@@ -179,14 +179,14 @@ plugin took.
 runtime-flow
 :::
 
-| Piece            | Package                               | What it is                                                                                                                                                |
-| ---------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| document         | your source                           | The selection and its variables.                                                                                                                          |
-| artifact         | generated, typed by `@flamme/runtime` | The compiled document: selection, `raw`, `hash`, `policy`, `partial`, deferred targets.                                                                   |
-| client           | `@flamme/runtime`                     | Owns the cache, the plugin pipeline, the in-flight request table and the document stores.                                                                 |
-| normalized cache | `@flamme/runtime`                     | Records keyed by `Type:key`, plus one subscription per read. A write marks the fields it wrote dirty and notifies the readers that selected them.         |
-| composable       | `@flamme/vue`, `@flamme/router`       | `useQuery`, `useFragment`, `useMutation`, `useSubscription`, `usePageQuery`. Each one acquires a store, subscribes, and exposes refs a template can read. |
-| component        | your code                             | Reads refs. It never sees a query string, a client or a `fetch`.                                                                                          |
+| Piece            | Package                                         | What it is                                                                                                                                                |
+| ---------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| document         | your source                                     | The selection and its variables.                                                                                                                          |
+| artifact         | generated, typed by `@flamme-graphql/runtime`   | The compiled document: selection, `raw`, `hash`, `policy`, `partial`, deferred targets.                                                                   |
+| client           | `@flamme-graphql/runtime`                       | Owns the cache, the plugin pipeline, the in-flight request table and the document stores.                                                                 |
+| normalized cache | `@flamme-graphql/runtime`                       | Records keyed by `Type:key`, plus one subscription per read. A write marks the fields it wrote dirty and notifies the readers that selected them.         |
+| composable       | `@flamme-graphql/vue`, `@flamme-graphql/router` | `useQuery`, `useFragment`, `useMutation`, `useSubscription`, `usePageQuery`. Each one acquires a store, subscribes, and exposes refs a template can read. |
+| component        | your code                                       | Reads refs. It never sees a query string, a client or a `fetch`.                                                                                          |
 
 A read is a live subscription. A mutation that writes a record notifies every reader that selected a
 field of it, including a child that read it through a fragment reference, so nothing has to propagate
@@ -271,15 +271,15 @@ registered on the resolved config like any other compiler plugin.
 
 ## Where the dependency edges are
 
-- `@flamme/runtime` imports nothing from the workspace. It is the client and the cache, and it runs in
+- `@flamme-graphql/runtime` imports nothing from the workspace. It is the client and the cache, and it runs in
   a browser, in Node and in a test with no DOM.
-- `@flamme/core` is Node only, and it needs the built native module: a checkout without it fails the
+- `@flamme-graphql/core` is Node only, and it needs the built native module: a checkout without it fails the
   run with `FLM2002` and the build command.
-- `@flamme/vue` and `@flamme/router` are the adapters: they bind the client to Vue's reactivity and to
+- `@flamme-graphql/vue` and `@flamme-graphql/router` are the adapters: they bind the client to Vue's reactivity and to
   vue-router's navigation.
 - A plugin is a value from the package that owns its host: a `CompilerPlugin` comes from
-  `@flamme/core`, a `ClientPlugin` from `@flamme/runtime`. `@flamme/vite` accepts both without either
-  side importing the other, and `@flamme/local`'s persistence hook is a `ClientPlugin` an app passes
+  `@flamme-graphql/core`, a `ClientPlugin` from `@flamme-graphql/runtime`. `@flamme-graphql/vite` accepts both without either
+  side importing the other, and `@flamme-graphql/local`'s persistence hook is a `ClientPlugin` an app passes
   to `createFlamme({ plugins })`, so a feature package extends a host rather than reaching inside it.
 - The generated tree imports the runtime directly and is imported by your components through the
   `$flamme` alias. Nothing in your source imports the compiler.

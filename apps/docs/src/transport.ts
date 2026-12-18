@@ -26,7 +26,7 @@ import type {
   TransportRequest,
   TransportResponse,
   Variables,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 
 import {
   backlinksFor,

@@ -6,16 +6,16 @@
  * A route's own document is its record's document; a region that genuinely needs its own request
  * declares a standalone `.gql` document beside the component (no `+page` prefix) and reads it with
  * `useQuery`. That document is its own artifact, it is exported from the `$flamme` barrel like any
- * other (the compiler half of the claim is `@flamme/vite`'s `child-query.test.ts`), it issues its
+ * other (the compiler half of the claim is `@flamme-graphql/vite`'s `child-query.test.ts`), it issues its
  * **own** request, and it never participates in the route's composed request or its loader.
  *
  * The two claims measured here: mounting the component issues one request for the child's document
  * and nothing else (the route's document is untouched), and a second mount whose payload is already
  * in the cache issues no request at all and answers from the cache.
  */
-import type { TransportFn, TransportRequest } from '@flamme/runtime';
-import { createFlamme, useQuery } from '@flamme/vue';
-import { DataLoaderPlugin } from '@flamme/router';
+import type { TransportFn, TransportRequest } from '@flamme-graphql/runtime';
+import { createFlamme, useQuery } from '@flamme-graphql/vue';
+import { DataLoaderPlugin } from '@flamme-graphql/router';
 import { createApp, defineComponent, h, nextTick, type App } from 'vue';
 import { RouterView, createMemoryHistory, type Router } from 'vue-router';
 import { describe, expect, it } from 'vitest';

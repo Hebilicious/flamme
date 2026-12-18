@@ -12,8 +12,8 @@ import * as Fiber from 'effect/Fiber';
 import * as Stream from 'effect/Stream';
 import { describe, expect, it } from 'vitest';
 
-import { HttpError, createClient } from '@flamme/runtime';
-import type { IncrementalPatch } from '@flamme/runtime';
+import { HttpError, createClient } from '@flamme-graphql/runtime';
+import type { IncrementalPatch } from '@flamme-graphql/runtime';
 
 import { clientLayer, incremental, subscribe } from '../src/index.js';
 import {

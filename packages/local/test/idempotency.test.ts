@@ -8,8 +8,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { HttpError } from '@flamme/runtime';
-import type { TransportResponse } from '@flamme/runtime';
+import { HttpError } from '@flamme-graphql/runtime';
+import type { TransportResponse } from '@flamme-graphql/runtime';
 
 import { DEFAULT_KEY } from '../src/index.js';
 import { infoArtifact, toggleFavoriteArtifact } from './fixture/documents.js';

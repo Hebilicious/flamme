@@ -222,7 +222,7 @@ function context(): PluginContextLike {
 describe('the plugin over a Nuxt pages tree', () => {
   it('exports a page’s loaders from its component, types its usePageQuery, and leaves a carrier untyped', async () => {
     const page =
-      '<script setup lang="ts">\nimport { usePageQuery } from \'@flamme/router/auto\'\nconst { data } = usePageQuery()\n</script>\n';
+      '<script setup lang="ts">\nimport { usePageQuery } from \'@flamme-graphql/router/auto\'\nconst { data } = usePageQuery()\n</script>\n';
     const dir = await project({
       'schema.graphql': SCHEMA,
       'flamme.config.ts':
@@ -253,7 +253,7 @@ describe('the plugin over a Nuxt pages tree', () => {
     );
 
     const carrier = await runTransform(state, ctx, page, join(dir, 'app/pages/species/index.vue'));
-    expect(carrier?.code).toContain("import { usePageQuery } from '@flamme/router/auto'");
+    expect(carrier?.code).toContain("import { usePageQuery } from '@flamme-graphql/router/auto'");
     expect(carrier?.code).toContain("import { useFlammePage } from '$flamme/pages/species_index'");
 
     const component = await runTransform(state, ctx, page, join(dir, 'app/components/Card.vue'));

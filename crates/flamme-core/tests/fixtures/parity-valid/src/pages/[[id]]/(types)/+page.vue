@@ -14,8 +14,8 @@
  */
 import { computed } from 'vue';
 
-import { usePageQuery } from '@flamme/router/auto';
-import { isLoaded } from '@flamme/vue';
+import { usePageQuery } from '@flamme-graphql/router/auto';
+import { isLoaded } from '@flamme-graphql/vue';
 
 import type { SpeciesTypes$result } from '$flamme';
 

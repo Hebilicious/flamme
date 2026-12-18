@@ -10,8 +10,8 @@
  * a request carrying `extensions.idempotencyKey` that already committed answers the stored result
  * without running again, and a `replayOnly` request with no receipt answers 404 without running.
  */
-import { HttpError } from '@flamme/runtime';
-import type { TransportFn, TransportRequest, TransportResponse } from '@flamme/runtime';
+import { HttpError } from '@flamme-graphql/runtime';
+import type { TransportFn, TransportRequest, TransportResponse } from '@flamme-graphql/runtime';
 
 /** One recorded request, in the order the client made it. */
 export interface DemoCall {
@@ -50,7 +50,7 @@ export interface DemoTransport {
   dropNextResponse: boolean;
   /**
    * The user the requests are authenticated as, the receipts' scope. An entry queued for another
-   * user is refused with 409 `QUEUED_FOR_ANOTHER_USER`, as `@flamme/local/server` refuses it.
+   * user is refused with 409 `QUEUED_FOR_ANOTHER_USER`, as `@flamme-graphql/local/server` refuses it.
    */
   authenticatedAs: string;
   /** Makes the next `ToggleFavorite` answer with a payload *and* errors (a partial success). */

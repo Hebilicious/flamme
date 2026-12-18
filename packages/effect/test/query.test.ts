@@ -7,7 +7,7 @@ import * as Effect from 'effect/Effect';
 import * as Schedule from 'effect/Schedule';
 import { describe, expect, it } from 'vitest';
 
-import { GraphQLHttpError, HttpError, createClient } from '@flamme/runtime';
+import { GraphQLHttpError, HttpError, createClient } from '@flamme-graphql/runtime';
 
 import {
   Flamme,

@@ -1,5 +1,5 @@
 /**
- * `@flamme/router` — the bridge between a route and a GraphQL query, built on vue-router's
+ * `@flamme-graphql/router` — the bridge between a route and a GraphQL query, built on vue-router's
  * experimental data loaders (D9, spec §11).
  *
  * This entry re-exports the adapter and never imports `vue-router/experimental` itself: every

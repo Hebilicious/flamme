@@ -19,8 +19,8 @@
 import { flushPromises } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { memoryAdapter } from '@flamme/local';
-import { HttpError, type TransportFn } from '@flamme/runtime';
+import { memoryAdapter } from '@flamme-graphql/local';
+import { HttpError, type TransportFn } from '@flamme-graphql/runtime';
 
 import { mountApp, waitFor, type MountedApp } from './helpers/app.js';
 import {

@@ -1,6 +1,6 @@
-# Nuxt Pokédex — `@flamme/nuxt` against the Pokédex fixture
+# Nuxt Pokédex — `@flamme-graphql/nuxt` against the Pokédex fixture
 
-The Nuxt fixture for `@flamme/nuxt`, set up the way vue-router's
+The Nuxt fixture for `@flamme-graphql/nuxt`, set up the way vue-router's
 [data-loader guide for Nuxt](https://router.vuejs.org/data-loaders/nuxt.html) and its reference app
 ([posva/nuxt-examples-data-loaders](https://github.com/posva/nuxt-examples-data-loaders)) set an app
 up:

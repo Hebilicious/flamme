@@ -30,7 +30,7 @@
 
 import { relative } from 'node:path';
 
-import { toPosix } from '@flamme/core';
+import { toPosix } from '@flamme-graphql/core';
 
 import {
   composedRecordsOf,
@@ -166,7 +166,7 @@ function pageModule(
           '  type RouteQueryHandle,',
           '  type UseRouteQueryOptions,',
         ]),
-    "} from '@flamme/router/auto'",
+    "} from '@flamme-graphql/router/auto'",
     ...[...imports]
       .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(([local, specifier]) => `import ${local} from ${quote(specifier)}`),
@@ -206,7 +206,7 @@ function pageModule(
 /**
  * The key of one page: its component file relative to the pages directory (`quotes/[id].vue`).
  *
- * `@flamme/nuxt` stamps the same key on the record Nuxt generates for the page (`meta.flammePage`),
+ * `@flamme-graphql/nuxt` stamps the same key on the record Nuxt generates for the page (`meta.flammePage`),
  * which is how a navigation finds the page's loaders before its component has loaded.
  */
 export function pageKeyOf(route: PlannedRoute, plan: RoutePlan): string {
@@ -276,7 +276,7 @@ export function emitNuxtPagesModule(
     ' * query, registered by key so a route record can name its page before its component loads.',
     ' */',
     '',
-    "import { registerFlammePages, type FlammePage, type PageData } from '@flamme/router/auto'",
+    "import { registerFlammePages, type FlammePage, type PageData } from '@flamme-graphql/router/auto'",
     ...modules.map(
       (module, index) =>
         `import { flammePage as page${String(index)} } from './${PAGES_DIRECTORY}/${module.name}'`,
@@ -298,7 +298,7 @@ export function emitNuxtPagesModule(
     }),
     '} as const',
     '',
-    "declare module '@flamme/router/auto' {",
+    "declare module '@flamme-graphql/router/auto' {",
     '  /** The pages this app declares, keyed by page file: what `usePageQuery()` is typed against. */',
     '  interface FlammeGeneratedRoutes {',
     ...typed.map(

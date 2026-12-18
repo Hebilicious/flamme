@@ -25,7 +25,7 @@ import {
   preloadedSpriteCount,
   resetPreloadedSprites,
 } from '../src/sprite-preload.js';
-import type { TransportFn } from '@flamme/runtime';
+import type { TransportFn } from '@flamme-graphql/runtime';
 
 import { mountApp, mountWithClient, testRouter, waitFor, type MountedApp } from './helpers/app.js';
 import { SpriteHarness } from './helpers/harnesses.js';

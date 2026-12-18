@@ -167,7 +167,7 @@ The page component names neither the document nor the client. It calls `usePageQ
 
 ```vue:src/pages/species/[id]/[id].vue
 <script setup lang="ts">
-import { usePageQuery } from '@flamme/router/auto';
+import { usePageQuery } from '@flamme-graphql/router/auto';
 
 // No argument. The route carries the loader, the loader carries the artifact.
 const { data, errors, fetching, refetch } = usePageQuery();
@@ -226,7 +226,7 @@ A component's data is a **fragment**. The component declares the fields it rende
 A region that genuinely needs its own request owns a **query of its own**. The document is a file next to the component, and the read is `useQuery(Artifact, variables)`:
 
 ```ts:src/components/LinkedFrom.vue (excerpt)
-import { useQuery } from '@flamme/vue';
+import { useQuery } from '@flamme-graphql/vue';
 import LinkedFrom from './LinkedFrom.gql';
 
 const props = defineProps<{ readonly slug: string }>();
@@ -285,7 +285,7 @@ What `mutate()` did with one call is the **outcome**, its type is `MutationOutco
 | `'queued'`    | The change is visible locally and waits for a delivery pass.               |
 | `'parked'`    | The server rejected it; it stays queued until `retry()` or `discard(id)`.  |
 
-The object a UI renders is the **status**, its type is `LocalStatus`, and `useSyncStatus()` from `@flamme/vue` is that object as refs plus the queue's `flush()`, `retry()`, `resume()` and `discard(id)` controls:
+The object a UI renders is the **status**, its type is `LocalStatus`, and `useSyncStatus()` from `@flamme-graphql/vue` is that object as refs plus the queue's `flush()`, `retry()`, `resume()` and `discard(id)` controls:
 
 | Field                 | What a UI renders                                                                                           |
 | --------------------- | ----------------------------------------------------------------------------------------------------------- |

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createClient, type TransportFn } from '@flamme/runtime';
+import { createClient, type TransportFn } from '@flamme-graphql/runtime';
 import { SnapshotEncoder } from '../src/encode.js';
 import {
   DEFAULT_KEY,

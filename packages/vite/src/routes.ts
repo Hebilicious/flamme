@@ -1,7 +1,7 @@
 /**
  * Filesystem route generation (REQ-1, REQ-2): the plugin's half of `research/routing-report.md`.
  *
- * The convention engine lives in `@flamme/router` (`planRoutes`, `emitRoutesModule`); this module is
+ * The convention engine lives in `@flamme-graphql/router` (`planRoutes`, `emitRoutesModule`); this module is
  * the driver that gives it a project: which files exist under the pages directory, which documents
  * the compiler extracted, which artifacts it compiled, and where the generated tree is written.
  *
@@ -9,7 +9,7 @@
  *
  * - `<runtimeDir>/routes.ts` — the route table (`spec`-shaped records with their loaders), the page
  *   metadata map and the typed page registry. Apps import it through `$flamme/routes`.
- * - `<runtimeDir>/auto-routes.ts` — the shim `@flamme/router/auto` imports to install that table
+ * - `<runtimeDir>/auto-routes.ts` — the shim `@flamme-graphql/router/auto` imports to install that table
  *   into `createFlammeRouter()`. It is what keeps the router package free of a build-time import of
  *   a file that does not exist until codegen has run.
  */
@@ -17,7 +17,7 @@
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { toPosix, walkFiles, type Diagnostic, type ResolvedConfig } from '@flamme/core';
+import { toPosix, walkFiles, type Diagnostic, type ResolvedConfig } from '@flamme-graphql/core';
 import {
   PAGES_DIRECTORY,
   RECORDS_DIRECTORY,
@@ -30,11 +30,11 @@ import {
   type RouteComposition,
   type RoutePlan,
   type RouteWarning,
-} from '@flamme/router/codegen';
+} from '@flamme-graphql/router/codegen';
 
 /**
  * The banner every generated file starts with. It is the same line
- * `@flamme/core`'s emitter writes; `packages/vite/test/banner.test.ts` fails if
+ * `@flamme-graphql/core`'s emitter writes; `packages/vite/test/banner.test.ts` fails if
  * the two spellings ever drift apart.
  */
 export const GENERATED_BANNER =
@@ -106,7 +106,7 @@ export interface GenerateRoutesOptions {
 }
 
 /**
- * The document shape `planRoutes` reads. `@flamme/core`'s `RawDocument` satisfies it structurally,
+ * The document shape `planRoutes` reads. `@flamme-graphql/core`'s `RawDocument` satisfies it structurally,
  * so the plugin passes the extraction result through without copying it.
  */
 export type RoutesDocument = Parameters<typeof planRoutes>[0]['documents'][number];
@@ -139,7 +139,7 @@ export async function generateRoutes(options: GenerateRoutesOptions): Promise<Ro
 
 /**
  * Every generated route module of one plan, keyed by its path relative to `runtimeDir`: the route
- * table, the shim `@flamme/router/auto` imports, the per-record modules that carry the typed
+ * table, the shim `@flamme-graphql/router/auto` imports, the per-record modules that carry the typed
  * `usePageQuery()` and the barrel over them.
  *
  * Both drivers write this map (`generateRoutes` for the Vite plugin, `flammeRoutesPlugin` for the

@@ -51,7 +51,7 @@ export const CORE_ROOT = fileURLToPath(new URL('../../core', import.meta.url));
 
 /**
  * True when core has been built. A temp project can only import the config file
- * `init` writes (which imports `@flamme/core`) once core's `dist` exists.
+ * `init` writes (which imports `@flamme-graphql/core`) once core's `dist` exists.
  */
 export function coreIsBuilt(): boolean {
   return existsSync(join(CORE_ROOT, 'dist', 'index.js'));
@@ -82,7 +82,7 @@ export interface CliFixture {
   tree(relativeDirectory?: string): Promise<string[]>;
   /** Every file below `relativeDirectory` with its exact bytes. */
   snapshot(relativeDirectory?: string): Promise<Record<string, string>>;
-  /** Makes `@flamme/core` resolvable inside the fixture, as a real install would. */
+  /** Makes `@flamme-graphql/core` resolvable inside the fixture, as a real install would. */
   linkCore(): Promise<void>;
   /** Forgets the output recorded so far. */
   clear(): void;
@@ -153,8 +153,8 @@ export async function createFixture(overrides: FixtureOverrides = {}): Promise<C
       return Object.fromEntries(contents);
     },
     linkCore: async () => {
-      await mkdir(join(root, 'node_modules/@flamme'), { recursive: true });
-      await symlink(CORE_ROOT, join(root, 'node_modules/@flamme/core'), 'dir');
+      await mkdir(join(root, 'node_modules/@flamme-graphql'), { recursive: true });
+      await symlink(CORE_ROOT, join(root, 'node_modules/@flamme-graphql/core'), 'dir');
     },
     clear: () => {
       out.length = 0;

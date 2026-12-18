@@ -2,8 +2,8 @@
  * The transport a Nuxt app posts through: Nuxt's `$fetch.raw` with a streamed body, read the way the
  * runtime reads any `Response` (JSON, or `multipart/mixed` for an incremental document).
  */
-import type { Artifact, TransportRequest } from '@flamme/runtime';
-import { HttpError } from '@flamme/runtime';
+import type { Artifact, TransportRequest } from '@flamme-graphql/runtime';
+import { HttpError } from '@flamme-graphql/runtime';
 import { describe, expect, it } from 'vitest';
 
 import { createNuxtTransport, type RawFetch } from '../src/runtime/transport.js';

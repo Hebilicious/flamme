@@ -35,11 +35,9 @@ Generated trees are compiler output and are never hand-edited: `*.golden`, `apps
 
 # Packages and releases
 
-The release pipeline below is the target setup, becoming active once `FLM-45` (package rename to `@flamme-graphql/*`, manifests, tarball smoke check), `FLM-47` (root `LICENSE`, CI workflows), and `FLM-48` (`kazix.pkl`, `kazix` in `.prototools`, `.github/workflows/release.yml`) land. Until then, workspace packages remain private under `@flamme/*`.
-
-- The target primary npm scope is `@flamme-graphql/*` (transitioning from `@flamme/*` in `FLM-45`).
-- Once `FLM-45` and `FLM-47` land, each published package includes the repository `LICENSE` and is verified by a tarball pack-and-install smoke check so packages are tested in the exact form npm receives.
-- Once `FLM-48` lands, releases use **Kazix** (`kazix.pkl`, `.kazix/notes/*.json`, `Hebilicious/kazix@v1` with `kazix-app` OIDC) and **npm Trusted Publishing** (OIDC + SLSA provenance, never an npm token in CI). Never edit published versions or `CHANGELOG.md` by hand; release by merging the Kazix release pull request. See [`npm-release`](.agents/skills/npm-release/SKILL.md).
+- The primary npm scope is `@flamme-graphql/*`. Internal apps (`apps/*`, `benchmarks/clients`) stay private.
+- Each published package includes an MIT `LICENSE`, `README.md`, and is verified by the `npm-install` tarball pack-and-install smoke check (`moon run root:npm-install`) so packages are tested in the exact form npm receives.
+- Once `FLM-47` (CI workflows) and `FLM-48` (`kazix.pkl`, `kazix` in `.prototools`, `.github/workflows/release.yml`) land, releases use **Kazix** (`kazix.pkl`, `.kazix/notes/*.json`, `Hebilicious/kazix@v1` with `kazix-app` OIDC) and **npm Trusted Publishing** (OIDC + SLSA provenance, never an npm token in CI). Never edit published versions or `CHANGELOG.md` by hand; release by merging the Kazix release pull request. See [`npm-release`](.agents/skills/npm-release/SKILL.md).
 
 # Toolchain
 

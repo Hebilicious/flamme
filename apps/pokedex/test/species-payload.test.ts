@@ -19,7 +19,7 @@ import { createServer, type Server } from 'node:http';
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import type { TransportFn, TransportRequest } from '@flamme/runtime';
+import type { TransportFn, TransportRequest } from '@flamme-graphql/runtime';
 
 import { createTransport } from '../src/client.js';
 import { createGraphqlHandler, type GraphQLHandler } from '../server/handler.js';

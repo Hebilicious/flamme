@@ -13,7 +13,7 @@ import {
   type FieldSpec,
   type IncrementalPatch,
   type TransportFn,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 import { describe, expect, it } from 'vitest';
 import type { RouteRecordRaw } from 'vue-router';
 

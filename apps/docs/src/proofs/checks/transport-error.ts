@@ -12,8 +12,8 @@
  */
 
 import { DocPage } from '$flamme';
-import { NetworkError } from '@flamme/runtime';
-import type { TransportFn } from '@flamme/runtime';
+import { NetworkError } from '@flamme-graphql/runtime';
+import type { TransportFn } from '@flamme-graphql/runtime';
 
 import type { ProofCheck, ProofOutcome } from '../types.js';
 

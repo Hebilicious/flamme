@@ -6,7 +6,7 @@
  * the component's own `setup` has to await it on the server, and the client has to hydrate from the
  * payload without issuing the request again.
  */
-import type { Artifact, FieldSpec, SubscriptionSelection } from '@flamme/runtime';
+import type { Artifact, FieldSpec, SubscriptionSelection } from '@flamme-graphql/runtime';
 
 const TYPENAME: FieldSpec = { type: 'String', modifiers: 'String!', keyRaw: '__typename' };
 

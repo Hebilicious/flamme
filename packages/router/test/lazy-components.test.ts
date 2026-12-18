@@ -9,8 +9,8 @@
  * The composed-layout case (`meta.layout`) is included because that is the one place
  * `defineFlammeRoutes` has to resolve a lazy component itself.
  */
-import { createClient } from '@flamme/runtime';
-import { DataLoaderPlugin } from '@flamme/router';
+import { createClient } from '@flamme-graphql/runtime';
+import { DataLoaderPlugin } from '@flamme-graphql/router';
 import { createApp, defineComponent, h, type App } from 'vue';
 import { RouterView, createMemoryHistory, createRouter, type Router } from 'vue-router';
 import { describe, expect, it } from 'vitest';

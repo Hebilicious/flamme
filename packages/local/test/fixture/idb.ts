@@ -12,7 +12,7 @@ import type {
   IDBObjectStoreLike,
   IDBOpenRequestLike,
   IDBTransactionLike,
-} from '@flamme/local';
+} from '@flamme-graphql/local';
 
 /** The fake's switches and its stored data. */
 export interface FakeIndexedDB {

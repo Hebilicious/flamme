@@ -1,7 +1,7 @@
 /**
  * The two drivers write one tree.
  *
- * `@flamme/vite`'s codegen pass (`runCodegen` + `writeRoutes`, what `flamme()` runs)
+ * `@flamme-graphql/vite`'s codegen pass (`runCodegen` + `writeRoutes`, what `flamme()` runs)
  * and `flamme generate` (the CLI, which drives `generate()`) must produce the same
  * `.flamme`, byte for byte: a dev-server run and a CLI run of the same project are
  * interchangeable, and a tree one of them leaves behind has to type-check.
@@ -18,7 +18,7 @@
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
-import { generate, loadConfig } from '@flamme/core';
+import { generate, loadConfig } from '@flamme-graphql/core';
 import { describe, expect, it } from 'vitest';
 
 import { runCodegen } from '../src/codegen.js';
@@ -47,7 +47,7 @@ const PAGE_QUERY = [
 /** The fixture config, with or without the routes plugin the two apps register. */
 function configSource(withRoutesPlugin: boolean): string {
   return [
-    "import { flammeRoutesPlugin } from '@flamme/vite'",
+    "import { flammeRoutesPlugin } from '@flamme-graphql/vite'",
     'export default {',
     "  schema: './schema.graphql',",
     "  include: ['src/**/*.{vue,ts,gql}'],",

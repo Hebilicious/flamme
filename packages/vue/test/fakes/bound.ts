@@ -10,7 +10,7 @@ import type {
   FragmentRef,
   LoadingType,
   SubscriptionSelection,
-} from '@flamme/runtime';
+} from '@flamme-graphql/runtime';
 
 /** The masked marker a parent hands to `LocalizedName` (the emitter's `$key`). */
 export interface LocalizedName$key {

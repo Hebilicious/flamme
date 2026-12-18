@@ -92,7 +92,7 @@ export interface ResolvedClientConfig extends ClientConfig {
  * Filesystem routing conventions (`research/routing-report.md`, REQ-1).
  *
  * `src/pages/**` is the route table; this is the only knob the convention needs. It is declared
- * structurally here rather than imported from `@flamme/router`, because the compiler must not
+ * structurally here rather than imported from `@flamme-graphql/router`, because the compiler must not
  * depend on a runtime package: the router's `FlammeRoutingConfig` is assignable to this shape, so a
  * config file can be typed with either.
  *
@@ -155,7 +155,7 @@ export interface RoutingConfig {
   /**
    * Whether a generated route's loaders hold the navigation (`await`, the default) or are
    * **background**: the guard commits the navigation and the page renders its own pending state
-   * while the read is on the wire (`@flamme/router`'s `QueryLoaderOptions.background`).
+   * while the read is on the wire (`@flamme-graphql/router`'s `QueryLoaderOptions.background`).
    *
    * A server render cannot paint a pending state, so the option is ignored on the server: the guard
    * awaits a background loader there whatever this says.
@@ -170,7 +170,7 @@ export interface RoutingConfig {
    *   declares its query in the document beside it (`quotes/[id].gql`), a page nests under the page
    *   named after its directory (`quotes.vue` wraps `quotes/*.vue`), and the generator writes one
    *   loader module per page, which the page component exports for vue-router's `DataLoaderPlugin`.
-   *   `@flamme/nuxt` sets it, together with `pagesDir`.
+   *   `@flamme-graphql/nuxt` sets it, together with `pagesDir`.
    */
   readonly convention?: 'flamme' | 'nuxt';
   /**
@@ -875,7 +875,7 @@ function assertRouting(value: unknown): void {
   }
 }
 
-/** The default pages directory; mirrors `@flamme/router/codegen`'s `DEFAULT_PAGES_DIR`. */
+/** The default pages directory; mirrors `@flamme-graphql/router/codegen`'s `DEFAULT_PAGES_DIR`. */
 const DEFAULT_ROUTING_PAGES_DIR = 'src/pages';
 
 /**

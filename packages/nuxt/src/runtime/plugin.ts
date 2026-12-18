@@ -1,5 +1,5 @@
 /**
- * The Nuxt runtime plugin `@flamme/nuxt` installs: one client per request, the payload, and the
+ * The Nuxt runtime plugin `@flamme-graphql/nuxt` installs: one client per request, the payload, and the
  * navigation warm (`./setup.ts`).
  *
  * - **One client per request.** `setup` runs once per server request and once in the browser, and
@@ -38,7 +38,7 @@ function nuxtFetch(): RawFetch {
   const fetch: unknown = Reflect.get(globalThis, '$fetch');
   const raw: unknown = typeof fetch === 'function' ? Reflect.get(fetch, 'raw') : undefined;
   if (typeof raw !== 'function') {
-    throw new TypeError("@flamme/nuxt needs Nuxt's global `$fetch` to send requests.");
+    throw new TypeError("@flamme-graphql/nuxt needs Nuxt's global `$fetch` to send requests.");
   }
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `$fetch.raw` is ofetch's raw call, whose options and response this transport's type describes
   return raw as RawFetch;

@@ -13,9 +13,9 @@
  * layout's, the group layout's and the page's) is issued in the same round trip, which the transport
  * below enforces by refusing to answer until all three requests have arrived.
  */
-import type { Artifact, Client, TransportFn } from '@flamme/runtime';
-import { createFlamme, useQuery } from '@flamme/vue';
-import { DataLoaderPlugin } from '@flamme/router';
+import type { Artifact, Client, TransportFn } from '@flamme-graphql/runtime';
+import { createFlamme, useQuery } from '@flamme-graphql/vue';
+import { DataLoaderPlugin } from '@flamme-graphql/router';
 import { createApp, defineComponent, h, nextTick, type App, type Component } from 'vue';
 import { RouterView, createMemoryHistory, useRoute, type Router } from 'vue-router';
 import { describe, expect, it } from 'vitest';

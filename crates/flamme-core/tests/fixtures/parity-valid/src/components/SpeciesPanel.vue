@@ -10,7 +10,7 @@
  */
 import { computed } from 'vue';
 
-import { Deferred, type DeferredSource } from '@flamme/vue';
+import { Deferred, type DeferredSource } from '@flamme-graphql/vue';
 
 import { EVOLUTION_SLOTS, type InfoSpecies } from '../species-types.js';
 import Display from './Display.vue';
