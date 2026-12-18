@@ -188,6 +188,28 @@ async function publishSequentially(
   await publishSequentially(entries, dryRun, index + 1);
 }
 
+export function validateReleaseTargets(
+  entries: readonly { readonly target: PublishTarget; readonly manifest: PackageManifest }[],
+): void {
+  const coreEntry = entries.find((entry) => entry.target.name === '@flamme-graphql/core');
+  if (coreEntry === undefined) {
+    throw new Error('Missing @flamme-graphql/core publish target');
+  }
+  for (const nativeTarget of NATIVE_TARGETS) {
+    const entry = entries.find((item) => item.target.name === nativeTarget.packageName);
+    if (entry === undefined || entry.manifest.version !== coreEntry.manifest.version) {
+      throw new Error(
+        `Version mismatch: ${nativeTarget.packageName} is ${entry?.manifest.version ?? 'missing'}, expected ${coreEntry.manifest.version}`,
+      );
+    }
+  }
+  for (const { target, manifest } of entries) {
+    if (manifest.version !== '0.0.0') {
+      validateTarget(target, manifest);
+    }
+  }
+}
+
 async function main(): Promise<void> {
   const dryRun = process.argv.includes('--dry-run');
   const manifests = PUBLISH_TARGETS.map((target) => ({
@@ -195,25 +217,7 @@ async function main(): Promise<void> {
     manifest: readManifest(target.dir),
   }));
 
-  const coreEntry = manifests.find((entry) => entry.target.name === '@flamme-graphql/core');
-  if (coreEntry === undefined) {
-    throw new Error('Missing @flamme-graphql/core publish target');
-  }
-  for (const nativeTarget of NATIVE_TARGETS) {
-    const entry = manifests.find((item) => item.target.name === nativeTarget.packageName);
-    if (entry === undefined || entry.manifest.version !== coreEntry.manifest.version) {
-      throw new Error(
-        `Version mismatch: ${nativeTarget.packageName} is ${entry?.manifest.version ?? 'missing'}, expected ${coreEntry.manifest.version}`,
-      );
-    }
-  }
-
-  for (const { target, manifest } of manifests) {
-    if (manifest.version !== '0.0.0') {
-      validateTarget(target, manifest);
-    }
-  }
-
+  validateReleaseTargets(manifests);
   await publishSequentially(manifests, dryRun);
 }
 

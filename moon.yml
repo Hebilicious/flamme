@@ -8,6 +8,14 @@ workspace:
   inheritedTasks:
     include: []
 
+fileGroups:
+  npmInstallInputs:
+    - 'scripts/check-npm-install.ts'
+    - 'packages/core/src/native.ts'
+    - 'packages/*/{package.json,LICENSE,README.md}'
+    - 'packages/core/npm/*/{package.json,LICENSE,README.md,*.node}'
+    - 'packages/*/dist/**/*'
+
 tasks:
   format:
     command: 'oxfmt'
@@ -108,10 +116,7 @@ tasks:
     deps:
       - '~:build-packages'
     inputs:
-      - 'scripts/check-npm-install.ts'
-      - 'packages/*/{package.json,LICENSE,README.md}'
-      - 'packages/core/npm/*/{package.json,LICENSE,README.md}'
-      - 'packages/*/dist/**/*'
+      - '@group(npmInstallInputs)'
     options:
       cache: false
   npm-install:
@@ -124,10 +129,7 @@ tasks:
       - 'core:native'
       - '~:build-packages'
     inputs:
-      - 'scripts/check-npm-install.ts'
-      - 'packages/*/{package.json,LICENSE,README.md}'
-      - 'packages/core/npm/*/{package.json,LICENSE,README.md}'
-      - 'packages/*/dist/**/*'
+      - '@group(npmInstallInputs)'
     options:
       cache: false
   npm-publish:
