@@ -26,6 +26,8 @@ tasks:
       - 'tsconfig.tools.json'
     inputs:
       - 'vitest.config.ts'
+      - 'scripts/**/*.ts'
+      - 'packages/core/src/native.ts'
       - 'tsconfig.tools.json'
       - 'tsconfig.base.json'
       - 'package.json'
