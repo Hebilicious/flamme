@@ -10,14 +10,16 @@ slug: "getting-started"
 This page takes an empty Vue project to a first compiled query: the config, the schema, the document, the
 generated tree, the client, the router, and the page that reads the data.
 
-::: note These packages are workspace-private
-Every package is `"private": true` at version `0.0.0` on this branch, so nothing installs from a registry
-here. An app reaches them through the workspace; a project of your own depends on them with `link:` or
-`file:` entries.
-:::
+## Install
 
-An app needs `@flamme-graphql/vue` and `@flamme-graphql/runtime`, plus `@flamme-graphql/vite`, `@flamme-graphql/cli` and `@flamme-graphql/core` to
-compile; a compiler-only setup needs `@flamme-graphql/cli` and `@flamme-graphql/vue`, and the CLI pulls in `@flamme-graphql/core`.
+Install the runtime packages alongside `vue`, `vue-router`, and `graphql`, and add the Vite plugin and CLI as development dependencies:
+
+```bash
+pnpm add @flamme-graphql/vue @flamme-graphql/runtime @flamme-graphql/router vue vue-router graphql
+pnpm add -D @flamme-graphql/vite @flamme-graphql/cli @flamme-graphql/core
+```
+
+For a compiler-only setup without Vite or route loaders, install `@flamme-graphql/vue`, `@flamme-graphql/runtime`, and `graphql`, plus `@flamme-graphql/cli` as a development dependency (the CLI pulls in `@flamme-graphql/core`). Optional packages add local-first persistence (`@flamme-graphql/local`), Effect bindings (`@flamme-graphql/effect`), and Nuxt integration (`@flamme-graphql/nuxt`).
 
 ## 1. Point the compiler at a schema
 

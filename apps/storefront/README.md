@@ -38,7 +38,6 @@ The components name no client: `+layout.vue` imports `Chrome` and `useQuery` fro
 ## Running it
 
 ```sh
-export PATH=/home/heb/.proto/tools/node/22.23.2/bin:$PATH
 moon run storefront:codegen     # writes .flamme/ (gitignored)
 moon run storefront:dev
 moon run storefront:test

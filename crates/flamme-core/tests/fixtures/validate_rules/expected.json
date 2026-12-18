@@ -4,7 +4,7 @@
   "severity": "error",
   "message": "Type \"User\" has more than one @key directive; declare the key fields once.",
   "location": {
-   "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/server/schema.graphql",
+   "file": "/fixtures/validate_rules/server/schema.graphql",
    "line": 26,
    "column": 1,
    "length": 4

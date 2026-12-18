@@ -28,7 +28,7 @@
   },
   "runtimeDir": "/tmp/flamme-oracle-CNmRh0",
   "compiler": "ts",
-  "projectDir": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules",
+  "projectDir": "/fixtures/validate_rules",
   "routing": {
    "pagesDir": "src/pages",
    "documentFile": "+page.gql",
@@ -55,537 +55,537 @@
  },
  "schema": {
   "sdl": "directive @key(fields: [String!]!) repeatable on OBJECT | INTERFACE\n\ndirective @legacy(term: String @deprecated(reason: \"use the query field\")) on FIELD\n\ntype Query {\n  viewer: User!\n  species(id: ID!): Species\n  searched(term: String!): [Species!]!\n  searchedConnection(first: Int, after: String, last: Int, before: String): SpeciesConnection!\n  speciesList(first: Int, after: String, last: Int, before: String): SpeciesConnection!\n  speciesFiltered(filter: SpeciesFilter!): [Species!]!\n  speciesByRarity(rarity: Rarity!): [Species!]!\n  searchOld(term: String @deprecated(reason: \"use query\")): [Species!]!\n  trainer: Trainer\n}\n\ntype Mutation {\n  favorite(id: ID!): Species!\n}\n\ntype Subscription {\n  speciesAdded: Species!\n  userAdded: User!\n}\n\ntype User @key(fields: [\"id\"]) @key(fields: [\"name\"]) {\n  id: ID!\n  name: String!\n  favorite: Species\n  oldName: String @deprecated(reason: \"use name\")\n}\n\ntype Trainer {\n  id: ID!\n  name: String!\n  team: SpeciesMove\n}\n\ntype Species {\n  id: ID!\n  name: String!\n  move: SpeciesMove\n  friends: [Species!]\n}\n\ntype SpeciesMove {\n  name: String!\n  power: Int\n}\n\ntype SpeciesConnection {\n  edges: [SpeciesEdge!]!\n  pageInfo: PageInfo!\n}\n\ntype SpeciesEdge {\n  node: Species!\n  cursor: String!\n}\n\ntype PageInfo {\n  hasNextPage: Boolean!\n  endCursor: String\n}\n\ninput SpeciesFilter {\n  term: String!\n  limit: Int @deprecated(reason: \"use take\")\n}\n\nenum Rarity {\n  COMMON @deprecated(reason: \"boring\")\n  RARE\n}\n",
-  "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/server/schema.graphql"
+  "file": "/fixtures/validate_rules/server/schema.graphql"
  },
  "inputs": [
   {
    "relative": "src/a/Info.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/a/Info.gql",
+   "absolute": "/fixtures/validate_rules/src/a/Info.gql",
    "text": "query InfoA {\n  viewer {\n    id\n  }\n}\n",
    "size": 38,
    "mtimeMs": 1789395429390.7646
   },
   {
    "relative": "src/b/Info.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/b/Info.gql",
+   "absolute": "/fixtures/validate_rules/src/b/Info.gql",
    "text": "query InfoB {\n  viewer {\n    id\n  }\n}\n",
    "size": 38,
    "mtimeMs": 1789395429390.866
   },
   {
    "relative": "src/broken/Anonymous.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/Anonymous.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/Anonymous.gql",
    "text": "{\n  viewer {\n    id\n  }\n}\n",
    "size": 26,
    "mtimeMs": 1789395429389.8877
   },
   {
    "relative": "src/broken/BadBoolean.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/BadBoolean.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/BadBoolean.gql",
    "text": "query BadBoolean {\n  viewer @include(if: 1) {\n    id\n  }\n}\n",
    "size": 59,
    "mtimeMs": 1789395828149.6204
   },
   {
    "relative": "src/broken/BadInt.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/BadInt.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/BadInt.gql",
    "text": "query BadInt {\n  viewer @loading(count: \"x\") {\n    id\n  }\n}\n",
    "size": 60,
    "mtimeMs": 1789395828149.662
   },
   {
    "relative": "src/broken/BigInt.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/BigInt.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/BigInt.gql",
    "text": "query BigInt {\n  searched(term: \"a\") @stream(initialCount: 99999999999) {\n    id\n  }\n}\n",
    "size": 87,
    "mtimeMs": 1789395828149.7092
   },
   {
    "relative": "src/broken/CacheFragment.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/CacheFragment.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/CacheFragment.gql",
    "text": "fragment CacheFragment on Species @cache(policy: CacheOnly) {\n  id\n}\n",
    "size": 69,
    "mtimeMs": 1789395429390.4973
   },
   {
    "relative": "src/broken/CacheMutation.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/CacheMutation.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/CacheMutation.gql",
    "text": "mutation CacheMutation @cache(policy: NetworkOnly) {\n  favorite(id: \"1\") {\n    id\n  }\n}\n",
    "size": 88,
    "mtimeMs": 1789395828149.3342
   },
   {
    "relative": "src/broken/Collide.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/Collide.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/Collide.gql",
    "text": "query Collide {\n  viewer {\n    id\n  }\n}\n",
    "size": 40,
    "mtimeMs": 1789395429390.8955
   },
   {
    "relative": "src/broken/CollideFragment.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/CollideFragment.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/CollideFragment.gql",
    "text": "fragment Collide on User {\n  id\n}\n",
    "size": 34,
    "mtimeMs": 1789395429390.9219
   },
   {
    "relative": "src/broken/CycleA.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/CycleA.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/CycleA.gql",
    "text": "fragment CycleA on Species {\n  ...CycleB\n}\n",
    "size": 43,
    "mtimeMs": 1789395429390.522
   },
   {
    "relative": "src/broken/CycleB.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/CycleB.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/CycleB.gql",
    "text": "fragment CycleB on Species {\n  ...CycleA\n}\n",
    "size": 43,
    "mtimeMs": 1789395429390.5466
   },
   {
    "relative": "src/broken/DeferInFragment.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/DeferInFragment.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/DeferInFragment.gql",
    "text": "fragment DeferInFragment on Species {\n  ...SpeciesId @defer(label: \"d\")\n}\n",
    "size": 74,
    "mtimeMs": 1789395429391.0496
   },
   {
    "relative": "src/broken/DeferLabel.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/DeferLabel.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/DeferLabel.gql",
    "text": "query DeferLabel {\n  viewer {\n    id\n    ... on User @defer(label: \"same\") {\n      name\n    }\n    ... on User @defer(label: \"same\") {\n      favorite {\n        id\n      }\n    }\n  }\n}\n",
    "size": 182,
    "mtimeMs": 1789395429390.0383
   },
   {
    "relative": "src/broken/Deprecated.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/Deprecated.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/Deprecated.gql",
    "text": "query Deprecated {\n  viewer {\n    id\n    oldName\n  }\n}\n",
    "size": 55,
    "mtimeMs": 1789395429389.7224
   },
   {
    "relative": "src/broken/DeprecatedArg.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/DeprecatedArg.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/DeprecatedArg.gql",
    "text": "query DeprecatedArg {\n  searchOld(term: \"a\") {\n    id\n  }\n}\n",
    "size": 60,
    "mtimeMs": 1789395828149.8413
   },
   {
    "relative": "src/broken/DeprecatedDirective.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/DeprecatedDirective.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/DeprecatedDirective.gql",
    "text": "query DeprecatedDirective {\n  viewer @legacy(term: \"x\") {\n    id\n  }\n}\n",
    "size": 71,
    "mtimeMs": 1789395853928.0776
   },
   {
    "relative": "src/broken/DeprecatedEnum.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/DeprecatedEnum.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/DeprecatedEnum.gql",
    "text": "query DeprecatedEnum {\n  speciesByRarity(rarity: COMMON) {\n    id\n  }\n}\n",
    "size": 72,
    "mtimeMs": 1789395828150.0745
   },
   {
    "relative": "src/broken/DeprecatedInput.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/DeprecatedInput.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/DeprecatedInput.gql",
    "text": "query DeprecatedInput {\n  speciesFiltered(filter: { term: \"a\", limit: 1 }) {\n    id\n  }\n}\n",
    "size": 90,
    "mtimeMs": 1789395828149.91
   },
   {
    "relative": "src/broken/DupOne.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/DupOne.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/DupOne.gql",
    "text": "query Dup {\n  viewer {\n    id\n  }\n}\n",
    "size": 36,
    "mtimeMs": 1789395429390.5708
   },
   {
    "relative": "src/broken/DupTwo.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/DupTwo.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/DupTwo.gql",
    "text": "query Dup {\n  viewer {\n    id\n  }\n}\n",
    "size": 36,
    "mtimeMs": 1789395429390.618
   },
   {
    "relative": "src/broken/DuplicateArgs.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/DuplicateArgs.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/DuplicateArgs.gql",
    "text": "query DuplicateArgs {\n  species(id: \"1\", id: \"2\") {\n    id\n  }\n}\n",
    "size": 65,
    "mtimeMs": 1789395429389.4768
   },
   {
    "relative": "src/broken/Embedded.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/Embedded.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/Embedded.gql",
    "text": "query Embedded {\n  viewer {\n    id\n    ...PageInfoFields\n  }\n}\n",
    "size": 63,
    "mtimeMs": 1789395429390.4727
   },
   {
    "relative": "src/broken/EmbeddedPageInfo.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/EmbeddedPageInfo.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/EmbeddedPageInfo.gql",
    "text": "query EmbeddedPageInfo {\n  speciesList(first: 1) {\n    edges {\n      node {\n        id\n      }\n    }\n    pageInfo {\n      ...PageInfoFields\n    }\n  }\n}\n",
    "size": 152,
    "mtimeMs": 1789395455665.0505
   },
   {
    "relative": "src/broken/EnumString.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/EnumString.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/EnumString.gql",
    "text": "query EnumString {\n  speciesByRarity(rarity: \"x\") {\n    id\n  }\n}\n",
    "size": 65,
    "mtimeMs": 1789395828149.492
   },
   {
    "relative": "src/broken/EnumValue.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/EnumValue.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/EnumValue.gql",
    "text": "query EnumValue {\n  speciesByRarity(rarity: NOPE) {\n    id\n  }\n}\n",
    "size": 65,
    "mtimeMs": 1789395828149.4458
   },
   {
    "relative": "src/broken/InputDuplicate.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/InputDuplicate.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/InputDuplicate.gql",
    "text": "query InputDuplicate {\n  speciesFiltered(filter: { term: \"a\", term: \"b\" }) {\n    id\n  }\n}\n",
    "size": 90,
    "mtimeMs": 1789395429389.6477
   },
   {
    "relative": "src/broken/InputUnknown.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/InputUnknown.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/InputUnknown.gql",
    "text": "query InputUnknown {\n  speciesFiltered(filter: { nope: 1 }) {\n    id\n  }\n}\n",
    "size": 75,
    "mtimeMs": 1789395429389.5908
   },
   {
    "relative": "src/broken/Introspection.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/Introspection.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/Introspection.gql",
    "text": "query Introspection {\n  __schema {\n    types {\n      fields {\n        type {\n          fields {\n            type {\n              fields {\n                name\n              }\n            }\n          }\n        }\n      }\n    }\n  }\n}\n",
    "size": 231,
    "mtimeMs": 1789395828149.7544
   },
   {
    "relative": "src/broken/KeyAlias.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/KeyAlias.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/KeyAlias.gql",
    "text": "query KeyAlias {\n  viewer {\n    id: name\n  }\n}\n",
    "size": 47,
    "mtimeMs": 1789395455664.9248
   },
   {
    "relative": "src/broken/ListConflict.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/ListConflict.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/ListConflict.gql",
    "text": "query ListConflict {\n  searched(term: \"a\") @list(name: \"Bad\") {\n    id\n  }\n}\n",
    "size": 77,
    "mtimeMs": 1789395429390.2898
   },
   {
    "relative": "src/broken/ListMisuse.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/ListMisuse.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/ListMisuse.gql",
    "text": "query ListMisuse {\n  viewer {\n    name @list(name: \"Bad\")\n  }\n}\n",
    "size": 64,
    "mtimeMs": 1789395429390.235
   },
   {
    "relative": "src/broken/ListOk.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/ListOk.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/ListOk.gql",
    "text": "query ListOk {\n  searched(term: \"a\") @list(name: \"Species\") {\n    id\n    ...CacheFragment\n  }\n}\n",
    "size": 96,
    "mtimeMs": 1789395429390.263
   },
   {
    "relative": "src/broken/ListSpread.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/ListSpread.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/ListSpread.gql",
    "text": "mutation ListSpread {\n  ...Species_insert @required\n}\n",
    "size": 54,
    "mtimeMs": 1789406453235.4646
   },
   {
    "relative": "src/broken/ListTarget.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/ListTarget.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/ListTarget.gql",
    "text": "mutation ListTarget {\n  ...Species_insert @listTarget(name: \"Nope\")\n}\n",
    "size": 70,
    "mtimeMs": 1789395429390.315
   },
   {
    "relative": "src/broken/ListTargetMisplaced.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/ListTargetMisplaced.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/ListTargetMisplaced.gql",
    "text": "query ListTargetMisplaced {\n  viewer {\n    id\n    ...SpeciesId @listTarget(name: \"Species\")\n  }\n}\n",
    "size": 98,
    "mtimeMs": 1789395429390.3667
   },
   {
    "relative": "src/broken/LoadingCount.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/LoadingCount.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/LoadingCount.gql",
    "text": "query LoadingCount {\n  viewer @loading(count: 3) {\n    id\n  }\n}\n",
    "size": 64,
    "mtimeMs": 1789395455665.0867
   },
   {
    "relative": "src/broken/MaskConflict.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/MaskConflict.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/MaskConflict.gql",
    "text": "query MaskConflict {\n  viewer {\n    id\n    ...SpeciesId @mask_enable @mask_disable\n  }\n}\n",
    "size": 89,
    "mtimeMs": 1789395429390.1597
   },
   {
    "relative": "src/broken/MissingArg.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/MissingArg.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/MissingArg.gql",
    "text": "query MissingArg {\n  species {\n    id\n  }\n}\n",
    "size": 44,
    "mtimeMs": 1789395429389.2507
   },
   {
    "relative": "src/broken/MissingKey.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/MissingKey.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/MissingKey.gql",
    "text": "query MissingKey {\n  trainer {\n    id\n  }\n}\n",
    "size": 44,
    "mtimeMs": 1789395467173.31
   },
   {
    "relative": "src/broken/NonComposite.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/NonComposite.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/NonComposite.gql",
    "text": "fragment NonComposite on String {\n  id\n}\n",
    "size": 41,
    "mtimeMs": 1789395429389.2798
   },
   {
    "relative": "src/broken/NonCompositeSpread.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/NonCompositeSpread.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/NonCompositeSpread.gql",
    "text": "query NonCompositeSpread {\n  viewer {\n    id\n    ...NonComposite\n  }\n}\n",
    "size": 71,
    "mtimeMs": 1789395429389.339
   },
   {
    "relative": "src/broken/NullArg.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/NullArg.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/NullArg.gql",
    "text": "query NullArg {\n  species(id: null) {\n    id\n  }\n}\n",
    "size": 51,
    "mtimeMs": 1789395828149.577
   },
   {
    "relative": "src/broken/OptimisticKey.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/OptimisticKey.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/OptimisticKey.gql",
    "text": "query OptimisticKey @optimisticKey {\n  viewer {\n    id\n    ... on User @optimisticKey {\n      name\n    }\n  }\n}\n",
    "size": 111,
    "mtimeMs": 1789395429390.3972
   },
   {
    "relative": "src/broken/PageInfoQuery.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/PageInfoQuery.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/PageInfoQuery.gql",
    "text": "query PageInfoQuery($withName: Boolean!) {\n  viewer {\n    id\n    ...UserName @include(if: $withName)\n  }\n}\n",
    "size": 107,
    "mtimeMs": 1789406453235.5469
   },
   {
    "relative": "src/broken/PaginateTwoFields.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/PaginateTwoFields.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/PaginateTwoFields.gql",
    "text": "query PaginateTwoFields($first: String) {\n  speciesList(first: 1) @paginate(name: \"Two_A\") {\n    edges {\n      node {\n        id\n      }\n    }\n  }\n  searchedConnection(first: 1) @paginate(name: \"Two_B\") {\n    edges {\n      node {\n        id\n      }\n    }\n  }\n}\n",
    "size": 261,
    "mtimeMs": 1789403070273.0398
   },
   {
    "relative": "src/broken/PolicyEnum.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/PolicyEnum.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/PolicyEnum.gql",
    "text": "query PolicyEnum @cache(policy: Nope) {\n  viewer {\n    id\n  }\n}\n",
    "size": 64,
    "mtimeMs": 1789395828149.5354
   },
   {
    "relative": "src/broken/RequiredNoEffect.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/RequiredNoEffect.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/RequiredNoEffect.gql",
    "text": "query RequiredNoEffect {\n  viewer {\n    id @required\n  }\n}\n",
    "size": 59,
    "mtimeMs": 1789395429390.4478
   },
   {
    "relative": "src/broken/ReservedName.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/ReservedName.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/ReservedName.gql",
    "text": "query default {\n  viewer {\n    id\n  }\n}\n",
    "size": 40,
    "mtimeMs": 1789395429389.9429
   },
   {
    "relative": "src/broken/ResourceReserved.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/ResourceReserved.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/ResourceReserved.gql",
    "text": "query ResourceReserved @refetch {\n  viewer {\n    id\n  }\n}\n",
    "size": 58,
    "mtimeMs": 1789395429390.423
   },
   {
    "relative": "src/broken/ScalarLeafs.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/ScalarLeafs.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/ScalarLeafs.gql",
    "text": "query ScalarLeafs {\n  viewer\n}\n",
    "size": 31,
    "mtimeMs": 1789395429389.4143
   },
   {
    "relative": "src/broken/ScalarLeafsToo.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/ScalarLeafsToo.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/ScalarLeafsToo.gql",
    "text": "query ScalarLeafsToo {\n  viewer {\n    name {\n      id\n    }\n  }\n}\n",
    "size": 66,
    "mtimeMs": 1789395429389.4465
   },
   {
    "relative": "src/broken/SpreadViolation.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/SpreadViolation.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/SpreadViolation.gql",
    "text": "query SpreadViolation {\n  viewer {\n    id\n    ...SpeciesId\n    ... on Species {\n      name\n    }\n  }\n}\n",
    "size": 103,
    "mtimeMs": 1789395429389.3823
   },
   {
    "relative": "src/broken/StreamInFragment.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/StreamInFragment.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/StreamInFragment.gql",
    "text": "fragment StreamInFragment on Species {\n  friends @stream(initialCount: 1) {\n    id\n  }\n}\n",
    "size": 89,
    "mtimeMs": 1789395429391.077
   },
   {
    "relative": "src/broken/StreamInit.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/StreamInit.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/StreamInit.gql",
    "text": "query StreamInit {\n  searched(term: \"a\") @stream(initialCount: -1) {\n    id\n  }\n  viewer @stream(initialCount: 0) {\n    id\n  }\n}\n",
    "size": 129,
    "mtimeMs": 1789395429390.0886
   },
   {
    "relative": "src/broken/SubscriptionIntrospection.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/SubscriptionIntrospection.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/SubscriptionIntrospection.gql",
    "text": "subscription SubscriptionIntrospection {\n  __typename\n}\n",
    "size": 56,
    "mtimeMs": 1789395429391.1257
   },
   {
    "relative": "src/broken/SubscriptionTooMany.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/SubscriptionTooMany.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/SubscriptionTooMany.gql",
    "text": "subscription SubscriptionTooMany {\n  speciesAdded {\n    id\n  }\n  userAdded {\n    id\n  }\n}\n",
    "size": 90,
    "mtimeMs": 1789395429391.101
   },
   {
    "relative": "src/broken/Syntax.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/Syntax.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/Syntax.gql",
    "text": "query Syntax {\n  viewer {\n    id\n}\n",
    "size": 35,
    "mtimeMs": 1789395429388.9534
   },
   {
    "relative": "src/broken/Typename.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/Typename.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/Typename.gql",
    "text": "query Typename {\n  viewer {\n    __typename\n    id\n    species: favorite {\n      __typename\n      id\n    }\n  }\n}\n",
    "size": 112,
    "mtimeMs": 1789395828149.7988
   },
   {
    "relative": "src/broken/UndefinedVariable.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/UndefinedVariable.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/UndefinedVariable.gql",
    "text": "query UndefinedVariable {\n  species(id: $missing) {\n    id\n  }\n}\n",
    "size": 65,
    "mtimeMs": 1789395429389.1982
   },
   {
    "relative": "src/broken/UnknownArg.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/UnknownArg.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/UnknownArg.gql",
    "text": "query UnknownArg {\n  species(id: \"1\", nope: 2) {\n    id\n  }\n}\n",
    "size": 62,
    "mtimeMs": 1789395429389.081
   },
   {
    "relative": "src/broken/UnknownDirective.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/UnknownDirective.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/UnknownDirective.gql",
    "text": "query UnknownDirective @nope {\n  viewer {\n    id\n  }\n}\n",
    "size": 55,
    "mtimeMs": 1789395429389.11
   },
   {
    "relative": "src/broken/UnknownField.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/UnknownField.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/UnknownField.gql",
    "text": "query UnknownField {\n  viewer {\n    id\n    nope\n  }\n}\n",
    "size": 54,
    "mtimeMs": 1789395429388.989
   },
   {
    "relative": "src/broken/UnknownFragment.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/UnknownFragment.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/UnknownFragment.gql",
    "text": "query UnknownFragment {\n  viewer {\n    id\n    ...Nope\n  }\n}\n",
    "size": 60,
    "mtimeMs": 1789395429389.7532
   },
   {
    "relative": "src/broken/UnknownThing.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/UnknownThing.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/UnknownThing.gql",
    "text": "fragment UnknownThing on Missing {\n  id\n}\n",
    "size": 42,
    "mtimeMs": 1789395429389.0186
   },
   {
    "relative": "src/broken/UnknownTypeSpread.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/UnknownTypeSpread.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/UnknownTypeSpread.gql",
    "text": "query UnknownTypeSpread {\n  species(id: \"1\") {\n    id\n    ...UnknownThing\n  }\n}\n",
    "size": 80,
    "mtimeMs": 1789395429389.047
   },
   {
    "relative": "src/broken/UnknownVariableType.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/UnknownVariableType.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/UnknownVariableType.gql",
    "text": "query UnknownVariableType($x: Missing!) {\n  viewer {\n    id\n  }\n}\n",
    "size": 66,
    "mtimeMs": 1789395828149.3918
   },
   {
    "relative": "src/broken/UnusedVariable.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/UnusedVariable.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/UnusedVariable.gql",
    "text": "query UnusedVariable($used: ID!) {\n  viewer {\n    id\n  }\n}\n",
    "size": 59,
    "mtimeMs": 1789395429389.167
   },
   {
    "relative": "src/broken/VariablePosition.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/VariablePosition.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/VariablePosition.gql",
    "text": "query VariablePosition($a: String) {\n  speciesFiltered(filter: { term: $a }) {\n    id\n  }\n}\n",
    "size": 92,
    "mtimeMs": 1789395429389.6892
   },
   {
    "relative": "src/broken/WrongLocation.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/WrongLocation.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/WrongLocation.gql",
    "text": "query WrongLocation {\n  viewer @cache(policy: CacheOnly) {\n    id\n  }\n}\n",
    "size": 72,
    "mtimeMs": 1789395429389.1384
   },
   {
    "relative": "src/broken/WrongValue.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/broken/WrongValue.gql",
+   "absolute": "/fixtures/validate_rules/src/broken/WrongValue.gql",
    "text": "query WrongValue {\n  species(id: 1.5) {\n    id\n  }\n  searched(term: 3) {\n    id\n  }\n}\n",
    "size": 86,
    "mtimeMs": 1789395429389.2253
   },
   {
    "relative": "src/components/InlineQuery.vue",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/components/InlineQuery.vue",
+   "absolute": "/fixtures/validate_rules/src/components/InlineQuery.vue",
    "text": "<script setup lang=\"ts\">\nimport { graphql } from '$flamme'\nconst Bad = graphql(`\n  query InlineComponent {\n    viewer {\n      id\n    }\n  }\n`)\n</script>\n\n<template>\n  <div>{{ Bad }}</div>\n</template>\n",
    "size": 199,
    "mtimeMs": 1789395429391.2617
   },
   {
    "relative": "src/components/species.ts",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/components/species.ts",
+   "absolute": "/fixtures/validate_rules/src/components/species.ts",
    "text": "import { graphql } from '$flamme'\n\nexport const speciesFields = graphql(`\n  fragment TagSpecies on Species {\n    id\n    name\n  }\n`)\n",
    "size": 132,
    "mtimeMs": 1789395429391.2942
   },
   {
    "relative": "src/fragments/PageInfoFields.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/fragments/PageInfoFields.gql",
+   "absolute": "/fixtures/validate_rules/src/fragments/PageInfoFields.gql",
    "text": "fragment PageInfoFields on PageInfo {\n  hasNextPage\n}\n",
    "size": 54,
    "mtimeMs": 1789395429388.8262
   },
   {
    "relative": "src/fragments/SpeciesId.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/fragments/SpeciesId.gql",
+   "absolute": "/fixtures/validate_rules/src/fragments/SpeciesId.gql",
    "text": "fragment SpeciesId on Species {\n  id\n}\n",
    "size": 39,
    "mtimeMs": 1789395429388.6497
   },
   {
    "relative": "src/fragments/UserName.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/src/fragments/UserName.gql",
+   "absolute": "/fixtures/validate_rules/src/fragments/UserName.gql",
    "text": "fragment UserName on User {\n  name\n}\n",
    "size": 37,
    "mtimeMs": 1789395429388.7766
@@ -598,7 +598,7 @@
    "severity": "error",
    "message": "Type \"User\" has more than one @key directive; declare the key fields once.",
    "location": {
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/server/schema.graphql",
+    "file": "/fixtures/validate_rules/server/schema.graphql",
     "line": 26,
     "column": 1,
     "length": 4
