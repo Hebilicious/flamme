@@ -58,7 +58,6 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/setup-ci
         with:
-          cache-key: node
           save-pnpm-store: 'true'
       - run: moon run root:format-check root:lint-scripts
 
@@ -71,7 +70,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/setup-ci
         with:
-          cache-key: rust
           install-deps: 'false'
           rust: 'true'
           rust-shared-key: ci-rust
@@ -89,7 +87,6 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/setup-ci
         with:
-          cache-key: node-rust
           rust: 'true'
           rust-shared-key: ci-packages
       - run: >-
@@ -117,7 +114,6 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/setup-ci
         with:
-          cache-key: node-rust
           rust: 'true'
           rust-shared-key: ci-docs
       - run: moon run docs-app:lint docs-app:typecheck docs-app:checks docs-app:test docs-app:build --concurrency 1
@@ -133,7 +129,6 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/setup-ci
         with:
-          cache-key: node-rust
           rust: 'true'
           rust-shared-key: ci-apps
       - run: >-
@@ -154,7 +149,6 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/setup-ci
         with:
-          cache-key: node-rust
           rust: 'true'
           rust-shared-key: ci-benchmarks
       - run: moon run client-benchmark:lint client-benchmark:typecheck client-benchmark:test --concurrency 1

@@ -80,7 +80,6 @@ jobs:
 
       - uses: ./.github/actions/setup-ci
         with:
-          cache-key: native-${{ matrix.triplet }}
           install-deps: 'false'
           rust: 'true'
           rust-target: ${{ matrix.rust_target }}
