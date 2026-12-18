@@ -8,7 +8,7 @@
 
 import { createProofHost } from './host.js';
 import { checkNamed } from './registry.js';
-import type { ProofHost, ProofMetric, ProofStep } from './types.js';
+import type { ProofHost, ProofMetric, ProofStep, ProofTraceEntry } from './types.js';
 
 /** What one run produced: the verdict, the observation, structured telemetry, and how long it took. */
 export interface ProofRunResult {
@@ -19,6 +19,8 @@ export interface ProofRunResult {
   readonly metrics: readonly ProofMetric[];
   /** Ordered verification steps captured during the run. */
   readonly steps: readonly ProofStep[];
+  /** Real GraphQL operations executed through the proof host's transport during the run. */
+  readonly trace: readonly ProofTraceEntry[];
   readonly durationMs: number;
   /** The check could not run here and says why: not a pass, and not a failure of the claim. */
   readonly skipped: boolean;
@@ -37,11 +39,17 @@ export async function runProof(name: string, host?: ProofHost): Promise<ProofRun
       observed: `No verification check is registered under "${name}".`,
       metrics: [],
       steps: [],
+      trace: [],
       durationMs: 0,
       skipped: false,
     };
   }
-  const target = host ?? createProofHost(typeof window === 'undefined' ? 'ci' : 'browser');
+  const trace: ProofTraceEntry[] = [];
+  const target =
+    host ??
+    createProofHost(typeof window === 'undefined' ? 'ci' : 'browser', (entry) => {
+      trace.push(entry);
+    });
   const started = performance.now();
   try {
     const outcome = await check(target);
@@ -50,6 +58,7 @@ export async function runProof(name: string, host?: ProofHost): Promise<ProofRun
       observed: outcome.observed,
       metrics: outcome.metrics ?? [],
       steps: outcome.steps ?? [],
+      trace: trace.slice(),
       durationMs: Math.round(performance.now() - started),
       skipped: outcome.skipped === true,
     };
@@ -59,6 +68,7 @@ export async function runProof(name: string, host?: ProofHost): Promise<ProofRun
       observed: `Check threw an error: ${error instanceof Error ? error.message : String(error)}`,
       metrics: [],
       steps: [],
+      trace: trace.slice(),
       durationMs: Math.round(performance.now() - started),
       skipped: false,
     };

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ProofRunResult } from '../proofs/run.js';
 
-defineProps<{ result: ProofRunResult }>();
+defineProps<{ result: ProofRunResult; check: string }>();
 </script>
 
 <template>
@@ -16,6 +16,38 @@ defineProps<{ result: ProofRunResult }>();
       <i class="beacon" />{{ result.skipped ? 'Requires CI' : result.ok ? 'Passed' : 'Failed' }}
       <span v-if="!result.skipped">{{ result.durationMs }} ms</span>
     </div>
+    <section v-if="!result.skipped" class="trace" aria-label="In-browser wire trace">
+      <header>
+        <svg
+          viewBox="0 0 26 16"
+          width="26"
+          height="16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          aria-hidden="true"
+        >
+          <path d="M0 8h6l3-6 5 12 3-9 2 3h7" />
+        </svg>
+        In-browser wire trace
+      </header>
+      <div v-for="(entry, i) in result.trace" :key="i" class="operation">
+        <span>{{ entry.rootType }}</span><b>{{ entry.operationName }}</b>
+        <samp>{{ JSON.stringify(entry.variables) }}</samp><small>{{ entry.transport }}</small>
+      </div>
+      <p v-if="!result.trace.length">
+        0 transport requests<template
+          v-if="
+            result.ok && (check === 'hydration-keeps-the-cache' || check === 'ssr-renders-a-route')
+          "
+        >
+          (served from warm cache)</template
+        >
+      </p>
+      <p v-else-if="result.ok && check === 'warm-cache-paints'">
+        Warm read · 0 transport requests (served from warm cache)
+      </p>
+    </section>
     <p>{{ result.observed }}</p>
     <dl v-if="result.metrics.length">
       <div v-for="metric in result.metrics" :key="metric.label">
@@ -50,6 +82,48 @@ defineProps<{ result: ProofRunResult }>();
 }
 .result[data-skipped='true'] {
   --tone: var(--metal);
+}
+.trace {
+  margin: 0.85rem 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  background:
+    linear-gradient(120deg, color-mix(in srgb, var(--sky) 6%, transparent), transparent),
+    var(--code-bg);
+  border-radius: var(--radius-sm);
+}
+.trace header {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  color: var(--sky);
+  font: 600 0.69rem/1.5 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.operation {
+  display: flex;
+  align-items: baseline;
+  gap: 0.25rem 0.7rem;
+  flex-wrap: wrap;
+  padding-top: 0.55rem;
+  font: 0.79rem/1.5 var(--mono);
+  color: var(--accent);
+}
+.operation b {
+  color: var(--text-strong);
+}
+.operation samp {
+  color: var(--ok);
+  font: inherit;
+}
+.operation small {
+  margin: 0 0 0 auto;
+  font-size: 0.7rem;
+}
+.trace p {
+  font: 0.8rem/1.5 var(--mono);
+  color: var(--text-soft);
 }
 .verdict {
   display: flex;

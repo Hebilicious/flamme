@@ -114,6 +114,10 @@ Generate the `.flamme/` directory:
 pnpm exec flamme generate
 ```
 
+::: diagram From source files to the Vue runtime
+compile-pipeline
+:::
+
 Flamme writes all generated artifacts, types, and route tables into `.flamme/`:
 
 ```text

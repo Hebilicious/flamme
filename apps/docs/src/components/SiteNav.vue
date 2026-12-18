@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The sidebar: every section of the site, in the order the content's page table gives them.
+ * The sidebar: the sections for the active destination, in the order the content's page table gives them.
  *
  * The fragment is the whole navigation, so this component reads one masked object and renders the
  * list itself. The current page is marked from the router, not from the content: which page the
@@ -11,6 +11,8 @@ import { computed, ref, watchPostEffect } from 'vue';
 import { useRoute } from 'vue-router';
 import { graphql } from '$flamme';
 import type { SiteNav$key } from '$flamme';
+
+import { hasSidebar } from '../navigation.js';
 
 const props = defineProps<{
   readonly site: SiteNav$key;
@@ -41,19 +43,27 @@ const sections = computed(() => {
   if (value === null) return [];
   const nav = value.nav;
   if (isPending(nav)) return [];
-  return nav.map((section) => ({
-    title: section.title,
-    slug: section.slug,
-    items: section.items
-      .filter((item) => item.path !== '/')
-      .map((item) => ({
-        title: item.title,
-        path: item.path,
-        current: item.path === route.path,
-        pending: isPending(item.path) || isPending(item.title),
-      })),
-  }));
+  const currentPath = route.path.replace(/\/$/, '');
+  const guides = nav.some(
+    (section) =>
+      section.slug === 'guides' && section.items.some((item) => item.path === currentPath),
+  );
+  return nav
+    .filter((section) => (section.slug === 'guides') === guides)
+    .map((section) => ({
+      title: section.title,
+      slug: section.slug,
+      items: section.items
+        .filter((item) => hasSidebar(item.path))
+        .map((item) => ({
+          title: item.title,
+          path: item.path,
+          current: item.path === currentPath,
+          pending: isPending(item.path) || isPending(item.title),
+        })),
+    }));
 });
+const title = computed(() => (sections.value[0]?.slug === 'guides' ? 'Guides' : 'Documentation'));
 watchPostEffect(() => {
   const nav = sidebar.value;
   if (!nav || !sections.value.length) return;
@@ -67,21 +77,21 @@ watchPostEffect(() => {
 </script>
 
 <template>
-  <nav ref="sidebar" class="sidebar" aria-label="Documentation" data-testid="site-nav">
+  <nav ref="sidebar" class="sidebar" :aria-label="title" data-testid="site-nav">
     <button
       class="nav-toggle"
       type="button"
       :aria-expanded="expanded"
       @click="expanded = !expanded"
     >
-      Documentation <span aria-hidden="true">{{ expanded ? '−' : '+' }}</span>
+      {{ title }} <span aria-hidden="true">{{ expanded ? '−' : '+' }}</span>
     </button>
     <section v-for="(section, index) in sections" :key="section.slug" class="section">
       <p class="section-title"><span>0{{ index + 1 }}</span>{{ section.title }}</p>
       <ul class="items">
         <li v-for="item in section.items" :key="item.path">
           <a
-            class="item"
+            class="item facet"
             @click="expanded = false"
             :class="{ current: item.current }"
             :href="item.pending ? undefined : item.path"
@@ -137,12 +147,9 @@ watchPostEffect(() => {
 .item:hover {
   border-left-color: var(--border-strong);
   color: var(--text-strong);
-  background: var(--bg-raised);
 }
 .item.current {
   border-left-color: var(--accent-bright);
-  background: linear-gradient(90deg, var(--accent-soft), transparent);
-  box-shadow: inset 1px 0 var(--accent-bright);
   color: var(--text-strong);
   font-weight: 700;
 }

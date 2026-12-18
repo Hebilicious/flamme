@@ -26,6 +26,24 @@
 import { nextTick } from 'vue';
 import type { Router } from 'vue-router';
 
+export const destinations = [
+  ['Docs', '/getting-started'],
+  ['Guides', '/tutorial-pokedex'],
+  ['Live proofs', '/proofs'],
+  ['API', '/api-reference'],
+  ['Benchmarks', '/client-benchmarks'],
+] as const;
+
+export function hasSidebar(path: string) {
+  return (
+    path !== '/' &&
+    !destinations.some(
+      ([label, target]) =>
+        label !== 'Docs' && label !== 'Guides' && target === path.replace(/\/$/, ''),
+    )
+  );
+}
+
 /** `true` when the reader has asked the system for less motion. Read at every navigation. */
 function reducedMotion(): boolean {
   return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;

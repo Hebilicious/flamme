@@ -7,8 +7,7 @@
  * never assembles a highlighter. Vue does not compile `v-html` content as a template, so a code
  * sample that prints `{{ mustache }}` or `<script setup>` stays the text the reader wants.
  *
- * The fragment makes the page's own fields the only ones this component can read: the home page and
- * the `[slug]` page both hand it their `page` object, and both spread `...ArticleBody`.
+ * The page route passes the masked object from its ArticleBody spread.
  */
 import { isPending, useFragment } from '@flamme-graphql/vue';
 import { computed, ref, onMounted, onBeforeUnmount, useSlots } from 'vue';
@@ -70,8 +69,8 @@ function track() {
   current.value = active;
 }
 onMounted(() => {
-  if (!props.outline) return;
   if (body.value?.querySelector('.style-switch')) applyStyle(currentStyle());
+  if (!props.outline) return;
   track();
   window.addEventListener('scroll', track, { passive: true });
 });
@@ -102,6 +101,7 @@ onBeforeUnmount(() => window.removeEventListener('scroll', track));
             :class="{ nested: heading.depth === 3 }"
           >
             <a
+              class="facet"
               :aria-current="current === heading.id ? 'location' : undefined"
               :href="`#${heading.id}`"
               @click="expanded = false"
@@ -140,6 +140,7 @@ onBeforeUnmount(() => window.removeEventListener('scroll', track));
   max-height: calc(100dvh - var(--topbar-height) - 4rem);
   overflow-y: auto;
   scrollbar-width: thin;
+  overflow-wrap: anywhere;
 }
 .outline-title {
   margin: 0 0 1rem;
@@ -154,6 +155,7 @@ onBeforeUnmount(() => window.removeEventListener('scroll', track));
 }
 .outline a {
   display: block;
+  border-radius: 0 6px 6px 0;
   text-decoration: none;
   color: var(--text-soft);
   padding: 0.38rem 0 0.38rem 1rem;

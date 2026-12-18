@@ -3,7 +3,7 @@
  * The chrome, as the root layout (`src/pages/+layout.vue`).
  *
  * The route generator turns this file into the outermost route record and nests every page under it
- * through `<RouterView>`. The header and footer persist across routes. Guide pages share the sidebar.
+ * through `<RouterView>`. The header and footer persist across routes. Docs and Guides each have their own sidebar.
  *
  * Its `Chrome` document is the colocated `+layout.gql`, which is the one query in the app that every
  * route needs: the site's name, its tagline, the repository and the navigation sections. The
@@ -18,6 +18,7 @@ import { Chrome } from '$flamme';
 
 import SiteFooter from '../components/SiteFooter.vue';
 import SiteHeader from '../components/SiteHeader.vue';
+import { hasSidebar } from '../navigation.js';
 import SiteNav from '../components/SiteNav.vue';
 
 /**
@@ -33,6 +34,7 @@ import SiteNav from '../components/SiteNav.vue';
  * loader's, and this is the handle that renders it.
  */
 const route = useRoute();
+const sidebar = computed(() => hasSidebar(route.path));
 const { data } = useQuery(Chrome);
 
 /** The site facts, or `null` while the document is still a loading frame. */
@@ -43,8 +45,8 @@ const site = computed(() => data.value?.site ?? null);
   <div class="shell">
     <a class="skip-link" href="#content">Skip to content</a>
     <SiteHeader v-if="site" :site="site" />
-    <div class="shell-body" :class="{ reading: route.path !== '/' }">
-      <SiteNav v-if="site && route.path !== '/'" :site="site" />
+    <div class="shell-body" :class="{ reading: route.path !== '/', split: sidebar }">
+      <SiteNav v-if="site && sidebar" :site="site" />
       <main id="content" class="doc">
         <RouterView />
       </main>
@@ -59,10 +61,12 @@ const site = computed(() => data.value?.site ?? null);
   flex-direction: column;
   min-height: 100vh;
 }
-.reading {
+.reading.split {
   display: grid;
   grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr);
   gap: clamp(2rem, 4vw, 5rem);
+}
+.reading {
   width: min(100%, 100rem);
   margin: 0 auto;
   padding: clamp(2rem, 4vw, 4rem) 3.5vw 7rem;
@@ -78,8 +82,10 @@ const site = computed(() => data.value?.site ?? null);
   background: var(--bg-raised);
 }
 @media (max-width: 62rem) {
-  .reading {
+  .reading.split {
     display: block;
+  }
+  .reading {
     padding: 1rem 5vw 4rem;
   }
 }

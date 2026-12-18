@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowReactive } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowReactive, shallowRef } from 'vue';
 import { proofs } from '../content.js';
 import { checkNames } from '../proofs/registry.js';
 import { runProof, type ProofRunResult } from '../proofs/run.js';
@@ -44,7 +44,8 @@ const selected = ref('composition-one-request');
 const running = ref('');
 const results = shallowReactive(new Map<string, ProofRunResult>());
 const focus = computed(() => entries.find(({ proof }) => proof.check === selected.value));
-const result = computed(() => results.get(selected.value));
+const snapshot = shallowRef<ProofRunResult>();
+const result = computed(() => (running.value ? snapshot.value : results.get(selected.value)));
 const passed = computed(() => [...results.values()].filter((row) => row.ok && !row.skipped).length);
 const failed = computed(
   () => [...results.values()].filter((row) => !row.ok && !row.skipped).length,
@@ -66,37 +67,34 @@ function status(name: string) {
 async function verify(name?: string) {
   if (running.value) return;
   const batch = name ? [name] : checks;
+  if (name) {
+    selected.value = name;
+    const menu = list.value;
+    const node = menu?.querySelector<HTMLElement>('[data-proof-name="' + name + '"]');
+    if (
+      menu &&
+      node &&
+      (node.offsetTop < menu.scrollTop ||
+        node.offsetTop + node.offsetHeight > menu.scrollTop + menu.clientHeight)
+    ) {
+      menu.scrollTop = node.offsetTop;
+    }
+  }
+  snapshot.value = results.get(selected.value);
   if (!name) results.clear();
-  const original = name ?? selected.value;
   try {
     for (const id of batch) {
       if (disposed) return;
-      selected.value = id;
       running.value = id;
-      results.delete(id);
-      const node = list.value?.querySelector<HTMLElement>('[data-proof-name="' + id + '"]');
-      if (node && list.value) {
-        const menu = list.value;
-        if (
-          node.offsetTop < menu.scrollTop ||
-          node.offsetTop + node.offsetHeight > menu.scrollTop + menu.clientHeight
-        )
-          menu.scrollTop = node.offsetTop;
-      }
       // oxlint-disable-next-line eslint/no-await-in-loop
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       if (disposed) return;
       // oxlint-disable-next-line eslint/no-await-in-loop
       results.set(id, await runProof(id));
     }
-    selected.value = batch.find((id) => !results.get(id)?.ok) ?? original;
   } finally {
     running.value = '';
-    const current = list.value?.querySelector<HTMLElement>(
-      '[data-proof-name="' + selected.value + '"]',
-    );
-    if (list.value && current)
-      list.value.scrollTop = current.offsetTop - list.value.clientHeight / 3;
+    snapshot.value = undefined;
   }
 }
 defineExpose({ verify });
@@ -113,20 +111,20 @@ defineExpose({ verify });
               :key="name"
               :data-state="status(name)"
               :style="{
-                '--strength': 12 + (88 * (results.get(name)?.durationMs ?? 0)) / longest + '%',
+                '--strength': 0.12 + (0.88 * (results.get(name)?.durationMs ?? 0)) / longest,
                 '--i': i,
               }"
             />
           </div>
         </PrismConsole>
-        <div role="status">
+        <div role="status" class="counts">
           <b v-if="!running && results.size === 0">{{ checks.length }} browser checks</b>
           <b v-else>{{ passed }} / {{ checks.length }} passed</b>
           <span v-if="failed" class="bad"> · {{ failed }} failed</span>
           <span v-if="skipped"> · {{ skipped }} skipped</span>
           <small>{{
             running
-              ? 'Running ' + (names[running] ?? running)
+              ? 'Running · ' + (names[running] ?? running)
               : results.size
                 ? 'Tallest bar · ' + longest + ' ms'
                 : 'Choose one or run the full suite'
@@ -137,12 +135,20 @@ defineExpose({ verify });
         <span aria-hidden="true">▶</span> Run all live proofs
       </button>
     </div>
+    <div class="execution">
+      <strong><i class="beacon" /> In-browser GraphQL executor</strong>
+      <span
+        >Flamme’s compiled artifacts, router, normalized cache and local-first store run in this
+        tab. Proofs work offline, so no GraphQL calls appear in DevTools Network.</span
+      >
+    </div>
     <div class="bench">
       <div ref="list" class="choices" aria-label="Choose a proof">
         <button
           v-for="(name, i) in checks"
           :key="name"
           type="button"
+          class="facet"
           :data-proof-name="name"
           :aria-pressed="name === selected"
           :disabled="!!running"
@@ -163,10 +169,10 @@ defineExpose({ verify });
       </div>
       <div class="inspection" :aria-busy="!!running">
         <div class="command">
-          <span class="label"
-            ><i class="beacon" :class="{ pulse: !!running }" />
-            {{ running ? 'Running' : 'Browser proof' }}</span
-          >
+          <a v-if="focus" class="label" :href="'/' + focus.page.slug + '#proof-' + focus.proof.id">
+            <i class="beacon" :class="{ pulse: !!running }" />
+            {{ focus.page.title }} ↗
+          </a>
           <button
             class="action"
             type="button"
@@ -178,23 +184,23 @@ defineExpose({ verify });
             <span aria-hidden="true">▶</span>
           </button>
         </div>
-        <h3>{{ names[selected] ?? selected }}</h3>
-        <ProofResult
-          v-if="result"
-          :key="selected"
-          :result="result"
-          data-testid="live-proof-result"
-        />
-        <template v-else>
-          <p><ProofText v-if="focus" :text="focus.proof.claim" /></p>
-          <div class="expected">
-            <b>What to look for</b>
-            <p><ProofText v-if="focus" :text="focus.proof.expected" /></p>
-          </div>
-        </template>
-        <a v-if="focus" :href="'/' + focus.page.slug + '#proof-' + focus.proof.id"
-          >Read about {{ focus.page.title }} ↗</a
-        >
+        <div :key="selected" class="report">
+          <h3>{{ names[selected] ?? selected }}</h3>
+          <ProofResult
+            v-if="result"
+            :key="selected"
+            :result="result"
+            :check="selected"
+            data-testid="live-proof-result"
+          />
+          <template v-else>
+            <p><ProofText v-if="focus" :text="focus.proof.claim" /></p>
+            <div class="expected">
+              <b>What to look for</b>
+              <p><ProofText v-if="focus" :text="focus.proof.expected" /></p>
+            </div>
+          </template>
+        </div>
       </div>
     </div>
   </div>
@@ -222,6 +228,38 @@ defineExpose({ verify });
 .meter {
   justify-content: start;
   flex: 1;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+.counts {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+.counts small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.execution {
+  display: flex;
+  align-items: center;
+  gap: 1rem 1.4rem;
+  padding: 0.9rem 2rem;
+  font: 500 0.84rem/1.55 var(--sans);
+  color: var(--text-soft);
+  border-bottom: 1px solid var(--border);
+  background: var(--facet);
+}
+.execution strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  color: var(--ok);
+  flex: none;
+}
+.execution i {
+  width: 0.42rem;
+  height: 0.42rem;
 }
 .meter b {
   font-size: 1.08rem;
@@ -250,14 +288,16 @@ defineExpose({ verify });
 }
 .spectrum-bars i {
   flex: 1;
-  height: var(--strength);
+  height: 100%;
+  transform-origin: bottom;
+  transform: scaleY(var(--strength));
   background: linear-gradient(transparent, currentColor);
   color: var(--metal);
-  transition: height 0.25s;
+  transition: transform 0.25s;
   border-top: 2px solid currentColor;
 }
 .spectrum-bars i[data-state='Ready'] {
-  height: calc(35% + 22% * sin(var(--i) * 0.8) + 17% * cos(var(--i) * 0.4));
+  transform: scaleY(calc(0.4 + 0.22 * sin(var(--i) * 0.8) + 0.17 * cos(var(--i) * 0.4)));
   opacity: 0.65;
 }
 [data-state='Passed'] {
@@ -273,7 +313,7 @@ defineExpose({ verify });
 .bench {
   display: grid;
   grid-template-columns: clamp(18rem, 30%, 23rem) minmax(0, 1fr);
-  grid-template-rows: minmax(30rem, auto);
+  grid-template-rows: 32rem;
 }
 .choices {
   position: relative;
@@ -281,8 +321,7 @@ defineExpose({ verify });
   scrollbar-width: thin;
   background: var(--code-bg);
   border-right: 1px solid var(--border);
-  height: 0;
-  min-height: 100%;
+  min-height: 0;
 }
 .choices button {
   display: flex;
@@ -307,37 +346,57 @@ defineExpose({ verify });
   font-size: 1rem;
 }
 .choices button:hover {
+  background: var(--facet);
   color: var(--text-strong);
-  background: var(--wash);
 }
 .choices button[aria-pressed='true'] {
-  background: linear-gradient(100deg, var(--accent-soft), var(--wash));
+  background: var(--facet);
   box-shadow: inset 3px 0 var(--accent-bright);
   color: var(--accent);
 }
 .inspection {
-  padding: clamp(1.3rem, 3.3cqw, 3rem);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+  padding: clamp(1rem, 2cqw, 1.65rem) clamp(1rem, 2.7cqw, 2.3rem) 0;
   min-width: 0;
   overflow-wrap: anywhere;
   background: radial-gradient(ellipse at 100% 0, var(--wash), transparent 54%), var(--bg-raised);
 }
+.report {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+  padding: 0 0.85rem 1.6rem 0;
+  overflow-anchor: none;
+}
 .command .action {
+  width: 8.5rem;
+  white-space: nowrap;
   padding: 0.6rem 1rem;
   font-size: 0.84rem;
 }
 .label {
   display: flex;
   align-items: center;
+  flex: 1;
+  min-width: 0;
   gap: 0.72rem;
   color: var(--metal);
-  font: 0.71rem var(--mono);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
+  font-size: 0.86rem;
+  text-decoration: none;
+  font-weight: 700;
+}
+.label i {
+  flex-shrink: 0;
+}
+.label:hover {
+  text-decoration: underline;
 }
 h3 {
   font-size: clamp(1.6rem, 3cqw, 2.35rem);
   letter-spacing: -0.047em;
-  margin: 1.15rem 0 0.85rem;
+  margin: 0.6rem 0 0.85rem;
   line-height: 1.18;
 }
 p {
@@ -357,13 +416,6 @@ p {
   margin-top: 0.25rem;
   font-size: 0.89rem;
 }
-a {
-  display: inline-block;
-  font-size: 0.86rem;
-  text-decoration: none;
-  margin-top: 1.7rem;
-  font-weight: 700;
-}
 @container (max-width:52rem) {
   .summary {
     gap: 1rem;
@@ -374,8 +426,8 @@ a {
     flex: 1 1 20rem;
   }
   .bench {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto auto;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 11rem 31rem;
   }
   .choices {
     height: 11rem;
@@ -386,8 +438,13 @@ a {
   .choices button {
     padding: 0.7rem 1rem;
   }
+  .execution {
+    display: grid;
+    gap: 0.4rem;
+    padding: 1rem 1.2rem;
+  }
   .inspection {
-    padding: 1.2rem;
+    padding: 1.1rem 1.1rem 0;
   }
   .spectrum {
     width: 8rem;
@@ -408,7 +465,7 @@ a {
     font-size: 0.72rem;
   }
   .spectrum {
-    width: 33%;
+    width: 30%;
   }
   .spectrum-bars {
     gap: 1px;
@@ -420,11 +477,13 @@ a {
     font-size: 0.87rem;
   }
   .label {
-    font-size: 0.63rem;
-    letter-spacing: 0.04em;
+    font-size: 0.76rem;
+    gap: 0.45rem;
   }
   .command .action {
     font-size: 0.78rem;
+    width: 7rem;
+    gap: 0.45rem;
     padding: 0.55rem 0.7rem;
   }
 }

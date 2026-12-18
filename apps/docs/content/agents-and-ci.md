@@ -9,6 +9,10 @@ slug: "agents-and-ci"
 
 Every validation pass the Vite plugin runs during development has a non-interactive CLI equivalent. Each command returns a predictable exit code and supports `--json` output so CI jobs and coding agents can gate builds and inspect compiled documents without scraping formatted terminal logs.
 
+::: diagram Checking and generating in CI
+scriptable-surfaces
+:::
+
 ## Exit codes
 
 | Code | Meaning                                                                                      | Action                                                                                                                |

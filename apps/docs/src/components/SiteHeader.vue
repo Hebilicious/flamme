@@ -12,6 +12,7 @@ import type { SiteBrand$key } from '$flamme';
 import { computed, onMounted, ref, watch } from 'vue';
 
 import { useRoute } from 'vue-router';
+import { destinations } from '../navigation.js';
 import SiteSearch from './SiteSearch.vue';
 
 const props = defineProps<{
@@ -62,19 +63,14 @@ watch(
     expanded.value = false;
   },
 );
-const links = [
-  ['Docs', '/getting-started'],
-  ['Guides', '/tutorial-pokedex'],
-  ['Live proofs', '/proofs'],
-  ['API', '/api-reference'],
-  ['Benchmarks', '/client-benchmarks'],
-] as const;
 const active = computed(() => {
-  const current = links.find(([, path]) => path === route.path);
+  const current = destinations.find(([, path]) => path === route.path.replace(/\/$/, ''));
   if (current) return current[0];
   const nav = data.value?.nav;
   if (!nav || isPending(nav)) return '';
-  const section = nav.find((entry) => entry.items.some((item) => item.path === route.path));
+  const section = nav.find((entry) =>
+    entry.items.some((item) => item.path === route.path.replace(/\/$/, '')),
+  );
   if (!section || route.path === '/') return '';
   return section.title === 'Guides' ? 'Guides' : 'Docs';
 });
@@ -111,7 +107,7 @@ function toggleTheme(): void {
       :title="brand?.tagline"
     >
       <img src="/mark.svg" alt="" width="40" height="40" />
-      {{ brand?.name ?? 'Flamme' }}
+      <span class="wordmark" role="img" :aria-label="brand?.name ?? 'Flamme'" />
     </a>
     <button
       class="menu"
@@ -133,7 +129,8 @@ function toggleTheme(): void {
     </button>
     <nav id="site-links" class="header-links" :class="{ expanded }" aria-label="Site">
       <a
-        v-for="[label, path] in links"
+        class="facet"
+        v-for="[label, path] in destinations"
         :key="path"
         :href="path"
         @click="expanded = false"
@@ -204,12 +201,15 @@ function toggleTheme(): void {
 .header .brand {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
+  gap: 0.12rem;
   font-size: 1.38rem;
   letter-spacing: -0.048em;
   font-weight: 800;
   color: var(--text-strong);
-  margin-right: 1.5vw;
+  flex: none;
+}
+.brand .wordmark {
+  width: clamp(6.25rem, 8.8vw, 8.75rem);
 }
 .brand img {
   animation: glow 6s infinite ease-in-out;
@@ -223,8 +223,13 @@ function toggleTheme(): void {
 .header-links {
   display: flex;
   height: 100%;
-  gap: 2.1vw;
+  align-items: center;
+  gap: 0.15vw;
   white-space: nowrap;
+}
+.header-links a {
+  padding: 0.48rem clamp(0.55rem, 0.9vw, 1rem);
+  border-radius: var(--radius-sm);
 }
 .header-links a,
 .repo {
@@ -241,9 +246,9 @@ function toggleTheme(): void {
   content: '';
   position: absolute;
   bottom: 0;
-  inset-inline: 0;
+  inset-inline: 15%;
   height: 2px;
-  background: var(--accent-bright);
+  background: var(--beam);
   box-shadow: 0 -2px 14px #ffb30077;
 }
 .theme-toggle {
@@ -335,7 +340,7 @@ html[data-theme='light'] .moon {
     gap: 0;
   }
   .header-links a {
-    padding: 0.8rem 0;
+    padding: 0.8rem;
   }
 }
 @media (max-width: 23rem) {
@@ -352,8 +357,8 @@ html[data-theme='light'] .moon {
     gap: 0.65rem;
     padding: 0 4vw;
   }
-  .header .brand {
-    font-size: 1.25rem;
+  .brand .wordmark {
+    width: clamp(5.4rem, 26vw, 7rem);
   }
   .brand img {
     width: 34px;

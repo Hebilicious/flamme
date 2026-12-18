@@ -252,7 +252,6 @@ async function main(): Promise<void> {
       ]),
       'cached',
     );
-    check('offline: the sidebar is rendered', await pageContains('Proofs'), 'yes');
     check(
       'offline: the proofs page renders its proof',
       await cli([
@@ -263,6 +262,14 @@ async function main(): Promise<void> {
     );
 
     await cli(['goto', `${ORIGIN}/cache`]);
+    check(
+      'offline: the sidebar is rendered',
+      await cli([
+        'eval',
+        `document.querySelector('[data-testid="site-nav"] [aria-current="page"][href="/cache"]') ? 'yes' : 'no'`,
+      ]),
+      'yes',
+    );
     check(
       'offline: a page that is not the entry gets its proof',
       await cli([

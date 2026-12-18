@@ -22,7 +22,7 @@ describe('the landing page', () => {
     }
   });
 
-  it('renders the hero, interactive lessons, verification lab and documentation', async () => {
+  it('ends the interactive lessons at the verification lab with documentation in the footer', async () => {
     const { html } = await render('/');
     const container = document.createElement('div');
     container.innerHTML = html;
@@ -31,10 +31,9 @@ describe('the landing page', () => {
     expect(container.querySelector('h1')?.textContent).toContain('GraphQL client for Vue');
     expect(container.querySelectorAll('.lesson a[data-claim]')).toHaveLength(CLAIMS.length);
     expect(container.querySelector('[data-testid="live-proof"] [data-check]')).not.toBeNull();
-    expect(container.querySelectorAll('[data-testid="landing-sections"] .card')).toHaveLength(
-      docs.site.nav.length,
-    );
-    expect(container.querySelector('[data-testid="page-body"]')?.innerHTML).toContain('<h2');
+    expect(container.querySelector('[data-testid="landing-sections"]')).toBeNull();
+    expect(container.querySelector('[data-testid="page-body"]')).toBeNull();
+    expect(container.querySelector('footer [href="/getting-started"]')).not.toBeNull();
   });
 
   it('links each lesson to its own documented proof', async () => {
@@ -72,15 +71,40 @@ describe('the landing page', () => {
     }
   });
 
-  it('keeps the homepage out of the reading sidebar and marks the active guide', async () => {
-    const { html } = await render('/routing');
+  it.each(['/cache', '/routing'])('scopes the sidebar and active tab to %s', async (path) => {
+    const { html } = await render(path);
     const container = document.createElement('div');
     container.innerHTML = html;
-    expect(container.querySelector('[data-testid="site-nav"] [href="/"]')).toBeNull();
+    const sidebar = container.querySelector('[data-testid="site-nav"]');
+    const guides = path === '/routing';
+    expect(sidebar?.querySelector('[aria-current="page"]')?.getAttribute('href')).toBe(path);
+    expect(
+      sidebar?.querySelector(guides ? '[href="/tutorial-pokedex"]' : '[href="/getting-started"]'),
+    ).not.toBeNull();
+    expect(sidebar?.querySelector(guides ? '[href="/cache"]' : '[href="/routing"]')).toBeNull();
+    for (const link of ['/', '/proofs', '/api-reference', '/client-benchmarks']) {
+      expect(sidebar?.querySelector(`[href="${link}"]`)).toBeNull();
+    }
     expect(
       container.querySelector('[aria-label="Site"] [aria-current]')?.getAttribute('href'),
-    ).toBe('/tutorial-pokedex');
+    ).toBe(guides ? '/tutorial-pokedex' : '/getting-started');
   });
+
+  it.each(['/proofs', '/api-reference', '/client-benchmarks'])(
+    'gives %s a dedicated page',
+    async (path) => {
+      const { html } = await render(path);
+      const container = document.createElement('div');
+      container.innerHTML = html;
+      expect(container.querySelector('[data-testid="site-nav"]')).toBeNull();
+      expect(
+        container.querySelector('[aria-label="Site"] [aria-current]')?.getAttribute('href'),
+      ).toBe(path);
+      expect(!!container.querySelector('[aria-label="On this page"]')).toBe(
+        path === '/api-reference',
+      );
+    },
+  );
 
   it('keeps each measured result with the proof that produced it', async () => {
     const host = document.createElement('div');
@@ -103,6 +127,18 @@ describe('the landing page', () => {
         ?.click();
       await nextTick();
       expect(readout()?.textContent).toContain('title');
+      await lab.value?.verify('subscription-runs-over-graphql-sse');
+      await nextTick();
+      const stream = readout()?.querySelector('[aria-label="In-browser wire trace"]');
+      expect(stream?.textContent).toContain('Subscription');
+      expect(stream?.textContent).toContain('ProofFrames');
+      expect(stream?.textContent).toContain('{"sequence":11}');
+      await lab.value?.verify('warm-cache-paints');
+      await nextTick();
+      const cached = readout()?.querySelector('[aria-label="In-browser wire trace"]');
+      expect(cached?.textContent).toContain('DocPage');
+      expect(cached?.textContent).toContain('{"slug":"proofs"}');
+      expect(cached?.textContent).toContain('0 transport requests (served from warm cache)');
     } finally {
       app.unmount();
     }

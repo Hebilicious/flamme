@@ -7,12 +7,9 @@ import FragmentStudio from '../components/FragmentStudio.vue';
 import RouteStudio from '../components/RouteStudio.vue';
 import CacheStudio from '../components/CacheStudio.vue';
 import ProofLab from '../components/ProofLab.vue';
-import PageArticle from '../components/PageArticle.vue';
-import SectionCards from '../components/SectionCards.vue';
 import { CLAIMS, claimHref } from '../landing.js';
 
 const { data } = usePageQuery<Home$result>();
-const page = computed(() => data.value?.page ?? null);
 const site = computed(() => data.value?.site ?? null);
 const lab = ref<InstanceType<typeof ProofLab>[]>([]);
 const lessons = [
@@ -50,13 +47,7 @@ function verify(name: string) {
     <section class="hero">
       <SolarScene class="scene" />
       <div class="copy">
-        <img
-          class="wordmark"
-          src="/wordmark.svg"
-          :alt="site?.name ?? 'Flamme'"
-          width="600"
-          height="120"
-        />
+        <span class="wordmark" role="img" :aria-label="site?.name ?? 'Flamme'" />
         <h1>GraphQL client <br />for <em>Vue.</em></h1>
         <p>
           Write a fragment beside each component. Flamme compiles them into one typed route request
@@ -126,16 +117,16 @@ function verify(name: string) {
         <template v-else-if="lesson.id === 'cache'">
           <h2>What if you <em>lose signal?</em></h2>
           <p class="intro">
-            Switch offline and edit a card. Both fragments read the same record. Reconnect to replay
-            the queue, or reject a write to watch the optimistic layer disappear.
+            Edit one card and watch two components update. Go offline to queue changes, then
+            reconnect to replay them.
           </p>
           <CacheStudio />
         </template>
         <template v-else>
           <h2>Live verification <em>lab.</em></h2>
           <p class="intro">
-            Run the checks in this tab against Flamme’s router, cache and transport. Select any
-            result to see what happened, step by step.
+            Choose a proof to inspect the GraphQL operations, measured results and verification
+            steps.
           </p>
           <ProofLab ref="lab" />
         </template>
@@ -143,16 +134,6 @@ function verify(name: string) {
           <button type="button" @click="verify(lesson.proof)">▶ &nbsp; Verify in the lab</button>
           <a data-claim :href="claimHref(lesson.claim)">{{ lesson.claim.title }} &nbsp; ↗</a>
         </div>
-      </section>
-      <section class="lesson" id="guides">
-        <p class="eyebrow">Documentation</p>
-        <h2>Find your <em>next step.</em></h2>
-        <SectionCards v-if="site" :site="site" />
-      </section>
-      <section class="lesson overview">
-        <h2>How Flamme <em>works.</em></h2>
-        <PageArticle v-if="page" :page="page" :outline="false" />
-        <p v-else data-testid="home-missing">The landing page is missing from the content.</p>
       </section>
     </div>
   </div>
@@ -191,9 +172,6 @@ function verify(name: string) {
   width: clamp(10rem, 14vw, 14rem);
   height: auto;
   margin-left: -0.9vw;
-}
-html[data-theme='light'] .wordmark {
-  filter: brightness(0.45) saturate(1.7);
 }
 h1,
 h2 {
@@ -330,18 +308,6 @@ h2 {
 .connections :is(button, a):hover {
   text-decoration: underline;
 }
-.overview {
-  display: grid;
-  grid-template-columns: 1fr minmax(0, 46rem);
-  gap: 3rem;
-  align-items: start;
-}
-.overview h2 {
-  position: sticky;
-  top: 8rem;
-  max-width: 10ch;
-  margin: 0;
-}
 @media (max-width: 68rem) {
   .hero,
   .gallery,
@@ -356,14 +322,6 @@ h2 {
   }
   .copy .action {
     padding: 0.8rem 1rem;
-  }
-  .overview {
-    display: block;
-  }
-  .overview h2 {
-    position: static;
-    max-width: none;
-    margin-bottom: 2rem;
   }
 }
 @media (max-width: 54rem) {

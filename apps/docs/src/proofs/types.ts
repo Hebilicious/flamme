@@ -82,6 +82,14 @@ export interface ProofHost {
   createClient(options?: ProofClientOptions): Promise<ProofClient>;
 }
 
+/** One GraphQL operation executed through a proof client's transport. */
+export interface ProofTraceEntry {
+  readonly operationName: string;
+  readonly rootType: string;
+  readonly variables: Readonly<Record<string, unknown>>;
+  readonly transport: 'in-browser' | 'custom';
+}
+
 /** One concise metric measured by a proof run for human display. */
 export interface ProofMetric {
   readonly label: string;

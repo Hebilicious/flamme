@@ -8,6 +8,5 @@ query Home {
   site {
     name
     tagline
-    ...SiteSections
   }
 }

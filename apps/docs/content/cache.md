@@ -9,6 +9,10 @@ slug: "cache"
 
 Every query, fragment, mutation, and subscription in Flamme reads from and writes to one **normalized cache**. Instead of storing isolated response trees per component, Flamme breaks responses into keyed records and subscribes each component to the exact fields it read. When a mutation updates a record, every list, card, and detail page showing that record updates automatically with zero refetches.
 
+::: diagram How a cache write reaches both readers
+runtime-flow
+:::
+
 ## Records and key fields
 
 Every GraphQL object in the cache is either a **keyed record** (stored once and referenced by ID) or an **embedded value** (stored inline inside its parent record).

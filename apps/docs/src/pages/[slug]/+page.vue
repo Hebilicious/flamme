@@ -24,21 +24,34 @@ import ProofCard from '../../components/ProofCard.vue';
 const { data } = usePageQuery<DocPage$result>();
 
 const page = computed(() => data.value?.page ?? null);
+const fullWidth = computed(
+  () => page.value?.slug === 'proofs' || page.value?.slug === 'client-benchmarks',
+);
 
 /** The proofs, or `[]`. The document declares no `@loading`, so a list is a list. */
 const proofs = computed(() => page.value?.proofs ?? []);
 </script>
 
 <template>
-  <div class="page">
+  <div class="page" :class="{ wide: fullWidth }">
     <template v-if="page">
       <PageArticle
         :page="page"
+        :outline="!fullWidth"
         :key="page.slug"
         :class="{ 'benchmark-article': page.slug === 'client-benchmarks' }"
       >
         <div class="chapter">
-          <span class="eyebrow">{{ page.group }}</span><i aria-hidden="true" />
+          <span class="eyebrow">{{
+            page.slug === 'api-reference'
+              ? 'Package reference'
+              : page.slug === 'proofs'
+                ? 'Live verification'
+                : page.slug === 'client-benchmarks'
+                  ? 'Benchmarks'
+                  : page.group
+          }}</span
+          ><i aria-hidden="true" />
         </div>
         <template v-if="page.slug === 'proofs'" #afterTitle>
           <ProofLab class="page-lab" />
@@ -106,12 +119,13 @@ const proofs = computed(() => page.value?.proofs ?? []);
   --gutter: clamp(2rem, 4vw, 5rem);
 }
 @media (min-width: 74.01rem) {
-  .page > :not(.article) {
+  .page:not(.wide) > :not(.article) {
     margin-right: calc(var(--outline-width) + var(--gutter));
   }
 }
 .page {
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .proofs {
   margin-top: 2rem;
