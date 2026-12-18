@@ -14,9 +14,8 @@ TypeScript compiler it once mirrored no longer exists.
 ## Build
 
 ```sh
-pnpm build:native            # release build, copies the module to packages/core/native/flamme.node
-moon run core:native         # the same thing through moon
-node crates/flamme-napi/install-native.ts --debug   # fast edit/test loop
+moon run core:native             # release build, copies the module to packages/core/native/flamme.node
+moon run core:native -- --debug  # fast edit/test loop
 ```
 
 `packages/core/native/` and `/target/` are gitignored: the module is a build
@@ -95,7 +94,7 @@ artifact the cache serves.
 
 There is no backend to select: the Rust crate is the compiler, and the TS pipeline
 that used to mirror it is gone. A checkout without the built module fails the run
-with `FLM2002` and the build command (`pnpm build:native`), it does not compile with
+with `FLM2002` and the build command (`node crates/flamme-napi/install-native.ts`), it does not compile with
 something else.
 
 Plugins that observe (`config`, `configResolved`, `beforeExtract`) or contribute
@@ -108,7 +107,7 @@ hook instead of compiling a document the hook never saw.
 ## Tests
 
 ```sh
-pnpm test          # moon run :test -> the compiler
+moon run :test     # builds core:native, then runs every suite
 ```
 
 The suites depend on `core:native`, so `moon run :test` builds the module first and

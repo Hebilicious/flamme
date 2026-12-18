@@ -44,15 +44,16 @@ compile-pipeline
 
 ## The boundary: Rust compiles, TypeScript orchestrates
 
-The compiler is a Rust crate (`crates/flamme-core`) reached through a napi binding
-(`crates/flamme-napi`); `@flamme-graphql/core` loads it, resolves the config, runs the plugin host and writes
-the tree it returns. There is one compiler, and no backend to select.
+The compiler is a native Rust binding loaded by `@flamme-graphql/core` via its platform optional
+dependency (`@flamme-graphql/core-*`). `@flamme-graphql/core` resolves the config, runs the
+plugin host and writes the tree the compiler returns. There is one compiler, and no backend to
+select.
 
 | Concern                            | Owner      | Where it lives                                                                                                                                                                        |
 | ---------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Config loading and `resolveConfig` | TypeScript | `flamme.config.ts` is a TypeScript module loaded by Node; the resolved config crosses the boundary as JSON.                                                                           |
 | Schema sourcing                    | TypeScript | An SDL file, an introspection JSON file, a URL. An introspection result is printed to SDL before it is handed over.                                                                   |
-| Schema indexing                    | Rust       | `crates/flamme-core/src/schema.rs` builds the index from the SDL text: types, fields, arguments, key fields, directive declarations, `@list` registrations.                           |
+| Schema indexing                    | Rust       | The native compiler builds the index from the SDL text: types, fields, arguments, key fields, directive declarations, `@list` registrations.                                          |
 | Discovery                          | Rust       | `compileProject` walks `projectDir` by the resolved include and exclude globs, depth-first, sorted, skipping `node_modules` and dot-directories.                                      |
 | Reading                            | Rust       | Stale files are read on as many threads as the machine has; invalid UTF-8 is replaced rather than fatal.                                                                              |
 | Extraction                         | Rust       | `.vue`, `.ts`, `.tsx`, `.gql` and the `+page`/`+layout` module conventions.                                                                                                           |
@@ -62,7 +63,7 @@ the tree it returns. There is one compiler, and no backend to select.
 | The incremental cache              | Rust       | `SessionCache`: the schema hash, the `@list` fingerprint, the fragment texts, one record per discovered file and the IR of every document.                                            |
 | The plugin host                    | TypeScript | The resolved config's `plugins` run over the tree the native call returned.                                                                                                           |
 | The emit bag and the atomic writer | TypeScript | The bag is filled and written by `emitProject`, `emitSet` and `landTree`, with rollback and tombstones.                                                                               |
-| Route planning                     | TypeScript | `flammeRoutesPlugin()` reads the tree and writes the route table, byte for byte the one the Vite driver writes (`packages/vite/test/driver-tree-parity.test.ts`).                     |
+| Route planning                     | TypeScript | `flammeRoutesPlugin()` reads the tree and writes the route table, matching the Vite driver byte for byte.                                                                             |
 | The change-set walk                | TypeScript | A watcher's change set is the caller's own knowledge, so the TypeScript side walks the project and reads the files it names; the native side re-uses every other file from the cache. |
 
 Rust reads files and stats them; it never writes one. The one look it takes at the generated tree is a
@@ -74,53 +75,25 @@ run that failed to write may not tell the next run its documents are current.
 
 A full run reads the project but re-uses the IR of every document whose text, fragments, schema hash
 and `@list` fingerprint are unchanged. A change-set run re-uses every file the change set does not
-name, directly or through a `<script src>`, while its size and modification time are unchanged. The
-re-use rule is the retired TypeScript compiler's, ported: a re-used residue replaces work, never a
-decision, so an incremental tree is byte-identical to a cold one. A one-edit run on the 400-document
-corpus compiles 1 of 400 documents and hands the writer 1 file.
-
-### The numbers
-
-Method: `node packages/core/bench/native-bench.mjs --runs 5`, each run in its own child process
-(`process.resourceUsage().maxRSS`, Node runtime included), median of the runs. Host: Linux, 22 cores,
-Node 25.9.0, rustc 1.94.1, a shared machine (load average around 3.6), so treat single-digit
-differences as noise.
-The synthetic corpus is 400 operation documents, each spreading one shared fragment. "One edit" passes
-the watcher's own change set with the previous run's cache; the `--edit` row rewrites the changed
-source first, so there is one document to rebuild rather than none.
-
-| Corpus                                    | Scenario                   | TypeScript | Rust     | TypeScript RSS | Rust RSS |
-| ----------------------------------------- | -------------------------- | ---------- | -------- | -------------- | -------- |
-| the Pokedex (8 documents)                 | full run                   | 113.8 ms   | 29.7 ms  | 115.8 MB       | 102.3 MB |
-| the Pokedex                               | one edit                   | 21.5 ms    | 18.1 ms  | 117.4 MB       | 102.9 MB |
-| the Pokedex                               | one edit, source rewritten | 21.9 ms    | 18.8 ms  | 117.7 MB       | 102.7 MB |
-| 400 documents (about 410 generated files) | full run                   | 415.0 ms   | 272.8 ms | 130.0 MB       | 129.0 MB |
-| 400 documents                             | one edit                   | 147.1 ms   | 122.6 ms | 168.0 MB       | 166.5 MB |
-| 400 documents                             | one edit, source rewritten | 153.4 ms   | 130.8 ms | 169.9 MB       | 167.0 MB |
-
-On the 400-document corpus a full Rust run reads the project in 0.5 ms and compiles it in about
-138 ms, and the TypeScript writer lands 410 files in about 111 ms: the native call is the compiler,
-and the write is still Node's. A one-edit run spends about 27 ms in the TypeScript walk, about 84 ms
-in the native call (roughly 50 ms of compiler and the rest JSON at the boundary) and 3 ms writing.
-The one-edit numbers are close because validation of unchanged documents is still whole-project work:
-the retired TypeScript compiler's own one-edit run spent about 98 ms re-validating all 400 documents;
-the port removed the discovery, reading, extraction and IR work, and validation of unchanged documents
-is a cost the compiler still pays. Making validation incremental is the next item of compiler work.
+name, directly or through a `<script src>`, while its size and modification time are unchanged. A
+re-used residue replaces work, never a decision, so an incremental tree is byte-identical to a cold
+one. On a 400-document project where every document spreads a shared fragment, a single-file edit
+rebuilds 1 document and hands the writer 1 file.
 
 ### One compiler
 
-There is no backend to select: the Rust crate is the compiler, and a checkout without the built module
-fails the run with `FLM2002` and the build command (`pnpm build:native`) instead of compiling with
-something else. Plugins that observe (`config`, `configResolved`, `beforeExtract`) or contribute files
+There is no backend to select: `@flamme-graphql/core` always runs the native Rust compiler shipped
+through its platform optional dependencies (`@flamme-graphql/core-*`). When the native binding cannot
+be loaded, the run fails with `FLM2002` instead of falling back to a different implementation: on a
+supported platform it names the missing optional dependency (`@flamme-graphql/core-<target>`), on an
+unsupported platform it lists the supported targets, and when `FLAMME_NATIVE_PATH` is set it reports
+the override load failure.
+
+Plugins that observe (`config`, `configResolved`, `beforeExtract`) or contribute files
 (`beforeEmit`, `afterEmit`, `routeDocuments`) run unchanged, and a hook that reads `context.documents`
 makes the request ask for the full IR. `transformDocument`, `validate` and `afterExtract` change what
-the compiler produces, and it produces it inside Rust, so a project with one of those hooks fails with
-`FLM2005` naming the plugin and the hook.
-
-`cargo test -p flamme-core` covers the compiler against fixtures; the integration suites compare byte
-for byte against frozen snapshots of the retired TypeScript compiler's output, committed under
-`crates/flamme-core/tests/fixtures/`, so a run needs no Node. `moon run core:test` is the TypeScript
-side of the same corpus.
+the compiler produces inside Rust, so a project with one of those hooks fails with `FLM2005` naming
+the plugin and the hook.
 
 ## Three plugin hosts
 
@@ -156,10 +129,10 @@ the plugin host sees the tree they returned.
 
 ### Where each generated file comes from
 
-| File                                                                                                                                                                                                                     | Comes from                                                 |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
-| `artifacts/<Name>.ts`, `index.ts`, `ambient.d.ts`, `props.ts`, `schema.graphql`, `graphql/enums.ts`, `graphql/inputs.ts`, `tsconfig.json`, `runtime/index.ts`, `manifest.json`, and `persisted.json` under `--persisted` | the compiler's own tree (`crates/flamme-core/src/emit.rs`) |
-| `routes.ts`, `auto-routes.ts`, `records/*`                                                                                                                                                                               | `flammeRoutesPlugin()`                                     |
+| File                                                                                                                                                                                                                     | Comes from                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- |
+| `artifacts/<Name>.ts`, `index.ts`, `ambient.d.ts`, `props.ts`, `schema.graphql`, `graphql/enums.ts`, `graphql/inputs.ts`, `tsconfig.json`, `runtime/index.ts`, `manifest.json`, and `persisted.json` under `--persisted` | the compiler's own emitter |
+| `routes.ts`, `auto-routes.ts`, `records/*`                                                                                                                                                                               | `flammeRoutesPlugin()`     |
 
 `generate()` runs the config's own `plugins` over the tree the compiler returned, so every plugin sees
 the whole tree before `beforeEmit` writes it. A `pre` plugin runs before the unordered plugins and a
@@ -273,8 +246,10 @@ registered on the resolved config like any other compiler plugin.
 
 - `@flamme-graphql/runtime` imports nothing from the workspace. It is the client and the cache, and it runs in
   a browser, in Node and in a test with no DOM.
-- `@flamme-graphql/core` is Node only, and it needs the built native module: a checkout without it fails the
-  run with `FLM2002` and the build command.
+- `@flamme-graphql/core` is Node only, and it needs its platform native binary: when the binding
+  cannot be loaded, the run fails with `FLM2002` (naming the missing `@flamme-graphql/core-<target>`
+  package on supported platforms, the supported target list on unsupported platforms, or the
+  `FLAMME_NATIVE_PATH` failure when overridden).
 - `@flamme-graphql/vue` and `@flamme-graphql/router` are the adapters: they bind the client to Vue's reactivity and to
   vue-router's navigation.
 - A plugin is a value from the package that owns its host: a `CompilerPlugin` comes from

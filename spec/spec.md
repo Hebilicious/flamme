@@ -143,7 +143,7 @@ The scaffold already provides the six package directories, `moon.yml` per projec
 | `packages/core` | add deps `graphql@16.x` and `@flamme-graphql/runtime` (type-only imports); add optional peers `@vue/compiler-sfc`, `@vizejs/native`; add export `./sfc`; **add `"types": ["node"]` to `tsconfig.json`/`tsconfig.build.json` and `@types/node` as a devDependency** (the compiler does file I/O and hashing) |
 | `packages/vue` | peer `vue@3.5.42`; dependency `@flamme-graphql/runtime` only; keeps `"types": []` (it must stay environment-neutral) |
 | `packages/vite` | deps `@flamme-graphql/core`, `@flamme-graphql/runtime` (types), `@flamme-graphql/core/sfc`; peer `vite@8.3.0`; optional peers `@vizejs/native`, `@vue/compiler-sfc`; **`"types": ["node"]` + `@types/node` devDependency** |
-| `packages/cli` | deps `@flamme-graphql/core`, `@flamme-graphql/runtime` (types), `@flamme-graphql/core/sfc`; **`"types": ["node"]` + `@types/node` devDependency**; add `"bin": { "flamme": "./dist/bin.js" }` with the source at `packages/cli/src/bin.ts` compiled by the package build (REQ-1.2 forbids a hand-written `.js` entry) |
+| `packages/cli` | deps `@flamme-graphql/core`, `@flamme-graphql/runtime` (types), `@flamme-graphql/core/sfc`; **`"types": ["node"]` + `@types/node` devDependency**; add `"bin": { "flamme": "./dist/bin/bin.js" }` with the source at `packages/cli/src/bin.ts` compiled by the package build (REQ-1.2 forbids a hand-written `.js` entry) |
 | `packages/router` | peer `vue-router@5.0.0` (exact); dependency `@flamme-graphql/runtime`; `vue-router` must be installed in the workspace (it is currently absent, `research/scaffold-verification.md` "Missing tooling") |
 | `apps/pokedex` | deps `@flamme-graphql/vue`, `@flamme-graphql/router`, `vue-router@5.0.0`; devDeps `@flamme-graphql/core` (for `defineConfig`), `@flamme-graphql/vite`, `@flamme-graphql/cli`, `vize` + `@vizejs/vite-plugin` (the second, bundler-neutrality config uses `@vitejs/plugin-vue`, D8) |
 | root | `@vue/test-utils` devDependency, `@vitejs/plugin-vue` registered in `vitest.config.ts` (§13.7), and `typescript/no-explicit-any` + `typescript/ban-ts-comment` set to `error` in `.oxlintrc.json` (REQ-1.5 enforcement) |
@@ -4714,7 +4714,7 @@ The PoC ships two Vite configs (`vite.config.ts` with `vize()`, `vite.plain.conf
 `@vitejs/plugin-vue`) and CI builds both (D8, REQ-5.5).
 
 ### 10.5 CLI
-An explicit `--config` accepts JSON as well as a module. The optional POSIX command `flamme-static` reads `flamme.config.json` in the current directory. For a clean local SDL project with standalone documents it can publish the native compiler output by renaming a staging directory. Existing trees, unsupported options, diagnostics and projects with `src/pages` go through the regular `generate` command with the explicit JSON config. The default config search is unchanged.
+An explicit `--config` accepts JSON as well as a module. For a clean local SDL project using an explicit declarative JSON config with no `src/pages` directory or diagnostics, `flamme generate` compiles directly through the prebuilt native addon (`flamme.<triplet>.node`) and publishes the generated tree by renaming a staging directory; existing trees, unsupported options, diagnostics, and projects with `src/pages` run through the full `generate` driver. The default config search is unchanged.
 
 ```
 flamme generate [--config <path>] [--watch] [--force] [--silent]
@@ -5330,7 +5330,7 @@ under `apps/docs/content/` (`getting-started.md`, `fragments.md`, `cache.md`, `s
 FLM1008, the reserved directive list, no `@defer`/`@stream`, no persisted-query manifest, no editor
 language-service plugin) so a reader never has to infer them from an error message. The app builds and
 checks itself through its own moon tasks (`docs-app:content`, `docs-app:typecheck`, `docs-app:test`,
-`docs-app:build`), and `pnpm docs:serve` serves the built site. Every code block that is claimed to run is extracted from a file under
+`docs-app:build`), and `moon run docs-app:serve` serves the built site. Every code block that is claimed to run is extracted from a file under
 `apps/pokedex/src` or `apps/pokedex/test` and is compiled by `moon run pokedex:typecheck` and exercised by the
 tests in §13.3; a code block that cannot be traced to a test file is not allowed in the documentation. This is the
 mechanical half of REQ-5.3 ("runnable examples that are executed by tests").

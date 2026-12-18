@@ -121,7 +121,7 @@ function glibcVersionFromReport(report: unknown): string | undefined {
   return typeof glibc === 'string' && glibc.length > 0 ? glibc : undefined;
 }
 
-/** Uses Node's `process.report.getReport().header.glibcVersionRuntime`, falling back to inspecting `/usr/bin/ldd` when absent. */
+/** Detects musl on Linux via `/usr/bin/ldd` first, falling back to `process.report.getReport().header.glibcVersionRuntime`. */
 export function isMusl(probe: PlatformProbe = {}): boolean {
   const platform = probe.platform ?? process.platform;
   if (platform !== 'linux') {
@@ -129,6 +129,31 @@ export function isMusl(probe: PlatformProbe = {}): boolean {
   }
   if (probe.musl !== undefined) {
     return probe.musl;
+  }
+  let ldd: string | undefined;
+  let lddRead = false;
+  const readLdd = (): string | undefined => {
+    if (!lddRead) {
+      lddRead = true;
+      const reader = probe.readFile ?? ((filePath: string) => readFileSync(filePath, 'utf8'));
+      try {
+        ldd = reader('/usr/bin/ldd');
+      } catch {
+        ldd = undefined;
+      }
+    }
+    return ldd;
+  };
+  if (probe.getReport === undefined) {
+    const content = readLdd();
+    if (content !== undefined) {
+      if (content.includes('musl')) {
+        return true;
+      }
+      if (content.includes('GNU') || content.includes('GLIBC')) {
+        return false;
+      }
+    }
   }
   const getReport =
     probe.getReport ??
@@ -140,19 +165,9 @@ export function isMusl(probe: PlatformProbe = {}): boolean {
     if (glibc !== undefined) {
       return false;
     }
-  } catch {
-    return probeLddForMusl(probe.readFile);
-  }
-  return probeLddForMusl(probe.readFile);
-}
-
-function probeLddForMusl(readFileFn?: (path: string) => string): boolean {
-  const reader = readFileFn ?? ((filePath: string) => readFileSync(filePath, 'utf8'));
-  try {
-    return reader('/usr/bin/ldd').includes('musl');
-  } catch {
-    return true;
-  }
+  } catch {}
+  const fallback = readLdd();
+  return fallback === undefined ? true : fallback.includes('musl');
 }
 
 export function detectNativeTarget(probe: PlatformProbe = {}): NativeTarget | undefined {
@@ -323,7 +338,7 @@ export function formatMissingCompilerMessage(info: NativeLoadFailure | undefined
   if (info?.fromOverride === true) {
     return (
       `flamme: the Rust compiler is not available at FLAMME_NATIVE_PATH (${info.path}: ${detail}). ` +
-      'Run `pnpm build:native` (or `moon run core:native`) to build it.'
+      'Run `node crates/flamme-napi/install-native.ts` to build it.'
     );
   }
   if (info?.unsupportedPlatform !== undefined) {
@@ -331,19 +346,19 @@ export function formatMissingCompilerMessage(info: NativeLoadFailure | undefined
     return (
       `flamme: the Rust compiler is not available for unsupported platform "${info.unsupportedPlatform}" (${detail}). ` +
       `Prebuilt binaries target: ${supported}. ` +
-      'Build from source with `pnpm build:native` (or `moon run core:native`) or set `FLAMME_NATIVE_PATH`.'
+      'Build from source with `node crates/flamme-napi/install-native.ts` or set `FLAMME_NATIVE_PATH`.'
     );
   }
   if (info?.target !== undefined) {
     return (
       `flamme: the Rust compiler is not available (${detail}). ` +
       `Ensure optional dependency "${info.target.packageName}" is installed (avoid \`--no-optional\`), ` +
-      'or run `pnpm build:native` (or `moon run core:native`) in a source checkout.'
+      'or run `node crates/flamme-napi/install-native.ts` in a source checkout.'
     );
   }
   return (
     `flamme: the Rust compiler is not available (${detail}). ` +
-    'Run `pnpm build:native` (or `moon run core:native`) to build it.'
+    'Run `node crates/flamme-napi/install-native.ts` to build it.'
   );
 }
 

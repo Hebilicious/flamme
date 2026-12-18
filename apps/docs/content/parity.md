@@ -442,12 +442,9 @@ tree to read.
 
 ## Sources and method
 
-**Flamme cells.** Every Flamme marker was read from this repository on 2026-09-15, not from an earlier
-edition of this page. The compiler and codegen claims are in the Rust crate and in
-`packages/core/src/**`, the runtime claims in `packages/runtime/src/**` (`cache/`, `network/`,
-`incremental.ts`, `optimistic.ts`, `serialize.ts`) and the Vue and router claims in
-`packages/vue/src/**` and `packages/router/src/**`; the tests that exercise them are in the matching
-`packages/*/test/` directories. Every Flamme `Partial` cell names its limit in the note above.
+**Flamme cells.** Every Flamme marker reflects the implemented behaviour across `@flamme-graphql/core`,
+`@flamme-graphql/runtime`, `@flamme-graphql/vue` and `@flamme-graphql/router`. Every Flamme `Partial`
+cell names its limit in the note above.
 
 **Other tools.** The facts about Relay, Houdini, urql, the client preset and gql.tada come from their
 published documentation and package sources at these versions, all checked 2026-09-14:

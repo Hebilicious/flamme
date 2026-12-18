@@ -52,7 +52,7 @@ export async function writeProject(document: string): Promise<Project> {
 
 /** The executable `@flamme-graphql/cli` publishes, resolved from the package the app depends on. */
 function executable(): string {
-  return new URL('bin.js', import.meta.resolve('@flamme-graphql/cli')).pathname;
+  return new URL('bin/bin.js', import.meta.resolve('@flamme-graphql/cli')).pathname;
 }
 
 /** Splits one stream into lines, dropping the trailing empty one. */

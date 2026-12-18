@@ -271,7 +271,7 @@ try {
       const platformBinary = join(ROOT, platformDir, target.binaryName);
       if (!existsSync(platformBinary)) {
         throw new Error(
-          `Missing staged host platform binary at ${platformBinary}. Run \`pnpm build:native\` first.`,
+          `Missing staged host platform binary at ${platformBinary}. Run \`moon run core:native\` first.`,
         );
       }
     }
@@ -359,10 +359,8 @@ try {
     }
   }
   const installedCliDir = join(consumerDir, 'node_modules', '@flamme-graphql', 'cli');
-  if (existsSync(join(installedCliDir, 'native', 'flamme-static'))) {
-    throw new Error(
-      '@flamme-graphql/cli tarball must not bundle a raw host native/flamme-static binary',
-    );
+  if (existsSync(join(installedCliDir, 'native'))) {
+    throw new Error('@flamme-graphql/cli tarball must not bundle a raw host native directory');
   }
   if (hostTarget !== undefined) {
     const coreRequire = createRequire(realpathSync(join(installedCoreDir, 'package.json')));
@@ -524,7 +522,6 @@ try {
     );
     const cleanEnv = { ...process.env };
     delete cleanEnv['FLAMME_NATIVE_PATH'];
-    delete cleanEnv['FLAMME_STATIC_PATH'];
     run(
       process.execPath,
       [
@@ -550,16 +547,6 @@ try {
     if (!existsSync(join(fixtureDir, '.flamme', 'artifacts', 'Ping.ts'))) {
       throw new Error(
         'flamme generate from installed tarball did not emit .flamme/artifacts/Ping.ts',
-      );
-    }
-    rmSync(join(fixtureDir, '.flamme'), { recursive: true, force: true });
-    runBin(join(consumerDir, 'node_modules', '.bin', 'flamme-static'), [], {
-      cwd: fixtureDir,
-      env: cleanEnv,
-    });
-    if (!existsSync(join(fixtureDir, '.flamme', 'artifacts', 'Ping.ts'))) {
-      throw new Error(
-        'flamme-static fallback from installed tarball did not emit .flamme/artifacts/Ping.ts',
       );
     }
   }

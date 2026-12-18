@@ -49,29 +49,30 @@ apps/pokedex      example Vite + Vue Pokédex app
 
 ## Commands
 
-[moon](https://moonrepo.dev) owns every task; root scripts proxy to it.
+[moon](https://moonrepo.dev) owns every task directly; `package.json` files define no scripts.
 
-| Command             | What it runs                                                            |
-| ------------------- | ----------------------------------------------------------------------- |
-| `pnpm build`        | `moon run :build` (`tsc --build` per library, `vite build` for the app) |
-| `pnpm test`         | `moon run :test` (`vitest run --coverage` per project)                  |
-| `pnpm typecheck`    | `moon run :typecheck` plus the root config project                      |
-| `pnpm lint`         | `moon run :lint` (`oxlint --type-aware`)                                |
-| `pnpm format`       | `oxfmt`                                                                 |
-| `pnpm format:check` | `oxfmt --check`                                                         |
-| `pnpm check`        | all four gates in one pipeline                                          |
+| Command                         | What it runs                                                          |
+| ------------------------------- | --------------------------------------------------------------------- |
+| `moon run :build`               | `tsc --build` per library, `vite build` / `nuxi build` for apps       |
+| `moon run :test`                | `vitest run --coverage` per project                                   |
+| `moon run :typecheck`           | `tsc` / `vue-tsc` / `nuxi typecheck` per project                      |
+| `moon run :lint`                | `oxlint --type-aware` per project                                     |
+| `moon run root:format`          | `oxfmt` across the repository                                         |
+| `moon run root:format-check`    | `oxfmt --check` across the repository                                 |
+| `moon run root:typecheck-tools` | `tsc -p tsconfig.tools.json`                                          |
+| `moon run root:check`           | lint, typecheck, test, build, and format-check in one serial pipeline |
 
 Scope a single project with moon: `moon run core:test`, `moon run pokedex:build`.
 
 ## Verification
 
-`pnpm check` runs the four gates one task at a time, which is the only
+`moon run root:check` runs the gates one task at a time, which is the only
 concurrency at which the whole suite is deterministic:
 
 ```sh
-pnpm check        # serial: 30 tasks, 1359 tests, no flakiness
-pnpm check:fast   # two tasks at a time, faster, occasionally flaky on a busy host
-pnpm check:all    # moon's default concurrency, fastest, flakiest
+moon run root:check       # serial: no flakiness
+moon run root:check-fast  # two tasks at a time, faster, occasionally flaky on a busy host
+moon run root:check-all   # moon's default concurrency, fastest, flakiest
 ```
 
 Every project passes alone on any setting, but running seven vitest projects plus
@@ -96,15 +97,15 @@ goes red on `routes.test.ts` and nothing else, re-run it before investigating.
 
 The documentation is the app in `apps/docs`: Flamme-powered, read through the framework's
 own routes, fragments and cache, and offline through a service worker. Its pages are the markdown
-in `apps/docs/content/`, built into `apps/docs/dist` by `pnpm docs:build`:
+in `apps/docs/content/`, built into `apps/docs/dist` by `moon run docs-app:build`:
 
 ```sh
-pnpm docs:build    # content + client + SSR + prerender + service worker
-pnpm docs:serve    # serve the build at http://127.0.0.1:4179/
-pnpm docs:dev      # vite dev, content regenerated on a markdown change
-pnpm docs:checks   # the proofs alone, in CI
+moon run docs-app:build   # content + client + SSR + prerender + service worker
+moon run docs-app:serve   # serve the build at http://127.0.0.1:4179/
+moon run docs-app:dev     # vite dev, content regenerated on a markdown change
+moon run docs-app:checks  # the proofs alone, in CI
 ```
 
-`pnpm docs:serve` serves `apps/docs/dist` with the app's own static server, so the service worker
+`moon run docs-app:serve` serves `apps/docs/dist` with the app's own static server, so the service worker
 registers and a directory route such as `/proofs` resolves. `apps/docs/README.md` has the layout,
 the proof rules and the offline evidence.

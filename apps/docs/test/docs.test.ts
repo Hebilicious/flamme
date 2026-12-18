@@ -455,6 +455,42 @@ describe('the prose a reader reads', () => {
   it('writes the prose in the third person', () => {
     expect(proseHits(/\b(we|our|us)\b/gi)).toEqual([]);
   });
+
+  it('keeps monorepo-checkout paths and commands out of end-user pages', () => {
+    const contentDir = resolve(appDir, 'content');
+    const files = readdirSync(contentDir)
+      .filter((name) => name.endsWith('.md'))
+      .toSorted();
+    const monorepoOnly = [
+      /\bapps\/(?:docs|pokedex|nuxt-pokedex|storefront)\b/,
+      /\bpackages\/[a-z*-]+\/(?:src|test|bench)\b/,
+      /\bcrates\/flamme-/,
+      /\bpnpm\s+--filter\b/,
+      /\bpnpm\s+build:native\b/,
+      /\bplaywright-cli\b/,
+      /\bcargo\s+test\b/,
+      /\binstall-native\.ts\b/,
+      /\bnode\s+--experimental-strip-types\s+(?:apps|packages|crates|scripts)\//,
+    ];
+    const found: string[] = [];
+    for (const file of files) {
+      const source = readFileSync(resolve(contentDir, file), 'utf8');
+      for (const pattern of monorepoOnly) {
+        const match = pattern.exec(source);
+        if (match !== null) {
+          found.push(`${file}: ${match[0]}`);
+        }
+      }
+      const checkedForMoon =
+        file === 'client-benchmarks.md'
+          ? source.replace(/\n## Reproduce the comparison\b[\s\S]*?(?=\n## |$)/, '')
+          : source;
+      if (/\bmoon\s+run\b/.test(checkedForMoon)) {
+        found.push(`${file}: moon run`);
+      }
+    }
+    expect(found).toEqual([]);
+  });
 });
 
 describe('the generated-file banner', () => {

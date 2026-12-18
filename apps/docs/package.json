@@ -5,23 +5,6 @@
   "type": "module",
   "description": "The Flamme documentation app: dogfooded with Flamme, offline by service worker.",
   "license": "MIT",
-  "scripts": {
-    "dev": "vite",
-    "content": "node --experimental-strip-types scripts/build-content.ts",
-    "codegen": "flamme generate",
-    "api-reference": "node scripts/api-rows.mjs --write",
-    "fixtures": "node --experimental-strip-types scripts/proof-fixtures.ts",
-    "build": "node --experimental-strip-types scripts/build.ts",
-    "prerender": "node --experimental-strip-types scripts/prerender.ts",
-    "serve": "node --experimental-strip-types scripts/serve.ts",
-    "test": "vitest run --config vitest.config.ts",
-    "checks": "vitest run --config vitest.config.ts test/checks.test.ts",
-    "typecheck": "vue-tsc -p tsconfig.json",
-    "offline:check": "node --experimental-strip-types scripts/offline-check.ts",
-    "interaction:check": "node --experimental-strip-types scripts/interaction-check.ts",
-    "transition:check": "node --experimental-strip-types scripts/transition-check.ts",
-    "update:check": "node --experimental-strip-types scripts/update-check.ts"
-  },
   "dependencies": {
     "@flamme-graphql/core": "workspace:*",
     "@flamme-graphql/effect": "workspace:*",

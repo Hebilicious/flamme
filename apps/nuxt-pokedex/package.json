@@ -5,14 +5,6 @@
   "type": "module",
   "description": "The Pokédex fixture as a Nuxt app: Nuxt's pages, the app's own DataLoaderPlugin, and Flamme page loaders.",
   "license": "MIT",
-  "scripts": {
-    "dev": "nuxt dev",
-    "build": "nuxt build",
-    "preview": "nuxt preview",
-    "typecheck": "nuxt typecheck",
-    "test": "vitest run --config vitest.config.ts",
-    "browser:check": "node --experimental-strip-types test/browser-check.ts"
-  },
   "dependencies": {
     "@flamme-graphql/nuxt": "workspace:*",
     "@flamme-graphql/router": "workspace:*",

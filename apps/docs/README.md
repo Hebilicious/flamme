@@ -16,47 +16,37 @@ own syntax switch rather than Flamme.
 From the repository root:
 
 ```bash
-pnpm docs:build    # content + client + SSR + prerender + service worker
-pnpm docs:serve    # the built app on http://127.0.0.1:4179
-pnpm docs:dev      # vite dev (content regenerated on a markdown change)
-pnpm docs:checks   # the proofs alone (test/checks.test.ts)
-pnpm docs:api      # regenerate content/api-reference.md
+moon run docs-app:dev                 # vite dev (content regenerated on a markdown change)
+moon run docs-app:build               # content + client + SSR + prerender + service worker
+moon run docs-app:serve               # the built app on http://127.0.0.1:4179
+moon run docs-app:test                # the whole check suite
+moon run docs-app:checks              # the proofs alone (test/checks.test.ts)
+moon run docs-app:api-reference-write # regenerate content/api-reference.md
+moon run docs-app:typecheck           # vue-tsc
+moon run docs-app:fixtures            # recompile the proof project into src/proofs/fixtures/
+moon run docs-app:offline-check       # the browser evidence (needs a build)
+moon run docs-app:interaction-check   # client navigation, the content fade, sidebar order, CLS
+moon run docs-app:transition-check    # the chrome's pixels across a route change, and the wait
+moon run docs-app:update-check        # a rebuild reaching an open page, with no click
 ```
 
-The same work through the app package, which is what the root scripts call:
-
-```bash
-pnpm --filter @flamme/docs run dev          # vite dev (content regenerated on a markdown change)
-pnpm --filter @flamme/docs run build        # content + client + SSR + prerender + service worker
-pnpm --filter @flamme/docs run serve        # the built app on http://127.0.0.1:4179
-pnpm --filter @flamme/docs run test         # the whole check suite
-pnpm --filter @flamme/docs run checks       # the proofs alone (test/checks.test.ts)
-pnpm --filter @flamme/docs run api-reference # regenerate content/api-reference.md
-pnpm --filter @flamme/docs run typecheck    # vue-tsc
-pnpm --filter @flamme/docs run fixtures     # recompile the proof project into src/proofs/fixtures/
-pnpm --filter @flamme/docs run offline:check # the browser evidence (needs a build)
-pnpm --filter @flamme/docs run interaction:check # client navigation, the content fade, sidebar order, CLS
-pnpm --filter @flamme/docs run transition:check # the chrome's pixels across a route change, and the wait
-pnpm --filter @flamme/docs run update:check # a rebuild reaching an open page, with no click
-```
-
-The same tasks through the task runner:
+Run all verification tasks together:
 
 ```bash
 moon run docs-app:lint docs-app:typecheck docs-app:test docs-app:build --force
 ```
 
-The browser checks (`offline:check`, `interaction:check`, `transition:check`, `update:check`) are app
-scripts rather than moon tasks on purpose: each starts a server, drives a browser and must run against
-a build that exists, not against a task graph. They bind `4179`, `4180`, `4182` and `4183`;
+The browser checks (`offline-check`, `interaction-check`, `transition-check`, `update-check`) are
+uncached Moon tasks with no `build` dependency on purpose: each starts a server, drives a browser
+and runs against a build that already exists. They bind `4179`, `4180`, `4182` and `4183`;
 `DOCS_CHECK_PORT` moves the offline check's (and the two newer ones'), for a machine already serving
-the built app, and `DOCS_CHECK_ROOT` points `transition:check` at another built tree so a before/after
+the built app, and `DOCS_CHECK_ROOT` points `transition-check` at another built tree so a before/after
 comparison is two runs of the same script.
 
 ## Serving the built site
 
-`pnpm docs:build` writes `apps/docs/dist`: every route is a directory with an `index.html`, so any
-static host serves it. `pnpm docs:serve` starts `scripts/serve.ts` on
+`moon run docs-app:build` writes `apps/docs/dist`: every route is a directory with an `index.html`, so any
+static host serves it. `moon run docs-app:serve` starts `scripts/serve.ts` on
 `http://127.0.0.1:4179`, which resolves a directory route such as `/proofs` to its `index.html` and
 sends JavaScript with the content type the service worker needs; a production host has to do both.
 The service worker needs HTTPS, or `localhost` for a local check.
@@ -128,7 +118,7 @@ into `src/proofs/fixtures/extensions/`, and the extension proof compares the two
 that may differ is the `// source:` comment. CI additionally recompiles both projects and compares
 every module byte for byte, so a fixture that no longer matches the compiler fails the suite rather
 than proving an older compiler's behaviour.
-Regenerate with `pnpm --filter @flamme/docs run fixtures` after any change to the fixture sources, the
+Regenerate with `moon run docs-app:fixtures` after any change to the fixture sources, the
 schema or the emitter.
 
 | Proof                                   | What it measures                                                                                                                                                                           |
@@ -324,7 +314,7 @@ dependency and nothing fetched beyond the app's own origin.
 ### The offline evidence
 
 The proof that a plain reload with the network off renders the page is
-`pnpm --filter @flamme/docs run offline:check`, which starts `scripts/serve.ts` and drives
+`moon run docs-app:offline-check`, which starts `scripts/serve.ts` and drives
 `playwright-cli`. Last run:
 
 ```

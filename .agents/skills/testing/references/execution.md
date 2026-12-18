@@ -1,6 +1,6 @@
 # Execution
 
-Moon runs the repository gate through `pnpm check`. For focused development, use the affected project's existing Moon task or runner. Inspect its configuration to identify inputs, dependencies, generated files and outputs. A cached result counts only when those inputs match.
+Moon runs the repository gate through `moon run root:check`. For focused development, use the affected project's existing Moon task or runner. Inspect its configuration to identify inputs, dependencies, generated files and outputs. A cached result counts only when those inputs match.
 
 ## Moon ownership
 

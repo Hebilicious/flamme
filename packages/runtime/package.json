@@ -38,9 +38,6 @@
   "files": [
     "dist"
   ],
-  "scripts": {
-    "build": "tsc --build tsconfig.build.json && dts-bundle-generator --project tsconfig.json --no-banner --export-referenced-types=false -o dist/public.d.ts src/index.ts"
-  },
   "devDependencies": {
     "dts-bundle-generator": "catalog:"
   }

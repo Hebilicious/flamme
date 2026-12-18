@@ -17,7 +17,6 @@ Routing is vue-router's data loaders, set up the way vue-router's
 ([posva/nuxt-examples-data-loaders](https://github.com/posva/nuxt-examples-data-loaders)) set them
 up. Nuxt owns the route table (`app/pages/`), the **app** owns `DataLoaderPlugin`, and a page's
 loaders are exports of the page component. The module never installs `DataLoaderPlugin`.
-`apps/nuxt-pokedex` in this repository is that setup, end to end.
 
 ## Install
 
