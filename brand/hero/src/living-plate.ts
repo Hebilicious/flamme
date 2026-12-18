@@ -13,10 +13,16 @@ export interface PlateAssets {
 
 type HeroState =
   | { readonly tag: 'reduced'; readonly visible: boolean }
-  | { readonly tag: 'loading'; readonly visible: boolean; readonly abort: AbortController }
+  | {
+      readonly tag: 'loading';
+      readonly visible: boolean;
+      readonly canvas: HTMLCanvasElement;
+      readonly abort: AbortController;
+    }
   | {
       readonly tag: 'live';
       readonly visible: boolean;
+      readonly canvas: HTMLCanvasElement;
       readonly plate: PlateHandle;
       readonly abort: AbortController;
       swap: Promise<void>;
@@ -46,12 +52,14 @@ const phoneRect = [phoneCrop.x / art.width, phoneCrop.width / art.width] as cons
  *    with clean live transitions when reduced motion or viewport visibility changes.
  */
 export const mountPlate = (root: HTMLElement, signal: AbortSignal, assets: PlateAssets): void => {
-  const canvas = root.querySelector('canvas');
+  const initialCanvas = root.querySelector('canvas');
   const still = root.querySelector('img');
   const phoneSource = root.querySelector<HTMLSourceElement>('source[data-phone]');
-  if (canvas === null || still === null || phoneSource === null) return;
+  if (initialCanvas === null || still === null || phoneSource === null) return;
 
-  const canvasAnchor = canvas.nextSibling;
+  const canvasAnchor = initialCanvas.nextSibling;
+  const canvasClassName = initialCanvas.className;
+  let reusableInitialCanvas: HTMLCanvasElement | null = initialCanvas;
   const midPlane = root.querySelector<HTMLElement>("[data-plane='mid']");
   const nearPlane = root.querySelector<HTMLElement>("[data-plane='near']");
   const finePointer =
@@ -153,19 +161,26 @@ export const mountPlate = (root: HTMLElement, signal: AbortSignal, assets: Plate
     }
   };
 
-  const detachCanvas = () => {
-    canvas.remove();
+  const clearLiveFlags = () => {
     root.classList.remove('is-live');
     delete root.dataset['gpu'];
   };
 
-  const attachCanvas = () => {
-    if (canvas.isConnected) return;
-    if (canvasAnchor !== null && canvasAnchor.parentNode === root) {
-      root.insertBefore(canvas, canvasAnchor);
-    } else {
-      root.append(canvas);
+  const acquireCanvas = (): HTMLCanvasElement => {
+    const next = reusableInitialCanvas ?? document.createElement('canvas');
+    reusableInitialCanvas = null;
+    if (next !== initialCanvas) {
+      next.className = canvasClassName;
+      next.setAttribute('aria-hidden', 'true');
     }
+    if (!next.isConnected) {
+      if (canvasAnchor !== null && canvasAnchor.parentNode === root) {
+        root.insertBefore(next, canvasAnchor);
+      } else {
+        root.append(next);
+      }
+    }
+    return next;
   };
 
   const sources = () => {
@@ -181,7 +196,7 @@ export const mountPlate = (root: HTMLElement, signal: AbortSignal, assets: Plate
   };
 
   const startGpuLoad = (visible: boolean): HeroState => {
-    attachCanvas();
+    const generationCanvas = acquireCanvas();
     const abort = new AbortController();
     const boot = async () => {
       try {
@@ -191,7 +206,7 @@ export const mountPlate = (root: HTMLElement, signal: AbortSignal, assets: Plate
           return;
         }
         const { createPlate } = await import('./plate-renderer.ts');
-        const plate = await createPlate(canvas, sources(), framing, abort.signal);
+        const plate = await createPlate(generationCanvas, sources(), framing, abort.signal);
         if (plate === undefined || abort.signal.aborted) {
           plate?.dispose();
           dispatch({ type: 'GPU_FAILED', abort });
@@ -203,33 +218,43 @@ export const mountPlate = (root: HTMLElement, signal: AbortSignal, assets: Plate
       }
     };
     void boot();
-    return { tag: 'loading', visible, abort };
+    return { tag: 'loading', visible, canvas: generationCanvas, abort };
   };
 
   const enqueuePlateSwap = () => {
     if (state.tag !== 'live') return;
-    const currentState = state;
+    const generationAbort = state.abort;
+    const generationPlate = state.plate;
     const source = still.currentSrc;
     const rect = plateRect();
-    const previous = currentState.swap;
-    currentState.swap = (async () => {
+    const previous = state.swap;
+    state.swap = (async () => {
       await previous;
-      if (source === shown || !still.complete || state !== currentState) return;
+      if (
+        source === shown ||
+        !still.complete ||
+        state.tag !== 'live' ||
+        state.abort !== generationAbort
+      ) {
+        return;
+      }
       shown = source;
-      await currentState.plate.setPlate(source, rect);
+      await generationPlate.setPlate(source, rect);
     })().catch(() => {
-      dispatch({ type: 'GPU_FAILED', abort: currentState.abort });
+      dispatch({ type: 'GPU_FAILED', abort: generationAbort });
     });
   };
 
   const releaseGpu = (currentState: HeroState) => {
     if (currentState.tag === 'loading') {
       currentState.abort.abort();
-      detachCanvas();
+      currentState.canvas.remove();
+      clearLiveFlags();
     } else if (currentState.tag === 'live') {
       currentState.abort.abort();
       currentState.plate.dispose();
-      detachCanvas();
+      currentState.canvas.remove();
+      clearLiveFlags();
     }
   };
 
@@ -252,7 +277,7 @@ export const mountPlate = (root: HTMLElement, signal: AbortSignal, assets: Plate
           const visible = state.visible;
           clearPlaneTransforms();
           releaseGpu(state);
-          detachCanvas();
+          clearLiveFlags();
           state = { tag: 'reduced', visible };
           return;
         }
@@ -286,6 +311,7 @@ export const mountPlate = (root: HTMLElement, signal: AbortSignal, assets: Plate
         state = {
           tag: 'live',
           visible: state.visible,
+          canvas: state.canvas,
           plate: event.plate,
           abort: event.abort,
           swap: Promise.resolve(),
@@ -360,7 +386,9 @@ export const mountPlate = (root: HTMLElement, signal: AbortSignal, assets: Plate
   signal.addEventListener('abort', () => dispatch({ type: 'DISPOSE' }), { once: true });
 
   if (reducedMotionQuery.matches || forcedReducedMotion) {
-    detachCanvas();
+    reusableInitialCanvas = null;
+    initialCanvas.remove();
+    clearLiveFlags();
     return;
   }
   state = startGpuLoad(intersecting && document.visibilityState === 'visible');
