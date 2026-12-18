@@ -13,6 +13,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -79,14 +80,20 @@ function isNativeAddon(value: unknown): value is NativeAddon {
   );
 }
 
-function cliRequire(): NodeRequire {
-  return createRequire(
-    typeof __filename === 'string' ? __filename : resolve(process.cwd(), 'package.json'),
-  );
+/** Loads platform packages from the physical core installation, including pnpm links. */
+function requireFromCore(localRequire: NodeRequire): NodeRequire {
+  for (const directory of localRequire.resolve.paths('@flamme-graphql/core') ?? []) {
+    const entry = `${directory}/@flamme-graphql/core/dist/index.js`;
+    if (existsSync(entry)) {
+      return createRequire(realpathSync.native(entry));
+    }
+  }
+  return createRequire(localRequire.resolve('@flamme-graphql/core'));
 }
 
 function loadFastNativeAddon(): NativeAddon | undefined {
-  const localRequire = cliRequire();
+  const localRequire =
+    typeof require === 'function' ? require : createRequire(resolve(process.cwd(), 'package.json'));
   const override = process.env['FLAMME_NATIVE_PATH'];
   if (override !== undefined && override.length > 0) {
     try {
@@ -98,7 +105,7 @@ function loadFastNativeAddon(): NativeAddon | undefined {
   }
   let coreRequire: NodeRequire;
   try {
-    coreRequire = createRequire(localRequire.resolve('@flamme-graphql/core'));
+    coreRequire = requireFromCore(localRequire);
   } catch {
     return undefined;
   }
@@ -213,14 +220,10 @@ function isSafeRelativePath(filePath: string): boolean {
   return segments.every((segment) => segment.length > 0 && segment !== '.' && segment !== '..');
 }
 
-function publishFiles(
-  files: readonly NativeOutFile[],
-  projectDir: string,
-  output: string,
-): boolean {
+function publishFiles(files: readonly NativeOutFile[], output: string): boolean {
   let staging: string;
   try {
-    staging = mkdtempSync(join(projectDir, '.flamme-'));
+    staging = mkdtempSync(`${output}-`);
   } catch {
     return false;
   }
@@ -229,7 +232,8 @@ function publishFiles(
       if (!isSafeRelativePath(file.path)) {
         throw new Error('unsafe output path');
       }
-      const destination = join(staging, file.path);
+      const destination =
+        process.platform === 'win32' ? join(staging, file.path) : `${staging}/${file.path}`;
       mkdirSync(dirname(destination), { recursive: true });
       writeFileSync(destination, file.contents, 'utf8');
     }
@@ -320,7 +324,7 @@ export function tryFastGenerate(
   if (response.diagnostics.length > 0 || response.files.length === 0) {
     return undefined;
   }
-  if (!publishFiles(response.files, projectDir, runtimeDir)) {
+  if (!publishFiles(response.files, runtimeDir)) {
     return undefined;
   }
   if (!parsed.silent) {
