@@ -52,14 +52,11 @@ export async function listFiles(dir: string, base: string = dir): Promise<string
   return found.flat().toSorted((left, right) => left.localeCompare(right));
 }
 
-/** Static-host control files copied from `public/` that are never served as HTTP assets. */
-const HOST_CONTROL_FILES = new Set(['_headers', '_redirects', '.assetsignore']);
-
 /**
  * The URLs to precache: every file the build produced, minus the service worker, its manifest,
- * static-host control files, and source maps (a reader never needs a map offline, and they are the
- * largest files in the build). `x/index.html` is reachable as both `/x` and `/x/`, so both
- * spellings are cached.
+ * Cloudflare's `_headers` control file, and source maps (a reader never needs a map offline, and
+ * they are the largest files in the build). `x/index.html` is reachable as both `/x` and `/x/`,
+ * so both spellings are cached.
  */
 export function precacheUrls(files: readonly string[]): string[] {
   const urls = new Set<string>();
@@ -67,7 +64,7 @@ export function precacheUrls(files: readonly string[]): string[] {
     if (
       file === SERVICE_WORKER_FILE ||
       file === MANIFEST_FILE ||
-      HOST_CONTROL_FILES.has(file) ||
+      file === '_headers' ||
       file.endsWith('.map')
     ) {
       continue;

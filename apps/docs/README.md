@@ -21,7 +21,6 @@ moon run docs-app:build               # content + client + SSR + prerender + ser
 moon run docs-app:serve               # the built app on http://127.0.0.1:4179
 moon run docs-app:deploy              # deploy apps/docs/dist to https://flamme.hebilicious.workers.dev
 moon run docs-app:deploy-preview      # deploy apps/docs/dist as a Cloudflare Worker Preview
-moon run docs-app:preview             # build and deploy a Cloudflare Worker Preview for the current branch
 moon run docs-app:test                # the whole check suite
 moon run docs-app:checks              # the proofs alone (test/checks.test.ts)
 moon run docs-app:api-reference-write # regenerate content/api-reference.md
@@ -69,7 +68,7 @@ when commits land on `main` and publishes branch previews at
   `deploy` on `main`; `preview-build` and `preview` on non-main branches). It installs `proto`,
   `rustup` (for `core:native` during builds), workspace dependencies, and runs the corresponding Moon
   task (`docs-app:build`, `docs-app:deploy`, or `docs-app:deploy-preview`).
-- Local deploys require `CLOUDFLARE_ACCOUNT_ID` and an authenticated `cf` session (`moon run docs-app:preview`
+- Local deploys require `CLOUDFLARE_ACCOUNT_ID` and an authenticated `cf` session (`moon run docs-app:build docs-app:deploy-preview`
   builds and uploads a branch preview without changing production).
 
 ## Layout

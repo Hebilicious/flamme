@@ -186,18 +186,6 @@ tasks:
     options:
       cache: false
       runInCI: false
-  preview:
-    description: 'Build apps/docs and deploy it as a Cloudflare Worker Preview without changing production.'
-    deps:
-      - '~:build'
-    command: 'cf'
-    args:
-      - 'previews'
-      - 'deploy'
-      - 'dist'
-    options:
-      cache: false
-      runInCI: false
   lint:
     deps:
       - '~:codegen'

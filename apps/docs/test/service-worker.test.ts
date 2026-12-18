@@ -161,8 +161,6 @@ describe('the generated service worker', () => {
         'sw.js',
         'precache-manifest.json',
         '_headers',
-        '_redirects',
-        '.assetsignore',
         'assets/index-Bd3xY9z1.js.map',
       ];
       const manifest = resolve(appDir, 'dist/precache-manifest.json');
@@ -171,8 +169,6 @@ describe('the generated service worker', () => {
         : [];
       const producedUrls = precacheUrls(produced);
       expect(producedUrls).not.toContain('/_headers');
-      expect(producedUrls).not.toContain('/_redirects');
-      expect(producedUrls).not.toContain('/.assetsignore');
       const urls = [...producedUrls, ...built];
       const wrong = urls.filter(
         (url) => (strategyFor(url) === 'cache-first') !== isContentHashed(url),
