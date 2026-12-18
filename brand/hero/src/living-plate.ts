@@ -53,7 +53,6 @@ export const mountPlate = (root: HTMLElement, signal: AbortSignal, assets: Plate
   if (initialCanvas === null || still === null || phoneSource === null) return;
 
   const canvasAnchor = initialCanvas.nextSibling;
-  const canvasClassName = initialCanvas.className;
   let reusableInitialCanvas: HTMLCanvasElement | null = initialCanvas;
   const midPlane = root.querySelector<HTMLElement>("[data-plane='mid']");
   const nearPlane = root.querySelector<HTMLElement>("[data-plane='near']");
@@ -131,12 +130,11 @@ export const mountPlate = (root: HTMLElement, signal: AbortSignal, assets: Plate
   };
 
   const acquireCanvas = (): HTMLCanvasElement => {
-    const next = reusableInitialCanvas ?? document.createElement('canvas');
+    const cloned = reusableInitialCanvas === null ? initialCanvas.cloneNode(false) : null;
+    const next =
+      reusableInitialCanvas ??
+      (cloned instanceof HTMLCanvasElement ? cloned : document.createElement('canvas'));
     reusableInitialCanvas = null;
-    if (next !== initialCanvas) {
-      next.className = canvasClassName;
-      next.setAttribute('aria-hidden', 'true');
-    }
     if (!next.isConnected) {
       if (canvasAnchor !== null && canvasAnchor.parentNode === root) {
         root.insertBefore(next, canvasAnchor);
