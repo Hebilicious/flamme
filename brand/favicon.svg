@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <defs>
+    <radialGradient id="glow" cy=".42">
+      <stop stop-color="#f48209"/>
+      <stop offset=".46" stop-color="#381b0b"/>
+      <stop offset=".82" stop-color="#131620"/>
+      <stop offset="1" stop-color="#0a0b10"/>
+    </radialGradient>
+    <radialGradient id="core" cx=".43" cy=".27" r=".66">
+      <stop stop-color="#fff"/>
+      <stop offset=".3" stop-color="#fffbe6"/>
+      <stop offset=".62" stop-color="#ffc321"/>
+      <stop offset="1" stop-color="#f45105"/>
+    </radialGradient>
+    <linearGradient id="gold" x2=".4" y2="1">
+      <stop stop-color="#ffdb79"/>
+      <stop offset=".35" stop-color="#f67806"/>
+      <stop offset=".6" stop-color="#fff4ba"/>
+      <stop offset="1" stop-color="#ff9900"/>
+    </linearGradient>
+    <linearGradient id="orbit">
+      <stop stop-color="#b68d61"/>
+      <stop offset=".27" stop-color="#fffbe6"/>
+      <stop offset=".52" stop-color="#ffd471"/>
+      <stop offset=".85" stop-color="#fffbe6"/>
+      <stop offset="1" stop-color="#b68d61"/>
+    </linearGradient>
+    <path id="crescent" fill="url(#gold)" d="M8.8 3C-1 13 3.5 26 15.8 29C6 19 6 11 8.8 3Z"/>
+    <clipPath id="gap">
+      <path d="M-12 0C-12 2.75 12 2.75 12 0V-15H-12ZM-15 0C-15 11.5 15 11.5 15 0V16H-15Z"/>
+    </clipPath>
+  </defs>
+  <rect width="32" height="32" rx="7" fill="url(#glow)"/>
+  <rect x=".5" y=".5" width="31" height="31" rx="6.5" fill="none" stroke="#d6b68a" stroke-opacity=".26"/>
+  <g transform="translate(16 14.5) rotate(-23)">
+    <path fill="#b68d61" d="M-15 0Q-15-4.5-7-6L-8.3-3.5Q-12.5-2-12.5 0V.35H-15ZM15 0Q15-4.5 7-6L8.3-3.5Q12.5-2 12.5 0V.35H15Z"/>
+    <g clip-path="url(#gap)">
+      <g transform="rotate(23) translate(-16 -14.5)">
+        <use href="#crescent"/>
+        <use href="#crescent" transform="translate(32 0) scale(-1 1)"/>
+      </g>
+      <circle r="7" fill="url(#core)"/>
+    </g>
+    <path fill="url(#orbit)" d="M-15 0C-15 9.7 15 9.7 15 0H12.5C12.5 5.15-12.5 5.15-12.5 0Z"/>
+  </g>
+</svg>

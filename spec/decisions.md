@@ -286,8 +286,8 @@ Two boundaries are deliberate and must not be "fixed" by a later cleanup:
   `.houdini/` + `$houdini` in the §14 deviations table, `HoudiniHash`, `isEmbedded()`, real Houdini
   source paths and the `**/*.houdini_tmp` watcher glob copied from its Vite plugin) is a pointer to a
   real design decision and survives for the same reason.
-- **The workspace directory is still `/home/heb/GitHub/houdini-vue`.** The directory name is historical;
-  moving it would invalidate checkouts, absolute paths in the research reports and local tooling state,
+- **The local checkout directory may still be named `houdini-vue`.** The directory name is historical;
+  moving it would invalidate existing checkouts, references in the research reports and local tooling state,
   and buys nothing that the package names do not already say.
 
 Recorded because a future reader will find the old name in `research/`, in citations and in this

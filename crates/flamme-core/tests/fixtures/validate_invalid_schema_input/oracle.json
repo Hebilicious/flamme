@@ -16,7 +16,7 @@
   ],
   "runtimeDir": "/tmp/flamme-oracle-mDlYMp",
   "compiler": "ts",
-  "projectDir": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_invalid_schema_input",
+  "projectDir": "/fixtures/validate_invalid_schema_input",
   "routing": {
    "pagesDir": "src/pages",
    "documentFile": "+page.gql",
@@ -44,12 +44,12 @@
  },
  "schema": {
   "sdl": "type Query {\n  a(x: C1): Int\n  b(x: D1): Int\n  c: Int\n}\n\ninput C1 {\n  b: C2!\n}\n\ninput C2 {\n  a: C1!\n}\n\ninput D1 {\n  a: Int! @deprecated(reason: \"gone\")\n}\n\ninput O1 @oneOf {\n  a: Int!\n}\n\ninput O2 @oneOf {\n  a: Int = 1\n}\n\ntype __Foo {\n  x: Int\n}\n\ntype ReservedField {\n  __a: Int\n}\n\ndirective @bad(x: Query) on FIELD\n\ndirective @__alsoBad on FIELD\n",
-  "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_invalid_schema_input/server/schema.graphql"
+  "file": "/fixtures/validate_invalid_schema_input/server/schema.graphql"
  },
  "inputs": [
   {
    "relative": "src/Only.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_invalid_schema_input/src/Only.gql",
+   "absolute": "/fixtures/validate_invalid_schema_input/src/Only.gql",
    "text": "query Only {\n  c\n}\n",
    "size": 19,
    "mtimeMs": 1789501256517.0579

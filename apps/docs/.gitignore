@@ -3,4 +3,11 @@ dist/
 dist-ssr/
 .flamme/
 .content/
+.cloudflare/
 public/search-index.json
+public/favicon.*
+public/favicon-*.png
+public/apple-touch-icon.png
+public/mark.svg
+public/wordmark.svg
+public/hero/

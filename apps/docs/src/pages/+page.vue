@@ -18,6 +18,7 @@ import type { Home$result } from '$flamme';
 
 import ClaimCards from '../components/ClaimCards.vue';
 import LiveProof from '../components/LiveProof.vue';
+import LivingPlateHero from '../components/LivingPlateHero.vue';
 import PageArticle from '../components/PageArticle.vue';
 import SectionCards from '../components/SectionCards.vue';
 
@@ -29,6 +30,8 @@ const site = computed(() => data.value?.site ?? null);
 
 <template>
   <div class="landing">
+    <LivingPlateHero />
+
     <section class="hero">
       <p class="hero-kicker">
         {{ site?.name ?? 'Flamme' }}
@@ -62,7 +65,7 @@ const site = computed(() => data.value?.site ?? null);
 
 <style scoped>
 .hero {
-  padding: 2.5rem 0 0;
+  padding: 0.5rem 0 0;
 }
 .hero-kicker {
   margin: 0 0 1rem;
