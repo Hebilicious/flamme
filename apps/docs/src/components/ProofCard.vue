@@ -69,7 +69,7 @@ async function run(): Promise<void> {
     </div>
     <p class="claim" data-testid="proof-claim"><ProofText :text="card.claim" /></p>
     <p class="expected"><ProofText :text="card.expected" /></p>
-    <ProofResult v-if="result" class="readout" :check="card.check" :result="result" />
+    <ProofResult v-if="result" class="readout" :result="result" />
   </section>
 </template>
 <style scoped>

@@ -190,7 +190,6 @@ defineExpose({ verify });
             v-if="result"
             :key="selected"
             :result="result"
-            :check="selected"
             data-testid="live-proof-result"
           />
           <template v-else>

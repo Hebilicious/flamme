@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ProofRunResult } from '../proofs/run.js';
 
-defineProps<{ result: ProofRunResult; check: string }>();
+defineProps<{ result: ProofRunResult }>();
 </script>
 
 <template>
@@ -35,18 +35,7 @@ defineProps<{ result: ProofRunResult; check: string }>();
         <span>{{ entry.rootType }}</span><b>{{ entry.operationName }}</b>
         <samp>{{ JSON.stringify(entry.variables) }}</samp><small>{{ entry.transport }}</small>
       </div>
-      <p v-if="!result.trace.length">
-        0 transport requests<template
-          v-if="
-            result.ok && (check === 'hydration-keeps-the-cache' || check === 'ssr-renders-a-route')
-          "
-        >
-          (served from warm cache)</template
-        >
-      </p>
-      <p v-else-if="result.ok && check === 'warm-cache-paints'">
-        Warm read · 0 transport requests (served from warm cache)
-      </p>
+      <p v-if="!result.trace.length">0 transport requests recorded</p>
     </section>
     <p>{{ result.observed }}</p>
     <dl v-if="result.metrics.length">

@@ -138,7 +138,8 @@ describe('the landing page', () => {
       const cached = readout()?.querySelector('[aria-label="In-browser wire trace"]');
       expect(cached?.textContent).toContain('DocPage');
       expect(cached?.textContent).toContain('{"slug":"proofs"}');
-      expect(cached?.textContent).toContain('0 transport requests (served from warm cache)');
+      expect(cached?.textContent).toContain('in-browser');
+      expect(readout()?.textContent).toContain('0 requests');
     } finally {
       app.unmount();
     }
