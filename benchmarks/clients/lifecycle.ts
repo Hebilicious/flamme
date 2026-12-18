@@ -6,7 +6,6 @@ import { cpus } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import {
   benchmarkVersions,
-  generateCommand,
   here,
   prepareAdapter,
   prepare,
@@ -159,7 +158,7 @@ async function loadAdapter(work: string, id: string): Promise<{ create: Create; 
   const dir = join(work, id);
   prepare(dir, id);
   const options = { cwd: dir, timeout: 120000, env: { ...process.env, NODE_ENV: 'production' } };
-  execFileSync('pnpm', ['exec', ...generateCommand(id)], options);
+  execFileSync('pnpm', ['run', 'generate'], options);
   prepareAdapter(dir, id);
   execFileSync('pnpm', ['exec', 'tsc', '--strict', '--noEmit', '-p', 'tsconfig.client.json'], {
     ...options,

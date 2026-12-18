@@ -8,7 +8,6 @@ import { sessionUsage } from './usage.ts';
 import { score } from './score.ts';
 import {
   benchmarkVersions,
-  generateCommand,
   stackVersion,
   type Product,
   here,
@@ -58,8 +57,6 @@ async function run([id, product]: [string, Product]) {
     product.name +
     '. Documentation: ' +
     product.docs +
-    '\nGenerate command: pnpm exec ' +
-    generateCommand(id).join(' ') +
     (guide ? '\nFor the runtime API, see node_modules/@flamme/runtime/README.md.' : '');
   const start = performance.now();
   const model = muse ? 'muse-spark-1.3' : 'opencode-go/deepseek-v4.1-flash';
