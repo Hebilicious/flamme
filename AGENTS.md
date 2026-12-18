@@ -30,7 +30,7 @@ Generated trees are compiler output and are never hand-edited: `*.golden`, `apps
   - Never add a design decision to `spec/decisions.md` unasked. You may offer one in chat when a decision is hard to reverse, surprising without context, and resolves a real trade-off, but write nothing until the owner explicitly says yes.
   - Record only **why** the owner made the decision and which real alternatives were rejected — never session diaries, commit logs, benchmark scoreboards, WIP branch notes, or incident post-mortems.
 - **Docs site verification (`apps/docs`):**
-  - Before review of a docs site change (`apps/docs/`), open the built site (`pnpm docs:build && pnpm docs:serve`) at desktop and phone widths. Verify affected tabs and controls fit, and follow affected heading anchor links to verify the first click leaves the heading below any fixed header.
+  - Before review of a docs site change (`apps/docs/`), open the built site (`moon run docs-app:build && moon run docs-app:serve`) at desktop and phone widths. Verify affected tabs and controls fit, and follow affected heading anchor links to verify the first click leaves the heading below any fixed header.
   - Cloudflare Workers Builds deployment to `hebilicious.workers.dev` and automatic PR deploy previews are wired in `FLM-50`. Once active, never hand off a docs site change without verifying the deploy preview of the latest commit and including its URL in the handoff, and verify the change on the deployed site after merge.
 
 # Packages and releases
@@ -42,8 +42,8 @@ Generated trees are compiler output and are never hand-edited: `*.golden`, `apps
 # Toolchain
 
 - Use the versions pinned in `.prototools` and `rust-toolchain.toml` (managed by `proto`). Never set `CARGO_TARGET_DIR` or `--target-dir`.
-- Use the repository's Moon tasks (`moon run <project>:<task>`) and pnpm scripts (`pnpm check`, `pnpm docs:build`, `pnpm build:native`).
-- Check repository visibility (`gh repo view --json visibility`) before full verification. While `Hebilicious/flamme` is **PRIVATE**, run `pnpm check` locally on the candidate and the landing commit. Once public, verify the GitHub Actions workflows and runners, then use CI for full checks and run focused tests locally.
+- Use the repository's Moon tasks (`moon run <project>:<task>`, e.g. `moon run root:check`, `moon run docs-app:build`, `moon run core:native`); Moon files are the single source of truth (no `package.json` scripts).
+- Check repository visibility (`gh repo view --json visibility`) before full verification. While `Hebilicious/flamme` is **PRIVATE**, run `moon run root:check` locally on the candidate and the landing commit. Once public, verify the GitHub Actions workflows and runners, then use CI for full checks and run focused tests locally.
 - Never trick, weaken, or bypass a linter, type checker, or test check, and never raise a performance or size budget to make a change pass. Fix the underlying cause, or ask the owner before changing a budget. Disclose any verification failure encountered during implementation, even if a later run passed.
 - Any pull request that deletes a test assertion includes a `## Deletion record` table in the pull request body as [`$pr`](.agents/skills/pr/SKILL.md#deletion-record) specifies.
 

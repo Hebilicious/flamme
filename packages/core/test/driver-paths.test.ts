@@ -54,7 +54,6 @@ describe('the native loader', () => {
     expect(loadNativeModule()).toBeUndefined();
     expect(nativeLoadFailure()?.reason).toContain('does not export compile()');
     expect(missingCompilerMessage()).toContain('does not export compile()');
-    expect(missingCompilerMessage()).toContain('pnpm build:native');
   });
 });
 

@@ -338,7 +338,7 @@ export function formatMissingCompilerMessage(info: NativeLoadFailure | undefined
   if (info?.fromOverride === true) {
     return (
       `flamme: the Rust compiler is not available at FLAMME_NATIVE_PATH (${info.path}: ${detail}). ` +
-      'Run `pnpm build:native` (or `moon run core:native`) to build it.'
+      'Run `node crates/flamme-napi/install-native.ts` to build it.'
     );
   }
   if (info?.unsupportedPlatform !== undefined) {
@@ -346,19 +346,19 @@ export function formatMissingCompilerMessage(info: NativeLoadFailure | undefined
     return (
       `flamme: the Rust compiler is not available for unsupported platform "${info.unsupportedPlatform}" (${detail}). ` +
       `Prebuilt binaries target: ${supported}. ` +
-      'Build from source with `pnpm build:native` (or `moon run core:native`) or set `FLAMME_NATIVE_PATH`.'
+      'Build from source with `node crates/flamme-napi/install-native.ts` or set `FLAMME_NATIVE_PATH`.'
     );
   }
   if (info?.target !== undefined) {
     return (
       `flamme: the Rust compiler is not available (${detail}). ` +
       `Ensure optional dependency "${info.target.packageName}" is installed (avoid \`--no-optional\`), ` +
-      'or run `pnpm build:native` (or `moon run core:native`) in a source checkout.'
+      'or run `node crates/flamme-napi/install-native.ts` in a source checkout.'
     );
   }
   return (
     `flamme: the Rust compiler is not available (${detail}). ` +
-    'Run `pnpm build:native` (or `moon run core:native`) to build it.'
+    'Run `node crates/flamme-napi/install-native.ts` to build it.'
   );
 }
 

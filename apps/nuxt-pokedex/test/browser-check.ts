@@ -15,7 +15,7 @@
  * `apps/pokedex/test/browser-checks.ts`. Run it after `moon run nuxt-pokedex:build`:
  *
  * ```sh
- * pnpm --filter @flamme/nuxt-pokedex browser:check
+ * moon run nuxt-pokedex:browser-check
  * ```
  */
 import { execFile, spawn } from 'node:child_process';

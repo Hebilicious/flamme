@@ -32,7 +32,7 @@
  *     the click. The gap between "in the DOM" and "interactive" is what "the animation does not block
  *     the page" means, so it is asserted to be a frame or two rather than reported and forgotten.
  *
- * Run it after a build: `pnpm --filter @flamme/docs run transition:check`. `DOCS_CHECK_ROOT` points it
+ * Run it after a build: `moon run docs-app:transition-check`. `DOCS_CHECK_ROOT` points it
  * at another built tree (a before/after comparison), `DOCS_CHECK_PORT` moves the server, and
  * `DOCS_TRANSITION_REPORT=1` prints the figures without asserting them, which is how the two trees are
  * compared.
@@ -73,7 +73,7 @@ const REPORT_ONLY = process.env['DOCS_TRANSITION_REPORT'] === '1';
 function slugChunk(): string {
   const assets = resolve(ROOT, 'assets');
   if (!existsSync(assets)) {
-    throw new Error(`no build at ${ROOT}: run \`pnpm --filter @flamme/docs run build\` first`);
+    throw new Error(`no build at ${ROOT}: run \`moon run docs-app:build\` first`);
   }
   const routes = readdirSync(assets).find(
     (name) => name.startsWith('routes-') && name.endsWith('.js'),
@@ -646,7 +646,7 @@ const LATENCY_PHASE = `async (page) => {
 
 async function main(): Promise<void> {
   if (!existsSync(resolve(ROOT, 'index.html'))) {
-    throw new Error(`no build at ${ROOT}: run \`pnpm --filter @flamme/docs run build\` first`);
+    throw new Error(`no build at ${ROOT}: run \`moon run docs-app:build\` first`);
   }
   const server = createStaticServer(ROOT);
   await new Promise<void>((ready, failed) => {

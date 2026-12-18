@@ -5,19 +5,6 @@
   "type": "module",
   "description": "Houdini's Pokédex example, ported to Vue with @flamme.",
   "license": "MIT",
-  "scripts": {
-    "dev": "vite",
-    "dev:vize": "vite --config vite.config.vize.ts",
-    "build:vize": "vite build --config vite.config.vize.ts",
-    "preview": "vite preview",
-    "generate": "node --experimental-strip-types data/generate.ts",
-    "generate:fetch": "node --experimental-strip-types data/generate.ts --fetch --sprites",
-    "generate:report": "node --experimental-strip-types data/generate.ts --report",
-    "codegen": "flamme generate",
-    "test": "vitest run --config vitest.config.ts --coverage",
-    "browser:check": "node --experimental-strip-types test/browser-checks.ts",
-    "typecheck": "vue-tsc -p tsconfig.json && tsc -p server/tsconfig.json"
-  },
   "dependencies": {
     "@flamme-graphql/core": "workspace:*",
     "@flamme-graphql/local": "workspace:*",

@@ -20,10 +20,10 @@
  * licensing.
  *
  * ```bash
- * pnpm --filter ./apps/pokedex generate                 # decode + derive the committed fixture, report
- * pnpm --filter ./apps/pokedex generate -- --dump       # also write the expanded data/dataset.json
- * pnpm --filter ./apps/pokedex generate -- --fetch      # refresh the fixture from PokeAPI
- * pnpm --filter ./apps/pokedex generate -- --sprites    # download the sprites + icons
+ * moon run pokedex:generate                 # decode + derive the committed fixture, report
+ * moon run pokedex:generate -- --dump       # also write the expanded data/dataset.json
+ * moon run pokedex:generate -- --fetch      # refresh the fixture from PokeAPI
+ * moon run pokedex:generate -- --sprites    # download the sprites + icons
  * ```
  */
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';

@@ -195,7 +195,7 @@ async function generations(): Promise<string> {
 
 async function main(): Promise<void> {
   if (!existsSync(resolve(appDir, 'dist/sw.js'))) {
-    throw new Error('no build: run `pnpm --filter @flamme/docs run build` first');
+    throw new Error('no build: run `moon run docs-app:build` first');
   }
   const server = createStaticServer();
   await new Promise<void>((ready, failed) => {
