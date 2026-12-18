@@ -8,7 +8,15 @@
  * multi-client configs, or any extra flags.
  */
 
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
@@ -189,7 +197,11 @@ function readDeclarativeConfig(configPath: string): DeclarativeConfig | undefine
   }
   const schemaPath: unknown = Reflect.get(raw, 'schemaPath');
   const include: unknown = Reflect.get(raw, 'include');
-  const inlineLeafFragments: unknown = Reflect.get(raw, 'inlineLeafFragments') ?? false;
+  const rawInline: unknown = Reflect.get(raw, 'inlineLeafFragments');
+  if (rawInline !== undefined && typeof rawInline !== 'boolean') {
+    return undefined;
+  }
+  const inlineLeafFragments = rawInline ?? false;
   if (
     typeof schemaPath !== 'string' ||
     schemaPath.length === 0 ||
@@ -199,11 +211,11 @@ function readDeclarativeConfig(configPath: string): DeclarativeConfig | undefine
       (pattern): pattern is string =>
         typeof pattern === 'string' &&
         pattern.length > 0 &&
+        /^[A-Za-z0-9]/u.test(pattern) &&
         !pattern.includes('..') &&
         !pattern.includes('\\') &&
         !pattern.includes('.flamme'),
-    ) ||
-    typeof inlineLeafFragments !== 'boolean'
+    )
   ) {
     return undefined;
   }
@@ -218,9 +230,18 @@ function isSafeRelativePath(filePath: string): boolean {
   return segments.every((segment) => segment.length > 0 && segment !== '.' && segment !== '..');
 }
 
-function publishFiles(files: readonly NativeOutFile[], staging: string, output: string): boolean {
+function publishFiles(
+  files: readonly NativeOutFile[],
+  projectDir: string,
+  output: string,
+): boolean {
+  let staging: string;
   try {
-    mkdirSync(staging);
+    staging = mkdtempSync(join(projectDir, '.flamme-'));
+  } catch {
+    return false;
+  }
+  try {
     for (const file of files) {
       if (!isSafeRelativePath(file.path)) {
         rmSync(staging, { recursive: true, force: true });
@@ -326,8 +347,7 @@ export function tryFastGenerate(
   if (response.diagnostics.length > 0 || response.files.length === 0) {
     return undefined;
   }
-  const staging = join(projectDir, `.flamme-${process.pid}.tmp`);
-  if (!publishFiles(response.files, staging, runtimeDir)) {
+  if (!publishFiles(response.files, projectDir, runtimeDir)) {
     return undefined;
   }
   if (!parsed.silent) {

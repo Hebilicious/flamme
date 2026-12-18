@@ -7,10 +7,14 @@ tags: ['typescript', 'tool']
 tasks:
   build:
     command: 'node'
-    args: ['build.mjs']
-    inputs: ['build.mjs']
+    args: ['build.ts']
+    inputs: ['build.ts']
     options:
       mergeArgs: 'replace'
+  lint:
+    inputs: ['build.ts']
+  typecheck:
+    inputs: ['build.ts']
   test:
     deps: ['~:build']
     args:

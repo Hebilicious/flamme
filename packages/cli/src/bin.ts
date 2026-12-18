@@ -4,16 +4,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
 import { tryFastGenerate } from './fast-generate.js';
-
-function ignoreBrokenPipes(): void {
-  for (const stream of [process.stdout, process.stderr]) {
-    stream.on('error', (error: unknown) => {
-      if (typeof error !== 'object' || error === null || Reflect.get(error, 'code') !== 'EPIPE') {
-        throw error;
-      }
-    });
-  }
-}
+import { ignoreBrokenPipes } from './pipe.js';
 
 async function runCli(): Promise<void> {
   ignoreBrokenPipes();

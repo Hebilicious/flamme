@@ -1,3 +1,4 @@
+/** Compiles both the ESM library and the CommonJS CLI entry point under `dist/bin/`. */
 import { execFileSync } from 'node:child_process';
 import { chmodSync, writeFileSync } from 'node:fs';
 

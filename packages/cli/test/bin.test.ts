@@ -140,6 +140,18 @@ describe('thin JSON generate path', () => {
       JSON.stringify({ schemaPath: './server/schema.graphql', include: ['../escape.gql'] }),
     );
     await fallbackCases.write(
+      'overlap-include.json',
+      JSON.stringify({ schemaPath: './server/schema.graphql', include: ['**/*.gql'] }),
+    );
+    await fallbackCases.write(
+      'null-inline.json',
+      JSON.stringify({
+        schemaPath: './server/schema.graphql',
+        include: ['src/**/*.gql'],
+        inlineLeafFragments: null,
+      }),
+    );
+    await fallbackCases.write(
       'missing-schema.json',
       JSON.stringify({ schemaPath: './missing.graphql', include: ['src/**/*.gql'] }),
     );
@@ -164,12 +176,18 @@ describe('thin JSON generate path', () => {
       ['generate', '--config', 'bad.json'],
       ['generate', '--config', 'extra.json'],
       ['generate', '--config', 'bad-include.json'],
+      ['generate', '--config', 'overlap-include.json'],
+      ['generate', '--config', 'null-inline.json'],
       ['generate', '--config', 'missing-schema.json'],
       ['generate', '--config', 'introspection.json'],
       ['generate', '--config', 'broken.json'],
     ]) {
       expect(tryFastGenerate(argv, { cwd: fallbackCases.root })).toBeUndefined();
     }
+    expect(await runBin(['generate', '--config', 'overlap-include.json'], fallbackCases.io)).toBe(
+      2,
+    );
+    expect(await runBin(['generate', '--config', 'null-inline.json'], fallbackCases.io)).toBe(2);
   });
 
   it.skipIf(!existsSync(distBin))(

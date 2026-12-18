@@ -312,7 +312,7 @@ The timing run used Flamme at 1ec5801, Relay Compiler 21.0.1 and Runtime 21.0.1,
 - **Warm server** repeats the edits with 32 and 1,000 cards. The server reuses validated documents while each client builds its own cache from scratch.
 - **Sustained reads** repeats the full 1,000-card sweep twelve times. Flamme reads its generated fragment directly by card ID. Fate reads the card view by reference.
 
-Flamme uses `flamme generate --config flamme.config.json` for clean generation. The compiler inlines eligible leaf fragments on the wire. This reduces GraphQL parsing and validation work while the client still reads masked fragments.
+Current benchmark runs invoke `flamme generate --config flamme.config.json` for clean generation (the archived `1ec5801` table above predates moving clean generation into `flamme generate`). The compiler inlines eligible leaf fragments on the wire. This reduces GraphQL parsing and validation work while the client still reads masked fragments.
 
 Flamme compiles a list of fixed cache keys for selections made entirely of unconditional scalar fields keyed by their own names. The runtime uses that list for reads and writes. Selections with nested fields, aliases that change a key or field arguments use the general traversal.
 
