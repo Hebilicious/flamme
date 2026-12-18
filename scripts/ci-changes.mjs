@@ -1,10 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-/** @type {readonly string[]} */
 export const GATES = ['rust', 'packages', 'docs', 'apps', 'benchmarks'];
 
-/** @type {readonly RegExp[]} */
 const INERT_RULES = [
   /^\.agents\//u,
   /^\.claude\//u,
@@ -19,7 +17,6 @@ const INERT_RULES = [
   /^scripts\/check-semantic\.sh$/u,
 ];
 
-/** @type {readonly (readonly [RegExp, readonly string[]])[]} */
 const RULES = [
   [/^crates\//u, GATES],
   [/^Cargo\.(toml|lock)$/u, GATES],
@@ -46,7 +43,6 @@ export function decide(files, full = false) {
   if (full || files === null) {
     return Object.fromEntries(GATES.map((gate) => [gate, true]));
   }
-  /** @type {Set<string>} */
   const active = new Set();
   for (const raw of files) {
     const file = raw.trim();
