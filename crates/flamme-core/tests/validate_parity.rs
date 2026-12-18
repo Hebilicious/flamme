@@ -45,7 +45,7 @@ use flamme_core::diagnostics::Diagnostic;
 use flamme_core::extract::extract_project;
 use flamme_core::schema::{SchemaIndexOptions, build_schema_index};
 use flamme_core::validate::{DocumentIndex, ValidateOptions, prepare_project, validate_project};
-use support::fixture;
+use support::{fixture, reanchor_fixture_path};
 
 /// The FLM codes this corpus proves byte-identical.
 const COVERED_CODES: &[&str] = &[
@@ -112,35 +112,38 @@ struct Validated {
 
 /// The frozen TypeScript diagnostics of one fixture.
 fn expected_diagnostics(name: &str) -> Vec<Diagnostic> {
-    let path = fixture(name).join("expected.json");
+    let project = fixture(name);
+    let path = project.join("expected.json");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|error| {
         panic!("{} is missing: {error}", path.display())
     });
-    serde_json::from_str(&text).expect("expected.json deserializes into diagnostics")
+    let mut diagnostics: Vec<Diagnostic> =
+        serde_json::from_str(&text).expect("expected.json deserializes into diagnostics");
+    for diagnostic in &mut diagnostics {
+        diagnostic.location.file = reanchor_fixture_path(&project, &diagnostic.location.file);
+    }
+    diagnostics
 }
 
 /// The TypeScript run frozen next to one fixture, whose diagnostics
 /// `expected.json` holds.
 fn frozen_oracle_json(name: &str) -> serde_json::Value {
-    let path = fixture(name).join("oracle.json");
+    let project = fixture(name);
+    let path = project.join("oracle.json");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|error| {
         panic!("{} is missing: {error}", path.display())
     });
     let mut value: serde_json::Value =
         serde_json::from_str(&text).expect("oracle.json is valid JSON");
-    let dir = fixture(name).to_string_lossy().replace('\\', "/");
-    let marker = format!("/{name}/");
-    let rewrite = |text: &str| match text.find(&marker) {
-        Some(at) => format!("{dir}/{}", &text[at + marker.len()..]),
-        None => text.to_string(),
-    };
-    let schema_file = value["schema"]["file"].as_str().map(rewrite);
+    let schema_file =
+        value["schema"]["file"].as_str().map(|file| reanchor_fixture_path(&project, file));
     if let Some(schema_file) = schema_file {
         value["schema"]["file"] = serde_json::Value::String(schema_file);
     }
     if let Some(inputs) = value["inputs"].as_array_mut() {
         for input in inputs {
-            let absolute = input["absolute"].as_str().map(rewrite);
+            let absolute =
+                input["absolute"].as_str().map(|file| reanchor_fixture_path(&project, file));
             if let Some(absolute) = absolute {
                 input["absolute"] = serde_json::Value::String(absolute);
             }

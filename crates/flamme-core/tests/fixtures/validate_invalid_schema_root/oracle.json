@@ -16,7 +16,7 @@
   ],
   "runtimeDir": "/tmp/flamme-oracle-0IiWjT",
   "compiler": "ts",
-  "projectDir": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_invalid_schema_root",
+  "projectDir": "/fixtures/validate_invalid_schema_root",
   "routing": {
    "pagesDir": "src/pages",
    "documentFile": "+page.gql",
@@ -44,12 +44,12 @@
  },
  "schema": {
   "sdl": "type Standalone {\n  a: Int\n}\n",
-  "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_invalid_schema_root/server/schema.graphql"
+  "file": "/fixtures/validate_invalid_schema_root/server/schema.graphql"
  },
  "inputs": [
   {
    "relative": "src/Only.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_invalid_schema_root/src/Only.gql",
+   "absolute": "/fixtures/validate_invalid_schema_root/src/Only.gql",
    "text": "query Only {\n  a\n}\n",
    "size": 19,
    "mtimeMs": 1789501859997.6895

@@ -23,7 +23,7 @@
   },
   "runtimeDir": "/tmp/flamme-oracle-KkZKSU",
   "compiler": "ts",
-  "projectDir": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_ok",
+  "projectDir": "/fixtures/validate_ok",
   "routing": {
    "pagesDir": "src/pages",
    "documentFile": "+page.gql",
@@ -50,40 +50,40 @@
  },
  "schema": {
   "sdl": "type Query {\n  viewer: User!\n  species(id: ID!): Species\n  searched(term: String!): [Species!]!\n  speciesList(first: Int, after: String, last: Int, before: String): SpeciesConnection!\n  speciesFiltered(filter: SpeciesFilter!): [Species!]!\n}\n\ntype Mutation {\n  favorite(id: ID!): Species!\n}\n\ntype User {\n  id: ID!\n  name: String!\n  favorite: Species\n}\n\ntype Species {\n  id: ID!\n  name: String!\n  move: SpeciesMove\n  friends: [Species!]\n}\n\ntype SpeciesMove {\n  name: String!\n  power: Int\n}\n\ntype SpeciesConnection {\n  edges: [SpeciesEdge!]!\n  pageInfo: PageInfo!\n}\n\ntype SpeciesEdge {\n  node: Species!\n  cursor: String!\n}\n\ntype PageInfo {\n  hasNextPage: Boolean!\n  endCursor: String\n}\n\ninput SpeciesFilter {\n  term: String!\n  limit: Int\n}\n",
-  "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_ok/server/schema.graphql"
+  "file": "/fixtures/validate_ok/server/schema.graphql"
  },
  "inputs": [
   {
    "relative": "src/fragments/SpeciesCard.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_ok/src/fragments/SpeciesCard.gql",
+   "absolute": "/fixtures/validate_ok/src/fragments/SpeciesCard.gql",
    "text": "fragment SpeciesCard on Species {\n  id\n  name\n  move {\n    name\n  }\n}\n",
    "size": 70,
    "mtimeMs": 1789395379704.3552
   },
   {
    "relative": "src/fragments/SpeciesHeader.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_ok/src/fragments/SpeciesHeader.gql",
+   "absolute": "/fixtures/validate_ok/src/fragments/SpeciesHeader.gql",
    "text": "fragment SpeciesHeader on Species {\n  id\n  name\n}\n",
    "size": 50,
    "mtimeMs": 1789395379705.04
   },
   {
    "relative": "src/mutations/Favorite.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_ok/src/mutations/Favorite.gql",
+   "absolute": "/fixtures/validate_ok/src/mutations/Favorite.gql",
    "text": "mutation FavoriteMutation($id: ID!) @dedupe(cancelFirst: true, match: variables) {\n  favorite(id: $id) {\n    id\n    ...SpeciesCard\n  }\n}\n",
    "size": 137,
    "mtimeMs": 1789395379705.417
   },
   {
    "relative": "src/queries/SpeciesSearch.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_ok/src/queries/SpeciesSearch.gql",
+   "absolute": "/fixtures/validate_ok/src/queries/SpeciesSearch.gql",
    "text": "query SpeciesSearch($term: String!, $withMove: Boolean!) @cache(policy: CacheOnly) {\n  searched(term: $term) @loading(count: 3) {\n    id\n    ...SpeciesCard\n    ...SpeciesHeader @include(if: $withMove)\n    ... on Species @defer(label: \"friends\") {\n      friends @stream(initialCount: 2) {\n        id\n      }\n    }\n  }\n}\n",
    "size": 319,
    "mtimeMs": 1789406468051.4004
   },
   {
    "relative": "src/routes/+page.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_ok/src/routes/+page.gql",
+   "absolute": "/fixtures/validate_ok/src/routes/+page.gql",
    "text": "query ViewerQuery($cursor: String) {\n  viewer {\n    id\n    name\n    favorite {\n      ...SpeciesCard\n    }\n  }\n  speciesList(first: 10, after: $cursor) @paginate(name: \"AllSpecies\") {\n    edges {\n      node {\n        id\n        ...SpeciesCard\n      }\n    }\n    pageInfo {\n      hasNextPage\n      endCursor\n    }\n  }\n}\n",
    "size": 317,
    "mtimeMs": 1789402952561.4705
@@ -154,7 +154,7 @@
    "kind": "fragment",
    "hash": "398281c6e53e6bfec04652421033ac98146dd4eacb199059063f18c80af068dd",
    "raw": "fragment SpeciesCard on Species {\n    id\n    name\n    move {\n        name\n        __typename\n    }\n    __typename\n}\n",
-   "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_ok/src/fragments/SpeciesCard.gql",
+   "file": "/fixtures/validate_ok/src/fragments/SpeciesCard.gql",
    "source": "src/fragments/SpeciesCard.gql",
    "artifactFile": "artifacts/SpeciesCard.ts",
    "paginated": [],
@@ -165,7 +165,7 @@
    "kind": "fragment",
    "hash": "751f07797ae4dcf0c7fbd7150982ae5793b77e024459254f0223971331edb325",
    "raw": "fragment SpeciesHeader on Species {\n    id\n    name\n    __typename\n}\n",
-   "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_ok/src/fragments/SpeciesHeader.gql",
+   "file": "/fixtures/validate_ok/src/fragments/SpeciesHeader.gql",
    "source": "src/fragments/SpeciesHeader.gql",
    "artifactFile": "artifacts/SpeciesHeader.ts",
    "paginated": [],
@@ -176,7 +176,7 @@
    "kind": "mutation",
    "hash": "7478ca711d2dfa5ba3c28f84fabd6437dd68a65c1a2d6d27b7015f338accdfda",
    "raw": "mutation FavoriteMutation($id: ID!) {\n    favorite(id: $id) {\n        __typename\n        id\n        ...SpeciesCard\n    }\n}\n\nfragment SpeciesCard on Species {\n    __typename\n    id\n    move {\n        __typename\n        name\n    }\n    name\n}\n",
-   "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_ok/src/mutations/Favorite.gql",
+   "file": "/fixtures/validate_ok/src/mutations/Favorite.gql",
    "source": "src/mutations/Favorite.gql",
    "artifactFile": "artifacts/FavoriteMutation.ts",
    "paginated": [],
@@ -187,7 +187,7 @@
    "kind": "query",
    "hash": "618e0678610eb0ab3233985625996701057bb821156babf9a95bc71db763275b",
    "raw": "query SpeciesSearch($term: String!, $withMove: Boolean!) {\n    searched(term: $term) {\n        __typename\n        id\n        ... on Species @defer(label: \"friends\") {\n            __typename\n            friends @stream(initialCount: 2) {\n                __typename\n                id\n            }\n        }\n        ...SpeciesCard\n        ...SpeciesHeader @include(if: $withMove)\n    }\n}\n\nfragment SpeciesCard on Species {\n    __typename\n    id\n    move {\n        __typename\n        name\n    }\n    name\n}\n\nfragment SpeciesHeader on Species {\n    __typename\n    id\n    name\n}\n",
-   "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_ok/src/queries/SpeciesSearch.gql",
+   "file": "/fixtures/validate_ok/src/queries/SpeciesSearch.gql",
    "source": "src/queries/SpeciesSearch.gql",
    "artifactFile": "artifacts/SpeciesSearch.ts",
    "paginated": [],
@@ -198,7 +198,7 @@
    "kind": "query",
    "hash": "82a7e868f12dcd0342a50c1c82efc84306bd95c9ef352fdd0268f3217a5f7b4c",
    "raw": "query ViewerQuery($cursor: String, $first: Int = 10, $last: Int, $before: String) {\n    speciesList(first: $first, after: $cursor, last: $last, before: $before) {\n        __typename\n        edges {\n            __typename\n            node {\n                __typename\n                id\n                ...SpeciesCard\n            }\n        }\n        pageInfo {\n            __typename\n            endCursor\n            hasNextPage\n            hasPreviousPage\n            startCursor\n        }\n    }\n    viewer {\n        __typename\n        favorite {\n            __typename\n            ...SpeciesCard\n        }\n        id\n        name\n    }\n}\n\nfragment SpeciesCard on Species {\n    __typename\n    id\n    move {\n        __typename\n        name\n    }\n    name\n}\n",
-   "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_ok/src/routes/+page.gql",
+   "file": "/fixtures/validate_ok/src/routes/+page.gql",
    "source": "src/routes/+page.gql",
    "artifactFile": "artifacts/ViewerQuery.ts",
    "paginated": [
