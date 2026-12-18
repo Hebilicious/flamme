@@ -26,7 +26,7 @@
  * VitePress site was deleted at the cutover, so there is no second page table to agree with.
  */
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -821,12 +821,34 @@ export const pages = content.pages;
   await writeFile(contentModulePath, result.code, 'utf8');
 }
 
+const BRAND_FILES = [
+  'favicon.svg',
+  'favicon.ico',
+  'favicon-16.png',
+  'favicon-32.png',
+  'apple-touch-icon.png',
+  'mark.svg',
+  'wordmark.svg',
+] as const;
+
+/** Copies canonical brand favicons, marks, and LivingPlate hero assets from `brand/` into `public/`. */
+export async function stageBrandAssets(): Promise<void> {
+  const brandDir = resolve(repoRoot, 'brand');
+  const publicDir = resolve(appDir, 'public');
+  await mkdir(publicDir, { recursive: true });
+  await Promise.all([
+    ...BRAND_FILES.map((file) => cp(resolve(brandDir, file), resolve(publicDir, file))),
+    cp(resolve(brandDir, 'hero/assets'), resolve(publicDir, 'hero'), { recursive: true }),
+  ]);
+}
+
 /** The CLI the `content` moon task runs. */
 async function main(): Promise<void> {
   const { content, warnings } = await buildContent();
   await writeContentModule(content);
   const index = buildSearchIndex(content);
   await writeSearchIndex(index);
+  await stageBrandAssets();
   const pages = content.pages.length;
   const proofs = content.pages.reduce((total, page) => total + page.proofs.length, 0);
   const headings = content.pages.reduce((total, page) => total + page.headings.length, 0);
