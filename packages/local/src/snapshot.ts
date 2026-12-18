@@ -87,10 +87,12 @@ export function decodeSnapshot(raw: string): DecodeResult {
   }
   const lastSyncedAt = parsed['lastSyncedAt'];
   const confirmed = readConfirmed(parsed['confirmed']);
+  const scope = typeof parsed['scope'] === 'string' ? parsed['scope'] : undefined;
   return {
     ok: true,
     snapshot: {
       v: SNAPSHOT_VERSION,
+      ...(scope === undefined ? {} : { scope }),
       cache,
       queue,
       lastSyncedAt:

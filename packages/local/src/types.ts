@@ -182,6 +182,8 @@ export interface ConfirmedMutation {
 export interface LocalSnapshot {
   /** The envelope version; a different value is refused and reported as a storage error. */
   readonly v: 2;
+  /** Optional application build or content scope (`local: { scope }`); rotating it discards the cached data half while keeping the queue. */
+  readonly scope?: string;
   /** `client.serialize()` verbatim: records, links, lists, pages and `fetchedAt`. */
   readonly cache: SerializedCache;
   /** The pending mutations, oldest first. */
@@ -326,6 +328,13 @@ export interface LocalFirstOptions {
   readonly adapter?: LocalAdapter;
   /** The adapter key of the snapshot. Default `'flamme.local.v1'`. */
   readonly key?: string;
+  /**
+   * Optional build or content scope stored in the snapshot header. When a deploy rotates `scope`
+   * (while schema and keys remain compatible), `restore()` discards the older build's cached data
+   * so bundled or fresh responses are never shadowed, while keeping the pending mutation queue
+   * active and replayable.
+   */
+  readonly scope?: string;
   /** Connectivity source; default reads `navigator.onLine` and is `true` outside a browser. */
   readonly online?: OnlineSource;
   /** The backoff of a retryable transport failure. */

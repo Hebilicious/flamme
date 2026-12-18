@@ -397,6 +397,7 @@ class LocalFirstStore implements LocalFirst {
   #client: Client | undefined;
   readonly #adapter: LocalAdapter;
   readonly #key: string;
+  readonly #scope: string | undefined;
   readonly #online: () => boolean;
   readonly #retry: { readonly initial: number; readonly max: number; readonly factor: number };
   readonly #maxAttempts: number;
@@ -499,6 +500,7 @@ class LocalFirstStore implements LocalFirst {
     this.#client = options.client;
     this.#adapter = options.adapter ?? browserAdapter();
     this.#key = options.key ?? DEFAULT_KEY;
+    this.#scope = options.scope;
     this.#online = options.online ?? platformOnline;
     this.#retry = {
       initial: options.retry?.initialDelayMs ?? DEFAULT_INITIAL_DELAY_MS,
@@ -593,7 +595,7 @@ class LocalFirstStore implements LocalFirst {
     const generation = this.#generation;
     this.#loaded = false;
     const loaded = await this.#task(async () =>
-      generation === this.#generation ? this.#load() : false,
+      generation === this.#generation ? (await this.#load()).shouldFlush : false,
     );
     if (loaded && generation === this.#generation && this.#isOnline()) {
       await this.flush();
@@ -743,12 +745,14 @@ class LocalFirstStore implements LocalFirst {
 
   /**
    * Reads the current namespace's snapshot into the store: the cache is filled, the queue adopted
-   * and its local writes re-derived. `true` when a snapshot was adopted, so the caller may flush.
+   * and its local writes re-derived. Reports whether the caller may flush and whether a persist
+   * was deferred while switching users.
    */
-  async #load(): Promise<boolean> {
+  async #load(): Promise<{ readonly shouldFlush: boolean; readonly needsPersist: boolean }> {
     const client = this.#requireClient();
     const generation = this.#generation;
     const key = this.#storageKey;
+    const none = { shouldFlush: false, needsPersist: false } as const;
     this.#loaded = false;
     this.#cancelReload?.();
     this.#cancelReload = null;
@@ -760,7 +764,7 @@ class LocalFirstStore implements LocalFirst {
       raw = await this.#read(key);
     } catch (error) {
       if (generation !== this.#generation || key !== this.#storageKey) {
-        return false;
+        return none;
       }
       this.#unscopedPending = unscoped;
       this.#fail(
@@ -773,10 +777,10 @@ class LocalFirstStore implements LocalFirst {
       );
       this.#readError = this.#error;
       this.#scheduleReload(generation);
-      return false;
+      return none;
     }
     if (generation !== this.#generation || key !== this.#storageKey) {
-      return false;
+      return none;
     }
     this.#loaded = true;
     this.#unscopedPending = unscoped;
@@ -789,25 +793,34 @@ class LocalFirstStore implements LocalFirst {
     if (raw === null || raw === '') {
       this.#emitChange();
       if (this.#pending.length === 0) {
-        return false;
+        return none;
+      }
+      if (this.#switching) {
+        return { shouldFlush: true, needsPersist: true };
       }
       await this.persist();
-      return true;
+      return { shouldFlush: true, needsPersist: false };
     }
     const decoded = decodeSnapshot(raw);
     if (!decoded.ok) {
       this.#fail('storage', null, decoded.problem, null, null, false);
-      return false;
+      return none;
     }
     if (decoded.discarded !== undefined) {
       this.#fail('storage', null, decoded.discarded, null, null, false);
     }
+    const compatibility = this.#classifySnapshotScope(decoded.snapshot);
     let cacheRejected: unknown = null;
-    try {
-      client.hydrateMissing(decoded.snapshot.cache);
-    } catch (error) {
-      cacheRejected = error;
+    if (compatibility.kind === 'incompatible-cache') {
+      cacheRejected = compatibility.error;
+    } else if (compatibility.kind === 'compatible') {
+      try {
+        client.hydrateMissing(decoded.snapshot.cache);
+      } catch (error) {
+        cacheRejected = error;
+      }
     }
+    const localScopeRotated = compatibility.kind === 'rotated-local';
     if (decoded.dropped > 0) {
       this.#fail(
         'storage',
@@ -822,7 +835,7 @@ class LocalFirstStore implements LocalFirst {
     const waiting = this.#pending;
     this.#pending = mergeQueues(owned, waiting, new Set(), this.#settledIds);
     this.#syncParkedFromQueue();
-    const unwritten = this.#pending.length > decoded.snapshot.queue.length;
+    const unwritten = localScopeRotated || this.#pending.length > decoded.snapshot.queue.length;
     this.#stored = new Set(decoded.snapshot.queue.map((entry) => entry.id));
     this.#confirmations =
       this.#locks === null
@@ -831,7 +844,7 @@ class LocalFirstStore implements LocalFirst {
     this.#queueRevision += 1;
     this.#lastSyncedAt = decoded.snapshot.lastSyncedAt;
     this.#encoder = null;
-    this.#written = cacheRejected === null ? raw : null;
+    this.#written = cacheRejected === null && !localScopeRotated ? raw : null;
     if (cacheRejected !== null) {
       const isScopeMismatch = cacheRejected instanceof SnapshotScopeMismatchError;
       const message = isScopeMismatch
@@ -855,20 +868,51 @@ class LocalFirstStore implements LocalFirst {
             );
           }
         }
-        return false;
+        return none;
       }
       this.#fail('storage', null, message, null, null, false);
       if (isScopeMismatch) {
         this.#emitChange();
-        return false;
+        return none;
       }
     }
     this.#rebuild();
     this.#emitChange();
+    let needsPersist = false;
     if (unwritten) {
-      await this.persist();
+      if (this.#switching) {
+        needsPersist = true;
+      } else {
+        await this.persist();
+      }
     }
-    return this.#pending.some((entry) => !this.#parked.has(entry.id));
+    return {
+      shouldFlush: this.#pending.some((entry) => !this.#parked.has(entry.id)),
+      needsPersist,
+    };
+  }
+
+  #classifySnapshotScope(
+    snapshot: LocalSnapshot,
+  ):
+    | { readonly kind: 'compatible' }
+    | { readonly kind: 'rotated-local' }
+    | { readonly kind: 'incompatible-cache'; readonly error: SnapshotScopeMismatchError } {
+    const client = this.#client;
+    if (client !== undefined) {
+      const scopeError = checkSnapshotScope(
+        snapshot.cache.scope,
+        client.cache.scope,
+        client.cache.config.scope !== undefined,
+      );
+      if (scopeError !== null) {
+        return { kind: 'incompatible-cache', error: scopeError };
+      }
+    }
+    if (this.#scope !== undefined && snapshot.scope !== this.#scope) {
+      return { kind: 'rotated-local' };
+    }
+    return { kind: 'compatible' };
   }
 
   #syncParkedFromQueue(): void {
@@ -927,7 +971,7 @@ class LocalFirstStore implements LocalFirst {
   /** The scheduled re-read, then a flush when it adopted anything. */
   async #reload(generation: number): Promise<void> {
     const loaded = await this.#task(async () =>
-      generation === this.#generation ? this.#load() : false,
+      generation === this.#generation ? (await this.#load()).shouldFlush : false,
     );
     if (loaded && generation === this.#generation && this.#isOnline()) {
       await this.flush();
@@ -1002,7 +1046,7 @@ class LocalFirstStore implements LocalFirst {
     const generation = this.#generation;
     const key = this.#storageKey;
     const changes = this.#requireClient().serializeChanges();
-    const encoder = (this.#encoder ??= new SnapshotEncoder());
+    const encoder = (this.#encoder ??= new SnapshotEncoder(this.#scope));
     if (changes.full) {
       encoder.reset(changes.snapshot, this.#pending, this.#lastSyncedAt, this.#confirmations);
     } else {
@@ -1098,19 +1142,14 @@ class LocalFirstStore implements LocalFirst {
     }
     const stored = decoded.snapshot.confirmed ?? [];
     this.#confirmations = mergeConfirmed(stored, this.#confirmations);
-    const client = this.#client;
-    const scopeError =
-      client === undefined
-        ? null
-        : checkSnapshotScope(
-            decoded.snapshot.cache.scope,
-            client.cache.scope,
-            client.cache.config.scope !== undefined,
-          );
+    const compatibility = this.#classifySnapshotScope(decoded.snapshot);
+    if (compatibility.kind === 'rotated-local') {
+      this.#written = null;
+    }
     const storedQueue =
-      scopeError === null
-        ? decoded.snapshot.queue
-        : this.#parkStoredEntries(decoded.snapshot.queue, scopeError);
+      compatibility.kind === 'incompatible-cache'
+        ? this.#parkStoredEntries(decoded.snapshot.queue, compatibility.error)
+        : decoded.snapshot.queue;
     return this.#adoptQueue(
       storedQueue,
       new Map(stored.map((confirmation) => [confirmation.id, confirmation.data])),
@@ -1568,18 +1607,31 @@ class LocalFirstStore implements LocalFirst {
 
   /** The switch's second half: the next user's snapshot once the outgoing write is done, then a flush. */
   async #loadNext(generation: number): Promise<void> {
+    const targetKey = this.#storageKey;
     const loaded = await this.#task(async () => {
       await this.#writeChain;
       if (generation !== this.#generation) {
         return false;
       }
+      let result: { readonly shouldFlush: boolean; readonly needsPersist: boolean } = {
+        shouldFlush: false,
+        needsPersist: false,
+      };
       try {
-        return await this.#load();
+        result = await this.#load();
       } finally {
         if (generation === this.#generation) {
           this.#switching = false;
         }
       }
+      if (
+        generation === this.#generation &&
+        targetKey === this.#storageKey &&
+        result.needsPersist
+      ) {
+        await this.persist();
+      }
+      return result.shouldFlush;
     });
     if (loaded && generation === this.#generation && this.#isOnline()) {
       await this.flush();
@@ -1597,7 +1649,7 @@ class LocalFirstStore implements LocalFirst {
       return null;
     }
     const changes = client.serializeChanges();
-    const encoder = this.#encoder ?? new SnapshotEncoder();
+    const encoder = this.#encoder ?? new SnapshotEncoder(this.#scope);
     if (changes.full) {
       encoder.reset(changes.snapshot, this.#pending, this.#lastSyncedAt, this.#confirmations);
     } else {
