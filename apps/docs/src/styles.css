@@ -254,7 +254,7 @@ pre {
 }
 .body p,
 .body li {
-  max-width: 60rem;
+  max-width: var(--prose-measure, 60rem);
 }
 .body p {
   margin: 0 0 1.1rem;
@@ -495,9 +495,20 @@ pre {
 .body .benchmark-table th {
   background: var(--bg-sunken);
   color: var(--text-soft);
-  font-size: 0.69rem;
-  letter-spacing: 0.03em;
+  font-size: 0.78rem;
+  letter-spacing: 0.01em;
+  text-transform: none;
   white-space: nowrap;
+}
+.body .benchmark-table:not(:has([data-version])) table:has(th:nth-child(4):last-child) {
+  table-layout: fixed;
+  min-width: 20rem;
+}
+.body
+  .benchmark-table:not(:has([data-version]))
+  table:has(th:nth-child(4):last-child)
+  th:first-child {
+  width: 37%;
 }
 .body .benchmark-table tbody tr:last-child td {
   border-bottom: 0;
@@ -519,6 +530,8 @@ pre {
 }
 .body .benchmark-table:not(:has([data-version])) :is(th, td):not(:first-child) {
   text-align: right;
+}
+.body .benchmark-table:not(:has([data-version])) td:not(:first-child) {
   white-space: nowrap;
 }
 .body .benchmark-table:has([data-version]) :is(td, th) {
@@ -557,7 +570,18 @@ pre {
     scroll-margin-top: 3rem;
   }
   .body .benchmark-table :is(td, th) {
-    padding: 0.72rem 0.65rem;
+    padding: 0.72rem 0.35rem;
+  }
+  .body .benchmark-table th {
+    font-size: 0.7rem;
+    white-space: normal;
+    text-wrap: balance;
+  }
+  .body .benchmark-table td {
+    font-size: 0.76rem;
+  }
+  .benchmark-table small {
+    font-size: 0.68rem;
   }
   .body .benchmark-table td:first-child {
     min-width: 8rem;
@@ -669,18 +693,16 @@ pre {
   font-size: 0.85rem;
   line-height: 1.65;
 }
-.code-plain {
-  background: var(--code-bg);
-}
-
-.shiki {
+.highlights {
   background: transparent;
+  font-variant-ligatures: none;
 }
-.shiki span {
-  color: var(--shiki-light);
+.highlights,
+.highlights span {
+  color: color-mix(in srgb, var(--hls-dark, var(--text-strong)) 81%, white);
 }
-html[data-theme='dark'] .shiki span {
-  color: var(--shiki-dark);
+html[data-theme='light'] :is(.highlights, .highlights span) {
+  color: color-mix(in srgb, var(--hls-light, var(--text-strong)) 78%, black);
 }
 
 .callout {

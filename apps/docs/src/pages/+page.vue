@@ -16,7 +16,7 @@ const lessons = [
   {
     id: 'fragments',
     title: 'Fragments',
-    caption: 'Choose fields',
+    caption: 'Compose a query',
     proof: 'masked-read-is-compile-error',
     claim: CLAIMS[2],
   },
@@ -30,7 +30,7 @@ const lessons = [
   {
     id: 'cache',
     title: 'Local cache',
-    caption: 'Edit offline',
+    caption: 'Send offline',
     proof: 'offline-write-replays-once',
     claim: CLAIMS[1],
   },
@@ -99,10 +99,10 @@ function verify(name: string) {
       <section v-for="(lesson, i) in lessons" :id="lesson.id" :key="lesson.id" class="lesson">
         <p class="eyebrow">0{{ i + 1 }} &nbsp; / &nbsp; {{ lesson.title }}</p>
         <template v-if="lesson.id === 'fragments'">
-          <h2>Who can read <em>which fields?</em></h2>
+          <h2>Three fragments. <em>One request.</em></h2>
           <p class="intro">
-            Each Vue component declares a fragment. Toggle a field to see what travels over the wire
-            and what each component can read.
+            Each component owns the fields beside its template. Set the list size at the spread,
+            then let the list fetch its next page without reloading the route.
           </p>
           <FragmentStudio />
         </template>
@@ -117,8 +117,8 @@ function verify(name: string) {
         <template v-else-if="lesson.id === 'cache'">
           <h2>What if you <em>lose signal?</em></h2>
           <p class="intro">
-            Edit one card and watch two components update. Go offline to queue changes, then
-            reconnect to replay them.
+            Go offline and send a message. The thread and its preview update together. Reload the
+            page, then reconnect to watch the outbox drain in order.
           </p>
           <CacheStudio />
         </template>

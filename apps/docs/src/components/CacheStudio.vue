@@ -1,81 +1,143 @@
 <script setup lang="ts">
+import { Cache } from '@flamme-graphql/runtime';
 import { computed, onMounted, ref, watch } from 'vue';
-const storageKey = 'flamme.docs.card-simulator';
+
+interface Message {
+  author: string;
+  text: string;
+  time: string;
+}
+
+const storageKey = 'flamme.docs.chat.v1';
+const cache = new Cache({});
+const selection = {
+  fields: {
+    author: { type: 'String', modifiers: 'String!', keyRaw: 'author', visible: true },
+    text: { type: 'String', modifiers: 'String!', keyRaw: 'text', visible: true },
+    time: { type: 'String', modifiers: 'String!', keyRaw: 'time', visible: true },
+  },
+};
+let sequence = 0;
+let optimistic = cache.createLayer(true);
+const confirmed = ref<string[]>([]);
+const pending = ref<string[]>([]);
 const online = ref(true);
 const reject = ref(false);
-const draft = ref('Solar flare');
-const base = ref('First light');
-const pending = ref<string[]>([]);
-const sent = ref(0);
-const settled = ref<'idle' | 'confirmed' | 'rejected'>('idle');
+const rollback = ref('');
 const durable = ref(true);
-const visible = computed(() => pending.value.at(-1) ?? base.value);
+const draft = ref('');
+const thread = ref<HTMLElement>();
+const samples = ['Ready to ship!', 'I’ll check mobile.', 'Looks great!'];
 const head = computed(() => (online.value ? pending.value[0] : undefined));
-const samples = ['First light', 'Solar flare', 'Blue hour', 'Night sky'];
-function nextTitle(value: string) {
-  return samples[(samples.indexOf(value) + 1) % samples.length] ?? 'First light';
+const messages = computed(() => [...confirmed.value, ...pending.value].map(read));
+const latest = computed(() => messages.value.at(-1));
+
+function read(id: string) {
+  const { data } = cache.read<Message>({ parent: id, selection });
+  if (!data) throw new Error('Missing message ' + id);
+  return { id, ...data };
 }
-function edit(value = draft.value.trim()) {
-  if (!value || value === visible.value) return;
-  pending.value.push(value);
-  settled.value = 'idle';
-  if (draft.value.trim() === value) draft.value = nextTitle(value);
+
+function append(message: Message, queued = false) {
+  const id = 'Message:' + ++sequence;
+  if (queued) {
+    cache.write({ parent: id, selection, data: message, layer: optimistic });
+    pending.value.push(id);
+  } else {
+    cache.write({ parent: id, selection, data: message });
+    confirmed.value.push(id);
+  }
 }
-const presets = [
-  'Edit online',
-  'Queue two offline',
-  'Reconnect & replay',
-  'Reject an edit',
-] as const;
-type Preset = (typeof presets)[number];
-function tryPreset(preset: Preset) {
-  online.value = preset !== 'Queue two offline';
-  if (preset === 'Reconnect & replay') return;
-  reject.value = preset === 'Reject an edit';
-  edit(nextTitle(visible.value));
-  if (preset === 'Queue two offline') edit(nextTitle(visible.value));
+
+append({ author: 'Mina', text: 'The new docs are live on staging.', time: 'Yesterday, 09:40' });
+append({ author: 'You', text: 'The offline checks passed ✓', time: 'Yesterday, 09:41' });
+append({ author: 'Leo', text: 'Nice! Can we ship after lunch?', time: 'Yesterday, 09:42' });
+
+function send(text: string) {
+  if (!text.trim()) return;
+  rollback.value = '';
+  append({ author: 'You', text: text.trim(), time: new Date().toTimeString().slice(0, 5) }, true);
 }
+
+function settle(id: string) {
+  if (head.value !== id) return;
+  const message = read(id);
+  pending.value.shift();
+  const rest = pending.value.map(read);
+  cache.clearLayer(optimistic);
+  if (reject.value) {
+    rollback.value = message.text;
+    reject.value = false;
+  } else {
+    cache.write({ parent: id, selection, data: message });
+    confirmed.value.push(id);
+  }
+  optimistic = cache.createLayer(true);
+  for (const item of rest)
+    cache.write({ parent: item.id, selection, data: item, layer: optimistic });
+}
+
+function isHistory(value: unknown): value is Message[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (item: unknown) =>
+        item !== null &&
+        typeof item === 'object' &&
+        'author' in item &&
+        item.author === 'You' &&
+        'text' in item &&
+        typeof item.text === 'string' &&
+        'time' in item &&
+        typeof item.time === 'string',
+    )
+  );
+}
+
+function scrollToLatest() {
+  if (thread.value) thread.value.scrollTop = thread.value.scrollHeight;
+}
+
+watch([online, reject], () => {
+  if (!online.value || reject.value) rollback.value = '';
+});
+
+const seedCount = confirmed.value.length;
 onMounted(() => {
   try {
     const stored: unknown = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
     if (
       stored &&
       typeof stored === 'object' &&
-      'base' in stored &&
-      typeof stored.base === 'string' &&
+      'delivered' in stored &&
+      isHistory(stored.delivered) &&
       'pending' in stored &&
-      Array.isArray(stored.pending) &&
-      stored.pending.every((s: unknown) => typeof s === 'string') &&
+      isHistory(stored.pending) &&
       'online' in stored &&
-      typeof stored.online === 'boolean' &&
-      'sent' in stored &&
-      typeof stored.sent === 'number'
+      typeof stored.online === 'boolean'
     ) {
-      base.value = stored.base;
-      pending.value = stored.pending;
       online.value = stored.online;
-      sent.value = stored.sent;
-      reject.value = pending.value.length > 0 && 'reject' in stored && stored.reject === true;
-      if (draft.value === visible.value) draft.value = 'Blue hour';
+      reject.value = 'reject' in stored && stored.reject === true;
+      for (const message of stored.delivered) append(message);
+      for (const message of stored.pending) append(message, true);
     }
   } catch {
     durable.value = false;
   }
-
   watch(
-    [base, pending, online, sent, reject],
+    [pending, confirmed, online, reject],
     () => {
       try {
         localStorage.setItem(
           storageKey,
           JSON.stringify({
-            base: base.value,
-            pending: pending.value,
             online: online.value,
-            sent: sent.value,
             reject: reject.value,
+            delivered: confirmed.value.slice(seedCount).map(read),
+            pending: pending.value.map(read),
           }),
         );
+        durable.value = true;
       } catch {
         durable.value = false;
       }
@@ -84,661 +146,685 @@ onMounted(() => {
   );
   watch(
     head,
-    (value, _, onCleanup) => {
-      if (!value) return;
-      const timer = window.setTimeout(() => {
-        pending.value.shift();
-        sent.value++;
-        if (!reject.value) base.value = value;
-        if (draft.value === visible.value) draft.value = nextTitle(visible.value);
-        settled.value = reject.value ? 'rejected' : 'confirmed';
-        reject.value = false;
-      }, 1050);
+    (id, _, onCleanup) => {
+      if (!id) return;
+      const timer = window.setTimeout(() => settle(id), 1050);
       onCleanup(() => window.clearTimeout(timer));
     },
     { immediate: true },
   );
 });
+watch(messages, scrollToLatest, { flush: 'post' });
 </script>
 
 <template>
-  <div class="studio instrument">
-    <div class="presets" role="group" aria-label="Try a cache scenario">
-      <button
-        v-for="(preset, i) in presets"
-        :key="preset"
-        type="button"
-        class="facet"
-        :class="{ ready: preset === 'Reconnect & replay' && !online && pending.length }"
-        :disabled="preset === 'Reconnect & replay' ? online : !!pending.length"
-        @click="tryPreset(preset)"
-      >
-        <span>{{ i + 1 }}</span>{{ preset }}
-      </button>
-    </div>
+  <div class="studio instrument" :class="{ offline: !online }">
     <div class="controls">
+      <div class="switches" role="group" aria-label="Connection">
+        <button type="button" :aria-pressed="online" @click="online = true">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M2 8Q12 -1 22 8M5 12Q12 5 19 12M9 16Q12 13 15 16M12 20v-1" />
+          </svg>
+          Online
+        </button>
+        <button type="button" :aria-pressed="!online" @click="online = false">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m3 8 2-1 7 2 6-6q4-3 3 1l-6 8 2 7-2 2-4-6-4 3v3l-2 1-1-4-3-2 1-2 3 1 3-4Z" />
+          </svg>
+          Offline
+        </button>
+      </div>
       <button
         type="button"
-        class="toggle"
+        class="reject"
         role="switch"
-        :aria-checked="online"
-        aria-label="Online"
-        @click="online = !online"
+        :aria-checked="reject"
+        @click="reject = !reject"
       >
-        <i />{{ online ? 'Online' : 'Offline' }}
+        <i /> Simulate server reject
       </button>
-      <form @submit.prevent="edit()">
-        <label for="card-title">Card title</label>
-        <input
-          v-model="draft"
-          id="card-title"
-          maxlength="28"
-          aria-label="New card title"
-          placeholder="New card title"
-        />
-        <button
-          class="action primary"
-          :disabled="!draft.trim() || draft.trim() === visible"
-          type="submit"
-        >
-          {{ online ? 'Save edit' : 'Queue edit' }}
-        </button>
-      </form>
-    </div>
-    <div class="flow" :class="{ rejecting: reject, rollback: settled === 'rejected' }">
-      <div class="stack" :class="{ pending: pending.length }">
-        <svg viewBox="0 0 350 275" fill="none" aria-hidden="true">
-          <defs>
-            <linearGradient id="sheet" x1="0" y1="0" x2="1" y2="1">
-              <stop stop-color="var(--bg-raised)" />
-              <stop offset=".56" stop-color="var(--accent-soft)" />
-              <stop offset="1" stop-color="var(--bg-raised)" />
-            </linearGradient>
-            <pattern
-              id="grid"
-              width="14"
-              height="14"
-              patternUnits="userSpaceOnUse"
-              patternTransform="skewX(-24)"
-            >
-              <path d="M14 0H0V14" stroke="var(--border-strong)" stroke-width=".7" />
-            </pattern>
-          </defs>
-          <g stroke="var(--border-strong)" stroke-dasharray="3 5">
-            <path d="M23 74V187M327 74V187M175 135V248M175 15V128" />
-          </g>
-          <g
-            v-for="(label, i) in ['Confirmed', 'Card:1', 'Optimistic']"
-            :key="label"
-            :class="{ layer: i === 2 }"
-            :transform="'translate(0 ' + (112 - i * 54) + ')'"
-          >
-            <path d="M23 75v8l152 60 152-60v-8" stroke="currentColor" fill="var(--code-bg)" />
-            <path d="M23 75 175 15 327 75 175 135Z" fill="url(#sheet)" stroke="currentColor" />
-            <path d="M23 75 175 15 327 75 175 135Z" fill="url(#grid)" />
-            <text
-              x="175"
-              :y="i === 2 ? 80 : 117"
-              fill="currentColor"
-              text-anchor="middle"
-              font-size="16"
-              font-weight="700"
-            >
-              {{ label }}
-            </text>
-          </g>
-          <path
-            v-if="pending.length"
-            class="uplink"
-            d="M175 57V32m-7 7 7-7 7 7"
-            stroke="currentColor"
-            stroke-width="1.7"
-          />
-        </svg>
-        <div class="record"><small>Confirmed title</small> <b>{{ base }}</b></div>
-      </div>
-      <svg
-        viewBox="0 0 140 220"
-        preserveAspectRatio="none"
-        fill="none"
-        aria-hidden="true"
-        class="branch"
-      >
-        <path
-          d="M0 110H46C91 110 64 52 111 52H140M46 110C91 110 64 168 111 168H140"
-          stroke="var(--border-strong)"
-          stroke-width="1.5"
-        />
-        <g :key="visible" stroke="var(--signal)" stroke-width="4">
-          <path class="update" pathLength="100" d="M0 110H46C91 110 64 52 111 52H140" />
-          <path class="update" pathLength="100" d="M0 110H46C91 110 64 168 111 168H140" />
-        </g>
-        <circle cx="48" cy="110" r="4" fill="var(--signal)" />
-      </svg>
-      <div class="subscribers">
-        <div v-for="name in ['CardTitle.vue', 'BoardRow.vue']" :key="name">
-          <span class="pin" aria-hidden="true" />
-          <small>{{ name }}</small><b :key="visible">{{ visible }}</b>
-        </div>
-      </div>
-      <div class="queue">
-        <div class="queue-title"><strong>Write queue</strong><b>{{ pending.length }}</b></div>
-        <small>{{ durable ? 'Saved on device' : 'In memory only' }} · {{ sent }} sent</small>
-        <div class="queue-body">
-          <TransitionGroup tag="ol" name="write">
-            <li
-              v-for="(value, i) in pending"
-              :key="sent + i"
-              :class="{ sending: head && i === 0, denied: reject && i === 0 }"
-            >
-              <small>#{{ sent + i + 1 }}</small>{{ value }}
-            </li>
-          </TransitionGroup>
-          <p v-if="!pending.length">Queue empty</p>
-        </div>
-      </div>
-    </div>
-    <div
-      class="message"
-      role="status"
-      :class="{ rejected: !pending.length && settled === 'rejected' }"
-    >
-      <i class="beacon" :class="{ pulse: !!head }" />
-      <span v-if="head && reject"
-        >Sending “{{ head }}”. The simulated server will reject this edit.</span
-      >
-      <span v-else-if="head"
-        >Sending “{{ head }}”. Both components already show “{{ visible }}”.</span
-      >
-      <span v-else-if="pending.length"
-        >Offline. {{ pending.length }} queued.
-        {{
-          durable
-            ? 'Both components show the latest title. Reconnect to send the queue.'
-            : 'Storage is unavailable. Reconnect before reloading.'
-        }}</span
-      >
-      <span v-else-if="settled === 'rejected'"
-        >Server rejected the edit. Both components rolled back to “{{ base }}”.</span
-      >
-      <span v-else-if="settled === 'confirmed'"
-        >Server confirmed “{{ base }}”. The queue is empty.</span
-      >
-      <span v-else>Try “Edit online” to update both components from Card:1.</span>
       <small>Simulation</small>
+    </div>
+    <div class="messenger">
+      <div class="channels">
+        <h3>Conversations</h3>
+        <div class="channel selected">
+          <div class="channel-icon"><img src="/mark.svg" alt="" width="31" height="31" /></div>
+          <div>
+            <b>#flamme-launch</b>
+            <span>{{ latest?.author }}: {{ latest?.text }}</span>
+          </div>
+          <strong v-if="pending.length" class="badge" :aria-label="pending.length + ' pending'">{{
+            pending.length
+          }}</strong>
+        </div>
+        <div class="channel">
+          <div class="channel-icon">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m12 2 10 6-10 6-10-6Zm-10 10 10 6 10-6M2 16l10 6 10-6" />
+            </svg>
+          </div>
+          <div><b>#design</b><span>Mina: New icons are in.</span></div>
+        </div>
+        <div class="channel">
+          <div class="channel-icon">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m6 7-5 5 5 5m12-10 5 5-5 5m-4-14-4 18" />
+            </svg>
+          </div>
+          <div><b>#engineering</b><span>Leo: Merged the last fix.</span></div>
+        </div>
+        <div class="outbox">
+          <div>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 12v8h18v-8M12 15V3m-5 5 5-5 5 5" />
+            </svg>
+            <b>{{ durable ? 'Durable outbox' : 'In-memory outbox' }}</b>
+            <strong>{{ pending.length }}</strong>
+          </div>
+          <span v-if="!pending.length">All messages delivered</span>
+          <span v-else-if="head">Sending in order…</span>
+          <span v-else>{{ durable ? 'Saved on this device' : 'Reconnect before reloading' }}</span>
+          <div class="drain"><i v-if="head" :key="head" /></div>
+        </div>
+      </div>
+      <div class="room">
+        <div class="room-title">
+          <h3>#flamme-launch</h3>
+          <div class="avatars" aria-label="Mina, Leo and you">
+            <i class="Mina">M</i><i class="Leo">L</i><i class="You">Y</i>
+          </div>
+        </div>
+        <div class="notice" :class="{ denied: rollback }" role="status">
+          <i class="beacon" :class="{ pulse: head }" />
+          <span v-if="rollback">Rejected · rolled back “{{ rollback }}”</span>
+          <span v-else-if="!online"
+            >Offline ·
+            {{
+              durable
+                ? 'Messages will send when you reconnect.'
+                : 'Storage unavailable. Stay on this page.'
+            }}</span
+          >
+          <span v-else-if="reject">The server will reject the next message.</span>
+          <span v-else-if="head">Sending messages · {{ pending.length }} pending</span>
+          <span v-else>Online · All messages synced</span>
+        </div>
+        <div class="thread" ref="thread" role="log" aria-label="Launch messages" tabindex="0">
+          <div
+            v-for="message in messages"
+            :key="message.id"
+            class="message"
+            :class="{ mine: message.author === 'You', queued: pending.includes(message.id) }"
+          >
+            <i class="avatar" :class="message.author">{{ message.author.charAt(0) }}</i>
+            <div>
+              <div class="byline"><b>{{ message.author }}</b> <time>{{ message.time }}</time></div>
+              <div class="bubble">{{ message.text }}</div>
+              <small v-if="message.author === 'You'">
+                <template v-if="head === message.id">Sending…</template>
+                <template v-else-if="pending.includes(message.id)"
+                  >{{ online ? 'Queued' : 'Queued offline' }} ·
+                  {{ durable ? 'saved on device' : 'in memory only' }}</template
+                >
+                <template v-else>Delivered ✓</template>
+              </small>
+            </div>
+          </div>
+        </div>
+        <div class="composer">
+          <div class="suggestions" role="group" aria-label="Send a quick reply">
+            <button type="button" v-for="sample in samples" :key="sample" @click="send(sample)">
+              {{ sample }}
+            </button>
+          </div>
+          <form
+            @submit.prevent="
+              send(draft);
+              draft = '';
+            "
+          >
+            <input
+              v-model="draft"
+              aria-label="Message #flamme-launch"
+              maxlength="240"
+              placeholder="Message #flamme-launch"
+            />
+            <button type="submit" class="action primary" :disabled="!draft.trim()">
+              Send
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 10 21 3l-6 18-4-8-8-3Zm8 3L21 3" />
+              </svg>
+            </button>
+          </form>
+        </div>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-.presets {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.7rem;
-  margin-bottom: 1.5rem;
+.studio {
+  --signal: var(--ok);
 }
-.presets button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.7rem;
-  padding: 0.8rem 0.45rem;
-  font-size: 0.9rem;
-  font-weight: 700;
-  line-height: 1.3;
-  color: var(--text-strong);
-  background-color: var(--code-bg);
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
-}
-.presets span {
-  display: grid;
-  place-items: center;
-  width: 1.55rem;
-  height: 1.55rem;
-  flex-shrink: 0;
-  border-radius: 50%;
-  font: 600 0.75rem var(--mono);
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-.presets button:last-child span {
-  color: var(--danger);
-  background: var(--danger-soft);
-}
-.presets .ready {
-  background: var(--facet);
-  border-color: var(--accent);
-  box-shadow: 0 0 16px var(--wash);
-}
-.presets button:disabled {
-  opacity: 0.55;
-  cursor: default;
+.offline {
+  --signal: var(--warning);
 }
 .controls,
-.toggle,
-form,
-.message {
+button,
+.channel,
+.room-title,
+.avatars,
+.notice,
+.byline,
+.outbox div,
+.suggestions,
+form {
   display: flex;
   align-items: center;
-  gap: 0.85rem;
-  flex-wrap: wrap;
+  gap: 0.65rem;
 }
 .controls {
+  margin-bottom: 1.25rem;
   gap: 1.7rem;
-  padding-bottom: 1.5rem;
-  border-bottom: 1px solid var(--border);
 }
-.toggle {
-  border: 0;
-  padding: 0.5rem 0;
-  background: none;
-  font-weight: 650;
-  font-size: 0.91rem;
-  --ink: var(--ok);
-}
-label {
-  font-size: 0.85rem;
-  color: var(--text-soft);
-}
-.toggle[aria-checked='false'] {
-  color: var(--warning);
-}
-.toggle[aria-checked='true'] {
-  color: var(--ok);
-}
-.toggle i {
-  display: block;
-  width: 2.45rem;
-  height: 1.33rem;
-  border-radius: 2rem;
-  border: 1px solid currentColor;
-  position: relative;
-  color: var(--text-faint);
-}
-.toggle i::after {
-  content: '';
-  position: absolute;
-  left: 3px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 0.86rem;
-  height: 0.86rem;
-  background: currentColor;
-  border-radius: 50%;
-  transition: transform 0.24s;
-}
-.toggle[aria-checked='true'] i {
-  color: var(--ink);
-  background: color-mix(in srgb, var(--ink) 16%, transparent);
-}
-.toggle[aria-checked='true'] i::after {
-  transform: translate(1.06rem, -50%);
-}
-form {
+.controls small {
   margin-left: auto;
-  flex-wrap: nowrap;
-}
-input {
-  background: var(--code-bg);
-  border: 1px solid var(--border-strong);
-  padding: 0.66rem 0.94rem;
-  border-radius: var(--radius-sm);
-  width: 14rem;
-  min-width: 0;
-  line-height: 1.35;
-}
-.action {
-  font-size: 0.88rem;
-  padding: 0.72rem 1.2rem;
-  white-space: nowrap;
-}
-.action:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-.flow {
-  --signal: var(--ok);
-  display: grid;
-  grid-template-columns: 31% 12% 27% 30%;
-  align-items: center;
-  padding: 1.7rem 0 2.2rem;
-}
-.flow.rollback {
-  --signal: var(--danger);
-}
-.stack {
-  text-align: center;
-  color: var(--metal);
-}
-.stack svg {
-  width: 100%;
-  max-width: 23rem;
-}
-.layer,
-.uplink {
-  color: var(--ok);
-  opacity: 0;
-  transition:
-    opacity 0.38s,
-    translate 0.5s cubic-bezier(0.23, 0.82, 0.32, 1.3),
-    rotate 0.38s;
-  translate: 0 52px;
-}
-.pending .layer,
-.pending .uplink {
-  opacity: 1;
-  translate: 0 0;
-  filter: drop-shadow(0 0 6px var(--ok-soft));
-}
-.rejecting .pending .layer {
-  color: var(--danger);
-}
-.rollback .layer {
-  translate: -24px -44px;
-  rotate: -8deg;
-  color: var(--danger);
-}
-.pending .uplink {
-  animation: lift 1.4s ease-out infinite;
-}
-@keyframes lift {
-  from {
-    transform: translateY(9px);
-    opacity: 0;
-  }
-}
-.record,
-.subscribers div {
-  display: grid;
-  gap: 0.3rem;
-}
-small {
-  font: 0.77rem/1.5 var(--mono);
+  font: 0.75rem var(--mono);
   color: var(--text-faint);
 }
-b {
-  font-size: 1.18rem;
-  color: var(--text-strong);
-  overflow-wrap: anywhere;
-  line-height: 1.3;
+button {
+  background: transparent;
+  border: none;
 }
-.branch {
-  width: 100%;
-  height: 15rem;
+svg {
+  width: 1.15rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
 }
-.update {
-  stroke-dasharray: 12 100;
-  animation: notify 0.55s ease-out both;
-  filter: drop-shadow(0 0 6px var(--signal));
+.switches button {
+  padding: 0.57rem 1.05rem;
+  font-size: 0.94rem;
+  gap: 0.6rem;
 }
-@keyframes notify {
-  from {
-    stroke-dashoffset: 12;
-  }
-  to {
-    stroke-dashoffset: -100;
-  }
+.controls .switches button[aria-pressed='true'] {
+  color: var(--signal);
+  background: color-mix(in srgb, var(--signal) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--signal) 40%, transparent);
 }
-.subscribers {
-  display: grid;
-  gap: 1.4rem;
-}
-.subscribers div,
-.queue {
-  background: var(--code-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 1.15rem 1.4rem;
-}
-.subscribers div {
-  position: relative;
-  border-left: 2px solid var(--signal);
-  background:
-    linear-gradient(115deg, color-mix(in srgb, var(--signal) 7%, transparent), transparent),
-    var(--code-bg);
-}
-.pin {
-  position: absolute;
-  top: calc(50% - 4px);
-  left: -5px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--signal);
-  box-shadow: 0 0 10px var(--signal);
-}
-.subscribers b {
-  animation: appear 0.7s 0.32s ease-out;
-}
-@keyframes appear {
-  from {
-    color: var(--signal);
-    text-shadow: 0 0 12px var(--signal);
-    transform: translateY(3px);
-  }
-}
-.queue {
-  margin-left: clamp(1rem, 3.2vw, 3rem);
-  min-width: 0;
-  box-shadow: var(--shadow);
-}
-.queue-title,
-li {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-.queue-title {
-  justify-content: space-between;
-}
-.queue-title b {
-  color: var(--accent);
-  font: 600 1.6rem var(--mono);
-}
-.queue-body {
-  margin-top: 0.8rem;
-  height: 6.8rem;
-  overflow: auto;
-  scrollbar-width: thin;
-}
-ol,
-p {
-  font-size: 0.85rem;
+.reject {
   color: var(--text-soft);
-  margin: 0;
-  padding: 0;
-  overflow-wrap: anywhere;
+  font-size: 0.87rem;
+  padding: 0.6rem 0;
+  font-weight: 650;
 }
-ol {
-  position: relative;
-}
-.queue-body p {
-  padding: 1.7rem 0;
-  text-align: center;
-  border: 1px dashed var(--border-strong);
-  border-radius: 6px;
-}
-li {
-  position: relative;
-  padding: 0.65rem 0.72rem;
-  margin-bottom: 0.45rem;
+.reject i {
+  display: block;
+  width: 2.3rem;
+  height: 1.3rem;
+  border-radius: 2rem;
   background: var(--bg-sunken);
-  color: var(--text-strong);
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  overflow: hidden;
+  padding: 0.17rem;
 }
-li small {
-  color: var(--metal);
-}
-.sending::after {
+.reject i::after {
   content: '';
-  position: absolute;
-  inset: auto 0 0;
-  height: 2px;
-  background: var(--ok);
-  transform-origin: left;
-  animation: send 1.05s linear both;
+  display: block;
+  border-radius: 50%;
+  background: currentColor;
+  height: 100%;
+  aspect-ratio: 1;
+  transition: translate 0.2s;
 }
+.reject[aria-checked='true'],
 .denied {
   color: var(--danger);
-  background: var(--danger-soft);
-  border-color: var(--danger);
+  --signal: var(--danger);
 }
-.denied::after {
-  background: var(--danger);
+.reject[aria-checked='true'] i {
+  border-color: currentColor;
+  background: var(--danger-soft);
+}
+.reject[aria-checked='true'] i::after {
+  translate: 1rem;
+}
+.messenger {
+  display: grid;
+  grid-template-columns: clamp(18rem, 29%, 23rem) minmax(0, 1fr);
+  background: var(--code-bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 13px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+.channels {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: linear-gradient(140deg, var(--wash), transparent 40%), var(--bg-raised);
+  border-right: 1px solid var(--border);
+  padding: 0 1rem 1rem;
+}
+h3 {
+  margin: 0;
+  font-size: 1.06rem;
+  letter-spacing: -0.022em;
+}
+.channels h3,
+.room-title {
+  height: 4.1rem;
+  align-content: center;
+}
+.channels h3 {
+  padding-left: 0.7rem;
+}
+.channel {
+  padding: 1rem 0.85rem;
+  border-radius: 10px;
+  gap: 0.8rem;
+  line-height: 1.5;
+  font-size: 0.91rem;
+  color: var(--text-soft);
+}
+.selected {
+  color: var(--text-strong);
+  background: var(--facet);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.channel-icon {
+  width: 2.45rem;
+  height: 2.45rem;
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--violet);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, currentColor 8%, var(--code-bg));
+  border-radius: 0.8rem;
+}
+.selected .channel-icon {
+  color: var(--accent);
+}
+.channel:nth-child(4) .channel-icon {
+  color: var(--sky);
+}
+.channel div + div {
+  min-width: 0;
+}
+.channel b,
+.channel span,
+.outbox span {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.channel span,
+.outbox span {
+  font-size: 0.8rem;
+  color: var(--text-soft);
+}
+.badge {
+  margin-left: auto;
+  border-radius: 1rem;
+  padding: 0.09rem 0.48rem;
+  background: var(--accent);
+  color: var(--accent-on);
+  font-size: 0.75rem;
+}
+.outbox {
+  margin-top: auto;
+  padding: 1.05rem 1rem;
+  border: 1px solid var(--border);
+  background: var(--code-bg);
+  border-radius: 10px;
+  position: relative;
+  overflow: hidden;
+}
+.outbox div {
+  font-size: 0.9rem;
+}
+.outbox svg,
+.outbox strong {
+  color: var(--signal);
+}
+.outbox strong {
+  margin-left: auto;
+  font: 700 1.15rem var(--mono);
+}
+.outbox span {
+  margin-top: 0.3rem;
+}
+.drain {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+}
+.drain i {
+  background: var(--signal);
+  width: 100%;
+  height: 3px;
+  transform-origin: left;
+  animation: send 1.05s linear;
 }
 @keyframes send {
   from {
     transform: scaleX(0);
   }
 }
-.write-enter-active,
-.write-leave-active,
-.write-move {
-  transition:
-    transform 0.38s,
-    opacity 0.32s;
+.room-title {
+  padding: 0 1.65rem;
+  justify-content: space-between;
+  background: var(--bg-raised);
 }
-.write-enter-from {
-  opacity: 0;
-  transform: translateY(1rem);
+.avatars {
+  gap: 0;
 }
-.write-leave-active {
-  position: absolute;
-  width: 100%;
+.avatar,
+.avatars i {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 2.15rem;
+  height: 2.15rem;
+  font: 800 0.84rem var(--sans);
+  color: #131120;
+  background: linear-gradient(145deg, #fff7da, #f2ab52 85%);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px #fff5;
 }
-.write-leave-to {
-  opacity: 0;
-  transform: translateX(50%);
+.avatars i {
+  width: 1.8rem;
+  height: 1.8rem;
+  font-size: 0.68rem;
+  border: 2px solid var(--bg-raised);
+  margin-left: -0.45rem;
 }
-.denied.write-leave-to {
-  transform: rotate(-8deg) translateY(-2rem);
+.avatars .Mina,
+.Mina {
+  background: linear-gradient(130deg, #f6dcff, #b295fc);
+}
+.avatars .Leo,
+.Leo {
+  background: linear-gradient(130deg, #c2fff3, #56b1e8);
+}
+.notice {
+  padding: 0 1.65rem;
+  height: 2.45rem;
+  border-block: 1px solid color-mix(in srgb, var(--signal) 20%, transparent);
+  color: var(--signal);
+  background: color-mix(in srgb, var(--signal) 8%, var(--code-bg));
+  font-weight: 650;
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+.notice span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.beacon {
+  width: 0.42rem;
+  height: 0.42rem;
+  flex: none;
+}
+.thread {
+  padding: 1.2rem 1.65rem;
+  height: 21.5rem;
+  overflow: auto;
+  scrollbar-width: thin;
+  background: radial-gradient(ellipse at 95% 80%, var(--wash), transparent 60%);
 }
 .message {
-  padding: 1.1rem 1.3rem;
+  display: flex;
+  gap: 0.7rem;
+  align-items: flex-start;
+  animation: pop 0.24s ease-out;
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.message + .message {
+  margin-top: 0.9rem;
+}
+.mine {
+  flex-direction: row-reverse;
+  text-align: right;
+}
+.message > div {
+  min-width: 0;
+  max-width: 82%;
+}
+.byline {
+  line-height: 1.4;
+  font-size: 0.84rem;
+}
+.mine .byline {
+  justify-content: flex-end;
+}
+time,
+.message small {
+  font-size: 0.72rem;
+  color: var(--text-faint);
+}
+.bubble {
+  margin: 0.3rem 0 0.12rem;
+  text-align: left;
   border: 1px solid var(--border);
-  background: var(--code-bg);
-  font-size: 0.91rem;
+  background: var(--bg-sunken);
+  padding: 0.6rem 0.95rem;
+  font-size: 0.93rem;
+  line-height: 1.5;
   overflow-wrap: anywhere;
+  border-radius: 3px 15px 15px;
 }
-.message span {
-  flex: 1;
+.mine .bubble {
+  background: color-mix(in srgb, var(--accent) 15%, var(--bg-raised));
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: var(--text-strong);
+  border-radius: 15px 3px 15px 15px;
 }
-.message i {
+.message small {
+  display: block;
   color: var(--ok);
 }
-.rejected i {
-  color: var(--danger);
+.queued small {
+  color: var(--warning);
 }
-@media (max-width: 62rem) {
-  .flow {
-    grid-template-columns: 41% 16% 43%;
-    gap: 1rem 0;
-  }
-  .presets {
-    grid-template-columns: 1fr 1fr;
-  }
-  .queue {
-    grid-column: 1/-1;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    margin: 0;
-    flex-wrap: wrap;
-  }
-  .queue-body {
-    width: 100%;
-    margin-top: 0;
-  }
-  .queue-title {
-    gap: 1rem;
-  }
-  .controls {
-    gap: 1rem;
-  }
-  form {
-    margin: 0;
-  }
+.queued .bubble {
+  border-style: dashed;
+  border-color: var(--warning);
 }
-@media (max-width: 40rem) {
-  .presets {
-    gap: 0.5rem;
-    margin-bottom: 1rem;
+.composer {
+  padding: 0.95rem 1.5rem 1.2rem;
+  border-top: 1px solid var(--border);
+}
+.suggestions {
+  margin-bottom: 0.85rem;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.suggestions button {
+  border: 1px solid var(--border-strong);
+  background: var(--bg-raised);
+  color: var(--text-soft);
+  font-size: 0.81rem;
+  font-weight: 600;
+  padding: 0.35rem 0.8rem;
+  border-radius: 2rem;
+}
+.suggestions button:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+input {
+  width: 0;
+  min-width: 0;
+  flex: 1;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  border-radius: 9px;
+  font-size: 0.9rem;
+}
+.action {
+  font-size: 0.88rem;
+  padding: 0.8rem 1.15rem;
+}
+.action:disabled {
+  opacity: 0.68;
+  cursor: default;
+}
+@media (max-width: 60rem) {
+  .messenger {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .presets button {
-    font-size: 0.77rem;
-    gap: 0.45rem;
-    justify-content: flex-start;
-    text-align: left;
+  .channels {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 0.7rem;
+    gap: 0.6rem;
+    border: 0;
   }
-  .controls label {
+  .channels h3,
+  .channel:not(.selected),
+  .outbox span {
     display: none;
   }
-  .controls {
-    gap: 0.45rem 1.1rem;
-  }
-  .toggle {
-    font-size: 0.8rem;
-    gap: 0.55rem;
-  }
-  form {
-    width: 100%;
+  .channel {
+    padding: 0.6rem;
     gap: 0.5rem;
   }
-  input {
-    flex: 1;
+  .channel-icon {
+    width: 1.85rem;
+    height: 1.85rem;
+    border-radius: 0.5rem;
   }
-  .flow {
-    container-type: inline-size;
-    grid-template-columns: 1fr;
-    grid-template-rows: auto 5rem auto auto;
-    gap: 0;
-    padding: 1rem 0;
+  .channel-icon img {
+    width: 1.6rem;
+    height: 1.6rem;
   }
-  .stack svg {
-    width: 75%;
+  .outbox {
+    margin: 0;
+    padding: 0.8rem;
+    align-content: center;
   }
-  .branch {
-    height: 97cqw;
-    width: 5rem;
-    transform: rotate(90deg);
-    margin: 0 auto;
+  .room-title {
+    display: none;
   }
-  .branch path {
-    vector-effect: non-scaling-stroke;
+}
+@media (max-width: 42rem) {
+  .studio {
+    padding: 0;
+    overflow: hidden;
   }
-  .pin {
-    top: -4px;
-    left: calc(50% - 4px);
+  .messenger {
+    border: 0;
+    border-radius: 0;
   }
-  .subscribers {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 0.55rem;
+  .controls {
+    padding: 0.9rem 0.8rem;
+    margin: 0;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    background: var(--code-bg);
   }
-  .subscribers div,
-  .queue {
-    padding: 0.85rem 0.65rem;
-  }
-  small {
+  .controls small {
+    order: 1;
     font-size: 0.68rem;
-    overflow-wrap: anywhere;
   }
-  b {
-    font-size: 0.98rem;
+  .controls .switches {
+    order: 0;
+  }
+  .reject {
+    order: 2;
+    width: 100%;
+    padding: 0.35rem 0;
+    font-size: 0.79rem;
+  }
+  .switches button {
+    font-size: 0.83rem;
+    padding: 0.52rem 0.65rem;
+  }
+  .channel {
+    font-size: 0.8rem;
+  }
+  .channel span {
+    font-size: 0.73rem;
+  }
+  .outbox {
+    padding: 0.45rem 0.6rem;
+  }
+  .outbox div {
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+  .outbox b {
+    font-size: 0.66rem;
+  }
+  .outbox strong {
+    margin: auto;
+    font-size: 1rem;
+  }
+  .outbox svg {
+    display: none;
+  }
+  .notice {
+    padding: 0 0.85rem;
+    height: 2.75rem;
+    font-size: 0.74rem;
+  }
+  .notice span {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .thread {
+    padding: 1rem 0.85rem;
+    height: 20rem;
+  }
+  .bubble {
+    font-size: 0.83rem;
+    padding: 0.5rem 0.7rem;
+  }
+  .avatar {
+    width: 1.8rem;
+    height: 1.8rem;
+    font-size: 0.75rem;
+  }
+  .message {
+    gap: 0.45rem;
   }
   .message small {
-    width: 100%;
-    margin-left: 1.4rem;
+    font-size: 0.66rem;
   }
-  .queue {
-    margin-top: 1rem;
-    gap: 0.5rem;
+  .composer {
+    padding: 0.8rem;
+  }
+  .suggestions {
+    gap: 0.25rem;
+  }
+  .suggestions button {
+    padding: 0.42rem 0.45rem;
+    font-size: 0.68rem;
   }
   .action {
-    padding: 0.7rem 0.85rem;
+    gap: 0.3rem;
+    padding: 0.75rem 0.8rem;
+  }
+  input {
+    font-size: 0.84rem;
+    padding: 0.65rem 0.7rem;
   }
 }
 </style>

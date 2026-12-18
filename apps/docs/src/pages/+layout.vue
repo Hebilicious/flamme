@@ -71,6 +71,10 @@ const site = computed(() => data.value?.site ?? null);
   margin: 0 auto;
   padding: clamp(2rem, 4vw, 4rem) 3.5vw 7rem;
 }
+.reading:not(.split) {
+  width: min(93%, 66rem);
+  padding-inline: 0;
+}
 .shell:has(.reading) {
   background: radial-gradient(ellipse 50% 34rem at 48% 0, var(--wash), transparent);
 }
@@ -82,6 +86,9 @@ const site = computed(() => data.value?.site ?? null);
   background: var(--bg-raised);
 }
 @media (max-width: 62rem) {
+  .reading:not(.split) {
+    width: 90%;
+  }
   .reading.split {
     display: block;
   }

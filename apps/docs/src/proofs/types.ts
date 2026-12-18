@@ -10,6 +10,7 @@ import type { LocalAdapter, LocalFirst } from '@flamme-graphql/local';
 import type {
   Client,
   ClientPlugin,
+  FetchLike,
   PersistedQueryConfig,
   SerializedCache,
   SubscribeFn,
@@ -46,6 +47,8 @@ export interface ProofClientOptions {
    * subscription proof passes one, so the frames go through the client's own `subscribe` seam.
    */
   readonly subscribe?: SubscribeFn;
+  /** The subscription uses the host's HTTP event stream. */
+  readonly usesSseFetch?: boolean;
   /**
    * Client plugins, appended to the default pipeline. The client-plugin proof passes a recorder and
    * reads what it saw; an app passes its own through the same option.
@@ -80,6 +83,11 @@ export interface ProofHost {
   memoryAdapter(): LocalAdapter;
   /** Builds a client exactly as `src/client.ts` builds the app's, and awaits its restore. */
   createClient(options?: ProofClientOptions): Promise<ProofClient>;
+  /**
+   * Optional browser-observable HTTP fetch wrapper for SSE proof streams. When the service worker
+   * controls the tab, SSE proof requests traverse `window.fetch` so DevTools Network records them.
+   */
+  readonly sseFetch?: (events: string, onRequest: (init: RequestInit) => void) => FetchLike;
 }
 
 /** One GraphQL operation executed through a proof client's transport. */
@@ -87,7 +95,7 @@ export interface ProofTraceEntry {
   readonly operationName: string;
   readonly rootType: string;
   readonly variables: Readonly<Record<string, unknown>>;
-  readonly transport: 'in-browser' | 'custom';
+  readonly transport: 'http-sw' | 'in-browser' | 'custom';
 }
 
 /** One concise metric measured by a proof run for human display. */

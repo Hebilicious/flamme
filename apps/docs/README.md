@@ -101,7 +101,7 @@ with a **Run check** button.
 
 `test/checks.test.ts` runs every proof the content declares against a CI host and fails when the claim
 does not hold, printing what the check observed. It also asserts that every proof names a registered
-check and that no registered check is unnamed, so neither side can drift. 26 checks back 27 proof
+check and that no registered check is unnamed, so neither side can drift. 27 checks back 28 proof
 blocks: `fragment-sees-cache-write` is claimed on both `cache.md` and `fragments.md`.
 
 Two of the checks are about the list and pagination surface, whose compiler half only exists in Node:
@@ -154,24 +154,35 @@ schema or the emitter.
 | `test/content.test.ts`        | The pipeline: the shipped module is coherent and `renderMarkdown` still renders callouts, figures, style switches and proofs.                                                                                                                                                                       |
 | `test/docs.test.ts`           | The content-level rules: every page exists and every retired route but the syntax-switch one resolves, every proof names a registered check, no page names internal process, the generated banner rule, the offline guarantee, the search index, and every documented API name exists in a package. |
 | `test/transport.test.ts`      | The local transport: arguments, fragments, the unknown-root-field error.                                                                                                                                                                                                                            |
-| `test/landing.test.ts`        | The landing page: every claim names a proof the content declares and anchors, the 3D hero, interactive studios, live verification lab and scoped navigation render, and the page has exactly one `h1`.                                                                                              |
+| `test/landing.test.ts`        | The landing page: every claim names a proof the content declares and anchors, the lab lists browser checks, the wire trace distinguishes HTTP and custom transports, and each page has the right navigation.                                                                                        |
 | `test/service-worker.test.ts` | The worker's promises, against the exact string `dist/sw.js` is made of: precache before activation, immediate activation, claim and announce, the strategy per asset class, the grace and the purge bound.                                                                                         |
 | `test/sw-update.test.ts`      | The page's half: the version handshake in jsdom, the reload-once bound, the arriving-worker case, the waiting worker released, and the reload deferred to `load`.                                                                                                                                   |
 | `test/types.test-d.ts`        | The compile-time half of the masking proof, checked by `vue-tsc`.                                                                                                                                                                                                                                   |
 
 ## Solar Observatory
 
-The home route pairs a procedural 3D WebGPU Sun (`SolarScene.vue` and `src/sun.ts`) with three
-interactive studios and the live verification lab (`ProofLab.vue`). `FragmentStudio.vue` runs a
-TypeScript worker (`src/mask-check.ts`) to demonstrate fragment masking and compile-time `TS2339`
-diagnostics. `RouteStudio.vue` compares sequential fetch-on-mount waterfalls against Flamme's real
-generated route operation. `CacheStudio.vue` lets readers edit a card or try four presets that
-show optimistic updates, offline queuing, replay and rollback across two fragment views.
+The home route pairs a procedural WebGPU Sun (`SolarScene.vue` and `src/sun.ts`) with three
+interactive studios and the live verification lab (`ProofLab.vue`). The server renders a spiral of
+gas around a protostar. The first GPU frame fades in over that SVG. Without either GPU backend the
+SVG stays visible. Reduced motion freezes the animation.
 
-`ProofLab.vue` keeps the selected proof in view as the suite runs. The checks use Flamme's compiled
-artifacts, router, normalized cache and local-first store in the current tab. The in-browser GraphQL
-executor and check-specific transports work offline. The wire trace lists each operation, its
-variables and its transport. A warm read can reuse a snapshot without sending a request.
+- `FragmentStudio.vue` shows how three components contribute selections to one typed route query.
+  The argument example binds `first` at the spread. The pagination example uses a literal page size
+  with `@paginate` and simulates the child's companion requests. A TypeScript worker
+  (`src/mask-check.ts`) checks the selected fields and reports `TS2339` for a masked read.
+- `RouteStudio.vue` simulates three sequential loads, one pre-mount request and a warm cache hit.
+  The operation and fragment definitions come from the generated `$flamme/routes` record.
+- `CacheStudio.vue` runs a chat simulation. The conversation preview and thread read the same
+  records from an isolated Flamme cache. New messages appear in an optimistic layer. The simulator
+  saves its outbox in `localStorage` and replays messages in order on reconnect. Rejecting a send
+  removes that message from both views. If storage is unavailable, the outbox lives in memory.
+
+`ProofLab.vue` keeps the selected proof in view during a batch. Open **DevTools → Network** and
+filter for `/__flamme-proof/` to inspect GraphQL and SSE POSTs, including persisted query retries.
+The service worker forwards each request to the issuing tab for local execution, even offline.
+The deferred check keeps its asynchronous patch iterator in that tab. The network error check
+deliberately fails a request. With no controlling worker, the client runs the transport directly.
+The wire trace distinguishes these paths and custom transports. Cache hits can skip transport entirely.
 
 `src/observatory.ts` drives the 3D sun and the HTML-in-Canvas prism glass console (`PrismConsole.vue`)
 using the shared WebGPU and WebGL2 passes in `brand/hero/src/gpu`. WebGPU renders the interactive
@@ -186,8 +197,8 @@ Fontsource, SIL Open Font License in `public/manrope-LICENSE.txt`). The generate
 imports one chunk per navigation section, so a prose edit can reuse the other sections.
 
 Docs and Guides each have their own sidebar. Both navigation and the article outline collapse on
-narrow screens. API reference keeps a sticky package outline. Live proofs and Benchmarks use the
-full reading area. The homepage ends with the live lab and the footer.
+narrow screens. API reference keeps a sticky package outline. Live proofs and Benchmarks use a
+centered 66rem column with prose limited to 48rem. The homepage ends with the live lab and the footer.
 
 `src/navigation.ts` prefetches on hover and viewport entry. Internal links and search results use the
 router. Where view transitions are available, the new page fades in over the previous page. A
@@ -301,52 +312,14 @@ dependency and nothing fetched beyond the app's own origin.
 
 ### The offline evidence
 
-The proof that a plain reload with the network off renders the page is
-`moon run docs-app:offline-check`, which starts `scripts/serve.ts` and drives
-`playwright-cli`. Last run:
+Run `moon run docs-app:offline-check` after building the app. It starts `scripts/serve.ts` and
+drives `playwright-cli` through a reload with networking disabled. It checks the build identity,
+cached search index, navigation, connectivity badge and console errors after hydration.
 
-```
-PASS online: the content is rendered: "yes"
-PASS service worker: active: "activated"
-PASS service worker: controls the page: "yes"
-PASS online: the content is still rendered: "yes"
-PASS build: the served tree names a version: "yes"
-PASS build: the page carries the build on disk: "40f385705564b7d5"
-PASS build: the browser holds exactly that generation: "flamme-docs-40f385705564b7d5"
-PASS offline: the content is rendered after a reload: "yes"
-PASS offline: the build is the current generation: "40f385705564b7d5"
-PASS offline: the search index is answered from that generation's cache: "cached"
-PASS offline: the proofs page renders its proof: "yes"
-PASS offline: the sidebar is rendered: "yes"
-PASS offline: a page that is not the entry gets its proof: "yes"
-PASS offline: the warm-cache-paints proof is on the page: "yes"
-PASS offline: the warm-cache-paints proof passes in the browser: "yes"
-      observed: Passed cold read: 1 request(s), title "Proofs"; warm read from the serialized cache: 0 request(s), title "Proofs" 6 ms
-PASS offline: the persisted-query-sends-id-first proof is on the page: "yes"
-PASS offline: the persisted-query-sends-id-first proof passes in the browser: "yes"
-      observed: Passed 2 attempt(s); the first sent the id da3f11c811d073bc… alone (true); the retry sent the document (true); the id is the artifact's own hash and sha256(raw) is true; the read answered with title "Proofs" 12 ms
-PASS offline: the subscription-runs-over-graphql-sse proof is on the page: "yes"
-PASS offline: the subscription-runs-over-graphql-sse proof passes in the browser: "yes"
-      observed: Passed 1 request(s): POST accept="text/event-stream" carrying "ProofFrames"; the handle reported frame={"proofFrame":{"sequence":11,"title":"sse frame"}}; the cache holds {"sequence":11,"title":"sse frame"}; the transport is idle=true 18 ms
-PASS offline: the when-filter-mismatch-keeps-list proof is on the page: "yes"
-PASS offline: the when-filter-mismatch-keeps-list proof passes in the browser: "yes"
-      observed: Passed the mutation artifact records @when(status: $status)={"kind":"Variable","name":"status"}; the list held ["Item:1","Item:2"] after the query, ["Item:1","Item:2"] after the mutation whose $status was "archived", and ["Item:1","Item:2","Item:3"] after the one whose $status was "active"; the transport answered 3 request(s) 7 ms
-PASS offline: the fragment-page-joins-the-read proof is on the page: "yes"
-PASS offline: the fragment-page-joins-the-read proof passes in the browser: "yes"
-      observed: Passed the fragment module is wired to UserFriends_Pagination_Query (true); the child read ["Bo","Cy"] (endCursor "c2", hasNextPage true, partial false) after the parent document, loadingNextPage was true while the page request waited, and the same read then held ["Bo","Cy","Dev","Eve"] (endCursor "c4", hasNextPage false, partial false); the transport answered 2 request(s), of which the page request carried {"first":2,"id":"1","after":"c2","last":null,"before":null} 18 ms
-PASS offline: the composition-one-request proof is on the page: "yes"
-PASS offline: the composition-one-request proof passes in the browser: "yes"
-      observed: Passed the navigation matched ["+layout","[slug]"] and issued 1 request(s) ["Route_slug__zcbseo"]; the deepest record's composed artifact is Route_slug__zcbseo over true, its own document loader is DocPage on meta.pageLoaders, and a navigation away and back brought the total to 2 (2 after the other route) 62 ms
-PASS offline: another route is served from the precache: "yes"
-PASS offline: no console errors after hydration: "0"
-offline-check: the built app reloads and navigates from the service worker with the network off
-```
-
-Six proof runs are the harness in a real browser, with the network off: the warm-cache check, the
-persisted-query check (WebCrypto on the page's own origin), the graphql-sse check (a synthetic
-`text/event-stream` body read through the platform's `ReadableStream`), the two list and pagination
-checks, which drive the compiled proof project the bundle carries, and the composition check, which
-builds the app's own router over the generated table and counts the requests one navigation makes.
+Seven browser proofs run offline. They cover a warm cache, a persisted-query retry, an SSE stream,
+a filtered list, a deferred fragment, fragment pagination and route composition. Each must pass and
+show a service worker POST in its wire trace. The deferred proof checks that the initial response
+renders the fallback, then a patch replaces it without another request.
 
 ## Search
 
@@ -365,8 +338,9 @@ title matches above headings, then prose. The service worker precaches the index
 
 - `marked` lexes the markdown; the pipeline renders it token by token, so it can group things markdown
   alone cannot express;
-- every fence is highlighted with **Shiki at build time**, both themes on every token
-  (`--shiki-light` / `--shiki-dark`), so the reader's browser loads no highlighter and no CDN;
+- `@pierre/highlights` renders fenced code at build time with `--hls-light` and `--hls-dark` tokens.
+  Interactive previews use `SourceCode.vue` and `src/pierre.ts` to load the GraphQL, TypeScript, Vue
+  and JSON grammars after hydration. The service worker precaches these assets for offline use.
 - `::: note|tip|warning|danger` callouts and `::: diagram <figure>` figures (drawn by
   `scripts/figures.mjs`) keep working;
 - a ```proof block becomes a `Proof` in the page's content;
@@ -377,7 +351,7 @@ title matches above headings, then prose. The service worker precaches the index
 An unknown fence language, an unknown figure or a malformed proof block fails the build. The app then
 reads the content **through Flamme**: `schema.graphql` describes it, `src/pages/**` declares documents
 against it, and `src/transport.ts` resolves each compiled selection against the module. There is no
-endpoint, no `/graphql`, and nothing to fetch.
+remote GraphQL endpoint. The proof requests stay on the site's origin.
 
 ## The cutover that produced this app
 
@@ -418,6 +392,5 @@ the same paths plus its own `/proofs` and `/offline`. `test/docs.test.ts` pins t
   chunk, because every page's HTML is in the bundle the transport resolves against. A per-page dynamic
   import in `src/transport.ts`, or a static per-page JSON asset fetched through the service worker,
   should land before the app carries more prose than it does today.
-- **The retired site's dependencies are gone.** `vitepress` was removed outright, and `marked`
-  (`18.0.12`) and `shiki` (`1.29.2`) are this app's own devDependencies: the content pipeline
-  (`scripts/build-content.ts`) and `test/content.test.ts` are the only importers.
+- **Markdown and highlighting.** `marked` parses the pages at build time. The build pipeline and
+  interactive studios share the same Pierre light and dark themes.

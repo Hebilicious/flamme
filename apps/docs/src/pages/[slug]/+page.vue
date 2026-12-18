@@ -127,6 +127,9 @@ const proofs = computed(() => page.value?.proofs ?? []);
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.wide {
+  --prose-measure: 48rem;
+}
 .proofs {
   margin-top: 2rem;
 }

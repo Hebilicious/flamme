@@ -97,21 +97,30 @@ export const subscriptionRunsOverSse: ProofCheck = async (host): Promise<ProofOu
   const events =
     `event: next\ndata: ${JSON.stringify({ data: { proofFrame: { __typename: 'Frame', ...FRAME } } })}\n\n` +
     'event: complete\ndata: \n\n';
-  const fetchImpl: FetchLike = async (_input, init) => {
+  const recordRequest = (init: RequestInit): void => {
     seen.push({
       method: init.method ?? 'GET',
       accept: acceptOf(init),
       body: typeof init.body === 'string' ? init.body : '',
     });
-    const bytes = new TextEncoder().encode(events);
-    const body = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(bytes);
-        controller.close();
-      },
-    });
-    return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
   };
+  const fetchImpl: FetchLike =
+    host.sseFetch !== undefined
+      ? host.sseFetch(events, recordRequest)
+      : async (_input, init) => {
+          recordRequest(init);
+          const bytes = new TextEncoder().encode(events);
+          const body = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(bytes);
+              controller.close();
+            },
+          });
+          return new Response(body, {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+          });
+        };
 
   const transport = createSseTransport({
     url: '/graphql/stream',
@@ -124,6 +133,7 @@ export const subscriptionRunsOverSse: ProofCheck = async (host): Promise<ProofOu
     adapter: host.memoryAdapter(),
     online: () => true,
     subscribe: transport,
+    usesSseFetch: host.sseFetch !== undefined,
   });
   try {
     const probe = await mountProbe(client.client, FrameProbe, { sequence: SEQUENCE });

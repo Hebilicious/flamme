@@ -168,6 +168,11 @@ function checkProofInBrowser(checkName: string, result: string): void {
     result.startsWith('Passed') ? 'yes' : 'no',
     'yes',
   );
+  check(
+    `offline: the ${checkName} wire trace includes a service worker POST`,
+    result.includes('POST /__flamme-proof/') ? 'yes' : 'no',
+    'yes',
+  );
   console.log(`      observed: ${result.replaceAll('\n', ' ')}`);
 }
 
@@ -295,6 +300,10 @@ async function main(): Promise<void> {
     checkProofInBrowser(
       'when-filter-mismatch-keeps-list',
       await runProofInBrowser('when-filter-mismatch-keeps-list'),
+    );
+    checkProofInBrowser(
+      'defer-renders-fallback-first',
+      await runProofInBrowser('defer-renders-fallback-first'),
     );
     await cli(['goto', `${ORIGIN}/fragments`]);
     checkProofInBrowser(

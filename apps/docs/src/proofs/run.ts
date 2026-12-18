@@ -1,14 +1,19 @@
 /**
  * Running one check: the seam the page's button and the CI suite share.
  *
- * The page passes a browser host, the suite passes a CI host, and everything else - timing, the
- * unknown-name case, a check that throws - is here, once, so the two runs cannot disagree about what
- * a failure looks like.
+ * The page passes a browser host (routed through `/__flamme-proof/**` over the service worker so
+ * DevTools Network shows genuine GraphQL HTTP requests even offline), the suite passes a CI host,
+ * and everything else - timing, the unknown-name case, a check that throws - is here, once, so the
+ * two runs cannot disagree about what a failure looks like.
  */
 
 import { createProofHost } from './host.js';
 import { checkNamed } from './registry.js';
+import { ensureProofServiceWorker } from './sw-bridge.js';
 import type { ProofHost, ProofMetric, ProofStep, ProofTraceEntry } from './types.js';
+
+/** Whether proof requests traversed real `window.fetch` + Service Worker HTTP or direct execution. */
+export type ProofTransportMode = 'service-worker-http' | 'in-browser';
 
 /** What one run produced: the verdict, the observation, structured telemetry, and how long it took. */
 export interface ProofRunResult {
@@ -21,6 +26,8 @@ export interface ProofRunResult {
   readonly steps: readonly ProofStep[];
   /** Real GraphQL operations executed through the proof host's transport during the run. */
   readonly trace: readonly ProofTraceEntry[];
+  /** How transport calls executed during this run. */
+  readonly transportMode: ProofTransportMode;
   readonly durationMs: number;
   /** The check could not run here and says why: not a pass, and not a failure of the claim. */
   readonly skipped: boolean;
@@ -40,15 +47,25 @@ export async function runProof(name: string, host?: ProofHost): Promise<ProofRun
       metrics: [],
       steps: [],
       trace: [],
+      transportMode: 'in-browser',
       durationMs: 0,
       skipped: false,
     };
   }
   const trace: ProofTraceEntry[] = [];
+  const isBrowser = typeof window !== 'undefined';
+  const serviceWorkerHttp =
+    host === undefined && isBrowser ? await ensureProofServiceWorker() : false;
+  const transportMode: ProofTransportMode = serviceWorkerHttp
+    ? 'service-worker-http'
+    : 'in-browser';
   const target =
     host ??
-    createProofHost(typeof window === 'undefined' ? 'ci' : 'browser', (entry) => {
-      trace.push(entry);
+    createProofHost(isBrowser ? 'browser' : 'ci', {
+      serviceWorkerHttp,
+      onTrace: (entry) => {
+        trace.push(entry);
+      },
     });
   const started = performance.now();
   try {
@@ -58,7 +75,8 @@ export async function runProof(name: string, host?: ProofHost): Promise<ProofRun
       observed: outcome.observed,
       metrics: outcome.metrics ?? [],
       steps: outcome.steps ?? [],
-      trace: trace.slice(),
+      trace,
+      transportMode,
       durationMs: Math.round(performance.now() - started),
       skipped: outcome.skipped === true,
     };
@@ -68,7 +86,8 @@ export async function runProof(name: string, host?: ProofHost): Promise<ProofRun
       observed: `Check threw an error: ${error instanceof Error ? error.message : String(error)}`,
       metrics: [],
       steps: [],
-      trace: trace.slice(),
+      trace,
+      transportMode,
       durationMs: Math.round(performance.now() - started),
       skipped: false,
     };

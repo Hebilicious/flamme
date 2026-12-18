@@ -1,7 +1,15 @@
 <script setup lang="ts">
+import { computed } from 'vue';
+import { PROOF_ENDPOINT_PREFIX } from '../sw-protocol.js';
 import type { ProofRunResult } from '../proofs/run.js';
 
-defineProps<{ result: ProofRunResult }>();
+const props = defineProps<{ result: ProofRunResult }>();
+const traceTitle = computed(() =>
+  props.result.transportMode === 'service-worker-http' &&
+  props.result.trace.some((entry) => entry.transport === 'http-sw')
+    ? 'HTTP wire trace'
+    : 'In-browser wire trace',
+);
 </script>
 
 <template>
@@ -16,7 +24,7 @@ defineProps<{ result: ProofRunResult }>();
       <i class="beacon" />{{ result.skipped ? 'Requires CI' : result.ok ? 'Passed' : 'Failed' }}
       <span v-if="!result.skipped">{{ result.durationMs }} ms</span>
     </div>
-    <section v-if="!result.skipped" class="trace" aria-label="In-browser wire trace">
+    <section v-if="!result.skipped" class="trace" :aria-label="traceTitle">
       <header>
         <svg
           viewBox="0 0 26 16"
@@ -29,11 +37,16 @@ defineProps<{ result: ProofRunResult }>();
         >
           <path d="M0 8h6l3-6 5 12 3-9 2 3h7" />
         </svg>
-        In-browser wire trace
+        {{ traceTitle }}
       </header>
       <div v-for="(entry, i) in result.trace" :key="i" class="operation">
         <span>{{ entry.rootType }}</span><b>{{ entry.operationName }}</b>
-        <samp>{{ JSON.stringify(entry.variables) }}</samp><small>{{ entry.transport }}</small>
+        <samp>{{ JSON.stringify(entry.variables) }}</samp
+        ><small v-if="entry.transport === 'http-sw'" class="endpoint"
+          >POST {{ PROOF_ENDPOINT_PREFIX
+          }}{{ entry.rootType === 'Subscription' ? 'sse' : 'graphql' }}</small
+        >
+        <small v-else>{{ entry.transport }}</small>
       </div>
       <p v-if="!result.trace.length">0 transport requests recorded</p>
     </section>
@@ -109,6 +122,14 @@ defineProps<{ result: ProofRunResult }>();
 .operation small {
   margin: 0 0 0 auto;
   font-size: 0.7rem;
+}
+.operation .endpoint {
+  color: var(--sky);
+  background: color-mix(in srgb, var(--sky) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--sky) 23%, transparent);
+  padding: 0.16rem 0.45rem;
+  border-radius: 5px;
+  font-size: 0.75rem;
 }
 .trace p {
   font: 0.8rem/1.5 var(--mono);

@@ -9,8 +9,8 @@
  * What the pipeline does, in one pass per page:
  *
  *   - lexes the markdown with `marked`;
- *   - highlights every fenced block with Shiki, **at build time**, both themes in one pass
- *     (`--shiki-light` / `--shiki-dark` on every token), so a page ships no highlighter;
+ *   - highlights every fenced block with `@pierre/highlights`, **at build time**, both themes in one
+ *     pass (`--hls-light` / `--hls-dark` on every token), so a page ships no markdown highlighter;
  *   - renders the site's three authoring conventions that are not markdown: `::: note|tip|warning|
  *     danger` callouts, `::: diagram <figure>` figures (the SVG comes from `scripts/figures.mjs`) and
  *     a run of `{style=gql}` / `{style=ts}` fences, which becomes one panel group;
@@ -40,7 +40,7 @@ import {
   type Tokens,
 } from 'marked';
 import { format, type FormatConfig } from 'oxfmt';
-import { createHighlighter, type Highlighter } from 'shiki';
+import { codeToHtml, pierreDark, pierreLight } from '@pierre/highlights';
 
 import { SITE } from '../content-source/site.mjs';
 import { renderFigure } from './figures.mjs';
@@ -67,13 +67,23 @@ export const searchIndexPath = resolve(appDir, '.content/search-index.json');
 /** Vite's `public/`, so `vite dev` serves the index at `/search-index.json` too. Gitignored. */
 export const searchIndexPublicPath = resolve(appDir, 'public/search-index.json');
 
-/** Shiki grammars to load, once per build. The alias table below maps the fences' names onto them. */
-const SHIKI_LANGS = ['typescript', 'javascript', 'vue', 'graphql', 'bash', 'json', 'html'] as const;
+/** Languages allowed in markdown fences. The alias table below maps fence names onto them. */
+const HIGHLIGHT_LANGS = [
+  'typescript',
+  'javascript',
+  'vue',
+  'graphql',
+  'bash',
+  'json',
+  'html',
+] as const;
 
-/** The loaded grammar names, as a set, so a fence's language is checked without an assertion. */
-const SHIKI_LANG_NAMES: ReadonlySet<string> = new Set<string>(SHIKI_LANGS);
+/** The supported grammar names, as a set, so a fence's language is checked without an assertion. */
+const HIGHLIGHT_LANG_NAMES: ReadonlySet<string> = new Set<string>(HIGHLIGHT_LANGS);
 
-/** Fence language → Shiki grammar. `text` and an empty info string are deliberate plain blocks. */
+const utf8Decoder = new TextDecoder();
+
+/** Fence language → Pierre grammar. `text` and an empty info string are deliberate plain blocks. */
 const LANG_ALIASES = new Map<string, string>([
   ['ts', 'typescript'],
   ['tsx', 'typescript'],
@@ -155,7 +165,6 @@ function plainText(html: string): string {
 
 /** One page's render state: the highlighter's cache, the facts collected, and the warnings. */
 interface PageRender {
-  readonly highlighter: Highlighter;
   readonly source: string;
   readonly highlighted: Map<string, string>;
   readonly warnings: string[];
@@ -188,30 +197,30 @@ function parseInfo(info: string, page: PageRender, raw: string): FenceSpec {
     return { lang: null, label: 'text', caption, style };
   }
   const lang = LANG_ALIASES.get(writtenLang) ?? writtenLang;
-  if (!SHIKI_LANG_NAMES.has(lang)) {
+  if (!HIGHLIGHT_LANG_NAMES.has(lang)) {
     throw new Error(
       `${page.source}: no highlighter for fence language ${JSON.stringify(writtenLang)}; ` +
-        `known: ${SHIKI_LANGS.join(', ')}, text. Block starts: ${raw.slice(0, 40)}`,
+        `known: ${HIGHLIGHT_LANGS.join(', ')}, text. Block starts: ${raw.slice(0, 40)}`,
     );
   }
   return { lang, label: writtenLang, caption, style };
 }
 
-/** One fenced block as HTML: the frame, the caption and Shiki's own body (both themes in it). */
+/** One fenced block as HTML: the frame, the caption and Pierre's own body (both themes in it). */
 function highlight(page: PageRender, code: string, spec: FenceSpec): string {
-  if (spec.lang === null) {
-    return `<pre class="code-plain"><code>${escapeHtml(code)}</code></pre>`;
-  }
-  const key = `${spec.lang}\u0000${code}`;
+  const lang = spec.lang ?? 'text';
+  const key = `${lang}\u0000${code}`;
   const cached = page.highlighted.get(key);
   if (cached !== undefined) {
     return cached;
   }
-  const html = page.highlighter.codeToHtml(code, {
-    lang: spec.lang,
-    themes: { light: 'github-light', dark: 'github-dark' },
-    defaultColor: false,
-  });
+  const html = utf8Decoder.decode(
+    codeToHtml(code, {
+      lang,
+      themes: { light: pierreLight, dark: pierreDark },
+      defaultColor: false,
+    }),
+  );
   page.highlighted.set(key, html);
   return html;
 }
@@ -319,7 +328,6 @@ function codeTokens(tokens: readonly Token[]): Tokens.Code[] {
 export async function renderMarkdown(
   source: string,
   options: {
-    readonly highlighter: Highlighter;
     readonly origin: string;
     readonly linkFor: (slug: string) => string | null;
   },
@@ -330,7 +338,6 @@ export async function renderMarkdown(
   warnings: string[];
 }> {
   const page: PageRender = {
-    highlighter: options.highlighter,
     source: options.origin,
     highlighted: new Map(),
     warnings: [],
@@ -356,11 +363,7 @@ export async function renderMarkdown(
         return proofBlock(token.text, page);
       }
       const spec = parseInfo(info, page, token.text);
-      const body = page.highlighted.get(`${spec.lang ?? 'text'}\u0000${token.text}`);
-      return codeFrame(
-        body ?? `<pre class="code-plain"><code>${escapeHtml(token.text)}</code></pre>`,
-        spec,
-      );
+      return codeFrame(highlight(page, token.text, spec), spec);
     },
     heading(token: Tokens.Heading): string {
       const inline = this.parser.parseInline(token.tokens);
@@ -668,16 +671,11 @@ export async function buildContent(): Promise<{
 }> {
   const sourcePages = await readSourcePages();
   const slugs = new Set(sourcePages.map((page) => page.slug));
-  const highlighter = await createHighlighter({
-    themes: ['github-light', 'github-dark'],
-    langs: [...SHIKI_LANGS],
-  });
   const warnings: string[] = [];
 
   const rendered: PageContent[] = await Promise.all(
     sourcePages.map(async (page): Promise<PageContent> => {
       const result = await renderMarkdown(page.markdown, {
-        highlighter,
         origin: page.file,
         linkFor: (slug) => (slugs.has(slug) ? (slug === 'index' ? '/' : `/${slug}`) : null),
       });
@@ -716,7 +714,6 @@ export async function buildContent(): Promise<{
     nav: sectionsOf(items),
   };
 
-  highlighter.dispose();
   return { content: { site, pages }, warnings };
 }
 

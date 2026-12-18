@@ -16,20 +16,34 @@
 export class FakeResponse {
   readonly ok: boolean;
   readonly type: string;
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
   constructor(
     readonly body: string,
-    options: { readonly ok?: boolean; readonly type?: string } = {},
+    options: {
+      readonly ok?: boolean;
+      readonly type?: string;
+      readonly status?: number;
+      readonly headers?: Readonly<Record<string, string>>;
+    } = {},
   ) {
-    this.ok = options.ok ?? true;
+    this.status = options.status ?? 200;
+    this.ok = options.ok ?? (this.status >= 200 && this.status < 300);
     this.type = options.type ?? 'basic';
+    this.headers = options.headers ?? {};
   }
 
   static error(): FakeResponse {
-    return new FakeResponse('', { ok: false, type: 'error' });
+    return new FakeResponse('', { ok: false, status: 0, type: 'error' });
   }
 
   clone(): FakeResponse {
-    return new FakeResponse(this.body, { ok: this.ok, type: this.type });
+    return new FakeResponse(this.body, {
+      ok: this.ok,
+      type: this.type,
+      status: this.status,
+      headers: this.headers,
+    });
   }
 
   /** The manifest and the generations record are the only JSON the worker reads. */
@@ -77,6 +91,8 @@ export interface FakeRequest {
   readonly method: string;
   readonly url: string;
   readonly mode: string;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly text?: () => Promise<string>;
 }
 
 function keyOf(request: string | { url: string }): string {
@@ -94,6 +110,10 @@ export class WorkerHarness {
   readonly claimed: boolean[] = [];
   /** Every message the worker sent to a page, in order. */
   readonly posted: unknown[] = [];
+  /** Optional proof-tab handler invoked when `clients.get(clientId)` receives a message. */
+  onClientMessage:
+    | ((message: unknown, ports: readonly { postMessage: (data: unknown) => void }[]) => void)
+    | null = null;
   /** When false, every `fetch` rejects: the browser is offline. */
   online = true;
 
@@ -131,6 +151,22 @@ export class WorkerHarness {
         claim: async (): Promise<void> => {
           this.claimed.push(true);
         },
+        get: async (
+          id: string,
+        ): Promise<{
+          postMessage: (
+            message: unknown,
+            ports?: readonly { postMessage: (data: unknown) => void }[],
+          ) => void;
+        } | null> =>
+          id === 'tab-1'
+            ? {
+                postMessage: (message, ports = []): void => {
+                  this.posted.push(message);
+                  this.onClientMessage?.(message, ports);
+                },
+              }
+            : null,
         matchAll: async (): Promise<{ postMessage: (message: unknown) => void }[]> => [
           {
             postMessage: (message: unknown): void => {
@@ -180,10 +216,11 @@ export class WorkerHarness {
   }
 
   /** Dispatches a fetch and returns the response its `respondWith` produced. */
-  async fetchEvent(request: FakeRequest): Promise<FakeResponse> {
+  async fetchEvent(request: FakeRequest, clientId = 'tab-1'): Promise<FakeResponse> {
     let responded: Promise<FakeResponse> | null = null;
     const event = {
       request,
+      clientId,
       waitUntil: (): void => {},
       respondWith: (promise: Promise<FakeResponse>): void => {
         responded = promise;

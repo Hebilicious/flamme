@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowReactive, shallowRef } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef } from 'vue';
 import { proofs } from '../content.js';
 import { checkNames } from '../proofs/registry.js';
+import { ensureProofServiceWorker } from '../proofs/sw-bridge.js';
 import { runProof, type ProofRunResult } from '../proofs/run.js';
 import PrismConsole from './PrismConsole.vue';
 import ProofText from './ProofText.vue';
@@ -42,6 +43,7 @@ const longest = computed(() =>
 );
 const selected = ref('composition-one-request');
 const running = ref('');
+const completedRuns = ref(0);
 const results = shallowReactive(new Map<string, ProofRunResult>());
 const focus = computed(() => entries.find(({ proof }) => proof.check === selected.value));
 const snapshot = shallowRef<ProofRunResult>();
@@ -52,6 +54,13 @@ const failed = computed(
 );
 const skipped = computed(() => results.size - passed.value - failed.value);
 const list = ref<HTMLElement>();
+const controlled = ref<boolean>();
+const http = computed(() =>
+  result.value ? result.value.transportMode === 'service-worker-http' : controlled.value,
+);
+onMounted(async () => {
+  controlled.value = await ensureProofServiceWorker();
+});
 let disposed = false;
 onBeforeUnmount(() => {
   disposed = true;
@@ -90,10 +99,13 @@ async function verify(name?: string) {
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       if (disposed) return;
       // oxlint-disable-next-line eslint/no-await-in-loop
-      results.set(id, await runProof(id));
+      const outcome = await runProof(id);
+      controlled.value = outcome.transportMode === 'service-worker-http';
+      results.set(id, outcome);
     }
   } finally {
     running.value = '';
+    completedRuns.value++;
     snapshot.value = undefined;
   }
 }
@@ -136,10 +148,23 @@ defineExpose({ verify });
       </button>
     </div>
     <div class="execution">
-      <strong><i class="beacon" /> In-browser GraphQL executor</strong>
-      <span
-        >Flamme’s compiled artifacts, router, normalized cache and local-first store run in this
-        tab. Proofs work offline, so no GraphQL calls appear in DevTools Network.</span
+      <strong
+        ><i class="beacon" />
+        {{
+          http === undefined
+            ? 'Checking proof transport…'
+            : http
+              ? 'Live HTTP via Service Worker'
+              : 'Direct in-browser execution'
+        }}
+      </strong>
+      <span v-if="http === false"
+        >The service worker is unavailable. Proofs run locally in this tab. Inspect each operation
+        in the wire trace below.</span
+      >
+      <span v-else
+        >Open <b>DevTools → Network</b> to inspect every
+        <code>POST /__flamme-proof/graphql</code> and SSE request in real time, even offline.</span
       >
     </div>
     <div class="bench">
@@ -184,14 +209,9 @@ defineExpose({ verify });
             <span aria-hidden="true">▶</span>
           </button>
         </div>
-        <div :key="selected" class="report">
+        <div :key="selected + completedRuns" class="report">
           <h3>{{ names[selected] ?? selected }}</h3>
-          <ProofResult
-            v-if="result"
-            :key="selected"
-            :result="result"
-            data-testid="live-proof-result"
-          />
+          <ProofResult v-if="result" :result="result" data-testid="live-proof-result" />
           <template v-else>
             <p><ProofText v-if="focus" :text="focus.proof.claim" /></p>
             <div class="expected">
@@ -240,7 +260,10 @@ defineExpose({ verify });
   text-overflow: ellipsis;
 }
 .execution {
-  display: flex;
+  display: grid;
+  grid-template-columns: 14rem minmax(0, 1fr);
+  min-height: 4.9rem;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: 1rem 1.4rem;
   padding: 0.9rem 2rem;
@@ -248,6 +271,9 @@ defineExpose({ verify });
   color: var(--text-soft);
   border-bottom: 1px solid var(--border);
   background: var(--facet);
+}
+.execution code {
+  white-space: nowrap;
 }
 .execution strong {
   display: inline-flex;
@@ -438,7 +464,8 @@ p {
     padding: 0.7rem 1rem;
   }
   .execution {
-    display: grid;
+    min-height: 6.9rem;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.4rem;
     padding: 1rem 1.2rem;
   }
@@ -453,6 +480,12 @@ p {
   }
 }
 @container (max-width:28rem) {
+  .execution {
+    min-height: 9.25rem;
+    font-size: 0.79rem;
+    padding: 0.8rem 1rem;
+    align-content: center;
+  }
   .meter {
     flex-wrap: nowrap;
     gap: 0.75rem;

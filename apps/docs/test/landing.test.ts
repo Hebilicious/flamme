@@ -1,6 +1,7 @@
 /** The prerendered lessons must lead to executable checks and the documentation that explains them. */
 
 import { createApp, h, nextTick, ref } from 'vue';
+import ProofResult from '../src/components/ProofResult.vue';
 import ProofLab from '../src/components/ProofLab.vue';
 import { describe, expect, it } from 'vitest';
 
@@ -48,6 +49,20 @@ describe('the landing page', () => {
       '/routing#proof-one-composed-request-per-navigation',
       '/local-first#proof-offline-write-replays-once',
     ]);
+  });
+
+  it('prerenders the stellar loader and readable studio code before the client starts', async () => {
+    const { html } = await render('/');
+    const container = document.createElement('div');
+    container.innerHTML = html;
+    expect(container.querySelector('.hero svg.genesis')).not.toBeNull();
+    const preview = (id: string) =>
+      [...container.querySelectorAll(`#${id} pre.highlights > code`)]
+        .map((block) => block.textContent)
+        .join('\n');
+    expect(preview('fragments')).toContain('...RepoList(first: 6)');
+    expect(preview('routes')).toContain('query Route');
+    expect(container.querySelector('.studio pre.highlights span')).toBeNull();
   });
 
   it('offers every browser check in the lab and resolves each lesson shortcut', async () => {
@@ -105,6 +120,35 @@ describe('the landing page', () => {
       );
     },
   );
+
+  it('distinguishes HTTP operations from a custom subscription in the same trace', () => {
+    const host = document.createElement('div');
+    const app = createApp(ProofResult, {
+      result: {
+        ok: true,
+        skipped: false,
+        durationMs: 1,
+        observed: '',
+        metrics: [],
+        steps: [],
+        transportMode: 'service-worker-http',
+        trace: [
+          { rootType: 'Mutation', operationName: 'Post', variables: {}, transport: 'http-sw' },
+          { rootType: 'Subscription', operationName: 'Inbox', variables: {}, transport: 'http-sw' },
+          { rootType: 'Subscription', operationName: 'Local', variables: {}, transport: 'custom' },
+        ],
+      },
+    });
+    app.mount(host);
+    try {
+      expect(host.textContent).toContain('POST /__flamme-proof/graphql');
+      expect(host.textContent).toContain('POST /__flamme-proof/sse');
+      expect(host.textContent).toContain('custom');
+      expect(host.textContent?.match(/POST /g)).toHaveLength(2);
+    } finally {
+      app.unmount();
+    }
+  });
 
   it('keeps each measured result with the proof that produced it', async () => {
     const host = document.createElement('div');
