@@ -38,28 +38,14 @@ A client-side route change never asks the browser for `sw.js`, so the page asks 
 behalf: every completed navigation calls `registration.update()`, which is how a deploy becomes
 visible on the reader's next navigation rather than on their next reload.
 
-## The check the reader can run
+## Verifying offline behaviour
 
-The check drives a real browser against the built app with the network off:
+Verify both layers in any browser against a built app served over HTTPS or `localhost`:
 
-```bash
-pnpm --filter @flamme/docs run build
-pnpm --filter @flamme/docs run serve &          # http://127.0.0.1:4179
-playwright-cli open http://127.0.0.1:4179/proofs
-playwright-cli eval "navigator.serviceWorker.ready.then((r) => r.active.state)"
-playwright-cli reload
-playwright-cli network-state-set offline
-playwright-cli reload
-playwright-cli eval "document.body.innerText.includes('Every actionable claim in this documentation')"
-```
-
-The last command prints `true` if the article appears offline. `pnpm --filter
-@flamme/docs run offline:check` runs that sequence and prints the observed result.
-
-The other half of the story, a rebuild that reaches a reader who is already on the page, is
-`pnpm --filter @flamme/docs run update:check`: it loads the built app, rebuilds the served tree with a
-changed page and a renamed chunk, then checks that the rendered article contains the new text
-after the automatic reload.
+1. Load a route online and confirm `navigator.serviceWorker.ready` resolves with an `active` worker in DevTools (Application → Service Workers).
+2. Reload once so the active worker controls the page, then switch the browser to **Offline** in the Network panel.
+3. Reload again: the HTML, JavaScript, CSS and cached GraphQL records render with zero network requests.
+4. Deploy a new build with a changed asset hash and navigate to another route while online: `registration.update()` installs the new worker and reloads the document once onto the new build.
 
 ## A queued write runs once
 
@@ -295,15 +281,13 @@ rebuilt as `GraphQLError`s, with their path, extensions and locations, because a
 from a database holds plain objects that Yoga would otherwise mask. It reads the extensions from Yoga's
 `context.params.extensions`; another envelop server passes `extensions: (context) => …`.
 `@envelop/core` and `graphql` are optional peers of `@flamme-graphql/local`: an app that never imports this
-entry installs neither. `packages/local/test/envelop.test.ts` runs it in a real Yoga server against
-the real queue.
+entry installs neither.
 
-**The worked example.** The Pokedex fixture server (`apps/pokedex/server/handler.ts`) is the first
-option over `createMemoryReceiptStore()`, the in-memory store for tests and single-process servers.
-`apps/pokedex/test/durable-delivery.test.ts` drives the real queue against it over HTTP: the server
-commits, the answer is dropped, the retry gets the receipt, and the server's write counter moves by
-exactly one; a second page load that finds the entry `sent` recovers it with `replayOnly` and the
-counter still reads one; and an entry queued for another user is refused without running.
+**In-memory store for tests and single-process servers.** `createMemoryReceiptStore()` implements
+the receipt store in memory without a database. Against a server using it, a committed write whose
+response is dropped returns the stored receipt on retry so the mutation executes once; a reload that
+finds an entry marked `sent` recovers the stored result with `replayOnly`; and an entry replayed
+under a different user scope is refused without executing.
 
 ### Tabs
 

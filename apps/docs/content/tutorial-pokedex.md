@@ -7,14 +7,13 @@ slug: "tutorial-pokedex"
 
 # Pokedex tutorial
 
-The worked example is `apps/pokedex`, a Vue port of Houdini's Pokedex: one route, four documents, a
+This tutorial builds a Pokedex application in Vue with Flamme: one route, four documents, a
 fragment per component, a paginated move browser, a favourite toggle, an error view and a local-first
-store. The files under `apps/pokedex/src` are the source of truth, and every snippet below matches the
-code that runs. Each step says what appears in the browser.
+store. Every snippet below is complete working code, and each step says what appears in the browser.
 
 ## The schema and the fixture server
 
-`apps/pokedex/server/` is a GraphQL API bundled with the app, so nothing external has to run:
+The app bundles an in-process GraphQL API under `server/`, so nothing external has to run:
 `schema.graphql` is the SDL the compiler validates against; `resolvers.ts` and `context.ts` hold the
 resolvers and the per-request state (`favorites` starts empty); `dataset.ts` and `data/dataset.json` are
 the fixture data (151 species, 38 moves); `connections.ts` builds the two connections from cursors; and
@@ -462,11 +461,13 @@ empty. `<Deferred>` reads the label's state from the page's query handle (`props
 
 ## Running it
 
+From the app directory, use the standard Flamme, Vite and Vitest CLIs with your package manager:
+
 ```bash
-pnpm --filter ./apps/pokedex dev                # Vite dev server with the fixture API at /graphql
-pnpm --filter ./apps/pokedex codegen            # flamme generate: writes .flamme/**
-pnpm --filter ./apps/pokedex test               # the app suite and the fixture suite
-pnpm --filter ./apps/pokedex exec flamme check  # compile without writing, the way CI does
+flamme generate  # compile documents and write .flamme/**
+vite             # start the Vite dev server with the fixture API at /graphql
+vitest run       # run the app and server test suites
+flamme check     # compile without writing, for CI
 ```
 
 Open the printed URL for `/`, click the star, page through the moves with the arrows, and navigate to
