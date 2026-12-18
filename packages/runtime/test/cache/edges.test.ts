@@ -1667,7 +1667,7 @@ describe('SSR snapshot transport', () => {
         expect(restored.serialize()).toEqual(source.serialize());
         source.storage.set('Item:0', 'extra', { nested: true }, base);
         expect(source.serializeJSON()).toBe(JSON.stringify(source.serialize()));
-        restored.hydrateJSON(source.serializeJSON());
+        restored.hydrateJSON(source.serializeJSON(), { merge: 'replace' });
         expect(restored.serialize()).toEqual(source.serialize());
       }
     }

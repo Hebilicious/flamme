@@ -386,6 +386,15 @@ so neither can match a different mutation. One case is left uncovered: an earlie
 sent variables the operation does not declare, retried after both the client and the server were
 upgraded, gets `IDEMPOTENCY_KEY_REUSED` and the write is parked.
 
+**A snapshot from an incompatible schema or key scope.** Every serialized cache carries a `scope`
+header derived from the snapshot format and key configuration (or overridden via `createClient({ scope })`
+/ `createFlamme({ scope })`). When `restore()` loads a stored snapshot whose cache scope no longer
+matches (`SnapshotScopeMismatchError`, `FLM4022`), `@flamme/local` discards the incompatible cache
+half so stale record ids or field keys never enter the cache, reports a `storage` error, and **keeps
+every queued mutation as a parked entry** instead of dropping the user's work. Parked entries are
+held out of automatic replay until the app inspects `local.queue` and calls `retry()` or
+`discard(id)`.
+
 **A snapshot from before format 2.** The stored envelope is version 2, and its cache half uses the
 cache's snapshot format 2 (enum values in field keys are spelled as JSON strings). A version-1
 envelope is still read: its cache half is discarded, because today's cache would miss every such key,

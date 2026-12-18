@@ -122,6 +122,10 @@ export interface FlammeClientOptions {
   readonly defaultKeys?: readonly string[];
   /** Custom scalar unmarshalling, forwarded to `createClient`. */
   readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>;
+  /** Hash of the compiled GraphQL schema (`schemaHash` from `$flamme`), forwarded to `createClient`. */
+  readonly schemaHash?: string;
+  /** Snapshot compatibility scope override, forwarded to `createClient`. */
+  readonly scope?: string;
   /** Hydrated synchronously, before the app mounts (§8.11). */
   readonly hydrate?: SerializedCache;
   /** Local-first for this client, exactly as {@link FlammeOptions.local} is for a whole app. */
@@ -157,6 +161,10 @@ export interface FlammeOptions<N extends string = string> {
   readonly defaultKeys?: readonly string[];
   /** Custom scalar unmarshalling, forwarded to {@link FlammeOptions.createClient}. */
   readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>;
+  /** Hash of the compiled GraphQL schema (`schemaHash` from `$flamme`), forwarded to {@link FlammeOptions.createClient}. */
+  readonly schemaHash?: string;
+  /** Snapshot compatibility scope override, forwarded to {@link FlammeOptions.createClient}. */
+  readonly scope?: string;
   /** Hydrated synchronously, before the app mounts (§8.11). */
   readonly hydrate?: SerializedCache;
   /**
@@ -255,6 +263,8 @@ function clientConfigOf(
     ...(options.keys === undefined ? {} : { keys: options.keys }),
     ...(options.defaultKeys === undefined ? {} : { defaultKeys: options.defaultKeys }),
     ...(options.scalars === undefined ? {} : { scalars: options.scalars }),
+    ...(options.schemaHash === undefined ? {} : { schemaHash: options.schemaHash }),
+    ...(options.scope === undefined ? {} : { scope: options.scope }),
   };
 }
 

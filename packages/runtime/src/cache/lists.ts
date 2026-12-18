@@ -224,6 +224,39 @@ export class ListManager {
     return this.#lists.has(name);
   }
 
+  /**
+   * Clears base list registrations, connection sites, and filters for lists not touched by live
+   * optimistic layers (used by `hydrate({ merge: 'replace' })`).
+   */
+  resetBase(): void {
+    const optimisticNames = new Set<string>();
+    for (let index = 1; index < this.#storage.layers.length; index += 1) {
+      const layer = this.#storage.layers[index];
+      if (layer === undefined) {
+        continue;
+      }
+      for (const recordId of layer.links.keys()) {
+        const name = listNameOf(recordId);
+        if (name !== null) {
+          optimisticNames.add(name);
+        }
+      }
+      for (const recordId of layer.fields.keys()) {
+        const name = listNameOf(recordId);
+        if (name !== null) {
+          optimisticNames.add(name);
+        }
+      }
+    }
+    for (const name of this.#lists.keys()) {
+      if (!optimisticNames.has(name)) {
+        this.#lists.delete(name);
+        this.#sites.delete(name);
+        this.#filters.delete(name);
+      }
+    }
+  }
+
   /** The registration for a list, or `null`. */
   spec(name: string): ListSpec | null {
     return this.#lists.get(name) ?? null;

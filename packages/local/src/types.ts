@@ -147,6 +147,16 @@ export interface StoredMutation {
    * so a server refuses to run it under any other authenticated user.
    */
   readonly user?: string;
+  /**
+   * Set when this entry has been parked (for example after an incompatible snapshot scope, GraphQL
+   * refusal, or exhausted retries). Persisted across reloads until `retry()` or `discard()`.
+   */
+  readonly parked?: LocalError;
+  /**
+   * Monotonic counter incremented on every park and explicit `retry()` (unpark), so coordinated
+   * queue merges pick the newer park/unpark decision across tabs.
+   */
+  readonly parkRevision?: number;
 }
 
 /**

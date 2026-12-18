@@ -201,3 +201,53 @@ export class FrozenSnapshotError extends FlammeRuntimeError {
     this.recordId = recordId;
   }
 }
+
+/** Limit names enforced during snapshot hydration (FLM4023). */
+export type SnapshotLimitKey =
+  | 'maxBytes'
+  | 'maxRecords'
+  | 'maxFieldsPerRecord'
+  | 'maxLists'
+  | 'maxPages'
+  | 'maxCollectionLength'
+  | 'maxStringLength'
+  | 'maxDepth';
+
+export class SnapshotScopeMismatchError extends FlammeRuntimeError {
+  readonly code = 'FLM4022';
+  readonly found: string | null;
+  readonly expected: string;
+
+  constructor(
+    message: string,
+    found: string | null,
+    expected: string,
+    options: FlammeRuntimeErrorOptions = {},
+  ) {
+    super(message, options);
+    this.name = 'SnapshotScopeMismatchError';
+    this.found = found;
+    this.expected = expected;
+  }
+}
+
+export class SnapshotLimitExceededError extends FlammeRuntimeError {
+  readonly code = 'FLM4023';
+  readonly limit: SnapshotLimitKey;
+  readonly actual: number;
+  readonly max: number;
+
+  constructor(
+    message: string,
+    limit: SnapshotLimitKey,
+    actual: number,
+    max: number,
+    options: FlammeRuntimeErrorOptions = {},
+  ) {
+    super(message, options);
+    this.name = 'SnapshotLimitExceededError';
+    this.limit = limit;
+    this.actual = actual;
+    this.max = max;
+  }
+}
