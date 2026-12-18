@@ -1,8 +1,8 @@
 ---
-title: "Multiple clients"
-group: "Guides"
+title: 'Multiple clients'
+group: 'Guides'
 order: 6
-slug: "clients"
+slug: 'clients'
 ---
 
 # Multiple clients

@@ -4,11 +4,7 @@
  * ones, so the adapter is exercised against the contract rather than against a stub shape.
  */
 import { Client } from '@flamme/runtime';
-import type {
-  Artifact,
-  QueryOptions,
-  QueryResult,
-} from '@flamme/runtime';
+import type { Artifact, QueryOptions, QueryResult } from '@flamme/runtime';
 
 /** One recorded `client.query` call. */
 export interface RecordedQuery {

@@ -427,7 +427,10 @@ const driftedNodeField = (): FieldSpec => ({
   selection: {
     fields: {
       __typename: TYPENAME,
-      friends: { ...friendsField(), keyRaw: 'friends(status: "active", first: $first, after: $after)::paginated' },
+      friends: {
+        ...friendsField(),
+        keyRaw: 'friends(status: "active", first: $first, after: $after)::paginated',
+      },
     },
   },
   abstractFields: { User: ownerSelection },

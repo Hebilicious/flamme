@@ -1,8 +1,8 @@
 ---
-title: "Nuxt"
-group: "Guides"
+title: 'Nuxt'
+group: 'Guides'
 order: 5
-slug: "nuxt"
+slug: 'nuxt'
 ---
 
 # Nuxt
@@ -80,20 +80,20 @@ export default defineNuxtPlugin({
 A page rendered without it fails with "DataLoaderPlugin is not installed on this app", which names
 this plugin.
 
-| Option | What to pass |
-| --- | --- |
-| `isSSR` | `import.meta.server`, so the loaders run in the server navigation and the server renders their data. |
+| Option   | What to pass                                                                                                                                                                                         |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `isSSR`  | `import.meta.server`, so the loaders run in the server navigation and the server renders their data.                                                                                                 |
 | `errors` | `[QueryLoaderError]`, so a page whose query fails renders its own error state (`usePageQuery().errors`) instead of cancelling the navigation. Leave it out and a failed query aborts the navigation. |
 
 ## Pages and their documents
 
 A page declares its query in the document **beside it, with its own name**:
 
-| Page | Its document | Route |
-| --- | --- | --- |
-| `app/pages/index.vue` | `app/pages/index.gql` | `/` |
-| `app/pages/species/[id].vue` | `app/pages/species/[id].gql` | `/species/:id` |
-| `app/pages/generation.vue` | `app/pages/generation.gql` | `/generation` (a parent page) |
+| Page                             | Its document                     | Route                          |
+| -------------------------------- | -------------------------------- | ------------------------------ |
+| `app/pages/index.vue`            | `app/pages/index.gql`            | `/`                            |
+| `app/pages/species/[id].vue`     | `app/pages/species/[id].gql`     | `/species/:id`                 |
+| `app/pages/generation.vue`       | `app/pages/generation.gql`       | `/generation` (a parent page)  |
 | `app/pages/generation/[gen].vue` | `app/pages/generation/[gen].gql` | `/generation/:gen` (its child) |
 
 The document's variables are read from the route's params by name and coerced by the variable's
@@ -129,8 +129,8 @@ loader by hand:
 ```vue
 <!-- app/pages/species/[id].vue, as the bundler sees it -->
 <script lang="ts">
-import { useFlammePage } from '$flamme/pages/species__id_'
-export { useFlammePage }
+import { useFlammePage } from '$flamme/pages/species__id_';
+export { useFlammePage };
 </script>
 ```
 
@@ -244,14 +244,14 @@ waiting and the page renders its pending state. The server awaits it anyway.
 
 ## Module options
 
-| Option | Default | Meaning |
-| --- | --- | --- |
-| `endpoint` | `'/graphql'` | The endpoint the client posts to; `runtimeConfig.public.flamme.endpoint` (`NUXT_PUBLIC_FLAMME_ENDPOINT`) overrides it at runtime. |
-| `endpoints` | `{}` | One endpoint per client of a multi-client project, by client name. |
-| `forwardHeaders` | `['cookie', 'authorization']` | The incoming request's headers a server request forwards, to the app's own origin only. |
-| `forwardHeadersTo` | `[]` | Other origins that also receive the forwarded headers (`['https://api.example.com']`). |
-| `prefetchLinks` | `true` | Whether `NuxtLink`'s prefetch warms the target page's reads. |
-| `configFile` | `flamme.config.ts` | The Flamme config file, relative to the Nuxt root. |
+| Option             | Default                       | Meaning                                                                                                                           |
+| ------------------ | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `endpoint`         | `'/graphql'`                  | The endpoint the client posts to; `runtimeConfig.public.flamme.endpoint` (`NUXT_PUBLIC_FLAMME_ENDPOINT`) overrides it at runtime. |
+| `endpoints`        | `{}`                          | One endpoint per client of a multi-client project, by client name.                                                                |
+| `forwardHeaders`   | `['cookie', 'authorization']` | The incoming request's headers a server request forwards, to the app's own origin only.                                           |
+| `forwardHeadersTo` | `[]`                          | Other origins that also receive the forwarded headers (`['https://api.example.com']`).                                            |
+| `prefetchLinks`    | `true`                        | Whether `NuxtLink`'s prefetch warms the target page's reads.                                                                      |
+| `configFile`       | `flamme.config.ts`            | The Flamme config file, relative to the Nuxt root.                                                                                |
 
 The composables auto-imported are `useQuery`, `useFragment`, `usePaginatedFragment`, `useMutation`,
 `useSubscription`, `useAwaitedQuery`, `useFlamme`, `usePageQuery` and `useRouteQuery`, and so is every

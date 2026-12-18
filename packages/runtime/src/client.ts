@@ -384,8 +384,7 @@ export class Client {
     assertAlive(this, 'subscribe');
     const lifecycle = lifecycleFor(this, artifact, options.variables, handlers);
     const off = lifecycle.subscribe((result) => handlers?.next(result));
-    void lifecycle.fetch(options.variables ?? {}, queryOptionsOf(options)).catch(() => {
-    });
+    void lifecycle.fetch(options.variables ?? {}, queryOptionsOf(options)).catch(() => {});
     let closed = false;
     return () => {
       if (closed) {
@@ -656,8 +655,7 @@ export function createClientResolver<N extends string>(
   const names = Object.keys(clients);
   const byName: Readonly<Record<string, Client | undefined>> = clients;
   const fallbackName = defaultName ?? names[0];
-  const fallback =
-    (fallbackName === undefined ? undefined : byName[fallbackName]) ?? single;
+  const fallback = (fallbackName === undefined ? undefined : byName[fallbackName]) ?? single;
   const resolve = (name?: string): Client => {
     if (name === undefined) {
       if (fallback === undefined) {

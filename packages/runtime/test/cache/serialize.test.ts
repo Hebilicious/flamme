@@ -45,7 +45,11 @@ function seededCache(): Cache {
     variables: {},
   });
   cache.write({
-    selection: { fields: { moves: { ...movesField(), keyRaw: 'moves(first: 1, after: "0", last: null, before: null)' } } },
+    selection: {
+      fields: {
+        moves: { ...movesField(), keyRaw: 'moves(first: 1, after: "0", last: null, before: null)' },
+      },
+    },
     parent: SPECIES,
     data: { moves: movesPayload('1', { hasNextPage: false, hasPreviousPage: true }) },
     variables: {},

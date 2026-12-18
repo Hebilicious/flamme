@@ -1,8 +1,8 @@
 ---
-title: "Pokedex tutorial"
-group: "Guides"
+title: 'Pokedex tutorial'
+group: 'Guides'
 order: 1
-slug: "tutorial-pokedex"
+slug: 'tutorial-pokedex'
 ---
 
 # Pokedex tutorial
@@ -320,14 +320,14 @@ which fields the row is allowed to paint.
 
 Six fragments make up the graph, five of them written next to the component that reads them:
 
-| Fragment | On type | Declared in | Spread by |
-| --- | --- | --- | --- |
-| `SpriteInfo` | `Species` | `Sprite.vue` | `Info`, and `SpeciesPreview` |
-| `SpeciesTypes` | `Species` | `SpeciesTypes.vue` | `Info` |
-| `SpeciesPreview` | `Species` | `SpeciesPreview.vue` | `Info`, under `species.evolution_chain` |
-| `MoveDisplay` | `SpeciesMove` | `MoveDisplay.vue` | `Info`, under `species.moves.edges.node` |
-| `FavoritePreview` | `Species` | `FavoritePreview.vue` | `favorites @list(name: "FavoriteSpecies")` |
-| `FavoriteSpecies_toggle` | `Species` | generated from `@list` | `ToggleFavorite` |
+| Fragment                 | On type       | Declared in            | Spread by                                  |
+| ------------------------ | ------------- | ---------------------- | ------------------------------------------ |
+| `SpriteInfo`             | `Species`     | `Sprite.vue`           | `Info`, and `SpeciesPreview`               |
+| `SpeciesTypes`           | `Species`     | `SpeciesTypes.vue`     | `Info`                                     |
+| `SpeciesPreview`         | `Species`     | `SpeciesPreview.vue`   | `Info`, under `species.evolution_chain`    |
+| `MoveDisplay`            | `SpeciesMove` | `MoveDisplay.vue`      | `Info`, under `species.moves.edges.node`   |
+| `FavoritePreview`        | `Species`     | `FavoritePreview.vue`  | `favorites @list(name: "FavoriteSpecies")` |
+| `FavoriteSpecies_toggle` | `Species`     | generated from `@list` | `ToggleFavorite`                           |
 
 The leaf component declares its fields and reads them through a reference the parent hands down:
 

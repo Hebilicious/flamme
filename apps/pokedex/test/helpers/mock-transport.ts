@@ -362,7 +362,8 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
         }
         const after = call.variables['after'];
         const before = call.variables['before'];
-        const actual = typeof after === 'string' ? after : typeof before === 'string' ? before : null;
+        const actual =
+          typeof after === 'string' ? after : typeof before === 'string' ? before : null;
         return actual === cursor;
       }).length;
     },
@@ -554,11 +555,7 @@ export function operationsWithoutWarming(
  * `MockTransport.countPage` counts every `Info` request the app made, which now includes the
  * neighbour warming; this is the paging claim on its own.
  */
-export function countPageForId(
-  mock: MockTransport,
-  id: number,
-  cursor: string | null,
-): number {
+export function countPageForId(mock: MockTransport, id: number, cursor: string | null): number {
   return mock.calls.filter((call) => {
     if (call.operationName !== 'Info' || call.variables['id'] !== id) {
       return false;

@@ -88,7 +88,10 @@ describe('the status object', () => {
         statuses.push(event.payload);
       }
     });
-    await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 }, optimistic: togglePayload(true) });
+    await harness.local.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+      optimistic: togglePayload(true),
+    });
     const error: LocalError | null = harness.local.status.error;
     expect(error).toMatchObject({ kind: 'graphql', status: null });
     expect(error?.errors?.[0]?.message).toBe('the species does not exist');
@@ -106,7 +109,10 @@ describe('the status object', () => {
     });
     await harness.local.flush();
     expect(changes).toBe(0);
-    await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 }, optimistic: togglePayload(true) });
+    await harness.local.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+      optimistic: togglePayload(true),
+    });
     const settled = changes;
     await harness.local.flush();
     expect(changes).toBe(settled);
@@ -119,7 +125,10 @@ describe('the status object', () => {
     harness.local.subscribe(() => {
       throw new Error('the banner exploded');
     });
-    await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 }, optimistic: togglePayload(true) });
+    await harness.local.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+      optimistic: togglePayload(true),
+    });
     await flushQueue();
     expect(harness.local.status.pending).toBe(1);
     expect(harness.local.status.error?.message).toMatch(/listener/);
@@ -142,14 +151,18 @@ describe('the event stream', () => {
       'confirmed',
       'synced',
     ]);
-    const queued = events.find((event): event is Extract<LocalEvent, { type: 'queued' }> => event.type === 'queued');
+    const queued = events.find(
+      (event): event is Extract<LocalEvent, { type: 'queued' }> => event.type === 'queued',
+    );
     expect(queued?.payload.variables).toEqual({ id: 1 });
     const confirmed = events.find(
       (event): event is Extract<LocalEvent, { type: 'confirmed' }> => event.type === 'confirmed',
     );
     expect(confirmed?.payload.data).toMatchObject(toggleData(true));
     expect(confirmed?.payload.mutation.artifact.name).toBe('ToggleFavorite');
-    const synced = events.find((event): event is Extract<LocalEvent, { type: 'synced' }> => event.type === 'synced');
+    const synced = events.find(
+      (event): event is Extract<LocalEvent, { type: 'synced' }> => event.type === 'synced',
+    );
     expect(synced?.payload.lastSyncedAt).toBe(harness.local.status.lastSyncedAt);
     harness.dispose();
   });
@@ -174,7 +187,10 @@ describe('the event stream', () => {
       off();
     });
     harness.local.subscribe((event) => second.push(event.type));
-    await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 }, optimistic: togglePayload(true) });
+    await harness.local.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+      optimistic: togglePayload(true),
+    });
     await flushQueue();
     expect(first).toEqual(['queued']);
     expect(second).toContain('queued');
@@ -273,7 +289,10 @@ describe('the two-phase wiring', () => {
   it('refuses a store with no client until connect() is called', async () => {
     const local = createLocalFirst({ adapter: memoryAdapter(), events: null });
     await expect(
-      local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 }, optimistic: togglePayload(true) }),
+      local.mutate(toggleFavoriteArtifact(), {
+        variables: { id: 1 },
+        optimistic: togglePayload(true),
+      }),
     ).rejects.toThrow(/has no client yet/);
     const harness = createHarness();
     expect(() => local.connect(harness.client)).not.toThrow();

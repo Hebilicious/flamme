@@ -1,8 +1,8 @@
 ---
-title: "Persisted queries"
-group: "Operating"
+title: 'Persisted queries'
+group: 'Operating'
 order: 4
-slug: "persisted-queries"
+slug: 'persisted-queries'
 ---
 
 # Persisted queries
@@ -14,12 +14,12 @@ and the CI gate. The server half is a contract you implement, described below.
 
 ## What it buys
 
-| Benefit | Detail |
-| --- | --- |
-| Smaller requests | The document is replaced by a 64-character id. In this repository's Pokedex, `Info`'s printed body is 1634 bytes; the id-only request carries none of it. |
-| A server-side allowlist | The set of documents the server will execute is the set in the manifest, fixed when the server is deployed rather than when a client asks. |
+| Benefit                         | Detail                                                                                                                                                                                                                                              |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Smaller requests                | The document is replaced by a 64-character id. In this repository's Pokedex, `Info`'s printed body is 1634 bytes; the id-only request carries none of it.                                                                                           |
+| A server-side allowlist         | The set of documents the server will execute is the set in the manifest, fixed when the server is deployed rather than when a client asks.                                                                                                          |
 | No arbitrary documents accepted | A request that carries an unknown id, or a document body whose `sha256` is not in the manifest, is refused. That is the difference between APQ and an allowlist, and it is a server-side decision: see [the server contract](#the-server-contract). |
-| One id, everywhere | The manifest id is the artifact's own `hash`, so the dedupe key, the HMR key, the request's hash and the advertised id are one value. |
+| One id, everywhere              | The manifest id is the artifact's own `hash`, so the dedupe key, the HMR key, the request's hash and the advertised id are one value.                                                                                                               |
 
 ## The manifest
 
@@ -133,7 +133,7 @@ const client = createClient({
 mode. To send the id and let a miss surface as an error instead of retrying:
 
 ```ts
-createClient({ fetch, persistedQueries: { retryOnNotFound: false } })
+createClient({ fetch, persistedQueries: { retryOnNotFound: false } });
 ```
 
 Absent or `false` keeps every request byte-identical to a request without persisted queries. The option
@@ -157,8 +157,16 @@ The client sends Apollo's APQ shape: `extensions.persistedQuery = { version: 1, 
 `query` member omitted. The id and the document below are `SpeciesTypes` from the manifest above.
 
 ```json
-{ "variables": { "id": 1 }, "operationName": "SpeciesTypes",
-  "extensions": { "persistedQuery": { "version": 1, "sha256Hash": "459136188a16390cc3cf6417526e761220b39bdb4bc57c6de8c71bcef0ade9f6" } } }
+{
+  "variables": { "id": 1 },
+  "operationName": "SpeciesTypes",
+  "extensions": {
+    "persistedQuery": {
+      "version": 1,
+      "sha256Hash": "459136188a16390cc3cf6417526e761220b39bdb4bc57c6de8c71bcef0ade9f6"
+    }
+  }
+}
 ```
 
 A server that does not know the id answers with an `errors`-only body:
@@ -170,9 +178,17 @@ A server that does not know the id answers with an `errors`-only body:
 The client then retries **exactly once**, with the document and the same extension:
 
 ```json
-{ "query": "query SpeciesTypes($id: Int! = 1) {\n    species(id: $id, delay: 500) {\n        __typename\n        id\n        types\n    }\n}\n",
-  "variables": { "id": 1 }, "operationName": "SpeciesTypes",
-  "extensions": { "persistedQuery": { "version": 1, "sha256Hash": "459136188a16390cc3cf6417526e761220b39bdb4bc57c6de8c71bcef0ade9f6" } } }
+{
+  "query": "query SpeciesTypes($id: Int! = 1) {\n    species(id: $id, delay: 500) {\n        __typename\n        id\n        types\n    }\n}\n",
+  "variables": { "id": 1 },
+  "operationName": "SpeciesTypes",
+  "extensions": {
+    "persistedQuery": {
+      "version": 1,
+      "sha256Hash": "459136188a16390cc3cf6417526e761220b39bdb4bc57c6de8c71bcef0ade9f6"
+    }
+  }
+}
 ```
 
 Missing is recognised by the message `PersistedQueryNotFound` or `PersistedQueryNotSupported`, or by an

@@ -1,8 +1,8 @@
 ---
-title: "Plugins"
-group: "Operating"
+title: 'Plugins'
+group: 'Operating'
 order: 3
-slug: "plugins"
+slug: 'plugins'
 ---
 
 # Plugins
@@ -11,11 +11,11 @@ Flamme is a core plus three plugin hosts. The compiler, the client and the Vite 
 define a hook interface and take your plugins the same way; the client and the Vite integration also
 run every built-in feature through theirs.
 
-| Host | Interface | Registered with | Built-ins |
-| --- | --- | --- | --- |
-| Compiler | `CompilerPlugin` from `@flamme/core` | `plugins` in `flamme.config.ts`, and `plugins` on `flamme()` for the Vite-driven passes | none: the compiler owns the generated tree, and `flammeRoutesPlugin()` is the one compiler plugin the apps register |
-| Client | `ClientPlugin` from `@flamme/runtime` | `plugins` on `createFlamme()`, `createClient()` or `flammeLayer()` | `cachePlugin`, `fetchPlugin`, the artifact-kind plugin, `throwOnError` |
-| Vite | `FlammeVitePlugin` from `@flamme/vite` | `plugins` on `flamme()` | `vite:flamme:transform` and `vite:flamme` |
+| Host     | Interface                              | Registered with                                                                         | Built-ins                                                                                                           |
+| -------- | -------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Compiler | `CompilerPlugin` from `@flamme/core`   | `plugins` in `flamme.config.ts`, and `plugins` on `flamme()` for the Vite-driven passes | none: the compiler owns the generated tree, and `flammeRoutesPlugin()` is the one compiler plugin the apps register |
+| Client   | `ClientPlugin` from `@flamme/runtime`  | `plugins` on `createFlamme()`, `createClient()` or `flammeLayer()`                      | `cachePlugin`, `fetchPlugin`, the artifact-kind plugin, `throwOnError`                                              |
+| Vite     | `FlammeVitePlugin` from `@flamme/vite` | `plugins` on `flamme()`                                                                 | `vite:flamme:transform` and `vite:flamme`                                                                           |
 
 A plugin is an object with a `name` and any subset of the host's hooks. Plugins see one shared context
 and run in a defined order, so a plugin does not need to know another plugin exists.
@@ -50,16 +50,16 @@ the tree it compiled, so a plugin adds to or replaces that tree.
 
 Every hook is optional.
 
-| Hook | When | What it can do |
-| --- | --- | --- |
-| `config` | In `loadConfig`, before the config is resolved. | Return a replacement `FlammeConfig` (or a promise for one); `undefined` keeps the current one. |
-| `configResolved` | Once per run, after resolution, before the schema loads. | Observe the `ResolvedConfig`. |
-| `beforeExtract` | After the schema, before any file is discovered. | Observe the config and the run options. |
-| `afterExtract` | Once, after discovery and parsing. | Refused: the compiler has already compiled the documents (`FLM2005`). |
-| `transformDocument` | Once per compiled document, after the IR exists. | Refused (`FLM2005`). |
-| `validate` | Once per document, after every transform. | Refused (`FLM2005`). |
-| `beforeEmit` | Once, before anything is written, in check mode too. | Add, replace or delete files in `context.emit`. |
-| `afterEmit` | Once, after the tree is on disk; not in check mode, and not when an earlier failure stopped the write. | Observe `context.written`. |
+| Hook                | When                                                                                                   | What it can do                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `config`            | In `loadConfig`, before the config is resolved.                                                        | Return a replacement `FlammeConfig` (or a promise for one); `undefined` keeps the current one. |
+| `configResolved`    | Once per run, after resolution, before the schema loads.                                               | Observe the `ResolvedConfig`.                                                                  |
+| `beforeExtract`     | After the schema, before any file is discovered.                                                       | Observe the config and the run options.                                                        |
+| `afterExtract`      | Once, after discovery and parsing.                                                                     | Refused: the compiler has already compiled the documents (`FLM2005`).                          |
+| `transformDocument` | Once per compiled document, after the IR exists.                                                       | Refused (`FLM2005`).                                                                           |
+| `validate`          | Once per document, after every transform.                                                              | Refused (`FLM2005`).                                                                           |
+| `beforeEmit`        | Once, before anything is written, in check mode too.                                                   | Add, replace or delete files in `context.emit`.                                                |
+| `afterEmit`         | Once, after the tree is on disk; not in check mode, and not when an earlier failure stopped the write. | Observe `context.written`.                                                                     |
 
 A hook that returns a promise is awaited before the next plugin's hook starts; `config` is the one
 hook that runs before the plugin host exists, and it is awaited and ordered by `enforce` the same
@@ -84,16 +84,16 @@ hooks follow the same order.
 `context.emit` is the set of files the run will write, keyed by path relative to the generated
 directory.
 
-| Member | Behaviour |
-| --- | --- |
-| `add(path, content)` | Adds a file. Throws when another plugin already claimed the path. |
-| `set(path, content)` | Adds a file, replacing one another plugin claimed. |
-| `get(path)` | The content of one file, or `undefined`. |
-| `has(path)` | `true` when the bag holds the path. |
-| `delete(path)` | Removes a file from the bag and tombstones its path; `true` when the bag held it. |
-| `paths()` / `entries()` | Every path, or every `[path, content]` pair, in insertion order. |
-| `deleted()` | Every path a plugin removed, in insertion order. |
-| `size` | How many files the bag holds. |
+| Member                  | Behaviour                                                                         |
+| ----------------------- | --------------------------------------------------------------------------------- |
+| `add(path, content)`    | Adds a file. Throws when another plugin already claimed the path.                 |
+| `set(path, content)`    | Adds a file, replacing one another plugin claimed.                                |
+| `get(path)`             | The content of one file, or `undefined`.                                          |
+| `has(path)`             | `true` when the bag holds the path.                                               |
+| `delete(path)`          | Removes a file from the bag and tombstones its path; `true` when the bag held it. |
+| `paths()` / `entries()` | Every path, or every `[path, content]` pair, in insertion order.                  |
+| `deleted()`             | Every path a plugin removed, in insertion order.                                  |
+| `size`                  | How many files the bag holds.                                                     |
 
 Every member normalizes the key, so `artifacts/./A.ts` is `artifacts/A.ts` in `paths()`, in
 `entries()` and in the `written` list. A backslash becomes `/` before that normalization, so
@@ -167,11 +167,11 @@ The warning reads the version the project directory resolves; a plugin that bund
 The route plugin is the one compiler plugin the apps register. Its planner's findings
 (`FLM3001`-`FLM3009`) are warnings, and `flammeRoutesPlugin({ onError })` decides what they do:
 
-| `onError` | What happens | `flamme generate` | `flamme check` |
-| --- | --- | --- | --- |
-| `'report'` (default) | Every finding is a warning diagnostic; the route table is written anyway. | prints them, exits `0` | prints them, exits `0` |
-| `'fail'` | Every finding is an error diagnostic; the run stops before anything is written. | prints them, exits `1` | prints them, exits `1` |
-| `'ignore'` | Nothing is reported; the route table is written. | exits `0` | exits `0` |
+| `onError`            | What happens                                                                    | `flamme generate`      | `flamme check`         |
+| -------------------- | ------------------------------------------------------------------------------- | ---------------------- | ---------------------- |
+| `'report'` (default) | Every finding is a warning diagnostic; the route table is written anyway.       | prints them, exits `0` | prints them, exits `0` |
+| `'fail'`             | Every finding is an error diagnostic; the run stops before anything is written. | prints them, exits `1` | prints them, exits `1` |
+| `'ignore'`           | Nothing is reported; the route table is written.                                | exits `0`              | exits `0`              |
 
 `'report'` is the default because the planner's findings are deliberate warnings: a root layout that
 renders `/` through `meta.layout`, for example, is legitimate. A project that wants its page tree clean
@@ -183,14 +183,14 @@ in CI passes `'fail'`. A project that registers this plugin gets each finding on
 `start`, `beforeNetwork` and `network`, in reverse order for `afterNetwork`, and in order again for
 `end`.
 
-| Hook | When |
-| --- | --- |
-| `start` | The request begins, before any cache read. |
-| `beforeNetwork` | The policy decision is made and the request is about to go out. |
-| `network` | The transport call. `fetchPlugin` supplies the default one. |
-| `afterNetwork` | The payload is written back, in reverse plugin order. |
-| `end` | Last, in plugin order, so it sees the state every other plugin produced. |
-| `cleanup` | The last subscriber left, or the client was disposed. |
+| Hook            | When                                                                     |
+| --------------- | ------------------------------------------------------------------------ |
+| `start`         | The request begins, before any cache read.                               |
+| `beforeNetwork` | The policy decision is made and the request is about to go out.          |
+| `network`       | The transport call. `fetchPlugin` supplies the default one.              |
+| `afterNetwork`  | The payload is written back, in reverse plugin order.                    |
+| `end`           | Last, in plugin order, so it sees the state every other plugin produced. |
+| `cleanup`       | The last subscriber left, or the client was disposed.                    |
 
 The list a client runs is `cachePlugin`, `fetchPlugin`, the artifact kind's plugin, your plugins, then
 `throwOnError`. `pluginsFor(client, kind)` returns that list.
@@ -244,10 +244,10 @@ same). `@flamme/effect` forwards its own `plugins` option into the same `ClientC
 `flamme()` is a host. Its `plugins` option takes objects that may contribute a compiler plugin, a
 Vite plugin, or both:
 
-| Member | Effect |
-| --- | --- |
+| Member     | Effect                                                                                                                                               |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `compiler` | Compiler plugin(s) added to the resolved config's `plugins`, so every codegen pass runs them, including a `flamme generate` of the same config file. |
-| `vite` | Vite plugin(s) appended to the array `flamme()` returns, after the two built-ins. |
+| `vite`     | Vite plugin(s) appended to the array `flamme()` returns, after the two built-ins.                                                                    |
 
 ```ts:vite.config.ts
 import { defineConfig } from 'vite';
@@ -294,11 +294,11 @@ the ordering warning.
 The compiler's tree is in the bag before `beforeEmit` runs, so a plugin changes it through the same
 three seams.
 
-| Goal | How |
-| --- | --- |
-| Change a generated file | Replace it: `context.emit.set('props.ts', myProps(context))`. |
-| Drop a generated file | Delete it: `context.emit.delete('graphql/inputs.ts')`. The path is removed from disk after a successful write, and nothing is deleted in check mode. A later plugin that re-adds the path wins. |
-| Add to a generated file | Read it, extend it, write it back: `context.emit.set(file, `${context.emit.get(file) ?? ''}${extra}`)`. |
+| Goal                    | How                                                                                                                                                                                             |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Change a generated file | Replace it: `context.emit.set('props.ts', myProps(context))`.                                                                                                                                   |
+| Drop a generated file   | Delete it: `context.emit.delete('graphql/inputs.ts')`. The path is removed from disk after a successful write, and nothing is deleted in check mode. A later plugin that re-adds the path wins. |
+| Add to a generated file | Read it, extend it, write it back: `context.emit.set(file, `${context.emit.get(file) ?? ''}${extra}`)`.                                                                                         |
 
 The compiler contributes `artifacts/<Name>.ts`, `index.ts`, `ambient.d.ts`, `props.ts`,
 `schema.graphql`, `graphql/enums.ts`, `graphql/inputs.ts`, `tsconfig.json`, `runtime/index.ts`,

@@ -52,14 +52,7 @@ const TYPE_VALUES = new Set([
 
 const LEARN_METHODS = new Set(['level-up', 'machine', 'egg', 'tutor', 'special']);
 
-const BASE_STAT_KEYS = [
-  'hp',
-  'attack',
-  'defense',
-  'special-attack',
-  'special-defense',
-  'speed',
-];
+const BASE_STAT_KEYS = ['hp', 'attack', 'defense', 'special-attack', 'special-defense', 'speed'];
 
 /** The National Dex size the app ships: every species through Gen 9. */
 const DEX_SIZE = 1025;
@@ -103,7 +96,9 @@ describe('generated dataset', () => {
     expect(dataset).toEqual(generateDataset());
     expect(dataset.species).toHaveLength(DEX_SIZE);
     expect(Object.keys(dataset.moves)).toHaveLength(797);
-    expect(dataset.species.filter((record) => learnsetOf(dataset, record.id, 9).length > 0)).toHaveLength(777);
+    expect(
+      dataset.species.filter((record) => learnsetOf(dataset, record.id, 9).length > 0),
+    ).toHaveLength(777);
     expect(committedFixtureText().length).toBeGreaterThan(1000);
   });
 
@@ -349,9 +344,9 @@ describe('generated dataset', () => {
     expect([...sizes.keys()].toSorted((left, right) => left - right)).toEqual([
       1, 2, 3, 4, 5, 6, 7, 8, 9,
     ]);
-    expect(
-      Array.from({ length: 9 }, (_unused, index) => sizes.get(index + 1) ?? 0),
-    ).toEqual(GENERATION_SIZES);
+    expect(Array.from({ length: 9 }, (_unused, index) => sizes.get(index + 1) ?? 0)).toEqual(
+      GENERATION_SIZES,
+    );
   });
 
   it('generates plausible, varied species records', () => {

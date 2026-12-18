@@ -18,11 +18,11 @@ const props = defineProps<{
 }>();
 
 const siteBrand = graphql(`
-	fragment SiteBrand on Site {
-		name
-		tagline
-		repo
-	}
+  fragment SiteBrand on Site {
+    name
+    tagline
+    repo
+  }
 `);
 
 const { data } = useFragment(() => props.site, siteBrand);
@@ -33,7 +33,9 @@ const { data } = useFragment(() => props.site, siteBrand);
  */
 const repository = computed(() => {
   const value = data.value;
-  return value === null || isPending(value.repo) ? 'https://github.com/flamme-graphql/flamme' : value.repo;
+  return value === null || isPending(value.repo)
+    ? 'https://github.com/flamme-graphql/flamme'
+    : value.repo;
 });
 
 const brand = computed(() => {
@@ -61,8 +63,7 @@ function toggleTheme(): void {
   document.documentElement.dataset['theme'] = dark.value ? 'dark' : 'light';
   try {
     localStorage.setItem('flamme-docs-theme', dark.value ? 'dark' : 'light');
-  } catch {
-  }
+  } catch {}
 }
 </script>
 

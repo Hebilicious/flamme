@@ -137,9 +137,9 @@ describe('public API', () => {
         id: { kind: 'IntValue', value: '1' },
       }),
     ).toMatch(/^SpeciesPreview_[0-9a-z]{6}$/);
-    expect(core.canonicalJson({ b: { kind: 'NullValue' }, a: { kind: 'BooleanValue', value: true } })).toBe(
-      '{"a":{"kind":"BooleanValue","value":true},"b":{"kind":"NullValue"}}',
-    );
+    expect(
+      core.canonicalJson({ b: { kind: 'NullValue' }, a: { kind: 'BooleanValue', value: true } }),
+    ).toBe('{"a":{"kind":"BooleanValue","value":true},"b":{"kind":"NullValue"}}');
     expect(
       core.canonicalJson({
         kind: 'ListValue',
@@ -161,7 +161,9 @@ describe('public API', () => {
       message: 'boom',
       location,
       hint: 'do this',
-      related: [{ message: 'see here', location: { file: 'a.gql', line: 1, column: 1, length: 1 } }],
+      related: [
+        { message: 'see here', location: { file: 'a.gql', line: 1, column: 1, length: 1 } },
+      ],
     });
     expect(core.hasErrors([diagnostic])).toBe(true);
     expect(core.hasErrors([{ ...diagnostic, severity: 'warning' }])).toBe(false);

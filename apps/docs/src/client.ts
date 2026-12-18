@@ -14,7 +14,12 @@
  * a reload and its predecessor, and `test/` can build as many as it likes.
  */
 
-import { browserAdapter, type LocalAdapter, type LocalFirst, type OnlineSource } from '@flamme/local';
+import {
+  browserAdapter,
+  type LocalAdapter,
+  type LocalFirst,
+  type OnlineSource,
+} from '@flamme/local';
 import {
   createClient,
   type ClientPlugin,

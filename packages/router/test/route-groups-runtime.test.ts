@@ -161,11 +161,7 @@ const Group = defineComponent({
 /** The group layout component of the unread case: it renders its slot, and reads nothing. */
 const SilentGroup = defineComponent({
   name: 'SilentGroupSection',
-  render: () =>
-    h('div', [
-      h('span', { 'data-testid': 'silent-group' }, 'types'),
-      h(RouterView),
-    ]),
+  render: () => h('div', [h('span', { 'data-testid': 'silent-group' }, 'types'), h(RouterView)]),
 });
 
 /** The root layout: the routed page renders inside it. */

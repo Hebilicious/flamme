@@ -74,7 +74,10 @@ async function compile(
 async function compileOperations(
   files: Readonly<Record<string, string>>,
   extra: FlammeConfig = {},
-): Promise<{ readonly artifacts: readonly IrDocument[]; readonly diagnostics: readonly Diagnostic[] }> {
+): Promise<{
+  readonly artifacts: readonly IrDocument[];
+  readonly diagnostics: readonly Diagnostic[];
+}> {
   const compiled = await compileFixture(
     { 'schema.graphql': SCHEMA, ...files },
     { include: ['src/**/*.{gql,ts,vue}'], ...extra },
@@ -98,7 +101,9 @@ function queryArtifact(
 }
 
 /** The `species` field of a compiled query document. */
-function speciesField(artifact: IrDocument): NonNullable<IrDocument['selection']['fields']>[string] {
+function speciesField(
+  artifact: IrDocument,
+): NonNullable<IrDocument['selection']['fields']>[string] {
   const field = artifact.selection.fields?.['species'];
   if (field === undefined) {
     throw new Error('missing species field');
@@ -117,9 +122,9 @@ describe('fragment field inlining', () => {
     expect(species.selection?.fragments?.['SpeciesInfo']).toEqual({ arguments: {} });
     expect(species.selection?.fields?.['name']).toMatchObject({ visible: false, keyRaw: 'name' });
     expect(species.selection?.fields?.['sprites']).toMatchObject({ visible: false });
-    expect(
-      species.selection?.fields?.['sprites']?.selection?.fields?.['front'],
-    ).toMatchObject({ visible: false });
+    expect(species.selection?.fields?.['sprites']?.selection?.fields?.['front']).toMatchObject({
+      visible: false,
+    });
     expect(species.selection?.fields?.['id']).toMatchObject({ visible: true });
     const artifact = queryArtifact(result);
     expect(artifact.raw).toContain('...SpeciesInfo');
@@ -133,9 +138,9 @@ describe('fragment field inlining', () => {
     });
     const species = speciesField(queryArtifact(result));
     expect(species.selection?.fields?.['name']).toMatchObject({ visible: true });
-    expect(
-      species.selection?.fields?.['sprites']?.selection?.fields?.['front'],
-    ).toMatchObject({ visible: true });
+    expect(species.selection?.fields?.['sprites']?.selection?.fields?.['front']).toMatchObject({
+      visible: true,
+    });
   });
 
   it('honours a project that disables masking by default', async () => {
@@ -146,9 +151,9 @@ describe('fragment field inlining', () => {
       },
       { defaultFragmentMasking: 'disable' },
     );
-    expect(speciesField(queryArtifact(result)).selection?.fields?.['name']).toMatchObject(
-      { visible: true },
-    );
+    expect(speciesField(queryArtifact(result)).selection?.fields?.['name']).toMatchObject({
+      visible: true,
+    });
     const forced = await compile(
       {
         'src/Q.gql': 'query Q { species(id: 1) { id ...SpeciesInfo @mask_enable } }',
@@ -156,9 +161,9 @@ describe('fragment field inlining', () => {
       },
       { defaultFragmentMasking: 'disable' },
     );
-    expect(speciesField(queryArtifact(forced)).selection?.fields?.['name']).toMatchObject(
-      { visible: false },
-    );
+    expect(speciesField(queryArtifact(forced)).selection?.fields?.['name']).toMatchObject({
+      visible: false,
+    });
   });
 
   it('inlines a two-level spread at both depths', async () => {
@@ -218,9 +223,9 @@ describe('fragment field inlining', () => {
     expect(
       moves?.selection?.fields?.['pageInfo']?.selection?.fields?.['hasNextPage'],
     ).toMatchObject({ visible: true });
-    expect(
-      moves?.selection?.fields?.['pageInfo']?.selection?.fields?.['endCursor'],
-    ).toMatchObject({ visible: false });
+    expect(moves?.selection?.fields?.['pageInfo']?.selection?.fields?.['endCursor']).toMatchObject({
+      visible: false,
+    });
     expect(moves?.selection?.fields?.['edges']?.selection?.fields?.['cursor']).toMatchObject({
       visible: false,
     });
@@ -238,8 +243,7 @@ describe('fragment field inlining', () => {
 
   it('records @loading on the spread and merges nested selections', async () => {
     const result = await compile({
-      'src/Q.gql':
-        'query Q { species(id: 1) { id sprites { back } ...SpeciesInfo @loading } }',
+      'src/Q.gql': 'query Q { species(id: 1) { id sprites { back } ...SpeciesInfo @loading } }',
       'src/F.gql': SPECIES_INFO,
     });
     const species = speciesField(queryArtifact(result));
@@ -259,8 +263,7 @@ describe('fragment field inlining', () => {
 
   it('inlines a fragment spread inside a nested list element', async () => {
     const result = await compile({
-      'src/Q.gql':
-        'query Q { favorites { id ...SpeciesInfo } }',
+      'src/Q.gql': 'query Q { favorites { id ...SpeciesInfo } }',
       'src/F.gql': SPECIES_INFO,
     });
     const element = queryArtifact(result).selection.fields?.['favorites']?.selection?.fields;
@@ -294,9 +297,10 @@ describe('fragment field inlining', () => {
     expect(masked.data?.species?.[' $fragments']).toBeDefined();
 
     const parent = written.records.find((record) => record.startsWith('Species:')) ?? '';
-    const fragmentRead = cache.read<{ readonly name: string; readonly sprites: { readonly front: string } }>(
-      { selection: result.fragment.selection, parent },
-    );
+    const fragmentRead = cache.read<{
+      readonly name: string;
+      readonly sprites: { readonly front: string };
+    }>({ selection: result.fragment.selection, parent });
     expect(fragmentRead.data?.name).toBe('Bulbasaur');
     expect(fragmentRead.data?.sprites.front).toBe('front.png');
     expect(fragmentRead.partial).toBe(false);
@@ -305,13 +309,16 @@ describe('fragment field inlining', () => {
 
 it('prints a sole leaf spread directly without changing its masked selection or other uses', async () => {
   const sources = {
-    'src/Q.gql': 'query Q($show: Boolean!) { species(id: 1) { ...SpeciesInfo } favorites { ...SpeciesInfo @include(if: $show) } }',
+    'src/Q.gql':
+      'query Q($show: Boolean!) { species(id: 1) { ...SpeciesInfo } favorites { ...SpeciesInfo @include(if: $show) } }',
     'src/F.gql': 'fragment SpeciesInfo on Species { id name }',
   };
   const original = queryArtifact(await compile(sources));
   const compact = queryArtifact(await compile(sources, { inlineLeafFragments: true }));
   expect(compact.selection).toEqual(original.selection);
-  expect(compact.raw).toContain('species(id: 1) {\n        __typename\n        id\n        name\n    }');
+  expect(compact.raw).toContain(
+    'species(id: 1) {\n        __typename\n        id\n        name\n    }',
+  );
   expect(compact.raw).toContain('...SpeciesInfo @include(if: $show)');
   expect(compact.raw).toContain('fragment SpeciesInfo on Species');
   expect(compact.hash).toBe(hashDocument(compact.raw));

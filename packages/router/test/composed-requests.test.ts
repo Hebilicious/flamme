@@ -43,10 +43,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createFlammeRouter, usePageQuery } from '../src/auto.js';
 import type { RouteQueryHandle } from '../src/query.js';
-import {
-  composedRecordsOf,
-  planComposition,
-} from '../src/compose-documents.js';
+import { composedRecordsOf, planComposition } from '../src/compose-documents.js';
 import {
   createComposedPageLoader,
   createPageLoader,
@@ -530,7 +527,9 @@ describe('a three-document chain', () => {
     expect(
       app.client.readQuery(await participantArtifactOf('Species'), { id: 1 }).data,
     ).not.toBeNull();
-    expect(app.client.readQuery(await participantArtifactOf('Body'), { id: 1 }).data).not.toBeNull();
+    expect(
+      app.client.readQuery(await participantArtifactOf('Body'), { id: 1 }).data,
+    ).not.toBeNull();
     expect(transport.calls).toHaveLength(1);
 
     app.dispose();

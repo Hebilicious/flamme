@@ -85,12 +85,7 @@ const DOCUMENTS: readonly RawDocument[] = [
   document('src/documents/shared.ts', 'Shared', 'query Shared { species(id: 3) { id } }', 'tag'),
   document('src/pages/d/+page.gql', 'D', 'query D { species(id: 1) { id } }', 'file'),
   document('src/pages/d/+page.ts', 'DModule', 'query DModule { species(id: 2) { id } }', 'tag'),
-  document(
-    'src/documents/layout.ts',
-    'Layout',
-    'query Layout { species(id: 4) { id } }',
-    'tag',
-  ),
+  document('src/documents/layout.ts', 'Layout', 'query Layout { species(id: 4) { id } }', 'tag'),
 ];
 
 const INPUT: PlanRoutesInput = {

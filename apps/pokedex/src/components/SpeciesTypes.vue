@@ -43,10 +43,10 @@ const props = defineProps<{
  * page's own document selects it through this spread and nowhere else.
  */
 const document = graphql(`
-	fragment SpeciesTypes on Species @loading {
-		id
-		types
-	}
+  fragment SpeciesTypes on Species @loading {
+    id
+    types
+  }
 `);
 
 const { data, pending } = useFragment(() => props.species, document);

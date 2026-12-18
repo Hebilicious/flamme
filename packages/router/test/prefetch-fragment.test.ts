@@ -9,12 +9,7 @@ import { createClient } from '@flamme/runtime';
 import { describe, expect, it } from 'vitest';
 
 import { prefetchFragment } from '../src/loader.js';
-import {
-  nameOnlyArtifact,
-  speciesInfoArtifact,
-  speciesPayload,
-  speciesRecord,
-} from './fixture.js';
+import { nameOnlyArtifact, speciesInfoArtifact, speciesPayload, speciesRecord } from './fixture.js';
 import { createDeferredTransport, flush } from './transport.js';
 
 describe('prefetchFragment', () => {
@@ -48,19 +43,29 @@ describe('prefetchFragment', () => {
     const parent = speciesInfoArtifact();
     const fragment = nameOnlyArtifact();
 
-    const first = prefetchFragment(client, fragment, { parent: speciesRecord(4), variables: {} }, {
-      parent,
-      variables: { id: 4 },
-    });
+    const first = prefetchFragment(
+      client,
+      fragment,
+      { parent: speciesRecord(4), variables: {} },
+      {
+        parent,
+        variables: { id: 4 },
+      },
+    );
     await flush();
     transport.respond({ data: speciesPayload(4, 'Charmander') });
     await first;
     expect(transport.requests).toHaveLength(1);
 
-    const again = await prefetchFragment(client, fragment, { parent: speciesRecord(4), variables: {} }, {
-      parent,
-      variables: { id: 4 },
-    });
+    const again = await prefetchFragment(
+      client,
+      fragment,
+      { parent: speciesRecord(4), variables: {} },
+      {
+        parent,
+        variables: { id: 4 },
+      },
+    );
 
     expect(again.data).toEqual({ name: 'Charmander' });
     expect(transport.requests).toHaveLength(1);
@@ -76,10 +81,15 @@ describe('prefetchFragment', () => {
     await flush();
     expect(transport.requests).toHaveLength(1);
 
-    const warm = prefetchFragment(client, fragment, { parent: speciesRecord(9), variables: {} }, {
-      parent,
-      variables: { id: 9 },
-    });
+    const warm = prefetchFragment(
+      client,
+      fragment,
+      { parent: speciesRecord(9), variables: {} },
+      {
+        parent,
+        variables: { id: 9 },
+      },
+    );
     await flush();
     expect(transport.requests).toHaveLength(1);
 

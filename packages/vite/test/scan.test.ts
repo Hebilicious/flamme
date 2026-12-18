@@ -20,13 +20,18 @@ describe('scanBlock range recovery', () => {
     const result = scan(code);
 
     expect(result.ranges).toHaveLength(1);
-    expect(result.ranges[0]).toMatchObject({ kind: 'call', form: 'string', text: 'query Info { id }' });
+    expect(result.ranges[0]).toMatchObject({
+      kind: 'call',
+      form: 'string',
+      text: 'query Info { id }',
+    });
     const range = result.ranges[0];
     expect(code.slice(range?.start, range?.end)).toBe("graphql('query Info { id }')");
   });
 
   it('recovers a graphql() call whose argument spans lines', () => {
-    const code = "import { graphql } from '$flamme'\nconst a = graphql(\n  `query Info { id }`\n)\n";
+    const code =
+      "import { graphql } from '$flamme'\nconst a = graphql(\n  `query Info { id }`\n)\n";
     const result = scan(code);
 
     expect(result.ranges).toHaveLength(1);
@@ -43,12 +48,20 @@ describe('scanBlock range recovery', () => {
   });
 
   it('keeps the range correct when the document contains an escape', () => {
-    const code = ["import { graphql } from '$flamme'", 'const a = graphql`query Info {', '  x(arg: "a\\\\b")', '}`', ''].join('\n');
+    const code = [
+      "import { graphql } from '$flamme'",
+      'const a = graphql`query Info {',
+      '  x(arg: "a\\\\b")',
+      '}`',
+      '',
+    ].join('\n');
     const result = scan(code);
 
     expect(result.ranges).toHaveLength(1);
     const range = result.ranges[0];
-    expect(code.slice(range?.start, range?.end)).toBe(code.slice(code.indexOf('graphql`')).trimEnd());
+    expect(code.slice(range?.start, range?.end)).toBe(
+      code.slice(code.indexOf('graphql`')).trimEnd(),
+    );
   });
 
   it('leaves a parenthesised tag alone instead of emitting broken code', () => {
@@ -59,7 +72,8 @@ describe('scanBlock range recovery', () => {
   });
 
   it('reports interpolation as FLM1011 and yields no range', () => {
-    const code = "import { graphql } from '$flamme'\nconst a = graphql(`query Info { ${field} }`)\n";
+    const code =
+      "import { graphql } from '$flamme'\nconst a = graphql(`query Info { ${field} }`)\n";
     const result = scan(code);
 
     expect(result.ranges).toEqual([]);
@@ -67,7 +81,9 @@ describe('scanBlock range recovery', () => {
   });
 
   it('collects .gql import specifier ranges for both quote styles', () => {
-    const code = ['import Info from "./Info.gql"', "import Other from './Other.gql'", ''].join('\n');
+    const code = ['import Info from "./Info.gql"', "import Other from './Other.gql'", ''].join(
+      '\n',
+    );
     const result = scan(code);
 
     expect(result.imports).toHaveLength(2);
@@ -77,7 +93,8 @@ describe('scanBlock range recovery', () => {
   });
 
   it('scans a tsx block', () => {
-    const code = "import { graphql } from '$flamme'\nconst a = graphql('query Info { id }')\nexport const b = <div />\n";
+    const code =
+      "import { graphql } from '$flamme'\nconst a = graphql('query Info { id }')\nexport const b = <div />\n";
     const result = scan(code, 'tsx');
 
     expect(result.ranges).toHaveLength(1);
@@ -91,7 +108,7 @@ describe('scanBlock range recovery', () => {
       '</script>',
       '',
     ].join('\n');
-    const offset = file.indexOf("import { graphql }");
+    const offset = file.indexOf('import { graphql }');
     const code = file.slice(offset, file.indexOf('</script>'));
     const result = scanBlock({
       code,

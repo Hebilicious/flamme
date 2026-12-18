@@ -74,7 +74,10 @@ export async function readTransportResponse(
  * uses this after its own status handling, so it does not have to re-implement the framing.
  */
 export async function readMultipartResponse(response: Response): Promise<TransportResponse> {
-  const parts = parseMultipart(bodyChunks(response), boundaryOf(response.headers.get('content-type') ?? ''));
+  const parts = parseMultipart(
+    bodyChunks(response),
+    boundaryOf(response.headers.get('content-type') ?? ''),
+  );
   const first = await parts.next();
   if (first.done === true) {
     throw new GraphQLHttpError(
@@ -87,8 +90,7 @@ export async function readMultipartResponse(response: Response): Promise<Transpo
   const pending = new Map<string, PendingTarget>();
   const initial = normalizePart(first.value, pending);
   const rest = collectPatches(parts, pending);
-  const patches =
-    initial.patches.length === 0 ? rest : chainPatches(initial.patches, rest);
+  const patches = initial.patches.length === 0 ? rest : chainPatches(initial.patches, rest);
   const data = asObject(initial.data);
   const result: TransportResponse = {
     hasNext: initial.hasNext,
@@ -150,7 +152,10 @@ function registerPending(part: Record<string, unknown>, pending: Map<string, Pen
 }
 
 /** One parsed JSON part → the initial payload fields and the patches it carries. */
-export function normalizePart(value: unknown, pending: Map<string, PendingTarget>): IncrementalPart {
+export function normalizePart(
+  value: unknown,
+  pending: Map<string, PendingTarget>,
+): IncrementalPart {
   if (!isObject(value)) {
     throw new GraphQLHttpError(
       'A multipart/mixed part is not a JSON object.',
@@ -203,8 +208,7 @@ export function normalizePart(value: unknown, pending: Map<string, PendingTarget
   const completedErrors = asArray(value['completed']).flatMap((entry) =>
     isObject(entry) ? (asErrors(entry['errors']) ?? []) : [],
   );
-  const allErrors =
-    completedErrors.length === 0 ? errors : [...(errors ?? []), ...completedErrors];
+  const allErrors = completedErrors.length === 0 ? errors : [...(errors ?? []), ...completedErrors];
 
   return {
     hasNext,
@@ -216,7 +220,10 @@ export function normalizePart(value: unknown, pending: Map<string, PendingTarget
 }
 
 /** The target an `incremental` entry belongs to: its `pending` entry id, else its own `path`. */
-function targetOf(entry: Record<string, unknown>, pending: Map<string, PendingTarget>): PendingTarget {
+function targetOf(
+  entry: Record<string, unknown>,
+  pending: Map<string, PendingTarget>,
+): PendingTarget {
   const id = entry['id'];
   const known =
     typeof id === 'string' || typeof id === 'number' ? pending.get(String(id)) : undefined;
@@ -363,7 +370,10 @@ function completePart(
     return { text: text.trim(), rest: buffer.slice(bodyStart + text.length) };
   }
   const text = body.trim();
-  if (!(text.startsWith('{') && text.endsWith('}')) && !(text.startsWith('[') && text.endsWith(']'))) {
+  if (
+    !(text.startsWith('{') && text.endsWith('}')) &&
+    !(text.startsWith('[') && text.endsWith(']'))
+  ) {
     return undefined;
   }
   return parsesAsJson(text) ? { text, rest: buffer.slice(bodyStart + body.length) } : undefined;
@@ -472,7 +482,11 @@ function toResponseError(value: unknown): GraphQLResponseError | undefined {
 
 /** One `{ line, column }` of an error's location list, or nothing when the members are not numbers. */
 function toLocation(value: unknown): readonly { readonly line: number; readonly column: number }[] {
-  if (!isObject(value) || typeof value['line'] !== 'number' || typeof value['column'] !== 'number') {
+  if (
+    !isObject(value) ||
+    typeof value['line'] !== 'number' ||
+    typeof value['column'] !== 'number'
+  ) {
     return [];
   }
   return [{ line: value['line'], column: value['column'] }];

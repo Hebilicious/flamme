@@ -504,7 +504,7 @@ describe('the offline guarantee', () => {
     expect(script).toMatch(/await precache\(\);[\s\S]*await self\.skipWaiting\(\)/);
     expect(script).toContain('await self.clients.claim()');
     expect(script).toContain('page.postMessage({ type: ACTIVATED, version: VERSION })');
-    expect(script).toContain("if (data.type === ASK_VERSION)");
+    expect(script).toContain('if (data.type === ASK_VERSION)');
   });
 
   it('carries the build tag the page compares itself against', () => {

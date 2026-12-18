@@ -1,8 +1,8 @@
 ---
-title: "Routing and route loaders"
-group: "Guides"
+title: 'Routing and route loaders'
+group: 'Guides'
 order: 2
-slug: "routing"
+slug: 'routing'
 ---
 
 # Routing and route loaders
@@ -37,19 +37,19 @@ exports its generated loader: see [Nuxt](/nuxt) (`routing.convention: 'nuxt'`).
 
 ## The file tree is the route table
 
-| File under `src/pages/` | Route | Document |
-| --- | --- | --- |
-| `+page.vue` | its directory's route, colocated with its `+page.gql` | the `+page.gql` beside it |
-| `index.vue` | `/` | the `+page.gql` of its directory |
-| `[id].vue` | `/:id` | `$id` from `params.id`, coerced by the variable's type |
-| `[[id]].vue` | `/:id?` | `$id`, optional |
-| `pokemon/[id].vue` | `/pokemon/:id` | a dynamic directory nests like any other |
-| `about.vue` | `/about` | none |
-| `+layout.vue` | wraps its directory's pages through a nested `<RouterView />` | its `+layout.gql` |
-| `+page.gql` | the query of the route beside it | it is that route's document |
-| `+page.ts` exporting `Page` | the same query, programmatic | it is that route's document |
-| `(name)/+layout.vue` | a **layout directory**: no URL segment, a record composed around the routes declared inside it | its `(name)/+layout.gql` |
-| `404.vue` | `/:pathMatch(.*)*`, nested under the record that owns its directory | its `+page.gql` |
+| File under `src/pages/`     | Route                                                                                          | Document                                               |
+| --------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `+page.vue`                 | its directory's route, colocated with its `+page.gql`                                          | the `+page.gql` beside it                              |
+| `index.vue`                 | `/`                                                                                            | the `+page.gql` of its directory                       |
+| `[id].vue`                  | `/:id`                                                                                         | `$id` from `params.id`, coerced by the variable's type |
+| `[[id]].vue`                | `/:id?`                                                                                        | `$id`, optional                                        |
+| `pokemon/[id].vue`          | `/pokemon/:id`                                                                                 | a dynamic directory nests like any other               |
+| `about.vue`                 | `/about`                                                                                       | none                                                   |
+| `+layout.vue`               | wraps its directory's pages through a nested `<RouterView />`                                  | its `+layout.gql`                                      |
+| `+page.gql`                 | the query of the route beside it                                                               | it is that route's document                            |
+| `+page.ts` exporting `Page` | the same query, programmatic                                                                   | it is that route's document                            |
+| `(name)/+layout.vue`        | a **layout directory**: no URL segment, a record composed around the routes declared inside it | its `(name)/+layout.gql`                               |
+| `404.vue`                   | `/:pathMatch(.*)*`, nested under the record that owns its directory                            | its `+page.gql`                                        |
 
 A directory's record has one component: `+page.vue`, which is the preferred spelling, then `index.vue`,
 then the flat `<directory>.vue` beside it. A directory that declares two of them is reported (`FLM3001`)
@@ -139,10 +139,10 @@ barrel and from `ambient.d.ts`, so nothing imports it by hand.
 
 Measured on a 402-record project with the Rust compiler, one document per record:
 
-| | `routing.compose: 'document'` | `routing.compose: 'route'` (the default) |
-| --- | --- | --- |
-| compile time | 288 ms | 660 ms |
-| artifact modules | 1.0 MB | 2.6 MB |
+|                  | `routing.compose: 'document'` | `routing.compose: 'route'` (the default) |
+| ---------------- | ----------------------------- | ---------------------------------------- |
+| compile time     | 288 ms                        | 660 ms                                   |
+| artifact modules | 1.0 MB                        | 2.6 MB                                   |
 
 Composition adds **one artifact module per record**, the merged operation
 `Route<record>_<hash>`, and every one of them goes through the ordinary compile pipeline, so compile
@@ -499,11 +499,11 @@ provided one.
 `404.vue` and `[...notFound].vue` are catch-alls. A catch-all is a child of the record that owns its
 directory rather than a top-level record:
 
-| File | Path | Matches |
-| --- | --- | --- |
-| `src/pages/404.vue` | `/:pathMatch(.*)*` | everything the root's own routes do not |
-| `src/pages/docs/404.vue` | `/docs/:pathMatch(.*)*` | everything under `/docs` |
-| `src/pages/docs/[...notFound].vue` | `/docs/:notFound(.*)*` | the same, with the tail in `params.notFound` |
+| File                               | Path                    | Matches                                      |
+| ---------------------------------- | ----------------------- | -------------------------------------------- |
+| `src/pages/404.vue`                | `/:pathMatch(.*)*`      | everything the root's own routes do not      |
+| `src/pages/docs/404.vue`           | `/docs/:pathMatch(.*)*` | everything under `/docs`                     |
+| `src/pages/docs/[...notFound].vue` | `/docs/:notFound(.*)*`  | the same, with the tail in `params.notFound` |
 
 The nesting keeps a scoped 404 scoped: a top-level record would match the whole app, not the subtree.
 A catch-all whose directory has no record to nest under is `FLM3010`, naming the `index.vue` or

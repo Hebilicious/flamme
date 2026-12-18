@@ -1,8 +1,8 @@
 ---
-title: "Directives"
-group: "Core concepts"
+title: 'Directives'
+group: 'Core concepts'
 order: 6
-slug: "directives"
+slug: 'directives'
 ---
 
 # Directives
@@ -10,12 +10,12 @@ slug: "directives"
 A directive changes what a read returns, what a write stores or what the compiler emits for the
 selection it sits on.
 
-| Group | Directives | What happens to them |
-| --- | --- | --- |
-| Compiler directives | `@loading`, `@paginate`, `@list`, `@mask_enable`, `@mask_disable`, `@cache`, `@dedupe`, `@prepend`, `@append`, `@listTarget`, `@optimisticKey`, `@required`, `@when`, `@when_not`, `@allLists`, `@listID`, `@includeListID`, `@as` | Consumed and stripped from the artifact's `raw`. |
-| Pass-through directives | `@include`, `@skip`, `@defer`, `@stream` | Stay in `raw` and are evaluated at read time, or by the server. |
-| Reserved directives | `@plural`, `@refetch`, `@refetchable`, `@parentID`, `@endpoint`, `@session`, `@componentField`, `@__runtimeScalar` | Always rejected with `FLM1008`. |
-| Schema directive | `@key` | Read from the schema index; rejected on a document or a definition with `FLM1008`. |
+| Group                   | Directives                                                                                                                                                                                                                         | What happens to them                                                               |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Compiler directives     | `@loading`, `@paginate`, `@list`, `@mask_enable`, `@mask_disable`, `@cache`, `@dedupe`, `@prepend`, `@append`, `@listTarget`, `@optimisticKey`, `@required`, `@when`, `@when_not`, `@allLists`, `@listID`, `@includeListID`, `@as` | Consumed and stripped from the artifact's `raw`.                                   |
+| Pass-through directives | `@include`, `@skip`, `@defer`, `@stream`                                                                                                                                                                                           | Stay in `raw` and are evaluated at read time, or by the server.                    |
+| Reserved directives     | `@plural`, `@refetch`, `@refetchable`, `@parentID`, `@endpoint`, `@session`, `@componentField`, `@__runtimeScalar`                                                                                                                 | Always rejected with `FLM1008`.                                                    |
+| Schema directive        | `@key`                                                                                                                                                                                                                             | Read from the schema index; rejected on a document or a definition with `FLM1008`. |
 
 `@arguments` and `@with` are not directives: a fragment declares variables and a spread passes
 arguments in the syntax of the GraphQL fragment-arguments RFC (see
@@ -46,31 +46,31 @@ name the list field also takes, and each value is compared with what that argume
 
 ## Reference
 
-| Directive | Arguments | Locations | What the reader gets | Codes |
-| --- | --- | --- | --- | --- |
-| `@loading` | `count: Int`, `cascade: Boolean` | query, mutation, subscription, field, fragment definition, fragment spread | Placeholders where a value is not known yet; `isPending`/`isLoaded` narrow them. | `FLM1011`, `FLM1013` |
-| `@paginate` | `mode: PaginateMode`, `name: String` | field | A page surface on the handle: `pageInfo`, `hasNextPage`, `hasPreviousPage`, `loadNextPage()` and `loadPreviousPage()` for a connection, `loadNextPage()` alone for an offset list. `name` enrols the connection in the list system. | `FLM1032`, `FLM1033`, `FLM1034` to `FLM1037`, `FLM1046`, `FLM1009`, `FLM1007`, `FLM1024` |
-| `@list` | `name: String!`, `connection: Boolean` | field | A named ordered list plus the generated `<name>_insert`, `<name>_remove`, `<name>_toggle` and `<name>_upsert` fragments. | `FLM1007`, `FLM1012`, `FLM1016`, `FLM1033` |
-| `@mask_enable` | none | fragment spread | A masked spread in a project whose default is `disable`. | `FLM1014` |
-| `@mask_disable` | none | fragment spread | The spread's fields on the parent's own read, with no `$fragments` entry. | `FLM1014` |
-| `@cache` | `policy: CachePolicy`, `partial: Boolean` | query, mutation, subscription | The policy and the `partial` flag baked into the query artifact. | `FLM1011` (warning), `FLM1008` |
-| `@dedupe` | `cancelFirst: Boolean`, `match: DedupeMatchMode` | query, mutation | Callers for one key share a request; `cancelFirst` replaces the request in flight instead. | `FLM1007` |
-| `@prepend` | none | list-operation spread | The inserted record goes to the top of the list. | none |
-| `@append` | none | list-operation spread | The inserted record goes to the bottom of the list. | none |
-| `@listTarget` | `name: String!` | list-operation spread | The operation updates the named list rather than the one its own name implies. | `FLM1011`, `FLM1016`, `FLM1008`, `FLM1042` |
-| `@when` | filter key/value pairs | list-operation spread | The operation applies only to the list instances whose stored arguments equal every pair. | `FLM1038`, `FLM1039`, `FLM1040` |
-| `@when_not` | filter key/value pairs | list-operation spread | The inverse: the operation applies only where no pair is equal. | `FLM1038`, `FLM1039`, `FLM1040` |
-| `@allLists` | none | list-operation spread | The operation applies to every cached instance of the list, not the most recent one. | `FLM1041`, `FLM1042` |
-| `@includeListID` | none | field with `@list` or `@paginate` | An opaque `__id` on the value the read returns, `<parentRecordId>::<listName>`, for a mutation's `@listID`. | `FLM1043` |
-| `@listID` | `value: ID!` | list-operation spread | The operation targets the one list instance the opaque id names. | `FLM1044`, `FLM1045` |
-| `@optimisticKey` | none | field | A record written before the request under a generated id, remapped on confirmation. | `FLM1008` |
-| `@required` | none | field, fragment spread | A non-null field in the generated types, with the null landing on the nearest nullable parent. | `FLM1011` (warning), `FLM1008`, `FLM1007` |
-| `@as` | `name: String!` | fragment spread | A second binding of a fragment on one record, as its own reference under `name` (beyond the fragment-arguments RFC). | `FLM1057` |
-| `@include` | `if: Boolean!` | field, fragment spread, inline fragment | A field skipped when `if` is false, on the client and on the server; on a spread, an `undefined` reference. | `FLM1007` |
-| `@skip` | `if: Boolean!` | field, fragment spread, inline fragment | The inverse of `@include`. | `FLM1007` |
-| `@defer` | `if: Boolean = true`, `label: String` | fragment spread, inline fragment | The target's fields arrive in a patch, and a fallback renders until then. | `FLM1008`, `FLM1007`, `FLM1026` |
-| `@stream` | `if: Boolean = true`, `label: String`, `initialCount: Int = 0` | field | A list arrives in pieces: `initialCount` items first, the rest in patches. | `FLM1008`, `FLM1007`, `FLM1026` |
-| `@key` | `fields: [String!]!` | object, interface (schema) | The key fields the cache derives the type's record ids from. | `FLM1015`, `FLM1008` |
+| Directive        | Arguments                                                      | Locations                                                                  | What the reader gets                                                                                                                                                                                                                | Codes                                                                                    |
+| ---------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `@loading`       | `count: Int`, `cascade: Boolean`                               | query, mutation, subscription, field, fragment definition, fragment spread | Placeholders where a value is not known yet; `isPending`/`isLoaded` narrow them.                                                                                                                                                    | `FLM1011`, `FLM1013`                                                                     |
+| `@paginate`      | `mode: PaginateMode`, `name: String`                           | field                                                                      | A page surface on the handle: `pageInfo`, `hasNextPage`, `hasPreviousPage`, `loadNextPage()` and `loadPreviousPage()` for a connection, `loadNextPage()` alone for an offset list. `name` enrols the connection in the list system. | `FLM1032`, `FLM1033`, `FLM1034` to `FLM1037`, `FLM1046`, `FLM1009`, `FLM1007`, `FLM1024` |
+| `@list`          | `name: String!`, `connection: Boolean`                         | field                                                                      | A named ordered list plus the generated `<name>_insert`, `<name>_remove`, `<name>_toggle` and `<name>_upsert` fragments.                                                                                                            | `FLM1007`, `FLM1012`, `FLM1016`, `FLM1033`                                               |
+| `@mask_enable`   | none                                                           | fragment spread                                                            | A masked spread in a project whose default is `disable`.                                                                                                                                                                            | `FLM1014`                                                                                |
+| `@mask_disable`  | none                                                           | fragment spread                                                            | The spread's fields on the parent's own read, with no `$fragments` entry.                                                                                                                                                           | `FLM1014`                                                                                |
+| `@cache`         | `policy: CachePolicy`, `partial: Boolean`                      | query, mutation, subscription                                              | The policy and the `partial` flag baked into the query artifact.                                                                                                                                                                    | `FLM1011` (warning), `FLM1008`                                                           |
+| `@dedupe`        | `cancelFirst: Boolean`, `match: DedupeMatchMode`               | query, mutation                                                            | Callers for one key share a request; `cancelFirst` replaces the request in flight instead.                                                                                                                                          | `FLM1007`                                                                                |
+| `@prepend`       | none                                                           | list-operation spread                                                      | The inserted record goes to the top of the list.                                                                                                                                                                                    | none                                                                                     |
+| `@append`        | none                                                           | list-operation spread                                                      | The inserted record goes to the bottom of the list.                                                                                                                                                                                 | none                                                                                     |
+| `@listTarget`    | `name: String!`                                                | list-operation spread                                                      | The operation updates the named list rather than the one its own name implies.                                                                                                                                                      | `FLM1011`, `FLM1016`, `FLM1008`, `FLM1042`                                               |
+| `@when`          | filter key/value pairs                                         | list-operation spread                                                      | The operation applies only to the list instances whose stored arguments equal every pair.                                                                                                                                           | `FLM1038`, `FLM1039`, `FLM1040`                                                          |
+| `@when_not`      | filter key/value pairs                                         | list-operation spread                                                      | The inverse: the operation applies only where no pair is equal.                                                                                                                                                                     | `FLM1038`, `FLM1039`, `FLM1040`                                                          |
+| `@allLists`      | none                                                           | list-operation spread                                                      | The operation applies to every cached instance of the list, not the most recent one.                                                                                                                                                | `FLM1041`, `FLM1042`                                                                     |
+| `@includeListID` | none                                                           | field with `@list` or `@paginate`                                          | An opaque `__id` on the value the read returns, `<parentRecordId>::<listName>`, for a mutation's `@listID`.                                                                                                                         | `FLM1043`                                                                                |
+| `@listID`        | `value: ID!`                                                   | list-operation spread                                                      | The operation targets the one list instance the opaque id names.                                                                                                                                                                    | `FLM1044`, `FLM1045`                                                                     |
+| `@optimisticKey` | none                                                           | field                                                                      | A record written before the request under a generated id, remapped on confirmation.                                                                                                                                                 | `FLM1008`                                                                                |
+| `@required`      | none                                                           | field, fragment spread                                                     | A non-null field in the generated types, with the null landing on the nearest nullable parent.                                                                                                                                      | `FLM1011` (warning), `FLM1008`, `FLM1007`                                                |
+| `@as`            | `name: String!`                                                | fragment spread                                                            | A second binding of a fragment on one record, as its own reference under `name` (beyond the fragment-arguments RFC).                                                                                                                | `FLM1057`                                                                                |
+| `@include`       | `if: Boolean!`                                                 | field, fragment spread, inline fragment                                    | A field skipped when `if` is false, on the client and on the server; on a spread, an `undefined` reference.                                                                                                                         | `FLM1007`                                                                                |
+| `@skip`          | `if: Boolean!`                                                 | field, fragment spread, inline fragment                                    | The inverse of `@include`.                                                                                                                                                                                                          | `FLM1007`                                                                                |
+| `@defer`         | `if: Boolean = true`, `label: String`                          | fragment spread, inline fragment                                           | The target's fields arrive in a patch, and a fallback renders until then.                                                                                                                                                           | `FLM1008`, `FLM1007`, `FLM1026`                                                          |
+| `@stream`        | `if: Boolean = true`, `label: String`, `initialCount: Int = 0` | field                                                                      | A list arrives in pieces: `initialCount` items first, the rest in patches.                                                                                                                                                          | `FLM1008`, `FLM1007`, `FLM1026`                                                          |
+| `@key`           | `fields: [String!]!`                                           | object, interface (schema)                                                 | The key fields the cache derives the type's record ids from.                                                                                                                                                                        | `FLM1015`, `FLM1008`                                                                     |
 
 ## `@mask_enable` and `@mask_disable`
 
@@ -79,14 +79,16 @@ Masking is on by default, so a masked spread hands the parent a reference and a 
 ```graphql
 fragment SpriteInfo on Species {
   name
-  sprites { front }
+  sprites {
+    front
+  }
 }
 
 query Info($id: Int!) {
   species(id: $id) {
     id
-    flavor_text       # the page's own field
-    ...SpriteInfo     # the child sees name and sprites.front only
+    flavor_text # the page's own field
+    ...SpriteInfo # the child sees name and sprites.front only
   }
 }
 ```
@@ -142,11 +144,11 @@ don't match this" }` (`REQUIRED_MISSING_TYPENAME` from `@flamme/runtime`), which
 union branch, so a `switch` falls through to its `default`. `@cache(partial: true)` still suppresses the
 `partial` flag, as it does for a cache miss.
 
-| Situation | What the compiler reports |
-| --- | --- |
-| `name @required` where the schema already says `String!` | `FLM1011` warning: `@required has no effect on "name": Species.name is already non-null.` |
-| `...FavoriteSpecies_insert @required` | `FLM1008`: a list pseudo-fragment is an operation, not a selection with fields to make non-null. |
-| `@required` on an operation, a fragment definition or an inline fragment | `FLM1007`, because the declared locations are `FIELD | FRAGMENT_SPREAD`. |
+| Situation                                                                | What the compiler reports                                                                        |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `name @required` where the schema already says `String!`                 | `FLM1011` warning: `@required has no effect on "name": Species.name is already non-null.`        |
+| `...FavoriteSpecies_insert @required`                                    | `FLM1008`: a list pseudo-fragment is an operation, not a selection with fields to make non-null. |
+| `@required` on an operation, a fragment definition or an inline fragment | `FLM1007`, because the declared locations are `FIELD                                             | FRAGMENT_SPREAD`. |
 
 ## `@include` and `@skip`
 
@@ -226,11 +228,11 @@ compared by deep equality, so arrays and objects compare structurally and a vari
 moment the mutation is sent. `@when_not(status: $status)` is the mirror image: the operation applies
 only when no entry is equal.
 
-| Stored filter for the list | `@when(status: $status)` with `$status = "active"` | with `$status = "archived"` |
-| --- | --- | --- |
-| `{ status: 'active' }` | the operation applies | the operation is skipped |
-| `{ status: 'archived' }` | the operation is skipped | the operation applies |
-| no stored `status` | the operation is skipped, and it applies when `$status` is `undefined` | the operation is skipped |
+| Stored filter for the list | `@when(status: $status)` with `$status = "active"`                     | with `$status = "archived"` |
+| -------------------------- | ---------------------------------------------------------------------- | --------------------------- |
+| `{ status: 'active' }`     | the operation applies                                                  | the operation is skipped    |
+| `{ status: 'archived' }`   | the operation is skipped                                               | the operation applies       |
+| no stored `status`         | the operation is skipped, and it applies when `$status` is `undefined` | the operation is skipped    |
 
 A skipped operation writes nothing: no membership change and no synthesized connection edge. The
 mutation's own payload is still written, so the record the mutation created is in the cache; only the
@@ -256,18 +258,20 @@ Related rules:
   variable is `@include(if: $x)` or `@skip(if: $x)`, which is standard GraphQL and stays in the printed
   document.
 
-| Situation | What the compiler reports |
-| --- | --- |
-| `@when` with no arguments | `FLM1038`: an empty filter matches every list, which is written by omitting the directive. |
-| `@when(argument: "isLoggedIn")` | `FLM1039`: that was the retired boolean-variable gate; the message and the hint name `@include(if: $isLoggedIn)` and `@skip(if: $isLoggedIn)`. |
-| `@when(status: "active")` on a plain spread, a field or an inline fragment | `FLM1040`: only a list-operation spread has a list to filter. |
-| `...FavoriteSpecies_insert @when(status: "active")` | Nothing: the operation records `must: { status: "active" }`. |
+| Situation                                                                  | What the compiler reports                                                                                                                      |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@when` with no arguments                                                  | `FLM1038`: an empty filter matches every list, which is written by omitting the directive.                                                     |
+| `@when(argument: "isLoggedIn")`                                            | `FLM1039`: that was the retired boolean-variable gate; the message and the hint name `@include(if: $isLoggedIn)` and `@skip(if: $isLoggedIn)`. |
+| `@when(status: "active")` on a plain spread, a field or an inline fragment | `FLM1040`: only a list-operation spread has a list to filter.                                                                                  |
+| `...FavoriteSpecies_insert @when(status: "active")`                        | Nothing: the operation records `must: { status: "active" }`.                                                                                   |
 
 ## `@cache`
 
 ```graphql
 query Info($id: Int!) @cache(policy: NetworkOnly) {
-  species(id: $id) { name }
+  species(id: $id) {
+    name
+  }
 }
 ```
 
@@ -291,8 +295,12 @@ the one before it instead of waiting behind it.
 query Info($id: Int!) @loading {
   species(id: $id) {
     name
-    sprites @loading { front }
-    evolution_chain @loading(count: 3) { id }
+    sprites @loading {
+      front
+    }
+    evolution_chain @loading(count: 3) {
+      id
+    }
   }
 }
 ```
@@ -316,7 +324,10 @@ query Info($id: Int!) @loading {
   species(id: $id) {
     name
     ... @defer(label: "evolutionChain") {
-      evolution_chain @loading(count: 3) { id ...SpeciesPreview }
+      evolution_chain @loading(count: 3) {
+        id
+        ...SpeciesPreview
+      }
     }
   }
 }
@@ -355,7 +366,10 @@ it is `FLM1008` (a fragment has no request of its own). Like `@defer`, it stays 
 
 ```graphql
 query Favorites {
-  favorites(status: "active") @list(name: "FavoriteSpecies") { id ...FavoritePreview }
+  favorites(status: "active") @list(name: "FavoriteSpecies") {
+    id
+    ...FavoritePreview
+  }
 }
 ```
 
@@ -398,11 +412,11 @@ mutation AddToBox($id: Int!, $boxId: ID!) {
 }
 ```
 
-| Directive | Where | What it does | Codes |
-| --- | --- | --- | --- |
-| `@allLists` | a list-operation spread | Sets the operation's target to `all`, so it applies to every remembered site of the list rather than the most recently written one. | `FLM1041` outside a list-operation spread; `FLM1042` beside `@listTarget`. |
-| `@includeListID` | the field that declares the list (`@list` or `@paginate`) | The read stamps an opaque `__id` on the value it returns: `<parentRecordId>::<listName>`, for example `User:1::BoxSpecies`. A connection value carries it as a property, a plain list as a property of the array. | `FLM1043`: the field has neither `@list` nor `@paginate`. |
-| `@listID` | a list-operation spread | `value` is the opaque id, as a string literal or a variable. The operation targets the site that id encodes; an id the cache does not hold falls back to the operation's own list name and warns in development. | `FLM1044`: no value. `FLM1045`: anywhere but a list-operation spread. |
+| Directive        | Where                                                     | What it does                                                                                                                                                                                                      | Codes                                                                      |
+| ---------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `@allLists`      | a list-operation spread                                   | Sets the operation's target to `all`, so it applies to every remembered site of the list rather than the most recently written one.                                                                               | `FLM1041` outside a list-operation spread; `FLM1042` beside `@listTarget`. |
+| `@includeListID` | the field that declares the list (`@list` or `@paginate`) | The read stamps an opaque `__id` on the value it returns: `<parentRecordId>::<listName>`, for example `User:1::BoxSpecies`. A connection value carries it as a property, a plain list as a property of the array. | `FLM1043`: the field has neither `@list` nor `@paginate`.                  |
+| `@listID`        | a list-operation spread                                   | `value` is the opaque id, as a string literal or a variable. The operation targets the site that id encodes; an id the cache does not hold falls back to the operation's own list name and warns in development.  | `FLM1044`: no value. `FLM1045`: anywhere but a list-operation spread.      |
 
 The generated type does not declare the `__id` the read stamps, so a component that hands it to a
 mutation narrows the value first. The fallback for an id the cache does not hold is a development
@@ -414,7 +428,11 @@ warning, because dropping the operation would be worse than applying it to the l
 query Info($id: Int!) {
   species(id: $id) {
     moves(first: 1) @paginate(mode: SinglePage, name: "Species_Moves") {
-      edges { node { ...MoveDisplay } }
+      edges {
+        node {
+          ...MoveDisplay
+        }
+      }
     }
   }
 }
@@ -442,16 +460,16 @@ The method follows the field's **value type**: a connection (`edges` and `pageIn
 cursor, a list by offset. The page size is the `first` argument, or `last` for a backward connection, or
 the `limit` variable's own default, and it is `10` when the document says nothing.
 
-| Situation | What the compiler reports |
-| --- | --- |
-| `@paginate` on a field that is neither a connection nor a list | `FLM1007`: the field has no `edges`/`pageInfo`. |
-| Two paginated fields in one document | `FLM1009`: one paginated field per document. |
-| A cursor connection with neither `first` nor `last` outside `SinglePage` | `FLM1034`, with `first: 10` in the message. |
-| `first` and `last` together outside `SinglePage` | `FLM1035`. |
-| An offset list with no `limit` | `FLM1036`. |
-| A field whose schema declares neither cursor nor offset arguments | `FLM1037`. |
-| A document variable that collides with a page variable | `FLM1024`: the compiler refuses to emit a document whose `$first` (or `$after`, `$last`, `$before`, `$offset`, `$limit`) would carry the wrong type. |
-| `@paginate` on a field inside a `@list` field, directly or through a fragment the list spreads | `FLM1046`: `Paginated fields cannot be inside of lists. Please move this field into a fragment`. |
+| Situation                                                                                      | What the compiler reports                                                                                                                            |
+| ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@paginate` on a field that is neither a connection nor a list                                 | `FLM1007`: the field has no `edges`/`pageInfo`.                                                                                                      |
+| Two paginated fields in one document                                                           | `FLM1009`: one paginated field per document.                                                                                                         |
+| A cursor connection with neither `first` nor `last` outside `SinglePage`                       | `FLM1034`, with `first: 10` in the message.                                                                                                          |
+| `first` and `last` together outside `SinglePage`                                               | `FLM1035`.                                                                                                                                           |
+| An offset list with no `limit`                                                                 | `FLM1036`.                                                                                                                                           |
+| A field whose schema declares neither cursor nor offset arguments                              | `FLM1037`.                                                                                                                                           |
+| A document variable that collides with a page variable                                         | `FLM1024`: the compiler refuses to emit a document whose `$first` (or `$after`, `$last`, `$before`, `$offset`, `$limit`) would carry the wrong type. |
+| `@paginate` on a field inside a `@list` field, directly or through a fragment the list spreads | `FLM1046`: `Paginated fields cannot be inside of lists. Please move this field into a fragment`.                                                     |
 
 The compiler injects `pageInfo` (with `startCursor`, `endCursor`, `hasNextPage` and `hasPreviousPage`)
 and, for a cursor connection, the `cursor` field of every edge. Both are marked `visible: false`, so a
@@ -467,7 +485,10 @@ a page surface of its own; see [Fragments](/fragments#pagination) for what it co
 ```graphql
 mutation AddSpecies($name: String!) {
   createSpecies(name: $name) {
-    species { id @optimisticKey name }
+    species {
+      id @optimisticKey
+      name
+    }
   }
 }
 ```
@@ -489,7 +510,10 @@ the directive: on a spread, an inline fragment or a definition it is `FLM1008`.
 ```graphql
 mutation AddToBox($id: Int!) {
   addToBox(id: $id) {
-    species { id ...FavoriteSpecies_insert @listTarget(name: "BoxSpecies") }
+    species {
+      id
+      ...FavoriteSpecies_insert @listTarget(name: "BoxSpecies")
+    }
   }
 }
 ```
@@ -507,7 +531,10 @@ stays reserved here; it names the list, where `@listID` names one instance of on
 ```graphql
 mutation AddFavorite($id: Int!) {
   addFavorite(id: $id) {
-    species { id ...FavoriteSpecies_insert @prepend }
+    species {
+      id
+      ...FavoriteSpecies_insert @prepend
+    }
   }
 }
 ```

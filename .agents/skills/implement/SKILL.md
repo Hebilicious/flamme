@@ -1,6 +1,6 @@
 ---
 name: implement
-description: "Use when implementing any change that will be merged, and at every later step of that task, including Documentation work."
+description: 'Use when implementing any change that will be merged, and at every later step of that task, including Documentation work.'
 ---
 
 # Implement
@@ -19,41 +19,41 @@ owner before taking on a second goal so it gets its own session.
 Pick the matching playbook under [`playbooks/`](playbooks/) for what to do inside
 `Working` and what to report (guidance, not a gate).
 
-| Playbook | For |
-| --- | --- |
-| [Bug fix](playbooks/bug-fix.md) | A reported defect to reproduce, root-cause, and fix. |
-| [Feature](playbooks/feature.md) | New or changed behavior, built from a named data shape. |
-| [Refactor](playbooks/refactor.md) | A behavior-preserving change to structure. |
-| [Perf issue](playbooks/perf-issue.md) | A measured slowness to fix against a baseline. |
-| [Visual parity](playbooks/visual-parity.md) | A styling or component migration that must look identical. |
-| [Investigation](playbooks/investigation.md) | A read-only question; the deliverable is a cited answer. |
-| [Prototype](playbooks/prototype.md) | A throwaway sketch that settles a design or behavior fork. |
-| [Documentation](playbooks/documentation.md) | Prose nothing runs: skills, `AGENTS.md`, `spec/`, ADRs, comments. |
-| [Eval](playbooks/eval.md) | Testing how a change to agent instructions changes agent behavior. |
-| [Stack](playbooks/stack.md) | A change too large for one pull request. |
-| [Release-fix](playbooks/release-fix.md) | Release Verification of `main` is red, once the repository has one. |
-| [Pause safely](playbooks/pause-safely.md) | An explicit pause, going offline, or imminent context compaction. |
+| Playbook                                      | For                                                                                                    |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| [Bug fix](playbooks/bug-fix.md)               | A reported defect to reproduce, root-cause, and fix.                                                   |
+| [Feature](playbooks/feature.md)               | New or changed behavior, built from a named data shape.                                                |
+| [Refactor](playbooks/refactor.md)             | A behavior-preserving change to structure.                                                             |
+| [Perf issue](playbooks/perf-issue.md)         | A measured slowness to fix against a baseline.                                                         |
+| [Visual parity](playbooks/visual-parity.md)   | A styling or component migration that must look identical.                                             |
+| [Investigation](playbooks/investigation.md)   | A read-only question; the deliverable is a cited answer.                                               |
+| [Prototype](playbooks/prototype.md)           | A throwaway sketch that settles a design or behavior fork.                                             |
+| [Documentation](playbooks/documentation.md)   | Prose nothing runs: skills, `AGENTS.md`, `spec/`, ADRs, comments.                                      |
+| [Eval](playbooks/eval.md)                     | Testing how a change to agent instructions changes agent behavior.                                     |
+| [Stack](playbooks/stack.md)                   | A change too large for one pull request.                                                               |
+| [Release-fix](playbooks/release-fix.md)       | Release Verification of `main` is red, once the repository has one.                                    |
+| [Pause safely](playbooks/pause-safely.md)     | An explicit pause, going offline, or imminent context compaction.                                      |
 | [Session pickup](playbooks/session-pickup.md) | Taking over another session's in-flight work, or going on after this session's context was summarised. |
 
 Sustained work on one metric is [`$hillclimb`](../hillclimb/SKILL.md).
 
 ## States
 
-| State         | Event                                                                      | Next          |
-| ------------- | -------------------------------------------------------------------------- | ------------- |
-| `Working`     | the requested change and its focused checks are complete                   | `Review`      |
-| `Working`     | Documentation work is inspected and format-clean                           | `Doc-review`  |
-| `Working`     | work that reconciliation exposed is complete                               | `Reconciling` |
-| `Doc-review`  | real findings remain                                                       | `Working`     |
-| `Doc-review`  | clear                                                                      | `Awaiting-QA` |
-| `Review`      | Act-on findings remain                                                     | `Working`     |
-| `Review`      | clear                                                                      | `Awaiting-QA` |
-| `Awaiting-QA` | QA reports a defect                                                        | `Working`     |
-| `Awaiting-QA` | the owner accepts                                                          | `Reconciling` |
-| `Reconciling` | `origin/main` is an ancestor of `HEAD`                                   | `Integrating` |
-| `Reconciling` | reconciliation exposes work that is still incomplete                       | `Working`     |
-| `Integrating` | `$integrate` merged the pull request and cleaned up                        | terminal      |
-| `Integrating` | one of its steps fails                                                     | the state that step names |
+| State         | Event                                                    | Next                      |
+| ------------- | -------------------------------------------------------- | ------------------------- |
+| `Working`     | the requested change and its focused checks are complete | `Review`                  |
+| `Working`     | Documentation work is inspected and format-clean         | `Doc-review`              |
+| `Working`     | work that reconciliation exposed is complete             | `Reconciling`             |
+| `Doc-review`  | real findings remain                                     | `Working`                 |
+| `Doc-review`  | clear                                                    | `Awaiting-QA`             |
+| `Review`      | Act-on findings remain                                   | `Working`                 |
+| `Review`      | clear                                                    | `Awaiting-QA`             |
+| `Awaiting-QA` | QA reports a defect                                      | `Working`                 |
+| `Awaiting-QA` | the owner accepts                                        | `Reconciling`             |
+| `Reconciling` | `origin/main` is an ancestor of `HEAD`                   | `Integrating`             |
+| `Reconciling` | reconciliation exposes work that is still incomplete     | `Working`                 |
+| `Integrating` | `$integrate` merged the pull request and cleaned up      | terminal                  |
+| `Integrating` | one of its steps fails                                   | the state that step names |
 
 A **human surface** is a public CLI, API or rendered application. Give the owner the PR and review evidence for each change.
 

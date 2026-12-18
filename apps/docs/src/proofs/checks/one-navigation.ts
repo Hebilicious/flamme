@@ -20,7 +20,10 @@ import type { ProofCheck, ProofOutcome } from '../types.js';
 const SLUG = 'proofs';
 
 export const oneRequestPerNavigation: ProofCheck = async (host): Promise<ProofOutcome> => {
-  const client = await host.createClient({ key: 'proof.one-navigation', adapter: host.memoryAdapter() });
+  const client = await host.createClient({
+    key: 'proof.one-navigation',
+    adapter: host.memoryAdapter(),
+  });
   try {
     const first = await client.client.query(DocPage, { variables: { slug: SLUG } });
     const names = client.requests().map((request) => request.operationName);

@@ -110,24 +110,31 @@ describe('a request in flight across clearData()', () => {
     client.dispose();
   });
 
-  it.each([true, false])('discards late mutation data after clear (optimistic=%s)', async (optimistic) => {
-    const transport = heldTransport();
-    const client = createClient({ fetch: transport.fetch, keys: KEYS, defaultKeys: DEFAULT_KEYS });
-    const pending = client.mutate(toggleFavoriteArtifact(), {
-      variables: { id: 1 },
-      ...(optimistic ? { optimistic: togglePayload(1, true) } : {}),
-    });
-    await flush();
+  it.each([true, false])(
+    'discards late mutation data after clear (optimistic=%s)',
+    async (optimistic) => {
+      const transport = heldTransport();
+      const client = createClient({
+        fetch: transport.fetch,
+        keys: KEYS,
+        defaultKeys: DEFAULT_KEYS,
+      });
+      const pending = client.mutate(toggleFavoriteArtifact(), {
+        variables: { id: 1 },
+        ...(optimistic ? { optimistic: togglePayload(1, true) } : {}),
+      });
+      await flush();
 
-    client.cache.clearData();
-    transport.release({ data: togglePayload(1, true) });
-    const result = await pending;
+      client.cache.clearData();
+      transport.release({ data: togglePayload(1, true) });
+      const result = await pending;
 
-    expect(holdsSpecies(client)).toBe(false);
-    expect(result.data).toBeNull();
-    expect(client.cache.storage.layers).toHaveLength(1);
-    client.dispose();
-  });
+      expect(holdsSpecies(client)).toBe(false);
+      expect(result.data).toBeNull();
+      expect(client.cache.storage.layers).toHaveLength(1);
+      client.dispose();
+    },
+  );
 });
 
 /** A subscription transport that records every stream it opened and lets the test emit on one. */

@@ -72,9 +72,10 @@ const forms = computed<readonly (EvolutionForm | null)[]>(() =>
 const complete = computed(() => forms.value.some((form) => form !== null));
 
 /** The forms the boxes paint, and whether they are the previous species'. */
-const shown = shallowRef<{ readonly forms: readonly (EvolutionForm | null)[]; readonly stale: boolean }>(
-  { forms: [], stale: true },
-);
+const shown = shallowRef<{
+  readonly forms: readonly (EvolutionForm | null)[];
+  readonly stale: boolean;
+}>({ forms: [], stale: true });
 
 /** The three slots the template renders, in order. */
 const slots = computed<readonly Slot[]>(() =>
@@ -129,8 +130,16 @@ watch(
 <template>
   <div class="evolution" data-testid="evolution-chain">
     <template v-for="slot in slots" :key="slot.index">
-      <SpeciesPreview v-if="slot.form && !slot.stale" :species="slot.form" :number="slot.index + 1" />
-      <SpeciesPreviewPlaceholder v-else-if="slot.form" :number="slot.index + 1" :sprite="slot.form" />
+      <SpeciesPreview
+        v-if="slot.form && !slot.stale"
+        :species="slot.form"
+        :number="slot.index + 1"
+      />
+      <SpeciesPreviewPlaceholder
+        v-else-if="slot.form"
+        :number="slot.index + 1"
+        :sprite="slot.form"
+      />
       <SpeciesPreviewPlaceholder v-else :number="slot.index + 1" />
     </template>
   </div>

@@ -283,9 +283,7 @@ export function rejectFavorite(
  * The **retry** transition: re-arms the parked value for a new write and answers what to send (and
  * which parked entry to drop), or `null` when there is nothing parked.
  */
-export function retryFavorite(
-  id: number,
-): {
+export function retryFavorite(id: number): {
   readonly favorite: boolean;
   readonly discard: string | null;
   readonly epoch: number;

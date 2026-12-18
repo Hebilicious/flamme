@@ -33,7 +33,9 @@ export const everyRegisteredCheckPasses: ProofCheck = async (host): Promise<Proo
         failed.push(`${name}: ${outcome.observed}`);
       }
     } catch (error) {
-      failed.push(`${name}: the check threw: ${error instanceof Error ? error.message : String(error)}`);
+      failed.push(
+        `${name}: the check threw: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
   const total = CHECKS.size - 1;

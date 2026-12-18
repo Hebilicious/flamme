@@ -1,8 +1,8 @@
 ---
-title: "Router integration (explicit API)"
-group: "Guides"
+title: 'Router integration (explicit API)'
+group: 'Guides'
 order: 3
-slug: "router"
+slug: 'router'
 ---
 
 # Router integration (explicit API)
@@ -16,17 +16,17 @@ the escape hatch: it reads a loader you built rather than one the compiler gener
 
 ## When to use which
 
-| Situation | Use |
-| --- | --- |
-| A page under `src/pages/` with a query in it, in `+page.gql` or in `+page.ts` | the convention: `usePageQuery()`, nothing else |
-| Chrome that must exist before the page paints | the convention: a layout's `+layout.gql`, read with `useQuery(Chrome)` |
-| A link that must be free to follow, on hover or in view | `prefetchRoute` (this page) |
-| A component that must warm one document or one fragment it names | `prefetch` or `prefetchFragment` (this page) |
-| A route table you build yourself, or routes outside `src/pages/` | `createRouteLoaders` + `queryLoader` + `meta.loaders` (this page) |
-| A page that must render only after an explicit `refetch()` | `usePageQuery({ fetchOnMount: false })`, or this page's `useRouteQuery` |
-| Data a component renders that the route already loads | the convention: a fragment declared next to the component and spread by the route's document, read with `useFragment` |
-| A region whose data no loader selected, with variables of its own | a component-owned query: a document beside the component, read with `useQuery(Artifact, variables)` |
-| One route beside the file tree (a legacy URL, a redirect) | a hand-written record in `createFlammeRouter({ handwritten })`, composed with the generated table |
+| Situation                                                                     | Use                                                                                                                   |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| A page under `src/pages/` with a query in it, in `+page.gql` or in `+page.ts` | the convention: `usePageQuery()`, nothing else                                                                        |
+| Chrome that must exist before the page paints                                 | the convention: a layout's `+layout.gql`, read with `useQuery(Chrome)`                                                |
+| A link that must be free to follow, on hover or in view                       | `prefetchRoute` (this page)                                                                                           |
+| A component that must warm one document or one fragment it names              | `prefetch` or `prefetchFragment` (this page)                                                                          |
+| A route table you build yourself, or routes outside `src/pages/`              | `createRouteLoaders` + `queryLoader` + `meta.loaders` (this page)                                                     |
+| A page that must render only after an explicit `refetch()`                    | `usePageQuery({ fetchOnMount: false })`, or this page's `useRouteQuery`                                               |
+| Data a component renders that the route already loads                         | the convention: a fragment declared next to the component and spread by the route's document, read with `useFragment` |
+| A region whose data no loader selected, with variables of its own             | a component-owned query: a document beside the component, read with `useQuery(Artifact, variables)`                   |
+| One route beside the file tree (a legacy URL, a redirect)                     | a hand-written record in `createFlammeRouter({ handwritten })`, composed with the generated table                     |
 
 Both layers share one runtime: the page's data comes from a cache the loader filled during navigation,
 and `usePageQuery()` is `useRouteQuery(loader)` with the loader looked up from the route instead of
@@ -135,22 +135,22 @@ GraphQL errors, and `loaderError` exposes the `QueryLoaderError` alone.
 
 ## Semantics
 
-| Concern | Behaviour |
-| --- | --- |
-| Install order | `app.use(DataLoaderPlugin, { router })` before `app.use(router)`. |
-| Loader context | Only `{ signal }`. No `from`, no `onCollected`, no deferred keys. |
-| Variables | Resolved from the resolved route, so a default for an optional param (`Number(route.params['id'] ?? 1)`) is the loader's job. |
-| Request | `client.query(artifact, { variables, policy, signal })`, with the loader context's `signal` bridged into the request, so a cancelled navigation aborts the fetch. |
-| Returned data | The cache read the client just wrote, kept live by a cache subscription. The loader's `data` ref is a seed, not the source of truth. |
-| Commit mode | The loader default, `after-load`; this adapter never touches `entry.commit`. |
-| Live updates | The page's `useRouteQuery` subscribes to the cache, so a later mutation updates the component even though the loader's ref was frozen at navigation time. |
-| Dedupe | A component read for the same `(hash, variables)` joins the store the loader's request started, so the page renders the loader's request and issues none of its own. |
-| Errors | A transport rejection, or a settled result carrying a miss error, throws `QueryLoaderError`. The router puts it on the loader's `error` ref and reports it through `router.onError`. |
+| Concern         | Behaviour                                                                                                                                                                                           |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Install order   | `app.use(DataLoaderPlugin, { router })` before `app.use(router)`.                                                                                                                                   |
+| Loader context  | Only `{ signal }`. No `from`, no `onCollected`, no deferred keys.                                                                                                                                   |
+| Variables       | Resolved from the resolved route, so a default for an optional param (`Number(route.params['id'] ?? 1)`) is the loader's job.                                                                       |
+| Request         | `client.query(artifact, { variables, policy, signal })`, with the loader context's `signal` bridged into the request, so a cancelled navigation aborts the fetch.                                   |
+| Returned data   | The cache read the client just wrote, kept live by a cache subscription. The loader's `data` ref is a seed, not the source of truth.                                                                |
+| Commit mode     | The loader default, `after-load`; this adapter never touches `entry.commit`.                                                                                                                        |
+| Live updates    | The page's `useRouteQuery` subscribes to the cache, so a later mutation updates the component even though the loader's ref was frozen at navigation time.                                           |
+| Dedupe          | A component read for the same `(hash, variables)` joins the store the loader's request started, so the page renders the loader's request and issues none of its own.                                |
+| Errors          | A transport rejection, or a settled result carrying a miss error, throws `QueryLoaderError`. The router puts it on the loader's `error` ref and reports it through `router.onError`.                |
 | Expected errors | The loader passes `errors: true` to vue-router's basic loader, which is what makes `DataLoaderPlugin({ errors: [...] })` apply. With no list configured, a failed query still fails the navigation. |
-| Redirects | Throw `reroute({ name, params })` from inside the loader. |
-| Abort | A cancelled navigation's rejection is rethrown unchanged, so the loader machinery swallows it and it never becomes a `QueryLoaderError`. |
-| Caching | The router's own loader cache is irrelevant: a basic loader has none, and its `key` is only an SSR hydration slot. |
-| SSR | Loaders run during the server navigation. Serialization is the app's: `client.serialize()` after render, see [ssr.md](/ssr). |
+| Redirects       | Throw `reroute({ name, params })` from inside the loader.                                                                                                                                           |
+| Abort           | A cancelled navigation's rejection is rethrown unchanged, so the loader machinery swallows it and it never becomes a `QueryLoaderError`.                                                            |
+| Caching         | The router's own loader cache is irrelevant: a basic loader has none, and its `key` is only an SSR hydration slot.                                                                                  |
+| SSR             | Loaders run during the server navigation. Serialization is the app's: `client.serialize()` after render, see [ssr.md](/ssr).                                                                        |
 
 ## Hand-written routes beside the generated table
 
@@ -182,17 +182,17 @@ export const { router, dataLoader } = await createFlammeRouter({
 });
 ```
 
-| The hand-written record | What the composition does |
-| --- | --- |
-| its `name` matches a generated record | it **replaces** it in the generated record's slot. The replacement is used as written: it declares its own `path`, `component`, `params` and `parent`, and generated records that nest under it by `parent` stay under it, because nesting is by name |
-| its `parent` names a generated or hand-written record | it nests under that record, exactly as a generated child does. The order of the two in the list does not matter: a `parent` may name a hand-written record declared later |
-| its `parent` names no record in either table | `FLM4016`, naming both the record and the parent, instead of a route that never mounts |
-| its `parent` chain closes on itself | `FLM4019`, naming the cycle (`"A" -> "B" -> "A"`). Every record in a cycle nests under another record in it, so vue-router would install none of them |
-| its `path` is one a different record already owns | `FLM4017`, naming the path and both records. Ownership is read off the composed table, so the path a replacement moved away from is free. Empty paths are exempt |
-| it replaces a generated record and moves its `path` or its `parent`, while generated records still nest under that name | `FLM4020`, naming the record, the links it declares instead, and those children: the generator planned their URLs against the generated path and the generated parent link |
-| `path: ''` | a **pathless child**: it renders at its parent's URL. Any number of pathless children may share one parent path |
-| neither a `component` nor a `redirect` | a **grouping record**: it has no view of its own and its children render through the nearest `<RouterView />` |
-| two hand-written records with one `name` | `FLM4018`: one `name` is what replacement and `parent` resolve through, so a duplicate would drop one of them |
+| The hand-written record                                                                                                 | What the composition does                                                                                                                                                                                                                             |
+| ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| its `name` matches a generated record                                                                                   | it **replaces** it in the generated record's slot. The replacement is used as written: it declares its own `path`, `component`, `params` and `parent`, and generated records that nest under it by `parent` stay under it, because nesting is by name |
+| its `parent` names a generated or hand-written record                                                                   | it nests under that record, exactly as a generated child does. The order of the two in the list does not matter: a `parent` may name a hand-written record declared later                                                                             |
+| its `parent` names no record in either table                                                                            | `FLM4016`, naming both the record and the parent, instead of a route that never mounts                                                                                                                                                                |
+| its `parent` chain closes on itself                                                                                     | `FLM4019`, naming the cycle (`"A" -> "B" -> "A"`). Every record in a cycle nests under another record in it, so vue-router would install none of them                                                                                                 |
+| its `path` is one a different record already owns                                                                       | `FLM4017`, naming the path and both records. Ownership is read off the composed table, so the path a replacement moved away from is free. Empty paths are exempt                                                                                      |
+| it replaces a generated record and moves its `path` or its `parent`, while generated records still nest under that name | `FLM4020`, naming the record, the links it declares instead, and those children: the generator planned their URLs against the generated path and the generated parent link                                                                            |
+| `path: ''`                                                                                                              | a **pathless child**: it renders at its parent's URL. Any number of pathless children may share one parent path                                                                                                                                       |
+| neither a `component` nor a `redirect`                                                                                  | a **grouping record**: it has no view of its own and its children render through the nearest `<RouterView />`                                                                                                                                         |
+| two hand-written records with one `name`                                                                                | `FLM4018`: one `name` is what replacement and `parent` resolve through, so a duplicate would drop one of them                                                                                                                                         |
 
 ```text:the path-collision diagnostic
 The hand-written route "legacy" declares the path "/:id?", which the generated route "[id]" already

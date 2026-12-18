@@ -180,39 +180,37 @@ function cacheClient(): Client {
  * Pokedex `Info` document has: a read of the target answers the absent field with a three-entry
  * placeholder frame, and a frame is not data.
  */
-const loadingDeferredArtifact: Artifact<
-  'query',
-  { species?: Record<string, unknown> | null }
-> = (() => {
-  const species = deferredArtifact.selection.fields?.['species'];
-  const chain = species?.selection?.fields?.['evolution_chain'];
-  if (species?.selection === undefined || chain === undefined) {
-    throw new Error('the deferred fixture document changed shape');
-  }
-  return {
-    ...deferredArtifact,
-    enableLoadingState: 'global',
-    selection: {
-      fields: {
-        ...deferredArtifact.selection.fields,
-        species: {
-          ...species,
-          selection: {
-            ...species.selection,
-            fields: {
-              ...species.selection.fields,
-              evolution_chain: {
-                ...chain,
-                loading: { kind: 'continue', list: { depth: 1, count: 3 } },
-                selection: insideLoadingSubtree(chain.selection),
+const loadingDeferredArtifact: Artifact<'query', { species?: Record<string, unknown> | null }> =
+  (() => {
+    const species = deferredArtifact.selection.fields?.['species'];
+    const chain = species?.selection?.fields?.['evolution_chain'];
+    if (species?.selection === undefined || chain === undefined) {
+      throw new Error('the deferred fixture document changed shape');
+    }
+    return {
+      ...deferredArtifact,
+      enableLoadingState: 'global',
+      selection: {
+        fields: {
+          ...deferredArtifact.selection.fields,
+          species: {
+            ...species,
+            selection: {
+              ...species.selection,
+              fields: {
+                ...species.selection.fields,
+                evolution_chain: {
+                  ...chain,
+                  loading: { kind: 'continue', list: { depth: 1, count: 3 } },
+                  selection: insideLoadingSubtree(chain.selection),
+                },
               },
             },
           },
         },
       },
-    },
-  };
-})();
+    };
+  })();
 
 /** `@loading` marks every field of the subtree: the compiler sets `kind: 'value'` on each one. */
 function insideLoadingSubtree(selection: SubscriptionSelection | undefined): SubscriptionSelection {
@@ -491,7 +489,10 @@ describe('the multipart parser', () => {
     const initial = normalizePart(
       {
         data: { person: { name: 'Luke' } },
-        pending: [{ label: 'noId', path: ['person'] }, { id: '1', path: ['person', 'films'] }],
+        pending: [
+          { label: 'noId', path: ['person'] },
+          { id: '1', path: ['person', 'films'] },
+        ],
         hasNext: true,
       },
       pending,
@@ -566,7 +567,7 @@ describe('the multipart parser', () => {
     expect(patches[0]?.data).toBeUndefined();
   });
 
-  it('carries the first part\'s own incremental entries into the patch stream', async () => {
+  it("carries the first part's own incremental entries into the patch stream", async () => {
     const body = [
       '\r\n---\r\ncontent-type: application/json\r\n\r\n',
       '{"data":{"species":{"id":1}},"hasNext":true,"incremental":[{"data":{"id":1},"path":["species"],"label":"a"}]}\r\n',
@@ -584,13 +585,12 @@ describe('the multipart parser', () => {
 
   it('rejects a body that is multipart with no parts at all', async () => {
     const body = '\r\n-----\r\n';
-    await expect(readTransportResponse(responseWith(body), () => ({}))).rejects.toThrow(
-      /no parts/,
-    );
+    await expect(readTransportResponse(responseWith(body), () => ({}))).rejects.toThrow(/no parts/);
   });
 
   it('rejects a part that is not a JSON object', async () => {
-    const body = '\r\n---\r\ncontent-type: application/json\r\n\r\n"just a string"\r\n\r\n-----\r\n';
+    const body =
+      '\r\n---\r\ncontent-type: application/json\r\n\r\n"just a string"\r\n\r\n-----\r\n';
     await expect(readTransportResponse(responseWith(body), () => ({}))).rejects.toThrow(
       /not a JSON object/,
     );
@@ -690,22 +690,29 @@ describe('merging a patch into the cache', () => {
     client.cache.write({
       selection: streamArtifact.selection,
       parent: ROOT,
-      data: { species: { __typename: 'Species', id: 1, moves: [{ __typename: 'Move', name: 'tackle' }] } },
+      data: {
+        species: { __typename: 'Species', id: 1, moves: [{ __typename: 'Move', name: 'tackle' }] },
+      },
       variables: { id: 1 },
     });
     const first = readPage(client, streamArtifact);
     const moves = objectOf(first.data?.species)['moves'];
     expect(moves).toEqual([{ name: 'tackle' }]);
 
-    applyIncrementalPatch(client.cache, streamArtifact, { id: 1 }, {
-      path: ['species', 'moves', 1],
-      items: [
-        { __typename: 'Move', name: 'growl' },
-        { __typename: 'Move', name: 'vine-whip' },
-      ],
-      label: 'moves',
-      hasNext: false,
-    });
+    applyIncrementalPatch(
+      client.cache,
+      streamArtifact,
+      { id: 1 },
+      {
+        path: ['species', 'moves', 1],
+        items: [
+          { __typename: 'Move', name: 'growl' },
+          { __typename: 'Move', name: 'vine-whip' },
+        ],
+        label: 'moves',
+        hasNext: false,
+      },
+    );
     const second = readPage(client, streamArtifact);
     const after = objectOf(second.data?.species)['moves'];
     expect(after).toEqual([{ name: 'tackle' }, { name: 'growl' }, { name: 'vine-whip' }]);
@@ -716,14 +723,21 @@ describe('merging a patch into the cache', () => {
     client.cache.write({
       selection: streamArtifact.selection,
       parent: ROOT,
-      data: { species: { __typename: 'Species', id: 1, moves: [{ __typename: 'Move', name: 'tackle' }] } },
+      data: {
+        species: { __typename: 'Species', id: 1, moves: [{ __typename: 'Move', name: 'tackle' }] },
+      },
       variables: { id: 1 },
     });
-    const outcome = applyIncrementalPatch(client.cache, streamArtifact, { id: 1 }, {
-      path: ['species', 'moves'],
-      items: [{ __typename: 'Move', name: 'growl' }],
-      hasNext: false,
-    });
+    const outcome = applyIncrementalPatch(
+      client.cache,
+      streamArtifact,
+      { id: 1 },
+      {
+        path: ['species', 'moves'],
+        items: [{ __typename: 'Move', name: 'growl' }],
+        hasNext: false,
+      },
+    );
     expect(outcome.applied).toBe(true);
     const read = readPage(client, streamArtifact);
     const moves = objectOf(read.data?.species)['moves'];
@@ -754,11 +768,16 @@ describe('merging a patch into the cache', () => {
       },
       variables: { id: 1 },
     });
-    const outcome = applyIncrementalPatch(client.cache, deferredArtifact, { id: 1 }, {
-      path: ['species', 'evolution_chain', 1],
-      data: { name: 'Venusaur!' },
-      hasNext: false,
-    });
+    const outcome = applyIncrementalPatch(
+      client.cache,
+      deferredArtifact,
+      { id: 1 },
+      {
+        path: ['species', 'evolution_chain', 1],
+        data: { name: 'Venusaur!' },
+        hasNext: false,
+      },
+    );
     expect(outcome.applied).toBe(true);
     const read = client.cache.read<Record<string, unknown>>({
       selection: deferredArtifact.selection,
@@ -775,32 +794,47 @@ describe('merging a patch into the cache', () => {
 
   it('drops an items patch whose list field is not in the selection', () => {
     const client = cacheClient();
-    const outcome = applyIncrementalPatch(client.cache, streamArtifact, { id: 1 }, {
-      path: ['species', 'moves', 0],
-      items: [{ name: 'tackle' }],
-      hasNext: false,
-    });
+    const outcome = applyIncrementalPatch(
+      client.cache,
+      streamArtifact,
+      { id: 1 },
+      {
+        path: ['species', 'moves', 0],
+        items: [{ name: 'tackle' }],
+        hasNext: false,
+      },
+    );
     expect(outcome.applied).toBe(false);
     expect(outcome.missingPath).toBe(true);
   });
 
   it('drops an items patch with an empty path', () => {
     const client = cacheClient();
-    const outcome = applyIncrementalPatch(client.cache, streamArtifact, { id: 1 }, {
-      path: [],
-      items: [{ name: 'tackle' }],
-      hasNext: false,
-    });
+    const outcome = applyIncrementalPatch(
+      client.cache,
+      streamArtifact,
+      { id: 1 },
+      {
+        path: [],
+        items: [{ name: 'tackle' }],
+        hasNext: false,
+      },
+    );
     expect(outcome.applied).toBe(false);
     expect(outcome.missingPath).toBe(true);
   });
 
   it('drops a data patch that names no data at all', () => {
     const client = cacheClient();
-    const outcome = applyIncrementalPatch(client.cache, deferredArtifact, { id: 1 }, {
-      path: ['species'],
-      hasNext: false,
-    });
+    const outcome = applyIncrementalPatch(
+      client.cache,
+      deferredArtifact,
+      { id: 1 },
+      {
+        path: ['species'],
+        hasNext: false,
+      },
+    );
     expect(outcome.applied).toBe(false);
     expect(outcome.missingPath).toBe(false);
   });
@@ -828,11 +862,16 @@ describe('merging a patch into the cache', () => {
       data: { species: { __typename: 'Species', id: 1 } },
       variables: { id: 1 },
     });
-    const outcome = applyIncrementalPatch(client.cache, deferredArtifact, { id: 1 }, {
-      path: ['species', 'id', 'deeper'],
-      data: { nope: true },
-      hasNext: false,
-    });
+    const outcome = applyIncrementalPatch(
+      client.cache,
+      deferredArtifact,
+      { id: 1 },
+      {
+        path: ['species', 'id', 'deeper'],
+        data: { nope: true },
+        hasNext: false,
+      },
+    );
     expect(outcome.missingPath).toBe(true);
   });
 
@@ -850,31 +889,46 @@ describe('merging a patch into the cache', () => {
       },
       variables: { id: 1 },
     });
-    const outcome = applyIncrementalPatch(client.cache, deferredArtifact, { id: 1 }, {
-      path: ['species', 'evolution_chain', 4],
-      data: { name: 'Mew' },
-      hasNext: false,
-    });
+    const outcome = applyIncrementalPatch(
+      client.cache,
+      deferredArtifact,
+      { id: 1 },
+      {
+        path: ['species', 'evolution_chain', 4],
+        data: { name: 'Mew' },
+        hasNext: false,
+      },
+    );
     expect(outcome.missingPath).toBe(true);
   });
 
   it('drops a patch whose path names a scalar field', () => {
     const client = cacheClient();
-    const outcome = applyIncrementalPatch(client.cache, deferredArtifact, { id: 1 }, {
-      path: ['nope'],
-      data: { name: 'x' },
-      hasNext: false,
-    });
+    const outcome = applyIncrementalPatch(
+      client.cache,
+      deferredArtifact,
+      { id: 1 },
+      {
+        path: ['nope'],
+        data: { name: 'x' },
+        hasNext: false,
+      },
+    );
     expect(outcome.missingPath).toBe(true);
   });
 
   it('drops a patch whose path the cache no longer holds, without throwing', () => {
     const client = cacheClient();
-    const outcome = applyIncrementalPatch(client.cache, deferredArtifact, { id: 1 }, {
-      path: ['species'],
-      data: { evolution_chain: [] },
-      hasNext: false,
-    });
+    const outcome = applyIncrementalPatch(
+      client.cache,
+      deferredArtifact,
+      { id: 1 },
+      {
+        path: ['species'],
+        data: { evolution_chain: [] },
+        hasNext: false,
+      },
+    );
     expect(outcome.applied).toBe(false);
     expect(outcome.missingPath).toBe(true);
   });
@@ -1009,7 +1063,9 @@ describe('the per-label delivery state', () => {
     client.cache.write({
       selection: streamArtifact.selection,
       parent: ROOT,
-      data: { species: { __typename: 'Species', id: 1, moves: [{ __typename: 'Move', name: 'tackle' }] } },
+      data: {
+        species: { __typename: 'Species', id: 1, moves: [{ __typename: 'Move', name: 'tackle' }] },
+      },
       variables: { id: 1 },
     });
     expect(cacheDeferredState(client.cache, streamArtifact, { id: 1 })).toEqual({ moves: 'ready' });
@@ -1113,7 +1169,7 @@ function gatedIncrementalTransport(
 }
 
 describe('a request whose transport streams patches', () => {
-    it('renders the pending state first and the deferred data after the patch, in one request', async () => {
+  it('renders the pending state first and the deferred data after the patch, in one request', async () => {
     const transport = incrementalTransport([
       {
         path: ['species'],
@@ -1168,20 +1224,22 @@ describe('a request whose transport streams patches', () => {
 
   it('records a torn stream as an error and leaves the target pending', async () => {
     const transport = incrementalTransport(
-      [
-        { path: ['species'], data: {}, label: 'chain', hasNext: false },
-      ],
+      [{ path: ['species'], data: {}, label: 'chain', hasNext: false }],
       { failAfter: 0 },
     );
-    const client = createClient({ fetch: transport.fetch, keys: { Species: ['id'] }, defaultKeys: ['id'] });
+    const client = createClient({
+      fetch: transport.fetch,
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
     const store = client.observe({ artifact: deferredArtifact, variables: { id: 1 } });
     await store.send();
     const state = store.state;
     expect(state.hasNext).toBe(false);
     expect(state.deferred).toEqual({ chain: 'pending' });
-    expect(state.errors?.some((error) => error.message.includes('ended before its last patch'))).toBe(
-      true,
-    );
+    expect(
+      state.errors?.some((error) => error.message.includes('ended before its last patch')),
+    ).toBe(true);
     expect(objectOf(state.data?.species)['id']).toBe(1);
   });
 
@@ -1190,7 +1248,11 @@ describe('a request whose transport streams patches', () => {
     const transport = incrementalTransport([
       { path: ['species'], errors, label: 'chain', hasNext: false },
     ]);
-    const client = createClient({ fetch: transport.fetch, keys: { Species: ['id'] }, defaultKeys: ['id'] });
+    const client = createClient({
+      fetch: transport.fetch,
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
     const store = client.observe({ artifact: deferredArtifact, variables: { id: 1 } });
     await store.send();
     expect(store.state.errors?.some((error) => error.message === 'the chain resolver failed')).toBe(
@@ -1202,12 +1264,14 @@ describe('a request whose transport streams patches', () => {
 
   it('stops committing when the client is disposed mid-stream', async () => {
     const transport = incrementalTransport(
-      [
-        { path: ['species'], data: {}, label: 'chain', hasNext: false },
-      ],
+      [{ path: ['species'], data: {}, label: 'chain', hasNext: false }],
       { delayMs: 30 },
     );
-    const client = createClient({ fetch: transport.fetch, keys: { Species: ['id'] }, defaultKeys: ['id'] });
+    const client = createClient({
+      fetch: transport.fetch,
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
     const store = client.observe({ artifact: deferredArtifact, variables: { id: 1 } });
     const running = store.send();
     await flush();
@@ -1226,7 +1290,11 @@ describe('a request whose transport streams patches', () => {
         hasNext: false,
       },
     ]);
-    const client = createClient({ fetch: transport.fetch, keys: { Species: ['id'] }, defaultKeys: ['id'] });
+    const client = createClient({
+      fetch: transport.fetch,
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
     const leader = client.observe({ artifact: deferredArtifact, variables: { id: 1 } });
     const joiner = client.observe({ artifact: deferredArtifact, variables: { id: 1 } });
     const [leaderRun, joinerRun] = await Promise.all([
@@ -1334,7 +1402,11 @@ describe('a request whose transport streams patches', () => {
   it('leaves a non-incremental response exactly as it was', async () => {
     const mock = createMockTransport();
     mock.respond('SpeciesPage', { data: { species: { __typename: 'Species', id: 1 } } });
-    const client = createClient({ fetch: mock.fetch, keys: { Species: ['id'] }, defaultKeys: ['id'] });
+    const client = createClient({
+      fetch: mock.fetch,
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
     const store = client.observe({ artifact: deferredArtifact, variables: { id: 1 } });
     await store.send();
     expect(store.state.hasNext).toBe(false);
@@ -1353,7 +1425,11 @@ describe('a deferred patch across clearData()', () => {
         hasNext: false,
       },
     ]);
-    const client = createClient({ fetch: transport.fetch, keys: { Species: ['id'] }, defaultKeys: ['id'] });
+    const client = createClient({
+      fetch: transport.fetch,
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
     client.cache.registerFragment('EvolutionChain', evolutionChainSelection);
     const store = client.observe({ artifact: deferredArtifact, variables: { id: 1 } });
     const run = store.send();

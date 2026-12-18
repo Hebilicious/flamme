@@ -402,10 +402,7 @@ describe('the native tree', () => {
     await installFakeNative([{ path: 'index.ts', contents: '// index\n' }], {
       diagnostics: [diagnostic],
     });
-    const result = await generate(
-      config,
-      { check: true, persisted: true },
-    );
+    const result = await generate(config, { check: true, persisted: true });
     expect(result.written).toEqual([]);
     expect(result.diagnostics.map((entry) => entry.code)).toContain('FLM1025');
     await expect(readFile(join(runtimeDir, 'index.ts'), 'utf8')).rejects.toThrow(/ENOENT/);

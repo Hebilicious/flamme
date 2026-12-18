@@ -106,14 +106,17 @@ describe('injectAliases', () => {
   it('merges with the object form of resolve.alias', () => {
     expect(injectAliases({ resolve: { alias: { '@': '/app/src' } } }, '/app/.flamme')).toEqual({
       '@': '/app/src',
-      '$flamme': '/app/.flamme',
+      $flamme: '/app/.flamme',
       '$flamme/*': join('/app/.flamme', '*'),
     });
   });
 
   it('merges with the array form of resolve.alias', () => {
     expect(
-      injectAliases({ resolve: { alias: [{ find: '@', replacement: '/app/src' }] } }, '/app/.flamme'),
+      injectAliases(
+        { resolve: { alias: [{ find: '@', replacement: '/app/src' }] } },
+        '/app/.flamme',
+      ),
     ).toEqual([
       { find: '@', replacement: '/app/src' },
       { find: '$flamme', replacement: '/app/.flamme' },
@@ -123,7 +126,7 @@ describe('injectAliases', () => {
 
   it('injects when the user configured no alias at all', () => {
     expect(injectAliases({}, '/app/.flamme')).toEqual({
-      '$flamme': '/app/.flamme',
+      $flamme: '/app/.flamme',
       '$flamme/*': join('/app/.flamme', '*'),
     });
   });
@@ -170,7 +173,7 @@ describe('the config hook', () => {
       const result = await runConfig(state, { root: project.dir });
 
       expect(result.resolve?.alias).toEqual({
-        '$flamme': join(project.dir, '.flamme'),
+        $flamme: join(project.dir, '.flamme'),
         '$flamme/*': join(project.dir, '.flamme', '*'),
       });
       expect(result.server?.watch?.ignored).toContain('**/.flamme/**');

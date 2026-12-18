@@ -103,7 +103,9 @@ describe('property 1 — a masked read returns the parent fields plus the marker
           visible: true,
           selection: {
             fields: { id: { type: 'ID', modifiers: 'Int!', keyRaw: 'id', visible: true } },
-            fragments: { SpriteInfo: { arguments: { id: { kind: 'Variable' as const, name: 'id' } } } },
+            fragments: {
+              SpriteInfo: { arguments: { id: { kind: 'Variable' as const, name: 'id' } } },
+            },
           },
         },
       },
@@ -213,9 +215,9 @@ describe('§6.1/§4.5.1 — embedded types are inlined, keyed types become recor
     const id = connectionId(SPECIES, keyRaw);
     expect(cache.storage.getLink(SPECIES, keyRaw)).toBe(id);
     expect(cache.storage.get(id, '__typename')).toBe('SpeciesMoveConnection');
-    expect([...cache.storage.records().keys()].some((record) => record.includes('SpeciesMoveEdge'))).toBe(
-      false,
-    );
+    expect(
+      [...cache.storage.records().keys()].some((record) => record.includes('SpeciesMoveEdge')),
+    ).toBe(false);
   });
 });
 
@@ -430,8 +432,20 @@ describe('§6.4 — loading reads build frames (D3, §7.1)', () => {
           loading: { kind: 'continue' as const },
           selection: {
             fields: {
-              id: { type: 'ID', modifiers: 'Int!', keyRaw: 'id', visible: true, loading: { kind: 'value' as const } },
-              name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true, loading: { kind: 'value' as const } },
+              id: {
+                type: 'ID',
+                modifiers: 'Int!',
+                keyRaw: 'id',
+                visible: true,
+                loading: { kind: 'value' as const },
+              },
+              name: {
+                type: 'String',
+                modifiers: 'String!',
+                keyRaw: 'name',
+                visible: true,
+                loading: { kind: 'value' as const },
+              },
             },
             fragments: { SpriteInfo: { arguments: {}, loading: true } },
           },
@@ -491,9 +505,9 @@ describe('the read boundary owns the values it hands out (M8)', () => {
 
     const second = read(cache, selection);
     expect(second.data?.['evolution_chain']).toHaveLength(2);
-    expect(read(cache, selection, SPECIES, { previous: second.data }).data?.['evolution_chain']).toBe(
-      second.data?.['evolution_chain'],
-    );
+    expect(
+      read(cache, selection, SPECIES, { previous: second.data }).data?.['evolution_chain'],
+    ).toBe(second.data?.['evolution_chain']);
   });
 
   it('a caller mutating a stored inline object cannot rewrite the cache', () => {

@@ -1,8 +1,8 @@
 ---
-title: "Getting started"
-group: "Start here"
+title: 'Getting started'
+group: 'Start here'
 order: 2
-slug: "getting-started"
+slug: 'getting-started'
 ---
 
 # Getting started
@@ -56,29 +56,29 @@ The schema source is chosen in this order:
 
 ### Every option
 
-| Option | Type | Default | Meaning |
-| --- | --- | --- | --- |
-| `schemaPath` | `string` | `undefined`; falls back to `./schema.graphql` when that file exists | Path to an SDL file, relative to `projectDir`. Takes precedence over `url` and `schema`. |
-| `schema` | `string \| Readonly<Record<string, unknown>>` | `undefined` | An introspection JSON file path, an introspection object, or an in-memory SDL string. |
-| `url` | `string` | `undefined` | Endpoint to introspect when there is no schema file or string. |
-| `headers` | `Readonly<Record<string, string>>` | `undefined` | Headers sent with an introspection request. |
-| `include` | `readonly string[]` | `['src/**/*.{vue,ts,tsx,graphql,gql}']` | Globs to discover documents in. |
-| `exclude` | `readonly string[]` | `['**/*.d.ts', '**/node_modules/**', '<runtimeDir>/**']` | Globs excluded from discovery. `<runtimeDir>` is replaced with the resolved directory name. |
-| `projectDir` | `string` | the config file's directory | App root. |
-| `runtimeDir` | `string` | `.flamme` | Generated directory, resolved against the project root. Absolute paths are kept. |
-| `scalars` | `Readonly<Record<string, ScalarConfig>>` | `{}` | Custom scalar mapping. `ScalarConfig` is `{ type: string; module?: string; default?: boolean }`. |
-| `types` | `Readonly<Record<string, TypeConfig>>` | `{}` | Per-type cache-key configuration, `{ keys?: readonly string[] }`. |
-| `defaultKeys` | `readonly string[]` | `['id']` | Fallback key fields for every type. |
-| `defaultCachePolicy` | `CachePolicy` | `'CacheOrNetwork'` | Cache policy baked into every query artifact. |
-| `defaultPartial` | `boolean` | `false` | The `partial` flag baked into every query artifact. |
-| `defaultPaginateMode` | `'SinglePage' \| 'Infinite'` | `'SinglePage'` | `mode` for a bare `@paginate`. |
-| `defaultListPosition` | `'first' \| 'last'` | `'last'` | Position of a generated list insert without `@prepend`. |
-| `defaultListTarget` | `'all' \| 'single'` | `'single'` | Target of a generated list operation without `@listTarget`. |
-| `inlineLeafFragments` | `boolean` | `false` | Print eligible fragment fields directly in requests. [How this affects persisted queries](/fragments#smaller-requests). |
-| `defaultFragmentMasking` | `'enable' \| 'disable'` | `'enable'` | Project-wide fragment-masking default. |
-| `routing` | `RoutingConfig` | `undefined` (the documented defaults) | Filesystem routing conventions: `pagesDir` (`'src/pages'`), `documentFile` (`'+page.gql'`), `layoutDocumentFile` (`'+layout.gql'`), `document` (`'auto' \| 'colocated' \| 'page-module'`) and `params` (per-route param renames). The convention also adds the colocated documents to `include`. |
-| `logLevel` | `'error' \| 'warn' \| 'info' \| 'debug'` | `'info'` | Verbosity of the compiler's own reporting. |
-| `plugins` | `readonly CompilerPlugin[]` | `[]` | Compiler plugin hooks. Node only. |
+| Option                   | Type                                          | Default                                                             | Meaning                                                                                                                                                                                                                                                                                          |
+| ------------------------ | --------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `schemaPath`             | `string`                                      | `undefined`; falls back to `./schema.graphql` when that file exists | Path to an SDL file, relative to `projectDir`. Takes precedence over `url` and `schema`.                                                                                                                                                                                                         |
+| `schema`                 | `string \| Readonly<Record<string, unknown>>` | `undefined`                                                         | An introspection JSON file path, an introspection object, or an in-memory SDL string.                                                                                                                                                                                                            |
+| `url`                    | `string`                                      | `undefined`                                                         | Endpoint to introspect when there is no schema file or string.                                                                                                                                                                                                                                   |
+| `headers`                | `Readonly<Record<string, string>>`            | `undefined`                                                         | Headers sent with an introspection request.                                                                                                                                                                                                                                                      |
+| `include`                | `readonly string[]`                           | `['src/**/*.{vue,ts,tsx,graphql,gql}']`                             | Globs to discover documents in.                                                                                                                                                                                                                                                                  |
+| `exclude`                | `readonly string[]`                           | `['**/*.d.ts', '**/node_modules/**', '<runtimeDir>/**']`            | Globs excluded from discovery. `<runtimeDir>` is replaced with the resolved directory name.                                                                                                                                                                                                      |
+| `projectDir`             | `string`                                      | the config file's directory                                         | App root.                                                                                                                                                                                                                                                                                        |
+| `runtimeDir`             | `string`                                      | `.flamme`                                                           | Generated directory, resolved against the project root. Absolute paths are kept.                                                                                                                                                                                                                 |
+| `scalars`                | `Readonly<Record<string, ScalarConfig>>`      | `{}`                                                                | Custom scalar mapping. `ScalarConfig` is `{ type: string; module?: string; default?: boolean }`.                                                                                                                                                                                                 |
+| `types`                  | `Readonly<Record<string, TypeConfig>>`        | `{}`                                                                | Per-type cache-key configuration, `{ keys?: readonly string[] }`.                                                                                                                                                                                                                                |
+| `defaultKeys`            | `readonly string[]`                           | `['id']`                                                            | Fallback key fields for every type.                                                                                                                                                                                                                                                              |
+| `defaultCachePolicy`     | `CachePolicy`                                 | `'CacheOrNetwork'`                                                  | Cache policy baked into every query artifact.                                                                                                                                                                                                                                                    |
+| `defaultPartial`         | `boolean`                                     | `false`                                                             | The `partial` flag baked into every query artifact.                                                                                                                                                                                                                                              |
+| `defaultPaginateMode`    | `'SinglePage' \| 'Infinite'`                  | `'SinglePage'`                                                      | `mode` for a bare `@paginate`.                                                                                                                                                                                                                                                                   |
+| `defaultListPosition`    | `'first' \| 'last'`                           | `'last'`                                                            | Position of a generated list insert without `@prepend`.                                                                                                                                                                                                                                          |
+| `defaultListTarget`      | `'all' \| 'single'`                           | `'single'`                                                          | Target of a generated list operation without `@listTarget`.                                                                                                                                                                                                                                      |
+| `inlineLeafFragments`    | `boolean`                                     | `false`                                                             | Print eligible fragment fields directly in requests. [How this affects persisted queries](/fragments#smaller-requests).                                                                                                                                                                          |
+| `defaultFragmentMasking` | `'enable' \| 'disable'`                       | `'enable'`                                                          | Project-wide fragment-masking default.                                                                                                                                                                                                                                                           |
+| `routing`                | `RoutingConfig`                               | `undefined` (the documented defaults)                               | Filesystem routing conventions: `pagesDir` (`'src/pages'`), `documentFile` (`'+page.gql'`), `layoutDocumentFile` (`'+layout.gql'`), `document` (`'auto' \| 'colocated' \| 'page-module'`) and `params` (per-route param renames). The convention also adds the colocated documents to `include`. |
+| `logLevel`               | `'error' \| 'warn' \| 'info' \| 'debug'`      | `'info'`                                                            | Verbosity of the compiler's own reporting.                                                                                                                                                                                                                                                       |
+| `plugins`                | `readonly CompilerPlugin[]`                   | `[]`                                                                | Compiler plugin hooks. Node only.                                                                                                                                                                                                                                                                |
 
 Two validation rules catch mistakes at load time. `runtimeDir` must not be inside `include`: the default
 `exclude` hides the generated directory from discovery, so a relative overlap throws `FLM2001`. An async
@@ -132,20 +132,20 @@ Everything lands in `.flamme/` (`runtimeDir`):
   tsconfig.json
 ```
 
-| Path | Contents |
-| --- | --- |
+| Path                  | Contents                                                                                                                                                                                                                                                          |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `artifacts/<Name>.ts` | One module per document: the artifact literal, `<Name>$artifact` and, for an operation, `<Name>$result`, `<Name>$input` and `<Name>$unmasked` (`<Name>$optimistic` as well for a mutation); for a fragment, `<Name>$data`, `<Name>$key` and the default document. |
-| `index.ts` | The barrel documents are imported from, plus the `DocumentMap` type and the `graphql()` overloads. |
-| `runtime/index.ts` | `export * from '@flamme/runtime'`, the compiler and runtime versions, `cacheKeys` and `defaultKeys`. |
-| `routes.ts` | The filesystem route table, written when a `src/pages/` tree exists: `records`, `routes`, `pages`, `pageQueries` and the `FlammeGeneratedRoutes` augmentation. |
-| `auto-routes.ts` | The shim `createFlammeRouter()` imports when nothing has installed the generated table yet. |
-| `props.ts` | One runtime prop descriptor and validator per fragment for `defineProps(...)`; import from `$flamme/props`. It is deliberately not re-exported from `index.ts`, so a project that never uses it pulls no `vue` type dependency. |
-| `graphql/enums.ts` | `<Enum>$options` unions for every schema enum. |
-| `graphql/inputs.ts` | One interface per input object type. |
-| `ambient.d.ts` | `declare module '*/<Name>.gql'` per non-fragment document. Only `.gql` is declared, not `.graphql`. |
-| `schema.graphql` | Your SDL plus the compiler's directive and enum definitions. |
-| `manifest.json` | Machine-readable index: `version`, `compiler`, `runtime`, `schemaHash`, `documents`, `lists`, `fragments`, `paginated`, `defaultKeys`. |
-| `tsconfig.json` | The generated TypeScript project the app's own config extends. |
+| `index.ts`            | The barrel documents are imported from, plus the `DocumentMap` type and the `graphql()` overloads.                                                                                                                                                                |
+| `runtime/index.ts`    | `export * from '@flamme/runtime'`, the compiler and runtime versions, `cacheKeys` and `defaultKeys`.                                                                                                                                                              |
+| `routes.ts`           | The filesystem route table, written when a `src/pages/` tree exists: `records`, `routes`, `pages`, `pageQueries` and the `FlammeGeneratedRoutes` augmentation.                                                                                                    |
+| `auto-routes.ts`      | The shim `createFlammeRouter()` imports when nothing has installed the generated table yet.                                                                                                                                                                       |
+| `props.ts`            | One runtime prop descriptor and validator per fragment for `defineProps(...)`; import from `$flamme/props`. It is deliberately not re-exported from `index.ts`, so a project that never uses it pulls no `vue` type dependency.                                   |
+| `graphql/enums.ts`    | `<Enum>$options` unions for every schema enum.                                                                                                                                                                                                                    |
+| `graphql/inputs.ts`   | One interface per input object type.                                                                                                                                                                                                                              |
+| `ambient.d.ts`        | `declare module '*/<Name>.gql'` per non-fragment document. Only `.gql` is declared, not `.graphql`.                                                                                                                                                               |
+| `schema.graphql`      | Your SDL plus the compiler's directive and enum definitions.                                                                                                                                                                                                      |
+| `manifest.json`       | Machine-readable index: `version`, `compiler`, `runtime`, `schemaHash`, `documents`, `lists`, `fragments`, `paginated`, `defaultKeys`.                                                                                                                            |
+| `tsconfig.json`       | The generated TypeScript project the app's own config extends.                                                                                                                                                                                                    |
 
 Every generated file that can carry a comment opens with the same line, so one glance at an editor tab
 says where the file came from:
@@ -323,13 +323,13 @@ flamme refs     <Fragment> [--config <path>]
 flamme init     [--dry-run]
 ```
 
-| Command | What it does |
-| --- | --- |
-| `generate` | Compiles and writes the tree. `--watch` rebuilds on change, `--force` rewrites unchanged files too, `--silent` prints nothing on success, `--persisted` also writes `.flamme/persisted.json`. |
-| `check` | Compiles without writing. Warnings are allowed; any error diagnostic exits `1`. `--json` prints machine-readable diagnostics instead, and `--persisted` fails when the committed manifest is missing or stale. |
-| `explain` | Prints one document's artifact: source, hash, variables, keys, loading and pagination specs, and the printed `raw`. `--fragment <Name>` explains a fragment instead. |
-| `refs` | Prints a fragment's definition and every spread of it, with file, line and column. |
-| `init` | Creates `flamme.config.ts` when absent, adds `./.flamme/tsconfig.json` to the app `tsconfig.json` `extends`, and appends `.flamme/` to `.gitignore`. `--dry-run` prints the diff and writes nothing. |
+| Command    | What it does                                                                                                                                                                                                   |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `generate` | Compiles and writes the tree. `--watch` rebuilds on change, `--force` rewrites unchanged files too, `--silent` prints nothing on success, `--persisted` also writes `.flamme/persisted.json`.                  |
+| `check`    | Compiles without writing. Warnings are allowed; any error diagnostic exits `1`. `--json` prints machine-readable diagnostics instead, and `--persisted` fails when the committed manifest is missing or stale. |
+| `explain`  | Prints one document's artifact: source, hash, variables, keys, loading and pagination specs, and the printed `raw`. `--fragment <Name>` explains a fragment instead.                                           |
+| `refs`     | Prints a fragment's definition and every spread of it, with file, line and column.                                                                                                                             |
+| `init`     | Creates `flamme.config.ts` when absent, adds `./.flamme/tsconfig.json` to the app `tsconfig.json` `extends`, and appends `.flamme/` to `.gitignore`. `--dry-run` prints the diff and writes nothing.           |
 
 Exit codes: `0` success, `1` compile errors, `2` config or usage error, `3` schema load failure, `4`
 internal error. Diagnostics print as `file:line:col  FLMxxxx  message`, with two spaces between fields.
