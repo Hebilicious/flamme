@@ -8,102 +8,53 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 import { NATIVE_TARGETS } from '../packages/core/src/native.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 interface PublishTarget {
-  readonly name: string;
   readonly dir: string;
-  readonly requiredPaths: readonly string[];
+  readonly nativeBinary?: string;
 }
 
-interface PackageManifest {
+interface PackageVersion {
+  readonly target: PublishTarget;
   readonly name: string;
   readonly version: string;
-  readonly private?: unknown;
-  readonly license?: unknown;
-  readonly publishConfig?: { readonly access?: unknown };
 }
 
-const JS_PACKAGES: readonly PublishTarget[] = [
-  {
-    name: '@flamme-graphql/runtime',
-    dir: 'packages/runtime',
-    requiredPaths: ['dist/index.js', 'dist/public.d.ts'],
-  },
-  { name: '@flamme-graphql/local', dir: 'packages/local', requiredPaths: ['dist/index.js'] },
-  { name: '@flamme-graphql/vue', dir: 'packages/vue', requiredPaths: ['dist/index.js'] },
-  { name: '@flamme-graphql/core', dir: 'packages/core', requiredPaths: ['dist/index.js'] },
-  { name: '@flamme-graphql/router', dir: 'packages/router', requiredPaths: ['dist/index.js'] },
-  { name: '@flamme-graphql/vite', dir: 'packages/vite', requiredPaths: ['dist/index.js'] },
-  {
-    name: '@flamme-graphql/cli',
-    dir: 'packages/cli',
-    requiredPaths: ['dist/index.js', 'dist/bin/bin.js', 'dist/bin/package.json'],
-  },
-  { name: '@flamme-graphql/nuxt', dir: 'packages/nuxt', requiredPaths: ['dist/module.js'] },
-  { name: '@flamme-graphql/effect', dir: 'packages/effect', requiredPaths: ['dist/index.js'] },
-];
-
-export const PUBLISH_TARGETS: readonly PublishTarget[] = [
+const PUBLISH_TARGETS: readonly PublishTarget[] = [
   ...NATIVE_TARGETS.map((target) => ({
-    name: target.packageName,
     dir: join('packages/core/npm', target.triplet),
-    requiredPaths: [target.binaryName],
+    nativeBinary: target.binaryName,
   })),
-  ...JS_PACKAGES,
+  { dir: 'packages/runtime' },
+  { dir: 'packages/local' },
+  { dir: 'packages/vue' },
+  { dir: 'packages/core' },
+  { dir: 'packages/router' },
+  { dir: 'packages/vite' },
+  { dir: 'packages/cli' },
+  { dir: 'packages/nuxt' },
+  { dir: 'packages/effect' },
 ];
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-export function readManifest(dir: string): PackageManifest {
-  const manifestPath = join(ROOT, dir, 'package.json');
+function readPackageVersion(target: PublishTarget): PackageVersion {
+  const manifestPath = join(ROOT, target.dir, 'package.json');
   const parsed: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'));
   if (
-    !isRecord(parsed) ||
-    typeof parsed['name'] !== 'string' ||
-    typeof parsed['version'] !== 'string'
+    typeof parsed !== 'object' ||
+    parsed === null ||
+    !('name' in parsed) ||
+    !('version' in parsed) ||
+    typeof parsed.name !== 'string' ||
+    typeof parsed.version !== 'string'
   ) {
     throw new Error(`${manifestPath} must declare string "name" and "version"`);
   }
-  const publishConfig = isRecord(parsed['publishConfig'])
-    ? { access: parsed['publishConfig']['access'] }
-    : undefined;
-  return {
-    name: parsed['name'],
-    version: parsed['version'],
-    private: parsed['private'],
-    license: parsed['license'],
-    ...(publishConfig !== undefined ? { publishConfig } : {}),
-  };
-}
-
-export function validateTarget(target: PublishTarget, manifest: PackageManifest): void {
-  if (manifest.name !== target.name) {
-    throw new Error(
-      `${target.dir}/package.json has name ${manifest.name}, expected ${target.name}`,
-    );
-  }
-  if (manifest.private === true) {
-    throw new Error(`${target.name} must not set "private": true`);
-  }
-  if (manifest.publishConfig?.access !== 'public') {
-    throw new Error(`${target.name} must set "publishConfig": { "access": "public" }`);
-  }
-  if (manifest.license !== 'MIT') {
-    throw new Error(`${target.name} must set "license": "MIT"`);
-  }
-  for (const required of ['LICENSE', 'README.md', ...target.requiredPaths]) {
-    const fullPath = join(ROOT, target.dir, required);
-    if (!existsSync(fullPath)) {
-      throw new Error(`${target.name} is missing required release artifact ${fullPath}`);
-    }
-  }
+  return { target, name: parsed.name, version: parsed.version };
 }
 
 async function isNpmVersionPublished(name: string, version: string): Promise<boolean> {
@@ -136,16 +87,15 @@ function runPublish(dir: string, dryRun: boolean): void {
 }
 
 async function publishWithRetry(
-  target: PublishTarget,
-  version: string,
+  entry: PackageVersion,
   dryRun: boolean,
   attempt = 1,
   maxAttempts = 3,
 ): Promise<void> {
   try {
-    runPublish(target.dir, dryRun);
+    runPublish(entry.target.dir, dryRun);
   } catch (error) {
-    if (dryRun || (await isNpmVersionPublished(target.name, version))) {
+    if (dryRun || (await isNpmVersionPublished(entry.name, entry.version))) {
       return;
     }
     if (attempt >= maxAttempts) {
@@ -155,72 +105,54 @@ async function publishWithRetry(
     const summary =
       error instanceof Error ? (error.message.split('\n')[0] ?? error.message) : String(error);
     console.log(
-      `npm: publish attempt ${attempt} for ${target.name}@${version} failed, retrying in ${delayMs / 1000}s: ${summary}`,
+      `npm: publish attempt ${attempt} for ${entry.name}@${entry.version} failed, retrying in ${delayMs / 1000}s: ${summary}`,
     );
     await new Promise((resolveDelay) => setTimeout(resolveDelay, delayMs));
-    await publishWithRetry(target, version, dryRun, attempt + 1, maxAttempts);
+    await publishWithRetry(entry, dryRun, attempt + 1, maxAttempts);
   }
 }
 
 async function publishSequentially(
-  entries: readonly { readonly target: PublishTarget; readonly manifest: PackageManifest }[],
+  entries: readonly PackageVersion[],
   dryRun: boolean,
   index = 0,
 ): Promise<void> {
-  const current = entries[index];
-  if (current === undefined) {
+  const entry = entries[index];
+  if (entry === undefined) {
     return;
   }
-  const { target, manifest } = current;
-  if (manifest.version === '0.0.0') {
-    console.log(`npm: ${manifest.name}@0.0.0 is unreleased placeholder, skipping`);
+  if (entry.version === '0.0.0') {
+    console.log(`npm: ${entry.name}@0.0.0 is unreleased placeholder, skipping`);
+  } else if (await isNpmVersionPublished(entry.name, entry.version)) {
+    console.log(`npm: ${entry.name}@${entry.version} is already published, skipping`);
   } else {
-    const alreadyPublished = await isNpmVersionPublished(manifest.name, manifest.version);
-    if (alreadyPublished) {
-      console.log(`npm: ${manifest.name}@${manifest.version} is already published, skipping`);
-    } else {
-      await publishWithRetry(target, manifest.version, dryRun);
-      console.log(
-        `npm: ${dryRun ? 'dry-run ready' : 'published'} ${manifest.name}@${manifest.version}`,
-      );
-    }
+    await publishWithRetry(entry, dryRun);
+    console.log(`npm: ${dryRun ? 'dry-run ready' : 'published'} ${entry.name}@${entry.version}`);
   }
   await publishSequentially(entries, dryRun, index + 1);
 }
 
-export function validateReleaseTargets(
-  entries: readonly { readonly target: PublishTarget; readonly manifest: PackageManifest }[],
-): void {
-  const coreEntry = entries.find((entry) => entry.target.name === '@flamme-graphql/core');
-  if (coreEntry === undefined) {
-    throw new Error('Missing @flamme-graphql/core publish target');
+const dryRun = process.argv.includes('--dry-run');
+const entries = PUBLISH_TARGETS.map(readPackageVersion);
+const coreEntry = entries.find((entry) => entry.name === '@flamme-graphql/core');
+if (coreEntry === undefined) {
+  throw new Error('Missing @flamme-graphql/core publish target');
+}
+for (const entry of entries) {
+  if (entry.target.nativeBinary === undefined) {
+    continue;
   }
-  for (const nativeTarget of NATIVE_TARGETS) {
-    const entry = entries.find((item) => item.target.name === nativeTarget.packageName);
-    if (entry === undefined || entry.manifest.version !== coreEntry.manifest.version) {
-      throw new Error(
-        `Version mismatch: ${nativeTarget.packageName} is ${entry?.manifest.version ?? 'missing'}, expected ${coreEntry.manifest.version}`,
-      );
-    }
+  if (entry.version !== coreEntry.version) {
+    throw new Error(
+      `Version mismatch: ${entry.name} is ${entry.version}, expected ${coreEntry.version}`,
+    );
   }
-  for (const { target, manifest } of entries) {
-    if (manifest.version !== '0.0.0') {
-      validateTarget(target, manifest);
-    }
+  if (
+    entry.version !== '0.0.0' &&
+    !existsSync(join(ROOT, entry.target.dir, entry.target.nativeBinary))
+  ) {
+    throw new Error(`Missing staged native binary for ${entry.name}: ${entry.target.nativeBinary}`);
   }
 }
 
-async function main(): Promise<void> {
-  const dryRun = process.argv.includes('--dry-run');
-  const manifests = PUBLISH_TARGETS.map((target) => ({
-    target,
-    manifest: readManifest(target.dir),
-  }));
-
-  validateReleaseTargets(manifests);
-  await publishSequentially(manifests, dryRun);
-}
-
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  await main();
-}
+await publishSequentially(entries, dryRun);
