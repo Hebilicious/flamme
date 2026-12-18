@@ -100,6 +100,9 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
   readonly #listeners = new Set<(result: QueryResult<TData>) => void>();
 
   #variables: Variables;
+  #subscriptionPolicy: CachePolicy | null = null;
+  #resending = false;
+  #partialRecoveryAttempted = false;
   #result: QueryResult<TData>;
   #requestId = 0;
   #generation = 0;
@@ -300,6 +303,11 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     const fallback =
       artifact.kind === 'mutation' ? mutationPolicy(client) : client.config.cachePolicy;
     const policy = resolveCachePolicy(options.policy, artifact, fallback);
+    if (!this.#resending) {
+      this.#subscriptionPolicy = policy;
+      this.#partialRecoveryAttempted = false;
+    }
+    const subscriptionPolicy = this.#subscriptionPolicy ?? policy;
     const requestId = ++this.#requestId;
     const generation = this.#generation;
     if (!pageRequest) {
@@ -320,6 +328,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       requestId,
       setup,
       policy,
+      subscriptionPolicy,
       resolved,
       send,
       entry,
@@ -372,6 +381,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
 
   /** Marks the data stale and re-reads it, so the next `CacheOrNetwork` send refetches (§6.9). */
   invalidate(): void {
+    this.#partialRecoveryAttempted = false;
     this.#client.cache.markRecordStale(ROOT_RECORD);
     const read = readDocument<TData>(this.#client.cache, this.#artifact, this.#variables, {
       previous: this.#result.data,
@@ -388,6 +398,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
   dispose(): void {
     this.#generation += 1;
     this.#silentRequestId = null;
+    this.#partialRecoveryAttempted = false;
     this.#controller?.abort();
     this.#controller = null;
     this.#subscription?.();
@@ -455,6 +466,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     readonly requestId: number;
     readonly setup: boolean;
     readonly policy: CachePolicy;
+    readonly subscriptionPolicy?: CachePolicy;
     readonly resolved: Variables;
     readonly send: NonNullable<QueryOptions['sendOptions']>;
     /** The in-flight entry this store leads, when no other store led it first. */
@@ -467,6 +479,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       variables: init.resolved,
       storeVariables: this.#variables,
       policy: init.policy,
+      subscriptionPolicy: init.subscriptionPolicy ?? init.policy,
       signal: init.controller.signal,
       requestId: init.requestId,
       setup: init.setup,
@@ -497,7 +510,20 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       installSubscription: (dispose) => this.#installSubscription(dispose),
       currentResult: () => this.#result,
       resend: (policy: CachePolicy) => {
-        void this.fetch(this.#variables, { policy }).catch(() => {});
+        this.#resending = true;
+        const pending = this.fetch(this.#variables, { policy });
+        this.#resending = false;
+        void pending.catch(() => {});
+      },
+      tryPartialRecovery: () => {
+        if (this.#partialRecoveryAttempted) {
+          return false;
+        }
+        this.#partialRecoveryAttempted = true;
+        return true;
+      },
+      resetPartialRecovery: () => {
+        this.#partialRecoveryAttempted = false;
       },
       ...(this.#onSubscriptionOpen === undefined
         ? {}

@@ -97,6 +97,14 @@ record. Its id is stored in the embedded value in place of the object (`node: "M
 `node { ...SpeciesPreview }` spread under an embedded edge gets the same `$fragments` reference it
 gets anywhere else, and the child reads the record the id names.
 
+When two documents write different selections into the same embedded field, the cache preserves
+fields the narrower selection did not ask for: single embedded objects merge field by field, and
+embedded arrays merge element by element when elements match on a unique key-like scalar (`id`,
+`slug`, `key`, `uuid`, `uid`, `code`, `name`) or by position when lengths match. In development, the
+runtime logs a warning pointing to the missing `keys` configuration. If an update still leaves a
+subscribed `CacheOrNetwork` or `CacheAndNetwork` query partial (for example, a new unkeyed element
+whose wider fields were never fetched), the query refetches instead of delivering incomplete data.
+
 ## List membership
 
 `@list(name: "FavoriteSpecies")` registers a named ordered list. Membership is an ordered id array
