@@ -82,11 +82,28 @@ export interface ProofHost {
   createClient(options?: ProofClientOptions): Promise<ProofClient>;
 }
 
+/** One concise metric measured by a proof run for human display. */
+export interface ProofMetric {
+  readonly label: string;
+  readonly value: string;
+}
+
+/** One human-readable step recorded while executing a proof check. */
+export interface ProofStep {
+  readonly label: string;
+  readonly detail: string;
+  readonly ok: boolean;
+}
+
 /** What a check reports: whether the claim held, and what it saw. */
 export interface ProofOutcome {
   readonly ok: boolean;
-  /** The observation, in the reader's words. Rendered beside the claim, pass or fail. */
+  /** The observation, in plain language for a human reader. Rendered beside the claim, pass or fail. */
   readonly observed: string;
+  /** Concise key metrics observed during the run (e.g. request counts, cache hits). */
+  readonly metrics?: readonly ProofMetric[];
+  /** Ordered verification steps showing what ran and what was verified. */
+  readonly steps?: readonly ProofStep[];
   /**
    * The check could not run here, and says why.
    *

@@ -96,18 +96,36 @@ export const fragmentSeesCacheWrite: ProofCheck = async (host): Promise<ProofOut
 
     const sawBefore = text.includes(`"title":${JSON.stringify(before)}`);
     const sawWritten = text.includes(`"title":${JSON.stringify(WRITTEN)}`);
-    const ok =
-      sawBefore &&
-      sawWritten &&
-      delivered === 2 &&
-      requestsAfterRead === 1 &&
-      requestsAfterWrite === requestsAfterRead + 1;
+    const childRequests = requestsAfterWrite - requestsAfterRead - 1;
+    const initialOk = sawBefore && requestsAfterRead === 1;
+    const updateOk = sawWritten && delivered === 2 && requestsAfterWrite === requestsAfterRead + 1;
+    const ok = initialOk && updateOk;
     return {
       ok,
-      observed:
-        `the child read ${text}; the second response carried ${JSON.stringify(WRITTEN)}; ` +
-        `responses delivered=${String(delivered)}, requests ${String(requestsAfterRead)} (the first ` +
-        `read) + 1 (the NetworkOnly read) = ${String(requestsAfterWrite)}`,
+      observed: ok
+        ? `The mounted fragment child initially displayed "${before}" and updated automatically to "${WRITTEN}" when the second parent response wrote to DocPage:${SLUG}, without issuing any child request.`
+        : `Fragment child saw initial=${String(sawBefore)}, updated=${String(sawWritten)} across ${String(requestsAfterWrite)} total request(s).`,
+      metrics: [
+        { label: 'Initial title', value: before },
+        { label: 'Updated title', value: sawWritten ? WRITTEN : 'not updated' },
+        { label: 'Child requests', value: String(Math.max(0, childRequests)) },
+      ],
+      steps: [
+        {
+          label: 'Mount useFragment child on initial query',
+          detail: initialOk
+            ? `Child read "${before}" from the parent query's cached record (1 initial request).`
+            : `Child did not observe initial title "${before}".`,
+          ok: initialOk,
+        },
+        {
+          label: 'Deliver updated record to normalized cache',
+          detail: updateOk
+            ? `Second parent response wrote "${WRITTEN}", and the mounted fragment re-rendered automatically with 0 child requests.`
+            : `Expected child to observe "${WRITTEN}" after second response.`,
+          ok: updateOk,
+        },
+      ],
     };
   } finally {
     client.dispose();

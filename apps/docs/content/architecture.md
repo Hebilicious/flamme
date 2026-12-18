@@ -7,266 +7,163 @@ slug: "architecture"
 
 # Architecture
 
-This page is the map. It explains what the pieces of Flamme are, how a document becomes a typed
-artifact, how an artifact becomes a rendered component, and where the boundary between the Rust
-compiler and its TypeScript orchestration sits. The other pages are the detail for one piece each.
+Flamme splits GraphQL work cleanly across build time and runtime: a native Rust compiler validates and compiles your documents into typed TypeScript modules, while a lightweight TypeScript runtime manages a normalized cache, reactive Vue subscriptions, and route loaders.
 
-## The problems this design answers
+## Why Flamme works this way
 
-A Vue app with GraphQL grows the same five problems: in each one the query lives somewhere other than
-the component that needs the data. The symptoms look unrelated. They are not.
+Most GraphQL pain in Vue apps comes from the same root cause: queries live far away from the components that render their fields.
 
-| Problem           | What it looks like                                                                                                               | What Flamme does                                                                                                                                                 |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Over-fetching     | A card grows a field, so the list query above it grows too, because the list owns the selection.                                 | The card declares a fragment next to itself. The compiler merges that selection into the parent document, so the list query grows without the list being edited. |
-| Prop drilling     | A field selected for a grandchild is threaded through every component in between, and each of them has a prop it only passes on. | The child receives a masked reference. The fields it did not declare are not readable on it, so the parent cannot grow a dependency on them.                     |
-| Stale data        | A mutation returns the new value and the cache has it, but the leaf holds a snapshot taken when it fetched.                      | The cache is the source of truth. A component reads through a subscription, so a write re-reads it, and no copy is kept in a `ref`.                              |
-| Waterfalls        | Each component fetches when it mounts, so a page waits for a header, then a body, then a sidebar.                                | A route loader fetches before the page renders. A child with only a fragment issues no request at all: its data arrives with the parent's.                       |
-| Untyped documents | The query is a string in one file, the code that reads the response is in another, and nothing checks that they agree.           | The compiler emits a typed artifact, the component imports it, and `vue-tsc` checks the fields it reads against the selection.                                   |
+| Common problem                  | Why it happens                                                                                     | How Flamme solves it                                                                                                          |
+| ------------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Over-fetching                   | Parent queries accumulate fields for every child component and rarely shrink when a child changes. | Each component declares its own fragment. The compiler merges spread fragments into the parent operation automatically.       |
+| Prop drilling                   | Intermediate components forward fields they never use just to reach a deeply nested child.         | Parents receive an opaque fragment reference (`$key`) and pass it down. Parents cannot read a child's masked fields.          |
+| Stale UI after mutations        | Components hold local copies of query responses that drift out of sync after a mutation.           | Every query and fragment subscribes directly to a single normalized cache. Writes update every affected reader automatically. |
+| Request waterfalls              | Components fetch on mount, so pages wait for a layout, then a view, then a sidebar in sequence.    | Route loaders fetch composed page and layout queries before mount. Fragment children never issue network requests.            |
+| Drift between queries and types | Query strings live separately from TypeScript types or rely on unchecked casts.                    | Every document compiles to a typed artifact module checked directly by `vue-tsc`.                                             |
 
-## The model
+## How the pieces fit together
 
-Four sentences carry the whole design.
+Four core ideas connect the whole stack:
 
-1. **A document lives next to the component that needs the data.** It is a `.gql` file, a
-   `graphql()` template in a `.ts` module, or a block or tag inside the `.vue` file itself.
-2. **The compiler turns each document into an artifact.** An artifact is plain data: the selection
-   tree, the printed document, a `sha256` hash, the variables type, the result type and whatever
-   metadata the directives produced.
-3. **The cache is normalized and the artifact is the read/write plan.** A response is written into
-   records keyed by `Type:key`; a read walks the artifact's selection over those records.
-4. **A fragment is a data dependency.** Nobody fetches a fragment: an operation spreads it, and the
-   child reads it through a reference the parent's read produced.
+1. **Documents live where they are used.** Page queries live beside their pages (`+page.gql` or `+page.ts`), and fragments live inline in the component's `<script setup>` via `graphql()`.
+2. **The compiler emits plain artifacts.** Each document becomes a TypeScript module under `.flamme/artifacts/` containing its printed GraphQL text, SHA-256 hash, compiled selection tree, directive metadata, and TypeScript types.
+3. **The cache is normalized and artifact-driven.** Network responses are split into records keyed by `Type:key`. Reads walk the artifact's selection tree over those records.
+4. **Fragments are data dependencies, not requests.** Parents spread fragments by name; the compiler bundles them into one wire operation, and children read their slice from the cache through a masked reference.
 
 ::: diagram The compile pipeline
 compile-pipeline
 :::
 
-## The boundary: Rust compiles, TypeScript orchestrates
+## Rust compiler, TypeScript orchestration
 
-The compiler is a native Rust binding loaded by `@flamme-graphql/core` via its platform optional
-dependency (`@flamme-graphql/core-*`). `@flamme-graphql/core` resolves the config, runs the
-plugin host and writes the tree the compiler returns. There is one compiler, and no backend to
-select.
+`@flamme-graphql/core` loads a prebuilt native Rust binding via its platform optional dependency (`@flamme-graphql/core-*`). There is only one compiler engine and no JS fallback. If the native addon cannot load, Flamme fails loudly with `FLM2002` naming the missing platform package, supported targets, or `FLAMME_NATIVE_PATH` error.
 
-| Concern                            | Owner      | Where it lives                                                                                                                                                                        |
-| ---------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Config loading and `resolveConfig` | TypeScript | `flamme.config.ts` is a TypeScript module loaded by Node; the resolved config crosses the boundary as JSON.                                                                           |
-| Schema sourcing                    | TypeScript | An SDL file, an introspection JSON file, a URL. An introspection result is printed to SDL before it is handed over.                                                                   |
-| Schema indexing                    | Rust       | The native compiler builds the index from the SDL text: types, fields, arguments, key fields, directive declarations, `@list` registrations.                                          |
-| Discovery                          | Rust       | `compileProject` walks `projectDir` by the resolved include and exclude globs, depth-first, sorted, skipping `node_modules` and dot-directories.                                      |
-| Reading                            | Rust       | Stale files are read on as many threads as the machine has; invalid UTF-8 is replaced rather than fatal.                                                                              |
-| Extraction                         | Rust       | `.vue`, `.ts`, `.tsx`, `.gql` and the `+page`/`+layout` module conventions.                                                                                                           |
-| Validation                         | Rust       | The GraphQL rules plus Flamme's own, `FLM1001` to `FLM1037`.                                                                                                                          |
-| IR                                 | Rust       | The normalized selection tree with the metadata directives carry.                                                                                                                     |
-| Emit                               | Rust       | The whole generated tree, returned as an in-memory file map.                                                                                                                          |
-| The incremental cache              | Rust       | `SessionCache`: the schema hash, the `@list` fingerprint, the fragment texts, one record per discovered file and the IR of every document.                                            |
-| The plugin host                    | TypeScript | The resolved config's `plugins` run over the tree the native call returned.                                                                                                           |
-| The emit bag and the atomic writer | TypeScript | The bag is filled and written by `emitProject`, `emitSet` and `landTree`, with rollback and tombstones.                                                                               |
-| Route planning                     | TypeScript | `flammeRoutesPlugin()` reads the tree and writes the route table, matching the Vite driver byte for byte.                                                                             |
-| The change-set walk                | TypeScript | A watcher's change set is the caller's own knowledge, so the TypeScript side walks the project and reads the files it names; the native side re-uses every other file from the cache. |
+TypeScript handles Node-side orchestration (config loading, schema fetching, plugin hooks, and atomic disk writes), while Rust handles the heavy lifting:
 
-Rust reads files and stats them; it never writes one. The one look it takes at the generated tree is a
-`stat` of an artifact module a re-used document owns, so a module a failed run removed is still in the
-response the writer lands. The writer commits the cache state only after the tree is on disk, because a
-run that failed to write may not tell the next run its documents are current.
+| Responsibility                         | Runs in    | Details                                                                                                                                                                   |
+| -------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Config loading and `resolveConfig`     | TypeScript | Imports `flamme.config.ts` in Node and passes resolved JSON across the native boundary.                                                                                   |
+| Schema sourcing                        | TypeScript | Reads local SDL, loads introspection JSON, or introspects a URL, converting introspection to SDL.                                                                         |
+| Schema indexing                        | Rust       | Indexes types, fields, arguments, `@key` directives, and `@list` registrations from SDL.                                                                                  |
+| File discovery and reading             | Rust       | Walks `projectDir` deterministically using include/exclude globs and reads changed files in parallel across CPU threads.                                                  |
+| Extraction and validation              | Rust       | Extracts `.gql`, `.graphql`, `.vue`, `.ts`, `.tsx`, and `+page`/`+layout` modules, then runs GraphQL validation plus Flamme diagnostics (`FLM1001` through `FLM1061`).    |
+| IR and code generation                 | Rust       | Builds normalized selection trees with directive metadata and returns the full `.flamme/` file map in memory.                                                             |
+| Incremental cache (`SessionCache`)     | Rust       | Tracks schema hash, `@list` fingerprint, fragment texts, file stats, and per-document IR across runs.                                                                     |
+| Compiler plugin host and atomic writer | TypeScript | Runs `CompilerPlugin` hooks (`beforeEmit`, `afterEmit`, `routeDocuments`), plans routes via `flammeRoutesPlugin()`, and writes files atomically with rollback on failure. |
 
-## The incremental session
+Rust only reads and stats source files; it never writes directly to disk. The TypeScript writer commits incremental cache state only after `.flamme/` lands cleanly on disk, so an interrupted write never corrupts future builds.
 
-A full run reads the project but re-uses the IR of every document whose text, fragments, schema hash
-and `@list` fingerprint are unchanged. A change-set run re-uses every file the change set does not
-name, directly or through a `<script src>`, while its size and modification time are unchanged. A
-re-used residue replaces work, never a decision, so an incremental tree is byte-identical to a cold
-one. On a 400-document project where every document spreads a shared fragment, a single-file edit
-rebuilds 1 document and hands the writer 1 file.
+### Incremental rebuilds
 
-### One compiler
+On every rebuild, Flamme reuses the compiled IR of any document whose source text, transitively spread fragments, schema hash, and `@list` fingerprint have not changed. During watch mode, files outside the watcher's change set are skipped whenever their size and modification time match. Incremental output is always byte-identical to a cold build: on a 400-document project where every query spreads a shared fragment, editing one query rebuilds 1 document and writes 1 file.
 
-There is no backend to select: `@flamme-graphql/core` always runs the native Rust compiler shipped
-through its platform optional dependencies (`@flamme-graphql/core-*`). When the native binding cannot
-be loaded, the run fails with `FLM2002` instead of falling back to a different implementation: on a
-supported platform it names the missing optional dependency (`@flamme-graphql/core-<target>`), on an
-unsupported platform it lists the supported targets, and when `FLAMME_NATIVE_PATH` is set it reports
-the override load failure.
+::: note Plugin hooks inside the Rust boundary
+Observer hooks (`config`, `configResolved`, `beforeExtract`) and emit hooks (`beforeEmit`, `afterEmit`, `routeDocuments`) work out of the box. Hooks that mutate ASTs mid-compile (`transformDocument`, `validate`, `afterExtract`) cannot run inside the Rust pipeline and fail fast with `FLM2005` naming the plugin and hook.
+:::
 
-Plugins that observe (`config`, `configResolved`, `beforeExtract`) or contribute files
-(`beforeEmit`, `afterEmit`, `routeDocuments`) run unchanged, and a hook that reads `context.documents`
-makes the request ask for the full IR. `transformDocument`, `validate` and `afterExtract` change what
-the compiler produces inside Rust, so a project with one of those hooks fails with `FLM2005` naming
-the plugin and the hook.
+## The four compile stages
 
-## Three plugin hosts
+Running `generate()` (through the CLI or Vite plugin) executes four stages in sequence:
 
-Flamme's built-in client and Vite features are plugins over their hosts. A host is a small interface
-plus a runner that composes its built-ins with the plugins the caller registered; the compiler host has
-no built-ins, because the compiler owns the generated tree. [Plugins](/plugins) is the guide to writing
-one; this is the map of where they attach.
+1. **Extract:** Discovers documents from `.gql`/`.graphql` files, `+page`/`+layout` files, and `graphql()` tags. Syntax errors or invalid surfaces emit diagnostics rather than silently dropping documents.
+2. **Validate:** Runs GraphQL schema validation alongside Flamme's rules, catching unreachable fragments (`FLM1002`), unknown spreads (`FLM1001`), reserved directives (`FLM1008`), and invalid pagination arguments (`FLM1036`).
+3. **Build IR:** Resolves spreads, computes field visibility for masking, and attaches metadata for `@list`, `@paginate`, `@loading`, `@defer`, and `@stream`.
+4. **Emit:** Generates the `.flamme/` tree in sorted path order so output is deterministic across machines:
+   - Core emitter writes `artifacts/<Name>.ts`, `index.ts`, `ambient.d.ts`, `props.ts`, `schema.graphql`, `graphql/enums.ts`, `graphql/inputs.ts`, `tsconfig.json`, `runtime/index.ts`, `manifest.json`, and (with `--persisted`) `persisted.json`.
+   - `flammeRoutesPlugin()` adds `routes.ts`, `auto-routes.ts`, and `records/*` when `src/pages/` exists.
 
-| Host     | Where it runs                                                        | Plugins it runs                                                          | Built-ins                                                                                                           |
-| -------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| Compiler | Node, at build time (`@flamme-graphql/core`, over the Rust compiler) | `CompilerPlugin`, from `flamme.config.ts` and from `flamme({ plugins })` | none: the compiler owns the generated tree, and `flammeRoutesPlugin()` is the one compiler plugin the apps register |
-| Client   | In the app (`@flamme-graphql/runtime`)                               | `ClientPlugin`, from `createFlamme()` and `createClient()`               | `cachePlugin`, `fetchPlugin`, the artifact kind's plugin and `throwOnError`                                         |
-| Vite     | The dev server and the build (`@flamme-graphql/vite`)                | `FlammeVitePlugin`, from `flamme({ plugins })`                           | the document transform and the codegen and HMR plugin                                                               |
+Because nothing parses GraphQL in the browser, the build catches schema and masking errors up front, and each artifact's SHA-256 hash acts as its request dedupe key, HMR key, and persisted query ID all at once.
 
-The three share a shape: a plugin is an object with a `name` and optional hooks, and the order is
-fixed and documented. A throwing plugin fails its own host: the compiler writes nothing and reports
-`FLM2005` naming the plugin and the hook, a client hook rejects the request, and a contributed Vite
-plugin's failure surfaces through Vite. What differs is the unit of work. A compiler plugin runs once
-per project or once per document, a client plugin runs once per request, and a Vite plugin runs per
-module.
+## Runtime data flow
 
-## The compiler host: document to artifact
-
-The pipeline has four stages, and each one is a call into the plugin host. The stages run in Rust and
-the plugin host sees the tree they returned.
-
-| Stage    | What it does                                                                                                                                                                                                                                                                                                                                             |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| extract  | Finds every document in the discovered files: `.gql` and `.graphql` files, the page and layout documents (`+page.gql`, `+page.ts`, `+layout.gql`, `+layout.ts`), and `graphql()` tags in script blocks, which is how a component declares its fragment. A malformed surface is a diagnostic, not a silent drop. The `beforeExtract` hook runs before it. |
-| validate | Runs `graphql.validate` against the schema and adds the compiler's own rules: a fragment no operation can reach is `FLM1002`, an unknown fragment is `FLM1001`, a reserved directive is `FLM1008`, an unusable pagination argument is `FLM1036`, and so on.                                                                                              |
-| IR       | Builds the selection tree plus the metadata the directives carry: lists, pagination cursors and offsets, loading states, `@defer`/`@stream` targets, fragment spreads and their masking state.                                                                                                                                                           |
-| emit     | Fills one emit bag with every file of the generated tree and writes it: one artifact module per document, the barrel, the runtime re-exports, the route table when `src/pages/` exists, the schema copy, the manifests and the `tsconfig.json` that makes `$flamme` resolve. The `beforeEmit` hook fills the bag, `afterEmit` observes what was written. |
-
-### Where each generated file comes from
-
-| File                                                                                                                                                                                                                     | Comes from                 |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- |
-| `artifacts/<Name>.ts`, `index.ts`, `ambient.d.ts`, `props.ts`, `schema.graphql`, `graphql/enums.ts`, `graphql/inputs.ts`, `tsconfig.json`, `runtime/index.ts`, `manifest.json`, and `persisted.json` under `--persisted` | the compiler's own emitter |
-| `routes.ts`, `auto-routes.ts`, `records/*`                                                                                                                                                                               | `flammeRoutesPlugin()`     |
-
-`generate()` runs the config's own `plugins` over the tree the compiler returned, so every plugin sees
-the whole tree before `beforeEmit` writes it. A `pre` plugin runs before the unordered plugins and a
-`post` plugin after them; a file written in sorted path order is the same bytes whatever position its
-plugin took.
-
-- **Nothing parses GraphQL in the browser.** The document is a TypeScript module by the time the app
-  imports it, which is also why an artifact can be a dedupe key, an HMR key and a persisted-query id
-  at the same time: all three are the artifact's hash.
-- **The build fails before the app does.** A field that is not in the schema, a fragment nothing
-  spreads, an operation declared inline in a component: each is a diagnostic with a file, a line and a
-  code. `flamme check` runs the same pipeline without writing and exits non-zero.
-
-## The client host: artifact to component
+At runtime, components never touch raw GraphQL strings or `fetch`. They read reactive refs exposed by Vue composables backed by the normalized cache.
 
 ::: diagram The runtime data flow
 runtime-flow
 :::
 
-| Piece            | Package                                         | What it is                                                                                                                                                |
-| ---------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| document         | your source                                     | The selection and its variables.                                                                                                                          |
-| artifact         | generated, typed by `@flamme-graphql/runtime`   | The compiled document: selection, `raw`, `hash`, `policy`, `partial`, deferred targets.                                                                   |
-| client           | `@flamme-graphql/runtime`                       | Owns the cache, the plugin pipeline, the in-flight request table and the document stores.                                                                 |
-| normalized cache | `@flamme-graphql/runtime`                       | Records keyed by `Type:key`, plus one subscription per read. A write marks the fields it wrote dirty and notifies the readers that selected them.         |
-| composable       | `@flamme-graphql/vue`, `@flamme-graphql/router` | `useQuery`, `useFragment`, `useMutation`, `useSubscription`, `usePageQuery`. Each one acquires a store, subscribes, and exposes refs a template can read. |
-| component        | your code                                       | Reads refs. It never sees a query string, a client or a `fetch`.                                                                                          |
+| Layer            | Package                                         | Role                                                                                                                          |
+| ---------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Document         | Your app                                        | The GraphQL query, mutation, subscription, or fragment you write.                                                             |
+| Artifact         | Generated (typed by `@flamme-graphql/runtime`)  | Compiled selection tree, printed `raw` query, SHA-256 `hash`, cache policy, and directive specs.                              |
+| Client           | `@flamme-graphql/runtime`                       | Coordinates the cache, request plugin pipeline, in-flight deduplication, and document stores.                                 |
+| Normalized cache | `@flamme-graphql/runtime`                       | Stores records by `Type:key` and tracks field-level subscriptions. Writes mark dirty fields and notify only affected readers. |
+| Composables      | `@flamme-graphql/vue`, `@flamme-graphql/router` | `useQuery`, `useFragment`, `useMutation`, `useSubscription`, and `usePageQuery` acquire stores and expose Vue refs.           |
 
-A read is a live subscription. A mutation that writes a record notifies every reader that selected a
-field of it, including a child that read it through a fragment reference, so nothing has to propagate
-and nothing is invalidated by hand. [Cache](/cache) is the layer stack and the four result flags a
-read reports.
+Every network request flows through a five-stage client plugin pipeline (`start`, `beforeNetwork`, `network`, `afterNetwork`, `end`, plus `cleanup` when the last subscriber leaves). Built-in plugins run in a fixed order: `cachePlugin`, `fetchPlugin`, the operation-kind plugin, your custom plugins, and `throwOnError` last. That lets your plugins inspect requests and committed responses before errors throw.
 
-Every request runs five stages over one plugin list (`start`, `beforeNetwork`, `network`,
-`afterNetwork`, `end`), with `cleanup` when the last subscriber leaves. The list is `cachePlugin`,
-`fetchPlugin`, the artifact kind's plugin, your plugins, and `throwOnError` last, so a plugin of yours
-sees the request the defaults built and the result they committed before the error policy runs.
-[Plugins](/plugins) has the table and a worked example.
+Three built-in transports handle the network stage:
 
-Three transports carry the network stage: `createFetchTransport` for HTTP, and two subscription
-transports, `createWebSocketTransport` for `graphql-transport-ws` and `createSseTransport` for
-graphql-sse. A subscription's frames are written into the same normalized cache as a query's response,
-so a component reads them the same way.
+- `createFetchTransport` for HTTP queries, mutations, and incremental `@defer`/`@stream` responses
+- `createWebSocketTransport` for `graphql-transport-ws` subscriptions
+- `createSseTransport` for `graphql-sse` subscriptions
 
-## Fragments: a dependency, not a request
+Subscription payloads write into the exact same normalized cache as queries and mutations, so every mounted view updates automatically.
 
-A fragment is the unit of colocation. The child declares the fields it needs; the parent spreads the
-fragment without gaining access to those fields; the compiler merges the selection into the parent's
-document; the runtime hands the child a reference that only resolves the child's own fields.
+## Fragments at build time and runtime
 
-Masking is a read-time projection: the record still holds every field the parent's request fetched,
-and the parent's read does not project the masked ones. A spread does two things: it **inlines** the
-fragment's fields into the operation's `selection` and **appends** the fragment's definition to the
-operation's printed `raw`, so the page query and every fragment it spreads are one GraphQL document in
-one HTTP request. A page with five fragment children is still one request, and the response is written
-once into the cache. The full treatment is on [Fragments](/fragments) and [Core concepts](/concepts).
+When a parent document spreads `...SpriteInfo`, the compiler does two things:
 
-## Pages, routes, layouts and loaders
+1. Inlines `SpriteInfo`'s fields into the parent's `selection` tree with `visible: false` so the parent's masked read hides them.
+2. Appends the `fragment SpriteInfo` definition to the parent's printed `raw` string so the entire component tree fetches in a single HTTP request.
 
-`src/pages/**` is the route table. A page's document is its own query; the generator turns it into a
-loader and attaches that loader to the generated route record; the navigation guard runs it before the
-page mounts. The page then reads it with `usePageQuery()`.
+When the response lands, every field is written to the cache record (`Species:1`). Masking happens only when reading: the parent receives its own fields plus a ` $fragments` reference, and the child reads its own fields from that same record through `useFragment`. See [Fragments](/fragments) for masking rules, fragment arguments, and pagination.
+
+## Routes, layouts, and composed loaders
+
+Files under `src/pages/` generate `.flamme/routes.ts`. Each page's `+page.gql` (or `+page.ts`) becomes a route loader that runs during navigation before the page mounts.
 
 ::: diagram The route-loading sequence
 route-loading
 :::
 
-| Piece            | Where it comes from                                   | What it decides                                                                                                                                |
-| ---------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| page             | `src/pages/**/*.vue`                                  | Which component renders for a path, and which document is that path's query.                                                                   |
-| route            | generated from the page tree into `.flamme/routes.ts` | The path, the params, the nesting, and the loaders the guard runs.                                                                             |
-| layout           | `src/pages/**/+layout.vue`                            | Wraps the pages of its directory through a nested `<router-view>`, so it is not unmounted when the path changes inside it.                     |
-| layout directory | `src/pages/(name)/+layout.vue`                        | Adds no URL segment: it wraps the routes declared inside it through a nested `<router-view>`, so the layout is shared without a second record. |
-| loader           | generated from the page's document                    | Fetches that one document with the route's params as variables, before render, and cancels when the navigation is aborted.                     |
+| File pattern                    | Role                                                                                               |
+| ------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `src/pages/**/*.vue`            | Route page component paired with its `+page.gql` or `+page.ts` query.                              |
+| `src/pages/**/+layout.vue`      | Persistent layout wrapping child routes through `<RouterView>`; can declare its own `+layout.gql`. |
+| `src/pages/(group)/+layout.vue` | Pathless layout group that shares a layout without adding a URL segment.                           |
+| `.flamme/routes.ts`             | Generated route records with coerced param mappings and loader factories.                          |
 
-A layout may own a query too, as a `+layout.gql` beside it. It then gets its own loader on the layout
-record, which runs during the same navigation. [Routing and route loaders](/routing) has the
-conventions and the request counts; [Core concepts](/concepts) explains `usePageQuery()` against the
-explicit API.
+By default (`routing.compose: 'route'`), the compiler merges each route's query with every ancestor layout query into a single **composed operation**. Navigating into a nested layout + page sends one HTTP request while preserving every participant artifact so component reads and fragment masking behave identically.
 
-Every record also gets a **composed** document: the merge of its own query with every ancestor
-record's, emitted as one more artifact and run by the navigation guard, so a navigation issues one
-request instead of one per document. That is a real cost, measured at 402 records with the Rust
-compiler: 660 ms and 2.6 MB of artifact modules against 288 ms and 1.0 MB with
-`routing.compose: 'document'`, roughly one extra artifact per record and twice the compile. The
-composed module is what the navigation requests; the participant artifacts stay, and they are what
-components read, so masking is unchanged. `routing.compose: 'document'` restores the pre-composition
-tree exactly, for a project that would rather keep the smaller tree or a frozen operation allowlist
-([What composition costs](/routing#what-composition-costs)).
+Composition trades compile size for fewer round trips: measured on a 402-route project, `routing.compose: 'route'` compiles in 660 ms and emits 2.6 MB of artifacts, compared to 288 ms and 1.0 MB with `routing.compose: 'document'`. Set `routing.compose: 'document'` if you want smaller generated output or must stick to a strict server-side operation allowlist. See [Routing and route loaders](/routing#what-composition-costs).
 
-## The Vite host
+## The three plugin hosts
 
-`flamme()` covers three jobs: rewriting the document surfaces in your source, running codegen in dev
-and in build, and serving the virtual modules the generated tree exposes. It returns its own plugins
-and then any Vite plugin a registered host plugin contributed. The same registration can carry a
-compiler plugin, which joins the resolved config's `plugins`, so a feature that needs both halves is
-one entry:
+Flamme exposes three plugin hosts with the same basic shape (an object with a `name` and optional lifecycle hooks):
 
-```ts
+| Host                        | Runs in              | Configured via                              | Unit of work                      |
+| --------------------------- | -------------------- | ------------------------------------------- | --------------------------------- |
+| Compiler (`CompilerPlugin`) | Node (build time)    | `flamme.config.ts` or `flamme({ plugins })` | Once per project or per document. |
+| Client (`ClientPlugin`)     | App runtime          | `createFlamme()` or `createClient()`        | Once per request.                 |
+| Vite (`FlammeVitePlugin`)   | Dev server and build | `flamme({ plugins })`                       | Per Vite module.                  |
+
+A single `flamme({ plugins })` entry can supply both a Vite plugin and a compiler plugin so features that span codegen and Vite stay together:
+
+```ts:vite.config.ts
 flamme({
-  plugins: [{ name: "flamme:routes", compiler: flammeRoutesPlugin() }],
+  plugins: [{ name: 'flamme:routes', compiler: flammeRoutesPlugin() }],
 });
 ```
 
-List `flamme()` before the Vue compiler plugin. The transform has to see the SFC source rather than the
-JavaScript the Vue plugin produced from it, and Vite warns when the order is the other way round. The
-compiler half of a host plugin is not tied to Vite: it runs in `flamme generate` too, because it is
-registered on the resolved config like any other compiler plugin.
+Any compiler plugin registered there also runs under `flamme generate`. See [Plugins](/plugins) for full hook signatures and examples.
 
-## Where the dependency edges are
+## Package boundaries
 
-- `@flamme-graphql/runtime` imports nothing from the workspace. It is the client and the cache, and it runs in
-  a browser, in Node and in a test with no DOM.
-- `@flamme-graphql/core` is Node only, and it needs its platform native binary: when the binding
-  cannot be loaded, the run fails with `FLM2002` (naming the missing `@flamme-graphql/core-<target>`
-  package on supported platforms, the supported target list on unsupported platforms, or the
-  `FLAMME_NATIVE_PATH` failure when overridden).
-- `@flamme-graphql/vue` and `@flamme-graphql/router` are the adapters: they bind the client to Vue's reactivity and to
-  vue-router's navigation.
-- A plugin is a value from the package that owns its host: a `CompilerPlugin` comes from
-  `@flamme-graphql/core`, a `ClientPlugin` from `@flamme-graphql/runtime`. `@flamme-graphql/vite` accepts both without either
-  side importing the other, and `@flamme-graphql/local`'s persistence hook is a `ClientPlugin` an app passes
-  to `createFlamme({ plugins })`, so a feature package extends a host rather than reaching inside it.
-- The generated tree imports the runtime directly and is imported by your components through the
-  `$flamme` alias. Nothing in your source imports the compiler.
+Flamme keeps package dependencies strictly acyclic so browser bundles stay small and compiler code never leaks to the client:
 
-## Related pages
+- **`@flamme-graphql/runtime`** has zero workspace dependencies. It runs anywhere (browser, Node, SSR, or DOM-free unit tests).
+- **`@flamme-graphql/core`** is Node-only and wraps the native Rust compiler. Your app source never imports it at runtime.
+- **`@flamme-graphql/vue`** and **`@flamme-graphql/router`** bind `@flamme-graphql/runtime` to Vue reactivity and `vue-router`.
+- Feature packages like **`@flamme-graphql/local`** attach cleanly as a `ClientPlugin` passed to `createFlamme({ plugins })` rather than reaching into internal client state.
+- Generated files in `.flamme/` import helpers directly from `@flamme-graphql/runtime`, and your app imports compiled documents through `$flamme`.
 
-- [Core concepts](/concepts) for the vocabulary: document, fragment, page query, route query, cache,
-  store, loader, layout.
-- [Plugins](/plugins) for the three hosts, their hooks, the ordering and the error contract.
-- [Getting started](/getting-started) for the five files of a minimal app.
-- [Fragments](/fragments) for masking, props and nested handoffs.
-- [Cache](/cache) for record keys, layers and the four result flags.
-- [Routing and route loaders](/routing) for the conventions and the generated route table.
-- [Comparison with other clients](/parity) for how the design compares, and the measured bundle size.
-- [Limitations](/limitations) for the current, itemised list of what is missing.
+## Where to go next
+
+- [Core concepts](/concepts) for the core vocabulary and how documents, caches, and local-first state fit together.
+- [Fragments](/fragments) for masking, fragment props, arguments, and pagination.
+- [Cache](/cache) for record keys, optimistic layers, and cache policies.
+- [Routing and route loaders](/routing) for route conventions and request composition.
+- [Plugins](/plugins) for extending the compiler, client, or Vite host.
+- [Comparison with other clients](/parity) for how Flamme stacks up against Relay, Houdini, urql, graphql-codegen, and gql.tada.
+- [Limitations](/limitations) for what Flamme intentionally leaves out today.

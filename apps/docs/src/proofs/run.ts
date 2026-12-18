@@ -8,13 +8,17 @@
 
 import { createProofHost } from './host.js';
 import { checkNamed } from './registry.js';
-import type { ProofHost } from './types.js';
+import type { ProofHost, ProofMetric, ProofStep } from './types.js';
 
-/** What one run produced: the verdict, the observation, and how long it took. */
+/** What one run produced: the verdict, the observation, structured telemetry, and how long it took. */
 export interface ProofRunResult {
   readonly ok: boolean;
   /** The observation, or the reason there is none: an unknown check, or a thrown error. */
   readonly observed: string;
+  /** Key metrics captured during the run. */
+  readonly metrics: readonly ProofMetric[];
+  /** Ordered verification steps captured during the run. */
+  readonly steps: readonly ProofStep[];
   readonly durationMs: number;
   /** The check could not run here and says why: not a pass, and not a failure of the claim. */
   readonly skipped: boolean;
@@ -30,7 +34,9 @@ export async function runProof(name: string, host?: ProofHost): Promise<ProofRun
   if (check === null) {
     return {
       ok: false,
-      observed: `no check is registered under the name ${JSON.stringify(name)}`,
+      observed: `No verification check is registered under "${name}".`,
+      metrics: [],
+      steps: [],
       durationMs: 0,
       skipped: false,
     };
@@ -42,13 +48,17 @@ export async function runProof(name: string, host?: ProofHost): Promise<ProofRun
     return {
       ok: outcome.ok,
       observed: outcome.observed,
+      metrics: outcome.metrics ?? [],
+      steps: outcome.steps ?? [],
       durationMs: Math.round(performance.now() - started),
       skipped: outcome.skipped === true,
     };
   } catch (error) {
     return {
       ok: false,
-      observed: `the check threw: ${error instanceof Error ? error.message : String(error)}`,
+      observed: `Check threw an error: ${error instanceof Error ? error.message : String(error)}`,
+      metrics: [],
+      steps: [],
       durationMs: Math.round(performance.now() - started),
       skipped: false,
     };

@@ -40,11 +40,13 @@ const sections = computed(() => {
   return nav.map((section) => ({
     title: section.title,
     slug: section.slug,
-    items: section.items.map((item) => ({
-      title: item.title,
-      path: item.path,
-      pending: isPending(item.title) || isPending(item.path),
-    })),
+    items: section.items
+      .filter((item) => item.path !== '/')
+      .map((item) => ({
+        title: item.title,
+        path: item.path,
+        pending: isPending(item.title) || isPending(item.path),
+      })),
   }));
 });
 </script>
@@ -52,9 +54,8 @@ const sections = computed(() => {
 <template>
   <section class="sections" aria-label="Documentation sections" data-testid="landing-sections">
     <div class="cards">
-      <div v-for="(section, index) in sections" :key="section.slug" class="card instrument">
-        <div class="eyebrow">0{{ index + 1 }}</div>
-        <p class="card-title">{{ section.title }}</p>
+      <div v-for="(section, index) in sections" :key="section.slug" class="card">
+        <p class="card-title"><span>0{{ index + 1 }}</span> {{ section.title }}</p>
         <ul class="card-items">
           <li v-for="item in section.items" :key="item.path">
             <a :href="item.pending ? undefined : item.path">{{ item.title }}</a>
@@ -72,25 +73,13 @@ const sections = computed(() => {
   gap: 1rem;
 }
 .card {
-  padding: 1.5rem;
-  position: relative;
-  transition:
-    border-color 0.3s,
-    box-shadow 0.3s;
+  padding: 0 1rem 0 0;
 }
-.card::after {
-  content: '';
-  position: absolute;
-  top: 0.85rem;
-  right: 0.85rem;
-  width: 0.6rem;
-  height: 0.6rem;
-  border-top: 1px solid var(--metal);
-  border-right: 1px solid var(--metal);
-}
-.card:hover {
-  border-color: var(--metal);
-  box-shadow: 0 0 24px var(--wash);
+.card-title span {
+  font: 0.75rem var(--mono);
+  color: var(--metal);
+  margin-right: 0.75rem;
+  letter-spacing: 0;
 }
 .card-title {
   letter-spacing: -0.04em;

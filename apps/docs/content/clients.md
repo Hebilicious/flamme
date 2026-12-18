@@ -7,17 +7,19 @@ slug: "clients"
 
 # Multiple clients
 
-An app that talks to two GraphQL services (a shop API and a CMS, a public API and an authenticated
-one) declares them as `clients` in `flamme.config.ts`. Each client owns one schema, and a document
-belongs to exactly one client at build time: the client whose `include` globs match its file. The
-document is validated against that schema, typed by it, and its cache keys come from it. Reach for
-this when the schemas are genuinely separate: two clients do not make one graph.
+When your Vue app talks to more than one independent GraphQL API (for example, a storefront API and a headless CMS, or a public endpoint and an authenticated internal API), declare a `clients` map in `flamme.config.ts`.
 
-## The config
+Each client owns its own schema, normalized cache, transport, and generated barrel. At build time, every GraphQL document is matched to exactly one client by its `include` globs, validated against that client's schema, and stamped with its client name.
+
+Use multiple clients when your endpoints have genuinely separate schemas. If two services represent one logical graph, combine them behind a BFF or federated gateway instead.
+
+## Configuration
+
+Move per-schema options (`schemaPath`, `schema`, `url`, `headers`, `include`, `exclude`, `scalars`, `types`) inside each named entry under `clients`:
 
 ```ts:flamme.config.ts
-import { defineConfig } from '@flamme-graphql/core'
-import { flammeRoutesPlugin } from '@flamme-graphql/vite'
+import { defineConfig } from '@flamme-graphql/core';
+import { flammeRoutesPlugin } from '@flamme-graphql/vite';
 
 export default defineConfig({
   clients: {
@@ -31,113 +33,107 @@ export default defineConfig({
     },
   },
   plugins: [flammeRoutesPlugin()],
-})
+});
 ```
 
-Every option that describes one schema moves inside a client: `schemaPath`, `schema`, `url`,
-`headers`, `include`, `exclude`, `scalars` and `types`. `clients` and those top-level members are
-mutually exclusive, because each of them is a decision about a single schema. A client name is a
-TypeScript identifier: it becomes the generated barrel name (`$flamme/shop`) and a runtime key.
+Key rules:
 
-Ownership has to be unambiguous: a document no client claims is `FLM2006` and a document two clients
-claim is `FLM2007`, and both fail the build.
+- `clients` is mutually exclusive with top-level single-schema options (`schemaPath`, `include`, etc.).
+- Client names must be valid TypeScript identifiers; they become barrel paths (`$flamme/shop`, `$flamme/cms`) and runtime registry keys.
+- Every GraphQL document must match **exactly one** client's `include` globs:
+  - Matched by no client: build fails with `FLM2006`.
+  - Matched by two or more clients: build fails with `FLM2007`.
+- Files containing no GraphQL documents do not need to be matched.
+- Fragments belong to their client's schema, so spreading a `cms` fragment inside a `shop` query fails validation as an unknown fragment.
 
-The check runs on documents, not on every source file: a `.vue` or `.ts` file that carries no document
-does not have to be owned. With two clients each one needs its `include`, because the glob is the only
-thing that decides an owner. A document outside its client's tree is claimed at file granularity by a
-glob of its own (`include: ['src/shop/**', 'src/pages/dashboard/shop.gql']`), and a fragment belongs
-to the client of its directory like any other document, so a spread across clients is an unknown
-fragment in the other client's pass.
+## Generated output
 
-## The generated tree
+Flamme emits one complete tree per client plus a shared root index and route table:
 
 ```text
 .flamme/
-  clients.ts   the client names, as a value and as a type
-  index.ts     the root barrel: the names, and no document
-  routes.ts    the one route table ($flamme/routes)
-  shop/ cms/   a complete tree per client
+  clients.ts   exports `clients` array and `ClientName` union type
+  index.ts     re-exports client names only (no documents or `graphql()`)
+  routes.ts    unified route table (`$flamme/routes`)
+  shop/        complete generated tree for `shop` (`$flamme/shop`)
+  cms/         complete generated tree for `cms` (`$flamme/cms`)
 ```
 
-`clients.ts` exports the names as a value (`export const clients = ['shop', 'cms'] as const`) and as a
-type (`ClientName`), and the root barrel re-exports only those names. Each client's directory is a
-complete single-schema tree: its barrel, its `bindings.ts`, its artifacts, its `graphql()`, its
-`runtime/index.ts` with that schema's `cacheKeys` and `defaultKeys`, its manifest and its own
-`schema.graphql`.
+Import each client's documents, `graphql()` tag, and cache keys from its own barrel (`$flamme/shop`, `$flamme/cms`):
 
-`$flamme/shop` is the shop client's surface, and a component reaches a document with
-`import { Product } from '$flamme/shop'`. Every artifact in it carries `client: 'shop'`, so the
-runtime knows which cache and which transport the document belongs to; the root barrel has no
-artifacts and no `graphql()`. The barrel's composables are bound to the client: `useQuery`,
-`useFragment`, `usePaginatedFragment`, `useMutation` and `useSubscription` come from one
-`bindClient('shop')` call, and handing one of them a document compiled for `cms` throws instead of
-reading the wrong cache.
+```ts
+import { Product, graphql } from "$flamme/shop";
+import { SiteNav } from "$flamme/cms";
+```
 
-## The runtime registry
+Every compiled artifact carries `client: '<name>'`. Each client barrel also exports pre-bound composables (`useQuery`, `useFragment`, `usePaginatedFragment`, `useMutation`, `useSubscription`) created via `bindClient('<name>')`; passing a `cms` document to a `shop`-bound composable throws immediately rather than reading the wrong cache.
+
+## Creating the runtime registry
+
+Pass `clients` to `createFlamme<ClientName>()` in `src/main.ts` so TypeScript checks that every configured client is registered at runtime:
 
 ```ts:src/main.ts
-import { createFlamme } from '@flamme-graphql/vue'
-import { cacheKeys as shopKeys, defaultKeys as shopDefaults } from '$flamme/shop'
-import { cacheKeys as cmsKeys, defaultKeys as cmsDefaults } from '$flamme/cms'
-import type { ClientName } from '$flamme/clients'
+import { createFlamme } from '@flamme-graphql/vue';
+import type { ClientName } from '$flamme/clients';
+import { cacheKeys as shopKeys, defaultKeys as shopDefaults } from '$flamme/shop';
+import { cacheKeys as cmsKeys, defaultKeys as cmsDefaults } from '$flamme/cms';
 
 const flamme = createFlamme<ClientName>({
   clients: {
-    shop: { fetch: shopTransport, keys: shopKeys, defaultKeys: shopDefaults, local: true },
-    cms: { fetch: cmsTransport, keys: cmsKeys, defaultKeys: cmsDefaults },
+    shop: {
+      fetch: shopTransport,
+      keys: shopKeys,
+      defaultKeys: shopDefaults,
+      local: true,
+    },
+    cms: {
+      fetch: cmsTransport,
+      keys: cmsKeys,
+      defaultKeys: cmsDefaults,
+    },
   },
-})
+});
 
-await flamme.ready // every client is usable
-app.use(flamme.plugin)
+await flamme.ready;
+app.use(flamme.plugin);
 ```
 
-Each entry is one client with its own cache, durable snapshot, offline queue, subscription transport
-and SSR payload entry. Nothing is shared by accident, so two schemas can both define a `User` type
-without a collision. The handle returns `client` (the default, for tests and plugins), `clients` by
-name, `resolver`, `locals` and `ready`, which resolves when every client is usable, durable snapshots
-included.
+Each entry gets its own isolated normalized cache, subscription transport, SSR serialization/hydration snapshot, and optional local-first store (persisted under `<key>.<name>`). Two schemas can both define a `User` type without cache collisions.
 
-`createFlamme<ClientName>` types the record against the generated names, so a client the build
-declares and the runtime forgets is a compile error rather than a request against the wrong endpoint.
+`flamme` exposes:
 
-`useQuery(Artifact)` takes no client argument: the artifact names its client, and the composable
-resolves it through the registry. A document that names a client the app did not register throws
-rather than falling back to the default client, and the names come from `$flamme/clients`.
+- `flamme.clients`: map of all clients by name.
+- `flamme.client`: the default client.
+- `flamme.locals`: map of per-client local-first stores.
+- `flamme.resolver`: client lookup function.
+- `flamme.ready`: resolves once every client's local-first store has restored.
 
-Local-first is per client: `local: true` on an entry builds that client's own store, and a named
-client's durable snapshot is stored under `<key>.<name>`. On the server each client serializes its own
-cache and takes its own `hydrate` snapshot; `flamme.ready` waits for all of them.
+Standard composables like `useQuery(Product)` do not need a client parameter: Flamme reads `Product.client` and resolves the matching client automatically. Passing a document for an unregistered client throws rather than silently falling back.
 
-## The router
+## Routing across multiple clients
+
+Pass `flamme.clients` to `createFlammeRouter()`:
 
 ```ts:src/main.ts
+import { createFlammeRouter } from '@flamme-graphql/router/auto';
+
 const { router, dataLoader } = await createFlammeRouter({
   clients: flamme.clients,
-})
+});
 ```
 
-A navigation whose route chain touches both clients issues one composed request per client, in
-parallel: two requests against the two schemas, not one merged document. The composed artifact's name
-and hash include the client, so two clients' compositions of one record are different operations. A
-record whose chain is entirely one client still costs exactly one request, and `usePageQuery()` and
-the generated loaders take no client argument: the route table binds each loader to its document's
-client.
+When a route chain touches two clients (for example, a `cms` `+layout.gql` wrapping a `shop` `+page.gql`), navigation issues **one composed request per client in parallel** rather than trying to merge different schemas. Routes touching only one client still send a single request. `usePageQuery()` requires no client argument because each generated loader is already bound to its document's client.
 
-## Persisted queries and the CLI
+## Persisted queries and CLI commands
 
-A persisted-query allowlist is a server-side artifact of one schema, so each client gets its own:
-`flamme generate --persisted` writes `.flamme/<client>/persisted.json`, one file per endpoint, and
-`flamme check --persisted` compares each one. `check`, `explain` and `refs` are per client as well,
-and a diagnostic names its client in both the human output and the `--json` record.
+Persisted query allowlists and CLI diagnostics are scoped per client:
 
-## What the feature does not do
+- `flamme generate --persisted` writes a separate `.flamme/<client>/persisted.json` for each endpoint.
+- `flamme check --persisted` verifies each client's manifest independently.
+- `flamme check`, `flamme explain`, and `flamme refs` tag every diagnostic with its client name in both terminal and `--json` output.
 
-- **A document name cannot be shared across clients through a `.gql` import.** Two clients that both
-  declare `Info` collide when a file imports it by its relative path, because the ambient declaration
-  matches the import specifier (`*/Info.gql`) rather than the file it resolves to: `FLM2008`. Rename
-  one document, or import the artifact from the client's barrel instead of the document path.
-- **Two clients do not make one graph.** There is no stitching and no gateway; when two endpoints are
-  one logical graph, a BFF is the right answer.
-- **`@flamme-graphql/effect` stays single-client in this version.** Its bindings build one client from one
-  config, and the fragment-reference behaviour is unchanged.
+## Limitations
+
+- **Duplicate document names imported by `.gql` path collide (`FLM2008`):** Ambient module declarations match `*/Info.gql` by filename, so two clients cannot both expose a `.gql` file named `Info.gql` for relative imports. Rename one file or import from `$flamme/<client>` instead.
+- **No cross-client stitching or federation:** Each client queries its own endpoint and maintains its own cache.
+- **`@flamme-graphql/effect` is single-client:** Effect bindings currently wrap one client per layer.

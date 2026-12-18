@@ -145,25 +145,60 @@ export const subscriptionRunsOverSse: ProofCheck = async (host): Promise<ProofOu
     const parsed: unknown = title === null ? null : JSON.parse(title);
     const reported =
       typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'proofFrame') : null;
-    const ok =
+    const requestOk =
       seen.length === 1 &&
       first?.method === 'POST' &&
       first.accept === 'text/event-stream' &&
       typeof document === 'string' &&
       document.includes('subscription ProofFrames') &&
-      JSON.stringify(variables) === JSON.stringify({ sequence: SEQUENCE }) &&
+      JSON.stringify(variables) === JSON.stringify({ sequence: SEQUENCE });
+    const frameOk =
       reported !== null &&
       JSON.stringify(reported) === JSON.stringify(FRAME) &&
-      frame?.title === FRAME.title &&
-      transport.active === 0;
+      frame?.title === FRAME.title;
+    const idleOk = transport.active === 0;
+    const ok = requestOk && frameOk && idleOk;
+    const opLabel = typeof operationName === 'string' ? operationName : 'ProofFrames';
     return {
       ok,
-      observed:
-        `${String(seen.length)} request(s): ${first?.method ?? '(none)'} ` +
-        `accept=${JSON.stringify(first?.accept ?? null)} carrying ` +
-        `${typeof operationName === 'string' ? JSON.stringify(operationName) : 'no document'}; ` +
-        `the handle reported frame=${String(title)}; the cache holds ${JSON.stringify(frame)}; ` +
-        `the transport is idle=${String(transport.active === 0)}`,
+      observed: ok
+        ? `createSseTransport sent 1 POST (${opLabel}) requesting text/event-stream, delivered "${FRAME.title}" to useSubscription and normalized cache record Frame:${String(SEQUENCE)}, and returned to idle on stream completion.`
+        : `SSE check failed: ${String(seen.length)} request(s), cached frame="${frame?.title ?? 'missing'}", transport active=${String(transport.active)}.`,
+      metrics: [
+        { label: 'HTTP request', value: `${first?.method ?? 'none'} (SSE)` },
+        { label: 'Streamed frame', value: frame?.title ?? 'missing' },
+        {
+          label: 'Cache record',
+          value: frame === null ? 'missing' : `Frame:${String(frame.sequence)}`,
+        },
+        {
+          label: 'After complete',
+          value: idleOk ? 'Idle (0 active)' : `${String(transport.active)} active`,
+        },
+      ],
+      steps: [
+        {
+          label: 'Open GraphQL-over-SSE POST stream',
+          detail: requestOk
+            ? `Sent 1 POST with Accept: text/event-stream carrying ${opLabel} (sequence: ${String(SEQUENCE)}).`
+            : `SSE request did not match expected POST with text/event-stream header and ProofFrames document.`,
+          ok: requestOk,
+        },
+        {
+          label: 'Deliver streamed frame to handle and normalized cache',
+          detail: frameOk
+            ? `useSubscription received "${FRAME.title}" and cached it under Frame:${String(SEQUENCE)}.`
+            : `Handle or cache did not match expected frame "${FRAME.title}".`,
+          ok: frameOk,
+        },
+        {
+          label: 'Close transport cleanly on complete event',
+          detail: idleOk
+            ? 'Transport returned to 0 active streams after receiving event: complete.'
+            : `Transport still reported ${String(transport.active)} active stream(s).`,
+          ok: idleOk,
+        },
+      ],
     };
   } finally {
     transport.dispose();

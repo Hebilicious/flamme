@@ -94,17 +94,43 @@ export const optimisticWriteVisibleFirst: ProofCheck = async (host): Promise<Pro
     await call;
     const after = readNote(client, id);
 
-    const ok =
-      before === null &&
-      during === optimisticNote &&
-      serverWritesDuring === 0 &&
-      after === serverNote;
+    const beforeOk = before === null;
+    const duringOk = during === optimisticNote && serverWritesDuring === 0;
+    const afterOk = after === serverNote;
+    const ok = beforeOk && duringOk && afterOk;
     return {
       ok,
-      observed:
-        `before the call the cache held ${JSON.stringify(before)}; while the response was held it ` +
-        `held ${JSON.stringify(during)} with ${String(serverWritesDuring)} server write(s); after ` +
-        `the response it held ${JSON.stringify(after)}`,
+      observed: ok
+        ? 'The optimistic note appeared in the cache immediately while the server response was still in flight, then settled cleanly to the server value once the response arrived.'
+        : `Cache progression was ${before ?? 'empty'} -> ${during ?? 'empty'} (${String(serverWritesDuring)} server writes) -> ${after ?? 'empty'}.`,
+      metrics: [
+        { label: 'Before call', value: before === null ? 'Empty' : 'Unexpected value' },
+        { label: 'While in flight', value: duringOk ? 'Optimistic visible' : 'Not visible' },
+        { label: 'After reply', value: afterOk ? 'Server value settled' : 'Mismatch' },
+      ],
+      steps: [
+        {
+          label: 'Confirm record is absent before mutation',
+          detail: beforeOk
+            ? `Cache contained no entry for ProofWrite:${id}.`
+            : `Expected empty cache before mutation, found "${before}".`,
+          ok: beforeOk,
+        },
+        {
+          label: 'Read cache while network response is held open',
+          detail: duringOk
+            ? 'Cache immediately returned the optimistic note while 0 writes had reached the server.'
+            : `Expected optimistic note with 0 server writes, saw "${during ?? 'empty'}" and ${String(serverWritesDuring)} server write(s).`,
+          ok: duringOk,
+        },
+        {
+          label: 'Release server response and verify reconciliation',
+          detail: afterOk
+            ? 'Server response replaced the optimistic layer with the authoritative server note.'
+            : `Expected server note after reply, found "${after ?? 'empty'}".`,
+          ok: afterOk,
+        },
+      ],
     };
   } finally {
     client.dispose();

@@ -39,13 +39,35 @@ export const warmCachePaints: ProofCheck = async (host): Promise<ProofOutcome> =
       const second = await warm.client.query(DocPage, { variables: { slug: SLUG } });
       const warmRequests = warm.requests().length;
       const warmTitle = second.data?.page?.title ?? null;
-      const ok =
-        coldRequests > 0 && coldTitle !== null && warmTitle === coldTitle && warmRequests === 0;
+      const coldOk = coldRequests > 0 && coldTitle !== null;
+      const warmOk = warmTitle === coldTitle && warmRequests === 0;
+      const ok = coldOk && warmOk;
       return {
         ok,
-        observed:
-          `cold read: ${coldRequests} request(s), title ${JSON.stringify(coldTitle)}; ` +
-          `warm read from the serialized cache: ${warmRequests} request(s), title ${JSON.stringify(warmTitle)}`,
+        observed: ok
+          ? `The cold client fetched "${coldTitle}" in ${String(coldRequests)} request, and a fresh client hydrated from its serialized snapshot returned the same page with 0 network requests.`
+          : `Cold client made ${String(coldRequests)} request(s) for "${coldTitle ?? 'missing'}"; hydrated client made ${String(warmRequests)} request(s) for "${warmTitle ?? 'missing'}".`,
+        metrics: [
+          { label: 'Cold fetch', value: `${String(coldRequests)} request` },
+          { label: 'Warm cache hit', value: `${String(warmRequests)} requests` },
+          { label: 'Page title', value: warmTitle ?? 'missing' },
+        ],
+        steps: [
+          {
+            label: 'Fetch DocPage on a cold client',
+            detail: coldOk
+              ? `Fetched "${coldTitle}" in ${String(coldRequests)} request and serialized the normalized cache.`
+              : 'Cold query did not populate the page record as expected.',
+            ok: coldOk,
+          },
+          {
+            label: 'Hydrate a fresh client and re-read DocPage',
+            detail: warmOk
+              ? `Answered "${warmTitle}" immediately from the hydrated snapshot with 0 transport requests.`
+              : `Warm client issued ${String(warmRequests)} request(s) instead of 0.`,
+            ok: warmOk,
+          },
+        ],
       };
     } finally {
       warm.dispose();

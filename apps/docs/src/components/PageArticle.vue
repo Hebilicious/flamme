@@ -11,7 +11,7 @@
  * the `[slug]` page both hand it their `page` object, and both spread `...ArticleBody`.
  */
 import { isPending, useFragment } from '@flamme-graphql/vue';
-import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
+import { computed, ref, onMounted, onBeforeUnmount, useSlots } from 'vue';
 import { graphql } from '$flamme';
 import { applyStyle, currentStyle } from '../style-switch.js';
 import type { ArticleBody$key } from '$flamme';
@@ -40,6 +40,7 @@ const articleBody = graphql(`
 
 const { data } = useFragment(() => props.page, articleBody);
 
+const slots = useSlots();
 const expanded = ref(false);
 const article = computed(() => {
   const value = data.value;
@@ -48,9 +49,11 @@ const article = computed(() => {
   const html = value.html;
   if (isPending(title) || isPending(html)) return null;
   const headings = value.headings;
+  const titleEnd = slots['afterTitle'] ? html.indexOf('</h1>') : -1;
+  const start = titleEnd === -1 ? 0 : titleEnd + '</h1>'.length;
   return {
-    title,
-    html,
+    titleHtml: html.slice(0, start),
+    html: html.slice(start),
     outline: headings.filter((heading) => heading.depth === 2 || heading.depth === 3),
   };
 });
@@ -109,6 +112,8 @@ onBeforeUnmount(() => window.removeEventListener('scroll', track));
       </nav>
       <div class="prose">
         <slot />
+        <div v-if="article.titleHtml" class="body" v-html="article.titleHtml" />
+        <slot name="afterTitle" />
         <div ref="body" class="body" data-testid="page-body" v-html="article.html" />
       </div>
     </template>

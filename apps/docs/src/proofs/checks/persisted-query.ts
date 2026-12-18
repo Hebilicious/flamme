@@ -68,24 +68,46 @@ export const persistedQuerySendsIdFirst: ProofCheck = async (host): Promise<Proo
     const title = result.data?.page?.title ?? null;
     const firstAttempt = attempts[0];
     const retry = attempts[1];
-    const ok =
-      attempts.length === 2 &&
+    const digestOk = digest === null || digest === DocPage.hash;
+    const firstOk =
       firstAttempt !== undefined &&
       firstAttempt.idOnly &&
       firstAttempt.id === DocPage.hash &&
-      (digest === null || digest === DocPage.hash) &&
-      retry !== undefined &&
-      !retry.idOnly &&
-      title !== null;
+      digestOk;
+    const retryOk = attempts.length === 2 && retry !== undefined && !retry.idOnly && title !== null;
+    const ok = firstOk && retryOk;
+    const shortId = firstAttempt?.id.slice(0, 12) ?? 'none';
     return {
       ok,
-      observed:
-        `${String(attempts.length)} attempt(s); the first sent the id ` +
-        `${firstAttempt?.id.slice(0, 16) ?? '(none)'}… alone (${String(firstAttempt?.idOnly)}); ` +
-        `the retry sent the document (${String(retry === undefined ? false : !retry.idOnly)}); ` +
-        `the id is the artifact's own hash and sha256(raw) is ` +
-        `${digest === null ? 'not measurable here (no WebCrypto)' : String(digest === DocPage.hash)}; ` +
-        `the read answered with title ${JSON.stringify(title)}`,
+      observed: ok
+        ? `Attempt 1 sent only SHA-256 id ${shortId}… (matching the artifact hash), and after PersistedQueryNotFound attempt 2 retried once with the document text and resolved "${title}".`
+        : `Observed ${String(attempts.length)} attempt(s) (id-only first: ${String(firstAttempt?.idOnly ?? false)}, retry with body: ${String(retry === undefined ? false : !retry.idOnly)}, title: ${title ?? 'missing'}).`,
+      metrics: [
+        { label: 'Attempts', value: `${String(attempts.length)} (hash -> retry)` },
+        { label: 'SHA-256 prefix', value: `${shortId}…` },
+        {
+          label: 'Digest check',
+          value:
+            digest === null ? 'No WebCrypto' : digest === DocPage.hash ? 'Verified' : 'Mismatch',
+        },
+        { label: 'Resolved title', value: title ?? 'missing' },
+      ],
+      steps: [
+        {
+          label: 'Send hash-only persisted query first',
+          detail: firstOk
+            ? `Sent SHA-256 id ${shortId}… with query text omitted, matching DocPage.hash${digest === null ? '' : ' and WebCrypto sha256(raw)'}.`
+            : 'First attempt did not send the expected hash-only persisted query.',
+          ok: firstOk,
+        },
+        {
+          label: 'Retry once with query text after PersistedQueryNotFound',
+          detail: retryOk
+            ? `Sent 1 retry carrying the full document and resolved page title "${title}".`
+            : `Expected 2 total attempts with document text on retry, observed ${String(attempts.length)} attempt(s).`,
+          ok: retryOk,
+        },
+      ],
     };
   } finally {
     client.dispose();

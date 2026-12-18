@@ -149,25 +149,50 @@ export const deferRendersFallbackFirst: ProofCheck = async (host): Promise<Proof
     boundary.unmount();
     const requestsAfter = asked;
 
-    const ok =
+    const afterLabel = after?.deferred?.[LABEL] ?? 'absent';
+    const initialOk =
       firstLabel === 'pending' &&
       firstTitle !== null &&
       firstHtml === null &&
       requestsDuring === 1 &&
-      duringFallback === 'fallback' &&
-      after?.deferred?.[LABEL] === 'ready' &&
+      duringFallback === 'fallback';
+    const patchedOk =
+      afterLabel === 'ready' &&
       afterHtml === PATCH_HTML &&
       renderedAfter === 'default' &&
       requestsAfter === 1;
+    const ok = initialOk && patchedOk;
     return {
       ok,
-      observed:
-        `first payload: label=${firstLabel}, title=${JSON.stringify(firstTitle)}, ` +
-        `body=${JSON.stringify(firstHtml)}, boundary=${JSON.stringify(duringFallback)}, ` +
-        `requests=${requestsDuring}; after the patch: ` +
-        `label=${after?.deferred?.[LABEL] ?? 'absent'}, ` +
-        `body=${JSON.stringify(afterHtml)}, ` +
-        `boundary=${JSON.stringify(renderedAfter)}, requests=${requestsAfter}`,
+      observed: ok
+        ? `The initial payload rendered "${firstTitle}" while the deferred "${LABEL}" boundary showed its fallback; when the patch arrived, the boundary switched to content in place with ${String(requestsAfter)} total request.`
+        : `Before patch: label was ${firstLabel}, boundary rendered "${duringFallback}". After patch: label was ${afterLabel}, boundary rendered "${renderedAfter}" (${String(requestsAfter)} requests).`,
+      metrics: [
+        { label: 'Before patch', value: `${firstLabel} (${duringFallback})` },
+        { label: 'After patch', value: `${afterLabel} (${renderedAfter})` },
+        { label: 'Total requests', value: String(requestsAfter) },
+      ],
+      steps: [
+        {
+          label: 'Deliver initial payload with @defer pending',
+          detail: initialOk
+            ? `Loaded "${firstTitle}" immediately while "${LABEL}" stayed pending and <Deferred> rendered its fallback slot.`
+            : `Expected pending fallback with missing deferred html, observed label ${firstLabel} and boundary "${duringFallback}".`,
+          ok: initialOk,
+        },
+        {
+          label: 'Stream incremental patch into the same cache record',
+          detail: patchedOk
+            ? `Label transitioned to ready, deferred html merged into DocPage:${SLUG}, and <Deferred> swapped to its default slot.`
+            : `Expected ready state with patched html, observed label ${afterLabel} and boundary "${renderedAfter}".`,
+          ok: patchedOk,
+        },
+        {
+          label: 'Verify zero refetching',
+          detail: `Completed both states over ${String(requestsAfter)} single incremental transport request.`,
+          ok: requestsDuring === 1 && requestsAfter === 1,
+        },
+      ],
     };
   } finally {
     client.dispose();

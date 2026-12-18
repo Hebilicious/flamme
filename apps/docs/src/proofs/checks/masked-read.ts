@@ -72,12 +72,36 @@ export const maskedReadHidesParentFields: ProofCheck = async (host): Promise<Pro
     const childSeesSlug = childKeys.includes('slug');
     const childSeesTitle = childKeys.includes('title');
     const parentSeesTitle = parentKeys.includes('title');
+    const parentVisible = parentKeys.filter((key) => key !== '__typename' && key !== ' $fragments');
+    const childVisible = childKeys.filter((key) => key !== '__typename');
     const ok = parentSeesTitle && childSeesSlug && !childSeesTitle;
     return {
       ok,
-      observed:
-        `parent document sees ${JSON.stringify(parentKeys)}; ` +
-        `child fragment sees ${JSON.stringify(childKeys)}`,
+      observed: ok
+        ? `The parent query read ${parentVisible.join(' and ')}, while the mounted child fragment received only ${childVisible.join(', ')} with title masked out.`
+        : `Mask check failed: parent keys (${parentKeys.join(', ')}), child keys (${childKeys.join(', ')}).`,
+      metrics: [
+        { label: 'Parent fields', value: parentVisible.join(', ') || 'none' },
+        { label: 'Child fields', value: childVisible.join(', ') || 'none' },
+        { label: 'Parent title leaked', value: childSeesTitle ? 'Yes (error)' : 'No (masked)' },
+      ],
+      steps: [
+        {
+          label: 'Fetch parent query selecting slug and title',
+          detail: parentSeesTitle
+            ? `Parent document received ${parentVisible.join(', ')} on DocPage.`
+            : 'Parent document did not receive title.',
+          ok: parentSeesTitle,
+        },
+        {
+          label: 'Mount child useFragment over the parent object',
+          detail:
+            childSeesSlug && !childSeesTitle
+              ? `Child fragment read ${childVisible.join(', ')} and could not access parent-only field title.`
+              : `Child fragment exposed unexpected keys: ${childKeys.join(', ')}.`,
+          ok: childSeesSlug && !childSeesTitle,
+        },
+      ],
     };
   } finally {
     client.dispose();

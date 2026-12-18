@@ -10,6 +10,8 @@
  * The result is kept in this component, not in the content, so the prerendered HTML and the first
  * client render are identical: nothing has run until a click happens.
  */
+import ProofText from './ProofText.vue';
+import ProofResult from './ProofResult.vue';
 import { computed, ref } from 'vue';
 import { graphql } from '$flamme';
 import type { ProofCard$key } from '$flamme';
@@ -41,6 +43,7 @@ const running = ref(false);
 async function run(): Promise<void> {
   const value = card.value;
   if (value === null || running.value) return;
+  result.value = null;
   running.value = true;
   try {
     result.value = await runProof(value.check);
@@ -52,10 +55,8 @@ async function run(): Promise<void> {
 
 <template>
   <section v-if="card" class="proof instrument" :data-proof="card.id">
-    <p class="eyebrow">Proof</p>
-    <p class="claim" data-testid="proof-claim">{{ card.claim }}</p>
-    <p class="expected">Expected: <span>{{ card.expected }}</span></p>
     <div class="control">
+      <p class="eyebrow"><i class="beacon" :class="{ pulse: running }" /> Live proof</p>
       <button
         class="action primary"
         type="button"
@@ -63,94 +64,49 @@ async function run(): Promise<void> {
         :data-check="card.check"
         @click="run"
       >
-        {{ running ? 'Running…' : 'Run check' }}
+        {{ running ? 'Running…' : '▶  Run check' }}
       </button>
-      <code class="check-name">{{ card.check }}</code>
     </div>
-    <p
-      v-if="result"
-      class="result"
-      :data-ok="result.ok"
-      :data-skipped="result.skipped"
-      data-testid="proof-result"
-      role="status"
-    >
-      <strong>{{ result.skipped ? 'Not run here' : result.ok ? 'Passed' : 'Failed' }}</strong>
-      <span class="observed">{{ result.observed }}</span>
-      <span class="duration">{{ result.durationMs }} ms</span>
-    </p>
+    <p class="claim" data-testid="proof-claim"><ProofText :text="card.claim" /></p>
+    <p class="expected"><ProofText :text="card.expected" /></p>
+    <ProofResult v-if="result" class="readout" :result="result" />
   </section>
 </template>
-
 <style scoped>
 .proof {
+  padding: clamp(1.1rem, 2vw, 2rem);
   margin: 1.4rem 0;
-  padding: clamp(1rem, 2vw, 2rem);
   overflow-wrap: anywhere;
-  border: 1px solid var(--border);
-  border-left: 2px solid var(--metal);
-  border-radius: var(--radius);
-  transition: box-shadow 0.3s;
-}
-.claim {
-  margin: 0 0 0.4rem;
-  font-size: 1.12rem;
-  font-weight: 700;
-  color: var(--text-strong);
-}
-.expected {
-  margin: 0 0 0.85rem;
-  color: var(--text-soft);
-  font-size: 0.9rem;
 }
 .control {
   display: flex;
-  gap: 0.6rem;
-  align-items: center;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.eyebrow::before {
+  display: none;
 }
 .action {
-  font-size: 0.84rem;
-  padding: 0.55rem 1.05rem;
+  font-size: 0.82rem;
+  padding: 0.6rem 1rem;
 }
-.proof .eyebrow {
-  margin-bottom: 0.8rem;
+.claim {
+  font-weight: 700;
+  font-size: 1.13rem;
+  line-height: 1.45;
+  color: var(--text-strong);
+  margin: 1rem 0 0.35rem;
 }
-.proof:has(:focus-visible),
-.proof:hover {
-  border-left-color: var(--accent-bright);
-  box-shadow: 0 0 28px var(--wash);
+.expected {
+  color: var(--text-soft);
+  margin: 0;
+  font-size: 0.92rem;
 }
-.check-name {
-  font-size: 0.78rem;
-  color: var(--text-faint);
-}
-.result {
-  display: flex;
-  gap: 0.6rem;
-  align-items: baseline;
-  flex-wrap: wrap;
-  margin: 0.9rem 0 0;
-  padding-top: 0.7rem;
+.readout {
+  margin-top: 1.3rem;
+  padding-top: 1.25rem;
   border-top: 1px solid var(--border);
-  font-size: 0.88rem;
-}
-.result strong {
-  color: var(--text-soft);
-}
-.result[data-ok='true'] strong {
-  color: var(--ok);
-}
-.result[data-ok='false'] strong {
-  color: var(--danger);
-}
-.observed {
-  font-family: var(--mono);
-  font-size: 0.8rem;
-  color: var(--text-soft);
-}
-.duration {
-  color: var(--text-faint);
-  font-size: 0.78rem;
 }
 </style>

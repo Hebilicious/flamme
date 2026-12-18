@@ -87,27 +87,49 @@ export const offlineWriteReplaysOnce: ProofCheck = async (host): Promise<ProofOu
     const pendingAfterFlush = after.local?.status.pending ?? 0;
     const recorded = source.writes[0]?.note ?? null;
 
-    const ok =
-      queued &&
-      queuedNote === note &&
-      pendingOffline === 1 &&
-      requestsOffline === 0 &&
-      pendingAfterReload === 1 &&
-      survivedNote === note &&
-      writesBeforeFlush === 0 &&
-      serverWrites === 1 &&
-      mutationRequests === 1 &&
-      pendingAfterFlush === 0 &&
-      recorded === note;
+    const offlineOk =
+      queued && queuedNote === note && pendingOffline === 1 && requestsOffline === 0;
+    const reloadOk = pendingAfterReload === 1 && survivedNote === note && writesBeforeFlush === 0;
+    const flushOk =
+      serverWrites === 1 && mutationRequests === 1 && pendingAfterFlush === 0 && recorded === note;
+    const ok = offlineOk && reloadOk && flushOk;
     return {
       ok,
-      observed:
-        `offline: queued=${String(queued)}, pending=${String(pendingOffline)}, ` +
-        `optimistic note=${JSON.stringify(queuedNote)}, requests=${String(requestsOffline)}; ` +
-        `after reload: pending=${String(pendingAfterReload)}, note=${JSON.stringify(survivedNote)}; ` +
-        `server writes before flush=${String(writesBeforeFlush)}; after flush: ` +
-        `writes=${String(serverWrites)}, mutation requests=${String(mutationRequests)}, ` +
-        `recorded note=${JSON.stringify(recorded)}, pending=${String(pendingAfterFlush)}`,
+      observed: ok
+        ? 'The offline mutation queued with 0 network requests, survived a full client reload with its optimistic payload intact, and replayed exactly once when connectivity returned.'
+        : `Offline queue failed: queued=${String(queued)}, pending after reload=${String(pendingAfterReload)}, server writes after flush=${String(serverWrites)}.`,
+      metrics: [
+        {
+          label: 'While offline',
+          value: `${String(pendingOffline)} queued, ${String(requestsOffline)} sent`,
+        },
+        { label: 'After reload', value: `${String(pendingAfterReload)} restored` },
+        { label: 'Server writes', value: `${String(serverWrites)} (exact once)` },
+        { label: 'Pending after sync', value: String(pendingAfterFlush) },
+      ],
+      steps: [
+        {
+          label: 'Queue mutation while offline',
+          detail: offlineOk
+            ? 'Queued RecordProofWrite with its optimistic note and made 0 transport requests.'
+            : `Offline queue state did not match (pending: ${String(pendingOffline)}, requests: ${String(requestsOffline)}).`,
+          ok: offlineOk,
+        },
+        {
+          label: 'Reload into a fresh client over the same storage',
+          detail: reloadOk
+            ? 'New client restored 1 pending entry with the matching optimistic note and 0 premature server writes.'
+            : `Reloaded client had ${String(pendingAfterReload)} pending entry(s) and ${String(writesBeforeFlush)} server write(s).`,
+          ok: reloadOk,
+        },
+        {
+          label: 'Reconnect and flush the queue',
+          detail: flushOk
+            ? 'Delivered 1 mutation request, recorded 1 matching write on the server, and cleared the pending queue to 0.'
+            : `Flush recorded ${String(serverWrites)} server write(s) and left ${String(pendingAfterFlush)} pending.`,
+          ok: flushOk,
+        },
+      ],
     };
   } finally {
     after.dispose();

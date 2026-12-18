@@ -156,26 +156,59 @@ export const compositionOneRequest: ProofCheck = async (host): Promise<ProofOutc
     await router.push(URL);
     const afterReturn = navigationRequests().length;
 
-    const ok =
-      names.join(',') === MATCHED.join(',') &&
+    const matchedOk = names.join(',') === MATCHED.join(',');
+    const composedOk =
       winnerMeta?.composed === true &&
       composed !== undefined &&
       composed.name.startsWith('Route') &&
-      own !== undefined &&
-      own.name === 'DocPage' &&
       cold === 1 &&
       asked[0] === composed.name &&
-      !PARTICIPANTS.some((name) => asked.includes(name)) &&
-      afterReturn === afterOther;
+      !PARTICIPANTS.some((name) => asked.includes(name));
+    const pageLoaderOk = own !== undefined && own.name === 'DocPage';
+    const returnOk = afterReturn === afterOther;
+    const ok = matchedOk && composedOk && pageLoaderOk && returnOk;
 
     return {
       ok,
-      observed:
-        `the navigation matched ${JSON.stringify(names)} and issued ${String(cold)} ` +
-        `request(s) ${JSON.stringify(asked)}; the deepest record's composed artifact is ` +
-        `${composed?.name ?? 'none'} over ${String(winnerMeta?.composed === true)}, its own document ` +
-        `loader is ${own?.name ?? 'none'} on meta.pageLoaders, and a navigation away and back ` +
-        `brought the total to ${String(afterReturn)} (${String(afterOther)} after the other route)`,
+      observed: ok
+        ? `Navigating to ${URL} matched ${names.join(' + ')} and sent 1 composed request (${composed.name}) instead of separate Chrome and DocPage queries, kept ${own.name} on meta.pageLoaders, and returned from /concepts with 0 extra requests.`
+        : `Navigation to ${URL} issued ${String(cold)} request(s) (${asked.join(', ') || 'none'}) across matched records ${names.join(' + ')}; return navigation reached ${String(afterReturn)} total request(s).`,
+      metrics: [
+        { label: 'Matched chain', value: names.join(' -> ') },
+        { label: 'Initial fetch', value: `${String(cold)} composed request` },
+        { label: 'Page loader', value: own?.name ?? 'missing' },
+        { label: 'Return hit', value: `${String(afterReturn - afterOther)} extra requests` },
+      ],
+      steps: [
+        {
+          label: 'Navigate to nested layout + page route',
+          detail: matchedOk
+            ? `Matched ${names.join(' and ')} on ${URL} with route composition active.`
+            : `Expected ${MATCHED.join(' and ')}, matched ${names.join(' and ')}.`,
+          ok: matchedOk,
+        },
+        {
+          label: 'Send one composed operation',
+          detail: composedOk
+            ? `Sent 1 request (${composed.name}) and avoided separate ${PARTICIPANTS.join(' and ')} fetches.`
+            : `Sent ${String(cold)} request(s): ${asked.join(', ') || 'none'}.`,
+          ok: composedOk,
+        },
+        {
+          label: 'Preserve page-scoped loader metadata',
+          detail: pageLoaderOk
+            ? `Kept ${own.name} on meta.pageLoaders so usePageQuery reads only the page selection.`
+            : `Expected DocPage on meta.pageLoaders, found ${own?.name ?? 'none'}.`,
+          ok: pageLoaderOk,
+        },
+        {
+          label: 'Navigate away and back from cache',
+          detail: returnOk
+            ? `Visited /concepts (${String(afterOther)} requests total), then returned to ${URL} with 0 extra requests.`
+            : `Return navigation triggered ${String(afterReturn - afterOther)} extra request(s).`,
+          ok: returnOk,
+        },
+      ],
     };
   } finally {
     app?.unmount();

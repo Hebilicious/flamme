@@ -7,77 +7,66 @@ slug: "proofs"
 
 # Proofs
 
-Every actionable claim in this documentation is written next to the thing that proves it. A proof is
-a ```proof block: a claim, the name of a check, and what you should observe. Press **Run check** and
-the check runs in your browser. The same function runs in CI.
+Every actionable claim in this documentation is paired with an executable proof card. Click **Run check** on any card to execute that verification live in your browser against Flamme's real runtime, normalized cache, router, and compiled artifacts. The exact same check functions also run in CI.
 
-The two runs share one implementation: each proof invokes a real check function over compiled
-documents, the normalized cache and a transport, differing only in whether the browser or CI supplies
-the durable storage host. A claim cannot pass on the page and fail in CI.
+Each check runs the same implementation in both environments, differing only in where durable storage lives (your browser's storage or an in-memory adapter in CI). If a behavior breaks in code, the corresponding proof fails both in CI and on this page.
 
 ```proof
 id: every-registered-check-passes
-claim: Every check this site registers passes, here and in CI.
+claim: Every live verification check registered on this site passes in your browser and in CI.
 check: every-registered-check-passes
-expected: The observation names how many of the registered checks passed, and every one of them did.
+expected: Every runnable check passes and reports its observed telemetry; CLI checks that require a filesystem report as skipped in the browser and pass in CI.
 ```
 
-## What a check is allowed to be
+## How live verification works
 
-A check is not a test double. It constructs a real Flamme client over compiled documents and counts
-every request through its transport. For a claim that needs a transport this page does not ship,
-such as a subscription, the check supplies only that transport and says so.
+Proofs are not mocked assertions. Each check constructs a real Flamme client over compiled documents, mounts real Vue components when testing reactive behavior, and counts actual transport requests. When a claim needs a server feature that a static docs site does not host (such as GraphQL over SSE or APQ misses), the check provides only that transport seam and still runs the real Flamme client pipeline.
 
-What keeps this honest:
+Three rules keep the suite honest:
 
-- **The observation is printed, not asserted.** A check reports what it measured, so a failure tells you
-  which number moved.
-- **A claim a check cannot observe is not a check.** The masked-read rule is a compile-time error, so
-  it is asserted with `@ts-expect-error` under `vue-tsc`, and the proof says so instead of pretending
-  to run a compiler in your browser.
-- **Every registered check is backed by a proof.** CI fails when a check is registered and unused, or
-  when a proof names a check that does not exist. Neither side can drift without failing the build.
+- **Real telemetry, not canned strings.** Every check reports the actual values, request counts, and verification steps it measured during the run.
+- **No fake browser checks for CLI or compiler steps.** Compile-time type errors are verified with `@ts-expect-error` under `vue-tsc`, and CLI checks (`flamme check`) invoke the real binary in CI and report as skipped in the browser instead of faking a pass.
+- **Strict 1-to-1 registry enforcement.** CI fails if a proof card names an unregistered check or if a registered check is not referenced by any page.
 
-## Every check on the site
+## Registered checks
 
-| Check                                   | What it measures                                                                                                                                                                                                                       |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `warm-cache-paints`                     | A cold read costs one request; a second client hydrated from its `serialize()` output answers with the same title and **0** requests.                                                                                                  |
-| `fragment-sees-cache-write`             | A mounted fragment child reports a value written into the cache, and the transport count does not move.                                                                                                                                |
-| `partial-read-reports-partial`          | A read whose fields are not all in the cache reports `partial`, and the missing field is absent rather than invented.                                                                                                                  |
-| `masked-read-hides-parent-fields`       | The parent document reads `title`; the child fragment reads `slug` and cannot see `title`.                                                                                                                                             |
-| `masked-read-is-compile-error`          | The compiled selections show which fields the child may not read; `vue-tsc` checks the read that must fail.                                                                                                                            |
-| `direct-selection-drops-optional-field` | A field gated on a false variable is absent, and the cached second read makes no request.                                                                                                                                              |
-| `defer-renders-fallback-first`          | The first payload reports the label `pending` and the boundary renders its fallback; the patch fills the record without a refetch.                                                                                                     |
-| `offline-write-replays-once`            | A queued write survives a reload with its optimistic note, and the server records exactly one write when the queue drains.                                                                                                             |
-| `optimistic-write-visible-first`        | The optimistic note is readable while the response is still on the wire, and the server's value replaces it.                                                                                                                           |
-| `subscription-receives-frame`           | Two frames are delivered through the client's own `subscribe` seam, the last one is the handle's data, and the record is in the cache.                                                                                                 |
-| `subscription-runs-over-graphql-sse`    | One `POST` asks for an event stream, the streamed frame is the handle's data, and the record is in the cache.                                                                                                                          |
-| `persisted-query-sends-id-first`        | A persisted read sends the artifact's own `sha256` id alone first, then retries once with the document.                                                                                                                                |
-| `one-request-per-navigation`            | A navigation to a page issues one request for the route's document, and a return navigation issues none.                                                                                                                               |
-| `component-query-owns-its-request`      | The route's document selects no `backlinks` field; mounting the region sends one `LinkedFrom` request with the page's slug, renders its loading line while the request is open, and renders the pages that link there when it answers. |
-| `ssr-renders-a-route`                   | The built render entry produces the page's markup, and a client hydrated from its payload reads the document with no request.                                                                                                          |
-| `hydration-keeps-the-cache`             | The payload the server serializes is the cache the client starts from.                                                                                                                                                                 |
-| `client-plugin-sees-request`            | A client plugin sees a real request's `start` and `end`, and sees nothing for a cache hit.                                                                                                                                             |
-| `transport-failure-is-network-error`    | A rejecting transport becomes a `NetworkError` with `FLM3001` and its cause kept.                                                                                                                                                      |
-| `flamme-check-reports-error`            | A broken document fails the check with its code, its file, its line and its column.                                                                                                                                                    |
-| `flamme-check-exit-code`                | `flamme check` exits 1 on a broken document and 0 on a clean one.                                                                                                                                                                      |
-| `flamme-check-json-diagnostic`          | `flamme check --json` prints records with a code, a severity, a file, a line and a column.                                                                                                                                             |
-| `effect-program-runs-a-query`           | A query as an Effect program answers with the data a direct read of the same document sees.                                                                                                                                            |
-| `every-registered-check-passes`         | Every check above, in one verdict.                                                                                                                                                                                                     |
+| Check                                   | What it verifies                                                                                                                 |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `warm-cache-paints`                     | Cold fetch issues 1 request; a second client hydrated from `serialize()` reads the same page with 0 requests.                    |
+| `fragment-sees-cache-write`             | A mounted `useFragment` component updates automatically when a later response writes to the same record.                         |
+| `partial-read-reports-partial`          | Reading uncached fields on a partially cached record reports `partial: true` without fabricating missing fields.                 |
+| `masked-read-hides-parent-fields`       | A child `useFragment` receives only the fields its fragment declared, never extra parent fields.                                 |
+| `masked-read-is-compile-error`          | Compiled selection metadata excludes parent-only fields from child reads, enforced by `@ts-expect-error` under `vue-tsc`.        |
+| `direct-selection-drops-optional-field` | `@include(if: false)` omits the gated field from the result; flipping the variable to `true` fetches and includes it.            |
+| `defer-renders-fallback-first`          | `<Deferred>` renders its fallback while `@defer` is pending, then swaps to content when the patch arrives without refetching.    |
+| `when-filter-mismatch-keeps-list`       | A `@when` mutation filter ignores lists whose arguments do not match and inserts only when arguments match.                      |
+| `fragment-page-joins-the-read`          | `usePaginatedFragment().loadNextPage()` fetches the companion query by cursor and merges page 2 into the same masked read.       |
+| `offline-write-replays-once`            | An offline mutation queues optimistically, survives client reload, and replays once to the server when back online.              |
+| `optimistic-write-visible-first`        | An optimistic mutation updates the cache immediately while the transport is in flight, then settles to the server's value.       |
+| `subscription-receives-frame`           | Two frames delivered via `subscribe` update `useSubscription` to the latest payload and write it to the normalized cache.        |
+| `subscription-runs-over-graphql-sse`    | `createSseTransport` sends a `POST` with `Accept: text/event-stream`, delivers frames to `useSubscription`, and writes to cache. |
+| `ssr-renders-a-route`                   | The server entry renders full route HTML and its serialized cache hydrates a client with zero network requests.                  |
+| `hydration-keeps-the-cache`             | Hydrating from the SSR payload answers route reads directly from cache with a throwing transport.                                |
+| `client-plugin-sees-request`            | A `ClientPlugin` sees `start` and `end` for network reads and sees nothing for direct cache hits.                                |
+| `transport-failure-is-network-error`    | A rejecting transport becomes a `NetworkError` (`FLM3001`) preserving `cause`, and errors-only responses reject.                 |
+| `flamme-check-reports-error`            | `flamme check --json` reports `FLM1xxx` error diagnostics with exact file, line, and column (runs in CI).                        |
+| `flamme-check-exit-code`                | `flamme check` exits `1` on a broken project and `0` on a clean project (runs in CI).                                            |
+| `flamme-check-json-diagnostic`          | `flamme check --json` outputs a parseable JSON diagnostic array for CI and agents (runs in CI).                                  |
+| `effect-program-runs-a-query`           | `@flamme-graphql/effect` runs a query through `clientLayer` and populates the shared cache for subsequent reads.                 |
+| `one-request-per-navigation`            | Navigating to a route issues 1 request for its document; revisiting reads from cache with 0 extra requests.                      |
+| `composition-one-request`               | Navigating to a nested layout and page issues 1 composed request while keeping `meta.pageLoaders` scoped to the page.            |
+| `component-query-owns-its-request`      | A standalone component query (`LinkedFrom`) fetches independently, shows its own loading state, and renders backlinks.           |
+| `graphql-document-is-typed`             | `.graphql` files compile identically to `.gql` files with matching artifacts, hashes, and pagination companions.                 |
+| `persisted-query-sends-id-first`        | Persisted queries send only the SHA-256 hash first and retry once with the query text on `PersistedQueryNotFound`.               |
+| `every-registered-check-passes`         | Runs every registered check above and reports the aggregate pass/skip/fail summary.                                              |
 
-## A subscription's frames
+## Subscription delivery proof
 
-Two checks need a transport the docs app does not ship, and each proof says so where it sits. The app
-has no subscription server: one check supplies a `subscribe` function, and the other drives
-`createSseTransport` over a fake `fetch`. Both use the app's own client, cache, cache keys, compiled
-document and `useSubscription`. The first card is below; the second,
-`subscription-runs-over-graphql-sse`, sits next to the subscription row on
-[the comparison page](/parity#proof-subscription-runs-over-graphql-sse).
+Because this static site has no live subscription backend, the two subscription checks supply only the transport layer: the card below provides a `subscribe` callback, while `subscription-runs-over-graphql-sse` on [Comparison with other clients](/parity#proof-subscription-runs-over-graphql-sse) drives `createSseTransport` against an in-memory `text/event-stream` response. Both run through the real Flamme client, cache keys, compiled subscription artifact, and `useSubscription`.
 
 ```proof
 id: subscription-receives-frame
-claim: A subscription receives a frame, and the frame reaches the cache every reader shares.
+claim: A GraphQL subscription updates `useSubscription` with incoming frames and writes them into the shared normalized cache.
 check: subscription-receives-frame
-expected: Two frames are delivered through the client's own subscribe seam, the handle's data is the last one, and the record is in the cache.
+expected: Two frames arrive through `subscribe`, the handle exposes the second frame, the normalized cache stores it under `Frame:7`, and unmounting closes the subscription.
 ```

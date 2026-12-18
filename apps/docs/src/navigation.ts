@@ -192,6 +192,11 @@ export function installClientNavigation(
     }
   };
 
+  const followProof = () => {
+    if (location.hash.startsWith('#proof-')) scrollToTarget();
+  };
+  followProof();
+  window.addEventListener('hashchange', followProof);
   observeLinks(document);
   const mutations = new MutationObserver((records) => {
     for (const record of records) {
@@ -208,6 +213,7 @@ export function installClientNavigation(
   });
 
   return () => {
+    window.removeEventListener('hashchange', followProof);
     document.removeEventListener('click', onClick);
     document.removeEventListener('pointerover', onHover);
     document.removeEventListener('focusin', onHover);

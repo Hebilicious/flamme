@@ -18,6 +18,7 @@ import type { DocPage$result } from '$flamme';
 
 import LinkedFrom from '../../components/LinkedFrom.vue';
 import PageArticle from '../../components/PageArticle.vue';
+import ProofLab from '../../components/ProofLab.vue';
 import ProofCard from '../../components/ProofCard.vue';
 
 const { data } = usePageQuery<DocPage$result>();
@@ -39,6 +40,9 @@ const proofs = computed(() => page.value?.proofs ?? []);
         <div class="chapter">
           <span class="eyebrow">{{ page.group }}</span><i aria-hidden="true" />
         </div>
+        <template v-if="page.slug === 'proofs'" #afterTitle>
+          <ProofLab class="page-lab" />
+        </template>
       </PageArticle>
       <section
         v-if="proofs.length > 0"
@@ -75,6 +79,9 @@ const proofs = computed(() => page.value?.proofs ?? []);
 </template>
 
 <style scoped>
+.page-lab {
+  margin: 1.8rem 0 2rem;
+}
 .chapter {
   display: flex;
   align-items: center;

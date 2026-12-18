@@ -1,31 +1,9 @@
 import { createPass, type Pass } from '../../../brand/hero/src/gpu/pass.ts';
+import { createWebgl2Pass } from '../../../brand/hero/src/gpu/webgl2-pass.ts';
+import { sun } from './sun.js';
 import type { ShaderSource } from '../../../brand/hero/src/gpu/shader.ts';
 
 const uniforms = { uSize: 'vec2', uPointer: 'vec2', uTime: 'float', uLight: 'float' } as const;
-
-const sky: ShaderSource = {
-  uniforms,
-  textures: [],
-  body: `
-void main() {
-  vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
-  vec2 p = (uv - vec2(0.5,0.5)) * uSize / uSize.y;
-  vec2 lens = (uv - uPointer) * uSize / uSize.y;
-  float t = uTime * 0.09;
-  float caustic = p.y + 0.25 * sin(p.x * 3.5 + t) + 0.11 * cos(p.x * 6.1 - t);
-  float veil = 0.03 * exp(-abs(caustic) * 8.0) + 0.03 * exp(-dot(lens,lens) * 9.0);
-  vec2 orbit = p * vec2(0.47,1.0) + vec2(0.23,0.27);
-  float phase = length(orbit) * 4.0 - t * 0.06;
-  float ring = max(0.0, 1.0 - abs(fract(phase) - 0.5) * 220.0);
-  vec2 cell = p * 18.0 + vec2(0.0,t);
-  vec2 id = floor(cell);
-  float seed = fract(sin(dot(id,vec2(12.9898,78.233))) * 4375.5);
-  float dust = smoothstep(0.8,1.0,seed) * max(0.0,1.0 - length(fract(cell) - vec2(seed * 0.7,0.53)) * 24.0);
-  float energy = veil + ring * 0.08 + dust * (0.38 + 0.25 * sin(seed * 67.0 + t * 8.0));
-  vec3 base = mix(vec3(0.024,0.027,0.047),vec3(0.98,0.969,0.941),uLight);
-  outColor = vec4(base + mix(vec3(1.0,0.62,0.28),vec3(-0.36,-0.65,-1.0),uLight) * energy,1.0);
-}`,
-};
 
 const prism: ShaderSource = {
   uniforms,
@@ -86,8 +64,13 @@ export function mountOptics(
 ) {
   const { signal } = owner;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  if (motion.matches || (glass && !drawable(canvas))) return;
-  const pointer: [number, number] = [-1, -1];
+  if (glass && (!drawable(canvas) || motion.matches)) return;
+  const pointer: [number, number] = glass ? [-1, -1] : [0, 0];
+  let yaw = 0;
+  let pitch = 0;
+  let orbit = 0;
+  let drag: { id: number; x: number; yaw: number } | undefined;
+  let still = false;
   let intersecting = false;
   let frame = 0;
   let started = 0;
@@ -99,7 +82,11 @@ export function mountOptics(
   const fail = () => owner.abort();
 
   function fit() {
-    const ratio = glass ? Math.min(devicePixelRatio, 2) : 0.65;
+    const ratio = Math.min(
+      devicePixelRatio * (glass ? 1 : 1.45),
+      2,
+      1690 / Math.max(canvas.clientWidth, 1),
+    );
     const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
     const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
     if (width === canvas.width && height === canvas.height) return;
@@ -110,14 +97,19 @@ export function mountOptics(
 
   function draw(now: number) {
     if (!active() || !pass) return;
-    if (uploaded && now - last >= 1000 / 40) {
+    const paused = motion.matches || still;
+    if (uploaded && (paused || last === 0 || now - last >= 1000 / 45)) {
+      if (!glass) {
+        pointer[0] += (yaw - pointer[0]) * 0.105;
+        pointer[1] += (pitch - pointer[1]) * 0.105;
+      }
       last = now;
       started ||= now;
       try {
         pass.draw({
           uSize: [canvas.clientWidth, canvas.clientHeight],
           uPointer: pointer,
-          uTime: (now - started) / 1000,
+          uTime: paused ? 0 : (now - started) / 1000,
           uLight: document.documentElement.dataset['theme'] === 'light' ? 1 : 0,
         });
         if (canvas.dataset['gpu'] !== pass.backend) {
@@ -129,12 +121,16 @@ export function mountOptics(
         return;
       }
     }
-    frame = requestAnimationFrame(draw);
+    if (!paused) frame = requestAnimationFrame(draw);
   }
 
   async function load() {
     loading = true;
-    const ready = await createPass(canvas, glass ? prism : sky, glass);
+    let ready = await createPass(canvas, glass ? prism : sun, glass);
+    if (!ready && !glass && !signal.aborted) {
+      ready = createWebgl2Pass(canvas, sun);
+      still = true;
+    }
     if (!ready || signal.aborted) {
       ready?.destroy();
       fail();
@@ -142,24 +138,21 @@ export function mountOptics(
     }
     pass = ready;
     const resize = new ResizeObserver(() => {
-      if (active()) fit();
+      sync();
     });
     resize.observe(canvas);
     signal.addEventListener('abort', () => resize.disconnect(), { once: true });
+    const themeChanges = new MutationObserver(sync);
+    themeChanges.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    });
+    signal.addEventListener('abort', () => themeChanges.disconnect(), { once: true });
     if (glass && drawable(canvas)) {
       const sheet = canvas.firstElementChild;
-      const repaint = () => {
-        if (active()) canvas.requestPaint();
-      };
-      const themeChanges = new MutationObserver(repaint);
-      themeChanges.observe(document.documentElement, {
-        attributes: true,
-        attributeFilter: ['data-theme'],
-      });
       if (sheet) {
         themeChanges.observe(sheet, { childList: true, subtree: true, characterData: true });
       }
-      signal.addEventListener('abort', () => themeChanges.disconnect(), { once: true });
       canvas.addEventListener(
         'paint',
         () => {
@@ -195,14 +188,44 @@ export function mountOptics(
   });
   observer.observe(canvas);
   document.addEventListener('visibilitychange', sync, { signal });
-  motion.addEventListener('change', fail, { signal });
+  motion.addEventListener('change', glass ? fail : sync, { signal });
+  if (!glass) {
+    canvas.addEventListener(
+      'pointerdown',
+      (event) => {
+        if (motion.matches || still || !event.isPrimary || event.button !== 0) return;
+        canvas.setPointerCapture(event.pointerId);
+        drag = { id: event.pointerId, x: event.clientX, yaw };
+      },
+      { signal },
+    );
+    canvas.addEventListener(
+      'lostpointercapture',
+      () => {
+        orbit = yaw;
+        drag = undefined;
+      },
+      { signal },
+    );
+  }
   window.addEventListener(
     'pointermove',
     (event) => {
-      if (!active()) return;
+      if (!active() || motion.matches || still) return;
       const box = canvas.getBoundingClientRect();
-      pointer[0] = (event.clientX - box.x) / box.width;
-      pointer[1] = (event.clientY - box.y) / box.height;
+      const x = (event.clientX - box.x) / box.width;
+      const y = (event.clientY - box.y) / box.height;
+      if (glass) {
+        pointer[0] = x;
+        pointer[1] = y;
+      } else {
+        if (drag?.id === event.pointerId) {
+          yaw = drag.yaw + ((drag.x - event.clientX) / box.width) * 4.2;
+        } else if (!drag) {
+          yaw = orbit + (x - 0.5) * 0.12;
+        }
+        pitch = Math.max(-0.095, Math.min(0.095, (y - 0.5) * 0.18));
+      }
     },
     { passive: true, signal },
   );

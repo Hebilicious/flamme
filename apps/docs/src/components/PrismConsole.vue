@@ -4,21 +4,18 @@ import { mountOptics } from '../observatory.js';
 
 const canvas = ref<HTMLCanvasElement>();
 const owner = new AbortController();
-const renderer = ref('HTML');
 onMounted(() => {
-  if (!canvas.value) return;
-  mountOptics(canvas.value, true, owner, (backend) => {
-    renderer.value = backend;
-  });
+  if (!canvas.value?.isConnected || typeof IntersectionObserver === 'undefined') return;
+  mountOptics(canvas.value, true, owner);
 });
 onBeforeUnmount(() => owner.abort());
 </script>
 
 <template>
   <div class="glass instrument">
-    <slot :renderer="renderer" />
+    <slot />
     <canvas ref="canvas" content="drawable" layoutsubtree aria-hidden="true"
-      ><div drawable><slot :renderer="renderer" /></div
+      ><div drawable><slot /></div
     ></canvas>
   </div>
 </template>

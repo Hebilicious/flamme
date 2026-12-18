@@ -69,10 +69,31 @@ export const maskedReadIsCompileError: ProofCheck = async (): Promise<ProofOutco
   const ok = parentReads.length > 0 && childReads.length > 0 && withheld.length > 0;
   return {
     ok,
-    observed:
-      `the parent document reads ${JSON.stringify(parentReads)}; the fragment reads ` +
-      `${JSON.stringify(childReads)}, so ${JSON.stringify(withheld)} is unreachable from the child. ` +
-      `The read the claim calls an error is a @ts-expect-error line in test/types.test-d.ts, which ` +
-      `vue-tsc checks`,
+    observed: ok
+      ? `Compiled selection metadata lets the parent read ${parentReads.join(' and ')}, restricts the child fragment to ${childReads.join(', ')}, and withholds ${withheld.join(', ')}; vue-tsc enforces the compile error via @ts-expect-error.`
+      : `Compiled artifacts did not show withheld fields (parent: ${parentReads.join(', ')}, child: ${childReads.join(', ')}).`,
+    metrics: [
+      { label: 'Parent selection', value: parentReads.join(', ') || 'none' },
+      { label: 'Child selection', value: childReads.join(', ') || 'none' },
+      { label: 'Withheld fields', value: withheld.join(', ') || 'none' },
+    ],
+    steps: [
+      {
+        label: 'Inspect compiled parent and fragment artifacts',
+        detail:
+          parentReads.length > 0 && childReads.length > 0
+            ? `ProofMaskParent selects ${parentReads.join(', ')}; ProofMaskChild selects only ${childReads.join(', ')}.`
+            : 'Selection metadata was empty on one of the compiled artifacts.',
+        ok: parentReads.length > 0 && childReads.length > 0,
+      },
+      {
+        label: 'Confirm parent-only fields are excluded from child',
+        detail:
+          withheld.length > 0
+            ? `Fields withheld from the child type: ${withheld.join(', ')}. Verified at compile time by vue-tsc (@ts-expect-error in types.test-d.ts).`
+            : 'No parent fields were withheld from the fragment selection.',
+        ok: withheld.length > 0,
+      },
+    ],
   };
 };

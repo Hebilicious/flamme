@@ -9,7 +9,7 @@
 import { isPending, useFragment } from '@flamme-graphql/vue';
 import { graphql } from '$flamme';
 import type { SiteBrand$key } from '$flamme';
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 
 import { useRoute } from 'vue-router';
 import SiteSearch from './SiteSearch.vue';
@@ -22,6 +22,12 @@ const siteBrand = graphql(`
   fragment SiteBrand on Site {
     name
     tagline
+    nav {
+      title
+      items {
+        path
+      }
+    }
     repo
   }
 `);
@@ -49,19 +55,42 @@ const brand = computed(() => {
  */
 const dark = ref(true);
 const route = useRoute();
+const expanded = ref(false);
+watch(
+  () => route.fullPath,
+  () => {
+    expanded.value = false;
+  },
+);
 const links = [
   ['Docs', '/getting-started'],
-  ['Architecture', '/architecture'],
-  ['Proofs', '/proofs'],
+  ['Guides', '/tutorial-pokedex'],
+  ['Live proofs', '/proofs'],
+  ['API', '/api-reference'],
   ['Benchmarks', '/client-benchmarks'],
 ] as const;
-const active = computed(
-  () => links.find(([, path]) => path === route.path)?.[0] ?? (route.path === '/' ? '' : 'Docs'),
-);
+const active = computed(() => {
+  const current = links.find(([, path]) => path === route.path);
+  if (current) return current[0];
+  const nav = data.value?.nav;
+  if (!nav || isPending(nav)) return '';
+  const section = nav.find((entry) => entry.items.some((item) => item.path === route.path));
+  if (!section || route.path === '/') return '';
+  return section.title === 'Guides' ? 'Guides' : 'Docs';
+});
 
 onMounted(() => {
   dark.value = document.documentElement.dataset['theme'] === 'dark';
 });
+
+function closeOutside(event: FocusEvent) {
+  if (
+    event.currentTarget instanceof HTMLElement &&
+    event.relatedTarget instanceof Node &&
+    !event.currentTarget.contains(event.relatedTarget)
+  )
+    expanded.value = false;
+}
 
 function toggleTheme(): void {
   dark.value = !dark.value;
@@ -73,35 +102,60 @@ function toggleTheme(): void {
 </script>
 
 <template>
-  <header class="header">
-    <a class="brand" href="/" data-testid="site-brand" :title="brand?.tagline">
+  <header class="header" @keydown.esc="expanded = false" @focusout="closeOutside">
+    <a
+      class="brand"
+      href="/"
+      @click="expanded = false"
+      data-testid="site-brand"
+      :title="brand?.tagline"
+    >
       <img src="/mark.svg" alt="" width="40" height="40" />
       {{ brand?.name ?? 'Flamme' }}
     </a>
-    <nav class="header-links" aria-label="Site">
+    <button
+      class="menu"
+      aria-label="Site navigation"
+      :aria-expanded="expanded"
+      aria-controls="site-links"
+      @click="expanded = !expanded"
+    >
+      <svg
+        width="23"
+        height="23"
+        viewBox="0 0 24 24"
+        stroke="currentColor"
+        stroke-width="1.6"
+        aria-hidden="true"
+      >
+        <path :d="expanded ? 'M5 5L19 19M5 19L19 5' : 'M2 7H22M2 16H22'" />
+      </svg>
+    </button>
+    <nav id="site-links" class="header-links" :class="{ expanded }" aria-label="Site">
       <a
         v-for="[label, path] in links"
         :key="path"
         :href="path"
+        @click="expanded = false"
         :aria-current="active === label ? 'location' : undefined"
         >{{ label }}</a
       >
     </nav>
-    <SiteSearch />
+    <SiteSearch @focusin="expanded = false" />
     <a
       class="repo"
       :href="repository"
       target="_blank"
       rel="noreferrer"
-      aria-label="Repository"
-      title="Repository"
+      aria-label="GitHub"
+      title="GitHub"
     >
       <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         <path
           d="M12 .7a11.6 11.6 0 0 0-3.7 22.6c.6.1.8-.2.8-.6v-2.2c-3.2.7-3.9-1.4-3.9-1.4-.6-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.7.4-1.2.7-1.5-2.6-.3-5.3-1.3-5.3-5.8 0-1.2.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0C17.1 5.1 18.1 5.4 18.1 5.4c.6 1.6.2 2.8.1 3.1.7.8 1.2 1.9 1.2 3.1 0 4.5-2.7 5.5-5.3 5.8.4.4.8 1.1.8 2.2v3.1c0 .4.2.7.8.6A11.6 11.6 0 0 0 12 .7Z"
         />
       </svg>
-      <span>Repository ↗</span>
+      <span>GitHub</span>
     </a>
     <button
       class="theme-toggle"
@@ -169,7 +223,8 @@ function toggleTheme(): void {
 .header-links {
   display: flex;
   height: 100%;
-  gap: 2.2vw;
+  gap: 2.1vw;
+  white-space: nowrap;
 }
 .header-links a,
 .repo {
@@ -192,6 +247,7 @@ function toggleTheme(): void {
   box-shadow: 0 -2px 14px #ffb30077;
 }
 .theme-toggle {
+  padding: 0;
   display: grid;
   place-items: center;
   flex: none;
@@ -252,8 +308,42 @@ html[data-theme='light'] .moon {
     display: none;
   }
 }
+.menu {
+  display: none;
+}
 @media (max-width: 62rem) {
+  .menu {
+    display: grid;
+    place-items: center;
+    order: 1;
+    border: none;
+    background: none;
+    padding: 0.4rem;
+  }
   .header-links {
+    display: none;
+  }
+  .header-links.expanded {
+    display: grid;
+    position: absolute;
+    inset: 100% 0 auto;
+    height: auto;
+    padding: 1rem 5vw;
+    background: var(--bg-raised);
+    border-block: 1px solid var(--border);
+    box-shadow: 0 18px 26px #0003;
+    gap: 0;
+  }
+  .header-links a {
+    padding: 0.8rem 0;
+  }
+}
+@media (max-width: 23rem) {
+  .header .brand {
+    gap: 0.2rem;
+    margin: 0;
+  }
+  .header .repo {
     display: none;
   }
 }

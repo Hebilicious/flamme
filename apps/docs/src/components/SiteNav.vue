@@ -7,7 +7,7 @@
  * reader is on is a fact about the URL, and the content does not need to know it.
  */
 import { isPending, useFragment } from '@flamme-graphql/vue';
-import { computed, ref } from 'vue';
+import { computed, ref, watchPostEffect } from 'vue';
 import { useRoute } from 'vue-router';
 import { graphql } from '$flamme';
 import type { SiteNav$key } from '$flamme';
@@ -34,7 +34,7 @@ const siteNav = graphql(`
 const { data } = useFragment(() => props.site, siteNav);
 const route = useRoute();
 const expanded = ref(false);
-
+const sidebar = ref<HTMLElement>();
 /** The sections with their loaded entries, or `[]` while the fragment is a loading frame. */
 const sections = computed(() => {
   const value = data.value;
@@ -44,18 +44,30 @@ const sections = computed(() => {
   return nav.map((section) => ({
     title: section.title,
     slug: section.slug,
-    items: section.items.map((item) => ({
-      title: item.title,
-      path: item.path,
-      current: item.path === route.path,
-      pending: isPending(item.path) || isPending(item.title),
-    })),
+    items: section.items
+      .filter((item) => item.path !== '/')
+      .map((item) => ({
+        title: item.title,
+        path: item.path,
+        current: item.path === route.path,
+        pending: isPending(item.path) || isPending(item.title),
+      })),
   }));
+});
+watchPostEffect(() => {
+  const nav = sidebar.value;
+  if (!nav || !sections.value.length) return;
+  const item = nav.querySelector<HTMLElement>('[aria-current="page"]');
+  if (!item || !nav.clientHeight) return;
+  const offset = item.getBoundingClientRect().top - nav.getBoundingClientRect().top;
+  if (offset < 0 || offset + item.offsetHeight > nav.clientHeight) {
+    nav.scrollTop += offset - nav.clientHeight / 2;
+  }
 });
 </script>
 
 <template>
-  <nav class="sidebar" aria-label="Documentation" data-testid="site-nav">
+  <nav ref="sidebar" class="sidebar" aria-label="Documentation" data-testid="site-nav">
     <button
       class="nav-toggle"
       type="button"

@@ -31,19 +31,37 @@ export const oneRequestPerNavigation: ProofCheck = async (host): Promise<ProofOu
     const second = client.client.readQuery(DocPage, { slug: SLUG });
     const total = client.requests().length;
 
-    const ok =
-      names.length === 1 &&
-      names[0] === 'DocPage' &&
-      total === 1 &&
-      first.data?.page?.title !== null &&
-      !first.partial &&
-      !second.partial;
+    const title = first.data?.page?.title ?? null;
+    const firstOk =
+      names.length === 1 && names[0] === 'DocPage' && title !== null && !first.partial;
+    const secondOk = total === 1 && !second.partial;
+    const ok = firstOk && secondOk;
     return {
       ok,
-      observed:
-        `the first navigation issued ${String(names.length)} request(s) ${JSON.stringify(names)}; ` +
-        `the second navigation answered the document from the cache with partial=` +
-        `${String(second.partial)} and brought the total to ${String(total)}`,
+      observed: ok
+        ? `The first navigation to /${SLUG} fetched DocPage in 1 request, and revisiting read "${title}" completely from cache with 0 extra requests.`
+        : `First navigation issued ${String(names.length)} request(s) (${names.join(', ') || 'none'}); second navigation brought total requests to ${String(total)} (partial: ${String(second.partial)}).`,
+      metrics: [
+        { label: 'First visit', value: `${String(names.length)} request (${names[0] ?? 'none'})` },
+        { label: 'Revisit', value: `${String(total - names.length)} extra requests` },
+        { label: 'Cache state', value: second.partial ? 'Partial' : 'Complete' },
+      ],
+      steps: [
+        {
+          label: `Navigate to /${SLUG} on a cold cache`,
+          detail: firstOk
+            ? `Sent 1 DocPage request and received complete data for "${title}".`
+            : `Expected 1 DocPage request with complete data, saw ${String(names.length)} request(s).`,
+          ok: firstOk,
+        },
+        {
+          label: `Revisit /${SLUG} from cache`,
+          detail: secondOk
+            ? 'Answered the full DocPage selection synchronously from cache with 0 additional network requests.'
+            : `Revisit produced partial=${String(second.partial)} or increased total requests to ${String(total)}.`,
+          ok: secondOk,
+        },
+      ],
     };
   } finally {
     client.dispose();
