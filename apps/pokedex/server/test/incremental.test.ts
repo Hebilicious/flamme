@@ -87,10 +87,7 @@ async function post(
 }
 
 /** The single JSON body of a non-multipart response. */
-async function postJson(
-  query: string,
-  accept?: string,
-): Promise<Record<string, unknown>> {
+async function postJson(query: string, accept?: string): Promise<Record<string, unknown>> {
   const response = await post(query, accept === undefined ? {} : { accept });
   const parsed: unknown = JSON.parse(response.body);
   if (!isJsonObject(parsed)) {
@@ -292,7 +289,9 @@ fragment EvolutionChain on Species {
     expect(response.status).toBe(200);
     expect(response.parts.length).toBeGreaterThanOrEqual(1);
     const errors = response.parts.flatMap((part) => part.errors ?? []);
-    expect(errors.some((error) => error.message.includes('No Pokémon found with id 1026'))).toBe(true);
+    expect(errors.some((error) => error.message.includes('No Pokémon found with id 1026'))).toBe(
+      true,
+    );
   });
 
   it('defers when if: is the literal true', async () => {
@@ -368,8 +367,12 @@ fragment EvolutionChain on Species {
       { accept: ACCEPT },
     );
     expect(response.parts).toHaveLength(1);
-    const species = isJsonObject(response.parts[0]?.data) ? response.parts[0].data['species'] : undefined;
-    expect(Array.isArray(isJsonObject(species) ? species['evolution_chain'] : undefined)).toBe(true);
+    const species = isJsonObject(response.parts[0]?.data)
+      ? response.parts[0].data['species']
+      : undefined;
+    expect(Array.isArray(isJsonObject(species) ? species['evolution_chain'] : undefined)).toBe(
+      true,
+    );
     expect(response.parts[0]?.hasNext).toBeUndefined();
   });
 
@@ -388,12 +391,16 @@ fragment EvolutionChain on Species {
     );
     expect(response.contentType.startsWith('application/json')).toBe(true);
     const parsed: unknown = JSON.parse(response.body);
-    const species = isJsonObject(parsed) && isJsonObject(parsed['data']) ? parsed['data']['species'] : undefined;
+    const species =
+      isJsonObject(parsed) && isJsonObject(parsed['data']) ? parsed['data']['species'] : undefined;
     expect(isJsonObject(species) ? species['flavor_text'] : undefined).toBeTypeOf('string');
   });
 
   it('delays the patch by deferDelayMs so a client sees the first payload first', async () => {
-    const slow: GraphQLHandler = createGraphqlHandler({ schema: createSchema(), deferDelayMs: 150 });
+    const slow: GraphQLHandler = createGraphqlHandler({
+      schema: createSchema(),
+      deferDelayMs: 150,
+    });
     const instance = createServer((request, response) => {
       void slow(request, response);
     });

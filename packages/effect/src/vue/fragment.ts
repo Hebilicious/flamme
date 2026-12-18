@@ -59,7 +59,8 @@ export type FragmentKeyValue<A extends Artifact<'fragment'>> =
   | AsyncResult.AsyncResult<ArtifactKey<A> | null | undefined, unknown>;
 
 export type FragmentAtomKey<A extends Artifact<'fragment'>> =
-  FragmentKeyValue<A> | Atom.Atom<FragmentKeyValue<A>>;
+  | FragmentKeyValue<A>
+  | Atom.Atom<FragmentKeyValue<A>>;
 
 /** One fragment atom plus the meta atom derived from the same read. */
 export interface FragmentAtoms<TData> {

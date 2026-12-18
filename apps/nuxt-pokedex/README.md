@@ -15,14 +15,14 @@ up:
 The schema and resolvers are the Pokédex fixture's (`apps/pokedex/server`), served at `/graphql` by
 a Nitro route.
 
-| Page | What it shows |
-| --- | --- |
-| `/` | a Flamme page loader (`index.gql`) |
-| `/species/:id` | a Flamme page loader with a coerced param (`species/[id].gql`) |
-| `/mixed/:id` | a Flamme loader and a `defineBasicLoader` loader on one navigation |
+| Page               | What it shows                                                         |
+| ------------------ | --------------------------------------------------------------------- |
+| `/`                | a Flamme page loader (`index.gql`)                                    |
+| `/species/:id`     | a Flamme page loader with a coerced param (`species/[id].gql`)        |
+| `/mixed/:id`       | a Flamme loader and a `defineBasicLoader` loader on one navigation    |
 | `/generation/:gen` | a parent page and its child, whose documents compose into one request |
-| every page | the layout's own query (`layouts/default.vue`, `useAwaitedQuery`) |
-| `/species/abc` | a failed read, answered 404 by the page |
+| every page         | the layout's own query (`layouts/default.vue`, `useAwaitedQuery`)     |
+| `/species/abc`     | a failed read, answered 404 by the page                               |
 
 `/generation/**` is server-rendered as a stream and every other route as one response. Two test
 scenarios work on any route: `?status=401` fails the request from a plugin (`createError`), and

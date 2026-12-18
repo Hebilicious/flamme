@@ -144,7 +144,8 @@ describe('validation diagnostics', () => {
 
   it('FLM1008: a reserved directive on a field, a spread, an operation and @key in a document', async () => {
     const diagnostics = await diagnose({
-      'src/a.gql': 'query Q @endpoint(fields: ["id"]) { species { id ...SpriteInfo @refetchable } }',
+      'src/a.gql':
+        'query Q @endpoint(fields: ["id"]) { species { id ...SpriteInfo @refetchable } }',
       'src/c.gql': 'fragment SpriteInfo on Species { name @plural }',
       'src/b.gql': 'query R @key(fields: ["id"]) { species { id } }',
     });
@@ -183,7 +184,8 @@ describe('validation diagnostics', () => {
 
   it('FLM1011: a non-static tag, a two-definition document and an unreadable <script src>', async () => {
     const diagnostics = await diagnose({
-      'src/interp.ts': "import { graphql } from '$flamme'\nconst id = 1\nexport const q = graphql`query Q { species(id: ${id}) { id } }`\n",
+      'src/interp.ts':
+        "import { graphql } from '$flamme'\nconst id = 1\nexport const q = graphql`query Q { species(id: ${id}) { id } }`\n",
       'src/two.gql': 'query A { species { id } }\nquery B { species { id } }',
       'src/Block.vue': `<script lang="ts" src="./nope.ts"></script>
 
@@ -207,10 +209,13 @@ describe('validation diagnostics', () => {
 
   it('FLM1011: two definitions in one graphql() tag', async () => {
     const diagnostics = await diagnose({
-      'src/two.ts': "import { graphql } from '$flamme'\nexport const q = graphql`fragment A on Species { id }\nfragment B on Species { id }`\n",
+      'src/two.ts':
+        "import { graphql } from '$flamme'\nexport const q = graphql`fragment A on Species { id }\nfragment B on Species { id }`\n",
     });
     const diagnostic = only(diagnostics, 'FLM1011');
-    expect(diagnostic.message).toContain('a document must contain exactly one operation or fragment');
+    expect(diagnostic.message).toContain(
+      'a document must contain exactly one operation or fragment',
+    );
     expect(diagnostic.location.file).toBe('src/two.ts');
   });
 
@@ -261,7 +266,8 @@ type Thing @key(fields: ["child"]) @key(fields: ["id"]) { id: ID! child: Thing! 
 
   it('FLM1015: a schema @key on a non-scalar field', async () => {
     const diagnostics = await diagnose({
-      'schema.graphql': 'type Query { thing: Thing! }\ntype Thing @key(fields: ["child"]) { child: Thing! }',
+      'schema.graphql':
+        'type Query { thing: Thing! }\ntype Thing @key(fields: ["child"]) { child: Thing! }',
       'src/a.gql': 'query Q { thing { __typename } }',
     });
     expect(diagnostics.map((entry) => entry.code)).toEqual(['FLM1015']);
@@ -270,8 +276,7 @@ type Thing @key(fields: ["child"]) @key(fields: ["id"]) { id: ID! child: Thing! 
 
   it('FLM1016: a spread of an unknown list pseudo-fragment', async () => {
     const diagnostics = await diagnose({
-      'src/a.gql':
-        'mutation M { toggleFavorite(id: 1) { species { id ...Favorites_toggle } } }',
+      'src/a.gql': 'mutation M { toggleFavorite(id: 1) { species { id ...Favorites_toggle } } }',
     });
     expect(only(diagnostics, 'FLM1016').message).toBe(
       'Unknown list fragment "Favorites_toggle"; no @list(name: "Favorites") exists.',

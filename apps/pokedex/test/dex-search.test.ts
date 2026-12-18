@@ -91,15 +91,15 @@ describe('matchesDexFilter', () => {
   it('filters by generation and combines every control', () => {
     expect(matchesDexFilter(sprigatito, { ...EMPTY_DEX_FILTER, generation: 9 })).toBe(true);
     expect(matchesDexFilter(sprigatito, { ...EMPTY_DEX_FILTER, generation: 8 })).toBe(false);
-    expect(
-      matchesDexFilter(sprigatito, { search: 'sprig', type: 'grass', generation: 9 }),
-    ).toBe(true);
-    expect(
-      matchesDexFilter(sprigatito, { search: 'sprig', type: 'fire', generation: 9 }),
-    ).toBe(false);
-    expect(
-      matchesDexFilter(sprigatito, { search: 'char', type: 'grass', generation: 9 }),
-    ).toBe(false);
+    expect(matchesDexFilter(sprigatito, { search: 'sprig', type: 'grass', generation: 9 })).toBe(
+      true,
+    );
+    expect(matchesDexFilter(sprigatito, { search: 'sprig', type: 'fire', generation: 9 })).toBe(
+      false,
+    );
+    expect(matchesDexFilter(sprigatito, { search: 'char', type: 'grass', generation: 9 })).toBe(
+      false,
+    );
   });
 });
 

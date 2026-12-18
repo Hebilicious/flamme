@@ -147,7 +147,9 @@ beforeAll(async () => {
   open.push(compiled);
   const errors = compiled.diagnostics.filter((entry) => entry.severity === 'error');
   if (errors.length > 0) {
-    throw new Error(`unexpected compile errors: ${errors.map((entry) => entry.message).join('; ')}`);
+    throw new Error(
+      `unexpected compile errors: ${errors.map((entry) => entry.message).join('; ')}`,
+    );
   }
   names = artifactOf(compiled.document('Names'), 'query');
   localizedName = artifactOf(compiled.document('LocalizedName'), 'fragment');
@@ -250,7 +252,9 @@ describe('a false conditional spread', () => {
     const species = record(record(excluded.data)['species']);
 
     expect(reference(species, 'Sprite')).toBeUndefined();
-    const included = record(record(client.readQuery(names, { id: 1, withSprite: true }).data)['species']);
+    const included = record(
+      record(client.readQuery(names, { id: 1, withSprite: true }).data)['species'],
+    );
     expect(reference(included, 'Sprite')).toEqual({ parent: 'Species:1', variables: {} });
   });
 });
@@ -260,12 +264,19 @@ describe('SSR', () => {
     const { client } = await answered(true);
     const payload: unknown = JSON.parse(JSON.stringify(client.serialize()));
 
-    const browser = createClient({ fetch: server({ locales: [], sprites: 0 }), defaultKeys: ['id'] });
+    const browser = createClient({
+      fetch: server({ locales: [], sprites: 0 }),
+      defaultKeys: ['id'],
+    });
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the payload is the serialized cache above
     browser.hydrate(payload as ReturnType<typeof client.serialize>);
-    const species = record(record(browser.readQuery(names, { id: 1, withSprite: true }).data)['species']);
+    const species = record(
+      record(browser.readQuery(names, { id: 1, withSprite: true }).data)['species'],
+    );
     const read = (alias: string): unknown =>
-      record(browser.readFragment(localizedName, reference(species[alias], 'LocalizedName')).data)['name'];
+      record(browser.readFragment(localizedName, reference(species[alias], 'LocalizedName')).data)[
+        'name'
+      ];
 
     expect(reference(species['japanese'], 'LocalizedName')?.variables).toEqual({ locale: 'ja' });
     expect(read('english')).toBe('Bulbasaur');
@@ -281,8 +292,7 @@ type Species { id: Int! locName(locale: String): String! }
   it('never writes the default-locale value under the parent variable’s key', async () => {
     const compiled = await compileFixture({
       'schema.graphql': LOC_SCHEMA,
-      'src/Loc.gql':
-        'fragment Loc($locale: String) on Species { locName(locale: $locale) }\n',
+      'src/Loc.gql': 'fragment Loc($locale: String) on Species { locName(locale: $locale) }\n',
       'src/Q.gql':
         'query Q($locale: String) { species(id: 1) { id ...Loc } other: species(id: 2) { id locName(locale: $locale) } }\n',
       'src/Q2.gql': 'query Q2 { species(id: 1) { id locName(locale: "fr") } }\n',
@@ -352,7 +362,12 @@ type Species {
   function rfc(source: string, variableValues: Record<string, unknown>) {
     const document = parse(source, { experimentalFragmentArguments: true });
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the reference query never defers, so the result is synchronous
-    const result = execute({ schema, document, rootValue: root, variableValues }) as ExecutionResult;
+    const result = execute({
+      schema,
+      document,
+      rootValue: root,
+      variableValues,
+    }) as ExecutionResult;
     expect(result.errors).toBeUndefined();
     return record(record(result.data)['species']);
   }
@@ -392,16 +407,19 @@ type Species {
     ['unset', {}],
     ['null', { f: null }],
     ['set', { f: 'Display' }],
-  ])('applies when the operation variable is %s, on the wire, in the key and in the reference', async (_, variables) => {
-    const { fixture, client } = await compiled();
-    const expected = rfc(FMT_QUERY + FMT, variables)['fmt'];
-    const query = artifactOf(fixture.document('FmtQuery'), 'query');
-    const result = await client.query(query, { variables });
-    const ref = reference(record(record(result.data)['species']), 'Fmt');
-    const read = client.readFragment(artifactOf(fixture.document('Fmt'), 'fragment'), ref);
-    expect(read.partial).toBe(false);
-    expect(record(read.data)['fmt']).toBe(expected);
-  });
+  ])(
+    'applies when the operation variable is %s, on the wire, in the key and in the reference',
+    async (_, variables) => {
+      const { fixture, client } = await compiled();
+      const expected = rfc(FMT_QUERY + FMT, variables)['fmt'];
+      const query = artifactOf(fixture.document('FmtQuery'), 'query');
+      const result = await client.query(query, { variables });
+      const ref = reference(record(record(result.data)['species']), 'Fmt');
+      const read = client.readFragment(artifactOf(fixture.document('Fmt'), 'fragment'), ref);
+      expect(read.partial).toBe(false);
+      expect(record(read.data)['fmt']).toBe(expected);
+    },
+  );
 
   it('applies to an unbound outer variable forwarded to the inner fragment', async () => {
     const { fixture, client } = await compiled();
@@ -502,7 +520,9 @@ type PageInfo { hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: Str
         return { data: result.data ?? null };
       },
     });
-    const first = await client.query(artifactOf(compiled.document('Q'), 'query'), { variables: {} });
+    const first = await client.query(artifactOf(compiled.document('Q'), 'query'), {
+      variables: {},
+    });
     const ref = reference(record(record(first.data)['species']), 'Moves');
     if (ref === undefined) {
       throw new Error('the spread hands out a reference');
@@ -516,7 +536,11 @@ type PageInfo { hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: Str
     await client.fetchFragmentPage(companion, ref, 'forward', { first: 1, after: '1' });
 
     expect(seen).toEqual(['Desc', 'Desc']);
-    const moves = record(record(client.readFragment(artifactOf(compiled.document('Moves'), 'fragment'), ref).data)['moves']);
+    const moves = record(
+      record(client.readFragment(artifactOf(compiled.document('Moves'), 'fragment'), ref).data)[
+        'moves'
+      ],
+    );
     const edges = moves['edges'];
     const pageNames = Array.isArray(edges)
       ? edges.map((edge: unknown) => record(record(edge)['node'])['name'])
@@ -553,7 +577,9 @@ type Species { id: Int! name(format: NameFormat = Display): String! sprite: Stri
     open.push(compiled);
     expect(compiled.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
     expect(compiled.artifact('SpeciesName')).toContain('\t\treadonly SpeciesName: FragmentRef;\n');
-    expect(compiled.artifact('Sprite')).toContain('\t\treadonly Sprite: FragmentRef | undefined;\n');
+    expect(compiled.artifact('Sprite')).toContain(
+      '\t\treadonly Sprite: FragmentRef | undefined;\n',
+    );
 
     const runtimeDir = compiled.config.runtimeDir;
     await writeFile(join(runtimeDir, 'check.ts'), CHECK, 'utf8');
@@ -579,7 +605,13 @@ type Species { id: Int! name(format: NameFormat = Display): String! sprite: Stri
           noEmit: true,
           skipLibCheck: true,
         },
-        include: ['index.ts', 'runtime/index.ts', 'artifacts/**/*.ts', 'graphql/**/*.ts', 'check.ts'],
+        include: [
+          'index.ts',
+          'runtime/index.ts',
+          'artifacts/**/*.ts',
+          'graphql/**/*.ts',
+          'check.ts',
+        ],
       })}\n`,
       'utf8',
     );

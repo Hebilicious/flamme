@@ -12,13 +12,13 @@ code and prints parseable output.
 
 ## Exit codes
 
-| Code | Meaning | What to do |
-| --- | --- | --- |
-| `0` | Everything compiled. Warnings are allowed. | Continue. |
-| `1` | At least one `FLM1xxx` error diagnostic. | Read the diagnostics. `generate` wrote nothing, unless the failure came from `afterEmit`, which reports after the tree is on disk. |
-| `2` | A missing or invalid config file, or an unusable command line. | Fix the invocation or the config. |
-| `3` | The GraphQL schema could not be loaded (`FLM2002`). | Check `schemaPath`, `schema` or `url`. |
-| `4` | A bug in the CLI. The only code that prints a stack trace. | Report it with the stack. |
+| Code | Meaning                                                        | What to do                                                                                                                         |
+| ---- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | Everything compiled. Warnings are allowed.                     | Continue.                                                                                                                          |
+| `1`  | At least one `FLM1xxx` error diagnostic.                       | Read the diagnostics. `generate` wrote nothing, unless the failure came from `afterEmit`, which reports after the tree is on disk. |
+| `2`  | A missing or invalid config file, or an unusable command line. | Fix the invocation or the config.                                                                                                  |
+| `3`  | The GraphQL schema could not be loaded (`FLM2002`).            | Check `schemaPath`, `schema` or `url`.                                                                                             |
+| `4`  | A bug in the CLI. The only code that prints a stack trace.     | Report it with the stack.                                                                                                          |
 
 `check`, `explain` and `refs` all return `3` for `FLM2002`, in both the human and the `--json` output.
 Only exit code `4` prints a stack. Every other failure is one line on stderr, plus the usage block when
@@ -27,12 +27,12 @@ exits non-zero (`flamme: compile error`, `flamme: config or usage error`, and so
 
 ## The commands
 
-| Command | What it prints | State |
-| --- | --- | --- |
-| `flamme check [--json] [--persisted]` | The whole generate pipeline in check mode, writing nothing. `--json` prints the diagnostics as records. | Shipped. |
-| `flamme explain <Document> [--json]` | One document's compiled knowledge: root type, variables, the selection tree with its masking marks, the diagnostics, and the `$result`/`$input` type names. `--fragment <Name>` does the same for a fragment. | Shipped. |
-| `flamme refs <Fragment> [--json]` | Every document that spreads the fragment, from the `fragments` map the compiler already writes. | Shipped. |
-| `flamme generate [--persisted]` | Writes the generated tree; `--persisted` adds `.flamme/persisted.json`. | Shipped. |
+| Command                               | What it prints                                                                                                                                                                                                | State    |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| `flamme check [--json] [--persisted]` | The whole generate pipeline in check mode, writing nothing. `--json` prints the diagnostics as records.                                                                                                       | Shipped. |
+| `flamme explain <Document> [--json]`  | One document's compiled knowledge: root type, variables, the selection tree with its masking marks, the diagnostics, and the `$result`/`$input` type names. `--fragment <Name>` does the same for a fragment. | Shipped. |
+| `flamme refs <Fragment> [--json]`     | Every document that spreads the fragment, from the `fragments` map the compiler already writes.                                                                                                               | Shipped. |
+| `flamme generate [--persisted]`       | Writes the generated tree; `--persisted` adds `.flamme/persisted.json`.                                                                                                                                       | Shipped. |
 
 ## `flamme check`
 
@@ -234,15 +234,15 @@ diagnostics in a `diagnostics` member), and the error object alone when nothing 
 
 Every diagnostic in every `--json` report is the same seven-key record.
 
-| Key | Type | Meaning |
-| --- | --- | --- |
-| `code` | string | The stable code: `FLM` and four digits. [Errors](/errors) is the table. |
-| `severity` | string | `error`, `warning` or `info`. |
-| `message` | string | The full user-facing message. |
-| `file` | string | Posix path relative to the project root. |
-| `line` | number | 1-based line. |
-| `column` | number | 1-based column. |
-| `hint` | string or null | The key is always present. `null` means the compiler has no actionable suggestion. |
+| Key        | Type           | Meaning                                                                            |
+| ---------- | -------------- | ---------------------------------------------------------------------------------- |
+| `code`     | string         | The stable code: `FLM` and four digits. [Errors](/errors) is the table.            |
+| `severity` | string         | `error`, `warning` or `info`.                                                      |
+| `message`  | string         | The full user-facing message.                                                      |
+| `file`     | string         | Posix path relative to the project root.                                           |
+| `line`     | number         | 1-based line.                                                                      |
+| `column`   | number         | 1-based column.                                                                    |
+| `hint`     | string or null | The key is always present. `null` means the compiler has no actionable suggestion. |
 
 What a caller can conclude:
 

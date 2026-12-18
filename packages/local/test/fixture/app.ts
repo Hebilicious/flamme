@@ -22,12 +22,7 @@ import type { QueryHandle } from '@flamme/vue';
 import { createLocalFirst, memoryAdapter } from '@flamme/local';
 import type { LocalAdapter, LocalError, LocalFirst, LocalMutationOutcome } from '@flamme/local';
 import { localFirstPlugin, useLocalFirst } from '@flamme/local/vue';
-import {
-  createApp,
-  defineComponent,
-  h,
-  type App as VueApp,
-} from 'vue';
+import { createApp, defineComponent, h, type App as VueApp } from 'vue';
 import { createMemoryHistory, RouterView, type Router } from 'vue-router';
 
 import {
@@ -258,7 +253,11 @@ function createSpeciesPage(probe: DemoProbe): ReturnType<typeof defineComponent>
         probe.lastSyncedAt = local.lastSyncedAt.value;
         probe.error = local.error.value;
         return h('section', [
-          h('button', { class: 'star', onClick: () => void probe.toggle?.() }, String(probe.favorite)),
+          h(
+            'button',
+            { class: 'star', onClick: () => void probe.toggle?.() },
+            String(probe.favorite),
+          ),
           h('span', { class: 'pending' }, String(local.pending.value)),
           h('span', { class: 'online' }, String(local.online.value)),
         ]);

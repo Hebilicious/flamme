@@ -39,7 +39,7 @@ import {
   type TokenizerThis,
   type Tokens,
 } from 'marked';
-import { format } from 'prettier';
+import { format, type FormatConfig } from 'oxfmt';
 import { createHighlighter, type Highlighter } from 'shiki';
 
 import { SITE } from '../content-source/site.mjs';
@@ -68,15 +68,7 @@ export const searchIndexPath = resolve(appDir, '.content/search-index.json');
 export const searchIndexPublicPath = resolve(appDir, 'public/search-index.json');
 
 /** Shiki grammars to load, once per build. The alias table below maps the fences' names onto them. */
-const SHIKI_LANGS = [
-  'typescript',
-  'javascript',
-  'vue',
-  'graphql',
-  'bash',
-  'json',
-  'html',
-] as const;
+const SHIKI_LANGS = ['typescript', 'javascript', 'vue', 'graphql', 'bash', 'json', 'html'] as const;
 
 /** The loaded grammar names, as a set, so a fence's language is checked without an assertion. */
 const SHIKI_LANG_NAMES: ReadonlySet<string> = new Set<string>(SHIKI_LANGS);
@@ -268,9 +260,7 @@ function proofBlock(body: string, page: PageRender): string {
 }
 
 /** The tab control over a run of `{style=...}` fences and the panels it switches between. */
-function switchGroup(
-  run: readonly { readonly style: string; readonly html: string }[],
-): string {
+function switchGroup(run: readonly { readonly style: string; readonly html: string }[]): string {
   const styles = run.map((entry) => entry.style);
   const group = styles[0] ?? 'gql';
   const tabs = run
@@ -328,8 +318,17 @@ function codeTokens(tokens: readonly Token[]): Tokens.Code[] {
 /** Renders one page's markdown. */
 export async function renderMarkdown(
   source: string,
-  options: { readonly highlighter: Highlighter; readonly origin: string; readonly linkFor: (slug: string) => string | null },
-): Promise<{ html: string; headings: HeadingContent[]; proofs: ProofContent[]; warnings: string[] }> {
+  options: {
+    readonly highlighter: Highlighter;
+    readonly origin: string;
+    readonly linkFor: (slug: string) => string | null;
+  },
+): Promise<{
+  html: string;
+  headings: HeadingContent[];
+  proofs: ProofContent[];
+  warnings: string[];
+}> {
   const page: PageRender = {
     highlighter: options.highlighter,
     source: options.origin,
@@ -358,7 +357,10 @@ export async function renderMarkdown(
       }
       const spec = parseInfo(info, page, token.text);
       const body = page.highlighted.get(`${spec.lang ?? 'text'}\u0000${token.text}`);
-      return codeFrame(body ?? `<pre class="code-plain"><code>${escapeHtml(token.text)}</code></pre>`, spec);
+      return codeFrame(
+        body ?? `<pre class="code-plain"><code>${escapeHtml(token.text)}</code></pre>`,
+        spec,
+      );
     },
     heading(token: Tokens.Heading): string {
       const inline = this.parser.parseInline(token.tokens);
@@ -372,7 +374,10 @@ export async function renderMarkdown(
     },
     link(token: Tokens.Link): string {
       const href = rewriteHref(token.href, options.linkFor);
-      const title = token.title === null || token.title === undefined ? '' : ` title="${escapeAttr(token.title)}"`;
+      const title =
+        token.title === null || token.title === undefined
+          ? ''
+          : ` title="${escapeAttr(token.title)}"`;
       const external = /^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('//');
       const rel = external ? ' target="_blank" rel="noreferrer"' : '';
       return `<a href="${escapeAttr(href)}"${title}${rel}>${this.parser.parseInline(token.tokens)}</a>`;
@@ -496,6 +501,16 @@ interface AppPageMeta {
   readonly slug: string;
 }
 
+function unquoteFrontMatterValue(raw: string): string {
+  if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
+    return raw.slice(1, -1);
+  }
+  if (raw.length >= 2 && raw.startsWith("'") && raw.endsWith("'")) {
+    return raw.slice(1, -1).replaceAll("''", "'");
+  }
+  return raw;
+}
+
 function parseFrontMatter(source: string, file: string): { meta: AppPageMeta; body: string } {
   const match = /^---\n([\s\S]*?)\n---\n?/.exec(source);
   if (match === null) {
@@ -504,7 +519,7 @@ function parseFrontMatter(source: string, file: string): { meta: AppPageMeta; bo
   const fields = new Map<string, string>();
   for (const line of (match[1] ?? '').split('\n')) {
     const pair = /^([a-z]+):\s*(.*)$/.exec(line.trim());
-    if (pair !== null) fields.set(pair[1] ?? '', (pair[2] ?? '').replace(/^"|"$/g, ''));
+    if (pair !== null) fields.set(pair[1] ?? '', unquoteFrontMatterValue(pair[2] ?? ''));
   }
   const slug = fields.get('slug') ?? file.replace(/\.md$/, '');
   const order = Number(fields.get('order') ?? '99');
@@ -534,7 +549,12 @@ interface SourcePage {
  * that says which one a reader meets first, so a new group arrives with one line here and a page
  * whose `group:` is misspelled fails the content build instead of sorting to the bottom.
  */
-export const GROUP_ORDER: readonly string[] = ['Start here', 'Core concepts', 'Guides', 'Operating'];
+export const GROUP_ORDER: readonly string[] = [
+  'Start here',
+  'Core concepts',
+  'Guides',
+  'Operating',
+];
 
 /** A group's position in {@link GROUP_ORDER}; an unknown group sorts last (the build rejects it). */
 function groupRank(group: string): number {
@@ -630,7 +650,9 @@ async function readDirMarkdown(dir: string): Promise<string[]> {
   const { readdir } = await import('node:fs/promises');
   try {
     const entries = await readdir(dir, { withFileTypes: true });
-    return entries.filter((entry) => entry.isFile() && entry.name.endsWith('.md')).map((entry) => entry.name);
+    return entries
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.md'))
+      .map((entry) => entry.name);
   } catch {
     return [];
   }
@@ -725,7 +747,9 @@ export interface SearchIndex {
 
 /** The text a search matches: the page's HTML with tags and entities resolved, whitespace collapsed. */
 export function searchTextOf(html: string): string {
-  return plainText(html.replaceAll(/<[^>]*>/g, ' ')).replaceAll(/\s+/g, ' ').trim();
+  return plainText(html.replaceAll(/<[^>]*>/g, ' '))
+    .replaceAll(/\s+/g, ' ')
+    .trim();
 }
 
 /** Builds the index from the rendered pages. */
@@ -762,7 +786,21 @@ export async function writeSearchIndex(index: SearchIndex): Promise<void> {
   ]);
 }
 
-/** Writes `.content/content.ts`, formatted with the repository's Prettier config. */
+function parseOxfmtConfig(text: string): FormatConfig {
+  const raw: unknown = JSON.parse(text);
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return {};
+  }
+  const config: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (key !== '$schema' && key !== 'ignorePatterns' && key !== 'overrides') {
+      config[key] = value;
+    }
+  }
+  return config;
+}
+
+/** Writes `.content/content.ts`, formatted with the repository's Oxfmt config. */
 export async function writeContentModule(content: ContentModule): Promise<void> {
   const raw = `/** This file is generated by apps/docs/scripts/build-content.ts. Do not edit. */
 import type { ContentModule } from '../src/content-model.ts';
@@ -772,9 +810,15 @@ export const content: ContentModule = ${JSON.stringify(content, null, 2)};
 export const site = content.site;
 export const pages = content.pages;
 `;
-  const formatted = await format(raw, { filepath: contentModulePath });
+  const configText = await readFile(resolve(repoRoot, '.oxfmtrc.json'), 'utf8');
+  const result = await format(contentModulePath, raw, parseOxfmtConfig(configText));
+  if (result.errors.length > 0) {
+    throw new Error(
+      `oxfmt failed on ${contentModulePath}: ${result.errors.map((err) => err.message).join('; ')}`,
+    );
+  }
   await mkdir(dirname(contentModulePath), { recursive: true });
-  await writeFile(contentModulePath, formatted, 'utf8');
+  await writeFile(contentModulePath, result.code, 'utf8');
 }
 
 /** The CLI the `content` moon task runs. */

@@ -97,7 +97,13 @@ export const connectionSelection: SubscriptionSelection = {
       selection: {
         fields: {
           ...typename(),
-          cursor: { type: 'String', modifiers: 'String', keyRaw: 'cursor', nullable: true, visible: false },
+          cursor: {
+            type: 'String',
+            modifiers: 'String',
+            keyRaw: 'cursor',
+            nullable: true,
+            visible: false,
+          },
           node: {
             type: 'SpeciesMove',
             modifiers: 'SpeciesMove',
@@ -117,10 +123,32 @@ export const connectionSelection: SubscriptionSelection = {
       selection: {
         fields: {
           ...typename(),
-          startCursor: { type: 'String', modifiers: 'String', keyRaw: 'startCursor', nullable: true, visible: false },
-          endCursor: { type: 'String', modifiers: 'String', keyRaw: 'endCursor', nullable: true, visible: false },
-          hasNextPage: { type: 'Boolean', modifiers: 'Boolean!', keyRaw: 'hasNextPage', visible: true },
-          hasPreviousPage: { type: 'Boolean', modifiers: 'Boolean!', keyRaw: 'hasPreviousPage', visible: true },
+          startCursor: {
+            type: 'String',
+            modifiers: 'String',
+            keyRaw: 'startCursor',
+            nullable: true,
+            visible: false,
+          },
+          endCursor: {
+            type: 'String',
+            modifiers: 'String',
+            keyRaw: 'endCursor',
+            nullable: true,
+            visible: false,
+          },
+          hasNextPage: {
+            type: 'Boolean',
+            modifiers: 'Boolean!',
+            keyRaw: 'hasNextPage',
+            visible: true,
+          },
+          hasPreviousPage: {
+            type: 'Boolean',
+            modifiers: 'Boolean!',
+            keyRaw: 'hasPreviousPage',
+            visible: true,
+          },
         },
       },
     },
@@ -231,7 +259,11 @@ export const infoSelection: SubscriptionSelection = {
 };
 
 /** `favorites @list(name: "FavoriteSpecies") { id name }` on the root. */
-export const favoritesList: ListSpec = { name: 'FavoriteSpecies', connection: false, type: 'Species' };
+export const favoritesList: ListSpec = {
+  name: 'FavoriteSpecies',
+  connection: false,
+  type: 'Species',
+};
 
 export const favoritesSelection: SubscriptionSelection = {
   fields: {
@@ -404,7 +436,13 @@ export function movesPayload(
 
 /** The `Info` payload for one species; `moves` is the page for `cursor`. */
 export function infoPayload(
-  options: { cursor?: string; hasNextPage?: boolean; hasPreviousPage?: boolean; moveName?: string; id?: number } = {},
+  options: {
+    cursor?: string;
+    hasNextPage?: boolean;
+    hasPreviousPage?: boolean;
+    moveName?: string;
+    id?: number;
+  } = {},
 ): Record<string, unknown> {
   const {
     cursor = '0',

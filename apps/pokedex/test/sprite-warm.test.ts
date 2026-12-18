@@ -92,7 +92,9 @@ describe('the species warm', () => {
     const app = await mountApp({ transport: mock.transport, path: '/4' });
     await waitFor(
       () =>
-        ['https://sprites.test/1.png', 'https://sprites.test/6.png'].every((url) => asked.includes(url)),
+        ['https://sprites.test/1.png', 'https://sprites.test/6.png'].every((url) =>
+          asked.includes(url),
+        ),
       app.client,
       'the neighbours’ chains',
     );

@@ -210,7 +210,12 @@ onBeforeUnmount(() => {
         </p>
         <h1 class="device-title"><NavLink to="/dex">Pokédex</NavLink></h1>
         <nav class="app-nav" aria-label="Sections">
-          <NavLink class="nav-slab" :to="dexTarget" :current="currentSection === 'dex'" data-testid="dex-slab">
+          <NavLink
+            class="nav-slab"
+            :to="dexTarget"
+            :current="currentSection === 'dex'"
+            data-testid="dex-slab"
+          >
             dex
           </NavLink>
           <NavLink

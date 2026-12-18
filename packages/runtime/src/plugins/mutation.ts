@@ -255,8 +255,7 @@ function rollbackLayer(cache: Cache, layer: CacheLayer): unknown {
       cache.storage.removeLayer(layer);
       cache.stale.dropLayer(layer.id);
       cache.refresh(recordsOfLayer(layer));
-    } catch {
-    }
+    } catch {}
     return error;
   }
 }

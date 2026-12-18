@@ -21,9 +21,7 @@ import {
 import { decodedSnapshot } from './helpers.js';
 
 /** Runs a query so the base layer holds the species record before a test goes offline. */
-async function seed(
-  harness: ReturnType<typeof createHarness>,
-): Promise<void> {
+async function seed(harness: ReturnType<typeof createHarness>): Promise<void> {
   await harness.client.query(infoArtifact(), { variables: { id: 1 } });
 }
 
@@ -83,7 +81,10 @@ describe('replay', () => {
   it('doubles the delay on each attempt', async () => {
     const harness = createHarness({ retry: { initialDelayMs: 50, maxDelayMs: 1000, factor: 2 } });
     harness.transport.online = false;
-    await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 }, optimistic: togglePayload(true) });
+    await harness.local.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+      optimistic: togglePayload(true),
+    });
     await flushQueue();
     expect(harness.scheduled).toEqual([]);
 
@@ -302,7 +303,10 @@ describe('replay', () => {
     harness.transport.script = () => {
       throw new Error('down');
     };
-    await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 }, optimistic: togglePayload(true) });
+    await harness.local.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+      optimistic: togglePayload(true),
+    });
     expect(decodedSnapshot(harness.adapter.read(DEFAULT_KEY) ?? '').queue[0]?.attempts).toBe(1);
     harness.dispose();
   });
@@ -316,7 +320,9 @@ describe('replay', () => {
       optimistic: namePayload('Ivysaur'),
     });
     harness.transport.online = true;
-    harness.transport.script = (request) => ({ data: setNameData(String(request.variables['name'])) });
+    harness.transport.script = (request) => ({
+      data: setNameData(String(request.variables['name'])),
+    });
     await harness.local.flush();
     expect(harness.transport.calls.at(-1)).toMatchObject({
       operationName: 'SetName',
@@ -330,10 +336,15 @@ describe('replay', () => {
   it('answers a query while a replay is blocked, from the queue', async () => {
     const harness = createHarness();
     harness.transport.script = (request) =>
-      request.operationName === 'Info' ? { data: speciesData({ favorite: false }) } : { data: toggleData(true) };
+      request.operationName === 'Info'
+        ? { data: speciesData({ favorite: false }) }
+        : { data: toggleData(true) };
     await harness.client.query(infoArtifact(), { variables: { id: 1 } });
     harness.transport.online = false;
-    await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 }, optimistic: togglePayload(true) });
+    await harness.local.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+      optimistic: togglePayload(true),
+    });
     await flushQueue();
     expect(harness.readSpecies()?.favorite).toBe(true);
     harness.dispose();

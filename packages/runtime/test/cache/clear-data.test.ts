@@ -15,7 +15,11 @@ const KEY: FragmentKey = `${SPECIES}::sprite-hash`;
 function subscribedCache(messages: CacheMessage[]): Cache {
   const cache = new Cache(CONFIG);
   cache.registerFragment('SpriteInfo', spriteInfoSelection);
-  cache.write({ selection: infoSelection, data: { species: speciesPayload() }, variables: { id: 1 } });
+  cache.write({
+    selection: infoSelection,
+    data: { species: speciesPayload() },
+    variables: { id: 1 },
+  });
   cache.subscribe({
     key: KEY,
     rootType: 'Species',
@@ -53,7 +57,11 @@ describe('Cache.clearData', () => {
     await Promise.resolve();
     const before = messages.length;
 
-    cache.write({ selection: infoSelection, data: { species: speciesPayload() }, variables: { id: 1 } });
+    cache.write({
+      selection: infoSelection,
+      data: { species: speciesPayload() },
+      variables: { id: 1 },
+    });
     cache.flush();
     await Promise.resolve();
 

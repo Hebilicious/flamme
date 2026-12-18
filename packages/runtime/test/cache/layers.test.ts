@@ -223,7 +223,6 @@ describe('property 4 — optimistic layers (§6.2)', () => {
 });
 
 describe('property 5 — list operations are layer-scoped and snapshot-safe (§6.7)', () => {
-
   it('writing the list field seeds membership from the payload ids', () => {
     const cache = favoritesCache();
     expect(cache.list('FavoriteSpecies').ids()).toEqual(['Species:1', 'Species:2']);

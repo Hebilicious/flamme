@@ -31,7 +31,11 @@ beforeAll(async () => {
   sdl = await readFixtureSchema();
   await writeFile(join(root, 'schema.graphql'), sdl, 'utf8');
   const introspection = introspectionFromSchema(buildSchema(sdl));
-  await writeFile(join(root, 'introspection.json'), JSON.stringify({ data: introspection }), 'utf8');
+  await writeFile(
+    join(root, 'introspection.json'),
+    JSON.stringify({ data: introspection }),
+    'utf8',
+  );
   server = createServer((request, response) => {
     let body = '';
     request.on('data', (chunk: Buffer) => {
@@ -50,7 +54,10 @@ beforeAll(async () => {
     server?.listen(0, '127.0.0.1', resolve);
   });
   const address = server.address();
-  url = typeof address === 'object' && address !== null ? `http://127.0.0.1:${address.port}/graphql` : '';
+  url =
+    typeof address === 'object' && address !== null
+      ? `http://127.0.0.1:${address.port}/graphql`
+      : '';
 });
 
 afterAll(async () => {
@@ -237,7 +244,6 @@ describe('schema index', () => {
       readSchemaSourceForCompiler({ schema: { nope: true }, projectDir: root }),
     ).rejects.toThrow(SchemaError);
   });
-
 });
 
 function introspectionOf(source: string): unknown {

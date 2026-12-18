@@ -107,7 +107,10 @@ describe('a conditional spread', () => {
 
     expect(names(wrapper)).toEqual(['Bulbasaur', 'フシギダネ', '-']);
     const reads = client.fragmentReads.filter((read) => read.artifact === LocalizedName);
-    expect(reads.map((read) => read.reference.variables)).toEqual([{ locale: 'en' }, { locale: 'ja' }]);
+    expect(reads.map((read) => read.reference.variables)).toEqual([
+      { locale: 'en' },
+      { locale: 'ja' },
+    ]);
     expect(client.cache.subscriptions.size).toBe(before + 3);
     expect(warn).not.toHaveBeenCalled();
 

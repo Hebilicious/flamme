@@ -33,6 +33,7 @@ One reviewer, one lane, before the human sees the change.
    Record the reviewer's agent id, provider, and model; a later round passes the
    new base, the delta's change-set commands, the reason for the delta, and its
    evidence as described in `$code-review`'s dispatch.
+
 3. **Judge and fix.** Check each finding against the files. Fix the real ones and
    dismiss the rest with a one-line reason. A fix that goes beyond what its
    finding asks gets one re-review over the fix delta; nothing else is reviewed

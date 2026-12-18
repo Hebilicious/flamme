@@ -17,17 +17,17 @@
 import { graphql } from '$flamme';
 
 export const MoveDisplayFragment = graphql(`
-	fragment MoveDisplay on SpeciesMove @loading {
-		learned_at
-		method
-		move {
-			name
-			accuracy
-			power
-			pp
-			type
-		}
-	}
+  fragment MoveDisplay on SpeciesMove @loading {
+    learned_at
+    method
+    move {
+      name
+      accuracy
+      power
+      pp
+      type
+    }
+  }
 `);
 </script>
 
@@ -64,7 +64,9 @@ const props = defineProps<{ readonly move: MoveEntry | null }>();
       <div class="stat">
         <dt>method</dt>
         <dd data-testid="move-method">
-          <template v-if="props.move !== null">{{ props.move.method }} at {{ props.move.learned_at }}</template>
+          <template v-if="props.move !== null"
+            >{{ props.move.method }} at {{ props.move.learned_at }}</template
+          >
           <Shimmer v-else class="skeleton-value" width="70%" height="1.3em" />
         </dd>
       </div>
@@ -78,7 +80,9 @@ const props = defineProps<{ readonly move: MoveEntry | null }>();
           >
             {{ props.move.move.type }}
           </span>
-          <span v-else-if="props.move === null" class="type-pill is-pending" aria-hidden="true">&#160;</span>
+          <span v-else-if="props.move === null" class="type-pill is-pending" aria-hidden="true"
+            >&#160;</span
+          >
           <template v-else>—</template>
         </dd>
       </div>

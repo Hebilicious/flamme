@@ -217,7 +217,8 @@ function writeArrayField(
   }
   const storedLinks = before.found && before.link && Array.isArray(before.value);
   const links = storedLinks || elements.some(([, , id]) => id !== null);
-  const embedded = !links && (value.length > 0 || state.context.config.keys?.[spec.type] === undefined);
+  const embedded =
+    !links && (value.length > 0 || state.context.config.keys?.[spec.type] === undefined);
 
   if (embedded) {
     const inlined = value.map((element) => {
@@ -238,8 +239,7 @@ function writeArrayField(
 
   const targets: RecordId[] = [];
   for (const [single, elementType, id] of elements) {
-    const target =
-      id ?? `${elementType}:${computeID(state.context.config, elementType, single)}`;
+    const target = id ?? `${elementType}:${computeID(state.context.config, elementType, single)}`;
     targets.push(target);
     writeRecord(state, selectionForWrite(spec, elementType), target, single);
   }

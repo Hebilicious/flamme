@@ -27,7 +27,14 @@ function subscribe(
   onMessage: (message: CacheMessage) => void = () => {},
   parentID = SPECIES,
 ): () => void {
-  return cache.subscribe({ key, rootType: 'Species', selection, parentID, variables: () => VARIABLES, onMessage });
+  return cache.subscribe({
+    key,
+    rootType: 'Species',
+    selection,
+    parentID,
+    variables: () => VARIABLES,
+    onMessage,
+  });
 }
 
 describe('property 2 — field-granular invalidation (REQ-2.4, REQ-3.2, §6.12)', () => {
@@ -37,7 +44,11 @@ describe('property 2 — field-granular invalidation (REQ-2.4, REQ-3.2, §6.12)'
     cache = new Cache(CONFIG);
     cache.registerFragment('SpriteInfo', spriteInfoSelection);
     cache.registerFragment('SpeciesPreview', speciesPreviewSelection);
-    cache.write({ selection: infoSelection, data: { species: speciesPayload() }, variables: VARIABLES });
+    cache.write({
+      selection: infoSelection,
+      data: { species: speciesPayload() },
+      variables: VARIABLES,
+    });
   });
 
   it('a write to `favorite` dirties the document key but not the sibling fragment key', () => {
@@ -170,7 +181,11 @@ describe('§6.12 rules 5–9', () => {
   it('refresh(ids) ignores the field test and dirties masked parents (rule 7)', () => {
     const cache = new Cache(CONFIG);
     cache.registerFragment('SpriteInfo', spriteInfoSelection);
-    cache.write({ selection: infoSelection, data: { species: speciesPayload() }, variables: VARIABLES });
+    cache.write({
+      selection: infoSelection,
+      data: { species: speciesPayload() },
+      variables: VARIABLES,
+    });
     const seen: FragmentKey[] = [];
     subscribe(cache, SPRITE_KEY, spriteInfoSelection, () => seen.push(SPRITE_KEY));
 
@@ -182,14 +197,20 @@ describe('§6.12 rules 5–9', () => {
   it('markTypeStale(T) dirties the keys that read records of T (rule 8)', () => {
     const cache = new Cache(CONFIG);
     cache.registerFragment('SpriteInfo', spriteInfoSelection);
-    cache.write({ selection: infoSelection, data: { species: speciesPayload() }, variables: VARIABLES });
+    cache.write({
+      selection: infoSelection,
+      data: { species: speciesPayload() },
+      variables: VARIABLES,
+    });
     const seen: FragmentKey[] = [];
     subscribe(cache, SPRITE_KEY, spriteInfoSelection, () => seen.push(SPRITE_KEY));
 
     cache.markTypeStale('Species');
     cache.flush();
     expect(seen).toEqual([SPRITE_KEY]);
-    expect(cache.read({ selection: spriteInfoSelection, parent: SPECIES, variables: {} }).stale).toBe(true);
+    expect(
+      cache.read({ selection: spriteInfoSelection, parent: SPECIES, variables: {} }).stale,
+    ).toBe(true);
     seen.length = 0;
     cache.markTypeStale('Move');
     cache.flush();
@@ -204,7 +225,12 @@ describe('§6.12 rules 5–9', () => {
         id: { type: 'ID', modifiers: 'Int!', keyRaw: 'id', visible: true },
       },
     };
-    cache.write({ selection, data: { __typename: 'Species', id: 1 }, parent: SPECIES, variables: {} });
+    cache.write({
+      selection,
+      data: { __typename: 'Species', id: 1 },
+      parent: SPECIES,
+      variables: {},
+    });
     subscribe(cache, SPRITE_KEY, selection);
     const { dirty } = cache.write({
       selection,
@@ -223,7 +249,12 @@ describe('§6.12 rules 5–9', () => {
         id: { type: 'ID', modifiers: 'Int!', keyRaw: 'id' },
       },
     };
-    cache.write({ selection: invisible, data: { __typename: 'Species', id: 1 }, parent: SPECIES, variables: {} });
+    cache.write({
+      selection: invisible,
+      data: { __typename: 'Species', id: 1 },
+      parent: SPECIES,
+      variables: {},
+    });
     subscribe(cache, SPRITE_KEY, invisible);
     cache.flush();
     const { dirty } = cache.write({
@@ -238,7 +269,11 @@ describe('§6.12 rules 5–9', () => {
   it('an identical snapshot suppresses the listener call (rule 9)', () => {
     const cache = new Cache(CONFIG);
     cache.registerFragment('SpriteInfo', spriteInfoSelection);
-    cache.write({ selection: infoSelection, data: { species: speciesPayload() }, variables: VARIABLES });
+    cache.write({
+      selection: infoSelection,
+      data: { species: speciesPayload() },
+      variables: VARIABLES,
+    });
     let calls = 0;
     subscribe(cache, SPRITE_KEY, spriteInfoSelection, () => {
       calls += 1;
@@ -264,7 +299,11 @@ describe('§6.12 rules 5–9', () => {
   it('N writes in one tick produce one notification per key (rule 10)', async () => {
     const cache = new Cache(CONFIG);
     cache.registerFragment('SpriteInfo', spriteInfoSelection);
-    cache.write({ selection: infoSelection, data: { species: speciesPayload() }, variables: VARIABLES });
+    cache.write({
+      selection: infoSelection,
+      data: { species: speciesPayload() },
+      variables: VARIABLES,
+    });
     let calls = 0;
     subscribe(cache, SPRITE_KEY, spriteInfoSelection, () => {
       calls += 1;

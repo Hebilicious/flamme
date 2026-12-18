@@ -116,11 +116,7 @@ export function pwaIcon(size: number): Uint8Array {
       let hits = 0;
       for (let sy = 0; sy < samples; sy += 1) {
         for (let sx = 0; sx < samples; sx += 1) {
-          const colour = ballPixel(
-            x + (sx + 0.5) / samples,
-            y + (sy + 0.5) / samples,
-            size,
-          );
+          const colour = ballPixel(x + (sx + 0.5) / samples, y + (sy + 0.5) / samples, size);
           if (colour !== null) {
             red += colour[0];
             green += colour[1];

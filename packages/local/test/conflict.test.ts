@@ -51,7 +51,9 @@ describe('conflicts', () => {
     });
     expect(harness.readSpecies()?.name).toBe('Ivysaur');
 
-    harness.transport.script = () => ({ data: { setName: { species: { __typename: 'Species', id: 1 } } } });
+    harness.transport.script = () => ({
+      data: { setName: { species: { __typename: 'Species', id: 1 } } },
+    });
     harness.transport.online = true;
     await harness.local.flush();
     await flushQueue();
@@ -100,7 +102,9 @@ describe('conflicts', () => {
       variables: { id: 1, name: 'Local' },
       optimistic: namePayload('Local'),
     });
-    harness.transport.script = () => ({ data: speciesData({ name: 'Remote again', favorite: true }) });
+    harness.transport.script = () => ({
+      data: speciesData({ name: 'Remote again', favorite: true }),
+    });
     await harness.client.query(infoArtifact(), { variables: { id: 1 }, policy: 'NetworkOnly' });
     await flushQueue();
     expect(harness.readSpecies()?.name).toBe('Local');

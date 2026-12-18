@@ -22,7 +22,8 @@ import {
 } from './helpers/mock-transport.js';
 import { DEX_SIZE } from '../shared/dex-search.js';
 
-const read = (path: string): string => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
+const read = (path: string): string =>
+  readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
 
 interface TransitionCall {
   ran: boolean;
@@ -113,9 +114,9 @@ describe('the bottom bar', () => {
 
     expect(app.router.currentRoute.value.path).toBe('/513');
     expect(app.wrapper.find('[data-testid="flavor-text"]').exists()).toBe(false);
-    expect(
-      app.wrapper.find('#species-panel .nameplate [data-testid="shimmer"]').exists(),
-    ).toBe(true);
+    expect(app.wrapper.find('#species-panel .nameplate [data-testid="shimmer"]').exists()).toBe(
+      true,
+    );
     expect(
       mock.calls
         .slice(before)
@@ -129,9 +130,7 @@ describe('the bottom bar', () => {
       'the random species data',
     );
 
-    const reads = mock.calls
-      .slice(before)
-      .filter((call) => call.variables['id'] === 513);
+    const reads = mock.calls.slice(before).filter((call) => call.variables['id'] === 513);
     expect(reads.map((call) => call.operationName)).toEqual([COMPOSED_PAGE_OPERATION]);
     expect(calls).toHaveLength(1);
     expect(calls[0]?.ran).toBe(true);
@@ -144,11 +143,7 @@ describe('the bottom bar', () => {
   it('marks the Dex tab as the current one on the list', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES });
     const app = await mountApp({ transport: mock.transport, path: '/dex' });
-    await waitFor(
-      () => app.wrapper.findAll('.dex-row').length > 0,
-      app.client,
-      'the dex list',
-    );
+    await waitFor(() => app.wrapper.findAll('.dex-row').length > 0, app.client, 'the dex list');
 
     const tabs = app.wrapper.findAll('[data-testid="mobile-tab-bar"] .tab');
     expect(tabs[0]?.classes()).toContain('is-on');

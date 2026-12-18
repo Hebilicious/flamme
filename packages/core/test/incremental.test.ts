@@ -46,7 +46,10 @@ async function pocProject(): Promise<FixtureProject & { config: ResolvedConfig }
 }
 
 /** Every file of the generated tree, as `relative path -> content`. */
-async function readTree(runtimeDir: string, files: readonly string[]): Promise<Record<string, string>> {
+async function readTree(
+  runtimeDir: string,
+  files: readonly string[],
+): Promise<Record<string, string>> {
   const entries = await Promise.all(
     files.map(async (file): Promise<readonly [string, string]> => [
       file,
@@ -93,7 +96,9 @@ function sourceOf(run: CodegenResult, name: string): string {
   const found = run.extraction?.documents.find((document) => document.name === name);
   if (found === undefined) {
     throw new Error(
-      `the run extracted no document named "${name}"; it extracted: ${(run.extraction?.documents ?? [])
+      `the run extracted no document named "${name}"; it extracted: ${(
+        run.extraction?.documents ?? []
+      )
         .map((document) => document.name)
         .join(', ')}`,
     );
@@ -187,7 +192,11 @@ describe('incremental extraction', () => {
     const first = await generate(project.config, { cache });
     const target = join(project.root, 'src/components/MoveDisplay.vue');
     const original = await readFile(target, 'utf8');
-    await writeFile(target, original.replace('\tlearned_at\n\tmethod\n', '\tmethod\n\tlearned_at\n'), 'utf8');
+    await writeFile(
+      target,
+      original.replace('\tlearned_at\n\tmethod\n', '\tmethod\n\tlearned_at\n'),
+      'utf8',
+    );
 
     const second = await generate(project.config, { files: [], cache });
     const move = sourceOf(second, 'MoveDisplay');
@@ -268,9 +277,9 @@ describe('incremental compilation', () => {
       await writeFile(join(cold.root, file), edited, 'utf8');
       return result.compiled;
     };
-    expect(
-      await edit('src/components/Sprite.vue', '\t\tfront\n', '\t\tfront\n\t\tback\n'),
-    ).toEqual(['SpeciesPreview', 'SpriteInfo', 'Info']);
+    expect(await edit('src/components/Sprite.vue', '\t\tfront\n', '\t\tfront\n\t\tback\n')).toEqual(
+      ['SpeciesPreview', 'SpriteInfo', 'Info'],
+    );
     expect(await edit('src/routes/+layout.gql', '\t\tid\n', '\t\tid\n\t\tname\n')).toEqual([
       'Favorites',
     ]);
@@ -295,11 +304,9 @@ describe('incremental emission', () => {
     const cache: GenerateCache = {};
     const first = await generate(project.config, { cache });
     const names = first.artifacts.map((artifact) => artifact.name).toSorted();
-    const infoBefore = await readFile(
-      join(project.config.runtimeDir, 'artifacts/Info.ts'),
-      'utf8',
-    );
-    await writeFile(join(project.root, 'src/routes/+layout.gql'), FAVORITES_WITH_NAME, 'utf8');    const second = await generate(project.config, {
+    const infoBefore = await readFile(join(project.config.runtimeDir, 'artifacts/Info.ts'), 'utf8');
+    await writeFile(join(project.root, 'src/routes/+layout.gql'), FAVORITES_WITH_NAME, 'utf8');
+    const second = await generate(project.config, {
       files: ['src/routes/+layout.gql'],
       cache,
     });
@@ -317,7 +324,8 @@ describe('incremental emission', () => {
 });
 
 describe('a change set that starts or stops spreading a fragment under a condition', () => {
-  const SCHEMA = 'type Query { species(id: Int!): Species }\ntype Species { id: Int! name: String! }\n';
+  const SCHEMA =
+    'type Query { species(id: Int!): Species }\ntype Species { id: Int! name: String! }\n';
   const PLAIN = 'query C { species(id: 1) { id ...X } }\n';
   const CONDITIONAL = 'query C($c: Boolean!) { species(id: 1) { id ...X @include(if: $c) } }\n';
   const STRICT = '\t\treadonly X: FragmentRef;\n';
@@ -347,8 +355,7 @@ describe('a change set that starts or stops spreading a fragment under a conditi
         )
       : resolveConfig({ schemaPath: './schema.graphql', include: ['src/**/*.gql'] }, project.root);
     const artifacts = clients ? 'shop/artifacts' : 'artifacts';
-    const fragmentKey = async () =>
-      readFile(join(config.runtimeDir, artifacts, 'X.ts'), 'utf8');
+    const fragmentKey = async () => readFile(join(config.runtimeDir, artifacts, 'X.ts'), 'utf8');
     const rewrite = async (text: string) => {
       await writeFile(join(project.root, base, 'C.gql'), text, 'utf8');
       const run = await generate(config, { files: [`${base}C.gql`], cache });

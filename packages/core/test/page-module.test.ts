@@ -16,11 +16,7 @@ import { parse } from 'graphql';
 
 import { resolveConfig, type FlammeConfig, type ResolvedConfig } from '../src/config.js';
 import type { RawDocument } from '../src/extract.js';
-import {
-  resolvePageModule,
-  routingDocumentName,
-  routingPagesPrefix,
-} from '../src/page-module.js';
+import { resolvePageModule, routingDocumentName, routingPagesPrefix } from '../src/page-module.js';
 import { compileFixture, type CompiledFixture } from './harness.js';
 
 const SCHEMA = 'type Query { post(id: ID!): Post } type Post { id: ID! }';
@@ -198,7 +194,8 @@ export const Other = graphql\`query Other { post(id: "1") { id } }\`
   it('FLM1029: reports a Page import that names no document', async () => {
     const compiled = await extract({
       'src/documents/empty.ts': 'export const Nothing = 1\n',
-      'src/pages/+page.ts': "import { Nothing } from '../documents/empty.js'\n\nexport const Page = Nothing\n",
+      'src/pages/+page.ts':
+        "import { Nothing } from '../documents/empty.js'\n\nexport const Page = Nothing\n",
     });
     const diagnostic = compiled.diagnostics.find((entry) => entry.code === 'FLM1029');
     expect(diagnostic).toBeDefined();
@@ -376,15 +373,15 @@ describe('resolvePageModule, branch by branch', () => {
   });
 
   it('follows an import with no extension at all', () => {
-    const shared = "import { graphql } from '$flamme'\nexport const SpeciesDocument = graphql`query Species { post(id: \"1\") { id } }`\n";
-    const page = "import { SpeciesDocument } from '../documents/species'\n\nexport const Page = SpeciesDocument\n";
+    const shared =
+      'import { graphql } from \'$flamme\'\nexport const SpeciesDocument = graphql`query Species { post(id: "1") { id } }`\n';
+    const page =
+      "import { SpeciesDocument } from '../documents/species'\n\nexport const Page = SpeciesDocument\n";
     const resolution = resolvePageModule({
       file: '/app/src/documents/shared.ts',
       relativePath: 'src/documents/shared.ts',
       source: page,
-      documents: [
-        { ...doc('Species', '/app/src/documents/species.ts'), source: shared },
-      ],
+      documents: [{ ...doc('Species', '/app/src/documents/species.ts'), source: shared }],
     });
     expect(resolution.document?.name).toBe('Species');
   });
@@ -402,7 +399,8 @@ describe('resolvePageModule, branch by branch', () => {
   });
 
   it('resolves an ambiguous module through the <Name>Document spelling', () => {
-    const page = "import { SpeciesDocument } from '../documents/species'\n\nexport const Page = SpeciesDocument\n";
+    const page =
+      "import { SpeciesDocument } from '../documents/species'\n\nexport const Page = SpeciesDocument\n";
     const resolution = resolvePage(page, [
       doc('Species', '/app/src/documents/species.ts'),
       doc('Other', '/app/src/documents/species.ts'),
@@ -411,7 +409,8 @@ describe('resolvePageModule, branch by branch', () => {
   });
 
   it('reports an import that names none of several documents', () => {
-    const page = "import { Whatever } from '../documents/species'\n\nexport const Page = Whatever\n";
+    const page =
+      "import { Whatever } from '../documents/species'\n\nexport const Page = Whatever\n";
     const resolution = resolvePage(page, [
       doc('Species', '/app/src/documents/species.ts'),
       doc('Other', '/app/src/documents/species.ts'),
@@ -421,18 +420,18 @@ describe('resolvePageModule, branch by branch', () => {
   });
 
   it('reads a fragment document and an unparsable tag name as no name', () => {
-    const fragment = "import { graphql } from '$flamme'\n\nexport const Page = graphql`fragment Panel on Post { id }`\n";
-    expect(resolvePage(fragment, [doc('Panel', '/app/src/pages/+page.ts')]).document?.name).toBe('Panel');
+    const fragment =
+      "import { graphql } from '$flamme'\n\nexport const Page = graphql`fragment Panel on Post { id }`\n";
+    expect(resolvePage(fragment, [doc('Panel', '/app/src/pages/+page.ts')]).document?.name).toBe(
+      'Panel',
+    );
     expect(resolvePage(fragment, []).diagnostic?.code).toBe('FLM1029');
   });
 });
 
 describe('the routing convention helpers', () => {
   const CONFIG = (routing?: Readonly<Record<string, unknown>>): ResolvedConfig =>
-    resolveConfig(
-      routing === undefined ? { schema: SCHEMA } : { schema: SCHEMA, routing },
-      '/app',
-    );
+    resolveConfig(routing === undefined ? { schema: SCHEMA } : { schema: SCHEMA, routing }, '/app');
 
   it('falls back to src/pages for a missing, empty or escaping pagesDir', () => {
     expect(routingPagesPrefix(CONFIG())).toBe('src/pages/');

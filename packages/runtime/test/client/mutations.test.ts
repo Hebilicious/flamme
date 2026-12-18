@@ -5,7 +5,12 @@
 import { describe, expect, it } from 'vitest';
 
 import { createClient, NetworkError, type Client, type DocumentStore } from '../../src/index.js';
-import { createMockTransport, flush, requestsFor, type MockTransport } from '../helpers/mockTransport.js';
+import {
+  createMockTransport,
+  flush,
+  requestsFor,
+  type MockTransport,
+} from '../helpers/mockTransport.js';
 import {
   KEYS,
   DEFAULT_KEYS,
@@ -36,11 +41,12 @@ function subject(): Runtime {
 }
 
 /** A `Favorites` store with its cache subscription installed, seeded from the network. */
-async function favorites(
-  runtime: Runtime,
-): Promise<DocumentStore<FavoritesData>> {
+async function favorites(runtime: Runtime): Promise<DocumentStore<FavoritesData>> {
   runtime.mock.respond('Favorites', () => ({ data: favoritesPayload([1, 2]) }));
-  const store = runtime.client.observe<FavoritesData>({ artifact: favoritesArtifact(), variables: {} });
+  const store = runtime.client.observe<FavoritesData>({
+    artifact: favoritesArtifact(),
+    variables: {},
+  });
   store.subscribe(() => {});
   await store.send({});
   return store;
@@ -50,7 +56,10 @@ describe('behaviour 8 — mutations', () => {
   it('sends the document, writes the payload and exposes fetching/errors/data', async () => {
     const { client, mock } = subject();
     mock.respond('ToggleFavorite', () => ({ data: togglePayload(3, true) }));
-    const store = client.observe<ToggleData>({ artifact: toggleFavoriteArtifact(), variables: { id: 3 } });
+    const store = client.observe<ToggleData>({
+      artifact: toggleFavoriteArtifact(),
+      variables: { id: 3 },
+    });
 
     expect(store.state.fetching).toBe(false);
     const result = await store.send({ variables: { id: 3 } });
@@ -73,7 +82,10 @@ describe('behaviour 8 — mutations', () => {
     const requestsBefore = mock.requests.length;
 
     mock.respond('ToggleFavorite', () => ({ data: togglePayload(3, true) }));
-    const mutation = client.observe<ToggleData>({ artifact: toggleFavoriteArtifact(), variables: { id: 3 } });
+    const mutation = client.observe<ToggleData>({
+      artifact: toggleFavoriteArtifact(),
+      variables: { id: 3 },
+    });
     await mutation.send({ variables: { id: 3 } });
     client.flushNow();
 
@@ -103,7 +115,10 @@ describe('behaviour 8 — mutations', () => {
   it('tolerates an operation naming an unregistered list (FLM4003 is a warning, not a failure)', async () => {
     const { client, mock } = subject();
     mock.respond('ToggleUnknown', () => ({ data: togglePayload(5, true) }));
-    const mutation = client.observe<ToggleData>({ artifact: unknownListArtifact(), variables: { id: 5 } });
+    const mutation = client.observe<ToggleData>({
+      artifact: unknownListArtifact(),
+      variables: { id: 5 },
+    });
 
     const result = await mutation.send({ variables: { id: 5 } });
 
@@ -114,7 +129,10 @@ describe('behaviour 8 — mutations', () => {
   it('shows the optimistic layer before the response and rolls it back on error', async () => {
     const { client, mock } = subject();
     const favoritesStore = await favorites({ client, mock });
-    const mutation = client.observe<ToggleData>({ artifact: toggleFavoriteArtifact(), variables: { id: 7 } });
+    const mutation = client.observe<ToggleData>({
+      artifact: toggleFavoriteArtifact(),
+      variables: { id: 7 },
+    });
 
     const pending = mutation.send({
       variables: { id: 7 },
@@ -142,7 +160,10 @@ describe('behaviour 8 — mutations', () => {
   it('resolves the optimistic layer into the cache on success', async () => {
     const { client, mock } = subject();
     await favorites({ client, mock });
-    const mutation = client.observe<ToggleData>({ artifact: toggleFavoriteArtifact(), variables: { id: 8 } });
+    const mutation = client.observe<ToggleData>({
+      artifact: toggleFavoriteArtifact(),
+      variables: { id: 8 },
+    });
 
     const pending = mutation.send({
       variables: { id: 8 },

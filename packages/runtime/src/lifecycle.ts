@@ -11,7 +11,13 @@
  * aborts, unsubscribes and clears the listeners, and the next `subscribe`/`fetch` starts it again,
  * which is what lets `DocumentStore.cleanup()` and a later subscriber share one store (§5.3).
  */
-import type { Artifact, ArtifactKind, CachePolicy, FragmentReference, Variables } from './artifact.js';
+import type {
+  Artifact,
+  ArtifactKind,
+  CachePolicy,
+  FragmentReference,
+  Variables,
+} from './artifact.js';
 import type { Client, QueryOptions, TransportRequest, TransportResponse } from './client.js';
 import type { ClientPlugin, RequestContext } from './pipeline.js';
 import { cleanupPlugins, createRequestContext, requestStateOf, runPipeline } from './pipeline.js';
@@ -280,7 +286,9 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     if (isClientDisposed(client)) {
       throw new ClientDisposedError(
         'This store belongs to a client that has been disposed, so it can never be delivered (FLM4006).',
-        { hint: 'create one client per app (or per SSR request) and keep it alive for that request' },
+        {
+          hint: 'create one client per app (or per SSR request) and keep it alive for that request',
+        },
       );
     }
 
@@ -289,7 +297,8 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     const pageRequest = send.cacheParams?.disableSubscriptions === true;
     const setup = options.setup === true;
     const resolved = marshalInputs(artifact, variables);
-    const fallback = artifact.kind === 'mutation' ? mutationPolicy(client) : client.config.cachePolicy;
+    const fallback =
+      artifact.kind === 'mutation' ? mutationPolicy(client) : client.config.cachePolicy;
     const policy = resolveCachePolicy(options.policy, artifact, fallback);
     const requestId = ++this.#requestId;
     const generation = this.#generation;
@@ -347,7 +356,12 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         generation,
         before,
       );
-      return { result: this.#result, failure, aborted: state.aborted, abortReason: state.abortReason };
+      return {
+        result: this.#result,
+        failure,
+        aborted: state.aborted,
+        abortReason: state.abortReason,
+      };
     } finally {
       detach();
       if (this.#controller === controller) {
@@ -483,8 +497,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       installSubscription: (dispose) => this.#installSubscription(dispose),
       currentResult: () => this.#result,
       resend: (policy: CachePolicy) => {
-        void this.fetch(this.#variables, { policy }).catch(() => {
-        });
+        void this.fetch(this.#variables, { policy }).catch(() => {});
       },
       ...(this.#onSubscriptionOpen === undefined
         ? {}

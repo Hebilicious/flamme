@@ -827,7 +827,13 @@ describe('a project whose graphql cannot print fragment arguments', () => {
   });
 
   it('is not warned with graphql 17, or without a compiler plugin', async () => {
-    expect(graphql16Warnings(await generate(await makeProject(graphqlProjectFiles('17.0.2'), { plugins: [observer] })))).toEqual([]);
-    expect(graphql16Warnings(await generate(await makeProject(graphqlProjectFiles('16.9.0'))))).toEqual([]);
+    expect(
+      graphql16Warnings(
+        await generate(await makeProject(graphqlProjectFiles('17.0.2'), { plugins: [observer] })),
+      ),
+    ).toEqual([]);
+    expect(
+      graphql16Warnings(await generate(await makeProject(graphqlProjectFiles('16.9.0')))),
+    ).toEqual([]);
   });
 });
