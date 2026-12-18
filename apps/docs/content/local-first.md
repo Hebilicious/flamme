@@ -395,7 +395,7 @@ const flamme = createFlamme({
   fetch: transport,
   keys: cacheKeys,
   local: { scope: contentVersion },
-})
+});
 ```
 
 The `scope` string is stored in the local snapshot header. On reload, if `local.scope` changed while
