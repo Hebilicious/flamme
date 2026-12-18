@@ -12,6 +12,7 @@ const INERT_RULES = [
   /^\.editorconfig$/u,
   /^research\//u,
   /^spec\//u,
+  /^docs\//u,
   /^README\.md$/u,
   /^scripts\/check-semantic\.sh$/u,
 ];
@@ -26,6 +27,7 @@ const RULES = [
   [/^scripts\/check-npm-install\.ts$/u, ['packages']],
   [/^apps\/docs\/content\/client-benchmarks\.md$/u, ['docs', 'benchmarks']],
   [/^apps\/docs\//u, ['docs']],
+  [/^brand\//u, ['docs']],
   [/^apps\/(pokedex|nuxt-pokedex|storefront)\//u, ['apps']],
   [/^benchmarks\/clients\//u, ['benchmarks']],
 ];
