@@ -64,8 +64,8 @@ const sections = computed(() => {
     >
       Documentation <span aria-hidden="true">{{ expanded ? '−' : '+' }}</span>
     </button>
-    <section v-for="section in sections" :key="section.slug" class="section">
-      <p class="section-title">{{ section.title }}</p>
+    <section v-for="(section, index) in sections" :key="section.slug" class="section">
+      <p class="section-title"><span>0{{ index + 1 }}</span>{{ section.title }}</p>
       <ul class="items">
         <li v-for="item in section.items" :key="item.path">
           <a
@@ -85,8 +85,8 @@ const sections = computed(() => {
 <style scoped>
 .sidebar {
   position: sticky;
-  top: calc(var(--topbar-height) + 1.5rem);
-  flex: 0 0 15rem;
+  top: calc(var(--topbar-height) + 2rem);
+  scrollbar-width: thin;
   align-self: flex-start;
   max-height: calc(100vh - var(--topbar-height) - 3rem);
   overflow-y: auto;
@@ -102,7 +102,11 @@ const sections = computed(() => {
   font-weight: 700;
   letter-spacing: 0.11em;
   text-transform: uppercase;
-  color: var(--text-faint);
+  color: var(--metal);
+  font-family: var(--mono);
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
 }
 .items {
   list-style: none;
@@ -111,8 +115,9 @@ const sections = computed(() => {
 }
 .item {
   display: block;
-  padding: 0.3rem 0.6rem;
-  border-left: 2px solid var(--border);
+  padding: 0.5rem 1rem;
+  border-radius: 0 6px 6px 0;
+  border-left: 1px solid var(--border);
   color: var(--text-soft);
   text-decoration: none;
   line-height: 1.35;
@@ -124,9 +129,17 @@ const sections = computed(() => {
 }
 .item.current {
   border-left-color: var(--accent-bright);
-  background: var(--accent-soft);
+  background: linear-gradient(90deg, var(--accent-soft), transparent);
+  box-shadow: inset 1px 0 var(--accent-bright);
   color: var(--text-strong);
-  font-weight: 600;
+  font-weight: 700;
+}
+.section-title span {
+  font-size: 0.64rem;
+  color: var(--text-faint);
+  letter-spacing: 0;
+  border-right: 1px solid var(--border-strong);
+  padding-right: 0.8rem;
 }
 .nav-toggle {
   display: none;
@@ -137,13 +150,13 @@ const sections = computed(() => {
     align-items: center;
     justify-content: space-between;
     width: 100%;
-    padding: 0.5rem 0;
+    padding: 0.65rem 0;
     border: 0;
     border-bottom: 1px solid var(--border);
     background: none;
     color: var(--text);
     font: inherit;
-    font-weight: 600;
+    font-weight: 700;
     cursor: pointer;
   }
   .nav-toggle[aria-expanded='false'] ~ .section {
@@ -156,8 +169,9 @@ const sections = computed(() => {
     position: static;
     align-self: stretch;
     flex: 1 1 auto;
-    max-height: none;
-    overflow: visible;
+    max-height: 65dvh;
+    overflow: auto;
+    padding-right: 0;
   }
 }
 </style>

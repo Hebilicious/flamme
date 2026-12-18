@@ -25,8 +25,6 @@ moon run docs-app:api-reference-write # regenerate content/api-reference.md
 moon run docs-app:typecheck           # vue-tsc
 moon run docs-app:fixtures            # recompile the proof project into src/proofs/fixtures/
 moon run docs-app:offline-check       # the browser evidence (needs a build)
-moon run docs-app:interaction-check   # client navigation, the content fade, sidebar order, CLS
-moon run docs-app:transition-check    # the chrome's pixels across a route change, and the wait
 moon run docs-app:update-check        # a rebuild reaching an open page, with no click
 ```
 
@@ -36,12 +34,9 @@ Run all verification tasks together:
 moon run docs-app:lint docs-app:typecheck docs-app:test docs-app:build --force
 ```
 
-The browser checks (`offline-check`, `interaction-check`, `transition-check`, `update-check`) are
-uncached Moon tasks with no `build` dependency on purpose: each starts a server, drives a browser
-and runs against a build that already exists. They bind `4179`, `4180`, `4182` and `4183`;
-`DOCS_CHECK_PORT` moves the offline check's (and the two newer ones'), for a machine already serving
-the built app, and `DOCS_CHECK_ROOT` points `transition-check` at another built tree so a before/after
-comparison is two runs of the same script.
+The browser checks (`offline-check` and `update-check`) serve the existing build. Run them after
+`docs-app:build`. Use `DOCS_CHECK_PORT` to override port 4179 for the offline check and
+`DOCS_UPDATE_PORT` to override port 4183 for the update check.
 
 ## Serving the built site
 
@@ -59,13 +54,13 @@ The service worker needs HTTPS, or `localhost` for a local check.
 | `content-source/site.mjs`                           | The site facts: name, version, tagline, description, repository.                                                                                                                                       |
 | `AUTHORING.md`                                      | The brief for a page: front matter, the `proof` fence, the voice, what stays out.                                                                                                                      |
 | `src/pages/+layout.vue`, `+layout.gql`              | The chrome (header, search, sidebar, footer) and its `Chrome` document.                                                                                                                                |
-| `src/pages/+page.vue`, `+page.gql`                  | The landing page (`/`): hero, claims, live proof and section cards, then the `index` page's prose.                                                                                                     |
+| `src/pages/+page.vue`, `+page.gql`                  | The landing page (`/`): hero, compiler manifold, orrery, claims, live proof and guide cards, then the `index` page's prose.                                                                            |
 | `src/landing.ts`                                    | The three claims the landing page makes, each with the page and proof id that decide it.                                                                                                               |
-| `src/navigation.ts`                                 | Client navigation: link interception, prefetch on hover and viewport entry, the content fade, scroll.                                                                                                  |
+| `src/navigation.ts`                                 | Client navigation: link interception, prefetch on hover and viewport entry, view transitions and scroll.                                                                                               |
 | `src/pages/[slug]/+page.vue`, `[slug]/+page.gql`    | One documentation page and its `DocPage` document (title, group, prev/next, `...ArticleBody`, `...ProofCard`).                                                                                         |
 | `src/components/LinkedFrom.vue`, `LinkedFrom.gql`   | The "Linked from" region: a **component-owned query**, read with `useQuery(LinkedFrom, { slug })` in its own request.                                                                                  |
 | `src/components/**`                                 | `SiteHeader`, `SiteSearch`, `SiteNav`, `SiteFooter`, `SyncBadge`, `UpdatePrompt`, `PageArticle`, `ProofCard`, `LinkedFrom`, `ClaimCards`, `SectionCards`, `LiveProof`. Each declares its own fragment. |
-| `src/styles.css`                                    | The whole theme: the orange-on-black-and-white palette, the type scale, the layout, the view-transition rules.                                                                                         |
+| `src/styles.css`                                    | Shared Solar Observatory colors, typography, reading styles and view transitions.                                                                                                                      |
 | `src/transport.ts`                                  | The local transport: executes a compiled selection against the content module.                                                                                                                         |
 | `src/client.ts`                                     | `createDocsClient`: `createFlamme({ fetch, subscribe, plugins, keys, local, hydrate })`.                                                                                                               |
 | `src/proofs/**`                                     | The harness: types, host, registry, one check per claim, the probe components, the proof documents.                                                                                                    |
@@ -83,7 +78,6 @@ The service worker needs HTTPS, or `localhost` for a local check.
 | `scripts/build.ts`, `scripts/prerender.ts`          | The build and the prerender pass.                                                                                                                                                                      |
 | `scripts/serve.ts`, `scripts/offline-check.ts`      | The static server and the offline browser check.                                                                                                                                                       |
 | `scripts/update-check.ts`                           | The browser check for the update path: two deploys, the grace, the purge bound and offline after an update.                                                                                            |
-| `scripts/interaction-check.ts`                      | The browser check for client navigation, the view transition, the sidebar order and CLS.                                                                                                               |
 | `.content/content.ts`, `.content/search-index.json` | Generated: the typed content module and the search index. Gitignored.                                                                                                                                  |
 | `.flamme/**`                                        | Generated: artifacts, route table, cache keys. Gitignored.                                                                                                                                             |
 
@@ -160,49 +154,33 @@ schema or the emitter.
 | `test/content.test.ts`        | The pipeline: the shipped module is coherent and `renderMarkdown` still renders callouts, figures, style switches and proofs.                                                                                                                                                                       |
 | `test/docs.test.ts`           | The content-level rules: every page exists and every retired route but the syntax-switch one resolves, every proof names a registered check, no page names internal process, the generated banner rule, the offline guarantee, the search index, and every documented API name exists in a package. |
 | `test/transport.test.ts`      | The local transport: arguments, fragments, the unknown-root-field error.                                                                                                                                                                                                                            |
-| `test/sidebar-order.test.ts`  | The reading order: the content module and the sidebar `src/entry-server.ts` renders both follow the front matter's `group`, `order` and title, with the front matter parsed here as an oracle.                                                                                                      |
 | `test/landing.test.ts`        | The landing page: every claim names a proof the content declares and anchors, the hero/claims/live proof/cards render, and the page has exactly one `h1`.                                                                                                                                           |
 | `test/service-worker.test.ts` | The worker's promises, against the exact string `dist/sw.js` is made of: precache before activation, immediate activation, claim and announce, the strategy per asset class, the grace and the purge bound.                                                                                         |
 | `test/sw-update.test.ts`      | The page's half: the version handshake in jsdom, the reload-once bound, the arriving-worker case, the waiting worker released, and the reload deferred to `load`.                                                                                                                                   |
-| `test/transition.test.ts`     | The source-level guard on the transition: nothing is named for a view transition, nothing starts one, the fade animates only the content area, and every page carries the build tag.                                                                                                                |
 | `test/types.test-d.ts`        | The compile-time half of the masking proof, checked by `vue-tsc`.                                                                                                                                                                                                                                   |
 
-## Client navigation, transitions and layout shift
+## Solar Observatory
 
-Every link the markdown pipeline renders is a plain `<a href>`, so `src/navigation.ts` is what makes
-the app a single-page app: one delegated click listener routes a same-origin link through
-`router.push` (a modified click, a new-tab target, a `download`, an external URL, a file with an
-extension and a bare fragment stay the browser's), the target's lazy route components are imported on
-hover and on viewport entry, and the route change fades the content area in through the Web Animations
-API once the new page is in the DOM.
+The home route fills the viewport with the LivingPlate artwork. Below it, `CompilerManifold.vue`
+connects source excerpts to the generated types and runtime features they drive. `SolarOrrery.vue`
+opens a specification for each layer. The claims link to runnable proofs, and the live check uses
+the same router and transport as the rest of the site.
 
-Nothing is snapshotted, and that is the point. The app used the View Transitions API first, with
-`view-transition-name` on the top bar, the sidebar, the footer and `main.doc`, and it was wrong: a
-view transition paints from bitmaps, the sidebar and the document are scroll containers, and the
-bitmap of a scrolled container is taken at one offset and then cross-faded into another. The reader
-saw the list's highlight painted twice and, when the offsets differed, the wrong part of the list.
-`transition:check` captures the sidebar's box from the browser's own screencast, frame by frame, and
-asks of every frame whether it is the sidebar as it was before the click or as it is after it: with
-the names in place, ten frames of a twelve-frame route change showed a state that never existed on
-the page; with them gone, none does. `prefers-reduced-motion` skips the fade.
+`src/observatory.ts` draws the background and the prism console with the shared WebGPU and WebGL2
+passes in `brand/hero/src/gpu`. Browsers with HTML-in-Canvas can upload the specification sheet
+directly as a texture. The HTML stays readable without a GPU. The figures pause when offscreen or
+hidden. Reduced motion keeps the still image and the HTML and disables transitions.
 
-The layout is fixed before the first paint, which is what keeps CLS at zero. `index.html` carries the
-critical styles (the tokens, the type metrics and the shell's layout), `vite.config.ts` sets
-`cssCodeSplit: false` so the whole stylesheet is one render-blocking file instead of one async chunk
-per component, no webfont is loaded so no font can swap its metrics, `main.doc` reserves its height,
-and the theme toggle renders both labels with the stylesheet choosing one, so hydration never
-changes text. `interaction:check` measures it in a browser: the throttled cold load of `/` was
-**1.7533 CLS** before this work (two shifts of 0.8767, from the async component stylesheets arriving
-after the first paint) and **0.0000** after, for the cold load and for each of four client
-navigations.
+The header switches between obsidian and alabaster. `index.html` reads `flamme-docs-theme` before
+paint and defaults to dark. The service worker precaches Manrope (Latin variable font from
+Fontsource, SIL Open Font License in `public/manrope-LICENSE.txt`). The generated content module
+imports one chunk per navigation section, so a prose edit can reuse the other sections.
 
-## The look
-
-Orange on black and white, from the flame: `--accent` is the readable orange (4.9:1 on white),
-`--accent-bright` is for fills and rules, and the dark theme lifts both on a near-black page. Both
-themes are one token block each in `src/styles.css`; the code blocks, the tables, the sidebar, the
-top bar, the cards and the proofs all read those tokens, the figure SVGs follow them, and focus rings
-are `:focus-visible` on `--accent-bright`.
+Guide pages keep the sidebar and outline beside the article and collapse them on narrow screens.
+Press Ctrl+K or Command+K to search. `src/navigation.ts` prefetches on hover and viewport entry.
+Plain internal links use the router, with a view transition when supported. Only the article,
+brand and active header indicator have transition names. A fragment scrolls into view below
+the sticky header.
 
 ## The cache and update model
 
@@ -219,7 +197,7 @@ replayed once when connectivity returns.
 | ------------------------------------------------ | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Content-hashed chunk, stylesheet, sprite or font | `/assets/index-Bd3xY9z1.js`                  | **cache-first**: the current generation, then the grace generation, then the network                                                 | the name _is_ the content hash, so the bytes under it are the bytes the asking document named                                              | the build renames every chunk whose bytes changed; a page that has not reloaded finds the names its markup still asks for in the grace generation |
 | Prerendered HTML, one file per route             | `/`, `/proofs`, `/index.html`                | **network-first**, revalidated with `fetch(request, { cache: 'no-cache' })`; this generation's copy, then the shell, as the fallback | markup changes under its own URL, so a cached copy may be a previous build's                                                               | the next navigation revalidates and gets the deployed build; offline, the page is the build the controller runs                                   |
-| The search index                                 | `/search-index.json`                         | **network-first**, this generation's copy as the fallback                                                                            | it is rewritten by every content change under the same URL                                                                                 | the search box revalidates on its first keystroke; offline it searches the build the controller runs                                              |
+| The search index                                 | `/search-index.json`                         | **network-first**, this generation's copy as the fallback                                                                            | it is rewritten by every content change under the same URL                                                                                 | the search box revalidates on first focus; offline it searches the build the controller runs                                                      |
 | Sprite or icon from `public/`                    | `/favicon.svg`                               | **network-first**, this generation's copy as the fallback                                                                            | its name carries no hash                                                                                                                   | revalidated                                                                                                                                       |
 | The shell, and any route the build never wrote   | `/index.html`                                | as the prerendered HTML; `/index.html` is also the fallback for an unknown route, which the router resolves client-side              | as the prerendered HTML                                                                                                                    | as the prerendered HTML                                                                                                                           |
 | The worker's manifest                            | `/precache-manifest.json`                    | never precached; read once per install with `cache: 'no-store'`                                                                      | a manifest read from a cache could name a previous build's files                                                                           | it is read at install, and the install is what defines the generation                                                                             |
@@ -309,7 +287,6 @@ dependency and nothing fetched beyond the app's own origin.
 | A document whose build does not match its controller reloads once    | `test/sw-update.test.ts` (jsdom: the no-loop case, the arriving-worker case and the deferred reload) and `scripts/update-check.ts` (the reload guard, in a browser)       |
 | The four asset classes read as the new build                         | `scripts/update-check.ts`: a marker in the HTML, the stylesheet, the entry chunk and the search index                                                                     |
 | Offline renders the current generation and runs its proofs           | `scripts/offline-check.ts`, which also pins the page's build to the manifest on disk and fetches the search index with the network off                                    |
-| Every page carries the build tag                                     | `test/transition.test.ts`                                                                                                                                                 |
 
 ### The offline evidence
 
@@ -364,7 +341,7 @@ builds the app's own router over the generated table and counts the requests one
 
 The content pipeline writes `.content/search-index.json`: one entry per page with its title, its group,
 its headings and its prose, and `scripts/prerender.ts` copies it into `dist/`. The header's search box
-fetches it on the first keystroke, so a reader who never searches never pays for it, and the service
+fetches it on first focus, so a reader who never searches never pays for it, and the service
 worker precaches it, so a reader who is offline can still search. Scoring is title over heading over
 body, and a whole word over a prefix. No service, no dependency: the index is 463 kB of JSON.
 

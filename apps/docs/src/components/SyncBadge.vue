@@ -35,11 +35,26 @@ const label = computed(() => {
 
 <style scoped>
 .sync {
-  padding: 0.1rem 0.5rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  font-family: var(--mono);
+  padding: 0.28rem 0.75rem;
   border: 1px solid var(--border-strong);
   border-radius: 999px;
   font-size: 0.78rem;
   color: var(--text-soft);
+}
+.sync::before {
+  content: '';
+  height: 0.45rem;
+  width: 0.45rem;
+  background: currentColor;
+  box-shadow: 0 0 9px currentColor;
+  border-radius: 50%;
+}
+.sync[data-online='true']::before {
+  color: var(--ok);
 }
 .sync[data-online='false'] {
   border-color: var(--warning);

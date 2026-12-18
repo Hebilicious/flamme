@@ -5,22 +5,22 @@ order: 1
 slug: "index"
 ---
 
-Three properties carry the design. The landing page links each one to the check that decides it.
+This site runs on Flamme. Follow a request from the router into the cache, then run the linked
+checks against the same client.
 
 ## No request waterfall
 
-A route declares its documents, and a navigation runs every matched record's loader in one pass: the
-layout's document and the page's document are in flight together. A fragment child reads the cache
-rather than the network, so a page with five fragment children is still one request per document. A
-second visit to the same route sends nothing.
+For a route like this one, the compiler combines the layout and page queries into one operation.
+The deepest matched route loads both selections. A child that reads a fragment gets its data from
+the cache without another request.
 
-[Routing and route loaders](/routing) is the convention and the generated table.
-[The navigation check](/tutorial-pokedex#proof-one-request-per-navigation) is the count a browser
-observes: one request per document in the route's chain, and zero on the way back.
+[Run the navigation check](/routing#proof-one-composed-request-per-navigation) to see which
+operation the router sent and what happens when you visit the same page again.
 
-::: note Landing
-One composed request per navigation. Today a navigation issues one request per document, together
-rather than chained; composing them into a single HTTP request is in progress.
+::: note When queries cannot merge
+If two documents need different arguments for the same response key, the compiler warns and
+keeps a loader for each document. [Routing and route loaders](/routing#what-a-navigation-issues)
+covers the other cases.
 :::
 
 ## Local first

@@ -11,7 +11,7 @@
  * match, and a whole-word match beats a prefix. That is enough for a site of this size and it has one
  * property a ranking function would not: a reader can predict it.
  */
-import { computed, ref } from 'vue';
+import { computed, onMounted, onBeforeUnmount, ref } from 'vue';
 
 /** One entry of the index, as `scripts/build-content.ts` writes it. */
 interface SearchEntry {
@@ -39,11 +39,36 @@ interface Hit {
 }
 
 const query = ref('');
+const input = ref<HTMLInputElement>();
+const search = ref<HTMLElement>();
+function dismiss(): void {
+  query.value = '';
+  input.value?.blur();
+}
+function shortcut(event: KeyboardEvent): void {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault();
+    input.value?.focus();
+  }
+}
+function outside(event: Event): void {
+  if (event.target instanceof Node && !search.value?.contains(event.target)) dismiss();
+}
+onMounted(() => {
+  document.addEventListener('keydown', shortcut);
+  document.addEventListener('pointerdown', outside);
+  document.addEventListener('focusin', outside);
+});
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', shortcut);
+  document.removeEventListener('pointerdown', outside);
+  document.removeEventListener('focusin', outside);
+});
 const index = ref<SearchIndex | null>(null);
 const loading = ref(false);
 const failed = ref(false);
 
-/** Fetches the index once: on the first keystroke, which is the first moment it is needed. */
+/** Fetches the index once: when the reader focuses the input. */
 async function ensureIndex(): Promise<void> {
   if (index.value !== null || loading.value || failed.value) return;
   loading.value = true;
@@ -122,24 +147,38 @@ const hits = computed<readonly Hit[]>(() => {
 </script>
 
 <template>
-  <div class="search" data-testid="search">
+  <div ref="search" class="search" data-testid="search" @keydown.esc="dismiss">
+    <svg
+      viewBox="0 0 24 24"
+      width="18"
+      height="18"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.7"
+      aria-hidden="true"
+    >
+      <circle cx="10" cy="10" r="7" />
+      <path d="m15 15 6 6" />
+    </svg>
+    <kbd aria-hidden="true">Ctrl K</kbd>
     <input
+      ref="input"
       v-model="query"
       class="search-input"
       type="search"
       name="q"
-      placeholder="Search"
+      placeholder="Search docs"
       aria-label="Search the documentation"
       autocomplete="off"
       @focus="ensureIndex"
       @input="ensureIndex"
     />
-    <p v-if="failed" class="search-note" role="status">
+    <p v-if="failed && query" class="search-note" role="status">
       The search index is not available. Every page is in the sidebar.
     </p>
     <ul v-else-if="hits.length > 0" class="search-results" data-testid="search-results">
       <li v-for="hit in hits" :key="hit.path">
-        <a :href="hit.path">
+        <a :href="hit.path" @click="dismiss">
           <span class="search-title">{{ hit.title }}</span>
           <span class="search-where">{{ hit.group }} · {{ hit.where }}</span>
         </a>
@@ -159,64 +198,124 @@ const hits = computed<readonly Hit[]>(() => {
 <style scoped>
 .search {
   position: relative;
-  flex: 1 1 14rem;
-  max-width: 22rem;
+  margin-left: auto;
+  color: var(--text-faint);
+  width: clamp(12rem, 18vw, 19rem);
+}
+.search svg,
+.search kbd {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.search svg {
+  left: 0.75rem;
+}
+.search kbd {
+  right: 0.5rem;
+  border: 1px solid var(--border-strong);
+  padding: 0.1rem 0.32rem;
+  border-radius: 4px;
+  font-size: 0.66rem;
+}
+.search:focus-within kbd {
+  display: none;
 }
 .search-input {
+  border-radius: var(--radius-sm);
   width: 100%;
-  font: inherit;
-  font-size: 0.88rem;
-  color: var(--text-strong);
+  height: 2.35rem;
+  padding: 0 0.75rem 0 2.4rem;
   background: var(--bg-raised);
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 0.35rem 0.7rem;
+  font-size: 0.83rem;
+  color: var(--text);
 }
 .search-input::placeholder {
   color: var(--text-faint);
 }
-.search-input:focus {
-  background: var(--bg);
-  border-color: var(--border-strong);
-}
-.search-results {
+.search-results,
+.search-note {
   position: absolute;
-  z-index: 25;
   right: 0;
-  left: 0;
-  margin: 0.35rem 0 0;
-  padding: 0.3rem;
+  top: 100%;
+  margin: 0.75rem 0 0;
   list-style: none;
-  background: var(--bg);
+  width: min(24rem, 90vw);
+  max-height: 70dvh;
+  overflow: auto;
+  background: var(--bg-raised);
   border: 1px solid var(--border-strong);
+  box-shadow: 0 20px 60px #0004;
   border-radius: var(--radius);
-  box-shadow: 0 12px 32px rgb(9 9 11 / 10%);
+  padding: 0.55rem;
+}
+.search-note {
+  padding: 1rem;
+  font-size: 0.86rem;
 }
 .search-results a {
-  display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
-  padding: 0.4rem 0.6rem;
-  border-radius: var(--radius-sm);
+  display: grid;
+  gap: 0.15em;
   text-decoration: none;
-  color: inherit;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-sm);
 }
-.search-results a:hover,
-.search-results a:focus-visible {
+.search-results a:is(:hover, :focus-visible) {
   background: var(--accent-soft);
 }
 .search-title {
-  font-size: 0.9rem;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--text-strong);
+  font-size: 0.9rem;
 }
 .search-where {
-  font-size: 0.75rem;
-  color: var(--text-faint);
-}
-.search-note {
-  margin: 0.35rem 0 0;
-  font-size: 0.8rem;
   color: var(--text-soft);
+  font: 0.75rem var(--mono);
+}
+@media (max-width: 73rem) {
+  .search {
+    width: 10rem;
+  }
+  .search kbd {
+    display: none;
+  }
+}
+@media (max-width: 45rem) {
+  .search {
+    width: 2.6rem;
+  }
+  .search-input {
+    padding: 0;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+  }
+  .search-input::placeholder {
+    color: transparent;
+  }
+  .search:focus-within {
+    position: absolute;
+    inset: 0 4rem 0 4vw;
+    display: flex;
+    align-items: center;
+    width: auto;
+    background: var(--bg);
+    z-index: 2;
+  }
+  .search:focus-within .search-input {
+    background: var(--bg-raised);
+    padding: 0 1rem 0 2.4rem;
+    font-size: 1rem;
+    cursor: text;
+  }
+  .search:focus-within .search-input::placeholder {
+    color: var(--text-faint);
+  }
+  .search-results,
+  .search-note {
+    left: 0;
+  }
 }
 </style>

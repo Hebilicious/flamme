@@ -37,19 +37,19 @@ onBeforeUnmount(() => {
           type="image/avif"
           media="(max-width: 960px)"
           srcset="/hero/phone-840.avif 840w, /hero/phone.avif 1560w, /hero/phone@2x.avif 3120w"
-          sizes="(max-width: 960px) 100vw, 960px"
+          sizes="100vw"
           data-phone
         />
         <source
           type="image/avif"
           srcset="/hero/plate.avif 2400w, /hero/plate@2x.avif 4800w"
-          sizes="(max-width: 960px) 100vw, 1200px"
+          sizes="100vw"
         />
         <img
           class="plate-still"
           src="/hero/plate.webp"
           srcset="/hero/plate.webp 2400w, /hero/plate@2x.webp 4800w"
-          sizes="(max-width: 960px) 100vw, 1200px"
+          sizes="100vw"
           width="2400"
           height="1028"
           alt="Flamme: an incandescent miniature Sun cradled in split obsidian orbital rings and sweeping iridescent dichroic crystal blades inside a futuristic carbon-and-champagne orbital sanctuary above a golden planetary horizon."
@@ -75,28 +75,27 @@ onBeforeUnmount(() => {
         width="2400"
         height="1028"
       />
-      <div class="plate-wordmark" aria-hidden="true">
-        <img class="wordmark-svg" src="/wordmark.svg" alt="" width="600" height="120" />
-      </div>
     </div>
   </figure>
 </template>
 
 <style scoped>
 .living-plate-stage {
-  margin: 0 0 1.85rem;
-  border-radius: var(--radius);
+  position: absolute;
+  inset: 0 0 auto;
+  margin: 0;
+  height: var(--art-height);
   overflow: hidden;
-  border: 1px solid var(--border);
-  background: #0a0b10;
-  box-shadow: 0 12px 36px rgb(10 11 16 / 24%);
+  mask-image: linear-gradient(
+    black 0 51%,
+    rgb(0 0 0/0.87) 62%,
+    rgb(0 0 0/0.28) 81%,
+    transparent 100%
+  );
 }
 .plate {
   position: relative;
-  width: 100%;
-  aspect-ratio: 2400 / 1028;
-  min-height: 220px;
-  max-height: 460px;
+  height: 100%;
   overflow: hidden;
   background: #0a0b10;
 }
@@ -137,39 +136,12 @@ onBeforeUnmount(() => {
   transform: scale(1.06);
   will-change: transform;
 }
-.plate-wordmark {
-  position: absolute;
-  inset: 0 0 auto 0;
-  z-index: 10;
-  display: flex;
-  justify-content: center;
-  padding: clamp(0.75rem, 2.2vw, 1.4rem) 1.25rem 1.75rem;
-  background: linear-gradient(
-    180deg,
-    rgb(10 11 16 / 74%) 0%,
-    rgb(10 11 16 / 36%) 55%,
-    rgb(10 11 16 / 0%) 100%
-  );
-  pointer-events: none;
-}
-.wordmark-svg {
-  display: block;
-  width: clamp(160px, 34%, 340px);
-  height: auto;
-  filter: drop-shadow(0 6px 20px rgb(10 11 16 / 88%));
-}
 @media (max-width: 960px) {
-  .plate {
-    aspect-ratio: 1560 / 1028;
-  }
   .plane-near {
     display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .plate-canvas {
-    display: none;
-  }
   .plane-mid,
   .plane-near {
     transform: none;

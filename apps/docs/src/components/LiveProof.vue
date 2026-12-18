@@ -25,6 +25,7 @@ async function run(): Promise<void> {
   if (running.value) return;
   running.value = true;
   try {
+    result.value = null;
     result.value = await runProof(props.check);
   } finally {
     running.value = false;
@@ -33,14 +34,24 @@ async function run(): Promise<void> {
 </script>
 
 <template>
-  <section class="live" data-testid="live-proof">
+  <section class="live instrument" data-testid="live-proof">
     <div class="live-body">
+      <div class="eyebrow"><span class="lamp" /> Live verification</div>
       <p class="live-label">{{ label }}</p>
       <p class="live-note">
         Runs here, against this app's own router and transport. The same check runs in CI.
       </p>
     </div>
-    <button class="live-run" type="button" :data-check="check" :disabled="running" @click="run">
+    <button
+      class="action primary"
+      type="button"
+      :data-check="check"
+      :disabled="running"
+      @click="run"
+    >
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+        <path d="m3 1 11 7-11 7z" />
+      </svg>
       {{ running ? 'Running…' : 'Run check' }}
     </button>
     <p
@@ -61,46 +72,76 @@ async function run(): Promise<void> {
 .live {
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: 0.75rem 1.25rem;
   align-items: center;
-  margin: 2.5rem 0 0;
-  padding: 1.1rem 1.25rem;
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--accent-bright);
-  border-radius: var(--radius);
-  background: var(--bg-raised);
+  gap: 1rem;
+  position: relative;
+  overflow: hidden;
+  padding: clamp(1.25rem, 3vw, 2.5rem);
+  margin-top: 1.5rem;
+  border-color: var(--border-strong);
+  background:
+    repeating-radial-gradient(
+      ellipse 24rem 15rem at 87% 50%,
+      transparent 5%,
+      var(--border) 5.15%,
+      transparent 5.4%,
+      transparent 10%
+    ),
+    var(--plate);
 }
 .live-label {
-  margin: 0;
-  font-weight: 650;
+  margin: 0.85rem 0 0.2rem;
+  font-size: 1.32rem;
   color: var(--text-strong);
+  font-weight: 700;
+  letter-spacing: -0.024em;
 }
 .live-note {
-  margin: 0.2rem 0 0;
-  font-size: 0.88rem;
+  font-size: 0.92rem;
   color: var(--text-soft);
+  margin: 0;
 }
-.live-run {
-  font: inherit;
-  font-weight: 600;
-  font-size: 0.9rem;
-  padding: 0.45rem 1rem;
-  border: 1px solid var(--accent-bright);
-  border-radius: var(--radius-sm);
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-  cursor: pointer;
+.eyebrow::before {
+  display: none;
 }
-.live-run:hover:not(:disabled) {
+.lamp {
+  width: 0.55rem;
+  height: 0.55rem;
   background: var(--accent-bright);
-  color: var(--accent-on-bright);
+  border-radius: 50%;
+  box-shadow: 0 0 12px var(--accent-bright);
+  animation: ignite 2s infinite;
 }
-.live-run:disabled {
-  opacity: 0.65;
-  cursor: progress;
+.live:has(:disabled)::after,
+.live-result::before {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 45%,
+    #ffb30020 49%,
+    #fffbe688 50%,
+    #67e8f940 50.12%,
+    transparent 55%
+  );
+  animation: pulse 1s ease-out both;
+}
+@keyframes pulse {
+  from {
+    transform: translateX(-70%);
+  }
+  to {
+    transform: translateX(70%);
+  }
 }
 .live-result {
-  grid-column: 1 / -1;
+  grid-column: 1/-1;
+  overflow-wrap: anywhere;
+  background: var(--code-bg);
+  padding: 1.25rem;
+  border-radius: var(--radius-sm);
   display: flex;
   gap: 0.6rem;
   align-items: baseline;
@@ -125,7 +166,8 @@ async function run(): Promise<void> {
   color: var(--text-soft);
 }
 .live-time {
-  color: var(--text-faint);
+  font-family: var(--mono);
+  color: var(--metal);
   font-size: 0.78rem;
 }
 @media (max-width: 40rem) {

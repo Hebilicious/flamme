@@ -8,164 +8,73 @@
     <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
     <link rel="icon" href="/favicon-16.png" type="image/png" sizes="16x16" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <!--
-      The title, the description and the prerendered markup are injected per route by
-      `scripts/prerender.ts`. The placeholders below are what `vite build` leaves in `dist/index.html`
-      for a route the prerender pass does not cover, so the app still boots.
-    -->
     <title>Flamme · GraphQL for Vue</title>
     <meta name="description" content="A compiler-first, fragment-first GraphQL client for Vue." />
-    <!--
-      The build this HTML was rendered from. `scripts/prerender.ts` replaces the placeholder with the
-      service worker's cache version once the whole tree is written, and `src/sw.ts` compares it with
-      the version of the worker that controls the page: a document whose markup came from an older
-      build than its controller reloads itself instead of running two builds at once.
-    -->
     <meta name="flamme-build" content="__FLAMME_BUILD__" />
+    <link rel="preload" href="/manrope.woff2" as="font" type="font/woff2" crossorigin />
     <script>
-      // Applied before the first paint so a dark-mode reader never sees a white flash, and so the
-      // syntax switch shows one style from the start. The keys and the attributes are the ones the
-      // stylesheet and `src/style-switch.ts` read.
       try {
-        var stored = localStorage.getItem('flamme-docs-theme');
-        var dark =
-          stored === 'dark' ||
-          (stored === null && matchMedia('(prefers-color-scheme: dark)').matches);
-        document.documentElement.dataset['theme'] = dark ? 'dark' : 'light';
+        document.documentElement.dataset['theme'] =
+          localStorage.getItem('flamme-docs-theme') === 'light' ? 'light' : 'dark';
         document.documentElement.dataset['flammeStyle'] =
           localStorage.getItem('flamme-doc-style') === 'ts' ? 'ts' : 'gql';
-      } catch (error) {
-        document.documentElement.dataset['theme'] = 'light';
+      } catch {
+        document.documentElement.dataset['theme'] = 'dark';
         document.documentElement.dataset['flammeStyle'] = 'gql';
       }
     </script>
-    <!--
-      The critical styles. The prerendered HTML already contains the shell, so the first paint must
-      already be laid out: `src/styles.css` arrives as a render-blocking link, and this block is the
-      distilled copy of the layout rules it needs (the tokens, the type metrics, the shell, the top
-      bar, the sidebar, the content column) for a first paint that cannot move. Keep the two in step
-      when either changes: a rule that is here and different there is a shift after paint.
-    -->
     <style>
+      @font-face {
+        font-family: Manrope;
+        src: url('/manrope.woff2') format('woff2');
+        font-weight: 200 800;
+        font-display: swap;
+      }
       :root {
-        --sans:
-          ui-sans-serif, system-ui, -apple-system, 'Segoe UI', roboto, 'Helvetica Neue', sans-serif;
-        --mono:
-          ui-monospace, sfmono-regular, 'SF Mono', menlo, consolas, 'Liberation Mono', monospace;
-        --bg: #ffffff;
-        --bg-raised: #fafafa;
-        --border: #e7e7e9;
-        --border-strong: #d3d3d8;
-        --text: #1c1c1f;
-        --text-strong: #09090b;
-        --text-soft: #52525b;
-        --text-faint: #6f6f78;
-        --accent: #c2410c;
-        --accent-bright: #f2610c;
-        --accent-soft: #fff4ed;
-        --radius: 10px;
-        --radius-sm: 7px;
-        --topbar-height: 3.6rem;
+        --bg: #06070c;
+        --text: #e3dfda;
+        --topbar-height: 4.25rem;
+        --sans: Manrope, system-ui, sans-serif;
+        color-scheme: dark;
       }
-      html[data-theme='dark'] {
-        --bg: #0b0b0c;
-        --bg-raised: #121214;
-        --border: #232327;
-        --border-strong: #35353b;
-        --text: #e6e6e9;
-        --text-strong: #fafafa;
-        --text-soft: #a1a1aa;
-        --text-faint: #7d7d86;
-        --accent: #ff8a4c;
-        --accent-bright: #ff6b1a;
-        --accent-soft: #1e1006;
+      html[data-theme='light'] {
+        --bg: #faf7f0;
+        --text: #302b26;
+        color-scheme: light;
       }
-      * {
+      *,
+      *::before,
+      *::after {
         box-sizing: border-box;
       }
       html {
-        scroll-behavior: smooth;
-        scroll-padding-top: calc(var(--topbar-height) + 1rem);
+        scroll-padding-top: calc(var(--topbar-height) + 1.35rem);
       }
       body {
         margin: 0;
         background: var(--bg);
         color: var(--text);
-        font-family: var(--sans);
-        font-size: 1rem;
-        line-height: 1.7;
-        font-synthesis: none;
+        font: 500 1rem/1.7 var(--sans);
         -webkit-text-size-adjust: 100%;
-      }
-      a {
-        color: var(--accent);
-      }
-      .shell {
-        display: flex;
-        flex-direction: column;
-        min-height: 100vh;
-      }
-      .shell-body {
-        display: flex;
-        flex: 1;
-        gap: 2.5rem;
-        width: 100%;
-        padding: 2rem 1.5rem 4rem;
-      }
-      .doc {
-        flex: 1;
-        min-width: 0;
-        min-height: 60vh;
       }
       .header {
         position: sticky;
         top: 0;
         z-index: 20;
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.8rem 1.25rem;
-        align-items: center;
-        justify-content: space-between;
-        min-height: var(--topbar-height);
-        padding: 0.55rem 1.5rem;
-        border-bottom: 1px solid var(--border);
-        background: color-mix(in srgb, var(--bg) 88%, transparent);
+        height: var(--topbar-height);
       }
-      .sidebar {
-        position: sticky;
-        top: calc(var(--topbar-height) + 1.5rem);
-        flex: 0 0 15rem;
-        align-self: flex-start;
-        max-height: calc(100vh - var(--topbar-height) - 3rem);
-        overflow-y: auto;
-        padding-right: 0.35rem;
-        font-size: 0.875rem;
-      }
-      .doc h1 {
-        margin: 0 0 1rem;
-        font-size: clamp(1.9rem, 1.5rem + 1.5vw, 2.4rem);
-        line-height: 1.15;
-        letter-spacing: -0.022em;
-        color: var(--text-strong);
-      }
-      .doc-anchor {
-        opacity: 0;
-      }
-      .doc-anchor::after {
-        content: '#';
-      }
-      .theme-toggle .theme-label.dark {
-        display: none;
-      }
-      html[data-theme='dark'] .theme-toggle .theme-label.light {
-        display: none;
-      }
-      html[data-theme='dark'] .theme-toggle .theme-label.dark {
-        display: inline;
+      .doc {
+        min-width: 0;
+        min-height: 60vh;
       }
       .skip-link {
         position: absolute;
         left: -9999px;
+      }
+      @media (max-width: 45rem) {
+        :root {
+          --topbar-height: 3.75rem;
+        }
       }
     </style>
   </head>

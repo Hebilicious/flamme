@@ -125,20 +125,6 @@ tasks:
       - 'scripts/offline-check.ts'
     options:
       cache: false
-  interaction-check:
-    command: 'node'
-    args:
-      - '--experimental-strip-types'
-      - 'scripts/interaction-check.ts'
-    options:
-      cache: false
-  transition-check:
-    command: 'node'
-    args:
-      - '--experimental-strip-types'
-      - 'scripts/transition-check.ts'
-    options:
-      cache: false
   update-check:
     command: 'node'
     args:
@@ -174,6 +160,7 @@ tasks:
       - '~:typecheck'
     inputs:
       - 'index.html'
+      - 'public/manrope*'
       - 'vite.config.ts'
       - '@group(sources)'
     outputs:

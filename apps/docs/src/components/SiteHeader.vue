@@ -11,6 +11,7 @@ import { graphql } from '$flamme';
 import type { SiteBrand$key } from '$flamme';
 import { computed, onMounted, ref } from 'vue';
 
+import { useRoute } from 'vue-router';
 import SiteSearch from './SiteSearch.vue';
 
 const props = defineProps<{
@@ -27,15 +28,9 @@ const siteBrand = graphql(`
 
 const { data } = useFragment(() => props.site, siteBrand);
 
-/**
- * The repository link. The header carries only what the sidebar cannot: the pages are the sidebar's,
- * and the one place to go from here is the source.
- */
 const repository = computed(() => {
   const value = data.value;
-  return value === null || isPending(value.repo)
-    ? 'https://github.com/flamme-graphql/flamme'
-    : value.repo;
+  return value === null || isPending(value.repo) ? undefined : value.repo;
 });
 
 const brand = computed(() => {
@@ -52,7 +47,17 @@ const brand = computed(() => {
  * stylesheet reads). It is read in `onMounted` because the prerendered page has no reader preference
  * yet; the first client render must match the HTML.
  */
-const dark = ref(false);
+const dark = ref(true);
+const route = useRoute();
+const links = [
+  ['Docs', '/getting-started'],
+  ['Architecture', '/architecture'],
+  ['Proofs', '/proofs'],
+  ['Benchmarks', '/client-benchmarks'],
+] as const;
+const active = computed(
+  () => links.find(([, path]) => path === route.path)?.[0] ?? (route.path === '/' ? '' : 'Docs'),
+);
 
 onMounted(() => {
   dark.value = document.documentElement.dataset['theme'] === 'dark';
@@ -69,97 +74,203 @@ function toggleTheme(): void {
 
 <template>
   <header class="header">
-    <a class="brand" href="/" data-testid="site-brand">
-      <img class="brand-mark" src="/mark.svg" alt="" aria-hidden="true" width="24" height="24" />
-      <span class="brand-name">{{ brand?.name ?? 'Flamme' }}</span>
-      <span class="brand-tagline">{{ brand?.tagline ?? 'GraphQL for Vue' }}</span>
+    <a class="brand" href="/" data-testid="site-brand" :title="brand?.tagline">
+      <img src="/mark.svg" alt="" width="40" height="40" />
+      {{ brand?.name ?? 'Flamme' }}
     </a>
-    <SiteSearch />
     <nav class="header-links" aria-label="Site">
-      <a class="header-link" :href="repository" target="_blank" rel="noreferrer">Repository</a>
-      <button class="theme-toggle" type="button" :aria-pressed="dark" @click="toggleTheme">
-        <span class="theme-label light">Dark</span>
-        <span class="theme-label dark">Light</span>
-      </button>
+      <a
+        v-for="[label, path] in links"
+        :key="path"
+        :href="path"
+        :aria-current="active === label ? 'location' : undefined"
+        >{{ label }}</a
+      >
     </nav>
+    <SiteSearch />
+    <a
+      class="repo"
+      :href="repository"
+      target="_blank"
+      rel="noreferrer"
+      aria-label="Repository"
+      title="Repository"
+    >
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path
+          d="M12 .7a11.6 11.6 0 0 0-3.7 22.6c.6.1.8-.2.8-.6v-2.2c-3.2.7-3.9-1.4-3.9-1.4-.6-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.7.4-1.2.7-1.5-2.6-.3-5.3-1.3-5.3-5.8 0-1.2.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0C17.1 5.1 18.1 5.4 18.1 5.4c.6 1.6.2 2.8.1 3.1.7.8 1.2 1.9 1.2 3.1 0 4.5-2.7 5.5-5.3 5.8.4.4.8 1.1.8 2.2v3.1c0 .4.2.7.8.6A11.6 11.6 0 0 0 12 .7Z"
+        />
+      </svg>
+      <span>Repository ↗</span>
+    </a>
+    <button
+      class="theme-toggle"
+      type="button"
+      :aria-pressed="dark"
+      aria-label="Dark mode"
+      :title="dark ? 'Switch to light' : 'Switch to dark'"
+      @click="toggleTheme"
+    >
+      <svg
+        viewBox="0 0 28 28"
+        width="24"
+        height="24"
+        stroke="currentColor"
+        stroke-width="1.6"
+        stroke-linecap="round"
+        fill="none"
+        aria-hidden="true"
+      >
+        <circle cx="14" cy="14" r="6.5" />
+        <path class="rays" d="M14 1v3m0 20v3M1 14h3m20 0h3M5 5l2 2m14 14 2 2M5 23l2-2M21 7l2-2" />
+        <path class="moon" fill="currentColor" d="M14 7.5a6.5 6.5 0 0 0 0 13Q7 14 14 7.5" />
+      </svg>
+    </button>
+    <div class="progress" aria-hidden="true" />
   </header>
 </template>
 
 <style scoped>
 .header {
-  position: sticky;
-  top: 0;
-  z-index: 20;
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.8rem 1.25rem;
   align-items: center;
-  justify-content: space-between;
-  min-height: var(--topbar-height);
-  padding: 0.55rem 1.5rem;
+  gap: clamp(1rem, 1.8vw, 2rem);
+  padding: 0 3.6vw;
+  background: color-mix(in srgb, var(--bg) 86%, transparent);
+  backdrop-filter: blur(26px) saturate(145%);
   border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  backdrop-filter: saturate(160%) blur(12px);
-}
-.brand {
-  display: flex;
-  gap: 0.55rem;
-  align-items: center;
-  text-decoration: none;
-  color: inherit;
-}
-.brand-mark {
-  display: block;
-  width: 1.5rem;
-  height: 1.5rem;
-  flex-shrink: 0;
-}
-.brand-name {
-  font-size: 1.08rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--text-strong);
-}
-.brand-tagline {
-  color: var(--text-faint);
+  box-shadow: 0 1px 12px #0001;
   font-size: 0.88rem;
+  font-weight: 650;
+}
+.header a {
+  text-decoration: none;
+  color: var(--text-soft);
+}
+.header .brand {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 1.38rem;
+  letter-spacing: -0.048em;
+  font-weight: 800;
+  color: var(--text-strong);
+  margin-right: 1.5vw;
+}
+.brand img {
+  animation: glow 6s infinite ease-in-out;
+}
+@keyframes glow {
+  50% {
+    filter: drop-shadow(0 0 9px #ffb30070);
+    transform: rotate(-6deg);
+  }
 }
 .header-links {
   display: flex;
-  gap: 0.4rem;
+  height: 100%;
+  gap: 2.2vw;
+}
+.header-links a,
+.repo {
+  display: flex;
   align-items: center;
+  position: relative;
+  gap: 0.55rem;
 }
-.header-link,
+.header a:hover,
+.header a[aria-current] {
+  color: var(--accent);
+}
+.header a[aria-current]::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  inset-inline: 0;
+  height: 2px;
+  background: var(--accent-bright);
+  box-shadow: 0 -2px 14px #ffb30077;
+}
 .theme-toggle {
-  font: inherit;
-  font-size: 0.88rem;
-  font-weight: 500;
-  color: var(--text-soft);
-  background: none;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  padding: 0.3rem 0.6rem;
-  cursor: pointer;
-  text-decoration: none;
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--metal);
+  width: 2.45rem;
+  height: 2.45rem;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--wash);
 }
-.header-link:hover,
 .theme-toggle:hover {
-  color: var(--text-strong);
-  border-color: var(--border-strong);
-  background: var(--bg-raised);
+  color: var(--accent);
+  border-color: var(--metal);
 }
-.theme-toggle .dark {
-  display: none;
+.theme-toggle svg,
+.rays,
+.moon {
+  transition:
+    transform 0.6s,
+    opacity 0.4s;
+  transform-origin: center;
 }
-html[data-theme='dark'] .theme-toggle .light {
-  display: none;
+.moon {
+  opacity: 0;
 }
-html[data-theme='dark'] .theme-toggle .dark {
-  display: inline;
+html[data-theme='light'] .theme-toggle svg {
+  transform: rotate(-35deg) scale(1.25);
 }
-@media (max-width: 40rem) {
-  .brand-tagline {
+html[data-theme='light'] .rays {
+  transform: scale(0.2);
+  opacity: 0;
+}
+html[data-theme='light'] .moon {
+  opacity: 1;
+}
+.progress {
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 1px;
+  background: linear-gradient(90deg, var(--metal), var(--accent-bright) 96%, #fffbe6);
+  transform-origin: left;
+  transform: scaleX(0);
+  box-shadow: 0 0 6px #ffb30077;
+}
+@supports (animation-timeline: scroll()) {
+  .progress {
+    animation: read linear both;
+    animation-timeline: scroll(root);
+  }
+  @keyframes read {
+    to {
+      transform: scaleX(1);
+    }
+  }
+}
+@media (max-width: 73rem) {
+  .repo span {
     display: none;
+  }
+}
+@media (max-width: 62rem) {
+  .header-links {
+    display: none;
+  }
+}
+@media (max-width: 45rem) {
+  .header {
+    gap: 0.65rem;
+    padding: 0 4vw;
+  }
+  .header .brand {
+    font-size: 1.25rem;
+  }
+  .brand img {
+    width: 34px;
+    height: 34px;
+  }
+  .repo {
+    padding: 0.3rem;
   }
 }
 </style>

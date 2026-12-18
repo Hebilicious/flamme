@@ -51,11 +51,18 @@ async function run(): Promise<void> {
 </script>
 
 <template>
-  <section v-if="card" class="proof" :id="`proof-${card.id}`" :data-proof="card.id">
+  <section v-if="card" class="proof instrument" :data-proof="card.id">
+    <p class="eyebrow">Proof</p>
     <p class="claim" data-testid="proof-claim">{{ card.claim }}</p>
     <p class="expected">Expected: <span>{{ card.expected }}</span></p>
     <div class="control">
-      <button class="run" type="button" :disabled="running" :data-check="card.check" @click="run">
+      <button
+        class="action primary"
+        type="button"
+        :disabled="running"
+        :data-check="card.check"
+        @click="run"
+      >
         {{ running ? 'Running…' : 'Run check' }}
       </button>
       <code class="check-name">{{ card.check }}</code>
@@ -78,15 +85,17 @@ async function run(): Promise<void> {
 <style scoped>
 .proof {
   margin: 1.4rem 0;
-  padding: 1rem 1.15rem;
+  padding: clamp(1rem, 2vw, 2rem);
+  overflow-wrap: anywhere;
   border: 1px solid var(--border);
-  border-left: 3px solid var(--accent-bright);
+  border-left: 2px solid var(--metal);
   border-radius: var(--radius);
-  background: var(--bg-raised);
+  transition: box-shadow 0.3s;
 }
 .claim {
   margin: 0 0 0.4rem;
-  font-weight: 650;
+  font-size: 1.12rem;
+  font-weight: 700;
   color: var(--text-strong);
 }
 .expected {
@@ -100,24 +109,17 @@ async function run(): Promise<void> {
   align-items: center;
   flex-wrap: wrap;
 }
-.run {
-  font: inherit;
-  font-weight: 600;
-  font-size: 0.88rem;
-  padding: 0.3rem 0.9rem;
-  border: 1px solid var(--accent-bright);
-  border-radius: var(--radius-sm);
-  background: var(--accent-soft);
-  color: var(--accent);
-  cursor: pointer;
+.action {
+  font-size: 0.84rem;
+  padding: 0.55rem 1.05rem;
 }
-.run:hover:not(:disabled) {
-  background: var(--accent-bright);
-  color: var(--accent-on);
+.proof .eyebrow {
+  margin-bottom: 0.8rem;
 }
-.run:disabled {
-  opacity: 0.65;
-  cursor: progress;
+.proof:has(:focus-visible),
+.proof:hover {
+  border-left-color: var(--accent-bright);
+  box-shadow: 0 0 28px var(--wash);
 }
 .check-name {
   font-size: 0.78rem;

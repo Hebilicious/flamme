@@ -22,6 +22,18 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: true,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              debugName: 'docs-sections',
+              name: (id) => /[\\/]\.content[\\/](section-[a-z-]+)\.ts$/.exec(id)?.[1],
+            },
+          ],
+        },
+      },
+    },
     cssCodeSplit: false,
   },
   ssr: {

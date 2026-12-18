@@ -14,11 +14,7 @@
  *     reader expects of each.
  *   - **Prefetch.** The target's lazy route components are imported on hover and on viewport entry, so
  *     the click does not wait for a chunk.
- *   - **Transitions.** The route change fades the content area in, through the Web Animations API.
- *     Nothing is snapshotted: a view transition paints the page from bitmaps, and the sidebar and the
- *     page are scroll containers, so a bitmap taken at one scroll offset is shown while the element it
- *     came from has moved on. The fade is a decoration on the content element, it starts after the new
- *     page is in the DOM, and the reader can scroll and click throughout it.
+ *   - **Transitions.** A view transition wraps the route update when motion is enabled.
  *   - **Scroll.** A new path starts at the top; a URL with a fragment scrolls to that element once the
  *     new page is in the DOM. vue-router's own `scrollBehavior` is not reachable through the generated
  *     router factory, so the rule lives here.
@@ -87,57 +83,32 @@ function routedLink(
 function scrollToTarget(): void {
   const hash = location.hash;
   if (hash.length > 1) {
-    const element = document.getElementById(decodeURIComponent(hash.slice(1)));
+    const id = decodeURIComponent(hash.slice(1));
+    const anchor = document.getElementById(id);
+    const element = anchor?.classList.contains('proof-anchor')
+      ? (document.querySelector(`[data-proof="${CSS.escape(id.slice(6))}"]`) ?? anchor)
+      : anchor;
     if (element !== null) {
-      element.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'instant' : 'smooth' });
+      element.scrollIntoView({ block: 'start', behavior: 'instant' });
       return;
     }
   }
   window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
 }
 
-/**
- * How long the content area takes to fade in after a route change.
- *
- * Short on purpose. The reader has already decided where they are going; the fade only softens the
- * swap, and anything longer reads as the page being slow. Nothing outside `#content` is touched: the
- * top bar, the sidebar and the footer are never named, never snapshotted and never animated.
- */
-const CONTENT_FADE_MS = 110;
-
-/**
- * Fades the content area in, once the new page is in the DOM.
- *
- * This is the whole transition. It is started after `router.push` and Vue's flush, so the new page is
- * in the DOM and interactive before the first animation frame, and it animates exactly one property on
- * exactly one element. A reader who asked for reduced motion gets no animation at all.
- */
-function fadeContentIn(): void {
-  if (reducedMotion()) return;
-  const content = document.getElementById('content');
-  if (content === null || typeof content.animate !== 'function') return;
-  content.animate([{ opacity: 0 }, { opacity: 1 }], {
-    duration: CONTENT_FADE_MS,
-    easing: 'ease-out',
-  });
-}
-
-/** Pushes `to`, waits until the new page is in the DOM, and fades it in. */
-async function pushAndSettle(router: Router, to: string): Promise<void> {
-  await router.push(to);
-  await nextTick();
-  scrollToTarget();
-  fadeContentIn();
-}
-
-/**
- * Routes one link click.
- *
- * The promise resolves when the new page is in the DOM. The fade in {@link fadeContentIn} is not part
- * of it: a caller that awaits this gets an interactive page, never the end of an animation.
- */
+/** Resolve the destination and its fragment together before capturing the new view. */
 export async function navigateTo(router: Router, to: string): Promise<void> {
-  await pushAndSettle(router, to);
+  const update = async () => {
+    const failure = await router.push(to);
+    if (failure) return;
+    await nextTick();
+    scrollToTarget();
+  };
+  if (reducedMotion() || typeof document.startViewTransition !== 'function') {
+    await update();
+    return;
+  }
+  await document.startViewTransition(update).updateCallbackDone;
 }
 
 /** Prefetches the route one anchor points at, when the anchor is a same-origin link. */

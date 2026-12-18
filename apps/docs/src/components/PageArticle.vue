@@ -11,8 +11,9 @@
  * the `[slug]` page both hand it their `page` object, and both spread `...ArticleBody`.
  */
 import { isPending, useFragment } from '@flamme-graphql/vue';
-import { computed, ref } from 'vue';
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
 import { graphql } from '$flamme';
+import { applyStyle, currentStyle } from '../style-switch.js';
 import type { ArticleBody$key } from '$flamme';
 
 const props = withDefaults(
@@ -53,24 +54,43 @@ const article = computed(() => {
     outline: headings.filter((heading) => heading.depth === 2 || heading.depth === 3),
   };
 });
+const current = ref('');
+const body = ref<HTMLElement>();
+function track() {
+  const headings = body.value?.querySelectorAll('h2[id],h3[id]');
+  if (!headings) return;
+  let active = '';
+  for (const heading of headings) {
+    if (heading.getBoundingClientRect().top > 112) break;
+    active = heading.id;
+  }
+  current.value = active;
+}
+onMounted(() => {
+  if (!props.outline) return;
+  if (body.value?.querySelector('.style-switch')) applyStyle(currentStyle());
+  track();
+  window.addEventListener('scroll', track, { passive: true });
+});
+onBeforeUnmount(() => window.removeEventListener('scroll', track));
 </script>
 
 <template>
-  <article class="article">
+  <article class="article" :class="{ columns: outline }">
     <template v-if="article">
       <nav
-        v-if="props.outline && article.outline.length > 2"
+        v-if="props.outline && article.outline.length > 0"
         class="outline"
         aria-label="On this page"
       >
-        <p class="outline-title">On this page</p>
+        <p class="outline-title eyebrow">On this page</p>
         <button
           type="button"
           class="outline-toggle"
           :aria-expanded="expanded"
           @click="expanded = !expanded"
         >
-          On this page {{ expanded ? '−' : '+' }}
+          On this page <span aria-hidden="true">{{ expanded ? '−' : '+' }}</span>
         </button>
         <ul>
           <li
@@ -78,104 +98,103 @@ const article = computed(() => {
             :key="heading.id"
             :class="{ nested: heading.depth === 3 }"
           >
-            <a :href="`#${heading.id}`" @click="expanded = false">{{ heading.text }}</a>
+            <a
+              :aria-current="current === heading.id ? 'location' : undefined"
+              :href="`#${heading.id}`"
+              @click="expanded = false"
+              >{{ heading.text }}</a
+            >
           </li>
         </ul>
       </nav>
-      <div class="body" data-testid="page-body" v-html="article.html" />
+      <div class="prose">
+        <slot />
+        <div ref="body" class="body" data-testid="page-body" v-html="article.html" />
+      </div>
     </template>
     <p v-else class="loading" data-testid="page-loading">Loading…</p>
   </article>
 </template>
 
 <style scoped>
-.article {
+.article,
+.prose {
   min-width: 0;
 }
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--outline-width);
+  gap: var(--gutter);
+  align-items: start;
+}
 .outline {
-  float: right;
-  width: 12rem;
-  margin: 0 0 1rem 1.5rem;
-  padding: 0.6rem 0.8rem;
-  border-left: 2px solid var(--border);
-  font-size: 0.82rem;
+  position: sticky;
+  top: calc(var(--topbar-height) + 2rem);
+  grid-column: 2;
+  grid-row: 1;
+  max-height: calc(100dvh - var(--topbar-height) - 4rem);
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 .outline-title {
-  margin: 0 0 0.4rem;
-  font-size: 0.7rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-faint);
+  margin: 0 0 1rem;
+  font-size: 0.68rem;
 }
 .outline ul {
   list-style: none;
-  margin: 0;
   padding: 0;
-}
-.outline li.nested {
-  padding-left: 0.7rem;
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
 }
 .outline a {
-  color: var(--text-soft);
+  display: block;
   text-decoration: none;
+  color: var(--text-soft);
+  padding: 0.38rem 0 0.38rem 1rem;
+  border-left: 1px solid var(--border);
 }
-.outline a:hover {
-  color: var(--text-strong);
-}
-.loading {
+.outline .nested a {
+  padding-left: 1.85rem;
+  font-size: 0.78rem;
   color: var(--text-faint);
 }
-@media (max-width: 70rem) {
-  .outline {
-    float: none;
-    width: auto;
-    margin: 0 0 1.5rem;
-  }
+.outline a:hover,
+.outline a[aria-current] {
+  color: var(--accent);
+  border-color: var(--accent-bright);
 }
 .outline-toggle {
   display: none;
 }
-.benchmark-article {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 12rem;
-  gap: 1.5rem;
-  align-items: start;
-}
-.benchmark-article .outline {
-  position: sticky;
-  top: calc(var(--topbar-height) + 2rem);
-  max-height: calc(100dvh - var(--topbar-height) - 3rem);
-  overflow-y: auto;
-  margin: 0;
-  grid-column: 2;
-  grid-row: 1;
-}
-.benchmark-article .body {
-  grid-column: 1;
-  grid-row: 1;
-  min-width: 0;
-}
-@media (max-width: 70rem) {
-  .benchmark-article {
+@media (max-width: 74rem) {
+  .columns {
     display: block;
   }
-  .benchmark-article .outline {
+  .outline {
     position: static;
     max-height: none;
-    margin-bottom: 1rem;
+    margin-bottom: 1.5rem;
+    border-bottom: 1px solid var(--border);
   }
-  .benchmark-article .outline-title,
-  .benchmark-article .outline-toggle[aria-expanded='false'] + ul {
+  .outline-title,
+  .outline-toggle[aria-expanded='false'] + ul {
     display: none;
   }
-  .benchmark-article .outline-toggle {
-    display: block;
-    background: none;
+  .outline-toggle {
+    display: flex;
+    justify-content: space-between;
+    width: 100%;
     border: none;
-    color: var(--text);
-    font: inherit;
-    font-weight: 600;
-    cursor: pointer;
+    background: none;
+    padding: 0.65rem 0;
+    text-align: left;
+    color: var(--metal);
+    font-size: 0.88rem;
+    font-weight: 650;
+  }
+  .outline ul {
+    padding-bottom: 1rem;
   }
 }
 </style>

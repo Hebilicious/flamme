@@ -50,10 +50,10 @@ const sections = computed(() => {
 </script>
 
 <template>
-  <section class="sections" aria-labelledby="sections-title" data-testid="landing-sections">
-    <h2 id="sections-title" class="sections-title">Browse the documentation</h2>
+  <section class="sections" aria-label="Documentation sections" data-testid="landing-sections">
     <div class="cards">
-      <div v-for="section in sections" :key="section.slug" class="card">
+      <div v-for="(section, index) in sections" :key="section.slug" class="card instrument">
+        <div class="eyebrow">0{{ index + 1 }}</div>
         <p class="card-title">{{ section.title }}</p>
         <ul class="card-items">
           <li v-for="item in section.items" :key="item.path">
@@ -66,51 +66,64 @@ const sections = computed(() => {
 </template>
 
 <style scoped>
-.sections {
-  margin: 3.5rem 0 0;
-}
-.sections-title {
-  margin: 0 0 1.1rem;
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--text-faint);
-}
 .cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1rem;
 }
 .card {
-  padding: 1.1rem 1.2rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg);
-  transition: border-color 120ms ease;
+  padding: 1.5rem;
+  position: relative;
+  transition:
+    border-color 0.3s,
+    box-shadow 0.3s;
+}
+.card::after {
+  content: '';
+  position: absolute;
+  top: 0.85rem;
+  right: 0.85rem;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-top: 1px solid var(--metal);
+  border-right: 1px solid var(--metal);
 }
 .card:hover {
-  border-color: var(--border-strong);
+  border-color: var(--metal);
+  box-shadow: 0 0 24px var(--wash);
 }
 .card-title {
-  margin: 0 0 0.6rem;
-  font-size: 0.95rem;
-  font-weight: 650;
+  letter-spacing: -0.04em;
+  font-size: 1.4rem;
+  font-weight: 700;
   color: var(--text-strong);
+  margin: 0.6rem 0 1rem;
 }
-.card-items {
-  margin: 0;
-  padding: 0;
+ul {
   list-style: none;
+  padding: 0;
+  margin: 0;
   font-size: 0.9rem;
 }
-.card-items a {
+a {
   display: block;
-  padding: 0.18rem 0;
-  color: var(--text-soft);
   text-decoration: none;
+  color: var(--text-soft);
+  padding: 0.52rem 0;
+  border-top: 1px solid var(--border);
+  line-height: 1.45;
 }
-.card-items a:hover {
+a:hover {
   color: var(--accent);
+}
+@media (max-width: 65rem) {
+  .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 36rem) {
+  .cards {
+    grid-template-columns: 1fr;
+  }
 }
 </style>
