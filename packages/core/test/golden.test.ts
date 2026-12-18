@@ -312,9 +312,13 @@ describe('the generated tree', () => {
       'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
     );
     const infoArtifact = files.get('artifacts/Info.ts') ?? '';
-    expect(infoArtifact).toContain('"hash": "f540c359fcefc0e20e8363ba700a99189b959c754af04fc6205c7e1f0b5a4e50"');
+    expect(infoArtifact).toContain(
+      '"hash": "f540c359fcefc0e20e8363ba700a99189b959c754af04fc6205c7e1f0b5a4e50"',
+    );
     const spriteArtifact = files.get('artifacts/SpriteInfo.ts') ?? '';
-    expect(spriteArtifact).toContain('"hash": "24dc349133e0fb906ce51acf439d49b0ef3eeb6b984df4a3422fd8b2fd810e2c"');
+    expect(spriteArtifact).toContain(
+      '"hash": "24dc349133e0fb906ce51acf439d49b0ef3eeb6b984df4a3422fd8b2fd810e2c"',
+    );
   });
 
   it('compiles the generated tree with tsc, no emit', async () => {
@@ -332,9 +336,11 @@ describe('the generated tree', () => {
     await symlink(join(REPO_ROOT, 'packages/runtime'), join(linkedModules, 'runtime'), 'dir').catch(
       () => undefined,
     );
-    await symlink(join(REPO_ROOT, 'node_modules/vue'), join(compiled.config.projectDir, 'node_modules/vue'), 'dir').catch(
-      () => undefined,
-    );
+    await symlink(
+      join(REPO_ROOT, 'node_modules/vue'),
+      join(compiled.config.projectDir, 'node_modules/vue'),
+      'dir',
+    ).catch(() => undefined);
     await writeFile(
       join(runtimeDir, 'tsconfig.check.json'),
       `${JSON.stringify(
@@ -342,7 +348,7 @@ describe('the generated tree', () => {
           compilerOptions: {
             baseUrl: '.',
             paths: {
-              '$flamme': ['./index.ts'],
+              $flamme: ['./index.ts'],
               '$flamme/*': ['./*'],
             },
             target: 'ES2023',
@@ -383,12 +389,23 @@ describe('the generated tree', () => {
       TSC,
       '-p',
       join(runtimeDir, 'tsconfig.check.json'),
-    ]).catch((error: { readonly stdout?: string; readonly stderr?: string; readonly status?: number | null; readonly code?: string | number; readonly signal?: string | null }) => {
-      if (typeof error.status !== 'number' && (error.signal === null || error.signal === undefined)) {
-        throw new Error(`tsc did not run: ${String(error.code)} ${String(error.signal)}`);
-      }
-      return { stdout: error.stdout ?? '', stderr: error.stderr ?? '' };
-    });
+    ]).catch(
+      (error: {
+        readonly stdout?: string;
+        readonly stderr?: string;
+        readonly status?: number | null;
+        readonly code?: string | number;
+        readonly signal?: string | null;
+      }) => {
+        if (
+          typeof error.status !== 'number' &&
+          (error.signal === null || error.signal === undefined)
+        ) {
+          throw new Error(`tsc did not run: ${String(error.code)} ${String(error.signal)}`);
+        }
+        return { stdout: error.stdout ?? '', stderr: error.stderr ?? '' };
+      },
+    );
     expect(`${result.stdout}${result.stderr}`.trim()).toBe('');
   }, 120_000);
 
@@ -403,7 +420,9 @@ describe('the generated tree', () => {
     expect(unmasked).toContain('readonly __typename: "Species";');
     expect(unmasked).toContain('readonly __typename: "SpeciesMoveConnection";');
     expect(unmasked).not.toContain('readonly __typename: string;');
-    expect(unmasked).toMatch(/readonly evolution_chain: ReadonlyArray<\{[\s\S]*readonly sprites: \{/);
+    expect(unmasked).toMatch(
+      /readonly evolution_chain: ReadonlyArray<\{[\s\S]*readonly sprites: \{/,
+    );
     expect(result88).toMatch(/readonly species: \{[\s\S]*?\} \| null;/);
     expect(unmasked).toMatch(/readonly species: \{[\s\S]*?\} \| null;/);
     expect(result88).toContain('readonly node: {');

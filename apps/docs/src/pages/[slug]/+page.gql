@@ -1,21 +1,21 @@
 query DocPage($slug: String!) {
-	page(slug: $slug) {
-		slug
-		title
-		group
-		prev {
-			title
-			slug
-			path
-		}
-		next {
-			title
-			slug
-			path
-		}
-		...ArticleBody
-		proofs {
-			...ProofCard
-		}
-	}
+  page(slug: $slug) {
+    slug
+    title
+    group
+    prev {
+      title
+      slug
+      path
+    }
+    next {
+      title
+      slug
+      path
+    }
+    ...ArticleBody
+    proofs {
+      ...ProofCard
+    }
+  }
 }

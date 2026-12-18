@@ -57,7 +57,10 @@ describe('FavoritePreview', () => {
   it('renders nothing when the list is empty', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES, favorites: [] });
     const mounted = mountWithClient(FavoritePreviewHarness, { transport: mock.transport });
-    await waitFor(() => mounted.wrapper.find('[data-testid="no-favorite"]').exists(), mounted.client);
+    await waitFor(
+      () => mounted.wrapper.find('[data-testid="no-favorite"]').exists(),
+      mounted.client,
+    );
     expect(mounted.wrapper.find('img').exists()).toBe(false);
     mounted.dispose();
   });
@@ -169,8 +172,12 @@ describe('MoveBrowser', () => {
 
     expect(mounted.wrapper.find('[data-testid="move-name"]').text()).toBe('Tackle');
     expect(mounted.wrapper.find('[data-testid="move-counter"]').text()).toBe('1 / 3');
-    expect(mounted.wrapper.find('[data-testid="move-previous"]').attributes('disabled')).toBeDefined();
-    expect(mounted.wrapper.find('[data-testid="move-next"]').attributes('disabled')).toBeUndefined();
+    expect(
+      mounted.wrapper.find('[data-testid="move-previous"]').attributes('disabled'),
+    ).toBeDefined();
+    expect(
+      mounted.wrapper.find('[data-testid="move-next"]').attributes('disabled'),
+    ).toBeUndefined();
 
     await mounted.wrapper.find('[data-testid="move-next"]').trigger('click');
     await mounted.wrapper.find('[data-testid="move-next"]').trigger('click');
@@ -238,7 +245,10 @@ describe('FavoritesContainer', () => {
   it('shows the empty state when nothing is selected', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES, favorites: [] });
     const mounted = mountWithClient(FavoritesContainer, { transport: mock.transport });
-    await waitFor(() => mounted.wrapper.find('[data-testid="favorites-empty"]').exists(), mounted.client);
+    await waitFor(
+      () => mounted.wrapper.find('[data-testid="favorites-empty"]').exists(),
+      mounted.client,
+    );
     expect(mounted.wrapper.text()).toContain('No Favorites Selected');
     mounted.dispose();
   });
@@ -246,7 +256,10 @@ describe('FavoritesContainer', () => {
   it('renders one preview per favourite', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES, favorites: [1] });
     const mounted = mountWithClient(FavoritesContainer, { transport: mock.transport });
-    await waitFor(() => mounted.wrapper.find('[data-testid="favorites-list"]').exists(), mounted.client);
+    await waitFor(
+      () => mounted.wrapper.find('[data-testid="favorites-list"]').exists(),
+      mounted.client,
+    );
     expect(mounted.wrapper.findAll('img')).toHaveLength(1);
     mounted.dispose();
   });
@@ -265,7 +278,10 @@ describe('SpeciesPage', () => {
   it('renders the error panel for an unknown id', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES });
     const mounted = await mountApp({ transport: mock.transport, path: '/999' });
-    await waitFor(() => mounted.wrapper.find('[data-testid="error-panel"]').exists(), mounted.client);
+    await waitFor(
+      () => mounted.wrapper.find('[data-testid="error-panel"]').exists(),
+      mounted.client,
+    );
     expect(mounted.wrapper.text()).toContain('No Pokémon found with id 999');
     mounted.dispose();
   });

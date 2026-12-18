@@ -41,6 +41,7 @@ function encodeConfirmed(confirmed: readonly ConfirmedMutation[]): string {
 
 /** The persisted envelope, held as fragments so a small change costs a small encode. */
 export class SnapshotEncoder {
+  readonly #localScope: string | undefined;
   /** `RecordId → the JSON of its sorted field entry`. */
   readonly #records = new Map<RecordId, string>();
   /** `RecordId → the JSON of its sorted link entry`. */
@@ -50,11 +51,16 @@ export class SnapshotEncoder {
   /** Page key → the JSON of its snapshot. */
   readonly #pages = new Map<PageKey, string>();
   #compiler = '';
+  #scope: string | undefined;
   #fetchedAt = 0;
   #queue = '[]';
   #lastSyncedAt: number | null = null;
   #confirmed = '';
   #encoded: string | null = null;
+
+  constructor(localScope?: string) {
+    this.#localScope = localScope;
+  }
 
   /**
    * Rebuilds every fragment from a whole snapshot.
@@ -69,6 +75,7 @@ export class SnapshotEncoder {
     confirmed: readonly ConfirmedMutation[] = [],
   ): void {
     this.#compiler = snapshot.compiler;
+    this.#scope = snapshot.scope;
     this.#fetchedAt = snapshot.fetchedAt;
     this.#records.clear();
     this.#links.clear();
@@ -110,8 +117,13 @@ export class SnapshotEncoder {
     for (const [key, entry] of changes.pages) {
       touched = this.#replace(this.#pages, key, entry) || touched;
     }
-    if (changes.compiler !== this.#compiler || changes.fetchedAt !== this.#fetchedAt) {
+    if (
+      changes.compiler !== this.#compiler ||
+      changes.scope !== this.#scope ||
+      changes.fetchedAt !== this.#fetchedAt
+    ) {
       this.#compiler = changes.compiler;
+      this.#scope = changes.scope;
       this.#fetchedAt = changes.fetchedAt;
       touched = true;
     }
@@ -155,10 +167,12 @@ export class SnapshotEncoder {
     const parts: string[] = [
       '{"v":',
       String(SNAPSHOT_VERSION),
+      ...(this.#localScope === undefined ? [] : [',"scope":', JSON.stringify(this.#localScope)]),
       ',"cache":{"v":',
       String(CACHE_SNAPSHOT_VERSION),
       ',"compiler":',
       JSON.stringify(this.#compiler),
+      ...(this.#scope === undefined ? [] : [',"scope":', JSON.stringify(this.#scope)]),
       ',"records":{',
     ];
     append(parts, this.#records);

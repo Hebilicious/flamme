@@ -135,9 +135,7 @@ export function sortDiagnostics(diagnostics: readonly Diagnostic[]): readonly Di
 export function formatDiagnostic(diagnostic: Diagnostic): string {
   const { file, line, column } = diagnostic.location;
   const hint = diagnostic.hint === undefined ? '' : `\n  hint: ${diagnostic.hint}`;
-  const related = (diagnostic.related ?? [])
-    .map((entry) => `\n  ${entry.message}`)
-    .join('');
+  const related = (diagnostic.related ?? []).map((entry) => `\n  ${entry.message}`).join('');
   return `${file}:${line}:${column} ${diagnostic.severity} ${diagnostic.code}: ${diagnostic.message}${related}${hint}`;
 }
 

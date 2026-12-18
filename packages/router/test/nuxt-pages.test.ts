@@ -200,7 +200,10 @@ describe('planning a Nuxt pages tree', () => {
       },
       documents: [
         ...DOCUMENTS,
-        document('app/pages/tsx/[id].gql', 'query TsxSpecies($id: Int!) { species(id: $id) { id } }'),
+        document(
+          'app/pages/tsx/[id].gql',
+          'query TsxSpecies($id: Int!) { species(id: $id) { id } }',
+        ),
       ],
     });
     expect(plan.warnings.map((warning) => [warning.code, warning.file])).toEqual([

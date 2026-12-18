@@ -140,9 +140,13 @@ describe('stampOptimisticKeys', () => {
     expect(stamped.sites).toEqual([{ path: ['create'], type: 'Species', value: '@@optimistic:1' }]);
 
     resetOptimisticIds();
-    expect(stampOptimisticKeys(artifact, { create: { id: null, name: 'null' } }).sites).toHaveLength(1);
+    expect(
+      stampOptimisticKeys(artifact, { create: { id: null, name: 'null' } }).sites,
+    ).toHaveLength(1);
     resetOptimisticIds();
-    expect(stampOptimisticKeys(artifact, { create: { id: '', name: 'empty' } }).sites).toHaveLength(1);
+    expect(stampOptimisticKeys(artifact, { create: { id: '', name: 'empty' } }).sites).toHaveLength(
+      1,
+    );
     resetOptimisticIds();
     expect(stampOptimisticKeys(artifact, { create: { id: 9, name: 'given' } }).sites).toEqual([]);
   });

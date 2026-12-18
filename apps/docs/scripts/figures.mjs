@@ -101,12 +101,7 @@ function createFigure({ id, title, desc, width, height }) {
     if (options.mono) cls.push('fig-mono');
     cls.push(`fig-${tone(options.tone)}`);
     if (options.header) cls.push('fig-header');
-    const attrs = [
-      `x="${x}"`,
-      `y="${y}"`,
-      `class="${cls.join(' ')}"`,
-      'xml:space="preserve"',
-    ];
+    const attrs = [`x="${x}"`, `y="${y}"`, `class="${cls.join(' ')}"`, 'xml:space="preserve"'];
     const size = drawnSize(options.size);
     if (options.size !== undefined) attrs.push(`font-size="${size}"`);
     if (options.weight !== undefined) attrs.push(`font-weight="${options.weight}"`);
@@ -174,7 +169,8 @@ function createFigure({ id, title, desc, width, height }) {
     const drawn = drawnSize(size);
     const lineHeight = drawnLineHeight(options.lineHeight, drawn);
     const anchor = options.anchor ?? 'start';
-    const x = anchor === 'middle' ? box.x + box.w / 2 : anchor === 'end' ? box.x + box.w - 16 : box.x + 16;
+    const x =
+      anchor === 'middle' ? box.x + box.w / 2 : anchor === 'end' ? box.x + box.w - 16 : box.x + 16;
     const top = box.y + (box.h - runHeight(entries, { size, lineHeight })) / 2 + drawn * 0.82;
     return lines(x, top, entries, { ...options, size, lineHeight, anchor });
   };
@@ -199,12 +195,16 @@ function createFigure({ id, title, desc, width, height }) {
   /** A dashed grouping frame with an optional label in its top-left corner. */
   const frame = ({ x, y, w, h, label, tone: frameTone = 'soft' }) => {
     box({ x, y, w, h, rx: 12, tone: frameTone, dash: true, width: 1.2 });
-    if (label !== undefined) text(x + 14, y + 20, label, { size: 10.5, tone: frameTone, header: true });
+    if (label !== undefined)
+      text(x + 14, y + 20, label, { size: 10.5, tone: frameTone, header: true });
     return { x, y, w, h, right: x + w, bottom: y + h, cx: x + w / 2, cy: y + h / 2 };
   };
 
   /** A headless connector; used by `arrow` and `elbow`. */
-  const link = (d, { tone: linkTone = 'soft', dash = false, head = true, width: strokeWidth = 1.6 }) => {
+  const link = (
+    d,
+    { tone: linkTone = 'soft', dash = false, head = true, width: strokeWidth = 1.6 },
+  ) => {
     const name = tone(linkTone);
     linkTones.add(name);
     const cls = ['fig-link', `fig-link--${name}`];
@@ -216,8 +216,7 @@ function createFigure({ id, title, desc, width, height }) {
   };
 
   /** A straight arrow between two points. */
-  const arrow = (x1, y1, x2, y2, options = {}) =>
-    link(`M${x1} ${y1} L${x2} ${y2}`, options);
+  const arrow = (x1, y1, x2, y2, options = {}) => link(`M${x1} ${y1} L${x2} ${y2}`, options);
 
   /**
    * A polyline with filleted corners, which is what a return path or a fan-out needs. The fillet
@@ -299,20 +298,23 @@ function compilePipeline() {
   const f = createFigure({
     id: 'compile-pipeline',
     title: 'The compile pipeline',
-    desc:
-      'Left to right: your source documents feed a four-stage compiler that extracts, validates, builds the IR and emits the .flamme tree. The generated tree is what the browser runtime imports through the $flamme alias; the app never imports the source.',
+    desc: 'Left to right: your source documents feed a four-stage compiler that extracts, validates, builds the IR and emits the .flamme tree. The generated tree is what the browser runtime imports through the $flamme alias; the app never imports the source.',
     width: 1000,
     height: 410,
   });
 
   f.text(30, 26, 'SOURCE · WHAT YOU WRITE', { header: true, size: 10.5, tone: 'soft' });
   const source = f.box({ x: 30, y: 40, w: 186, h: 112, tone: 'plain' });
-  f.textInBox(source, ['+page.gql / +page.ts', 'Info.gql / info.ts', 'Sprite.vue (fragment)', 'flamme.config.ts'], {
-    size: 11.5,
-    lineHeight: 18,
-    mono: true,
-    tone: 'ink',
-  });
+  f.textInBox(
+    source,
+    ['+page.gql / +page.ts', 'Info.gql / info.ts', 'Sprite.vue (fragment)', 'flamme.config.ts'],
+    {
+      size: 11.5,
+      lineHeight: 18,
+      mono: true,
+      tone: 'ink',
+    },
+  );
 
   f.text(258, 26, 'COMPILER · BUILD TIME', { header: true, size: 10.5, tone: 'soft' });
   const stages = [
@@ -323,10 +325,17 @@ function compilePipeline() {
   ];
   const stageBoxes = stages.map(([name, output], index) => {
     const stage = f.box({ x: 258 + index * 176, y: 64, w: 152, h: 72, tone: 'accent-2' });
-    f.textInBox(stage, [[name, { size: 13, tone: 'strong', weight: 650 }], [output, { mono: true, size: 11, tone: 'soft' }]], {
-      anchor: 'middle',
-      lineHeight: 19,
-    });
+    f.textInBox(
+      stage,
+      [
+        [name, { size: 13, tone: 'strong', weight: 650 }],
+        [output, { mono: true, size: 11, tone: 'soft' }],
+      ],
+      {
+        anchor: 'middle',
+        lineHeight: 19,
+      },
+    );
     if (index > 0) {
       f.arrow(258 + index * 176 - 24, 100, 258 + index * 176, 100, { tone: 'accent-2' });
     }
@@ -336,12 +345,22 @@ function compilePipeline() {
 
   const generated = f.box({ x: 560, y: 196, w: 410, h: 150, tone: 'accent' });
   f.text(576, 220, 'GENERATED · .flamme/**', { header: true, size: 10.5, tone: 'accent' });
-  f.lines(576, 244, ['artifacts/Info.ts', 'index.ts (barrel + graphql())', 'schema.graphql, manifest.json', 'tsconfig.json ($flamme paths)'], {
-    mono: true,
-    size: 11.5,
-    lineHeight: 19,
-    tone: 'ink',
-  });
+  f.lines(
+    576,
+    244,
+    [
+      'artifacts/Info.ts',
+      'index.ts (barrel + graphql())',
+      'schema.graphql, manifest.json',
+      'tsconfig.json ($flamme paths)',
+    ],
+    {
+      mono: true,
+      size: 11.5,
+      lineHeight: 19,
+      tone: 'ink',
+    },
+  );
   f.elbow(
     [
       [stageBoxes[3].cx, stageBoxes[3].bottom],
@@ -353,12 +372,21 @@ function compilePipeline() {
   const runtime = f.box({ x: 30, y: 196, w: 470, h: 150, tone: 'plain' });
   f.text(46, 220, 'RUNTIME (BROWSER)', { header: true, size: 10.5, tone: 'soft' });
   const composables = f.box({ x: 46, y: 234, w: 250, h: 96, tone: 'sunken' });
-  f.textInBox(composables, ['createFlamme({ fetch })', 'useQuery(Info, vars)', 'useFragment(key, doc)', 'useMutation(doc)'], {
-    mono: true,
-    size: 11,
-    lineHeight: 19,
-    tone: 'ink',
-  });
+  f.textInBox(
+    composables,
+    [
+      'createFlamme({ fetch })',
+      'useQuery(Info, vars)',
+      'useFragment(key, doc)',
+      'useMutation(doc)',
+    ],
+    {
+      mono: true,
+      size: 11,
+      lineHeight: 19,
+      tone: 'ink',
+    },
+  );
   const cache = f.box({ x: 310, y: 234, w: 174, h: 96, tone: 'sunken' });
   f.textInBox(cache, ['normalized cache', 'records by Type:key', 'subscriptions per read'], {
     size: 11,
@@ -383,8 +411,7 @@ function fragmentMasking() {
   const f = createFigure({
     id: 'fragment-masking',
     title: 'The fragment masking boundary',
-    desc:
-      'A parent document marks its own fields visible and the fields it spreads from SpriteInfo masked. The child fragment declares sprites.front visible to itself. The parent read returns id, name and a $fragments reference, while sprites is cut from the projection and is undefined at runtime.',
+    desc: 'A parent document marks its own fields visible and the fields it spreads from SpriteInfo masked. The child fragment declares sprites.front visible to itself. The parent read returns id, name and a $fragments reference, while sprites is cut from the projection and is undefined at runtime.',
     width: 1000,
     height: 552,
   });
@@ -406,14 +433,7 @@ function fragmentMasking() {
   f.lines(
     576,
     70,
-    [
-      'fragment SpriteInfo on Species {',
-      '  name',
-      '  sprites {',
-      '    front',
-      '  }',
-      '}',
-    ],
+    ['fragment SpriteInfo on Species {', '  name', '  sprites {', '    front', '  }', '}'],
     { mono: true, size: 12, lineHeight: 18, tone: 'ink' },
   );
   f.text(954, 106, 'visible: true', { anchor: 'end', size: 11, mono: true, tone: 'accent-2' });
@@ -443,7 +463,11 @@ function fragmentMasking() {
   });
 
   f.box({ x: 30, y: 250, w: 600, h: 230, tone: 'accent-2' });
-  f.text(46, 274, "THE PARENT'S READ · data.species", { header: true, size: 10.5, tone: 'accent-2' });
+  f.text(46, 274, "THE PARENT'S READ · data.species", {
+    header: true,
+    size: 10.5,
+    tone: 'accent-2',
+  });
   f.lines(
     50,
     298,
@@ -497,10 +521,15 @@ function fragmentMasking() {
     'Masking is a read-time projection: the record still holds sprites.front because Info selected it.',
     { size: 11.5, tone: 'soft' },
   );
-  f.text(30, 532, "The parent's read just does not project it, which is why reading .sprites is undefined.", {
-    size: 11.5,
-    tone: 'soft',
-  });
+  f.text(
+    30,
+    532,
+    "The parent's read just does not project it, which is why reading .sprites is undefined.",
+    {
+      size: 11.5,
+      tone: 'soft',
+    },
+  );
 
   return f;
 }
@@ -510,8 +539,7 @@ function nestedFragments() {
   const f = createFigure({
     id: 'nested-fragments',
     title: 'Nested fragments hand off one level at a time',
-    desc:
-      'The Info query spreads SpeciesPreview, so the generated SpeciesPreview key lists SpeciesPreview and SpriteInfo. The preview component reads its own fields and passes the same object down; the sprite reads sprites.front from it. The $fragments reference on the object carries both entries, so the middle component never resolves the leaf.',
+    desc: 'The Info query spreads SpeciesPreview, so the generated SpeciesPreview key lists SpeciesPreview and SpriteInfo. The preview component reads its own fields and passes the same object down; the sprite reads sprites.front from it. The $fragments reference on the object carries both entries, so the middle component never resolves the leaf.',
     width: 980,
     height: 470,
   });
@@ -541,7 +569,12 @@ function nestedFragments() {
 
   const sprite = f.box({ x: 40, y: 352, w: 420, h: 96, tone: 'plain' });
   f.text(56, 376, 'SPRITE.VUE', { header: true, size: 10.5, tone: 'soft' });
-  f.lines(56, 400, ['reads sprites.front'], { mono: true, size: 11.5, lineHeight: 18, tone: 'ink' });
+  f.lines(56, 400, ['reads sprites.front'], {
+    mono: true,
+    size: 11.5,
+    lineHeight: 18,
+    tone: 'ink',
+  });
 
   f.arrow(query.cx, query.bottom, preview.cx, preview.y, { tone: 'accent-2' });
   f.text(query.cx + 14, 178, 'hands the object down', { size: 11, tone: 'soft' });
@@ -567,11 +600,16 @@ function nestedFragments() {
     ],
     { mono: true, size: 11.5, lineHeight: 18, tone: 'ink' },
   );
-  f.lines(546, 386, ['One masked object satisfies both keys, so the', 'middle component never resolves the leaf.'], {
-    size: 11.5,
-    lineHeight: 18,
-    tone: 'soft',
-  });
+  f.lines(
+    546,
+    386,
+    ['One masked object satisfies both keys, so the', 'middle component never resolves the leaf.'],
+    {
+      size: 11.5,
+      lineHeight: 18,
+      tone: 'soft',
+    },
+  );
   f.elbow(
     [
       [query.right, 110],
@@ -590,8 +628,7 @@ function runtimeFlow() {
   const f = createFigure({
     id: 'runtime-flow',
     title: 'The runtime data flow',
-    desc:
-      'A component calls useQuery, which reads through the document store into the normalized cache and registers a subscription. A cache write marks the read fields dirty, the store notifies the subscription once per microtask, and useQuery re-reads with the previous snapshot and publishes a shallowRef update. The component re-renders and a child fragment re-reads through its own subscription. A request is issued only on a cache miss.',
+    desc: 'A component calls useQuery, which reads through the document store into the normalized cache and registers a subscription. A cache write marks the read fields dirty, the store notifies the subscription once per microtask, and useQuery re-reads with the previous snapshot and publishes a shallowRef update. The component re-renders and a child fragment re-reads through its own subscription. A request is issued only on a cache miss.',
     width: 1000,
     height: 500,
   });
@@ -603,10 +640,17 @@ function runtimeFlow() {
     ['Cache', 'read(selection)', true],
   ].map(([name, sub, mono], index) => {
     const box = f.box({ x: 30 + index * 256, y: 56, w: 196, h: 88, tone: 'plain' });
-    f.textInBox(box, [[name, { size: 12.5, tone: 'strong', weight: 650, mono }], [sub, { size: 11, tone: 'soft', mono: true }]], {
-      anchor: 'middle',
-      lineHeight: 19,
-    });
+    f.textInBox(
+      box,
+      [
+        [name, { size: 12.5, tone: 'strong', weight: 650, mono }],
+        [sub, { size: 11, tone: 'soft', mono: true }],
+      ],
+      {
+        anchor: 'middle',
+        lineHeight: 19,
+      },
+    );
     return box;
   });
 
@@ -618,11 +662,21 @@ function runtimeFlow() {
 
   f.box({ x: 30, y: 250, w: 216, h: 100, tone: 'accent', dash: true });
   f.text(46, 274, 'ON A MISS ONLY', { header: true, size: 10.5, tone: 'accent' });
-  f.lines(46, 296, ['The client checks the', 'cache for the selection', 'first and sends when', 'nothing answers.'], {
-    size: 11,
-    lineHeight: 16,
-    tone: 'soft',
-  });
+  f.lines(
+    46,
+    296,
+    [
+      'The client checks the',
+      'cache for the selection',
+      'first and sends when',
+      'nothing answers.',
+    ],
+    {
+      size: 11,
+      lineHeight: 16,
+      tone: 'soft',
+    },
+  );
 
   const reread = f.box({ x: 286, y: 250, w: 256, h: 100, tone: 'accent-2' });
   f.text(302, 274, 'RE-READ', { header: true, size: 10.5, tone: 'accent-2' });
@@ -638,11 +692,16 @@ function runtimeFlow() {
     size: 10.5,
     tone: 'soft',
   });
-  f.lines(586, 296, ['reads through its own subscription:', 'no request, the write already landed', 'in the cache'], {
-    size: 11,
-    lineHeight: 16,
-    tone: 'soft',
-  });
+  f.lines(
+    586,
+    296,
+    ['reads through its own subscription:', 'no request, the write already landed', 'in the cache'],
+    {
+      size: 11,
+      lineHeight: 16,
+      tone: 'soft',
+    },
+  );
 
   f.elbow(
     [
@@ -661,15 +720,29 @@ function runtimeFlow() {
   f.arrow(row[2].cx, row[2].bottom, sprite.cx + 200, sprite.y, { tone: 'accent-2' });
 
   const panel = f.box({ x: 30, y: 390, w: 430, h: 84, tone: 'sunken' });
-  f.textInBox(panel, [['SpeciesPanel.vue re-renders', { size: 12, tone: 'strong', weight: 650 }], ['shallowRef update, identical data keeps its identity', { size: 10.5, tone: 'soft' }]], {
-    anchor: 'middle',
-    lineHeight: 18,
-  });
+  f.textInBox(
+    panel,
+    [
+      ['SpeciesPanel.vue re-renders', { size: 12, tone: 'strong', weight: 650 }],
+      ['shallowRef update, identical data keeps its identity', { size: 10.5, tone: 'soft' }],
+    ],
+    {
+      anchor: 'middle',
+      lineHeight: 18,
+    },
+  );
   const child = f.box({ x: 540, y: 390, w: 430, h: 84, tone: 'sunken' });
-  f.textInBox(child, [['Sprite.vue re-reads its fragment', { size: 12, tone: 'strong', weight: 650 }], ['the same masked reference, a new snapshot', { size: 10.5, tone: 'soft' }]], {
-    anchor: 'middle',
-    lineHeight: 18,
-  });
+  f.textInBox(
+    child,
+    [
+      ['Sprite.vue re-reads its fragment', { size: 12, tone: 'strong', weight: 650 }],
+      ['the same masked reference, a new snapshot', { size: 10.5, tone: 'soft' }],
+    ],
+    {
+      anchor: 'middle',
+      lineHeight: 18,
+    },
+  );
   f.elbow(
     [
       [reread.cx, reread.bottom],
@@ -689,8 +762,7 @@ function routeLoading() {
   const f = createFigure({
     id: 'route-loading',
     title: 'The route-loading sequence',
-    desc:
-      'A sequence with time running down: a link is pushed, the router resolves the route and runs the generated loader, the loader coerces the route params into variables, subscribes to the document cache read and issues one request, the response is written into the cache, the navigation commits and the page mounts and renders from the cache. Fragment children read from the cache and issue nothing.',
+    desc: 'A sequence with time running down: a link is pushed, the router resolves the route and runs the generated loader, the loader coerces the route params into variables, subscribes to the document cache read and issues one request, the response is written into the cache, the navigation commits and the page mounts and renders from the cache. Fragment children read from the cache and issue nothing.',
     width: 1020,
     height: 730,
   });
@@ -707,7 +779,12 @@ function routeLoading() {
       anchor: 'middle',
       lineHeight: 16,
     });
-    f.link(`M${cx} ${head.bottom} L${cx} 556`, { tone: 'soft', dash: true, head: false, width: 1.2 });
+    f.link(`M${cx} ${head.bottom} L${cx} 556`, {
+      tone: 'soft',
+      dash: true,
+      head: false,
+      width: 1.2,
+    });
   }
   const [you, router, loader, cache] = lanes.map(([, cx]) => cx);
 
@@ -750,7 +827,7 @@ function routeLoading() {
   message(206, router, loader, 'the navigation guard runs the loader', { tone: 'accent' });
 
   self(246, 'coerce(params) → { id: 2 }');
-  self(288, "subscribe to the cache read");
+  self(288, 'subscribe to the cache read');
 
   message(346, loader, cache, 'client.query(Info, { id: 2 })', { tone: 'accent', mono: true });
   f.text((loader + cache) / 2, 366, '1 request (POST)', {
@@ -774,10 +851,20 @@ function routeLoading() {
   message(536, router, you, 'SpeciesPage mounts', { dash: true, tone: 'accent-2' });
 
   const mounted = f.box({ x: 30, y: 566, w: 960, h: 76, tone: 'accent-2' });
-  f.textInBox(mounted, [
-    ['usePageQuery() renders from the cache — no request', { size: 12, tone: 'strong', weight: 650 }],
-    ['Sprite.vue, SpeciesPreview.vue, MoveBrowser.vue: useFragment(...) → cache hit', { size: 11, mono: true, tone: 'soft' }],
-  ], { anchor: 'middle', lineHeight: 19 });
+  f.textInBox(
+    mounted,
+    [
+      [
+        'usePageQuery() renders from the cache — no request',
+        { size: 12, tone: 'strong', weight: 650 },
+      ],
+      [
+        'Sprite.vue, SpeciesPreview.vue, MoveBrowser.vue: useFragment(...) → cache hit',
+        { size: 11, mono: true, tone: 'soft' },
+      ],
+    ],
+    { anchor: 'middle', lineHeight: 19 },
+  );
 
   f.text(
     30,
@@ -789,10 +876,15 @@ function routeLoading() {
     size: 11.5,
     tone: 'soft',
   });
-  f.text(30, 708, 'src/pages/** is the route table: the generator writes this record, its params and its loader.', {
-    size: 11.5,
-    tone: 'soft',
-  });
+  f.text(
+    30,
+    708,
+    'src/pages/** is the route table: the generator writes this record, its params and its loader.',
+    {
+      size: 11.5,
+      tone: 'soft',
+    },
+  );
 
   return f;
 }
@@ -802,8 +894,7 @@ function scriptableSurfaces() {
   const f = createFigure({
     id: 'scriptable-surfaces',
     title: 'Where the scriptable surfaces come from',
-    desc:
-      'The config and the source tree go into one entry point, generate with check mode, which writes nothing in check mode and fans out to diagnostics, the manifest document index and the compiled artifact modules. The exit code is the contract: 0 ok, 1 compile error, 2 config or usage, 3 schema load, 4 internal.',
+    desc: 'The config and the source tree go into one entry point, generate with check mode, which writes nothing in check mode and fans out to diagnostics, the manifest document index and the compiled artifact modules. The exit code is the contract: 0 ok, 1 compile error, 2 config or usage, 3 schema load, 4 internal.',
     width: 980,
     height: 440,
   });
@@ -821,19 +912,35 @@ function scriptableSurfaces() {
 
   f.text(330, 34, 'THE COMPILER', { header: true, size: 10.5, tone: 'soft' });
   const generate = f.box({ x: 330, y: 44, w: 320, h: 112, tone: 'accent' });
-  f.textInBox(generate, [
-    ['generate(config, { check })', { mono: true, size: 12, tone: 'strong', weight: 650 }],
-    ['one entry point', { size: 11, tone: 'soft' }],
-    ['writes nothing in check mode', { size: 11, tone: 'soft' }],
-  ], { anchor: 'middle', lineHeight: 20 });
+  f.textInBox(
+    generate,
+    [
+      ['generate(config, { check })', { mono: true, size: 12, tone: 'strong', weight: 650 }],
+      ['one entry point', { size: 11, tone: 'soft' }],
+      ['writes nothing in check mode', { size: 11, tone: 'soft' }],
+    ],
+    { anchor: 'middle', lineHeight: 20 },
+  );
 
   const outputs = [
-    ['diagnostics[]', ['file:line:col  FLMxxxx  message', '{ file, line, column, code }', '(--json, planned)']],
-    ['.flamme/manifest.json', ['the document index', 'an agent can read', ['ids are sha256(raw)', { tone: 'accent-2' }]]],
+    [
+      'diagnostics[]',
+      ['file:line:col  FLMxxxx  message', '{ file, line, column, code }', '(--json, planned)'],
+    ],
+    [
+      '.flamme/manifest.json',
+      ['the document index', 'an agent can read', ['ids are sha256(raw)', { tone: 'accent-2' }]],
+    ],
     ['.flamme/artifacts/*.ts', ['the selection each', 'document compiled to', 'typed modules']],
   ].map(([name, lines], index) => {
     const box = f.box({ x: 30 + index * 320, y: 206, w: 280, h: 104, tone: 'sunken' });
-    f.text(box.cx, 230, name, { anchor: 'middle', size: 12, mono: true, tone: 'strong', weight: 650 });
+    f.text(box.cx, 230, name, {
+      anchor: 'middle',
+      size: 12,
+      mono: true,
+      tone: 'strong',
+      weight: 650,
+    });
     f.lines(box.x + 16, 254, lines, { size: 10.5, lineHeight: 16, tone: 'soft', mono: true });
     return box;
   });
@@ -851,13 +958,17 @@ function scriptableSurfaces() {
   }
 
   const exit = f.box({ x: 30, y: 344, w: 920, h: 56, tone: 'accent-2' });
-  f.textInBox(exit, ['exit code  0 ok  ·  1 compile error  ·  2 config/usage  ·  3 schema load  ·  4 internal'], {
-    anchor: 'middle',
-    lineHeight: 18,
-    mono: true,
-    size: 12,
-    tone: 'ink',
-  });
+  f.textInBox(
+    exit,
+    ['exit code  0 ok  ·  1 compile error  ·  2 config/usage  ·  3 schema load  ·  4 internal'],
+    {
+      anchor: 'middle',
+      lineHeight: 18,
+      mono: true,
+      size: 12,
+      tone: 'ink',
+    },
+  );
   for (const output of outputs) {
     f.arrow(output.cx, output.bottom, output.cx, exit.y, { tone: 'accent-2' });
   }
@@ -887,8 +998,7 @@ function oneOperation() {
   const f = createFigure({
     id: 'one-operation',
     title: 'One operation, three spreads, one request',
-    desc:
-      'A page query spreads three component fragments and each component owns one fragment in its own file. The compiler emits one artifact for the page operation: its raw is the operation followed by the three fragment definitions, printed in name order, and its selection inlines each spread at the position it was written, with every field the spread contributed marked visible false and one fragments marker entry per spread. A single POST carries that whole document. The response is written once into the normalized cache. Each component then reads its own fields from the record through useFragment, with no further request.',
+    desc: 'A page query spreads three component fragments and each component owns one fragment in its own file. The compiler emits one artifact for the page operation: its raw is the operation followed by the three fragment definitions, printed in name order, and its selection inlines each spread at the position it was written, with every field the spread contributed marked visible false and one fragments marker entry per spread. A single POST carries that whole document. The response is written once into the normalized cache. Each component then reads its own fields from the record through useFragment, with no further request.',
     width: 1000,
     height: 566,
   });

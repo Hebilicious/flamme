@@ -65,7 +65,9 @@ describe('reading a document’s variables', () => {
 
 describe('param -> variable mapping', () => {
   it('matches variables to params by name and skips the ones with no param', () => {
-    const variables = variablesOfDocument('query Q($id: Int!, $after: String) { x(id: $id) { id } }');
+    const variables = variablesOfDocument(
+      'query Q($id: Int!, $after: String) { x(id: $id) { id } }',
+    );
     const sources = paramSources('/:id?', variables, ['id'], undefined);
 
     expect(sources).toEqual([{ variable: 'id', param: 'id', coercion: 'int', required: true }]);

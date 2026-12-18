@@ -6,9 +6,15 @@
  * version, and the queue entries, which have to be trustworthy enough to write into the cache. An
  * entry that fails validation is dropped rather than replayed, and the caller reports it.
  */
-import type { Artifact, SerializedCache } from '@flamme/runtime';
+import type { Artifact, GraphQLResponseError, SerializedCache } from '@flamme/runtime';
 import { isRecord } from './internal.js';
-import type { ConfirmedMutation, LocalSnapshot, StoredMutation } from './types.js';
+import type {
+  ConfirmedMutation,
+  LocalError,
+  LocalErrorKind,
+  LocalSnapshot,
+  StoredMutation,
+} from './types.js';
 
 /** The envelope version this package writes and accepts. */
 export const SNAPSHOT_VERSION = 2;
@@ -74,18 +80,23 @@ export function decodeSnapshot(raw: string): DecodeResult {
   for (const entry of entries) {
     const validated = validateEntry(entry);
     if (validated !== null) {
-      queue.push(previous ? { ...validated, artifact: upgradeKeys(validated.artifact) } : validated);
+      queue.push(
+        previous ? { ...validated, artifact: upgradeKeys(validated.artifact) } : validated,
+      );
     }
   }
   const lastSyncedAt = parsed['lastSyncedAt'];
   const confirmed = readConfirmed(parsed['confirmed']);
+  const scope = typeof parsed['scope'] === 'string' ? parsed['scope'] : undefined;
   return {
     ok: true,
     snapshot: {
       v: SNAPSHOT_VERSION,
+      ...(scope === undefined ? {} : { scope }),
       cache,
       queue,
-      lastSyncedAt: typeof lastSyncedAt === 'number' && Number.isFinite(lastSyncedAt) ? lastSyncedAt : null,
+      lastSyncedAt:
+        typeof lastSyncedAt === 'number' && Number.isFinite(lastSyncedAt) ? lastSyncedAt : null,
       ...(confirmed.length === 0 ? {} : { confirmed }),
     },
     dropped: entries.length - queue.length,
@@ -116,7 +127,8 @@ function upgradeKeys<T>(value: T): T {
   }
   const out: Record<string, unknown> = {};
   for (const [name, entry] of Object.entries(value)) {
-    out[name] = name === 'keyRaw' && typeof entry === 'string' ? upgradeKeyRaw(entry) : upgradeKeys(entry);
+    out[name] =
+      name === 'keyRaw' && typeof entry === 'string' ? upgradeKeyRaw(entry) : upgradeKeys(entry);
   }
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the same JSON shape, member by member
   return out as T;
@@ -156,7 +168,8 @@ function upgradeKeyRaw(keyRaw: string): string {
         end += 1;
       }
       const token = keyRaw.slice(index, end);
-      const literal = character === '$' || /^[-0-9]/u.test(token) || ['true', 'false', 'null'].includes(token);
+      const literal =
+        character === '$' || /^[-0-9]/u.test(token) || ['true', 'false', 'null'].includes(token);
       out += expectsValue && brackets.length > 0 && !literal ? JSON.stringify(token) : token;
       index = end;
       continue;
@@ -252,6 +265,8 @@ export function validateEntry(value: unknown): StoredMutation | null {
   const optimistic = value['optimistic'];
   const createdAt = value['createdAt'];
   const attempts = value['attempts'];
+  const parked = readLocalError(value['parked']);
+  const parkRevision = value['parkRevision'];
   return {
     id,
     artifact,
@@ -261,6 +276,54 @@ export function validateEntry(value: unknown): StoredMutation | null {
     attempts: typeof attempts === 'number' ? attempts : 0,
     ...(value['sent'] === true ? { sent: true } : {}),
     ...(typeof value['user'] === 'string' ? { user: value['user'] } : {}),
+    ...(parked === null ? {} : { parked }),
+    ...(typeof parkRevision === 'number' && Number.isInteger(parkRevision) && parkRevision > 0
+      ? { parkRevision }
+      : {}),
+  };
+}
+
+function parseLocalErrorKind(value: unknown): LocalErrorKind | null {
+  switch (value) {
+    case 'graphql':
+    case 'transport':
+    case 'storage':
+    case 'auth':
+    case 'forbidden':
+    case 'user':
+    case 'stack':
+      return value;
+    default:
+      return null;
+  }
+}
+
+function readLocalError(value: unknown): LocalError | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const kind = parseLocalErrorKind(value['kind']);
+  const message = value['message'];
+  if (kind === null || typeof message !== 'string') {
+    return null;
+  }
+  const mutationId = value['mutationId'];
+  const status = value['status'];
+  const at = value['at'];
+  const rawErrors = value['errors'];
+  const errors: readonly GraphQLResponseError[] | null = Array.isArray(rawErrors)
+    ? rawErrors.filter(
+        (entry): entry is GraphQLResponseError =>
+          isRecord(entry) && typeof entry['message'] === 'string',
+      )
+    : null;
+  return {
+    kind,
+    mutationId: typeof mutationId === 'string' ? mutationId : null,
+    message,
+    errors,
+    status: typeof status === 'number' && Number.isFinite(status) ? status : null,
+    at: typeof at === 'number' && Number.isFinite(at) ? at : 0,
   };
 }
 

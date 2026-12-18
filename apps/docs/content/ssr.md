@@ -119,11 +119,11 @@ const { data, errors, fetching, refetch } = usePageQuery();
 
 Two consequences:
 
-- The client runs the *same* loaders during its first navigation. Against the hydrated cache and the
+- The client runs the _same_ loaders during its first navigation. Against the hydrated cache and the
   default `CacheOrNetwork` policy each one is a cache hit: a request goes out only when the read has
   no data, is partial, or is stale, and a hydrated snapshot is none of those. The page issues nothing
   on the client for the documents the server fetched.
-- A document the server did *not* prefetch has no loader to run it. A component-level `useQuery`
+- A document the server did _not_ prefetch has no loader to run it. A component-level `useQuery`
   starts its request at setup, on the server too, but `renderToString` does not await it: the HTML
   carries the loading frame and the request is dropped when the app's scope stops. Give the document
   a loader, await it with `useAwaitedQuery`, or prefetch it with `client.query(...)` before rendering.
@@ -188,8 +188,26 @@ optimistic layer and any page that exists only in it are excluded.
 `hydrate` validates the whole payload before writing anything. A snapshot whose `v` is not `2`, whose
 `compiler` has a different major, whose tables have the wrong shape, or whose `fetchedAt` is not a
 finite number throws `SnapshotVersionMismatchError` (`FLM4005`) and leaves the cache untouched, so a
-payload from an old deployment fails loudly instead of corrupting the cache. [Cache](/cache) has the
-full `SerializedCache` shape.
+payload from an old deployment fails loudly instead of corrupting the cache.
+
+Every serialized snapshot also stamps a `scope` header derived from the snapshot format version,
+the compiled `schemaHash` (exported from `$flamme` / `.flamme/runtime/index.ts`), and the cache's
+resolved key configuration (`keys` and `defaultKeys`), or an explicit `scope` string passed to
+`createClient` / `createFlamme`. Hydrating a snapshot whose `scope` does not match throws
+`SnapshotScopeMismatchError` (`FLM4022`) and leaves the cache untouched.
+
+`hydrate(snapshot, options?)` accepts two options:
+
+- `merge`: `'preserve'` (the default) keeps fields, links, lists and pages already in the base
+  layer and fills only missing fields, links, lists, and pages; `'replace'` resets the base layer
+  and obsolete base lists to the snapshot. Open optimistic layers are never touched in either mode.
+- `limits`: overrides the default payload bounds (`DEFAULT_SNAPSHOT_LIMITS`: `maxBytes` 16 MiB,
+  checked before `JSON.parse` on `hydrateJSON` and cumulatively across object hydration, plus
+  `maxRecords` 50 000, `maxFieldsPerRecord` 1 000, `maxLists` 1 000, `maxPages` 10 000,
+  `maxCollectionLength` 10 000, `maxStringLength` 1 MiB, `maxDepth` 32). Exceeding any limit throws
+  `SnapshotLimitExceededError` (`FLM4023`) before writing to the cache.
+
+[Cache](/cache) has the full `SerializedCache` shape.
 
 ### If hydration is skipped
 

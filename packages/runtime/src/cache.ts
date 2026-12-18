@@ -9,6 +9,7 @@
  */
 import type {
   FragmentKey,
+  ListInsertMode,
   ListOperation,
   RecordId,
   SubscriptionSelection,
@@ -61,6 +62,16 @@ export interface CacheConfig {
   /** Milliseconds after which a read is stale. Default `'infinite'`: staleness is invalidation-driven. */
   readonly staleTime?: number | 'infinite';
   readonly gc?: { readonly maxRecords?: number };
+  /**
+   * Hash of the compiled GraphQL schema (`schemaHash` from `.flamme/runtime/index.ts`), folded into
+   * the default snapshot compatibility scope.
+   */
+  readonly schemaHash?: string;
+  /**
+   * Snapshot compatibility scope override. When omitted, the cache derives a scope hash from its
+   * `schemaHash`, resolved `keys`, `defaultKeys`, and snapshot format version.
+   */
+  readonly scope?: string;
 }
 
 export interface ReadOptions {
@@ -123,14 +134,20 @@ export { CacheSubscriptions } from './cache/subscriptions.js';
 
 export { ListManager, opaqueListID } from './cache/lists.js';
 
+export interface ListMutationOptions {
+  readonly layer?: CacheLayer;
+  /** Override page-boundary holding for this insert (`'boundary'` default, `'visible'` immediate). */
+  readonly insert?: ListInsertMode;
+}
+
 export interface ListHandle {
   readonly name: string;
   readonly type: string;
   readonly connection: boolean;
-  insert(recordId: RecordId, position: 'first' | 'last', options?: { layer?: CacheLayer }): void;
+  insert(recordId: RecordId, position: 'first' | 'last', options?: ListMutationOptions): void;
   remove(recordId: RecordId, options?: { layer?: CacheLayer }): void;
-  toggle(recordId: RecordId, options?: { layer?: CacheLayer }): void;
-  upsert(recordId: RecordId, position: 'first' | 'last', options?: { layer?: CacheLayer }): void;
+  toggle(recordId: RecordId, options?: ListMutationOptions): void;
+  upsert(recordId: RecordId, position: 'first' | 'last', options?: ListMutationOptions): void;
   delete(recordId: RecordId, options?: { layer?: CacheLayer }): void;
   /** In-place field edit on a list entry, applied as a layer write. */
   modify(

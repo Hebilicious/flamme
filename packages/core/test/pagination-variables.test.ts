@@ -146,7 +146,9 @@ describe('item 2 — @paginate cursors are per-request variables', () => {
     try {
       expect(compiled.diagnostics).toEqual([]);
       const document = query(compiled);
-      expect(document.raw).toContain('moves(first: $first, after: $after, last: $last, before: $before)');
+      expect(document.raw).toContain(
+        'moves(first: $first, after: $after, last: $last, before: $before)',
+      );
       expect(document.raw).toContain(
         'query Paged($id: Int!, $first: Int, $after: String, $last: Int, $before: String)',
       );

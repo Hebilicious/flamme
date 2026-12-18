@@ -9,7 +9,12 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { createClient, NetworkError, type TransportFn, type TransportResponse } from '../../src/index.js';
+import {
+  createClient,
+  NetworkError,
+  type TransportFn,
+  type TransportResponse,
+} from '../../src/index.js';
 import { flush } from '../helpers/mockTransport.js';
 import {
   DEFAULT_KEYS,
@@ -96,7 +101,9 @@ async function loadFavorites(
   store.subscribe(() => undefined);
   void store.send({ variables: {} });
   await settle();
-  parked.find((entry) => entry.operationName === 'Favorites')?.resolve({ data: favoritesPayload(ids) });
+  parked
+    .find((entry) => entry.operationName === 'Favorites')
+    ?.resolve({ data: favoritesPayload(ids) });
   await settle();
   store.cleanup();
 }
@@ -114,9 +121,11 @@ describe('mutation list operations', () => {
     await settle();
     expect(listIds(client)).toEqual(['Species:2']);
 
-    parked.find((entry) => entry.operationName === 'ToggleFavorite')?.resolve({
-      data: togglePayload(1, false),
-    });
+    parked
+      .find((entry) => entry.operationName === 'ToggleFavorite')
+      ?.resolve({
+        data: togglePayload(1, false),
+      });
     await promise;
     await settle();
 
@@ -134,9 +143,11 @@ describe('mutation list operations', () => {
     });
     await settle();
 
-    parked.find((entry) => entry.operationName === 'ToggleFavorite')?.resolve({
-      data: togglePayload(1, true),
-    });
+    parked
+      .find((entry) => entry.operationName === 'ToggleFavorite')
+      ?.resolve({
+        data: togglePayload(1, true),
+      });
     await promise;
     await settle();
 
@@ -160,14 +171,18 @@ describe('mutation list operations', () => {
     });
     await settle();
 
-    parked.find((entry) => entry.operationName === 'Favorites')?.resolve({
-      data: favoritesPayload([2]),
-    });
+    parked
+      .find((entry) => entry.operationName === 'Favorites')
+      ?.resolve({
+        data: favoritesPayload([2]),
+      });
     await query;
     await settle();
-    parked.find((entry) => entry.operationName === 'ToggleFavorite')?.resolve({
-      data: togglePayload(1, true),
-    });
+    parked
+      .find((entry) => entry.operationName === 'ToggleFavorite')
+      ?.resolve({
+        data: togglePayload(1, true),
+      });
     await promise;
     await settle();
 
@@ -196,7 +211,9 @@ describe('mutation list operations', () => {
       optimistic: optimistic(1, false),
     });
     await settle();
-    parked.find((entry) => entry.operationName === 'ToggleFavorite')?.reject(new Error('the server said no'));
+    parked
+      .find((entry) => entry.operationName === 'ToggleFavorite')
+      ?.reject(new Error('the server said no'));
     const warn = console.warn;
     console.warn = () => undefined;
     const outcome = await promise.then(

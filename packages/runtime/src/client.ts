@@ -26,7 +26,7 @@ import type { QueryLifecycle, QueryLifecycleOptions } from './lifecycle.js';
 import { isPending } from './loading.js';
 import type { ClientPlugin } from './pipeline.js';
 import type { QueryResult } from './result.js';
-import type { SerializedCache, SerializedChanges } from './serialize.js';
+import type { HydrateOptions, SerializedCache, SerializedChanges } from './serialize.js';
 import { DocumentStore } from './store.js';
 import { DisposalStack } from './disposal.js';
 import { RequestRegistry, resolveCachePolicy } from './requests.js';
@@ -161,6 +161,10 @@ export interface ClientConfig {
   readonly keys?: Readonly<Record<string, readonly string[]>>;
   readonly defaultKeys?: readonly string[];
   readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>;
+  /** Hash of the compiled GraphQL schema, forwarded to `CacheConfig.schemaHash`. */
+  readonly schemaHash?: string;
+  /** Snapshot compatibility scope override, forwarded to `CacheConfig.scope`. */
+  readonly scope?: string;
   /** `false` disables all fetching (tests, SSR of a fully hydrated page). */
   readonly enabled?: boolean;
   /**
@@ -210,6 +214,8 @@ export class Client {
         ...(config.keys === undefined ? {} : { keys: config.keys }),
         ...(config.defaultKeys === undefined ? {} : { defaultKeys: config.defaultKeys }),
         ...(config.scalars === undefined ? {} : { scalars: config.scalars }),
+        ...(config.schemaHash === undefined ? {} : { schemaHash: config.schemaHash }),
+        ...(config.scope === undefined ? {} : { scope: config.scope }),
       });
     this.cache = cache;
     const persisted = resolvePersistedQueries(config.persistedQueries);
@@ -384,8 +390,7 @@ export class Client {
     assertAlive(this, 'subscribe');
     const lifecycle = lifecycleFor(this, artifact, options.variables, handlers);
     const off = lifecycle.subscribe((result) => handlers?.next(result));
-    void lifecycle.fetch(options.variables ?? {}, queryOptionsOf(options)).catch(() => {
-    });
+    void lifecycle.fetch(options.variables ?? {}, queryOptionsOf(options)).catch(() => {});
     let closed = false;
     return () => {
       if (closed) {
@@ -556,23 +561,15 @@ export class Client {
     return this.cache.hasSerializedChanges();
   }
 
-  /** Replaces the cache with a serialized snapshot; a malformed one is ignored with FLM4005. */
-  hydrate(snapshot: SerializedCache): void {
+  hydrate(snapshot: SerializedCache, options?: HydrateOptions): void {
     assertAlive(this, 'hydrate');
-    this.cache.hydrate(snapshot);
+    this.cache.hydrate(snapshot, options);
   }
 
-  /**
-   * Fills the cache from a serialized snapshot without replacing what it already holds (§6.10).
-   *
-   * The records, links, lists and pages the cache already carries win; the snapshot supplies only
-   * what is missing. A durable local snapshot is restored this way (`LocalFirst.restore`), so the
-   * fresh payload hydrated into the same client outranks a device's older copy of those records.
-   * A malformed or foreign snapshot is refused with FLM4005, leaving the cache untouched.
-   */
-  hydrateMissing(snapshot: SerializedCache): void {
+  /** Fills the cache from a serialized snapshot without replacing records it already holds (§6.10). */
+  hydrateMissing(snapshot: SerializedCache, options?: Omit<HydrateOptions, 'merge'>): void {
     assertAlive(this, 'hydrateMissing');
-    this.cache.hydrateMissing(snapshot);
+    this.cache.hydrateMissing(snapshot, options);
   }
 
   /** Deliver coalesced notifications now instead of on the next microtask. */
@@ -656,8 +653,7 @@ export function createClientResolver<N extends string>(
   const names = Object.keys(clients);
   const byName: Readonly<Record<string, Client | undefined>> = clients;
   const fallbackName = defaultName ?? names[0];
-  const fallback =
-    (fallbackName === undefined ? undefined : byName[fallbackName]) ?? single;
+  const fallback = (fallbackName === undefined ? undefined : byName[fallbackName]) ?? single;
   const resolve = (name?: string): Client => {
     if (name === undefined) {
       if (fallback === undefined) {

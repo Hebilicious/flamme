@@ -34,9 +34,15 @@ const PAGE = [
   '',
 ].join('\n');
 
-const PAGE_QUERY = ['query Home {', '  species(id: 1) {', '    id', '    name', '  }', '}', ''].join(
-  '\n',
-);
+const PAGE_QUERY = [
+  'query Home {',
+  '  species(id: 1) {',
+  '    id',
+  '    name',
+  '  }',
+  '}',
+  '',
+].join('\n');
 
 /** The fixture config, with or without the routes plugin the two apps register. */
 function configSource(withRoutesPlugin: boolean): string {
@@ -104,7 +110,9 @@ describe('the Vite driver and the CLI driver', () => {
       await generate(config);
       const cliTree = await tree(config.runtimeDir);
       expect([...cliTree.keys()].toSorted()).toEqual([...viteTree.keys()].toSorted());
-      expect([...cliTree.entries()].toSorted(byPath)).toEqual([...viteTree.entries()].toSorted(byPath));
+      expect([...cliTree.entries()].toSorted(byPath)).toEqual(
+        [...viteTree.entries()].toSorted(byPath),
+      );
     } finally {
       await created.cleanup();
     }

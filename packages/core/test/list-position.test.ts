@@ -217,8 +217,12 @@ describe('@listTarget', () => {
     });
 
     const found = messages(result);
-    expect(found.some((message) => message.startsWith('FLM1008:') && message.includes('@listTarget'))).toBe(true);
-    expect(found.some((message) => message.startsWith('FLM1011:') && message.includes('@listTarget'))).toBe(true);
+    expect(
+      found.some((message) => message.startsWith('FLM1008:') && message.includes('@listTarget')),
+    ).toBe(true);
+    expect(
+      found.some((message) => message.startsWith('FLM1011:') && message.includes('@listTarget')),
+    ).toBe(true);
     await result.dispose();
   });
 });

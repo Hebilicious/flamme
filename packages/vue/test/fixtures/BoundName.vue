@@ -22,5 +22,7 @@ defineExpose({ updates: () => updates, snapshot: () => data.value });
 </script>
 
 <template>
-  <span data-testid="bound-name">{{ data && typeof data.name === 'string' ? data.name : '-' }}</span>
+  <span data-testid="bound-name">{{
+    data && typeof data.name === 'string' ? data.name : '-'
+  }}</span>
 </template>

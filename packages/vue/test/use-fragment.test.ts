@@ -9,7 +9,13 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createFlamme, isPending } from '../src/index.js';
-import { Info, SpeciesPreview, SpriteInfo, registerFragments, speciesPayload } from './fakes/artifacts.js';
+import {
+  Info,
+  SpeciesPreview,
+  SpriteInfo,
+  registerFragments,
+  speciesPayload,
+} from './fakes/artifacts.js';
 import type { SpeciesPreview$key } from './fakes/artifacts.js';
 import { FakeClient, asClient } from './fakes/fake-client.js';
 import { resetWarnings } from '../src/dev.js';
@@ -18,7 +24,9 @@ import NestedPreview from './fixtures/NestedPreview.vue';
 
 /** The masked species object a parent hands to a child for `species(id: id)`. */
 function parentFor(client: FakeClient, id: number): SpeciesPreview$key {
-  const species = client.readMasked<{ species?: SpeciesPreview$key }>(Info.selection, '_ROOT_', { id })?.species;
+  const species = client.readMasked<{ species?: SpeciesPreview$key }>(Info.selection, '_ROOT_', {
+    id,
+  })?.species;
   if (species === undefined) {
     throw new Error(`no masked species for id ${String(id)}`);
   }
@@ -40,7 +48,12 @@ describe('useFragment', () => {
 
     expect(data?.name).toBe('Bulbasaur');
     expect(data?.pokedexNumber).toBe(1);
-    expect(data === null ? null : Object.keys(data)).toEqual(['id', 'name', 'pokedexNumber', ' $fragments']);
+    expect(data === null ? null : Object.keys(data)).toEqual([
+      'id',
+      'name',
+      'pokedexNumber',
+      ' $fragments',
+    ]);
     expect(wrapper.vm.isPending()).toBe(false);
     expect(wrapper.get('[data-testid="name"]').text()).toBe('Bulbasaur');
     wrapper.unmount();
@@ -51,7 +64,11 @@ describe('useFragment', () => {
     registerFragments(client.cache);
     const plugin = createFlamme({ client: asClient(client) }).plugin;
     client.writeArtifact(Info, { species: speciesPayload() }, { id: 1 });
-    client.writeArtifact(Info, { species: speciesPayload({ id: 2, name: 'Ivysaur', pokedexNumber: 2 }) }, { id: 2 });
+    client.writeArtifact(
+      Info,
+      { species: speciesPayload({ id: 2, name: 'Ivysaur', pokedexNumber: 2 }) },
+      { id: 2 },
+    );
 
     const wrapper = mount(FragmentInspector, {
       props: { species: parentFor(client, 1) },
@@ -97,7 +114,10 @@ describe('useFragment', () => {
 
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- deliberate: the compile-time rejection is proven in `types.test-d.ts`, this is the JavaScript caller's runtime path
     const raw = { id: 1, name: 'Bulbasaur', pokedexNumber: 1 } as unknown as SpeciesPreview$key;
-    const wrapper = mount(FragmentInspector, { props: { species: raw }, global: { plugins: [plugin] } });
+    const wrapper = mount(FragmentInspector, {
+      props: { species: raw },
+      global: { plugins: [plugin] },
+    });
 
     expect(wrapper.vm.snapshot()).toBeNull();
     expect(wrapper.vm.isPending()).toBe(false);
@@ -119,11 +139,16 @@ describe('useFragment', () => {
     const plugin = createFlamme({ client: asClient(client) }).plugin;
     client.writeArtifact(Info, { species: speciesPayload() }, { id: 1 });
 
-    const frame = client.readTyped<{ species?: SpeciesPreview$key }>(Info, '_ROOT_', { id: 2 })?.species;
+    const frame = client.readTyped<{ species?: SpeciesPreview$key }>(Info, '_ROOT_', {
+      id: 2,
+    })?.species;
     if (frame === undefined) {
       throw new Error('the cold read produced no frame');
     }
-    const wrapper = mount(FragmentInspector, { props: { species: frame }, global: { plugins: [plugin] } });
+    const wrapper = mount(FragmentInspector, {
+      props: { species: frame },
+      global: { plugins: [plugin] },
+    });
 
     expect(wrapper.vm.isPending()).toBe(true);
     expect(isPending(wrapper.vm.snapshot())).toBe(true);

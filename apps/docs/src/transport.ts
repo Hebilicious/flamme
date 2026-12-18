@@ -206,11 +206,7 @@ function isResolver(value: unknown): value is (args: Readonly<Record<string, unk
 }
 
 /** One field's value: read it, call it when it is a resolver, then narrow it by its own selection. */
-function fieldValue(
-  spec: FieldSpec,
-  source: Source,
-  variables: Variables,
-): unknown {
+function fieldValue(spec: FieldSpec, source: Source, variables: Variables): unknown {
   const { name, args } = parseFieldKey(spec.keyRaw, variables);
   if (name === '__typename') {
     return source['__typename'] ?? spec.type;
@@ -234,11 +230,7 @@ function fieldValue(
  * cache's writer needs, so there is nothing to merge here: a response is the field map, exactly as a
  * GraphQL server would answer.
  */
-function walk(
-  selection: SubscriptionSelection,
-  value: unknown,
-  variables: Variables,
-): unknown {
+function walk(selection: SubscriptionSelection, value: unknown, variables: Variables): unknown {
   if (value === null || value === undefined) {
     return null;
   }

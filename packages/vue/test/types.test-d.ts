@@ -70,8 +70,10 @@ test('the generated runtime descriptor is checked by vue-tsc exactly like the ty
   mount(PropsHandoffChild, { props: { species: key } });
   // @ts-expect-error the descriptor's prop is required and non-null, so `null` is not a `$key`
   mount(PropsHandoffChild, { props: { species: null } });
-  // @ts-expect-error a marker for another fragment only is not this fragment's `$key`
-  const wrongMarker: SpriteInfo$key[' $fragments'] = { NameOnly: { parent: 'Species:1', variables: {} } };
+  const wrongMarker: SpriteInfo$key[' $fragments'] = {
+    // @ts-expect-error a marker for another fragment only is not this fragment's `$key`
+    NameOnly: { parent: 'Species:1', variables: {} },
+  };
   const wrongFragment: SpriteInfo$key = { ' $fragments': wrongMarker };
   mount(PropsHandoffChild, { props: { species: wrongFragment } });
   // @ts-expect-error a raw object with the right field names is not a `$key`
@@ -117,16 +119,16 @@ test('useMutation and useSubscription are typed by their artifacts', () => {
     .toHaveProperty('variables');
   expectTypeOf(mutation.pending).toEqualTypeOf<ComputedRef<boolean>>();
   expectTypeOf(mutation.fetching).toEqualTypeOf<ComputedRef<boolean>>();
-  expectTypeOf<MutationHandle<ToggleFavorite$result, { id: number }>['mutate']>().returns.toEqualTypeOf<
-    Promise<ToggleFavorite$result | null>
-  >();
+  expectTypeOf<
+    MutationHandle<ToggleFavorite$result, { id: number }>['mutate']
+  >().returns.toEqualTypeOf<Promise<ToggleFavorite$result | null>>();
 
   const subscription = useSubscription(SpeciesFavoriteToggled, () => ({ id: 1 }));
-  expectTypeOf(subscription).toEqualTypeOf<
-    SubscriptionHandle<SpeciesFavoriteToggled$result>
-  >();
+  expectTypeOf(subscription).toEqualTypeOf<SubscriptionHandle<SpeciesFavoriteToggled$result>>();
   expectTypeOf(subscription.connected).toEqualTypeOf<ShallowRef<boolean>>();
-  expectTypeOf<SubscriptionHandle<SpeciesFavoriteToggled$result>['close']>().returns.toEqualTypeOf<void>();
+  expectTypeOf<
+    SubscriptionHandle<SpeciesFavoriteToggled$result>['close']
+  >().returns.toEqualTypeOf<void>();
 });
 
 test('useFragment is typed by its artifact, including nested composition', () => {

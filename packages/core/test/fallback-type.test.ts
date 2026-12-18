@@ -37,7 +37,7 @@ export const ok: Artifact = graphql(${JSON.stringify(FAVORITES_QUERY)})
 `;
 }
 
-describe("the graphql() fallback type", () => {
+describe('the graphql() fallback type', () => {
   let project: FixtureProject & { config: ResolvedConfig };
   let diagnostics: string;
 
@@ -67,7 +67,13 @@ describe("the graphql() fallback type", () => {
             noEmit: true,
             skipLibCheck: true,
           },
-          include: ['ambient.d.ts', 'index.ts', 'runtime/index.ts', 'artifacts/**/*.ts', 'probe.ts'],
+          include: [
+            'ambient.d.ts',
+            'index.ts',
+            'runtime/index.ts',
+            'artifacts/**/*.ts',
+            'probe.ts',
+          ],
         },
         null,
         2,

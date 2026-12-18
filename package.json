@@ -18,8 +18,8 @@
     "test:watch": "vitest",
     "typecheck": "moon run :typecheck && tsc -p tsconfig.tools.json",
     "lint": "moon run :lint",
-    "format": "prettier --write .",
-    "format:check": "prettier --check .",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
     "check": "moon run :lint :typecheck :test :build --concurrency 1",
     "graph": "moon query projects",
     "docs:build": "pnpm --filter @flamme/docs run build",
@@ -34,14 +34,17 @@
     "@types/node": "22.20.2",
     "@vitejs/plugin-vue": "6.0.10",
     "@vitest/coverage-v8": "5.0.0",
+    "@xstate/test": "2.0.0-beta.8",
+    "fast-check": "^4.11.0",
     "jsdom": "30.0.1",
+    "oxfmt": "0.83.0",
     "oxlint": "1.82.0",
     "oxlint-tsgolint": "7.0.2001",
-    "prettier": "3.9.6",
     "typescript": "5.9.3",
     "vite": "8.3.4",
     "vitest": "5.0.0",
     "vue": "3.5.44",
-    "vue-tsc": "3.3.11"
+    "vue-tsc": "3.3.11",
+    "xstate": "6.0.0-beta.13"
   }
 }

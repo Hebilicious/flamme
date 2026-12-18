@@ -6,7 +6,13 @@
  * store (a setup pass: the cache read and the cache subscription, never a request), the last
  * unsubscribe runs `cleanup()`, and a later subscriber restarts it.
  */
-import type { Artifact, ArtifactKind, CachePolicy, FragmentReference, Variables } from './artifact.js';
+import type {
+  Artifact,
+  ArtifactKind,
+  CachePolicy,
+  FragmentReference,
+  Variables,
+} from './artifact.js';
 import type { Client, QueryOptions } from './client.js';
 import type { QueryLifecycle, QueryLifecycleOptions } from './lifecycle.js';
 import { isStoreLifecycle } from './lifecycle.js';
@@ -78,7 +84,10 @@ export class DocumentStore<TData = unknown> {
     if (options.variables !== undefined && !pageRequest) {
       this.#variables = options.variables;
     }
-    return this.#lifecycle.fetch(options.variables ?? this.#variables, queryOptionsOf(options, this.#policy));
+    return this.#lifecycle.fetch(
+      options.variables ?? this.#variables,
+      queryOptionsOf(options, this.#policy),
+    );
   }
 
   /** Write a new result and notify. Frozen before delivery. */

@@ -64,9 +64,10 @@ function route(component: unknown, layout?: unknown): FlammeRoute {
     meta: { flamme: 'page' },
     loaders: [
       {
-        load: (client) => createPageLoader(client, helloArtifact(), [
-          { variable: 'id', param: 'id', coercion: 'int', required: true },
-        ]),
+        load: (client) =>
+          createPageLoader(client, helloArtifact(), [
+            { variable: 'id', param: 'id', coercion: 'int', required: true },
+          ]),
       },
     ],
   };
@@ -139,8 +140,8 @@ describe('lazy route components', () => {
               load: (client) => {
                 loaderCalls += 1;
                 return createPageLoader(client, helloArtifact(), [
-          { variable: 'id', param: 'id', coercion: 'int', required: true },
-        ]);
+                  { variable: 'id', param: 'id', coercion: 'int', required: true },
+                ]);
               },
             },
           ],

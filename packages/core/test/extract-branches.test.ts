@@ -27,7 +27,11 @@ async function extract(
   const fixture = await createFixtureProject({ 'schema.graphql': SCHEMA, ...files });
   open.push(fixture);
   const config = resolveConfig(
-    { schemaPath: './schema.graphql', include: ['src/**/*.{gql,graphql,ts,tsx,js,jsx,vue}'], ...extra },
+    {
+      schemaPath: './schema.graphql',
+      include: ['src/**/*.{gql,graphql,ts,tsx,js,jsx,vue}'],
+      ...extra,
+    },
     fixture.root,
   );
   const result = await extractProject(config);
@@ -52,16 +56,19 @@ describe('extraction edge branches', () => {
     expect(missing.codes.filter((code) => code === 'FLM1011').length).toBeGreaterThanOrEqual(1);
     const inside = await extract({
       'src/Block.vue': `<script setup src="./real.ts"></script>\n<template><div /></template>\n`,
-      'src/real.ts': "import { graphql } from '$flamme'\nexport const q = graphql`query FromReal { favorites { id } }`\n",
+      'src/real.ts':
+        "import { graphql } from '$flamme'\nexport const q = graphql`query FromReal { favorites { id } }`\n",
     });
     expect(inside.names).toEqual(['FromReal']);
   });
 
   it('scans .jsx, .graphql and string-literal calls', async () => {
     const result = await extract({
-      'src/A.jsx': "import { graphql } from '$flamme'\nexport const a = graphql(`query FromJsx { favorites { id } }`)\n",
+      'src/A.jsx':
+        "import { graphql } from '$flamme'\nexport const a = graphql(`query FromJsx { favorites { id } }`)\n",
       'src/b.graphql': 'query FromGraphqlFile { favorites { id } }',
-      'src/C.ts': "import { graphql } from '$flamme'\nexport const c = graphql('query FromString { favorites { id } }')\n",
+      'src/C.ts':
+        "import { graphql } from '$flamme'\nexport const c = graphql('query FromString { favorites { id } }')\n",
     });
     expect(result.names).toEqual(['FromGraphqlFile', 'FromJsx', 'FromString']);
     expect(result.codes).toEqual([]);
@@ -104,7 +111,11 @@ export const f = graphql('query Unbound { favorites { id } }')
     });
     open.push(fixture);
     const config = resolveConfig(
-      { schemaPath: './schema.graphql', include: ['src/**/*.gql', 'other/**/*.gql'], exclude: ['other/**'] },
+      {
+        schemaPath: './schema.graphql',
+        include: ['src/**/*.gql', 'other/**/*.gql'],
+        exclude: ['other/**'],
+      },
       fixture.root,
     );
     const limited = await extractProject(config, { files: ['src/Two.gql'] });

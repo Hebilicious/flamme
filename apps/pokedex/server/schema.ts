@@ -10,12 +10,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import {
-  buildSchema,
-  isObjectType,
-  type GraphQLFieldResolver,
-  type GraphQLSchema,
-} from 'graphql';
+import { buildSchema, isObjectType, type GraphQLFieldResolver, type GraphQLSchema } from 'graphql';
 
 import { createContext, type PokedexContext } from './context.js';
 import { createResolvers } from './resolvers.js';
@@ -32,8 +27,7 @@ function typeDefsCandidates(): string[] {
   const candidates: string[] = [];
   try {
     candidates.push(fileURLToPath(new URL('./schema.graphql', import.meta.url)));
-  } catch {
-  }
+  } catch {}
   candidates.push(resolve(process.cwd(), 'server/schema.graphql'));
   candidates.push(resolve(process.cwd(), 'apps/pokedex/server/schema.graphql'));
   return candidates;
@@ -49,8 +43,7 @@ export function loadTypeDefs(): string {
     try {
       cachedTypeDefs = readFileSync(candidate, 'utf8');
       return cachedTypeDefs;
-    } catch {
-    }
+    } catch {}
   }
   throw new Error(`Unable to locate schema.graphql (looked in: ${candidates.join(', ')})`);
 }

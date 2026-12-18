@@ -30,12 +30,12 @@ const props = defineProps<{
 }>();
 
 const document = graphql(`
-	fragment SpeciesPreview on Species @loading {
-		name
-		id
-		pokedexNumber
-		...SpriteInfo
-	}
+  fragment SpeciesPreview on Species @loading {
+    name
+    id
+    pokedexNumber
+    ...SpriteInfo
+  }
 `);
 
 const { data, pending } = useFragment(() => props.species, document);

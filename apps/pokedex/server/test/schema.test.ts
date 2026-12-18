@@ -78,14 +78,7 @@ function rows(value: unknown, path: string): unknown[] {
   return value;
 }
 
-const BASE_STAT_KEYS = [
-  'hp',
-  'attack',
-  'defense',
-  'special-attack',
-  'special-defense',
-  'speed',
-];
+const BASE_STAT_KEYS = ['hp', 'attack', 'defense', 'special-attack', 'special-defense', 'speed'];
 
 const capitalize = (value: string): string => value.charAt(0).toUpperCase() + value.slice(1);
 
@@ -237,7 +230,9 @@ async function executeOk(
   const result = await graphql({ schema, source, variableValues });
   const errors = result.errors ?? [];
   if (errors.length > 0) {
-    throw new Error(`Unexpected GraphQL errors: ${errors.map((error) => error.message).join('; ')}`);
+    throw new Error(
+      `Unexpected GraphQL errors: ${errors.map((error) => error.message).join('; ')}`,
+    );
   }
   const data = result.data;
   if (data === undefined || data === null) {
@@ -552,9 +547,7 @@ describe('species query', () => {
     const moves = at(species, 'moves');
     const edges = rows(at(moves, 'edges'), 'species.moves.edges');
     expect(edges).toHaveLength(1);
-    expect(count(at(moves, 'totalCount'), 'species.moves.totalCount')).toBe(
-      defaultMoves(1).length,
-    );
+    expect(count(at(moves, 'totalCount'), 'species.moves.totalCount')).toBe(defaultMoves(1).length);
     const firstReference = moveReference(1, 0);
     const firstDefinition = moveDefinition(firstReference.name);
     const node = at(edges[0], 'node');
@@ -622,9 +615,7 @@ describe('moves connection', () => {
     );
     expect(at(firstMoves, 'pageInfo', 'hasNextPage')).toBe(true);
     expect(at(firstMoves, 'pageInfo', 'hasPreviousPage')).toBe(false);
-    expect(at(firstMoves, 'pageInfo', 'startCursor')).toBe(
-      at(firstMoves, 'pageInfo', 'endCursor'),
-    );
+    expect(at(firstMoves, 'pageInfo', 'startCursor')).toBe(at(firstMoves, 'pageInfo', 'endCursor'));
     const cursor = text(at(firstMoves, 'pageInfo', 'endCursor'), 'moves.pageInfo.endCursor');
 
     const second = await executeOk(schema, MOVES_QUERY, { id: 1, first: 1, after: cursor });
@@ -727,7 +718,10 @@ describe('pokemon connection', () => {
     expect(at(first, 'pokemon', 'totalCount')).toBe(1025);
     expect(at(first, 'pokemon', 'pageInfo', 'hasNextPage')).toBe(true);
     expect(at(first, 'pokemon', 'pageInfo', 'hasPreviousPage')).toBe(false);
-    const cursor = text(at(first, 'pokemon', 'pageInfo', 'endCursor'), 'pokemon.pageInfo.endCursor');
+    const cursor = text(
+      at(first, 'pokemon', 'pageInfo', 'endCursor'),
+      'pokemon.pageInfo.endCursor',
+    );
 
     const second = await executeOk(schema, POKEMON_QUERY, { first: 2, after: cursor });
     const secondEdges = rows(at(second, 'pokemon', 'edges'), 'pokemon.edges');
@@ -820,9 +814,7 @@ describe('species list query', () => {
     expect(count(at(list[0], 'height'), 'height')).toBe(7);
     expect(count(at(list[0], 'weight'), 'weight')).toBe(69);
     expect(list[1024]).toMatchObject({ id: 1025, name: 'Pecharunt', generation: 9 });
-    expect(listedIds(data)).toEqual(
-      Array.from({ length: 1025 }, (_unused, index) => index + 1),
-    );
+    expect(listedIds(data)).toEqual(Array.from({ length: 1025 }, (_unused, index) => index + 1));
   });
 
   it('windows the list with limit and offset, leaving the counts alone', async () => {
@@ -865,9 +857,9 @@ describe('species list query', () => {
     const electric = await executeOk(schema, SPECIES_LIST_QUERY, { type: 'Electric' });
     const electricNodes = listed(electric);
     expect(electricNodes.length).toBeGreaterThan(50);
-    expect(electricNodes.every((node) => rows(at(node, 'types'), 'types').includes('Electric'))).toBe(
-      true,
-    );
+    expect(
+      electricNodes.every((node) => rows(at(node, 'types'), 'types').includes('Electric')),
+    ).toBe(true);
     expect(count(at(electric, 'speciesListCount'), 'speciesListCount')).toBe(electricNodes.length);
 
     const gen9 = await executeOk(schema, SPECIES_LIST_QUERY, { generation: 9, limit: 1 });
@@ -906,9 +898,7 @@ describe('favorites', () => {
     expect(at(afterToggle, 'species', 'favorite')).toBe(true);
 
     const favorites = await executeOk(schema, 'query { favorites { id name } }');
-    expect(at(favorites, 'favorites')).toEqual([
-      { id: 4, name: speciesRecord(4).display_name },
-    ]);
+    expect(at(favorites, 'favorites')).toEqual([{ id: 4, name: speciesRecord(4).display_name }]);
 
     const toggledOff = await executeOk(schema, TOGGLE_FAVORITE_MUTATION, { id: 4 });
     expect(at(toggledOff, 'toggleFavorite', 'species', 'favorite')).toBe(false);

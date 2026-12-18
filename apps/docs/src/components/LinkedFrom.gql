@@ -1,7 +1,7 @@
 query LinkedFrom($slug: String!) {
-	backlinks(slug: $slug) {
-		title
-		slug
-		path
-	}
+  backlinks(slug: $slug) {
+    title
+    slug
+    path
+  }
 }

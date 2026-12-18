@@ -17,11 +17,11 @@ fields update with no request, and a list and a detail view of one record cannot
 A composite value is a record with a stable id, or an embedded value stored inline in its parent. A
 record id is a string in one of three shapes:
 
-| Shape | Example | What it identifies |
-| --- | --- | --- |
-| `_ROOT_` | `_ROOT_` | The root fields of a query. |
-| `Type:keyValue` | `Species:1`, `SpeciesMove:1__tackle` | One record, keyed by its key field values joined with `__`. |
-| `Type:parentId:fieldKey` | `Move:Species:1:moves(first: 20)` | An embedded type that a `@paginate` or `@list` field forces into a record. |
+| Shape                    | Example                              | What it identifies                                                         |
+| ------------------------ | ------------------------------------ | -------------------------------------------------------------------------- |
+| `_ROOT_`                 | `_ROOT_`                             | The root fields of a query.                                                |
+| `Type:keyValue`          | `Species:1`, `SpeciesMove:1__tackle` | One record, keyed by its key field values joined with `__`.                |
+| `Type:parentId:fieldKey` | `Move:Species:1:moves(first: 20)`    | An embedded type that a `@paginate` or `@list` field forces into a record. |
 
 Key fields are resolved once, by the compiler, in this order:
 
@@ -97,6 +97,14 @@ record. Its id is stored in the embedded value in place of the object (`node: "M
 `node { ...SpeciesPreview }` spread under an embedded edge gets the same `$fragments` reference it
 gets anywhere else, and the child reads the record the id names.
 
+When two documents write different selections into the same embedded field, the cache preserves
+fields the narrower selection did not ask for: single embedded objects merge field by field, and
+embedded arrays merge element by element when elements match on a unique key-like scalar (`id`,
+`slug`, `key`, `uuid`, `uid`, `code`, `name`) or by position when lengths match. In development, the
+runtime logs a warning pointing to the missing `keys` configuration. If an update still leaves a
+subscribed `CacheOrNetwork` or `CacheAndNetwork` query partial (for example, a new unkeyed element
+whose wider fields were never fetched), the query refetches instead of delivering incomplete data.
+
 ## List membership
 
 `@list(name: "FavoriteSpecies")` registers a named ordered list. Membership is an ordered id array
@@ -135,25 +143,25 @@ a connection is `FLM1007`.
 
 The four operations differ in one place each:
 
-| Operation | What the reader sees |
-| --- | --- |
+| Operation     | What the reader sees                                                                                                                              |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `...X_insert` | The record joins the list, at the position `@append`, `@prepend` or `defaultListPosition` asks for. An id already present moves to that position. |
-| `...X_upsert` | A record that is already a member keeps its place and nothing moves; a record that is not joins. |
-| `...X_toggle` | A member leaves, a non-member joins at the end. |
-| `...X_remove` | The record leaves the list and stays in the cache. |
+| `...X_upsert` | A record that is already a member keeps its place and nothing moves; a record that is not joins.                                                  |
+| `...X_toggle` | A member leaves, a non-member joins at the end.                                                                                                   |
+| `...X_remove` | The record leaves the list and stays in the cache.                                                                                                |
 
 The first write of a list field seeds membership from the payload. After that only explicit operations
 change it, through the `ListHandle` of `cache.list(name)`:
 
-| Method | What the reader sees |
-| --- | --- |
+| Method                                 | What the reader sees                                                                                  |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `insert(recordId, position, options?)` | The record joins the list at the front or the back; an id already present moves instead of repeating. |
-| `upsert(recordId, position, options?)` | The record joins the list, unless it is already a member, in which case nothing changes. |
-| `remove(recordId, options?)` | The record leaves the list and stays in the cache. |
-| `toggle(recordId, options?)` | The record joins when absent and leaves when present. |
-| `delete(recordId, options?)` | The record leaves the list and is deleted from the cache. |
-| `modify(recordId, fields, options?)` | The named fields of the record change. |
-| `ids()` | The current membership, in order. |
+| `upsert(recordId, position, options?)` | The record joins the list, unless it is already a member, in which case nothing changes.              |
+| `remove(recordId, options?)`           | The record leaves the list and stays in the cache.                                                    |
+| `toggle(recordId, options?)`           | The record joins when absent and leaves when present.                                                 |
+| `delete(recordId, options?)`           | The record leaves the list and is deleted from the cache.                                             |
+| `modify(recordId, fields, options?)`   | The named fields of the record change.                                                                |
+| `ids()`                                | The current membership, in order.                                                                     |
 
 Every mutating call writes a copy of the membership array into a layer (`options.layer` or the top
 layer), so an optimistic list change rolls back with its layer. `cache.list(name)` throws
@@ -165,11 +173,11 @@ A list name has one membership array, but a **connection** of that name can live
 every `(record, field)` pair a document wrote it under is a site the cache remembers, most recent first.
 Three directives decide the target, and the operation carries the answer:
 
-| Written on the spread | What the operation records | What it reaches |
-| --- | --- | --- |
-| nothing | `target: 'single'` | the most recently written site, or the list itself for a plain list |
-| `@allLists` | `target: 'all'` | every remembered site of the name |
-| `@listID(value: $id)` | the resolved opaque id | the site that id encodes |
+| Written on the spread | What the operation records | What it reaches                                                     |
+| --------------------- | -------------------------- | ------------------------------------------------------------------- |
+| nothing               | `target: 'single'`         | the most recently written site, or the list itself for a plain list |
+| `@allLists`           | `target: 'all'`            | every remembered site of the name                                   |
+| `@listID(value: $id)` | the resolved opaque id     | the site that id encodes                                            |
 
 An opaque list id is `<parentRecordId>::<listName>`, and a field marked `@includeListID` puts it on the
 value its read returns, as `__id`. A component passes that string back as a mutation variable. An id the
@@ -193,10 +201,10 @@ of this is in [Directives](/directives#when-and-when-not).
 A paginated field keeps its pages in the cache, not in a component. Where they land depends on the mode
 the compiler recorded:
 
-| Mode | Where a page goes | What a second visit costs |
-| --- | --- | --- |
-| `SinglePage` | a record keyed by the page's own cursor arguments | nothing: the page is adopted from the cache |
-| `Infinite` | one `::paginated` record, pages appended or prepended | one request per page, and the pages accumulate |
+| Mode         | Where a page goes                                     | What a second visit costs                      |
+| ------------ | ----------------------------------------------------- | ---------------------------------------------- |
+| `SinglePage` | a record keyed by the page's own cursor arguments     | nothing: the page is adopted from the cache    |
+| `Infinite`   | one `::paginated` record, pages appended or prepended | one request per page, and the pages accumulate |
 
 The field key ends in `::paginated` and keeps the arguments the document wrote, so every page of one
 document merges into the same slot: `friends(first: 2)::paginated`. In `Infinite` mode the compiler also
@@ -231,15 +239,33 @@ so the edge is readable, `edges` reflects the insert immediately, and the next r
 it with the server's own edge. A remove drops the edge that points at the node, and a plain list has no
 edges to synthesize at all.
 
+### Page boundaries for paginated inserts
+
+On a paginated list or connection (`@paginate`), an insert checks whether the target edge still has
+unloaded pages:
+
+- **Append while `hasNextPage` is `true`** (or after a full offset page) holds the inserted record in
+  a layer-scoped pending tail instead of appending it into the middle of the loaded window.
+- **Prepend while `hasPreviousPage` is `true`** (or while an offset window starts past `0`) holds the
+  inserted record in a layer-scoped pending head, keeping multiple prepends in newer-first order.
+- As later pages arrive, any held id the server returns is deduplicated out of the pending edge. Once
+  the edge reaches its end (`hasNextPage: false` or `hasPreviousPage: false`, or a short offset page),
+  remaining held inserts flush into the visible list and synthesize their edges in order.
+- Because held edges live in the cache's layer stack, rolling back an optimistic layer drops any
+  inserts held in that layer automatically.
+- Streams that must display new items immediately regardless of page boundaries (chat, activity feeds)
+  can opt in with `insert: 'visible'` on the list spec, list operation, or `ListHandle` call
+  (`cache.list(name).insert(id, 'last', { insert: 'visible' })`).
+
 ## The layer stack
 
 A read answers from the topmost layer that has the field. The stack has three kinds of layer:
 
-| Layer | What it holds | What the reader sees |
-| --- | --- | --- |
-| Base, layer 0 | Every confirmed write. It is never removed. | The data a page paints from, and the half a snapshot carries. |
-| Optimistic | The payload of a mutation with `optimistic`, until the server answers. | The new value immediately, with `source: 'optimistic'`; a success merges the layer down, a failure rolls it back and the old value returns. |
-| Local | The writes `@flamme/local` queued and the server has not confirmed, re-derived on `restore()`. | An offline write reads like any other write: readable at once, durable, still there after a reload. |
+| Layer         | What it holds                                                                                  | What the reader sees                                                                                                                        |
+| ------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Base, layer 0 | Every confirmed write. It is never removed.                                                    | The data a page paints from, and the half a snapshot carries.                                                                               |
+| Optimistic    | The payload of a mutation with `optimistic`, until the server answers.                         | The new value immediately, with `source: 'optimistic'`; a success merges the layer down, a failure rolls it back and the old value returns. |
+| Local         | The writes `@flamme/local` queued and the server has not confirmed, re-derived on `restore()`. | An offline write reads like any other write: readable at once, durable, still there after a reload.                                         |
 
 - `cache.createLayer(true)` pushes an optimistic layer.
 - A layer that deleted a record stops the walk, so the deleted record reads as absent while the layer
@@ -254,20 +280,20 @@ A read answers from the topmost layer that has the field. The stack has three ki
 
 A snapshot is the storage format plus metadata:
 
-| Field | What it holds |
-| --- | --- |
-| `v` | The format version, `2`. A version-1 snapshot spelled an enum literal in a field key unquoted (`name(format: Slug)`), so it is refused rather than read with every such key missing. |
-| `compiler` | The compiler that produced the artifacts the snapshot was written against. |
-| `records`, `links` | The base layer's field and link tables. |
-| `lists` | Each registered list, its element type, whether it is a connection, and its ordered ids. |
-| `pages` | The cached cursor windows of a `@paginate` document. |
-| `fetchedAt` | The latest base-layer write time. |
+| Field              | What it holds                                                                                                                                                                        |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `v`                | The format version, `2`. A version-1 snapshot spelled an enum literal in a field key unquoted (`name(format: Slug)`), so it is refused rather than read with every such key missing. |
+| `compiler`         | The compiler that produced the artifacts the snapshot was written against.                                                                                                           |
+| `records`, `links` | The base layer's field and link tables.                                                                                                                                              |
+| `lists`            | Each registered list, its element type, whether it is a connection, and its ordered ids.                                                                                             |
+| `pages`            | The cached cursor windows of a `@paginate` document.                                                                                                                                 |
+| `fetchedAt`        | The latest base-layer write time.                                                                                                                                                    |
 
-| Call | What it does |
-| --- | --- |
-| `client.serialize()` | Writes the base layer to a snapshot. Optimistic layers, and pages that live only in one, are excluded, so a snapshot never contains an unconfirmed write. |
+| Call                       | What it does                                                                                                                                                              |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `client.serialize()`       | Writes the base layer to a snapshot. Optimistic layers, and pages that live only in one, are excluded, so a snapshot never contains an unconfirmed write.                 |
 | `client.hydrate(snapshot)` | Validates the whole payload before writing anything, then loads records and links, seeds each list at the base layer, rebuilds the page table and sets the snapshot time. |
-| `client.flushNow()` | Delivers the coalesced notifications now instead of on the next microtask. |
+| `client.flushNow()`        | Delivers the coalesced notifications now instead of on the next microtask.                                                                                                |
 
 `hydrate` rejects a snapshot whose `v` is not `2`, whose `compiler` has a different major, whose
 tables have the wrong shape, or whose `fetchedAt` is not a finite number. It throws
@@ -311,13 +337,13 @@ expected: The mounted child reports the new name after the cache write, and the 
 A write that lands on `Species:1.name` reaches the fragment that read that field with no request in
 between, and the next read of the same document is answered from the cache.
 
-| Call | What it invalidates |
-| --- | --- |
-| `cache.refresh(recordId \| recordIds)` | The named records become stale, and every key that reads them is re-read. |
-| `cache.markRecordStale(recordId)` | One record becomes stale. |
-| `cache.markTypeStale(type)` | Every known record of the type becomes stale. |
-| `cache.delete(recordId, { layer? })` | The record is deleted, and the keys that read it are re-read. |
-| `QueryLifecycle.invalidate()` | `_ROOT_` becomes stale and the document is re-read with its previous data. There is no `Cache.invalidate`. |
+| Call                                   | What it invalidates                                                                                        |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `cache.refresh(recordId \| recordIds)` | The named records become stale, and every key that reads them is re-read.                                  |
+| `cache.markRecordStale(recordId)`      | One record becomes stale.                                                                                  |
+| `cache.markTypeStale(type)`            | Every known record of the type becomes stale.                                                              |
+| `cache.delete(recordId, { layer? })`   | The record is deleted, and the keys that read it are re-read.                                              |
+| `QueryLifecycle.invalidate()`          | `_ROOT_` becomes stale and the document is re-read with its previous data. There is no `Cache.invalidate`. |
 
 Staleness is invalidation-driven: `staleTime` defaults to `'infinite'`, and a numeric `staleTime`
 makes a field stale once the clock is past its last write by that many milliseconds. Rolling a layer
@@ -332,12 +358,12 @@ re-sending with `NetworkOnly`, though nothing emits that branch today.
 Every read and every request produces one frozen result. The four flags a template branches on are
 independent: the store never collapses them into a single loading state.
 
-| Flag | What the reader sees |
-| --- | --- |
-| `data` | The payload to render, or `null` when the store holds nothing for the selection. Errors do not clear it. |
-| `fetching` | `true` while a request for these variables is in flight, so a spinner can sit over the data already on screen. |
-| `partial` | `true` when a selected field is not in the cache. The field is absent from `data`, so a template that reads it needs a guard. |
-| `stale` | The value is on screen but known to be out of date, because it was invalidated or an optimistic layer was rolled back. |
+| Flag       | What the reader sees                                                                                                          |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `data`     | The payload to render, or `null` when the store holds nothing for the selection. Errors do not clear it.                      |
+| `fetching` | `true` while a request for these variables is in flight, so a spinner can sit over the data already on screen.                |
+| `partial`  | `true` when a selected field is not in the cache. The field is absent from `data`, so a template that reads it needs a guard. |
+| `stale`    | The value is on screen but known to be out of date, because it was invalidated or an optimistic layer was rolled back.        |
 
 Three more fields of the result answer what the flags do not:
 
@@ -370,12 +396,12 @@ policy is the first of the send policy, artifact policy and explicit client poli
 
 A plain one-shot `client.query` reads a snapshot without subscribing to future changes. Use `client.observe` for live updates. A plain network-only `client.mutate` can return the masked result as soon as the confirmed layer merges. Custom plugins and lifecycles still run.
 
-| Policy | What the reader sees |
-| --- | --- |
-| `CacheOrNetwork` | The cached value when there is one, complete and fresh. A request otherwise: nothing cached, no data, or a partial or stale read. |
-| `NetworkOnly` | The request always runs, and its response is written with the selection. The page is as fresh as the last answer. |
-| `CacheAndNetwork` | The cached value paints immediately, then the request refreshes the same records in the background. A page request ignores this policy. |
-| `CacheOnly` | The cache answers, or the read reports `partial: true`, `source: 'cache'`, `errors: [CACHE_MISS]` and `fetching: false`. No request is ever sent, and a miss never rejects. |
+| Policy            | What the reader sees                                                                                                                                                        |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CacheOrNetwork`  | The cached value when there is one, complete and fresh. A request otherwise: nothing cached, no data, or a partial or stale read.                                           |
+| `NetworkOnly`     | The request always runs, and its response is written with the selection. The page is as fresh as the last answer.                                                           |
+| `CacheAndNetwork` | The cached value paints immediately, then the request refreshes the same records in the background. A page request ignores this policy.                                     |
+| `CacheOnly`       | The cache answers, or the read reports `partial: true`, `source: 'cache'`, `errors: [CACHE_MISS]` and `fetching: false`. No request is ever sent, and a miss never rejects. |
 
 `CACHE_MISS` is the frozen object `{ message: 'CacheMiss' }`, tested by identity with `isCacheMiss`.
 It is the one entry in `errors` that is not a failure.

@@ -137,7 +137,10 @@ export interface PlanCompositionInput {
    * Each client's participants are composed into its own document, so a navigation across two
    * schemas is one composed request per client; absent means one schema and one composition.
    */
-  readonly clients?: readonly { readonly name: string; readonly documents: readonly RawDocument[] }[];
+  readonly clients?: readonly {
+    readonly name: string;
+    readonly documents: readonly RawDocument[];
+  }[];
 }
 
 /**

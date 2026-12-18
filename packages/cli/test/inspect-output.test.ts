@@ -43,7 +43,15 @@ function richExplanation(): DocumentExplanation {
         },
         updates: ['append', 'prepend'],
         fields: [
-          { key: 'id', kind: 'field', type: 'ID', modifiers: 'ID!', visible: false, nullable: true, isKey: true },
+          {
+            key: 'id',
+            kind: 'field',
+            type: 'ID',
+            modifiers: 'ID!',
+            visible: false,
+            nullable: true,
+            isKey: true,
+          },
           {
             key: '...Frag',
             kind: 'fragment',

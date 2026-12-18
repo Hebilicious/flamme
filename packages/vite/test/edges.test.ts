@@ -26,11 +26,7 @@ import {
 } from '../src/index.js';
 import type { DevServerLike, PluginContextLike } from '../src/context.js';
 
-import {
-  FIXTURE_CONFIG,
-  FIXTURE_SCHEMA,
-  createTempProject,
-} from './helpers/fixtures.js';
+import { FIXTURE_CONFIG, FIXTURE_SCHEMA, createTempProject } from './helpers/fixtures.js';
 
 /** A plugin-context stand-in that records warnings and watches. */
 function context() {
@@ -183,7 +179,7 @@ describe('config resolution edges', () => {
       const result = await runConfig(state, { root: project.dir });
 
       expect(result.resolve?.alias).toEqual({
-        '$flamme': join(project.dir, 'app', 'generated'),
+        $flamme: join(project.dir, 'app', 'generated'),
         '$flamme/*': join(project.dir, 'app', 'generated', '*'),
       });
     } finally {
@@ -239,7 +235,11 @@ describe('codegen failure edges', () => {
       { path: 'src/Broken.gql', content: 'query Broken { species(id: 1) { nope } }\n' },
     ]);
     try {
-      const state = await stateFor(project.dir, { config: { schema: './schema.graphql' } }, 'serve');
+      const state = await stateFor(
+        project.dir,
+        { config: { schema: './schema.graphql' } },
+        'serve',
+      );
       const { server, sent } = fakeServer();
       const ctx = context();
 
@@ -283,7 +283,11 @@ describe('buildStart edges', () => {
   it('does nothing in dev and writes nothing without a document change', async () => {
     const project = await createTempProject([...BASE_FILES]);
     try {
-      const state = await stateFor(project.dir, { config: { schema: './schema.graphql' } }, 'serve');
+      const state = await stateFor(
+        project.dir,
+        { config: { schema: './schema.graphql' } },
+        'serve',
+      );
 
       await runBuildStart(state, context());
 
@@ -324,7 +328,9 @@ describe('transform edges', () => {
       const ctx = context();
 
       expect(await runTransform(state, ctx, '', join(project.dir, 'src/Unknown.gql'))).toBeNull();
-      expect(await runTransform(state, ctx, 'body {}', join(project.dir, 'src/style.css'))).toBeNull();
+      expect(
+        await runTransform(state, ctx, 'body {}', join(project.dir, 'src/style.css')),
+      ).toBeNull();
       expect(
         await runTransform(state, ctx, '', `${join(project.dir, 'src/Info.gql')}?raw`),
       ).toBeNull();
@@ -363,7 +369,12 @@ describe('transform edges', () => {
       await runBuildStart(state, context());
 
       expect(
-        await runTransform(state, context(), 'export default {}', '/nowhere/Missing.vue.ts?vue&vize'),
+        await runTransform(
+          state,
+          context(),
+          'export default {}',
+          '/nowhere/Missing.vue.ts?vue&vize',
+        ),
       ).toBeNull();
       expect(
         await runTransform(
@@ -403,7 +414,11 @@ describe('HMR edges', () => {
   it('invalidates the artifact module that is in the graph', async () => {
     const project = await createTempProject([...BASE_FILES]);
     try {
-      const state = await stateFor(project.dir, { config: { schema: './schema.graphql' } }, 'serve');
+      const state = await stateFor(
+        project.dir,
+        { config: { schema: './schema.graphql' } },
+        'serve',
+      );
       const modules = new Map<string, ReadonlySet<unknown>>();
       const { server, invalidated, sent } = fakeServer(modules);
       await runConfigureServer(state, server, context());
@@ -439,7 +454,11 @@ describe('HMR edges', () => {
         }),
       ).toBeUndefined();
 
-      const state = await stateFor(project.dir, { config: { schema: './schema.graphql' } }, 'serve');
+      const state = await stateFor(
+        project.dir,
+        { config: { schema: './schema.graphql' } },
+        'serve',
+      );
       await runConfigureServer(state, fakeServer().server, context());
       expect(
         await runHotUpdate(state, {
@@ -478,7 +497,11 @@ describe('small helpers', () => {
       {
         path: '.flamme/manifest.json',
         content: JSON.stringify({
-          documents: [{ name: 'Info', file: 'artifacts/Info.ts', sources: ['src/Info.gql'] }, {}, 7],
+          documents: [
+            { name: 'Info', file: 'artifacts/Info.ts', sources: ['src/Info.gql'] },
+            {},
+            7,
+          ],
         }),
       },
     ]);

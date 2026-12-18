@@ -70,10 +70,7 @@ import {
   type DexFilter,
 } from '../../shared/dex-search.js';
 import type { DexNode } from '../dex-types.js';
-import {
-  dexFilterFromQuery,
-  dexQueryFromFilter,
-} from '../dex-query.js';
+import { dexFilterFromQuery, dexQueryFromFilter } from '../dex-query.js';
 import { rememberDexPosition, rememberedDexPosition } from '../dex-scroll.js';
 import { sameQuery } from '../query-value.js';
 import { useSpeciesPrefetch } from '../prefetch.js';
@@ -314,7 +311,10 @@ watch(rows, () => {
  * claims the list is filtered.
  */
 const filtered = computed(
-  () => filter.value.search.trim() !== '' || filter.value.type !== null || filter.value.generation !== null,
+  () =>
+    filter.value.search.trim() !== '' ||
+    filter.value.type !== null ||
+    filter.value.generation !== null,
 );
 
 /**
@@ -529,7 +529,9 @@ function warmAroundViewport(): void {
 function warmRemainder(): void {
   const range = windowRange();
   const length = rows.value.length;
-  preloadRest(ringUrls({ first: range.last + 1, last: length - 1 }, { first: 0, last: range.first - 1 }));
+  preloadRest(
+    ringUrls({ first: range.last + 1, last: length - 1 }, { first: 0, last: range.first - 1 }),
+  );
 }
 
 /** The pending idle warm, which every scroll frame postpones. */
