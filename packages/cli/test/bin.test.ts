@@ -125,6 +125,36 @@ describe('thin JSON generate path', () => {
       tryFastGenerate(['generate', '--config', 'flamme.config.json'], { cwd: pagesProject.root }),
     ).toBeUndefined();
 
+    const invalidConfigFixture = await fixture();
+    await invalidConfigFixture.write(
+      'overlap-include.json',
+      JSON.stringify({ schemaPath: './server/schema.graphql', include: ['**/*.gql'] }),
+    );
+    await invalidConfigFixture.write(
+      'null-inline.json',
+      JSON.stringify({
+        schemaPath: './server/schema.graphql',
+        include: ['src/**/*.gql'],
+        inlineLeafFragments: null,
+      }),
+    );
+    expect(
+      tryFastGenerate(['generate', '--config', 'overlap-include.json'], {
+        cwd: invalidConfigFixture.root,
+      }),
+    ).toBeUndefined();
+    expect(
+      tryFastGenerate(['generate', '--config', 'null-inline.json'], {
+        cwd: invalidConfigFixture.root,
+      }),
+    ).toBeUndefined();
+    expect(
+      await runBin(['generate', '--config', 'overlap-include.json'], invalidConfigFixture.io),
+    ).toBe(2);
+    expect(
+      await runBin(['generate', '--config', 'null-inline.json'], invalidConfigFixture.io),
+    ).toBe(2);
+
     const fallbackCases = await fixture();
     await fallbackCases.write('bad.json', '{');
     await fallbackCases.write(
@@ -138,18 +168,6 @@ describe('thin JSON generate path', () => {
     await fallbackCases.write(
       'bad-include.json',
       JSON.stringify({ schemaPath: './server/schema.graphql', include: ['../escape.gql'] }),
-    );
-    await fallbackCases.write(
-      'overlap-include.json',
-      JSON.stringify({ schemaPath: './server/schema.graphql', include: ['**/*.gql'] }),
-    );
-    await fallbackCases.write(
-      'null-inline.json',
-      JSON.stringify({
-        schemaPath: './server/schema.graphql',
-        include: ['src/**/*.gql'],
-        inlineLeafFragments: null,
-      }),
     );
     await fallbackCases.write(
       'missing-schema.json',
@@ -176,18 +194,12 @@ describe('thin JSON generate path', () => {
       ['generate', '--config', 'bad.json'],
       ['generate', '--config', 'extra.json'],
       ['generate', '--config', 'bad-include.json'],
-      ['generate', '--config', 'overlap-include.json'],
-      ['generate', '--config', 'null-inline.json'],
       ['generate', '--config', 'missing-schema.json'],
       ['generate', '--config', 'introspection.json'],
       ['generate', '--config', 'broken.json'],
     ]) {
       expect(tryFastGenerate(argv, { cwd: fallbackCases.root })).toBeUndefined();
     }
-    expect(await runBin(['generate', '--config', 'overlap-include.json'], fallbackCases.io)).toBe(
-      2,
-    );
-    expect(await runBin(['generate', '--config', 'null-inline.json'], fallbackCases.io)).toBe(2);
   });
 
   it.skipIf(!existsSync(distBin))(
