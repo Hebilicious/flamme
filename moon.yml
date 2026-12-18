@@ -28,11 +28,6 @@ tasks:
       - 'tsconfig.tools.json'
       - 'tsconfig.base.json'
       - 'package.json'
-  test-watch:
-    command: 'vitest'
-    options:
-      cache: false
-      interactive: true
   bench-native:
     command: 'node'
     args:

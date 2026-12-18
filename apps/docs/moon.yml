@@ -88,13 +88,6 @@ tasks:
       - 'vite:build'
     options:
       cache: false
-  prerender:
-    command: 'node'
-    args:
-      - '--experimental-strip-types'
-      - 'scripts/prerender.ts'
-    options:
-      cache: false
   serve:
     command: 'node'
     args:

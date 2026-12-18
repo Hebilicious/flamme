@@ -53,7 +53,7 @@ export function stackVersion(
   }
 }
 
-export const generateCommands: Record<string, readonly string[]> = {
+const generateCommands: Record<string, readonly string[]> = {
   apollo: ['graphql-codegen', '--config', 'codegen.yml'],
   fate: ['fate', 'generate'],
   flamme: ['flamme-static'],

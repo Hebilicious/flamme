@@ -7,14 +7,7 @@ tags: ['typescript', 'library']
 tasks:
   build:
     script: 'tsc --build tsconfig.build.json && dts-bundle-generator --project tsconfig.json --no-banner --export-referenced-types=false -o dist/public.d.ts src/index.ts'
-    inputs:
-      - '@group(sources)'
-      - '@group(configs)'
-      - '/tsconfig.base.json'
-      - '/pnpm-workspace.yaml'
-      - '/pnpm-lock.yaml'
-    outputs:
-      - 'dist'
+    inputs: ['/pnpm-workspace.yaml', '/pnpm-lock.yaml']
     options:
       mergeArgs: replace
   test:
