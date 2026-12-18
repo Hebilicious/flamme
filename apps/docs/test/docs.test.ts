@@ -463,7 +463,7 @@ describe('the prose a reader reads', () => {
       .toSorted();
     const monorepoOnly = [
       /\bapps\/(?:docs|pokedex|nuxt-pokedex|storefront)\b/,
-      /\bpackages\/[a-z-]+\/(?:src|test|bench)\b/,
+      /\bpackages\/[a-z*-]+\/(?:src|test|bench)\b/,
       /\bcrates\/flamme-/,
       /\bpnpm\s+--filter\b/,
       /\bpnpm\s+build:native\b/,
@@ -480,7 +480,11 @@ describe('the prose a reader reads', () => {
           found.push(`${file}: ${match[0]}`);
         }
       }
-      if (file !== 'client-benchmarks.md' && /\bmoon\s+run\b/.test(source)) {
+      const checkedForMoon =
+        file === 'client-benchmarks.md'
+          ? source.replace(/\n## Reproduce the comparison[\s\S]*$/, '')
+          : source;
+      if (/\bmoon\s+run\b/.test(checkedForMoon)) {
         found.push(`${file}: moon run`);
       }
     }

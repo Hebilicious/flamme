@@ -40,12 +40,13 @@ visible on the reader's next navigation rather than on their next reload.
 
 ## Verifying offline behaviour
 
-Verify both layers in any browser against a built app served over HTTPS or `localhost`:
+You can verify the offline layer directly on this documentation site in any browser:
 
-1. Load a route online and confirm `navigator.serviceWorker.ready` resolves with an `active` worker in DevTools (Application → Service Workers).
+1. Load any page online and confirm `navigator.serviceWorker.ready` resolves with an `active` worker in DevTools (Application → Service Workers).
 2. Reload once so the active worker controls the page, then switch the browser to **Offline** in the Network panel.
-3. Reload again: the HTML, JavaScript, CSS and cached GraphQL records render with zero network requests.
-4. Deploy a new build with a changed asset hash and navigate to another route while online: `registration.update()` installs the new worker and reloads the document once onto the new build.
+3. Reload again: the HTML, JavaScript, CSS, search index and cached GraphQL records render with zero network requests.
+
+Across deploys of the site, navigating to another route while online calls `registration.update()`; once the new build's service worker installs and activates, the document reloads once onto the new asset generation.
 
 ## A queued write runs once
 

@@ -7,19 +7,18 @@ slug: "tutorial-pokedex"
 
 # Pokedex tutorial
 
-This tutorial builds a Pokedex application in Vue with Flamme: one route, four documents, a
-fragment per component, a paginated move browser, a favourite toggle, an error view and a local-first
-store. Every snippet below is complete working code, and each step says what appears in the browser.
+This tutorial walks through the Flamme layer of a Pokedex application in Vue: one route, four
+documents, a fragment per component, a paginated move browser, a favourite toggle, an error view and
+a local-first store. For the minimal five-file starter setup (`package.json`, `vite.config.ts`,
+`flamme.config.ts`, `main.ts` and a page), start on [Getting started](/getting-started); the excerpts
+below show how each feature composes on top of that setup and what appears in the browser.
 
-## The schema and the fixture server
+## The schema
 
-The app bundles an in-process GraphQL API under `server/`, so nothing external has to run:
-`schema.graphql` is the SDL the compiler validates against; `resolvers.ts` and `context.ts` hold the
-resolvers and the per-request state (`favorites` starts empty); `dataset.ts` and `data/dataset.json` are
-the fixture data (151 species, 38 moves); `connections.ts` builds the two connections from cursors; and
-`incremental.ts`, `handler.ts` and `test/**` handle requests, including the `multipart/mixed` `@defer` path.
+The snippets target a GraphQL schema (`schema.graphql`) exposing a `species(id)` query, a `favorites`
+list, cursor-paginated moves, a `toggleFavorite` mutation and `@defer` on the evolution chain:
 
-```graphql:server/schema.graphql (excerpt)
+```graphql:schema.graphql (excerpt)
 type Query {
   species(id: Int!, delay: Int): Species
   favorites: [Species!]!
@@ -459,16 +458,16 @@ refetched, and if it fails the boundary's `failed` slot renders the warning inst
 empty. `<Deferred>` reads the label's state from the page's query handle (`props.result`), which is the
 `hasNext` and `deferred` surface every query result carries.
 
-## Running it
+## Running your app
 
-From the app directory, use the standard Flamme, Vite and Vitest CLIs with your package manager:
+In a Vue + Vite project wired as in [Getting started](/getting-started) and pointed at a matching
+GraphQL endpoint, use the standard Flamme and Vite CLIs:
 
 ```bash
 flamme generate  # compile documents and write .flamme/**
-vite             # start the Vite dev server with the fixture API at /graphql
-vitest run       # run the app and server test suites
+vite             # start the Vite dev server
 flamme check     # compile without writing, for CI
 ```
 
-Open the printed URL for `/`, click the star, page through the moves with the arrows, and navigate to
-`/152` for the error panel; the fixture keeps its favourites in memory, so a restart empties the bar.
+Open `/`, click the star to toggle a favourite, page through the moves with the arrows, and navigate
+to an unknown id such as `/152` to observe the error panel.

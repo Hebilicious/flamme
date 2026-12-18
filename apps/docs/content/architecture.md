@@ -45,7 +45,7 @@ compile-pipeline
 ## The boundary: Rust compiles, TypeScript orchestrates
 
 The compiler is a native Rust binding loaded by `@flamme-graphql/core` via its platform optional
-dependency (`@flamme-graphql/compiler-*`). `@flamme-graphql/core` resolves the config, runs the
+dependency (`@flamme-graphql/core-*`). `@flamme-graphql/core` resolves the config, runs the
 plugin host and writes the tree the compiler returns. There is one compiler, and no backend to
 select.
 
@@ -83,9 +83,11 @@ rebuilds 1 document and hands the writer 1 file.
 ### One compiler
 
 There is no backend to select: `@flamme-graphql/core` always runs the native Rust compiler shipped
-through its platform optional dependencies (`@flamme-graphql/compiler-*`). When the native binding
-cannot be loaded, the run fails with `FLM2002` naming the missing platform package instead of falling
-back to a different implementation.
+through its platform optional dependencies (`@flamme-graphql/core-*`). When the native binding cannot
+be loaded, the run fails with `FLM2002` instead of falling back to a different implementation: on a
+supported platform it names the missing optional dependency (`@flamme-graphql/core-<target>`), on an
+unsupported platform it lists the supported targets, and when `FLAMME_NATIVE_PATH` is set it reports
+the override load failure.
 
 Plugins that observe (`config`, `configResolved`, `beforeExtract`) or contribute files
 (`beforeEmit`, `afterEmit`, `routeDocuments`) run unchanged, and a hook that reads `context.documents`
@@ -245,7 +247,9 @@ registered on the resolved config like any other compiler plugin.
 - `@flamme-graphql/runtime` imports nothing from the workspace. It is the client and the cache, and it runs in
   a browser, in Node and in a test with no DOM.
 - `@flamme-graphql/core` is Node only, and it needs its platform native binary: when the binding
-  cannot be loaded, the run fails with `FLM2002` naming the missing platform package.
+  cannot be loaded, the run fails with `FLM2002` (naming the missing `@flamme-graphql/core-<target>`
+  package on supported platforms, the supported target list on unsupported platforms, or the
+  `FLAMME_NATIVE_PATH` failure when overridden).
 - `@flamme-graphql/vue` and `@flamme-graphql/router` are the adapters: they bind the client to Vue's reactivity and to
   vue-router's navigation.
 - A plugin is a value from the package that owns its host: a `CompilerPlugin` comes from
