@@ -1,0 +1,146 @@
+name: Setup CI toolchain and caches
+description: Install pinned proto/moon, Node/pnpm, optional Rust toolchain, and caches.
+
+inputs:
+  tools:
+    description: Space-separated extra proto tools beyond node and pnpm.
+    required: false
+    default: ''
+  cache-key:
+    description: Stable key suffix for the proto toolchain cache.
+    required: true
+  install-deps:
+    description: Install workspace dependencies with pnpm.
+    required: false
+    default: 'true'
+  rust:
+    description: Install the pinned Rust toolchain from rust-toolchain.toml and enable rust-cache.
+    required: false
+    default: 'false'
+  rust-target:
+    description: Optional Rust target triple to install for cross-compilation.
+    required: false
+    default: ''
+  rust-shared-key:
+    description: Shared key for Swatinem/rust-cache to keep job caches independent.
+    required: false
+    default: ''
+  save-pnpm-store:
+    description: Set to "true" on one job per run so concurrent jobs do not race to upload the same pnpm store.
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Read moon version from .prototools
+      id: moon-version
+      shell: bash
+      run: echo "version=$(sed -n 's/^moon = "\([^"]*\)"/\1/p' .prototools)" >> "$GITHUB_OUTPUT"
+
+    - uses: moonrepo/setup-toolchain@966619d7b96f9e64b8b672ae3e1f70dc3aeb6dfc
+      env:
+        PROTO_GITHUB_TOKEN: ${{ github.token }}
+      with:
+        auto-install: false
+        cache: true
+        cache-version: ci-${{ inputs.cache-key }}
+        moon-version: ${{ steps.moon-version.outputs.version }}
+
+    - name: Install requested proto tools
+      shell: bash
+      env:
+        EXTRA_TOOLS: ${{ inputs.tools }}
+        INSTALL_DEPS: ${{ inputs.install-deps }}
+      run: |
+        set -euo pipefail
+        tools=(node)
+        if [ "$INSTALL_DEPS" = "true" ]; then
+          tools+=(moon pnpm)
+        fi
+        if [ -n "$EXTRA_TOOLS" ]; then
+          read -r -a extra <<< "$EXTRA_TOOLS"
+          tools+=("${extra[@]}")
+        fi
+        for tool in "${tools[@]}"; do
+          proto install --yes --quiet "$tool"
+        done
+
+    - name: Locate pnpm store and metadata cache
+      id: pnpm-store
+      if: inputs.install-deps == 'true'
+      shell: bash
+      run: |
+        echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+        metadata_dir="${pnpm_config_cache_dir:-$RUNNER_TEMP/pnpm-metadata}"
+        echo "pnpm_config_cache_dir=$metadata_dir" >> "$GITHUB_ENV"
+        echo "verified=$metadata_dir/lockfile-verified.jsonl" >> "$GITHUB_OUTPUT"
+
+    - name: Restore pnpm store
+      id: pnpm-cache
+      if: inputs.install-deps == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: ${{ steps.pnpm-store.outputs.path }}
+        key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+        restore-keys: pnpm-store-${{ runner.os }}-${{ runner.arch }}-
+
+    - name: Restore pnpm lockfile verification
+      id: pnpm-verified
+      if: inputs.install-deps == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: ${{ steps.pnpm-store.outputs.verified }}
+        key: pnpm-verified-v1-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
+
+    - name: Install workspace dependencies
+      if: inputs.install-deps == 'true'
+      shell: bash
+      run: pnpm install --frozen-lockfile --prefer-offline
+
+    - name: Save pnpm lockfile verification
+      if: >-
+        inputs.install-deps == 'true' &&
+        inputs.save-pnpm-store == 'true' &&
+        steps.pnpm-verified.outputs.cache-hit != 'true' &&
+        (github.event_name != 'pull_request' || github.base_ref == github.event.repository.default_branch)
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: ${{ steps.pnpm-store.outputs.verified }}
+        key: ${{ steps.pnpm-verified.outputs.cache-primary-key }}
+
+    - name: Save pnpm store
+      if: >-
+        inputs.install-deps == 'true' &&
+        inputs.save-pnpm-store == 'true' &&
+        steps.pnpm-cache.outputs.cache-hit != 'true' &&
+        (github.event_name != 'pull_request' || github.base_ref == github.event.repository.default_branch)
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: ${{ steps.pnpm-store.outputs.path }}
+        key: ${{ steps.pnpm-cache.outputs.cache-primary-key }}
+
+    - name: Read Rust toolchain from rust-toolchain.toml
+      id: rust-version
+      if: inputs.rust == 'true'
+      shell: bash
+      run: echo "channel=$(sed -n 's/^channel = "\([^"]*\)"/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+
+    - name: Setup Rust toolchain
+      if: inputs.rust == 'true'
+      uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+      with:
+        toolchain: ${{ steps.rust-version.outputs.channel }}
+        targets: ${{ inputs.rust-target }}
+
+    - name: Configure Rust CI environment
+      if: inputs.rust == 'true'
+      shell: bash
+      run: echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
+
+    - if: inputs.rust == 'true'
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      with:
+        shared-key: ${{ inputs.rust-shared-key || runner.os }}
+        cache-workspace-crates: true
+        save-if: ${{ github.event_name != 'pull_request' || github.base_ref == github.event.repository.default_branch }}

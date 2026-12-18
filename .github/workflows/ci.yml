@@ -1,0 +1,189 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.detect.outputs.rust }}
+      packages: ${{ steps.detect.outputs.packages }}
+      docs: ${{ steps.detect.outputs.docs }}
+      apps: ${{ steps.detect.outputs.apps }}
+      benchmarks: ${{ steps.detect.outputs.benchmarks }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          sparse-checkout: |
+            /scripts/ci-changes.mjs
+          sparse-checkout-cone-mode: false
+
+      - id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -uo pipefail
+          decide() {
+            node scripts/ci-changes.mjs "$@" | tee -a "$GITHUB_OUTPUT"
+            exit "${PIPESTATUS[0]}"
+          }
+          if [[ "$EVENT_NAME" != pull_request ]]; then
+            decide --full
+          fi
+          if git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed-paths"; then
+            decide --paths "$RUNNER_TEMP/changed-paths"
+          else
+            echo "Could not diff HEAD^1..HEAD; running every job."
+            decide --full
+          fi
+
+  checks:
+    name: Format check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-ci
+        with:
+          cache-key: node
+          save-pnpm-store: 'true'
+      - run: moon run root:format-check
+
+  rust:
+    name: Rust compiler
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: ./.github/actions/setup-ci
+        with:
+          cache-key: rust
+          install-deps: 'false'
+          rust: 'true'
+          rust-shared-key: ci-rust
+      - run: cargo test -p flamme-core --lib
+      - run: cargo build --release -p flamme-napi
+
+  packages:
+    name: Packages & tarball smoke check
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.packages != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-ci
+        with:
+          cache-key: node-rust
+          rust: 'true'
+          rust-shared-key: ci-packages
+      - run: >-
+          moon run
+          runtime:lint runtime:typecheck runtime:test runtime:build
+          local:lint local:typecheck local:test local:build
+          vue:lint vue:typecheck vue:test vue:build
+          core:lint core:typecheck core:test core:build
+          router:lint router:typecheck router:test router:build
+          vite:lint vite:typecheck vite:test vite:build
+          cli:lint cli:typecheck cli:test cli:build
+          nuxt:lint nuxt:typecheck nuxt:test nuxt:build
+          effect:lint effect:typecheck effect:test effect:build
+          root:npm-install
+          --concurrency 1
+
+  docs:
+    name: Docs proofs & build
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-ci
+        with:
+          cache-key: node-rust
+          rust: 'true'
+          rust-shared-key: ci-docs
+      - run: moon run docs-app:lint docs-app:typecheck docs-app:checks docs-app:test docs-app:build --concurrency 1
+
+  apps:
+    name: Example apps
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.apps != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-ci
+        with:
+          cache-key: node-rust
+          rust: 'true'
+          rust-shared-key: ci-apps
+      - run: >-
+          moon run
+          pokedex:lint pokedex:typecheck pokedex:test pokedex:build
+          nuxt-pokedex:lint nuxt-pokedex:typecheck nuxt-pokedex:test nuxt-pokedex:build
+          storefront:lint storefront:typecheck storefront:test storefront:build
+          --concurrency 1
+
+  benchmarks:
+    name: Client benchmark suite
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.benchmarks != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-ci
+        with:
+          cache-key: node-rust
+          rust: 'true'
+          rust-shared-key: ci-benchmarks
+      - run: moon run client-benchmark:lint client-benchmark:typecheck client-benchmark:test --concurrency 1
+
+  verify:
+    name: CI gate
+    runs-on: ubuntu-latest
+    if: always()
+    needs:
+      - changes
+      - checks
+      - rust
+      - packages
+      - docs
+      - apps
+      - benchmarks
+    steps:
+      - name: Verify every CI job succeeded or was skipped by changes
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e '
+            .changes.result == "success"
+            and .checks.result == "success"
+            and (.changes.outputs as $gates
+              | all(to_entries[];
+                  .key == "changes" or .key == "checks"
+                  or .value.result == "success"
+                  or (.value.result == "skipped" and $gates[.key] == "false")))
+          ' > /dev/null
