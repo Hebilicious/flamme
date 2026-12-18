@@ -209,7 +209,7 @@ describe('native module loading', () => {
     expect(nativeModuleBuilt()).toBe(false);
     expect(loadNativeModule()).toBeUndefined();
     expect(nativeLoadFailure()?.path).toContain('flamme-missing');
-    expect(missingCompilerMessage()).toContain('moon run core:native');
+    expect(missingCompilerMessage()).toContain('node crates/flamme-napi/install-native.ts');
   });
 
   it('honours FLAMME_NATIVE_PATH and the packaged module path', () => {

@@ -94,7 +94,7 @@ artifact the cache serves.
 
 There is no backend to select: the Rust crate is the compiler, and the TS pipeline
 that used to mirror it is gone. A checkout without the built module fails the run
-with `FLM2002` and the build command (`moon run core:native`), it does not compile with
+with `FLM2002` and the build command (`node crates/flamme-napi/install-native.ts`), it does not compile with
 something else.
 
 Plugins that observe (`config`, `configResolved`, `beforeExtract`) or contribute

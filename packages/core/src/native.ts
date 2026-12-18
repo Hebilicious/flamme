@@ -7,7 +7,7 @@
  * compiles anything never touches the filesystem for it.
  *
  * There is one compiler. A missing built module is a failed run with an `FLM2002`
- * diagnostic naming the build command (`moon run core:native`), never a different
+ * diagnostic naming the build command (`node crates/flamme-napi/install-native.ts`), never a different
  * compiler; nothing here throws on a missing file, so the caller reports it.
  */
 
@@ -104,7 +104,7 @@ export function missingCompilerMessage(): string {
   const detail = nativeLoadFailure()?.reason ?? 'not built';
   return (
     `flamme: the Rust compiler is not available (${detail}). ` +
-    'Run `moon run core:native` (or `node crates/flamme-napi/install-native.ts`) to build it.'
+    'Run `node crates/flamme-napi/install-native.ts` to build it.'
   );
 }
 

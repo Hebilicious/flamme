@@ -55,6 +55,9 @@ tasks:
       - '.flamme/**'
   dev:
     command: 'vite'
+    deps:
+      - '~:content'
+      - '~:codegen'
     preset: 'server'
   api-reference:
     command: 'node'

@@ -39,6 +39,7 @@ tasks:
       - 'packages/core/bench/native-bench.mjs'
     deps:
       - 'core:native'
+      - 'core:build'
     options:
       cache: false
   check:
