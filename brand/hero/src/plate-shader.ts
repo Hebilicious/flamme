@@ -9,7 +9,6 @@ export const plateShader: ShaderSource = {
   uniforms: {
     uResolution: 'vec2',
     uSpan: 'vec2',
-    uCenter: 'vec2',
     uCamera: 'vec2',
     uLight: 'vec2',
     uTime: 'float',
@@ -17,7 +16,6 @@ export const plateShader: ShaderSource = {
     uFocus: 'float',
     uActive: 'float',
     uImageSize: 'vec2',
-    uArtPad: 'float',
     uPlateRect: 'vec2',
   },
   textures: [
@@ -71,13 +69,9 @@ float titaniumOf(vec3 c) {
   return smoothstep(0.06, 0.26, luma(c)) * (1.0 - smoothstep(0.18, 0.42, sat));
 }
 
-vec2 toArt(vec2 uv) {
-  return vec2((uv.x * uImageSize.x - uArtPad) / 2400.0, uv.y);
-}
-
 vec2 toImage(vec2 screen) {
   vec2 uv = vec2(screen.x, 1.0 - screen.y);
-  return (uv - 0.5) * uSpan + uCenter;
+  return (uv - 0.5) * uSpan + 0.5;
 }
 
 vec2 plateUv(vec2 uv) {
@@ -121,7 +115,6 @@ void main() {
   float front = mix(1.0, matte, layered);
   vec3 color = mix(bg, fg, front);
   vec2 uv = mix(bgUv, fgUv, front);
-  vec2 art = toArt(uv);
 
   vec3 glowLow = textureLod(uPlate, plateUv(uv), 4.2).rgb;
   vec3 glowWide = textureLod(uPlate, plateUv(uv), 6.2).rgb;
@@ -133,17 +126,17 @@ void main() {
   float prism = prismOf(color);
   float titanium = titaniumOf(color);
 
-  vec2 sunVec = (art - SUN) * vec2(ASPECT, 1.0);
+  vec2 sunVec = (uv - SUN) * vec2(ASPECT, 1.0);
   float sunDist = length(sunVec);
   float sunAngle = atan2(sunVec.y, sunVec.x);
   float coronaRing = 1.0 - smoothstep(0.025, 0.105, abs(sunDist - 0.140));
   float coronaOrbit =
     pow(0.5 + 0.5 * cos(sunAngle * 2.0 - t * 0.72), 5.0) +
     pow(0.5 + 0.5 * cos(sunAngle * 3.0 + t * 0.48), 7.0) * 0.55;
-  float sunDisc = disc(art, SUN, 0.21, 0.09);
-  float reflectDisc = disc(art, SUN_REFLECT, 0.22, 0.10);
+  float sunDisc = disc(uv, SUN, 0.21, 0.09);
+  float reflectDisc = disc(uv, SUN_REFLECT, 0.22, 0.10);
 
-  vec2 ecVec = (art - ECLIPSE) * vec2(ASPECT, 1.0);
+  vec2 ecVec = (uv - ECLIPSE) * vec2(ASPECT, 1.0);
   float ecDist = length(ecVec);
   float ecAngle = atan2(ecVec.y, ecVec.x);
   float ecRing = 1.0 - smoothstep(0.008, 0.036, abs(ecDist - 0.072));
@@ -155,17 +148,17 @@ void main() {
   lit += vec3(1.0, 0.78, 0.34) * reflectDisc * gold * (0.12 * wobble + 0.10 * uActive);
   lit += vec3(1.0, 0.86, 0.48) * ecRing * (0.14 + 0.42 * ecOrbit);
 
-  float crownZone = box(art, vec4(0.24, 0.18, 0.76, 0.68), 0.04);
-  float prismWave = pow(0.5 + 0.5 * sin(art.x * 18.0 - art.y * 9.0 - t * 1.35), 7.0);
-  vec3 prismTint = mix(vec3(0.68, 0.58, 1.0), vec3(0.45, 0.92, 1.0), 0.5 + 0.5 * sin(art.x * 12.0 + t * 0.8));
+  float crownZone = box(uv, vec4(0.24, 0.18, 0.76, 0.68), 0.04);
+  float prismWave = pow(0.5 + 0.5 * sin(uv.x * 18.0 - uv.y * 9.0 - t * 1.35), 7.0);
+  vec3 prismTint = mix(vec3(0.68, 0.58, 1.0), vec3(0.45, 0.92, 1.0), 0.5 + 0.5 * sin(uv.x * 12.0 + t * 0.8));
   lit += prismTint * crownZone * prism * (0.24 + 0.58 * prismWave);
 
-  float floorZone = box(art, vec4(0.02, 0.67, 0.98, 0.99), 0.03);
-  float radialDist = length((art - vec2(0.50, 0.69)) * vec2(ASPECT * 0.75, 1.35));
+  float floorZone = box(uv, vec4(0.02, 0.67, 0.98, 0.99), 0.03);
+  float radialDist = length((uv - vec2(0.50, 0.69)) * vec2(ASPECT * 0.75, 1.35));
   float conduitWave = pow(0.5 + 0.5 * sin(radialDist * 22.0 - t * 1.75), 9.0);
   lit += vec3(1.0, 0.78, 0.30) * floorZone * gold * (0.16 + 0.44 * conduitWave);
 
-  float oculusDisc = disc(art, OCULUS, 0.32, 0.16);
+  float oculusDisc = disc(uv, OCULUS, 0.32, 0.16);
   float oculusBreath = 0.08 * sin(t * 0.95) + 0.04 * sin(t * 2.1 + 0.7);
   lit += glowLow * solarGoldOf(glowLow) * (sunDisc * 0.32 + crownZone * 0.16) * (0.42 + 0.35 * wobble);
   lit += glowWide * solarGoldOf(glowWide) * oculusDisc * (0.18 + oculusBreath);

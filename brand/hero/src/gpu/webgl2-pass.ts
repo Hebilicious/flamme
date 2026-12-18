@@ -1,7 +1,6 @@
-import type { Pass, PassOptions, UniformValues } from './pass.ts';
+import type { Pass, UniformValues } from './pass.ts';
 import { glslVertex, toGlsl } from './shader.ts';
 import type { ShaderSource } from './shader.ts';
-import { pause } from './support.ts';
 
 const compile = (gl: WebGL2RenderingContext, type: GLenum, source: string): WebGLShader => {
   const shader = gl.createShader(type);
@@ -11,14 +10,10 @@ const compile = (gl: WebGL2RenderingContext, type: GLenum, source: string): WebG
   return shader;
 };
 
-/** Creates a WebGL2 full-screen fragment shader pass on `canvas`. */
-export const createWebgl2Pass = (
-  canvas: HTMLCanvasElement,
-  source: ShaderSource,
-  options: PassOptions,
-): Pass => {
+/** Creates an opaque WebGL2 full-screen fragment shader pass on `canvas`. */
+export const createWebgl2Pass = (canvas: HTMLCanvasElement, source: ShaderSource): Pass => {
   const gl = canvas.getContext('webgl2', {
-    alpha: options.alpha,
+    alpha: false,
     premultipliedAlpha: true,
     antialias: false,
     powerPreference: 'high-performance',
@@ -103,7 +98,7 @@ export const createWebgl2Pass = (
         if (gl.isContextLost() || gl.getSyncParameter(fence, gl.SYNC_STATUS) === gl.SIGNALED) {
           return;
         }
-        await pause(4);
+        await new Promise((resolve) => setTimeout(resolve, 4));
         await waitFence();
       };
       await waitFence();

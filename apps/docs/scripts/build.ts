@@ -22,6 +22,7 @@ import {
   appDir,
   buildContent,
   buildSearchIndex,
+  stageBrandAssets,
   writeContentModule,
   writeSearchIndex,
 } from './build-content.ts';
@@ -33,6 +34,7 @@ export async function buildApp(): Promise<void> {
   await writeContentModule(content);
   const index = buildSearchIndex(content);
   await writeSearchIndex(index);
+  await stageBrandAssets();
   console.log(
     `build: content ${content.pages.length} pages, ${index.entries.length} search entries`,
   );

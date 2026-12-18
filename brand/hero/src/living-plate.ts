@@ -1,7 +1,4 @@
 import { hardwareGpu } from './gpu/support.ts';
-import { art, phoneCrop, phoneMedia } from './plate-crop.ts';
-import { framingSpan } from './plate-framing.ts';
-import type { PlateFraming } from './plate-framing.ts';
 import type { PlateHandle } from './plate-renderer.ts';
 
 /** Progressive texture assets fetched only when a hardware GPU is available and motion is enabled. */
@@ -35,21 +32,19 @@ type HeroEvent =
   | { readonly type: 'REDUCED_MOTION'; readonly reduced: boolean }
   | { readonly type: 'POINTER'; readonly x: number; readonly y: number }
   | { readonly type: 'STILL_LOAD' }
-  | { readonly type: 'SURFACE'; readonly active: boolean }
   | { readonly type: 'GPU_READY'; readonly plate: PlateHandle; readonly abort: AbortController }
   | { readonly type: 'GPU_FAILED'; readonly abort: AbortController }
   | { readonly type: 'DISPOSE' };
 
-const focusX = 0.5;
-const fullRect = [0, 1] as const;
-const phoneRect = [phoneCrop.x / art.width, phoneCrop.width / art.width] as const;
+const FULL_RECT = [0, 1] as const;
+const PHONE_RECT = [420 / 2400, 1560 / 2400] as const;
 
 /**
  * Mounts Flamme's hybrid hero with a single explicit lifecycle state machine:
  * 1. Immediate still `<picture>` + multi-plane CSS parallax for native RGBA `z-mid`/`z-near` layers.
  * 2. Progressive hardware-GPU `LivingPlate` WebGPU/WebGL2 shader for depth parallax and solar radiance.
- * 3. Zero GPU downloads or motion under `prefers-reduced-motion: reduce` (or `?reducedMotion=1`),
- *    with clean live transitions when reduced motion or viewport visibility changes.
+ * 3. Zero GPU downloads or motion under `prefers-reduced-motion: reduce`, with clean live
+ *    transitions when reduced motion or viewport visibility changes.
  */
 export const mountPlate = (root: HTMLElement, signal: AbortSignal, assets: PlateAssets): void => {
   const initialCanvas = root.querySelector('canvas');
@@ -65,45 +60,14 @@ export const mountPlate = (root: HTMLElement, signal: AbortSignal, assets: Plate
   const finePointer =
     window.matchMedia('(pointer: fine)').matches && (nearPlane !== null || midPlane !== null);
 
-  const phone = window.matchMedia(phoneMedia);
-  const framing = (): PlateFraming => ({
-    aspect: art.width / art.height,
-    focusX,
-    targetX: phone.matches ? 0.5 : 0.5,
-    zoom: 1,
-  });
-
   const phonePlates = new Set(
     phoneSource.srcset
       .split(',')
       .map((candidate) => new URL(candidate.trim().split(' ')[0] ?? '', document.baseURI).href),
   );
-  const plateRect = () => (phonePlates.has(still.currentSrc) ? phoneRect : fullRect);
-
-  let size = { width: 0, height: 0 };
-  const place = () => {
-    if (size.width === 0 || size.height === 0) return;
-    const { span, center } = framingSpan(size.width, size.height, framing());
-    const [start, width] = plateRect();
-    const spanX = span[0] / width;
-    const centerX = (center[0] - start) / width;
-    const x = spanX < 1 ? Math.min(1, Math.max(0, (centerX - spanX / 2) / (1 - spanX))) : 0.5;
-    const y = span[1] < 1 ? (center[1] - span[1] / 2) / (1 - span[1]) : 0.5;
-    root.style.setProperty('--plate-position', `${(x * 100).toFixed(2)}% ${(y * 100).toFixed(2)}%`);
-  };
-
-  const resizes = new ResizeObserver(([entry]) => {
-    if (entry === undefined) return;
-    size = { width: entry.contentRect.width, height: entry.contentRect.height };
-    place();
-  });
-  resizes.observe(root);
-  signal.addEventListener('abort', () => resizes.disconnect(), { once: true });
-  still.addEventListener('load', place, { signal });
+  const plateRect = () => (phonePlates.has(still.currentSrc) ? PHONE_RECT : FULL_RECT);
 
   const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const forcedReducedMotion =
-    new URLSearchParams(window.location.search).get('reducedMotion') === '1';
 
   const target = { x: 0, y: 0 };
   const current = { x: 0, y: 0 };
@@ -187,7 +151,6 @@ export const mountPlate = (root: HTMLElement, signal: AbortSignal, assets: Plate
     shown = still.currentSrc;
     const avif = shown.endsWith('.avif');
     return {
-      artPad: art.pad,
       plate: shown,
       plateRect: plateRect(),
       clean: avif ? assets.cleanAvif : assets.cleanWebp,
@@ -206,7 +169,7 @@ export const mountPlate = (root: HTMLElement, signal: AbortSignal, assets: Plate
           return;
         }
         const { createPlate } = await import('./plate-renderer.ts');
-        const plate = await createPlate(generationCanvas, sources(), framing, abort.signal);
+        const plate = await createPlate(generationCanvas, sources(), abort.signal);
         if (plate === undefined || abort.signal.aborted) {
           plate?.dispose();
           dispatch({ type: 'GPU_FAILED', abort });
@@ -334,10 +297,6 @@ export const mountPlate = (root: HTMLElement, signal: AbortSignal, assets: Plate
         enqueuePlateSwap();
         return;
       }
-      case 'SURFACE': {
-        if (state.tag === 'live') state.plate.setActive(event.active);
-        return;
-      }
     }
   };
 
@@ -357,15 +316,6 @@ export const mountPlate = (root: HTMLElement, signal: AbortSignal, assets: Plate
   signal.addEventListener('abort', () => visibility.disconnect(), { once: true });
   document.addEventListener('visibilitychange', emitVisibility, { signal });
   still.addEventListener('load', () => dispatch({ type: 'STILL_LOAD' }), { signal });
-  document.addEventListener(
-    'flamme:surface',
-    (event) =>
-      dispatch({
-        type: 'SURFACE',
-        active: event instanceof CustomEvent && typeof event.detail === 'string',
-      }),
-    { signal },
-  );
   if (finePointer) {
     window.addEventListener(
       'pointermove',
@@ -380,12 +330,12 @@ export const mountPlate = (root: HTMLElement, signal: AbortSignal, assets: Plate
   }
   reducedMotionQuery.addEventListener(
     'change',
-    (event) => dispatch({ type: 'REDUCED_MOTION', reduced: event.matches || forcedReducedMotion }),
+    (event) => dispatch({ type: 'REDUCED_MOTION', reduced: event.matches }),
     { signal },
   );
   signal.addEventListener('abort', () => dispatch({ type: 'DISPOSE' }), { once: true });
 
-  if (reducedMotionQuery.matches || forcedReducedMotion) {
+  if (reducedMotionQuery.matches) {
     reusableInitialCanvas = null;
     initialCanvas.remove();
     clearLiveFlags();

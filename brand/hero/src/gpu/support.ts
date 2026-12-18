@@ -98,20 +98,7 @@ export const requestDevice = async (): Promise<WebGpuDevice | undefined> => {
   return device ?? newDevice();
 };
 
-const probeWorker = `
-let renderer = null;
-try {
-  const gl = new OffscreenCanvas(1, 1).getContext("webgl2");
-  if (gl !== null) {
-    const debug = gl.getExtension("WEBGL_debug_renderer_info");
-    renderer = String(gl.getParameter(debug === null ? gl.RENDERER : debug.UNMASKED_RENDERER_WEBGL));
-    gl.getExtension("WEBGL_lose_context")?.loseContext();
-  }
-} catch {}
-postMessage(renderer);
-`;
-
-const rendererOnMainThread = (): string | undefined => {
+const probeWebgl2Renderer = (): string | undefined => {
   const gl = document.createElement('canvas').getContext('webgl2');
   if (gl === null) return undefined;
   const debug = gl.getExtension('WEBGL_debug_renderer_info');
@@ -122,47 +109,17 @@ const rendererOnMainThread = (): string | undefined => {
   return renderer;
 };
 
-const rendererInWorker = (): Promise<string | undefined> =>
-  new Promise((resolve) => {
-    if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') {
-      resolve(rendererOnMainThread());
-      return;
-    }
-    const url = URL.createObjectURL(new Blob([probeWorker], { type: 'text/javascript' }));
-    const worker = new Worker(url);
-    const finish = (renderer: string | undefined) => {
-      URL.revokeObjectURL(url);
-      resolve(renderer);
-    };
-    worker.addEventListener('message', (event: MessageEvent<unknown>) =>
-      finish(typeof event.data === 'string' ? event.data : rendererOnMainThread()),
-    );
-    worker.addEventListener('error', () => finish(rendererOnMainThread()));
-  });
-
-let webgl2: Promise<boolean> | undefined;
+let webgl2: boolean | undefined;
 
 /** Checks whether a hardware-accelerated WebGL2 context is available. */
-export const hardwareWebgl2 = (): Promise<boolean> =>
-  (webgl2 ??= rendererInWorker().then(
-    (renderer) => renderer !== undefined && !softwareRenderer.test(renderer),
-  ));
+export const hardwareWebgl2 = (): boolean => {
+  if (webgl2 === undefined) {
+    const renderer = probeWebgl2Renderer();
+    webgl2 = renderer !== undefined && !softwareRenderer.test(renderer);
+  }
+  return webgl2;
+};
 
 /** Checks whether either hardware WebGPU or hardware WebGL2 is available. */
 export const hardwareGpu = async (): Promise<boolean> =>
-  (await (webgpu ??= checkWebgpu())) || (await hardwareWebgl2());
-
-/** Yields for `ms` milliseconds using `scheduler.postTask` when present. */
-export const pause = (ms: number): Promise<void> => {
-  const scheduler: unknown = Reflect.get(globalThis, 'scheduler');
-  const postTask: unknown =
-    typeof scheduler === 'object' && scheduler !== null
-      ? Reflect.get(scheduler, 'postTask')
-      : undefined;
-  if (typeof postTask === 'function') {
-    return Promise.resolve(
-      Reflect.apply(postTask, scheduler, [() => undefined, { delay: ms }]),
-    ).then(() => undefined);
-  }
-  return new Promise((resolve) => setTimeout(resolve, ms));
-};
+  (await (webgpu ??= checkWebgpu())) || hardwareWebgl2();

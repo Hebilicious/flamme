@@ -15,6 +15,7 @@ import {
   appDir,
   buildContent,
   buildSearchIndex,
+  stageBrandAssets,
   writeContentModule,
   writeSearchIndex,
 } from './build-content.ts';
@@ -35,6 +36,7 @@ export function docsContent(): Plugin {
       .then(async ({ content, warnings }) => {
         await writeContentModule(content);
         await writeSearchIndex(buildSearchIndex(content));
+        await stageBrandAssets();
         for (const warning of warnings) {
           console.warn(`[docs-content] ${warning}`);
         }

@@ -9,7 +9,6 @@ tags: ['typescript', 'application', 'vue']
 fileGroups:
   sources:
     - 'src/**/*'
-    - 'public/**/*'
     - '/brand/hero/src/**/*'
     - 'content/**/*'
     - 'content-source/**/*'
@@ -37,10 +36,22 @@ tasks:
       - 'scripts/figures.mjs'
       - 'content-source/**/*'
       - 'content/**/*'
+      - '/brand/favicon.*'
+      - '/brand/favicon-*.png'
+      - '/brand/apple-touch-icon.png'
+      - '/brand/mark.svg'
+      - '/brand/wordmark.svg'
+      - '/brand/hero/assets/**/*'
       - '/.oxfmtrc.json'
     outputs:
       - '.content/**'
       - 'public/search-index.json'
+      - 'public/favicon.*'
+      - 'public/favicon-*.png'
+      - 'public/apple-touch-icon.png'
+      - 'public/mark.svg'
+      - 'public/wordmark.svg'
+      - 'public/hero/**'
   codegen:
     command: 'flamme'
     args:

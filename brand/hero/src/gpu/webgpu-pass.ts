@@ -1,4 +1,4 @@
-import type { Pass, PassOptions, UniformValues } from './pass.ts';
+import type { Pass, UniformValues } from './pass.ts';
 import type { ShaderSource } from './shader.ts';
 import { bufferUsage, textureUsage, webgpuApi } from './support.ts';
 import type {
@@ -75,11 +75,10 @@ const mipmapper = async (device: WebGpuDevice) => {
   };
 };
 
-/** Creates a WebGPU full-screen fragment shader pass on `canvas`. */
+/** Creates an opaque WebGPU full-screen fragment shader pass on `canvas`. */
 export const createWebgpuPass = async (
   canvas: HTMLCanvasElement,
   source: ShaderSource,
-  options: PassOptions,
   device: WebGpuDevice,
 ): Promise<Pass> => {
   const gpu = webgpuApi();
@@ -126,7 +125,7 @@ export const createWebgpuPass = async (
   rawContext.configure({
     device,
     format: canvasFormat,
-    alphaMode: options.alpha ? 'premultiplied' : 'opaque',
+    alphaMode: 'opaque',
   });
 
   const replace = (name: string, width: number, height: number): WebGpuTexture => {

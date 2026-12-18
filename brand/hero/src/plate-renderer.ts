@@ -1,38 +1,31 @@
 import { createPass } from './gpu/pass.ts';
 import type { Backend, Pass } from './gpu/pass.ts';
-import { hardwareGpu } from './gpu/support.ts';
-import { framingSpan } from './plate-framing.ts';
-import type { PlateFraming } from './plate-framing.ts';
 import { plateShader } from './plate-shader.ts';
 
 /** Image URLs and crop metadata required to initialize the GPU plate renderer. */
 export interface PlateSources {
-  readonly artPad: number;
   readonly plate: string;
   readonly plateRect: readonly [number, number];
   readonly clean: string;
   readonly data: string;
 }
 
-/** Optional deterministic override state for a single rendered frame. */
-export interface PlateState {
-  time?: number;
-  camera?: readonly [number, number];
-  reveal?: number;
-}
-
 /** Running LivingPlate GPU renderer handle. */
 export interface PlateHandle {
   readonly backend: Backend;
-  readonly render: (state?: PlateState) => void;
   readonly start: () => void;
   readonly stop: () => void;
-  readonly setActive: (active: boolean) => void;
   readonly setPlate: (plate: string, plateRect: readonly [number, number]) => Promise<void>;
   readonly dispose: () => void;
 }
 
+const ART_ASPECT = 2400 / 1028;
 const FOCUS_DEPTH = 0.52;
+
+const coverSpan = (width: number, height: number): readonly [number, number] => {
+  const viewAspect = width / height;
+  return viewAspect > ART_ASPECT ? [1, ART_ASPECT / viewAspect] : [viewAspect / ART_ASPECT, 1];
+};
 
 const closeBitmaps = (...bitmaps: readonly (ImageBitmap | undefined)[]) => {
   for (const bitmap of bitmaps) bitmap?.close();
@@ -53,10 +46,9 @@ const loadImage = async (source: string, signal: AbortSignal): Promise<ImageBitm
 export const createPlate = async (
   canvas: HTMLCanvasElement,
   sources: PlateSources,
-  framing: () => PlateFraming,
   signal: AbortSignal,
 ): Promise<PlateHandle | undefined> => {
-  if (signal.aborted || !(await hardwareGpu()) || signal.aborted) return undefined;
+  if (signal.aborted) return undefined;
 
   let scale = 1;
   const resize = () => {
@@ -71,7 +63,7 @@ export const createPlate = async (
   resize();
 
   const [passResult, plateResult, cleanResult, dataResult] = await Promise.allSettled([
-    createPass(canvas, plateShader, { alpha: false }),
+    createPass(canvas, plateShader),
     loadImage(sources.plate, signal),
     loadImage(sources.clean, signal),
     loadImage(sources.data, signal),
@@ -159,28 +151,20 @@ export const createPlate = async (
   let budgetTime = 0;
   let last = 0;
 
-  const render = (override: PlateState = {}) => {
+  const render = (reveal?: number) => {
     if (state === 'disposed') return;
     resize();
-    const { span, center } = framingSpan(canvas.width, canvas.height, framing());
     const elapsed = (performance.now() - started) / 1000;
-    const time = override.time ?? elapsed;
-    const camera: readonly [number, number] = override.camera ?? [
-      eased.x + Math.sin(time * 0.29) * 0.2,
-      eased.y + Math.cos(time * 0.21) * 0.1,
-    ];
     pass.draw({
       uResolution: [canvas.width, canvas.height],
-      uSpan: span,
-      uCenter: center,
-      uCamera: camera,
+      uSpan: coverSpan(canvas.width, canvas.height),
+      uCamera: [eased.x + Math.sin(elapsed * 0.29) * 0.2, eased.y + Math.cos(elapsed * 0.21) * 0.1],
       uLight: [eased.x * 1.4, -eased.y * 1.4 + 0.35],
-      uTime: time,
-      uReveal: override.reveal ?? Math.min(1, elapsed / 2.2),
+      uTime: elapsed,
+      uReveal: reveal ?? Math.min(1, elapsed / 2.2),
       uFocus: FOCUS_DEPTH,
       uActive: eased.active,
       uImageSize: imageSize,
-      uArtPad: sources.artPad,
       uPlateRect: plateRect,
     });
   };
@@ -229,11 +213,10 @@ export const createPlate = async (
     );
   }
 
-  render({ reveal: 0 });
+  render(0);
 
   return {
     backend: pass.backend,
-    render,
     start: () => {
       if (state !== 'paused') return;
       state = 'running';
@@ -245,9 +228,6 @@ export const createPlate = async (
       state = 'paused';
       cancelAnimationFrame(frame);
       frame = 0;
-    },
-    setActive: (active) => {
-      pointer.active = active ? 1 : 0;
     },
     setPlate: async (source, rect) => {
       if (isDisposed()) return;

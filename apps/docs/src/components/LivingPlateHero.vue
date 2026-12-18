@@ -92,7 +92,6 @@ onBeforeUnmount(() => {
   box-shadow: 0 12px 36px rgb(10 11 16 / 24%);
 }
 .plate {
-  --plate-position: 50% 50%;
   position: relative;
   width: 100%;
   aspect-ratio: 2400 / 1028;
@@ -114,7 +113,7 @@ onBeforeUnmount(() => {
 .plane-mid,
 .plane-near {
   object-fit: cover;
-  object-position: var(--plate-position);
+  object-position: 50% 50%;
 }
 .plate-still {
   z-index: 1;

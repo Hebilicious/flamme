@@ -39,7 +39,6 @@
     "apps/pokedex/server/schema.graphql",
     "benchmarks/clients/results/**",
     "benchmarks/clients/solutions/**",
-    "brand/hero/preview.js",
     "crates/flamme-core/tests/fixtures/**",
     "packages/cli/test/golden/**",
     "packages/core/test/golden/**",
