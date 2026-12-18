@@ -31,7 +31,6 @@ jobs:
       - name: Setup toolchain
         uses: ./.github/actions/setup-ci
         with:
-          cache-key: node
           save-pnpm-store: 'true'
 
       - name: Create or update release pull request
@@ -69,9 +68,6 @@ jobs:
 
       - name: Setup toolchain
         uses: ./.github/actions/setup-ci
-        with:
-          cache-key: node-kazix
-          tools: kazix
 
       - name: Check release metadata consistency
         run: kazix versions check
