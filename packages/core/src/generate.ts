@@ -1076,6 +1076,7 @@ type FirstPassClientRun =
       readonly config: ResolvedConfig;
       readonly run: RustRun;
       readonly reused: false;
+      readonly diagnostics: readonly Diagnostic[];
       readonly configFingerprint: string;
       readonly schemaFingerprint: string | undefined;
     };
@@ -1285,6 +1286,29 @@ function previousNativeCacheOf(
     : undefined;
 }
 
+/** Drops one client's cached run once it is invalidated so a failed compile cannot be reused later. */
+function invalidateClientCache(options: GenerateOptions, name: string): void {
+  if (
+    options.cache?.clientRuns !== undefined &&
+    options.check !== true &&
+    options.update !== false
+  ) {
+    delete options.cache.clientRuns[name];
+  }
+}
+
+/** Flushes Pass 1 per-client diagnostics into `diagnostics` when two-pass compilation exits early. */
+function flushFirstPassDiagnostics(
+  first: readonly FirstPassClientRun[],
+  diagnostics: Diagnostic[],
+): void {
+  for (const entry of first) {
+    if (!entry.reused) {
+      diagnostics.push(...entry.diagnostics);
+    }
+  }
+}
+
 /** Returns the cached client run when `client` is provably unaffected by this incremental pass. */
 async function reusableClientRun(
   client: ResolvedConfig,
@@ -1470,8 +1494,10 @@ async function runClientPasses(
       continue;
     }
     const previousCache = previousNativeCacheOf(options, name, configFingerprint);
+    invalidateClientCache(options, name);
+    const clientDiagnostics: Diagnostic[] = [];
     // oxlint-disable-next-line eslint/no-await-in-loop -- one native compile per client
-    const run = await runNative(client, options, diagnostics, plugins, {
+    const run = await runNative(client, options, clientDiagnostics, plugins, {
       ...extra,
       previousCache,
       saveCache: true,
@@ -1480,11 +1506,15 @@ async function runClientPasses(
       config: client,
       run,
       reused: false,
+      diagnostics: clientDiagnostics,
       configFingerprint,
       schemaFingerprint,
     });
   }
-  if (first.some((entry) => !entry.run.prepared)) {
+  if (
+    first.some((entry) => !entry.run.prepared || (!entry.reused && hasErrors(entry.diagnostics)))
+  ) {
+    flushFirstPassDiagnostics(first, diagnostics);
     return undefined;
   }
   diagnostics.push(
@@ -1494,6 +1524,7 @@ async function runClientPasses(
     )),
   );
   if (hasErrors(diagnostics)) {
+    flushFirstPassDiagnostics(first, diagnostics);
     return undefined;
   }
   const union = first.flatMap((entry) => userDocumentsOf(entry.run.extraction));
@@ -1524,6 +1555,7 @@ async function runClientPasses(
       continue;
     }
     if (!entry.reused && clientComposed.length === 0) {
+      diagnostics.push(...entry.diagnostics);
       runs.push(
         freshClientRun(
           entry.config,
@@ -1535,11 +1567,13 @@ async function runClientPasses(
       );
       continue;
     }
+    const previousCache = entry.run.response.cacheState ?? options.cache?.clients?.[name];
+    invalidateClientCache(options, name);
     // oxlint-disable-next-line eslint/no-await-in-loop -- one native compile per client
     const run = await runNative(entry.config, options, diagnostics, plugins, {
       ...extra,
       routeDocuments: clientComposed,
-      previousCache: entry.run.response.cacheState ?? options.cache?.clients?.[name],
+      previousCache,
       changeSet: [],
     });
     runs.push(
@@ -1597,6 +1631,7 @@ async function runClientPassesFor(
       continue;
     }
     const previousCache = previousNativeCacheOf(options, name, configFingerprint);
+    invalidateClientCache(options, name);
     // oxlint-disable-next-line eslint/no-await-in-loop -- one native compile per client
     const run = await runNative(client, options, diagnostics, plugins, {
       ...extra,

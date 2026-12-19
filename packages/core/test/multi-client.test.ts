@@ -510,6 +510,22 @@ query WrongProduct {
       expect(await readTree(sharedConfig.runtimeDir)).toEqual(afterSchemaTree);
 
       await writeFile(
+        join(project.root, 'src/cms/Page.gql'),
+        'query Page($slug: String!) { page(slug: $slug) { slug } }\n',
+        'utf8',
+      );
+      const otherClientBatch = await generate(sharedConfig, {
+        cache,
+        files: ['src/cms/Page.gql'],
+      });
+      expect(
+        otherClientBatch.diagnostics.some(
+          (entry) => entry.severity === 'error' && entry.location.file === 'src/shop/Product.gql',
+        ),
+      ).toBe(true);
+      expect(await readTree(sharedConfig.runtimeDir)).toEqual(afterSchemaTree);
+
+      await writeFile(
         join(project.root, 'src/shop/Product.gql'),
         'query Product($id: ID!) { product(id: $id) { id name } }\n',
         'utf8',
@@ -521,8 +537,7 @@ query WrongProduct {
         onPhase,
       });
       expect(recovered.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
-      expect(nativeCalls).toBe(1);
-      expect(recovered.compiled).toEqual(['shop/artifacts/Product.ts']);
+      expect(nativeCalls).toBe(2);
       const recoveredTree = await readTree(sharedConfig.runtimeDir);
 
       await rm(sharedConfig.runtimeDir, { recursive: true, force: true });
@@ -533,9 +548,14 @@ query WrongProduct {
     }
   });
 
-  it('recompiles an untouched client when its composed route documents change', async () => {
+  it('recompiles an untouched client when its composed route documents change without duplicating warnings', async () => {
     const project = await twoClients();
     try {
+      await writeFile(
+        join(project.root, 'src/cms/Page.gql'),
+        'query Page($slug: String!) { page(slug: $slug) { slug @required title } }\n',
+        'utf8',
+      );
       let cmsSelection = 'slug';
       const config = resolveConfig(
         {
@@ -575,6 +595,7 @@ query WrongProduct {
 
       const cold = await generate(config, { cache, onPhase });
       expect(cold.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
+      expect(cold.diagnostics.filter((entry) => entry.code === 'FLM1072')).toHaveLength(1);
       expect(cold.artifacts.some((artifact) => artifact.name === 'RouteCmsPage')).toBe(true);
 
       cmsSelection = 'slug title';
@@ -585,6 +606,7 @@ query WrongProduct {
         onPhase,
       });
       expect(updated.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
+      expect(updated.diagnostics.filter((entry) => entry.code === 'FLM1072')).toHaveLength(1);
       expect(nativeCalls).toBe(2);
       expect(updated.compiled).toContain('cms/artifacts/RouteCmsPage.ts');
       const incrementalTree = await readTree(config.runtimeDir);
