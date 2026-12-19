@@ -409,14 +409,14 @@ async function timed<T>(
 /**
  * Runs one native compile, composing the route documents when a plugin plans them.
  *
- * A caller that already extracted and planned (`@flamme-graphql/vite`'s codegen driver) passes
- * `routeDocuments`, and the run is a single native call whose request carries them. A caller that
- * did not - `flamme generate`, where `generate()` is the only driver - has no extraction in
- * TypeScript, so this runs the native compiler twice: the first call compiles the project and
- * returns what it extracted, the plugin host plans the composition from that, and the second call
- * carries the composed documents and the first call's cache state. The second call is a change-set
- * run with an empty change set, so it re-uses every file the first call read and extracts only the
- * composed documents, which are a handful of small queries.
+ * A caller that already supplies `options.routeDocuments` gets a single native call carrying them.
+ * Otherwise, when a plugin implements `routeDocuments` (such as `flammeRoutesPlugin` in
+ * `flamme generate` or `@flamme-graphql/vite`'s codegen driver), this runs the native compiler
+ * twice: the first call compiles the project and returns what it extracted, the plugin host plans
+ * the composition from that, and the second call carries the composed documents, the first call's
+ * discovered source list, and its cache state. The second call is a change-set run with an empty
+ * change set, so it re-uses every file the first call read and extracts only the composed
+ * documents, which are a handful of small queries.
  */
 async function runNativeComposed(
   config: ResolvedConfig,
@@ -1379,10 +1379,10 @@ async function clientOwnershipOf(
  *
  * Two shapes, mirroring the single-schema `runNativeComposed`:
  *
- * - a caller that extracted and planned itself (`options.clientsExtraction`, the Vite driver) gives
- *   each client's share of the composed documents, and one native pass per client is enough;
- * - a caller that did not (`flamme generate`, where `generate()` is the only driver) gets the
- *   two-phase shape: one pass per client to extract, the composition planned **once** over the
+ * - a caller that passes pre-extracted per-client documents (`options.clientsExtraction`) plans
+ *   from them and runs one native pass per client;
+ * - a caller that relies on native extraction (`flamme generate` and `@flamme-graphql/vite`) gets
+ *   the two-phase shape: one pass per client to extract, the composition planned **once** over the
  *   union, and a second pass per client carrying its own composed documents. Planning once is what
  *   makes a navigation touching two clients one composed request **per client**, in parallel.
  */

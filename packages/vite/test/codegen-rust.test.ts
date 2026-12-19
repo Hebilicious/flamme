@@ -206,15 +206,15 @@ describe('the plugin codegen pass on the native compiler', () => {
         );
 
         const requests = await recorded(log);
-        expect(requests.map((entry) => entry.entry)).toEqual([
-          'compileProject',
-          'compile',
-          'compile',
-          'compile',
-        ]);
+        expect(requests[0]?.entry).toBe('compileProject');
         expect(requests[0]?.request.files).toBeUndefined();
 
-        const changeSet = requests[2]?.request;
+        const changeSet = requests.find(
+          (entry) =>
+            entry.entry === 'compile' &&
+            entry.request.sources?.includes('src/pages/index/+page.gql') === true,
+        )?.request;
+        expect(changeSet).toBeDefined();
         expect(changeSet?.sources).toEqual(['src/pages/index/+page.gql']);
         expect(changeSet?.files?.length).toBeGreaterThan(0);
         for (const file of changeSet?.files ?? []) {

@@ -276,9 +276,7 @@ export function formatCompileError(error: CompileError): string {
 export async function runCodegen(options: CodegenOptions): Promise<CodegenRun> {
   const { config } = options;
   const existingPlugins = config.plugins ?? [];
-  const hasRouteDocumentsPlugin = existingPlugins.some(
-    (plugin) => plugin.routeDocuments !== undefined,
-  );
+  const hasFlammeRoutesPlugin = existingPlugins.some((plugin) => plugin.name === 'flamme:routes');
   const composes = routingComposeMode(config) !== 'document';
   let plannedComposition: RouteComposition | undefined;
 
@@ -298,7 +296,7 @@ export async function runCodegen(options: CodegenOptions): Promise<CodegenRun> {
   };
 
   const effectiveConfig: ResolvedConfig =
-    hasRouteDocumentsPlugin || !composes
+    hasFlammeRoutesPlugin || !composes
       ? config
       : {
           ...config,

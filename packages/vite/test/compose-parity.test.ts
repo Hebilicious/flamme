@@ -540,4 +540,27 @@ describe('routing.compose: document', () => {
     const plain = await codegen(off);
     expect(participantNames(plain)).toEqual(participantNames(composed));
   });
+
+  it('still composes and compiles route artifacts when an unrelated routeDocuments plugin is present', async () => {
+    const { project, config } = await projectWith('route');
+    const withUnrelatedPlugin: ResolvedConfig = {
+      ...config,
+      plugins: [
+        ...(config.plugins ?? []),
+        {
+          name: 'test:unrelated-route-docs',
+          routeDocuments: () => undefined,
+        },
+      ],
+    };
+    const run = await codegen(withUnrelatedPlugin);
+    const composedNames = [...composedArtifacts(run.result.artifacts).keys()];
+    expect(composedNames.length).toBeGreaterThan(0);
+    const present = await Promise.all(
+      composedNames.map((name) => project.exists(`.flamme/artifacts/${name}.ts`)),
+    );
+    expect(present.every(Boolean)).toBe(true);
+    const routes = await project.read('.flamme/routes.ts');
+    expect(routes).toContain('createComposedPageLoader');
+  });
 });
