@@ -83,6 +83,12 @@ export interface ProofHost {
   /** Builds a client exactly as `src/client.ts` builds the app's, and awaits its restore. */
   createClient(options?: ProofClientOptions): Promise<ProofClient>;
   /**
+   * The live documentation website's own Flamme client when running inside the mounted app.
+   * Cache and navigation proofs use this client so reads hit the website's real normalized cache
+   * and cold misses send the exact `/api/graphql` request the website uses. `undefined` in CI.
+   */
+  readonly appClient?: Client;
+  /**
    * Real HTTP GraphQL transport (`POST /api/graphql`) when running online against the docs server.
    * `undefined` in CI or when offline.
    */

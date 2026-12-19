@@ -170,7 +170,9 @@ function checkProofInBrowser(checkName: string, result: string): void {
   );
   check(
     `offline: the ${checkName} wire trace runs honestly offline without fake HTTP requests`,
-    (result.includes('local') || result.includes('harness')) &&
+    (result.includes('local') ||
+      result.includes('harness') ||
+      result.includes('0 transport requests')) &&
       !result.includes('POST /api/graphql')
       ? 'yes'
       : 'no',

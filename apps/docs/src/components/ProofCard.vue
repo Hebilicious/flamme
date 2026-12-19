@@ -12,11 +12,11 @@
  */
 import ProofText from './ProofText.vue';
 import ProofResult from './ProofResult.vue';
-import { computed, ref } from 'vue';
+import { computed, inject, ref } from 'vue';
 import { graphql } from '$flamme';
 import type { ProofCard$key } from '$flamme';
 
-import { useFragment } from '@flamme-graphql/vue';
+import { FLAMME_KEY, useFragment } from '@flamme-graphql/vue';
 import { runProof, type ProofRunResult } from '../proofs/run.js';
 
 const props = defineProps<{
@@ -37,6 +37,7 @@ const { data } = useFragment(() => props.proof, proofCard);
 /** The claim's own fields; the fragment has no loading frame (no `@loading` in the document). */
 const card = computed(() => data.value);
 
+const appClient = inject(FLAMME_KEY, null);
 const result = ref<ProofRunResult | null>(null);
 const running = ref(false);
 
@@ -46,7 +47,7 @@ async function run(): Promise<void> {
   result.value = null;
   running.value = true;
   try {
-    result.value = await runProof(value.check);
+    result.value = await runProof(value.check, undefined, appClient ?? undefined);
   } finally {
     running.value = false;
   }

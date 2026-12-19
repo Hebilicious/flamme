@@ -5,15 +5,16 @@
  *
  *   - **storage:** a reader's browser gets `browserAdapter()` (IndexedDB, then `localStorage`, then
  *     memory), and the CI suite gets a memory map;
- *   - **transport:** when the docs HTTP server is reachable online (`GET /api/graphql`), proof
- *     clients send genuine `POST /api/graphql` and `POST /api/graphql/sse` requests over HTTP so
- *     every request and full JSON/SSE response appears in browser DevTools Network. When offline or
- *     in CI, checks honestly run against the local in-bundle executor with zero fake HTTP calls.
+ *   - **transport & live client:** online in the browser, proof clients share the exact same
+ *     `POST /api/graphql` HTTP transport as the live website, and cache/navigation proofs can read
+ *     directly from `appClient` (the website's mounted Flamme client). Offline or in CI, checks
+ *     honestly run against the local in-bundle executor with zero fake HTTP calls.
  */
 
 import { browserAdapter, memoryAdapter, type LocalAdapter } from '@flamme-graphql/local';
-import type { TransportFn, TransportRequest, TransportResponse } from '@flamme-graphql/runtime';
+import type { Client, TransportFn, TransportRequest } from '@flamme-graphql/runtime';
 import { createDocsClient, LOCAL_SNAPSHOT_KEY } from '../client.js';
+import { createHttpTransport, extractWireParts } from '../http-transport.js';
 import { createLocalTransport, transportLogs, type TransportRequestRecord } from '../transport.js';
 import type { ProofClient, ProofClientOptions, ProofHost, ProofTraceEntry } from './types.js';
 
@@ -22,58 +23,8 @@ export interface ProofHostOptions {
   readonly onTrace?: (entry: ProofTraceEntry) => void;
   /** Route proof traffic to the live HTTP GraphQL server at `/api/graphql` and `/api/graphql/sse`. */
   readonly httpServer?: boolean;
-}
-
-function isObjectRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function parseTransportResponse(parsed: unknown): TransportResponse | null {
-  if (!isObjectRecord(parsed)) return null;
-  const data = parsed['data'];
-  const errors = parsed['errors'];
-  const extensions = parsed['extensions'];
-  let normalizedErrors: readonly { readonly message: string }[] | undefined;
-  if (Array.isArray(errors)) {
-    const list: { readonly message: string }[] = [];
-    for (const entry of errors) {
-      if (!isObjectRecord(entry)) continue;
-      list.push({
-        message: typeof entry['message'] === 'string' ? entry['message'] : 'GraphQL error',
-      });
-    }
-    normalizedErrors = list;
-  }
-  return {
-    ...(data === null || isObjectRecord(data) ? { data } : {}),
-    ...(normalizedErrors !== undefined ? { errors: normalizedErrors } : {}),
-    ...(isObjectRecord(extensions) ? { extensions } : {}),
-  };
-}
-
-function extractWireParts(request: TransportRequest): {
-  readonly query?: string;
-  readonly extensions?: Readonly<Record<string, unknown>>;
-  readonly payload: Readonly<Record<string, unknown>>;
-} {
-  const persisted = request.persistedQuery;
-  const query =
-    persisted === undefined || persisted.sendDocument ? request.artifact.raw : undefined;
-  const extensions =
-    persisted === undefined
-      ? undefined
-      : { persistedQuery: { version: 1, sha256Hash: persisted.hash } };
-  const payload: Record<string, unknown> = {
-    operationName: request.operationName,
-    variables: request.variables,
-    ...(query === undefined ? {} : { query }),
-    ...(extensions === undefined ? {} : { extensions }),
-  };
-  return {
-    ...(query === undefined ? {} : { query }),
-    ...(extensions === undefined ? {} : { extensions }),
-    payload,
-  };
+  /** The mounted website's live Flamme client, when running inside the browser app. */
+  readonly appClient?: Client;
 }
 
 /** Builds a host for one environment. `createProofHost('browser')` is what the page's button uses. */
@@ -89,51 +40,16 @@ export function createProofHost(
     environment === 'browser' ? browserAdapter() : memoryAdapter();
   const httpTracedRequests = new WeakSet<TransportRequest>();
 
-  const createHttpTransport =
-    (extraHeaders: Readonly<Record<string, string>> = {}): TransportFn =>
-    async (request: TransportRequest, signal: AbortSignal): Promise<TransportResponse> => {
-      httpTracedRequests.add(request);
-      const { query, extensions, payload } = extractWireParts(request);
-      const endpoint = `/api/graphql?op=${encodeURIComponent(request.operationName)}`;
-      let status = 0;
-      let responseBody: string | undefined;
-      try {
-        const response = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            ...extraHeaders,
-          },
-          body: JSON.stringify(payload),
-          signal,
-        });
-        status = response.status;
-        responseBody = await response.text();
-        const parsed: unknown = responseBody.length > 0 ? JSON.parse(responseBody) : null;
-        return parseTransportResponse(parsed) ?? { data: null };
-      } catch (error) {
-        if (responseBody === undefined) {
-          responseBody = JSON.stringify({
-            error: error instanceof Error ? error.message : String(error),
-          });
-        }
-        throw error;
-      } finally {
-        onTrace?.({
-          operationName: request.operationName,
-          rootType: request.artifact.rootType,
-          variables: request.variables,
-          ...(query === undefined ? {} : { query }),
-          ...(extensions === undefined ? {} : { extensions }),
-          transport: 'http',
-          endpoint,
-          status,
-          ...(responseBody === undefined ? {} : { responseBody }),
-        });
-      }
-    };
+  const buildHttpTransport = (extraHeaders: Readonly<Record<string, string>> = {}): TransportFn =>
+    createHttpTransport({
+      headers: extraHeaders,
+      ...(onTrace === undefined ? {} : { onTrace }),
+      onRequest: (request) => {
+        httpTracedRequests.add(request);
+      },
+    });
 
-  const sharedHttpTransport = useHttpServer ? createHttpTransport() : undefined;
+  const sharedHttpTransport = useHttpServer ? buildHttpTransport() : undefined;
 
   function tracedQuery(execute: TransportFn, fallbackTransport: 'local' | 'harness'): TransportFn {
     if (!onTrace) return execute;
@@ -199,8 +115,11 @@ export function createProofHost(
     environment,
     adapter: adapterOf,
     memoryAdapter,
+    ...(hostOptions.appClient === undefined ? {} : { appClient: hostOptions.appClient }),
     ...(sharedHttpTransport === undefined ? {} : { httpTransport: sharedHttpTransport }),
-    ...(useHttpServer ? { createHttpTransport, sseUrl: '/api/graphql/sse' } : {}),
+    ...(useHttpServer
+      ? { createHttpTransport: buildHttpTransport, sseUrl: '/api/graphql/sse' }
+      : {}),
     ...(onTrace === undefined ? {} : { recordTrace: onTrace }),
     async createClient(options: ProofClientOptions = {}): Promise<ProofClient> {
       clients += 1;

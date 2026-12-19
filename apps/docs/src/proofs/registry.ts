@@ -31,6 +31,7 @@ import { oneRequestPerNavigation } from './checks/one-navigation.js';
 import { optimisticWriteVisibleFirst } from './checks/optimistic-write.js';
 import { partialReadReportsPartial } from './checks/partial-read.js';
 import { persistedQuerySendsIdFirst } from './checks/persisted-query.js';
+import { hydrationKeepsTheCache } from './checks/hydration.js';
 import { ssrRendersARoute } from './checks/ssr-render.js';
 import { subscriptionRunsOverSse } from './checks/sse-subscription.js';
 import { subscriptionReceivesFrame } from './checks/subscription.js';
@@ -54,7 +55,7 @@ export const CHECKS: ReadonlyMap<string, ProofCheck> = new Map<string, ProofChec
   ['subscription-receives-frame', subscriptionReceivesFrame],
   ['subscription-runs-over-graphql-sse', subscriptionRunsOverSse],
   ['ssr-renders-a-route', ssrRendersARoute],
-  ['hydration-keeps-the-cache', ssrRendersARoute],
+  ['hydration-keeps-the-cache', hydrationKeepsTheCache],
   ['client-plugin-sees-request', clientPluginSeesRequests],
   ['transport-failure-is-network-error', transportFailureIsNetworkError],
   ['flamme-check-reports-error', flammeCheckJsonDiagnostic],

@@ -1,15 +1,20 @@
 /**
  * Running one check: the seam the page's button and the CI suite share.
  *
- * When the docs HTTP server is reachable online (`GET /api/graphql`), browser runs execute real
- * HTTP requests against `/api/graphql` and `/api/graphql/sse` so every operation and response body
- * is genuinely visible in browser DevTools Network. When offline or in CI, runs honestly use the
- * local in-bundle executor with zero fake HTTP calls.
+ * Online, browser runs use the cached `/api/graphql` server availability and share the website's
+ * own live Flamme client (`appClient`) and HTTP transport so cache hits emit zero network requests
+ * and cache misses issue the exact `POST /api/graphql` requests the website uses. Offline or in CI,
+ * runs honestly use the bundled local executor with zero fake HTTP calls.
  */
 
+import type { Client } from '@flamme-graphql/runtime';
+
+import { observeAppTransport, probeGraphqlServer } from '../http-transport.js';
 import { createProofHost } from './host.js';
 import { checkNamed } from './registry.js';
 import type { ProofHost, ProofMetric, ProofStep, ProofTraceEntry } from './types.js';
+
+export { probeGraphqlServer };
 
 /** Whether proof requests executed against the live HTTP GraphQL server or the local executor. */
 export type ProofTransportMode = 'http-server' | 'offline-local';
@@ -32,36 +37,16 @@ export interface ProofRunResult {
   readonly skipped: boolean;
 }
 
-/** Checks whether the live `/api/graphql` endpoint is reachable without hanging offline. */
-export async function probeGraphqlServer(): Promise<boolean> {
-  if (typeof window === 'undefined' || typeof fetch !== 'function') return false;
-  if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
-  const controller = new AbortController();
-  const timer = setTimeout(() => {
-    controller.abort();
-  }, 1500);
-  try {
-    const response = await fetch('/api/graphql', {
-      method: 'GET',
-      cache: 'no-store',
-      signal: controller.signal,
-    });
-    if (!response.ok) return false;
-    const type = response.headers.get('content-type') ?? '';
-    return type.includes('application/json');
-  } catch {
-    return false;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /**
  * Runs the check `name` against `host` (default: this environment's host). Never rejects: a check
  * that throws is a failed proof with the error as its observation, because a button that does nothing
  * is worse than a button that says what broke.
  */
-export async function runProof(name: string, host?: ProofHost): Promise<ProofRunResult> {
+export async function runProof(
+  name: string,
+  host?: ProofHost,
+  appClient?: Client,
+): Promise<ProofRunResult> {
   const check = checkNamed(name);
   if (check === null) {
     return {
@@ -79,14 +64,17 @@ export async function runProof(name: string, host?: ProofHost): Promise<ProofRun
   const isBrowser = typeof window !== 'undefined';
   const httpServer = host === undefined && isBrowser ? await probeGraphqlServer() : false;
   const transportMode: ProofTransportMode = httpServer ? 'http-server' : 'offline-local';
+  const recordTrace = (entry: ProofTraceEntry): void => {
+    trace.push(entry);
+  };
   const target =
     host ??
     createProofHost(isBrowser ? 'browser' : 'ci', {
       httpServer,
-      onTrace: (entry) => {
-        trace.push(entry);
-      },
+      onTrace: recordTrace,
+      ...(appClient === undefined ? {} : { appClient }),
     });
+  const stopObserving = host === undefined && isBrowser ? observeAppTransport(recordTrace) : null;
   const started = performance.now();
   try {
     const outcome = await check(target);
@@ -111,5 +99,7 @@ export async function runProof(name: string, host?: ProofHost): Promise<ProofRun
       durationMs: Math.round(performance.now() - started),
       skipped: false,
     };
+  } finally {
+    stopObserving?.();
   }
 }

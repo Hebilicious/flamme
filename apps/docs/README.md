@@ -187,13 +187,18 @@ SVG stays visible. Reduced motion freezes the animation.
 `ProofLab.vue` keeps the selected proof in view during a batch. Online, `scripts/serve.ts` mounts
 the Web-Standard `handleGraphqlRequest` handler (`src/graphql-handler.ts`, bundled into
 `dist-ssr/entry-server.js`) at `GET|POST /api/graphql` and `POST /api/graphql/sse`, and `sw.js`
-bypasses `/api/**` completely. Open **DevTools → Network** and filter for `/api/graphql` to inspect
-genuine server HTTP requests and full JSON or `text/event-stream` responses, including APQ persisted
-query misses (`PersistedQueryNotFound`) and retries. Client-only seams (`@defer` latches, injected
-network failures, and custom `SubscribeFn` tests) run in memory and label themselves `harness` rather
-than faking HTTP calls. Offline, proofs fall back to the bundled local executor (`local`). The wire
-trace renders GraphQL queries as formatted multi-line GraphQL alongside pretty-printed JSON variables,
-extensions, and response bodies with UTF-8 byte counts. Cache hits can skip transport entirely.
+bypasses `/api/**` completely. Both the live website (`src/main.ts`, via `src/http-transport.ts`)
+and live proofs share that same HTTP transport when online, and cache/hydration proofs
+(`warm-cache-paints`, `one-request-per-navigation`, `hydration-keeps-the-cache`) run directly
+against the mounted website's `FLAMME_KEY` client and `<script id="flamme-hydrate">` DOM payload so
+warm hits emit zero requests in DevTools Network. Open **DevTools → Network** and filter for
+`/api/graphql` to inspect genuine server HTTP requests and full JSON or `text/event-stream`
+responses, including APQ persisted query misses (`PersistedQueryNotFound`) and retries. Client-only
+seams (`@defer` latches, injected network failures, and custom `SubscribeFn` tests) run in memory
+and label themselves `harness` rather than faking HTTP calls. Offline, the website and proofs fall
+back to the bundled local executor (`local`). The wire trace renders GraphQL queries as formatted
+multi-line GraphQL alongside pretty-printed JSON variables, extensions, and response bodies with
+UTF-8 byte counts. Cache hits skip transport entirely.
 
 `src/observatory.ts` drives the 3D sun and the HTML-in-Canvas prism glass console (`PrismConsole.vue`)
 using the shared WebGPU and WebGL2 passes in `brand/hero/src/gpu`. WebGPU renders the interactive

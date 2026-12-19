@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef } from 'vue';
+import {
+  computed,
+  inject,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowReactive,
+  shallowRef,
+} from 'vue';
+import { FLAMME_KEY } from '@flamme-graphql/vue';
 import { proofs } from '../content.js';
 import { checkNames } from '../proofs/registry.js';
 import { probeGraphqlServer, runProof, type ProofRunResult } from '../proofs/run.js';
@@ -52,6 +61,7 @@ const failed = computed(
   () => [...results.values()].filter((row) => !row.ok && !row.skipped).length,
 );
 const skipped = computed(() => results.size - passed.value - failed.value);
+const appClient = inject(FLAMME_KEY, null);
 const list = ref<HTMLElement>();
 const http = ref<boolean>();
 async function checkServer() {
@@ -103,7 +113,7 @@ async function verify(name?: string) {
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       if (disposed) return;
       // oxlint-disable-next-line eslint/no-await-in-loop
-      const outcome = await runProof(id);
+      const outcome = await runProof(id, undefined, appClient ?? undefined);
       http.value = navigator.onLine && outcome.transportMode === 'http-server';
       results.set(id, outcome);
     }
