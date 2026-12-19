@@ -1,6 +1,6 @@
 # Branches and pull requests
 
-- The repository is `Hebilicious/flamme`, **PRIVATE** until the owner explicitly approves public launch. Never work directly on `main`: every change reaches `main` through a squash-merged pull request, with the pull request title as the commit on `main`.
+- The repository is `Hebilicious/flamme` (**PUBLIC**). Never work directly on `main`: every change reaches `main` through a squash-merged pull request, with the pull request title as the commit on `main`.
 - Do all work in a fresh branch or a fresh worktree created from an up-to-date `main`. Create worktrees under `.worktrees/<branch>` (git ignores it) and keep the main checkout clean. Remove the worktree (`git worktree remove .worktrees/<branch>`) and any temporary worktrees once the pull request merges or closes; keep the branches.
 - **One issue = one branch and one pull request** (aligned with [`quadratique`](.agents/skills/quadratique/SKILL.md)). When working on multiple issues in one session, create a branch per issue — stacked with `gh-stack` if dependent, or from `main` if independent. When starting a subagent, tell it which branch and worktree it uses.
 - **Semantic commit and pull request titles:** `type(scope): subject`, for example `fix(core): reject conflicting fragment arguments`. Allowed types are `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, and `revert`. The scope is required; add `!` after the scope for a breaking change. Commits carry no AI attribution.
@@ -43,7 +43,7 @@ Generated trees are compiler output and are never hand-edited: `*.golden`, `apps
 
 - Use the versions pinned in `.prototools` and `rust-toolchain.toml` (managed by `proto`). Never set `CARGO_TARGET_DIR` or `--target-dir`.
 - Use the repository's Moon tasks (`moon run <project>:<task>`, e.g. `moon run root:check`, `moon run docs-app:build`, `moon run core:native`); Moon files are the single source of truth (no `package.json` scripts).
-- Check repository visibility (`gh repo view --json visibility`) before full verification. While `Hebilicious/flamme` is **PRIVATE**, run `moon run root:check` locally on the candidate and the landing commit. Once public, verify the GitHub Actions workflows and runners, then use CI for full checks and run focused tests locally.
+- `Hebilicious/flamme` is **PUBLIC**: GitHub Actions workflows (`.github/workflows/ci.yml`, `.github/workflows/native.yml`, `.github/workflows/semantic.yml`, `.github/workflows/release.yml`) run on standard GitHub-hosted runners. Use CI for full checks on pull requests and `main`, and run focused tests locally while you work.
 - Never trick, weaken, or bypass a linter, type checker, or test check, and never raise a performance or size budget to make a change pass. Fix the underlying cause, or ask the owner before changing a budget. Disclose any verification failure encountered during implementation, even if a later run passed.
 - Any pull request that deletes a test assertion includes a `## Deletion record` table in the pull request body as [`$pr`](.agents/skills/pr/SKILL.md#deletion-record) specifies.
 
