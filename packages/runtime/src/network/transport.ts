@@ -125,7 +125,16 @@ function send(
   }
 
   if (shouldUseGet(options.preferGetForQueries, request, includeDocument)) {
-    return sendGet(impl, options, request, extensions, extra, includeDocument, acceptHeader, signal);
+    return sendGet(
+      impl,
+      options,
+      request,
+      extensions,
+      extra,
+      includeDocument,
+      acceptHeader,
+      signal,
+    );
   }
 
   return impl(options.url, {
@@ -141,7 +150,6 @@ function send(
   });
 }
 
-/** True when the transport should issue an HTTP GET for this round trip. */
 function shouldUseGet(
   preferGet: boolean | 'apq' | undefined,
   request: TransportRequest,
@@ -273,7 +281,6 @@ function isUploadable(value: unknown): value is Blob {
   return typeof File !== 'undefined' && value instanceof File;
 }
 
-/** Returns `file.name` when the blob is a named `File`, otherwise `undefined`. */
 function uploadFilename(file: Blob): string | undefined {
   if (typeof File !== 'undefined' && file instanceof File) {
     return file.name;
