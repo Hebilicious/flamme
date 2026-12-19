@@ -18,12 +18,12 @@
  * | same response key, same field and arguments, different `@include`/`@skip` conditions | both occurrences print: merging them would copy one side's condition onto the other's field (§2.6) |
  * | same response key, different field or arguments | `FLM3013`, fall back to per-document loaders |
  * | same variable, different printed type | `FLM3011`, fall back |
- * | same variable, conflicting defaults | `FLM3013`, keep the first default |
+ * | same variable, conflicting defaults | `FLM3024`, keep the first default |
  * | same explicit `@defer`/`@stream` label | `FLM3012`, fall back |
  * | two `@paginate` fields | `FLM3015`, fall back |
  * | `@cache(policy:)` | the maximum of the participants' effective policies |
  * | `@cache(partial:)` | the OR of the participants' values |
- * | `@dedupe` | copied when the participants agree, dropped with `FLM3014` when they do not (the composition still runs) |
+ * | `@dedupe` | copied when the participants agree, dropped with `FLM3025` when they do not (the composition still runs) |
  * | a participant baked `NetworkOnly`/`CacheAndNetwork` | `FLM3014` warning, the composition runs |
  *
  * A composed document has no file on disk: it travels to the compiler as a synthetic input (the
@@ -115,12 +115,12 @@ export interface RouteComposition {
    */
   readonly byRecord: ReadonlyMap<string, readonly ComposedRecord[]>;
   /**
-   * `FLM3011`-`FLM3015`: what composition did or could not do for a record. A warning here is not
-   * always a fallback (`FLM3013` on two variable defaults and both `FLM3014` meanings keep the
-   * composition); a record that fell back is absent from `records`.
+   * `FLM3011`-`FLM3015`, `FLM3024`, `FLM3025`: what composition did or could not do for a record.
+   * A warning here is not always a fallback (`FLM3024` on two variable defaults, `FLM3014`, and
+   * `FLM3025` keep the composition); a record that fell back is absent from `records`.
    */
   readonly warnings: readonly Diagnostic[];
-  /** `FLM1032`: a composed name collides with a document, which fails the build. */
+  /** `FLM3018`: a composed name collides with a document, which fails the build. */
   readonly errors: readonly Diagnostic[];
 }
 
@@ -869,7 +869,7 @@ function printArguments(field: FieldNode): string {
  * The merged operation directives, and whether the participants' `@dedupe` values conflict.
  *
  * A conflicting `@dedupe` is dropped, not fatal (§2.7): the composed operation carries none and the
- * runtime default applies, which is what the FLM3014 warning says.
+ * runtime default applies, which is what the FLM3025 warning says.
  */
 function mergeOperationDirectives(
   participants: readonly Participant[],
@@ -1234,7 +1234,7 @@ function relatedAt(document: RawDocument, node: unknown): SourceLocation {
 /**
  * One composition warning, located at the offending declaration in a participant's own file.
  *
- * The codes are the router family's (`FLM3011`-`FLM3015`), the severity is always `warning`: each
+ * The codes are the router family's (`FLM3011`-`FLM3015`, `FLM3024`, `FLM3025`), the severity is always `warning`: each
  * participant is valid on its own and the fallback is correct, so failing the build would make a
  * previously working project uncompilable. `flamme check` reports it, so CI can promote it.
  */

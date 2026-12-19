@@ -354,7 +354,7 @@ export async function runCodegen(options: CodegenOptions): Promise<CodegenRun> {
  * Plans the project's composed route documents, or nothing when the project composes per document.
  *
  * The route table is planned **without** artifacts here (they do not exist yet); `generateRoutes`
- * plans it again with them, which is what reports `FLM3002`. `planRoutes` is pure and cheap, so
+ * plans it again with them, which is what reports `FLM3021`. `planRoutes` is pure and cheap, so
  * planning twice is the cheapest way to keep the compile single-pass.
  */
 export async function composeRoutes(

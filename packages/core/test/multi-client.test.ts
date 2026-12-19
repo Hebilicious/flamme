@@ -482,6 +482,116 @@ query WrongProduct {
       await rm(sharedConfig.runtimeDir, { recursive: true, force: true });
       await generate(sharedConfig);
       expect(afterSchemaTree).toEqual(await readTree(sharedConfig.runtimeDir));
+
+      await rm(join(sharedConfig.runtimeDir, 'cms/props.ts'));
+      await rm(join(sharedConfig.runtimeDir, 'cms/ambient.d.ts'));
+      nativeCalls = 0;
+      const afterMissingOutput = await generate(sharedConfig, {
+        cache,
+        files: ['src/shop/Product.gql'],
+        onPhase,
+      });
+      expect(afterMissingOutput.diagnostics.filter((entry) => entry.severity === 'error')).toEqual(
+        [],
+      );
+      expect(nativeCalls).toBe(2);
+      expect(await readTree(sharedConfig.runtimeDir)).toEqual(afterSchemaTree);
+
+      await writeFile(
+        join(project.root, 'src/shop/Product.gql'),
+        'query Product($id: ID!) { product(id: $id) { doesNotExist } }\n',
+        'utf8',
+      );
+      const failed = await generate(sharedConfig, {
+        cache,
+        files: ['src/shop/Product.gql'],
+      });
+      expect(failed.diagnostics.some((entry) => entry.severity === 'error')).toBe(true);
+      expect(await readTree(sharedConfig.runtimeDir)).toEqual(afterSchemaTree);
+
+      await writeFile(
+        join(project.root, 'src/shop/Product.gql'),
+        'query Product($id: ID!) { product(id: $id) { id name } }\n',
+        'utf8',
+      );
+      nativeCalls = 0;
+      const recovered = await generate(sharedConfig, {
+        cache,
+        files: ['src/shop/Product.gql'],
+        onPhase,
+      });
+      expect(recovered.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
+      expect(nativeCalls).toBe(1);
+      expect(recovered.compiled).toEqual(['shop/artifacts/Product.ts']);
+      const recoveredTree = await readTree(sharedConfig.runtimeDir);
+
+      await rm(sharedConfig.runtimeDir, { recursive: true, force: true });
+      await generate(sharedConfig);
+      expect(recoveredTree).toEqual(await readTree(sharedConfig.runtimeDir));
+    } finally {
+      await project.dispose();
+    }
+  });
+
+  it('recompiles an untouched client when its composed route documents change', async () => {
+    const project = await twoClients();
+    try {
+      let cmsSelection = 'slug';
+      const config = resolveConfig(
+        {
+          clients: {
+            shop: { schemaPath: './schema/shop.graphql', include: ['src/shop/**'] },
+            cms: { schemaPath: './schema/cms.graphql', include: ['src/cms/**'] },
+          },
+          plugins: [
+            {
+              name: 'test:route-compose',
+              routeDocuments: () => ({
+                documents: [
+                  {
+                    name: 'RouteCmsPage',
+                    raw: `query RouteCmsPage($slug: String!) { page(slug: $slug) { ${cmsSelection} } }`,
+                    relativePath: 'src/cms/RouteCmsPage.gql',
+                    absolute: join(project.root, 'src/cms/RouteCmsPage.gql'),
+                    participants: ['Page'],
+                    record: 'cms-page',
+                    file: 'src/cms/Page.gql',
+                    client: 'cms',
+                  },
+                ],
+              }),
+            },
+          ],
+        },
+        project.root,
+      );
+      const cache: NonNullable<GenerateOptions['cache']> = {};
+      let nativeCalls = 0;
+      const onPhase: NonNullable<GenerateOptions['onPhase']> = (timing) => {
+        if (timing.phase === 'native') {
+          nativeCalls += 1;
+        }
+      };
+
+      const cold = await generate(config, { cache, onPhase });
+      expect(cold.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
+      expect(cold.artifacts.some((artifact) => artifact.name === 'RouteCmsPage')).toBe(true);
+
+      cmsSelection = 'slug title';
+      nativeCalls = 0;
+      const updated = await generate(config, {
+        cache,
+        files: ['src/shop/Product.gql'],
+        onPhase,
+      });
+      expect(updated.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
+      expect(nativeCalls).toBe(2);
+      expect(updated.compiled).toContain('cms/artifacts/RouteCmsPage.ts');
+      const incrementalTree = await readTree(config.runtimeDir);
+
+      await rm(config.runtimeDir, { recursive: true, force: true });
+      await generate(config);
+      expect(incrementalTree).toEqual(await readTree(config.runtimeDir));
     } finally {
       await project.dispose();
     }

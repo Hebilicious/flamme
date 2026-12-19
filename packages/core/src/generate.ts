@@ -8,7 +8,7 @@
  * compiler one JSON request (plus the files a change set names), run the plugin
  * host over the tree it returned and land it with the atomic writer. Discovery,
  * reading, the incremental cache, schema indexing, extraction, validation, the IR
- * and emit all happen inside Rust; a run without the built module is an `FLM2002`
+ * and emit all happen inside Rust; a run without the built module is an `FLM2010`
  * failure, not a different compiler.
  */
 
@@ -1037,7 +1037,7 @@ export async function generate(
  * the schema, the discovery globs and the generated tree are all per client, and the runtime's
  * caches are separate by construction.
  */
-interface ClientCodegenRun {
+interface ClientCodegenRunBase {
   /** The client name (a key of `config.clients`). */
   readonly name: string;
   /** The client's own resolved config: its schema, its globs, `<runtimeDir>/<name>`. */
@@ -1048,15 +1048,38 @@ interface ClientCodegenRun {
    * passes are done, because the probe reads the client's own generated directory.
    */
   emitArtifacts: ReadonlySet<string> | undefined;
-  /** `true` when this client skipped `runNative` and reused its cached run. */
-  readonly reused: boolean;
-  /** The cached schema hash when `reused` is `true` and `manifest.json` is not in `host.emit`. */
-  readonly schemaHash: string | undefined;
   readonly configFingerprint: string;
   readonly composedFingerprint: string;
   readonly schemaFingerprint: string | undefined;
-  readonly cached?: CachedClientRun | undefined;
 }
+
+interface ReusedClientCodegenRun extends ClientCodegenRunBase {
+  readonly reused: true;
+  readonly cached: CachedClientRun;
+}
+
+interface FreshClientCodegenRun extends ClientCodegenRunBase {
+  readonly reused: false;
+}
+
+type ClientCodegenRun = ReusedClientCodegenRun | FreshClientCodegenRun;
+
+type FirstPassClientRun =
+  | {
+      readonly config: ResolvedConfig;
+      readonly run: RustRun;
+      readonly reused: true;
+      readonly cached: CachedClientRun;
+      readonly configFingerprint: string;
+      readonly schemaFingerprint: string | undefined;
+    }
+  | {
+      readonly config: ResolvedConfig;
+      readonly run: RustRun;
+      readonly reused: false;
+      readonly configFingerprint: string;
+      readonly schemaFingerprint: string | undefined;
+    };
 
 /** Deterministic fingerprint of every config field that affects one client's compile. */
 function clientConfigFingerprint(client: ResolvedConfig, persisted: boolean): string {
@@ -1177,15 +1200,24 @@ async function expectedFilesExist(files: readonly string[]): Promise<boolean> {
 
 /** The files that must remain on disk for a cached client run to be safely skipped. */
 function expectedDiskFilesOf(client: ResolvedConfig, run: RustRun): readonly string[] {
-  const files = [
-    join(client.runtimeDir, 'manifest.json'),
-    join(client.runtimeDir, 'index.ts'),
-    join(client.runtimeDir, 'bindings.ts'),
-  ];
-  for (const artifact of run.response.artifacts) {
-    files.push(join(client.runtimeDir, artifact.artifactFile));
+  const files = new Set<string>();
+  let hasBarrel = false;
+  for (const file of run.response.files) {
+    if (rootOwnedPath(file.path)) {
+      continue;
+    }
+    if (file.path === 'index.ts') {
+      hasBarrel = true;
+    }
+    files.add(join(client.runtimeDir, file.path));
   }
-  return files;
+  if (hasBarrel) {
+    files.add(join(client.runtimeDir, 'bindings.ts'));
+  }
+  for (const artifact of run.response.artifacts) {
+    files.add(join(client.runtimeDir, artifact.artifactFile));
+  }
+  return [...files];
 }
 
 /** A cached `RustRun` shaped for a skipped client pass: no rewritten files, no compiled artifacts. */
@@ -1198,6 +1230,60 @@ function reusedRunOf(cachedRun: RustRun): RustRun {
       compiled: [],
     },
   };
+}
+
+/** Constructs a reused client run and replays its cached diagnostics into `diagnostics`. */
+function reusedClientRun(
+  client: ResolvedConfig,
+  cached: CachedClientRun,
+  configFingerprint: string,
+  composedFingerprint: string,
+  schemaFingerprint: string | undefined,
+  diagnostics: Diagnostic[],
+): ReusedClientCodegenRun {
+  diagnostics.push(...cached.run.response.diagnostics);
+  return {
+    name: client.clientName ?? '',
+    config: client,
+    run: reusedRunOf(cached.run),
+    emitArtifacts: new Set<string>(),
+    reused: true,
+    cached,
+    configFingerprint,
+    composedFingerprint,
+    schemaFingerprint,
+  };
+}
+
+/** Constructs a freshly compiled client run. */
+function freshClientRun(
+  client: ResolvedConfig,
+  run: RustRun,
+  configFingerprint: string,
+  composedFingerprint: string,
+  schemaFingerprint: string | undefined,
+): FreshClientCodegenRun {
+  return {
+    name: client.clientName ?? '',
+    config: client,
+    run,
+    emitArtifacts: undefined,
+    reused: false,
+    configFingerprint,
+    composedFingerprint,
+    schemaFingerprint,
+  };
+}
+
+/** Previous native cache state for `name`, dropped when the client's config fingerprint changed. */
+function previousNativeCacheOf(
+  options: GenerateOptions,
+  name: string,
+  configFingerprint: string,
+): string | undefined {
+  return options.cache?.clientRuns?.[name]?.configFingerprint === configFingerprint
+    ? options.cache?.clients?.[name]
+    : undefined;
 }
 
 /** Returns the cached client run when `client` is provably unaffected by this incremental pass. */
@@ -1356,14 +1442,7 @@ async function runClientPasses(
     return hasErrors(diagnostics) ? undefined : runs;
   }
 
-  const first: {
-    readonly config: ResolvedConfig;
-    readonly run: RustRun;
-    readonly reused: boolean;
-    readonly cached: CachedClientRun | undefined;
-    readonly configFingerprint: string;
-    readonly schemaFingerprint: string | undefined;
-  }[] = [];
+  const first: FirstPassClientRun[] = [];
   const persisted = options.persisted === true;
   for (const client of configs) {
     const name = client.clientName ?? '';
@@ -1391,10 +1470,7 @@ async function runClientPasses(
       });
       continue;
     }
-    const previousCache =
-      options.cache?.clientRuns?.[name]?.configFingerprint === configFingerprint
-        ? options.cache?.clients?.[name]
-        : undefined;
+    const previousCache = previousNativeCacheOf(options, name, configFingerprint);
     // oxlint-disable-next-line eslint/no-await-in-loop -- one native compile per client
     const run = await runNative(client, options, diagnostics, plugins, {
       ...extra,
@@ -1405,7 +1481,6 @@ async function runClientPasses(
       config: client,
       run,
       reused: false,
-      cached: undefined,
       configFingerprint,
       schemaFingerprint,
     });
@@ -1436,38 +1511,29 @@ async function runClientPasses(
     const name = entry.config.clientName ?? '';
     const clientComposed = composed.filter((document) => document.client === name);
     const composedFingerprint = composedFingerprintOf(clientComposed);
-    if (
-      entry.reused &&
-      entry.cached !== undefined &&
-      entry.cached.composedFingerprint === composedFingerprint
-    ) {
-      diagnostics.push(...entry.cached.run.response.diagnostics);
-      runs.push({
-        name,
-        config: entry.config,
-        run: reusedRunOf(entry.cached.run),
-        emitArtifacts: new Set<string>(),
-        reused: true,
-        schemaHash: entry.cached.schemaHash,
-        configFingerprint: entry.configFingerprint,
-        composedFingerprint,
-        schemaFingerprint: entry.schemaFingerprint,
-        cached: entry.cached,
-      });
+    if (entry.reused && entry.cached.composedFingerprint === composedFingerprint) {
+      runs.push(
+        reusedClientRun(
+          entry.config,
+          entry.cached,
+          entry.configFingerprint,
+          composedFingerprint,
+          entry.schemaFingerprint,
+          diagnostics,
+        ),
+      );
       continue;
     }
     if (!entry.reused && clientComposed.length === 0) {
-      runs.push({
-        name,
-        config: entry.config,
-        run: entry.run,
-        emitArtifacts: undefined,
-        reused: false,
-        schemaHash: undefined,
-        configFingerprint: entry.configFingerprint,
-        composedFingerprint,
-        schemaFingerprint: entry.schemaFingerprint,
-      });
+      runs.push(
+        freshClientRun(
+          entry.config,
+          entry.run,
+          entry.configFingerprint,
+          composedFingerprint,
+          entry.schemaFingerprint,
+        ),
+      );
       continue;
     }
     // oxlint-disable-next-line eslint/no-await-in-loop -- one native compile per client
@@ -1478,17 +1544,15 @@ async function runClientPasses(
       changeSet: [],
       discovered: entry.run.discovered,
     });
-    runs.push({
-      name,
-      config: entry.config,
-      run: entry.reused ? run : afterEarlierPass(entry.run, run),
-      emitArtifacts: undefined,
-      reused: false,
-      schemaHash: undefined,
-      configFingerprint: entry.configFingerprint,
-      composedFingerprint,
-      schemaFingerprint: entry.schemaFingerprint,
-    });
+    runs.push(
+      freshClientRun(
+        entry.config,
+        entry.reused ? run : afterEarlierPass(entry.run, run),
+        entry.configFingerprint,
+        composedFingerprint,
+        entry.schemaFingerprint,
+      ),
+    );
   }
   return runs;
 }
@@ -1522,42 +1586,28 @@ async function runClientPassesFor(
       composedFingerprint,
     );
     if (cached !== undefined) {
-      diagnostics.push(...cached.run.response.diagnostics);
-      runs.push({
-        name,
-        config: client,
-        run: reusedRunOf(cached.run),
-        emitArtifacts: new Set<string>(),
-        reused: true,
-        schemaHash: cached.schemaHash,
-        configFingerprint,
-        composedFingerprint,
-        schemaFingerprint,
-        cached,
-      });
+      runs.push(
+        reusedClientRun(
+          client,
+          cached,
+          configFingerprint,
+          composedFingerprint,
+          schemaFingerprint,
+          diagnostics,
+        ),
+      );
       continue;
     }
-    const previousCache =
-      options.cache?.clientRuns?.[name]?.configFingerprint === configFingerprint
-        ? options.cache?.clients?.[name]
-        : undefined;
+    const previousCache = previousNativeCacheOf(options, name, configFingerprint);
     // oxlint-disable-next-line eslint/no-await-in-loop -- one native compile per client
     const run = await runNative(client, options, diagnostics, plugins, {
       ...extra,
       previousCache,
       routeDocuments: clientComposed,
     });
-    runs.push({
-      name,
-      config: client,
-      run,
-      emitArtifacts: undefined,
-      reused: false,
-      schemaHash: undefined,
-      configFingerprint,
-      composedFingerprint,
-      schemaFingerprint,
-    });
+    runs.push(
+      freshClientRun(client, run, configFingerprint, composedFingerprint, schemaFingerprint),
+    );
   }
   return runs;
 }
@@ -1658,8 +1708,8 @@ function schemaHashesOf(
   for (const entry of runs) {
     const manifest = host.emit.get(`${entry.name}/manifest.json`);
     if (manifest === undefined) {
-      if (entry.schemaHash !== undefined) {
-        hashes[entry.name] = entry.schemaHash;
+      if (entry.reused && entry.cached.schemaHash !== undefined) {
+        hashes[entry.name] = entry.cached.schemaHash;
       }
       continue;
     }
@@ -1787,7 +1837,7 @@ async function generateClients(
       const includeIr = needsIr(plugins);
       const persisted = options.persisted === true;
       for (const entry of runs) {
-        if (entry.reused && entry.cached !== undefined) {
+        if (entry.reused) {
           nextRuns[entry.name] = entry.cached;
           continue;
         }
