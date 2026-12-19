@@ -31,13 +31,24 @@ interface LoaderInternals {
 
 interface WrappableLoader {
   readonly _?: LoaderInternals;
+  readonly artifact?: { readonly kind?: string; readonly hash?: string };
   readonly variables?: (route: RouteLocation) => Readonly<Record<string, unknown>>;
+  readonly enabled?: (route: RouteLocation) => boolean;
 }
+
+type NavigationMode =
+  | { readonly status: 'idle' }
+  | {
+      readonly status: 'in_flight';
+      readonly token: symbol;
+      readonly target: RouteLocation | null;
+      readonly guardRoute: RouteLocationNormalizedLoaded | null;
+      readonly skipLoaders: boolean;
+    };
 
 interface NavigationState {
   readonly pending: ShallowRef<RouteLocation | null>;
-  token: symbol | null;
-  skipLoaders: boolean;
+  mode: NavigationMode;
 }
 
 const navigationStates = new WeakMap<Router, NavigationState>();
@@ -105,6 +116,17 @@ function isWrappableLoader(value: unknown): value is WrappableLoader {
   );
 }
 
+function isFlammeQueryLoader(loader: WrappableLoader): loader is WrappableLoader & {
+  readonly artifact: { readonly kind?: string; readonly hash: string };
+  readonly variables: (route: RouteLocation) => Readonly<Record<string, unknown>>;
+} {
+  return (
+    loader.artifact !== undefined &&
+    typeof loader.artifact.hash === 'string' &&
+    typeof loader.variables === 'function'
+  );
+}
+
 function shouldSkipLoader(
   router: Router,
   loader: WrappableLoader,
@@ -112,7 +134,15 @@ function shouldSkipLoader(
   from: RouteLocationNormalizedLoaded | undefined,
 ): boolean {
   const state = navigationStates.get(router);
-  if (state === undefined || !state.skipLoaders || from === undefined) {
+  if (
+    state === undefined ||
+    state.mode.status !== 'in_flight' ||
+    !state.mode.skipLoaders ||
+    from === undefined
+  ) {
+    return false;
+  }
+  if (!isFlammeQueryLoader(loader)) {
     return false;
   }
   if (!isQueryOnlySameRecord(from, to)) {
@@ -121,14 +151,14 @@ function shouldSkipLoader(
   if (loader._?.getEntry(router) === undefined) {
     return false;
   }
-  if (typeof loader.variables === 'function') {
-    const previousVars = stableStringify(loader.variables(from));
-    const nextVars = stableStringify(loader.variables(to));
-    if (previousVars !== nextVars) {
+  if (typeof loader.enabled === 'function') {
+    if (loader.enabled(from) !== loader.enabled(to)) {
       return false;
     }
   }
-  return true;
+  const previousVars = stableStringify(loader.variables(from));
+  const nextVars = stableStringify(loader.variables(to));
+  return previousVars === nextVars;
 }
 
 function wrapLoader(loader: unknown): void {
@@ -182,14 +212,27 @@ export function installFlammeNavigation(router: Router): ComputedRef<RouteLocati
 
   const state: NavigationState = {
     pending: shallowRef<RouteLocation | null>(null),
-    token: null,
-    skipLoaders: false,
+    mode: { status: 'idle' },
   };
   navigationStates.set(router, state);
   wrapRouteLoaders(router);
 
   const originalPush = router.push.bind(router);
   const originalReplace = router.replace.bind(router);
+
+  function clearByToken(token: symbol): void {
+    if (state.mode.status === 'in_flight' && state.mode.token === token) {
+      state.mode = { status: 'idle' };
+      state.pending.value = null;
+    }
+  }
+
+  function clearByGuardRoute(to: RouteLocationNormalizedLoaded): void {
+    if (state.mode.status === 'in_flight' && state.mode.guardRoute === to) {
+      state.mode = { status: 'idle' };
+      state.pending.value = null;
+    }
+  }
 
   function startNavigation(
     location: RouteLocationRaw,
@@ -199,18 +242,25 @@ export function installFlammeNavigation(router: Router): ComputedRef<RouteLocati
     const from = router.currentRoute.value;
     const resolved = resolveTarget(router, location);
     const token = Symbol('flamme.navigation');
-    state.token = token;
-    state.skipLoaders = isReplace && resolved !== null && isQueryOnlySameRecord(from, resolved);
-    if (resolved !== null) {
-      state.pending.value = resolved;
+    const skipLoaders = isReplace && resolved !== null && isQueryOnlySameRecord(from, resolved);
+    state.mode = {
+      status: 'in_flight',
+      token,
+      target: resolved,
+      guardRoute: null,
+      skipLoaders,
+    };
+    state.pending.value = resolved;
+
+    let navigation: ReturnType<Router['push']>;
+    try {
+      navigation = isReplace ? originalReplace(location) : originalPush(location);
+    } catch (error) {
+      clearByToken(token);
+      throw error;
     }
-    const navigation = isReplace ? originalReplace(location) : originalPush(location);
     return navigation.finally(() => {
-      if (state.token === token) {
-        state.token = null;
-        state.skipLoaders = false;
-        state.pending.value = null;
-      }
+      clearByToken(token);
     });
   }
 
@@ -219,21 +269,31 @@ export function installFlammeNavigation(router: Router): ComputedRef<RouteLocati
 
   router.beforeEach((to) => {
     wrapRouteLoaders(router);
+    if (state.mode.status === 'in_flight') {
+      state.mode = {
+        ...state.mode,
+        target: to,
+        guardRoute: to,
+        skipLoaders: state.mode.skipLoaders && isQueryOnlySameRecord(router.currentRoute.value, to),
+      };
+    } else {
+      state.mode = {
+        status: 'in_flight',
+        token: Symbol('flamme.navigation.guard'),
+        target: to,
+        guardRoute: to,
+        skipLoaders: false,
+      };
+    }
     state.pending.value = to;
   });
 
   router.afterEach((to) => {
-    if (state.pending.value === to || state.pending.value?.fullPath === to.fullPath) {
-      state.pending.value = null;
-      state.skipLoaders = false;
-    }
+    clearByGuardRoute(to);
   });
 
   router.onError((_error, to) => {
-    if (state.pending.value === to || state.pending.value?.fullPath === to.fullPath) {
-      state.pending.value = null;
-      state.skipLoaders = false;
-    }
+    clearByGuardRoute(to);
   });
 
   return computed(() => state.pending.value);
