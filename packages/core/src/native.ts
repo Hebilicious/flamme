@@ -87,6 +87,8 @@ export interface PlatformProbe {
   readonly musl?: boolean;
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly localPath?: string;
+  readonly exists?: (path: string) => boolean;
+  readonly resolveModule?: (specifier: string) => string;
   readonly getReport?: () => unknown;
   readonly readFile?: (path: string) => string;
   readonly requireModule?: (specifier: string) => unknown;
@@ -221,29 +223,31 @@ function isNativeModule(value: unknown): value is NativeModule {
  * otherwise the installed WASM fallback entry when its `.wasm` binary is present,
  * falling back to the local development path when none exist yet.
  */
-export function nativeModulePath(): string {
-  const override = process.env['FLAMME_NATIVE_PATH'];
+export function nativeModulePath(probe: PlatformProbe = {}): string {
+  const env = probe.env ?? process.env;
+  const override = env['FLAMME_NATIVE_PATH'];
   if (override !== undefined && override.length > 0) {
     return override;
   }
-  const local = localNativeModulePath();
-  if (existsSync(local)) {
+  const hasFile = probe.exists ?? existsSync;
+  const local = probe.localPath ?? localNativeModulePath();
+  if (hasFile(local)) {
     return local;
   }
-  const requireFromHere = createRequire(import.meta.url);
-  const target = detectNativeTarget();
+  const resolveModule = probe.resolveModule ?? createRequire(import.meta.url).resolve;
+  const target = detectNativeTarget(probe);
   if (target !== undefined) {
     try {
-      const resolved = requireFromHere.resolve(target.packageName);
-      if (existsSync(resolved)) {
+      const resolved = resolveModule(target.packageName);
+      if (hasFile(resolved)) {
         return resolved;
       }
     } catch {}
   }
   try {
-    const wasmEntry = requireFromHere.resolve(WASM_PACKAGE_NAME);
+    const wasmEntry = resolveModule(WASM_PACKAGE_NAME);
     const wasmBinary = join(dirname(wasmEntry), WASM_BINARY_NAME);
-    if (existsSync(wasmEntry) && existsSync(wasmBinary)) {
+    if (hasFile(wasmEntry) && hasFile(wasmBinary)) {
       return wasmEntry;
     }
   } catch {}
