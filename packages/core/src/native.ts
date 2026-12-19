@@ -203,7 +203,6 @@ function describeHost(probe: PlatformProbe = {}): string {
   return `${platform}-${arch}`;
 }
 
-/** True when a loaded value has the binding's shape. */
 function isNativeModule(value: unknown): value is NativeModule {
   if (typeof value !== 'object' || value === null) {
     return false;
