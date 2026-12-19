@@ -1559,7 +1559,7 @@ function resolveScriptSource(
   };
 }
 
-/** Resolves one `<script src="…">` target to an in-project path, or reports FLM1011. */
+/** Resolves one `<script src="…">` target to an in-project path, or reports FLM1070. */
 function resolveScriptTarget(
   src: string,
   entry: DiscoveredFile,

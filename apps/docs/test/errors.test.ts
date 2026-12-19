@@ -180,4 +180,103 @@ describe('FLM diagnostic and runtime error code registry', () => {
     expect(undocumented).toEqual([]);
     expect(phantom).toEqual([]);
   });
+
+  it('assigns a unique FLM code to every error class and never mixes severities in errors.md', () => {
+    const packagesDir = join(REPO_ROOT, 'packages');
+    const tsFiles: string[] = [];
+    for (const pkg of readdirSync(packagesDir, { withFileTypes: true })) {
+      if (!pkg.isDirectory()) {
+        continue;
+      }
+      try {
+        walkFiles(join(packagesDir, pkg.name, 'src'), '.ts', tsFiles);
+      } catch {
+        continue;
+      }
+    }
+
+    const byCode = new Map<string, string[]>();
+    const classCodePattern =
+      /export class (\w+) extends [^{]+\{[\s\S]*?readonly code\s*=\s*'(FLM[0-9]{4})'/gu;
+    for (const file of tsFiles) {
+      const stripped = stripCommentsAndRustTests(readFileSync(file, 'utf8'), false);
+      for (const match of stripped.matchAll(classCodePattern)) {
+        const className = match[1];
+        const code = match[2];
+        if (className === undefined || code === undefined) {
+          continue;
+        }
+        const owners = byCode.get(code) ?? [];
+        owners.push(className);
+        byCode.set(code, owners);
+      }
+    }
+    const classCollisions = [...byCode.entries()]
+      .filter(([, classes]) => classes.length > 1)
+      .map(([code, classes]) => `${code}: ${classes.join(', ')}`);
+    expect(classCollisions).toEqual([]);
+
+    const mixedSeverity: string[] = [];
+    for (const line of readFileSync(ERRORS_DOC_PATH, 'utf8').split('\n')) {
+      const row = /^\|\s*`(FLM[0-9]{4})`\s*\|\s*([^|]+)\|/u.exec(line);
+      if (row?.[1] !== undefined && row[2] !== undefined) {
+        const severity = row[2].toLowerCase();
+        if (severity.includes('error') && severity.includes('warning')) {
+          mixedSeverity.push(`${row[1]}: ${row[2].trim()}`);
+        }
+      }
+    }
+    expect(mixedSeverity).toEqual([]);
+  });
+
+  it('keeps same-subsystem diagnostic sites distinct in compiler and route composition', () => {
+    const composeSource = stripCommentsAndRustTests(
+      readFileSync(join(REPO_ROOT, 'packages/router/src/compose-documents.ts'), 'utf8'),
+      false,
+    );
+    const composeCallCodes = [
+      ...[...composeSource.matchAll(/diag\(\s*route\s*,\s*'(FLM[0-9]{4})'/gu)].map((m) => m[1]),
+      ...[...composeSource.matchAll(/code:\s*'(FLM[0-9]{4})'/gu)].map((m) => m[1]),
+    ].filter((code): code is string => code !== undefined);
+    expect(new Set(composeCallCodes).size).toBe(composeCallCodes.length);
+    expect(new Set(composeCallCodes)).toEqual(
+      new Set([
+        'FLM3011',
+        'FLM3012',
+        'FLM3013',
+        'FLM3014',
+        'FLM3015',
+        'FLM3018',
+        'FLM3024',
+        'FLM3025',
+      ]),
+    );
+
+    const validateRust = stripCommentsAndRustTests(
+      readFileSync(join(REPO_ROOT, 'crates/flamme-core/src/validate.rs'), 'utf8'),
+      true,
+    );
+    expect(validateRust).not.toContain('FLM1011');
+    for (const code of ['FLM1062', 'FLM1063', 'FLM1071', 'FLM1072', 'FLM1073', 'FLM1074']) {
+      expect(validateRust).toContain(code);
+    }
+
+    const extractRust = stripCommentsAndRustTests(
+      readFileSync(join(REPO_ROOT, 'crates/flamme-core/src/extract.rs'), 'utf8'),
+      true,
+    );
+    const extract1011Sites = [...extractRust.matchAll(/"FLM1011"/gu)];
+    expect(extract1011Sites).toHaveLength(1);
+    for (const code of [
+      'FLM1064',
+      'FLM1065',
+      'FLM1066',
+      'FLM1067',
+      'FLM1068',
+      'FLM1069',
+      'FLM1070',
+    ]) {
+      expect(extractRust).toContain(code);
+    }
+  });
 });
