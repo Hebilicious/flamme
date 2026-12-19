@@ -47,6 +47,7 @@ tasks:
     outputs:
       - '.content/**'
       - 'public/search-index.json'
+      - 'public/llms.txt'
       - 'public/favicon.*'
       - 'public/favicon-*.png'
       - 'public/apple-touch-icon.png'
@@ -167,22 +168,23 @@ tasks:
       - '@group(sources)'
     outputs:
       - 'dist'
+      - '.cloudflare/output'
   deploy:
-    description: 'Deploy apps/docs/dist to https://flamme.hebilicious.workers.dev with cf.'
+    description: 'Deploy apps/docs Cloudflare Build Output (Worker + static assets) to https://flamme.hebilicious.workers.dev with cf.'
     command: 'cf'
     args:
       - 'deploy'
-      - 'dist'
+      - '--prebuilt'
     options:
       cache: false
       runInCI: false
   deploy-preview:
-    description: 'Deploy apps/docs/dist as a Cloudflare Worker Preview named after the CI or Git branch.'
+    description: 'Deploy apps/docs Cloudflare Build Output as a Worker Preview named after the CI or Git branch.'
     command: 'cf'
     args:
       - 'previews'
       - 'deploy'
-      - 'dist'
+      - '--prebuilt'
     options:
       cache: false
       runInCI: false

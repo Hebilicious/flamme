@@ -11,7 +11,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { backlinksFor, docs } from '../src/content.js';
-import { renderMarkdown } from '../scripts/build-content.ts';
+import { buildLlmsTxt, renderMarkdown, SITE_ORIGIN } from '../scripts/build-content.ts';
 import { labeled } from './labeled.js';
 
 describe('the generated content module', () => {
@@ -97,6 +97,20 @@ describe('the generated content module', () => {
     ).toBe(true);
     expect(backlinksFor('index').map((link) => link.slug)).not.toContain('cache');
     expect(backlinksFor('no-such-page')).toEqual([]);
+  });
+
+  it('generates llms.txt covering every navigation section and page', () => {
+    const llms = buildLlmsTxt(docs);
+    expect(llms).toContain(`# ${docs.site.name}`);
+    expect(llms).toContain(`> ${docs.site.description}`);
+    expect(llms).toContain(`Source repository: ${docs.site.repo}`);
+    for (const section of docs.site.nav) {
+      expect(llms).toContain(`## ${section.title}`);
+      for (const item of section.items) {
+        const expectedUrl = item.path === '/' ? `${SITE_ORIGIN}/` : `${SITE_ORIGIN}${item.path}`;
+        expect(llms).toContain(`- [${item.title}](${expectedUrl})`);
+      }
+    }
   });
 });
 

@@ -3,9 +3,15 @@
 set -euo pipefail
 
 case "${1:-build}" in
-  build) task="docs-app:build" ;;
+  build)
+    export FLAMME_CF_PREVIEW=0
+    task="docs-app:build"
+    ;;
   deploy) task="docs-app:deploy" ;;
-  preview-build) task="docs-app:build" ;;
+  preview-build)
+    export FLAMME_CF_PREVIEW=1
+    task="docs-app:build"
+    ;;
   preview) task="docs-app:deploy-preview" ;;
   *)
     echo "Unknown action: $1. Use build, deploy, preview-build or preview." >&2

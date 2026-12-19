@@ -66,6 +66,12 @@ export const contentModulePath = resolve(appDir, '.content/content.ts');
 export const searchIndexPath = resolve(appDir, '.content/search-index.json');
 /** Vite's `public/`, so `vite dev` serves the index at `/search-index.json` too. Gitignored. */
 export const searchIndexPublicPath = resolve(appDir, 'public/search-index.json');
+/** Where the generated `llms.txt` index is written alongside the content module. */
+export const llmsTxtPath = resolve(appDir, '.content/llms.txt');
+/** Vite's `public/`, so dev and production builds serve `/llms.txt`. Gitignored. */
+export const llmsTxtPublicPath = resolve(appDir, 'public/llms.txt');
+/** Canonical production URL of the documentation site used in `llms.txt`. */
+export const SITE_ORIGIN = 'https://flamme.hebilicious.workers.dev';
 
 /** Languages allowed in markdown fences. The alias table below maps fence names onto them. */
 const HIGHLIGHT_LANGS = [
@@ -870,12 +876,70 @@ export async function stageBrandAssets(): Promise<void> {
   ]);
 }
 
+/** Extracts a concise one-line summary from a page's first non-empty prose paragraph. */
+function pageSummaryOf(html: string): string {
+  const withoutCallouts = html.replaceAll(/<aside\b[^>]*>[\s\S]*?<\/aside>/g, ' ');
+  const paragraphs = withoutCallouts.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/g);
+  for (const match of paragraphs) {
+    const text = searchTextOf(match[1] ?? '')
+      .replaceAll(/\s+([,.;:!?)\]])/g, '$1')
+      .replaceAll(/([([]+)\s+/g, '$1');
+    if (text.length > 0) {
+      return text;
+    }
+  }
+  return '';
+}
+
+/**
+ * Generates an `llms.txt` index (https://llmstxt.org/) from the rendered documentation pages.
+ *
+ * Groups every page by its navigation section in reading order, linking each page to its canonical
+ * route with a one-line summary extracted from its opening paragraph.
+ */
+export function buildLlmsTxt(content: ContentModule, origin: string = SITE_ORIGIN): string {
+  const base = origin.replace(/\/$/, '');
+  const bySlug = new Map(content.pages.map((page) => [page.slug, page]));
+  const lines: string[] = [
+    `# ${content.site.name}`,
+    '',
+    `> ${content.site.description}`,
+    '',
+    `Source repository: ${content.site.repo}`,
+  ];
+  for (const section of content.site.nav) {
+    lines.push('', `## ${section.title}`, '');
+    for (const item of section.items) {
+      const page = bySlug.get(item.slug);
+      const url = item.path === '/' ? `${base}/` : `${base}${item.path}`;
+      const summary = page === undefined ? '' : pageSummaryOf(page.html);
+      lines.push(
+        summary.length > 0 ? `- [${item.title}](${url}): ${summary}` : `- [${item.title}](${url})`,
+      );
+    }
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+/** Writes `.content/llms.txt` and `public/llms.txt` so dev and production serve `/llms.txt`. */
+export async function writeLlmsTxt(body: string): Promise<void> {
+  await Promise.all([
+    mkdir(dirname(llmsTxtPath), { recursive: true }),
+    mkdir(dirname(llmsTxtPublicPath), { recursive: true }),
+  ]);
+  await Promise.all([
+    writeFile(llmsTxtPath, body, 'utf8'),
+    writeFile(llmsTxtPublicPath, body, 'utf8'),
+  ]);
+}
+
 /** The CLI the `content` moon task runs. */
 async function main(): Promise<void> {
   const { content, warnings } = await buildContent();
   await writeContentModule(content);
   const index = buildSearchIndex(content);
   await writeSearchIndex(index);
+  await writeLlmsTxt(buildLlmsTxt(content));
   await stageBrandAssets();
   const pages = content.pages.length;
   const proofs = content.pages.reduce((total, page) => total + page.proofs.length, 0);

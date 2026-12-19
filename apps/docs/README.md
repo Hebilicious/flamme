@@ -54,9 +54,13 @@ Cloudflare Workers Builds deploys `apps/docs` automatically to `https://flamme.h
 when commits land on `main` and publishes branch previews at
 `https://<branch>-flamme.hebilicious.workers.dev` for pull requests.
 
-- `cloudflare.config.ts` defines the `flamme` assets-only Worker with `htmlHandling: 'drop-trailing-slash'`
-  (serving prerendered directory routes such as `/proofs` directly with status 200) and
-  `notFoundHandling: 'single-page-application'`.
+- `cloudflare.config.ts` defines the `flamme` Worker (`src/worker.ts`) with static assets
+  (`htmlHandling: 'drop-trailing-slash'`, `notFoundHandling: 'single-page-application'`, and
+  `runWorkerFirst: ['/api/*']`), so static pages, `/llms.txt`, and assets are served from the edge
+  while `/api/graphql` and `/api/graphql/sse` invoke `handleGraphqlRequest`.
+- `scripts/build.ts` emits Cloudflare Build Output Specification v1 (`.cloudflare/output/v1/`) with
+  a self-contained Worker bundle and static assets for `cf deploy --prebuilt` and
+  `cf previews deploy --prebuilt`.
 - `public/_headers` caches content-hashed `/assets/*` files for one year (`immutable`) and marks
   `/sw.js` and `/precache-manifest.json` as `no-cache, no-store, must-revalidate`.
 - `scripts/cloudflare.sh` is the Workers Builds entrypoint run from the repository root (`build` and
@@ -370,7 +374,9 @@ title matches above headings, then prose. The service worker precaches the index
 ## The content pipeline
 
 `scripts/build-content.ts` reads `content/**/*.md`, one page per file, and writes `.content/content.ts`
-(a typed `ContentModule`, `src/content-model.ts`) plus `.content/search-index.json`:
+(a typed `ContentModule`, `src/content-model.ts`), `.content/search-index.json`, and
+`.content/llms.txt` (mirrored to `public/llms.txt` and `dist/llms.txt`, excluded from the service
+worker precache):
 
 - `marked` lexes the markdown; the pipeline renders it token by token, so it can group things markdown
   alone cannot express;
