@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  createLocalFirst,
-  DEFAULT_KEY,
-  type LocalQueryMaxAge,
-} from '@flamme-graphql/local';
+import { createLocalFirst, DEFAULT_KEY, type LocalQueryMaxAge } from '@flamme-graphql/local';
 import {
   createClient,
   type Artifact,
@@ -12,7 +8,12 @@ import {
   type Variables,
 } from '@flamme-graphql/runtime';
 
-import { FAVORITE_FIELD, ID_FIELD, NAME_FIELD, toggleFavoriteArtifact } from './fixture/documents.js';
+import {
+  FAVORITE_FIELD,
+  ID_FIELD,
+  NAME_FIELD,
+  toggleFavoriteArtifact,
+} from './fixture/documents.js';
 import { decodedSnapshot, recordingAdapter } from './helpers.js';
 
 const KEYS = { Species: ['id'] } as const;
@@ -25,7 +26,9 @@ interface FavoriteQueryData {
   readonly species: { readonly id: number; readonly favorite: boolean } | null;
 }
 
-function speciesNameArtifact(name = 'SpeciesName'): Artifact<'query', NameQueryData, { id: number }> {
+function speciesNameArtifact(
+  name = 'SpeciesName',
+): Artifact<'query', NameQueryData, { id: number }> {
   return {
     name,
     kind: 'query',
@@ -91,7 +94,10 @@ function speciesFavoriteArtifact(
 
 function makeSpeciesTransport(
   dataById: Readonly<Record<number, { readonly name: string; readonly favorite: boolean }>>,
-): { readonly fetch: TransportFn; readonly calls: { readonly name: string; readonly variables: Variables }[] } {
+): {
+  readonly fetch: TransportFn;
+  readonly calls: { readonly name: string; readonly variables: Variables }[];
+} {
   const calls: { readonly name: string; readonly variables: Variables }[] = [];
   const fetch: TransportFn = async (request) => {
     calls.push({ name: request.operationName, variables: request.variables });
@@ -99,7 +105,9 @@ function makeSpeciesTransport(
     const row = dataById[id] ?? { name: `Species-${id}`, favorite: false };
     if (request.artifact.kind === 'mutation') {
       return {
-        data: { toggleFavorite: { species: { __typename: 'Species', id, favorite: !row.favorite } } },
+        data: {
+          toggleFavorite: { species: { __typename: 'Species', id, favorite: !row.favorite } },
+        },
       };
     }
     return {
@@ -285,7 +293,8 @@ describe('FLM-12: maxBytes eviction budget and pending mutation guarantees', () 
     await probe.client.query(FavQuery, { variables: { id: 1 } });
     await probe.client.query(NameQuery, { variables: { id: 2 } });
     await probe.local.persist();
-    const budgetForTwo = new TextEncoder().encode(measureAdapter.read(DEFAULT_KEY) ?? '').byteLength + 30;
+    const budgetForTwo =
+      new TextEncoder().encode(measureAdapter.read(DEFAULT_KEY) ?? '').byteLength + 30;
     probe.local.dispose();
 
     const first = buildPair({
@@ -321,8 +330,12 @@ describe('FLM-12: maxBytes eviction budget and pending mutation guarantees', () 
     await restored.local.restore();
 
     expect(restored.client.readQuery(NameQuery, { id: 2 }).data).toBeNull();
-    expect(restored.client.readQuery(NameQuery, { id: 1 }).data?.species?.name).toBe('A'.repeat(120));
-    expect(restored.client.readQuery(NameQuery, { id: 3 }).data?.species?.name).toBe('C'.repeat(120));
+    expect(restored.client.readQuery(NameQuery, { id: 1 }).data?.species?.name).toBe(
+      'A'.repeat(120),
+    );
+    expect(restored.client.readQuery(NameQuery, { id: 3 }).data?.species?.name).toBe(
+      'C'.repeat(120),
+    );
     first.local.dispose();
     restored.local.dispose();
   });
@@ -350,7 +363,9 @@ describe('FLM-12: maxBytes eviction budget and pending mutation guarantees', () 
       optimistic: { toggleFavorite: { species: { id: 1, favorite: true } } },
     });
     await probe.local.persist();
-    const queueOnlyBytes = new TextEncoder().encode(probeAdapter.read(DEFAULT_KEY) ?? '').byteLength;
+    const queueOnlyBytes = new TextEncoder().encode(
+      probeAdapter.read(DEFAULT_KEY) ?? '',
+    ).byteLength;
     probe.local.dispose();
 
     const tightBudget = queueOnlyBytes + 120;

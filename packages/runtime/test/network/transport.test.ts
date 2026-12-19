@@ -59,9 +59,10 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function createFakeFetch(
-  respond: (call: RecordedCall, index: number) => Response,
-): { readonly fetch: FetchLike; readonly calls: RecordedCall[] } {
+function createFakeFetch(respond: (call: RecordedCall, index: number) => Response): {
+  readonly fetch: FetchLike;
+  readonly calls: RecordedCall[];
+} {
   const calls: RecordedCall[] = [];
   const fetch: FetchLike = async (url, init) => {
     const call: RecordedCall = { url, init };

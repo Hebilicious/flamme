@@ -28,7 +28,6 @@ import type {
 
 const encoder = new TextEncoder();
 
-/** UTF-8 byte length of a serialized JSON string. */
 export function utf8ByteLength(value: string): number {
   return encoder.encode(value).byteLength;
 }
@@ -53,7 +52,6 @@ export function groupFieldRefs(
   return out;
 }
 
-/** Collects every `(recordId -> Set<fieldKey>)` and page key referenced by `documents`. */
 function collectRefs(documents: readonly StoredDocumentMeta[]): {
   readonly fields: Map<RecordId, Set<string>>;
   readonly pages: Set<PageKey>;
@@ -182,7 +180,6 @@ function pruneExclusive(
   };
 }
 
-/** Retains only the fields, links, lists, and pages referenced by `keptDocs`. */
 function retainOnly(
   cache: SerializedCache,
   keptDocs: readonly StoredDocumentMeta[],

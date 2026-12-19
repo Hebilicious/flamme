@@ -18,7 +18,11 @@ export interface QueryRefreshController {
 type PollState =
   | { readonly status: 'stopped' }
   | { readonly status: 'paused' }
-  | { readonly status: 'scheduled'; readonly timer: ReturnType<typeof setTimeout>; readonly intervalMs: number }
+  | {
+      readonly status: 'scheduled';
+      readonly timer: ReturnType<typeof setTimeout>;
+      readonly intervalMs: number;
+    }
   | { readonly status: 'in_flight' }
   | { readonly status: 'disposed' };
 
