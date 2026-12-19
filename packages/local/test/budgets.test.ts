@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { createLocalFirst, DEFAULT_KEY, type LocalQueryMaxAge } from '@flamme-graphql/local';
+import {
+  createLocalFirst,
+  DEFAULT_KEY,
+  type LocalLockManager,
+  type LocalQueryMaxAge,
+} from '@flamme-graphql/local';
 import {
   createClient,
   type Artifact,
@@ -14,7 +19,7 @@ import {
   NAME_FIELD,
   toggleFavoriteArtifact,
 } from './fixture/documents.js';
-import { decodedSnapshot, recordingAdapter } from './helpers.js';
+import { decodedSnapshot, fakeLocks, recordingAdapter } from './helpers.js';
 
 const KEYS = { Species: ['id'] } as const;
 
@@ -133,6 +138,7 @@ function buildPair(options: {
   readonly queryMaxAge?: LocalQueryMaxAge;
   readonly maxBytes?: number;
   readonly user?: string | null;
+  readonly locks?: LocalLockManager | null;
 }) {
   const local = createLocalFirst({
     adapter: options.adapter,
@@ -140,7 +146,7 @@ function buildPair(options: {
     now: options.now,
     online: options.online ?? (() => true),
     events: null,
-    locks: null,
+    locks: options.locks ?? null,
     channel: null,
     persist: { delayMs: 0, maxDelayMs: 0 },
     ...(options.maxAge === undefined ? {} : { maxAge: options.maxAge }),
@@ -494,5 +500,334 @@ describe('FLM-12: maxBytes eviction budget and pending mutation guarantees', () 
     expect(pair.client.readQuery(NameQuery, { id: 1 }).data).toBeNull();
     expect(pair.client.cache.storage.get('Species:1', 'name')).toBeUndefined();
     pair.local.dispose();
+  });
+
+  it('never resurrects oversized or expired data across repeated writes and Web Locks', async () => {
+    let time = 1_000;
+    const adapter = recordingAdapter();
+    const locks = fakeLocks();
+    const net = makeSpeciesTransport({
+      1: { name: 'SmallOne', favorite: false },
+      2: { name: 'X'.repeat(4_000), favorite: false },
+      3: { name: 'SmallTwo', favorite: false },
+    });
+    const NameQuery = speciesNameArtifact();
+
+    const pair = buildPair({
+      adapter,
+      fetch: net.fetch,
+      now: () => time,
+      locks,
+      maxAge: 10_000,
+      maxBytes: 2_000,
+    });
+    await pair.local.restore();
+
+    await pair.client.query(NameQuery, { variables: { id: 1 } });
+    await pair.local.persist();
+
+    time = 2_000;
+    await pair.client.query(NameQuery, { variables: { id: 2 } });
+    await pair.local.persist();
+    await pair.local.persist();
+
+    const afterOversized = adapter.read(DEFAULT_KEY) ?? '';
+    expect(new TextEncoder().encode(afterOversized).byteLength).toBeLessThanOrEqual(2_000);
+    expect(afterOversized).toContain('SmallOne');
+    expect(afterOversized).not.toContain('X'.repeat(4_000));
+
+    time = 3_000;
+    await pair.client.query(NameQuery, { variables: { id: 3 } });
+    await pair.local.persist();
+
+    const afterThird = adapter.read(DEFAULT_KEY) ?? '';
+    expect(new TextEncoder().encode(afterThird).byteLength).toBeLessThanOrEqual(2_000);
+    expect(afterThird).toContain('SmallOne');
+    expect(afterThird).toContain('SmallTwo');
+    expect(afterThird).not.toContain('X'.repeat(4_000));
+
+    time = 12_500;
+    await pair.local.persist();
+    await pair.local.persist();
+    const afterExpiry = decodedSnapshot(adapter.read(DEFAULT_KEY) ?? '');
+    expect(afterExpiry.cache.records['Species:1']).toBeUndefined();
+    expect(afterExpiry.cache.records['Species:2']).toBeUndefined();
+    expect(afterExpiry.cache.records['Species:3']).toBeDefined();
+
+    pair.local.dispose();
+  });
+
+  it('preserves budgeted cache and metadata across setUser() when another tab updated the queue under Web Locks', async () => {
+    const time = 1_000;
+    const adapter = recordingAdapter();
+    const locks = fakeLocks();
+    const net = makeSpeciesTransport({ 1: { name: 'AliceOnly', favorite: false } });
+    const NameQuery = speciesNameArtifact();
+    const Toggle = toggleFavoriteArtifact();
+
+    const tabA = buildPair({
+      adapter,
+      fetch: net.fetch,
+      now: () => time,
+      online: () => false,
+      locks,
+      user: 'alice',
+      maxAge: 60_000,
+      maxBytes: 16_000,
+    });
+    const tabB = buildPair({
+      adapter,
+      fetch: net.fetch,
+      now: () => time,
+      online: () => false,
+      locks,
+      user: 'alice',
+      maxAge: 60_000,
+      maxBytes: 16_000,
+    });
+    await tabA.local.restore();
+    await tabB.local.restore();
+
+    await tabA.client.query(NameQuery, { variables: { id: 1 } });
+    await tabB.local.mutate(Toggle, {
+      variables: { id: 1 },
+      optimistic: { toggleFavorite: { species: { id: 1, favorite: true } } },
+    });
+    await tabB.local.persist();
+
+    await tabA.local.setUser('bob');
+
+    const aliceKey = `${DEFAULT_KEY}:user:alice`;
+    const aliceSnapshot = decodedSnapshot(adapter.read(aliceKey) ?? '');
+    expect(aliceSnapshot.cache.records['Species:1']?.['name']).toBe('AliceOnly');
+    expect(aliceSnapshot.meta?.documents.length).toBeGreaterThan(0);
+    expect(aliceSnapshot.queue).toHaveLength(1);
+
+    tabA.local.dispose();
+    tabB.local.dispose();
+  });
+
+  it('tracks real cache page keys so expired paginated queries drop their page snapshots', async () => {
+    let time = 1_000;
+    const adapter = recordingAdapter();
+    const PaginatedSpecies: Artifact<'query', unknown, { first?: number }> = {
+      name: 'PaginatedSpecies',
+      kind: 'query',
+      hash: 'hash-paginated-species',
+      raw: 'query PaginatedSpecies($first: Int) { speciesConnection(first: $first) { edges { cursor node { __typename id name } } pageInfo { startCursor endCursor hasNextPage hasPreviousPage } } }',
+      rootType: 'Query',
+      selection: {
+        fields: {
+          speciesConnection: {
+            type: 'SpeciesConnection',
+            modifiers: 'SpeciesConnection!',
+            keyRaw: 'speciesConnection(first: 1)::paginated',
+            visible: true,
+            selection: {
+              fields: {
+                __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+                edges: {
+                  type: 'SpeciesEdge',
+                  modifiers: '[SpeciesEdge!]!',
+                  keyRaw: 'edges',
+                  visible: true,
+                  updates: ['append'],
+                  selection: {
+                    fields: {
+                      __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+                      cursor: {
+                        type: 'String',
+                        modifiers: 'String!',
+                        keyRaw: 'cursor',
+                        visible: true,
+                      },
+                      node: {
+                        type: 'Species',
+                        modifiers: 'Species!',
+                        keyRaw: 'node',
+                        visible: true,
+                        selection: {
+                          fields: {
+                            __typename: {
+                              type: 'String',
+                              modifiers: 'String!',
+                              keyRaw: '__typename',
+                            },
+                            id: ID_FIELD,
+                            name: NAME_FIELD,
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+                pageInfo: {
+                  type: 'PageInfo',
+                  modifiers: 'PageInfo!',
+                  keyRaw: 'pageInfo',
+                  visible: true,
+                  selection: {
+                    fields: {
+                      __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+                      startCursor: {
+                        type: 'String',
+                        modifiers: 'String',
+                        keyRaw: 'startCursor',
+                        nullable: true,
+                        visible: true,
+                      },
+                      endCursor: {
+                        type: 'String',
+                        modifiers: 'String',
+                        keyRaw: 'endCursor',
+                        nullable: true,
+                        visible: true,
+                      },
+                      hasNextPage: {
+                        type: 'Boolean',
+                        modifiers: 'Boolean!',
+                        keyRaw: 'hasNextPage',
+                        visible: true,
+                      },
+                      hasPreviousPage: {
+                        type: 'Boolean',
+                        modifiers: 'Boolean!',
+                        keyRaw: 'hasPreviousPage',
+                        visible: true,
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      refetch: {
+        path: ['speciesConnection'],
+        method: 'cursor',
+        mode: 'Infinite',
+        pageSize: 1,
+        embedded: false,
+        targetType: 'Query',
+        paginated: true,
+        direction: 'forward',
+      },
+      stripVariables: [],
+      pluginData: {},
+      input: { fields: { first: 'Int' }, types: {}, defaults: {}, runtimeScalars: {} },
+    };
+
+    const pair = buildPair({
+      adapter,
+      fetch: async () => ({
+        data: {
+          speciesConnection: {
+            __typename: 'SpeciesConnection',
+            edges: [
+              {
+                __typename: 'SpeciesEdge',
+                cursor: 'c1',
+                node: { __typename: 'Species', id: 1, name: 'Bulbasaur' },
+              },
+            ],
+            pageInfo: {
+              __typename: 'PageInfo',
+              startCursor: 'c1',
+              endCursor: 'c1',
+              hasNextPage: true,
+              hasPreviousPage: false,
+            },
+          },
+        },
+      }),
+      now: () => time,
+      maxAge: 5_000,
+    });
+    await pair.local.restore();
+    await pair.client.query(PaginatedSpecies, { variables: { first: 1 } });
+    await pair.local.persist();
+
+    const expectedPageKey = pair.client.cache.pageKey(PaginatedSpecies, { first: 1 });
+    expect(expectedPageKey).not.toBeNull();
+    const warmSnapshot = decodedSnapshot(adapter.read(DEFAULT_KEY) ?? '');
+    expect(warmSnapshot.cache.pages[expectedPageKey!]).toBeDefined();
+    expect(warmSnapshot.meta?.documents[0]?.pages).toEqual([expectedPageKey]);
+
+    time = 10_000;
+    await pair.local.persist();
+    const expiredSnapshot = decodedSnapshot(adapter.read(DEFAULT_KEY) ?? '');
+    expect(expiredSnapshot.cache.pages[expectedPageKey!]).toBeUndefined();
+    expect(Object.keys(expiredSnapshot.cache.pages)).toHaveLength(0);
+
+    pair.local.dispose();
+  });
+
+  it('preserves pending mutations and surfaces a storage error when a cross-tab queue merge exceeds maxBytes', async () => {
+    const adapter = recordingAdapter();
+    const locks = fakeLocks();
+    const net = makeSpeciesTransport({
+      1: { name: 'Bulbasaur', favorite: false },
+      2: { name: 'Ivysaur', favorite: false },
+    });
+    const Toggle = toggleFavoriteArtifact();
+
+    const probeAdapter = recordingAdapter();
+    const probe = buildPair({
+      adapter: probeAdapter,
+      fetch: net.fetch,
+      now: () => 1_000,
+      online: () => false,
+    });
+    await probe.local.restore();
+    await probe.local.mutate(Toggle, {
+      variables: { id: 1 },
+      optimistic: { toggleFavorite: { species: { id: 1, favorite: true } } },
+    });
+    await probe.local.persist();
+    const oneMutationBytes = new TextEncoder().encode(
+      probeAdapter.read(DEFAULT_KEY) ?? '',
+    ).byteLength;
+    probe.local.dispose();
+
+    const budgetForOne = oneMutationBytes + 120;
+    const tabA = buildPair({
+      adapter,
+      fetch: net.fetch,
+      now: () => 1_000,
+      online: () => false,
+      locks,
+      maxBytes: budgetForOne,
+    });
+    const tabB = buildPair({
+      adapter,
+      fetch: net.fetch,
+      now: () => 1_000,
+      online: () => false,
+      locks,
+      maxBytes: budgetForOne,
+    });
+    await tabA.local.restore();
+    await tabB.local.restore();
+
+    await tabA.local.mutate(Toggle, {
+      variables: { id: 1 },
+      optimistic: { toggleFavorite: { species: { id: 1, favorite: true } } },
+    });
+    await tabA.local.persist();
+
+    await tabB.local.mutate(Toggle, {
+      variables: { id: 2 },
+      optimistic: { toggleFavorite: { species: { id: 2, favorite: true } } },
+    });
+    await tabB.local.persist();
+
+    const merged = decodedSnapshot(adapter.read(DEFAULT_KEY) ?? '');
+    expect(merged.queue).toHaveLength(2);
+    expect(tabB.local.status.error?.kind).toBe('storage');
+    expect(tabB.local.status.error?.message).toContain('maxBytes');
+
+    tabA.local.dispose();
+    tabB.local.dispose();
   });
 });

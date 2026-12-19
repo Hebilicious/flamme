@@ -294,6 +294,7 @@ export function useQuery<A extends Artifact<'query'>>(
 
   if (getCurrentScope()) {
     onScopeDispose(dispose);
+    client.retain({ dispose: () => refresh.dispose() });
   } else {
     client.retain({ dispose });
     warnOnce(

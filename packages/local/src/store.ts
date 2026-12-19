@@ -39,9 +39,9 @@ import type {
   Client,
   ClientPlugin,
   GraphQLResponseError,
-  PageKey,
   RecordId,
   RequestContext,
+  SerializedCache,
   TransportRequest,
   TransportResponse,
   Variables,
@@ -52,6 +52,7 @@ import {
   groupFieldRefs,
   minQueueSnapshotBytes,
   pruneExpiredCache,
+  utf8ByteLength,
 } from './budget.js';
 import { SnapshotEncoder } from './encode.js';
 import { describeError, dropLayer, isRecord, notifyRecords, recordsOf } from './internal.js';
@@ -78,7 +79,6 @@ import type {
   LocalQueryMaxAge,
   LocalScheduler,
   LocalSnapshot,
-  LocalSnapshotMeta,
   LocalStatus,
   StoredDocumentMeta,
   StoredMutation,
@@ -278,23 +278,52 @@ function mergeQueues(
   return next;
 }
 
-/** What a user switch writes for the session it leaves, captured before anything is reset. */
-interface OutgoingSnapshot {
-  readonly key: string;
-  /**
-   * The session had read its snapshot. When it had not, only its queue is written, merged into
-   * whatever the key holds, and the key's cache is kept: the session never saw it.
-   */
-  readonly loaded: boolean;
-  readonly encoder: SnapshotEncoder;
-  readonly encoded: string;
-  readonly written: string | null;
-  readonly pending: readonly StoredMutation[];
-  readonly lastSyncedAt: number | null;
-  readonly confirmations: readonly ConfirmedMutation[];
-  readonly stored: ReadonlySet<string>;
-  readonly settled: ReadonlySet<string>;
+/** A budget overflow discovered when even an empty cache plus pending mutations exceeds `maxBytes`. */
+interface BudgetOverflow {
+  readonly bytes: number;
+  readonly maxBytes: number;
 }
+
+/** Pure output of projecting the live cache and document metadata onto `maxAge`/`maxBytes`. */
+interface BudgetProjection {
+  readonly encoded: string;
+  readonly budgetOverflow: BudgetOverflow | null;
+}
+
+/** What a user switch writes for the session it leaves, captured before anything is reset. */
+type OutgoingSnapshot =
+  | {
+      readonly mode: 'incremental';
+      readonly key: string;
+      /**
+       * The session had read its snapshot. When it had not, only its queue is written, merged into
+       * whatever the key holds, and the key's cache is kept: the session never saw it.
+       */
+      readonly loaded: boolean;
+      readonly encoder: SnapshotEncoder;
+      readonly encoded: string;
+      readonly written: string | null;
+      readonly pending: readonly StoredMutation[];
+      readonly lastSyncedAt: number | null;
+      readonly confirmations: readonly ConfirmedMutation[];
+      readonly stored: ReadonlySet<string>;
+      readonly settled: ReadonlySet<string>;
+    }
+  | {
+      readonly mode: 'budgeted';
+      readonly key: string;
+      readonly loaded: boolean;
+      readonly cache: SerializedCache;
+      readonly documents: readonly StoredDocumentMeta[];
+      readonly encoded: string;
+      readonly budgetOverflow: BudgetOverflow | null;
+      readonly written: string | null;
+      readonly pending: readonly StoredMutation[];
+      readonly lastSyncedAt: number | null;
+      readonly confirmations: readonly ConfirmedMutation[];
+      readonly stored: ReadonlySet<string>;
+      readonly settled: ReadonlySet<string>;
+    };
 
 function parkRevisionOf(entry: StoredMutation): number {
   return entry.parkRevision ?? (entry.parked !== undefined ? 1 : 0);
@@ -424,10 +453,10 @@ class LocalFirstStore implements LocalFirst {
   readonly #maxBytes: number | undefined;
   /** Document key -> per-document persistence lifetime & field ownership metadata. */
   readonly #documents = new Map<string, StoredDocumentMeta>();
-  /** True when `#documents` changed since the last persist. */
-  #metaDirty = false;
-  /** Most recently fetched document key, used to skip oversized single responses without evicting others. */
-  #latestDocKey: string | undefined;
+  /** Monotonic revision of `#documents`, compared against `#persistedMetaVersion`. */
+  #metaVersion = 0;
+  /** Last `#metaVersion` accepted by the adapter, so failed writes never lose dirty tracking. */
+  #persistedMetaVersion = 0;
   #channel: LocalChannel | null;
   readonly #openChannel: LocalChannelFactory | null;
   /** Aborts the deliveries of the current user's session; replaced by every user switch. */
@@ -643,17 +672,16 @@ class LocalFirstStore implements LocalFirst {
         variables: ctx.variables,
       });
       const ttl = this.#resolveMaxAge(ctx.artifact, ctx.variables, override);
-      const pages = this.#pageKeysFor(ctx.artifact, ctx.variables);
+      const pageKey = ctx.cache.pageKey(ctx.artifact, ctx.variables);
       this.#documents.set(docKey, {
         key: docKey,
         fetchedAt: now,
         lastUsedAt: now,
         ...(ttl === undefined ? {} : { expiresAt: now + ttl }),
         fields: groupFieldRefs(refs),
-        ...(pages.length === 0 ? {} : { pages }),
+        ...(pageKey === null ? {} : { pages: [pageKey] }),
       });
-      this.#latestDocKey = docKey;
-      this.#metaDirty = true;
+      this.#metaVersion += 1;
       return;
     }
 
@@ -661,45 +689,25 @@ class LocalFirstStore implements LocalFirst {
       const existing = this.#documents.get(docKey);
       if (existing !== undefined && existing.lastUsedAt !== now) {
         this.#documents.set(docKey, { ...existing, lastUsedAt: now });
-        this.#metaDirty = true;
+        this.#metaVersion += 1;
       }
     }
   }
 
-  #pageKeysFor(artifact: Artifact, variables: Variables): readonly PageKey[] {
-    if (artifact.refetch === undefined) {
-      return [];
-    }
-    const base = `${artifact.name}::${artifact.refetch.path.join('.')}`;
-    const serialized = this.#client?.cache.serialize();
-    if (serialized === undefined) {
-      return [];
-    }
-    const matching: PageKey[] = [];
-    for (const key of Object.keys(serialized.pages)) {
-      if (key.startsWith(base)) {
-        matching.push(key);
-      }
-    }
-    void variables;
-    return matching;
-  }
-
-  #currentMeta(): LocalSnapshotMeta | undefined {
+  #currentDocuments(): readonly StoredDocumentMeta[] {
     if (this.#documents.size === 0) {
-      return undefined;
+      return [];
     }
-    return {
-      documents: [...this.#documents.values()].toSorted((left, right) =>
-        left.key < right.key ? -1 : left.key > right.key ? 1 : 0,
-      ),
-    };
+    return [...this.#documents.values()].toSorted((left, right) =>
+      left.key < right.key ? -1 : left.key > right.key ? 1 : 0,
+    );
   }
 
-  #setDocuments(documents: readonly StoredDocumentMeta[]): void {
-    this.#documents.clear();
+  #mergeRestoredDocuments(documents: readonly StoredDocumentMeta[]): void {
     for (const doc of documents) {
-      this.#documents.set(doc.key, doc);
+      if (!this.#documents.has(doc.key)) {
+        this.#documents.set(doc.key, doc);
+      }
     }
   }
 
@@ -963,9 +971,6 @@ class LocalFirstStore implements LocalFirst {
     const compatibility = this.#classifySnapshotScope(decoded.snapshot);
     let cacheRejected: unknown = null;
     let expiredPruned = false;
-    this.#documents.clear();
-    this.#latestDocKey = undefined;
-    this.#metaDirty = false;
     if (compatibility.kind === 'incompatible-cache') {
       cacheRejected = compatibility.error;
     } else if (compatibility.kind === 'compatible') {
@@ -977,7 +982,7 @@ class LocalFirstStore implements LocalFirst {
       );
       expiredPruned = pruned.pruned;
       if (pruned.meta !== undefined) {
-        this.#setDocuments(pruned.meta.documents);
+        this.#mergeRestoredDocuments(pruned.meta.documents);
       }
       try {
         client.hydrateMissing(pruned.cache);
@@ -1212,10 +1217,22 @@ class LocalFirstStore implements LocalFirst {
     const generation = this.#generation;
     const key = this.#storageKey;
     const budgeted = this.#usesBudgeting();
-    let encoded: string;
+    const metaVersion = this.#metaVersion;
+    let projection: BudgetProjection | null = null;
     let encoder: SnapshotEncoder | null = null;
+    let encoded: string;
     if (budgeted) {
-      encoded = this.#encodeBudgeted(this.#pending, this.#lastSyncedAt, this.#confirmations);
+      const client = this.#requireClient();
+      const serialized = client.serialize();
+      void client.serializeChanges();
+      projection = this.#projectBudgeted(
+        serialized,
+        this.#currentDocuments(),
+        this.#pending,
+        this.#lastSyncedAt,
+        this.#confirmations,
+      );
+      encoded = projection.encoded;
     } else {
       const changes = this.#requireClient().serializeChanges();
       encoder = this.#encoder ??= new SnapshotEncoder(this.#scope);
@@ -1227,6 +1244,9 @@ class LocalFirstStore implements LocalFirst {
       encoded = encoder.encode();
     }
     if (encoded === this.#written && this.#writing === 0) {
+      if (this.#persistedMetaVersion < metaVersion) {
+        this.#persistedMetaVersion = metaVersion;
+      }
       return Promise.resolve();
     }
     this.#writing += 1;
@@ -1236,56 +1256,58 @@ class LocalFirstStore implements LocalFirst {
         return undefined;
       }
       return this.#locks === null
-        ? this.#writeSnapshot(key, generation, encoded)
+        ? this.#writeSnapshot(
+            key,
+            generation,
+            encoded,
+            metaVersion,
+            projection?.budgetOverflow ?? null,
+          )
         : this.#withLock('storage', () => this.#writeMerged(encoder, key, generation), key);
     });
     this.#writeChain = write;
     return write;
   }
 
-  #encodeBudgeted(
+  #projectBudgeted(
+    cache: SerializedCache,
+    documents: readonly StoredDocumentMeta[],
     queue: readonly StoredMutation[],
     lastSyncedAt: number | null,
     confirmations: readonly ConfirmedMutation[],
-  ): string {
-    const client = this.#requireClient();
-    const serialized = client.serialize();
-    void client.serializeChanges();
-    const meta = this.#currentMeta();
+  ): BudgetProjection {
+    const meta = documents.length === 0 ? undefined : { documents };
     const candidate: LocalSnapshot = {
       v: SNAPSHOT_VERSION,
       ...(this.#scope === undefined ? {} : { scope: this.#scope }),
-      cache: serialized,
+      cache,
       queue,
       lastSyncedAt,
       ...(confirmations.length === 0 ? {} : { confirmed: confirmations }),
       ...(meta === undefined ? {} : { meta }),
     };
-    const latestKey = this.#latestDocKey;
-    this.#latestDocKey = undefined;
-    this.#metaDirty = false;
     if (this.#maxBytes !== undefined) {
-      const fitted = fitSnapshotToBudget(
-        candidate,
-        this.#maxBytes,
-        this.#now(),
-        this.#maxAge,
-        latestKey,
-      );
-      this.#setDocuments(fitted.snapshot.meta?.documents ?? []);
-      return fitted.encoded;
+      const fitted = fitSnapshotToBudget(candidate, this.#maxBytes, this.#now(), this.#maxAge);
+      return {
+        encoded: fitted.encoded,
+        budgetOverflow: fitted.exceedsBudget
+          ? { bytes: utf8ByteLength(fitted.encoded), maxBytes: this.#maxBytes }
+          : null,
+      };
     }
     const pruned = pruneExpiredCache(candidate.cache, candidate.meta, this.#now(), this.#maxAge);
-    this.#setDocuments(pruned.meta?.documents ?? []);
-    return encodeSnapshot({
-      v: SNAPSHOT_VERSION,
-      ...(this.#scope === undefined ? {} : { scope: this.#scope }),
-      cache: pruned.cache,
-      queue,
-      lastSyncedAt,
-      ...(confirmations.length === 0 ? {} : { confirmed: confirmations }),
-      ...(pruned.meta === undefined ? {} : { meta: pruned.meta }),
-    });
+    return {
+      encoded: encodeSnapshot({
+        v: SNAPSHOT_VERSION,
+        ...(this.#scope === undefined ? {} : { scope: this.#scope }),
+        cache: pruned.cache,
+        queue,
+        lastSyncedAt,
+        ...(confirmations.length === 0 ? {} : { confirmed: confirmations }),
+        ...(pruned.meta === undefined ? {} : { meta: pruned.meta }),
+      }),
+      budgetOverflow: null,
+    };
   }
 
   /**
@@ -1314,15 +1336,28 @@ class LocalFirstStore implements LocalFirst {
     if (raw !== null && raw !== this.#written) {
       this.#adoptSnapshot(raw);
     }
+    const metaVersion = this.#metaVersion;
     let payload: string;
+    let budgetOverflow: BudgetOverflow | null = null;
     if (encoder === null || this.#usesBudgeting()) {
-      payload = this.#encodeBudgeted(this.#pending, this.#lastSyncedAt, this.#confirmations);
+      const client = this.#requireClient();
+      const serialized = client.serialize();
+      void client.serializeChanges();
+      const projected = this.#projectBudgeted(
+        serialized,
+        this.#currentDocuments(),
+        this.#pending,
+        this.#lastSyncedAt,
+        this.#confirmations,
+      );
+      payload = projected.encoded;
+      budgetOverflow = projected.budgetOverflow;
     } else {
       encoder.replaceQueue(this.#pending, this.#lastSyncedAt, this.#confirmations);
       payload = encoder.encode();
     }
     const queue = this.#pending.map((entry) => entry.id);
-    await this.#writeSnapshot(key, generation, payload);
+    await this.#writeSnapshot(key, generation, payload, metaVersion, budgetOverflow);
     if (this.#written === payload) {
       this.#stored = new Set(queue);
     }
@@ -1511,7 +1546,13 @@ class LocalFirstStore implements LocalFirst {
   }
 
   /** One adapter write, with the failure turned into a reported storage error. */
-  async #writeSnapshot(key: string, generation: number, encoded: string): Promise<void> {
+  async #writeSnapshot(
+    key: string,
+    generation: number,
+    encoded: string,
+    metaVersion: number,
+    budgetOverflow: BudgetOverflow | null,
+  ): Promise<void> {
     try {
       await this.#adapter.set(key, encoded);
       if (generation !== this.#generation) {
@@ -1520,7 +1561,20 @@ class LocalFirstStore implements LocalFirst {
       this.#written = encoded;
       this.#durable = true;
       this.#storageRetries = 0;
-      if (this.#writeError !== null) {
+      if (this.#persistedMetaVersion < metaVersion) {
+        this.#persistedMetaVersion = metaVersion;
+      }
+      if (budgetOverflow !== null) {
+        this.#fail(
+          'storage',
+          null,
+          `the persisted snapshot (${budgetOverflow.bytes} bytes) exceeds maxBytes (${budgetOverflow.maxBytes}) even with an empty cache; pending mutations were preserved`,
+          null,
+          null,
+          true,
+        );
+        this.#writeError = this.#error;
+      } else if (this.#writeError !== null) {
         if (this.#error === this.#writeError) {
           this.#error = null;
           this.#emitChange();
@@ -1553,7 +1607,7 @@ class LocalFirstStore implements LocalFirst {
     if (client === undefined) {
       return false;
     }
-    if (this.#metaDirty || client.hasSerializedChanges()) {
+    if (this.#metaVersion !== this.#persistedMetaVersion || client.hasSerializedChanges()) {
       return true;
     }
     return (
@@ -1875,24 +1929,46 @@ class LocalFirstStore implements LocalFirst {
     if (client === undefined) {
       return null;
     }
-    const encoder = this.#encoder ?? new SnapshotEncoder(this.#scope);
-    let encoded: string;
     if (this.#usesBudgeting()) {
-      encoded = this.#encodeBudgeted(this.#pending, this.#lastSyncedAt, this.#confirmations);
+      const cache = client.serialize();
+      void client.serializeChanges();
+      const documents = this.#currentDocuments();
+      const projected = this.#projectBudgeted(
+        cache,
+        documents,
+        this.#pending,
+        this.#lastSyncedAt,
+        this.#confirmations,
+      );
+      return {
+        mode: 'budgeted',
+        key: this.#storageKey,
+        loaded: this.#loaded,
+        cache,
+        documents,
+        encoded: projected.encoded,
+        budgetOverflow: projected.budgetOverflow,
+        written: this.#written,
+        pending: [...this.#pending],
+        lastSyncedAt: this.#lastSyncedAt,
+        confirmations: [...this.#confirmations],
+        stored: new Set(this.#stored),
+        settled: new Set(this.#settledIds),
+      };
+    }
+    const encoder = this.#encoder ?? new SnapshotEncoder(this.#scope);
+    const changes = client.serializeChanges();
+    if (changes.full) {
+      encoder.reset(changes.snapshot, this.#pending, this.#lastSyncedAt, this.#confirmations);
     } else {
-      const changes = client.serializeChanges();
-      if (changes.full) {
-        encoder.reset(changes.snapshot, this.#pending, this.#lastSyncedAt, this.#confirmations);
-      } else {
-        encoder.apply(changes, this.#pending, this.#lastSyncedAt, this.#confirmations);
-      }
-      encoded = encoder.encode();
+      encoder.apply(changes, this.#pending, this.#lastSyncedAt, this.#confirmations);
     }
     return {
+      mode: 'incremental',
       key: this.#storageKey,
       loaded: this.#loaded,
       encoder,
-      encoded,
+      encoded: encoder.encode(),
       written: this.#written,
       pending: [...this.#pending],
       lastSyncedAt: this.#lastSyncedAt,
@@ -1909,6 +1985,7 @@ class LocalFirstStore implements LocalFirst {
   async #writeOutgoing(outgoing: OutgoingSnapshot): Promise<void> {
     const write = async (): Promise<void> => {
       let payload = outgoing.encoded;
+      let budgetOverflow = outgoing.mode === 'budgeted' ? outgoing.budgetOverflow : null;
       if (!outgoing.loaded) {
         let raw: string | null;
         try {
@@ -1926,15 +2003,28 @@ class LocalFirstStore implements LocalFirst {
         }
         const decoded = raw === null || raw === '' ? null : decodeSnapshot(raw);
         if (decoded !== null && decoded.ok) {
-          payload = encodeSnapshot({
-            ...decoded.snapshot,
-            queue: mergeQueues(
-              decoded.snapshot.queue,
-              outgoing.pending,
-              new Set(),
-              outgoing.settled,
-            ),
-          });
+          const mergedQueue = mergeQueues(
+            decoded.snapshot.queue,
+            outgoing.pending,
+            new Set(),
+            outgoing.settled,
+          );
+          if (outgoing.mode === 'budgeted') {
+            const projected = this.#projectBudgeted(
+              decoded.snapshot.cache,
+              decoded.snapshot.meta?.documents ?? [],
+              mergedQueue,
+              decoded.snapshot.lastSyncedAt,
+              decoded.snapshot.confirmed ?? [],
+            );
+            payload = projected.encoded;
+            budgetOverflow = projected.budgetOverflow;
+          } else {
+            payload = encodeSnapshot({
+              ...decoded.snapshot,
+              queue: mergedQueue,
+            });
+          }
         }
       } else if (this.#locks !== null) {
         let raw: string | null = null;
@@ -1945,17 +2035,30 @@ class LocalFirstStore implements LocalFirst {
         }
         const decoded = raw === null || raw === outgoing.written ? null : decodeSnapshot(raw);
         if (decoded !== null && decoded.ok) {
-          outgoing.encoder.replaceQueue(
-            mergeQueues(
-              decoded.snapshot.queue,
-              outgoing.pending,
-              outgoing.stored,
-              outgoing.settled,
-            ),
-            outgoing.lastSyncedAt,
-            mergeConfirmed(decoded.snapshot.confirmed ?? [], outgoing.confirmations),
+          const mergedQueue = mergeQueues(
+            decoded.snapshot.queue,
+            outgoing.pending,
+            outgoing.stored,
+            outgoing.settled,
           );
-          payload = outgoing.encoder.encode();
+          const mergedConfirmed = mergeConfirmed(
+            decoded.snapshot.confirmed ?? [],
+            outgoing.confirmations,
+          );
+          if (outgoing.mode === 'budgeted') {
+            const projected = this.#projectBudgeted(
+              outgoing.cache,
+              outgoing.documents,
+              mergedQueue,
+              outgoing.lastSyncedAt,
+              mergedConfirmed,
+            );
+            payload = projected.encoded;
+            budgetOverflow = projected.budgetOverflow;
+          } else {
+            outgoing.encoder.replaceQueue(mergedQueue, outgoing.lastSyncedAt, mergedConfirmed);
+            payload = outgoing.encoder.encode();
+          }
         }
       }
       if (payload === outgoing.written) {
@@ -1963,6 +2066,16 @@ class LocalFirstStore implements LocalFirst {
       }
       try {
         await this.#adapter.set(outgoing.key, payload);
+        if (budgetOverflow !== null) {
+          this.#fail(
+            'storage',
+            null,
+            `the previous user's snapshot (${budgetOverflow.bytes} bytes) exceeds maxBytes (${budgetOverflow.maxBytes}) even with an empty cache; pending mutations were preserved`,
+            null,
+            null,
+            false,
+          );
+        }
       } catch (error) {
         this.#fail(
           'storage',
@@ -2005,8 +2118,8 @@ class LocalFirstStore implements LocalFirst {
     this.#encoder = null;
     this.#written = null;
     this.#documents.clear();
-    this.#latestDocKey = undefined;
-    this.#metaDirty = false;
+    this.#metaVersion = 0;
+    this.#persistedMetaVersion = 0;
   }
 
   /** Opens the channel of the current namespace, when the tabs coordinate. */

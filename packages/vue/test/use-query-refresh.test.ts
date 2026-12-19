@@ -192,13 +192,60 @@ describe('useQuery polling and focus/reconnect refresh', () => {
 
     optedOut.unmount();
 
-    const addedFocus = winAdd.mock.calls.filter(([type]) => type === 'focus').length;
-    const removedFocus = winRemove.mock.calls.filter(([type]) => type === 'focus').length;
-    const addedOnline = winAdd.mock.calls.filter(([type]) => type === 'online').length;
-    const removedOnline = winRemove.mock.calls.filter(([type]) => type === 'online').length;
-    expect(addedFocus).toBeGreaterThan(0);
-    expect(removedFocus).toBe(addedFocus);
-    expect(addedOnline).toBeGreaterThan(0);
-    expect(removedOnline).toBe(addedOnline);
+    const addedFocus = winAdd.mock.calls.filter(([type]) => type === 'focus').map(([, cb]) => cb);
+    const removedFocus = winRemove.mock.calls
+      .filter(([type]) => type === 'focus')
+      .map(([, cb]) => cb);
+    const addedOnline = winAdd.mock.calls
+      .filter(([type]) => type === 'online')
+      .map(([, cb]) => cb);
+    const removedOnline = winRemove.mock.calls
+      .filter(([type]) => type === 'online')
+      .map(([, cb]) => cb);
+    expect(addedFocus.length).toBeGreaterThan(0);
+    expect(removedFocus).toEqual(expect.arrayContaining(addedFocus));
+    expect(addedOnline.length).toBeGreaterThan(0);
+    expect(removedOnline).toEqual(expect.arrayContaining(addedOnline));
+  });
+
+  it('stops timers and listeners without throwing FLM4006 when the client is disposed before unmount', async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    const realClient = createClient({
+      fetch: async () => {
+        calls += 1;
+        return { data: { species: speciesPayload({ id: 1 }) } };
+      },
+      keys: { Species: ['id'] },
+    });
+    registerFragments(realClient.cache);
+    const flamme = createFlamme({ client: realClient });
+
+    const Host = defineComponent({
+      setup() {
+        const query = useQuery(
+          Info,
+          { id: 1 },
+          { pollInterval: 500, refetchOnFocus: true, refetchOnReconnect: true },
+        );
+        return { query };
+      },
+      render() {
+        return h('div');
+      },
+    });
+
+    const wrapper = mount(Host, { global: { plugins: [flamme.plugin] } });
+    await flushPromises();
+    expect(calls).toBe(1);
+
+    realClient.dispose();
+    await vi.advanceTimersByTimeAsync(2_000);
+    window.dispatchEvent(new Event('focus'));
+    window.dispatchEvent(new Event('online'));
+    await flushPromises();
+    expect(calls).toBe(1);
+
+    wrapper.unmount();
   });
 });
