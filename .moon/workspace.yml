@@ -8,7 +8,7 @@ projects:
 
 vcs:
   client: 'git'
-  defaultBranch: 'master'
+  defaultBranch: 'main'
   provider: 'github'
 
 hasher:

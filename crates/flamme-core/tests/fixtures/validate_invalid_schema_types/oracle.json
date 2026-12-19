@@ -16,7 +16,7 @@
   ],
   "runtimeDir": "/tmp/flamme-oracle-OC53og",
   "compiler": "ts",
-  "projectDir": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_invalid_schema_types",
+  "projectDir": "/fixtures/validate_invalid_schema_types",
   "routing": {
    "pagesDir": "src/pages",
    "documentFile": "+page.gql",
@@ -44,12 +44,12 @@
  },
  "schema": {
   "sdl": "type Query {\n  a: Filter\n  b(x: Query): Int\n}\n\ninput Filter {\n  term: String\n}\n\ninterface I1 {\n  x: Int\n}\n\ntype T1 implements I1 {\n  y: Int\n}\n\ninterface I2 {\n  x: Int\n}\n\ntype T2 implements I2 {\n  x: String\n}\n\ninterface I3 {\n  x(y: Int): Int\n}\n\ntype T3 implements I3 {\n  x: Int\n}\n\ninterface I4 {\n  x: Int\n}\n\ntype T4 implements I4 {\n  x(y: Int!): Int\n}\n\ninterface I5 {\n  x: Int\n}\n\ninterface I6 implements I5 {\n  x: Int\n}\n\ntype T5 implements I6 {\n  x: Int\n}\n\ninterface I7 implements I7 {\n  x: Int\n}\n\ninterface I8 {\n  x: Int\n}\n\ntype T6 implements I8 & I8 {\n  x: Int\n}\n\nunion U1 = T7\n\ntype T7 implements U1 {\n  x: Int\n}\n\nunion U2 = Int\n",
-  "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_invalid_schema_types/server/schema.graphql"
+  "file": "/fixtures/validate_invalid_schema_types/server/schema.graphql"
  },
  "inputs": [
   {
    "relative": "src/Only.gql",
-   "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_invalid_schema_types/src/Only.gql",
+   "absolute": "/fixtures/validate_invalid_schema_types/src/Only.gql",
    "text": "query Only {\n  a {\n    term\n  }\n}\n",
    "size": 34,
    "mtimeMs": 1789501256515.4282

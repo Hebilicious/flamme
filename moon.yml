@@ -8,6 +8,14 @@ workspace:
   inheritedTasks:
     include: []
 
+fileGroups:
+  npmInstallInputs:
+    - 'scripts/check-npm-install.ts'
+    - 'packages/core/src/native.ts'
+    - 'packages/*/{package.json,LICENSE,README.md}'
+    - 'packages/core/npm/*/{package.json,LICENSE,README.md,*.node}'
+    - 'packages/*/dist/**/*'
+
 tasks:
   format:
     command: 'oxfmt'
@@ -19,6 +27,15 @@ tasks:
       - '--check'
     options:
       cache: false
+  lint-scripts:
+    command: 'oxlint'
+    args:
+      - '--type-aware'
+      - '--deny-warnings'
+      - 'scripts'
+    inputs:
+      - 'scripts/**/*'
+      - '.oxlintrc.json'
   typecheck-tools:
     command: 'tsc'
     args:
@@ -77,14 +94,10 @@ tasks:
       - 'root:format-check'
     options:
       cache: false
-  npm-install:
-    description: 'Pack every publishable @flamme-graphql/* package, install tarballs into an isolated project, typecheck with skipLibCheck: false, and run runtime and CLI smoke checks.'
-    command: 'node'
-    args:
-      - '--experimental-strip-types'
-      - 'scripts/check-npm-install.ts'
+  build-packages:
+    description: 'Build all 9 publishable @flamme-graphql/* JavaScript/TypeScript packages.'
+    command: 'noop'
     deps:
-      - 'core:native'
       - 'runtime:build'
       - 'local:build'
       - 'vue:build'
@@ -94,10 +107,36 @@ tasks:
       - 'cli:build'
       - 'nuxt:build'
       - 'effect:build'
-    inputs:
+  npm-install-staged:
+    description: 'Build all publishable packages and verify packed tarballs against already-staged native platform modules.'
+    command: 'node'
+    args:
+      - '--experimental-strip-types'
       - 'scripts/check-npm-install.ts'
-      - 'packages/*/{package.json,LICENSE,README.md}'
-      - 'packages/core/npm/*/{package.json,LICENSE,README.md}'
-      - 'packages/*/dist/**/*'
+    deps:
+      - '~:build-packages'
+    inputs:
+      - '@group(npmInstallInputs)'
+    options:
+      cache: false
+  npm-install:
+    description: 'Pack every publishable @flamme-graphql/* package, install tarballs into an isolated project, typecheck with skipLibCheck: false, and run runtime and CLI smoke checks.'
+    command: 'node'
+    args:
+      - '--experimental-strip-types'
+      - 'scripts/check-npm-install.ts'
+    deps:
+      - 'core:native'
+      - '~:build-packages'
+    inputs:
+      - '@group(npmInstallInputs)'
+    options:
+      cache: false
+  npm-publish:
+    description: 'Publish all @flamme-graphql/* packages (platform native packages first, then JS packages in topological order) idempotently via npm Trusted Publishing.'
+    command: 'node'
+    args:
+      - '--experimental-strip-types'
+      - 'scripts/npm-publish.ts'
     options:
       cache: false

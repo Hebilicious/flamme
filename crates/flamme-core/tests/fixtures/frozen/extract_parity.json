@@ -24,7 +24,7 @@
     }
    },
    "runtimeDir": "/tmp/flamme-extract-MGlCY4",
-   "projectDir": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface",
+   "projectDir": "/fixtures/surface",
    "routing": {
     "pagesDir": "src/pages",
     "documentFile": "+page.gql",
@@ -53,420 +53,420 @@
   "inputs": [
    {
     "relative": "src/alias.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/alias.ts",
+    "absolute": "/fixtures/surface/src/alias.ts",
     "text": "import { graphql as gql } from '$flamme'\n\nexport const aliased = gql`fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n`\n\nexport const shadowed = graphql`query Shadowed { nope }`\n",
     "size": 187,
     "mtimeMs": 1789396309583.4211
    },
    {
     "relative": "src/bad-call.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/bad-call.ts",
+    "absolute": "/fixtures/surface/src/bad-call.ts",
     "text": "import { graphql } from '$flamme'\n\nconst name = 'x'\n\nexport const none = graphql()\nexport const two = graphql('a', 'b')\nexport const notStatic = graphql(name)\nexport const dynamic = graphql(`query Dynamic { ${name} }`)\n",
     "size": 219,
     "mtimeMs": 1789396309586.184
    },
    {
     "relative": "src/broken-tag.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/broken-tag.ts",
+    "absolute": "/fixtures/surface/src/broken-tag.ts",
     "text": "import { graphql } from '$flamme'\n\nexport const mid = graphql`query BrokenMid {\n\tfavorites @list(name: \"a\\tb\") {\n\t\t???\n\t}\n}`\n\nexport const tail = graphql`query BrokenTail {\n\tfavorites {\n\t\tid\n\t}\n`\n",
     "size": 196,
     "mtimeMs": 1789396309543.7122
    },
    {
     "relative": "src/broken.gql",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/broken.gql",
+    "absolute": "/fixtures/surface/src/broken.gql",
     "text": "query BrokenGql {\n\tfavorites {\n}\n",
     "size": 33,
     "mtimeMs": 1789396309547.1191
    },
    {
     "relative": "src/components/Both.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/components/Both.vue",
+    "absolute": "/fixtures/surface/src/components/Both.vue",
     "text": "<script setup lang=\"ts\">\nimport { graphql } from '$flamme'\n\nconst setup = graphql`fragment SpriteInfo on Species @loading {\n\tname\n\tsprites {\n\t\tfront\n\t}\n}\n`\n</script>\n\n<script lang=\"ts\">\nimport { graphql } from '$flamme'\n\nexport const plain = graphql`fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n`\n</script>\n\n<template>\n  <div />\n</template>\n",
     "size": 354,
     "mtimeMs": 1789396309548.2705
    },
    {
     "relative": "src/components/Broken.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/components/Broken.vue",
+    "absolute": "/fixtures/surface/src/components/Broken.vue",
     "text": "<script setup lang=\"ts\">\nconst a = 1\n",
     "size": 37,
     "mtimeMs": 1789396309575.224
    },
    {
     "relative": "src/components/Called.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/components/Called.vue",
+    "absolute": "/fixtures/surface/src/components/Called.vue",
     "text": "<script setup lang=\"ts\">\nimport { graphql } from '$flamme'\n\nconst fragment = graphql(\"fragment FavoritePreview on Species @loading {\\n\\tid\\n\\tname\\n}\\n\")\n</script>\n\n<template>\n  <div>{{ fragment.name }}</div>\n</template>\n",
     "size": 221,
     "mtimeMs": 1789396309552.0837
    },
    {
     "relative": "src/components/DuplicateAttr.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/components/DuplicateAttr.vue",
+    "absolute": "/fixtures/surface/src/components/DuplicateAttr.vue",
     "text": "<script setup lang=\"ts\" lang=\"js\">\nconst a = 1\n</script>\n",
     "size": 57,
     "mtimeMs": 1789396309553.0835
    },
    {
     "relative": "src/components/Empty.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/components/Empty.vue",
+    "absolute": "/fixtures/surface/src/components/Empty.vue",
     "text": "<script setup lang=\"ts\">\n</script>\n\n<template>\n  <div />\n</template>\n",
     "size": 69,
     "mtimeMs": 1789396309573.0747
    },
    {
     "relative": "src/components/FunctionalTemplate.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/components/FunctionalTemplate.vue",
+    "absolute": "/fixtures/surface/src/components/FunctionalTemplate.vue",
     "text": "<template functional>\n  <div />\n</template>\n\n<script setup lang=\"ts\">\nconst a = 1\n</script>\n",
     "size": 92,
     "mtimeMs": 1789396309560.5544
    },
    {
     "relative": "src/components/MultipleScripts.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/components/MultipleScripts.vue",
+    "absolute": "/fixtures/surface/src/components/MultipleScripts.vue",
     "text": "<script lang=\"ts\">\nconst a = 1\n</script>\n\n<script lang=\"ts\">\nconst b = 2\n</script>\n\n<template>\n  <div />\n</template>\n",
     "size": 117,
     "mtimeMs": 1789396309576.918
    },
    {
     "relative": "src/components/Nested.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/components/Nested.vue",
+    "absolute": "/fixtures/surface/src/components/Nested.vue",
     "text": "<template>\n  <div><script>const a = 1</script></div>\n</template>\n\n<script setup lang=\"ts\">\nimport { graphql } from '$flamme'\n\nconst fragment = graphql`fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n`\n</script>\n",
     "size": 221,
     "mtimeMs": 1789396309552.622
    },
    {
     "relative": "src/components/NoLang.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/components/NoLang.vue",
+    "absolute": "/fixtures/surface/src/components/NoLang.vue",
     "text": "<script>\nimport { graphql } from '$flamme'\n\nconst fragment = graphql`fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n`\n</script>\n\n<template>\n  <div>{{ fragment.name }}</div>\n</template>\n",
     "size": 196,
     "mtimeMs": 1789396309552.3586
    },
    {
     "relative": "src/components/NoScript.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/components/NoScript.vue",
+    "absolute": "/fixtures/surface/src/components/NoScript.vue",
     "text": "<template>\n  <div />\n</template>\n",
     "size": 33,
     "mtimeMs": 1789396309573.8884
    },
    {
     "relative": "src/components/PlainFirst.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/components/PlainFirst.vue",
+    "absolute": "/fixtures/surface/src/components/PlainFirst.vue",
     "text": "<script lang=\"ts\">\nconst plain = graphql`query PlainUnbound { nope }`\n</script>\n\n<script setup lang=\"ts\">\nconst setup = graphql`query SetupUnbound { nope }`\n</script>\n\n<template>\n  <div />\n</template>\n",
     "size": 201,
     "mtimeMs": 1789396309551.2534
    },
    {
     "relative": "src/components/Query.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/components/Query.vue",
+    "absolute": "/fixtures/surface/src/components/Query.vue",
     "text": "<script setup lang=\"ts\">\nimport { graphql } from '$flamme'\n\nconst page = graphql`query ComponentQuery { favorites { id } }`\n</script>\n\n<template>\n  <div />\n</template>\n",
     "size": 168,
     "mtimeMs": 1789396309571.8604
    },
    {
     "relative": "src/components/SetupSrc.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/components/SetupSrc.vue",
+    "absolute": "/fixtures/surface/src/components/SetupSrc.vue",
     "text": "<script setup lang=\"ts\" src=\"../shared/script.ts\"></script>\n\n<template>\n  <div />\n</template>\n",
     "size": 94,
     "mtimeMs": 1789396309575.529
    },
    {
     "relative": "src/components/SrcScript.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/components/SrcScript.vue",
+    "absolute": "/fixtures/surface/src/components/SrcScript.vue",
     "text": "<script lang=\"ts\" src=\"../shared/script.ts\"></script>\n\n<template>\n  <div />\n</template>\n",
     "size": 88,
     "mtimeMs": 1789396309572.3555
    },
    {
     "relative": "src/components/StrayClose.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/components/StrayClose.vue",
+    "absolute": "/fixtures/surface/src/components/StrayClose.vue",
     "text": "</div>\n\n<script setup lang=\"ts\">\nconst a = 1\n</script>\n",
     "size": 55,
     "mtimeMs": 1789396309563.7126
    },
    {
     "relative": "src/components/StyleVars.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/components/StyleVars.vue",
+    "absolute": "/fixtures/surface/src/components/StyleVars.vue",
     "text": "<style vars>\ndiv {\n  color: red;\n}\n</style>\n\n<script setup lang=\"ts\">\nconst a = 1\n</script>\n",
     "size": 92,
     "mtimeMs": 1789396309556.299
    },
    {
     "relative": "src/components/Tagged.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/components/Tagged.vue",
+    "absolute": "/fixtures/surface/src/components/Tagged.vue",
     "text": "<script setup lang=\"ts\">\nimport { graphql } from '$flamme'\n\nconst fragment = graphql`fragment FavoritePreview on Species @loading {\n\tid\n\tname\n}\n`\n</script>\n\n<template>\n  <div>{{ graphql`query NotScanned { nope }` }}</div>\n</template>\n\n<style scoped>\ndiv {\n  color: red;\n}\n</style>\n",
     "size": 281,
     "mtimeMs": 1789396309551.6194
    },
    {
     "relative": "src/components/Unbound.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/components/Unbound.vue",
+    "absolute": "/fixtures/surface/src/components/Unbound.vue",
     "text": "<script setup lang=\"ts\">\nconst fragment = graphql`query UnboundInComponent { nope }`\n</script>\n\n<template>\n  <div />\n</template>\n",
     "size": 129,
     "mtimeMs": 1789396309579.8782
    },
    {
     "relative": "src/components/UnclosedTemplate.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/components/UnclosedTemplate.vue",
+    "absolute": "/fixtures/surface/src/components/UnclosedTemplate.vue",
     "text": "<template><div></template>\n\n<script setup lang=\"ts\">\nconst a = 1\n</script>\n",
     "size": 75,
     "mtimeMs": 1789396309567.7126
    },
    {
     "relative": "src/components/XmlDecl.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/components/XmlDecl.vue",
+    "absolute": "/fixtures/surface/src/components/XmlDecl.vue",
     "text": "<?xml version=\"1.0\"?>\n\n<script setup lang=\"ts\">\nconst a = 1\n</script>\n",
     "size": 70,
     "mtimeMs": 1789396309552.857
    },
    {
     "relative": "src/crlf.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/crlf.ts",
+    "absolute": "/fixtures/surface/src/crlf.ts",
     "text": "import { graphql } from '$flamme'\r\n\r\nexport const crlf = graphql`query Crlf {\r\n\tfavorites {\r\n\t\tid\r\n\t}\r\n}`\r\n",
     "size": 107,
     "mtimeMs": 1789396309589.2056
    },
    {
     "relative": "src/elsewhere/+page.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/elsewhere/+page.ts",
+    "absolute": "/fixtures/surface/src/elsewhere/+page.ts",
     "text": "export const notPage = 1\n",
     "size": 25,
     "mtimeMs": 1789396309611.7136
    },
    {
     "relative": "src/emoji.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/emoji.ts",
+    "absolute": "/fixtures/surface/src/emoji.ts",
     "text": "// \ud83d\udc19 a comment before the tag shifts UTF-16 offsets from byte offsets\nimport { graphql } from '$flamme'\n\nexport const emoji = graphql`query Emoji { favorites @list(name: \"\ud83d\udc19\") { id } }`\n",
     "size": 191,
     "mtimeMs": 1789396309587.1729
    },
    {
     "relative": "src/empty.gql",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/empty.gql",
+    "absolute": "/fixtures/surface/src/empty.gql",
     "text": "\n",
     "size": 1,
     "mtimeMs": 1789396309548.2705
    },
    {
     "relative": "src/escapes.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/escapes.ts",
+    "absolute": "/fixtures/surface/src/escapes.ts",
     "text": "import { graphql } from '$flamme'\n\nexport const escaped = graphql`query Escaped {\n\tfavorites @list(name: \"a\\tb\\\\\\\\c\\`d\\u0041\\x42\\$e\") {\n\t\tid\n\t}\n}`\n\nexport const continued = graphql`query Continued { \\\n\tfavorites { id } \\\n}`\n",
     "size": 224,
     "mtimeMs": 1789396309587.8296
    },
    {
     "relative": "src/graphql-type.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/graphql-type.ts",
+    "absolute": "/fixtures/surface/src/graphql-type.ts",
     "text": "import type { DocumentNode } from 'graphql'\n\ninterface Props {\n  fragment: GraphQL<`fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n`>\n}\n\ntype Alias = GraphQL<`fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n`>\ntype Bare = GraphQL\n\nexport type { Props, Alias, Bare }\n",
     "size": 287,
     "mtimeMs": 1789396309585.801
    },
    {
     "relative": "src/multi.gql",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/multi.gql",
+    "absolute": "/fixtures/surface/src/multi.gql",
     "text": "query First { favorites { id } }\nquery Second { favorites { id } }\n",
     "size": 67,
     "mtimeMs": 1789396309547.566
    },
    {
     "relative": "src/mutations/toggle.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/mutations/toggle.ts",
+    "absolute": "/fixtures/surface/src/mutations/toggle.ts",
     "text": "import { graphql } from '$flamme'\n\nexport const ToggleFavorite = graphql(\"mutation ToggleFavorite($id: Int!) {\\n\\ttoggleFavorite(id: $id) {\\n\\t\\tspecies {\\n\\t\\t\\tid\\n\\t\\t}\\n\\t}\\n}\\n\")\n",
     "size": 184,
     "mtimeMs": 1789396309579.8782
    },
    {
     "relative": "src/namespace.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/namespace.ts",
+    "absolute": "/fixtures/surface/src/namespace.ts",
     "text": "import * as flamme from '$flamme'\n\nexport const namespace = flamme.graphql`query Namespaced { favorites { id } }`\n",
     "size": 114,
     "mtimeMs": 1789396309584.427
    },
    {
     "relative": "src/nested.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/nested.ts",
+    "absolute": "/fixtures/surface/src/nested.ts",
     "text": "import { graphql } from '$flamme'\n\nexport const nested = {\n  deep: [() => ({ value: graphql`fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n` })],\n}\n\nexport function make() {\n  return graphql`query Made { favorites { id } }`\n}\n",
     "size": 237,
     "mtimeMs": 1789396309586.5813
    },
    {
     "relative": "src/other-import.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/other-import.ts",
+    "absolute": "/fixtures/surface/src/other-import.ts",
     "text": "import { graphql } from 'somewhere-else'\n\nexport const foreign = graphql`query Foreign { nope }`\n",
     "size": 97,
     "mtimeMs": 1789396309584.8208
    },
    {
     "relative": "src/outside-import.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/outside-import.ts",
+    "absolute": "/fixtures/surface/src/outside-import.ts",
     "text": "import Outside from './other/Outside.gql'\nimport Missing from './outside/Outside.gql'\n\nexport const both = [Outside, Missing]\n",
     "size": 126,
     "mtimeMs": 1789396309582.9553
    },
    {
     "relative": "src/pages/alias/+page.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/pages/alias/+page.ts",
+    "absolute": "/fixtures/surface/src/pages/alias/+page.ts",
     "text": "import { graphql } from '$flamme'\n\nconst Doc = graphql`query AliasPage { favorites { id } }`\nconst Also = Doc\n\nexport const Page = Also\n",
     "size": 136,
     "mtimeMs": 1789396309599.7134
    },
    {
     "relative": "src/pages/ambiguous/+page.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/pages/ambiguous/+page.ts",
+    "absolute": "/fixtures/surface/src/pages/ambiguous/+page.ts",
     "text": "import { Nope } from '../../shared/two'\n\nexport const Page = Nope\n",
     "size": 66,
     "mtimeMs": 1789396309611.7136
    },
    {
     "relative": "src/pages/bad/+page.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/pages/bad/+page.ts",
+    "absolute": "/fixtures/surface/src/pages/bad/+page.ts",
     "text": "export const Page = 42\n",
     "size": 23,
     "mtimeMs": 1789396309615.7136
    },
    {
     "relative": "src/pages/collide/+page.gql",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/pages/collide/+page.gql",
+    "absolute": "/fixtures/surface/src/pages/collide/+page.gql",
     "text": "query CollidePage { favorites { id } }\n",
     "size": 39,
     "mtimeMs": 1789396309628.529
    },
    {
     "relative": "src/pages/collide/+page.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/pages/collide/+page.ts",
+    "absolute": "/fixtures/surface/src/pages/collide/+page.ts",
     "text": "export const notPage = 1\n",
     "size": 25,
     "mtimeMs": 1789396309623.7139
    },
    {
     "relative": "src/pages/imported/+page.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/pages/imported/+page.ts",
+    "absolute": "/fixtures/surface/src/pages/imported/+page.ts",
     "text": "import { Page } from '../../shared/page-query.gql'\n\nexport { Page }\n",
     "size": 68,
     "mtimeMs": 1789396309603.7134
    },
    {
     "relative": "src/pages/layout/+layout.gql",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/pages/layout/+layout.gql",
+    "absolute": "/fixtures/surface/src/pages/layout/+layout.gql",
     "text": "query LayoutPage { favorites { id } }\n",
     "size": 38,
     "mtimeMs": 1789396309632.035
    },
    {
     "relative": "src/pages/layout/+layout.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/pages/layout/+layout.ts",
+    "absolute": "/fixtures/surface/src/pages/layout/+layout.ts",
     "text": "export const notPage = 1\n",
     "size": 25,
     "mtimeMs": 1789396309630.965
    },
    {
     "relative": "src/pages/missing/+page.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/pages/missing/+page.ts",
+    "absolute": "/fixtures/surface/src/pages/missing/+page.ts",
     "text": "export const notPage = 1\n",
     "size": 25,
     "mtimeMs": 1789396309615.7136
    },
    {
     "relative": "src/pages/named/+page.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/pages/named/+page.ts",
+    "absolute": "/fixtures/surface/src/pages/named/+page.ts",
     "text": "import { AlphaDocument } from '../../shared/two'\n\nexport { AlphaDocument as Page }\n",
     "size": 83,
     "mtimeMs": 1789396309611.7136
    },
    {
     "relative": "src/pages/ok/+page.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/pages/ok/+page.ts",
+    "absolute": "/fixtures/surface/src/pages/ok/+page.ts",
     "text": "import { graphql } from '$flamme'\n\nexport const Page = graphql`query OkPage { favorites { id } }`\n",
     "size": 98,
     "mtimeMs": 1789396309599.7134
    },
    {
     "relative": "src/pages/probed/+page.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/pages/probed/+page.ts",
+    "absolute": "/fixtures/surface/src/pages/probed/+page.ts",
     "text": "import { Page } from '../../shared/script'\n\nexport { Page }\n",
     "size": 60,
     "mtimeMs": 1789396309607.7136
    },
    {
     "relative": "src/pages/reexport/+page.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/pages/reexport/+page.ts",
+    "absolute": "/fixtures/surface/src/pages/reexport/+page.ts",
     "text": "export { Page } from '../../shared/page-query.gql'\n",
     "size": 51,
     "mtimeMs": 1789396309615.7136
    },
    {
     "relative": "src/pages/typed/+page.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/pages/typed/+page.ts",
+    "absolute": "/fixtures/surface/src/pages/typed/+page.ts",
     "text": "import { graphql } from '$flamme'\nimport type { DocumentNode } from 'graphql'\n\nexport const Page = graphql`query TypedPage { favorites { id } }` satisfies DocumentNode\n",
     "size": 168,
     "mtimeMs": 1789396309619.7139
    },
    {
     "relative": "src/pages/wrapped/+page.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/pages/wrapped/+page.ts",
+    "absolute": "/fixtures/surface/src/pages/wrapped/+page.ts",
     "text": "import { graphql } from '$flamme'\n\nexport const Page = (graphql`query WrappedPage { favorites { id } }`)\n",
     "size": 105,
     "mtimeMs": 1789396309603.7134
    },
    {
     "relative": "src/plain.js",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/plain.js",
+    "absolute": "/fixtures/surface/src/plain.js",
     "text": "import { graphql } from '$flamme'\n\nexport const plain = graphql`fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n`\n",
     "size": 124,
     "mtimeMs": 1789396309592.2078
    },
    {
     "relative": "src/require.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/require.ts",
+    "absolute": "/fixtures/surface/src/require.ts",
     "text": "const { graphql } = require('$flamme')\n\nexport const required = graphql`fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n`\n",
     "size": 132,
     "mtimeMs": 1789396309583.9084
    },
    {
     "relative": "src/routes/+page.gql",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/routes/+page.gql",
+    "absolute": "/fixtures/surface/src/routes/+page.gql",
     "text": "query Info($id: Int! = 1) @loading {\n\tspecies(id: $id, delay: 500) {\n\t\tid\n\t\tname\n\t}\n}\n",
     "size": 86,
     "mtimeMs": 1789396309539.7122
    },
    {
     "relative": "src/shared/page-query.gql",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/shared/page-query.gql",
+    "absolute": "/fixtures/surface/src/shared/page-query.gql",
     "text": "query SharedPage {\n\tfavorites {\n\t\tid\n\t}\n}\n",
     "size": 42,
     "mtimeMs": 1789396309543.7122
    },
    {
     "relative": "src/shared/script.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/shared/script.ts",
+    "absolute": "/fixtures/surface/src/shared/script.ts",
     "text": "import { graphql } from '$flamme'\n\nexport const shared = graphql`fragment MoveDisplay on SpeciesMove @loading {\n\tlearned_at\n\tmethod\n}\n`\n",
     "size": 136,
     "mtimeMs": 1789396309592.2078
    },
    {
     "relative": "src/shared/two.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/shared/two.ts",
+    "absolute": "/fixtures/surface/src/shared/two.ts",
     "text": "import { graphql } from '$flamme'\n\nexport const Page = graphql`query Alpha { favorites { id } }`\nexport const Other = graphql`query Beta { favorites { id } }`\n",
     "size": 159,
     "mtimeMs": 1789396309594.8308
    },
    {
     "relative": "src/tsx/Component.tsx",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/tsx/Component.tsx",
+    "absolute": "/fixtures/surface/src/tsx/Component.tsx",
     "text": "import { graphql } from '$flamme'\n\nconst fragment = graphql`fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n`\n\nexport function Component() {\n  return <div>{fragment.name}</div>\n}\n",
     "size": 189,
     "mtimeMs": 1789396309589.2056
    },
    {
     "relative": "src/unbound.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/unbound.ts",
+    "absolute": "/fixtures/surface/src/unbound.ts",
     "text": "const graphql = (value: string): string => value\n\nexport const notADocument = graphql(`query Local { nope }`)\n\nexport const tag = graphql`query AlsoLocal { nope }`\n",
     "size": 164,
     "mtimeMs": 1789396309582.3716
    },
    {
     "relative": "src/wrapped.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/wrapped.ts",
+    "absolute": "/fixtures/surface/src/wrapped.ts",
     "text": "import { graphql } from '$flamme'\nimport type { DocumentNode } from 'graphql'\n\nexport const plain = graphql`fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n`\nexport const asserted = graphql`fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n` as DocumentNode\nexport const satisfied = graphql`fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n` satisfies DocumentNode\nexport const parenthesized = (graphql`fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n`)\nexport const called = (graphql)(\"fragment SpeciesPreview on Species @loading {\\n\\tname\\n\\tid\\n}\\n\")\nexport const annotated: DocumentNode = graphql`fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n`\n",
     "size": 698,
     "mtimeMs": 1789396309585.372
@@ -477,7 +477,7 @@
     "name": "SpeciesPreview",
     "kind": "fragment",
     "raw": "fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/alias.ts",
+    "file": "/fixtures/surface/src/alias.ts",
     "relativePath": "src/alias.ts",
     "surface": "tag",
     "offset": 69,
@@ -550,7 +550,7 @@
     "name": "SpriteInfo",
     "kind": "fragment",
     "raw": "fragment SpriteInfo on Species @loading {\n\tname\n\tsprites {\n\t\tfront\n\t}\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/components/Both.vue",
+    "file": "/fixtures/surface/src/components/Both.vue",
     "relativePath": "src/components/Both.vue",
     "surface": "script",
     "offset": 82,
@@ -637,7 +637,7 @@
     "name": "SpeciesPreview",
     "kind": "fragment",
     "raw": "fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/components/Both.vue",
+    "file": "/fixtures/surface/src/components/Both.vue",
     "relativePath": "src/components/Both.vue",
     "surface": "script",
     "offset": 250,
@@ -710,7 +710,7 @@
     "name": "FavoritePreview",
     "kind": "fragment",
     "raw": "fragment FavoritePreview on Species @loading {\n\tid\n\tname\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/components/Called.vue",
+    "file": "/fixtures/surface/src/components/Called.vue",
     "relativePath": "src/components/Called.vue",
     "surface": "script",
     "offset": 86,
@@ -784,7 +784,7 @@
     "name": "SpeciesPreview",
     "kind": "fragment",
     "raw": "fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/components/Nested.vue",
+    "file": "/fixtures/surface/src/components/Nested.vue",
     "relativePath": "src/components/Nested.vue",
     "surface": "script",
     "offset": 151,
@@ -857,7 +857,7 @@
     "name": "SpeciesPreview",
     "kind": "fragment",
     "raw": "fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/components/NoLang.vue",
+    "file": "/fixtures/surface/src/components/NoLang.vue",
     "relativePath": "src/components/NoLang.vue",
     "surface": "script",
     "offset": 69,
@@ -930,7 +930,7 @@
     "name": "FavoritePreview",
     "kind": "fragment",
     "raw": "fragment FavoritePreview on Species @loading {\n\tid\n\tname\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/components/Tagged.vue",
+    "file": "/fixtures/surface/src/components/Tagged.vue",
     "relativePath": "src/components/Tagged.vue",
     "surface": "script",
     "offset": 85,
@@ -1004,7 +1004,7 @@
     "name": "Crlf",
     "kind": "query",
     "raw": "query Crlf {\n\tfavorites {\n\t\tid\n\t}\n}",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/crlf.ts",
+    "file": "/fixtures/surface/src/crlf.ts",
     "relativePath": "src/crlf.ts",
     "surface": "tag",
     "offset": 65,
@@ -1054,7 +1054,7 @@
     "name": "Emoji",
     "kind": "query",
     "raw": "query Emoji { favorites @list(name: \"\ud83d\udc19\") { id } }",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/emoji.ts",
+    "file": "/fixtures/surface/src/emoji.ts",
     "relativePath": "src/emoji.ts",
     "surface": "tag",
     "offset": 135,
@@ -1119,7 +1119,7 @@
     "name": "Escaped",
     "kind": "query",
     "raw": "query Escaped {\n\tfavorites @list(name: \"a\tb\\\\c`dAB$e\") {\n\t\tid\n\t}\n}",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/escapes.ts",
+    "file": "/fixtures/surface/src/escapes.ts",
     "relativePath": "src/escapes.ts",
     "surface": "tag",
     "offset": 66,
@@ -1200,7 +1200,7 @@
     "name": "Continued",
     "kind": "query",
     "raw": "query Continued { \tfavorites { id } }",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/escapes.ts",
+    "file": "/fixtures/surface/src/escapes.ts",
     "relativePath": "src/escapes.ts",
     "surface": "tag",
     "offset": 181,
@@ -1252,7 +1252,7 @@
     "name": "ToggleFavorite",
     "kind": "mutation",
     "raw": "mutation ToggleFavorite($id: Int!) {\n\ttoggleFavorite(id: $id) {\n\t\tspecies {\n\t\t\tid\n\t\t}\n\t}\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/mutations/toggle.ts",
+    "file": "/fixtures/surface/src/mutations/toggle.ts",
     "relativePath": "src/mutations/toggle.ts",
     "surface": "tag",
     "offset": 74,
@@ -1358,7 +1358,7 @@
     "name": "SpeciesPreview",
     "kind": "fragment",
     "raw": "fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/nested.ts",
+    "file": "/fixtures/surface/src/nested.ts",
     "relativePath": "src/nested.ts",
     "surface": "tag",
     "offset": 92,
@@ -1431,7 +1431,7 @@
     "name": "Made",
     "kind": "query",
     "raw": "query Made { favorites { id } }",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/nested.ts",
+    "file": "/fixtures/surface/src/nested.ts",
     "relativePath": "src/nested.ts",
     "surface": "tag",
     "offset": 202,
@@ -1477,7 +1477,7 @@
     "name": "AliasPage",
     "kind": "query",
     "raw": "query AliasPage { favorites { id } }",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/pages/alias/+page.ts",
+    "file": "/fixtures/surface/src/pages/alias/+page.ts",
     "relativePath": "src/pages/alias/+page.ts",
     "surface": "tag",
     "offset": 55,
@@ -1528,7 +1528,7 @@
     "name": "CollidePage",
     "kind": "query",
     "raw": "query CollidePage { favorites { id } }\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/pages/collide/+page.gql",
+    "file": "/fixtures/surface/src/pages/collide/+page.gql",
     "relativePath": "src/pages/collide/+page.gql",
     "surface": "file",
     "offset": 0,
@@ -1582,7 +1582,7 @@
     "name": "LayoutPage",
     "kind": "query",
     "raw": "query LayoutPage { favorites { id } }\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/pages/layout/+layout.gql",
+    "file": "/fixtures/surface/src/pages/layout/+layout.gql",
     "relativePath": "src/pages/layout/+layout.gql",
     "surface": "file",
     "offset": 0,
@@ -1635,7 +1635,7 @@
     "name": "OkPage",
     "kind": "query",
     "raw": "query OkPage { favorites { id } }",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/pages/ok/+page.ts",
+    "file": "/fixtures/surface/src/pages/ok/+page.ts",
     "relativePath": "src/pages/ok/+page.ts",
     "surface": "tag",
     "offset": 63,
@@ -1683,7 +1683,7 @@
     "name": "TypedPage",
     "kind": "query",
     "raw": "query TypedPage { favorites { id } }",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/pages/typed/+page.ts",
+    "file": "/fixtures/surface/src/pages/typed/+page.ts",
     "relativePath": "src/pages/typed/+page.ts",
     "surface": "tag",
     "offset": 107,
@@ -1734,7 +1734,7 @@
     "name": "WrappedPage",
     "kind": "query",
     "raw": "query WrappedPage { favorites { id } }",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/pages/wrapped/+page.ts",
+    "file": "/fixtures/surface/src/pages/wrapped/+page.ts",
     "relativePath": "src/pages/wrapped/+page.ts",
     "surface": "tag",
     "offset": 64,
@@ -1787,7 +1787,7 @@
     "name": "SpeciesPreview",
     "kind": "fragment",
     "raw": "fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/plain.js",
+    "file": "/fixtures/surface/src/plain.js",
     "relativePath": "src/plain.js",
     "surface": "tag",
     "offset": 64,
@@ -1860,7 +1860,7 @@
     "name": "SpeciesPreview",
     "kind": "fragment",
     "raw": "fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/require.ts",
+    "file": "/fixtures/surface/src/require.ts",
     "relativePath": "src/require.ts",
     "surface": "tag",
     "offset": 72,
@@ -1933,7 +1933,7 @@
     "name": "Info",
     "kind": "query",
     "raw": "query Info($id: Int! = 1) @loading {\n\tspecies(id: $id, delay: 500) {\n\t\tid\n\t\tname\n\t}\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/routes/+page.gql",
+    "file": "/fixtures/surface/src/routes/+page.gql",
     "relativePath": "src/routes/+page.gql",
     "surface": "file",
     "offset": 0,
@@ -2034,7 +2034,7 @@
     "name": "SharedPage",
     "kind": "query",
     "raw": "query SharedPage {\n\tfavorites {\n\t\tid\n\t}\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/shared/page-query.gql",
+    "file": "/fixtures/surface/src/shared/page-query.gql",
     "relativePath": "src/shared/page-query.gql",
     "surface": "file",
     "offset": 0,
@@ -2091,7 +2091,7 @@
     "name": "MoveDisplay",
     "kind": "fragment",
     "raw": "fragment MoveDisplay on SpeciesMove @loading {\n\tlearned_at\n\tmethod\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/shared/script.ts",
+    "file": "/fixtures/surface/src/shared/script.ts",
     "relativePath": "src/shared/script.ts",
     "surface": "script",
     "offset": 65,
@@ -2175,7 +2175,7 @@
     "name": "Alpha",
     "kind": "query",
     "raw": "query Alpha { favorites { id } }",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/shared/two.ts",
+    "file": "/fixtures/surface/src/shared/two.ts",
     "relativePath": "src/shared/two.ts",
     "surface": "tag",
     "offset": 63,
@@ -2222,7 +2222,7 @@
     "name": "Beta",
     "kind": "query",
     "raw": "query Beta { favorites { id } }",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/shared/two.ts",
+    "file": "/fixtures/surface/src/shared/two.ts",
     "relativePath": "src/shared/two.ts",
     "surface": "tag",
     "offset": 126,
@@ -2268,7 +2268,7 @@
     "name": "SpeciesPreview",
     "kind": "fragment",
     "raw": "fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/tsx/Component.tsx",
+    "file": "/fixtures/surface/src/tsx/Component.tsx",
     "relativePath": "src/tsx/Component.tsx",
     "surface": "tag",
     "offset": 60,
@@ -2341,7 +2341,7 @@
     "name": "SpeciesPreview",
     "kind": "fragment",
     "raw": "fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/wrapped.ts",
+    "file": "/fixtures/surface/src/wrapped.ts",
     "relativePath": "src/wrapped.ts",
     "surface": "tag",
     "offset": 108,
@@ -2414,7 +2414,7 @@
     "name": "SpeciesPreview",
     "kind": "fragment",
     "raw": "fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/wrapped.ts",
+    "file": "/fixtures/surface/src/wrapped.ts",
     "relativePath": "src/wrapped.ts",
     "surface": "tag",
     "offset": 200,
@@ -2487,7 +2487,7 @@
     "name": "SpeciesPreview",
     "kind": "fragment",
     "raw": "fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/wrapped.ts",
+    "file": "/fixtures/surface/src/wrapped.ts",
     "relativePath": "src/wrapped.ts",
     "surface": "tag",
     "offset": 309,
@@ -2560,7 +2560,7 @@
     "name": "SpeciesPreview",
     "kind": "fragment",
     "raw": "fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/wrapped.ts",
+    "file": "/fixtures/surface/src/wrapped.ts",
     "relativePath": "src/wrapped.ts",
     "surface": "tag",
     "offset": 430,
@@ -2633,7 +2633,7 @@
     "name": "SpeciesPreview",
     "kind": "fragment",
     "raw": "fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/wrapped.ts",
+    "file": "/fixtures/surface/src/wrapped.ts",
     "relativePath": "src/wrapped.ts",
     "surface": "tag",
     "offset": 524,
@@ -2706,7 +2706,7 @@
     "name": "SpeciesPreview",
     "kind": "fragment",
     "raw": "fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/wrapped.ts",
+    "file": "/fixtures/surface/src/wrapped.ts",
     "relativePath": "src/wrapped.ts",
     "surface": "tag",
     "offset": 638,
@@ -3183,24 +3183,24 @@
   ],
   "imports": [
    {
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/outside-import.ts",
+    "file": "/fixtures/surface/src/outside-import.ts",
     "relativePath": "src/outside-import.ts",
     "specifier": "./other/Outside.gql",
-    "resolved": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/other/Outside.gql",
+    "resolved": "/fixtures/surface/src/other/Outside.gql",
     "offset": 0
    },
    {
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/outside-import.ts",
+    "file": "/fixtures/surface/src/outside-import.ts",
     "relativePath": "src/outside-import.ts",
     "specifier": "./outside/Outside.gql",
-    "resolved": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/outside/Outside.gql",
+    "resolved": "/fixtures/surface/src/outside/Outside.gql",
     "offset": 42
    },
    {
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/pages/imported/+page.ts",
+    "file": "/fixtures/surface/src/pages/imported/+page.ts",
     "relativePath": "src/pages/imported/+page.ts",
     "specifier": "../../shared/page-query.gql",
-    "resolved": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/surface/src/shared/page-query.gql",
+    "resolved": "/fixtures/surface/src/shared/page-query.gql",
     "offset": 0
    }
   ],
@@ -3235,7 +3235,7 @@
     }
    },
    "runtimeDir": "/tmp/flamme-extract-Hzd0uX",
-   "projectDir": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc",
+   "projectDir": "/fixtures/poc",
    "routing": {
     "pagesDir": "src/pages",
     "documentFile": "+page.gql",
@@ -3264,49 +3264,49 @@
   "inputs": [
    {
     "relative": "src/components/FavoritePreview.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/components/FavoritePreview.vue",
+    "absolute": "/fixtures/poc/src/components/FavoritePreview.vue",
     "text": "<script setup lang=\"ts\">\nimport { graphql } from '$flamme'\n\nconst fragment = graphql`fragment FavoritePreview on Species @loading {\n\tid\n\tpokedexNumber\n\tname\n\tsprites {\n\t\tfront\n\t}\n}\n`\n</script>\n\n<template>\n  <div>{{ fragment.name }}</div>\n</template>\n",
     "size": 250,
     "mtimeMs": 1789393839014.603
    },
    {
     "relative": "src/components/MoveDisplay.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/components/MoveDisplay.vue",
+    "absolute": "/fixtures/poc/src/components/MoveDisplay.vue",
     "text": "<script setup lang=\"ts\">\nimport { graphql } from '$flamme'\nimport { MoveDisplay } from '$flamme'\n\nconst document = graphql`fragment MoveDisplay on SpeciesMove @loading {\n\tlearned_at\n\tmethod\n\tmove {\n\t\tname\n\t\taccuracy\n\t\tpower\n\t\tpp\n\t\ttype\n\t}\n}\n`\n</script>\n\n<template>\n  <div>{{ document.name }}</div>\n</template>\n",
     "size": 310,
     "mtimeMs": 1789393839014.253
    },
    {
     "relative": "src/components/SpeciesPreview.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/components/SpeciesPreview.vue",
+    "absolute": "/fixtures/poc/src/components/SpeciesPreview.vue",
     "text": "<script setup lang=\"ts\">\nimport { graphql } from '$flamme'\nimport { SpeciesPreview } from '$flamme'\n\nconst document = graphql`fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n\tpokedexNumber\n\t...SpriteInfo\n}\n`\n</script>\n\n<template>\n  <div>{{ document.name }}</div>\n</template>\n",
     "size": 283,
     "mtimeMs": 1789393839013.7502
    },
    {
     "relative": "src/components/Sprite.vue",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/components/Sprite.vue",
+    "absolute": "/fixtures/poc/src/components/Sprite.vue",
     "text": "<script setup lang=\"ts\">\nimport { graphql } from '$flamme'\nimport { SpriteInfo } from '$flamme'\n\nconst document = graphql`fragment SpriteInfo on Species @loading {\n\tname\n\tsprites {\n\t\tfront\n\t}\n}\n`\n</script>\n\n<template>\n  <div>{{ document.name }}</div>\n</template>\n",
     "size": 263,
     "mtimeMs": 1789393839012.5784
    },
    {
     "relative": "src/mutations/ToggleFavorite.ts",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/mutations/ToggleFavorite.ts",
+    "absolute": "/fixtures/poc/src/mutations/ToggleFavorite.ts",
     "text": "import { graphql } from '$flamme'\n\nexport const ToggleFavorite = graphql`mutation ToggleFavorite($id: Int!) {\n\ttoggleFavorite(id: $id) {\n\t\tspecies {\n\t\t\tid\n\t\t\tfavorite\n\t\t\t...FavoriteSpecies_toggle\n\t\t}\n\t}\n}\n`\n",
     "size": 207,
     "mtimeMs": 1789393839012.5784
    },
    {
     "relative": "src/routes/+layout.gql",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/routes/+layout.gql",
+    "absolute": "/fixtures/poc/src/routes/+layout.gql",
     "text": "query Favorites @loading {\n\tfavorites @list(name: \"FavoriteSpecies\") {\n\t\tid\n\t\t...FavoritePreview\n\t}\n}\n",
     "size": 102,
     "mtimeMs": 1789393839012.5784
    },
    {
     "relative": "src/routes/[[id]]/+page.gql",
-    "absolute": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/routes/[[id]]/+page.gql",
+    "absolute": "/fixtures/poc/src/routes/[[id]]/+page.gql",
     "text": "query Info($id: Int! = 1) @loading {\n\tspecies(id: $id, delay: 500) {\n\t\tid\n\t\tpokedexNumber\n\t\tname\n\t\tflavor_text\n\t\tfavorite\n\t\t...SpriteInfo\n\t\tevolution_chain {\n\t\t\tid\n\t\t\t...SpeciesPreview\n\t\t}\n\t\tmoves(first: 1) @paginate(mode: SinglePage, name: \"Species_Moves\") {\n\t\t\tedges @loading(count: 1) {\n\t\t\t\tnode {\n\t\t\t\t\t...MoveDisplay @mask_enable\n\t\t\t\t}\n\t\t\t}\n\t\t\tpageInfo {\n\t\t\t\thasNextPage\n\t\t\t\thasPreviousPage\n\t\t\t}\n\t\t}\n\t}\n}\n",
     "size": 409,
     "mtimeMs": 1789402952561.8462
@@ -3317,7 +3317,7 @@
     "name": "FavoritePreview",
     "kind": "fragment",
     "raw": "fragment FavoritePreview on Species @loading {\n\tid\n\tpokedexNumber\n\tname\n\tsprites {\n\t\tfront\n\t}\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/components/FavoritePreview.vue",
+    "file": "/fixtures/poc/src/components/FavoritePreview.vue",
     "relativePath": "src/components/FavoritePreview.vue",
     "surface": "script",
     "offset": 85,
@@ -3428,7 +3428,7 @@
     "name": "MoveDisplay",
     "kind": "fragment",
     "raw": "fragment MoveDisplay on SpeciesMove @loading {\n\tlearned_at\n\tmethod\n\tmove {\n\t\tname\n\t\taccuracy\n\t\tpower\n\t\tpp\n\t\ttype\n\t}\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/components/MoveDisplay.vue",
+    "file": "/fixtures/poc/src/components/MoveDisplay.vue",
     "relativePath": "src/components/MoveDisplay.vue",
     "surface": "script",
     "offset": 123,
@@ -3561,7 +3561,7 @@
     "name": "SpeciesPreview",
     "kind": "fragment",
     "raw": "fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n\tpokedexNumber\n\t...SpriteInfo\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/components/SpeciesPreview.vue",
+    "file": "/fixtures/poc/src/components/SpeciesPreview.vue",
     "relativePath": "src/components/SpeciesPreview.vue",
     "surface": "script",
     "offset": 126,
@@ -3664,7 +3664,7 @@
     "name": "SpriteInfo",
     "kind": "fragment",
     "raw": "fragment SpriteInfo on Species @loading {\n\tname\n\tsprites {\n\t\tfront\n\t}\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/components/Sprite.vue",
+    "file": "/fixtures/poc/src/components/Sprite.vue",
     "relativePath": "src/components/Sprite.vue",
     "surface": "script",
     "offset": 122,
@@ -3751,7 +3751,7 @@
     "name": "ToggleFavorite",
     "kind": "mutation",
     "raw": "mutation ToggleFavorite($id: Int!) {\n\ttoggleFavorite(id: $id) {\n\t\tspecies {\n\t\t\tid\n\t\t\tfavorite\n\t\t\t...FavoriteSpecies_toggle\n\t\t}\n\t}\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/mutations/ToggleFavorite.ts",
+    "file": "/fixtures/poc/src/mutations/ToggleFavorite.ts",
     "relativePath": "src/mutations/ToggleFavorite.ts",
     "surface": "tag",
     "offset": 73,
@@ -3898,7 +3898,7 @@
     "name": "Favorites",
     "kind": "query",
     "raw": "query Favorites @loading {\n\tfavorites @list(name: \"FavoriteSpecies\") {\n\t\tid\n\t\t...FavoritePreview\n\t}\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/routes/+layout.gql",
+    "file": "/fixtures/poc/src/routes/+layout.gql",
     "relativePath": "src/routes/+layout.gql",
     "surface": "file",
     "offset": 0,
@@ -4015,7 +4015,7 @@
     "name": "Info",
     "kind": "query",
     "raw": "query Info($id: Int! = 1) @loading {\n\tspecies(id: $id, delay: 500) {\n\t\tid\n\t\tpokedexNumber\n\t\tname\n\t\tflavor_text\n\t\tfavorite\n\t\t...SpriteInfo\n\t\tevolution_chain {\n\t\t\tid\n\t\t\t...SpeciesPreview\n\t\t}\n\t\tmoves(first: 1) @paginate(mode: SinglePage, name: \"Species_Moves\") {\n\t\t\tedges @loading(count: 1) {\n\t\t\t\tnode {\n\t\t\t\t\t...MoveDisplay @mask_enable\n\t\t\t\t}\n\t\t\t}\n\t\t\tpageInfo {\n\t\t\t\thasNextPage\n\t\t\t\thasPreviousPage\n\t\t\t}\n\t\t}\n\t}\n}\n",
-    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/poc/src/routes/[[id]]/+page.gql",
+    "file": "/fixtures/poc/src/routes/[[id]]/+page.gql",
     "relativePath": "src/routes/[[id]]/+page.gql",
     "surface": "file",
     "offset": 0,

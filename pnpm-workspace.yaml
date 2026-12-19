@@ -28,6 +28,7 @@ catalog:
 allowBuilds:
   esbuild: true
   houdini-core: true
+  workerd: false
 minimumReleaseAgeExclude:
   - '@rollup/*'
   - 'rollup'
@@ -43,3 +44,4 @@ minimumReleaseAgeExclude:
   - '@vizejs/vite-plugin@0.419.0'
   - vize@0.419.0
   - '@nuxt/schema@4.6.2'
+  - cf@1.2.0

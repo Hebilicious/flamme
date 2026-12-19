@@ -23,6 +23,7 @@ fileGroups:
     - 'vite.config.ts'
     - 'vitest.config.ts'
     - 'flamme.config.ts'
+    - 'cloudflare.config.ts'
 
 tasks:
   content:
@@ -162,9 +163,29 @@ tasks:
       - 'index.html'
       - 'public/manrope*'
       - 'vite.config.ts'
+      - 'public/**/*'
       - '@group(sources)'
     outputs:
       - 'dist'
+  deploy:
+    description: 'Deploy apps/docs/dist to https://flamme.hebilicious.workers.dev with cf.'
+    command: 'cf'
+    args:
+      - 'deploy'
+      - 'dist'
+    options:
+      cache: false
+      runInCI: false
+  deploy-preview:
+    description: 'Deploy apps/docs/dist as a Cloudflare Worker Preview named after the CI or Git branch.'
+    command: 'cf'
+    args:
+      - 'previews'
+      - 'deploy'
+      - 'dist'
+    options:
+      cache: false
+      runInCI: false
   lint:
     deps:
       - '~:codegen'

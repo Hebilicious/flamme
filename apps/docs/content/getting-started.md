@@ -11,21 +11,15 @@ Set up Flamme in a Vue + Vite app and run your first compiled query in a few min
 
 ## 1. Install the packages
 
-Install the runtime and Vue bindings as dependencies, and the compiler tools as dev dependencies:
+Install the runtime packages alongside `vue`, `vue-router`, and `graphql`, and add the Vite plugin and CLI as dev dependencies:
 
 ```bash
-pnpm add @flamme-graphql/vue @flamme-graphql/runtime
+pnpm add @flamme-graphql/vue @flamme-graphql/runtime @flamme-graphql/router vue vue-router graphql
 pnpm add -D @flamme-graphql/vite @flamme-graphql/cli @flamme-graphql/core
 ```
 
-If you want filesystem routing and automatic route loaders (covered in step 6), install the router adapter and `vue-router` as well:
-
-```bash
-pnpm add @flamme-graphql/router vue-router
-```
-
 ::: tip Using the CLI without Vite
-If you run codegen outside Vite, you only need `@flamme-graphql/vue`, `@flamme-graphql/runtime`, and `@flamme-graphql/cli` (which already depends on `@flamme-graphql/core`).
+For a compiler-only setup without Vite or route loaders, install `@flamme-graphql/vue`, `@flamme-graphql/runtime`, and `graphql`, plus `@flamme-graphql/cli` and `@flamme-graphql/core` as dev dependencies. Optional packages add local-first persistence (`@flamme-graphql/local`), Effect bindings (`@flamme-graphql/effect`), and Nuxt integration (`@flamme-graphql/nuxt`).
 :::
 
 ## 2. Configure your schema

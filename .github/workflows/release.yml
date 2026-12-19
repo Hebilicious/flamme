@@ -1,0 +1,103 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Version packages
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      has_pending: ${{ steps.kazix.outputs.has_pending }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+
+      - name: Setup toolchain
+        uses: ./.github/actions/setup-ci
+        with:
+          save-pnpm-store: 'true'
+
+      - name: Create or update release pull request
+        id: kazix
+        uses: Hebilicious/kazix@v1
+        with:
+          version: '0.4.0'
+          command: ci release-pr
+          oidc-url: https://kazix-app.hebilicious.workers.dev
+          post-version-command: moon run root:format
+
+  build-native:
+    name: Build native platform modules
+    needs: version
+    if: needs.version.outputs.has_pending == 'false'
+    uses: ./.github/workflows/native.yml
+    with:
+      upload-artifacts: true
+
+  publish:
+    name: Publish to npm and create GitHub releases
+    needs:
+      - version
+      - build-native
+    if: needs.version.outputs.has_pending == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+
+      - name: Setup toolchain
+        uses: ./.github/actions/setup-ci
+
+      - name: Check release metadata consistency
+        run: kazix versions check
+
+      - name: Download native platform modules
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: flamme-native-*
+          merge-multiple: true
+          path: .tmp/native-artifacts
+
+      - name: Stage all platform native modules
+        run: |
+          set -euo pipefail
+          for triplet in darwin-arm64 darwin-x64 linux-arm64-gnu linux-x64-gnu linux-x64-musl win32-x64-msvc; do
+            node crates/flamme-napi/install-native.ts \
+              --stage \
+              --target "$triplet" \
+              --binary ".tmp/native-artifacts/flamme.${triplet}.node"
+          done
+
+      - name: Build packages and verify packed tarballs
+        run: moon run root:npm-install-staged
+
+      - name: Publish packages to npm with Trusted Publishing
+        run: moon run root:npm-publish
+
+      - name: Create GitHub tags and releases
+        uses: Hebilicious/kazix@v1
+        with:
+          version: '0.4.0'
+          command: github release
+          oidc-url: https://kazix-app.hebilicious.workers.dev

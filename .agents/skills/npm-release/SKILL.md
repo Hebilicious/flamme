@@ -6,11 +6,11 @@ description: |
 
 # npm releases
 
-> **Pipeline status:** Packages now publish under `@flamme-graphql/*` with MIT
-> `LICENSE` files and the `npm-install` tarball smoke check. Automated CI
-> publishing becomes active once `FLM-47` (root `LICENSE`, CI workflows) and
-> `FLM-48` (`kazix.pkl`, `kazix` pinned in `.prototools`,
-> `.github/workflows/release.yml`) land on `main`.
+> **Pipeline status:** `FLM-47` (root `LICENSE`, CI/semantic/native workflows)
+> and `FLM-48` (`kazix.pkl`, `kazix` pinned in `.prototools`,
+> `.github/workflows/release.yml`, idempotent `root:npm-publish`) are configured.
+> The repository stays **PRIVATE** until the public launch gate (`FLM-52`)
+> flips visibility and cuts `0.1.0`.
 
 Flamme's target release pipeline publishes npm packages under `@flamme-graphql/*`.
 **Kazix** (`kazix.pkl`, `.kazix/notes/*.json`, and `Hebilicious/kazix@v1` with
@@ -149,6 +149,23 @@ provide the `npm trust` subcommand. Configure and verify Trusted Publishers on
   - Publishing: allowed
 - Complete any `npmjs.com` 2FA prompt with `npm-totp` (see
   [npm authentication and 2FA](#npm-authentication-and-2fa)).
+- Configure a Trusted Publisher entry for **every** published package (all 15
+  packages — the 6 native platform packages and the 9 JS packages):
+  - `@flamme-graphql/core-darwin-arm64`
+  - `@flamme-graphql/core-darwin-x64`
+  - `@flamme-graphql/core-linux-arm64-gnu`
+  - `@flamme-graphql/core-linux-x64-gnu`
+  - `@flamme-graphql/core-linux-x64-musl`
+  - `@flamme-graphql/core-win32-x64-msvc`
+  - `@flamme-graphql/runtime`
+  - `@flamme-graphql/local`
+  - `@flamme-graphql/vue`
+  - `@flamme-graphql/core`
+  - `@flamme-graphql/router`
+  - `@flamme-graphql/vite`
+  - `@flamme-graphql/cli`
+  - `@flamme-graphql/nuxt`
+  - `@flamme-graphql/effect`
 - If running an npm 11+ CLI that supports `npm trust`, the CLI equivalents are
   `npm-totp exec -- npm trust list <package>` and
   `npm-totp exec -- npm trust github <package> --repo Hebilicious/flamme --file release.yml --allow-publish --yes`.

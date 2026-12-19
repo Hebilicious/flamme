@@ -26,7 +26,7 @@ use flamme_core::diagnostics::Diagnostic;
 use flamme_core::extract::{
     DocumentSurface, RawDocument, SourceFile, extract_project, resolve_page_module,
 };
-use support::{Frozen, diagnostic_keys, fixture, frozen};
+use support::{Frozen, diagnostic_keys, fixture, frozen, reanchor_fixture_path};
 
 /// Everything one frozen extraction run printed.
 struct Extraction {
@@ -41,12 +41,38 @@ struct Extraction {
 /// Builds the extraction view of one frozen snapshot document.
 fn extraction_from_json(project: &Path, value: &serde_json::Value) -> Extraction {
     let run = Frozen::from_json(project, value);
+    let documents = value["documents"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|mut document| {
+            if let Some(file) = document["file"].as_str() {
+                document["file"] = serde_json::Value::String(reanchor_fixture_path(project, file));
+            }
+            document
+        })
+        .collect();
+    let imports = value["imports"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|mut entry| {
+            for key in ["file", "resolved"] {
+                if let Some(path) = entry[key].as_str() {
+                    entry[key] = serde_json::Value::String(reanchor_fixture_path(project, path));
+                }
+            }
+            entry
+        })
+        .collect();
     Extraction {
         config: run.config,
         inputs: run.inputs,
-        documents: value["documents"].as_array().cloned().unwrap_or_default(),
+        documents,
         diagnostics: run.diagnostics,
-        imports: value["imports"].as_array().cloned().unwrap_or_default(),
+        imports,
         imported_names: serde_json::from_value(value["importedNames"].clone())
             .expect("importedNames deserialize"),
     }

@@ -1,0 +1,146 @@
+name: Native
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - 'packages/core/src/native.ts'
+      - 'packages/core/npm/**'
+      - '.github/workflows/native.yml'
+      - '.github/actions/setup-ci/**'
+  pull_request:
+    paths:
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - 'packages/core/src/native.ts'
+      - 'packages/core/npm/**'
+      - '.github/workflows/native.yml'
+      - '.github/actions/setup-ci/**'
+  workflow_call:
+    inputs:
+      upload-artifacts:
+        description: Upload staged platform .node binaries as workflow artifacts.
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build flamme-napi (${{ matrix.triplet }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - triplet: linux-x64-gnu
+            os: ubuntu-latest
+            rust_target: x86_64-unknown-linux-gnu
+            lib_name: libflamme_napi.so
+            cross: false
+          - triplet: linux-arm64-gnu
+            os: ubuntu-latest
+            rust_target: aarch64-unknown-linux-gnu
+            lib_name: libflamme_napi.so
+            cross: true
+          - triplet: linux-x64-musl
+            os: ubuntu-latest
+            rust_target: x86_64-unknown-linux-musl
+            lib_name: libflamme_napi.so
+            cross: true
+          - triplet: darwin-arm64
+            os: macos-latest
+            rust_target: aarch64-apple-darwin
+            lib_name: libflamme_napi.dylib
+            cross: false
+          - triplet: darwin-x64
+            os: macos-latest
+            rust_target: x86_64-apple-darwin
+            lib_name: libflamme_napi.dylib
+            cross: true
+          - triplet: win32-x64-msvc
+            os: windows-latest
+            rust_target: x86_64-pc-windows-msvc
+            lib_name: flamme_napi.dll
+            cross: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - uses: ./.github/actions/setup-ci
+        with:
+          install-deps: 'false'
+          rust: 'true'
+          rust-target: ${{ matrix.rust_target }}
+          rust-shared-key: native-${{ matrix.triplet }}
+
+      - name: Install Linux ARM64 cross-linker
+        if: matrix.triplet == 'linux-arm64-gnu'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
+
+      - name: Install Linux musl cross-linker
+        if: matrix.triplet == 'linux-x64-musl'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+          echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS=-C target-feature=-crt-static" >> "$GITHUB_ENV"
+
+      - name: Run Rust unit tests on native host
+        if: ${{ !matrix.cross }}
+        shell: bash
+        run: cargo test -p flamme-core --lib --target "${{ matrix.rust_target }}"
+
+      - name: Build flamme-napi
+        shell: bash
+        run: cargo build --release -p flamme-napi --target "${{ matrix.rust_target }}"
+
+      - name: Stage platform native module
+        shell: bash
+        run: >-
+          node crates/flamme-napi/install-native.ts
+          --stage
+          --target "${{ matrix.triplet }}"
+          --binary "target/${{ matrix.rust_target }}/release/${{ matrix.lib_name }}"
+
+      - name: Smoke test staged native module on host
+        if: ${{ !matrix.cross }}
+        shell: bash
+        env:
+          STAGED_BINARY: packages/core/npm/${{ matrix.triplet }}/flamme.${{ matrix.triplet }}.node
+        run: |
+          node --input-type=module -e '
+            import { createRequire } from "node:module";
+            import { resolve } from "node:path";
+            const require = createRequire(import.meta.url);
+            const binding = require(resolve(process.env.STAGED_BINARY));
+            if (typeof binding.version !== "function" || typeof binding.compile !== "function" || typeof binding.compileProject !== "function") {
+              throw new Error("flamme-napi binding is missing expected exports");
+            }
+            console.log("flamme-napi loaded:", binding.version());
+          '
+
+      - name: Upload staged native module
+        if: ${{ inputs.upload-artifacts }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: flamme-native-${{ matrix.triplet }}
+          path: packages/core/npm/${{ matrix.triplet }}/flamme.${{ matrix.triplet }}.node
+          if-no-files-found: error
+          retention-days: 1

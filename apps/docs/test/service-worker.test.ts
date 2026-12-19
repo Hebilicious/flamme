@@ -160,13 +160,16 @@ describe('the generated service worker', () => {
         'assets/inter-latin-9f2c1a3b.woff2',
         'sw.js',
         'precache-manifest.json',
+        '_headers',
         'assets/index-Bd3xY9z1.js.map',
       ];
       const manifest = resolve(appDir, 'dist/precache-manifest.json');
       const built: string[] = existsSync(manifest)
         ? manifestFiles(readFileSync(manifest, 'utf8'))
         : [];
-      const urls = [...precacheUrls(produced), ...built];
+      const producedUrls = precacheUrls(produced);
+      expect(producedUrls).not.toContain('/_headers');
+      const urls = [...producedUrls, ...built];
       const wrong = urls.filter(
         (url) => (strategyFor(url) === 'cache-first') !== isContentHashed(url),
       );

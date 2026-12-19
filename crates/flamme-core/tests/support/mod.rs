@@ -32,6 +32,19 @@ pub fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
 }
 
+/// Re-anchors a frozen path under `/<fixture>/` onto `project` in the current checkout.
+pub fn reanchor_fixture_path(project: &Path, text: &str) -> String {
+    let dir = project.to_string_lossy().replace('\\', "/");
+    let Some(name) = project.file_name().and_then(|part| part.to_str()) else {
+        return text.to_string();
+    };
+    let marker = format!("/{name}/");
+    match text.find(&marker) {
+        Some(at) => format!("{dir}/{}", &text[at + marker.len()..]),
+        None => text.to_string(),
+    }
+}
+
 /// The frozen snapshots of one suite, from `tests/fixtures/frozen/<suite>.json`.
 ///
 /// Each suite assembles its own file out of the TypeScript runs it needs; the keys name
