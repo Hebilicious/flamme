@@ -7,8 +7,8 @@ import {
   detectNativeTarget,
   formatMissingCompilerMessage,
   isMusl,
-  nativeModulePath,
   resolveNativeModule,
+  resolveNativeModulePath,
   type NativeModule,
 } from '../src/native.js';
 
@@ -276,7 +276,7 @@ describe('resolveNativeModule precedence and diagnostics', () => {
   });
 });
 
-describe('nativeModulePath resolution', () => {
+describe('resolveNativeModulePath resolution', () => {
   it('prefers override, then local build, then platform binary, then staged WASM fallback', () => {
     const local = '/repo/packages/core/native/flamme.node';
     const platformBinary =
@@ -285,7 +285,7 @@ describe('nativeModulePath resolution', () => {
     const wasmBinary = `/node_modules/@flamme-graphql/core-wasm32-wasi/${WASM_BINARY_NAME}`;
 
     expect(
-      nativeModulePath({
+      resolveNativeModulePath({
         env: { FLAMME_NATIVE_PATH: '/custom/flamme.node' },
         localPath: local,
         exists: () => false,
@@ -293,7 +293,7 @@ describe('nativeModulePath resolution', () => {
     ).toBe('/custom/flamme.node');
 
     expect(
-      nativeModulePath({
+      resolveNativeModulePath({
         env: {},
         localPath: local,
         exists: (path) => path === local,
@@ -301,7 +301,7 @@ describe('nativeModulePath resolution', () => {
     ).toBe(local);
 
     expect(
-      nativeModulePath({
+      resolveNativeModulePath({
         platform: 'linux',
         arch: 'x64',
         musl: false,
@@ -318,7 +318,7 @@ describe('nativeModulePath resolution', () => {
     ).toBe(platformBinary);
 
     expect(
-      nativeModulePath({
+      resolveNativeModulePath({
         platform: 'freebsd',
         arch: 'x64',
         env: {},
@@ -334,7 +334,7 @@ describe('nativeModulePath resolution', () => {
     ).toBe(wasmEntry);
 
     expect(
-      nativeModulePath({
+      resolveNativeModulePath({
         platform: 'linux',
         arch: 'x64',
         musl: false,
@@ -351,7 +351,7 @@ describe('nativeModulePath resolution', () => {
     ).toBe(local);
 
     expect(
-      nativeModulePath({
+      resolveNativeModulePath({
         platform: 'freebsd',
         arch: 'x64',
         env: {},

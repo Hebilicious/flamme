@@ -218,12 +218,12 @@ function isNativeModule(value: unknown): value is NativeModule {
 }
 
 /**
- * The path the loader looks at: `FLAMME_NATIVE_PATH` when set, otherwise the local
- * development build when present, otherwise the installed platform package binary,
- * otherwise the installed WASM fallback entry when its `.wasm` binary is present,
- * falling back to the local development path when none exist yet.
+ * Resolves the compiler binary path without mutating the module-level cache:
+ * `FLAMME_NATIVE_PATH` when set, otherwise the local development build when present,
+ * otherwise the installed platform package binary, otherwise the installed WASM fallback
+ * entry when its `.wasm` binary is present, falling back to the local development path.
  */
-export function nativeModulePath(probe: PlatformProbe = {}): string {
+export function resolveNativeModulePath(probe: PlatformProbe = {}): string {
   const env = probe.env ?? process.env;
   const override = env['FLAMME_NATIVE_PATH'];
   if (override !== undefined && override.length > 0) {
@@ -252,6 +252,16 @@ export function nativeModulePath(probe: PlatformProbe = {}): string {
     }
   } catch {}
   return local;
+}
+
+/**
+ * The path the loader looks at: `FLAMME_NATIVE_PATH` when set, otherwise the local
+ * development build when present, otherwise the installed platform package binary,
+ * otherwise the installed WASM fallback entry when its `.wasm` binary is present,
+ * falling back to the local development path when none exist yet.
+ */
+export function nativeModulePath(): string {
+  return resolveNativeModulePath();
 }
 
 function tryLoadCandidate(
