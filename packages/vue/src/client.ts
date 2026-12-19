@@ -37,6 +37,7 @@ import type {
 import { LOCAL_KEY, localFirstKey } from '@flamme-graphql/local/vue';
 import type {
   Cache,
+  CacheGcConfig,
   CachePolicy,
   Client,
   ClientConfig,
@@ -122,6 +123,10 @@ export interface FlammeClientOptions {
   readonly defaultKeys?: readonly string[];
   /** Custom scalar unmarshalling, forwarded to `createClient`. */
   readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>;
+  /** Milliseconds after which a read is stale, forwarded to `createClient`. Default `'infinite'`. */
+  readonly staleTime?: number | 'infinite';
+  /** Cache garbage collection budget and eviction hook, forwarded to `createClient`. */
+  readonly gc?: CacheGcConfig;
   /** Hash of the compiled GraphQL schema (`schemaHash` from `$flamme`), forwarded to `createClient`. */
   readonly schemaHash?: string;
   /** Snapshot compatibility scope override, forwarded to `createClient`. */
@@ -161,6 +166,10 @@ export interface FlammeOptions<N extends string = string> {
   readonly defaultKeys?: readonly string[];
   /** Custom scalar unmarshalling, forwarded to {@link FlammeOptions.createClient}. */
   readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>;
+  /** Milliseconds after which a read is stale, forwarded to {@link FlammeOptions.createClient}. Default `'infinite'`. */
+  readonly staleTime?: number | 'infinite';
+  /** Cache garbage collection budget and eviction hook, forwarded to {@link FlammeOptions.createClient}. */
+  readonly gc?: CacheGcConfig;
   /** Hash of the compiled GraphQL schema (`schemaHash` from `$flamme`), forwarded to {@link FlammeOptions.createClient}. */
   readonly schemaHash?: string;
   /** Snapshot compatibility scope override, forwarded to {@link FlammeOptions.createClient}. */
@@ -263,6 +272,8 @@ function clientConfigOf(
     ...(options.keys === undefined ? {} : { keys: options.keys }),
     ...(options.defaultKeys === undefined ? {} : { defaultKeys: options.defaultKeys }),
     ...(options.scalars === undefined ? {} : { scalars: options.scalars }),
+    ...(options.staleTime === undefined ? {} : { staleTime: options.staleTime }),
+    ...(options.gc === undefined ? {} : { gc: options.gc }),
     ...(options.schemaHash === undefined ? {} : { schemaHash: options.schemaHash }),
     ...(options.scope === undefined ? {} : { scope: options.scope }),
   };

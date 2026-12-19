@@ -4,9 +4,11 @@ import {
   Cache,
   GarbageCollector,
   InMemoryStorage,
+  createClient,
   type RecordId,
   type Variables,
 } from '../../src/index.js';
+import { createMockTransport, requestsFor } from '../helpers/mockTransport.js';
 import {
   CONFIG,
   infoArtifact,
@@ -262,5 +264,75 @@ describe('§6.11 — the cache wires GC to its pins', () => {
 
     expect(cache.storage.records().has(pageId)).toBe(true);
     expect(cache.storage.records().has('Species:1')).toBe(false);
+  });
+
+  it('bounds memory across a long session while protecting mounted subscriptions and explicit pins', async () => {
+    const evictedBatches: (readonly RecordId[])[] = [];
+    const mock = createMockTransport();
+    mock.respond('Info', (request) => {
+      const id = Number(request.variables['id']);
+      return {
+        data: {
+          species: {
+            __typename: 'Species',
+            id,
+            name: `Species-${id}`,
+            favorite: false,
+            sprites: { front: `/front-${id}.png`, back: `/back-${id}.png` },
+          },
+        },
+      };
+    });
+
+    const client = createClient({
+      fetch: mock.fetch,
+      ...CONFIG,
+      gc: {
+        maxRecords: 4,
+        onEvict: (ids) => {
+          evictedBatches.push(ids);
+        },
+      },
+    });
+    const artifact = infoArtifact();
+
+    const mountedStore = client.observe({ artifact, variables: { id: 1 } });
+    const stopMounted = mountedStore.subscribe(() => {});
+    await mountedStore.send({ variables: { id: 1 } });
+
+    client.cache.gc.pin('Species:2');
+
+    const visit = async (id: number): Promise<void> => {
+      const transient = client.observe({ artifact, variables: { id } });
+      const stop = transient.subscribe(() => {});
+      await transient.send({ variables: { id } });
+      stop();
+    };
+    await Array.from({ length: 11 }, (_, offset) => offset + 2).reduce(
+      (chain, id) => chain.then(() => visit(id)),
+      Promise.resolve(),
+    );
+
+    expect(evictedBatches.length).toBeGreaterThan(0);
+    expect(client.cache.storage.records().has('Species:1')).toBe(true);
+    expect(client.cache.storage.records().has('Species:2')).toBe(true);
+    expect(client.cache.storage.records().has('Species:3')).toBe(false);
+    expect(client.cache.gc.recordCount).toBeLessThanOrEqual(4);
+
+    const evictedRead = client.cache.read({
+      selection: infoSelection,
+      variables: { id: 3 },
+    });
+    expect(evictedRead.partial).toBe(true);
+
+    await client.query(artifact, { variables: { id: 3 } });
+    expect(requestsFor(mock, 'Info').filter((entry) => entry.variables['id'] === 3)).toHaveLength(
+      2,
+    );
+
+    client.cache.gc.unpin('Species:2');
+    stopMounted();
+    const collected = client.cache.gc.collect();
+    expect(Array.isArray(collected)).toBe(true);
   });
 });

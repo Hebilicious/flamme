@@ -183,6 +183,8 @@ export class ListManager {
    * operation says otherwise (§6.7, `@allLists`).
    */
   readonly #sites = new Map<string, ConnectionSite[]>();
+  /** Parent records known to hold each registered list name, for validating `@listID` targets. */
+  readonly #parents = new Map<string, Set<RecordId>>();
   /**
    * The declaring field's arguments, resolved at write time, per list name (§6.7). `@when` and
    * `@when_not` compare a mutation's own conditions against these; a name with no entry has no
@@ -199,8 +201,37 @@ export class ListManager {
     this.#onConnectionRemove = options.onConnectionRemove;
   }
 
+  /** Remembers that `parentId` holds a `@list` field named `name`. */
+  rememberParent(name: string, parentId: RecordId): void {
+    let parents = this.#parents.get(name);
+    if (parents === undefined) {
+      parents = new Set();
+      this.#parents.set(name, parents);
+    }
+    parents.add(parentId);
+  }
+
+  /** Forgets any connection sites and parent registrations belonging to an evicted record. */
+  forgetParent(recordId: RecordId): void {
+    for (const [name, parents] of this.#parents.entries()) {
+      parents.delete(recordId);
+      if (parents.size === 0) {
+        this.#parents.delete(name);
+      }
+    }
+    for (const [name, sites] of this.#sites.entries()) {
+      const remaining = sites.filter((site) => site.parentId !== recordId);
+      if (remaining.length === 0) {
+        this.#sites.delete(name);
+      } else if (remaining.length !== sites.length) {
+        this.#sites.set(name, remaining);
+      }
+    }
+  }
+
   /** Remembers where a named connection's field and record live (`writeField`, §6.7). */
   rememberConnection(site: ConnectionSite): void {
+    this.rememberParent(site.name, site.parentId);
     const sites = this.#sites.get(site.name) ?? [];
     const next = sites.filter(
       (entry) => entry.parentId !== site.parentId || entry.fieldKey !== site.fieldKey,
@@ -268,6 +299,7 @@ export class ListManager {
       if (!optimisticNames.has(name)) {
         this.#lists.delete(name);
         this.#sites.delete(name);
+        this.#parents.delete(name);
         this.#filters.delete(name);
       }
     }
@@ -545,7 +577,10 @@ export class ListManager {
     layer: CacheLayer,
     variables: Variables = {},
   ): void {
-    const located = this.#locate(operation, variables);
+    const located = this.#locate(operation, variables, layer);
+    if (located === null) {
+      return;
+    }
     if (!this.#whenMatches(operation.when, located.name, variables)) {
       return;
     }
@@ -585,28 +620,72 @@ export class ListManager {
   }
 
   /**
-   * The list instance an operation names: `@listID`'s opaque id when it resolves to a registered
-   * list, otherwise the operation's own `list` name. An unparseable or unknown opaque id falls back
-   * to the name lookup with a DEV warning, because silently ignoring the operation would be worse
-   * than applying it to the instance the name resolves to.
+   * The list instance an operation names: `@listID`'s opaque id when it resolves to a live,
+   * registered list instance, or the operation's own `list` name when `@listID` is absent.
+   *
+   * An unparseable, unknown, or stale `@listID` never falls back to an unrelated default list: it
+   * emits a DEV warning with `FLM4003` and returns `null` so the operation is skipped safely.
    */
   #locate(
     operation: ListOperation,
     variables: Variables,
-  ): { readonly name: string; readonly parentId: RecordId | null } {
+    layer: CacheLayer,
+  ): { readonly name: string; readonly parentId: RecordId | null } | null {
     if (operation.listID === undefined) {
       return { name: operation.list, parentId: null };
     }
     const value = evaluateValue(operation.listID, variables);
-    const parsed = typeof value === 'string' ? parseOpaqueListID(value) : null;
-    if (parsed !== null && this.#lists.has(parsed.name)) {
-      return parsed;
+    const raw = typeof value === 'string' ? value : null;
+    const parsed = raw === null ? null : parseOpaqueListID(raw);
+    if (raw === null || parsed === null) {
+      devWarn(
+        `The @listID value "${raw ?? String(value)}" is not a valid opaque list id, so the operation "${operation.action}" on "${operation.list}" was skipped (FLM4003).`,
+        'pass the __id a field marked @includeListID read, or drop @listID and use @list(name:)',
+      );
+      return null;
     }
-    devWarn(
-      `The @listID value "${typeof value === 'string' ? value : String(value)}" does not name a list the cache holds, so the operation "${operation.action}" was applied to "${operation.list}" instead (FLM4003).`,
-      'pass the __id a field marked @includeListID read, or drop @listID and use @list(name:)',
-    );
-    return { name: operation.list, parentId: null };
+    const spec = this.#lists.get(parsed.name);
+    if (spec === undefined) {
+      devWarn(
+        `The @listID value "${raw}" names an unregistered list "${parsed.name}", so the operation "${operation.action}" was skipped instead of mutating "${operation.list}" (FLM4003).`,
+        'pass the __id a field marked @includeListID read, or drop @listID and use @list(name:)',
+      );
+      return null;
+    }
+    if (!this.#hasLiveParent(spec, parsed.parentId, layer)) {
+      devWarn(
+        `The @listID parent "${parsed.parentId}" has no live list instance recorded for "${parsed.name}", so the operation "${operation.action}" was skipped (FLM4003).`,
+        'pass the __id of a list field the cache currently holds, or use @allLists to target every instance',
+      );
+      return null;
+    }
+    return parsed;
+  }
+
+  #hasLiveParent(spec: ListSpec, parentId: RecordId, layer: CacheLayer): boolean {
+    if (this.#isDeletedAt(parentId, layer)) {
+      return false;
+    }
+    if (spec.connection) {
+      const sites = this.#sites.get(spec.name);
+      return sites !== undefined && sites.some((site) => site.parentId === parentId);
+    }
+    const parents = this.#parents.get(spec.name);
+    return parents !== undefined && parents.has(parentId);
+  }
+
+  #isDeletedAt(recordId: RecordId, layer: CacheLayer): boolean {
+    const layers = this.#layersUpTo(layer);
+    for (let index = layers.length - 1; index >= 0; index -= 1) {
+      const current = layers[index]!;
+      if (current.fields.has(recordId) || current.links.has(recordId)) {
+        return false;
+      }
+      if (current.deleted.has(recordId)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -667,6 +746,7 @@ export class ListManager {
   clear(): void {
     this.#lists.clear();
     this.#sites.clear();
+    this.#parents.clear();
     this.#filters.clear();
   }
 
@@ -952,9 +1032,10 @@ export class ListManager {
         return [match];
       }
       devWarn(
-        `The @listID parent "${edge.parentId}" has no connection recorded for the list "${name}", so the edge was written into the most recently written connection instead (FLM4003).`,
+        `The @listID parent "${edge.parentId}" has no connection recorded for the list "${name}", so the edge update was skipped (FLM4003).`,
         'pass the __id of a list field the cache holds, or use @allLists to target every instance',
       );
+      return [];
     }
     return edge?.all === true ? sites : sites.slice(0, 1);
   }

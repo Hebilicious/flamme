@@ -201,7 +201,7 @@ function writeField(
     const edgesSpec = edgesName === undefined ? undefined : spec.selection?.fields?.[edgesName];
     const direction = edgesSpec === undefined ? null : mergeDirection(state, edgesSpec);
     state.context.lists.rememberConnection(site);
-    seedMembership(state, spec, pageIds, direction);
+    seedMembership(state, spec, pageIds, direction, recordId);
     if (spec.pagination !== undefined) {
       const bounds = connectionPageBounds(state, spec, target);
       state.context.lists.reconcilePage(spec.list.name, pageIds, bounds, state.layer, site);
@@ -244,7 +244,7 @@ function writeArrayField(
     state.context.storage.set(recordId, fieldKey, merged, state.layer);
     mark(state, recordId, fieldKey, before);
     if (spec.list !== undefined) {
-      seedMembership(state, spec, []);
+      seedMembership(state, spec, [], null, recordId);
     }
     return;
   }
@@ -262,7 +262,7 @@ function writeArrayField(
 
   if (spec.list !== undefined) {
     const direction = mergeDirection(state, spec);
-    seedMembership(state, spec, merged, direction);
+    seedMembership(state, spec, merged, direction, recordId);
     if (spec.pagination?.method === 'offset') {
       const bounds = offsetPageBounds(state, spec, spec.list.name, targets.length, direction);
       state.context.lists.reconcilePage(spec.list.name, targets, bounds, state.layer);
@@ -346,12 +346,16 @@ function seedMembership(
   spec: FieldSpec,
   ids: readonly RecordId[],
   direction: 'append' | 'prepend' | null = null,
+  parentId?: RecordId,
 ): void {
   const list = spec.list;
   if (list === undefined) {
     return;
   }
   state.context.lists.register(list.name, list, resolveFilters(spec, state.variables));
+  if (parentId !== undefined) {
+    state.context.lists.rememberParent(list.name, parentId);
+  }
   if (spec.pagination?.mode === 'SinglePage' && direction === null) {
     state.context.lists.seed(list.name, [...ids], state.layer);
     return;
@@ -640,15 +644,42 @@ function mergeInlineArrayElements(
 
   if (previous.length === incoming.length) {
     let selectionMismatch = false;
-    const merged = incoming.map((item, index) => {
+    let canMergePositionally = true;
+    const fingerprints = new Set<string>();
+    let recordCount = 0;
+
+    for (let index = 0; index < incoming.length; index += 1) {
       const prior = previous[index];
-      if (!isRecord(prior) || !isRecord(item) || !sameTypename(prior, item)) {
-        return item;
+      const item = incoming[index];
+      if (prior === null && item === null) {
+        continue;
       }
+      if (!isRecord(prior) || !isRecord(item) || !sameTypename(prior, item)) {
+        canMergePositionally = false;
+        continue;
+      }
+      recordCount += 1;
       if (hasSelectionMismatch(prior, item, selected)) {
         selectionMismatch = true;
       }
-      if (!overlappingScalarsAgree(prior, item)) {
+      const fingerprint = agreeingScalarFingerprint(prior, item);
+      if (fingerprint === null) {
+        canMergePositionally = false;
+        continue;
+      }
+      if (fingerprints.has(fingerprint)) {
+        canMergePositionally = false;
+      }
+      fingerprints.add(fingerprint);
+    }
+
+    if (!canMergePositionally || recordCount === 0) {
+      return { merged: incoming, selectionMismatch };
+    }
+
+    const merged = incoming.map((item, index) => {
+      const prior = previous[index];
+      if (!isRecord(prior) || !isRecord(item)) {
         return item;
       }
       return mergeInlineRecords(state, selection, prior, item, selected);
@@ -792,6 +823,58 @@ function overlappingScalarsAgree(
     }
   }
   return true;
+}
+
+function agreeingScalarFingerprint(
+  previous: Readonly<Record<string, unknown>>,
+  incoming: Readonly<Record<string, unknown>>,
+): string | null {
+  const entries: [string, string][] = [];
+  for (const [key, value] of Object.entries(incoming)) {
+    if (key === '__typename' || !Object.hasOwn(previous, key)) {
+      continue;
+    }
+    const prior = previous[key];
+    const incomingIsScalar = value === null || typeof value !== 'object';
+    const priorIsScalar = prior === null || typeof prior !== 'object';
+    if (!incomingIsScalar || !priorIsScalar) {
+      continue;
+    }
+    if (!Object.is(prior, value)) {
+      return null;
+    }
+    entries.push([key, encodeScalarIdentity(value)]);
+  }
+  if (entries.length === 0) {
+    return null;
+  }
+  entries.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+  return JSON.stringify(entries);
+}
+
+function encodeScalarIdentity(value: unknown): string {
+  if (value === null) {
+    return 'null';
+  }
+  if (value === undefined) {
+    return 'undefined';
+  }
+  if (typeof value === 'number') {
+    if (Number.isNaN(value)) {
+      return 'number:NaN';
+    }
+    return Object.is(value, -0) ? 'number:-0' : `number:${value}`;
+  }
+  if (typeof value === 'string') {
+    return `string:${value}`;
+  }
+  if (typeof value === 'boolean') {
+    return `boolean:${value}`;
+  }
+  if (typeof value === 'bigint') {
+    return `bigint:${value}`;
+  }
+  return `other:${JSON.stringify(value)}`;
 }
 
 function hasSelectionMismatch(

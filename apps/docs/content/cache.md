@@ -78,8 +78,8 @@ Objects without key fields are stored inline inside their parent field and do no
 
 When two queries write different fields into the same embedded value, Flamme merges them instead of clobbering sibling fields:
 
-- Embedded objects merge field by field.
-- Embedded arrays merge element by element when items share a unique key-like scalar (`id`, `slug`, `key`, `uuid`, `uid`, `code`, `name`) or by index when lengths match.
+- Embedded objects merge field by field when overlapping scalars agree.
+- Embedded arrays merge element by element when items share a unique key-like scalar (`id`, `slug`, `key`, `uuid`, `uid`, `code`, `name`), or by index only when lengths match and every element shares agreeing, unique overlapping scalars across the entire array. Disjoint partial selections, duplicate shared scalars, or reordered arrays never merge by index, preventing fields from being mis-associated across items.
 - In development, Flamme warns when an unkeyed merge occurs so you can add `keys` if needed. If an update still leaves a subscribed `CacheOrNetwork` or `CacheAndNetwork` query partial, Flamme refetches automatically instead of rendering incomplete data.
 
 ## List membership
@@ -140,7 +140,7 @@ A named connection can appear in more than one place in the cache. Control which
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | None (default)             | Updates the most recently written instance (`target: 'single'`).                                                                                                                                                                            |
 | `@allLists`                | Updates every cached instance with that name (`target: 'all'`).                                                                                                                                                                             |
-| `@listID(value: $id)`      | Updates the exact instance identified by `<parentRecordId>::<listName>` (obtained by marking the list field with `@includeListID`, which adds `__id` to the read result). Falls back to the default instance with a dev warning if unknown. |
+| `@listID(value: $id)`      | Updates the exact instance identified by `<parentRecordId>::<listName>` (obtained by marking the list field with `@includeListID`, which adds `__id` to the read result). An unparseable, unknown, or stale `@listID` skips the operation safely with a `FLM4003` dev warning and never mutates an unrelated default list. |
 | `@listTarget(name: "...")` | Redirects the operation to a different list name (cannot combine with `@allLists`, `FLM1042`).                                                                                                                                              |
 
 ### Filtering list operations (`@when` / `@when_not`)
@@ -235,7 +235,46 @@ Imperative cache invalidation helpers:
 | `cache.delete(recordId, { layer? })`   | Deletes the record and re-reads affected subscribers.                           |
 | `QueryLifecycle.invalidate()`          | Marks `_ROOT_` stale and re-reads the query (there is no `cache.invalidate()`). |
 
-By default, staleness is invalidation-driven (`staleTime: 'infinite'`). Setting a numeric `staleTime` (in milliseconds) marks fields stale once their last write ages past that threshold.
+By default, staleness is invalidation-driven (`staleTime: 'infinite'`). Setting a numeric `staleTime` (in milliseconds) on `createClient`, `createFlamme`, or `new Cache` marks fields stale once their last write ages past that threshold.
+
+## Garbage collection and memory bounds
+
+Long-running SPAs bound in-memory cache growth with `GarbageCollector` (`cache.gc`), which runs automatically on every `cache.write()` whenever the stored record count exceeds `gc.maxRecords` (default `10_000`).
+
+### Eviction policy and pins
+
+Eviction is deterministic least-recently-touched (LRT): every write increments a monotonic touch counter on each written record, and ties break by record ID rather than wall-clock timestamps. Records protected by any pin survive collection even when the cache is over budget:
+
+- **`_ROOT_`** — the root `Query` record is always pinned.
+- **Active subscriptions** — every record read by a currently mounted `useQuery`, `useFragment`, or `client.observe()` subscriber is pinned while mounted and becomes evictable once unmounted.
+- **Lists and pages** — every registered `List:<name>` record, its current member IDs, and records referenced by retained pagination page snapshots are pinned.
+- **Explicit pins** — call `cache.gc.pin(recordId)` and `cache.gc.unpin(recordId)` to protect or release critical records manually.
+
+When a record is evicted, Flamme removes it from every layer, drops its staleness and list-parent bookkeeping, and marks any key that previously read it dirty. A subsequent read of an evicted record reports `partial: true` and refetches cleanly under `CacheOrNetwork` or `CacheAndNetwork`.
+
+### Configuring GC
+
+Pass `gc` and `staleTime` directly to `createFlamme`, `createClient`, or `new Cache`:
+
+```ts:src/client.ts
+import { createFlamme } from '@flamme-graphql/vue';
+
+export const flamme = createFlamme({
+  fetch,
+  staleTime: 60_000,
+  gc: {
+    maxRecords: 2_000,
+    onEvict: (recordIds) => {
+      console.debug(`Evicted ${recordIds.length} unpinned records`);
+    },
+  },
+});
+
+// Trigger an on-demand collection pass (for example after route teardown):
+const evicted = flamme.client.cache.gc.collect();
+```
+
+Set `gc: { maxRecords: Infinity }` to disable automatic eviction. `GarbageCollector` is also exported from `@flamme-graphql/runtime` (`GarbageCollector`, `GarbageCollectorOptions`, `CacheGcConfig`) for custom integrations.
 
 ## Result flags (`data`, `fetching`, `partial`, `stale`)
 

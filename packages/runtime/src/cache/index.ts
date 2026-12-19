@@ -206,6 +206,7 @@ export class Cache {
       pins: () => this.#pins(),
       onEvict: (records) => {
         this.#evict(records);
+        config.gc?.onEvict?.(records);
       },
     });
   }
@@ -1270,6 +1271,7 @@ export class Cache {
       }
       this.storage.forget(recordId);
       this.lists.remove(recordId, this.storage.baseLayer());
+      this.lists.forgetParent(recordId);
       this.stale.forget(recordId);
     }
     this.#markRecordsDirty(records);

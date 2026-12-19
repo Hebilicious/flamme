@@ -323,7 +323,7 @@ describe('@listID', () => {
     expect(edgeCount(cache, USER_2)).toBe(1);
   });
 
-  it('an unknown parent falls back to the name lookup with a DEV warning', () => {
+  it('an unknown parent skips the operation with a DEV warning instead of mutating the default list', () => {
     const cache = twoSites();
     const warnings: string[] = [];
     const warn = console.warn;
@@ -337,35 +337,65 @@ describe('@listID', () => {
     }
 
     expect(edgeCount(cache, USER_1)).toBe(1);
-    expect(edgeCount(cache, USER_2)).toBe(2);
+    expect(edgeCount(cache, USER_2)).toBe(1);
+    expect(cache.list(LIST).ids()).not.toContain('Friend:9');
     expect(warnings.join('\n')).toContain('FLM4003');
   });
 
-  it('an unparseable opaque id falls back to the name lookup', () => {
+  it('an unparseable opaque id skips the operation with a DEV warning instead of mutating the default list', () => {
     const cache = twoSites();
+    const warnings: string[] = [];
     const warn = console.warn;
-    console.warn = () => undefined;
+    console.warn = (message: string) => {
+      warnings.push(message);
+    };
     try {
       targetedInsert(cache, { kind: 'StringValue', value: 'nonsense' });
     } finally {
       console.warn = warn;
     }
 
-    expect(edgeCount(cache, USER_2)).toBe(2);
+    expect(edgeCount(cache, USER_1)).toBe(1);
+    expect(edgeCount(cache, USER_2)).toBe(1);
+    expect(cache.list(LIST).ids()).not.toContain('Friend:9');
+    expect(warnings.join('\n')).toContain('FLM4003');
   });
 
-  it('an opaque id naming an unknown list falls back to the operation’s own name', () => {
+  it('an opaque id naming an unknown list skips the operation instead of mutating the operation list', () => {
     const cache = twoSites();
+    const warnings: string[] = [];
     const warn = console.warn;
-    console.warn = () => undefined;
+    console.warn = (message: string) => {
+      warnings.push(message);
+    };
     try {
       targetedInsert(cache, { kind: 'StringValue', value: 'User:1::No_Such_List' });
     } finally {
       console.warn = warn;
     }
 
-    expect(cache.list(LIST).ids()).toContain('Friend:9');
+    expect(cache.list(LIST).ids()).not.toContain('Friend:9');
     expect(edgeCount(cache, USER_1)).toBe(1);
-    expect(edgeCount(cache, USER_2)).toBe(2);
+    expect(edgeCount(cache, USER_2)).toBe(1);
+    expect(warnings.join('\n')).toContain('FLM4003');
+  });
+
+  it('a stale opaque id whose parent was deleted skips the operation instead of mutating another list', () => {
+    const cache = twoSites();
+    cache.delete(USER_1);
+    const warnings: string[] = [];
+    const warn = console.warn;
+    console.warn = (message: string) => {
+      warnings.push(message);
+    };
+    try {
+      targetedInsert(cache, { kind: 'StringValue', value: 'User:1::All_Friends' });
+    } finally {
+      console.warn = warn;
+    }
+
+    expect(cache.list(LIST).ids()).not.toContain('Friend:9');
+    expect(edgeCount(cache, USER_2)).toBe(1);
+    expect(warnings.join('\n')).toContain('FLM4003');
   });
 });
