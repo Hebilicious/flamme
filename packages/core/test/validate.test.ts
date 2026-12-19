@@ -226,11 +226,14 @@ describe('validation diagnostics', () => {
         'query B { species { moves(first: 1) @list(name: "Fav") { edges { node { learned_at } } } } }',
     });
     const conflicts = diagnostics.filter((entry) => entry.code === 'FLM1012');
-    expect(conflicts.length).toBeGreaterThanOrEqual(1);
-    for (const conflict of conflicts) {
-      expect(conflict.severity).toBe('error');
-      expect(conflict.message).toContain('List "Fav" is also declared on type "Species"');
-    }
+    expect(conflicts).toHaveLength(1);
+    const conflict = conflicts[0]!;
+    expect(conflict.severity).toBe('error');
+    expect(conflict.message).toContain('List "Fav" is also declared on type "Species"');
+    expect(conflict.related?.map((entry) => entry.location.file)).toEqual([
+      'src/a.gql',
+      'src/b.gql',
+    ]);
   });
 
   it('FLM1013: @loading(count:) on a non-list field', async () => {

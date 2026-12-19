@@ -272,12 +272,16 @@ fn validate_rules_matches_the_frozen_expectation() {
     assert_eq!(species.type_name, "Species");
     assert!(!species.connection);
 
-    let conflicts = validated
+    let conflicts: Vec<&Diagnostic> = validated
         .diagnostics
         .iter()
         .filter(|diagnostic| diagnostic.code == "FLM1012")
-        .count();
-    assert_eq!(conflicts, 2, "FLM1012 is reported by prepare and again by validate");
+        .collect();
+    assert_eq!(conflicts.len(), 1, "one FLM1012 per conflicting @list declaration");
+    let related = conflicts[0].related.as_deref().expect("FLM1012 carries related locations");
+    assert_eq!(related.len(), 2, "FLM1012 includes both declaration locations in related");
+    assert_eq!(related[0].location.file, "src/broken/ListConflict.gql");
+    assert_eq!(related[1].location.file, "src/broken/ListMisuse.gql");
 }
 
 /// `OverlappingFieldsCanBeMergedRule`: every conflict class the rule reports, with

@@ -117,26 +117,13 @@
      "column": 23,
      "length": 1
     }
-   }
-  ]
- },
- {
-  "code": "FLM1012",
-  "severity": "error",
-  "message": "List \"Bad\" is also declared on type \"Species\" at src/broken/ListConflict.gql:2:23.",
-  "location": {
-   "file": "src/broken/ListMisuse.gql",
-   "line": 3,
-   "column": 10,
-   "length": 1
-  },
-  "related": [
+   },
    {
-    "message": "first declared on \"Species\" here",
+    "message": "also declared on \"String\" here",
     "location": {
-     "file": "src/broken/ListConflict.gql",
-     "line": 2,
-     "column": 23,
+     "file": "src/broken/ListMisuse.gql",
+     "line": 3,
+     "column": 10,
      "length": 1
     }
    }
