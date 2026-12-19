@@ -35,6 +35,7 @@ Prebuilt Rust compiler binaries are distributed via platform `optionalDependenci
 - `@flamme-graphql/core-linux-x64-gnu`
 - `@flamme-graphql/core-linux-arm64-gnu`
 - `@flamme-graphql/core-linux-x64-musl`
+- `@flamme-graphql/core-linux-arm64-musl`
 - `@flamme-graphql/core-darwin-arm64`
 - `@flamme-graphql/core-darwin-x64`
 - `@flamme-graphql/core-win32-x64-msvc`

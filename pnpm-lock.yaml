@@ -620,6 +620,9 @@ importers:
       '@flamme-graphql/core-linux-arm64-gnu':
         specifier: workspace:*
         version: link:npm/linux-arm64-gnu
+      '@flamme-graphql/core-linux-arm64-musl':
+        specifier: workspace:*
+        version: link:npm/linux-arm64-musl
       '@flamme-graphql/core-linux-x64-gnu':
         specifier: workspace:*
         version: link:npm/linux-x64-gnu
@@ -635,6 +638,8 @@ importers:
   packages/core/npm/darwin-x64: {}
 
   packages/core/npm/linux-arm64-gnu: {}
+
+  packages/core/npm/linux-arm64-musl: {}
 
   packages/core/npm/linux-x64-gnu: {}
 

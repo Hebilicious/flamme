@@ -88,7 +88,7 @@ jobs:
       - name: Stage all platform native modules
         run: |
           set -euo pipefail
-          for triplet in darwin-arm64 darwin-x64 linux-arm64-gnu linux-x64-gnu linux-x64-musl win32-x64-msvc; do
+          for triplet in darwin-arm64 darwin-x64 linux-arm64-gnu linux-arm64-musl linux-x64-gnu linux-x64-musl win32-x64-msvc; do
             node crates/flamme-napi/install-native.ts \
               --stage \
               --target "$triplet" \

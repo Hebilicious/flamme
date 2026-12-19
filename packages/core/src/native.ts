@@ -8,6 +8,7 @@ export type NativeTriplet =
   | 'linux-x64-gnu'
   | 'linux-arm64-gnu'
   | 'linux-x64-musl'
+  | 'linux-arm64-musl'
   | 'darwin-arm64'
   | 'darwin-x64'
   | 'win32-x64-msvc';
@@ -44,6 +45,14 @@ export const NATIVE_TARGETS: readonly NativeTarget[] = [
     binaryName: 'flamme.linux-x64-musl.node',
     platform: 'linux',
     arch: 'x64',
+    libc: 'musl',
+  },
+  {
+    triplet: 'linux-arm64-musl',
+    packageName: '@flamme-graphql/core-linux-arm64-musl',
+    binaryName: 'flamme.linux-arm64-musl.node',
+    platform: 'linux',
+    arch: 'arm64',
     libc: 'musl',
   },
   {

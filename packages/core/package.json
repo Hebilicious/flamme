@@ -52,6 +52,7 @@
     "@flamme-graphql/core-darwin-arm64": "workspace:*",
     "@flamme-graphql/core-darwin-x64": "workspace:*",
     "@flamme-graphql/core-linux-arm64-gnu": "workspace:*",
+    "@flamme-graphql/core-linux-arm64-musl": "workspace:*",
     "@flamme-graphql/core-linux-x64-gnu": "workspace:*",
     "@flamme-graphql/core-linux-x64-musl": "workspace:*",
     "@flamme-graphql/core-win32-x64-msvc": "workspace:*"
