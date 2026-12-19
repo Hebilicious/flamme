@@ -347,6 +347,127 @@ describe('FLM-12: maxAge persistence lifetimes', () => {
     expect(restored.client.cache.storage.get('Species:2', 'name')).toBe('Ivysaur');
     restored.local.dispose();
   });
+
+  it('preserves distinct retired ownership across restore and keeps alternating refetches bounded', async () => {
+    let time = 1_000;
+    const adapter = recordingAdapter();
+    const RosterQuery: Artifact<
+      'query',
+      { readonly roster: readonly { readonly id: number; readonly name: string }[] },
+      Record<string, never>
+    > = {
+      name: 'RosterQuery',
+      kind: 'query',
+      hash: 'hash-roster-restore',
+      raw: 'query RosterQuery { roster { id name } }',
+      rootType: 'Query',
+      selection: {
+        fields: {
+          roster: {
+            type: 'Species',
+            modifiers: '[Species!]!',
+            keyRaw: 'roster',
+            visible: true,
+            selection: {
+              fields: {
+                __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+                id: ID_FIELD,
+                name: NAME_FIELD,
+              },
+            },
+          },
+        },
+      },
+      stripVariables: [],
+      pluginData: {},
+    };
+
+    const responses = [
+      [
+        { __typename: 'Species', id: 1, name: 'Bulbasaur' },
+        { __typename: 'Species', id: 2, name: 'Ivysaur' },
+        { __typename: 'Species', id: 3, name: 'Venusaur' },
+      ],
+      [
+        { __typename: 'Species', id: 2, name: 'Ivysaur' },
+        { __typename: 'Species', id: 3, name: 'Venusaur' },
+      ],
+      [{ __typename: 'Species', id: 3, name: 'Venusaur' }],
+    ];
+    let step = 0;
+    const fetch: TransportFn = async () => {
+      const roster = responses[step] ?? responses.at(-1)!;
+      step += 1;
+      return { data: { roster } };
+    };
+
+    const first = buildPair({ adapter, fetch, now: () => time, maxAge: 10_000 });
+    await first.local.restore();
+    await first.client.query(RosterQuery, { variables: {} });
+    time = 5_000;
+    await first.client.query(RosterQuery, { variables: {}, policy: 'NetworkOnly' });
+    await first.local.persist();
+    first.local.dispose();
+
+    time = 7_000;
+    const second = buildPair({ adapter, fetch, now: () => time, maxAge: 10_000 });
+    await second.local.restore();
+    await second.client.query(RosterQuery, { variables: {}, policy: 'NetworkOnly' });
+    await second.local.persist();
+
+    time = 12_000;
+    await second.local.persist();
+    const afterFirstExpiry = decodedSnapshot(adapter.read(DEFAULT_KEY) ?? '');
+    expect(afterFirstExpiry.cache.records['Species:1']).toBeUndefined();
+    expect(afterFirstExpiry.cache.records['Species:2']?.['name']).toBe('Ivysaur');
+    expect(afterFirstExpiry.cache.records['Species:3']?.['name']).toBe('Venusaur');
+
+    time = 16_000;
+    await second.local.persist();
+    const afterSecondExpiry = decodedSnapshot(adapter.read(DEFAULT_KEY) ?? '');
+    expect(afterSecondExpiry.cache.records['Species:1']).toBeUndefined();
+    expect(afterSecondExpiry.cache.records['Species:2']).toBeUndefined();
+    expect(afterSecondExpiry.cache.records['Species:3']?.['name']).toBe('Venusaur');
+    second.local.dispose();
+
+    let toggle = false;
+    const alternatingAdapter = recordingAdapter();
+    const alternating = buildPair({
+      adapter: alternatingAdapter,
+      fetch: async () => {
+        toggle = !toggle;
+        return {
+          data: {
+            roster: toggle
+              ? [
+                  { __typename: 'Species', id: 1, name: 'Bulbasaur' },
+                  { __typename: 'Species', id: 2, name: 'Ivysaur' },
+                ]
+              : [{ __typename: 'Species', id: 2, name: 'Ivysaur' }],
+          },
+        };
+      },
+      now: () => time,
+      maxAge: 60_000,
+    });
+    await alternating.local.restore();
+    const pollPair = async (): Promise<void> => {
+      time += 1_000;
+      await alternating.client.query(RosterQuery, { variables: {}, policy: 'NetworkOnly' });
+      time += 1_000;
+      await alternating.client.query(RosterQuery, { variables: {}, policy: 'NetworkOnly' });
+    };
+    await pollPair();
+    await pollPair();
+    await pollPair();
+    await pollPair();
+    await pollPair();
+    await alternating.local.persist();
+
+    const boundedSnapshot = decodedSnapshot(alternatingAdapter.read(DEFAULT_KEY) ?? '');
+    expect(boundedSnapshot.meta?.documents.length).toBeLessThanOrEqual(2);
+    alternating.local.dispose();
+  });
 });
 
 describe('FLM-12: maxBytes eviction budget and pending mutation guarantees', () => {

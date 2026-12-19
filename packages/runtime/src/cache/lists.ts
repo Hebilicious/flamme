@@ -211,7 +211,36 @@ export class ListManager {
       parents = new Set();
       this.#parents.set(name, parents);
     }
-    parents.add(parentId);
+    if (!parents.has(parentId)) {
+      parents.add(parentId);
+      this.#onRegister?.(name);
+    }
+  }
+
+  /** Known live parents for `name` (sorted), or `undefined` when no parent tracking was recorded. */
+  parents(name: string): readonly RecordId[] | undefined {
+    const parents = this.#parents.get(name);
+    return parents === undefined ? undefined : [...parents].toSorted();
+  }
+
+  /** Restores serialized parent registrations for `name` during snapshot hydration. */
+  restoreParents(
+    name: string,
+    parentIds: readonly RecordId[],
+    merge: 'replace' | 'preserve' = 'replace',
+  ): void {
+    if (merge === 'replace' || !this.#parents.has(name)) {
+      this.#forgottenParents.delete(name);
+      this.#parents.set(name, new Set(parentIds));
+      return;
+    }
+    const existing = this.#parents.get(name)!;
+    const forgotten = this.#forgottenParents.get(name);
+    for (const parentId of parentIds) {
+      if (forgotten?.has(parentId) !== true) {
+        existing.add(parentId);
+      }
+    }
   }
 
   /** Removes a list site when its declaring field is replaced with `null`. */
@@ -227,13 +256,20 @@ export class ListManager {
         return;
       }
     }
-    this.#parents.get(name)?.delete(parentId);
+    const parents = this.#parents.get(name);
+    const removed = parents?.delete(parentId) ?? false;
+    if (parents === undefined) {
+      this.#parents.set(name, new Set());
+    }
     let forgotten = this.#forgottenParents.get(name);
     if (forgotten === undefined) {
       forgotten = new Set();
       this.#forgottenParents.set(name, forgotten);
     }
     forgotten.add(parentId);
+    if (removed || parents === undefined) {
+      this.#onRegister?.(name);
+    }
   }
 
   /** Forgets any connection sites and parent registrations belonging to an evicted record. */
