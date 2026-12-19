@@ -23,6 +23,7 @@ import {
   marshalInputs,
   offsetHandlers,
   type Artifact,
+  type Client,
   type DeferredState,
   type ArtifactData,
   type ArtifactInput,
@@ -41,6 +42,29 @@ import { warnOnce } from './dev.js';
 import { isVariables, sameVariables } from './keys.js';
 import { createQueryRefreshController, type QueryRefreshConfig } from './refresh.js';
 import { acquireStore, releaseStore, type StoreEntry } from './stores.js';
+
+const clientRefreshDisposers = new WeakMap<Client, Set<() => void>>();
+
+function bindRefreshToClient(client: Client, stop: () => void): () => void {
+  let active = clientRefreshDisposers.get(client);
+  if (active === undefined) {
+    active = new Set();
+    clientRefreshDisposers.set(client, active);
+    const owned = active;
+    client.retain({
+      dispose: () => {
+        for (const fn of owned) {
+          fn();
+        }
+        owned.clear();
+      },
+    });
+  }
+  active.add(stop);
+  return () => {
+    active.delete(stop);
+  };
+}
 
 /** The reactive query handle of §8.3. */
 export interface QueryHandle<TData> {
@@ -283,7 +307,11 @@ export function useQuery<A extends Artifact<'query'>>(
     { flush: 'pre' },
   );
 
+  let unbindClientRefresh: (() => void) | null = null;
+
   function dispose(): void {
+    unbindClientRefresh?.();
+    unbindClientRefresh = null;
     refresh.dispose();
     stopRefresh();
     stopVariables();
@@ -294,7 +322,9 @@ export function useQuery<A extends Artifact<'query'>>(
 
   if (getCurrentScope()) {
     onScopeDispose(dispose);
-    client.retain({ dispose: () => refresh.dispose() });
+    unbindClientRefresh = bindRefreshToClient(client, () => {
+      refresh.dispose();
+    });
   } else {
     client.retain({ dispose });
     warnOnce(
