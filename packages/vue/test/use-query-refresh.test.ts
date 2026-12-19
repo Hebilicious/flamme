@@ -196,9 +196,7 @@ describe('useQuery polling and focus/reconnect refresh', () => {
     const removedFocus = winRemove.mock.calls
       .filter(([type]) => type === 'focus')
       .map(([, cb]) => cb);
-    const addedOnline = winAdd.mock.calls
-      .filter(([type]) => type === 'online')
-      .map(([, cb]) => cb);
+    const addedOnline = winAdd.mock.calls.filter(([type]) => type === 'online').map(([, cb]) => cb);
     const removedOnline = winRemove.mock.calls
       .filter(([type]) => type === 'online')
       .map(([, cb]) => cb);
