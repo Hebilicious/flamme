@@ -2875,7 +2875,6 @@ function permanent(error: unknown): boolean {
   return error instanceof HttpError && error.status >= 400 && error.status < 500;
 }
 
-/** Returns a finite positive number, or `undefined` when disabled or invalid. */
 function normalizePositiveFinite(value: number | undefined): number | undefined {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
     return undefined;
