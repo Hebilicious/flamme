@@ -529,25 +529,26 @@ describe('a right-click removal is local-first', () => {
 });
 
 describe('route persistence maxAge on reload (FLM-12)', () => {
-  it('paints warm within maxAge and drops expired route data on reload after maxAge', async () => {
+  it('applies the 1-hour detail maxAge to the composed species route while keeping the 24-hour dex list warm', async () => {
     let time = 1_000;
     const adapter = memoryAdapter();
-    const firstNet = gatedNetwork();
+    const firstNet = gatedNetwork(dexFixture(12));
     const first = await mountApp({
       transport: firstNet.transport,
       adapter,
       restore: true,
-      path: '/1',
+      path: '/dex',
       online: () => firstNet.online,
       now: () => time,
-      maxAge: 60_000,
     });
+    await waitForList(first);
+    await first.router.push('/1');
     await waitForSpecies(first);
     await first.local.persist();
     first.dispose();
 
-    time = 30_000;
-    const warmNet = gatedNetwork();
+    time = 1_000 + 30 * 60 * 1000;
+    const warmNet = gatedNetwork(dexFixture(12));
     const warm = await mountApp({
       transport: warmNet.transport,
       adapter,
@@ -555,25 +556,36 @@ describe('route persistence maxAge on reload (FLM-12)', () => {
       path: '/1',
       online: () => warmNet.online,
       now: () => time,
-      maxAge: 60_000,
     });
     await waitForSpecies(warm);
     expect(operations(warmNet)).toEqual([]);
     warm.dispose();
 
-    time = 65_000;
-    const expiredNet = gatedNetwork();
-    const expired = await mountApp({
-      transport: expiredNet.transport,
+    time = 1_000 + 90 * 60 * 1000;
+    const dexStillWarmNet = gatedNetwork(dexFixture(12));
+    const dexStillWarm = await mountApp({
+      transport: dexStillWarmNet.transport,
+      adapter,
+      restore: true,
+      path: '/dex',
+      online: () => dexStillWarmNet.online,
+      now: () => time,
+    });
+    await waitForList(dexStillWarm);
+    expect(operations(dexStillWarmNet)).toEqual([]);
+    dexStillWarm.dispose();
+
+    const detailExpiredNet = gatedNetwork(dexFixture(12));
+    const detailExpired = await mountApp({
+      transport: detailExpiredNet.transport,
       adapter,
       restore: true,
       path: '/1',
-      online: () => expiredNet.online,
+      online: () => detailExpiredNet.online,
       now: () => time,
-      maxAge: 60_000,
     });
-    await waitForSpecies(expired);
-    expect(operations(expiredNet).length).toBeGreaterThan(0);
-    expired.dispose();
+    await waitForSpecies(detailExpired);
+    expect(operations(detailExpiredNet)).toContain(COMPOSED_PAGE_OPERATION);
+    detailExpired.dispose();
   });
 });

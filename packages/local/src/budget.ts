@@ -310,54 +310,60 @@ function withCacheAndMeta(
 /**
  * Fits `snapshot` within `maxBytes` UTF-8 bytes:
  * 1. Drops expired data first.
- * 2. If `latestDocKey` alone (with pending mutations) cannot fit, skips persisting `latestDocKey`
- *    without evicting existing documents (so the large response stays in memory).
+ * 2. Skips any document whose standalone footprint (with pending mutations) exceeds `maxBytes`,
+ *    without evicting smaller existing documents (so oversized responses remain in memory only).
  * 3. Otherwise evicts least-recently-used documents one by one, preserving records still referenced
  *    by kept documents and never evicting pending mutations.
+ * 4. If even an empty cache with the pending mutations exceeds `maxBytes`, preserves the pending
+ *    mutations and returns `exceedsBudget: true` so the caller can surface a storage error.
  */
 export function fitSnapshotToBudget(
   snapshot: LocalSnapshot,
   maxBytes: number,
   now: number,
   globalMaxAge?: number,
-  latestDocKey?: string,
 ): {
   readonly snapshot: LocalSnapshot;
   readonly encoded: string;
-  readonly skippedLatest: boolean;
+  readonly skippedOversized: boolean;
+  readonly exceedsBudget: boolean;
 } {
   const afterExpiry = pruneExpiredCache(snapshot.cache, snapshot.meta, now, globalMaxAge);
   let current = withCacheAndMeta(snapshot, afterExpiry.cache, afterExpiry.meta);
   let encoded = encodeSnapshot(current);
   if (utf8ByteLength(encoded) <= maxBytes) {
-    return { snapshot: current, encoded, skippedLatest: false };
+    return { snapshot: current, encoded, skippedOversized: false, exceedsBudget: false };
   }
 
-  let skippedLatest = false;
+  let skippedOversized = false;
   let documents = [...(current.meta?.documents ?? [])];
 
-  if (latestDocKey !== undefined) {
-    const latestIndex = documents.findIndex((doc) => doc.key === latestDocKey);
-    if (latestIndex >= 0) {
-      const latestDoc = documents[latestIndex]!;
-      const onlyLatestCache = retainOnly(current.cache, [latestDoc]);
-      const onlyLatestSnapshot = withCacheAndMeta(current, onlyLatestCache, {
-        documents: [latestDoc],
+  if (documents.length > 0) {
+    const oversized: StoredDocumentMeta[] = [];
+    const fitting: StoredDocumentMeta[] = [];
+    for (const doc of documents) {
+      const onlyDocCache = retainOnly(current.cache, [doc]);
+      const onlyDocSnapshot = withCacheAndMeta(current, onlyDocCache, {
+        documents: [doc],
       });
-      if (utf8ByteLength(encodeSnapshot(onlyLatestSnapshot)) > maxBytes) {
-        skippedLatest = true;
-        const withoutLatest = documents.filter((doc) => doc.key !== latestDocKey);
-        const pruned = pruneExclusive(current.cache, [latestDoc], withoutLatest);
-        documents = withoutLatest;
-        current = withCacheAndMeta(
-          current,
-          pruned.cache,
-          documents.length === 0 ? undefined : { documents },
-        );
-        encoded = encodeSnapshot(current);
-        if (utf8ByteLength(encoded) <= maxBytes) {
-          return { snapshot: current, encoded, skippedLatest };
-        }
+      if (utf8ByteLength(encodeSnapshot(onlyDocSnapshot)) > maxBytes) {
+        oversized.push(doc);
+      } else {
+        fitting.push(doc);
+      }
+    }
+    if (oversized.length > 0) {
+      skippedOversized = true;
+      const pruned = pruneExclusive(current.cache, oversized, fitting);
+      documents = fitting;
+      current = withCacheAndMeta(
+        current,
+        pruned.cache,
+        documents.length === 0 ? undefined : { documents },
+      );
+      encoded = encodeSnapshot(current);
+      if (utf8ByteLength(encoded) <= maxBytes) {
+        return { snapshot: current, encoded, skippedOversized, exceedsBudget: false };
       }
     }
   }
@@ -400,7 +406,12 @@ export function fitSnapshotToBudget(
     encoded = encodeSnapshot(current);
   }
 
-  return { snapshot: current, encoded, skippedLatest };
+  return {
+    snapshot: current,
+    encoded,
+    skippedOversized,
+    exceedsBudget: utf8ByteLength(encoded) > maxBytes,
+  };
 }
 
 /**
