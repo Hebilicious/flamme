@@ -48,6 +48,7 @@ import type {
 } from '@flamme-graphql/runtime';
 import { browserAdapter } from './adapter.js';
 import {
+  diffDroppedDocument,
   fitSnapshotToBudget,
   groupFieldRefs,
   minQueueSnapshotBytes,
@@ -457,6 +458,8 @@ class LocalFirstStore implements LocalFirst {
   #metaVersion = 0;
   /** Last `#metaVersion` accepted by the adapter, so failed writes never lose dirty tracking. */
   #persistedMetaVersion = 0;
+  /** Monotonic counter naming retired field-ownership slices after a refetch drops records. */
+  #retireSequence = 0;
   #channel: LocalChannel | null;
   readonly #openChannel: LocalChannelFactory | null;
   /** Aborts the deliveries of the current user's session; replaced by every user switch. */
@@ -673,13 +676,31 @@ class LocalFirstStore implements LocalFirst {
       });
       const ttl = this.#resolveMaxAge(ctx.artifact, ctx.variables, override);
       const pageKey = ctx.cache.pageKey(ctx.artifact, ctx.variables);
+      const nextFields = groupFieldRefs(refs);
+      const nextPages = pageKey === null ? [] : [pageKey];
+      const previous = this.#documents.get(docKey);
+      if (previous !== undefined) {
+        const dropped = diffDroppedDocument(previous, nextFields, nextPages);
+        if (dropped !== null) {
+          this.#retireSequence += 1;
+          const retiredKey = `${docKey}::retired:${this.#retireSequence}`;
+          this.#documents.set(retiredKey, {
+            key: retiredKey,
+            fetchedAt: previous.fetchedAt,
+            lastUsedAt: previous.lastUsedAt,
+            ...(previous.expiresAt === undefined ? {} : { expiresAt: previous.expiresAt }),
+            fields: dropped.fields,
+            ...(dropped.pages.length === 0 ? {} : { pages: dropped.pages }),
+          });
+        }
+      }
       this.#documents.set(docKey, {
         key: docKey,
         fetchedAt: now,
         lastUsedAt: now,
         ...(ttl === undefined ? {} : { expiresAt: now + ttl }),
-        fields: groupFieldRefs(refs),
-        ...(pageKey === null ? {} : { pages: [pageKey] }),
+        fields: nextFields,
+        ...(nextPages.length === 0 ? {} : { pages: nextPages }),
       });
       this.#metaVersion += 1;
       return;
@@ -2120,6 +2141,7 @@ class LocalFirstStore implements LocalFirst {
     this.#documents.clear();
     this.#metaVersion = 0;
     this.#persistedMetaVersion = 0;
+    this.#retireSequence = 0;
   }
 
   /** Opens the channel of the current namespace, when the tabs coordinate. */

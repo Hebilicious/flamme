@@ -273,6 +273,80 @@ describe('FLM-12: maxAge persistence lifetimes', () => {
     expect(second.client.readQuery(NameQuery, { id: 2 }).data?.species?.name).toBe('Ivysaur');
     second.local.dispose();
   });
+
+  it('expires records dropped when a document refetches with a smaller result set', async () => {
+    let time = 1_000;
+    const adapter = recordingAdapter();
+    const RosterQuery: Artifact<
+      'query',
+      { readonly roster: readonly { readonly id: number; readonly name: string }[] },
+      Record<string, never>
+    > = {
+      name: 'RosterQuery',
+      kind: 'query',
+      hash: 'hash-roster-query',
+      raw: 'query RosterQuery { roster { id name } }',
+      rootType: 'Query',
+      selection: {
+        fields: {
+          roster: {
+            type: 'Species',
+            modifiers: '[Species!]!',
+            keyRaw: 'roster',
+            visible: true,
+            selection: {
+              fields: {
+                __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+                id: ID_FIELD,
+                name: NAME_FIELD,
+              },
+            },
+          },
+        },
+      },
+      stripVariables: [],
+      pluginData: {},
+    };
+
+    let responseStep = 0;
+    const fetch: TransportFn = async () => {
+      responseStep += 1;
+      return {
+        data: {
+          roster:
+            responseStep === 1
+              ? [
+                  { __typename: 'Species', id: 1, name: 'Bulbasaur' },
+                  { __typename: 'Species', id: 2, name: 'Ivysaur' },
+                ]
+              : [{ __typename: 'Species', id: 2, name: 'Ivysaur' }],
+        },
+      };
+    };
+
+    const first = buildPair({ adapter, fetch, now: () => time, maxAge: 10_000 });
+    await first.local.restore();
+    await first.client.query(RosterQuery, { variables: {} });
+    await first.local.persist();
+
+    time = 5_000;
+    await first.client.query(RosterQuery, { variables: {}, policy: 'NetworkOnly' });
+    await first.local.persist();
+
+    time = 12_000;
+    await first.local.persist();
+    await first.local.persist();
+    const snapshot = decodedSnapshot(adapter.read(DEFAULT_KEY) ?? '');
+    expect(snapshot.cache.records['Species:1']).toBeUndefined();
+    expect(snapshot.cache.records['Species:2']?.['name']).toBe('Ivysaur');
+    first.local.dispose();
+
+    const restored = buildPair({ adapter, fetch, now: () => time, maxAge: 10_000 });
+    await restored.local.restore();
+    expect(restored.client.cache.storage.get('Species:1', 'name')).toBeUndefined();
+    expect(restored.client.cache.storage.get('Species:2', 'name')).toBe('Ivysaur');
+    restored.local.dispose();
+  });
 });
 
 describe('FLM-12: maxBytes eviction budget and pending mutation guarantees', () => {

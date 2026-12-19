@@ -52,6 +52,37 @@ export function groupFieldRefs(
   return out;
 }
 
+/**
+ * Returns the fields and pages that `previous` owned and `nextFields`/`nextPages` no longer
+ * reference, or `null` when nothing was dropped. Used on refetch so records dropped from a query
+ * response retain their original expiry and LRU age instead of surviving indefinitely.
+ */
+export function diffDroppedDocument(
+  previous: StoredDocumentMeta,
+  nextFields: Readonly<Record<RecordId, readonly string[]>>,
+  nextPages: readonly PageKey[],
+): {
+  readonly fields: Readonly<Record<RecordId, readonly string[]>>;
+  readonly pages: readonly PageKey[];
+} | null {
+  const droppedFields: Record<RecordId, readonly string[]> = {};
+  let hasDroppedFields = false;
+  for (const [recordId, prevKeys] of Object.entries(previous.fields)) {
+    const nextSet = new Set(nextFields[recordId] ?? []);
+    const missing = prevKeys.filter((key) => !nextSet.has(key));
+    if (missing.length > 0) {
+      droppedFields[recordId] = missing;
+      hasDroppedFields = true;
+    }
+  }
+  const nextPageSet = new Set(nextPages);
+  const droppedPages = (previous.pages ?? []).filter((pageKey) => !nextPageSet.has(pageKey));
+  if (!hasDroppedFields && droppedPages.length === 0) {
+    return null;
+  }
+  return { fields: droppedFields, pages: droppedPages };
+}
+
 function collectRefs(documents: readonly StoredDocumentMeta[]): {
   readonly fields: Map<RecordId, Set<string>>;
   readonly pages: Set<PageKey>;
