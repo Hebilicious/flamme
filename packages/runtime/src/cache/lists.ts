@@ -185,6 +185,8 @@ export class ListManager {
   readonly #sites = new Map<string, ConnectionSite[]>();
   /** Parent records known to hold each registered list name, for validating `@listID` targets. */
   readonly #parents = new Map<string, Set<RecordId>>();
+  /** Parents whose list field was explicitly replaced with `null`, even on hydrated lists. */
+  readonly #forgottenParents = new Map<string, Set<RecordId>>();
   /**
    * The declaring field's arguments, resolved at write time, per list name (§6.7). `@when` and
    * `@when_not` compare a mutation's own conditions against these; a name with no entry has no
@@ -203,6 +205,7 @@ export class ListManager {
 
   /** Remembers that `parentId` holds a `@list` field named `name`. */
   rememberParent(name: string, parentId: RecordId): void {
+    this.#forgottenParents.get(name)?.delete(parentId);
     let parents = this.#parents.get(name);
     if (parents === undefined) {
       parents = new Set();
@@ -220,13 +223,17 @@ export class ListManager {
           site.parentId !== parentId || (fieldKey !== undefined && site.fieldKey !== fieldKey),
       );
       this.#sites.set(name, remaining);
-      const stillHasParent = remaining.some((site) => site.parentId === parentId);
-      if (!stillHasParent) {
-        this.#parents.get(name)?.delete(parentId);
+      if (remaining.some((site) => site.parentId === parentId)) {
+        return;
       }
-      return;
     }
     this.#parents.get(name)?.delete(parentId);
+    let forgotten = this.#forgottenParents.get(name);
+    if (forgotten === undefined) {
+      forgotten = new Set();
+      this.#forgottenParents.set(name, forgotten);
+    }
+    forgotten.add(parentId);
   }
 
   /** Forgets any connection sites and parent registrations belonging to an evicted record. */
@@ -313,6 +320,7 @@ export class ListManager {
         this.#lists.delete(name);
         this.#sites.delete(name);
         this.#parents.delete(name);
+        this.#forgottenParents.delete(name);
         this.#filters.delete(name);
       }
     }
@@ -679,12 +687,12 @@ export class ListManager {
     if (this.#isDeletedAt(parentId, layer) || !this.#storage.knownRecords().has(parentId)) {
       return false;
     }
+    if (this.#forgottenParents.get(spec.name)?.has(parentId) === true) {
+      return false;
+    }
     if (spec.connection) {
       const sites = this.#sites.get(spec.name);
-      if (sites !== undefined) {
-        return sites.some((site) => site.parentId === parentId);
-      }
-      return true;
+      return sites !== undefined && sites.some((site) => site.parentId === parentId);
     }
     const parents = this.#parents.get(spec.name);
     if (parents !== undefined) {
