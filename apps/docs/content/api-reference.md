@@ -25,7 +25,7 @@ Notes:
 - Deep imports outside these documented entry points are internal; see
   [Limitations](/limitations) for details.
 
-Export counts: `@flamme-graphql/core` 162, `@flamme-graphql/runtime` 223, `@flamme-graphql/vue` 60, `@flamme-graphql/vite` 75, `@flamme-graphql/cli` 38, `@flamme-graphql/router` 23, `@flamme-graphql/effect` 41, `@flamme-graphql/local` 43, `@flamme-graphql/nuxt` 3, `@flamme-graphql/core/sfc` 7, `@flamme-graphql/router/auto` 35, `@flamme-graphql/router/codegen` 58, `@flamme-graphql/effect/vue` 20, `@flamme-graphql/local/vue` 7, `@flamme-graphql/local/server` 17, `@flamme-graphql/local/envelop` 3. Total 815.
+Export counts: `@flamme-graphql/core` 162, `@flamme-graphql/runtime` 223, `@flamme-graphql/vue` 60, `@flamme-graphql/vite` 75, `@flamme-graphql/cli` 38, `@flamme-graphql/router` 23, `@flamme-graphql/effect` 41, `@flamme-graphql/local` 46, `@flamme-graphql/nuxt` 3, `@flamme-graphql/core/sfc` 7, `@flamme-graphql/router/auto` 35, `@flamme-graphql/router/codegen` 58, `@flamme-graphql/effect/vue` 20, `@flamme-graphql/local/vue` 7, `@flamme-graphql/local/server` 17, `@flamme-graphql/local/envelop` 3. Total 818.
 
 ## `@flamme-graphql/core`
 
@@ -726,11 +726,14 @@ The local-first store: a durable normalized cache, queued local mutations with r
 | `LocalMutationOutcome`       | type      | `type LocalMutationOutcome<TData = unknown> = \| { readonly status: 'confirmed'; readonly id: string; readonly data: TData } \| { readonly status:…`      | src/types.ts    |
 | `LocalMutateOptions`         | interface | `interface LocalMutateOptions { readonly variables: Variables; readonly optimistic?: Variables; }`                                                        | src/types.ts    |
 | `LocalPersistOptions`        | interface | `interface LocalPersistOptions { readonly delayMs?: number; readonly maxDelayMs?: number; readonly schedule?: LocalScheduler; }`                          | src/types.ts    |
+| `LocalQueryMaxAge`           | type      | `type LocalQueryMaxAge = \| Readonly<Record<string, number>> \| ((artifact: Artifact, variables: Variables) => number \| undefined);`                     | src/types.ts    |
 | `LocalRetryOptions`          | interface | `interface LocalRetryOptions { readonly initialDelayMs?: number; readonly maxDelayMs?: number; readonly factor?: number; }`                               | src/types.ts    |
 | `LocalScheduler`             | type      | `type LocalScheduler = (run: () => void, delayMs: number) => () => void;`                                                                                 | src/types.ts    |
 | `LocalSnapshot`              | interface | `interface LocalSnapshot { readonly v: 2; readonly scope?: string; readonly cache: SerializedCache; readonly queue: readonly StoredMutation[];…`          | src/types.ts    |
+| `LocalSnapshotMeta`          | interface | `interface LocalSnapshotMeta { readonly documents: readonly StoredDocumentMeta[]; }`                                                                      | src/types.ts    |
 | `LocalStatus`                | interface | `interface LocalStatus { readonly online: boolean; readonly pending: number; readonly syncing: boolean; readonly lastSyncedAt: number \| null; readonly…` | src/types.ts    |
 | `OnlineSource`               | type      | `type OnlineSource = () => boolean;`                                                                                                                      | src/types.ts    |
+| `StoredDocumentMeta`         | interface | `interface StoredDocumentMeta { readonly key: string; readonly fetchedAt: number; readonly lastUsedAt: number; readonly expiresAt?: number; readonly…`    | src/types.ts    |
 | `StoredMutation`             | interface | `interface StoredMutation { readonly id: string; readonly artifact: Artifact<'mutation'>; readonly variables: Variables; readonly optimistic?:…`          | src/types.ts    |
 
 Re-exported from `@flamme-graphql/runtime`, documented in that section: `SerializedCache`.

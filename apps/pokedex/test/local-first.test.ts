@@ -527,3 +527,53 @@ describe('a right-click removal is local-first', () => {
     second.dispose();
   });
 });
+
+describe('route persistence maxAge on reload (FLM-12)', () => {
+  it('paints warm within maxAge and drops expired route data on reload after maxAge', async () => {
+    let time = 1_000;
+    const adapter = memoryAdapter();
+    const firstNet = gatedNetwork();
+    const first = await mountApp({
+      transport: firstNet.transport,
+      adapter,
+      restore: true,
+      path: '/1',
+      online: () => firstNet.online,
+      now: () => time,
+      maxAge: 60_000,
+    });
+    await waitForSpecies(first);
+    await first.local.persist();
+    first.dispose();
+
+    time = 30_000;
+    const warmNet = gatedNetwork();
+    const warm = await mountApp({
+      transport: warmNet.transport,
+      adapter,
+      restore: true,
+      path: '/1',
+      online: () => warmNet.online,
+      now: () => time,
+      maxAge: 60_000,
+    });
+    await waitForSpecies(warm);
+    expect(operations(warmNet)).toEqual([]);
+    warm.dispose();
+
+    time = 65_000;
+    const expiredNet = gatedNetwork();
+    const expired = await mountApp({
+      transport: expiredNet.transport,
+      adapter,
+      restore: true,
+      path: '/1',
+      online: () => expiredNet.online,
+      now: () => time,
+      maxAge: 60_000,
+    });
+    await waitForSpecies(expired);
+    expect(operations(expiredNet).length).toBeGreaterThan(0);
+    expired.dispose();
+  });
+});

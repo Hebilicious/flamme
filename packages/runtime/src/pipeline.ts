@@ -72,6 +72,8 @@ export interface RequestState<TData = unknown> {
   readonly setup: boolean;
   readonly silenceEcho: boolean;
   readonly optimistic: Readonly<Record<string, unknown>> | undefined;
+  /** Per-query persistence TTL in milliseconds for `@flamme-graphql/local`. */
+  readonly persistMaxAge: number | undefined;
   /** A per-request transport override (`QueryOptions.fetch`). */
   readonly fetcher: TransportFn | undefined;
   /** The fragment reference a fragment store reads through, when it was given one. */
@@ -139,6 +141,7 @@ export interface RequestContextInit<TData = unknown> {
   readonly pageRequest: boolean;
   readonly pageUpdates: readonly ('append' | 'prepend')[];
   readonly optimistic?: Readonly<Record<string, unknown>>;
+  readonly persistMaxAge?: number;
   readonly fetcher?: TransportFn;
   readonly reference?: FragmentReference;
   /** Merge a partial result into the store and notify subscribers. */
@@ -177,6 +180,7 @@ export function createRequestContext<TData>(
     setup: init.setup,
     silenceEcho: init.silenceEcho,
     optimistic: init.optimistic,
+    persistMaxAge: init.persistMaxAge,
     fetcher: init.fetcher,
     reference: init.reference ?? null,
     closeSubscription: null,

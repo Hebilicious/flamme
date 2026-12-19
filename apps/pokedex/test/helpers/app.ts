@@ -98,6 +98,10 @@ export async function mountApp(options: {
   readonly restore?: boolean;
   /** The connectivity source; the store defaults to `navigator.onLine`. */
   readonly online?: OnlineSource;
+  /** Optional clock override for testing `maxAge` persistence lifetimes. */
+  readonly now?: () => number;
+  /** Optional default `maxAge` override for persistence tests. */
+  readonly maxAge?: number;
   /**
    * Keep the lid's remembered species (`src/last-species.ts`) instead of resetting it. A test that
    * mounts a **second page load on the same tab** passes this: the storage it wrote is exactly what
@@ -122,6 +126,8 @@ export async function mountApp(options: {
     fetch: options.transport,
     adapter: options.adapter ?? memoryAdapter(),
     ...(options.online === undefined ? {} : { online: options.online }),
+    ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.maxAge === undefined ? {} : { maxAge: options.maxAge }),
   });
   if (options.restore === true) {
     await flamme.ready;

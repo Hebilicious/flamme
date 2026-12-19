@@ -758,6 +758,8 @@ export interface QueryOptions {
       readonly applyUpdates?: readonly ('append' | 'prepend')[];
     };
     readonly optimistic?: Readonly<Record<string, unknown>>;
+    /** Per-query persistence TTL in milliseconds for `@flamme-graphql/local`. */
+    readonly persistMaxAge?: number;
   };
 }
 

@@ -154,6 +154,8 @@ export interface SendOptions {
     readonly applyUpdates?: readonly ('append' | 'prepend')[];
   };
   readonly optimistic?: Readonly<Record<string, unknown>>;
+  /** Per-query persistence TTL in milliseconds for `@flamme-graphql/local`. */
+  readonly persistMaxAge?: number;
 }
 
 /** The `QueryOptions` one `send` builds; `sendOptions` carries the store-level §5.3 fields. */
@@ -163,6 +165,7 @@ function queryOptionsOf(options: SendOptions, policy: CachePolicy | undefined): 
     ...(options.silenceEcho === undefined ? {} : { silenceEcho: options.silenceEcho }),
     ...(options.cacheParams === undefined ? {} : { cacheParams: options.cacheParams }),
     ...(options.optimistic === undefined ? {} : { optimistic: options.optimistic }),
+    ...(options.persistMaxAge === undefined ? {} : { persistMaxAge: options.persistMaxAge }),
   };
   return {
     ...(options.variables === undefined ? {} : { variables: options.variables }),
