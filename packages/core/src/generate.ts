@@ -1270,14 +1270,17 @@ function clientConfigsOf(config: ResolvedConfig): readonly ResolvedConfig[] {
  * before a single artifact is emitted, because a document whose client is ambiguous is a document
  * validated against a schema it may not belong to.
  */
+/** User-authored documents of an extraction, excluding synthetic composed route documents. */
+function userDocumentsOf(extraction: ExtractResult): readonly RawDocument[] {
+  return extraction.documents.filter((document) => document.surface !== 'composed');
+}
+
 async function clientOwnershipOf(
   config: ResolvedConfig,
   extractions: readonly ExtractResult[],
 ): Promise<readonly Diagnostic[]> {
   const documents = extractions.flatMap((extraction) =>
-    extraction.documents
-      .filter((document) => document.surface !== 'composed')
-      .map((document) => document.relativePath),
+    userDocumentsOf(extraction).map((document) => document.relativePath),
   );
   const candidates = await documentCandidatesOf(config, documents);
   return clientOwnershipDiagnostics(config, candidates);
@@ -1418,8 +1421,6 @@ async function runClientPasses(
   if (hasErrors(diagnostics)) {
     return undefined;
   }
-  const userDocumentsOf = (extraction: ExtractResult): readonly RawDocument[] =>
-    extraction.documents.filter((document) => document.surface !== 'composed');
   const union = first.flatMap((entry) => userDocumentsOf(entry.run.extraction));
   const planned = await host.routeDocuments(
     union,
