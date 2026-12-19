@@ -12,7 +12,7 @@ Measures how Flamme reads to an external engineer starting only from the live si
 1. Choose the live HTTPS target:
    - Production `main`: `https://flamme.hebilicious.workers.dev`
    - Unmerged branch: the Cloudflare Workers preview URL for the latest pushed commit (for example `https://<hash>-flamme.hebilicious.workers.dev`).
-2. Confirm the deployed commit SHA and verify `<BASE_URL>/llms.txt` answers `HTTP 200` with non-empty markdown before dispatching evaluators (`curl -fsSI <BASE_URL>/llms.txt`).
+2. Confirm the deployed commit SHA and verify `<BASE_URL>/llms.txt` returns non-empty Markdown (not an HTML SPA fallback) before dispatching evaluators (`curl -fsSL <BASE_URL>/llms.txt | head -n 5` starts with `# Flamme`, not `<!DOCTYPE html>`).
 3. Read the latest run in [`docs/evals/blind-docs-eval.md`](../../../docs/evals/blind-docs-eval.md) to know the prior scores, verdicts, and open blockers. Keep that baseline strictly in the parent context — never pass it to evaluators.
 
 **Done when:** `<BASE_URL>/llms.txt` returns `200`, the target commit SHA is recorded, and the previous run's blockers are loaded.
@@ -55,7 +55,9 @@ Compare this run against the latest entry in [`docs/evals/blind-docs-eval.md`](.
 
 ## 5. Record the run and report
 
-1. Append a new dated run section (newest first, matching the existing format) to [`docs/evals/blind-docs-eval.md`](../../../docs/evals/blind-docs-eval.md) when running on a branch or when the user wants the progress logged in git (never commit directly to `main`; use a task branch or the active docs PR).
+1. Record every completed run in [`docs/evals/blind-docs-eval.md`](../../../docs/evals/blind-docs-eval.md) on a task branch (or the active docs PR, never directly on `main`):
+   - Add a new top row to `## Score history` with the run number, date, commit SHA, target, panel, median score per dimension, and verdicts.
+   - Add a new dated run section (newest first) recording each evaluator's per-dimension scores, median, verdict, resolved blockers, remaining blockers (with Quadratique IDs), and new findings.
 2. Present a concise summary to the user:
    - Target URL, commit SHA, and completed panel (noting any failed/substituted models).
    - Score and verdict delta table.

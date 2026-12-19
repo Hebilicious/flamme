@@ -18,7 +18,7 @@ Each evaluator scores 5 dimensions from **1** (broken) to **5** (best-in-class) 
 | ------------ | ---------- | --------- | -------------- | --------------------------- | ---------- | --------- | -------------- | ----------- | ----------- | ------------------- |
 | 1 (baseline) | 2026-12-20 | `e71c63a` | PR #78 preview | Opus 5.5, Astra 6.3, Neon 4 | —          | —         | —              | —           | —           | Wait / Pilot / Wait |
 
-_(Run 1 predates the 1–5 numeric rubric; numeric deltas start on Run 2.)_
+_(Run 1 predates the 1–5 numeric rubric; Run 2 establishes the numeric baseline, and numeric deltas start on Run 3.)_
 
 ---
 
