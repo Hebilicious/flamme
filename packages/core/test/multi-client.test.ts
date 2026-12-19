@@ -7,7 +7,8 @@
  */
 
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join, relative } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -17,7 +18,7 @@ import {
   claimingClients,
   documentCandidatesOf,
 } from '../src/clients.js';
-import { generate, compileDocuments } from '../src/generate.js';
+import { generate, compileDocuments, type GenerateOptions } from '../src/generate.js';
 import { createFixtureProject } from './fixtures.js';
 
 const SHOP_SCHEMA = `
@@ -259,6 +260,28 @@ describe('client ownership', () => {
   });
 });
 
+/** Reads every file under `root` as sorted `[relativePath, content]` pairs. */
+async function readTree(root: string): Promise<[string, string][]> {
+  const entries: [string, string][] = [];
+  const visit = async (dir: string): Promise<void> => {
+    for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- small test tree
+        await visit(full);
+      } else {
+        entries.push([
+          relative(root, full).replaceAll('\\', '/'),
+          // oxlint-disable-next-line eslint/no-await-in-loop -- small test tree
+          await readFile(full, 'utf8'),
+        ]);
+      }
+    }
+  };
+  await visit(root);
+  return entries.toSorted((left, right) => left[0].localeCompare(right[0]));
+}
+
 describe('the generated multi-client tree', () => {
   it('writes one complete tree per client plus the root the runtime reads', async () => {
     const project = await twoClients();
@@ -369,6 +392,96 @@ query WrongProduct {
       expect(result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
       expect(result.written).toContain('shop/persisted.json');
       expect(result.written).toContain('cms/persisted.json');
+    } finally {
+      await project.dispose();
+    }
+  });
+
+  it('skips unaffected clients during incremental generation and matches clean output after shared changes', async () => {
+    const project = await twoClients();
+    try {
+      const config = clientsConfig(project.root);
+      const cache: NonNullable<GenerateOptions['cache']> = {};
+      let nativeCalls = 0;
+      const onPhase: NonNullable<GenerateOptions['onPhase']> = (timing) => {
+        if (timing.phase === 'native') {
+          nativeCalls += 1;
+        }
+      };
+
+      const cold = await generate(config, { cache, onPhase });
+      expect(nativeCalls).toBe(2);
+      expect(cold.compiled.toSorted()).toEqual([
+        'cms/artifacts/Page.ts',
+        'shop/artifacts/Product.ts',
+      ]);
+
+      nativeCalls = 0;
+      await writeFile(
+        join(project.root, 'src/shop/Product.gql'),
+        'query Product($id: ID!) { product(id: $id) { id } }\n',
+        'utf8',
+      );
+      const edited = await generate(config, {
+        cache,
+        files: ['src/shop/Product.gql'],
+        onPhase,
+      });
+      expect(edited.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
+      expect(nativeCalls).toBe(1);
+      expect(edited.compiled).toEqual(['shop/artifacts/Product.ts']);
+      expect(edited.written.some((file) => file.startsWith('cms/'))).toBe(false);
+      const incrementalTree = await readTree(config.runtimeDir);
+
+      await rm(config.runtimeDir, { recursive: true, force: true });
+      await generate(config);
+      expect(incrementalTree).toEqual(await readTree(config.runtimeDir));
+
+      const sharedConfig = resolveConfig(
+        {
+          defaultCachePolicy: 'NetworkOnly',
+          clients: {
+            shop: { schemaPath: './schema/shop.graphql', include: ['src/shop/**'] },
+            cms: { schemaPath: './schema/cms.graphql', include: ['src/cms/**'] },
+          },
+        },
+        project.root,
+      );
+      nativeCalls = 0;
+      const afterConfig = await generate(sharedConfig, {
+        cache,
+        files: ['src/shop/Product.gql'],
+        onPhase,
+      });
+      expect(nativeCalls).toBe(2);
+      expect(afterConfig.compiled.toSorted()).toEqual([
+        'cms/artifacts/Page.ts',
+        'shop/artifacts/Product.ts',
+      ]);
+      const afterConfigTree = await readTree(sharedConfig.runtimeDir);
+
+      await rm(sharedConfig.runtimeDir, { recursive: true, force: true });
+      await generate(sharedConfig);
+      expect(afterConfigTree).toEqual(await readTree(sharedConfig.runtimeDir));
+
+      await writeFile(
+        join(project.root, 'schema/cms.graphql'),
+        `${CMS_SCHEMA}\nextend type Page { summary: String }\n`,
+        'utf8',
+      );
+      nativeCalls = 0;
+      const afterSchema = await generate(sharedConfig, {
+        cache,
+        files: [],
+        onPhase,
+      });
+      expect(nativeCalls).toBe(1);
+      expect(afterSchema.compiled).toEqual(['cms/artifacts/Page.ts']);
+      const afterSchemaTree = await readTree(sharedConfig.runtimeDir);
+
+      await rm(sharedConfig.runtimeDir, { recursive: true, force: true });
+      await generate(sharedConfig);
+      expect(afterSchemaTree).toEqual(await readTree(sharedConfig.runtimeDir));
     } finally {
       await project.dispose();
     }

@@ -139,6 +139,9 @@ describe('the client-aware index and manifest', () => {
     });
     expect(run.result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
     expect(run.index.byName('Home')?.client).toBe('shop');
+    expect(run.result.compiled.some((file) => file.startsWith('shop/'))).toBe(true);
+    expect(run.result.compiled.some((file) => file.startsWith('cms/'))).toBe(false);
+    expect(run.result.written.some((file) => file.startsWith('cms/'))).toBe(false);
   });
 });
 
