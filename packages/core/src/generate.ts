@@ -455,7 +455,8 @@ async function runNativeComposed(
     ...extra,
     routeDocuments: composed.documents,
     previousCache: first.response.cacheState,
-    ...(options.files === undefined ? { changeSet: [] } : {}),
+    changeSet: [],
+    discovered: first.discovered,
   });
   diagnostics.push(...composedDiagnostics);
   const relocated = relocateComposedDiagnostics(diagnostics, composed.documents);
@@ -1475,6 +1476,7 @@ async function runClientPasses(
       routeDocuments: clientComposed,
       previousCache: entry.run.response.cacheState ?? options.cache?.clients?.[name],
       changeSet: [],
+      discovered: entry.run.discovered,
     });
     runs.push({
       name,
