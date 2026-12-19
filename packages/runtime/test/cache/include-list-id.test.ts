@@ -398,4 +398,51 @@ describe('@listID', () => {
     expect(edgeCount(cache, USER_2)).toBe(1);
     expect(warnings.join('\n')).toContain('FLM4003');
   });
+
+  it('nulling out a list field invalidates its @listID without mutating other instances', () => {
+    const cache = twoSites();
+    cache.write({
+      selection: connectionSelection,
+      data: { user: { __typename: 'User', id: '1', friends: null } },
+      variables: { id: '1' },
+    });
+    const warnings: string[] = [];
+    const warn = console.warn;
+    console.warn = (message: string) => {
+      warnings.push(message);
+    };
+    try {
+      targetedInsert(cache, { kind: 'StringValue', value: 'User:1::All_Friends' });
+    } finally {
+      console.warn = warn;
+    }
+
+    expect(cache.list(LIST).ids()).not.toContain('Friend:9');
+    expect(edgeCount(cache, USER_2)).toBe(1);
+    expect(warnings.join('\n')).toContain('FLM4003');
+  });
+
+  it('a hydrated snapshot accepts @listID for an existing parent and rejects an unknown parent', () => {
+    const source = seededLists();
+    const snapshot = source.serialize();
+    const restored = new Cache(CONFIG);
+    restored.hydrate(snapshot);
+
+    targetedInsert(restored, { kind: 'StringValue', value: 'User:1::All_Friends' }, 'Friend:11');
+    expect(restored.list(LIST).ids()).toContain('Friend:11');
+
+    const warnings: string[] = [];
+    const warn = console.warn;
+    console.warn = (message: string) => {
+      warnings.push(message);
+    };
+    try {
+      targetedInsert(restored, { kind: 'StringValue', value: 'User:9::All_Friends' }, 'Friend:12');
+    } finally {
+      console.warn = warn;
+    }
+
+    expect(restored.list(LIST).ids()).not.toContain('Friend:12');
+    expect(warnings.join('\n')).toContain('FLM4003');
+  });
 });
