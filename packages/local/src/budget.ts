@@ -52,12 +52,180 @@ export function groupFieldRefs(
   return out;
 }
 
+function subtractFields(
+  fields: Readonly<Record<RecordId, readonly string[]>>,
+  covered: Readonly<Record<RecordId, readonly string[]>>,
+): { readonly fields: Readonly<Record<RecordId, readonly string[]>>; readonly empty: boolean } {
+  const out: Record<RecordId, readonly string[]> = {};
+  let empty = true;
+  for (const [recordId, keys] of Object.entries(fields)) {
+    const coveredSet = new Set(covered[recordId] ?? []);
+    const remaining = keys.filter((key) => !coveredSet.has(key));
+    if (remaining.length > 0) {
+      out[recordId] = remaining;
+      empty = false;
+    }
+  }
+  return { fields: out, empty };
+}
+
+function mergeFieldMaps(
+  first: Readonly<Record<RecordId, readonly string[]>>,
+  second: Readonly<Record<RecordId, readonly string[]>>,
+): Readonly<Record<RecordId, readonly string[]>> {
+  const byRecord = new Map<RecordId, Set<string>>();
+  for (const source of [first, second]) {
+    for (const [recordId, keys] of Object.entries(source)) {
+      let set = byRecord.get(recordId);
+      if (set === undefined) {
+        set = new Set();
+        byRecord.set(recordId, set);
+      }
+      for (const key of keys) {
+        set.add(key);
+      }
+    }
+  }
+  const out: Record<RecordId, readonly string[]> = {};
+  for (const recordId of [...byRecord.keys()].toSorted()) {
+    out[recordId] = [...byRecord.get(recordId)!].toSorted();
+  }
+  return out;
+}
+
+function mergePages(
+  first: readonly PageKey[] | undefined,
+  second: readonly PageKey[],
+): readonly PageKey[] {
+  return [...new Set([...(first ?? []), ...second])].toSorted();
+}
+
 /**
- * Returns the fields and pages that `previous` owned and `nextFields`/`nextPages` no longer
- * reference, or `null` when nothing was dropped. Used on refetch so records dropped from a query
- * response retain their original expiry and LRU age instead of surviving indefinitely.
+ * Updates retired ownership entries for `docKey` when a network refetch replaces `previous` with
+ * `nextFields`/`nextPages`:
+ * - Strips fields/pages now re-owned by `nextFields`/`nextPages` from every retired entry of
+ *   `docKey`, deleting entries that become empty so alternating responses stay O(1).
+ * - Merges dropped fields/pages into a bucket keyed by `previous.expiresAt` (never a restartable
+ *   counter, so restore cannot collide keys).
+ * - Collapses already-expired retired buckets (`expiresAt <= now`) into one expired bucket so
+ *   repeated polling never grows metadata without bound.
  */
-export function diffDroppedDocument(
+export function reconcileRetiredDocuments(
+  documents: Map<string, StoredDocumentMeta>,
+  docKey: string,
+  previous: StoredDocumentMeta | undefined,
+  nextFields: Readonly<Record<RecordId, readonly string[]>>,
+  nextPages: readonly PageKey[],
+  now: number,
+): void {
+  const prefix = `${docKey}::retired:`;
+  const expiredBucketKey = `${prefix}expired`;
+  const nextPageSet = new Set(nextPages);
+
+  for (const [key, entry] of Array.from(documents.entries())) {
+    if (!key.startsWith(prefix)) {
+      continue;
+    }
+    const reduced = subtractFields(entry.fields, nextFields);
+    const remainingPages = (entry.pages ?? []).filter((pageKey) => !nextPageSet.has(pageKey));
+    if (reduced.empty && remainingPages.length === 0) {
+      documents.delete(key);
+      continue;
+    }
+    const updated: StoredDocumentMeta = {
+      key: entry.key,
+      fetchedAt: entry.fetchedAt,
+      lastUsedAt: entry.lastUsedAt,
+      ...(entry.expiresAt === undefined ? {} : { expiresAt: entry.expiresAt }),
+      fields: reduced.fields,
+      ...(remainingPages.length === 0 ? {} : { pages: remainingPages }),
+    };
+    if (updated.expiresAt !== undefined && updated.expiresAt <= now && key !== expiredBucketKey) {
+      documents.delete(key);
+      const bucket = documents.get(expiredBucketKey);
+      const mergedFields =
+        bucket === undefined ? updated.fields : mergeFieldMaps(bucket.fields, updated.fields);
+      const mergedPages = mergePages(bucket?.pages, remainingPages);
+      documents.set(expiredBucketKey, {
+        key: expiredBucketKey,
+        fetchedAt:
+          bucket === undefined ? updated.fetchedAt : Math.min(bucket.fetchedAt, updated.fetchedAt),
+        lastUsedAt:
+          bucket === undefined
+            ? updated.lastUsedAt
+            : Math.min(bucket.lastUsedAt, updated.lastUsedAt),
+        expiresAt: 0,
+        fields: mergedFields,
+        ...(mergedPages.length === 0 ? {} : { pages: mergedPages }),
+      });
+    } else {
+      documents.set(key, updated);
+    }
+  }
+
+  if (previous === undefined) {
+    return;
+  }
+  const dropped = diffDroppedDocument(previous, nextFields, nextPages);
+  if (dropped === null) {
+    return;
+  }
+  const isAlreadyExpired = previous.expiresAt !== undefined && previous.expiresAt <= now;
+  const bucketKey = isAlreadyExpired
+    ? expiredBucketKey
+    : `${prefix}${previous.expiresAt === undefined ? 'none' : String(previous.expiresAt)}`;
+
+  const existing = documents.get(bucketKey);
+  const mergedFields =
+    existing === undefined ? dropped.fields : mergeFieldMaps(existing.fields, dropped.fields);
+  const mergedPages = mergePages(existing?.pages, dropped.pages);
+  documents.set(bucketKey, {
+    key: bucketKey,
+    fetchedAt:
+      existing === undefined
+        ? previous.fetchedAt
+        : Math.min(existing.fetchedAt, previous.fetchedAt),
+    lastUsedAt:
+      existing === undefined
+        ? previous.lastUsedAt
+        : Math.min(existing.lastUsedAt, previous.lastUsedAt),
+    ...(isAlreadyExpired
+      ? { expiresAt: 0 }
+      : previous.expiresAt === undefined
+        ? {}
+        : { expiresAt: previous.expiresAt }),
+    fields: mergedFields,
+    ...(mergedPages.length === 0 ? {} : { pages: mergedPages }),
+  });
+
+  const bucketExpires = isAlreadyExpired ? 0 : (previous.expiresAt ?? Number.POSITIVE_INFINITY);
+  const droppedPageSet = new Set(dropped.pages);
+  for (const [key, entry] of Array.from(documents.entries())) {
+    if (!key.startsWith(prefix) || key === bucketKey) {
+      continue;
+    }
+    const entryExpires = entry.expiresAt ?? Number.POSITIVE_INFINITY;
+    if (entryExpires > bucketExpires) {
+      continue;
+    }
+    const reduced = subtractFields(entry.fields, dropped.fields);
+    const remainingPages = (entry.pages ?? []).filter((pageKey) => !droppedPageSet.has(pageKey));
+    if (reduced.empty && remainingPages.length === 0) {
+      documents.delete(key);
+    } else {
+      documents.set(key, {
+        key: entry.key,
+        fetchedAt: entry.fetchedAt,
+        lastUsedAt: entry.lastUsedAt,
+        ...(entry.expiresAt === undefined ? {} : { expiresAt: entry.expiresAt }),
+        fields: reduced.fields,
+        ...(remainingPages.length === 0 ? {} : { pages: remainingPages }),
+      });
+    }
+  }
+}
+
+function diffDroppedDocument(
   previous: StoredDocumentMeta,
   nextFields: Readonly<Record<RecordId, readonly string[]>>,
   nextPages: readonly PageKey[],
@@ -65,22 +233,13 @@ export function diffDroppedDocument(
   readonly fields: Readonly<Record<RecordId, readonly string[]>>;
   readonly pages: readonly PageKey[];
 } | null {
-  const droppedFields: Record<RecordId, readonly string[]> = {};
-  let hasDroppedFields = false;
-  for (const [recordId, prevKeys] of Object.entries(previous.fields)) {
-    const nextSet = new Set(nextFields[recordId] ?? []);
-    const missing = prevKeys.filter((key) => !nextSet.has(key));
-    if (missing.length > 0) {
-      droppedFields[recordId] = missing;
-      hasDroppedFields = true;
-    }
-  }
+  const reduced = subtractFields(previous.fields, nextFields);
   const nextPageSet = new Set(nextPages);
   const droppedPages = (previous.pages ?? []).filter((pageKey) => !nextPageSet.has(pageKey));
-  if (!hasDroppedFields && droppedPages.length === 0) {
+  if (reduced.empty && droppedPages.length === 0) {
     return null;
   }
-  return { fields: droppedFields, pages: droppedPages };
+  return { fields: reduced.fields, pages: droppedPages };
 }
 
 function collectRefs(documents: readonly StoredDocumentMeta[]): {
