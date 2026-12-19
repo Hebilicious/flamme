@@ -602,7 +602,13 @@ export class Cache {
     if (spec === null) {
       return null;
     }
-    return { type: spec.type, connection: spec.connection, ids: [...this.lists.ids(name, base)] };
+    const parents = this.lists.parents(name);
+    return {
+      type: spec.type,
+      connection: spec.connection,
+      ids: [...this.lists.ids(name, base)],
+      ...(parents === undefined ? {} : { parents }),
+    };
   }
 
   /** The `pages` section, keys sorted. */
@@ -667,6 +673,9 @@ export class Cache {
     for (const [name, list] of Object.entries(validated.lists)) {
       const spec: ListSpec = { name, type: list.type, connection: list.connection };
       this.lists.register(name, spec);
+      if (list.parents !== undefined) {
+        this.lists.restoreParents(name, list.parents, 'replace');
+      }
       this.lists.seed(name, list.ids, this.storage.baseLayer());
     }
 
@@ -760,6 +769,9 @@ export class Cache {
     for (const [name, list] of Object.entries(validated.lists)) {
       const spec: ListSpec = { name, type: list.type, connection: list.connection };
       this.lists.register(name, spec);
+      if (list.parents !== undefined) {
+        this.lists.restoreParents(name, list.parents, 'preserve');
+      }
       if (!this.storage.has(listRecordId(name), LIST_IDS_FIELD, base)) {
         this.lists.seed(name, list.ids, base);
       }
@@ -1382,10 +1394,7 @@ interface ValidatedSnapshot {
     readonly records: Record<RecordId, Record<string, unknown>>;
     readonly links: Record<RecordId, Record<string, string | readonly string[] | null>>;
   };
-  readonly lists: Record<
-    string,
-    { readonly type: string; readonly connection: boolean; readonly ids: readonly RecordId[] }
-  >;
+  readonly lists: Record<string, SerializedList>;
   readonly pages: Record<PageKey, SerializedPage>;
   readonly fetchedAt: number;
 }
@@ -1539,10 +1548,7 @@ function validateLists(
   value: unknown,
   limits: Readonly<Required<SnapshotLimits>>,
   budget: PayloadBudget,
-): Record<
-  string,
-  { readonly type: string; readonly connection: boolean; readonly ids: readonly RecordId[] }
-> {
+): Record<string, SerializedList> {
   const table = asObject(value);
   if (table === null) {
     fail(SNAPSHOT_VERSION, 'the lists table is not an object');
@@ -1550,7 +1556,7 @@ function validateLists(
   const entries = Object.entries(table);
   checkLimit('maxLists', entries.length, limits.maxLists);
   chargeBytes(budget, 2);
-  const out: Record<string, { type: string; connection: boolean; ids: readonly RecordId[] }> = {};
+  const out: Record<string, SerializedList> = {};
   for (const [name, list] of entries) {
     checkLimit('maxStringLength', name.length, limits.maxStringLength);
     chargeString(budget, name);
@@ -1575,7 +1581,26 @@ function validateLists(
       checkLimit('maxStringLength', id.length, limits.maxStringLength);
       chargeString(budget, id);
     }
-    out[name] = { type: entry['type'], connection: entry['connection'], ids: [...ids] };
+    let parents: readonly RecordId[] | undefined;
+    if (entry['parents'] !== undefined) {
+      const rawParents = entry['parents'];
+      if (!Array.isArray(rawParents) || !rawParents.every((id) => typeof id === 'string')) {
+        fail(SNAPSHOT_VERSION, `list "${name}" has an invalid parents array`);
+      }
+      checkLimit('maxCollectionLength', rawParents.length, limits.maxCollectionLength);
+      chargeBytes(budget, 2);
+      for (const id of rawParents) {
+        checkLimit('maxStringLength', id.length, limits.maxStringLength);
+        chargeString(budget, id);
+      }
+      parents = [...rawParents];
+    }
+    out[name] = {
+      type: entry['type'],
+      connection: entry['connection'],
+      ids: [...ids],
+      ...(parents === undefined ? {} : { parents }),
+    };
   }
   return out;
 }
