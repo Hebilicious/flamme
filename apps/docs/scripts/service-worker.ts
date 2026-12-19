@@ -236,6 +236,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) return;
 
   // A subresource whose name carries its content hash: the bytes under that name cannot change, so
   // the copy is never a build behind and it is the answer with the network gone. A navigation is

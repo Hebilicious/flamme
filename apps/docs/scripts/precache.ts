@@ -57,8 +57,9 @@ const PROGRESSIVE_GPU_ASSETS = new Set(['hero/data.webp', 'hero/clean.avif', 'he
 
 /**
  * The URLs to precache: every file the build produced, minus the service worker, its manifest,
- * Cloudflare's `_headers` control file, source maps, and optional progressive GPU hero textures
- * (so `prefers-reduced-motion: reduce` and non-GPU clients never download GPU textures on install).
+ * Cloudflare's `_headers` control file, the LLM crawler index (`llms.txt`), source maps, and
+ * optional progressive GPU hero textures (so `prefers-reduced-motion: reduce` and non-GPU clients
+ * never download GPU textures on install).
  * `x/index.html` is reachable as both `/x` and `/x/`, so both spellings are cached.
  */
 export function precacheUrls(files: readonly string[]): string[] {
@@ -68,6 +69,7 @@ export function precacheUrls(files: readonly string[]): string[] {
       file === SERVICE_WORKER_FILE ||
       file === MANIFEST_FILE ||
       file === '_headers' ||
+      file === 'llms.txt' ||
       file.endsWith('.map') ||
       PROGRESSIVE_GPU_ASSETS.has(file)
     ) {

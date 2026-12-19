@@ -24,6 +24,7 @@ import { pageBySlug, pages, site as siteContent } from './content.js';
 import { createAppRouter } from './routes.js';
 
 export { pages, site } from './content.js';
+export { handleGraphqlRequest } from './graphql-handler.js';
 
 /**
  * Every route the prerender writes, in reading order: the content's pages, with `index` at the root.

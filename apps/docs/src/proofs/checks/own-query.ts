@@ -48,12 +48,11 @@ function deferred(): { readonly promise: Promise<void>; resolve(): void } {
 }
 
 /** A transport that records what it was asked and holds the region's own request until released. */
-function gatedTransport(): {
+function gatedTransport(base: TransportFn): {
   readonly transport: TransportFn;
   readonly requests: () => readonly TransportRequestRecord[];
   readonly release: () => void;
 } {
-  const local = createLocalTransport();
   const requests: TransportRequestRecord[] = [];
   const gate = deferred();
   const transport: TransportFn = async (
@@ -64,7 +63,7 @@ function gatedTransport(): {
     if (request.operationName === OPERATION) {
       await gate.promise;
     }
-    return local(request, signal);
+    return base(request, signal);
   };
   return {
     transport,
@@ -95,7 +94,7 @@ async function until(ready: () => boolean): Promise<boolean> {
 }
 
 export const componentQueryOwnsItsRequest: ProofCheck = async (host): Promise<ProofOutcome> => {
-  const gated = gatedTransport();
+  const gated = gatedTransport(host.httpTransport ?? createLocalTransport());
   const client = await host.createClient({
     key: 'proof.own-query',
     adapter: host.memoryAdapter(),
@@ -123,23 +122,49 @@ export const componentQueryOwnsItsRequest: ProofCheck = async (host): Promise<Pr
     const paths = anchors.map((anchor) => anchor.getAttribute('href'));
     const after = gated.requests().length;
 
-    const ok =
-      !selects('backlinks') &&
+    const routeClean = !selects('backlinks');
+    const loadingOk =
       started &&
       during.join(',') === OPERATION &&
       variables['slug'] === SLUG &&
       loadingShown &&
-      !listBefore &&
-      rendered &&
-      paths.includes('/') &&
-      after === 1;
+      !listBefore;
+    const resolvedOk = rendered && paths.includes('/') && after === 1;
+    const ok = routeClean && loadingOk && resolvedOk;
     return {
       ok,
-      observed:
-        `the route's document selects backlinks=${String(selects('backlinks'))}; the mounted ` +
-        `region sent ${JSON.stringify(during)} with variables ${JSON.stringify(variables)}, showed ` +
-        `its loading state=${String(loadingShown)} while the request was open, and rendered ` +
-        `${JSON.stringify(paths)} after it answered, for ${String(after)} request(s) in total`,
+      observed: ok
+        ? `DocPage omits backlinks completely; mounting LinkedFrom sent 1 standalone ${OPERATION} request for "/${SLUG}", showed its loading state while waiting, and rendered ${String(paths.length)} backlink(s) once answered.`
+        : `Standalone query check failed: route selects backlinks=${String(!routeClean)}, requests=${String(after)}, loading shown=${String(loadingShown)}, rendered links=${String(paths.length)}.`,
+      metrics: [
+        { label: 'In route query', value: routeClean ? 'No (excluded)' : 'Yes (leaked)' },
+        { label: 'Component fetch', value: `${String(after)} ${OPERATION} request` },
+        { label: 'Loading UI', value: loadingShown ? 'Shown in flight' : 'Missing' },
+        { label: 'Backlinks rendered', value: String(paths.length) },
+      ],
+      steps: [
+        {
+          label: 'Verify route query excludes backlinks',
+          detail: routeClean
+            ? 'DocPage does not select backlinks, so route navigation does not pay for the region.'
+            : 'DocPage unexpectedly includes a backlinks selection.',
+          ok: routeClean,
+        },
+        {
+          label: 'Mount LinkedFrom and observe loading state',
+          detail: loadingOk
+            ? `Sent ${OPERATION} with slug "${SLUG}" and rendered the loading indicator while the request was held open.`
+            : `Expected 1 ${OPERATION} request showing loading state, observed ${during.join(', ') || 'none'}.`,
+          ok: loadingOk,
+        },
+        {
+          label: 'Release response and render backlinks',
+          detail: resolvedOk
+            ? `Rendered ${String(paths.length)} backlink(s) including "/" with ${String(after)} total request.`
+            : `Rendered ${String(paths.length)} link(s) across ${String(after)} request(s).`,
+          ok: resolvedOk,
+        },
+      ],
     };
   } finally {
     app?.unmount();

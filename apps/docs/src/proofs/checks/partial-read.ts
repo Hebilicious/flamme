@@ -69,23 +69,54 @@ export const partialReadReportsPartial: ProofCheck = async (host): Promise<Proof
     await client.client.query(DocPage, { variables: { slug: SLUG }, policy: 'NetworkOnly' });
     const after = cacheState(client);
 
-    const ok =
-      !home.partial &&
-      requestsAfterHome === 1 &&
+    const homeOk = !home.partial && requestsAfterHome === 1;
+    const partialOk =
       pagerBefore === null &&
       partialState.partial &&
       partialState.hasData &&
-      requestsAfterRead === requestsAfterHome &&
-      !after.partial;
+      requestsAfterRead === requestsAfterHome;
+    const completeOk = !after.partial;
+    const ok = homeOk && partialOk && completeOk;
     return {
       ok,
-      observed:
-        `the landing read title=${JSON.stringify(homeTitle)} with partial=${String(home.partial)} in ` +
-        `${String(requestsAfterHome)} request(s); the page record held no pager ` +
-        `(next=${JSON.stringify(pagerBefore)}) while its record read reported ` +
-        `partial=${String(partialState.partial)}, hasData=${String(partialState.hasData)}, requests ` +
-        `${String(requestsAfterHome)} -> ${String(requestsAfterRead)}; after the route document was ` +
-        `fetched: partial=${String(after.partial)}`,
+      observed: ok
+        ? `After fetching Home ("${homeTitle}"), reading the wider DocPage selection from cache reported partial data with the uncached pager absent and 0 extra requests; fetching DocPage completed the record.`
+        : `Home partial=${String(home.partial)}, cache read partial=${String(partialState.partial)} (hasData=${String(partialState.hasData)}), after full fetch partial=${String(after.partial)}.`,
+      metrics: [
+        { label: 'After Home fetch', value: `${String(requestsAfterHome)} request` },
+        {
+          label: 'Wider cache read',
+          value: partialState.partial ? 'partial: true' : 'partial: false',
+        },
+        {
+          label: 'Uncached field',
+          value: pagerBefore === null ? 'Absent (not invented)' : pagerBefore,
+        },
+        { label: 'After DocPage fetch', value: after.partial ? 'Still partial' : 'Complete' },
+      ],
+      steps: [
+        {
+          label: 'Populate partial record fields via Home query',
+          detail: homeOk
+            ? `Fetched "${homeTitle}" in 1 request with partial: false (no pager fields requested).`
+            : `Home query did not complete cleanly in 1 request.`,
+          ok: homeOk,
+        },
+        {
+          label: 'Read wider DocPage selection directly from cache',
+          detail: partialOk
+            ? 'Returned cached data with partial: true, kept uncached next-page link absent, and made 0 network requests.'
+            : `Cache read returned partial=${String(partialState.partial)}, hasData=${String(partialState.hasData)}, requests=${String(requestsAfterRead)}.`,
+          ok: partialOk,
+        },
+        {
+          label: 'Fetch full DocPage and confirm completeness',
+          detail: completeOk
+            ? 'After fetching DocPage, reading the same selection reported partial: false.'
+            : 'Selection remained partial even after fetching DocPage.',
+          ok: completeOk,
+        },
+      ],
     };
   } finally {
     client.dispose();

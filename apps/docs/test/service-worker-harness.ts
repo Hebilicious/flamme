@@ -16,20 +16,42 @@
 export class FakeResponse {
   readonly ok: boolean;
   readonly type: string;
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: string;
   constructor(
-    readonly body: string,
-    options: { readonly ok?: boolean; readonly type?: string } = {},
+    rawBody: string | Uint8Array | ReadableStream<Uint8Array>,
+    options: {
+      readonly ok?: boolean;
+      readonly type?: string;
+      readonly status?: number;
+      readonly headers?: Readonly<Record<string, string>>;
+    } = {},
   ) {
-    this.ok = options.ok ?? true;
+    if (typeof rawBody === 'string') {
+      this.body = rawBody;
+    } else if (ArrayBuffer.isView(rawBody)) {
+      this.body = new TextDecoder().decode(rawBody);
+    } else {
+      this.body = '';
+    }
+    this.status = options.status ?? 200;
+    this.ok = options.ok ?? (this.status >= 200 && this.status < 300);
     this.type = options.type ?? 'basic';
+    this.headers = options.headers ?? {};
   }
 
   static error(): FakeResponse {
-    return new FakeResponse('', { ok: false, type: 'error' });
+    return new FakeResponse('', { ok: false, status: 0, type: 'error' });
   }
 
   clone(): FakeResponse {
-    return new FakeResponse(this.body, { ok: this.ok, type: this.type });
+    return new FakeResponse(this.body, {
+      ok: this.ok,
+      type: this.type,
+      status: this.status,
+      headers: this.headers,
+    });
   }
 
   /** The manifest and the generations record are the only JSON the worker reads. */
@@ -77,6 +99,8 @@ export interface FakeRequest {
   readonly method: string;
   readonly url: string;
   readonly mode: string;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly text?: () => Promise<string>;
 }
 
 function keyOf(request: string | { url: string }): string {
@@ -180,10 +204,11 @@ export class WorkerHarness {
   }
 
   /** Dispatches a fetch and returns the response its `respondWith` produced. */
-  async fetchEvent(request: FakeRequest): Promise<FakeResponse> {
+  async fetchEvent(request: FakeRequest, clientId = 'tab-1'): Promise<FakeResponse> {
     let responded: Promise<FakeResponse> | null = null;
     const event = {
       request,
+      clientId,
       waitUntil: (): void => {},
       respondWith: (promise: Promise<FakeResponse>): void => {
         responded = promise;

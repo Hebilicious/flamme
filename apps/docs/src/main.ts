@@ -28,6 +28,7 @@ import { createApp, createSSRApp, h } from 'vue';
 import { RouterView, createWebHistory } from 'vue-router';
 
 import { createDocsClient } from './client.js';
+import { createDocsBrowserTransport } from './http-transport.js';
 import { readHydratePayload } from './hydrate.js';
 import { installClientNavigation } from './navigation.js';
 import { createAppRouter } from './routes.js';
@@ -39,7 +40,8 @@ import './styles.css';
 
 async function start(): Promise<void> {
   const hydrate = readHydratePayload();
-  const flamme = createDocsClient(hydrate === undefined ? {} : { hydrate });
+  const transport = createDocsBrowserTransport();
+  const flamme = createDocsClient(hydrate === undefined ? { transport } : { hydrate, transport });
   await flamme.ready;
   const { router, dataLoader } = await createAppRouter({
     client: flamme.client,

@@ -11,7 +11,7 @@
  * `__typename` fields are what the compiler's injected `__typename` selections resolve to.
  */
 
-/** One page as a navigation entry: the sidebar, the pager, the landing page's cards. */
+/** One page as a navigation entry: the sidebar and the pager. */
 export interface NavItemContent {
   readonly __typename: 'NavItem';
   readonly title: string;

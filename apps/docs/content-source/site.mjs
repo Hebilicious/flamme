@@ -25,5 +25,5 @@ export const SITE = {
   tagline: 'GraphQL for Vue',
   description:
     'A compiler-first, fragment-first GraphQL client for Vue. Documents compile to typed artifacts; components read them through a normalized cache.',
-  repo: 'https://github.com/flamme-graphql/flamme',
+  repo: 'https://github.com/Hebilicious/flamme',
 };

@@ -161,6 +161,7 @@ describe('the generated service worker', () => {
         'sw.js',
         'precache-manifest.json',
         '_headers',
+        'llms.txt',
         'assets/index-Bd3xY9z1.js.map',
       ];
       const manifest = resolve(appDir, 'dist/precache-manifest.json');
@@ -169,6 +170,7 @@ describe('the generated service worker', () => {
         : [];
       const producedUrls = precacheUrls(produced);
       expect(producedUrls).not.toContain('/_headers');
+      expect(producedUrls).not.toContain('/llms.txt');
       const urls = [...producedUrls, ...built];
       const wrong = urls.filter(
         (url) => (strategyFor(url) === 'cache-first') !== isContentHashed(url),
@@ -298,6 +300,23 @@ describe('the generated service worker', () => {
       ).rejects.toThrow('did not answer');
       await expect(
         harness.fetchEvent({ method: 'GET', url: 'https://example.com/x.js', mode: 'cors' }),
+      ).rejects.toThrow('did not answer');
+    });
+
+    it('leaves /api/** GraphQL endpoints to the real HTTP server without intercepting', async () => {
+      const harness = await publish(newState(), V1, buildFiles(V1, ENTRY_1));
+      await expect(
+        harness.fetchEvent({ method: 'GET', url: 'http://localhost/api/graphql', mode: 'cors' }),
+      ).rejects.toThrow('did not answer');
+      await expect(
+        harness.fetchEvent({ method: 'POST', url: 'http://localhost/api/graphql', mode: 'cors' }),
+      ).rejects.toThrow('did not answer');
+      await expect(
+        harness.fetchEvent({
+          method: 'POST',
+          url: 'http://localhost/api/graphql/sse',
+          mode: 'cors',
+        }),
       ).rejects.toThrow('did not answer');
     });
   });

@@ -41,12 +41,46 @@ export const everyRegisteredCheckPasses: ProofCheck = async (host): Promise<Proo
   const total = CHECKS.size - 1;
   const ok = failed.length === 0 && passed > 0;
   const skipNote =
-    skipped.length === 0 ? '' : `; ${String(skipped.length)} skipped here (${skipped.join(', ')})`;
+    skipped.length === 0
+      ? ''
+      : ` (${String(skipped.length)} CLI-only ${skipped.length === 1 ? 'check' : 'checks'} skipped in browser: ${skipped.join(', ')})`;
   return {
     ok,
     observed:
       failed.length === 0
-        ? `${String(passed)} of ${String(total)} registered checks passed${skipNote}`
-        : `${String(failed.length)} of ${String(total)} registered checks failed: ${failed.join('; ')}`,
+        ? `All ${String(passed)} runnable checks passed out of ${String(total)} registered${skipNote}.`
+        : `${String(failed.length)} of ${String(total)} checks failed: ${failed.join('; ')}`,
+    metrics: [
+      { label: 'Passed', value: `${String(passed)} / ${String(total)}` },
+      { label: 'Failed', value: String(failed.length) },
+      {
+        label: 'Skipped',
+        value: skipped.length === 0 ? '0' : `${String(skipped.length)} (CI-only)`,
+      },
+    ],
+    steps: [
+      {
+        label: 'Execute registered proof suite',
+        detail: `Ran ${String(total)} registered checks against the ${host.environment === 'browser' ? 'browser' : 'CI'} host.`,
+        ok: passed > 0,
+      },
+      {
+        label: 'Verify zero failures',
+        detail:
+          failed.length === 0
+            ? `${String(passed)} checks passed with zero failures.`
+            : `${String(failed.length)} check(s) failed.`,
+        ok: failed.length === 0,
+      },
+      ...(skipped.length > 0
+        ? [
+            {
+              label: 'Account for CLI-only checks',
+              detail: `${String(skipped.length)} check(s) require a local filesystem and run in CI (${skipped.join(', ')}).`,
+              ok: true,
+            },
+          ]
+        : []),
+    ],
   };
 };

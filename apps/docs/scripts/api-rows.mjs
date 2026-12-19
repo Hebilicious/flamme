@@ -952,45 +952,32 @@ const signatureCell = (text, name) => {
 
 /** The page's opening paragraph, kept as lines so the wrapping stays stable. */
 const PREAMBLE = [
-  'Every symbol re-exported by each package root and each subpath entry, with the declaration as',
-  'written at its declaration site. The tables are generated from the source by',
-  '`scripts/api-rows.mjs`, and `node scripts/api-rows.mjs --check` fails when this page and the',
-  'packages disagree: a new export cannot land without a row and a removed one cannot leave a stale',
-  'row behind.',
+  'Complete public API reference for every Flamme package and subpath entry, generated directly from',
+  'the source declarations so every signature stays in sync with the shipped packages.',
 ];
 
 /** What a reader has to know to read the tables, and nothing about how this app is built. */
 const NOTES = [
-  '- `type` and `interface` entries are type-only. Under `verbatimModuleSyntax` import them with',
+  '- `type` and `interface` entries are type-only. Under `verbatimModuleSyntax`, import them with',
   '  `import type { ... }`.',
-  '- A symbol is documented by the entry point nearest its declaration: the package that declares it,',
-  '  or the subpath entry that is that declaration site. An entry that republishes the symbol names',
-  '  it as re-exported instead of repeating the row, so a name has one row and one row only.',
-  '- A name two packages declare separately carries one row; the section that does not own it names',
-  '  its own declaration site.',
-  '- The public methods of a class the page documents method by method (`Client`) are rows of their',
-  '  own, named `Client.query`, `Client.fetchFragmentPage` and so on, straight after the class row.',
-  '  A method row is not a second row for the class: it documents a member the class row cannot show.',
-  '- A binding whose declaration lives in a dependency is listed as `external` with the specifier',
-  '  that owns it, because its source is not in this repository.',
-  '- A symbol exported from a module but not re-exported by an entry point is not public; the',
-  '  [limitations page](/limitations) explains why other deep imports are unsupported.',
-  '- Each subpath entry (`@flamme-graphql/core/sfc`, `@flamme-graphql/router/auto`, `@flamme-graphql/router/codegen`,',
-  '  `@flamme-graphql/effect/vue`, `@flamme-graphql/local/vue`, `@flamme-graphql/local/server`, `@flamme-graphql/local/envelop`)',
-  '  has its own section: an app imports',
-  '  `@flamme-graphql/router/auto`, not the package root.',
-  '- Export counts count a name once per entry point that exports it, so a symbol republished by a',
-  '  second entry point is counted twice and carries one row.',
-  '- An export the generator cannot resolve through its entry point is listed as `unresolved` and',
-  '  fails the check, never dropped.',
+  '- Each symbol is documented once under the package or subpath that declares it. Re-exporting',
+  '  entry points list the symbol under re-exports instead of duplicating the signature.',
+  '- Public methods on `Client` (such as `Client.query` and `Client.fetchFragmentPage`) appear',
+  '  directly after the `Client` class row.',
+  '- Subpath entries (`@flamme-graphql/core/sfc`, `@flamme-graphql/router/auto`,',
+  '  `@flamme-graphql/router/codegen`, `@flamme-graphql/effect/vue`, `@flamme-graphql/local/vue`,',
+  '  `@flamme-graphql/local/server`, `@flamme-graphql/local/envelop`) have their own sections so you',
+  '  can copy exact import specifiers.',
+  '- Deep imports outside these documented entry points are internal; see',
+  '  [Limitations](/limitations) for details.',
 ];
 
-/** The related pages, written as slugs because the pipeline rewrites a `.md` link to its route. */
+/** Related guide links at the bottom of the API reference. */
 const RELATED = [
-  '- [getting-started.md](/getting-started) for usage.',
-  '- [routing.md](/routing) for the filesystem conventions behind `@flamme-graphql/router/auto`.',
-  '- [errors.md](/errors) for the diagnostic and error taxonomy.',
-  '- [limitations.md](/limitations) for what is declared but not wired.',
+  '- [Getting started](/getting-started) for installation and first query setup.',
+  '- [Routing and route loaders](/routing) for `@flamme-graphql/router/auto` file conventions.',
+  '- [Errors](/errors) for compiler diagnostic codes and runtime error classes.',
+  '- [Limitations](/limitations) for current constraints and unsupported patterns.',
 ];
 
 /** The counts line, the same shape the retired page used. */

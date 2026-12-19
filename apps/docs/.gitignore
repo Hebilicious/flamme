@@ -5,6 +5,7 @@ dist-ssr/
 .content/
 .cloudflare/
 public/search-index.json
+public/llms.txt
 public/favicon.*
 public/favicon-*.png
 public/apple-touch-icon.png

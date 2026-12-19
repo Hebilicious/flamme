@@ -35,14 +35,57 @@ const label = computed(() => {
 
 <style scoped>
 .sync {
-  padding: 0.1rem 0.5rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  font-family: var(--mono);
+  padding: 0.55rem 0.85rem;
   border: 1px solid var(--border-strong);
-  border-radius: 999px;
+  border-radius: 6px;
+  background: var(--facet);
   font-size: 0.78rem;
   color: var(--text-soft);
+}
+.sync::before {
+  content: '';
+  height: 0.45rem;
+  width: 0.45rem;
+  background: currentColor;
+  box-shadow: 0 0 9px currentColor;
+  border-radius: 50%;
+}
+.sync::after {
+  content: '';
+  height: 0.85rem;
+  width: 1.8rem;
+  background: repeating-linear-gradient(90deg, currentColor 0 2px, transparent 2px 4px);
+  clip-path: polygon(
+    0 80%,
+    20% 50%,
+    30% 70%,
+    45% 5%,
+    60% 55%,
+    80% 15%,
+    100% 50%,
+    100% 100%,
+    0 100%
+  );
+}
+.sync[data-online='true']::before,
+.sync[data-online='true']::after {
+  animation: telemetry 2.4s ease-in-out alternate infinite;
+  color: var(--ok);
 }
 .sync[data-online='false'] {
   border-color: var(--warning);
   color: var(--warning);
+}
+@keyframes telemetry {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
 }
 </style>

@@ -8,11 +8,10 @@
  * the failures (an unknown fence language, a malformed proof block) that must not ship quietly.
  */
 
-import { createHighlighter, type Highlighter } from 'shiki';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { backlinksFor, docs } from '../src/content.js';
-import { renderMarkdown } from '../scripts/build-content.ts';
+import { buildLlmsTxt, renderMarkdown, SITE_ORIGIN } from '../scripts/build-content.ts';
 import { labeled } from './labeled.js';
 
 describe('the generated content module', () => {
@@ -62,9 +61,9 @@ describe('the generated content module', () => {
 
   it('highlights code at build time, with both themes on every token', () => {
     const page = docs.pages.find((candidate) => candidate.slug === 'concepts');
-    expect(page?.html).toContain('class="shiki');
-    expect(page?.html).toContain('--shiki-light');
-    expect(page?.html).toContain('--shiki-dark');
+    expect(page?.html).toContain('class="highlights');
+    expect(page?.html).toContain('--hls-light');
+    expect(page?.html).toContain('--hls-dark');
   });
 
   it('renders the figures scripts/figures.mjs draws', () => {
@@ -99,24 +98,34 @@ describe('the generated content module', () => {
     expect(backlinksFor('index').map((link) => link.slug)).not.toContain('cache');
     expect(backlinksFor('no-such-page')).toEqual([]);
   });
+
+  it('generates llms.txt covering every navigation section and page with summaries', () => {
+    const llms = buildLlmsTxt(docs);
+    expect(llms).toContain(`# ${docs.site.name}`);
+    expect(llms).toContain(`> ${docs.site.description}`);
+    expect(llms).toContain(`Source repository: ${docs.site.repo}`);
+    for (const section of docs.site.nav) {
+      expect(llms).toContain(`## ${section.title}`);
+      for (const item of section.items) {
+        const expectedUrl = item.path === '/' ? `${SITE_ORIGIN}/` : `${SITE_ORIGIN}${item.path}`;
+        const prefix = `- [${item.title}](${expectedUrl}): `;
+        const line = llms.split('\n').find((candidate) => candidate.startsWith(prefix));
+        expect(line, `missing summary line for ${item.slug}`).toBeDefined();
+        expect((line ?? '').slice(prefix.length).trim().length).toBeGreaterThan(20);
+      }
+    }
+  });
 });
 
-describe('renderMarkdown', () => {
-  let highlighter: Highlighter;
-
-  beforeAll(async () => {
-    highlighter = await createHighlighter({
-      themes: ['github-light', 'github-dark'],
-      langs: ['typescript', 'graphql'],
-    });
+function renderFixture(source: string): ReturnType<typeof renderMarkdown> {
+  return renderMarkdown(source, {
+    origin: 'test/fixture.md',
+    linkFor: (slug) => (slug === 'index' ? '/' : `/${slug}`),
   });
+}
 
-  const render = (source: string): ReturnType<typeof renderMarkdown> =>
-    renderMarkdown(source, {
-      highlighter,
-      origin: 'test/fixture.md',
-      linkFor: (slug) => (slug === 'index' ? '/' : `/${slug}`),
-    });
+describe('renderMarkdown', () => {
+  const render = renderFixture;
 
   it('renders a callout with markdown inside it', async () => {
     const { html } = await render('::: note A title\nBody with `code`.\n:::\n');

@@ -32,19 +32,38 @@ export const effectProgramRunsQuery: ProofCheck = async (host): Promise<ProofOut
 
     const programTitle = result.data?.page?.title ?? null;
     const directTitle = direct.data?.page?.title ?? null;
-    const ok =
-      programTitle !== null &&
-      programTitle === directTitle &&
-      requestsAfterProgram === 1 &&
-      requestsAfterRead === 1 &&
-      !direct.partial;
+    const programOk = programTitle !== null && requestsAfterProgram === 1;
+    const cacheOk = programTitle === directTitle && requestsAfterRead === 1 && !direct.partial;
+    const ok = programOk && cacheOk;
     return {
       ok,
-      observed:
-        `the Effect program answered title=${JSON.stringify(programTitle)} with ` +
-        `${String(requestsAfterProgram)} request(s); the direct read answered ` +
-        `${JSON.stringify(directTitle)} from the same cache ` +
-        `(requests ${String(requestsAfterRead)}, partial=${String(direct.partial)})`,
+      observed: ok
+        ? `The Effect program fetched "${programTitle}" in ${String(requestsAfterProgram)} request, and a direct readQuery read the same complete record from cache with 0 extra requests.`
+        : `Effect query returned "${programTitle ?? 'missing'}" (${String(requestsAfterProgram)} requests); direct cache read returned "${directTitle ?? 'missing'}" (partial: ${String(direct.partial)}).`,
+      metrics: [
+        { label: 'Effect fetch', value: `${String(requestsAfterProgram)} request` },
+        {
+          label: 'Cache read',
+          value: `${String(requestsAfterRead - requestsAfterProgram)} extra requests`,
+        },
+        { label: 'Page title', value: programTitle ?? 'missing' },
+      ],
+      steps: [
+        {
+          label: 'Run query(DocPage) through clientLayer',
+          detail: programOk
+            ? `Effect.runPromise resolved "${programTitle}" via ${String(requestsAfterProgram)} transport request.`
+            : `Effect query failed to resolve page title in 1 request.`,
+          ok: programOk,
+        },
+        {
+          label: 'Verify shared normalized cache',
+          detail: cacheOk
+            ? `client.readQuery returned the identical complete title "${directTitle}" with 0 extra requests.`
+            : `Cache read diverged (title: ${directTitle ?? 'missing'}, partial: ${String(direct.partial)}).`,
+          ok: cacheOk,
+        },
+      ],
     };
   } finally {
     client.dispose();

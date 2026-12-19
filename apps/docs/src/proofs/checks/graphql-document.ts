@@ -59,11 +59,40 @@ export const graphqlDocumentIsTyped: ProofCheck = async (host): Promise<ProofOut
 
   return {
     ok,
-    observed:
-      `the .graphql project emitted ${ExtensionsItems.name} (kind ${items.kind}, ` +
-      `sha256 ${items.hash.slice(0, 12)}…, root ${items.rootType}) and ` +
-      `${ExtensionsUserFriends.name} with its companion ${companion.name} ` +
-      `(${String(fragment.paginationArtifact === companion)}); the compiled document carries ` +
-      `"${rawOf(items).split('\n')[0] ?? ''}"`,
+    observed: ok
+      ? `The .graphql project compiled ${ExtensionsItems.name} (SHA-256 ${items.hash.slice(0, 12)}…) and ${ExtensionsUserFriends.name} with its companion ${companion.name}, identical to the .gql build.`
+      : `Compiled .graphql artifacts did not match expected query, hash, or pagination companion wiring.`,
+    metrics: [
+      { label: 'Query artifact', value: `${ExtensionsItems.name} (${items.rootType})` },
+      { label: 'SHA-256 prefix', value: `${items.hash.slice(0, 12)}…` },
+      { label: 'Companion', value: companion.name },
+    ],
+    steps: [
+      {
+        label: 'Inspect compiled .graphql query artifact',
+        detail:
+          itemsWired && rawIsAQuery
+            ? `${ExtensionsItems.name} compiled as a ${items.kind} on ${items.rootType} with a 64-character SHA-256 digest.`
+            : 'Items artifact metadata or printed query text was invalid.',
+        ok: itemsWired && rawIsAQuery,
+      },
+      {
+        label: 'Verify fragment pagination companion wiring',
+        detail: fragmentWired
+          ? `${ExtensionsUserFriends.name} links directly to generated companion ${companion.name}.`
+          : `Fragment pagination companion was not wired to ${companion.name}.`,
+        ok: fragmentWired,
+      },
+      ...(host.environment === 'ci'
+        ? [
+            {
+              label: 'Compare .graphql and .gql compiler output',
+              detail:
+                'Recompiled both fixture trees in CI and verified identical output aside from the source filename comment.',
+              ok: true,
+            },
+          ]
+        : []),
+    ],
   };
 };

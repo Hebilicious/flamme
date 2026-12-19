@@ -7,59 +7,47 @@ slug: "errors"
 
 # Errors
 
-An error surfaces in one of three ways:
+Errors in Flamme surface through three distinct channels:
 
-1. **Compile diagnostics.** The compiler collects `Diagnostic` objects and reports them with a stable
-   `FLMxxxx` code. Nothing is written to the generated tree while an error-severity diagnostic exists.
-2. **`QueryResult.errors`.** GraphQL execution errors and transport failures are carried on the result.
-   The store never collapses `errors` into `data: null` and never drops it.
-3. **Thrown runtime errors.** A small set of classes extends `FlammeRuntimeError`. A transport failure
-   rejects the promise a send returns; a GraphQL error payload is data and does not.
+1. **Compile diagnostics (`FLM1xxx`, `FLM2xxx`, `FLM3xxx`).** The compiler and route generator report structured `Diagnostic` records with stable codes and file locations. When any error-severity diagnostic exists, `.flamme/` is left untouched.
+2. **Result errors (`QueryResult.errors`).** GraphQL execution errors and transport failures appear on the result object. The store never hides `errors` behind `data: null`.
+3. **Thrown runtime errors (`FLM3xxx`, `FLM4xxx`).** Runtime failures extend `FlammeRuntimeError` so you can branch on `instanceof` or `error.code`. Transport failures reject returned promises; GraphQL responses containing data do not.
 
-`FLM1xxx` and `FLM2xxx` are compiler codes. `FLM3xxx` and `FLM4xxx` are runtime error classes, not
-diagnostics, and the `FLM3xxx` block is shared: `@flamme-graphql/runtime`'s error classes, the route
-generator's route-tree findings (`FLM3001`-`FLM3010`, `FLM3016`, `FLM3017`) and its composition findings
-(`FLM3011`-`FLM3015`) all number from 3001, and `FLM3004` is also the Vue development warning
-for a client with no subscribe transport. `FLM2004` doubles as the Vite seam error code.
+Code ranges are grouped by subsystem: `FLM1xxx` for document compilation, `FLM2xxx` for config/schema/plugin/emit errors (`FLM2004` is also used by the Vite Vize seam), `FLM3xxx` for both runtime transport errors and router generator findings (`FLM3001`-`FLM3017`), and `FLM4xxx` for runtime cache, lifecycle, and wiring errors.
 
-A broken document is reported before it can reach a browser:
+Invalid GraphQL documents are caught before they ever reach a browser:
 
 ```proof
 id: flamme-check-reports-error
-claim: A broken document fails the check with its code, its message and its line and column.
+claim: A broken GraphQL document fails `flamme check` with an error code, message, file, line, and column.
 check: flamme-check-reports-error
-expected: The run's diagnostics name `FLM1003`, the document file, and a line and column, and the reported failures are errors, not warnings.
+expected: `flamme check --json` reports `FLM1003` with severity `error` at the exact line and column of the invalid document.
 ```
 
-A transport failure is tagged, so a caller can branch on the class rather than read the message:
+Runtime transport failures are wrapped in typed error classes so application code can branch on `instanceof` or `error.code`:
 
 ```proof
 id: transport-failure-is-network-error
-claim: A transport failure reaches the caller as a tagged `NetworkError`, not as a bare message.
+claim: A failed transport call rejects with a typed `NetworkError` (`FLM3001`) preserving the original cause.
 check: transport-failure-is-network-error
-expected: The rejection is an instance of `NetworkError` with code `FLM3001` and the original failure as its cause.
+expected: A rejecting transport throws `NetworkError` (`FLM3001`) with `cause` intact, and an errors-only response rejects with the server message.
 ```
 
-## How a request failure surfaces
+## How request failures surface
 
-| Call                                       | What you get on failure                                                                                                      |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `useQuery`                                 | The rejection of `store.send` is swallowed; read `errors`, `fetching` and `data` from the handle.                            |
-| `useQuery.refetch()`                       | Awaits a `NetworkOnly` send, so it rejects; a GraphQL error payload rejects with the error list.                             |
-| `useQuery.loadNextPage()`                  | Awaits `client.fetchNextPage`; a GraphQL error payload rejects.                                                              |
-| `useMutation.mutate()`                     | Rejects unless `throwOnError: false`. On a data-less GraphQL error payload it throws `new Error(result.errors[0]?.message)`. |
-| `useSubscription`                          | The transport failure is turned into a one-entry `errors` list; `connected` goes `false`.                                    |
-| `client.query` / `client.mutate`           | Rejects when the request produced no data and at least one error.                                                            |
-| `client.readQuery` / `client.readFragment` | Never fetches, so it never rejects for network reasons; `errors` is always `null`.                                           |
+| API                                        | Behavior on failure                                                                                                        |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `useQuery`                                 | Catches `store.send` rejections automatically; inspect reactive `errors`, `fetching`, and `data` on the handle.            |
+| `useQuery.refetch()`                       | Runs a `NetworkOnly` fetch and rejects on transport errors or data-less GraphQL error payloads.                            |
+| `useQuery.loadNextPage()`                  | Awaits `client.fetchNextPage` and rejects on transport or GraphQL error payloads.                                          |
+| `useMutation.mutate()`                     | Rejects unless `throwOnError: false`. On a data-less GraphQL error payload, throws `new Error(result.errors[0]?.message)`. |
+| `useSubscription`                          | Turns transport failures into a single-entry `errors` list and sets `connected` to `false`.                                |
+| `client.query` / `client.mutate`           | Rejects when the response has no data and at least one error.                                                              |
+| `client.readQuery` / `client.readFragment` | Reads only from cache, never issues requests, and always returns `errors: null`.                                           |
 
-The rejection value is set by the `throwOnError` plugin, which runs last in the default pipeline
-(`cachePlugin`, `fetchPlugin`, the artifact-kind plugin, your plugins, `throwOnError`). It rejects with
-the first `Error` instance in the list when there is one (a transport failure, so `instanceof
-NetworkError` works), and with the error list itself when every entry is a GraphQL error payload. A
-`CacheOnly` miss is expected and never rejects. `ClientConfig.throwOnError: false` disables the
-plugin, leaving the errors in the result.
+Rejections are controlled by the built-in `throwOnError` plugin at the end of the client pipeline (`cachePlugin` -> `fetchPlugin` -> operation plugin -> custom plugins -> `throwOnError`). It throws the first `Error` instance when present (so `instanceof NetworkError` works), or rejects with the GraphQL error array otherwise. `CacheOnly` misses never reject. Set `throwOnError: false` in `ClientConfig` to keep errors on the returned result instead of throwing.
 
-A GraphQL response error is a plain object:
+Each GraphQL execution error has the standard response shape:
 
 ```ts
 interface GraphQLResponseError {
@@ -70,13 +58,9 @@ interface GraphQLResponseError {
 }
 ```
 
-## Diagnostics (`FLM1xxx`, `FLM2xxx`)
+## Compiler diagnostics (`FLM1xxx`, `FLM2xxx`)
 
-Severity is `'error' | 'warning' | 'info'`, and only `error` and `warning` are produced. A diagnostic
-carries a location, an optional `related` list and an optional `hint`. `formatDiagnostic` renders one
-line as `file:line:column severity CODE: message`, then one indented line per `related` entry, then
-`hint:` when present. The CLI prints the terser `file:line:col  FLMxxxx  message` and reports severity
-through its exit code.
+Diagnostics carry `severity` (`'error' | 'warning' | 'info'`, though Flamme currently emits only `error` and `warning`), a source location, an optional `related` list, and an optional `hint`. `formatDiagnostic` renders `file:line:column severity CODE: message` followed by indented `related` entries and `hint:`. The CLI prints the compact `file:line:col  FLMxxxx  message` format and signals error presence via its exit code.
 
 | Code      | Severity                                                     | Message (template)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Raised when                                                                                                                                                                                                                                                                                                                                                                                        |
 | --------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -133,18 +117,15 @@ through its exit code.
 
 ## Route-table findings (`FLM3001`-`FLM3010`, `FLM3016`, `FLM3017`)
 
-`@flamme-graphql/router`'s planner (`planRoutes`) reports a finding about the route tree through
-`flammeRoutesPlugin({ onError })`. The tree is still written, and the record a finding names is left
-out rather than half-built. Each message names the project-relative file (or directory) it concerns.
+The route planner (`planRoutes` in `@flamme-graphql/router`) emits these diagnostics through `flammeRoutesPlugin({ onError })`. Invalid records are omitted rather than partially generated, while valid routes still emit.
 
-| Mode                     | What the run does                                                                  |
-| ------------------------ | ---------------------------------------------------------------------------------- |
-| `'report'` (the default) | Reports every finding as a **warning** diagnostic; the run exits `0`.              |
-| `'fail'`                 | Reports them as errors, so the run stops before anything is written and exits `1`. |
-| `'ignore'`               | Reports nothing and writes the table.                                              |
+| `onError` mode       | Behavior                                                                 |
+| -------------------- | ------------------------------------------------------------------------ |
+| `'report'` (default) | Reports findings as warnings and exits `0`.                              |
+| `'fail'`             | Promotes findings to errors, aborts before writing files, and exits `1`. |
+| `'ignore'`           | Suppresses findings and writes the route table.                          |
 
-The Vite plugin's own route pass plans the same tree and logs each finding a registered plugin did not
-report, so a project that never registers the plugin still sees them as warnings.
+The Vite plugin runs the same route planner and logs any findings not already reported by a registered plugin.
 
 | Code      | Message (template)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Raised when                                                                                                                                                                                                                                                       |
 | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -159,11 +140,7 @@ report, so a project that never registers the plugin still sees them as warnings
 
 ## Route composition findings (`FLM3011`-`FLM3015`)
 
-`@flamme-graphql/router`'s composer (`planComposition`) reports these through the same plugin, once per route
-record whose chain of documents it merged. Every one is a **warning**: each participant is valid on
-its own, and a project that compiled before composition must keep compiling. Most fall the record back
-to one request per document; the two `FLM3014` meanings and the `FLM3013` variable default do not, and
-their messages say so.
+The route composer (`planComposition` in `@flamme-graphql/router`) reports these warnings when merging a route's layout and page documents into a single operation. Because every individual document is valid on its own, composition conflicts never break the build: most fall the route back to one request per document (`FLM3014` and variable default conflicts in `FLM3013` still compose).
 
 | Code      | Message (template)                                                                                                                                                                                                                                                                                                                                                                                                                             | Raised when                                                                                                                                                                                                                                                                                        |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -175,10 +152,7 @@ their messages say so.
 
 ## Runtime error classes (`FLM3xxx`, `FLM4xxx`)
 
-Every class extends `FlammeRuntimeError`, sets its own `name`, and carries its code as a literal
-`readonly code` field. Constructors take the message first, then the code-specific fields, then a shared
-`{ hint?: string; cause?: unknown }` options object. `hint` is absent rather than `undefined` when there
-is none, and `cause` is passed to `Error`.
+All runtime error classes extend `FlammeRuntimeError`, set `name`, and expose a literal `readonly code`. Constructors accept `(message, ...specificFields, { hint?, cause? })`. When `hint` is not provided, the property is omitted.
 
 | Code      | Class                          | Extra fields                                               | Behaviour                                                                                                                                                                                                                                                                  |
 | --------- | ------------------------------ | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -199,10 +173,7 @@ is none, and `cause` is passed to `Error`.
 
 ### Wiring errors thrown as plain `Error`s (`FLM4009`-`FLM4021`)
 
-A misconfiguration around a composable is reported as a plain `Error` whose message carries the code.
-It is thrown **synchronously**, not through the tagged-error taxonomy, because the mistake is in the
-app's wiring rather than in a request. None of them is a member of the tagged `FlammeError` union, so
-no `Effect` program has to handle one.
+Setup and wiring mistakes throw a plain `Error` synchronously with the `FLM4xxx` code in the message. Because these represent programmer configuration bugs rather than recoverable request failures, they are excluded from the tagged `FlammeError` union in `@flamme-graphql/effect`.
 
 | Code      | Thrown by                                                                              | When                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | --------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -238,9 +209,4 @@ with `useQuery(Document, variables)`.
 | `SchemaError`  | Schema loading, parsing and indexing                                                     | `code = 'FLM2002'`.                                                                          |
 | `EmitError`    | Writing the generated tree                                                               | `code = 'FLM2003'`.                                                                          |
 
-The CLI maps these to exit codes and prints diagnostics to stderr (or stdout for `check`).
-`FLM2004` doubles as `VizeSeamError` from `@flamme-graphql/vite`, which has two throw sites, both about the
-Vize compiled-module rewrite: `@vizejs/native` could not be loaded while `sfc: 'vize'` was requested, and
-a `graphql()` document survived the rewrite in a module Vize compiled. The second is the fail-loudly
-seam: a surviving tag would otherwise reach the browser as the runtime's `graphql() must be compiled
-away` throw and an empty `#app`.
+The CLI maps these error classes to exit codes and prints diagnostics via `formatDiagnostics` to stderr (or stdout in `check` mode). `FLM2004` is also used by `VizeSeamError` in `@flamme-graphql/vite` when `@vizejs/native` cannot be loaded under `sfc: 'vize'`, or when a `graphql()` call survives the Vize rewrite instead of being compiled away.

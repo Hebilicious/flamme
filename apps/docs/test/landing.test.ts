@@ -1,17 +1,12 @@
-/**
- * The landing page, checked where it can drift: its links and its shape.
- *
- * The page is a component, so nothing in the markdown pipeline can hold it in step with the content.
- * This file does: every claim in `src/landing.ts` has to name a proof the content declares, and the
- * page the prerender renders has to carry the hero, the three claims, the live proof and the section
- * cards. The last assertion is the one a browser would report as an error rather than as a bug: a
- * claim card has to point at a proof the page it lands on declares, because the button it leads to
- * runs that check by name.
- */
+/** The prerendered lessons must lead to executable checks and the documentation that explains them. */
 
+import { createApp, h, nextTick, ref } from 'vue';
+import ProofResult from '../src/components/ProofResult.vue';
+import ProofLab from '../src/components/ProofLab.vue';
 import { describe, expect, it } from 'vitest';
 
 import { CLAIMS, claimHref } from '../src/landing.js';
+import { checkNames } from '../src/proofs/registry.js';
 import { docs } from '../src/content.js';
 import { render } from '../src/entry-server.js';
 
@@ -28,30 +23,231 @@ describe('the landing page', () => {
     }
   });
 
-  it('renders the hero, the claims, the live proof and the section cards', async () => {
+  it('ends the interactive lessons at the verification lab with documentation in the footer', async () => {
     const { html } = await render('/');
     const container = document.createElement('div');
     container.innerHTML = html;
 
     expect(container.querySelectorAll('h1')).toHaveLength(1);
     expect(container.querySelector('h1')?.textContent).toContain('GraphQL client for Vue');
-    expect(container.querySelectorAll('[data-testid="landing-claims"] > li')).toHaveLength(
-      CLAIMS.length,
-    );
+    expect(container.querySelectorAll('.lesson a[data-claim]')).toHaveLength(CLAIMS.length);
     expect(container.querySelector('[data-testid="live-proof"] [data-check]')).not.toBeNull();
-    expect(container.querySelectorAll('[data-testid="landing-sections"] .card')).toHaveLength(
-      docs.site.nav.length,
-    );
-    expect(container.querySelector('[data-testid="page-body"]')?.innerHTML).toContain('<h2');
+    expect(container.querySelector('[data-testid="landing-sections"]')).toBeNull();
+    expect(container.querySelector('[data-testid="page-body"]')).toBeNull();
+    expect(container.querySelector('footer [href="/getting-started"]')).not.toBeNull();
   });
 
-  it('links each claim card to that claim', async () => {
+  it('links each lesson to its own documented proof', async () => {
     const { html } = await render('/');
     const container = document.createElement('div');
     container.innerHTML = html;
-    const links = [...container.querySelectorAll('[data-testid="landing-claims"] a')].map(
-      (anchor) => anchor.getAttribute('href'),
+    const links = [...container.querySelectorAll('.lesson a[data-claim]')].map((anchor) =>
+      anchor.getAttribute('href'),
     );
-    expect(links).toEqual(CLAIMS.map((claim) => claimHref(claim)));
+    expect(links).toEqual([
+      '/types#proof-vue-tsc-rejects-masked-field',
+      '/routing#proof-one-composed-request-per-navigation',
+      '/local-first#proof-offline-write-replays-once',
+    ]);
+  });
+
+  it('prerenders the stellar loader and readable studio code before the client starts', async () => {
+    const { html } = await render('/');
+    const container = document.createElement('div');
+    container.innerHTML = html;
+    expect(container.querySelector('.hero svg.genesis')).not.toBeNull();
+    const preview = (id: string) =>
+      [...container.querySelectorAll(`#${id} pre.highlights > code`)]
+        .map((block) => block.textContent)
+        .join('\n');
+    expect(preview('fragments')).toContain('...RepoList(first: $first)');
+    expect(container.querySelector('#routes')?.textContent).toMatch(/Route_slug__\w+/);
+    expect(container.querySelector('.studio pre.highlights span')).toBeNull();
+  });
+
+  it('offers every browser check in the lab and resolves each lesson shortcut', async () => {
+    const { html } = await render('/');
+    const container = document.createElement('div');
+    container.innerHTML = html;
+    const checks = [...container.querySelectorAll('[data-proof-name]')].map((button) =>
+      button.getAttribute('data-proof-name'),
+    );
+    const cliAndAggregate = new Set([
+      'flamme-check-exit-code',
+      'flamme-check-reports-error',
+      'flamme-check-json-diagnostic',
+      'every-registered-check-passes',
+    ]);
+    expect(new Set(checks)).toEqual(
+      new Set(checkNames().filter((name) => !cliAndAggregate.has(name))),
+    );
+    for (const link of container.querySelectorAll<HTMLAnchorElement>('.directory a')) {
+      expect(container.querySelector(link.hash + ' button')).not.toBeNull();
+    }
+  });
+
+  it.each(['/cache', '/routing'])('scopes the sidebar and active tab to %s', async (path) => {
+    const { html } = await render(path);
+    const container = document.createElement('div');
+    container.innerHTML = html;
+    const sidebar = container.querySelector('[data-testid="site-nav"]');
+    const guides = path === '/routing';
+    expect(sidebar?.querySelector('[aria-current="page"]')?.getAttribute('href')).toBe(path);
+    expect(
+      sidebar?.querySelector(guides ? '[href="/tutorial-pokedex"]' : '[href="/getting-started"]'),
+    ).not.toBeNull();
+    expect(sidebar?.querySelector(guides ? '[href="/cache"]' : '[href="/routing"]')).toBeNull();
+    for (const link of ['/', '/proofs', '/api-reference', '/client-benchmarks']) {
+      expect(sidebar?.querySelector(`[href="${link}"]`)).toBeNull();
+    }
+    expect(
+      container.querySelector('[aria-label="Site"] [aria-current]')?.getAttribute('href'),
+    ).toBe(guides ? '/tutorial-pokedex' : '/getting-started');
+  });
+
+  it.each(['/proofs', '/api-reference', '/client-benchmarks'])(
+    'gives %s a dedicated page',
+    async (path) => {
+      const { html } = await render(path);
+      const container = document.createElement('div');
+      container.innerHTML = html;
+      expect(container.querySelector('[data-testid="site-nav"]')).toBeNull();
+      expect(
+        container.querySelector('[aria-label="Site"] [aria-current]')?.getAttribute('href'),
+      ).toBe(path);
+      expect(!!container.querySelector('[aria-label="On this page"]')).toBe(
+        path === '/api-reference',
+      );
+    },
+  );
+
+  it('exposes formatted GraphQL and JSON bodies and distinguishes harness subscriptions in the same trace', async () => {
+    const host = document.createElement('div');
+    const app = createApp(ProofResult, {
+      result: {
+        ok: true,
+        skipped: false,
+        durationMs: 1,
+        observed: '',
+        metrics: [],
+        steps: [],
+        transportMode: 'http-server',
+        trace: [
+          {
+            rootType: 'Mutation',
+            operationName: 'Post',
+            variables: { id: '1' },
+            query: 'mutation Post($id: ID!) {\n  post(id: $id) {\n    title\n  }\n}',
+            transport: 'http',
+            endpoint: '/api/graphql?op=Post',
+            status: 200,
+            responseBody: '{"data":{"title":"Crème brûlée"}}',
+          },
+          {
+            rootType: 'Subscription',
+            operationName: 'Inbox',
+            variables: {},
+            transport: 'http',
+            endpoint: '/api/graphql/sse?op=Inbox',
+            query: 'subscription Inbox {\n  message\n}',
+            responseBody:
+              'event: next\ndata: {"data":{"message":"Hi"}}\n\nevent: complete\ndata: \n\n',
+          },
+          {
+            rootType: 'Subscription',
+            operationName: 'Local',
+            variables: {},
+            transport: 'harness',
+            query: 'subscription Local {\n  message\n}',
+          },
+          {
+            rootType: 'Query',
+            operationName: 'Page',
+            variables: {},
+            transport: 'local',
+            extensions: { persistedQuery: { version: 1, sha256Hash: 'abc' } },
+            responseBody: '{"errors":[{"message":"PersistedQueryNotFound"}]}',
+          },
+        ],
+      },
+    });
+    app.mount(host);
+    try {
+      expect(host.textContent).toContain('POST /api/graphql?op=Post');
+      expect(host.textContent).toContain('POST /api/graphql/sse?op=Inbox');
+      expect(host.textContent).toContain('harness');
+      expect(host.textContent?.match(/POST /g)).toHaveLength(2);
+      expect(host.textContent).toContain('200 OK');
+      host.querySelector<HTMLButtonElement>('button[aria-expanded]')?.click();
+      await nextTick();
+      const blocks = [...host.querySelectorAll('pre')].map((block) => block.textContent ?? '');
+      expect(blocks[0]).toContain('mutation Post($id: ID!)');
+      expect(blocks[0]).not.toContain('\\n');
+      expect(JSON.parse(blocks[1] ?? '') as unknown).toEqual({
+        operationName: 'Post',
+        variables: { id: '1' },
+      });
+      expect(JSON.parse(blocks[2] ?? '') as unknown).toEqual({
+        data: { title: 'Crème brûlée' },
+      });
+      expect(host.textContent).toContain('36 B');
+      for (const button of host.querySelectorAll<HTMLButtonElement>(
+        'button[aria-expanded="false"]',
+      ))
+        button.click();
+      await nextTick();
+      expect(host.textContent).toContain('event: next');
+      expect(host.textContent).toContain('event: complete');
+      const expanded = [...host.querySelectorAll('pre')].map((block) => block.textContent);
+      expect(expanded).toContain(JSON.stringify({ data: { message: 'Hi' } }, null, 2));
+      expect(expanded).toContain('subscription Local {\n  message\n}');
+      expect(host.textContent).toContain('Document omitted (APQ hash-only)');
+      expect(JSON.parse(expanded.at(-2) ?? '') as unknown).toEqual({
+        operationName: 'Page',
+        variables: {},
+        extensions: { persistedQuery: { version: 1, sha256Hash: 'abc' } },
+      });
+    } finally {
+      app.unmount();
+    }
+  });
+
+  it('keeps each measured result with the proof that produced it', async () => {
+    const host = document.createElement('div');
+    const lab = ref<InstanceType<typeof ProofLab>>();
+    const app = createApp({ render: () => h(ProofLab, { ref: lab }) });
+    app.mount(host);
+    try {
+      await lab.value?.verify('masked-read-is-compile-error');
+      await nextTick();
+      const readout = () => host.querySelector('[data-testid="live-proof-result"]');
+      expect(readout()?.getAttribute('data-ok')).toBe('true');
+      expect(readout()?.textContent).toContain('title');
+      host
+        .querySelector<HTMLButtonElement>('[data-proof-name="offline-write-replays-once"]')
+        ?.click();
+      await nextTick();
+      expect(readout()).toBeNull();
+      host
+        .querySelector<HTMLButtonElement>('[data-proof-name="masked-read-is-compile-error"]')
+        ?.click();
+      await nextTick();
+      expect(readout()?.textContent).toContain('title');
+      await lab.value?.verify('subscription-runs-over-graphql-sse');
+      await nextTick();
+      const stream = readout()?.querySelector('[aria-label="Local wire trace"]');
+      expect(stream?.textContent).toContain('Subscription');
+      expect(stream?.textContent).toContain('ProofFrames');
+      expect(stream?.textContent).toContain('{"sequence":11}');
+      await lab.value?.verify('warm-cache-paints');
+      await nextTick();
+      const cached = readout()?.querySelector('[aria-label="Local wire trace"]');
+      expect(cached?.textContent).toContain('DocPage');
+      expect(cached?.textContent).toContain('{"slug":"proofs"}');
+      expect(cached?.textContent).toContain('local');
+      expect(readout()?.textContent).toContain('0 requests');
+    } finally {
+      app.unmount();
+    }
   });
 });

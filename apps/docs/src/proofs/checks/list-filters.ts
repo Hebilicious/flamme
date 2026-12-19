@@ -61,10 +61,31 @@ export const whenFilterMismatchKeepsList: ProofCheck = async (host): Promise<Pro
     }
   }
 
-  const server = fixtureTransport({
+  const http = host.httpTransport;
+  const fallback = fixtureTransport({
     Items: () => ({ items: ITEMS }),
     AddItem: (variables) => addedItem(variables),
   });
+  const seenRequests: {
+    readonly operationName: string;
+    readonly variables: Readonly<Record<string, unknown>>;
+  }[] = [];
+  const server =
+    http === undefined
+      ? fallback
+      : {
+          transport: async (
+            request: Parameters<typeof http>[0],
+            signal: Parameters<typeof http>[1],
+          ) => {
+            seenRequests.push({
+              operationName: request.operationName,
+              variables: request.variables,
+            });
+            return http(request, signal);
+          },
+          requests: () => seenRequests,
+        };
   const client = await host.createClient({
     transport: server.transport,
     local: false,
@@ -92,22 +113,46 @@ export const whenFilterMismatchKeepsList: ProofCheck = async (host): Promise<Pro
 
     const requests = server.requests();
     const mutationRequests = requests.filter((entry) => entry.operationName === 'AddItem').length;
-    const ok =
-      filterIsVariable &&
-      seeded.length === 2 &&
-      afterMismatch.length === 2 &&
-      afterMatch.length === 3 &&
-      afterMatch[2] === 'Item:3' &&
-      requests.length === 3 &&
-      mutationRequests === 2;
+    const mismatchOk = seeded.length === 2 && afterMismatch.length === 2;
+    const matchOk = afterMatch.length === 3 && afterMatch[2] === 'Item:3';
+    const requestsOk = requests.length === 3 && mutationRequests === 2;
+    const ok = filterIsVariable && mismatchOk && matchOk && requestsOk;
     return {
       ok,
-      observed:
-        `the mutation artifact records @when(status: $status)=${JSON.stringify(filter)}; ` +
-        `the list held ${JSON.stringify(seeded)} after the query, ` +
-        `${JSON.stringify(afterMismatch)} after the mutation whose $status was "archived", and ` +
-        `${JSON.stringify(afterMatch)} after the one whose $status was "active"; ` +
-        `the transport answered ${String(requests.length)} request(s)`,
+      observed: ok
+        ? `The "active" list stayed at ${String(afterMismatch.length)} items when an "archived" item was added, then grew to ${String(afterMatch.length)} items (${afterMatch.join(', ')}) when an "active" item matched @when(status: $status).`
+        : `List started at ${String(seeded.length)}, became ${String(afterMismatch.length)} after mismatch, and ${String(afterMatch.length)} after match (${String(requests.length)} requests).`,
+      metrics: [
+        { label: 'Initial active list', value: `${String(seeded.length)} items` },
+        {
+          label: 'After "archived" add',
+          value: `${String(afterMismatch.length)} items (unchanged)`,
+        },
+        { label: 'After "active" add', value: `${String(afterMatch.length)} items (+Item:3)` },
+      ],
+      steps: [
+        {
+          label: 'Inspect compiled @when filter on mutation artifact',
+          detail: filterIsVariable
+            ? 'Compiled AddItem artifact binds @when(status: $status) to the $status variable.'
+            : 'Compiled AddItem artifact did not record the expected $status variable filter.',
+          ok: filterIsVariable,
+        },
+        {
+          label: 'Reject non-matching mutation ("archived")',
+          detail: mismatchOk
+            ? `List ${LIST} remained at ${String(afterMismatch.length)} items (${afterMismatch.join(', ')}) because status "archived" did not match "active".`
+            : `List unexpectedly changed from ${String(seeded.length)} to ${String(afterMismatch.length)} items.`,
+          ok: mismatchOk,
+        },
+        {
+          label: 'Insert matching mutation ("active")',
+          detail: matchOk
+            ? `List ${LIST} appended Item:3 (${afterMatch.join(', ')}) when status matched "active".`
+            : `Expected 3 items ending with Item:3, found ${afterMatch.join(', ') || 'none'}.`,
+          ok: matchOk,
+        },
+      ],
     };
   } finally {
     client.dispose();

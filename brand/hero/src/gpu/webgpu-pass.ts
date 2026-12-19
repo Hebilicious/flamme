@@ -166,6 +166,12 @@ export const createWebgpuPass = async (
 
   return {
     backend: 'webgpu',
+    setElement: (name, element, width, height) => {
+      if (!queue.drawElementImageToTexture) throw new Error('No WebGPU element upload');
+      const texture = replace(name, width, height);
+      queue.drawElementImageToTexture({ source: element }, { texture, premultipliedAlpha: true });
+      if (texture.mipLevelCount > 1) generateMipmaps(texture);
+    },
     setImage: (name, image) => {
       const texture = replace(name, image.width, image.height);
       queue.copyExternalImageToTexture({ source: image }, { texture }, [image.width, image.height]);

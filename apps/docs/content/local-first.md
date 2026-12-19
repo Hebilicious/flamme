@@ -7,190 +7,173 @@ slug: "local-first"
 
 # Local-first
 
-A local-first app answers from the device. A reload paints from a durable cache before the network is
-consulted, a mutation is visible at once and survives a reload, and the server catches up when it
-can. In Flamme the mode is one option on `createFlamme`: an app needs no second client, and the routing
-convention and the document syntax stay as they are.
+Local-first mode lets your Vue app render from on-device storage on reload, apply mutations immediately while offline, and sync with your GraphQL server once connectivity returns. You enable it with a single option on `createFlamme`: your queries, fragments, mutations, and routes stay unchanged.
 
-The invariant: **the serialized cache is the confirmed state, the queue is the local
-intent**. A snapshot holds only what the server confirmed, because `client.serialize()` writes the
-base layer alone; a local write goes into an optimistic layer and onto the durable queue, and those
-layers are re-derived from the queue on restore. A queued write therefore cannot be applied twice, and
-a reload cannot resurrect a write the app discarded.
+Flamme separates confirmed data from pending local edits:
 
-The mode is **off until you set it**. `createFlamme({ local: true })` takes the browser defaults,
-`createFlamme({ local: { ... } })` configures the store, and without the option there is no store:
-`flamme.local` is `null` and `useSyncStatus()` throws.
+- **The persisted cache snapshot** stores only server-confirmed data (`client.serialize()` writes the base cache layer alone).
+- **The durable mutation queue** stores unconfirmed local writes. On restore, Flamme replays each queued mutation's optimistic payload into a fresh optimistic layer on top of the confirmed cache.
 
-## Turn it on
+Because local intent lives in the queue rather than the base snapshot, a reload can never apply a queued write twice or resurrect a write you discarded.
+
+Local-first mode is **off by default**. Without `local`, `flamme.local` is `null` and calling `useSyncStatus()` throws.
+
+## Quick setup
+
+Pass `local: true` to `createFlamme` and await `flamme.ready` before mounting your app or building your router:
 
 ```ts:src/main.ts
-import { createFlamme } from '@flamme-graphql/vue'
-import { createApp } from 'vue'
+import { createFlamme } from '@flamme-graphql/vue';
+import { createApp } from 'vue';
 
-const flamme = createFlamme({ fetch, keys, defaultKeys, local: true })
-await flamme.ready                          // the snapshot is restored before the first render
+const flamme = createFlamme({ fetch, keys, defaultKeys, local: true });
+await flamme.ready;
 
-const app = createApp(App)
-app.use(flamme.plugin)                      // installs the client and the store
-app.use(router)
-app.mount('#app')
+const app = createApp(App);
+app.use(flamme.plugin);
+app.use(router);
+app.mount('#app');
 ```
 
-`await flamme.ready` is the restore: it resolves once the durable snapshot is back and every queued
-write is re-derived into its optimistic layer. Await it before the router is built and before the
-first render.
+Awaiting `flamme.ready` restores the cached snapshot and rebuilds any queued optimistic layers before the first navigation runs. That ensures route loaders and `usePageQuery()` see restored data immediately on the first paint.
 
-`local: true` takes the browser defaults: IndexedDB, then `localStorage`, then memory, under the key
-`'flamme.local.v1'`, with `navigator.onLine` as the connectivity source. An object configures the
-store exactly as `createLocalFirst()` does:
+With `local: true`, Flamme uses browser defaults:
 
-```ts
-local: { adapter: indexedDBAdapter(), key: 'pokedex.local.v1' }
-```
+- **Adapter:** `browserAdapter()` (IndexedDB first, falling back to `localStorage`, then in-memory storage).
+- **Storage key:** `'flamme.local.v1'`.
+- **Connectivity:** `navigator.onLine`.
 
-`flamme.local` is the store, or `null` when the mode is off. Nothing else in the app changes:
-`usePageQuery()` and the fragment components are exactly as they were, and `useMutation` is
-local-first because the store is there.
-
-## The explicit path
-
-An app that owns its store, or a host that is not Vue, builds it itself. The order matters:
-the store first, so `local.plugin` can sit in the client's plugin list, which is what persists
-after every request.
+Pass an options object to customize any setting (the same options accepted by `createLocalFirst()`):
 
 ```ts:src/main.ts
-import { browserAdapter, createLocalFirst } from '@flamme-graphql/local'
-import { localFirstPlugin } from '@flamme-graphql/local/vue'
-import { createClient } from '@flamme-graphql/runtime'
-import { createApp } from 'vue'
-
-const local = createLocalFirst({ adapter: browserAdapter() })
-const client = createClient({ fetch, keys, defaultKeys, plugins: [local.plugin] })
-local.connect(client)
-await local.restore()                       // before the first render
-
-const app = createApp(App)
-app.use(localFirstPlugin(local))
-app.use(router)
-app.mount('#app')
+const flamme = createFlamme({
+  fetch,
+  keys,
+  defaultKeys,
+  local: {
+    adapter: indexedDBAdapter(),
+    key: 'pokedex.local.v1',
+  },
+});
 ```
 
-`browserAdapter()` is IndexedDB, then `localStorage`, then memory. Pass `indexedDBAdapter()`,
-`localStorageAdapter()` or `memoryAdapter()` to be explicit; a test passes `memoryAdapter()`.
+Access the underlying store via `flamme.local` (or `null` when local-first mode is off). Once enabled, `useMutation()` automatically writes optimistically and queues mutations durably.
 
-Without the plugin the store still persists on every queue change, on `pagehide`, on `freeze`, on a
-hidden tab and on an explicit `persist()`:
+## Manual setup (without `createFlamme`)
 
-```ts
-const client = createClient({ fetch, keys });
-const local = createLocalFirst({ client });
+If you manage your own runtime `Client` or run outside Vue, create the local store with `createLocalFirst()` first so you can register `local.plugin` on the client. That plugin persists the cache after every completed request.
+
+```ts:src/main.ts
+import { browserAdapter, createLocalFirst } from '@flamme-graphql/local';
+import { localFirstPlugin } from '@flamme-graphql/local/vue';
+import { createClient } from '@flamme-graphql/runtime';
+import { createApp } from 'vue';
+
+const local = createLocalFirst({ adapter: browserAdapter() });
+const client = createClient({ fetch, keys, defaultKeys, plugins: [local.plugin] });
+local.connect(client);
 await local.restore();
+
+const app = createApp(App);
+app.use(localFirstPlugin(local));
+app.use(router);
+app.mount('#app');
 ```
 
-`restore()` must run before the app mounts, and it is safe to call twice: it replaces the base cache
-and rebuilds the queue's optimistic layers. The name is deliberate: `hydrate` already means
-SSR cache hydration throughout Flamme (`createFlamme({ hydrate })`, `client.hydrate`), while `restore()`
-brings back what this device persisted and replays it. `local.hydrate()` exists only to throw.
+Choose a specific adapter when you want explicit storage behavior:
 
-## What a warm reload does
+- `browserAdapter()`: tries IndexedDB, then `localStorage`, then memory.
+- `indexedDBAdapter()`: IndexedDB only (recommended for larger caches).
+- `localStorageAdapter()`: `localStorage` only (subject to the ~5 MB browser quota).
+- `memoryAdapter()`: in-memory `Map`, ideal for unit tests.
 
-The snapshot is restored before the router exists, so the first navigation's route loader reads its
-document from the cache and the page paints with no request. Every route the snapshot covers behaves
-the same; a route it does not cover reads the network as usual.
-[Cache](/cache) has the check that measures the read side: one cold client fills a snapshot, and a
-second client hydrated with it answers with the same data and 0 requests.
+You can also pass `{ client }` directly to `createLocalFirst({ client })` without adding `local.plugin`. The store still persists on every queue change, `pagehide`, `freeze`, tab visibility changes, and manual `local.persist()` calls; adding `local.plugin` additionally persists after every query response.
 
-## What an offline write does
+::: note Why `restore()` instead of `hydrate()`
+Throughout Flamme, `hydrate()` loads an SSR snapshot from the server (`createFlamme({ hydrate })`, `client.hydrate()`). `local.restore()` loads this device's persisted snapshot and rebuilds queued optimistic layers. Calling `restore()` before mount is idempotent; calling `local.hydrate()` throws to prevent mixing the two up.
+:::
 
-With the network off, `mutate()` writes the optimistic payload into a layer, puts the mutation on the
-durable queue and resolves. The new value is on screen at once and the call is not an error: the
-handle's `outcome` reports `'queued'`. Nothing is sent, and the request count stays at zero.
+## Warm reloads and offline writes
 
-When connectivity returns, the queue drains in order. A write queued offline is sent once, its
-response is written into the base layer, and the entry leaves the queue. The app stayed readable
-throughout, and a reload in between changed nothing: the snapshot held what the server confirmed and
-the queue held what it had not.
+Because `flamme.ready` finishes before your router initializes, the initial route navigation reads straight from the restored normalized cache and renders with zero network requests for any route already cached. Routes missing from the snapshot fall back to the network as usual. See [Cache](/cache) for snapshot read guarantees.
+
+When the device is offline, calling `mutate()` writes your `optimistic` payload into a cache layer, saves the mutation to the durable queue, and resolves cleanly without throwing. The UI updates immediately, `outcome.value.status` is `'queued'`, and zero network requests are sent.
+
+Once the browser comes back online, the queue drains in strict FIFO order. Each queued write executes once, writes the server's confirmed response to the base cache, and leaves the queue. Reloading while offline changes nothing: the restored snapshot holds confirmed server state, and the queue re-applies pending local edits on top.
 
 ```proof
 id: offline-write-replays-once
-claim: An offline write survives a reload and replays exactly once.
+claim: Offline mutations survive reloads and replay once when connectivity returns.
 check: offline-write-replays-once
-expected: The write is queued with its optimistic note while offline, the queue still holds it after the reload, and the server records exactly one write after it drains.
+expected: A write made offline stays queued with its optimistic state across a reload, then reaches the server once when the queue drains.
 ```
 
-## Writing locally
+## Running local mutations
 
-`useMutation()` is the whole API, and it is the one already called. With the mode on, that call is
-local-first: the optimistic payload is written into a cache layer, the mutation is queued durably, and
-it is delivered when the queue reaches it. The handle's shape does not change.
+Use `useMutation()` just as you do without local-first mode. When a local store is installed, `mutate()` automatically routes through the queue and exposes the local result on `outcome`:
 
-```vue
+```vue:src/components/FavoriteButton.vue
 <script setup lang="ts">
-const { mutate, pending, outcome } = useMutation(toggleFavoriteDocument);
+import { useMutation } from '@flamme-graphql/vue';
+import { ref } from 'vue';
 
-async function toggleFavorite(): Promise<void> {
+const { mutate, pending, outcome } = useMutation(toggleFavoriteDocument);
+const mutationError = ref<string | null>(null);
+
+async function toggleFavorite(id: number, currentFavorite: boolean): Promise<void> {
+  mutationError.value = null;
   await mutate({
-    variables: { id: current.id },
-    optimistic: { toggleFavorite: { species: { id: current.id, favorite: !current.favorite } } },
+    variables: { id },
+    optimistic: {
+      toggleFavorite: {
+        species: { id, favorite: !currentFavorite },
+      },
+    },
   });
-  if (outcome.value?.status === "parked") mutationError.value = outcome.value.error.message;
+
+  if (outcome.value?.status === 'parked') {
+    mutationError.value = outcome.value.error.message;
+  }
 }
 </script>
 ```
 
 ```proof
 id: optimistic-write-visible-first
-claim: An optimistic write is visible before the server answers.
+claim: Optimistic mutations appear in the cache before the server responds.
 check: optimistic-write-visible-first
-expected: The mutation's payload is readable from the cache while the transport is still holding the response, and the server's own value wins once it answers.
+expected: Readers see the optimistic payload while the network request is still pending, and the server's response replaces it once confirmed.
 ```
 
-The write is visible to every reader immediately, including through a route loader's read, and it is
-still there after a reload. The call resolves with the response's data (or `null`), and the handle's
-`outcome` ref carries the local verdict (`null` when the app has no store):
+The `outcome` ref is `null` when local-first mode is disabled. With a store installed, `outcome.value.status` is one of:
 
-| `outcome.value.status` | What the reader sees                                                                     |
-| ---------------------- | ---------------------------------------------------------------------------------------- |
-| `'confirmed'`          | The server answered during this call, and its payload is in the cache.                   |
-| `'queued'`             | The write is queued (offline, or an earlier entry is still pending) and visible locally. |
-| `'parked'`             | The server rejected it; it stays queued until `retry()` or `discard(id)`.                |
+| Status        | Meaning                                                                                   |
+| ------------- | ----------------------------------------------------------------------------------------- |
+| `'confirmed'` | The server responded during this call and the confirmed payload is in the cache.          |
+| `'queued'`    | The write is saved locally (offline or behind an earlier entry) and visible in UI.        |
+| `'parked'`    | The server rejected the write; it stays paused until you call `retry()` or `discard(id)`. |
 
-With a store installed, `throwOnError` defaults to `false`: a parked write is a state the queue holds,
-not a failed call, so the promise resolves and `errors` and `outcome` report it. `throwOnError: true`
-opts back into the rejection.
+When a local store is installed, `throwOnError` defaults to `false`: a parked mutation is a queue state rather than an unhandled rejection, so inspect `outcome` and `errors` instead (or pass `throwOnError: true` to reject).
 
-The explicit path's `useLocalMutation()` and `local.mutate()` do the same with the store's own
-handle, for an app that installed the store itself instead of through `createFlamme({ local })`.
+If you set up the store manually with `localFirstPlugin(local)` instead of `createFlamme({ local })`, use `useLocalMutation()` from `@flamme-graphql/local/vue` or call `local.mutate()` directly for the same behavior.
 
-A confirmed response is applied field by field and list by list to the confirmed cache: the entry's
-optimistic layer is dropped, the payload's records are written into the base layer, its `@list`
-operations (the `...FavoriteSpecies_insert`/`_remove`/`_toggle` the compiler emits for a spread) are
-applied to that same layer, and the entries still queued are re-derived on top afterwards. A
-list-backed UI therefore keeps the membership the server confirmed, rather than the inverse an
-optimistic read of the list would compute.
+When a queued mutation confirms, Flamme drops its optimistic layer, writes the confirmed fields and any `@list` operations (`...FavoriteSpecies_insert`, `_remove`, `_toggle`, `_upsert`) into the base cache, and re-applies any remaining queued entries on top.
 
-A mutation without an `optimistic` payload is still queued durably, but nothing changes locally until
-the server answers. That suits a create whose identifier only the server knows.
+Mutations without an `optimistic` payload are still queued durably, which is useful for creates whose IDs are assigned by the server. Their changes appear once confirmed.
 
-## The pending of a component's own call
+### Per-button `pending` vs queue-wide `pending`
 
-`pending` on the handle is the lifetime of the calls made through that handle, exactly as it is
-without a store.
+Keep component loading indicators separate from overall sync progress:
 
-```vue
+- `useMutation()`'s `pending` tracks **only calls made through that handle**, from invocation until its outcome settles (`confirmed`, `queued`, or `parked`). Use it to disable the button that triggered the write.
+- `useSyncStatus()`'s `pending` counts **all unconfirmed entries in the queue**, and `syncing` is `true` while any background delivery pass is running.
+
+```vue:src/components/FavoriteButton.vue
 <script setup lang="ts">
-const { online, pending, retry } = useSyncStatus(); // the queue: online, pending, syncing, error
-const { mutate, pending: favoritePending, outcome } = useMutation(toggleFavoriteDocument);
+import { useMutation, useSyncStatus } from '@flamme-graphql/vue';
 
-async function toggleFavorite(): Promise<void> {
-  mutationError.value = null;
-  await mutate({
-    variables: { id: current.id },
-    optimistic: { toggleFavorite: { species: { id: current.id, favorite: !current.favorite } } },
-  });
-  if (outcome.value?.status === "parked") mutationError.value = outcome.value.error.message;
-}
+const { online, pending: queuedCount, retry } = useSyncStatus();
+const { mutate, pending: favoritePending, outcome } = useMutation(toggleFavoriteDocument);
 </script>
 
 <template>
@@ -198,25 +181,22 @@ async function toggleFavorite(): Promise<void> {
 </template>
 ```
 
-`favoritePending` is `true` between a call through that handle and its outcome, so the button is
-disabled for its own write and for nothing else: a delivery pass for another entry, or an entry
-waiting for a later one, never lights it up. The queue-wide numbers are the other two on the status:
-`pending` counts the entries the server has not confirmed and `syncing` says a delivery pass is
-running.
+Disabling the button with `favoritePending` prevents a background sync of an unrelated mutation from locking out this control.
 
-## Sync status
+## Monitoring sync status
 
-`useSyncStatus()` returns the status fields a sync UI needs, all reactive, plus `status`, `queue`
-and the queue's actions (`flush`, `retry`, `resume`, `discard`, `setUser`):
+Call `useSyncStatus()` inside a component to get reactive sync state and queue controls (`flush`, `retry`, `resume`, `discard`, `setUser`):
 
-```vue
+```vue:src/components/SyncBanner.vue
 <script setup lang="ts">
+import { useSyncStatus } from '@flamme-graphql/vue';
+
 const { online, pending, syncing, lastSyncedAt, error, retry } = useSyncStatus();
 </script>
 
 <template>
   <p v-if="!online || pending > 0" data-testid="sync-status">
-    {{ online ? `${pending} change(s) waiting to sync` : "Offline, changes are saved locally" }}
+    {{ online ? `${pending} change(s) waiting to sync` : 'Offline, changes are saved locally' }}
   </p>
   <p v-if="error" class="warning">
     {{ error.message }}
@@ -225,215 +205,97 @@ const { online, pending, syncing, lastSyncedAt, error, retry } = useSyncStatus()
 </template>
 ```
 
-The fields are `online`, `pending`, `syncing`, `lastSyncedAt` and `error`, mirroring `LocalStatus`,
-plus `awaitingCredentials`: the server answered 401 or an `UNAUTHENTICATED` error and the queue
-waits for `resume()` (see [the queue rules](#queue-rules)). `status.durable` is `false` while the
-adapter refuses writes: the queue still delivers, but a crash or a reload would lose what never
-reached the adapter ([What is durable](#what-is-durable-and-when)). `status.coordinated` says whether the tabs on this adapter key
-deliver one at a time ([Offline](/offline#tabs)); it is `false` on a host without Web Locks.
-`user` is the signed-in user the store holds the queue of ([Users](#users)).
-`pending` here is the queue's count and `syncing` is a whole delivery pass, so neither is one call's
-lifetime: a control that disables itself while its own write is on the wire takes `pending` from
-[its own mutation handle](#the-pending-of-a-components-own-call) instead. `useSyncStatus()` throws
-when the app has no store, because a status surface without the mode has nothing to report.
+Available reactive properties on `useSyncStatus()`:
 
-Without Vue, `flamme.local.status` is the same object and `local.subscribe(listener)` delivers every
-change:
+- `online`: whether the browser reports network connectivity.
+- `pending`: number of unconfirmed mutations in the queue.
+- `syncing`: `true` while a delivery pass is actively running.
+- `lastSyncedAt`: timestamp of the last full queue drain, or `null`.
+- `error`: current failure stopping or degrading the queue, or `null`.
+- `awaitingCredentials`: `true` when the server answered HTTP 401 or `UNAUTHENTICATED` and the queue is paused until `resume()`.
+- `user`: current signed-in user ID (see [Users](#users)).
+- `queue`: reactive snapshot of queued mutations, oldest first.
+- `status`: the full `LocalStatus` object, including `status.durable` (`false` if the storage adapter is currently refusing writes) and `status.coordinated` (`true` when Web Locks coordinate delivery across tabs; see [Offline](/offline#tabs)).
+
+Outside Vue, read `flamme.local.status` and listen to events with `local.subscribe(listener)`:
 
 ```ts
-const off = local.subscribe((event) => {
-  if (event.type === "parked") console.warn(event.payload.error);
+const unsubscribe = local.subscribe((event) => {
+  if (event.type === "parked") {
+    console.warn("Mutation parked:", event.payload.error);
+  }
 });
 ```
 
-The event types are `change`, `queued`, `confirmed`, `parked`, `error` and `synced`. A listener that
-throws is isolated, never stops the queue, and is reported on the status.
+Event types are `'change'`, `'queued'`, `'confirmed'`, `'parked'`, `'error'`, and `'synced'`. Listener exceptions are isolated so a buggy listener never halts queue delivery.
 
 ## Queue rules
 
-The queue replays strictly in order, one entry at a time. Nothing behind a parked entry is sent, so a
-later mutation can never reach the server before an earlier one.
+The queue replays strictly in order, one mutation at a time. A parked entry blocks everything behind it so later mutations never overtake earlier ones.
 
-- **A GraphQL error parks the entry.** It is never retried automatically; `status.error` and the
-  `parked` event carry the response's errors, and the app decides: `retry()` clears the failure and
-  replays, `discard(id)` drops the entry and undoes its local write. Replaying a parked entry applies
-  its response exactly like any other confirmation, list operations included.
-- **A transport failure retries with exponential backoff** (1 s, 2 s, 4 s, and so on, capped at 30 s;
-  configure with `retry: { initialDelayMs, maxDelayMs, factor }`). `maxAttempts` bounds it, and when
-  the bound is spent the entry parks with the attempt count in the message. A 4xx parks immediately,
-  because retrying cannot change the answer, and so does a body the transport cannot read as a
-  GraphQL response. An `online` event replays at once.
-- **Not signed in waits for credentials.** An HTTP 401, or a GraphQL error with
-  `extensions.code: 'UNAUTHENTICATED'` whatever the status (and even next to `data`, as a refused
-  nullable field answers), keeps the entry pending, neither parked
-  nor retried on a timer: `status.awaitingCredentials` is `true` and `status.error.kind` is `'auth'`.
-  The hold lifts by itself once another request through the client succeeds, and the held entry is
-  tried once when the tab regains focus, becomes visible or comes back online
-  ([Offline](/offline#credentials)). `local.resume()` (or `resume()` from `useSyncStatus()`) lifts
-  it by hand when nothing has reached the server since the user signed back in. `retry()` lifts it
-  too, and also re-sends parked entries, which `resume()` leaves alone.
-- **Not allowed parks.** An HTTP 403, or a GraphQL error with the code `FORBIDDEN`, parks the entry
-  with `status.error.kind === 'forbidden'`: signing in again would not change the answer, so the app
-  shows the rejection and decides with `discard(id)` or `retry()`.
-- **Every attempt carries the same idempotency key.** The entry's id travels as
-  `extensions.idempotencyKey`, and an entry whose outcome is unknown after a reload is first sent
-  with `extensions.replayOnly`. On a server that keeps receipts, a lost answer or a second tab cannot
-  run a mutation twice; [Offline](/offline#a-queued-write-runs-once) has the server contract.
-- **Every attempt is persisted.** The attempt count survives a reload, so the delay keeps growing and
-  `maxAttempts` still bounds the entry. A reload retries once immediately when it comes back online
-  rather than waiting out the delay.
-- **One failure stops the queue, not one document.** A parked entry blocks the mutations queued
-  behind it until the app resolves it.
+- **GraphQL errors park the entry.** They are never retried automatically. `status.error` and the `parked` event carry the errors so your UI can call `retry()` to replay or `discard(id)` to drop the entry and roll back its local write.
+- **Transport failures retry with exponential backoff.** Delays default to 1 s, 2 s, 4 s, capped at 30 s (configure via `retry: { initialDelayMs, maxDelayMs, factor, maxAttempts }`). Exhausting `maxAttempts` parks the entry. HTTP 4xx responses and unreadable response bodies park immediately. Coming back online triggers an immediate retry.
+- **Unauthenticated responses pause for sign-in.** HTTP 401 or a GraphQL error with `extensions.code: 'UNAUTHENTICATED'` (even alongside partial `data`) keeps the entry pending without parking or timer retries: `status.awaitingCredentials` becomes `true` and `status.error.kind` is `'auth'`. The hold clears automatically once any other client request succeeds, retries once when the tab regains focus/visibility/connectivity ([Offline](/offline#credentials)), or clears manually via `resume()`. Calling `retry()` also lifts the hold and retries parked entries, whereas `resume()` leaves parked entries alone.
+- **Forbidden responses park.** HTTP 403 or `extensions.code: 'FORBIDDEN'` parks the entry with `status.error.kind === 'forbidden'`, because re-authenticating will not resolve a permission refusal.
+- **Idempotency keys prevent duplicate execution.** Every attempt sends the entry ID in `extensions.idempotencyKey`. After a reload, an entry whose previous attempt outcome is unknown is sent with `extensions.replayOnly` first so a receipt-aware server never executes it twice ([Offline](/offline#a-queued-write-runs-once)).
+- **Attempt counts persist across reloads.** Backoff schedules and `maxAttempts` survive page refreshes, though a fresh reload back online retries once immediately instead of waiting out the previous delay.
 
-## Conflicts
+## Conflict handling
 
-The policy is last write wins per field: the local intent is authoritative while an entry is pending,
-and the server is authoritative once it answers.
+Flamme resolves conflicts with **last-write-wins per field**:
 
-- While an entry is pending, the local layer is above the base, so the app renders the local value
-  even if a confirmed write from elsewhere lands on the same record.
-- When the response arrives, its payload is written into the base layer and the entry's layer is
-  dropped, so a field the response disagrees on resolves to the server's value.
-- A field the response does not mention reverts to what the confirmed cache holds, absent if the base
-  has nothing there.
-- Two queued writes to one field replay in order, and the later response wins.
+- While a mutation is queued, its optimistic layer sits above the base cache, so your local value stays visible even if confirmed updates arrive for the same record.
+- When the server confirms the mutation, its payload writes to the base layer and the optimistic layer is dropped. Server values win for every field returned.
+- Fields present in the optimistic payload but omitted from the server response revert to the base cache value.
+- Multiple queued writes to the same field replay in order, so the last response wins.
 
-What this does not cover, and what to do instead:
+| Scenario                                              | Current behavior                                      | Recommended pattern                                                                      |
+| ----------------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| A remote edit lands before your offline write replays | Replay overwrites the remote edit                     | Add a version or `updatedAt` field and have your server reject stale writes so they park |
+| Two clients edit different fields of one record       | Returned fields win; unreturned fields revert to base | Implement three-way merging on the server against the base version                       |
+| Editing a parked mutation instead of discarding it    | `retry()` resends unchanged; `discard(id)` drops it   | Discard and queue a new mutation with updated variables                                  |
+| Deleting a record while edits to it are queued        | Standard cache delete semantics                       | Use tombstones or server-side conflict rejection                                         |
 
-| Case                                                       | Today                                                   | What it needs                                                                  |
-| ---------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| A remote edit lands between the local write and its replay | the replay overwrites it                                | a version or `updatedAt` on the record and a mutation that refuses a stale one |
-| Two clients edit different fields of one record            | the response's fields win; the others revert to base    | a three-way merge against the base each entry was written from                 |
-| A rejected mutation the app wants to edit rather than drop | `retry()` re-sends it unchanged, `discard(id)` drops it | an API to rewrite an entry's payload before replaying                          |
-| Deleting a record while a write to it is queued            | the cache's own delete semantics                        | a tombstone-aware queue                                                        |
+If preserving remote edits matters, reject stale versions on the server: the write parks, keeps the user's local draft visible, and lets your UI prompt them to resolve or discard it.
 
-If the app must not lose a remote edit, have the server reject a stale write with a version check and
-let it park: a parked entry keeps its local value visible and waits for the app.
+## Persistence lifecycle
 
-## What is durable, and when
+Calling `local.persist()` stores one combined envelope containing:
 
-`local.persist()` writes one record: the confirmed cache (`client.serialize()`, so records, links,
-lists, the page cache and the snapshot timestamp) plus the pending queue. Local writes are never in
-the cache half; they are re-derived from the queue on `restore()`, which is why a reload can neither
-lose a queued write nor apply one twice.
+1. The confirmed cache snapshot (`client.serialize()`: records, links, lists, page cache, and `fetchedAt`).
+2. The pending mutation queue.
 
-Writes happen after every queue change and every confirmation, after every request when `local.plugin`
-is installed, on `pagehide`, on `freeze` and when the tab becomes hidden. Call `local.persist()`
-yourself to make a query result durable sooner.
+Flamme persists automatically on every queue change, after every confirmation, after every query response (when `local.plugin` is installed), and on `pagehide`, `freeze`, and tab-hide events. Call `local.persist()` manually if you want a query result saved immediately without waiting for those hooks.
 
 ## Users
 
-A queue is one user's intent, and it must never be delivered in another user's session: under that
-user's scope the server has no receipt for it, so it would run again, as the wrong user. Give the
-store the signed-in user's stable id, the same id the server scopes its receipts by:
+A mutation queue belongs to a specific user. Delivering one user's offline queue under another user's session would execute mutations as the wrong account. Pass the authenticated user's stable ID to `local.user` (or `null` when signed out):
 
-```ts
-const flamme = createFlamme({ fetch, keys, local: { user: session.userId } }); // null when signed out
-```
-
-- **One namespace per user.** The snapshot and the queue live under `<key>:user:<id>`
-  (`<key>:signed-out` for `null`), and so do the tabs' locks and channel: a tab signed in as one user
-  and a tab signed in as another never share a queue or a message.
-- **Every entry is stamped.** An entry carries `user`, and every attempt sends it as
-  `extensions.queuedFor`. A server running `@flamme-graphql/local/server` refuses it under any other
-  authenticated user (HTTP 409), and the store parks it with `status.error.kind === 'user'`
-  ([Offline](/offline#the-server-contract)).
-- **Signed out, nothing is queued.** `mutate()` throws while the user is `null`, because a write
-  queued then could only ever be delivered under whoever signs in next.
-- **Switches and restores run one at a time.** `setUser()` resets the session at once, and a
-  restore still reading the previous user's snapshot hydrates nothing when it lands. A write made
-  while a switch is in progress waits for it and is queued for the user switched to; if the user
-  changes again before that, `mutate()` throws instead of queuing it for someone else. The previous
-  user's snapshot is written from their state as it was at the switch, and never from a session
-  whose own snapshot was not read yet.
-- **Switching needs no reload.** `local.setUser(id)` (or `useSyncStatus().setUser(id)`) writes the
-  previous user's snapshot and leaves it on disk, stops delivery (an attempt in flight is aborted
-  and later recovered with `replayOnly`), drops their local writes and **every record** from memory
-  (`Cache.clearData()`: mounted components stay subscribed and refetch), and restores the next
-  user's snapshot, replaying their pending writes. Signing back in as the first user delivers theirs.
-- **Nothing in flight crosses the switch.** A query, a page, a `@defer` patch, a mutation or a
-  subscription payload that was requested for the previous user and answers after the switch is
-  dropped, and its request settles without an error; the client aborts its requests in flight, and
-  open subscriptions restart, so the transport sends them again with the credentials it carries now
-  (spec §6, "The data epoch").
-
-```ts
-await local.setUser(null); // sign-out: the previous user's queue waits on disk
-await local.setUser("user-42"); // sign-in: their snapshot paints, their queue drains
-```
-
-Without `user`, the store keeps the one unattributed snapshot under `key`, as before.
-
-**A snapshot that cannot be read.** When the adapter fails to read the current snapshot (or a read
-does not settle within 10 seconds), the store writes nothing to that key, because it would overwrite
-data it never saw: `status.error` is the `storage` error, the read is retried on the transport's
-backoff, and a write made meanwhile is shown, queued in memory and delivered while online
-(`status.durable` is `false`). The read that succeeds merges what is still queued into the stored
-queue and writes the result. `mutate()` therefore never waits on a
-read for longer than the timeout.
-
-**The variables a queued write is sent with.** The queue stores a write's variables as the caller
-passed them, and every send and every cache write (the optimistic layer and the confirmed payload)
-marshals them the way the client's own `mutate` does: the operation's defaults apply, the stand-in
-variables of fragment defaults are filled, and only the variables the operation declares are sent.
-Marshalling at each use, not when the write is queued, covers writes an earlier release queued too.
-`useIdempotency` fingerprints the variables the operation declares, each one's value or else its
-default, so a first attempt an earlier release sent with raw variables and a retry sent today agree.
-A receipt an earlier server version stored is still replayed when its fingerprint covers the raw
-variables, or the declared variables without the ones equal to their default (what an earlier client
-sent when it relied on a default); dropping a value equal to its default does not change what runs,
-so neither can match a different mutation. One case is left uncovered: an earlier client that also
-sent variables the operation does not declare, retried after both the client and the server were
-upgraded, gets `IDEMPOTENCY_KEY_REUSED` and the write is parked.
-
-**Rotating build-time cached data without losing the queue (`local: { scope }`).** When an app
-answers some documents from bundled build-time data (or deploys new content without changing the
-GraphQL schema or cache keys), pass a build or content identifier in `local: { scope }`:
-
-```ts
+```ts:src/main.ts
 const flamme = createFlamme({
-  fetch: transport,
-  keys: cacheKeys,
-  local: { scope: contentVersion },
+  fetch,
+  keys,
+  local: { user: session.userId }, // null when signed out
 });
 ```
 
-The `scope` string is stored in the local snapshot header. On reload, if `local.scope` changed while
-the schema and key configuration stayed compatible, `restore()` discards the previous build's cached
-records so the new build's data is never shadowed, re-derives the pending queue's optimistic layers,
-persists the clean snapshot under the new scope, and replays the pending mutations normally once
-online. If the schema or key configuration also changed, the incompatible cache is discarded and the
-queued mutations are parked for inspection instead.
+Setting `user` enforces strict account isolation:
 
-**A snapshot from an incompatible schema or key scope.** Every serialized cache carries a `scope`
-header derived from the snapshot format and key configuration (or overridden via `createClient({ scope })`
-/ `createFlamme({ scope })`). When `restore()` loads a stored snapshot whose cache scope no longer
-matches (`SnapshotScopeMismatchError`, `FLM4022`), `@flamme-graphql/local` discards the incompatible cache
-half so stale record ids or field keys never enter the cache, reports a `storage` error, and **keeps
-every queued mutation as a parked entry** instead of dropping the user's work. Parked entries are
-held out of automatic replay until the app inspects `local.queue` and calls `retry()` or
-`discard(id)`.
+- **Isolated namespaces:** Storage keys, Web Locks, and cross-tab broadcast channels are scoped to `<key>:user:<id>` (or `<key>:signed-out` for `null`). Two tabs signed in as different users never share caches or queues.
+- **Server verification:** Every queued attempt sends `extensions.queuedFor`. A server using `@flamme-graphql/local/server` rejects mismatched users with HTTP 409, parking the entry with `status.error.kind === 'user'` ([Offline](/offline#the-server-contract)).
+- **No anonymous queuing:** While `user` is `null`, `mutate()` throws so writes cannot sit in limbo for whichever account signs in next.
+- **In-place user switching:** Call `local.setUser(id)` (or `useSyncStatus().setUser(id)`) to switch accounts without reloading:
 
-**A snapshot from before format 2.** The stored envelope is version 2, and its cache half uses the
-cache's snapshot format 2 (enum values in field keys are spelled as JSON strings). A version-1
-envelope is still read: its cache half is discarded, because today's cache would miss every such key,
-and its queue, confirmations and drain time are kept, so no queued write is lost. Each queued write
-keeps the artifact it was queued with, the one its replay sends, with the enum literals in its field
-keys re-spelled the version-2 way (`name(format: Slug)` becomes `name(format: "Slug")`), so the replay's
-optimistic layer and its confirmed payload land under the keys today's readers resolve, even when the
-mutation's document has changed since. The restore reports
-the discarded cache as a `storage` error, and the next persist writes the envelope as version 2. This
-holds for the plain key and for every per-user key, so a version-1 unscoped queue still counts in
-`status.unscopedPending` and can be adopted.
+```ts
+await local.setUser(null); // sign out: persists current user's queue on disk
+await local.setUser("user-42"); // sign in: restores user-42's cache and drains their queue
+```
 
-**A queue from before users.** When an app adds `user`, entries an earlier version queued under the
-plain `key` are not delivered and not moved: only the app knows whose they are. The store counts
-them in `status.unscopedPending`, and `local.adoptUnscoped()` moves them into the signed-in user's
-queue, keeping each entry's id (so a receipt the server already holds still answers it once). It
-removes only the entries it adopted from the plain key, under that key's storage lock, so an older
-tab still running without `user` keeps what it queues meanwhile; without Web Locks a write that lands
-between its last read and its write is dropped from storage, and that tab writes it again with its
-next persist:
+Switching users saves the previous user's snapshot, aborts in-flight requests, clears all in-memory records (`Cache.clearData()`) while keeping mounted components subscribed so they refetch, drops any late responses from the previous user's data epoch, restarts open subscriptions with current credentials, and restores the new user's snapshot and queue. Mutations called during a switch wait for the switch to finish; if the user changes again before queuing completes, `mutate()` throws instead of attributing the write to the wrong account.
+
+### Adopting pre-user queues
+
+If you add `user` to an existing app that previously stored queues under the unscoped `key`, Flamme leaves old entries untouched until you explicitly claim them. Check `status.unscopedPending` and call `local.adoptUnscoped()` once you verify the signed-in user created them:
 
 ```ts
 if (local.status.unscopedPending > 0 && userWroteThemOnThisDevice) {
@@ -441,22 +303,45 @@ if (local.status.unscopedPending > 0 && userWroteThemOnThisDevice) {
 }
 ```
 
+Adopted entries retain their original IDs so existing server idempotency receipts still prevent duplicate execution.
+
+## Versioning, scope rotation, and recovery
+
+### Rotating bundled data with `local.scope`
+
+If your app serves build-time data or deploys updated static content without changing your GraphQL schema or cache keys, pass a build or content version in `local.scope`:
+
+```ts:src/main.ts
+const flamme = createFlamme({
+  fetch: transport,
+  keys: cacheKeys,
+  local: { scope: contentVersion },
+});
+```
+
+When `local.scope` changes across reloads (while the schema and key config stay compatible), `restore()` discards stale cached records so new content is never shadowed, re-applies queued optimistic layers, persists the clean snapshot under the new scope, and drains pending mutations normally.
+
+### Incompatible schema or key changes
+
+Every serialized cache stamps a scope derived from the snapshot format, schema hash, and key configuration. If `restore()` encounters an incompatible cache scope (`SnapshotScopeMismatchError`, `FLM4022`), it discards the incompatible cache, reports a `'storage'` error, and **preserves every queued mutation as a parked entry** so user work is never silently dropped. Inspect `local.queue` and call `retry()` or `discard(id)`.
+
+### Migrating from format v1
+
+Current envelopes use format version 2 (where enum literals in field keys serialize as JSON strings). When restoring a v1 envelope, Flamme discards the v1 cache half (reporting a `'storage'` error) while preserving the mutation queue, rewriting enum literals in stored artifact field keys to format v2 (`name(format: Slug)` becomes `name(format: "Slug")`), and writing format v2 on the next persist.
+
+### Variable marshalling on replay
+
+Queued mutations store caller variables as passed and marshal them at send and cache-write time (applying operation defaults, fragment defaults, and stripping undeclared variables). Server idempotency receipts generated by earlier releases remain compatible unless an earlier client sent undeclared extra variables, in which case the server returns `IDEMPOTENCY_KEY_REUSED` and the entry parks.
+
+### Unreadable storage
+
+If the storage adapter fails to read or times out after 10 seconds, Flamme refuses to overwrite the unreadable key, sets `status.durable` to `false`, reports a `'storage'` error, and retries the read with backoff. Your app stays functional in memory: online writes still deliver, and once a read succeeds Flamme merges any in-memory queued writes with the stored queue.
+
 ## Limitations
 
-- **One store per client, one client per app.** `connect()` refuses a second client, and the queue is
-  per browser profile, not per tab.
-- **A queued artifact replays the document it was queued with.** A schema change to a mutation's
-  selection does not invalidate a queued entry, because the artifact is persisted verbatim. Discard
-  the queue (`local.queue` plus `discard()`) after a migration when that matters.
-- **The adapter is string-based.** A large cache costs a JSON round trip on every persist; use
-  IndexedDB (the default) rather than `localStorage`, whose 5 MB ceiling a large normalized cache
-  reaches.
-- **No background sync.** Replay happens while the page is alive.
-- **An adapter failure keeps the app working in memory.** A failed read or write is reported as a
-  `storage` error, and the store keeps serving the cache it has. A queued write is still delivered
-  while online (its idempotency key keeps the server from running it twice), but until a write
-  succeeds `status.durable` is `false`: a crash or a reload loses what never reached the adapter.
-  The store retries the write on the transport's backoff, and `status.error` stays the `storage`
-  error until a write succeeds.
-- **A store without `user` is one queue for whoever signs in.** Give it the user
-  ([Users](#users)) in any app where more than one person can sign in on a device.
+- **One store per client.** `connect()` rejects a second client. The queue is shared per browser profile across tabs, not isolated per tab.
+- **Queued mutations keep their original artifact.** A schema change to a mutation's selection does not rewrite already-queued artifacts. Inspect `local.queue` and `discard()` stale entries after breaking migrations.
+- **String-serialized storage.** Each persist serializes the snapshot to JSON. Prefer IndexedDB (`browserAdapter()` default) over `localStorage`, which hits a ~5 MB ceiling quickly on large caches.
+- **No Background Sync API.** Queued mutations replay only while a tab is open.
+- **Degraded durability on adapter errors.** If storage writes fail, the app continues working in memory and delivers online writes with idempotency keys, but `status.durable` stays `false` until a write succeeds; a crash or reload during that window loses unsaved writes.
+- **Set `user` for multi-user devices.** Without `local.user`, all sessions in the same browser profile share one queue.

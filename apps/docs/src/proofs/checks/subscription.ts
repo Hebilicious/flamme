@@ -92,19 +92,50 @@ export const subscriptionReceivesFrame: ProofCheck = async (host): Promise<Proof
     const parsed: unknown = last === null ? null : JSON.parse(last);
     const reported =
       typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'proofFrame') : null;
-    const ok =
-      delivered.length === FRAMES.length &&
-      connected === 'true' &&
+    const expectedTitle = FRAMES.at(-1)?.title ?? '';
+    const connectedOk = delivered.length === FRAMES.length && connected === 'true';
+    const dataOk =
       reported !== null &&
       JSON.stringify(reported) === JSON.stringify(FRAMES.at(-1)) &&
-      frame?.title === FRAMES.at(-1)?.title &&
-      closed;
+      frame?.title === expectedTitle;
+    const ok = connectedOk && dataOk && closed;
     return {
       ok,
-      observed:
-        `the transport delivered ${JSON.stringify(delivered)}; the handle reported ` +
-        `connected=${String(connected)} and frame=${String(last)}; the cache holds ` +
-        `${JSON.stringify(frame)}; the socket was closed=${String(closed)}`,
+      observed: ok
+        ? `Delivered ${String(delivered.length)} frames through subscribe; useSubscription connected, updated to the latest frame ("${expectedTitle}"), wrote Frame:${String(SEQUENCE)} to the shared cache, and closed cleanly on unmount.`
+        : `Subscription delivered ${String(delivered.length)} frame(s), connected=${String(connected)}, cached title="${frame?.title ?? 'missing'}", closed=${String(closed)}.`,
+      metrics: [
+        { label: 'Frames received', value: String(delivered.length) },
+        { label: 'Latest frame', value: frame?.title ?? 'missing' },
+        {
+          label: 'Cache record',
+          value: frame === null ? 'missing' : `Frame:${String(frame.sequence)}`,
+        },
+        { label: 'On unmount', value: closed ? 'Unsubscribed' : 'Still open' },
+      ],
+      steps: [
+        {
+          label: 'Connect useSubscription and stream frames',
+          detail: connectedOk
+            ? `Handle reported connected and received ${String(delivered.length)} frames (${delivered.join(' -> ')}).`
+            : `Expected connected handle with ${String(FRAMES.length)} frames, saw connected=${String(connected)} and ${String(delivered.length)} frame(s).`,
+          ok: connectedOk,
+        },
+        {
+          label: 'Update handle and normalized cache to latest payload',
+          detail: dataOk
+            ? `Both useSubscription and cache record Frame:${String(SEQUENCE)} hold "${expectedTitle}".`
+            : `Expected latest frame "${expectedTitle}" in both handle and cache.`,
+          ok: dataOk,
+        },
+        {
+          label: 'Verify teardown on component unmount',
+          detail: closed
+            ? 'Unmounting the component invoked the subscription cleanup callback.'
+            : 'Cleanup callback was not called on unmount.',
+          ok: closed,
+        },
+      ],
     };
   } finally {
     client.dispose();

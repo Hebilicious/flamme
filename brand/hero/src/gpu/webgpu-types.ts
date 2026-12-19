@@ -61,6 +61,10 @@ export interface WebGpuCommandEncoder {
 export interface WebGpuQueue {
   submit(commandBuffers: readonly unknown[]): void;
   writeBuffer(buffer: WebGpuBuffer, offset: number, data: ArrayBufferView): void;
+  drawElementImageToTexture?(
+    source: { source: Element },
+    destination: { texture: WebGpuTexture; premultipliedAlpha: boolean },
+  ): void;
   copyExternalImageToTexture(
     source: { source: ImageBitmap },
     destination: { texture: WebGpuTexture },

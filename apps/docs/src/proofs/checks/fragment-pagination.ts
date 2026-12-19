@@ -72,15 +72,6 @@ function viewOf(handle: PaginatedFragmentHandle<FriendsData>): ChildView {
   };
 }
 
-/** The one line an observation reports a child view as. */
-function show(view: ChildView): string {
-  const cursor = view.pageInfo?.endCursor ?? null;
-  return (
-    `${JSON.stringify(view.names)} (endCursor ${JSON.stringify(cursor)}, ` +
-    `hasNextPage ${String(view.hasNextPage)}, partial ${String(view.partial)})`
-  );
-}
-
 /**
  * The handle a mounted probe built. The component writes it during `setup` and the check reads it
  * afterwards, so the two live in one object: `peek()` answers the declared union, and the check's own
@@ -156,7 +147,8 @@ export const fragmentPageJoinsTheRead: ProofCheck = async (host): Promise<ProofO
     gate.release = resolve;
   });
 
-  const server = fixtureTransport({
+  const http = host.httpTransport;
+  const fallback = fixtureTransport({
     Viewer: () => ({
       viewer: {
         ...fixtureUser('1', 'Ada'),
@@ -192,6 +184,29 @@ export const fragmentPageJoinsTheRead: ProofCheck = async (host): Promise<ProofO
       };
     },
   });
+  const seenRequests: {
+    readonly operationName: string;
+    readonly variables: Readonly<Record<string, unknown>>;
+  }[] = [];
+  const server =
+    http === undefined
+      ? fallback
+      : {
+          transport: async (
+            request: Parameters<typeof http>[0],
+            signal: Parameters<typeof http>[1],
+          ) => {
+            seenRequests.push({
+              operationName: request.operationName,
+              variables: request.variables,
+            });
+            if (request.operationName === 'UserFriends_Pagination_Query') {
+              await inFlight;
+            }
+            return http(request, signal);
+          },
+          requests: () => seenRequests,
+        };
 
   const client = await host.createClient({
     transport: server.transport,
@@ -228,30 +243,67 @@ export const fragmentPageJoinsTheRead: ProofCheck = async (host): Promise<ProofO
         (entry) => entry.operationName === 'UserFriends_Pagination_Query',
       );
       const pageVariables = pageRequest?.variables ?? {};
-      const ok =
+      const initialOk =
         wired &&
         before.names.length === 2 &&
         before.hasNextPage &&
         !before.loadingNextPage &&
+        requestsBefore === 1;
+      const companionOk =
         loadingDuring &&
-        after.names.join(',') === 'Bo,Cy,Dev,Eve' &&
-        !after.hasNextPage &&
-        after.hasPreviousPage &&
-        !after.loadingNextPage &&
-        !after.partial &&
-        requestsBefore === 1 &&
         requests.length === 2 &&
         pageVariables['first'] === 2 &&
         pageVariables['after'] === 'c2' &&
         pageVariables['id'] === '1';
+      const mergedOk =
+        after.names.join(',') === 'Bo,Cy,Dev,Eve' &&
+        !after.hasNextPage &&
+        after.hasPreviousPage &&
+        !after.loadingNextPage &&
+        !after.partial;
+      const afterCursor =
+        typeof pageVariables['after'] === 'string' ? pageVariables['after'] : 'none';
+      const ok = initialOk && companionOk && mergedOk;
       return {
         ok,
-        observed:
-          `the fragment module is wired to ${FixtureUserFriendsPagination.name} (${String(wired)}); ` +
-          `the child read ${show(before)} after the parent document, loadingNextPage was ` +
-          `${String(loadingDuring)} while the page request waited, and the same read then held ` +
-          `${show(after)}; the transport answered ${String(requests.length)} request(s), of which the ` +
-          `page request carried ${JSON.stringify(pageVariables)}`,
+        observed: ok
+          ? `The mounted fragment started with ${before.names.join(', ')}, fetched page 2 via ${FixtureUserFriendsPagination.name} (id "1", cursor "c2", first 2) while loadingNextPage was true, and merged into ${after.names.join(', ')} without refetching Viewer.`
+          : `Paginated fragment started with ${before.names.join(', ') || 'none'} and ended with ${after.names.join(', ') || 'none'} across ${String(requests.length)} request(s).`,
+        metrics: [
+          {
+            label: 'Page 1',
+            value: `${String(before.names.length)} friends (${before.names.join(', ')})`,
+          },
+          {
+            label: 'After loadNextPage',
+            value: `${String(after.names.length)} friends (${after.names.join(', ')})`,
+          },
+          { label: 'Companion cursor', value: afterCursor },
+          { label: 'Requests', value: `${String(requests.length)} total` },
+        ],
+        steps: [
+          {
+            label: 'Read page 1 from parent Viewer query',
+            detail: initialOk
+              ? `Child received ${before.names.join(', ')} (hasNextPage: true) and confirmed companion wiring to ${FixtureUserFriendsPagination.name}.`
+              : `Initial fragment state did not match expected 2-item page 1.`,
+            ok: initialOk,
+          },
+          {
+            label: 'Load page 2 via companion query',
+            detail: companionOk
+              ? `Sent ${FixtureUserFriendsPagination.name} for User id "1" after cursor "c2" (first: 2) while loadingNextPage reported true.`
+              : `Companion query variables or loading state did not match expected cursor fetch.`,
+            ok: companionOk,
+          },
+          {
+            label: 'Merge page 2 into the same masked read',
+            detail: mergedOk
+              ? `The mounted handle updated in place to ${after.names.join(', ')} (hasNextPage: false, partial: false).`
+              : `Expected 4 merged friends (Bo, Cy, Dev, Eve), saw ${after.names.join(', ') || 'none'}.`,
+            ok: mergedOk,
+          },
+        ],
       };
     } finally {
       child.unmount();

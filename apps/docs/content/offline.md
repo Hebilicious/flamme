@@ -7,59 +7,45 @@ slug: "offline"
 
 # Offline and the service worker
 
-A reload with the network off still renders, from two layers:
+Reliable offline behavior requires two independent layers working together:
 
-| Layer                           | What it owns                                                                      | What it makes possible                                                                                                                             |
-| ------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A service worker (`dist/sw.js`) | The shell: the HTML of every route, the JavaScript, the CSS and the search index. | A cold reload with the network off still gets a page.                                                                                              |
-| `@flamme-graphql/local`         | The Flamme cache and the queue of local writes.                                   | A warm reload paints from the device, and a write made offline runs once on a server that keeps [idempotency receipts](#a-queued-write-runs-once). |
+| Layer                         | Responsibility                                                                      | What it enables                                                                                                 |
+| ----------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Service worker (`dist/sw.js`) | Precaches the app shell: route HTML, JavaScript bundles, CSS, and the search index. | Reloading or navigating while offline still renders pages without network access.                               |
+| `@flamme-graphql/local`       | Persists the normalized GraphQL cache and queues mutations in browser storage.      | Warm reloads paint immediately from device storage, and offline writes replay safely when connectivity returns. |
 
-The service worker checks the network first for HTML and the search index. It falls back to the
-cached copy when offline. Only assets with a content hash in their filename use the cache first.
+The service worker uses a network-first strategy for HTML routes and the search index (falling back to cache when offline) and a cache-first strategy for content-hashed static assets.
 
-## Cache version and update
+## Cache generations and updates
 
-The worker names each cache `flamme-docs-<version>` using the hash in `dist/precache-manifest.json`.
-It keeps the current build and the previous one so open tabs can still load their chunks during an
-update.
+Each build writes a version hash into `dist/precache-manifest.json` and stores assets under a generation cache named `flamme-docs-<version>`. The service worker retains both the current generation and the previous one so already-open tabs can finish loading lazy chunks while a new deployment rolls out.
 
-Each page includes the records used to render its HTML. On startup, the app loads those records
-first. IndexedDB fills in missing records, so an older local copy cannot replace the article in the
-new page. The sync badge shows the device’s connection status after the page mounts.
+When a page loads, it hydrates from the GraphQL records embedded in its HTML first and fills any remaining gaps from IndexedDB. This prevents an older IndexedDB snapshot from overwriting freshly deployed page content.
 
-A new build does not wait to be accepted. `install` precaches and then calls `skipWaiting`, so the
-worker activates as soon as its whole cache is in place (a file that fails to fetch fails the
-install, which leaves the complete previous build serving). `activate` claims the open pages and tells
-them its version. A page that was rendered from a different version reloads itself, once, and a page
-that boots under this build records it as the version it is running. There is no update button and
-nothing to click.
+Updates activate automatically without requiring a manual "Refresh to update" button:
 
-A client-side route change never asks the browser for `sw.js`, so the page asks on the reader's
-behalf: every completed navigation calls `registration.update()`, which is how a deploy becomes
-visible on the reader's next navigation rather than on their next reload.
+1. During `install`, the service worker precaches every file in the manifest and calls `skipWaiting()`. If any asset fails to fetch, installation aborts and the previous complete build keeps serving.
+2. During `activate`, the worker calls `clients.claim()` and broadcasts its version to open tabs.
+3. Any tab running an older build reloads itself once onto the new generation.
+4. Because client-side navigations do not trigger browser service-worker checks, each completed route transition calls `registration.update()` so new deployments are picked up on the next navigation.
 
-## Verifying offline behaviour
+## Testing offline mode yourself
 
-You can verify the offline layer directly on this documentation site in any browser:
+You can verify offline behavior directly on this documentation site in DevTools:
 
-1. Load any page online and confirm `navigator.serviceWorker.ready` resolves with an `active` worker in DevTools (Application → Service Workers).
-2. Reload once so the active worker controls the page, then switch the browser to **Offline** in the Network panel.
-3. Reload again: the HTML, JavaScript, CSS, search index and cached GraphQL records render with zero network requests.
-
-Across deploys of the site, navigating to another route while online calls `registration.update()`; once the new build's service worker installs and activates, the document reloads once onto the new asset generation.
+1. Open any page while online and confirm an `active` service worker appears under **Application -> Service Workers**.
+2. Reload once so the active worker controls the page, then toggle **Offline** in the **Network** panel.
+3. Reload again or navigate to another page: the HTML, assets, search index, and cached GraphQL data render with zero network requests.
 
 ## A queued write runs once
 
-A queue that retries cannot tell "the request failed" from "the answer failed". When the server
-commits a mutation and the connection drops before the answer arrives, the entry is still pending,
-and the next attempt would run the mutation a second time. Two tabs that both restore the same queue
-have the same problem. `@flamme-graphql/local` closes both with a key the server remembers; the client half is
-built in, and the server half is the contract below.
+Any offline mutation queue faces a classic distributed-systems failure: if the server commits a mutation and the connection drops before the response reaches the browser, the client still sees the mutation as pending. Replaying it naively executes the mutation a second time. Two open tabs draining the same queue face the same race.
+
+`@flamme-graphql/local` solves both with an idempotency key that the client attaches automatically and the server records in the same database transaction as the write.
 
 ### What the client sends
 
-Every queued entry has a stable id (`StoredMutation.id`, a random UUID plus the clock reading and the
-operation name), and every attempt of that entry sends it in the request's `extensions`:
+Every queued mutation gets a stable id (`StoredMutation.id`, combining a timestamp, sequence number, operation name, and random UUID). Every delivery attempt sends it in GraphQL `extensions`:
 
 ```json
 {
@@ -70,89 +56,50 @@ operation name), and every attempt of that entry sends it in the request's `exte
 }
 ```
 
-The key lives in `extensions` so it survives [persisted queries](/persisted-queries): the id-only body
-is `{ variables, operationName, extensions: { persistedQuery, idempotencyKey } }`, and the retry with
-the document carries the same two members.
+Placing the key inside `extensions` keeps it compatible with [persisted queries](/persisted-queries), where both the hash-only attempt and any document retry carry `{ persistedQuery, idempotencyKey }`.
 
-Before an entry's first attempt the store writes it durably with `sent: true`. When the adapter
-refuses that write, or the one that queues the entry (a full disk), the entry is **delivered anyway**
-while online: its idempotency key keeps the server from running it twice. What is lost until a
-write succeeds is crash and reload recovery, because nothing durable records the entry, so
-`status.durable` is `false`, `status.error` is the `storage` error, and the store retries the write
-on the transport's backoff (`retry: { initialDelayMs, maxDelayMs, factor }`). The entry stays in
-memory, so a transport failure is still retried in this page session, and offline it waits there
-until the network returns. No other tab sees an entry without a durable record (it is announced
-only once a write holds it), so only the tab that holds it can send it. The `sent` mark
-is the journal a recovery reads. A store that finds `sent` on an entry it did not send
-itself in this page load (after a crash, a reload, or a tab that died in the middle of a delivery)
-cannot know whether the server committed it, so its first attempt asks only for the receipt:
+Before sending a mutation for the first time, the store persists `sent: true` to local storage:
+
+- **If local storage is full or unavailable**, the mutation is still sent while online (protected by its `idempotencyKey`), `status.durable` flips to `false`, `status.error` reports a `storage` error, and persistence retries with exponential backoff (`retry: { initialDelayMs, maxDelayMs, factor }`). Until persisted, the entry remains in memory for the current tab only and is not broadcast to other tabs.
+- **After a reload or tab crash**, if the store discovers a persisted entry already marked `sent: true` that this tab did not dispatch, it does not know whether the server committed it. Its first recovery request asks only for the stored receipt:
 
 ```json
 { "extensions": { "idempotencyKey": "1760697600000-0-ToggleFavorite-7c1e…", "replayOnly": true } }
 ```
 
-A receipt confirms the entry exactly like a fresh answer. A 404 means the mutation never committed,
-and the store sends the entry for real, with the same key. That inference holds only while the
-server still has the receipt under the same scope, which is what the
-[retention and scope rules](#receipt-retention-and-scope) below guarantee. A 404 to an ordinary
-attempt is not a replay answer and still parks the entry.
+If the server returns HTTP 200 with the receipt, the client confirms the mutation as if the original response had arrived. If the server returns HTTP 404, the mutation never committed and the store sends the full mutation with the same `idempotencyKey`. (An HTTP 404 on a normal non-replay request still parks the mutation as an error.)
 
 ### The server contract
 
-A server that wants the guarantee implements five rules. Without them the queue is at-least-once:
-the client still sends the key, and a server that ignores it runs a repeated attempt again.
-`@flamme-graphql/local/server` implements all five over your database, and `@flamme-graphql/local/envelop` installs
-them in a GraphQL Yoga or envelop server; [Implementing the server](#implementing-the-server) shows
-both.
+Without server-side receipt tracking, the queue is at-least-once: the client still sends `idempotencyKey`, and a server that ignores it will execute retries again. To achieve exactly-once execution, implement these five rules (or use `@flamme-graphql/local/server` / `@flamme-graphql/local/envelop` directly):
 
-| Rule        | What the server does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Receipt     | For a mutation whose `extensions.idempotencyKey` is a non-empty string, record a receipt `(scope, key) → result` **in the same transaction as the mutation's writes**. The scope is the stable id of the user the request is authenticated as, never a session id; a key never crosses scopes. A result with no `data` commits **nothing**: roll the transaction back, the writes a resolver made before it failed included, and write no receipt, so the next attempt runs from a clean state. The same holds for a refusal that carries data (an error whose `extensions.code` is `UNAUTHENTICATED` or `FORBIDDEN`, as a refused nullable field answers `{ data: { field: null }, errors }`) and for a result whose root fields are all `null` while errors are present: a receipt would replay the refusal after the user signs in, and the write would never run. A receipt must survive JSON: it is what a database stores, and a replay must answer from it exactly what the first attempt answered. |
-| Repeat      | When the key already has a receipt, answer the stored result with HTTP 200 and do not run the resolvers. Refuse (HTTP 422) a key that arrives with a different operation or different variables.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Replay only | When `extensions.replayOnly` is `true`, never run the mutation: answer the receipt, or HTTP 404 when there is none.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| Lock        | Serialize the attempts that share `(scope, key)` across every process that serves the endpoint (a row lock, or an advisory lock on the pair), and read the receipt while holding it. A unique index alone is not enough: two attempts that both find no receipt both run.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| User        | When `extensions.queuedFor` names another user than the one the request is authenticated as, refuse it (HTTP 409, `extensions.code: 'QUEUED_FOR_ANOTHER_USER'`) without running it. The client parks the entry with `status.error.kind === 'user'`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Rule        | Required server behavior                                                                                                                                                                                                                                                                                                                                                                                            |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Receipt     | For any mutation with a non-empty string `extensions.idempotencyKey`, save `(scope, key) -> result` **in the same database transaction** as the mutation's writes. `scope` must be the authenticated user's stable id (never a session id). Roll back the transaction and store no receipt if the result has no `data`, carries an `UNAUTHENTICATED` or `FORBIDDEN` error, or has errors with all-null root fields. |
+| Repeat      | If a receipt already exists for `(scope, key)` with the same operation and variables, return the stored result with HTTP 200 without running resolvers. If the key is reused with a different operation or variables, reject with HTTP 422.                                                                                                                                                                         |
+| Replay only | When `extensions.replayOnly` is `true`, never execute resolvers: return the stored receipt with HTTP 200, or HTTP 404 if no receipt exists.                                                                                                                                                                                                                                                                         |
+| Lock        | Serialize concurrent requests sharing `(scope, key)` across all server processes using a row lock or advisory lock before reading the receipt table. A unique index alone is insufficient because two concurrent attempts could both execute resolvers before either commits.                                                                                                                                       |
+| User        | If `extensions.queuedFor` names a different user than the authenticated request user, reject with HTTP 409 and `extensions.code: 'QUEUED_FOR_ANOTHER_USER'` without executing. The client parks the mutation with `status.error.kind === 'user'`.                                                                                                                                                                   |
 
 ### Receipt retention and scope
 
-A replay-only 404 is read as "never committed", so a missing receipt must never mean anything else:
+Because the client treats a `replayOnly` 404 as proof that a mutation never committed, two invariants must hold on the server:
 
-- **Retention.** Keep a receipt at least as long as an entry can stay queued: the longest a device
-  can stay offline, signed out or waiting on a parked entry. A receipt that expires while its entry
-  is still queued turns a committed write into a 404, and the client runs it again. With no bound on
-  how long a queue can wait, do not expire receipts at all.
-- **Scope.** Scope receipts by the user's stable id, never by a session or token id. A 401 holds the
-  queue until the user signs back in, and the new session is a new session id: under a session
-  scope, the entry's receipt would be invisible to the replay, and a committed write would run again.
+- **Retention.** Keep receipts at least as long as a mutation can remain queued on an offline or signed-out device. If a receipt expires before the device reconnects, a committed mutation will return 404 on replay and execute again. If queue age is unbounded, do not expire receipts.
+- **User-scoped keys.** Always scope receipts by a stable user id, never by a session or token id. When a session expires (`401`) and the user signs back in, the new session must still find receipts committed under the previous session.
 
-**One user per queue.** The queue holds what one user did on this device, and it is delivered with
-whatever credentials the transport carries when it drains. Under a second user's scope there is no
-receipt for the first user's writes, so draining them in the second user's session would run them
-again, as the wrong user. Two rules stop that, one on each side:
+To prevent one user's offline queue from draining under a different user's credentials on a shared device, both client and server enforce user isolation:
 
-- **The store keeps one queue per user.** Give it the signed-in user's stable id
-  (`createLocalFirst({ user })`, or `createFlamme({ local: { user } })`) and call
-  `local.setUser(id)` (`useSyncStatus().setUser(id)`) when it changes. Each user's snapshot and queue
-  live under `<key>:user:<id>`, so another user's records and pending writes are never loaded,
-  shown or sent, and the switch needs no reload; [Local-first](/local-first#users) has the details.
-- **The server checks the stamp.** Every entry carries the user it was queued for as
-  `extensions.queuedFor`, and the User rule above refuses it under anyone else. That holds even
-  when an app forgets to switch the store.
+- **Client:** Pass the authenticated user id to `createLocalFirst({ user })` or `createFlamme({ local: { user } })`, and call `local.setUser(id)` (or `useSyncStatus().setUser(id)`) on sign-in/sign-out. Each user's cache and queue are stored separately under `<key>:user:<id>`. See [Local-first](/local-first#users).
+- **Server:** Every queued mutation stamps `extensions.queuedFor`, so the User rule rejects cross-user delivery with HTTP 409 even if the client forgets to switch users.
 
-The receipt covers only what the transaction covers. A side effect outside it
-(an email, a payment, a call to another service) needs its own idempotency, keyed by the same value:
-pass the key to the payment provider, or record the email in the transaction and send it from an
-outbox.
+Database transactions only cover database writes. External side effects (such as payment charges or emails) should either forward the same `idempotencyKey` to the external provider or be dispatched from a transactional outbox table.
 
 ### Implementing the server
 
-Both options run the same rule, `runIdempotent` from `@flamme-graphql/local/server`. What you provide is a
-`ReceiptStore`: a `transaction(context, scope, key, run)` that opens **one** database transaction,
-takes the per-key lock, and hands `run` a transaction-scoped context plus `read()` and `write()` for
-the receipt. The mutation's resolvers run with that context, so their writes and the receipt commit
-or roll back together.
+`@flamme-graphql/local/server` provides `runIdempotent`, which implements all five rules against any database through a `ReceiptStore` adapter. Your `transaction(context, scope, key, run)` method opens one database transaction, acquires a per-key lock, and passes transaction-bound `read()` and `write()` helpers to `run`.
 
-A store over PostgreSQL, with a receipts table and an advisory lock per `(scope, key)`:
+#### 1. Create a PostgreSQL `ReceiptStore`
 
 ```text
 create table mutation_receipts (
@@ -165,59 +112,67 @@ create table mutation_receipts (
 ```
 
 ```ts:server/receipts.ts
-import type { ReceiptStore } from '@flamme-graphql/local/server'
-import type { Pool, PoolClient } from 'pg'
+import type { ReceiptStore } from '@flamme-graphql/local/server';
+import type { Pool, PoolClient } from 'pg';
 
-interface AppContext { readonly db: Pool; readonly userId: string }
-interface TransactionContext extends Omit<AppContext, 'db'> { readonly db: PoolClient }
+interface AppContext {
+  readonly db: Pool;
+  readonly userId: string;
+}
+
+interface TransactionContext extends Omit<AppContext, 'db'> {
+  readonly db: PoolClient;
+}
 
 export const receipts: ReceiptStore<AppContext, TransactionContext> = {
   async transaction(context, scope, key, run) {
-    const db = await context.db.connect()
+    const db = await context.db.connect();
     try {
-      await db.query('begin')
-      await db.query('select pg_advisory_xact_lock(hashtext($1), hashtext($2))', [scope, key])
+      await db.query('begin');
+      await db.query('select pg_advisory_xact_lock(hashtext($1), hashtext($2))', [scope, key]);
       const result = await run({
         context: { ...context, db },
         read: async () => {
           const { rows } = await db.query(
             'select fingerprint, result from mutation_receipts where scope = $1 and key = $2',
             [scope, key],
-          )
-          return rows[0]
+          );
+          return rows[0];
         },
         write: async (receipt) => {
           await db.query(
             'insert into mutation_receipts (scope, key, fingerprint, result) values ($1, $2, $3, $4)',
             [scope, key, receipt.fingerprint, receipt.result],
-          )
+          );
         },
-      })
-      await db.query('commit')
-      return result
+      });
+      await db.query('commit');
+      return result;
     } catch (error) {
-      await db.query('rollback')
-      throw error
+      await db.query('rollback');
+      throw error;
     } finally {
-      db.release()
+      db.release();
     }
   },
-}
+};
 ```
 
-The advisory lock is released when the transaction ends, and it is what serializes two attempts of
-one key across processes. Resolvers must write through `context.db`, the transaction's connection,
-never through the pool.
+Make sure mutation resolvers write through `context.db` (the transaction's `PoolClient`), not the shared `Pool`. Also rethrow errors from `run` unchanged: `runIdempotent` triggers rollback for failed results by throwing an internal rollback sentinel that it catches outside `transaction`.
 
-**Any server, with `@flamme-graphql/local/server`.** Read the extensions, run the attempt, and answer the
-outcome:
+#### 2. Wire into a custom GraphQL HTTP handler
 
 ```ts:server/graphql.ts
-import { fingerprintOf, readIdempotency, refusalOf, runIdempotent } from '@flamme-graphql/local/server'
+import {
+  fingerprintOf,
+  readIdempotency,
+  refusalOf,
+  runIdempotent,
+} from '@flamme-graphql/local/server';
 
 export async function handleMutation(body: GraphQLBody, context: AppContext): Promise<Response> {
-  const request = readIdempotency(body.extensions)
-  if (request === null) return json(200, await execute(body, context))
+  const request = readIdempotency(body.extensions);
+  if (request === null) return json(200, await execute(body, context));
   const outcome = await runIdempotent({
     store: receipts,
     context,
@@ -225,126 +180,62 @@ export async function handleMutation(body: GraphQLBody, context: AppContext): Pr
     request,
     fingerprint: fingerprintOf(body.query, body.operationName, body.variables),
     execute: (transaction) => execute(body, transaction),
-  })
-  if (outcome.kind === 'executed' || outcome.kind === 'replayed') return json(200, outcome.result)
-  const refusal = refusalOf(outcome.kind)
+  });
+  if (outcome.kind === 'executed' || outcome.kind === 'replayed') return json(200, outcome.result);
+  const refusal = refusalOf(outcome.kind);
   return json(refusal.status, {
     errors: [{ message: refusal.message, extensions: { code: refusal.code } }],
-  })
+  });
 }
 ```
 
-Only mutations go through it: a query that carries a key is executed as usual. The outcomes are
-`executed`, `replayed`, and the three refusals `missing` (404), `conflict` (422) and `user` (409);
-`IDEMPOTENCY_REFUSALS` holds their statuses and codes. A persisted-query body has no `query` text,
-so fingerprint it with the document your manifest resolves the id to. `runIdempotent` rolls a result
-that is not a success back (no `data`, an `UNAUTHENTICATED` or `FORBIDDEN` error, or only `null`
-root fields with errors) by throwing inside your `transaction` and answering the result itself, so a
-store only has to commit when `run` resolves and roll back when it throws. Rethrow the error `run`
-threw exactly as it is (the example above does): a store that wraps it in its own error turns that
-rollback into a failed request, which a GraphQL server answers with a 500.
+Only mutations pass through `runIdempotent`; queries execute normally. The five possible outcomes are `'executed'`, `'replayed'`, `'missing'` (HTTP 404), `'conflict'` (HTTP 422), and `'user'` (HTTP 409), with status codes defined in `IDEMPOTENCY_REFUSALS`. If your server uses persisted queries, pass the resolved query document text to `fingerprintOf`.
 
-Three request shapes defeat the statuses the queue relies on, so a server that serves the queue
-avoids them:
+Avoid three request patterns with queued mutations:
 
-- **Batched requests.** A refusal inside a batch comes back as one entry of a `200` array, so the
-  client cannot read a 404, 409 or 422 from it. Do not batch the queue's requests.
-- **Persisted queries the server does not know.** With `persistedQueries` on, a queued mutation is
-  sent without its text first. A server that does not implement persisted queries answers `400`
-  (for example "Must provide a query string"), which is not a persisted-query miss, so the entry
-  parks. Implement the persisted-query protocol, or leave the mode off for this client.
-- **`@defer` in a keyed mutation.** The compiler accepts `@defer` in a mutation, and an incremental
-  answer cannot be a receipt. Apply the receipt rule before any incremental path (the fixture
-  server answers a keyed mutation in one part, through the rule), or refuse the combination; the
-  envelop plugin refuses a streamed result with an error.
+- **HTTP batching.** Batched responses return HTTP 200 for the whole array, hiding per-mutation 404, 409, and 422 statuses from the queue.
+- **Unimplemented persisted queries.** Enabling `persistedQueries` on the client against a server that returns HTTP 400 ("Must provide a query string") will park queued mutations instead of triggering APQ retry.
+- **`@defer` inside keyed mutations.** Incremental streams cannot be stored as a single atomic receipt; either return keyed mutations in a single response or reject `@defer` on keyed mutations (the Envelop plugin rejects streamed results).
 
-**GraphQL Yoga or envelop, with `@flamme-graphql/local/envelop`.** The plugin does all of the above:
+#### 3. Or use GraphQL Yoga / Envelop
+
+`@flamme-graphql/local/envelop` wraps `runIdempotent` as an Envelop plugin (`@envelop/core` and `graphql` are optional peer dependencies):
 
 ```ts:server/yoga.ts
-import { useIdempotency } from '@flamme-graphql/local/envelop'
-import { createYoga } from 'graphql-yoga'
+import { useIdempotency } from '@flamme-graphql/local/envelop';
+import { createYoga } from 'graphql-yoga';
 
 export const yoga = createYoga<AppContext>({
   schema,
   context: ({ request }) => authenticate(request),
   plugins: [useIdempotency({ store: receipts, scope: (context) => context.userId })],
-})
+});
 ```
 
-It wraps the execution of a keyed mutation in the store's transaction, with the transaction-scoped
-context as the resolvers' `contextValue`, and answers a refusal as a GraphQL error whose
-`extensions.http.status` Yoga sends as the response status. The status and the code are also on the
-result's own `extensions`, which Yoga reads without checking the error's class: a server that ends
-up with two copies of `graphql` (a dev server resolving this package's `module` entry and Yoga's
-CommonJS one) masks every error message as "Unexpected error.", but the refusal's status still
-reaches the client, which parks or holds instead of retrying. A replayed receipt's errors are
-rebuilt as `GraphQLError`s, with their path, extensions and locations, because a receipt read back
-from a database holds plain objects that Yoga would otherwise mask. It reads the extensions from Yoga's
-`context.params.extensions`; another envelop server passes `extensions: (context) => …`.
-`@envelop/core` and `graphql` are optional peers of `@flamme-graphql/local`: an app that never imports this
-entry installs neither.
+`useIdempotency` injects the transaction context into resolvers, attaches HTTP status codes via `extensions.http.status` (and on the result's own `extensions` so status codes survive duplicate `graphql` module instances in dev servers), and reconstructs `GraphQLError` instances when replaying receipts from JSON. Non-Yoga Envelop servers can pass a custom `extensions: (context) => ...` extractor.
 
-**In-memory store for tests and single-process servers.** `createMemoryReceiptStore()` implements
-the receipt store in memory without a database. Against a server using it, a committed write whose
-response is dropped returns the stored receipt on retry so the mutation executes once; a reload that
-finds an entry marked `sent` recovers the stored result with `replayOnly`; and an entry replayed
-under a different user scope is refused without executing.
+For tests and single-process prototypes, `createMemoryReceiptStore()` provides an in-memory `ReceiptStore` implementing the exact same locking, replay, and user-scope rules without a database.
 
-### Tabs
+### Multi-tab coordination
 
-Two tabs on one adapter key share one queue. With Web Locks (`navigator.locks`) the store delivers
-under a lock named `<key>:delivery`, so one tab drains the queue at a time, and it merges the stored
-queue when it takes the lock, so an entry the other tab confirmed meanwhile is dropped instead of
-sent. Storage writes take a separate `<key>:storage` lock and merge the stored queue before they
-write, encoding the payload only once they hold the lock, so one tab persisting its cache never
-removes an entry the other tab queued nor brings back one it confirmed, and a delivery never waits
-for a cache write. A `BroadcastChannel` named after the key tells the other tabs when an entry is
-queued (once it is durable), confirmed, parked or discarded, and when a credentials hold starts or
-ends, so their status and optimistic layers follow without re-reading the snapshot.
+Multiple tabs using the same storage key share one queue safely:
 
-A tab can learn from the stored queue that another tab confirmed an entry before the message
-arrives, or without it. The snapshot therefore carries the most recent confirmations (`confirmed`,
-the last 32, written only when the tabs coordinate), and the tab applies the server's payload from
-there exactly as it would have from its own delivery: the confirmed value is on screen and a
-`mutate()` call waiting on the entry gets its data, whichever arrives first. The log keeps the most
-recent confirmations by time, so a tab holding an older log never pushes newer ones out. When more
-than 32 confirmations land between two reads of a tab that missed the messages, or another tab
-discarded the entry, the answer is not in the log: the tab drops the entry's local write and marks
-the records it touched stale, so the next read refetches them rather than showing the base layer as
-if it were current.
+- **Web Locks (`navigator.locks`).** Queue delivery acquires `<key>:delivery` so only one tab drains at a time, merging storage state first to avoid resending entries confirmed by another tab. Snapshot writes acquire `<key>:storage` separately so cache persistence never blocks delivery or overwrites newly queued writes.
+- **`BroadcastChannel`.** Tabs broadcast queue, confirmation, park, discard, and auth-hold events so every tab updates its sync status and optimistic UI immediately.
+- **Confirmation log.** The persisted snapshot stores the last 32 confirmations (ordered by timestamp). If a tab misses broadcast messages, it replays confirmed payloads from that log on its next storage read. If more than 32 confirmations occurred or an entry was discarded while the tab was inactive, the tab drops its stale optimistic layer and marks affected records stale for refetch.
 
-A host without Web Locks (an insecure context, an old browser) keeps one tab's behaviour and reports
-`status.coordinated === false`. Two tabs can then send the same entry, and the receipt is what keeps
-the server at one run.
+In environments without Web Locks (such as insecure HTTP origins), `status.coordinated` is `false`. Two tabs may attempt the same mutation concurrently, and the server's idempotency receipt ensures it still commits only once.
 
-### Credentials
+### Expired credentials and auth holds
 
-"Not signed in" is not a rejected mutation. An HTTP 401, or a GraphQL error whose
-`extensions.code` is `UNAUTHENTICATED` (answered with 200 or any other status), keeps the entry
-pending: `status.awaitingCredentials` is `true`, `status.error.kind` is `'auth'`, and nothing is
-retried on a timer. "Not allowed" is: an HTTP 403, or a GraphQL error with the code `FORBIDDEN`,
-parks the entry with `status.error.kind === 'forbidden'`, because signing in again changes nothing;
-the app shows it, and decides with `discard()` or `retry()`.
+An expired session is different from a permission failure:
 
-The hold lifts **by itself** once the credentials work again, and the queue picks up where it
-stopped, with the same keys:
+- **Auth hold (`401` or `extensions.code === 'UNAUTHENTICATED'`).** The mutation stays pending, `status.awaitingCredentials` becomes `true`, `status.error.kind` becomes `'auth'`, and background retry timers pause.
+- **Forbidden (`403` or `extensions.code === 'FORBIDDEN'`).** Re-authenticating will not fix a permission error, so the mutation parks with `status.error.kind === 'forbidden'` until your UI calls `retry()` or `discard()`.
 
-- **Another request succeeds.** Any request through the client (a query, a refetch, a page, a
-  route loader's read, a mutation the queue does not own) that is answered without a 401 or an
-  `UNAUTHENTICATED` error proves the user is signed in again, so the store lifts the hold and
-  delivers. The store sees these requests through `local.plugin`, which `createFlamme({ local })`
-  installs; an app that builds its client itself puts `local.plugin` in the client's `plugins`. The
-  queue's own attempts never count, and neither does a request that started before a user switch.
-- **The tab comes back.** On `focus`, on a tab that becomes visible and on `online`, the held entry
-  itself is tried once. No other request is invented: if that entry is refused again it simply stays
-  held, with no timer and no loop, and no second try starts while one is in flight.
+Auth holds clear automatically once valid credentials return:
 
-`local.resume()` (`useSyncStatus().resume()`) stays as the manual override: call it when the app
-knows the user has signed in but nothing else has reached the server yet, for example right after
-its own sign-in call when no `local.plugin` sees that call. `retry()` lifts the hold too, along with
-any parked entry. The hold and its lifting reach the other tabs on the channel, so a second tab does
-not spend its own 401, and only the tab holding the delivery lock delivers.
+- **Another request succeeds.** Any non-queue request through the client (queries, refetches, route loaders) that succeeds without `401`/`UNAUTHENTICATED` notifies `local.plugin` to lift the hold and resume draining.
+- **Tab focus, visibility, or reconnect.** On `focus`, `visibilitychange` (visible), or `online`, the store sends one probe attempt for the held mutation without starting a retry loop.
 
-The hold is not persisted. A reload, or a tab opened later, makes one attempt, and that attempt is
-the check that tells a fresh sign-in from an expired one: an app that never calls `resume()` still
-delivers once the user is signed in again. It costs one 401 per page load while signed out.
+You can also lift a hold manually after a custom login call using `local.resume()` or `useSyncStatus().resume()` (calling `retry()` also lifts the hold). Hold state is broadcast across tabs via `BroadcastChannel` and is not persisted across full page reloads, so a fresh page load checks credentials once automatically.

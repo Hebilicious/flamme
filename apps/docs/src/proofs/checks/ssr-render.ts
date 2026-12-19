@@ -62,26 +62,28 @@ function isSerialized(value: unknown): value is SerializedCache {
  * app it is describing, and the render entry belongs to the server build.
  */
 async function loadEntry(): Promise<Entry | null> {
-  const relative = '../../../dist-ssr/entry-server.js';
-  const specifier: string = new URL(relative, import.meta.url).href;
-  try {
-    const loaded: unknown = await import(/* @vite-ignore */ specifier);
-    const render: unknown =
-      typeof loaded === 'object' && loaded !== null ? Reflect.get(loaded, 'render') : null;
-    if (typeof render === 'function') {
-      const built = render;
-      return {
-        origin: 'dist-ssr/entry-server.js',
-        render: async (url) => {
-          const result: unknown = await built(url);
-          if (!isRendered(result)) {
-            throw new Error('the built render entry did not return an { html, cache } result');
-          }
-          return result;
-        },
-      };
-    }
-  } catch {}
+  if (typeof window === 'undefined') {
+    const relative = '../../../dist-ssr/entry-server.js';
+    const specifier: string = new URL(relative, import.meta.url).href;
+    try {
+      const loaded: unknown = await import(/* @vite-ignore */ specifier);
+      const render: unknown =
+        typeof loaded === 'object' && loaded !== null ? Reflect.get(loaded, 'render') : null;
+      if (typeof render === 'function') {
+        const built = render;
+        return {
+          origin: 'dist-ssr/entry-server.js',
+          render: async (url) => {
+            const result: unknown = await built(url);
+            if (!isRendered(result)) {
+              throw new Error('the built render entry did not return an { html, cache } result');
+            }
+            return result;
+          },
+        };
+      }
+    } catch {}
+  }
   try {
     const source = await import('../../entry-server.js');
     return {
@@ -110,12 +112,16 @@ export const ssrRendersARoute: ProofCheck = async (host): Promise<ProofOutcome> 
   if (!isSerialized(rendered.cache)) {
     return { ok: false, observed: `the render entry (${entry.origin}) returned no cache payload` };
   }
+  let hydrationRequests = 0;
   const hydrated = await host.createClient({
     key: 'proof.ssr.hydrated',
     adapter: host.memoryAdapter(),
     local: false,
     hydrate: rendered.cache,
-    transport: () => Promise.reject(new Error('the hydrated client needed the network')),
+    transport: () => {
+      hydrationRequests += 1;
+      return Promise.reject(new Error('the hydrated client needed the network'));
+    },
   });
   try {
     const read = hydrated.client.readQuery(DocPage, { slug: SLUG });
@@ -124,14 +130,36 @@ export const ssrRendersARoute: ProofCheck = async (host): Promise<ProofOutcome> 
       read.data?.page === null || read.data?.page === undefined
         ? 0
         : Object.keys(read.data.page).length;
-    const ok = rendered.html.length > 500 && title !== null && references > 0 && !read.partial;
+    const htmlOk = rendered.html.length > 500;
+    const hydrateOk = title !== null && references > 0 && !read.partial && hydrationRequests === 0;
+    const ok = htmlOk && hydrateOk;
     return {
       ok,
-      observed:
-        `the render entry (${entry.origin}) produced ${String(rendered.html.length)} characters of ` +
-        `HTML; a client hydrated from its payload read title=${JSON.stringify(title)} with ` +
-        `partial=${String(read.partial)} and a transport that throws, and its masked read carries ` +
-        `${String(references)} field(s)`,
+      observed: ok
+        ? `Server rendering ${ROUTE} produced ${String(rendered.html.length)} characters of HTML and a cache snapshot that hydrated "${title}" completely with ${String(hydrationRequests)} network requests.`
+        : `SSR produced ${String(rendered.html.length)} characters of HTML; hydrated read returned "${title ?? 'missing'}" (partial: ${String(read.partial)}, requests: ${String(hydrationRequests)}).`,
+      metrics: [
+        { label: 'Rendered HTML', value: `${String(rendered.html.length)} chars` },
+        { label: 'Hydration requests', value: `${String(hydrationRequests)} (blocked)` },
+        { label: 'Hydrated title', value: title ?? 'missing' },
+        { label: 'Masked fields', value: `${String(references)} fields` },
+      ],
+      steps: [
+        {
+          label: `Render ${ROUTE} on the server entry`,
+          detail: htmlOk
+            ? `Rendered ${String(rendered.html.length)} characters of HTML via ${entry.origin} and serialized the cache payload.`
+            : `Rendered HTML was shorter than expected (${String(rendered.html.length)} chars).`,
+          ok: htmlOk,
+        },
+        {
+          label: 'Hydrate a client with network disabled',
+          detail: hydrateOk
+            ? `Read "${title}" (${String(references)} fields, partial: false) from the hydrated snapshot while the transport was configured to throw.`
+            : `Hydrated read failed or remained partial (${String(read.partial)}).`,
+          ok: hydrateOk,
+        },
+      ],
     };
   } finally {
     hydrated.dispose();

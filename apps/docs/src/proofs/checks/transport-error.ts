@@ -69,15 +69,38 @@ export const transportFailureIsNetworkError: ProofCheck = async (host): Promise<
     network instanceof NetworkError && network.code === 'FLM3001' && causedBy(network, original);
   const errorsOnlyRejected = errorsOnly !== null;
   const errorsOnlyMessage = errorsOnlyMessageOf(errorsOnly);
-  const ok =
-    networkOk && errorsOnlyRejected && errorsOnlyMessage === 'the server refused the selection';
+  const errorsOnlyOk =
+    errorsOnlyRejected && errorsOnlyMessage === 'the server refused the selection';
+  const ok = networkOk && errorsOnlyOk;
+  const networkName = network instanceof Error ? network.name : String(network);
+  const networkCode = codeOf(network) ?? 'none';
+  const causeKept = causedBy(network, original);
   return {
     ok,
-    observed:
-      `a rejecting transport produced ${network instanceof Error ? network.name : String(network)} ` +
-      `(${String(codeOf(network))}, cause kept=${String(causedBy(network, original))}); an ` +
-      `errors-only body ${errorsOnlyRejected ? 'rejected' : 'resolved'} with ` +
-      JSON.stringify(errorsOnlyMessage),
+    observed: ok
+      ? `A failing transport rejected with ${networkName} (${networkCode}) preserving the original TypeError as cause, and an errors-only GraphQL response rejected with "${errorsOnlyMessage}".`
+      : `Transport error check failed: received ${networkName} (${networkCode}, cause kept: ${String(causeKept)}), errors-only rejected=${String(errorsOnlyRejected)}.`,
+    metrics: [
+      { label: 'Transport error', value: `${networkName} (${networkCode})` },
+      { label: 'Original cause', value: causeKept ? 'Preserved' : 'Lost' },
+      { label: 'Errors-only payload', value: errorsOnlyOk ? 'Rejected' : 'Unexpected' },
+    ],
+    steps: [
+      {
+        label: 'Reject raw transport call with TypeError',
+        detail: networkOk
+          ? `Wrapped the transport failure as ${networkName} with code ${networkCode} and kept the original TypeError on error.cause.`
+          : `Expected NetworkError (FLM3001) with original cause, received ${networkName} (${networkCode}).`,
+        ok: networkOk,
+      },
+      {
+        label: 'Return GraphQL errors-only payload (data: null)',
+        detail: errorsOnlyOk
+          ? `Rejected the query with "${errorsOnlyMessage}" instead of resolving an empty result.`
+          : `Expected rejection with server message, observed ${errorsOnlyMessage ?? 'resolved'}.`,
+        ok: errorsOnlyOk,
+      },
+    ],
   };
 };
 
