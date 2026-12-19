@@ -445,4 +445,50 @@ describe('@listID', () => {
     expect(restored.list(LIST).ids()).not.toContain('Friend:12');
     expect(warnings.join('\n')).toContain('FLM4003');
   });
+
+  it('nulling out a hydrated plain list field invalidates its @listID', () => {
+    const source = seededLists();
+    const restored = new Cache(CONFIG);
+    restored.hydrate(source.serialize());
+
+    restored.write({
+      selection: listsSelection,
+      data: { user: { __typename: 'User', id: '1', friends: null, posts: [] } },
+      variables: { id: '1' },
+    });
+
+    const warnings: string[] = [];
+    const warn = console.warn;
+    console.warn = (message: string) => {
+      warnings.push(message);
+    };
+    try {
+      targetedInsert(restored, { kind: 'StringValue', value: 'User:1::All_Friends' }, 'Friend:13');
+    } finally {
+      console.warn = warn;
+    }
+
+    expect(restored.list(LIST).ids()).not.toContain('Friend:13');
+    expect(warnings.join('\n')).toContain('FLM4003');
+  });
+
+  it('a hydrated connection with no registered site rejects targeted @listID until a site is written', () => {
+    const source = twoSites();
+    const restored = new Cache(CONFIG);
+    restored.hydrate(source.serialize());
+
+    const warnings: string[] = [];
+    const warn = console.warn;
+    console.warn = (message: string) => {
+      warnings.push(message);
+    };
+    try {
+      targetedInsert(restored, { kind: 'StringValue', value: 'User:1::All_Friends' }, 'Friend:14');
+    } finally {
+      console.warn = warn;
+    }
+
+    expect(restored.list(LIST).ids()).not.toContain('Friend:14');
+    expect(warnings.join('\n')).toContain('FLM4003');
+  });
 });
