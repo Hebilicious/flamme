@@ -15,9 +15,9 @@ const emit = defineEmits<{
   star: [name: string, count: number, starred: boolean];
 }>();
 const languages = {
-  Vue: 'var(--ok)',
+  Vue: 'var(--accent)',
   TypeScript: 'var(--sky)',
-  Rust: 'var(--accent)',
+  Rust: 'var(--metal)',
   CSS: 'var(--violet)',
 };
 const projects = [
@@ -141,7 +141,8 @@ watch(
   padding-inline: 1.2rem;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: var(--bg-raised);
+  background: var(--glass);
+  box-shadow: var(--glint);
   cursor: pointer;
 }
 .bar,
@@ -175,8 +176,8 @@ watch(
   font-size: 1rem;
 }
 .label b {
-  color: var(--ok);
-  background: var(--ok-soft);
+  color: var(--accent);
+  background: var(--lit);
   font: 700 0.79rem var(--mono);
   padding: 0.2rem 0.45rem;
   border-radius: 6px;
@@ -197,9 +198,10 @@ watch(
   border: 1px solid var(--border);
 }
 .sizes button:is(:hover, [aria-pressed='true']) {
-  color: var(--ok);
-  background: var(--ok-soft);
-  border-color: color-mix(in srgb, var(--ok) 55%, transparent);
+  color: var(--accent);
+  background: var(--lit);
+  border-color: var(--border-strong);
+  box-shadow: var(--glint);
 }
 .rows {
   overflow-y: auto;
@@ -240,7 +242,11 @@ watch(
   fill: none;
   stroke-width: 2;
   stroke-linejoin: round;
-  background: color-mix(in srgb, var(--color) 10%, transparent);
+  background:
+    linear-gradient(140deg, color-mix(in srgb, var(--color) 17%, transparent), transparent),
+    var(--code-bg);
+  border: 1px solid color-mix(in srgb, var(--color) 35%, transparent);
+  box-shadow: var(--glint);
   border-radius: 9px;
 }
 small {
@@ -258,6 +264,7 @@ small::before {
   border-radius: 50%;
   margin-right: 0.44rem;
   background: var(--color);
+  box-shadow: 0 0 7px color-mix(in srgb, var(--color) 46%, transparent);
 }
 .foot {
   border-top: 1px solid var(--border);
@@ -268,7 +275,8 @@ small::before {
   color: var(--accent);
   padding: 0.45rem 0.75rem;
   border-radius: 7px;
-  background: var(--wash);
+  border: 1px solid var(--border);
+  background: var(--glass);
 }
 .foot button:disabled {
   color: var(--text-soft);

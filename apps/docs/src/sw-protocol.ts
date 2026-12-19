@@ -26,15 +26,3 @@ export const BUILD_PLACEHOLDER = '__FLAMME_BUILD__';
  * the message is a no-op there; it exists so such a page's button does not hang after this change.
  */
 export const SKIP_WAITING = 'SKIP_WAITING';
-
-/** Same-origin URL prefix intercepted by the service worker for browser-observable proof HTTP calls. */
-export const PROOF_ENDPOINT_PREFIX = '/__flamme-proof/';
-
-/** Posted by the worker to the issuing tab to resolve one `/__flamme-proof/**` HTTP request. */
-export const PROOF_FETCH = 'flamme-docs:proof-fetch';
-
-/** Header identifying which active proof client handles a `/__flamme-proof/**` request. */
-export const PROOF_CLIENT_HEADER = 'x-flamme-proof-client';
-
-/** Header identifying one specific in-flight call on a proof client. */
-export const PROOF_CALL_HEADER = 'x-flamme-proof-call';

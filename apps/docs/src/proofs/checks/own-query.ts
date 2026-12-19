@@ -48,12 +48,11 @@ function deferred(): { readonly promise: Promise<void>; resolve(): void } {
 }
 
 /** A transport that records what it was asked and holds the region's own request until released. */
-function gatedTransport(): {
+function gatedTransport(base: TransportFn): {
   readonly transport: TransportFn;
   readonly requests: () => readonly TransportRequestRecord[];
   readonly release: () => void;
 } {
-  const local = createLocalTransport();
   const requests: TransportRequestRecord[] = [];
   const gate = deferred();
   const transport: TransportFn = async (
@@ -64,7 +63,7 @@ function gatedTransport(): {
     if (request.operationName === OPERATION) {
       await gate.promise;
     }
-    return local(request, signal);
+    return base(request, signal);
   };
   return {
     transport,
@@ -95,7 +94,7 @@ async function until(ready: () => boolean): Promise<boolean> {
 }
 
 export const componentQueryOwnsItsRequest: ProofCheck = async (host): Promise<ProofOutcome> => {
-  const gated = gatedTransport();
+  const gated = gatedTransport(host.httpTransport ?? createLocalTransport());
   const client = await host.createClient({
     key: 'proof.own-query',
     adapter: host.memoryAdapter(),

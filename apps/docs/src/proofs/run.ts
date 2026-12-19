@@ -1,19 +1,18 @@
 /**
  * Running one check: the seam the page's button and the CI suite share.
  *
- * The page passes a browser host (routed through `/__flamme-proof/**` over the service worker so
- * DevTools Network shows genuine GraphQL HTTP requests even offline), the suite passes a CI host,
- * and everything else - timing, the unknown-name case, a check that throws - is here, once, so the
- * two runs cannot disagree about what a failure looks like.
+ * When the docs HTTP server is reachable online (`GET /api/graphql`), browser runs execute real
+ * HTTP requests against `/api/graphql` and `/api/graphql/sse` so every operation and response body
+ * is genuinely visible in browser DevTools Network. When offline or in CI, runs honestly use the
+ * local in-bundle executor with zero fake HTTP calls.
  */
 
 import { createProofHost } from './host.js';
 import { checkNamed } from './registry.js';
-import { ensureProofServiceWorker } from './sw-bridge.js';
 import type { ProofHost, ProofMetric, ProofStep, ProofTraceEntry } from './types.js';
 
-/** Whether proof requests traversed real `window.fetch` + Service Worker HTTP or direct execution. */
-export type ProofTransportMode = 'service-worker-http' | 'in-browser';
+/** Whether proof requests executed against the live HTTP GraphQL server or the local executor. */
+export type ProofTransportMode = 'http-server' | 'offline-local';
 
 /** What one run produced: the verdict, the observation, structured telemetry, and how long it took. */
 export interface ProofRunResult {
@@ -24,13 +23,37 @@ export interface ProofRunResult {
   readonly metrics: readonly ProofMetric[];
   /** Ordered verification steps captured during the run. */
   readonly steps: readonly ProofStep[];
-  /** Real GraphQL operations executed through the proof host's transport during the run. */
+  /** GraphQL operations executed during the run (HTTP server, local executor, or test harness). */
   readonly trace: readonly ProofTraceEntry[];
   /** How transport calls executed during this run. */
   readonly transportMode: ProofTransportMode;
   readonly durationMs: number;
   /** The check could not run here and says why: not a pass, and not a failure of the claim. */
   readonly skipped: boolean;
+}
+
+/** Checks whether the live `/api/graphql` endpoint is reachable without hanging offline. */
+export async function probeGraphqlServer(): Promise<boolean> {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') return false;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort();
+  }, 1500);
+  try {
+    const response = await fetch('/api/graphql', {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!response.ok) return false;
+    const type = response.headers.get('content-type') ?? '';
+    return type.includes('application/json');
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -47,22 +70,19 @@ export async function runProof(name: string, host?: ProofHost): Promise<ProofRun
       metrics: [],
       steps: [],
       trace: [],
-      transportMode: 'in-browser',
+      transportMode: 'offline-local',
       durationMs: 0,
       skipped: false,
     };
   }
   const trace: ProofTraceEntry[] = [];
   const isBrowser = typeof window !== 'undefined';
-  const serviceWorkerHttp =
-    host === undefined && isBrowser ? await ensureProofServiceWorker() : false;
-  const transportMode: ProofTransportMode = serviceWorkerHttp
-    ? 'service-worker-http'
-    : 'in-browser';
+  const httpServer = host === undefined && isBrowser ? await probeGraphqlServer() : false;
+  const transportMode: ProofTransportMode = httpServer ? 'http-server' : 'offline-local';
   const target =
     host ??
     createProofHost(isBrowser ? 'browser' : 'ci', {
-      serviceWorkerHttp,
+      httpServer,
       onTrace: (entry) => {
         trace.push(entry);
       },

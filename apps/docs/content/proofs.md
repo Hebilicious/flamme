@@ -9,9 +9,9 @@ slug: "proofs"
 
 Every actionable claim in this documentation is paired with an executable proof card. Click **Run check** on any card to execute that verification live in your browser against Flamme's real runtime, normalized cache, router, and compiled artifacts. The exact same check functions also run in CI.
 
-Open **DevTools → Network** and filter for `/__flamme-proof/` before you run a check. The service worker intercepts each GraphQL or SSE request and relays it back to the issuing tab for local execution on this device, even offline. Inspect the POST body to see the variables and query or persisted hash. The network error check deliberately fails one request.
+Open **DevTools → Network** and filter for `/api/graphql` before you run a check. Online, proofs send genuine HTTP requests to `/api/graphql` and `/api/graphql/sse` on the documentation server (bypassing the service worker), so both the request payloads and full JSON or `text/event-stream` responses appear in your browser's Network Response tab. Checks that test deliberate client-only seams (`@defer` patch latches, thrown `TypeError` network failures, or custom `SubscribeFn` callbacks) label their trace rows as `harness` instead of faking network requests.
 
-If your browser blocks service workers, proofs run directly in the tab. The wire trace still shows each operation and its variables. CI uses an in-memory storage adapter.
+When you go offline, the server is unreachable, so proofs honestly switch to the bundled local executor (`local`) with zero fake HTTP traffic. CI uses the same local executor over an in-memory storage adapter.
 
 ```proof
 id: every-registered-check-passes
@@ -22,7 +22,7 @@ expected: Every runnable check passes and reports its observed telemetry; CLI ch
 
 ## How live verification works
 
-Proofs are not mocked assertions. Each check constructs a real Flamme client over compiled documents, mounts real Vue components when testing reactive behavior, and counts actual transport requests. When a claim needs a server feature that a static docs site does not host (such as GraphQL over SSE or APQ misses), the check provides only that transport seam and still runs the real Flamme client pipeline.
+Proofs are not mocked assertions. Each check constructs a real Flamme client over compiled documents, mounts real Vue components when testing reactive behavior, and counts actual transport requests. Online, the docs server handles real GraphQL queries, mutations, APQ persisted query misses/retries, and `text/event-stream` SSE responses at `/api/graphql` and `/api/graphql/sse`. Only client-specific fault or latch seams (`@defer` chunk timing, thrown `TypeError` failures, and the custom `subscribe` callback test) run in an in-memory harness, and offline runs fall back honestly to the bundled local executor.
 
 Three rules keep the suite honest:
 
@@ -64,7 +64,7 @@ Three rules keep the suite honest:
 
 ## Subscription delivery proof
 
-Because this static site has no live subscription backend, the two subscription checks supply only the transport layer: the card below provides a `subscribe` callback, while `subscription-runs-over-graphql-sse` on [Comparison with other clients](/parity#proof-subscription-runs-over-graphql-sse) drives `createSseTransport` against an in-memory `text/event-stream` response. Both run through the real Flamme client, cache keys, compiled subscription artifact, and `useSubscription`.
+The card below supplies a custom `subscribe` callback (`harness`) to verify `useSubscription`'s frame handling and cache writes independently of any transport protocol, while `subscription-runs-over-graphql-sse` on [Comparison with other clients](/parity#proof-subscription-runs-over-graphql-sse) drives `createSseTransport` against the server's real `POST /api/graphql/sse` `text/event-stream` endpoint when online (and an in-memory stream offline). Both run through the real Flamme client, cache keys, compiled subscription artifact, and `useSubscription`.
 
 ```proof
 id: subscription-receives-frame

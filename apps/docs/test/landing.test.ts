@@ -121,7 +121,7 @@ describe('the landing page', () => {
     },
   );
 
-  it('exposes HTTP bodies and distinguishes a custom subscription in the same trace', async () => {
+  it('exposes formatted GraphQL and JSON bodies and distinguishes harness subscriptions in the same trace', async () => {
     const host = document.createElement('div');
     const app = createApp(ProofResult, {
       result: {
@@ -131,38 +131,82 @@ describe('the landing page', () => {
         observed: '',
         metrics: [],
         steps: [],
-        transportMode: 'service-worker-http',
+        transportMode: 'http-server',
         trace: [
           {
             rootType: 'Mutation',
             operationName: 'Post',
-            variables: {},
-            transport: 'http-sw',
+            variables: { id: '1' },
+            query: 'mutation Post($id: ID!) {\n  post(id: $id) {\n    title\n  }\n}',
+            transport: 'http',
+            endpoint: '/api/graphql?op=Post',
             status: 200,
-            requestBody: '{"operationName":"Post","variables":{}}',
             responseBody: '{"data":{"title":"Crème brûlée"}}',
           },
-          { rootType: 'Subscription', operationName: 'Inbox', variables: {}, transport: 'http-sw' },
-          { rootType: 'Subscription', operationName: 'Local', variables: {}, transport: 'custom' },
+          {
+            rootType: 'Subscription',
+            operationName: 'Inbox',
+            variables: {},
+            transport: 'http',
+            endpoint: '/api/graphql/sse?op=Inbox',
+            query: 'subscription Inbox {\n  message\n}',
+            responseBody:
+              'event: next\ndata: {"data":{"message":"Hi"}}\n\nevent: complete\ndata: \n\n',
+          },
+          {
+            rootType: 'Subscription',
+            operationName: 'Local',
+            variables: {},
+            transport: 'harness',
+            query: 'subscription Local {\n  message\n}',
+          },
+          {
+            rootType: 'Query',
+            operationName: 'Page',
+            variables: {},
+            transport: 'local',
+            extensions: { persistedQuery: { version: 1, sha256Hash: 'abc' } },
+            responseBody: '{"errors":[{"message":"PersistedQueryNotFound"}]}',
+          },
         ],
       },
     });
     app.mount(host);
     try {
-      expect(host.textContent).toContain('POST /__flamme-proof/graphql');
-      expect(host.textContent).toContain('POST /__flamme-proof/sse');
-      expect(host.textContent).toContain('custom');
+      expect(host.textContent).toContain('POST /api/graphql?op=Post');
+      expect(host.textContent).toContain('POST /api/graphql/sse?op=Inbox');
+      expect(host.textContent).toContain('harness');
       expect(host.textContent?.match(/POST /g)).toHaveLength(2);
       expect(host.textContent).toContain('200 OK');
       host.querySelector<HTMLButtonElement>('button[aria-expanded]')?.click();
       await nextTick();
-      const bodies = [...host.querySelectorAll('pre')].map(
-        (block) => JSON.parse(block.textContent ?? '') as unknown,
-      );
-      expect(bodies).toEqual([
-        { operationName: 'Post', variables: {} },
-        { data: { title: 'Crème brûlée' } },
-      ]);
+      const blocks = [...host.querySelectorAll('pre')].map((block) => block.textContent ?? '');
+      expect(blocks[0]).toContain('mutation Post($id: ID!)');
+      expect(blocks[0]).not.toContain('\\n');
+      expect(JSON.parse(blocks[1] ?? '') as unknown).toEqual({
+        operationName: 'Post',
+        variables: { id: '1' },
+      });
+      expect(JSON.parse(blocks[2] ?? '') as unknown).toEqual({
+        data: { title: 'Crème brûlée' },
+      });
+      expect(host.textContent).toContain('36 B');
+      for (const button of host.querySelectorAll<HTMLButtonElement>(
+        'button[aria-expanded="false"]',
+      ))
+        button.click();
+      await nextTick();
+      expect(host.textContent).toContain('event: next');
+      expect(host.textContent).toContain('event: complete');
+      const expanded = [...host.querySelectorAll('pre')].map((block) => block.textContent);
+      expect(expanded).toContain(JSON.stringify({ data: { message: 'Hi' } }, null, 2));
+      expect(expanded).toContain('subscription Local {\n  message\n}');
+      expect(host.textContent).toContain('Document omitted (APQ hash-only)');
+      expect(JSON.parse(expanded.at(-2) ?? '') as unknown).toEqual({
+        operationName: 'Page',
+        variables: {},
+        extensions: { persistedQuery: { version: 1, sha256Hash: 'abc' } },
+      });
     } finally {
       app.unmount();
     }
@@ -191,16 +235,16 @@ describe('the landing page', () => {
       expect(readout()?.textContent).toContain('title');
       await lab.value?.verify('subscription-runs-over-graphql-sse');
       await nextTick();
-      const stream = readout()?.querySelector('[aria-label="In-browser wire trace"]');
+      const stream = readout()?.querySelector('[aria-label="Local wire trace"]');
       expect(stream?.textContent).toContain('Subscription');
       expect(stream?.textContent).toContain('ProofFrames');
       expect(stream?.textContent).toContain('{"sequence":11}');
       await lab.value?.verify('warm-cache-paints');
       await nextTick();
-      const cached = readout()?.querySelector('[aria-label="In-browser wire trace"]');
+      const cached = readout()?.querySelector('[aria-label="Local wire trace"]');
       expect(cached?.textContent).toContain('DocPage');
       expect(cached?.textContent).toContain('{"slug":"proofs"}');
-      expect(cached?.textContent).toContain('in-browser');
+      expect(cached?.textContent).toContain('local');
       expect(readout()?.textContent).toContain('0 requests');
     } finally {
       app.unmount();

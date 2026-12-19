@@ -291,7 +291,7 @@ watch(room, scrollToLatest, { flush: 'post' });
         />
         <output>{{ delay }} ms</output>
       </label>
-      <small>Simulation</small>
+      <small>Simulated network</small>
     </div>
     <div class="messenger">
       <div class="channels">
@@ -343,7 +343,7 @@ watch(room, scrollToLatest, { flush: 'post' });
         <div class="room-title">
           <h3>#{{ active }}</h3>
           <div class="avatars" aria-label="Mina, Leo and you">
-            <i class="Mina">M</i><i class="Leo">L</i><i class="You">Y</i>
+            <i class="Mina" /><i class="Leo" /><i class="You" />
           </div>
         </div>
         <div class="notice" :class="{ denied: rollback && online && !reject }" role="status">
@@ -374,7 +374,7 @@ watch(room, scrollToLatest, { flush: 'post' });
             class="message"
             :class="{ mine: message.author === 'You', queued: pending.includes(message.id) }"
           >
-            <i class="avatar" :class="message.author">{{ message.author.charAt(0) }}</i>
+            <i class="avatar" :class="message.author" aria-hidden="true" />
             <div>
               <div class="byline"><b>{{ message.author }}</b> <time>{{ message.time }}</time></div>
               <div class="bubble">{{ message.text }}</div>
@@ -427,10 +427,10 @@ watch(room, scrollToLatest, { flush: 'post' });
 
 <style scoped>
 .studio {
-  --signal: var(--ok);
+  --signal: var(--accent);
 }
 .offline {
-  --signal: var(--warning);
+  --signal: var(--violet);
 }
 .controls,
 button,
@@ -462,7 +462,25 @@ form {
 .delay input {
   width: clamp(7rem, 13vw, 13rem);
   cursor: pointer;
-  accent-color: var(--accent-bright);
+  appearance: none;
+  height: 1.5rem;
+  margin: 0;
+  background: var(--prism) center / 100% 0.32rem no-repeat;
+}
+.delay input::-webkit-slider-thumb {
+  appearance: none;
+  height: 1.05rem;
+  width: 1.05rem;
+  background: radial-gradient(circle at 35% 25%, #fff5c2, #ff9a1f 55%, #c2410c);
+  border-radius: 50%;
+  border: 1px solid #ffca82;
+  box-shadow:
+    0 0 0 2px var(--code-bg),
+    0 0 10px #ff991e77;
+}
+.delay input::-moz-range-thumb {
+  background: var(--fire);
+  border-color: var(--metal);
 }
 .delay output {
   width: 7ch;
@@ -503,8 +521,10 @@ svg {
 }
 .controls .switches button[aria-pressed='true'] {
   color: var(--signal);
-  background: color-mix(in srgb, var(--signal) 12%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--signal) 40%, transparent);
+  background:
+    var(--prism) bottom / 100% 2px no-repeat,
+    var(--lit);
+  box-shadow: var(--glint);
 }
 .reject {
   color: var(--text-soft);
@@ -525,7 +545,10 @@ svg {
   content: '';
   display: block;
   border-radius: 50%;
-  background: currentColor;
+  background: var(--alloy);
+  box-shadow:
+    0 1px 3px #0005,
+    inset 0 1px #fff8;
   height: 100%;
   aspect-ratio: 1;
   transition: translate 0.2s;
@@ -540,13 +563,16 @@ svg {
   background: var(--danger-soft);
 }
 .reject[aria-checked='true'] i::after {
+  background: var(--danger);
   translate: 1rem;
 }
 .messenger {
   display: grid;
   grid-template-columns: clamp(18rem, 29%, 23rem) minmax(0, 1fr);
-  background: var(--code-bg);
-  border: 1px solid var(--border-strong);
+  background:
+    linear-gradient(var(--code-bg) 0 0) padding-box,
+    var(--edge) border-box;
+  border: 1px solid transparent;
   border-radius: 13px;
   overflow: hidden;
   box-shadow: var(--shadow);
@@ -555,7 +581,7 @@ svg {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  background: linear-gradient(140deg, var(--wash), transparent 40%), var(--bg-raised);
+  background: var(--glass);
   border-right: 1px solid var(--border);
   padding: 0 1rem 1rem;
 }
@@ -581,9 +607,21 @@ h3 {
   color: var(--text-soft);
 }
 .selected {
-  color: var(--text-strong);
-  background: var(--facet);
-  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--accent-strong);
+  background: var(--lit);
+  box-shadow:
+    var(--glint),
+    inset 0 0 0 1px var(--border-strong);
+  position: relative;
+}
+.selected::before {
+  position: absolute;
+  content: '';
+  inset: 16% auto 16% 0;
+  width: 3px;
+  background: linear-gradient(#ff841f, #ffe599 42%, #8eeefa 68%, #c693ff);
+  border-radius: 2rem;
+  box-shadow: 0 0 10px #ff9a1f55;
 }
 .channel-icon {
   width: 2.45rem;
@@ -593,7 +631,14 @@ h3 {
   flex: none;
   color: var(--violet);
   border: 1px solid var(--border);
-  background: color-mix(in srgb, currentColor 8%, var(--code-bg));
+  background:
+    radial-gradient(
+      circle at top left,
+      color-mix(in srgb, currentColor 18%, transparent),
+      transparent 75%
+    ),
+    var(--code-bg);
+  box-shadow: var(--glint);
   border-radius: 0.8rem;
 }
 .selected .channel-icon {
@@ -656,7 +701,7 @@ h3 {
   width: 100%;
 }
 .drain i {
-  background: var(--signal);
+  background: var(--fire);
   width: 100%;
   height: 3px;
   transform-origin: left;
@@ -670,45 +715,78 @@ h3 {
 .room-title {
   padding: 0 1.65rem;
   justify-content: space-between;
-  background: var(--bg-raised);
+  background: var(--glass);
 }
 .avatars {
   gap: 0;
 }
 .avatar,
 .avatars i {
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 2.15rem;
-  height: 2.15rem;
-  font: 800 0.84rem var(--sans);
-  color: #131120;
-  background: linear-gradient(145deg, #fff7da, #f2ab52 85%);
+  position: relative;
+  flex: none;
+  width: 2.35rem;
+  height: 2.35rem;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 1px #fff5;
+  background: url('./mina.svg') center / cover;
+  box-shadow: 0 0 12px #ff770d2b;
 }
 .avatars i {
-  width: 1.8rem;
-  height: 1.8rem;
-  font-size: 0.68rem;
+  width: 1.95rem;
+  height: 1.95rem;
   border: 2px solid var(--bg-raised);
   margin-left: -0.45rem;
 }
-.avatars .Mina,
-.Mina {
-  background: linear-gradient(130deg, #f6dcff, #b295fc);
-}
 .avatars .Leo,
 .Leo {
-  background: linear-gradient(130deg, #c2fff3, #56b1e8);
+  background:
+    radial-gradient(
+      circle at 41% 35%,
+      #fbffff,
+      #94e1fd 13%,
+      #8e73e9 29%,
+      #291440 43%,
+      transparent 44%
+    ),
+    radial-gradient(circle, #5c4682, #0c0918 64%, #ad99ff 69%, #83edff 74%);
+  box-shadow: 0 0 14px #ad93f63a;
+}
+.Leo::after {
+  content: '';
+  position: absolute;
+  inset: 38% 3%;
+  transform: rotate(-30deg);
+  border-radius: 50%;
+  border: 1.5px solid #c0fbff;
+  border-top-color: transparent;
+  box-shadow: 0 2px #9776ff;
+}
+.avatars .You,
+.You {
+  background:
+    radial-gradient(circle at 47% 54%, #120c0e 33%, #391506 36%, #ffd578 39%, transparent 42%),
+    conic-gradient(from 45deg, #fff9dd, #f48b0e, #c93c04 36%, #78220b 62%, #ffb537 90%, #fff9dd);
+  box-shadow:
+    inset 0 0 0 1px #ffde99,
+    inset 0 0 6px 3px #100914,
+    0 0 15px #ff850331;
+}
+.You::after {
+  content: '';
+  position: absolute;
+  inset: 16% 19% 54% 51%;
+  background: white;
+  clip-path: polygon(50% 0, 60% 39%, 100% 50%, 60% 60%, 50% 100%, 39% 60%, 0 50%, 39% 39%);
 }
 .notice {
   padding: 0 1.65rem;
   height: 2.45rem;
   border-block: 1px solid color-mix(in srgb, var(--signal) 20%, transparent);
   color: var(--signal);
-  background: color-mix(in srgb, var(--signal) 8%, var(--code-bg));
+  background: linear-gradient(
+    105deg,
+    color-mix(in srgb, var(--signal) 11%, transparent),
+    transparent 70%
+  );
   font-weight: 650;
   font-size: 0.8rem;
   line-height: 1.35;
@@ -729,7 +807,11 @@ h3 {
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-gutter: stable;
-  background: radial-gradient(ellipse at 95% 80%, var(--wash), transparent 60%);
+  background:
+    radial-gradient(ellipse at 105% 50%, #ff811414, transparent 58%),
+    radial-gradient(ellipse at 0% 95%, #9a74ff0d, transparent 50%),
+    radial-gradient(color-mix(in srgb, var(--metal) 15%, transparent) 0.65px, transparent 0.95px) 0
+      0 / 19px 19px;
 }
 .message {
   display: flex;
@@ -773,7 +855,8 @@ time,
   margin: 0.3rem 0 0.12rem;
   text-align: left;
   border: 1px solid var(--border);
-  background: var(--bg-sunken);
+  background: var(--glass);
+  box-shadow: var(--glint);
   padding: 0.6rem 0.95rem;
   font-size: 0.93rem;
   line-height: 1.5;
@@ -783,14 +866,14 @@ time,
 .mine .bubble {
   width: fit-content;
   margin-left: auto;
-  background: color-mix(in srgb, var(--accent) 15%, var(--bg-raised));
-  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  background: var(--lit), var(--bg-raised);
+  border-color: var(--border-strong);
   color: var(--text-strong);
   border-radius: 15px 3px 15px 15px;
 }
 .message small {
   display: block;
-  color: var(--ok);
+  color: var(--accent);
 }
 .queued small {
   color: var(--warning);
@@ -810,7 +893,7 @@ time,
 }
 .suggestions button {
   border: 1px solid var(--border-strong);
-  background: var(--bg-raised);
+  background: var(--glass);
   color: var(--text-soft);
   font-size: 0.81rem;
   font-weight: 600;
@@ -904,7 +987,7 @@ form input {
   }
   .controls small {
     order: 1;
-    font-size: 0.68rem;
+    font-size: 0.65rem;
   }
   .controls .switches {
     order: 0;
@@ -986,7 +1069,6 @@ form input {
   .avatar {
     width: 1.8rem;
     height: 1.8rem;
-    font-size: 0.75rem;
   }
   .message {
     gap: 0.45rem;
@@ -999,10 +1081,16 @@ form input {
   }
   .suggestions {
     gap: 0.25rem;
+    white-space: normal;
   }
   .suggestions button {
-    padding: 0.42rem 0.45rem;
+    padding: 0.35rem;
     font-size: 0.68rem;
+    line-height: 1.2;
+    min-height: 2.6rem;
+    justify-content: center;
+    flex: 1;
+    border-radius: 9px;
   }
   .action {
     gap: 0.3rem;

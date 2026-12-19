@@ -104,9 +104,43 @@ export const subscriptionRunsOverSse: ProofCheck = async (host): Promise<ProofOu
       body: typeof init.body === 'string' ? init.body : '',
     });
   };
+  const sseEndpoint =
+    host.sseUrl === undefined ? '/graphql/stream' : `${host.sseUrl}?op=ProofFrames`;
   const fetchImpl: FetchLike =
-    host.sseFetch !== undefined
-      ? host.sseFetch(events, recordRequest)
+    host.sseUrl !== undefined
+      ? async (input, init) => {
+          recordRequest(init);
+          const requestBody = typeof init.body === 'string' ? init.body : '{}';
+          const parsed: unknown = JSON.parse(requestBody);
+          const query =
+            typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'query') : null;
+          const variables =
+            typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'variables') : null;
+          let status = 0;
+          let responseBody: string | undefined;
+          try {
+            const response = await fetch(input, init);
+            status = response.status;
+            if (host.recordTrace !== undefined) {
+              responseBody = await response.clone().text();
+            }
+            return response;
+          } finally {
+            host.recordTrace?.({
+              operationName: 'ProofFrames',
+              rootType: 'Subscription',
+              variables:
+                typeof variables === 'object' && variables !== null && !Array.isArray(variables)
+                  ? { ...variables }
+                  : {},
+              ...(typeof query === 'string' ? { query } : {}),
+              transport: 'http',
+              endpoint: sseEndpoint,
+              status,
+              ...(responseBody === undefined ? {} : { responseBody }),
+            });
+          }
+        }
       : async (_input, init) => {
           recordRequest(init);
           const bytes = new TextEncoder().encode(events);
@@ -123,7 +157,7 @@ export const subscriptionRunsOverSse: ProofCheck = async (host): Promise<ProofOu
         };
 
   const transport = createSseTransport({
-    url: '/graphql/stream',
+    url: sseEndpoint,
     fetch: fetchImpl,
     reconnect: false,
     jitter: false,
@@ -133,7 +167,7 @@ export const subscriptionRunsOverSse: ProofCheck = async (host): Promise<ProofOu
     adapter: host.memoryAdapter(),
     online: () => true,
     subscribe: transport,
-    usesSseFetch: host.sseFetch !== undefined,
+    usesSseEndpoint: host.sseUrl !== undefined,
   });
   try {
     const probe = await mountProbe(client.client, FrameProbe, { sequence: SEQUENCE });

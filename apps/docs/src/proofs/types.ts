@@ -10,7 +10,6 @@ import type { LocalAdapter, LocalFirst } from '@flamme-graphql/local';
 import type {
   Client,
   ClientPlugin,
-  FetchLike,
   PersistedQueryConfig,
   SerializedCache,
   SubscribeFn,
@@ -40,15 +39,15 @@ export interface ProofClientOptions {
   readonly key?: string;
   /** Where the durable snapshot lives. Default: the host's environment adapter. */
   readonly adapter?: LocalAdapter;
-  /** The transport. Default: a fresh `createLocalTransport()`, the app's own. */
+  /** The transport. Default: real HTTP `/api/graphql` online, or `createLocalTransport()` offline/CI. */
   readonly transport?: TransportFn;
   /**
-   * The subscription transport. Default: none, because the app has no subscription server. The
-   * subscription proof passes one, so the frames go through the client's own `subscribe` seam.
+   * The subscription transport. Default: none, because the app has no live push socket. The
+   * subscription proofs supply one (`createSseTransport` over `/api/graphql/sse` or a local harness).
    */
   readonly subscribe?: SubscribeFn;
-  /** The subscription uses the host's HTTP event stream. */
-  readonly usesSseFetch?: boolean;
+  /** The subscription calls the real HTTP SSE endpoint (`/api/graphql/sse`) directly. */
+  readonly usesSseEndpoint?: boolean;
   /**
    * Client plugins, appended to the default pipeline. The client-plugin proof passes a recorder and
    * reads what it saw; an app passes its own through the same option.
@@ -62,7 +61,7 @@ export interface ProofClientOptions {
   readonly local?: boolean;
   /**
    * Persisted queries, applied through the client factory the way an app applies them. The
-   * persisted-query proof turns them on and supplies the server half with its own transport.
+   * persisted-query proof turns them on and talks to the server's APQ session store when online.
    */
   readonly persistedQueries?: PersistedQueryConfig;
 }
@@ -84,20 +83,39 @@ export interface ProofHost {
   /** Builds a client exactly as `src/client.ts` builds the app's, and awaits its restore. */
   createClient(options?: ProofClientOptions): Promise<ProofClient>;
   /**
-   * Optional browser-observable HTTP fetch wrapper for SSE proof streams. When the service worker
-   * controls the tab, SSE proof requests traverse `window.fetch` so DevTools Network records them.
+   * Real HTTP GraphQL transport (`POST /api/graphql`) when running online against the docs server.
+   * `undefined` in CI or when offline.
    */
-  readonly sseFetch?: (events: string, onRequest: (init: RequestInit) => void) => FetchLike;
+  readonly httpTransport?: TransportFn;
+  /**
+   * Builds a real HTTP transport carrying extra headers (such as `x-flamme-apq-session`) when
+   * running online against `/api/graphql`.
+   */
+  readonly createHttpTransport?: (headers: Readonly<Record<string, string>>) => TransportFn;
+  /** Real HTTP GraphQL-over-SSE endpoint (`/api/graphql/sse`) when online, or `undefined`. */
+  readonly sseUrl?: string;
+  /** Records one trace entry when a check issues a direct HTTP SSE fetch. */
+  readonly recordTrace?: (entry: ProofTraceEntry) => void;
 }
 
-/** One GraphQL operation executed through a proof client's transport. */
+/** One GraphQL operation executed during a proof run. */
 export interface ProofTraceEntry {
   readonly operationName: string;
   readonly rootType: string;
   readonly variables: Readonly<Record<string, unknown>>;
-  readonly transport: 'http-sw' | 'in-browser' | 'custom';
+  /** Multi-line GraphQL document text when sent on the wire (omitted for hash-only APQ requests). */
+  readonly query?: string;
+  /** GraphQL request extensions (for example APQ `persistedQuery`). */
+  readonly extensions?: Readonly<Record<string, unknown>>;
+  /**
+   * Where the request actually executed:
+   * - `http`: real HTTP request to `/api/graphql` or `/api/graphql/sse` (visible in DevTools Network).
+   * - `local`: in-bundle local docs executor (used when offline or in CI).
+   * - `harness`: deliberate in-memory client test harness (e.g. `@defer` latch or error injection).
+   */
+  readonly transport: 'http' | 'local' | 'harness';
+  readonly endpoint?: string;
   readonly status?: number;
-  readonly requestBody?: string;
   readonly responseBody?: string;
 }
 

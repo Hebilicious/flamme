@@ -33,9 +33,6 @@ import { precacheUrls } from '../scripts/precache.ts';
 import {
   ACTIVATED,
   ASK_VERSION,
-  PROOF_CLIENT_HEADER,
-  PROOF_ENDPOINT_PREFIX,
-  PROOF_FETCH,
   renderServiceWorker,
   SKIP_WAITING,
 } from '../scripts/service-worker.ts';
@@ -301,41 +298,21 @@ describe('the generated service worker', () => {
       ).rejects.toThrow('did not answer');
     });
 
-    it('relays /__flamme-proof/** HTTP calls back to the issuing tab without caching', async () => {
+    it('leaves /api/** GraphQL endpoints to the real HTTP server without intercepting', async () => {
       const harness = await publish(newState(), V1, buildFiles(V1, ENTRY_1));
-      harness.online = false;
-      harness.onClientMessage = (message, ports) => {
-        const type =
-          typeof message === 'object' && message !== null ? Reflect.get(message, 'type') : null;
-        const body =
-          typeof message === 'object' && message !== null ? Reflect.get(message, 'body') : null;
-        const headers =
-          typeof message === 'object' && message !== null ? Reflect.get(message, 'headers') : null;
-        const clientHeader =
-          typeof headers === 'object' && headers !== null
-            ? Reflect.get(headers, PROOF_CLIENT_HEADER)
-            : null;
-        expect(type).toBe(PROOF_FETCH);
-        expect(clientHeader).toBe('flm-proof-1');
-        expect(body).toContain('DocPage');
-        ports[0]?.postMessage({
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ data: { page: { title: 'Proofs' } } }),
-        });
-      };
-      const response = await harness.fetchEvent({
-        method: 'POST',
-        url: `http://localhost${PROOF_ENDPOINT_PREFIX}graphql?op=DocPage`,
-        mode: 'cors',
-        headers: { [PROOF_CLIENT_HEADER]: 'flm-proof-1' },
-        text: async () => JSON.stringify({ operationName: 'DocPage' }),
-      });
-      expect(response.status).toBe(200);
-      expect(response.body).toBe(JSON.stringify({ data: { page: { title: 'Proofs' } } }));
-      expect([...harness.cache(`${GENERATION_PREFIX}${V1}`).entries.keys()]).not.toContain(
-        `${PROOF_ENDPOINT_PREFIX}graphql`,
-      );
+      await expect(
+        harness.fetchEvent({ method: 'GET', url: 'http://localhost/api/graphql', mode: 'cors' }),
+      ).rejects.toThrow('did not answer');
+      await expect(
+        harness.fetchEvent({ method: 'POST', url: 'http://localhost/api/graphql', mode: 'cors' }),
+      ).rejects.toThrow('did not answer');
+      await expect(
+        harness.fetchEvent({
+          method: 'POST',
+          url: 'http://localhost/api/graphql/sse',
+          mode: 'cors',
+        }),
+      ).rejects.toThrow('did not answer');
     });
   });
 

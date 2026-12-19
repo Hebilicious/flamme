@@ -199,7 +199,7 @@ const showPage = computed(() => paging.value && active.value === 'RepoList');
           >
             <path d="M9 3H3v6m0 6v6h6m6 0h6v-6m0-6V3h-6M8 8l4 11 2-5 5-2Z" />
           </svg>
-          Fragment inspector <small>Simulation</small>
+          Fragment inspector <small>Simulated request</small>
         </div>
         <div class="editor">
           <div class="tabs" role="group" aria-label="Inspect component">
@@ -298,13 +298,13 @@ const showPage = computed(() => paging.value && active.value === 'RepoList');
 
 <style scoped>
 .studio {
-  --ink: var(--sky);
+  --ink: var(--accent);
 }
 .RepoList {
-  --ink: var(--ok);
+  --ink: var(--sky);
 }
 .StarButton {
-  --ink: var(--violet);
+  --ink: var(--accent-strong);
 }
 .workspace {
   display: grid;
@@ -340,7 +340,7 @@ const showPage = computed(() => paging.value && active.value === 'RepoList');
   color: var(--text-strong);
 }
 .title svg {
-  color: var(--ok);
+  color: var(--accent);
 }
 .inspector .title svg {
   color: var(--ink);
@@ -361,16 +361,8 @@ const showPage = computed(() => paging.value && active.value === 'RepoList');
   pointer-events: none;
   inset: 0;
   border-radius: inherit;
-  padding: 2px;
-  background: linear-gradient(
-    120deg,
-    var(--ink),
-    var(--ok) 22%,
-    var(--sky) 42%,
-    var(--violet) 64%,
-    var(--accent) 82%,
-    var(--ink)
-  );
+  padding: 1.5px;
+  background: var(--prism);
   mask:
     linear-gradient(#000 0 0) content-box,
     linear-gradient(#000 0 0);
@@ -382,11 +374,14 @@ const showPage = computed(() => paging.value && active.value === 'RepoList');
 .editor,
 .challenge {
   --pad: clamp(0.8rem, 1.55vw, 1.55rem);
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: 12px;
   background:
-    linear-gradient(145deg, color-mix(in srgb, var(--ink) 6%, transparent), transparent 52%),
-    var(--code-bg);
+    radial-gradient(ellipse at 82% 110%, #a887ff0e, transparent 52%),
+    linear-gradient(135deg, color-mix(in srgb, var(--ink) 5%, var(--code-bg)), var(--code-bg) 55%)
+      padding-box,
+    var(--edge) border-box;
+  box-shadow: var(--glint);
   min-width: 0;
 }
 .editor {
@@ -412,8 +407,10 @@ const showPage = computed(() => paging.value && active.value === 'RepoList');
 }
 .tabs button[aria-pressed='true'] {
   color: var(--ink);
-  background: color-mix(in srgb, var(--ink) 9%, transparent);
-  box-shadow: 0 2px var(--ink);
+  background:
+    var(--prism) bottom / 100% 2px no-repeat,
+    var(--lit);
+  box-shadow: var(--glint);
 }
 .tabs button:hover,
 .wire button:hover {
@@ -447,8 +444,9 @@ const showPage = computed(() => paging.value && active.value === 'RepoList');
 }
 .fields button:is([aria-pressed='true'], :hover) {
   color: var(--ink);
-  background: color-mix(in srgb, var(--ink) 9%, transparent);
-  border-color: color-mix(in srgb, var(--ink) 48%, transparent);
+  background: var(--lit);
+  border-color: color-mix(in srgb, var(--ink) 46%, transparent);
+  box-shadow: var(--glint);
 }
 p {
   margin: 0;
@@ -479,7 +477,7 @@ p {
   padding: 0 var(--pad);
   margin-top: 1.2rem;
   height: 5.6rem;
-  --ink: var(--sky);
+  --ink: var(--metal);
 }
 .challenge strong {
   font-size: 0.96rem;
@@ -487,9 +485,12 @@ p {
 }
 .challenge b {
   font: 800 0.92rem var(--sans);
-  color: var(--bg);
+  color: #291309;
   border-radius: 5px;
-  background: var(--sky);
+  background: linear-gradient(130deg, #fff5c2, #ffb13e 68%, #ff8222);
+  box-shadow:
+    inset 0 1px #fffc,
+    0 0 14px #ff821326;
   padding: 0.7rem 0.25rem 0.14rem 0.6rem;
 }
 .challenge p {
@@ -500,7 +501,7 @@ p {
   --ink: var(--danger);
 }
 .valid {
-  --ink: var(--ok);
+  --ink: var(--sky);
 }
 :is(.valid, .error) p {
   color: var(--ink);
@@ -515,7 +516,7 @@ p {
     gap: 0.4rem;
   }
   .title small {
-    font-size: 0.71rem;
+    font-size: 0.68rem;
   }
   .tabs button,
   .wire {
@@ -580,7 +581,7 @@ p {
   }
 }
 @container (max-width: 19rem) {
-  .title small {
+  .preview .title small {
     display: none;
   }
   .tabs button,

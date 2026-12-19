@@ -44,11 +44,17 @@ interface Attempt {
 
 export const persistedQuerySendsIdFirst: ProofCheck = async (host): Promise<ProofOutcome> => {
   const attempts: Attempt[] = [];
+  const http = host.createHttpTransport?.({
+    'x-flamme-apq-session': `apq-${String(Date.now())}-${String(Math.random()).slice(2, 8)}`,
+  });
   const local = createLocalTransport();
   let first = true;
   const transport: TransportFn = async (request, signal) => {
     const spec = request.persistedQuery;
     attempts.push({ id: spec?.hash ?? request.hash, idOnly: spec?.sendDocument === false });
+    if (http !== undefined) {
+      return http(request, signal);
+    }
     if (first) {
       first = false;
       return { errors: [{ message: 'PersistedQueryNotFound' }] };

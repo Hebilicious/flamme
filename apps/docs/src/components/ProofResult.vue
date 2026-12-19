@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import SourceCode from './SourceCode.vue';
-import { PROOF_ENDPOINT_PREFIX } from '../sw-protocol.js';
 import type { ProofRunResult } from '../proofs/run.js';
+import type { ProofTraceEntry } from '../proofs/types.js';
 
 const props = defineProps<{ result: ProofRunResult }>();
 const traceTitle = computed(() =>
-  props.result.transportMode === 'service-worker-http' &&
-  props.result.trace.some((entry) => entry.transport === 'http-sw')
+  props.result.transportMode === 'http-server' &&
+  props.result.trace.some((entry) => entry.transport === 'http')
     ? 'HTTP wire trace'
-    : 'In-browser wire trace',
+    : 'Local wire trace',
 );
 const expanded = ref(new Set<number>());
 function toggle(index: number) {
@@ -21,6 +21,33 @@ function pretty(body: string) {
   } catch {
     return body;
   }
+}
+function frames(body: string) {
+  return body
+    .trim()
+    .split(/\r?\n\r?\n/)
+    .map((frame) => {
+      const lines = frame.split(/\r?\n/);
+      const data = lines
+        .filter((line) => line.startsWith('data:'))
+        .map((line) => line.slice(5).trimStart())
+        .join('\n');
+      return {
+        event: lines.find((line) => line.startsWith('event:')),
+        data: data && pretty(data),
+      };
+    });
+}
+function requestMetaJson(entry: ProofTraceEntry): string {
+  return JSON.stringify(
+    {
+      operationName: entry.operationName,
+      variables: entry.variables,
+      ...(entry.extensions === undefined ? {} : { extensions: entry.extensions }),
+    },
+    null,
+    2,
+  );
 }
 function bytes(body: string) {
   return new TextEncoder().encode(body).byteLength;
@@ -55,47 +82,92 @@ function bytes(body: string) {
         {{ traceTitle }}
       </header>
       <div v-for="(entry, i) in result.trace" :key="i" class="operation">
-        <span>{{ entry.rootType }}</span><b>{{ entry.operationName }}</b>
-        <samp>{{ JSON.stringify(entry.variables) }}</samp>
-        <template v-if="entry.transport === 'http-sw'">
-          <span class="endpoint"
-            >POST {{ PROOF_ENDPOINT_PREFIX
-            }}{{ entry.rootType === 'Subscription' ? 'sse' : 'graphql' }}</span
-          >
-          <span
-            v-if="entry.status !== undefined"
-            class="status"
-            :class="{ bad: !entry.status || entry.status >= 400 }"
-            >{{
-              entry.status === 0 ? 'ERR_FAILED' : entry.status === 200 ? '200 OK' : entry.status
-            }}</span
-          >
-          <button
-            v-if="entry.requestBody !== undefined"
-            type="button"
-            :aria-expanded="expanded.has(i)"
-            @click="toggle(i)"
-          >
-            {{ expanded.has(i) ? 'Hide' : 'Inspect' }}
-            {{ entry.rootType === 'Subscription' ? 'stream' : 'JSON' }}
-            <span aria-hidden="true">{{ expanded.has(i) ? '−' : '+' }}</span>
-          </button>
-          <div v-if="expanded.has(i)" class="payloads">
-            <section v-for="(body, index) in [entry.requestBody, entry.responseBody]" :key="index">
-              <h4>
-                {{ index === 0 ? 'Request payload' : 'Response body'
-                }}<small v-if="body">{{ bytes(body) }} B</small>
-              </h4>
-              <SourceCode v-if="body" :source="pretty(body)" lang="json" tabindex="0" />
-              <p v-else>
-                {{
-                  entry.status === 0 ? 'Network error. No response received.' : 'No body recorded.'
-                }}
-              </p>
-            </section>
-          </div>
-        </template>
-        <small v-else>{{ entry.transport }}</small>
+        <div class="signature">
+          <span>{{ entry.rootType }}</span><b>{{ entry.operationName }}</b>
+          <samp>{{ JSON.stringify(entry.variables) }}</samp>
+        </div>
+        <div class="transport">
+          <template v-if="entry.transport === 'http'">
+            <span class="endpoint"
+              >POST
+              {{
+                entry.endpoint ??
+                (entry.rootType === 'Subscription' ? '/api/graphql/sse' : '/api/graphql')
+              }}</span
+            >
+            <span
+              v-if="entry.status !== undefined"
+              class="status"
+              :class="{ bad: !entry.status || entry.status >= 400 }"
+              >{{
+                entry.status === 0 ? 'ERR_FAILED' : entry.status === 200 ? '200 OK' : entry.status
+              }}</span
+            >
+          </template>
+          <span v-else class="origin" :class="entry.transport">
+            {{ entry.transport === 'local' ? 'Offline · local' : 'In-memory harness' }}
+          </span>
+        </div>
+        <button
+          v-if="entry.transport === 'http' || entry.query || entry.responseBody"
+          type="button"
+          :aria-expanded="expanded.has(i)"
+          @click="toggle(i)"
+        >
+          {{ expanded.has(i) ? 'Hide' : 'Inspect' }}
+          {{ entry.rootType === 'Subscription' ? 'stream' : 'payload' }}
+          <span aria-hidden="true">{{ expanded.has(i) ? '−' : '+' }}</span>
+        </button>
+        <div v-if="expanded.has(i)" class="payloads">
+          <section>
+            <h4>GraphQL document</h4>
+            <SourceCode
+              v-if="entry.query"
+              :source="entry.query.trimEnd()"
+              lang="graphql"
+              tabindex="0"
+            />
+            <p v-else-if="entry.extensions?.['persistedQuery']" class="omitted">
+              Document omitted (APQ hash-only)
+            </p>
+            <p v-else>No document recorded.</p>
+          </section>
+          <section>
+            <h4>Request metadata</h4>
+            <SourceCode :source="requestMetaJson(entry)" lang="json" tabindex="0" />
+          </section>
+          <section class="response">
+            <h4>
+              Response body<small v-if="entry.responseBody !== undefined"
+                >{{ bytes(entry.responseBody) }} B</small
+              >
+            </h4>
+            <div
+              v-if="entry.responseBody && entry.rootType === 'Subscription'"
+              class="stream"
+              tabindex="0"
+            >
+              <div v-for="(frame, index) in frames(entry.responseBody)" :key="index">
+                <b>{{ frame.event }}</b>
+                <template v-if="frame.data">
+                  <span>data:</span>
+                  <SourceCode :source="frame.data" lang="json" />
+                </template>
+              </div>
+            </div>
+            <SourceCode
+              v-else-if="entry.responseBody"
+              :source="pretty(entry.responseBody)"
+              lang="json"
+              tabindex="0"
+            />
+            <p v-else>
+              {{
+                entry.status === 0 ? 'Network error. No response received.' : 'No body recorded.'
+              }}
+            </p>
+          </section>
+        </div>
       </div>
       <p v-if="!result.trace.length">0 transport requests recorded</p>
     </section>
@@ -129,7 +201,7 @@ function bytes(body: string) {
   line-height: 1.6;
 }
 .result[data-ok='true'] {
-  --tone: var(--ok);
+  --tone: var(--accent);
 }
 .result[data-skipped='true'] {
   --tone: var(--metal);
@@ -137,11 +209,11 @@ function bytes(body: string) {
 .trace {
   container-type: inline-size;
   margin: 0.85rem 0;
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--border);
+  padding: 0.8rem 0.95rem;
+  border: 1px solid transparent;
   background:
-    linear-gradient(120deg, color-mix(in srgb, var(--sky) 6%, transparent), transparent),
-    var(--code-bg);
+    linear-gradient(var(--code-bg) 0 0) padding-box,
+    var(--edge) border-box;
   border-radius: var(--radius-sm);
 }
 .trace header {
@@ -154,63 +226,81 @@ function bytes(body: string) {
   letter-spacing: 0.1em;
 }
 .operation {
-  display: flex;
-  align-items: baseline;
-  gap: 0.45rem 0.6rem;
-  flex-wrap: wrap;
-  padding-top: 0.55rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.36rem 0.75rem;
+  padding-top: 0.75rem;
   font: 0.79rem/1.5 var(--mono);
   color: var(--accent);
 }
-.operation b {
+.signature,
+.transport {
+  display: flex;
+  align-items: baseline;
+  gap: 0.3rem 0.65rem;
+  flex-wrap: wrap;
+  grid-column: 1;
+}
+.signature b {
   color: var(--text-strong);
 }
-.operation samp {
-  color: var(--ok);
+.signature samp {
+  color: var(--text-soft);
   font: inherit;
 }
-.operation small {
-  margin: 0 0 0 auto;
-  font-size: 0.7rem;
-}
 .operation + .operation {
-  margin-top: 0.7rem;
+  margin-top: 0.9rem;
   border-top: 1px solid var(--border);
 }
 .endpoint {
-  color: var(--sky);
+  color: var(--text-soft);
   font-size: 0.74rem;
 }
-.status {
-  padding: 0.13rem 0.44rem;
+.status,
+.origin {
+  padding: 0.1rem 0.48rem;
   font-weight: 700;
   font-size: 0.72rem;
-  border-radius: 5px;
-  color: var(--ok);
-  background: var(--ok-soft);
+  border-radius: 6px;
+  color: var(--accent);
+  background: var(--wash);
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+}
+.harness {
+  color: var(--violet);
+}
+.local {
+  color: var(--sky);
 }
 .bad {
   color: var(--danger);
   background: var(--danger-soft);
 }
 .operation button {
-  margin-left: auto;
+  grid-column: 2;
+  grid-row: 1 / 3;
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  color: var(--accent);
-  background: var(--wash);
-  font: 700 0.77rem var(--sans);
-  padding: 0.37rem 0.66rem;
+  border-radius: 7px;
+  color: var(--accent-strong);
+  background: var(--glass);
+  font: 700 0.8rem var(--sans);
+  padding: 0.48rem 0.75rem;
+  box-shadow: var(--glint);
 }
-.operation button:hover {
-  border-color: currentColor;
+.operation button:is(:hover, [aria-expanded='true']) {
+  background: var(--lit);
+  border-color: var(--accent);
+}
+.operation button span {
+  margin-left: 0.45rem;
 }
 .payloads {
   display: grid;
+  grid-column: 1 / -1;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.75rem;
-  width: 100%;
-  margin-top: 0.35rem;
+  gap: 0.7rem;
+  margin-top: 0.5rem;
 }
 .payloads section {
   background: var(--bg-raised);
@@ -224,27 +314,83 @@ function bytes(body: string) {
   gap: 0.25rem;
   margin: 0;
   border-bottom: 1px solid var(--border);
-  padding: 0.55rem 0.75rem;
+  padding: 0.5rem 0.75rem;
   color: var(--text-strong);
   font: 750 0.8rem var(--sans);
+  border-radius: 7px 7px 0 0;
+  background: var(--glass);
+}
+.payloads h4::before {
+  content: '';
+  width: 0.5rem;
+  height: 0.5rem;
+  background: var(--prism);
+  transform: rotate(45deg);
+  margin-right: 0.35rem;
+}
+.payloads small {
+  margin: 0 0 0 auto;
+  font: 0.72rem var(--mono);
+  color: var(--metal);
 }
 .payloads .source,
+.stream,
 .payloads p {
-  padding: 0.65rem 0.75rem;
-  font: 0.75rem/1.55 var(--mono);
-  max-height: 13rem;
+  margin-block: 0.6rem;
+  padding-inline: 0.75rem;
+  font: 0.76rem/1.5 var(--mono);
+  max-height: 7lh;
   overflow: auto;
+  scrollbar-width: thin;
   color: var(--text-soft);
 }
-@container (max-width: 34rem) {
+.payloads .omitted {
+  color: var(--metal);
+  background: var(--wash);
+}
+.response {
+  grid-column: 2;
+  grid-row: 1 / 3;
+}
+.response > .source,
+.stream {
+  max-height: 16lh;
+}
+.stream b {
+  color: var(--accent);
+}
+.stream span {
+  display: block;
+  color: var(--sky);
+  margin-top: 0.2rem;
+}
+.stream .source {
+  max-height: none;
+  padding: 0;
+  margin-top: 0.2rem;
+}
+.stream div + div {
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border);
+}
+@container (max-width: 35rem) {
+  .operation,
   .payloads {
     grid-template-columns: minmax(0, 1fr);
   }
-  .endpoint {
-    width: 100%;
+  .operation button,
+  .response {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  .operation button {
+    margin-top: 0.3rem;
+  }
+  .payloads section > .source {
+    max-height: 11lh;
   }
 }
-.trace p {
+.trace > p {
   font: 0.8rem/1.5 var(--mono);
   color: var(--text-soft);
 }
@@ -313,11 +459,11 @@ li span {
   top: 0.1rem;
   width: 1.33rem;
   height: 1.33rem;
-  background: var(--ok-soft);
+  background: var(--wash);
   border: 1px solid currentColor;
   border-radius: 50%;
   font: 0.82rem var(--mono);
-  color: var(--ok);
+  color: var(--accent);
 }
 li .failed {
   background: var(--danger-soft);

@@ -1111,12 +1111,95 @@ html[data-theme='light'] {
   --sky: #006088;
   --violet: #7142ae;
 }
+.studio,
+.lab,
+.proof {
+  --bg-raised: #131113;
+  --bg-sunken: #201b19;
+  --code-bg: #0c0b0e;
+  --text-soft: #d2c7bc;
+  --text-faint: #b4a697;
+  --sky: #8fdef0;
+  --violet: #c8afff;
+  --accent: #ffc06a;
+  --accent-strong: #ffe5a0;
+  --border: #f2cda32e;
+  --border-strong: #efc38963;
+  --prism: linear-gradient(
+    115deg,
+    #ed7628,
+    #ffe4a2 35%,
+    #fff8da 46%,
+    #73eaff 54%,
+    #b38aff 69%,
+    #ffbb78 90%
+  );
+  --fire: linear-gradient(105deg, #c2410c, #ff8216 36%, #ffbb33 70%, #fff5c2);
+  --edge: linear-gradient(
+    126deg,
+    #e8c99d99,
+    #9361375c 21%,
+    #c9977252 55%,
+    #92eaff7a 72%,
+    #a988ed6b 80%,
+    #efb57488
+  );
+  --glass:
+    linear-gradient(125deg, #f4c89c0a, transparent 38%, #8cb3ff06 82%, #db9efa09), var(--bg-raised);
+  --lit: linear-gradient(111deg, #ff921c2e, #ffbb5010 55%, #75e6ff12 81%, #ae82ff22);
+  --glint: inset 0 1px #fff1, inset 0 -1px #ffa42c12;
+  --plate:
+    radial-gradient(ellipse at 10% 0, #fa89111c, transparent 52%),
+    radial-gradient(ellipse at 100% 90%, #9b76ff10, transparent 54%),
+    linear-gradient(var(--bg-raised) 0 0);
+  scrollbar-color: var(--border-strong) transparent;
+}
+html[data-theme='light'] :is(.studio, .lab, .proof) {
+  --bg-raised: #fffdf8;
+  --bg-sunken: #f6eddf;
+  --code-bg: #fffcf5;
+  --text-soft: #584538;
+  --text-faint: #745f50;
+  --sky: #00657a;
+  --violet: #68449d;
+  --accent: #983d08;
+  --accent-strong: #76300b;
+  --border: #75441c3b;
+  --border-strong: #86562b77;
+  --prism: linear-gradient(
+    115deg,
+    #b34911,
+    #ed8f22 36%,
+    #ffd991 46%,
+    #31bcd5 54%,
+    #9270df 69%,
+    #d67732 90%
+  );
+  --edge: linear-gradient(
+    125deg,
+    #bb7b41,
+    #d6b994 26%,
+    #e5ceaf 57%,
+    #83c9d4 72%,
+    #b0a1d6 80%,
+    #ce925b
+  );
+  --lit: linear-gradient(111deg, #fc9d2838, #ffd47725 50%, #89dffa22 81%, #b69bff38);
+  --glint: inset 0 1px white, inset 0 -1px #c2671414;
+  --plate:
+    radial-gradient(ellipse at 10% 0, #ffbd5d2e, transparent 58%),
+    radial-gradient(ellipse at 100% 90%, #9c83fc12, transparent 48%), linear-gradient(#faf5eb 0 0);
+}
+.studio,
+.lab {
+  border-color: transparent;
+  background:
+    var(--plate) padding-box,
+    var(--edge) border-box;
+  box-shadow: var(--shadow), var(--glint);
+}
 .studio {
   padding: clamp(1rem, 2.4vw, 2.2rem);
-  background:
-    radial-gradient(ellipse at 50% 40%, var(--wash), transparent 60%),
-    radial-gradient(var(--border) 0.55px, transparent 0.9px) 0 0 / 14px 14px,
-    var(--bg-raised);
 }
 .switches {
   display: flex;

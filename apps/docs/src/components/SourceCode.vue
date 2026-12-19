@@ -6,7 +6,17 @@ const props = withDefaults(defineProps<{ source: string; lang?: StudioLang }>(),
   lang: 'graphql',
 });
 const highlight = shallowRef<(source: string, lang: StudioLang) => string>();
-const html = computed(() => highlight.value?.(props.source, props.lang));
+/** A line break displays the escape while the code block retains its parseable JSON text. */
+const html = computed(() => {
+  const rendered = highlight.value?.(props.source, props.lang);
+  if (props.lang !== 'json' || !rendered) return rendered;
+  return rendered.replace(/\\\\|\\n/g, (escape) =>
+    escape === '\\n' ? '<span hidden>\\n</span><br>' : escape,
+  );
+});
+const plain = computed(() =>
+  props.lang === 'json' ? props.source.split(/(\\\\|\\n)/) : [props.source],
+);
 
 onMounted(async () => {
   try {
@@ -23,7 +33,10 @@ onMounted(async () => {
 <template>
   <div class="source">
     <div v-if="html" v-html="html" />
-    <pre v-else class="highlights"><code>{{ source }}</code></pre>
+    <pre
+      v-else
+      class="highlights"
+    ><code><template v-for="(part, i) in plain" :key="i"><template v-if="part === '\\n'"><span hidden>{{ part }}</span><br /></template><template v-else>{{ part }}</template></template></code></pre>
   </div>
 </template>
 

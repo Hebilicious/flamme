@@ -169,8 +169,11 @@ function checkProofInBrowser(checkName: string, result: string): void {
     'yes',
   );
   check(
-    `offline: the ${checkName} wire trace includes a service worker POST`,
-    result.includes('POST /__flamme-proof/') ? 'yes' : 'no',
+    `offline: the ${checkName} wire trace runs honestly offline without fake HTTP requests`,
+    (result.includes('local') || result.includes('harness')) &&
+      !result.includes('POST /api/graphql')
+      ? 'yes'
+      : 'no',
     'yes',
   );
   console.log(`      observed: ${result.replaceAll('\n', ' ')}`);

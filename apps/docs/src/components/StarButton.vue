@@ -21,7 +21,8 @@ button {
   height: 2.1rem;
   border-radius: 8px;
   border: 1px solid var(--border-strong);
-  background: var(--bg-raised);
+  background: var(--glass);
+  box-shadow: var(--glint);
   color: var(--text-soft);
   font: 600 0.8rem var(--mono);
 }
@@ -32,17 +33,24 @@ svg {
   stroke-linejoin: round;
 }
 button:is(:hover, [aria-pressed='true']) {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  color: var(--accent-strong);
+  border-color: var(--accent-bright);
+  background: linear-gradient(110deg, #ff7a002e, #ffbf4024 50%, #ff761309), var(--bg-raised);
+  box-shadow:
+    var(--glint),
+    inset 0 0 12px #ff861415,
+    0 0 14px #ff860018;
 }
 [aria-pressed='true'] svg {
-  fill: currentColor;
-  animation: spark 0.3s ease-out;
+  stroke: #ff961e;
+  fill: #ffe67a;
+  filter: drop-shadow(0 0 4px #ff8716);
+  animation: spark 0.4s ease-out;
 }
 @keyframes spark {
   50% {
-    transform: scale(1.25) rotate(16deg);
+    transform: scale(1.38) rotate(16deg);
+    filter: drop-shadow(0 0 7px #ff5616) brightness(1.5);
   }
 }
 </style>

@@ -61,10 +61,31 @@ export const whenFilterMismatchKeepsList: ProofCheck = async (host): Promise<Pro
     }
   }
 
-  const server = fixtureTransport({
+  const http = host.httpTransport;
+  const fallback = fixtureTransport({
     Items: () => ({ items: ITEMS }),
     AddItem: (variables) => addedItem(variables),
   });
+  const seenRequests: {
+    readonly operationName: string;
+    readonly variables: Readonly<Record<string, unknown>>;
+  }[] = [];
+  const server =
+    http === undefined
+      ? fallback
+      : {
+          transport: async (
+            request: Parameters<typeof http>[0],
+            signal: Parameters<typeof http>[1],
+          ) => {
+            seenRequests.push({
+              operationName: request.operationName,
+              variables: request.variables,
+            });
+            return http(request, signal);
+          },
+          requests: () => seenRequests,
+        };
   const client = await host.createClient({
     transport: server.transport,
     local: false,

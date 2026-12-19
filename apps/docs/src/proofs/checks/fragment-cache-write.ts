@@ -27,29 +27,34 @@ const WRITTEN = 'Proofs (written by the check)';
 
 export const fragmentSeesCacheWrite: ProofCheck = async (host): Promise<ProofOutcome> => {
   const source = createDocsSource();
-  const base = createLocalTransport(source);
+  const localBase = createLocalTransport(source);
+  const httpFirst = host.httpTransport;
+  const httpSecond = host.createHttpTransport?.({ 'x-flamme-override-title': WRITTEN });
   /** Every request the client made, counted here: this wrapper is the client's transport. */
   let requests = 0;
   /** How many `ProofParent` responses were delivered. */
   let delivered = 0;
   /**
    * The first response is the app's own payload; the second is the same payload with the page's `title`
-   * replaced. That is a server answering a later request with a changed field, which is the write the
-   * claim is about.
+   * replaced on the server (or local transport offline). That is a server answering a later request
+   * with a changed field, which is the write the claim is about.
    */
   const transport: TransportFn = async (
     request: TransportRequest,
     signal: AbortSignal,
   ): Promise<TransportResponse> => {
     requests += 1;
-    const response = await base(request, signal);
     if (request.operationName !== 'ProofParent') {
-      return response;
+      return (httpFirst ?? localBase)(request, signal);
     }
     delivered += 1;
     if (delivered === 1) {
-      return response;
+      return (httpFirst ?? localBase)(request, signal);
     }
+    if (httpSecond !== undefined) {
+      return httpSecond(request, signal);
+    }
+    const response = await localBase(request, signal);
     const page = response.data?.['page'];
     const wrapper = typeof page === 'object' && page !== null ? page : null;
     return {

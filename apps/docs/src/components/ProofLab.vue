@@ -2,8 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef } from 'vue';
 import { proofs } from '../content.js';
 import { checkNames } from '../proofs/registry.js';
-import { ensureProofServiceWorker } from '../proofs/sw-bridge.js';
-import { runProof, type ProofRunResult } from '../proofs/run.js';
+import { probeGraphqlServer, runProof, type ProofRunResult } from '../proofs/run.js';
 import PrismConsole from './PrismConsole.vue';
 import ProofText from './ProofText.vue';
 import ProofResult from './ProofResult.vue';
@@ -54,16 +53,21 @@ const failed = computed(
 );
 const skipped = computed(() => results.size - passed.value - failed.value);
 const list = ref<HTMLElement>();
-const controlled = ref<boolean>();
-const http = computed(() =>
-  result.value ? result.value.transportMode === 'service-worker-http' : controlled.value,
-);
-onMounted(async () => {
-  controlled.value = await ensureProofServiceWorker();
+const http = ref<boolean>();
+async function checkServer() {
+  const reachable = await probeGraphqlServer();
+  http.value = navigator.onLine && reachable;
+}
+onMounted(() => {
+  window.addEventListener('online', checkServer);
+  window.addEventListener('offline', checkServer);
+  void checkServer();
 });
 let disposed = false;
 onBeforeUnmount(() => {
   disposed = true;
+  window.removeEventListener('online', checkServer);
+  window.removeEventListener('offline', checkServer);
 });
 
 function status(name: string) {
@@ -100,7 +104,7 @@ async function verify(name?: string) {
       if (disposed) return;
       // oxlint-disable-next-line eslint/no-await-in-loop
       const outcome = await runProof(id);
-      controlled.value = outcome.transportMode === 'service-worker-http';
+      http.value = navigator.onLine && outcome.transportMode === 'http-server';
       results.set(id, outcome);
     }
   } finally {
@@ -147,24 +151,23 @@ defineExpose({ verify });
         <span aria-hidden="true">▶</span> Run all live proofs
       </button>
     </div>
-    <div class="execution">
+    <div class="execution" :class="{ offline: http === false }">
       <strong
         ><i class="beacon" />
         {{
           http === undefined
-            ? 'Checking proof transport…'
+            ? 'Checking GraphQL server…'
             : http
-              ? 'Live HTTP via Service Worker'
-              : 'Direct in-browser execution'
+              ? 'Live HTTP GraphQL server'
+              : 'Offline · Local executor'
         }}
       </strong>
-      <span v-if="http === false"
-        >The service worker is unavailable. Proofs run locally in this tab. Inspect each operation
-        in the wire trace below.</span
-      >
-      <span v-else
-        >Inspect POSTs in <b>DevTools → Network</b>. If Safari Web Inspector hides a service worker
-        response, choose <b>Inspect JSON</b> below for the full response body.</span
+      <span v-if="http">
+        Inspect responses from <code>/api/graphql</code> and <code>/api/graphql/sse</code> in
+        <b>DevTools → Network → Response</b>.
+      </span>
+      <span v-else-if="http === false"
+        >Proofs run on this device. No requests go to the GraphQL server.</span
       >
     </div>
     <div class="bench">
@@ -270,14 +273,21 @@ defineExpose({ verify });
   font: 500 0.84rem/1.55 var(--sans);
   color: var(--text-soft);
   border-bottom: 1px solid var(--border);
-  background: var(--facet);
+  background: linear-gradient(90deg, var(--wash), transparent 70%), var(--code-bg);
 }
 .execution strong {
   display: inline-flex;
   align-items: center;
   gap: 0.65rem;
-  color: var(--ok);
+  color: var(--accent);
   flex: none;
+}
+.execution.offline strong {
+  color: var(--sky);
+}
+.execution code {
+  background: transparent;
+  color: var(--accent);
 }
 .execution i {
   width: 0.42rem;
@@ -313,17 +323,27 @@ defineExpose({ verify });
   height: 100%;
   transform-origin: bottom;
   transform: scaleY(var(--strength));
-  background: linear-gradient(transparent, currentColor);
-  color: var(--metal);
+  background: linear-gradient(0deg, #ad390c, #fd8019 43%, #ffdc80 87%, #fff5c2);
+  box-shadow: 0 0 8px #ff8c194f;
+  border-radius: 2px 2px 0 0;
   transition: transform 0.25s;
-  border-top: 2px solid currentColor;
 }
 .spectrum-bars i[data-state='Ready'] {
   transform: scaleY(calc(0.4 + 0.22 * sin(var(--i) * 0.8) + 0.17 * cos(var(--i) * 0.4)));
-  opacity: 0.65;
+  opacity: 0.75;
+}
+.spectrum-bars i:nth-child(n + 9):nth-child(-n + 16):not([data-state='Failed']) {
+  background: linear-gradient(0deg, #653c9c, #967fed 38%, #77e4ff 85%, #f1fbff);
+  box-shadow: 0 0 8px #95a4ff44;
+}
+.spectrum-bars i[data-state='Passed'] {
+  border-top: 2px solid #fff8da;
+}
+.spectrum-bars i[data-state='Failed'] {
+  background: var(--danger);
 }
 [data-state='Passed'] {
-  color: var(--ok) !important;
+  color: var(--accent) !important;
 }
 [data-state='Failed'] {
   color: var(--danger) !important;
@@ -335,7 +355,7 @@ defineExpose({ verify });
 .bench {
   display: grid;
   grid-template-columns: clamp(18rem, 30%, 23rem) minmax(0, 1fr);
-  grid-template-rows: 32rem;
+  grid-template-rows: 40rem;
 }
 .choices {
   position: relative;
@@ -372,9 +392,11 @@ defineExpose({ verify });
   color: var(--text-strong);
 }
 .choices button[aria-pressed='true'] {
-  background: var(--facet);
-  box-shadow: inset 3px 0 var(--accent-bright);
-  color: var(--accent);
+  background:
+    linear-gradient(#ff9124, #ffda8f 44%, #70eaff 76%, #c693ff) left / 3px 100% no-repeat,
+    var(--lit);
+  box-shadow: var(--glint);
+  color: var(--accent-strong);
 }
 .inspection {
   display: grid;
@@ -383,7 +405,7 @@ defineExpose({ verify });
   padding: clamp(1rem, 2cqw, 1.65rem) clamp(1rem, 2.7cqw, 2.3rem) 0;
   min-width: 0;
   overflow-wrap: anywhere;
-  background: radial-gradient(ellipse at 100% 0, var(--wash), transparent 54%), var(--bg-raised);
+  background: var(--glass);
 }
 .report {
   overflow-y: auto;
@@ -431,7 +453,7 @@ p {
   padding: 1rem 1.3rem;
   margin-top: 1.3rem;
   border-left: 2px solid var(--accent-bright);
-  background: var(--wash);
+  background: var(--lit);
   font-size: 0.9rem;
 }
 .expected p {
@@ -449,7 +471,7 @@ p {
   }
   .bench {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 11rem 31rem;
+    grid-template-rows: 11rem 36rem;
   }
   .choices {
     height: 11rem;
@@ -474,14 +496,16 @@ p {
   }
   .command {
     gap: 0.5rem;
+    min-height: 3rem;
   }
 }
 @container (max-width:28rem) {
   .execution {
-    min-height: 9.25rem;
+    min-height: 8.2rem;
     font-size: 0.79rem;
     padding: 0.8rem 1rem;
-    align-content: center;
+    align-content: start;
+    padding-block: 1.15rem;
   }
   .meter {
     flex-wrap: nowrap;

@@ -56,11 +56,12 @@ function readNote(client: ProofClient, id: string): string | null {
 
 export const optimisticWriteVisibleFirst: ProofCheck = async (host): Promise<ProofOutcome> => {
   const source = createDocsSource();
-  const base = createLocalTransport(source);
+  const base = host.httpTransport ?? createLocalTransport(source);
   const stamp = Date.now();
   const id = `optimistic-${String(stamp)}`;
   const optimisticNote = `optimistic note ${String(stamp)}`;
   const serverNote = `server note ${String(stamp)}`;
+  let sentToServer = 0;
 
   const held = deferred();
   const reached = deferred();
@@ -73,6 +74,7 @@ export const optimisticWriteVisibleFirst: ProofCheck = async (host): Promise<Pro
     }
     reached.resolve();
     await held.promise;
+    sentToServer += 1;
     return base({ ...request, variables: { ...request.variables, note: serverNote } }, signal);
   };
 
@@ -89,7 +91,7 @@ export const optimisticWriteVisibleFirst: ProofCheck = async (host): Promise<Pro
     });
     await reached.promise;
     const during = readNote(client, id);
-    const serverWritesDuring = source.writes.length;
+    const serverWritesDuring = sentToServer;
     held.resolve();
     await call;
     const after = readNote(client, id);

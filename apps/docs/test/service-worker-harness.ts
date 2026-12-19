@@ -118,10 +118,6 @@ export class WorkerHarness {
   readonly claimed: boolean[] = [];
   /** Every message the worker sent to a page, in order. */
   readonly posted: unknown[] = [];
-  /** Optional proof-tab handler invoked when `clients.get(clientId)` receives a message. */
-  onClientMessage:
-    | ((message: unknown, ports: readonly { postMessage: (data: unknown) => void }[]) => void)
-    | null = null;
   /** When false, every `fetch` rejects: the browser is offline. */
   online = true;
 
@@ -159,22 +155,6 @@ export class WorkerHarness {
         claim: async (): Promise<void> => {
           this.claimed.push(true);
         },
-        get: async (
-          id: string,
-        ): Promise<{
-          postMessage: (
-            message: unknown,
-            ports?: readonly { postMessage: (data: unknown) => void }[],
-          ) => void;
-        } | null> =>
-          id === 'tab-1'
-            ? {
-                postMessage: (message, ports = []): void => {
-                  this.posted.push(message);
-                  this.onClientMessage?.(message, ports);
-                },
-              }
-            : null,
         matchAll: async (): Promise<{ postMessage: (message: unknown) => void }[]> => [
           {
             postMessage: (message: unknown): void => {

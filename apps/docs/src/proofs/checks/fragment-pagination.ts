@@ -147,7 +147,8 @@ export const fragmentPageJoinsTheRead: ProofCheck = async (host): Promise<ProofO
     gate.release = resolve;
   });
 
-  const server = fixtureTransport({
+  const http = host.httpTransport;
+  const fallback = fixtureTransport({
     Viewer: () => ({
       viewer: {
         ...fixtureUser('1', 'Ada'),
@@ -183,6 +184,29 @@ export const fragmentPageJoinsTheRead: ProofCheck = async (host): Promise<ProofO
       };
     },
   });
+  const seenRequests: {
+    readonly operationName: string;
+    readonly variables: Readonly<Record<string, unknown>>;
+  }[] = [];
+  const server =
+    http === undefined
+      ? fallback
+      : {
+          transport: async (
+            request: Parameters<typeof http>[0],
+            signal: Parameters<typeof http>[1],
+          ) => {
+            seenRequests.push({
+              operationName: request.operationName,
+              variables: request.variables,
+            });
+            if (request.operationName === 'UserFriends_Pagination_Query') {
+              await inFlight;
+            }
+            return http(request, signal);
+          },
+          requests: () => seenRequests,
+        };
 
   const client = await host.createClient({
     transport: server.transport,

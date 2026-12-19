@@ -43,24 +43,9 @@ import {
 } from './sw-policy.ts';
 
 /** The messages a page and the worker agree on; the page's half is `src/sw-protocol.ts`. */
-export {
-  ACTIVATED,
-  ASK_VERSION,
-  PROOF_CALL_HEADER,
-  PROOF_CLIENT_HEADER,
-  PROOF_ENDPOINT_PREFIX,
-  PROOF_FETCH,
-  SERVICE_WORKER_URL,
-  SKIP_WAITING,
-} from '../src/sw-protocol.ts';
+export { ACTIVATED, ASK_VERSION, SERVICE_WORKER_URL, SKIP_WAITING } from '../src/sw-protocol.ts';
 
-import {
-  ACTIVATED,
-  ASK_VERSION,
-  PROOF_ENDPOINT_PREFIX,
-  PROOF_FETCH,
-  SKIP_WAITING,
-} from '../src/sw-protocol.ts';
+import { ACTIVATED, ASK_VERSION, SKIP_WAITING } from '../src/sw-protocol.ts';
 
 /** The options the template takes: the version the cache is named after. */
 export interface ServiceWorkerOptions {
@@ -81,8 +66,6 @@ const MANIFEST = '/precache-manifest.json';
 const ASK_VERSION = ${JSON.stringify(ASK_VERSION)};
 const ACTIVATED = ${JSON.stringify(ACTIVATED)};
 const SKIP_WAITING = ${JSON.stringify(SKIP_WAITING)};
-const PROOF_ENDPOINT_PREFIX = ${JSON.stringify(PROOF_ENDPOINT_PREFIX)};
-const PROOF_FETCH = ${JSON.stringify(PROOF_FETCH)};
 
 /** \`true\` for a URL whose file name carries its content hash. The pattern is \`scripts/sw-policy.ts\`. */
 function isHashed(pathname) {
@@ -248,77 +231,12 @@ self.addEventListener('message', (event) => {
   }
 });
 
-/** Relays one \`/__flamme-proof/**\` HTTP request back to the issuing tab so DevTools records real traffic. */
-async function answerProof(event, request) {
-  const client = event.clientId && self.clients && typeof self.clients.get === 'function'
-    ? await self.clients.get(event.clientId)
-    : null;
-  if (!client) {
-    return new Response(
-      JSON.stringify({ errors: [{ message: 'No active proof tab for request' }] }),
-      { status: 503, headers: { 'content-type': 'application/json' } },
-    );
-  }
-  const body =
-    request.method === 'GET' || request.method === 'HEAD' || typeof request.text !== 'function'
-      ? ''
-      : await request.text();
-  const headers = {};
-  if (request.headers && typeof request.headers.forEach === 'function') {
-    request.headers.forEach((value, key) => {
-      headers[key.toLowerCase()] = value;
-    });
-  } else if (request.headers && typeof request.headers === 'object') {
-    for (const [key, value] of Object.entries(request.headers)) {
-      headers[key.toLowerCase()] = String(value);
-    }
-  }
-  const reply = await new Promise((resolve) => {
-    const channel = new MessageChannel();
-    const timer = setTimeout(() => {
-      resolve({ status: 504, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ errors: [{ message: 'Proof request timed out' }] }) });
-    }, 15000);
-    channel.port1.onmessage = (messageEvent) => {
-      clearTimeout(timer);
-      resolve(messageEvent.data || {});
-    };
-    client.postMessage(
-      { type: PROOF_FETCH, method: request.method, url: request.url, headers, body },
-      [channel.port2],
-    );
-  });
-  if (reply.networkError) {
-    return Response.error();
-  }
-  const status = typeof reply.status === 'number' ? reply.status : 200;
-  const statusText = status === 200 ? 'OK' : status === 404 ? 'Not Found' : status === 503 ? 'Service Unavailable' : status === 504 ? 'Gateway Timeout' : '';
-  const text = typeof reply.body === 'string' ? reply.body : '';
-  const bytes = new TextEncoder().encode(text);
-  const replyHeaders = Object.assign({ 'content-type': 'application/json; charset=utf-8' }, reply.headers || {});
-  if (!('content-length' in replyHeaders)) {
-    replyHeaders['content-length'] = String(bytes.byteLength);
-  }
-  if (!('cache-control' in replyHeaders)) {
-    replyHeaders['cache-control'] = 'no-store';
-  }
-  return new Response(bytes, {
-    status,
-    statusText,
-    headers: replyHeaders,
-  });
-}
-
 self.addEventListener('fetch', (event) => {
   const request = event.request;
+  if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-
-  if (url.pathname.startsWith(PROOF_ENDPOINT_PREFIX)) {
-    event.respondWith(answerProof(event, request));
-    return;
-  }
-
-  if (request.method !== 'GET') return;
+  if (url.pathname.startsWith('/api/')) return;
 
   // A subresource whose name carries its content hash: the bytes under that name cannot change, so
   // the copy is never a build behind and it is the answer with the network gone. A navigation is

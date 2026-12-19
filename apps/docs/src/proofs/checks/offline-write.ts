@@ -18,8 +18,13 @@
  */
 
 import type { StoredMutation } from '@flamme-graphql/local';
+import type { TransportFn } from '@flamme-graphql/runtime';
 
-import { createDocsSource, createLocalTransport } from '../../transport.js';
+import {
+  createDocsSource,
+  createLocalTransport,
+  type TransportRequestRecord,
+} from '../../transport.js';
 import { RecordProofWrite } from '../harness-write.js';
 import type { ProofCheck, ProofOutcome } from '../types.js';
 
@@ -35,7 +40,21 @@ function optimisticNote(queue: readonly StoredMutation[]): string | null {
 
 export const offlineWriteReplaysOnce: ProofCheck = async (host): Promise<ProofOutcome> => {
   const source = createDocsSource();
-  const server = createLocalTransport(source);
+  const base = host.httpTransport ?? createLocalTransport(source);
+  const requests: TransportRequestRecord[] = [];
+  const recordedNotes: string[] = [];
+  const server: TransportFn = async (request, signal) => {
+    requests.push({ operationName: request.operationName, variables: request.variables });
+    const response = await base(request, signal);
+    if (request.operationName === 'RecordProofWrite') {
+      const payload: unknown = response.data?.['recordProofWrite'];
+      if (typeof payload === 'object' && payload !== null) {
+        const value: unknown = Reflect.get(payload, 'note');
+        if (typeof value === 'string') recordedNotes.push(value);
+      }
+    }
+    return response;
+  };
   const adapter = host.adapter();
   const connectivity = { online: false };
   const stamp = Date.now();
@@ -61,7 +80,7 @@ export const offlineWriteReplaysOnce: ProofCheck = async (host): Promise<ProofOu
     queued = outcome?.status === 'queued';
     pendingOffline = before.local?.status.pending ?? 0;
     queuedNote = optimisticNote(before.local?.queue ?? []);
-    requestsOffline = before.requests().length;
+    requestsOffline = requests.length;
   } finally {
     before.dispose();
   }
@@ -75,17 +94,17 @@ export const offlineWriteReplaysOnce: ProofCheck = async (host): Promise<ProofOu
   try {
     const pendingAfterReload = after.local?.status.pending ?? 0;
     const survivedNote = optimisticNote(after.local?.queue ?? []);
-    const writesBeforeFlush = source.writes.length;
+    const writesBeforeFlush = recordedNotes.length;
 
     connectivity.online = true;
     await after.local?.flush();
 
-    const serverWrites = source.writes.length;
-    const mutationRequests = after
-      .requests()
-      .filter((request) => request.operationName === 'RecordProofWrite').length;
+    const serverWrites = recordedNotes.length;
+    const mutationRequests = requests.filter(
+      (request) => request.operationName === 'RecordProofWrite',
+    ).length;
     const pendingAfterFlush = after.local?.status.pending ?? 0;
-    const recorded = source.writes[0]?.note ?? null;
+    const recorded = recordedNotes[0] ?? null;
 
     const offlineOk =
       queued && queuedNote === note && pendingOffline === 1 && requestsOffline === 0;
