@@ -272,9 +272,13 @@ export function useQuery<A extends Artifact<'query'>>(
     return sendInBackground(entry, 'NetworkOnly');
   });
 
-  const stopRefresh = watch(refreshConfig, (next) => {
-    refresh.update(next);
-  }, { flush: 'pre' });
+  const stopRefresh = watch(
+    refreshConfig,
+    (next) => {
+      refresh.update(next);
+    },
+    { flush: 'pre' },
+  );
 
   function dispose(): void {
     refresh.dispose();

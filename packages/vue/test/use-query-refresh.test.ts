@@ -65,7 +65,9 @@ describe('useQuery polling and focus/reconnect refresh', () => {
 
     wrapper.unmount();
 
-    const addedVisibility = docAdd.mock.calls.filter(([type]) => type === 'visibilitychange').length;
+    const addedVisibility = docAdd.mock.calls.filter(
+      ([type]) => type === 'visibilitychange',
+    ).length;
     const removedVisibility = docRemove.mock.calls.filter(
       ([type]) => type === 'visibilitychange',
     ).length;
