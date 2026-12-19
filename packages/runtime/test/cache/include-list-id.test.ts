@@ -491,4 +491,30 @@ describe('@listID', () => {
     expect(restored.list(LIST).ids()).not.toContain('Friend:14');
     expect(warnings.join('\n')).toContain('FLM4003');
   });
+
+  it('nulling out a plain list before serialization stays invalidated after hydrating a fresh cache', () => {
+    const source = seededLists();
+    source.write({
+      selection: listsSelection,
+      data: { user: { __typename: 'User', id: '1', friends: null, posts: [] } },
+      variables: { id: '1' },
+    });
+
+    const restored = new Cache(CONFIG);
+    restored.hydrate(source.serialize());
+
+    const warnings: string[] = [];
+    const warn = console.warn;
+    console.warn = (message: string) => {
+      warnings.push(message);
+    };
+    try {
+      targetedInsert(restored, { kind: 'StringValue', value: 'User:1::All_Friends' }, 'Friend:15');
+    } finally {
+      console.warn = warn;
+    }
+
+    expect(restored.list(LIST).ids()).not.toContain('Friend:15');
+    expect(warnings.join('\n')).toContain('FLM4003');
+  });
 });
