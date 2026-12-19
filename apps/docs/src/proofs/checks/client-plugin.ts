@@ -40,16 +40,38 @@ export const clientPluginSeesRequests: ProofCheck = async (host): Promise<ProofO
     const afterSecond = [...seen];
 
     const expected = ['start:DocPage', 'end:DocPage'];
-    const ok =
-      afterFirst.join(',') === expected.join(',') &&
-      afterSecond.length === afterFirst.length &&
-      warm.data?.page?.title !== null;
+    const firstMatched = afterFirst.join(',') === expected.join(',');
+    const cacheBypassed = afterSecond.length === afterFirst.length;
+    const title = warm.data?.page?.title ?? null;
+    const ok = firstMatched && cacheBypassed && title !== null;
+    const extraEvents = afterSecond.slice(afterFirst.length);
     return {
       ok,
-      observed:
-        `the first read (a request) logged ${JSON.stringify(afterFirst)}; the second read (from the ` +
-        `cache, title ${JSON.stringify(warm.data?.page?.title ?? null)}) logged ` +
-        JSON.stringify(afterSecond.slice(afterFirst.length)),
+      observed: ok
+        ? `The plugin recorded start and end in order for the DocPage network fetch, and received zero callbacks when "${title}" was read from the cache.`
+        : `Plugin recorded ${String(afterFirst.length)} hook(s) on network read and ${String(extraEvents.length)} extra hook(s) on cache read.`,
+      metrics: [
+        { label: 'Network hooks', value: firstMatched ? 'start -> end' : afterFirst.join(', ') },
+        { label: 'Cache-hit hooks', value: `${String(extraEvents.length)} fired` },
+        { label: 'Cached title', value: title ?? 'missing' },
+      ],
+      steps: [
+        {
+          label: 'Run network query through plugin pipeline',
+          detail: firstMatched
+            ? 'Plugin received start and end hooks in order for DocPage.'
+            : `Expected start and end for DocPage, saw ${afterFirst.join(', ') || 'none'}.`,
+          ok: firstMatched,
+        },
+        {
+          label: 'Read same document directly from cache',
+          detail:
+            cacheBypassed && title !== null
+              ? `Returned "${title}" from cache with 0 plugin hook invocations.`
+              : `Cache read triggered ${String(extraEvents.length)} unexpected hook(s).`,
+          ok: cacheBypassed && title !== null,
+        },
+      ],
     };
   } finally {
     client.dispose();

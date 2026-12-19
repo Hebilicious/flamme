@@ -7,57 +7,39 @@ slug: "ssr"
 
 # Server rendering
 
-A server render has three requirements:
+Server-side rendering (SSR) with Flamme comes down to three rules:
 
-1. **One client per request**, disposed at the end of it. A client shared between requests answers the
-   second request out of the first request's records.
-2. **A router on a memory history whose first navigation has settled.** The generated loaders are
-   navigation guards and `renderToString` renders once: render before the navigation settles and the
-   HTML carries the loading state.
-3. **The cache those loaders filled, serialized into the payload and hydrated on the client before it
-   mounts.** Without it the client refetches every document the server already answered.
-
-For `@defer` the rule is "server waits, client defers": a read that must be complete in the HTML
-awaits the whole stream, while a route loader settles on the first payload so the client paints the
-boundary and fills in as the patches land.
-
-Two checks back that up, and both run on this page:
+1. **Create one client per request and dispose of it in `finally`.** Sharing a client across requests leaks cached records between users.
+2. **Use `createMemoryHistory()` and await `router.isReady()` before `renderToString`.** Route loaders run during navigation; rendering before navigation settles outputs loading states instead of data.
+3. **Serialize the cache into the HTML response and hydrate it before mounting on the client.** That lets the browser reuse server-fetched data with zero duplicate GraphQL requests.
 
 ```proof
 id: ssr-renders-a-route
-claim: The server entry renders a route's data to HTML, and the client hydrates it without a second request.
+claim: Server rendering populates the route's HTML and client hydration reuses it without a second request.
 check: ssr-renders-a-route
-expected: The rendered HTML carries the page title and body, and the client that hydrates from the same payload records 0 requests.
+expected: The rendered HTML contains the page title and body, and the hydrated browser client records 0 GraphQL requests.
 ```
 
 ```proof
 id: hydration-keeps-the-cache
-claim: The payload the server serializes is the cache the client starts from.
+claim: Serializing the server cache and hydrating the browser client preserves cached data with zero refetches.
 check: hydration-keeps-the-cache
-expected: The second client answers with the same title as the first and its transport recorded 0 requests.
+expected: The hydrated client returns the same page title as the server client while recording 0 transport requests.
 ```
 
-## One client per request
+If you use Nuxt, `@flamme-graphql/nuxt` handles all three rules automatically using Nuxt's payload (see [Nuxt](/nuxt)).
 
-`createFlamme()` is the per-request container. It hydrates a snapshot synchronously when one is
-passed, so the first `useQuery` in the first render reads the server's values. The server calls it
-inside the request handler and disposes the result in a `finally`; `dispose()` aborts anything still
-in flight, disposes the stack LIFO and stops the scope. It is idempotent, so the plugin's own unmount
-hook and the entry's `finally` can both call it.
+## 1. One client per request
 
-### Why a module-scope client leaks between requests
+Call `createFlamme()` (or `createClient()`) inside your request handler and call `flamme.dispose()` in a `finally` block. `dispose()` aborts any in-flight requests, cleans up subscriptions, and stops Vue's effect scope (it is idempotent, so calling it in both `finally` and app unmount is safe).
 
-A `Client` owns the records, links, list membership, page snapshots, the in-flight request table and
-every live subscription. A module-level client is one of those shared by every request the process
-serves:
+Never instantiate a client at module scope on the server:
 
-- the second request reads the first request's records as if they were its own;
-- `serialize()` at the end of the second request writes the first request's data into the second
-  request's payload, so one reader's data can be embedded in another reader's HTML;
-- a mutation or an optimistic layer opened by one request is visible to the next one.
+- Request B would read records cached by Request A.
+- `client.serialize()` would embed Request A's private data into Request B's HTML payload.
+- Optimistic layers from one request would bleed into concurrent requests.
 
-The runtime reports the case it can see. Installing one client into a second app on the server warns
-once, in development, with the storage consequence spelled out:
+In development, installing the same Flamme client into a second SSR app logs `FLM4008`:
 
 ```text
 The same flamme client was installed into a second app on the server. Create one client per SSR
@@ -65,96 +47,54 @@ request (createFlamme({ fetch, … }) inside the request), or the previous reque
 into this request's serialize() payload (FLM4008).
 ```
 
-Safe at module level: generated artifacts and documents (immutable data), the config, and pure
-helpers. The Vue layer's store registry is a `WeakMap` keyed by the client instance, so it is
-request-scoped automatically and a disposed client takes its registry with it.
+Generated artifacts, `cacheKeys`, and config objects are immutable and safe to keep at module scope.
 
-## The router on the server
+## 2. Settling the router before rendering
 
-The server builds the same router as the browser with one argument changed: `createMemoryHistory()`
-in place of `createWebHistory()`. A memory history takes the request's URL as a value instead of
-reading `window.location`, which a server does not have. `createMemoryHistory` is re-exported from
-`@flamme-graphql/router/auto`, so the server names one module for the router, its history and
-`DataLoaderPlugin`.
-
-The router must then be awaited before `renderToString`. The generated loaders are navigation
-guards: they run while a navigation is resolving, and `renderToString` renders once. The order that
-works is:
+On the server, pass `createMemoryHistory()` (re-exported from `@flamme-graphql/router/auto`) instead of `createWebHistory()`. Push the incoming request URL and await `router.isReady()` before calling `renderToString(app)`:
 
 ```ts
 const app = createSSRApp(App);
 app.use(flamme.plugin);
-app.use(DataLoaderPlugin, dataLoader()); // installs the guards that run `meta.loaders`
-app.use(router); // starts the initial navigation on the memory history
+app.use(DataLoaderPlugin, dataLoader()); // must precede router
+app.use(router);
 
-await router.push(url); // the navigation the request actually asked for
-await router.isReady(); // and it has settled: every matching loader has finished
+await router.push(url);
+await router.isReady(); // every matched route loader has now populated the cache
 
 const html = await renderToString(app);
 ```
 
-`DataLoaderPlugin` goes on before the router, exactly as in the browser. On a memory history,
-`router.push(url)` is how the request's path reaches the router, and `isReady()` resolves once every
-matching loader has finished. Render before it settles and the page renders its loading state, with
-nobody left to render the data into it afterwards.
-
-## What a route loader does during SSR
-
-The loader runs in the server navigation, so it has already filled the cache by the time the tree
-renders. `usePageQuery()`, `useQuery()` and `useFragment()` seed their handles synchronously from
-`client.readQuery` at setup, which puts data in the server's HTML instead of a spinner.
-
-A page shows the shape without any SSR-specific code: its document is `src/pages/[[id]]/+page.gql`,
-the generator turned it into the route's loader, and the component only reads the handle.
+Because route loaders fill the normalized cache during navigation, `usePageQuery()`, `useQuery()`, and `useFragment()` read populated data synchronously during `setup()` with no SSR-specific code in your components:
 
 ```vue:src/pages/[[id]]/+page.vue
 <script setup lang="ts">
 import { usePageQuery } from '@flamme-graphql/router/auto';
 
-// No document import, no client, no variables getter: the loader ran during the navigation and
-// the cache already holds this page's read.
 const { data, errors, fetching, refetch } = usePageQuery();
 </script>
 ```
 
-Two consequences:
+On the client, the same route loaders run during initial navigation, hit the hydrated cache under the default `CacheOrNetwork` policy, and issue **0 requests**.
 
-- The client runs the _same_ loaders during its first navigation. Against the hydrated cache and the
-  default `CacheOrNetwork` policy each one is a cache hit: a request goes out only when the read has
-  no data, is partial, or is stale, and a hydrated snapshot is none of those. The page issues nothing
-  on the client for the documents the server fetched.
-- A document the server did _not_ prefetch has no loader to run it. A component-level `useQuery`
-  starts its request at setup, on the server too, but `renderToString` does not await it: the HTML
-  carries the loading frame and the request is dropped when the app's scope stops. Give the document
-  a loader, await it with `useAwaitedQuery`, or prefetch it with `client.query(...)` before rendering.
+### Non-route queries with `useAwaitedQuery`
 
-### An awaited document with no loader
-
-`useAwaitedQuery(artifact, variables?, options?)` adds one behaviour to `useQuery`: on the server it
-waits for the request before `setup` returns, so `renderToString` renders the data instead of the
-loading frame. On the client it behaves as `useQuery`: the hydrated payload answers the read, the
-cache policy sees a complete read, and no request goes out.
+Plain `useQuery()` starts fetching in `setup()`, but Vue's `renderToString` does not await non-async setup calls. For queries outside a route loader (such as a layout widget or a standalone component), either `prefetch` them before rendering or use `useAwaitedQuery()` inside a `<Suspense>` boundary:
 
 ```vue:src/components/SpeciesCard.vue
 <script setup lang="ts">
 import { useAwaitedQuery } from '@flamme-graphql/vue';
 import { SpeciesCard as document } from '$flamme';
 
-// `await` makes this an async component: it needs a <Suspense> boundary above it.
 const { data } = await useAwaitedQuery(document, () => ({ id: props.id }));
 </script>
 ```
 
-The two requirements match every async `setup`: the component sits under a `<Suspense>` boundary, and
-the document is one a route loader does not cover. A page's own query belongs in its `+page.gql` (or
-`+page.ts`), where the router's loader already awaits it; `useAwaitedQuery` is for a shared document
-read with an explicit `useQuery`, `loaders: false`, or a component off the route.
+On the server, `useAwaitedQuery` awaits the response so `renderToString` outputs real HTML. On the client, it reads directly from the hydrated cache with no duplicate request.
 
-## The payload: serialize and hydrate
+## 3. Serializing and hydrating the cache
 
-`client.serialize()` returns the `SerializedCache` the host embeds, `client.hydrate(snapshot)` writes
-one into a client that already exists, and `createFlamme({ hydrate })` loads it before mount. A
-payload a species read produces looks like this (the sprite URL is shortened):
+After `renderToString(app)` finishes, call `flamme.client.serialize()` to produce a JSON-safe `SerializedCache` snapshot (base layer only; optimistic layers are excluded):
 
 ```json
 {
@@ -172,93 +112,62 @@ payload a species read produces looks like this (the sprite URL is shortened):
       }
     }
   },
-  "links": { "_ROOT_": { "favorites": ["Species:1"], "species(id: 1)": "Species:1" } },
+  "links": {
+    "_ROOT_": {
+      "favorites": ["Species:1"],
+      "species(id: 1)": "Species:1"
+    }
+  },
   "lists": {},
   "pages": {},
   "fetchedAt": 1789257282002
 }
 ```
 
-Read it as two tables plus metadata. `records` holds scalars and inlined embedded objects (the
-`sprites` object above); `links` holds one entry per composite link, as a record id, a list of ids,
-or `null`; `lists` and `pages` carry list membership and page snapshots; `fetchedAt` is the value a
-later read compares against the staleness rules. `serialize` writes the base layer only, so an
-optimistic layer and any page that exists only in it are excluded.
+On the client, pass the parsed snapshot to `createFlamme({ hydrate: snapshot })` (or call `client.hydrate(snapshot, options)`). Hydration runs synchronously before mount so the very first render reads the server's data.
 
-`hydrate` validates the whole payload before writing anything. A snapshot whose `v` is not `2`, whose
-`compiler` has a different major, whose tables have the wrong shape, or whose `fetchedAt` is not a
-finite number throws `SnapshotVersionMismatchError` (`FLM4005`) and leaves the cache untouched, so a
-payload from an old deployment fails loudly instead of corrupting the cache.
+### Snapshot validation and safety limits
 
-Every serialized snapshot also stamps a `scope` header derived from the snapshot format version,
-the compiled `schemaHash` (exported from `$flamme` / `.flamme/runtime/index.ts`), and the cache's
-resolved key configuration (`keys` and `defaultKeys`), or an explicit `scope` string passed to
-`createClient` / `createFlamme`. Hydrating a snapshot whose `scope` does not match throws
-`SnapshotScopeMismatchError` (`FLM4022`) and leaves the cache untouched.
+Before writing anything to the cache, `hydrate()` validates the snapshot atomically:
 
-`hydrate(snapshot, options?)` accepts two options:
+- **Format & compiler version:** Invalid structure, `v !== 2`, incompatible compiler major version, or non-finite `fetchedAt` throws `SnapshotVersionMismatchError` (`FLM4005`).
+- **Schema & key scope:** Every snapshot carries a `scope` hash derived from snapshot format, compiled `schemaHash`, and cache key config (or an explicit `scope` option on `createFlamme` / `createClient`). A mismatch throws `SnapshotScopeMismatchError` (`FLM4022`).
+- **Payload size & depth limits:** Exceeding `DEFAULT_SNAPSHOT_LIMITS` (`maxBytes`: 16 MiB, `maxRecords`: 50,000, `maxFieldsPerRecord`: 1,000, `maxLists`: 1,000, `maxPages`: 10,000, `maxCollectionLength`: 10,000, `maxStringLength`: 1 MiB, `maxDepth`: 32) throws `SnapshotLimitExceededError` (`FLM4023`).
 
-- `merge`: `'preserve'` (the default) keeps fields, links, lists and pages already in the base
-  layer and fills only missing fields, links, lists, and pages; `'replace'` resets the base layer
-  and obsolete base lists to the snapshot. Open optimistic layers are never touched in either mode.
-- `limits`: overrides the default payload bounds (`DEFAULT_SNAPSHOT_LIMITS`: `maxBytes` 16 MiB,
-  checked before `JSON.parse` on `hydrateJSON` and cumulatively across object hydration, plus
-  `maxRecords` 50 000, `maxFieldsPerRecord` 1 000, `maxLists` 1 000, `maxPages` 10 000,
-  `maxCollectionLength` 10 000, `maxStringLength` 1 MiB, `maxDepth` 32). Exceeding any limit throws
-  `SnapshotLimitExceededError` (`FLM4023`) before writing to the cache.
+`client.hydrate(snapshot, options)` accepts two optional settings:
 
-[Cache](/cache) has the full `SerializedCache` shape.
+- `merge`: `'preserve'` (default) fills only missing fields, links, lists, and pages; `'replace'` replaces the base layer with the snapshot. Neither mode touches active optimistic layers.
+- `limits`: overrides any bound from `DEFAULT_SNAPSHOT_LIMITS`.
 
-### If hydration is skipped
+If you skip hydration on the client, nothing corrupts, but the browser refetches every query the server already ran. Always await `router.isReady()` before `app.mount('#app')` to avoid Vue hydration mismatches when loaders need to run.
 
-Skipping `hydrate` does not corrupt anything, but it costs the round trip hydration was there to
-avoid: the client's cache starts empty, so each document the server had fetched is fetched once more
-by the same loader. Whether the first client render still matches the server's HTML then depends on
-the entry's order. With `await router.isReady()` before `mount`, the loaders have refilled the cache by
-the time the app renders, so there is no hydration mismatch, only one extra request per document.
-Mounting before the navigation settles paints the loading state over the server's HTML, a mismatch the
-development build reports.
+## `@defer` during SSR
 
-## `@defer`: the server waits, the client defers
+- **Component queries (`await client.query(...)` / `useAwaitedQuery`):** Wait for all `@defer` patches to finish (`hasNext: false`), so the server HTML includes the complete data and `<Deferred>` renders its default slot.
+- **Route loaders:** Settle on the first payload so client navigations paint immediately and stream patches in place. During SSR, a route loader using `@defer` renders `@loading` placeholders into HTML rather than waiting for deferred patches (see [Limitations](/limitations)). If you need deferred fragments in the initial SSR HTML, await the document explicitly with `useAwaitedQuery` or `client.query()`.
 
-A document that declares `@defer`/`@stream` is answered with `multipart/mixed` delivery. Its own
-request, `await client.query(...)`, resolves after the last patch with `hasNext: false` and every
-deferral target `ready`, on the server as much as on the client. A component-owned read therefore
-waits, which is what the server needs: the HTML carries the deferred data and the `<Deferred>` boundary
-renders its default slot, so the fallback never appears in the server's HTML.
+## Complete SSR example
 
-A **route loader** is the exception: it settles when its own response's first payload reaches the
-cache and returns while the request keeps streaming. A server render driven by the router therefore
-paints the pending state and serializes the cache as it stands at that moment, with the patches
-landing after the navigation settled. The pending state is the `@loading` placeholders rather than
-the boundary's `#fallback` slot, and [Limitations](/limitations) records that residue. A server
-render that must include the deferred parts awaits the document explicitly instead, for example with
-[`useAwaitedQuery`](#an-awaited-document-with-no-loader).
-
-On the client the same loader paints the fallback first and the patches fill it in, from one
-request. [Directives](/directives) covers `@defer` and its labels.
-
-## A complete server entry
-
-The whole request in one function: create the client, run the loaders on a memory history, render,
-serialize, close. Change the endpoint and the app import, and it runs.
+### Server render function
 
 ```js:server.mjs
 import { createSSRApp } from 'vue';
 import { renderToString } from 'vue/server-renderer';
-
-import { DataLoaderPlugin, createFlammeRouter, createMemoryHistory } from '@flamme-graphql/router/auto';
+import {
+  DataLoaderPlugin,
+  createFlammeRouter,
+  createMemoryHistory,
+} from '@flamme-graphql/router/auto';
 import { createFlamme } from '@flamme-graphql/vue';
 import { cacheKeys, defaultKeys } from '$flamme';
 
 import App from './src/pages/+layout.vue';
 import { createTransport } from './src/client.js';
 
-// A server has no document to resolve `/graphql` against, so the transport takes an absolute URL.
+// Node fetch requires an absolute URL
 const transport = createTransport('http://localhost:3000/graphql');
 
 export async function render(url) {
-  // One container per request: the cache, the in-flight table and the subscriptions are its own.
   const flamme = createFlamme({ fetch: transport, keys: cacheKeys, defaultKeys });
   try {
     const app = createSSRApp(App);
@@ -268,33 +177,31 @@ export async function render(url) {
       client: flamme.client,
       history: createMemoryHistory(),
     });
-    app.use(DataLoaderPlugin, dataLoader()); // before the router: it installs the loader guards
+    app.use(DataLoaderPlugin, dataLoader());
     app.use(router);
 
-    // The loaders run in this navigation: rendering before it settles ships the loading state.
     await router.push(url);
     await router.isReady();
 
     const html = await renderToString(app);
     return { html, payload: flamme.client.serialize() };
   } finally {
-    flamme.dispose(); // aborts anything still in flight and stops the detached scope
+    flamme.dispose();
   }
 }
 ```
 
-The host embeds both halves, and the payload is the value of `SerializedCache` re-encoded once for the
-document:
+### HTTP server host
+
+Escape `<` as `\u003c` when embedding JSON inside a `<script>` tag so user data containing `</script>` cannot break out of the block:
 
 ```js:server-host.mjs
 import { createServer } from 'node:http';
-
 import { render } from './server.mjs';
 
 createServer((req, res) => {
   void render(req.url ?? '/')
     .then(({ html, payload }) => {
-      // `\u003c` keeps a literal `</script>` inside the data from ending the block early.
       const json = JSON.stringify(payload).replace(/</g, '\\u003c');
       res.setHeader('content-type', 'text/html; charset=utf-8');
       res.end(`<!doctype html>
@@ -314,8 +221,7 @@ createServer((req, res) => {
 }).listen(3000);
 ```
 
-The client entry reads the payload, hydrates before mount, and awaits the same loaders the server
-ran:
+### Client hydration entry
 
 ```ts:src/entry-client.ts
 import { createApp } from 'vue';
@@ -332,14 +238,13 @@ const snapshot: SerializedCache | undefined = element?.textContent
   ? (JSON.parse(element.textContent) as SerializedCache)
   : undefined;
 
-// `hydrate` runs synchronously inside `createFlamme`, so the first `useQuery` reads the server's
-// values in the same pass as the first client render.
 const flamme = createFlamme({
   fetch: createTransport('/graphql'),
   keys: cacheKeys,
   defaultKeys,
   ...(snapshot === undefined ? {} : { hydrate: snapshot }),
 });
+
 const { router, dataLoader } = await createFlammeRouter({ client: flamme.client });
 const app = createApp(App);
 
@@ -347,12 +252,14 @@ app.use(flamme.plugin);
 app.use(DataLoaderPlugin, dataLoader());
 app.use(router);
 
-// The same loaders run again. Against the hydrated cache and the default `CacheOrNetwork` policy
-// each one is a hit, so this settles without a request.
+// Re-runs the same loaders; hits the hydrated cache with 0 network requests
 await router.isReady();
 app.mount('#app');
 ```
 
-[Routing](/routing) has the loader convention, the coercion rules and the request counts;
-[Errors](/errors) has `SnapshotVersionMismatchError` and the rest of the error surface. In a Nuxt
-app, `@flamme-graphql/nuxt` applies all three rules with Nuxt's own payload: see [Nuxt](/nuxt).
+## Related pages
+
+- [Routing and route loaders](/routing): file-based loaders and request composition.
+- [Cache](/cache): `SerializedCache` format and cache policies.
+- [Nuxt](/nuxt): automatic SSR client isolation and payload hydration in Nuxt.
+- [Errors](/errors): `FLM4005`, `FLM4008`, `FLM4022`, and `FLM4023`.

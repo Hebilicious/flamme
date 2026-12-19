@@ -10,11 +10,13 @@
  * The result is kept in this component, not in the content, so the prerendered HTML and the first
  * client render are identical: nothing has run until a click happens.
  */
-import { computed, ref } from 'vue';
+import ProofText from './ProofText.vue';
+import ProofResult from './ProofResult.vue';
+import { computed, inject, ref } from 'vue';
 import { graphql } from '$flamme';
 import type { ProofCard$key } from '$flamme';
 
-import { useFragment } from '@flamme-graphql/vue';
+import { FLAMME_KEY, useFragment } from '@flamme-graphql/vue';
 import { runProof, type ProofRunResult } from '../proofs/run.js';
 
 const props = defineProps<{
@@ -35,15 +37,17 @@ const { data } = useFragment(() => props.proof, proofCard);
 /** The claim's own fields; the fragment has no loading frame (no `@loading` in the document). */
 const card = computed(() => data.value);
 
+const appClient = inject(FLAMME_KEY, null);
 const result = ref<ProofRunResult | null>(null);
 const running = ref(false);
 
 async function run(): Promise<void> {
   const value = card.value;
   if (value === null || running.value) return;
+  result.value = null;
   running.value = true;
   try {
-    result.value = await runProof(value.check);
+    result.value = await runProof(value.check, undefined, appClient ?? undefined);
   } finally {
     running.value = false;
   }
@@ -51,104 +55,59 @@ async function run(): Promise<void> {
 </script>
 
 <template>
-  <section v-if="card" class="proof" :id="`proof-${card.id}`" :data-proof="card.id">
-    <p class="claim" data-testid="proof-claim">{{ card.claim }}</p>
-    <p class="expected">Expected: <span>{{ card.expected }}</span></p>
+  <section v-if="card" class="proof instrument" :data-proof="card.id">
     <div class="control">
-      <button class="run" type="button" :disabled="running" :data-check="card.check" @click="run">
-        {{ running ? 'Running…' : 'Run check' }}
+      <p class="eyebrow"><i class="beacon" :class="{ pulse: running }" /> Live proof</p>
+      <button
+        class="action primary"
+        type="button"
+        :disabled="running"
+        :data-check="card.check"
+        @click="run"
+      >
+        {{ running ? 'Running…' : '▶  Run check' }}
       </button>
-      <code class="check-name">{{ card.check }}</code>
     </div>
-    <p
-      v-if="result"
-      class="result"
-      :data-ok="result.ok"
-      :data-skipped="result.skipped"
-      data-testid="proof-result"
-      role="status"
-    >
-      <strong>{{ result.skipped ? 'Not run here' : result.ok ? 'Passed' : 'Failed' }}</strong>
-      <span class="observed">{{ result.observed }}</span>
-      <span class="duration">{{ result.durationMs }} ms</span>
-    </p>
+    <p class="claim" data-testid="proof-claim"><ProofText :text="card.claim" /></p>
+    <p class="expected"><ProofText :text="card.expected" /></p>
+    <ProofResult v-if="result" class="readout" :result="result" />
   </section>
 </template>
-
 <style scoped>
 .proof {
+  padding: clamp(1.1rem, 2vw, 2rem);
   margin: 1.4rem 0;
-  padding: 1rem 1.15rem;
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--accent-bright);
-  border-radius: var(--radius);
-  background: var(--bg-raised);
-}
-.claim {
-  margin: 0 0 0.4rem;
-  font-weight: 650;
-  color: var(--text-strong);
-}
-.expected {
-  margin: 0 0 0.85rem;
-  color: var(--text-soft);
-  font-size: 0.9rem;
+  overflow-wrap: anywhere;
 }
 .control {
   display: flex;
-  gap: 0.6rem;
+  flex-wrap: wrap;
   align-items: center;
-  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 1rem;
 }
-.run {
-  font: inherit;
-  font-weight: 600;
-  font-size: 0.88rem;
-  padding: 0.3rem 0.9rem;
-  border: 1px solid var(--accent-bright);
-  border-radius: var(--radius-sm);
-  background: var(--accent-soft);
-  color: var(--accent);
-  cursor: pointer;
+.eyebrow::before {
+  display: none;
 }
-.run:hover:not(:disabled) {
-  background: var(--accent-bright);
-  color: var(--accent-on);
+.action {
+  font-size: 0.82rem;
+  padding: 0.6rem 1rem;
 }
-.run:disabled {
-  opacity: 0.65;
-  cursor: progress;
+.claim {
+  font-weight: 700;
+  font-size: 1.13rem;
+  line-height: 1.45;
+  color: var(--text-strong);
+  margin: 1rem 0 0.35rem;
 }
-.check-name {
-  font-size: 0.78rem;
-  color: var(--text-faint);
+.expected {
+  color: var(--text-soft);
+  margin: 0;
+  font-size: 0.92rem;
 }
-.result {
-  display: flex;
-  gap: 0.6rem;
-  align-items: baseline;
-  flex-wrap: wrap;
-  margin: 0.9rem 0 0;
-  padding-top: 0.7rem;
+.readout {
+  margin-top: 1.3rem;
+  padding-top: 1.25rem;
   border-top: 1px solid var(--border);
-  font-size: 0.88rem;
-}
-.result strong {
-  color: var(--text-soft);
-}
-.result[data-ok='true'] strong {
-  color: var(--ok);
-}
-.result[data-ok='false'] strong {
-  color: var(--danger);
-}
-.observed {
-  font-family: var(--mono);
-  font-size: 0.8rem;
-  color: var(--text-soft);
-}
-.duration {
-  color: var(--text-faint);
-  font-size: 0.78rem;
 }
 </style>

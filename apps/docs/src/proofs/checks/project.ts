@@ -77,7 +77,8 @@ export function available(): boolean {
 }
 
 /** Why a check in a browser cannot run this: the reader gets a sentence, not a failure. */
-export const UNAVAILABLE = 'the check runs flamme check, which needs a filesystem';
+export const UNAVAILABLE =
+  'This check executes the flamme CLI against a project on disk, so it runs in CI rather than in the browser.';
 
 /** The directory a run happens in, and its teardown. */
 export interface Project {

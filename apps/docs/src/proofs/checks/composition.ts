@@ -31,7 +31,7 @@ import type {
   TransportResponse,
 } from '@flamme-graphql/runtime';
 import { FLAMME_KEY } from '@flamme-graphql/vue';
-import { createApp, h, type App } from 'vue';
+import { createApp, h, nextTick, type App } from 'vue';
 import { RouterView, createMemoryHistory, type Router } from 'vue-router';
 
 import { records } from '$flamme/routes';
@@ -52,20 +52,35 @@ const MATCHED = ['+layout', '[slug]'] as const;
 const PARTICIPANTS = ['Chrome', 'DocPage'] as const;
 
 /** A transport that answers the app's documents and records what it was asked. */
-function countingTransport(): {
+function countingTransport(base: TransportFn): {
   readonly transport: TransportFn;
   readonly requests: () => readonly TransportRequestRecord[];
+  readonly settle: () => Promise<void>;
 } {
-  const local = createLocalTransport();
   const requests: TransportRequestRecord[] = [];
+  const active = new Set<Promise<unknown>>();
   const transport: TransportFn = (
     request: TransportRequest,
     signal: AbortSignal,
   ): Promise<TransportResponse> => {
     requests.push({ operationName: request.operationName, variables: request.variables });
-    return local(request, signal);
+    const pending = base(request, signal);
+    active.add(pending);
+    void pending.finally(() => {
+      active.delete(pending);
+    });
+    return pending;
   };
-  return { transport, requests: () => requests };
+  const settle = async (): Promise<void> => {
+    await nextTick();
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    if (active.size > 0) {
+      await Promise.allSettled(active);
+    }
+  };
+  return { transport, requests: () => requests, settle };
 }
 
 /** One record's `meta`, read without asserting a shape vue-router does not type. */
@@ -108,7 +123,7 @@ function mount(router: Router, provide: (app: App) => void): App {
 }
 
 export const compositionOneRequest: ProofCheck = async (host): Promise<ProofOutcome> => {
-  const counter = countingTransport();
+  const counter = countingTransport(host.httpTransport ?? createLocalTransport());
   const client = await host.createClient({
     transport: counter.transport,
     key: 'proof.composition',
@@ -129,6 +144,8 @@ export const compositionOneRequest: ProofCheck = async (host): Promise<ProofOutc
     });
     await router.push(URL);
     await router.isReady();
+    await nextTick();
+    await counter.settle();
 
     /**
      * The requests a navigation issued.
@@ -152,30 +169,70 @@ export const compositionOneRequest: ProofCheck = async (host): Promise<ProofOutc
     const cold = asked.length;
 
     await router.push('/concepts');
+    await nextTick();
+    await counter.settle();
     const afterOther = navigationRequests().length;
     await router.push(URL);
+    await nextTick();
+    await counter.settle();
     const afterReturn = navigationRequests().length;
+    const regionCalls = counter
+      .requests()
+      .filter((request) => request.operationName === REGION_OPERATION).length;
 
-    const ok =
-      names.join(',') === MATCHED.join(',') &&
+    const matchedOk = names.join(',') === MATCHED.join(',');
+    const composedOk =
       winnerMeta?.composed === true &&
       composed !== undefined &&
       composed.name.startsWith('Route') &&
-      own !== undefined &&
-      own.name === 'DocPage' &&
       cold === 1 &&
       asked[0] === composed.name &&
-      !PARTICIPANTS.some((name) => asked.includes(name)) &&
-      afterReturn === afterOther;
+      !PARTICIPANTS.some((name) => asked.includes(name));
+    const pageLoaderOk = own !== undefined && own.name === 'DocPage';
+    const returnOk = afterReturn === afterOther;
+    const ok = matchedOk && composedOk && pageLoaderOk && returnOk;
 
     return {
       ok,
-      observed:
-        `the navigation matched ${JSON.stringify(names)} and issued ${String(cold)} ` +
-        `request(s) ${JSON.stringify(asked)}; the deepest record's composed artifact is ` +
-        `${composed?.name ?? 'none'} over ${String(winnerMeta?.composed === true)}, its own document ` +
-        `loader is ${own?.name ?? 'none'} on meta.pageLoaders, and a navigation away and back ` +
-        `brought the total to ${String(afterReturn)} (${String(afterOther)} after the other route)`,
+      observed: ok
+        ? `Navigating to ${URL} matched ${names.join(' + ')} and sent 1 composed route request (${composed.name}) instead of separate Chrome and DocPage queries, kept ${own.name} on meta.pageLoaders, and returned from /concepts with 0 extra route requests${regionCalls > 0 ? ` (the standalone LinkedFrom widget issued ${String(regionCalls)} separate component request(s))` : ''}.`
+        : `Navigation to ${URL} issued ${String(cold)} request(s) (${asked.join(', ') || 'none'}) across matched records ${names.join(' + ')}; return navigation reached ${String(afterReturn)} total request(s).`,
+      metrics: [
+        { label: 'Matched chain', value: names.join(' -> ') },
+        { label: 'Initial fetch', value: `${String(cold)} composed request` },
+        { label: 'Page loader', value: own?.name ?? 'missing' },
+        { label: 'Return hit', value: `${String(afterReturn - afterOther)} extra requests` },
+      ],
+      steps: [
+        {
+          label: 'Navigate to nested layout + page route',
+          detail: matchedOk
+            ? `Matched ${names.join(' and ')} on ${URL} with route composition active.`
+            : `Expected ${MATCHED.join(' and ')}, matched ${names.join(' and ')}.`,
+          ok: matchedOk,
+        },
+        {
+          label: 'Send one composed operation',
+          detail: composedOk
+            ? `Sent 1 request (${composed.name}) and avoided separate ${PARTICIPANTS.join(' and ')} fetches.`
+            : `Sent ${String(cold)} request(s): ${asked.join(', ') || 'none'}.`,
+          ok: composedOk,
+        },
+        {
+          label: 'Preserve page-scoped loader metadata',
+          detail: pageLoaderOk
+            ? `Kept ${own.name} on meta.pageLoaders so usePageQuery reads only the page selection.`
+            : `Expected DocPage on meta.pageLoaders, found ${own?.name ?? 'none'}.`,
+          ok: pageLoaderOk,
+        },
+        {
+          label: 'Navigate away and back from cache',
+          detail: returnOk
+            ? `Visited /concepts (${String(afterOther)} requests total), then returned to ${URL} with 0 extra requests.`
+            : `Return navigation triggered ${String(afterReturn - afterOther)} extra request(s).`,
+          ok: returnOk,
+        },
+      ],
     };
   } finally {
     app?.unmount();

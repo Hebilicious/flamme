@@ -7,60 +7,34 @@ slug: "routing"
 
 # Routing and route loaders
 
-`src/pages/**` is the route table, and every route's query loads itself. The convention needs a page
-file and the query it reads as `+page.gql` in the directory the route names; the compiler writes the
-route record, the loader, the variables getter and the `meta.loaders` entry, and wires the navigation
-guard to them. The page reads its own data with `usePageQuery()`, which takes no argument.
+With Flamme's file-based routing, `src/pages/**` defines your route table and every route loads its own GraphQL query before the page renders. Place a `+page.gql` next to a `+page.vue`, and the compiler generates the route record, variable coercion, and `vue-router` data loader for you. Inside the page, call `usePageQuery()` with zero arguments.
 
-A route has two levels of data, and the difference is what decides where a piece of it lives:
+Every piece of data in a route fits into one of three tiers:
 
-- The route's **document** (`+page.gql`) is the record's query. Its component is the `+page.vue`
-  beside it (or the flat spelling, `[slug].vue` for `/[slug]`), the navigation runs it in the guard,
-  and everything it selects arrives in the first payload.
-- A **fragment** is component data that rides that payload. A component declares the fields it
-  renders, the route's document spreads the fragment, and the component reads its own fields with
-  `useFragment`. One payload, one graph of components.
-- A **component-owned query** (`useQuery`) is for a region that genuinely needs its own request: its
-  own variables, its own loading state, data no loader in the chain selected. It is the escape hatch,
-  and [it is documented where it belongs](#a-query-a-component-owns).
+1. **Route document (`+page.gql` or `+layout.gql`):** Loaded during navigation. All matched layout and page documents compose into **one GraphQL request**, so data arrives together before render.
+2. **Colocated fragment (`useFragment`):** Component-specific fields spread into the route's document. Components get strict data masking with zero extra network requests.
+3. **Component-owned query (`useQuery`):** An independent request for widgets with their own variables, timing, or error boundary (such as a live search box or on-mount backlinks).
 
-A parenthesised directory, `(name)`, adds no URL segment and exists to share a layout between the
-routes declared inside it. It declares no page of its own.
+This page covers the default file-based convention. If you maintain a manual Vue Router table, see [Router integration (explicit API)](/router). For Nuxt apps (`routing.convention: 'nuxt'`), see [Nuxt](/nuxt).
 
-A navigation issues **one composed GraphQL request**. The compiler merges the document of the record
-the router matched with every ancestor record's document into a single operation, so a layout and a
-page cost one round trip rather than one per document.
+## File-based route conventions
 
-This is the default path. [router.md](/router) documents the explicit API for a route that does not
-follow the convention. A Nuxt app keeps Nuxt's own `app/pages/` and route table instead, and each page
-exports its generated loader: see [Nuxt](/nuxt) (`routing.convention: 'nuxt'`).
+| File under `src/pages/`     | Generated route                                         | Colocated document                                |
+| --------------------------- | ------------------------------------------------------- | ------------------------------------------------- |
+| `+page.vue`                 | Route for its directory                                 | `+page.gql` (or `+page.ts`) in the same directory |
+| `index.vue`                 | `/`                                                     | `+page.gql` in the same directory                 |
+| `[id].vue`                  | `/:id`                                                  | Coerces `params.id` to match `$id`'s GraphQL type |
+| `[[id]].vue`                | `/:id?`                                                 | Optional `$id` variable                           |
+| `pokemon/[id].vue`          | `/pokemon/:id`                                          | Dynamic directory segments nest normally          |
+| `about.vue`                 | `/about`                                                | None                                              |
+| `+layout.vue`               | Wraps child routes via `<RouterView />`                 | `+layout.gql` in the same directory               |
+| `+page.ts` exporting `Page` | Programmatic page query                                 | Same role as `+page.gql`                          |
+| `(name)/+layout.vue`        | Route group: shared layout with no URL segment          | `(name)/+layout.gql`                              |
+| `404.vue`                   | `/:pathMatch(.*)*`, nested under its directory's record | Optional `+page.gql`                              |
 
-## The file tree is the route table
+Each directory accepts one page component (`+page.vue` preferred, then `index.vue`, then flat `<name>.vue`). Declaring two in the same directory emits `FLM3001` and uses the higher-precedence file.
 
-| File under `src/pages/`     | Route                                                                                          | Document                                               |
-| --------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `+page.vue`                 | its directory's route, colocated with its `+page.gql`                                          | the `+page.gql` beside it                              |
-| `index.vue`                 | `/`                                                                                            | the `+page.gql` of its directory                       |
-| `[id].vue`                  | `/:id`                                                                                         | `$id` from `params.id`, coerced by the variable's type |
-| `[[id]].vue`                | `/:id?`                                                                                        | `$id`, optional                                        |
-| `pokemon/[id].vue`          | `/pokemon/:id`                                                                                 | a dynamic directory nests like any other               |
-| `about.vue`                 | `/about`                                                                                       | none                                                   |
-| `+layout.vue`               | wraps its directory's pages through a nested `<RouterView />`                                  | its `+layout.gql`                                      |
-| `+page.gql`                 | the query of the route beside it                                                               | it is that route's document                            |
-| `+page.ts` exporting `Page` | the same query, programmatic                                                                   | it is that route's document                            |
-| `(name)/+layout.vue`        | a **layout directory**: no URL segment, a record composed around the routes declared inside it | its `(name)/+layout.gql`                               |
-| `404.vue`                   | `/:pathMatch(.*)*`, nested under the record that owns its directory                            | its `+page.gql`                                        |
-
-A directory's record has one component: `+page.vue`, which is the preferred spelling, then `index.vue`,
-then the flat `<directory>.vue` beside it. A directory that declares two of them is reported (`FLM3001`)
-and the earlier one wins.
-
-Style and template edits to a page under `vite dev` preserve its loaders and the loaders for other
-pages. With `flammeRoutesPlugin()` configured, a clean `flamme generate` produces the same
-`.flamme/routes.ts` and record modules.
-
-`[param]` is the canonical spelling and `:param` is an accepted alias. `routing.params` renames a
-param whose name differs from the variable it feeds:
+Dynamic segments use `[param]` (`:param` is also accepted). If a route parameter has a different name from the GraphQL variable it feeds, remap it in `flamme.config.ts` with `routing.params`:
 
 ```ts:flamme.config.ts
 import { defineConfig } from '@flamme-graphql/core';
@@ -68,108 +42,89 @@ import { flammeRoutesPlugin } from '@flamme-graphql/vite';
 
 export default defineConfig({
   schemaPath: './server/schema.graphql',
-  // Only when `flamme generate` is the driver: it makes the CLI write the route table the Vite
-  // plugin writes in dev and in build.
+  // Enables CLI `flamme generate` to emit the same `.flamme/routes.ts` as Vite dev/build.
   plugins: [flammeRoutesPlugin()],
   routing: {
-    // '/pokemon/:pokemonId' reads `params.pokemonId` into `$id`.
-    params: { '/pokemon/:pokemonId': { pokemonId: 'id' } },
+    params: {
+      '/pokemon/:pokemonId': { pokemonId: 'id' },
+    },
   },
 });
 ```
 
-Your `include` globs do not have to mention the convention's documents: the compiler adds the
-configured page and layout document names under `routing.pagesDir` to discovery, so a project whose
-`include` names only `.vue` files still compiles the document its loader comes from. A `.gql` file you
-import yourself needs its own `include` entry, and `FLM1017` names it if you forget.
+You do not need to list `+page.gql` or `+layout.gql` in `include`: Flamme automatically discovers route documents under `routing.pagesDir`. Standalone `.gql` files imported manually do need an `include` glob (`FLM1017` warns if one is missing). During `vite dev`, editing a page's template or styles preserves all generated route loaders.
 
-### A `.graphql` document is the same document
+### `.gql` and `.graphql` are interchangeable
 
-`routing.documentExtensions` lists every extension the compiler treats as a GraphQL document, `.gql`
-and `.graphql` by default. One list drives discovery, extraction, the document file names a route
-accepts, the ambient declarations and the import rewrite, so the two extensions cannot drift apart.
-`+page.graphql` in a record's directory is the page's document exactly as `+page.gql` is.
+`routing.documentExtensions` defaults to `['.gql', '.graphql']` across discovery, extraction, route matching, ambient types, and import rewrites. `+page.graphql` compiles identically to `+page.gql`.
 
 ```proof
 id: graphql-document-is-a-page-document
-claim: A `.graphql` document is compiled like a `.gql` one.
+claim: `.graphql` page documents compile identically to `.gql` documents.
 check: graphql-document-is-typed
-expected: The compiler emits the same modules for both, and the only differing line is the `// source:` comment that names the file.
+expected: Both extensions emit identical artifact modules, differing only in the `// source:` path comment.
 ```
 
 ## What a navigation issues
 
-The compiler composes one operation per route record. The record's composed document merges its own
-primary query document with every ancestor record's, in chain order, and is emitted as an ordinary
-artifact named `Route<record>_<hash>`. The deepest matched record's composition is a superset of every
-other matched record's, so the generated `createComposedPageLoader` lets the longest chain win and the
-navigation issues exactly one request.
+For each route record, Flamme merges its primary query with every ancestor layout or parent route's query into a single composed artifact named `Route<record>_<hash>`. During navigation, the deepest matched record's composed loader (`createComposedPageLoader`) wins, so navigating to a nested route sends **one** GraphQL request instead of one per layout and page.
 
-```text:why one request per record, not one per navigation
-/settings        Chrome                 Route_layout_oy84b0          <- the layout's record
-/settings/[id]   Chrome + SettingsPage  Route_settings___id__ab12cd  <- the page's record, and the winner
+```text:one composed request per navigation
+/settings        Chrome                 -> Route_layout_oy84b0          (layout record)
+/settings/[id]   Chrome + SettingsPage  -> Route_settings___id__ab12cd  (deepest record wins)
 ```
 
-A record whose participants cannot be merged falls back to one loader per document, with a warning
-that names both files and both declarations. The cases: a response key that resolves to a different
-field or different arguments (`FLM3013`), one variable with two printed types (`FLM3011`), two
-explicit `@defer` labels with one name (`FLM3012`), and two `@paginate` fields in one composition
-(`FLM3015`). Two participants that disagree about `@dedupe` keep their one request (`FLM3014`): the
-composed operation carries no `@dedupe` and the runtime default applies. Two occurrences of one
-response key with different `@include`/`@skip` conditions compose as well, because both occurrences
-print and the server applies each one's own condition. A composed name that collides with a document
-is `FLM1032` and fails the build.
+If two documents in a route chain cannot be safely merged, Flamme falls back to running separate loaders for that record and emits a warning naming both files:
+
+- `FLM3011`: same variable name declared with different GraphQL types.
+- `FLM3012`: colliding explicit `@defer` labels.
+- `FLM3013`: same response key pointing to different fields or arguments.
+- `FLM3015`: more than one `@paginate` field in the composed chain.
+
+Conflicting `@dedupe` directives still compose into one request (`FLM3014`), dropping `@dedupe` so the runtime default applies. Overlapping response keys with different `@include`/`@skip` directives also compose cleanly because both selections print with their conditions intact. If a generated `Route*` name collides with an existing user document name, the build fails with `FLM1032`.
 
 ```proof
 id: one-composed-request-per-navigation
-claim: A navigation that matches a layout and a page issues one request, named after the composed artifact of the deepest record.
+claim: Navigating to a layout and nested page sends a single composed request for the deepest matched record.
 check: composition-one-request
-expected: The navigation answers one request, named `Route<record>_<hash>`, no participant document is requested, and the record's own document loader is still on `meta.pageLoaders`.
+expected: Navigation issues one `Route<record>_<hash>` request without requesting individual participant documents, while keeping the page's own loader on `meta.pageLoaders`.
 ```
 
-A project with a frozen server-side operation allowlist sets `routing.compose: 'document'` and keeps
-one loader per document byte for byte; [what composition costs](#what-composition-costs) has the
-measurements and the trade-off.
-
-The composed artifact is a build artifact, not part of the API surface: it is in
-`.flamme/manifest.json` and at `.flamme/artifacts/Route*.ts`, and it is excluded from the `$flamme`
-barrel and from `ambient.d.ts`, so nothing imports it by hand.
+Composed artifacts are build-internal (`.flamme/artifacts/Route*.ts` and `.flamme/manifest.json`) and are intentionally omitted from the `$flamme` barrel so you never import them directly.
 
 ### What composition costs
 
-Measured on a 402-record project with the Rust compiler, one document per record:
+Measured across a 402-route project (one query document per record) using the Rust compiler:
 
-|                  | `routing.compose: 'document'` | `routing.compose: 'route'` (the default) |
-| ---------------- | ----------------------------- | ---------------------------------------- |
-| compile time     | 288 ms                        | 660 ms                                   |
-| artifact modules | 1.0 MB                        | 2.6 MB                                   |
+| Metric                  | `routing.compose: 'document'` | `routing.compose: 'route'` (default) |
+| ----------------------- | ----------------------------- | ------------------------------------ |
+| Compile time            | 288 ms                        | 660 ms                               |
+| Generated artifact size | 1.0 MB                        | 2.6 MB                               |
 
-Composition adds **one artifact module per record**, the merged operation
-`Route<record>_<hash>`, and every one of them goes through the ordinary compile pipeline, so compile
-time and the generated tree roughly double. The participant artifacts stay: the composed module is
-what the navigation requests, and the participant ones are what components read.
+Because each record keeps its original participant artifact (for masked component reads) plus a composed `Route*.ts` artifact (for navigation requests), compile time and generated output roughly double.
 
-`routing.compose: 'document'` buys back the pre-composition shape exactly: one loader per document,
-no `Route*.ts` artifact, no composition diagnostics, and an emitted tree that is byte for byte what it
-was before composition existed. Set it when the extra operations cannot ship (a frozen server-side
-operation allowlist, a persisted-query manifest that has to stay unchanged) or when the size of the
-generated tree matters more than the request count.
+Set `routing.compose: 'document'` in `flamme.config.ts` if you have a frozen server-side persisted-query allowlist or prefer smaller generated output over fewer network requests. That disables `Route*.ts` emission completely and runs one loader per document.
 
-## Render first, read behind
+## Background loading (`routing.loaders`)
 
-A navigation guard that awaits every loader holds the old screen for the whole request. Set
+By default (`routing.loaders: 'await'`), navigation waits for route loaders to settle before swapping views. To transition immediately and render skeletons on the destination page instead, switch to background mode:
 
 ```ts:flamme.config.ts
+import { defineConfig } from '@flamme-graphql/core';
+
 export default defineConfig({
-  routing: { loaders: 'background' },
+  routing: {
+    loaders: 'background',
+  },
 });
 ```
 
-and a navigation commits as soon as the request has been **started**: the page mounts, renders its own
-pending state, and updates in place when the payload lands. The handle is the same `usePageQuery()`
-and it stays honest: `fetching` is true from the first paint until the payload arrives, `data` is
-`null` until then, and a failure arrives on `errors`, because a background read cannot cancel a
-navigation it has already committed.
+With `'background'`, navigation commits as soon as the request starts:
+
+- `usePageQuery()` immediately reports `fetching: true` and `data: null`, then updates in place when the response lands.
+- Errors surface through `errors` (since navigation has already committed).
+- Request count stays identical, and `prefetchRoute` on link hover still warms or joins the same in-flight request.
+- During SSR, `'background'` is ignored automatically so the server waits for data before rendering HTML.
 
 ```vue:src/pages/[slug]/+page.vue
 <script setup lang="ts">
@@ -185,16 +140,11 @@ const { data, errors, fetching } = usePageQuery();
 </template>
 ```
 
-The request count does not change: the navigation issues the one composed request it always did, the
-page's own read joins it, and `prefetchRoute` on a hovered link turns the move into a cache read or a
-join. A server render cannot paint a pending state, so the option is ignored there: the guard awaits
-the same request and renders the data.
+Keep the default `'await'` mode when loader responses control navigation outcomes (such as redirecting on missing records or auth checks).
 
-Keep the default, `routing.loaders: 'await'`, when the response decides **where the user goes**, such
-as an authorization check or a redirect for a missing record, because the navigation has already
-committed by the time a background response arrives.
+## Reading route data with `usePageQuery()`
 
-## `usePageQuery()` reads the record that renders the component
+Call `usePageQuery()` in your page component without passing a document, client, or variables:
 
 ```vue:src/pages/[slug]/+page.vue
 <script setup lang="ts">
@@ -204,54 +154,38 @@ const { data, errors, fetching, hasNextPage, loadNextPage } = usePageQuery();
 </script>
 ```
 
-The loader comes from the **record that renders the calling component**. vue-router provides that
-record to every component its `<RouterView />` renders, so a page and a nested route each read their
-own document. A component outside a `<RouterView />` falls back to the deepest matched record whose
-`meta.flamme` is `'page'`.
+Flamme resolves the loader from the Vue Router record that rendered the calling `<RouterView />` component (or falls back to the deepest matched page record outside a `<RouterView />`). While `meta.loaders` runs the composed request in the navigation guard, `usePageQuery()` reads `meta.pageLoaders` (the page's own document). That guarantees strict fragment masking: a page only sees the fields its own `+page.gql` selected, never fields leaked in from a parent layout.
 
-`meta.loaders` holds the composed loader the guard runs. `meta.pageLoaders` holds the record's own
-document loader, and that is what `usePageQuery()` reads: the record's own selection is what the
-fragment masking rules are written against, so a page keeps seeing exactly the fields its own document
-selects, whatever the composition added. A read of the record's document while its composed request is
-still streaming is paused rather than issued, because the composed write already carries those fields.
-
-The type argument is the union of the app's generated records. A component that wants its own
-record's data names it, and an invented type is a compile error:
+By default, `usePageQuery()` is typed as the union of your app's generated page queries. To narrow to one specific page's result type (checked against your app's actual pages), pass a type argument:
 
 ```ts
-import { type PageData } from "@flamme-graphql/router/auto";
+import { usePageQuery, type PageData } from "@flamme-graphql/router/auto";
 import { DocPage } from "$flamme";
 
 const { data } = usePageQuery<PageData<typeof DocPage>>();
 ```
 
-One record makes the union exact. An app with several pages often leaves the argument out and reads
-the fields the documents share, or narrows with a type guard.
+## Sharing route data with fragments
 
-## A fragment is the component's data
-
-A component declares the fields it renders, next to itself, and the route's document spreads the
-fragment. The route's component then hands the masked object down, and each component reads its own
-fragment:
+Instead of splitting a page into multiple queries, colocate a fragment beside each child component and spread it inside `+page.gql`:
 
 ```ts:src/components/PageArticle.vue (excerpt)
 import { useFragment } from '@flamme-graphql/vue';
-import { graphql } from '$flamme';
-import type { ArticleBody$key } from '$flamme';
+import { graphql, type ArticleBody$key } from '$flamme';
 
 const props = defineProps<{ readonly page: ArticleBody$key }>();
 
 const articleBody = graphql(`
-	fragment ArticleBody on DocPage {
-		slug
-		title
-		html
-		headings {
-			id
-			text
-			depth
-		}
-	}
+  fragment ArticleBody on DocPage {
+    slug
+    title
+    html
+    headings {
+      id
+      text
+      depth
+    }
+  }
 `);
 
 const { data } = useFragment(() => props.page, articleBody);
@@ -263,16 +197,8 @@ query DocPage($slug: String!) {
     slug
     title
     group
-    prev {
-      title
-      slug
-      path
-    }
-    next {
-      title
-      slug
-      path
-    }
+    prev { title slug path }
+    next { title slug path }
     ...ArticleBody
     proofs {
       ...ProofCard
@@ -281,28 +207,11 @@ query DocPage($slug: String!) {
 }
 ```
 
-Three properties follow from the shape, and each one is the reason to prefer it over a section that
-queries for itself:
+Everything loads in one request with no nested waterfalls, `ArticleBody$key` enforces the data boundary at compile time and runtime, and every component reads from the same normalized cache records.
 
-- **One payload.** The prose, the outline and the proofs are fields of one request the navigation
-  already ran. A page with five fragment children is still one request, and nothing on the page has a
-  loading state of its own.
-- **The fragment is the contract.** `ArticleBody$key` is what `PageArticle` accepts, so the component
-  cannot read a field its own fragment did not name, and the document that spread it decides the
-  fields the reader pays for. Moving the markdown renderer, the outline or the proof list does not
-  move a query.
-- **The data is still one record.** Two fragments that name the same field read the same cached value;
-  a fragment read never issues a request of its own, it reads what the payload wrote.
+## Component-owned queries (`useQuery`)
 
-A fragment belongs to the component that renders it, so the field has one home: the component that
-paints `types` is the fragment that names `types`, and nothing else selects the field a second time
-for the same screen.
-
-## A query a component owns
-
-A region that needs data no loader in its chain selected, with variables the route does not have,
-owns a query. The document is a file next to the component, and `useQuery(Artifact, variables)` is
-the read:
+When a widget genuinely needs its own request lifecycle, independent variables, or deferred timing (such as search-as-you-type, filter panels, or on-mount backlinks), place a `.gql` file next to the component and call `useQuery()`:
 
 ```gql:src/components/LinkedFrom.gql
 query LinkedFrom($slug: String!) {
@@ -336,110 +245,77 @@ onMounted(() => {
 </script>
 ```
 
-This site's "Linked from" section under the pager is exactly that component. The pages that link to a
-page are a property of the whole corpus, not of the page record, so no route's document selects them:
-the region asks its own question, renders its own loading line while the request is open, and shows
-its own error if it fails. The request is the region's to time: enabled on mount, it starts when the
-region is in the document rather than during the navigation, and the default cache-first policy makes
-a second visit to a page a cache read with no request. A search box that fetches on the first
-keystroke is the same shape with another trigger, and a panel whose variables change with a filter is
-a third, because the variables getter is reactive and the handle switches with it.
-
-Reach for it when the region is genuinely a separate read: its own variables, its own failure, its own
-timing. Do not reach for it to split a route's data into sections: data a component renders and the
-route already pays for is a fragment, and a second request for a field the page's document could have
-selected is a round trip the reader notices.
+Because `enabled` flips on mount, the query does not block navigation, shows its own loading and error states, and caches results for repeat visits under the default `CacheOrNetwork` policy.
 
 ```proof
 id: component-query-owns-its-request
-claim: A region whose data no loader selected issues its own request, with its own loading state.
+claim: A component whose data is not selected by a route loader issues and tracks its own independent request.
 check: component-query-owns-its-request
-expected: The route's document selects no `backlinks` field; mounting the region sends one `LinkedFrom` request with the page's slug, renders its loading line while that request is open, and renders the pages that link there when it answers.
+expected: Mounting the component sends one `LinkedFrom` query for the current slug, displays its own loading state while pending, and renders the returned links on completion.
 ```
 
-## A parenthesised directory shares a layout
+## Route groups for shared layouts
 
-A directory whose name is wrapped in parentheses, `(name)`, contributes no URL segment. It exists for
-one job: to give the routes declared inside it a `+layout.vue` (and its optional `+layout.gql`)
-without adding a segment to their URLs.
+Wrap a directory name in parentheses, such as `(wide)`, to share a `+layout.vue` and `+layout.gql` among nested routes without adding a URL segment:
 
 ```text
 src/pages/
   docs/
-    +layout.vue             <- the shell every route under /docs renders
+    +layout.vue          -> wraps everything under /docs
     +layout.gql
-    +page.vue               <- /docs, its +page.gql beside it
+    +page.vue            -> /docs
     [id]/
-      +page.vue             <- /docs/:id
+      +page.vue          -> /docs/:id
     (wide)/
-      +layout.vue           <- adds no URL segment, and declares no page of its own
+      +layout.vue        -> shared wide layout, adds no URL segment
       +layout.gql
       tables/
-        +page.vue           <- /docs/tables, and it renders both layouts
+        +page.vue        -> /docs/tables (renders both layouts)
       matrix/
-        +page.vue           <- /docs/matrix, the same way
+        +page.vue        -> /docs/matrix (renders both layouts)
 ```
 
-The layout in a layout directory is an ordinary layout: the navigation composes its document with
-every matched record's, its component is not unmounted when the path changes inside it, and a route
-below it reads its own document with `usePageQuery()` as always.
+Group layouts participate in request composition like any other layout and stay mounted when navigating between sibling routes inside the group.
 
-A parenthesised directory declares **no page**: `+page.gql`, `+page.ts` or `+page.vue` directly inside
-one is `FLM1050`, a compile error, because a pathless second record on the same URL is a fake child
-record, and a section that needs data of its own is a fragment or a component-owned query, not a
-record. The routes inside the directory are ordinary routes of it: `(wide)/tables/+page.vue` is
-`/docs/tables`, planned under the group's layout.
+A parenthesized directory cannot hold a page directly (`+page.vue`, `+page.gql`, or `+page.ts` directly inside `(name)/` fails with `FLM1050`). Place child routes in subdirectories inside the group instead.
 
-## Route-level documents for the chrome
+## Layout documents and prefetching
 
-A route-level document declares the query in the record instead of in a component, so every record of
-the chain fetches in the same request as the page. Two places hold one.
+To fetch persistent chrome (header, sidebar, navigation) in the same request as the page, add a `+layout.gql` beside `+layout.vue` and read it with `useQuery()` (layout records are not page records, so `usePageQuery()` is reserved for pages):
 
-- A layout's `+layout.gql` is the layout's record document, and the layout component reads it. This is
-  how the chrome (a header, a navigation, a footer) is available before the page paints rather than a
-  paint behind it. A layout record is not a page record, so a layout reads its document with
-  `useQuery(Chrome)`.
+```vue:src/pages/+layout.vue
+<script setup lang="ts">
+import { useQuery } from '@flamme-graphql/vue';
+import { Chrome } from '$flamme';
 
-  ```vue:src/pages/+layout.vue
-  <script setup lang="ts">
-  import { useQuery } from '@flamme-graphql/vue';
-  import { Chrome } from '$flamme';
+const { data } = useQuery(Chrome);
+</script>
+```
 
-  const { data } = useQuery(Chrome);
-  </script>
-  ```
-
-- A **nested route's** `+page.gql` is that record's document, composed with every ancestor's. Any
-  route below the page composes on top of the page's own document, and the page's read is unchanged.
-
-A route's components then render fragments of what the chain fetched:
+Pass fragments from `data` to layout child components just like in a page:
 
 ```vue:src/components/SiteBrand.vue
 <script setup lang="ts">
 import { useFragment } from '@flamme-graphql/vue';
 
 const props = defineProps<{ site: SiteChrome }>();
-
 const { data } = useFragment(() => props.site, siteBrand);
 </script>
 ```
 
-`prefetch` on hover or on mount warms a document the current route does not carry. It is still the
-explicit API:
+To warm data before navigation or interaction, use `prefetchRoute`, `prefetch`, or `prefetchFragment` from `@flamme-graphql/router`:
 
 ```ts
 import { prefetchFragment } from "@flamme-graphql/router";
 
-// Warm one fragment's data for a reference the current page already read.
 await prefetchFragment(client, SpeciesCard, { parent: species, variables: {} });
 ```
 
-`useRouteQuery(loader)` is the one escape hatch that reads a loader directly, for a route that builds
-its own table. The next page documents it.
+If you build your own route loaders manually instead of using file-based routes, read them with `useRouteQuery(loader)` (see [Router integration](/router)).
 
-## The whole setup
+## Complete minimal setup
 
-Three files, and nothing in them names a document, a loader or a variables getter.
+Three files wire up an entire file-based Flamme app:
 
 ```ts:src/main.ts
 import { DataLoaderPlugin } from '@flamme-graphql/router';
@@ -456,29 +332,15 @@ async function start(): Promise<void> {
     client: flamme.client,
     history: createWebHistory(),
   });
-  const app = createApp(App);
 
+  const app = createApp(App);
   app.use(flamme.plugin);
-  app.use(DataLoaderPlugin, dataLoader()); // before the router
+  app.use(DataLoaderPlugin, dataLoader()); // register before router
   app.use(router);
   app.mount('#app');
 }
 
 void start();
-```
-
-```vue:src/pages/[id]/+page.vue
-<script setup lang="ts">
-import { usePageQuery } from '@flamme-graphql/router/auto';
-
-const { data, fetching, errors } = usePageQuery();
-</script>
-
-<template>
-  <p v-if="fetching">Loading</p>
-  <p v-else-if="errors">{{ errors[0]?.message }}</p>
-  <h1 v-else>{{ data.species?.name }}</h1>
-</template>
 ```
 
 ```gql:src/pages/[id]/+page.gql
@@ -490,28 +352,36 @@ query Info($id: Int!) {
 }
 ```
 
-`createFlammeRouter` is asynchronous because reading the generated route table is a module import. It
-installs the table the `$flamme/auto-routes` shim provided, and imports that shim only when nothing has
-provided one.
+```vue:src/pages/[id]/+page.vue
+<script setup lang="ts">
+import { usePageQuery } from '@flamme-graphql/router/auto';
 
-## The catch-all nests
+const { data, fetching, errors } = usePageQuery();
+</script>
 
-`404.vue` and `[...notFound].vue` are catch-alls. A catch-all is a child of the record that owns its
-directory rather than a top-level record:
+<template>
+  <p v-if="fetching">Loading...</p>
+  <p v-else-if="errors">{{ errors[0]?.message }}</p>
+  <h1 v-else>{{ data.species?.name }}</h1>
+</template>
+```
 
-| File                               | Path                    | Matches                                      |
-| ---------------------------------- | ----------------------- | -------------------------------------------- |
-| `src/pages/404.vue`                | `/:pathMatch(.*)*`      | everything the root's own routes do not      |
-| `src/pages/docs/404.vue`           | `/docs/:pathMatch(.*)*` | everything under `/docs`                     |
-| `src/pages/docs/[...notFound].vue` | `/docs/:notFound(.*)*`  | the same, with the tail in `params.notFound` |
+`createFlammeRouter` is async because it imports the generated `$flamme/auto-routes` shim on demand when no explicit `routes` array is passed.
 
-The nesting keeps a scoped 404 scoped: a top-level record would match the whole app, not the subtree.
-A catch-all whose directory has no record to nest under is `FLM3010`, naming the `index.vue` or
-`+layout.vue` to add, and it plans no record at all.
+## Scoped catch-all (404) routes
 
-## Related pages
+`404.vue` and `[...notFound].vue` nest as children of their directory's route record rather than becoming global top-level routes:
 
-- [router.md](/router) for the explicit API and the hand-written route table.
-- [concepts.md](/concepts) for the vocabulary: loader, page query, route query.
-- [ssr.md](/ssr) for rendering a route on the server and hydrating it.
-- [errors.md](/errors) for the `FLM3xxx` and `FLM4xxx` codes named here.
+| File                               | Path                    | Matches                                       |
+| ---------------------------------- | ----------------------- | --------------------------------------------- |
+| `src/pages/404.vue`                | `/:pathMatch(.*)*`      | Unmatched root URLs                           |
+| `src/pages/docs/404.vue`           | `/docs/:pathMatch(.*)*` | Unmatched URLs under `/docs`                  |
+| `src/pages/docs/[...notFound].vue` | `/docs/:notFound(.*)*`  | Same, capturing segments in `params.notFound` |
+
+This keeps section-specific 404 pages scoped to their subtree. Placing a catch-all in a directory with no parent `+layout.vue` or `index.vue` fails with `FLM3010`.
+
+## Next steps
+
+- [Router integration (explicit API)](/router): manual route loaders, hand-written route overrides, and prefetching.
+- [Server rendering](/ssr): running route loaders on the server and hydrating the cache.
+- [Errors](/errors): `FLM3xxx` and `FLM4xxx` routing diagnostics.

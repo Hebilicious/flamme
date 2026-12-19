@@ -9,8 +9,8 @@
  * What the pipeline does, in one pass per page:
  *
  *   - lexes the markdown with `marked`;
- *   - highlights every fenced block with Shiki, **at build time**, both themes in one pass
- *     (`--shiki-light` / `--shiki-dark` on every token), so a page ships no highlighter;
+ *   - highlights every fenced block with `@pierre/highlights`, **at build time**, both themes in one
+ *     pass (`--hls-light` / `--hls-dark` on every token), so a page ships no markdown highlighter;
  *   - renders the site's three authoring conventions that are not markdown: `::: note|tip|warning|
  *     danger` callouts, `::: diagram <figure>` figures (the SVG comes from `scripts/figures.mjs`) and
  *     a run of `{style=gql}` / `{style=ts}` fences, which becomes one panel group;
@@ -40,7 +40,7 @@ import {
   type Tokens,
 } from 'marked';
 import { format, type FormatConfig } from 'oxfmt';
-import { createHighlighter, type Highlighter } from 'shiki';
+import { codeToHtml, pierreDark, pierreLight } from '@pierre/highlights';
 
 import { SITE } from '../content-source/site.mjs';
 import { renderFigure } from './figures.mjs';
@@ -66,14 +66,30 @@ export const contentModulePath = resolve(appDir, '.content/content.ts');
 export const searchIndexPath = resolve(appDir, '.content/search-index.json');
 /** Vite's `public/`, so `vite dev` serves the index at `/search-index.json` too. Gitignored. */
 export const searchIndexPublicPath = resolve(appDir, 'public/search-index.json');
+/** Where the generated `llms.txt` index is written alongside the content module. */
+export const llmsTxtPath = resolve(appDir, '.content/llms.txt');
+/** Vite's `public/`, so dev and production builds serve `/llms.txt`. Gitignored. */
+export const llmsTxtPublicPath = resolve(appDir, 'public/llms.txt');
+/** Canonical production URL of the documentation site used in `llms.txt`. */
+export const SITE_ORIGIN = 'https://flamme.hebilicious.workers.dev';
 
-/** Shiki grammars to load, once per build. The alias table below maps the fences' names onto them. */
-const SHIKI_LANGS = ['typescript', 'javascript', 'vue', 'graphql', 'bash', 'json', 'html'] as const;
+/** Languages allowed in markdown fences. The alias table below maps fence names onto them. */
+const HIGHLIGHT_LANGS = [
+  'typescript',
+  'javascript',
+  'vue',
+  'graphql',
+  'bash',
+  'json',
+  'html',
+] as const;
 
-/** The loaded grammar names, as a set, so a fence's language is checked without an assertion. */
-const SHIKI_LANG_NAMES: ReadonlySet<string> = new Set<string>(SHIKI_LANGS);
+/** The supported grammar names, as a set, so a fence's language is checked without an assertion. */
+const HIGHLIGHT_LANG_NAMES: ReadonlySet<string> = new Set<string>(HIGHLIGHT_LANGS);
 
-/** Fence language → Shiki grammar. `text` and an empty info string are deliberate plain blocks. */
+const utf8Decoder = new TextDecoder();
+
+/** Fence language → Pierre grammar. `text` and an empty info string are deliberate plain blocks. */
 const LANG_ALIASES = new Map<string, string>([
   ['ts', 'typescript'],
   ['tsx', 'typescript'],
@@ -155,7 +171,6 @@ function plainText(html: string): string {
 
 /** One page's render state: the highlighter's cache, the facts collected, and the warnings. */
 interface PageRender {
-  readonly highlighter: Highlighter;
   readonly source: string;
   readonly highlighted: Map<string, string>;
   readonly warnings: string[];
@@ -188,30 +203,30 @@ function parseInfo(info: string, page: PageRender, raw: string): FenceSpec {
     return { lang: null, label: 'text', caption, style };
   }
   const lang = LANG_ALIASES.get(writtenLang) ?? writtenLang;
-  if (!SHIKI_LANG_NAMES.has(lang)) {
+  if (!HIGHLIGHT_LANG_NAMES.has(lang)) {
     throw new Error(
       `${page.source}: no highlighter for fence language ${JSON.stringify(writtenLang)}; ` +
-        `known: ${SHIKI_LANGS.join(', ')}, text. Block starts: ${raw.slice(0, 40)}`,
+        `known: ${HIGHLIGHT_LANGS.join(', ')}, text. Block starts: ${raw.slice(0, 40)}`,
     );
   }
   return { lang, label: writtenLang, caption, style };
 }
 
-/** One fenced block as HTML: the frame, the caption and Shiki's own body (both themes in it). */
+/** One fenced block as HTML: the frame, the caption and Pierre's own body (both themes in it). */
 function highlight(page: PageRender, code: string, spec: FenceSpec): string {
-  if (spec.lang === null) {
-    return `<pre class="code-plain"><code>${escapeHtml(code)}</code></pre>`;
-  }
-  const key = `${spec.lang}\u0000${code}`;
+  const lang = spec.lang ?? 'text';
+  const key = `${lang}\u0000${code}`;
   const cached = page.highlighted.get(key);
   if (cached !== undefined) {
     return cached;
   }
-  const html = page.highlighter.codeToHtml(code, {
-    lang: spec.lang,
-    themes: { light: 'github-light', dark: 'github-dark' },
-    defaultColor: false,
-  });
+  const html = utf8Decoder.decode(
+    codeToHtml(code, {
+      lang,
+      themes: { light: pierreLight, dark: pierreDark },
+      defaultColor: false,
+    }),
+  );
   page.highlighted.set(key, html);
   return html;
 }
@@ -319,7 +334,6 @@ function codeTokens(tokens: readonly Token[]): Tokens.Code[] {
 export async function renderMarkdown(
   source: string,
   options: {
-    readonly highlighter: Highlighter;
     readonly origin: string;
     readonly linkFor: (slug: string) => string | null;
   },
@@ -330,7 +344,6 @@ export async function renderMarkdown(
   warnings: string[];
 }> {
   const page: PageRender = {
-    highlighter: options.highlighter,
     source: options.origin,
     highlighted: new Map(),
     warnings: [],
@@ -356,11 +369,7 @@ export async function renderMarkdown(
         return proofBlock(token.text, page);
       }
       const spec = parseInfo(info, page, token.text);
-      const body = page.highlighted.get(`${spec.lang ?? 'text'}\u0000${token.text}`);
-      return codeFrame(
-        body ?? `<pre class="code-plain"><code>${escapeHtml(token.text)}</code></pre>`,
-        spec,
-      );
+      return codeFrame(highlight(page, token.text, spec), spec);
     },
     heading(token: Tokens.Heading): string {
       const inline = this.parser.parseInline(token.tokens);
@@ -668,16 +677,11 @@ export async function buildContent(): Promise<{
 }> {
   const sourcePages = await readSourcePages();
   const slugs = new Set(sourcePages.map((page) => page.slug));
-  const highlighter = await createHighlighter({
-    themes: ['github-light', 'github-dark'],
-    langs: [...SHIKI_LANGS],
-  });
   const warnings: string[] = [];
 
   const rendered: PageContent[] = await Promise.all(
     sourcePages.map(async (page): Promise<PageContent> => {
       const result = await renderMarkdown(page.markdown, {
-        highlighter,
         origin: page.file,
         linkFor: (slug) => (slugs.has(slug) ? (slug === 'index' ? '/' : `/${slug}`) : null),
       });
@@ -716,7 +720,6 @@ export async function buildContent(): Promise<{
     nav: sectionsOf(items),
   };
 
-  highlighter.dispose();
   return { content: { site, pages }, warnings };
 }
 
@@ -800,25 +803,56 @@ function parseOxfmtConfig(text: string): FormatConfig {
   return config;
 }
 
-/** Writes `.content/content.ts`, formatted with the repository's Oxfmt config. */
+/** Emit one independently cacheable module per navigation section, preserving synchronous reads. */
 export async function writeContentModule(content: ContentModule): Promise<void> {
-  const raw = `/** This file is generated by apps/docs/scripts/build-content.ts. Do not edit. */
+  const config = parseOxfmtConfig(await readFile(resolve(repoRoot, '.oxfmtrc.json'), 'utf8'));
+  const folder = dirname(contentModulePath);
+  await mkdir(folder, { recursive: true });
+  async function write(path: string, source: string) {
+    const result = await format(
+      path,
+      `/** Generated by apps/docs/scripts/build-content.ts. */
+${source}`,
+      config,
+    );
+    if (result.errors.length > 0) {
+      throw new Error(
+        `oxfmt failed on ${path}: ${result.errors.map((err) => err.message).join('; ')}`,
+      );
+    }
+    await writeFile(path, result.code, 'utf8');
+  }
+  const sections = content.site.nav.map(({ title, slug }, index) => ({
+    file: `section-${slug}`,
+    name: `section${index}`,
+    pages: content.pages.filter((page) => page.group === title),
+  }));
+  await Promise.all(
+    sections.map(({ file, pages }) =>
+      write(
+        resolve(folder, `${file}.ts`),
+        `
+    import type { PageContent } from '../src/content-model.ts';
+    const pages: readonly PageContent[] = ${JSON.stringify(pages)};
+    export default pages;
+  `,
+      ),
+    ),
+  );
+  await write(
+    contentModulePath,
+    `
 import type { ContentModule } from '../src/content-model.ts';
+${sections.map(({ name, file }) => `import ${name} from './${file}.ts';`).join('\n')}
 
-export const content: ContentModule = ${JSON.stringify(content, null, 2)};
-
+export const content: ContentModule = {
+  site: ${JSON.stringify(content.site)},
+  pages:[${sections.map(({ name }) => `...${name}`).join(',')}],
+};
 export const site = content.site;
 export const pages = content.pages;
-`;
-  const configText = await readFile(resolve(repoRoot, '.oxfmtrc.json'), 'utf8');
-  const result = await format(contentModulePath, raw, parseOxfmtConfig(configText));
-  if (result.errors.length > 0) {
-    throw new Error(
-      `oxfmt failed on ${contentModulePath}: ${result.errors.map((err) => err.message).join('; ')}`,
-    );
-  }
-  await mkdir(dirname(contentModulePath), { recursive: true });
-  await writeFile(contentModulePath, result.code, 'utf8');
+`,
+  );
 }
 
 const BRAND_FILES = [
@@ -842,12 +876,70 @@ export async function stageBrandAssets(): Promise<void> {
   ]);
 }
 
+/** Extracts a concise one-line summary from a page's first non-empty prose paragraph. */
+function pageSummaryOf(html: string): string {
+  const withoutCallouts = html.replaceAll(/<aside\b[^>]*>[\s\S]*?<\/aside>/g, ' ');
+  const paragraphs = withoutCallouts.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/g);
+  for (const match of paragraphs) {
+    const text = searchTextOf(match[1] ?? '')
+      .replaceAll(/\s+([,.;:!?)\]])/g, '$1')
+      .replaceAll(/([([]+)\s+/g, '$1');
+    if (text.length > 0) {
+      return text;
+    }
+  }
+  return '';
+}
+
+/**
+ * Generates an `llms.txt` index (https://llmstxt.org/) from the rendered documentation pages.
+ *
+ * Groups every page by its navigation section in reading order, linking each page to its canonical
+ * route with a one-line summary extracted from its opening paragraph.
+ */
+export function buildLlmsTxt(content: ContentModule, origin: string = SITE_ORIGIN): string {
+  const base = origin.replace(/\/$/, '');
+  const bySlug = new Map(content.pages.map((page) => [page.slug, page]));
+  const lines: string[] = [
+    `# ${content.site.name}`,
+    '',
+    `> ${content.site.description}`,
+    '',
+    `Source repository: ${content.site.repo}`,
+  ];
+  for (const section of content.site.nav) {
+    lines.push('', `## ${section.title}`, '');
+    for (const item of section.items) {
+      const page = bySlug.get(item.slug);
+      const url = item.path === '/' ? `${base}/` : `${base}${item.path}`;
+      const summary = page === undefined ? '' : pageSummaryOf(page.html);
+      lines.push(
+        summary.length > 0 ? `- [${item.title}](${url}): ${summary}` : `- [${item.title}](${url})`,
+      );
+    }
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+/** Writes `.content/llms.txt` and `public/llms.txt` so dev and production serve `/llms.txt`. */
+export async function writeLlmsTxt(body: string): Promise<void> {
+  await Promise.all([
+    mkdir(dirname(llmsTxtPath), { recursive: true }),
+    mkdir(dirname(llmsTxtPublicPath), { recursive: true }),
+  ]);
+  await Promise.all([
+    writeFile(llmsTxtPath, body, 'utf8'),
+    writeFile(llmsTxtPublicPath, body, 'utf8'),
+  ]);
+}
+
 /** The CLI the `content` moon task runs. */
 async function main(): Promise<void> {
   const { content, warnings } = await buildContent();
   await writeContentModule(content);
   const index = buildSearchIndex(content);
   await writeSearchIndex(index);
+  await writeLlmsTxt(buildLlmsTxt(content));
   await stageBrandAssets();
   const pages = content.pages.length;
   const proofs = content.pages.reduce((total, page) => total + page.proofs.length, 0);

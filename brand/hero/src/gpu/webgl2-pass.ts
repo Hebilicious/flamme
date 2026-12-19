@@ -44,7 +44,7 @@ export const createWebgl2Pass = (canvas: HTMLCanvasElement, source: ShaderSource
         gl.TEXTURE_MIN_FILTER,
         texture.mipmaps ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR,
       );
-      return [texture.name, { handle, unit, mipmaps: texture.mipmaps }];
+      return [texture.name, { handle, unit, mipmaps: texture.mipmaps, width: 0, height: 0 }];
     }),
   );
 
@@ -74,6 +74,29 @@ export const createWebgl2Pass = (canvas: HTMLCanvasElement, source: ShaderSource
 
   return {
     backend: 'webgl2',
+    setElement: (name, element, width, height) => {
+      const upload: unknown = Reflect.get(gl, 'texElementSubImage2D');
+      if (typeof upload !== 'function') throw new Error('No WebGL element upload');
+      const target = bindTexture(name);
+      if (target.width !== width || target.height !== height) {
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          gl.RGBA8,
+          width,
+          height,
+          0,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          null,
+        );
+        target.width = width;
+        target.height = height;
+      }
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      Reflect.apply(upload, gl, [gl.TEXTURE_2D, 0, 0, 0, element]);
+      if (target.mipmaps) gl.generateMipmap(gl.TEXTURE_2D);
+    },
     setImage: (name, image) => {
       const target = bindTexture(name);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);

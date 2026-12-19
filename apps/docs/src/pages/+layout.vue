@@ -3,8 +3,7 @@
  * The chrome, as the root layout (`src/pages/+layout.vue`).
  *
  * The route generator turns this file into the outermost route record and nests every page under it
- * through `<RouterView>`, so the header, the navigation and the footer are not unmounted when the
- * reader moves between pages.
+ * through `<RouterView>`. The header and footer persist across routes. Docs and Guides each have their own sidebar.
  *
  * Its `Chrome` document is the colocated `+layout.gql`, which is the one query in the app that every
  * route needs: the site's name, its tagline, the repository and the navigation sections. The
@@ -14,11 +13,12 @@
  */
 import { useQuery } from '@flamme-graphql/vue';
 import { computed } from 'vue';
-import { RouterView } from 'vue-router';
+import { RouterView, useRoute } from 'vue-router';
 import { Chrome } from '$flamme';
 
 import SiteFooter from '../components/SiteFooter.vue';
 import SiteHeader from '../components/SiteHeader.vue';
+import { hasSidebar } from '../navigation.js';
 import SiteNav from '../components/SiteNav.vue';
 
 /**
@@ -33,6 +33,8 @@ import SiteNav from '../components/SiteNav.vue';
  * record's loader, so this read finds the cache warm on every navigation: the request is the
  * loader's, and this is the handle that renders it.
  */
+const route = useRoute();
+const sidebar = computed(() => hasSidebar(route.path));
 const { data } = useQuery(Chrome);
 
 /** The site facts, or `null` while the document is still a loading frame. */
@@ -43,8 +45,8 @@ const site = computed(() => data.value?.site ?? null);
   <div class="shell">
     <a class="skip-link" href="#content">Skip to content</a>
     <SiteHeader v-if="site" :site="site" />
-    <div class="shell-body">
-      <SiteNav v-if="site" :site="site" />
+    <div class="shell-body" :class="{ reading: route.path !== '/', split: sidebar }">
+      <SiteNav v-if="site && sidebar" :site="site" />
       <main id="content" class="doc">
         <RouterView />
       </main>
@@ -59,36 +61,39 @@ const site = computed(() => data.value?.site ?? null);
   flex-direction: column;
   min-height: 100vh;
 }
-.shell-body {
-  display: flex;
-  flex: 1;
-  gap: 2.5rem;
-  width: 100%;
-  padding: 2rem 1.5rem 4rem;
+.reading.split {
+  display: grid;
+  grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr);
+  gap: clamp(2rem, 4vw, 5rem);
 }
-.doc {
-  flex: 1;
-  min-width: 0;
-  min-height: 60vh;
+.reading {
+  width: min(100%, 100rem);
+  margin: 0 auto;
+  padding: clamp(2rem, 4vw, 4rem) 3.5vw 7rem;
 }
-.skip-link {
-  position: absolute;
-  left: -9999px;
+.reading:not(.split) {
+  width: min(93%, 66rem);
+  padding-inline: 0;
+}
+.shell:has(.reading) {
+  background: radial-gradient(ellipse 50% 34rem at 48% 0, var(--wash), transparent);
 }
 .skip-link:focus {
   left: 0.5rem;
   top: 0.5rem;
   z-index: 30;
-  padding: 0.5rem 0.8rem;
+  padding: 0.5rem;
   background: var(--bg-raised);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
 }
 @media (max-width: 62rem) {
-  .shell-body {
-    flex-direction: column;
-    gap: 1.5rem;
-    padding: 1.5rem 1.25rem 3rem;
+  .reading:not(.split) {
+    width: 90%;
+  }
+  .reading.split {
+    display: block;
+  }
+  .reading {
+    padding: 1rem 5vw 4rem;
   }
 }
 </style>

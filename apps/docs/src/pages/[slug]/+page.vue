@@ -18,26 +18,49 @@ import type { DocPage$result } from '$flamme';
 
 import LinkedFrom from '../../components/LinkedFrom.vue';
 import PageArticle from '../../components/PageArticle.vue';
+import ProofLab from '../../components/ProofLab.vue';
 import ProofCard from '../../components/ProofCard.vue';
 
 const { data } = usePageQuery<DocPage$result>();
 
 const page = computed(() => data.value?.page ?? null);
+const fullWidth = computed(
+  () => page.value?.slug === 'proofs' || page.value?.slug === 'client-benchmarks',
+);
 
 /** The proofs, or `[]`. The document declares no `@loading`, so a list is a list. */
 const proofs = computed(() => page.value?.proofs ?? []);
 </script>
 
 <template>
-  <div class="page">
+  <div class="page" :class="{ wide: fullWidth }">
     <template v-if="page">
       <PageArticle
         :page="page"
+        :outline="!fullWidth"
+        :key="page.slug"
         :class="{ 'benchmark-article': page.slug === 'client-benchmarks' }"
-      />
+      >
+        <div class="chapter">
+          <span class="eyebrow">{{
+            page.slug === 'api-reference'
+              ? 'Package reference'
+              : page.slug === 'proofs'
+                ? 'Live verification'
+                : page.slug === 'client-benchmarks'
+                  ? 'Benchmarks'
+                  : page.group
+          }}</span
+          ><i aria-hidden="true" />
+        </div>
+        <template v-if="page.slug === 'proofs'" #afterTitle>
+          <ProofLab class="page-lab" />
+        </template>
+      </PageArticle>
       <section
         v-if="proofs.length > 0"
         class="proofs"
+        :key="page.slug + '-proofs'"
         aria-label="Proofs"
         data-testid="page-proofs"
       >
@@ -45,13 +68,13 @@ const proofs = computed(() => page.value?.proofs ?? []);
         <ProofCard v-for="(proof, index) in proofs" :key="index" :proof="proof" />
       </section>
       <nav class="pager" aria-label="Pagination">
-        <a v-if="page.prev" class="pager-link" :href="page.prev.path" rel="prev">
-          <span class="pager-label">Previous</span>
+        <a v-if="page.prev" class="instrument pager-link" :href="page.prev.path" rel="prev">
+          <span class="pager-label">← Previous</span>
           <span class="pager-title">{{ page.prev.title }}</span>
         </a>
         <span v-else />
-        <a v-if="page.next" class="pager-link next" :href="page.next.path" rel="next">
-          <span class="pager-label">Next</span>
+        <a v-if="page.next" class="instrument pager-link next" :href="page.next.path" rel="next">
+          <span class="pager-label">Next →</span>
           <span class="pager-title">{{ page.next.title }}</span>
         </a>
       </nav>
@@ -69,14 +92,50 @@ const proofs = computed(() => page.value?.proofs ?? []);
 </template>
 
 <style scoped>
+.page-lab {
+  margin: 1.8rem 0 2rem;
+}
+.chapter {
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+  margin-bottom: 1.3rem;
+}
+.chapter i {
+  height: 1px;
+  background: linear-gradient(90deg, var(--border-strong), var(--border));
+  flex: 1;
+  position: relative;
+}
+.chapter i::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 6rem;
+  background: var(--beam);
+}
+.page {
+  --outline-width: clamp(12rem, 16.5vw, 16.5rem);
+  --gutter: clamp(2rem, 4vw, 5rem);
+}
+@media (min-width: 74.01rem) {
+  .page:not(.wide) > :not(.article) {
+    margin-right: calc(var(--outline-width) + var(--gutter));
+  }
+}
 .page {
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wide {
+  --prose-measure: 48rem;
 }
 .proofs {
   margin-top: 2rem;
 }
 .proofs-title {
-  font-size: 1.1rem;
+  font-size: 1.85rem;
+  letter-spacing: -0.04em;
 }
 .pager {
   display: grid;
@@ -89,8 +148,8 @@ const proofs = computed(() => page.value?.proofs ?? []);
 .pager-link {
   display: flex;
   flex-direction: column;
-  gap: 0.15rem;
-  padding: 0.75rem 0.9rem;
+  gap: 0.6rem;
+  padding: 1.25rem;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   text-decoration: none;
@@ -98,7 +157,7 @@ const proofs = computed(() => page.value?.proofs ?? []);
   transition: border-color 120ms ease;
 }
 .pager-link:hover {
-  border-color: var(--border-strong);
+  border-color: var(--accent);
 }
 .pager-link.next {
   text-align: right;
@@ -108,7 +167,8 @@ const proofs = computed(() => page.value?.proofs ?? []);
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--text-faint);
+  color: var(--metal);
+  font-family: var(--mono);
 }
 .pager-title {
   font-weight: 600;
