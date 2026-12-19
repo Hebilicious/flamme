@@ -10,7 +10,7 @@ description: |
 > and `FLM-48` (`kazix.pkl`, `kazix` pinned in `.prototools`,
 > `.github/workflows/release.yml`, idempotent `root:npm-publish`) are configured.
 > The repository is **PUBLIC**; the `0.1.0` launch gate (`FLM-52`) cuts the
-> first public npm release.
+> first production npm release.
 
 Flamme's target release pipeline publishes npm packages under `@flamme-graphql/*`.
 **Kazix** (`kazix.pkl`, `.kazix/notes/*.json`, and `Hebilicious/kazix@v1` with
