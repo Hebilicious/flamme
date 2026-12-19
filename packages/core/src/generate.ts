@@ -1263,6 +1263,11 @@ function clientConfigsOf(config: ResolvedConfig): readonly ResolvedConfig[] {
   return clientsOf(config).map((client) => clientConfig(config, client.name));
 }
 
+/** User-authored documents of an extraction, excluding synthetic composed route documents. */
+function userDocumentsOf(extraction: ExtractResult): readonly RawDocument[] {
+  return extraction.documents.filter((document) => document.surface !== 'composed');
+}
+
 /**
  * The ownership check of a multi-client run (`FLM2006`/`FLM2007`).
  *
@@ -1270,11 +1275,6 @@ function clientConfigsOf(config: ResolvedConfig): readonly ResolvedConfig[] {
  * before a single artifact is emitted, because a document whose client is ambiguous is a document
  * validated against a schema it may not belong to.
  */
-/** User-authored documents of an extraction, excluding synthetic composed route documents. */
-function userDocumentsOf(extraction: ExtractResult): readonly RawDocument[] {
-  return extraction.documents.filter((document) => document.surface !== 'composed');
-}
-
 async function clientOwnershipOf(
   config: ResolvedConfig,
   extractions: readonly ExtractResult[],
