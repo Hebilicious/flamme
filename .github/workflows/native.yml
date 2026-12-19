@@ -126,8 +126,6 @@ jobs:
   build-musl:
     name: Build flamme-napi (${{ matrix.triplet }})
     runs-on: ${{ matrix.os }}
-    container:
-      image: rust:1.94.1-alpine
     strategy:
       fail-fast: false
       matrix:
@@ -139,55 +137,74 @@ jobs:
             os: ubuntu-24.04-arm
             rust_target: aarch64-unknown-linux-musl
     steps:
-      - name: Install Alpine build tools and Node
-        shell: sh
-        run: apk add --no-cache bash git gcc musl-dev nodejs
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - name: Restore Alpine musl Cargo cache
+        id: musl-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
-          shared-key: native-${{ matrix.triplet }}
-          cache-workspace-crates: true
-          save-if: ${{ github.event_name != 'pull_request' || github.base_ref == github.event.repository.default_branch }}
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/${{ matrix.rust_target }}
+          key: native-musl-${{ matrix.triplet }}-1.94.1-${{ hashFiles('Cargo.lock') }}
+          restore-keys: native-musl-${{ matrix.triplet }}-1.94.1-
 
-      - name: Run Rust unit tests on Alpine musl
+      - name: Test, build, stage, and smoke test in Alpine musl container
         shell: bash
         env:
-          CARGO_INCREMENTAL: 0
-        run: cargo test -p flamme-core --lib --target "${{ matrix.rust_target }}"
-
-      - name: Build flamme-napi
-        shell: bash
-        env:
-          CARGO_INCREMENTAL: 0
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS: -C target-feature=-crt-static
-          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS: -C target-feature=-crt-static
-        run: cargo build --release -p flamme-napi --target "${{ matrix.rust_target }}"
-
-      - name: Stage platform native module
-        shell: bash
-        run: >-
-          node --experimental-strip-types crates/flamme-napi/install-native.ts
-          --stage
-          --target "${{ matrix.triplet }}"
-          --binary "target/${{ matrix.rust_target }}/release/libflamme_napi.so"
-
-      - name: Smoke test staged native module on Alpine musl
-        shell: bash
-        env:
-          STAGED_BINARY: packages/core/npm/${{ matrix.triplet }}/flamme.${{ matrix.triplet }}.node
+          TRIPLET: ${{ matrix.triplet }}
+          RUST_TARGET: ${{ matrix.rust_target }}
         run: |
-          node --input-type=module -e '
-            import { createRequire } from "node:module";
-            import { resolve } from "node:path";
-            const require = createRequire(import.meta.url);
-            const binding = require(resolve(process.env.STAGED_BINARY));
-            if (typeof binding.version !== "function" || typeof binding.compile !== "function" || typeof binding.compileProject !== "function") {
-              throw new Error("flamme-napi binding is missing expected exports");
-            }
-            console.log("flamme-napi loaded:", binding.version());
-          '
+          set -euo pipefail
+          mkdir -p "$HOME/.cargo" target
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/work" \
+            -v "$HOME/.cargo:/usr/local/cargo" \
+            -w /work \
+            -e HOST_UID="$(id -u)" \
+            -e HOST_GID="$(id -g)" \
+            -e TRIPLET="$TRIPLET" \
+            -e RUST_TARGET="$RUST_TARGET" \
+            -e CARGO_INCREMENTAL=0 \
+            -e CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C target-feature=-crt-static" \
+            -e CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C target-feature=-crt-static" \
+            rust:1.94.1-alpine \
+            sh -ceu '
+              trap "chown -R \"\$HOST_UID:\$HOST_GID\" /work/target /work/packages/core/npm /usr/local/cargo 2>/dev/null || true" EXIT
+              apk add --no-cache bash git gcc musl-dev nodejs
+              cargo test -p flamme-core --lib --target "$RUST_TARGET"
+              cargo build --release -p flamme-napi --target "$RUST_TARGET"
+              node --experimental-strip-types crates/flamme-napi/install-native.ts \
+                --stage \
+                --target "$TRIPLET" \
+                --binary "target/${RUST_TARGET}/release/libflamme_napi.so"
+              STAGED_BINARY="packages/core/npm/${TRIPLET}/flamme.${TRIPLET}.node" \
+              node --input-type=module -e '\''
+                import { createRequire } from "node:module";
+                import { resolve } from "node:path";
+                const require = createRequire(import.meta.url);
+                const binding = require(resolve(process.env.STAGED_BINARY));
+                if (typeof binding.version !== "function" || typeof binding.compile !== "function" || typeof binding.compileProject !== "function") {
+                  throw new Error("flamme-napi binding is missing expected exports");
+                }
+                console.log("flamme-napi loaded:", binding.version());
+              '\''
+            '
+
+      - name: Save Alpine musl Cargo cache
+        if: >-
+          steps.musl-cache.outputs.cache-hit != 'true' &&
+          (github.event_name != 'pull_request' || github.base_ref == github.event.repository.default_branch)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/${{ matrix.rust_target }}
+          key: ${{ steps.musl-cache.outputs.cache-primary-key }}
 
       - name: Upload staged native module
         if: ${{ inputs.upload-artifacts }}
