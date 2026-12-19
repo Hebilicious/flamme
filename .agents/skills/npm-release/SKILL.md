@@ -76,10 +76,12 @@ It uses no npm token in CI.
    - when `needs_publish == 'false'` (ordinary non-release commits, `0.0.0`
      placeholders, or retries after npm publish already finished), `build-native`
      and `publish` are skipped;
-   - `github-release` runs whenever `has_pending == 'false'` and `publish`
-     succeeded or was skipped, reconciling GitHub tags and releases idempotently
-     so a `workflow_dispatch` retry recovers cleanly if GitHub release creation
-     failed after npm publish succeeded.
+   - `github-release` runs only when `has_pending == 'false'` and either
+     `publish` succeeded or `publish` was skipped with
+     `needs_publish == 'false'` (so a `build-native` failure never creates
+     GitHub releases before npm publish, while a `workflow_dispatch` retry
+     recovers cleanly if GitHub release creation failed after npm publish
+     succeeded).
 
 5. **Verify provenance and CI:**
 

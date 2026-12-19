@@ -57,7 +57,7 @@ jobs:
       upload-artifacts: true
 
   publish:
-    name: Publish to npm and create GitHub releases
+    name: Publish to npm
     needs:
       - version
       - build-native
@@ -110,7 +110,7 @@ jobs:
       always() &&
       needs.version.result == 'success' &&
       needs.version.outputs.has_pending == 'false' &&
-      (needs.publish.result == 'success' || needs.publish.result == 'skipped')
+      (needs.publish.result == 'success' || (needs.publish.result == 'skipped' && needs.version.outputs.needs_publish == 'false'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
