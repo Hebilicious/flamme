@@ -35,6 +35,7 @@ interface PendingProofCall {
   readonly request: TransportRequest;
   readonly signal: AbortSignal;
   response?: TransportResponse;
+  responseBody?: string;
   error?: unknown;
 }
 
@@ -95,17 +96,51 @@ export function createProofHost(
   const useServiceWorkerHttp = environment === 'browser' && hostOptions.serviceWorkerHttp === true;
   const adapterOf = (): LocalAdapter =>
     environment === 'browser' ? browserAdapter() : memoryAdapter();
-  function traced<Context, Result>(
+  function tracedQuery(execute: TransportFn, transport: ProofTraceEntry['transport']): TransportFn {
+    if (!onTrace || transport === 'http-sw') return execute;
+    return async (request: TransportRequest, signal: AbortSignal) => {
+      const requestBody = serializeGraphqlBody(request);
+      try {
+        const result = await execute(request, signal);
+        onTrace({
+          operationName: request.operationName,
+          rootType: request.artifact.rootType,
+          variables: request.variables,
+          transport,
+          status: 200,
+          requestBody,
+          responseBody: JSON.stringify({ ...result, patches: undefined }),
+        });
+        return result;
+      } catch (error) {
+        onTrace({
+          operationName: request.operationName,
+          rootType: request.artifact.rootType,
+          variables: request.variables,
+          transport,
+          status: 0,
+          requestBody,
+          responseBody: JSON.stringify({
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        });
+        throw error;
+      }
+    };
+  }
+  function tracedSubscribe<Context, Result>(
     execute: (request: TransportRequest, context: Context) => Result,
     transport: ProofTraceEntry['transport'],
   ) {
-    if (!onTrace) return execute;
+    if (!onTrace || transport === 'http-sw') return execute;
     return (request: TransportRequest, context: Context) => {
       onTrace({
         operationName: request.operationName,
         rootType: request.artifact.rootType,
         variables: request.variables,
         transport,
+        status: 200,
+        requestBody: serializeGraphqlBody(request),
       });
       return execute(request, context);
     };
@@ -115,6 +150,11 @@ export function createProofHost(
     ? (events, onRequest): FetchLike =>
         async (_input, init) => {
           onRequest(init);
+          const requestBody = typeof init.body === 'string' ? init.body : '{}';
+          const payload: unknown = JSON.parse(requestBody);
+          const variables = isObjectRecord(payload) ? payload['variables'] : null;
+          let status = 0;
+          let responseBody: string | undefined;
           bridgeSequence += 1;
           const sseClientId = `flm-sse-${String(bridgeSequence)}`;
           const unregister = registerProofHttpHandler(sseClientId, async () => ({
@@ -128,14 +168,26 @@ export function createProofHost(
           try {
             const headers = new Headers(init.headers);
             headers.set(PROOF_CLIENT_HEADER, sseClientId);
-            return await fetch(`${PROOF_ENDPOINT_PREFIX}sse?op=ProofFrames`, {
+            const response = await fetch(`${PROOF_ENDPOINT_PREFIX}sse?op=ProofFrames`, {
               method: init.method ?? 'POST',
               headers,
               ...(init.body === undefined ? {} : { body: init.body }),
               ...(init.signal === undefined ? {} : { signal: init.signal }),
             });
+            status = response.status;
+            if (onTrace) responseBody = await response.clone().text();
+            return response;
           } finally {
             unregister();
+            onTrace?.({
+              operationName: 'ProofFrames',
+              rootType: 'Subscription',
+              variables: isObjectRecord(variables) ? variables : {},
+              transport: 'http-sw',
+              status,
+              requestBody,
+              ...(responseBody === undefined ? {} : { responseBody }),
+            });
           }
         }
     : undefined;
@@ -149,6 +201,15 @@ export function createProofHost(
       const innerTransport = options.transport ?? createLocalTransport();
       const logs = transportLogs(innerTransport);
       let unregisterBridge: (() => void) | null = null;
+      let disposed = false;
+      let inFlight = 0;
+      const releaseBridge = (): void => {
+        if (disposed && inFlight === 0 && unregisterBridge !== null) {
+          const stop = unregisterBridge;
+          unregisterBridge = null;
+          stop();
+        }
+      };
       let transportImpl: TransportFn = innerTransport;
       const transportKind: ProofTraceEntry['transport'] = useServiceWorkerHttp
         ? 'http-sw'
@@ -167,17 +228,18 @@ export function createProofHost(
           if (pending === undefined) {
             return {
               status: 404,
-              headers: { 'content-type': 'application/json' },
+              headers: { 'content-type': 'application/json; charset=utf-8' },
               body: JSON.stringify({ errors: [{ message: 'Proof call not found' }] }),
             };
           }
           try {
             const response = await innerTransport(pending.request, pending.signal);
             pending.response = response;
+            const body = JSON.stringify({ ...response, patches: undefined });
             return {
               status: 200,
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ ...response, patches: undefined }),
+              headers: { 'content-type': 'application/json; charset=utf-8' },
+              body,
             };
           } catch (error) {
             pending.error = error;
@@ -191,11 +253,14 @@ export function createProofHost(
         });
 
         transportImpl = async (request, signal): Promise<TransportResponse> => {
+          const requestBody = serializeGraphqlBody(request);
           callSequence += 1;
+          inFlight += 1;
           const callId = String(callSequence);
           const pending: PendingProofCall = { request, signal };
           pendingCalls.set(callId, pending);
           const url = `${PROOF_ENDPOINT_PREFIX}graphql?op=${encodeURIComponent(request.operationName)}`;
+          let status = 0;
           try {
             const httpResponse = await fetch(url, {
               method: 'POST',
@@ -204,10 +269,12 @@ export function createProofHost(
                 [PROOF_CLIENT_HEADER]: proofClientId,
                 [PROOF_CALL_HEADER]: callId,
               },
-              body: serializeGraphqlBody(request),
-              ...(signal === undefined ? {} : { signal }),
+              body: requestBody,
             });
-            const parsed: unknown = await httpResponse.json();
+            status = httpResponse.status;
+            const text = await httpResponse.text();
+            pending.responseBody = text;
+            const parsed: unknown = text.length > 0 ? JSON.parse(text) : null;
             const payload = parseTransportResponse(parsed);
             return payload
               ? { ...pending.response, ...payload }
@@ -219,11 +286,22 @@ export function createProofHost(
             throw error;
           } finally {
             pendingCalls.delete(callId);
+            inFlight -= 1;
+            releaseBridge();
+            onTrace?.({
+              operationName: request.operationName,
+              rootType: request.artifact.rootType,
+              variables: request.variables,
+              transport: 'http-sw',
+              status,
+              requestBody,
+              ...(pending.responseBody === undefined ? {} : { responseBody: pending.responseBody }),
+            });
           }
         };
       }
 
-      const transport = traced(transportImpl, transportKind);
+      const transport = tracedQuery(transportImpl, transportKind);
       let flamme: ReturnType<typeof createDocsClient>;
       try {
         flamme = createDocsClient({
@@ -236,7 +314,7 @@ export function createProofHost(
           ...(options.subscribe === undefined
             ? {}
             : {
-                subscribe: traced(
+                subscribe: tracedSubscribe(
                   options.subscribe,
                   useServiceWorkerHttp && options.usesSseFetch ? 'http-sw' : 'custom',
                 ),
@@ -248,7 +326,8 @@ export function createProofHost(
         });
         await flamme.ready;
       } catch (error) {
-        unregisterBridge?.();
+        disposed = true;
+        releaseBridge();
         throw error;
       }
       return {
@@ -258,7 +337,8 @@ export function createProofHost(
         requests: () => logs?.requests ?? [],
         writes: () => logs?.writes ?? [],
         dispose: () => {
-          unregisterBridge?.();
+          disposed = true;
+          releaseBridge();
           flamme.dispose();
         },
       };

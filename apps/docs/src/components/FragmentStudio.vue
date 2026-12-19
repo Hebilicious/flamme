@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import UserHeader from './UserHeader.vue';
+import RepoList from './RepoList.vue';
 import SourceCode from './SourceCode.vue';
 
-const header = ref(['name', 'avatarUrl']);
-const stars = ref(['stargazerCount', 'viewerHasStarred']);
+const header = ref(['name', 'avatarUrl', 'bio']);
 const testing = ref(false);
 const diagnostic = ref('');
 const checking = ref(false);
@@ -50,86 +51,92 @@ watch([testing, headerType], ([active, shape]) => {
   }
 });
 onBeforeUnmount(() => worker?.terminate());
-function toggle(fields: string[], field: string) {
-  const i = fields.indexOf(field);
-  if (i === -1) fields.push(field);
-  else fields.splice(i, 1);
+
+const names = ['UserHeader', 'RepoList', 'StarButton'] as const;
+type Part = (typeof names)[number];
+const selected = ref<Part>('UserHeader');
+const hovered = ref<Part>();
+const active = computed(() => hovered.value ?? selected.value);
+const repo = ref('flamme');
+const size = ref(3);
+const limit = ref(size.value);
+const paging = computed(() => limit.value > size.value);
+const expanded = ref(false);
+const change = ref<{ name: string; detail: string }>();
+let confirmation: number | undefined;
+onBeforeUnmount(() => window.clearTimeout(confirmation));
+
+function select(name: Part) {
+  selected.value = name;
+  hovered.value = undefined;
 }
-const size = ref(6);
-const page = ref(1);
-const tabs = ['RoutePage', 'Types', 'Pagination'] as const;
-const tab = ref<(typeof tabs)[number]>('RoutePage');
-const templates = ref(false);
-const paging = computed(() => tab.value === 'Pagination');
-const connection = computed(() =>
-  paging.value
-    ? `repositories(first: ${size.value}) @paginate(mode: Infinite)`
-    : 'repositories(first: $first)',
-);
-const fragments = computed(() => [
-  {
-    name: 'UserHeader',
-    definition: `fragment UserHeader on User {
+function inspect(name: string) {
+  if (name) repo.value = name;
+  select(name ? 'StarButton' : 'RepoList');
+}
+function preview(name: string) {
+  if (name) repo.value = name;
+  hovered.value = name ? 'StarButton' : 'RepoList';
+}
+function toggle(field: string) {
+  select('UserHeader');
+  expanded.value = true;
+  const index = header.value.indexOf(field);
+  if (index === -1) header.value.push(field);
+  else header.value.splice(index, 1);
+}
+function setSize(value: number) {
+  size.value = value;
+  limit.value = value;
+  expanded.value = false;
+}
+function star(name: string, count: number, starred: boolean) {
+  inspect(name);
+  window.clearTimeout(confirmation);
+  const update = name + ' · ' + count + ' stars';
+  change.value = { name, detail: update + ' · Optimistic' };
+  confirmation = window.setTimeout(() => {
+    change.value = { name, detail: update + (starred ? ' · Starred' : ' · Unstarred') };
+  }, 550);
+}
+function checkLogin() {
+  select('UserHeader');
+  if (diagnostic.value) toggle('login');
+  else testing.value = !testing.value;
+}
+
+const fragments = computed(() => ({
+  UserHeader: `fragment UserHeader on User {
   ${header.value.join(' ')}
 }`,
-    template: `<template>${header.value.includes('avatarUrl') ? '\n  <img :src="user.avatarUrl" alt="" />' : ''}
-  <h2>{{ user.name }}${header.value.includes('login') ? ' · {{ user.login }}' : ''}</h2>${header.value.includes('bio') ? '\n  <p>{{ user.bio }}</p>' : ''}
-</template>`,
-    choices: ['avatarUrl', 'bio', 'login'],
-    fields: header.value,
-  },
-  {
-    name: 'RepoList',
-    definition: `fragment RepoList${paging.value ? '' : '($first: Int!)'} on User {
-  ${connection.value} {
-    edges { node { name ...StarButton } }
+  RepoList: `fragment RepoList${paging.value ? '' : '($first: Int!)'} on User {
+  repositories(first: ${paging.value ? size.value : '$first'})${paging.value ? ' @paginate(mode: Infinite)' : ''} {
+    edges { node { name language ...StarButton } }
   }
 }`,
-    template: `<template>
-  <li v-for="{ node } in repos.edges" :key="node.name">
-    {{ node.name }} <StarButton :repo="node" />
-  </li>${paging.value ? '\n  <button @click="loadNextPage()">More</button>' : ''}
-</template>`,
-  },
-  {
-    name: 'StarButton',
-    definition: `fragment StarButton on Repository {
-  id ${stars.value.join(' ')}
+  StarButton: `fragment StarButton on Repository {
+  id
+  stargazerCount
+  viewerHasStarred
 }`,
-    template: `<template>
-  <button @click="star(repo.id)"${stars.value.includes('viewerHasStarred') ? '\n    :aria-pressed="repo.viewerHasStarred"' : ''}>★${stars.value.includes('stargazerCount') ? ' {{ repo.stargazerCount }}' : ''}</button>
-</template>`,
-    choices: ['stargazerCount', 'viewerHasStarred'],
-    fields: stars.value,
-  },
-]);
+}));
 const route = computed(
-  () => `query RoutePage {
+  () => `query RoutePage${paging.value ? '' : '($first: Int! = ' + size.value + ')'} {
   viewer {
     login
     ...UserHeader
-    ...RepoList(first: ${size.value})
+    ...RepoList${paging.value ? '' : '(first: $first)'}
   }
-}
-
-${fragments.value.map(({ definition }) => definition).join('\n')}`,
+}`,
 );
-const types = computed(
-  () => `type RoutePage$result = {
-  viewer: { login: string }
-    & UserHeader$key & RepoList$key
-}
-
-${headerType.value}
-
-type RepoList$data = {
-  repositories: {
-    edges: { node: { name: string } & StarButton$key }[]
+const selection = computed(
+  () => `query RoutePage {
+  viewer {
+    ${[...new Set(['login', ...header.value])].join(' ')}
+    repositories(first: ${size.value}) {
+      edges { node { name language id stargazerCount viewerHasStarred } }
+    }
   }
-}
-
-type StarButton$data = {
-  id: string${stars.value.map((field) => '\n  ' + field + (field === 'stargazerCount' ? ': number' : ': boolean')).join('')}
 }`,
 );
 const pagination = computed(
@@ -139,169 +146,129 @@ const pagination = computed(
   node(id: $id) {
     ... on User {
       repositories(first: $first, after: $after) {
-        edges { node { name ...StarButton } }
+        edges { node { name language ...StarButton } }
         pageInfo { endCursor hasNextPage }
       }
     }
   }
 }`,
 );
-const variables = computed(() =>
-  JSON.stringify({
-    id: '42',
-    first: size.value,
-    after: 'c' + (page.value - 1) * size.value,
-  }),
-);
-function setSize(value: number) {
-  size.value = value;
-  page.value = 1;
-  tab.value = 'RoutePage';
-}
-function loadNextPage() {
-  tab.value = 'Pagination';
-  page.value++;
-}
+const showPage = computed(() => paging.value && active.value === 'RepoList');
 </script>
 
 <template>
-  <div class="studio instrument">
-    <div class="assembly">
-      <div class="sources">
-        <div class="toolbar">
-          <div class="switches">
-            <button type="button" :aria-pressed="!templates" @click="templates = false">
-              Fragments
-            </button>
-            <button type="button" :aria-pressed="templates" @click="templates = true">
-              Templates
-            </button>
-          </div>
-          <small>Simulation</small>
+  <div class="studio instrument" :class="active">
+    <div class="workspace">
+      <div class="preview" @pointerleave="hovered = undefined">
+        <div class="title">
+          <svg viewBox="0 0 24 21" fill="currentColor" width="21" aria-hidden="true">
+            <path d="M0 0h5l7 12L19 0h5L12 21Z" />
+            <path d="M5 0h4l3 5 3-5h4l-7 12Z" opacity=".5" />
+          </svg>
+          Vue preview <small>Pick a component to inspect</small>
         </div>
-        <div v-for="part in fragments" :key="part.name" class="sheet" :class="part.name">
-          <div class="file">
-            <svg viewBox="0 0 24 21" fill="currentColor" aria-hidden="true">
-              <path d="M0 0h5l7 12L19 0h5L12 21Z" />
-              <path d="M5 0h4l3 5 3-5h4l-7 12Z" opacity=".5" />
-            </svg>
-            {{ part.name }}.vue
-          </div>
-          <SourceCode
-            :source="templates ? part.template : part.definition"
-            :lang="templates ? 'vue' : 'graphql'"
-          />
-          <div v-if="part.fields" class="fields" role="group" :aria-label="part.name + ' fields'">
+        <UserHeader
+          :fields="header"
+          :error="diagnostic"
+          :class="{ spotlight: active === 'UserHeader' }"
+          @pointermove="hovered = 'UserHeader'"
+          @click="select('UserHeader')"
+          @focus="select('UserHeader')"
+        />
+        <RepoList
+          :size="size"
+          :limit="limit"
+          :focus="active === 'StarButton' ? repo : ''"
+          :class="{ spotlight: active === 'RepoList' }"
+          @inspect="inspect"
+          @preview="preview"
+          @resize="setSize"
+          @more="limit += size"
+          @star="star"
+        />
+      </div>
+      <div class="inspector">
+        <div class="title">
+          <svg
+            width="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            aria-hidden="true"
+          >
+            <path d="M9 3H3v6m0 6v6h6m6 0h6v-6m0-6V3h-6M8 8l4 11 2-5 5-2Z" />
+          </svg>
+          Fragment inspector <small>Simulation</small>
+        </div>
+        <div class="editor">
+          <div class="tabs" role="group" aria-label="Inspect component">
             <button
-              v-for="field in part.choices"
+              v-for="name in names"
+              :key="name"
+              type="button"
+              :aria-pressed="name === active"
+              @click="select(name)"
+            >
+              {{ name }}
+            </button>
+          </div>
+          <SourceCode class="snippet" :key="active" :source="fragments[active]" />
+          <div
+            v-if="active === 'UserHeader'"
+            class="fields"
+            role="group"
+            aria-label="UserHeader fields"
+          >
+            <button
+              v-for="field in ['avatarUrl', 'bio', 'login']"
               :key="field"
               type="button"
-              :aria-pressed="part.fields.includes(field)"
-              @click="toggle(part.fields, field)"
+              :aria-pressed="header.includes(field)"
+              @click="toggle(field)"
             >
-              <span aria-hidden="true">{{ part.fields.includes(field) ? '✓' : '+' }}</span
-              >{{ field }}
+              <span aria-hidden="true">{{ header.includes(field) ? '✓' : '+' }}</span> {{ field }}
             </button>
           </div>
-          <div v-else class="fields" role="group" aria-label="RepoList arguments and pagination">
-            <span>first</span>
-            <button
-              v-for="n in [3, 6, 12]"
-              :key="n"
-              type="button"
-              :aria-pressed="n === size"
-              :aria-label="'first: ' + n"
-              @click="setSize(n)"
-            >
-              {{ n }}
-            </button>
-            <button type="button" class="paginate" @click="loadNextPage">Load next page ↓</button>
-          </div>
-        </div>
-      </div>
-      <svg
-        class="merge"
-        aria-hidden="true"
-        viewBox="0 0 150 500"
-        preserveAspectRatio="none"
-        fill="none"
-      >
-        <defs>
-          <linearGradient id="prism-faces" x1="0" x2="1" y1="0" y2="1">
-            <stop stop-color="var(--sky)" />
-            <stop offset=".44" stop-color="var(--text-strong)" />
-            <stop offset=".56" stop-color="var(--accent)" />
-            <stop offset="1" stop-color="var(--violet)" />
-          </linearGradient>
-        </defs>
-        <g
-          v-for="(path, i) in [
-            'M0 70 C53 70 30 250 75 250H150',
-            'M0 250H150',
-            'M0 430 C53 430 30 250 75 250H150',
-          ]"
-          :key="path"
-          :stroke="['var(--sky)', 'var(--ok)', 'var(--violet)'][i]"
-        >
-          <path :d="path" stroke-width="8" opacity=".07" />
-          <path :d="path" stroke-width="1.4" opacity=".6" />
-          <path :d="path" pathLength="100" class="packet" stroke-width="3" />
-        </g>
-        <g stroke="url(#prism-faces)" transform="translate(75 250)">
-          <circle r="38" opacity=".3" />
-          <circle class="orbit" r="32" stroke-dasharray="8 5 1 5" stroke-width="2" />
-          <path d="M-23 0 0 -28 23 0 0 28Z" fill="var(--code-bg)" stroke-width="1.7" />
-          <path d="M0 -28 -11 0 0 28 11 0Z" fill="url(#prism-faces)" opacity=".85" />
-          <path d="M-23 0H23M0 -28V28M-23 0 0 -13 23 0 0 13Z" />
-        </g>
-      </svg>
-      <div class="inspector">
-        <div class="switches">
-          <button
-            v-for="item in tabs"
-            :key="item"
-            type="button"
-            :aria-pressed="tab === item"
-            @click="tab = item"
-          >
-            {{ item }}
-          </button>
-        </div>
-        <div class="output">
-          <div class="status">
-            <i class="beacon" />
-            <b>1 route request</b>
-            <span>{{ paging ? 'RepoList × ' + (page - 1) : '3 fragments' }}</span>
-          </div>
-          <div class="preview" :key="tab" tabindex="0">
-            <template v-if="paging">
-              <SourceCode
-                lang="typescript"
-                :source="`const { loadNextPage } = usePaginatedFragment(\n  () => props.user, RepoList\n)\nawait loadNextPage()`"
-              />
-              <SourceCode v-if="page > 1" :source="variables" lang="json" />
-              <SourceCode :source="pagination" />
-            </template>
-            <SourceCode
-              v-else
-              :source="tab === 'Types' ? types : route"
-              :lang="tab === 'Types' ? 'typescript' : 'graphql'"
-            />
-          </div>
-          <p aria-live="polite">
-            <template v-if="paging"
-              ><b>{{ page * size }} repositories</b> · Page {{ page }}. Here
-              <code>@paginate</code> uses a fixed page size. Only RepoList fetches more.</template
-            >
-            <template v-else-if="tab === 'Types'"
-              >The parent passes each child a typed key. Only StarButton reads its own star
-              fields.</template
-            >
-            <template v-else
-              >Flamme binds <b>first: {{ size }}</b> at the spread and sends all three fragments in
-              one typed request.</template
-            >
+          <p v-else-if="active === 'RepoList'" class="explain">
+            {{
+              paging
+                ? 'Pagination uses a fixed page size of ' + size + '. Only the list fetches more.'
+                : 'The route passes first = ' +
+                  size +
+                  ' to RepoList. Change the page size in the preview.'
+            }}
           </p>
+          <p v-else class="explain" role="status">
+            {{
+              change?.name === repo
+                ? change.detail
+                : 'Star a repository to update its count immediately.'
+            }}
+          </p>
+          <div class="wire">
+            <b
+              ><i class="beacon" />{{
+                showPage ? '1 page request · 0 parent refetches' : '1 route request'
+              }}</b
+            >
+            <button
+              v-if="!showPage"
+              type="button"
+              :aria-pressed="expanded"
+              @click="expanded = !expanded"
+            >
+              {{ expanded ? 'Show spreads' : 'View fields' }} ↗
+            </button>
+          </div>
+          <div class="request" :key="showPage ? 'page' : String(expanded)" tabindex="0">
+            <SourceCode
+              v-if="showPage"
+              :source="JSON.stringify({ id: '42', first: size, after: 'c' + (limit - size) })"
+              lang="json"
+            />
+            <SourceCode :source="showPage ? pagination : expanded ? selection : route" />
+          </div>
         </div>
       </div>
     </div>
@@ -317,328 +284,311 @@ function loadNextPage() {
           >TypeScript could not load. Try again to check this read.</template
         >
         <template v-else-if="testing">✓ UserHeader selects login. This read is valid.</template>
-        <template v-else>Can UserHeader read the parent’s <code>login</code> field?</template>
+        <template v-else>The route selects login. Can UserHeader read it?</template>
       </p>
-      <button
-        type="button"
-        class="action"
-        :disabled="checking"
-        @click="diagnostic ? toggle(header, 'login') : (testing = !testing)"
-      >
-        {{ diagnostic ? 'Add login to fragment' : testing ? 'Reset check' : 'Check user.login' }} →
+      <button type="button" class="action" :disabled="checking" @click="checkLogin">
+        {{
+          diagnostic ? 'Add login to fragment' : testing ? 'Reset check' : 'Try reading user.login'
+        }}
+        →
       </button>
     </div>
   </div>
 </template>
 
 <style scoped>
-.assembly {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 12% minmax(0, 1fr);
-  background: radial-gradient(
-    circle 10rem at 50%,
-    color-mix(in srgb, var(--sky) 9%, transparent),
-    transparent
-  );
-}
-.sources,
-.inspector {
-  display: grid;
-  grid-template-rows: 3rem 10rem 13.5rem 10rem;
-  gap: 0.85rem;
-  min-width: 0;
-}
-.inspector {
-  grid-template-rows: 3rem minmax(0, 1fr);
-}
-@media (min-width: 58.01rem) {
-  .inspector {
-    contain: size;
-  }
-}
-.toolbar,
-.file,
-.fields,
-.challenge,
-strong,
-.status {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-}
-.toolbar,
-.status {
-  justify-content: space-between;
-}
-small,
-.fields {
-  font: 0.78rem var(--mono);
-  color: var(--text-soft);
-}
-.switches {
-  align-self: center;
-}
-.sheet,
-.output,
-.challenge {
+.studio {
   --ink: var(--sky);
-  display: grid;
-  align-items: center;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 0.48rem;
-  padding: 1rem 1.25rem;
-  min-width: 0;
-  border: 1px solid color-mix(in srgb, var(--ink) 30%, transparent);
-  border-radius: 12px;
-  background:
-    linear-gradient(120deg, color-mix(in srgb, var(--ink) 7%, transparent), transparent 60%),
-    var(--code-bg);
-  box-shadow:
-    inset 0 1px #fff1,
-    0 5px 12px #0001;
 }
-.RepoList,
-.valid {
+.RepoList {
   --ink: var(--ok);
 }
 .StarButton {
   --ink: var(--violet);
 }
-.sheet .source {
-  overflow: auto;
-  max-height: 100%;
-  line-height: 1.38;
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.04fr) minmax(0, 1fr);
+  gap: clamp(1rem, 2.3vw, 2.3rem);
 }
-.file,
-strong {
-  font-size: 0.96rem;
-  font-weight: 750;
-  color: var(--text-strong);
-  line-height: 1.25;
+.preview,
+.inspector {
+  container-type: inline-size;
+  display: grid;
+  height: 33.75rem;
+  gap: 0.95rem;
+  grid-template-rows: 2rem 10rem minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
 }
-.file svg {
-  width: 1.15rem;
-  color: var(--ink);
+.inspector {
+  grid-template-rows: 2rem minmax(0, 1fr);
 }
-.fields {
-  gap: 0.4rem;
-  flex-wrap: wrap;
-}
-.fields button {
-  display: inline-flex;
-  gap: 0.35rem;
+.title,
+.fields,
+.wire,
+.wire b,
+.challenge,
+.challenge strong {
+  display: flex;
   align-items: center;
-  padding: 0.42rem 0.65rem;
-  color: var(--text-soft);
-  background: var(--bg-raised);
-  border: 1px solid var(--border);
-  border-radius: 2rem;
-  transition:
-    background 0.2s,
-    border-color 0.2s;
+  gap: 0.68rem;
 }
-.fields button:is(:hover, [aria-pressed='true']) {
-  background: color-mix(in srgb, var(--ink) 11%, var(--code-bg));
-  border-color: color-mix(in srgb, var(--ink) 55%, transparent);
+.title {
+  font-weight: 750;
+  font-size: 1.04rem;
+  letter-spacing: -0.02em;
+  color: var(--text-strong);
+}
+.title svg {
+  color: var(--ok);
+}
+.inspector .title svg {
   color: var(--ink);
 }
-.fields button span {
-  width: 1ch;
-  text-align: center;
-}
-.fields .paginate {
+.title small {
   margin-left: auto;
-  border-radius: 7px;
-  font: 700 0.82rem/1.2 var(--sans);
-  color: var(--ok);
-  border-color: color-mix(in srgb, var(--ok) 44%, transparent);
+  color: var(--text-soft);
+  font: 550 0.79rem var(--sans);
+  letter-spacing: normal;
 }
-.merge {
-  width: 100%;
-  height: calc(100% - 3.85rem);
-  margin-top: 3.85rem;
-  min-height: 0;
-}
-.packet {
-  stroke-dasharray: 12 108;
-  animation: transmit 2.3s ease-in-out infinite;
-  filter: drop-shadow(0 0 4px var(--sky));
-}
-.orbit {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: spin 35s linear infinite;
-}
-.output {
-  --ink: var(--accent);
-  padding: 0;
+.preview :deep(.spotlight) {
   position: relative;
-  gap: 0;
+  box-shadow: 0 0 22px color-mix(in srgb, var(--ink) 19%, transparent);
 }
-.output::before {
+.preview :deep(.spotlight)::after {
   content: '';
   position: absolute;
-  inset: 0 0 auto;
-  width: 65%;
-  height: 1px;
-  background: var(--beam);
+  pointer-events: none;
+  inset: 0;
+  border-radius: inherit;
+  padding: 2px;
+  background: linear-gradient(
+    120deg,
+    var(--ink),
+    var(--ok) 22%,
+    var(--sky) 42%,
+    var(--violet) 64%,
+    var(--accent) 82%,
+    var(--ink)
+  );
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
 }
-.status {
-  padding: 0.9rem 1.35rem;
+.preview :deep(.error)::after {
+  background: var(--danger);
+}
+.editor,
+.challenge {
+  --pad: clamp(0.8rem, 1.55vw, 1.55rem);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--ink) 6%, transparent), transparent 52%),
+    var(--code-bg);
+  min-width: 0;
+}
+.editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 3.2rem 8.55rem 3.7rem 3.5rem minmax(0, 1fr);
+}
+.tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   border-bottom: 1px solid var(--border);
-  color: var(--accent);
-  font: 0.84rem/1.5 var(--mono);
 }
-.status span {
-  margin-left: auto;
+.editor button {
+  background: none;
   color: var(--text-soft);
+  border: none;
+  font: 650 0.85rem var(--sans);
 }
-.preview {
-  align-self: stretch;
+.tabs button {
+  border-radius: 9px 9px 0 0;
+  font-family: var(--mono);
+  padding: 0;
+}
+.tabs button[aria-pressed='true'] {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  box-shadow: 0 2px var(--ink);
+}
+.tabs button:hover,
+.wire button:hover {
+  color: var(--text-strong);
+}
+.snippet,
+.request {
+  padding: 0.9rem var(--pad) 0.2rem;
   overflow: auto;
   scrollbar-width: thin;
-  padding: 1rem 1.35rem;
 }
-.preview .source {
-  line-height: 1.46;
+.snippet {
+  align-content: center;
 }
-.preview .source + .source {
-  margin-top: 0.9rem;
-  border-top: 1px solid var(--border);
-  padding-top: 0.9rem;
+.request {
+  padding-top: 0;
+  padding-bottom: 1rem;
+}
+.request .source + .source {
+  margin-top: 0.5rem;
+}
+.fields,
+.explain {
+  padding: 0 var(--pad) 0.8rem;
+}
+.fields button {
+  border: 1px solid var(--border-strong);
+  font: 0.81rem var(--mono);
+  border-radius: 7px;
+  padding: 0.55rem 0.8rem;
+}
+.fields button:is([aria-pressed='true'], :hover) {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  border-color: color-mix(in srgb, var(--ink) 48%, transparent);
 }
 p {
-  font-size: 0.885rem;
-  line-height: 1.55;
   margin: 0;
   color: var(--text-soft);
+  line-height: 1.5;
+  font-size: 0.9rem;
 }
-.output p {
-  display: block;
-  height: 5.5rem;
-  border-top: 1px solid var(--border);
-  padding: 0.75rem 1.35rem;
+.explain {
   align-content: center;
+  font-size: 0.85rem;
   overflow: auto;
 }
-p b {
+.wire {
+  border-top: 1px solid var(--border);
+  justify-content: space-between;
+  padding: 0 var(--pad);
   color: var(--accent);
+  font-size: 0.85rem;
+}
+.wire button {
+  font-size: 0.79rem;
+  padding: 0;
 }
 .challenge {
-  grid-template-rows: 4rem;
-  grid-template-columns: auto 1fr 13rem;
-  margin-top: 1rem;
-  gap: 1.6rem;
-  padding-block: 0.55rem;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 13rem;
+  gap: 1.5rem;
+  padding: 0 var(--pad);
+  margin-top: 1.2rem;
+  height: 5.6rem;
+  --ink: var(--sky);
 }
-.challenge p {
-  color: var(--ink);
+.challenge strong {
+  font-size: 0.96rem;
+  color: var(--text-strong);
 }
-strong b {
+.challenge b {
   font: 800 0.92rem var(--sans);
   color: var(--bg);
   border-radius: 5px;
   background: var(--sky);
   padding: 0.7rem 0.25rem 0.14rem 0.6rem;
 }
+.challenge p {
+  max-height: 100%;
+  overflow: auto;
+}
 .error {
   --ink: var(--danger);
 }
+.valid {
+  --ink: var(--ok);
+}
+:is(.valid, .error) p {
+  color: var(--ink);
+}
 .action {
   font-size: 0.85rem;
-  padding-inline: 0.4rem;
+  padding-inline: 0.3rem;
 }
-@media (max-width: 70rem) {
-  .sheet {
-    padding: 0.85rem;
+@container (max-width: 25rem) {
+  .title {
+    font-size: 0.9rem;
+    gap: 0.4rem;
+  }
+  .title small {
+    font-size: 0.71rem;
+  }
+  .tabs button,
+  .wire {
+    font-size: 0.73rem;
   }
   .fields {
-    font-size: 0.72rem;
-    gap: 0.25rem;
+    gap: 0.35rem;
   }
   .fields button {
-    padding: 0.42rem 0.45rem;
+    font-size: 0.74rem;
+    padding: 0.5rem 0.55rem;
   }
-  .challenge {
-    gap: 0.85rem;
+  .editor .source {
+    font-size: 0.73rem;
   }
-  .output p {
-    font-size: 0.82rem;
+  .explain {
+    font-size: 0.78rem;
   }
 }
 @media (max-width: 58rem) {
-  .assembly {
+  .workspace {
     grid-template-columns: minmax(0, 1fr);
   }
-  .merge {
-    display: none;
-  }
-  .sources {
-    grid-template-rows: 3rem 10rem 14rem 10rem;
+  .preview {
+    height: 30rem;
+    grid-template-rows: 2rem 8.5rem minmax(0, 1fr);
   }
   .inspector {
-    grid-template-rows: 3rem 30rem;
-    margin-top: 1.25rem;
+    height: 31rem;
   }
   .challenge {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto 4.6rem auto;
-    padding: 1rem;
-    gap: 0.45rem;
-  }
-  .challenge p {
-    max-height: 100%;
-    overflow: auto;
-  }
-  .status {
-    font-size: 0.75rem;
-    padding: 0.75rem 1rem;
-  }
-  .preview {
-    padding: 0.9rem 1rem;
-  }
-  .output p {
-    height: 6.8rem;
-    padding: 0.6rem 1rem;
+    grid-template-columns: minmax(0, 1fr);
+    height: 11.5rem;
+    grid-template-rows: 2rem minmax(0, 1fr) 2.8rem;
+    gap: 0.35rem;
+    padding: 0.9rem;
   }
 }
 @media (max-width: 35rem) {
-  .toolbar small {
-    display: none;
+  .studio {
+    padding: 0.8rem;
   }
-  .sheet {
-    padding: 0.75rem;
+  .preview,
+  .inspector {
+    gap: 0.68rem;
   }
-  .fields {
-    font-size: 0.69rem;
+  .preview {
+    height: 27rem;
+    grid-template-rows: 2rem 7.8rem minmax(0, 1fr);
   }
-  .fields button {
-    gap: 0.25rem;
-    padding: 0.48rem 0.42rem;
+  .inspector {
+    height: 29.5rem;
   }
-  .fields .paginate {
-    font-size: 0.77rem;
+  .editor {
+    grid-template-rows: 2.65rem 7rem 3.3rem 3rem minmax(0, 1fr);
   }
-  .switches button {
-    padding-inline: 0.5rem;
+  .challenge {
+    margin-top: 0.9rem;
   }
-  .file {
-    font-size: 0.9rem;
-  }
-  .sheet .source {
-    font-size: 0.72rem;
+  .challenge p {
+    font-size: 0.83rem;
   }
 }
-@media (max-width: 23rem) {
-  .sources {
-    grid-template-rows: 3rem 10rem 17rem 12rem;
+@container (max-width: 19rem) {
+  .title small {
+    display: none;
   }
-  .fields .paginate {
-    margin: 0;
+  .tabs button,
+  .fields button {
+    font-size: 0.67rem;
   }
-  .switches button {
-    font-size: 0.72rem;
-    padding-inline: 0.36rem;
+  .fields button {
+    padding: 0.45rem;
   }
 }
 </style>

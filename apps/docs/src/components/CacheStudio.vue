@@ -2,7 +2,15 @@
 import { Cache } from '@flamme-graphql/runtime';
 import { computed, onMounted, ref, watch } from 'vue';
 
+const channels = [
+  { id: 'flamme-launch', replies: ['Ready to ship!', 'I’ll check mobile.', 'Looks great!'] },
+  { id: 'design', replies: ['Love the glow!', 'Try more contrast.', 'On it!'] },
+  { id: 'engineering', replies: ['Tests passed!', 'I’ll review it.', 'Ship it!'] },
+] as const;
+type Channel = (typeof channels)[number]['id'];
+
 interface Message {
+  channel: Channel;
   author: string;
   text: string;
   time: string;
@@ -12,6 +20,7 @@ const storageKey = 'flamme.docs.chat.v1';
 const cache = new Cache({});
 const selection = {
   fields: {
+    channel: { type: 'String', modifiers: 'String!', keyRaw: 'channel', visible: true },
     author: { type: 'String', modifiers: 'String!', keyRaw: 'author', visible: true },
     text: { type: 'String', modifiers: 'String!', keyRaw: 'text', visible: true },
     time: { type: 'String', modifiers: 'String!', keyRaw: 'time', visible: true },
@@ -23,14 +32,31 @@ const confirmed = ref<string[]>([]);
 const pending = ref<string[]>([]);
 const online = ref(true);
 const reject = ref(false);
-const rollback = ref('');
+const active = ref<Channel>('flamme-launch');
+const delay = ref(300);
+const rejected = ref<Partial<Record<Channel, string>>>({});
+const rollback = computed(() => rejected.value[active.value]);
 const durable = ref(true);
-const draft = ref('');
-const thread = ref<HTMLElement>();
-const samples = ['Ready to ship!', 'I’ll check mobile.', 'Looks great!'];
+const drafts = ref({ 'flamme-launch': '', design: '', engineering: '' });
+const threadView = ref<HTMLElement>();
 const head = computed(() => (online.value ? pending.value[0] : undefined));
-const messages = computed(() => [...confirmed.value, ...pending.value].map(read));
-const latest = computed(() => messages.value.at(-1));
+const rooms = computed(() => {
+  const messages = [...confirmed.value, ...pending.value].map(read);
+  const queued = new Set(pending.value);
+  return channels.map(({ id, replies }) => {
+    const thread = messages.filter((item) => item.channel === id);
+    return {
+      id,
+      replies,
+      thread,
+      latest: thread.at(-1),
+      pending: thread.filter((item) => queued.has(item.id)).length,
+    };
+  });
+});
+const room = computed(
+  () => rooms.value.find((item) => item.id === active.value) ?? rooms.value[0]!,
+);
 
 function read(id: string) {
   const { data } = cache.read<Message>({ parent: id, selection });
@@ -49,14 +75,73 @@ function append(message: Message, queued = false) {
   }
 }
 
-append({ author: 'Mina', text: 'The new docs are live on staging.', time: 'Yesterday, 09:40' });
-append({ author: 'You', text: 'The offline checks passed ✓', time: 'Yesterday, 09:41' });
-append({ author: 'Leo', text: 'Nice! Can we ship after lunch?', time: 'Yesterday, 09:42' });
+append({
+  channel: 'flamme-launch',
+  author: 'Mina',
+  text: 'The new docs are live on staging.',
+  time: 'Yesterday, 09:40',
+});
+append({
+  channel: 'flamme-launch',
+  author: 'You',
+  text: 'The offline checks passed ✓',
+  time: 'Yesterday, 09:41',
+});
+append({
+  channel: 'flamme-launch',
+  author: 'Leo',
+  text: 'Nice! Can we ship after lunch?',
+  time: 'Yesterday, 09:42',
+});
+append({
+  channel: 'design',
+  author: 'Leo',
+  text: 'How does the new header look on mobile?',
+  time: 'Today, 10:12',
+});
+append({
+  channel: 'design',
+  author: 'You',
+  text: 'It fits. Can we brighten the sun?',
+  time: 'Today, 10:14',
+});
+append({
+  channel: 'design',
+  author: 'Mina',
+  text: 'New icons are in. I added a halo, too.',
+  time: 'Today, 10:18',
+});
+append({
+  channel: 'engineering',
+  author: 'Mina',
+  text: 'Is the offline fix ready to test?',
+  time: 'Today, 11:03',
+});
+append({
+  channel: 'engineering',
+  author: 'You',
+  text: 'I’ll try a reload in airplane mode.',
+  time: 'Today, 11:05',
+});
+append({
+  channel: 'engineering',
+  author: 'Leo',
+  text: 'Merged the last fix. Staging is ready.',
+  time: 'Today, 11:08',
+});
 
 function send(text: string) {
   if (!text.trim()) return;
-  rollback.value = '';
-  append({ author: 'You', text: text.trim(), time: new Date().toTimeString().slice(0, 5) }, true);
+  delete rejected.value[active.value];
+  append(
+    {
+      channel: active.value,
+      author: 'You',
+      text: text.trim(),
+      time: new Date().toTimeString().slice(0, 5),
+    },
+    true,
+  );
 }
 
 function settle(id: string) {
@@ -66,7 +151,7 @@ function settle(id: string) {
   const rest = pending.value.map(read);
   cache.clearLayer(optimistic);
   if (reject.value) {
-    rollback.value = message.text;
+    rejected.value[message.channel] = message.text;
     reject.value = false;
   } else {
     cache.write({ parent: id, selection, data: message });
@@ -77,13 +162,18 @@ function settle(id: string) {
     cache.write({ parent: item.id, selection, data: item, layer: optimistic });
 }
 
-function isHistory(value: unknown): value is Message[] {
+function isChannel(value: unknown): value is Channel {
+  return channels.some((channel) => channel.id === value);
+}
+
+function isHistory(value: unknown): value is (Omit<Message, 'channel'> & { channel?: Channel })[] {
   return (
     Array.isArray(value) &&
     value.every(
       (item: unknown) =>
         item !== null &&
         typeof item === 'object' &&
+        (!('channel' in item) || isChannel(item.channel)) &&
         'author' in item &&
         item.author === 'You' &&
         'text' in item &&
@@ -95,12 +185,8 @@ function isHistory(value: unknown): value is Message[] {
 }
 
 function scrollToLatest() {
-  if (thread.value) thread.value.scrollTop = thread.value.scrollHeight;
+  if (threadView.value) threadView.value.scrollTop = threadView.value.scrollHeight;
 }
-
-watch([online, reject], () => {
-  if (!online.value || reject.value) rollback.value = '';
-});
 
 const seedCount = confirmed.value.length;
 onMounted(() => {
@@ -118,20 +204,29 @@ onMounted(() => {
     ) {
       online.value = stored.online;
       reject.value = 'reject' in stored && stored.reject === true;
-      for (const message of stored.delivered) append(message);
-      for (const message of stored.pending) append(message, true);
+      if ('active' in stored && isChannel(stored.active)) active.value = stored.active;
+      if ('rejected' in stored && stored.rejected && typeof stored.rejected === 'object') {
+        for (const { id } of channels) {
+          const text: unknown = Reflect.get(stored.rejected, id);
+          if (typeof text === 'string') rejected.value[id] = text;
+        }
+      }
+      for (const message of stored.delivered) append({ channel: 'flamme-launch', ...message });
+      for (const message of stored.pending) append({ channel: 'flamme-launch', ...message }, true);
     }
   } catch {
     durable.value = false;
   }
   watch(
-    [pending, confirmed, online, reject],
+    [pending, confirmed, online, reject, active, rejected],
     () => {
       try {
         localStorage.setItem(
           storageKey,
           JSON.stringify({
             online: online.value,
+            active: active.value,
+            rejected: rejected.value,
             reject: reject.value,
             delivered: confirmed.value.slice(seedCount).map(read),
             pending: pending.value.map(read),
@@ -145,16 +240,16 @@ onMounted(() => {
     { deep: true },
   );
   watch(
-    head,
-    (id, _, onCleanup) => {
+    [head, delay],
+    ([id, ms], _, onCleanup) => {
       if (!id) return;
-      const timer = window.setTimeout(() => settle(id), 1050);
+      const timer = window.setTimeout(() => settle(id), ms);
       onCleanup(() => window.clearTimeout(timer));
     },
     { immediate: true },
   );
 });
-watch(messages, scrollToLatest, { flush: 'post' });
+watch(room, scrollToLatest, { flush: 'post' });
 </script>
 
 <template>
@@ -183,37 +278,51 @@ watch(messages, scrollToLatest, { flush: 'post' });
       >
         <i /> Simulate server reject
       </button>
+      <label class="delay">
+        Send delay
+        <input
+          v-model.number="delay"
+          type="range"
+          min="100"
+          max="1500"
+          step="50"
+          aria-label="Send delay"
+          :aria-valuetext="delay + ' ms'"
+        />
+        <output>{{ delay }} ms</output>
+      </label>
       <small>Simulation</small>
     </div>
     <div class="messenger">
       <div class="channels">
         <h3>Conversations</h3>
-        <div class="channel selected">
-          <div class="channel-icon"><img src="/mark.svg" alt="" width="31" height="31" /></div>
+        <button
+          v-for="item in rooms"
+          :key="item.id"
+          class="channel"
+          type="button"
+          :class="{ selected: item.id === active }"
+          :aria-pressed="item.id === active"
+          @click="active = item.id"
+        >
+          <div class="channel-icon">
+            <img v-if="item.id === 'flamme-launch'" src="/mark.svg" alt="" width="31" height="31" />
+            <svg v-else viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                v-if="item.id === 'design'"
+                d="m12 2 10 6-10 6-10-6Zm-10 10 10 6 10-6M2 16l10 6 10-6"
+              />
+              <path v-else d="m6 7-5 5 5 5m12-10 5 5-5 5m-4-14-4 18" />
+            </svg>
+          </div>
           <div>
-            <b>#flamme-launch</b>
-            <span>{{ latest?.author }}: {{ latest?.text }}</span>
+            <b>#{{ item.id }}</b>
+            <span>{{ item.latest?.author }}: {{ item.latest?.text }}</span>
           </div>
-          <strong v-if="pending.length" class="badge" :aria-label="pending.length + ' pending'">{{
-            pending.length
+          <strong v-if="item.pending" class="badge" :aria-label="item.pending + ' pending'">{{
+            item.pending
           }}</strong>
-        </div>
-        <div class="channel">
-          <div class="channel-icon">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="m12 2 10 6-10 6-10-6Zm-10 10 10 6 10-6M2 16l10 6 10-6" />
-            </svg>
-          </div>
-          <div><b>#design</b><span>Mina: New icons are in.</span></div>
-        </div>
-        <div class="channel">
-          <div class="channel-icon">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="m6 7-5 5 5 5m12-10 5 5-5 5m-4-14-4 18" />
-            </svg>
-          </div>
-          <div><b>#engineering</b><span>Leo: Merged the last fix.</span></div>
-        </div>
+        </button>
         <div class="outbox">
           <div>
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -225,19 +334,21 @@ watch(messages, scrollToLatest, { flush: 'post' });
           <span v-if="!pending.length">All messages delivered</span>
           <span v-else-if="head">Sending in order…</span>
           <span v-else>{{ durable ? 'Saved on this device' : 'Reconnect before reloading' }}</span>
-          <div class="drain"><i v-if="head" :key="head" /></div>
+          <div class="drain">
+            <i v-if="head" :key="head + delay" :style="{ animationDuration: delay + 'ms' }" />
+          </div>
         </div>
       </div>
       <div class="room">
         <div class="room-title">
-          <h3>#flamme-launch</h3>
+          <h3>#{{ active }}</h3>
           <div class="avatars" aria-label="Mina, Leo and you">
             <i class="Mina">M</i><i class="Leo">L</i><i class="You">Y</i>
           </div>
         </div>
-        <div class="notice" :class="{ denied: rollback }" role="status">
+        <div class="notice" :class="{ denied: rollback && online && !reject }" role="status">
           <i class="beacon" :class="{ pulse: head }" />
-          <span v-if="rollback">Rejected · rolled back “{{ rollback }}”</span>
+          <span v-if="rollback && online && !reject">Rejected · rolled back “{{ rollback }}”</span>
           <span v-else-if="!online"
             >Offline ·
             {{
@@ -250,9 +361,15 @@ watch(messages, scrollToLatest, { flush: 'post' });
           <span v-else-if="head">Sending messages · {{ pending.length }} pending</span>
           <span v-else>Online · All messages synced</span>
         </div>
-        <div class="thread" ref="thread" role="log" aria-label="Launch messages" tabindex="0">
+        <div
+          class="thread"
+          ref="threadView"
+          role="log"
+          :aria-label="active + ' messages'"
+          tabindex="0"
+        >
           <div
-            v-for="message in messages"
+            v-for="message in room.thread"
             :key="message.id"
             class="message"
             :class="{ mine: message.author === 'You', queued: pending.includes(message.id) }"
@@ -274,23 +391,28 @@ watch(messages, scrollToLatest, { flush: 'post' });
         </div>
         <div class="composer">
           <div class="suggestions" role="group" aria-label="Send a quick reply">
-            <button type="button" v-for="sample in samples" :key="sample" @click="send(sample)">
+            <button
+              type="button"
+              v-for="sample in room.replies"
+              :key="sample"
+              @click="send(sample)"
+            >
               {{ sample }}
             </button>
           </div>
           <form
             @submit.prevent="
-              send(draft);
-              draft = '';
+              send(drafts[active]);
+              drafts[active] = '';
             "
           >
             <input
-              v-model="draft"
-              aria-label="Message #flamme-launch"
+              v-model="drafts[active]"
+              :aria-label="'Message #' + active"
               maxlength="240"
-              placeholder="Message #flamme-launch"
+              :placeholder="'Message #' + active"
             />
-            <button type="submit" class="action primary" :disabled="!draft.trim()">
+            <button type="submit" class="action primary" :disabled="!drafts[active].trim()">
               Send
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M3 10 21 3l-6 18-4-8-8-3Zm8 3L21 3" />
@@ -326,8 +448,36 @@ form {
 }
 .controls {
   margin-bottom: 1.25rem;
-  gap: 1.7rem;
+  gap: 1.5rem;
+  flex-wrap: wrap;
 }
+.delay {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  font-size: 0.87rem;
+  font-weight: 650;
+  color: var(--text-soft);
+}
+.delay input {
+  width: clamp(7rem, 13vw, 13rem);
+  cursor: pointer;
+  accent-color: var(--accent-bright);
+}
+.delay output {
+  width: 7ch;
+  text-align: right;
+  color: var(--accent);
+  font: 0.82rem var(--mono);
+}
+.channel {
+  min-width: 0;
+  text-align: left;
+}
+.channel:not(.selected):hover {
+  background: var(--wash);
+}
+
 .controls small {
   margin-left: auto;
   font: 0.75rem var(--mono);
@@ -510,7 +660,7 @@ h3 {
   width: 100%;
   height: 3px;
   transform-origin: left;
-  animation: send 1.05s linear;
+  animation: send linear;
 }
 @keyframes send {
   from {
@@ -578,6 +728,7 @@ h3 {
   height: 21.5rem;
   overflow: auto;
   scrollbar-width: thin;
+  scrollbar-gutter: stable;
   background: radial-gradient(ellipse at 95% 80%, var(--wash), transparent 60%);
 }
 .message {
@@ -607,6 +758,9 @@ h3 {
   line-height: 1.4;
   font-size: 0.84rem;
 }
+.mine > div {
+  width: 82%;
+}
 .mine .byline {
   justify-content: flex-end;
 }
@@ -627,6 +781,8 @@ time,
   border-radius: 3px 15px 15px;
 }
 .mine .bubble {
+  width: fit-content;
+  margin-left: auto;
   background: color-mix(in srgb, var(--accent) 15%, var(--bg-raised));
   border-color: color-mix(in srgb, var(--accent) 30%, transparent);
   color: var(--text-strong);
@@ -649,8 +805,8 @@ time,
 }
 .suggestions {
   margin-bottom: 0.85rem;
-  flex-wrap: wrap;
   gap: 0.5rem;
+  white-space: nowrap;
 }
 .suggestions button {
   border: 1px solid var(--border-strong);
@@ -665,7 +821,7 @@ time,
   color: var(--accent);
   border-color: var(--accent);
 }
-input {
+form input {
   width: 0;
   min-width: 0;
   flex: 1;
@@ -689,19 +845,20 @@ input {
   }
   .channels {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     padding: 0.7rem;
-    gap: 0.6rem;
+    gap: 0.4rem;
     border: 0;
   }
   .channels h3,
-  .channel:not(.selected),
-  .outbox span {
+  .room-title {
     display: none;
   }
   .channel {
-    padding: 0.6rem;
-    gap: 0.5rem;
+    padding: 0.55rem;
+    gap: 0.45rem;
+    font-size: 0.82rem;
+    position: relative;
   }
   .channel-icon {
     width: 1.85rem;
@@ -712,13 +869,21 @@ input {
     width: 1.6rem;
     height: 1.6rem;
   }
-  .outbox {
-    margin: 0;
-    padding: 0.8rem;
-    align-content: center;
+  .badge {
+    position: absolute;
+    right: 0;
+    top: -0.4rem;
   }
-  .room-title {
-    display: none;
+  .outbox {
+    grid-column: 1 / -1;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    padding: 0.45rem 0.8rem;
+  }
+  .outbox span {
+    margin: 0 0 0 auto;
   }
 }
 @media (max-width: 42rem) {
@@ -754,28 +919,49 @@ input {
     font-size: 0.83rem;
     padding: 0.52rem 0.65rem;
   }
+  .delay {
+    order: 3;
+    width: 100%;
+    font-size: 0.79rem;
+    gap: 0.6rem;
+  }
+  .delay input {
+    flex: 1;
+    min-width: 0;
+  }
+  .channels {
+    padding: 0.65rem 0.55rem;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.83fr) minmax(0, 1.17fr);
+    gap: 0.25rem;
+  }
   .channel {
-    font-size: 0.8rem;
+    font-size: clamp(0.59rem, 2.97vw, 0.815rem);
+    padding: 0.55rem 0.3rem;
+    justify-content: center;
+    text-align: center;
+    border-radius: 6px;
+  }
+  .channel-icon,
+  .outbox svg {
+    display: none;
   }
   .channel span {
-    font-size: 0.73rem;
+    font-size: 0.68rem;
+  }
+  .badge {
+    font-size: 0.6rem;
+    padding: 0 0.36rem;
   }
   .outbox {
     padding: 0.45rem 0.6rem;
+    gap: 0.25rem;
   }
-  .outbox div {
-    flex-direction: column;
-    gap: 0.15rem;
-  }
-  .outbox b {
-    font-size: 0.66rem;
+  .outbox div,
+  .outbox span {
+    font-size: 0.7rem;
   }
   .outbox strong {
-    margin: auto;
-    font-size: 1rem;
-  }
-  .outbox svg {
-    display: none;
+    font-size: 0.8rem;
   }
   .notice {
     padding: 0 0.85rem;
@@ -822,9 +1008,14 @@ input {
     gap: 0.3rem;
     padding: 0.75rem 0.8rem;
   }
-  input {
+  form input {
     font-size: 0.84rem;
     padding: 0.65rem 0.7rem;
+  }
+}
+@media (max-width: 22rem) {
+  .suggestions button {
+    padding-inline: 0.22rem;
   }
 }
 </style>

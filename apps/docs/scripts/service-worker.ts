@@ -290,9 +290,21 @@ async function answerProof(event, request) {
   if (reply.networkError) {
     return Response.error();
   }
-  return new Response(typeof reply.body === 'string' ? reply.body : '', {
-    status: typeof reply.status === 'number' ? reply.status : 200,
-    headers: reply.headers || { 'content-type': 'application/json' },
+  const status = typeof reply.status === 'number' ? reply.status : 200;
+  const statusText = status === 200 ? 'OK' : status === 404 ? 'Not Found' : status === 503 ? 'Service Unavailable' : status === 504 ? 'Gateway Timeout' : '';
+  const text = typeof reply.body === 'string' ? reply.body : '';
+  const bytes = new TextEncoder().encode(text);
+  const replyHeaders = Object.assign({ 'content-type': 'application/json; charset=utf-8' }, reply.headers || {});
+  if (!('content-length' in replyHeaders)) {
+    replyHeaders['content-length'] = String(bytes.byteLength);
+  }
+  if (!('cache-control' in replyHeaders)) {
+    replyHeaders['cache-control'] = 'no-store';
+  }
+  return new Response(bytes, {
+    status,
+    statusText,
+    headers: replyHeaders,
   });
 }
 

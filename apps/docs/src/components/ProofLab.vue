@@ -163,8 +163,8 @@ defineExpose({ verify });
         in the wire trace below.</span
       >
       <span v-else
-        >Open <b>DevTools → Network</b> to inspect every
-        <code>POST /__flamme-proof/graphql</code> and SSE request in real time, even offline.</span
+        >Inspect POSTs in <b>DevTools → Network</b>. If Safari Web Inspector hides a service worker
+        response, choose <b>Inspect JSON</b> below for the full response body.</span
       >
     </div>
     <div class="bench">
@@ -271,9 +271,6 @@ defineExpose({ verify });
   color: var(--text-soft);
   border-bottom: 1px solid var(--border);
   background: var(--facet);
-}
-.execution code {
-  white-space: nowrap;
 }
 .execution strong {
   display: inline-flex;

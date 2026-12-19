@@ -1,12 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { onBeforeUnmount, ref } from 'vue';
 import { useFlamme } from '@flamme-graphql/vue';
 import { records } from '$flamme/routes';
-import SourceCode from './SourceCode.vue';
 
 const loader = records.find((record) => record.name === '[slug]')?.loaders?.[0]?.load(useFlamme());
-const operation = loader && 'artifact' in loader ? loader.artifact.raw : '';
-const [query, ...definitions] = operation.split('\n\n');
+const operation = loader && 'artifact' in loader ? loader.artifact.name : '';
 const pages = [
   {
     slug: 'getting-started',
@@ -31,14 +29,20 @@ const current = ref<(typeof pages)[number]>(pages[0]);
 const cached = ref(new Set<string>([pages[0].slug]));
 const warm = ref(false);
 const step = ref(3);
-const trip = 480;
-const expanded = ref(false);
-const variables = computed(() => JSON.stringify({ slug: current.value.slug }));
+const stages = ['Layout · Chrome', 'Page · DocPage', 'Article · LinkedFrom'];
+const trip = ref(420);
+const run = ref(0);
 let timer: number | undefined;
 
-function visit(route: (typeof pages)[number], reset = false) {
+function clearCache() {
   window.clearInterval(timer);
-  if (reset) cached.value.clear();
+  cached.value.clear();
+  warm.value = false;
+  step.value = 3;
+}
+function visit(route: (typeof pages)[number]) {
+  window.clearInterval(timer);
+  run.value++;
   warm.value = cached.value.has(route.slug);
   current.value = route;
   step.value = 0;
@@ -46,7 +50,7 @@ function visit(route: (typeof pages)[number], reset = false) {
     step.value++;
     if (step.value === 1) cached.value.add(route.slug);
     if (step.value === 3) window.clearInterval(timer);
-  }, trip);
+  }, trip.value);
 }
 onBeforeUnmount(() => window.clearInterval(timer));
 </script>
@@ -65,11 +69,18 @@ onBeforeUnmount(() => window.clearInterval(timer));
         >
           /{{ route.slug }}
           <small :class="{ cached: cached.has(route.slug) }">{{
-            cached.has(route.slug) ? 'Cached' : 'Cold'
+            cached.has(route.slug) ? 'Cached ✓' : 'Cold'
           }}</small>
         </button>
       </div>
-      <button type="button" class="reset" @click="visit(current, true)">
+      <label class="speed">
+        <select v-model="trip" aria-label="Simulated network latency" @change="visit(current)">
+          <option :value="120">Fast · 120 ms</option>
+          <option :value="420">3G · 420 ms</option>
+          <option :value="850">Slow · 850 ms</option>
+        </select>
+      </label>
+      <button type="button" class="reset" :disabled="!cached.size" @click="clearCache">
         <svg
           viewBox="0 0 20 20"
           width="18"
@@ -80,7 +91,7 @@ onBeforeUnmount(() => window.clearInterval(timer));
         >
           <path d="M3 3v6h6M3 9a7 7 0 1 1 1 5" />
         </svg>
-        Replay cold
+        Clear cache ({{ cached.size }})
       </button>
     </div>
     <div class="comparison">
@@ -139,9 +150,7 @@ onBeforeUnmount(() => window.clearInterval(timer));
             </div>
             <div class="result" v-if="flamme">
               <span v-if="warm">✓ Cache hit · instant paint</span>
-              <span v-else>{{
-                step ? '✓ Cold load · one pre-mount request' : 'Loading all three…'
-              }}</span>
+              <span v-else>{{ step ? '✓ One pre-mount request' : 'Loading route…' }}</span>
             </div>
             <div v-else class="result">
               <template v-for="(stage, i) in ['Layout', 'Page', 'Article']" :key="stage">
@@ -151,25 +160,58 @@ onBeforeUnmount(() => window.clearInterval(timer));
             </div>
           </div>
         </div>
-        <p class="hint">
-          <b>Simulation · {{ trip }} ms per request.</b> Pick a cold route to race. Revisit a cached
-          one to skip the network with Flamme.
-        </p>
       </div>
-      <div class="wire">
-        <div class="wire-title">Compiled route <small>$flamme/routes</small></div>
-        <SourceCode :source="variables" lang="json" />
-        <SourceCode
-          class="document"
-          :key="String(expanded)"
-          :source="expanded ? definitions.join('\n\n') : (query ?? '')"
-          tabindex="0"
-        />
-        <button type="button" :aria-pressed="expanded" @click="expanded = !expanded">
-          {{ expanded ? '← Show route operation' : 'Show fragment definitions →' }}
-        </button>
-      </div>
+      <section class="waterfall" :style="{ '--trip': trip + 'ms' }" aria-label="Network waterfall">
+        <div class="wire-title">
+          <svg
+            viewBox="0 0 22 20"
+            width="21"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <path d="M1 3h7m0 6h7m0 6h6M1 17h7" />
+          </svg>
+          Network waterfall <small>Simulation</small>
+        </div>
+        <div class="timeline">
+          <div class="ticks">
+            <span v-for="n in [0, 1, 2, 3]" :key="n">{{ n * trip }} ms</span>
+          </div>
+          <div class="plot" :key="run">
+            <div class="track-title"><b>Fetch on mount</b><strong>{{ 3 * trip }} ms</strong></div>
+            <div
+              v-for="(stage, i) in stages"
+              :key="stage"
+              class="lane"
+              :class="{ waiting: step < i }"
+            >
+              <span>{{ i + 1 }}. {{ stage }}</span>
+              <div class="track" :style="{ '--offset': i }">
+                <i v-if="step >= i" :class="{ filling: step === i }" />
+              </div>
+            </div>
+            <div class="track-title composed">
+              <b>Flamme route loader</b><strong>{{ warm ? 0 : trip }} ms</strong>
+            </div>
+            <div class="lane composed">
+              <span>{{ operation }}</span>
+              <div v-if="warm" class="hit" role="status">✓ 0 ms · Served from cache</div>
+              <div v-else class="track"><i :class="{ filling: step === 0 }" /></div>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
+    <p class="hint" role="status">
+      <b>{{ cached.size ? cached.size + ' of 3 routes cached.' : 'Cache cleared.' }}</b>
+      {{
+        cached.size
+          ? 'Choose a cached route for an instant load.'
+          : 'Select any route to compare cold loads.'
+      }}
+    </p>
   </div>
 </template>
 
@@ -179,14 +221,15 @@ onBeforeUnmount(() => window.clearInterval(timer));
 .toolbar button,
 .wire-title,
 .total,
-.result {
+.result,
+.track-title {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.7rem;
 }
 .toolbar {
-  margin-bottom: 1.5rem;
+  margin-bottom: 1.3rem;
 }
 .paths {
   background: var(--code-bg);
@@ -195,25 +238,32 @@ onBeforeUnmount(() => window.clearInterval(timer));
   gap: 0.25rem;
   padding: 0.3rem;
 }
-button {
-  padding: 0.55rem 0.9rem;
-  border: none;
-  background: none;
+button,
+select {
+  padding: 0.62rem 0.85rem;
   color: var(--text-soft);
-  font-weight: 700;
-  font-size: 0.89rem;
-  border-radius: 7px;
+  font: 700 0.86rem/1.5 var(--sans);
+  border-radius: 8px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border-strong);
+}
+.speed {
+  margin-left: auto;
+}
+select {
+  cursor: pointer;
 }
 .paths button {
-  font: 0.88rem var(--mono);
+  border: none;
+  background: transparent;
+  font: 0.86rem var(--mono);
 }
 .paths small {
-  width: 3.5rem;
-  font: 700 0.7rem/1.4 var(--sans);
-  letter-spacing: 0.02em;
+  width: 4.5rem;
+  font: 750 0.7rem/1.45 var(--sans);
   color: var(--sky);
-  padding: 0.18rem 0.48rem;
-  border-radius: 5px;
+  padding: 0.2rem 0.38rem;
+  border-radius: 6px;
   background: color-mix(in srgb, var(--sky) 10%, transparent);
 }
 .paths .cached,
@@ -223,18 +273,22 @@ button {
 .paths .cached {
   background: var(--ok-soft);
 }
-.reset,
-.wire button {
+.reset {
   color: var(--accent);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
 }
-.reset:hover,
-.wire button:hover {
-  background: var(--wash);
+.reset:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.reset:enabled:hover {
+  border-color: var(--accent);
 }
 .comparison {
   display: grid;
-  grid-template-columns: minmax(0, 1.85fr) minmax(21rem, 1fr);
-  gap: 1.3rem;
+  grid-template-columns: minmax(0, 1.58fr) minmax(0, 1fr);
+  gap: 1.1rem;
 }
 .simulation {
   min-width: 0;
@@ -245,7 +299,7 @@ button {
   gap: 1rem;
 }
 .racer,
-.wire {
+.waterfall {
   --ink: var(--sky);
   border: 1px solid var(--border);
   background: var(--code-bg);
@@ -398,7 +452,7 @@ h3 {
   font-weight: 500;
 }
 .result {
-  min-height: 2.7em;
+  height: 2.7em;
   text-align: center;
   margin-top: 1.05rem;
   justify-content: center;
@@ -418,44 +472,132 @@ h3 {
   color: var(--text-soft);
   font-size: 0.88rem;
   margin: 1.1rem 0 0;
+  min-height: 1.7em;
 }
 .hint b {
   color: var(--text-strong);
 }
-.wire {
-  height: 28.5rem;
+.waterfall {
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
-  gap: 0.8rem;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 1.1rem;
+  overflow: hidden;
+  background:
+    linear-gradient(160deg, color-mix(in srgb, var(--sky) 5%, transparent), transparent),
+    var(--code-bg);
 }
 .wire-title {
   font-weight: 750;
+  color: var(--text-strong);
+  justify-content: start;
+  line-height: 1.4;
+}
+.wire-title svg {
+  color: var(--sky);
 }
 .wire-title small {
+  margin-left: auto;
   font: 0.73rem var(--mono);
-  color: var(--metal);
+  color: var(--text-faint);
 }
-.document {
-  border-block: 1px solid var(--border);
-  padding-block: 0.85rem;
-  overflow: auto;
+.timeline {
+  display: grid;
+  grid-template-rows: 1.5rem minmax(0, 1fr);
 }
-.wire button {
-  justify-self: start;
-  padding: 0.25rem 0;
+.ticks {
+  display: grid;
+  grid-template-columns: 1fr 2fr 2fr 1fr;
+  white-space: nowrap;
+  font: 0.72rem var(--mono);
+  color: var(--text-faint);
+  text-align: center;
+}
+.ticks span:first-child {
+  text-align: left;
+}
+.ticks span:last-child {
+  text-align: right;
+}
+.plot {
+  display: grid;
+  grid-template-rows: 0.85fr repeat(3, 1fr) 1fr 1fr;
+  background: repeating-linear-gradient(90deg, var(--border) 0 1px, transparent 1px calc(100% / 3));
+  box-shadow: inset -1px 0 var(--border);
+  border-top: 1px solid var(--border);
+}
+.track-title {
   font-size: 0.86rem;
+  background: color-mix(in srgb, var(--ink) 7%, var(--code-bg));
+  padding-inline: 0.55rem;
+}
+.track-title strong {
+  font: 700 0.8rem var(--mono);
+  color: var(--ink);
+}
+.lane {
+  display: grid;
+  align-content: center;
+  gap: 0.4rem;
+}
+.lane span {
+  font: 0.76rem/1.4 var(--mono);
+  color: var(--text-soft);
+  padding-left: 0.55rem;
+}
+.lane.waiting {
+  opacity: 0.5;
+}
+.track {
+  height: 0.7rem;
+  width: calc(100% / 3);
+  margin-left: calc(var(--offset, 0) * 100% / 3);
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+  border-radius: 3px;
+}
+.track i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(
+    95deg,
+    color-mix(in srgb, var(--ink) 55%, var(--code-bg)),
+    var(--ink)
+  );
+  border-radius: inherit;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--ink) 25%, transparent);
+  transform-origin: left;
+}
+.filling {
+  animation: fill var(--trip) linear both;
+}
+@keyframes fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+.hit {
+  font: 750 0.8rem/0.7rem var(--sans);
+  color: var(--ok);
+  padding-left: 0.55rem;
+  animation: flash 0.55s ease-out;
+}
+@keyframes flash {
+  from {
+    text-shadow: 0 0 14px var(--ok);
+  }
 }
 @media (max-width: 78rem) {
   .comparison,
   .race {
-    gap: 0.85rem;
+    gap: 0.8rem;
   }
   .racer,
-  .wire {
+  .waterfall {
     padding: 1rem;
   }
-  .comparison {
-    grid-template-columns: minmax(0, 2fr) minmax(19rem, 1fr);
+  .paths button {
+    font-size: 0.78rem;
+    gap: 0.4rem;
+    padding: 0.55rem;
   }
   .paint i {
     display: none;
@@ -467,18 +609,10 @@ h3 {
 @media (max-width: 69rem) {
   .comparison {
     grid-template-columns: minmax(0, 1fr);
-    gap: 1.2rem;
   }
-  .wire {
-    height: 22rem;
+  .waterfall {
+    height: 25rem;
   }
-  .paths button {
-    font-size: 0.79rem;
-    gap: 0.5rem;
-    padding: 0.6rem;
-  }
-}
-@media (max-width: 55rem) {
   .toolbar {
     flex-wrap: wrap;
     margin-bottom: 1rem;
@@ -490,11 +624,26 @@ h3 {
     flex: 1 0 auto;
     justify-content: center;
   }
-  .reset {
-    padding: 0.15rem 0.3rem;
+  .speed {
+    margin-left: 0;
   }
 }
 @media (max-width: 42rem) {
+  .ticks {
+    font-size: 0.655rem;
+  }
+  .reset,
+  select {
+    font-size: 0.77rem;
+    padding: 0.55rem 0.65rem;
+  }
+  .reset {
+    gap: 0.4rem;
+  }
+  .hint {
+    font-size: 0.8rem;
+    min-height: 3.4em;
+  }
   .paths button {
     flex-direction: column;
     font-size: 0.73rem;
@@ -515,7 +664,7 @@ h3 {
     font-size: 0.75rem;
   }
   h3 {
-    min-height: 2.6em;
+    height: 2.6em;
     font-size: 0.88rem;
   }
   .paint,
@@ -556,8 +705,22 @@ h3 {
   .studio {
     padding: 0.6rem;
   }
-  .wire-title small {
-    font-size: 0.63rem;
+  .wire-title small,
+  .reset svg {
+    display: none;
+  }
+  .paths small {
+    font-size: 0.64rem;
+    width: 3.8rem;
+    padding-inline: 0.1rem;
+  }
+  .reset,
+  select {
+    font-size: 0.7rem;
+    padding-inline: 0.5rem;
+  }
+  .hint {
+    min-height: 3.4em;
   }
 }
 </style>

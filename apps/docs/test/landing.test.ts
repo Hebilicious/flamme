@@ -60,8 +60,8 @@ describe('the landing page', () => {
       [...container.querySelectorAll(`#${id} pre.highlights > code`)]
         .map((block) => block.textContent)
         .join('\n');
-    expect(preview('fragments')).toContain('...RepoList(first: 6)');
-    expect(preview('routes')).toContain('query Route');
+    expect(preview('fragments')).toContain('...RepoList(first: $first)');
+    expect(container.querySelector('#routes')?.textContent).toMatch(/Route_slug__\w+/);
     expect(container.querySelector('.studio pre.highlights span')).toBeNull();
   });
 
@@ -121,7 +121,7 @@ describe('the landing page', () => {
     },
   );
 
-  it('distinguishes HTTP operations from a custom subscription in the same trace', () => {
+  it('exposes HTTP bodies and distinguishes a custom subscription in the same trace', async () => {
     const host = document.createElement('div');
     const app = createApp(ProofResult, {
       result: {
@@ -133,7 +133,15 @@ describe('the landing page', () => {
         steps: [],
         transportMode: 'service-worker-http',
         trace: [
-          { rootType: 'Mutation', operationName: 'Post', variables: {}, transport: 'http-sw' },
+          {
+            rootType: 'Mutation',
+            operationName: 'Post',
+            variables: {},
+            transport: 'http-sw',
+            status: 200,
+            requestBody: '{"operationName":"Post","variables":{}}',
+            responseBody: '{"data":{"title":"Crème brûlée"}}',
+          },
           { rootType: 'Subscription', operationName: 'Inbox', variables: {}, transport: 'http-sw' },
           { rootType: 'Subscription', operationName: 'Local', variables: {}, transport: 'custom' },
         ],
@@ -145,6 +153,16 @@ describe('the landing page', () => {
       expect(host.textContent).toContain('POST /__flamme-proof/sse');
       expect(host.textContent).toContain('custom');
       expect(host.textContent?.match(/POST /g)).toHaveLength(2);
+      expect(host.textContent).toContain('200 OK');
+      host.querySelector<HTMLButtonElement>('button[aria-expanded]')?.click();
+      await nextTick();
+      const bodies = [...host.querySelectorAll('pre')].map(
+        (block) => JSON.parse(block.textContent ?? '') as unknown,
+      );
+      expect(bodies).toEqual([
+        { operationName: 'Post', variables: {} },
+        { data: { title: 'Crème brûlée' } },
+      ]);
     } finally {
       app.unmount();
     }

@@ -18,8 +18,9 @@ export class FakeResponse {
   readonly type: string;
   readonly status: number;
   readonly headers: Readonly<Record<string, string>>;
+  readonly body: string;
   constructor(
-    readonly body: string,
+    rawBody: string | Uint8Array | ReadableStream<Uint8Array>,
     options: {
       readonly ok?: boolean;
       readonly type?: string;
@@ -27,6 +28,13 @@ export class FakeResponse {
       readonly headers?: Readonly<Record<string, string>>;
     } = {},
   ) {
+    if (typeof rawBody === 'string') {
+      this.body = rawBody;
+    } else if (ArrayBuffer.isView(rawBody)) {
+      this.body = new TextDecoder().decode(rawBody);
+    } else {
+      this.body = '';
+    }
     this.status = options.status ?? 200;
     this.ok = options.ok ?? (this.status >= 200 && this.status < 300);
     this.type = options.type ?? 'basic';

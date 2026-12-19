@@ -101,8 +101,8 @@ function verify(name: string) {
         <template v-if="lesson.id === 'fragments'">
           <h2>Three fragments. <em>One request.</em></h2>
           <p class="intro">
-            Each component owns the fields beside its template. Set the list size at the spread,
-            then let the list fetch its next page without reloading the route.
+            Pick a component to see which fields it reads. Edit the profile, star a repository or
+            load another page without refetching the route.
           </p>
           <FragmentStudio />
         </template>
@@ -117,8 +117,8 @@ function verify(name: string) {
         <template v-else-if="lesson.id === 'cache'">
           <h2>What if you <em>lose signal?</em></h2>
           <p class="intro">
-            Go offline and send a message. The thread and its preview update together. Reload the
-            page, then reconnect to watch the outbox drain in order.
+            Go offline and send messages in different conversations. Reload the page, then reconnect
+            to watch the outbox send them in order.
           </p>
           <CacheStudio />
         </template>

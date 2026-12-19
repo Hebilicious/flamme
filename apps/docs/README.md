@@ -166,23 +166,32 @@ interactive studios and the live verification lab (`ProofLab.vue`). The server r
 gas around a protostar. The first GPU frame fades in over that SVG. Without either GPU backend the
 SVG stays visible. Reduced motion freezes the animation.
 
-- `FragmentStudio.vue` shows how three components contribute selections to one typed route query.
-  The argument example binds `first` at the spread. The pagination example uses a literal page size
-  with `@paginate` and simulates the child's companion requests. A TypeScript worker
-  (`src/mask-check.ts`) checks the selected fields and reports `TS2339` for a masked read.
-- `RouteStudio.vue` simulates three sequential loads, one pre-mount request and a warm cache hit.
-  The operation and fragment definitions come from the generated `$flamme/routes` record.
-- `CacheStudio.vue` runs a chat simulation. The conversation preview and thread read the same
-  records from an isolated Flamme cache. New messages appear in an optimistic layer. The simulator
-  saves its outbox in `localStorage` and replays messages in order on reconnect. Rejecting a send
-  removes that message from both views. If storage is unavailable, the outbox lives in memory.
+- `FragmentStudio.vue` renders a Vue profile. Hover over or select `UserHeader`, `RepoList` or
+  `StarButton` to inspect its fragment. Toggle profile fields, change the `first` argument or star a repository to
+  see the count update optimistically. **Load more** switches to the fixed-size `@paginate` example.
+  It appends a page and shows the simulated companion request without fetching the parent again.
+  The TypeScript worker (`src/mask-check.ts`) checks the selected fields and reports `TS2339` when
+  `UserHeader` tries to read a login that only the parent selected.
+- `RouteStudio.vue` simulates three sequential loads against one composed route load. The waterfall
+  takes the operation name from the generated `$flamme/routes` record. Adjust the simulated latency,
+  revisit a cached route for a zero-request paint or clear all three routes to start cold. In the
+  docs app itself, the route composes `Chrome` and `DocPage`. The `LinkedFrom` component owns a
+  separate query.
+- `CacheStudio.vue` simulates three conversations. Each thread and its sidebar preview read the same
+  records from an isolated Flamme cache. New messages appear in an optimistic layer. The send delay
+  starts at 300 ms and ranges from 100 to 1,500 ms. The simulator saves messages and their channels
+  in `localStorage`. One outbox replays them in send order across channels on reconnect. Rejection
+  removes the message from both views and shows a rollback notice in its original channel.
+  If storage is unavailable, the outbox lives in memory.
 
 `ProofLab.vue` keeps the selected proof in view during a batch. Open **DevTools → Network** and
 filter for `/__flamme-proof/` to inspect GraphQL and SSE POSTs, including persisted query retries.
 The service worker forwards each request to the issuing tab for local execution, even offline.
 The deferred check keeps its asynchronous patch iterator in that tab. The network error check
 deliberately fails a request. With no controlling worker, the client runs the transport directly.
-The wire trace distinguishes these paths and custom transports. Cache hits can skip transport entirely.
+The HTTP wire trace shows each status and expands to show the request payload, response body
+and UTF-8 byte counts. Event streams show the original SSE frames. Failed requests have no response
+body. The trace labels direct and custom transports separately. Cache hits can skip transport entirely.
 
 `src/observatory.ts` drives the 3D sun and the HTML-in-Canvas prism glass console (`PrismConsole.vue`)
 using the shared WebGPU and WebGL2 passes in `brand/hero/src/gpu`. WebGPU renders the interactive

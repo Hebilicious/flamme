@@ -96,6 +96,9 @@ export interface ProofTraceEntry {
   readonly rootType: string;
   readonly variables: Readonly<Record<string, unknown>>;
   readonly transport: 'http-sw' | 'in-browser' | 'custom';
+  readonly status?: number;
+  readonly requestBody?: string;
+  readonly responseBody?: string;
 }
 
 /** One concise metric measured by a proof run for human display. */

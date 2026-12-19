@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
+import SourceCode from './SourceCode.vue';
 import { PROOF_ENDPOINT_PREFIX } from '../sw-protocol.js';
 import type { ProofRunResult } from '../proofs/run.js';
 
@@ -10,6 +11,20 @@ const traceTitle = computed(() =>
     ? 'HTTP wire trace'
     : 'In-browser wire trace',
 );
+const expanded = ref(new Set<number>());
+function toggle(index: number) {
+  if (!expanded.value.delete(index)) expanded.value.add(index);
+}
+function pretty(body: string) {
+  try {
+    return JSON.stringify(JSON.parse(body), null, 2);
+  } catch {
+    return body;
+  }
+}
+function bytes(body: string) {
+  return new TextEncoder().encode(body).byteLength;
+}
 </script>
 
 <template>
@@ -41,11 +56,45 @@ const traceTitle = computed(() =>
       </header>
       <div v-for="(entry, i) in result.trace" :key="i" class="operation">
         <span>{{ entry.rootType }}</span><b>{{ entry.operationName }}</b>
-        <samp>{{ JSON.stringify(entry.variables) }}</samp
-        ><small v-if="entry.transport === 'http-sw'" class="endpoint"
-          >POST {{ PROOF_ENDPOINT_PREFIX
-          }}{{ entry.rootType === 'Subscription' ? 'sse' : 'graphql' }}</small
-        >
+        <samp>{{ JSON.stringify(entry.variables) }}</samp>
+        <template v-if="entry.transport === 'http-sw'">
+          <span class="endpoint"
+            >POST {{ PROOF_ENDPOINT_PREFIX
+            }}{{ entry.rootType === 'Subscription' ? 'sse' : 'graphql' }}</span
+          >
+          <span
+            v-if="entry.status !== undefined"
+            class="status"
+            :class="{ bad: !entry.status || entry.status >= 400 }"
+            >{{
+              entry.status === 0 ? 'ERR_FAILED' : entry.status === 200 ? '200 OK' : entry.status
+            }}</span
+          >
+          <button
+            v-if="entry.requestBody !== undefined"
+            type="button"
+            :aria-expanded="expanded.has(i)"
+            @click="toggle(i)"
+          >
+            {{ expanded.has(i) ? 'Hide' : 'Inspect' }}
+            {{ entry.rootType === 'Subscription' ? 'stream' : 'JSON' }}
+            <span aria-hidden="true">{{ expanded.has(i) ? '−' : '+' }}</span>
+          </button>
+          <div v-if="expanded.has(i)" class="payloads">
+            <section v-for="(body, index) in [entry.requestBody, entry.responseBody]" :key="index">
+              <h4>
+                {{ index === 0 ? 'Request payload' : 'Response body'
+                }}<small v-if="body">{{ bytes(body) }} B</small>
+              </h4>
+              <SourceCode v-if="body" :source="pretty(body)" lang="json" tabindex="0" />
+              <p v-else>
+                {{
+                  entry.status === 0 ? 'Network error. No response received.' : 'No body recorded.'
+                }}
+              </p>
+            </section>
+          </div>
+        </template>
         <small v-else>{{ entry.transport }}</small>
       </div>
       <p v-if="!result.trace.length">0 transport requests recorded</p>
@@ -86,6 +135,7 @@ const traceTitle = computed(() =>
   --tone: var(--metal);
 }
 .trace {
+  container-type: inline-size;
   margin: 0.85rem 0;
   padding: 0.75rem 1rem;
   border: 1px solid var(--border);
@@ -106,7 +156,7 @@ const traceTitle = computed(() =>
 .operation {
   display: flex;
   align-items: baseline;
-  gap: 0.25rem 0.7rem;
+  gap: 0.45rem 0.6rem;
   flex-wrap: wrap;
   padding-top: 0.55rem;
   font: 0.79rem/1.5 var(--mono);
@@ -123,13 +173,76 @@ const traceTitle = computed(() =>
   margin: 0 0 0 auto;
   font-size: 0.7rem;
 }
-.operation .endpoint {
+.operation + .operation {
+  margin-top: 0.7rem;
+  border-top: 1px solid var(--border);
+}
+.endpoint {
   color: var(--sky);
-  background: color-mix(in srgb, var(--sky) 9%, transparent);
-  border: 1px solid color-mix(in srgb, var(--sky) 23%, transparent);
-  padding: 0.16rem 0.45rem;
+  font-size: 0.74rem;
+}
+.status {
+  padding: 0.13rem 0.44rem;
+  font-weight: 700;
+  font-size: 0.72rem;
   border-radius: 5px;
-  font-size: 0.75rem;
+  color: var(--ok);
+  background: var(--ok-soft);
+}
+.bad {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+.operation button {
+  margin-left: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  color: var(--accent);
+  background: var(--wash);
+  font: 700 0.77rem var(--sans);
+  padding: 0.37rem 0.66rem;
+}
+.operation button:hover {
+  border-color: currentColor;
+}
+.payloads {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  width: 100%;
+  margin-top: 0.35rem;
+}
+.payloads section {
+  background: var(--bg-raised);
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+.payloads h4 {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0;
+  border-bottom: 1px solid var(--border);
+  padding: 0.55rem 0.75rem;
+  color: var(--text-strong);
+  font: 750 0.8rem var(--sans);
+}
+.payloads .source,
+.payloads p {
+  padding: 0.65rem 0.75rem;
+  font: 0.75rem/1.55 var(--mono);
+  max-height: 13rem;
+  overflow: auto;
+  color: var(--text-soft);
+}
+@container (max-width: 34rem) {
+  .payloads {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .endpoint {
+    width: 100%;
+  }
 }
 .trace p {
   font: 0.8rem/1.5 var(--mono);
