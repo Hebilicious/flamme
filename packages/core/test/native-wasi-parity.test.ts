@@ -4,7 +4,9 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import { resolveConfig } from '../src/config.js';
 import { WASM_BINARY_NAME, resolveNativeModule, type NativeModule } from '../src/native.js';
+import type { NativeResponse } from '../src/rust-backend.js';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const POC_DIR = join(ROOT, 'crates/flamme-core/tests/fixtures/poc');
@@ -15,52 +17,13 @@ const WASI_BINARY = join(ROOT, 'packages/core/npm/wasm32-wasi', WASM_BINARY_NAME
 const requireParity = process.env['FLAMME_REQUIRE_WASI_PARITY'] === '1';
 const hasBothBinaries = existsSync(NATIVE_PATH) && existsSync(WASI_BINARY);
 
-interface SourceEntry {
-  readonly relative: string;
-  readonly absolute: string;
-  readonly text: string;
-  readonly size: number;
-  readonly mtimeMs: number;
+function parseOutput(rawJson: string): NativeResponse {
+  return JSON.parse(rawJson);
 }
 
-interface ParsedCompileOutput {
-  readonly files: readonly unknown[];
-  readonly sources: readonly SourceEntry[];
-  readonly rest: Record<string, unknown>;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function parseSourceEntry(value: unknown): SourceEntry {
-  if (
-    !isRecord(value) ||
-    typeof value['relative'] !== 'string' ||
-    typeof value['absolute'] !== 'string' ||
-    typeof value['text'] !== 'string' ||
-    typeof value['size'] !== 'number' ||
-    typeof value['mtimeMs'] !== 'number'
-  ) {
-    throw new Error('Unexpected compiler source entry shape');
-  }
-  return {
-    relative: value['relative'],
-    absolute: value['absolute'],
-    text: value['text'],
-    size: value['size'],
-    mtimeMs: value['mtimeMs'],
-  };
-}
-
-function parseCompileOutput(rawJson: string): ParsedCompileOutput {
-  const parsed: unknown = JSON.parse(rawJson);
-  if (!isRecord(parsed) || !Array.isArray(parsed['files']) || !Array.isArray(parsed['sources'])) {
-    throw new Error('Unexpected compiler JSON response shape');
-  }
-  const sources = parsed['sources'].map(parseSourceEntry);
-  const { sources: _sources, ...rest } = parsed;
-  return { files: parsed['files'], sources, rest };
+function deterministicJson(output: NativeResponse): string {
+  const { sources: _sources, ...rest } = output;
+  return JSON.stringify(rest);
 }
 
 function loadBinding(modulePath: string): NativeModule {
@@ -74,33 +37,16 @@ function loadBinding(modulePath: string): NativeModule {
 }
 
 function buildPocBaseRequest(): Record<string, unknown> {
-  const parsedConfig: unknown = JSON.parse(
-    readFileSync(join(POC_DIR, 'flamme.config.json'), 'utf8'),
+  const config = resolveConfig(
+    JSON.parse(readFileSync(join(POC_DIR, 'flamme.config.json'), 'utf8')),
+    POC_DIR,
   );
-  const rawConfig = isRecord(parsedConfig) ? parsedConfig : {};
-  const sdl = readFileSync(join(POC_DIR, 'server/schema.graphql'), 'utf8');
   return {
-    config: {
-      projectDir: POC_DIR,
-      runtimeDir: join(POC_DIR, '.flamme'),
-      include: Array.isArray(rawConfig['include'])
-        ? rawConfig['include']
-        : ['src/**/*.{vue,ts,gql,graphql}'],
-      exclude: ['**/*.d.ts', '**/node_modules/**', '.flamme/**'],
-      scalars: isRecord(rawConfig['scalars']) ? rawConfig['scalars'] : {},
-      types: isRecord(rawConfig['types']) ? rawConfig['types'] : {},
-      defaultKeys: Array.isArray(rawConfig['defaultKeys']) ? rawConfig['defaultKeys'] : ['id'],
-      defaultCachePolicy: 'CacheOrNetwork',
-      defaultPartial: false,
-      defaultPaginateMode: 'Infinite',
-      defaultListPosition: 'last',
-      defaultListTarget: 'single',
-      defaultFragmentMasking: 'enable',
-      inlineLeafFragments: false,
-      logLevel: 'info',
-      routing: isRecord(rawConfig['routing']) ? rawConfig['routing'] : {},
+    config,
+    schema: {
+      sdl: readFileSync(join(POC_DIR, 'server/schema.graphql'), 'utf8'),
+      file: 'server/schema.graphql',
     },
-    schema: { sdl, file: 'server/schema.graphql' },
     options: { check: false, persisted: false, includeIr: true, saveCache: false },
     persistedCommitted: null,
     persistedPath: '.flamme/persisted.json',
@@ -121,13 +67,13 @@ describe.runIf(requireParity || hasBothBinaries)('WASM fallback parity with nati
     const baseRequest = buildPocBaseRequest();
     const projectRequestJson = JSON.stringify(baseRequest);
 
-    const nativeProject = parseCompileOutput(native.compileProject(projectRequestJson));
-    const wasiProject = parseCompileOutput(wasi.compileProject(projectRequestJson));
-    const wasiProjectRepeat = parseCompileOutput(wasi.compileProject(projectRequestJson));
+    const nativeProject = parseOutput(native.compileProject(projectRequestJson));
+    const wasiProject = parseOutput(wasi.compileProject(projectRequestJson));
+    const wasiProjectRepeat = parseOutput(wasi.compileProject(projectRequestJson));
 
     expect(wasiProject.files.length).toBeGreaterThan(0);
-    expect(JSON.stringify(wasiProject.rest)).toBe(JSON.stringify(nativeProject.rest));
-    expect(JSON.stringify(wasiProjectRepeat.rest)).toBe(JSON.stringify(nativeProject.rest));
+    expect(deterministicJson(wasiProject)).toBe(deterministicJson(nativeProject));
+    expect(deterministicJson(wasiProjectRepeat)).toBe(deterministicJson(nativeProject));
     expect(wasiProject.sources.map(({ mtimeMs: _mtime, ...source }) => source)).toEqual(
       nativeProject.sources.map(({ mtimeMs: _mtime, ...source }) => source),
     );
@@ -144,10 +90,10 @@ describe.runIf(requireParity || hasBothBinaries)('WASM fallback parity with nati
       files: normalizedSources,
     });
 
-    const nativeCompile = parseCompileOutput(native.compile(compileRequestJson));
-    const wasiCompile = parseCompileOutput(wasi.compile(compileRequestJson));
+    const nativeCompile = parseOutput(native.compile(compileRequestJson));
+    const wasiCompile = parseOutput(wasi.compile(compileRequestJson));
 
-    expect(JSON.stringify(wasiCompile.rest)).toBe(JSON.stringify(nativeCompile.rest));
+    expect(deterministicJson(wasiCompile)).toBe(deterministicJson(nativeCompile));
     expect(wasiCompile.sources.map(({ mtimeMs: _mtime, ...source }) => source)).toEqual(
       nativeCompile.sources.map(({ mtimeMs: _mtime, ...source }) => source),
     );

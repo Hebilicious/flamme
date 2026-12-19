@@ -27,26 +27,9 @@ function flagValue(argv: readonly string[], flag: string): string | undefined {
   return argv[index + 1];
 }
 
-function stageWasiBinary(binaryPath: string): string {
-  const packageDir = join(REPO, 'packages/core/npm', WASM_TARGET_NAME);
-  if (!existsSync(join(packageDir, 'package.json'))) {
-    throw new Error(`flamme: missing WASI package manifest at ${packageDir}/package.json`);
-  }
-  const source = resolve(binaryPath);
-  if (!existsSync(source)) {
-    throw new Error(`flamme: WASI binary not found at ${source}`);
-  }
-  const destination = join(packageDir, WASM_BINARY_NAME);
-  rmSync(destination, { force: true });
-  copyFileSync(source, destination);
-  return destination;
-}
-
 function stagePlatformBinary(triplet: string, binaryPath: string): string {
-  if (triplet === WASM_TARGET_NAME) {
-    return stageWasiBinary(binaryPath);
-  }
-  if (!SUPPORTED_TRIPLETS.has(triplet)) {
+  const isWasi = triplet === WASM_TARGET_NAME;
+  if (!isWasi && !SUPPORTED_TRIPLETS.has(triplet)) {
     throw new Error(
       `flamme: unsupported target triplet "${triplet}". Supported: ${[...SUPPORTED_TRIPLETS, WASM_TARGET_NAME].join(', ')}`,
     );
@@ -59,7 +42,7 @@ function stagePlatformBinary(triplet: string, binaryPath: string): string {
   if (!existsSync(source)) {
     throw new Error(`flamme: native binary not found at ${source}`);
   }
-  const destination = join(packageDir, `flamme.${triplet}.node`);
+  const destination = join(packageDir, isWasi ? WASM_BINARY_NAME : `flamme.${triplet}.node`);
   rmSync(destination, { force: true });
   copyFileSync(source, destination);
   return destination;
@@ -102,7 +85,7 @@ if (argv.includes('--wasi')) {
     },
   );
   const built = join(REPO, 'target', WASM_RUST_TARGET, profile, 'flamme_napi.wasm');
-  const staged = stageWasiBinary(built);
+  const staged = stagePlatformBinary(WASM_TARGET_NAME, built);
   process.stdout.write(`flamme: staged WASI module at ${staged}\n`);
   process.exit(0);
 }

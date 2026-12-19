@@ -87,6 +87,3 @@ const { napiModule } = instantiateNapiModuleSync(fs.readFileSync(wasmFilePath), 
 });
 
 module.exports = napiModule.exports;
-module.exports.version = napiModule.exports.version;
-module.exports.compile = napiModule.exports.compile;
-module.exports.compileProject = napiModule.exports.compileProject;
