@@ -22,6 +22,7 @@ jobs:
       id-token: write
     outputs:
       has_pending: ${{ steps.kazix.outputs.has_pending }}
+      needs_publish: ${{ steps.check.outputs.needs_publish || 'false' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -42,20 +43,25 @@ jobs:
           oidc-url: https://kazix-app.hebilicious.workers.dev
           post-version-command: moon run root:format
 
+      - name: Check whether any package needs publishing
+        id: check
+        if: steps.kazix.outputs.has_pending == 'false'
+        run: moon run root:npm-publish -- --check
+
   build-native:
     name: Build native platform modules
     needs: version
-    if: needs.version.outputs.has_pending == 'false'
+    if: needs.version.outputs.has_pending == 'false' && needs.version.outputs.needs_publish == 'true'
     uses: ./.github/workflows/native.yml
     with:
       upload-artifacts: true
 
   publish:
-    name: Publish to npm and create GitHub releases
+    name: Publish to npm
     needs:
       - version
       - build-native
-    if: needs.version.outputs.has_pending == 'false'
+    if: needs.version.outputs.has_pending == 'false' && needs.version.outputs.needs_publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -94,6 +100,26 @@ jobs:
 
       - name: Publish packages to npm with Trusted Publishing
         run: moon run root:npm-publish
+
+  github-release:
+    name: Create GitHub tags and releases
+    needs:
+      - version
+      - publish
+    if: >-
+      always() &&
+      needs.version.result == 'success' &&
+      needs.version.outputs.has_pending == 'false' &&
+      (needs.publish.result == 'success' || (needs.publish.result == 'skipped' && needs.version.outputs.needs_publish == 'false'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
 
       - name: Create GitHub tags and releases
         uses: Hebilicious/kazix@v1

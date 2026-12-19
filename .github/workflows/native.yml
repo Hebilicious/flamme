@@ -51,15 +51,10 @@ jobs:
             lib_name: libflamme_napi.so
             cross: false
           - triplet: linux-arm64-gnu
-            os: ubuntu-latest
+            os: ubuntu-24.04-arm
             rust_target: aarch64-unknown-linux-gnu
             lib_name: libflamme_napi.so
-            cross: true
-          - triplet: linux-x64-musl
-            os: ubuntu-latest
-            rust_target: x86_64-unknown-linux-musl
-            lib_name: libflamme_napi.so
-            cross: true
+            cross: false
           - triplet: darwin-arm64
             os: macos-latest
             rust_target: aarch64-apple-darwin
@@ -84,23 +79,6 @@ jobs:
           rust: 'true'
           rust-target: ${{ matrix.rust_target }}
           rust-shared-key: native-${{ matrix.triplet }}
-
-      - name: Install Linux ARM64 cross-linker
-        if: matrix.triplet == 'linux-arm64-gnu'
-        shell: bash
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu
-          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
-
-      - name: Install Linux musl cross-linker
-        if: matrix.triplet == 'linux-x64-musl'
-        shell: bash
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends musl-tools
-          echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc" >> "$GITHUB_ENV"
-          echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS=-C target-feature=-crt-static" >> "$GITHUB_ENV"
 
       - name: Run Rust unit tests on native host
         if: ${{ !matrix.cross }}
@@ -142,5 +120,69 @@ jobs:
         with:
           name: flamme-native-${{ matrix.triplet }}
           path: packages/core/npm/${{ matrix.triplet }}/flamme.${{ matrix.triplet }}.node
+          if-no-files-found: error
+          retention-days: 1
+
+  build-musl:
+    name: Build flamme-napi (linux-x64-musl)
+    runs-on: ubuntu-latest
+    container:
+      image: rust:1.94.1-alpine
+    steps:
+      - name: Install Alpine build tools and Node
+        shell: sh
+        run: apk add --no-cache bash git gcc musl-dev nodejs
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: native-linux-x64-musl
+          cache-workspace-crates: true
+          save-if: ${{ github.event_name != 'pull_request' || github.base_ref == github.event.repository.default_branch }}
+
+      - name: Run Rust unit tests on Alpine musl
+        shell: bash
+        env:
+          CARGO_INCREMENTAL: 0
+        run: cargo test -p flamme-core --lib --target x86_64-unknown-linux-musl
+
+      - name: Build flamme-napi
+        shell: bash
+        env:
+          CARGO_INCREMENTAL: 0
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS: -C target-feature=-crt-static
+        run: cargo build --release -p flamme-napi --target x86_64-unknown-linux-musl
+
+      - name: Stage platform native module
+        shell: bash
+        run: >-
+          node --experimental-strip-types crates/flamme-napi/install-native.ts
+          --stage
+          --target linux-x64-musl
+          --binary target/x86_64-unknown-linux-musl/release/libflamme_napi.so
+
+      - name: Smoke test staged native module on Alpine musl
+        shell: bash
+        env:
+          STAGED_BINARY: packages/core/npm/linux-x64-musl/flamme.linux-x64-musl.node
+        run: |
+          node --input-type=module -e '
+            import { createRequire } from "node:module";
+            import { resolve } from "node:path";
+            const require = createRequire(import.meta.url);
+            const binding = require(resolve(process.env.STAGED_BINARY));
+            if (typeof binding.version !== "function" || typeof binding.compile !== "function" || typeof binding.compileProject !== "function") {
+              throw new Error("flamme-napi binding is missing expected exports");
+            }
+            console.log("flamme-napi loaded:", binding.version());
+          '
+
+      - name: Upload staged native module
+        if: ${{ inputs.upload-artifacts }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: flamme-native-linux-x64-musl
+          path: packages/core/npm/linux-x64-musl/flamme.linux-x64-musl.node
           if-no-files-found: error
           retention-days: 1

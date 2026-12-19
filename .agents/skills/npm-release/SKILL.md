@@ -66,11 +66,22 @@ It uses no npm token in CI.
 
 4. **Publish from `main`.** The push of the merged release PR triggers
    `.github/workflows/release.yml` again. With no pending notes left
-   (`has_pending == 'false'`), the publish job runs:
-   - checks release metadata consistency,
-   - runs the tarball pack-and-install smoke test against the built packages,
-   - publishes each package whose version is not yet on npm idempotently via
-     npm Trusted Publishing (OIDC + provenance).
+   (`has_pending == 'false'`), the `version` job runs
+   `moon run root:npm-publish -- --check` (emitting `needs_publish=true|false`
+   for any unpublished non-`0.0.0` version):
+   - when `needs_publish == 'true'`, `build-native` compiles all 6 `flamme-napi`
+     platform binaries and `publish` checks `kazix versions check`, runs
+     `moon run root:npm-install-staged`, and publishes each unpublished package
+     idempotently via npm Trusted Publishing (OIDC + provenance);
+   - when `needs_publish == 'false'` (ordinary non-release commits, `0.0.0`
+     placeholders, or retries after npm publish already finished), `build-native`
+     and `publish` are skipped;
+   - `github-release` runs only when `has_pending == 'false'` and either
+     `publish` succeeded or `publish` was skipped with
+     `needs_publish == 'false'` (so a `build-native` failure never creates
+     GitHub releases before npm publish, while a `workflow_dispatch` retry
+     recovers cleanly if GitHub release creation failed after npm publish
+     succeeded).
 
 5. **Verify provenance and CI:**
 
