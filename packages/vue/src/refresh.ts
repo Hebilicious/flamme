@@ -1,0 +1,223 @@
+/**
+ * Explicit refresh controller for `useQuery`: visibility-aware polling, `refetchOnFocus`, and
+ * `refetchOnReconnect` with single-authority timer and listener lifecycles.
+ */
+
+export interface QueryRefreshConfig {
+  readonly enabled: boolean;
+  readonly pollInterval: number | null;
+  readonly refetchOnFocus: boolean;
+  readonly refetchOnReconnect: boolean;
+}
+
+export interface QueryRefreshController {
+  update(config: QueryRefreshConfig): void;
+  dispose(): void;
+}
+
+type PollState =
+  | { readonly status: 'stopped' }
+  | { readonly status: 'paused' }
+  | { readonly status: 'scheduled'; readonly timer: ReturnType<typeof setTimeout>; readonly intervalMs: number }
+  | { readonly status: 'in_flight' }
+  | { readonly status: 'disposed' };
+
+function normalizeInterval(value: number | null | undefined): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    return null;
+  }
+  return value;
+}
+
+function isDocumentHidden(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
+/**
+ * Owns one query handle's polling timer and browser `visibilitychange` / `focus` / `online`
+ * listeners. Transitions stay explicit so timers never overlap in-flight polls and listeners always
+ * detach on disable or unmount.
+ */
+export function createQueryRefreshController(
+  initial: QueryRefreshConfig,
+  onRefetch: () => Promise<void> | undefined,
+): QueryRefreshController {
+  let config: QueryRefreshConfig = {
+    enabled: initial.enabled,
+    pollInterval: normalizeInterval(initial.pollInterval),
+    refetchOnFocus: initial.refetchOnFocus,
+    refetchOnReconnect: initial.refetchOnReconnect,
+  };
+  let poll: PollState = { status: 'stopped' };
+  let visibilityListener: (() => void) | null = null;
+  let focusListener: (() => void) | null = null;
+  let onlineListener: (() => void) | null = null;
+
+  function clearTimer(): void {
+    if (poll.status === 'scheduled') {
+      clearTimeout(poll.timer);
+    }
+  }
+
+  function triggerRefetch(): Promise<void> | undefined {
+    if (poll.status === 'disposed' || !config.enabled) {
+      return undefined;
+    }
+    return onRefetch();
+  }
+
+  function reconcilePoll(): void {
+    if (poll.status === 'disposed') {
+      return;
+    }
+    if (typeof window === 'undefined' || !config.enabled || config.pollInterval === null) {
+      clearTimer();
+      poll = { status: 'stopped' };
+      return;
+    }
+    if (isDocumentHidden()) {
+      clearTimer();
+      poll = { status: 'paused' };
+      return;
+    }
+    if (poll.status === 'in_flight') {
+      return;
+    }
+    if (poll.status === 'scheduled' && poll.intervalMs === config.pollInterval) {
+      return;
+    }
+    clearTimer();
+    const intervalMs = config.pollInterval;
+    const timer = setTimeout(() => {
+      if (poll.status !== 'scheduled' || poll.timer !== timer) {
+        return;
+      }
+      if (!config.enabled || config.pollInterval === null) {
+        poll = { status: 'stopped' };
+        return;
+      }
+      if (isDocumentHidden()) {
+        poll = { status: 'paused' };
+        return;
+      }
+      const pending = triggerRefetch();
+      if (pending === undefined) {
+        poll = { status: 'stopped' };
+        reconcilePoll();
+        return;
+      }
+      poll = { status: 'in_flight' };
+      void pending.finally(() => {
+        if (poll.status !== 'in_flight') {
+          return;
+        }
+        poll = { status: 'stopped' };
+        reconcilePoll();
+      });
+    }, intervalMs);
+    poll = { status: 'scheduled', timer, intervalMs };
+  }
+
+  function detachVisibility(): void {
+    if (visibilityListener !== null && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', visibilityListener);
+      visibilityListener = null;
+    }
+  }
+
+  function detachFocus(): void {
+    if (focusListener !== null && typeof window !== 'undefined') {
+      window.removeEventListener('focus', focusListener);
+      focusListener = null;
+    }
+  }
+
+  function detachOnline(): void {
+    if (onlineListener !== null && typeof window !== 'undefined') {
+      window.removeEventListener('online', onlineListener);
+      onlineListener = null;
+    }
+  }
+
+  function syncListeners(): void {
+    if (poll.status === 'disposed' || typeof window === 'undefined') {
+      return;
+    }
+    const wantVisibility =
+      config.enabled && (config.pollInterval !== null || config.refetchOnFocus);
+    const wantFocus = config.enabled && config.refetchOnFocus;
+    const wantOnline = config.enabled && config.refetchOnReconnect;
+
+    if (wantVisibility && visibilityListener === null && typeof document !== 'undefined') {
+      visibilityListener = () => {
+        if (poll.status === 'disposed') {
+          return;
+        }
+        if (isDocumentHidden()) {
+          reconcilePoll();
+          return;
+        }
+        if (config.refetchOnFocus) {
+          void triggerRefetch();
+        }
+        reconcilePoll();
+      };
+      document.addEventListener('visibilitychange', visibilityListener);
+    } else if (!wantVisibility) {
+      detachVisibility();
+    }
+
+    if (wantFocus && focusListener === null) {
+      focusListener = () => {
+        if (poll.status === 'disposed' || isDocumentHidden()) {
+          return;
+        }
+        void triggerRefetch();
+      };
+      window.addEventListener('focus', focusListener);
+    } else if (!wantFocus) {
+      detachFocus();
+    }
+
+    if (wantOnline && onlineListener === null) {
+      onlineListener = () => {
+        if (poll.status === 'disposed') {
+          return;
+        }
+        void triggerRefetch();
+      };
+      window.addEventListener('online', onlineListener);
+    } else if (!wantOnline) {
+      detachOnline();
+    }
+  }
+
+  syncListeners();
+  reconcilePoll();
+
+  return {
+    update(next: QueryRefreshConfig): void {
+      if (poll.status === 'disposed') {
+        return;
+      }
+      config = {
+        enabled: next.enabled,
+        pollInterval: normalizeInterval(next.pollInterval),
+        refetchOnFocus: next.refetchOnFocus,
+        refetchOnReconnect: next.refetchOnReconnect,
+      };
+      syncListeners();
+      reconcilePoll();
+    },
+    dispose(): void {
+      if (poll.status === 'disposed') {
+        return;
+      }
+      clearTimer();
+      poll = { status: 'disposed' };
+      detachVisibility();
+      detachFocus();
+      detachOnline();
+    },
+  };
+}

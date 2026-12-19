@@ -44,6 +44,16 @@ export interface FetchTransportOptions {
   readonly body?: Readonly<Record<string, unknown>>;
   /** How much of a failing body the error carries. Default 2048 bytes (§12.1). */
   readonly bodyLimit?: number;
+  /**
+   * Use HTTP GET for `query` operations (mutations and file uploads always use POST).
+   *
+   * - `false` (default): send all operations via HTTP POST.
+   * - `true`: send all `query` operations (including APQ hash-only reads) via HTTP GET with query
+   *   string parameters (`query`, `operationName`, `variables`, `extensions`).
+   * - `'apq'`: send APQ hash-only `query` reads via HTTP GET, while full-document queries and APQ
+   *   miss retries use HTTP POST.
+   */
+  readonly preferGetForQueries?: boolean | 'apq';
 }
 
 /** Builds the `TransportFn` a `Client` is configured with. */
@@ -51,11 +61,11 @@ export function createFetchTransport(options: FetchTransportOptions): TransportF
   const limit = options.bodyLimit ?? 2048;
   return async (request: TransportRequest, signal: AbortSignal): Promise<TransportResponse> => {
     const impl = options.fetch ?? defaultFetch();
-    const first = await post(impl, options, request, signal);
+    const first = await send(impl, options, request, signal);
     if (retryAllowed(request)) {
       const text = await safeText(first);
       if (isPersistedQueryMissText(text)) {
-        const retry = await post(impl, options, request, signal, true);
+        const retry = await send(impl, options, request, signal, true);
         return classify(retry, limit, await safeText(retry));
       }
       return classify(first, limit, text);
@@ -70,8 +80,8 @@ function retryAllowed(request: TransportRequest): boolean {
   return spec !== undefined && !spec.sendDocument && spec.retryOnNotFound;
 }
 
-/** One HTTP round trip, with the APQ body the request asked for. */
-function post(
+/** One HTTP round trip: multipart FormData for uploads, GET for eligible queries, or JSON POST. */
+function send(
   impl: FetchLike,
   options: FetchTransportOptions,
   request: TransportRequest,
@@ -86,34 +96,251 @@ function post(
     ...(spec === undefined ? {} : { persistedQuery: { version: 1, sha256Hash: spec.hash } }),
   };
   const persisted = Object.keys(extensions).length === 0 ? {} : { extensions };
-  const body =
-    spec !== undefined && !document
-      ? {
-          variables: request.variables,
-          operationName: request.operationName,
-          ...extra,
-          ...persisted,
-        }
-      : {
-          query: request.query,
-          variables: request.variables,
-          operationName: request.operationName,
-          ...extra,
-          ...persisted,
-        };
+  const includeDocument = spec === undefined || document;
+
+  const extracted = extractFiles(request.variables);
+  const variables = extracted.files.size > 0 ? extracted.variables : request.variables;
+  const payload = includeDocument
+    ? {
+        query: request.query,
+        variables,
+        operationName: request.operationName,
+        ...extra,
+        ...persisted,
+      }
+    : {
+        variables,
+        operationName: request.operationName,
+        ...extra,
+        ...persisted,
+      };
+
+  const acceptHeader =
+    request.artifact.deferred === undefined || request.artifact.deferred.length === 0
+      ? {}
+      : { accept: INCREMENTAL_ACCEPT };
+
+  if (extracted.files.size > 0) {
+    return sendMultipart(impl, options, payload, extracted.files, acceptHeader, signal);
+  }
+
+  if (shouldUseGet(options.preferGetForQueries, request, includeDocument)) {
+    return sendGet(impl, options, request, extensions, extra, includeDocument, acceptHeader, signal);
+  }
+
   return impl(options.url, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      ...(request.artifact.deferred === undefined || request.artifact.deferred.length === 0
-        ? {}
-        : { accept: INCREMENTAL_ACCEPT }),
+      ...acceptHeader,
       ...options.headers,
     },
-    body: JSON.stringify(body),
+    body: JSON.stringify(payload),
     signal,
     ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
   });
+}
+
+/** True when the transport should issue an HTTP GET for this round trip. */
+function shouldUseGet(
+  preferGet: boolean | 'apq' | undefined,
+  request: TransportRequest,
+  includeDocument: boolean,
+): boolean {
+  if (request.artifact.kind !== 'query') {
+    return false;
+  }
+  if (preferGet === true) {
+    return !includeDocument || request.persistedQuery === undefined;
+  }
+  if (preferGet === 'apq') {
+    return request.persistedQuery !== undefined && !includeDocument;
+  }
+  return false;
+}
+
+/** Sends a GraphQL query over HTTP GET with query-string parameters per GraphQL-over-HTTP / APQ. */
+function sendGet(
+  impl: FetchLike,
+  options: FetchTransportOptions,
+  request: TransportRequest,
+  extensions: Readonly<Record<string, unknown>>,
+  extra: Readonly<Record<string, unknown>>,
+  includeDocument: boolean,
+  acceptHeader: Readonly<Record<string, string>>,
+  signal: AbortSignal,
+): Promise<Response> {
+  const hashIndex = options.url.indexOf('#');
+  const withoutHash = hashIndex === -1 ? options.url : options.url.slice(0, hashIndex);
+  const hash = hashIndex === -1 ? '' : options.url.slice(hashIndex);
+  const queryIndex = withoutHash.indexOf('?');
+  const path = queryIndex === -1 ? withoutHash : withoutHash.slice(0, queryIndex);
+  const params = new URLSearchParams(queryIndex === -1 ? '' : withoutHash.slice(queryIndex + 1));
+
+  if (includeDocument) {
+    params.set('query', request.query);
+  }
+  if (request.operationName.length > 0) {
+    params.set('operationName', request.operationName);
+  }
+  if (Object.keys(request.variables).length > 0) {
+    params.set('variables', JSON.stringify(request.variables));
+  }
+  if (Object.keys(extensions).length > 0) {
+    params.set('extensions', JSON.stringify(extensions));
+  }
+  for (const [key, value] of Object.entries(extra)) {
+    if (value !== undefined) {
+      params.set(key, typeof value === 'string' ? value : JSON.stringify(value));
+    }
+  }
+
+  const queryString = params.toString();
+  const targetUrl = queryString.length === 0 ? `${path}${hash}` : `${path}?${queryString}${hash}`;
+  const headers = stripContentType({
+    accept: 'application/graphql-response+json, application/json',
+    ...acceptHeader,
+    ...options.headers,
+  });
+
+  return impl(targetUrl, {
+    method: 'GET',
+    headers,
+    signal,
+    ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
+  });
+}
+
+/** Encodes a request containing `File`/`Blob` variables per graphql-multipart-request-spec. */
+function sendMultipart(
+  impl: FetchLike,
+  options: FetchTransportOptions,
+  operations: Readonly<Record<string, unknown>>,
+  files: ReadonlyMap<Blob, readonly string[]>,
+  acceptHeader: Readonly<Record<string, string>>,
+  signal: AbortSignal,
+): Promise<Response> {
+  const form = new FormData();
+  form.append('operations', JSON.stringify(operations));
+
+  const map: Record<string, readonly string[]> = {};
+  const entries = [...files.entries()];
+  for (let index = 0; index < entries.length; index += 1) {
+    map[String(index)] = entries[index]![1];
+  }
+  form.append('map', JSON.stringify(map));
+
+  for (let index = 0; index < entries.length; index += 1) {
+    const file = entries[index]![0];
+    const filename = uploadFilename(file);
+    if (filename === undefined) {
+      form.append(String(index), file);
+    } else {
+      form.append(String(index), file, filename);
+    }
+  }
+
+  const headers = stripContentType({
+    ...acceptHeader,
+    ...options.headers,
+  });
+
+  return impl(options.url, {
+    method: 'POST',
+    headers,
+    body: form,
+    signal,
+    ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
+  });
+}
+
+/** Drops any `content-type` header (case-insensitive) so GET and `FormData` stay valid. */
+function stripContentType(headers: Readonly<Record<string, string>>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() !== 'content-type') {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+/** `true` when a variable leaf is a `File` or `Blob` that must be uploaded via multipart form data. */
+function isUploadable(value: unknown): value is Blob {
+  if (typeof Blob !== 'undefined' && value instanceof Blob) {
+    return true;
+  }
+  return typeof File !== 'undefined' && value instanceof File;
+}
+
+/** Returns `file.name` when the blob is a named `File`, otherwise `undefined`. */
+function uploadFilename(file: Blob): string | undefined {
+  if (typeof File !== 'undefined' && file instanceof File) {
+    return file.name;
+  }
+  return undefined;
+}
+
+/**
+ * Walks `variables` to extract every `File`/`Blob` leaf and replace it with `null` in the cloned
+ * JSON-serializable copy, returning a deduplicated `file -> object paths` map.
+ */
+function extractFiles(variables: Readonly<Record<string, unknown>>): {
+  readonly variables: Readonly<Record<string, unknown>>;
+  readonly files: Map<Blob, string[]>;
+} {
+  const files = new Map<Blob, string[]>();
+
+  const visit = (value: unknown, path: string): unknown => {
+    if (isUploadable(value)) {
+      const existing = files.get(value);
+      if (existing === undefined) {
+        files.set(value, [path]);
+      } else {
+        existing.push(path);
+      }
+      return null;
+    }
+    if (Array.isArray(value)) {
+      let changed = false;
+      const cloned = value.map((entry, index) => {
+        const next = visit(entry, `${path}.${index}`);
+        if (next !== entry) {
+          changed = true;
+        }
+        return next;
+      });
+      return changed ? cloned : value;
+    }
+    if (isPlainRecord(value)) {
+      let changed = false;
+      const cloned: Record<string, unknown> = {};
+      for (const [key, entry] of Object.entries(value)) {
+        const next = visit(entry, `${path}.${key}`);
+        if (next !== entry) {
+          changed = true;
+        }
+        cloned[key] = next;
+      }
+      return changed ? cloned : value;
+    }
+    return value;
+  };
+
+  const cloned = visit(variables, 'variables');
+  return {
+    variables: isObject(cloned) ? cloned : variables,
+    files,
+  };
+}
+
+/** `true` for a plain object suitable for recursive file extraction (never a `Date`, `Blob`, etc.). */
+function isPlainRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
 }
 
 /** `true` for a plain object, the only `body.extensions` the transport merges. */

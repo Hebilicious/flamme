@@ -316,3 +316,47 @@ Policy precedence is: per-call send option -> document `@cache(policy: ...)` dir
 ::: tip One-shot vs live client calls
 `client.query()` returns a one-shot snapshot without keeping a live subscription; use `client.observe()` (or `useQuery` in Vue) for reactive updates. Plain network-only `client.mutate()` calls resolve with the masked result as soon as the confirmed layer merges, while still running configured plugins and lifecycles.
 :::
+
+## Polling and focus / reconnect refresh
+
+Keep live views fresh with visibility-aware polling and automatic window focus or network reconnect refreshes:
+
+- **`pollInterval`** on `useQuery(Artifact, variables, { pollInterval })` schedules `NetworkOnly` refreshes after each request settles, pauses automatically while `document.visibilityState === 'hidden'`, resumes when the tab becomes visible, and clears timers and listeners on unmount (or when `enabled` turns `false`).
+- **`refetchOnFocus`** and **`refetchOnReconnect`** can be enabled globally on `createFlamme` / `createClient` (default `false`) or overridden per query in `useQuery` / `client.observe()`. All browser event listeners detach automatically on component unmount and `client.dispose()`.
+
+```ts:src/client.ts
+import { createFlamme } from '@flamme-graphql/vue';
+
+export const flamme = createFlamme({
+  fetch,
+  refetchOnFocus: true,
+  refetchOnReconnect: true,
+});
+```
+
+```ts:src/components/LiveFeed.vue
+const feed = useQuery(FeedQuery, () => ({ room: room.value }), {
+  pollInterval: 10_000,
+  refetchOnFocus: true,
+});
+```
+
+## HTTP transport options (GET, APQ, and multipart uploads)
+
+`createFetchTransport` supports CDN-cacheable HTTP GET queries and GraphQL multipart file uploads out of the box:
+
+- **HTTP GET for queries (`preferGetForQueries`):**
+  - `preferGetForQueries: true` sends `query` operations (including APQ hash-only reads) via HTTP GET with `query`, `operationName`, `variables`, and `extensions` query parameters.
+  - `preferGetForQueries: 'apq'` uses HTTP GET only for APQ hash-only `query` reads and keeps full-document queries and `PersistedQueryNotFound` retries on HTTP POST.
+  - Mutations and requests containing file uploads always use HTTP POST.
+- **Multipart file uploads (`graphql-multipart-request-spec`):**
+  - Whenever `variables` contains `File` or `Blob` values (at any nesting depth, including arrays or shared references), `createFetchTransport` automatically switches to `multipart/form-data` with `operations`, `map`, and numbered file parts, omitting any JSON `content-type` header so `fetch` generates the multipart boundary.
+
+```ts:src/client.ts
+import { createFetchTransport } from '@flamme-graphql/runtime';
+
+const fetch = createFetchTransport({
+  url: '/graphql',
+  preferGetForQueries: 'apq',
+});
+```

@@ -39,6 +39,7 @@ import {
 import { useClientFor } from './client.js';
 import { warnOnce } from './dev.js';
 import { isVariables, sameVariables } from './keys.js';
+import { createQueryRefreshController, type QueryRefreshConfig } from './refresh.js';
 import { acquireStore, releaseStore, type StoreEntry } from './stores.js';
 
 /** The reactive query handle of §8.3. */
@@ -111,6 +112,16 @@ export interface UseQueryOptions {
   readonly fetchOnMount?: boolean;
   /** Keep the previous data visible while a variable change is in flight. Default `true`. */
   readonly keepPreviousData?: boolean;
+  /**
+   * Poll interval in milliseconds. Automatically pauses while `document.visibilityState === 'hidden'`
+   * and stops on unmount or when `enabled` is `false`. Values `<= 0`, `null`, or `undefined` disable
+   * polling.
+   */
+  readonly pollInterval?: MaybeRefOrGetter<number | null | undefined>;
+  /** Refetch when the window regains focus or becomes visible. Defaults to `client.config.refetchOnFocus`. */
+  readonly refetchOnFocus?: MaybeRefOrGetter<boolean | undefined>;
+  /** Refetch when the browser reconnects (`online` event). Defaults to `client.config.refetchOnReconnect`. */
+  readonly refetchOnReconnect?: MaybeRefOrGetter<boolean | undefined>;
 }
 
 /** Reads the resolved variables of a `MaybeRefOrGetter`, or `null` when none were given. */
@@ -177,18 +188,34 @@ export function useQuery<A extends Artifact<'query'>>(
     return options?.enabled === undefined ? true : toValue(options.enabled);
   }
 
+  function refreshConfig(): QueryRefreshConfig {
+    const rawInterval = options?.pollInterval === undefined ? null : toValue(options.pollInterval);
+    const focusOption =
+      options?.refetchOnFocus === undefined ? undefined : toValue(options.refetchOnFocus);
+    const reconnectOption =
+      options?.refetchOnReconnect === undefined ? undefined : toValue(options.refetchOnReconnect);
+    return {
+      enabled: enabled(),
+      pollInterval: rawInterval ?? null,
+      refetchOnFocus: focusOption ?? client.config.refetchOnFocus ?? false,
+      refetchOnReconnect: reconnectOption ?? client.config.refetchOnReconnect ?? false,
+    };
+  }
+
   /** Fires the store's request, swallowing the rejection: failures surface through `errors`. */
-  function sendInBackground(target: StoreEntry<TData>, policy?: CachePolicy): void {
+  function sendInBackground(target: StoreEntry<TData>, policy?: CachePolicy): Promise<void> {
     hasFetched = true;
     target.started = true;
     const request = target.store.send({
       variables: variablesRef.value ?? {},
       ...(policy === undefined ? {} : { policy }),
     });
-    inFlight = request.then(
+    const settled = request.then(
       () => undefined,
       () => undefined,
     );
+    inFlight = settled;
+    return settled;
   }
 
   /** The automatic send: once per store, gated by `enabled` and by `fetchOnMount` on first mount. */
@@ -199,7 +226,7 @@ export function useQuery<A extends Artifact<'query'>>(
     if (!fetchOnMount && !hasFetched) {
       return;
     }
-    sendInBackground(entry, options?.policy);
+    void sendInBackground(entry, options?.policy);
   }
 
   /** Re-points the handle at the store for the new variables, keeping the old data on screen. */
@@ -238,7 +265,20 @@ export function useQuery<A extends Artifact<'query'>>(
 
   startIfNeeded();
 
+  const refresh = createQueryRefreshController(refreshConfig(), () => {
+    if (!enabled() || entry.store.state.fetching) {
+      return undefined;
+    }
+    return sendInBackground(entry, 'NetworkOnly');
+  });
+
+  const stopRefresh = watch(refreshConfig, (next) => {
+    refresh.update(next);
+  }, { flush: 'pre' });
+
   function dispose(): void {
+    refresh.dispose();
+    stopRefresh();
     stopVariables();
     stopEnabled();
     unsubscribe();
