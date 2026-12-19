@@ -160,10 +160,11 @@ jobs:
           RUST_TARGET: ${{ matrix.rust_target }}
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/.cargo" target
+          mkdir -p "$HOME/.cargo/registry" "$HOME/.cargo/git" target
           docker run --rm \
             -v "$GITHUB_WORKSPACE:/work" \
-            -v "$HOME/.cargo:/usr/local/cargo" \
+            -v "$HOME/.cargo/registry:/usr/local/cargo/registry" \
+            -v "$HOME/.cargo/git:/usr/local/cargo/git" \
             -w /work \
             -e HOST_UID="$(id -u)" \
             -e HOST_GID="$(id -g)" \
@@ -174,7 +175,7 @@ jobs:
             -e CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C target-feature=-crt-static" \
             rust:1.94.1-alpine \
             sh -ceu '
-              trap "chown -R \"\$HOST_UID:\$HOST_GID\" /work/target /work/packages/core/npm /usr/local/cargo 2>/dev/null || true" EXIT
+              trap "chown -R \"\$HOST_UID:\$HOST_GID\" /work/target /work/packages/core/npm /usr/local/cargo/registry /usr/local/cargo/git 2>/dev/null || true" EXIT
               apk add --no-cache bash git gcc musl-dev nodejs
               cargo test -p flamme-core --lib --target "$RUST_TARGET"
               cargo build --release -p flamme-napi --target "$RUST_TARGET"
