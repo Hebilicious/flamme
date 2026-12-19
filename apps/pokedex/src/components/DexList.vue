@@ -167,11 +167,6 @@ const generations = computed(() =>
   [...generationCounts.value.keys()].toSorted((left, right) => left - right),
 );
 
-/**
- * The reader's filter: derived directly from the active URL query, reading the router's
- * synchronous in-flight target via `usePendingNavigation()` when a same-path filter navigation is
- * still settling.
- */
 const pendingNavigation = usePendingNavigation();
 
 const effectiveQuery = computed(() => {

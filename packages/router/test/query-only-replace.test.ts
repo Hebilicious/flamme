@@ -5,7 +5,12 @@ import { createApp, defineComponent, h, nextTick } from 'vue';
 import { describe, expect, it, vi } from 'vitest';
 import { RouterView } from 'vue-router';
 
-import { createClient, type Artifact, type Client, type TransportFn } from '@flamme-graphql/runtime';
+import {
+  createClient,
+  type Artifact,
+  type Client,
+  type TransportFn,
+} from '@flamme-graphql/runtime';
 import { createFlamme } from '@flamme-graphql/vue';
 import {
   DataLoaderPlugin,

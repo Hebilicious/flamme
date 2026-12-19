@@ -116,9 +116,9 @@ When URL query parameters drive local UI state (such as search boxes or filter c
 To read the in-flight navigation target synchronously (before Vue Router commits `route.query` or `route.path`), call `usePendingNavigation()` (or read `flammeRouter.pendingNavigation`):
 
 ```ts
-import { computed } from 'vue';
-import { usePendingNavigation } from '@flamme-graphql/router';
-import { useRoute } from 'vue-router';
+import { computed } from "vue";
+import { usePendingNavigation } from "@flamme-graphql/router";
+import { useRoute } from "vue-router";
 
 const route = useRoute();
 const pending = usePendingNavigation();
