@@ -52,7 +52,7 @@ const COVERED_CODES: &[&str] = &[
     "FLM1001", "FLM1002", "FLM1003", "FLM1004", "FLM1005", "FLM1006", "FLM1007", "FLM1008",
     "FLM1009", "FLM1010", "FLM1011", "FLM1012", "FLM1013", "FLM1014", "FLM1015", "FLM1016",
     "FLM1019", "FLM1020", "FLM1021", "FLM1023", "FLM1024", "FLM1026", "FLM1027", "FLM1031",
-    "FLM2002",
+    "FLM1062", "FLM1071", "FLM1072", "FLM1073", "FLM2002",
 ];
 
 /// The `graphql.validate` rules the port implements, in `specifiedRules` order.

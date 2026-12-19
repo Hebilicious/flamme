@@ -268,11 +268,11 @@ function planGroup(
       const collided = documentsByName.get(name);
       errors.push(
         createDiagnostic({
-          code: 'FLM1032',
+          code: 'FLM3018',
           severity: 'error',
           message:
             `The composed document name "${name}" collides with the document ` +
-            `"${collided?.relativePath ?? name}"; rename that document (FLM1032).`,
+            `"${collided?.relativePath ?? name}"; rename that document (FLM3018).`,
           location: locationOf(participants[0]!.document, definitionOf(participants[0]!.document)),
         }),
       );
@@ -459,12 +459,12 @@ function mergeVariables(
         print(existing.defaultValue) !== print(variable.defaultValue)
       ) {
         warnings.push(
-          diag(route, 'FLM3013', participant.document, variable, {
+          diag(route, 'FLM3024', participant.document, variable, {
             message:
               `The route "${route.name}" composes "${first.relativePath}" and ` +
               `"${participant.document.relativePath}", which give $${variableName} the different ` +
               `defaults ${print(existing.defaultValue)} and ${print(variable.defaultValue)}; the ` +
-              'route keeps the first declaration (FLM3013). Give the two documents one default.',
+              'route keeps the first declaration (FLM3024). Give the two documents one default.',
             related: relatedAt(first, byVariable.get(variableName)),
           }),
         );
@@ -1153,7 +1153,7 @@ function conflictWarning(
   });
 }
 
-/** The `FLM3014` warning for two participants declaring different `@dedupe` values. */
+/** The `FLM3025` warning for two participants declaring different `@dedupe` values. */
 function dedupeConflictWarning(
   route: PlannedRoute,
   participants: readonly Participant[],
@@ -1165,11 +1165,11 @@ function dedupeConflictWarning(
   );
   const left = declaring[0]?.document ?? participants[0]!.document;
   const right = declaring[1]?.document ?? participants[0]!.document;
-  return diag(route, 'FLM3014', left, definitionOf(left), {
+  return diag(route, 'FLM3025', left, definitionOf(left), {
     message:
       `The route "${route.name}" composes "${left.relativePath}" and "${right.relativePath}", which ` +
       'declare different @dedupe values; the composed request carries none and uses the runtime ' +
-      'default (FLM3014). Match the two directives, or drop one.',
+      'default (FLM3025). Match the two directives, or drop one.',
     related: relatedAt(right, definitionOf(right)),
   });
 }

@@ -40,23 +40,23 @@ enum PaginateMode { SinglePage Infinite }
 
 | Directive        | Arguments                                                      | Valid locations                                        | Effect                                                                                                                                                                              | Diagnostics                                                        |
 | ---------------- | -------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `@loading`       | `count: Int`, `cascade: Boolean`                               | operation, field, fragment definition, fragment spread | Produces placeholder loading frames narrowed with `isPending` / `isLoaded`.                                                                                                         | `FLM1011`, `FLM1013`                                               |
-| `@paginate`      | `mode: PaginateMode`, `name: String`                           | field                                                  | Adds `pageInfo`, `hasNextPage`, `hasPreviousPage`, `loadNextPage()`, and `loadPreviousPage()` (offset lists expose `loadNextPage()` only). `name` registers the field as a `@list`. | `FLM1007`, `FLM1009`, `FLM1024`, `FLM1032` to `FLM1037`, `FLM1046` |
-| `@list`          | `name: String!`, `connection: Boolean`                         | field                                                  | Registers a named list and generates `<name>_insert`, `_remove`, `_toggle`, and `_upsert` fragments.                                                                                | `FLM1007`, `FLM1012`, `FLM1016`, `FLM1033`                         |
+| `@loading`       | `count: Int`, `cascade: Boolean`                               | operation, field, fragment definition, fragment spread | Produces placeholder loading frames narrowed with `isPending` / `isLoaded`.                                                                                                         | `FLM1013`, `FLM1073`                                               |
+| `@paginate`      | `mode: PaginateMode`, `name: String`                           | field                                                  | Adds `pageInfo`, `hasNextPage`, `hasPreviousPage`, `loadNextPage()`, and `loadPreviousPage()` (offset lists expose `loadNextPage()` only). `name` registers the field as a `@list`. | `FLM1009`, `FLM1024`, `FLM1032` to `FLM1037`, `FLM1046`, `FLM1063` |
+| `@list`          | `name: String!`, `connection: Boolean`                         | field                                                  | Registers a named list and generates `<name>_insert`, `_remove`, `_toggle`, and `_upsert` fragments.                                                                                | `FLM1012`, `FLM1016`, `FLM1033`, `FLM1062`                         |
 | `@mask_enable`   | none                                                           | fragment spread                                        | Re-enables masking on a spread when `defaultFragmentMasking` is `'disable'`.                                                                                                        | `FLM1014`                                                          |
 | `@mask_disable`  | none                                                           | fragment spread                                        | Inlines a fragment's fields directly onto the parent read without a `$fragments` entry.                                                                                             | `FLM1014`                                                          |
-| `@cache`         | `policy: CachePolicy`, `partial: Boolean`                      | query, mutation, subscription                          | Bakes cache policy and partial-read behavior into a query artifact.                                                                                                                 | `FLM1008`, `FLM1011` (warning)                                     |
+| `@cache`         | `policy: CachePolicy`, `partial: Boolean`                      | query, mutation, subscription                          | Bakes cache policy and partial-read behavior into a query artifact.                                                                                                                 | `FLM1008`, `FLM1071` (warning)                                     |
 | `@dedupe`        | `cancelFirst: Boolean`, `match: DedupeMatchMode`               | query, mutation                                        | Controls in-flight request deduplication and cancellation.                                                                                                                          | `FLM1007`                                                          |
 | `@prepend`       | none                                                           | list-operation spread                                  | Inserts new records at the start of the list.                                                                                                                                       | none                                                               |
 | `@append`        | none                                                           | list-operation spread                                  | Inserts new records at the end of the list.                                                                                                                                         | none                                                               |
-| `@listTarget`    | `name: String!`                                                | list-operation spread                                  | Routes a list operation to a different named list.                                                                                                                                  | `FLM1008`, `FLM1011`, `FLM1016`, `FLM1042`                         |
+| `@listTarget`    | `name: String!`                                                | list-operation spread                                  | Routes a list operation to a different named list.                                                                                                                                  | `FLM1008`, `FLM1016`, `FLM1042`, `FLM1074`                         |
 | `@when`          | filter key/value pairs                                         | list-operation spread                                  | Applies the list operation only when the list's stored arguments match every pair.                                                                                                  | `FLM1038`, `FLM1039`, `FLM1040`                                    |
 | `@when_not`      | filter key/value pairs                                         | list-operation spread                                  | Applies the list operation only when no pair matches the list's stored arguments.                                                                                                   | `FLM1038`, `FLM1039`, `FLM1040`                                    |
 | `@allLists`      | none                                                           | list-operation spread                                  | Applies the operation to every cached instance of the named list.                                                                                                                   | `FLM1041`, `FLM1042`                                               |
 | `@includeListID` | none                                                           | field with `@list` or `@paginate`                      | Stamps an opaque `__id` (`<parentRecordId>::<listName>`) onto the returned value for use with `@listID`.                                                                            | `FLM1043`                                                          |
 | `@listID`        | `value: ID!`                                                   | list-operation spread                                  | Targets the specific list instance identified by an opaque `__id`.                                                                                                                  | `FLM1044`, `FLM1045`                                               |
 | `@optimisticKey` | none                                                           | field                                                  | Assigns a temporary record ID during optimistic writes and remaps references on confirmation.                                                                                       | `FLM1008`                                                          |
-| `@required`      | none                                                           | field, fragment spread                                 | Removes `null` from a field's generated type and bubbles missing values to the nearest nullable parent.                                                                             | `FLM1007`, `FLM1008`, `FLM1011` (warning)                          |
+| `@required`      | none                                                           | field, fragment spread                                 | Removes `null` from a field's generated type and bubbles missing values to the nearest nullable parent.                                                                             | `FLM1007`, `FLM1008`, `FLM1072` (warning)                          |
 | `@as`            | `name: String!`                                                | fragment spread                                        | Binds a fragment spread under its own reference name on the parent (for multiple argument bindings on one record).                                                                  | `FLM1057`                                                          |
 | `@include`       | `if: Boolean!`                                                 | field, fragment spread, inline fragment                | Omits the field or sets a fragment reference to `undefined` when `if` is `false`.                                                                                                   | `FLM1007`                                                          |
 | `@skip`          | `if: Boolean!`                                                 | field, fragment spread, inline fragment                | Inverse of `@include`.                                                                                                                                                              | `FLM1007`                                                          |
@@ -132,7 +132,7 @@ Note that `[T] @required` makes the list non-null, not its elements. Putting `@r
 
 | Case                                                                 | Compiler diagnostic                                                      |
 | -------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `name @required` on a field that is already `String!`                | `FLM1011` warning (no effect).                                           |
+| `name @required` on a field that is already `String!`                | `FLM1072` warning (no effect).                                           |
 | `...FavoriteSpecies_insert @required`                                | `FLM1008` (list pseudo-fragments are operations, not selectable fields). |
 | `@required` on an operation, fragment definition, or inline fragment | `FLM1007` (allowed only on fields and fragment spreads).                 |
 
@@ -245,7 +245,7 @@ query Info($id: Int!) @cache(policy: NetworkOnly, partial: true) {
 - `policy`: `'CacheOrNetwork'` (default), `'NetworkOnly'`, `'CacheAndNetwork'`, or `'CacheOnly'`.
 - `partial: true`: suppresses the handle's `partial` flag when some selected fields are missing from the cache.
 
-`@cache` applies to queries only: on a mutation or subscription it emits an `FLM1011` warning and has no effect; on a fragment it fails with `FLM1008`.
+`@cache` applies to queries only: on a mutation or subscription it emits an `FLM1071` warning and has no effect; on a fragment it fails with `FLM1008`.
 
 ## `@dedupe`
 
@@ -283,7 +283,7 @@ query Info($id: Int!) @loading {
 ```
 
 - Unloaded leaf fields read as `PendingValue`. Use `isPending(value)` to narrow individual leaves, and `isLoaded(value)` to narrow an entire composite branch (backed by the type-level `' $loadingFrame'` discriminant).
-- `@loading(count: n)` on a list field emits `n` placeholder entries at the field's list depth. Using `count` on a non-list field fails with `FLM1013`; a non-integer literal fails with `FLM1011`.
+- `@loading(count: n)` on a list field emits `n` placeholder entries at the field's list depth. Using `count` on a non-list field fails with `FLM1013`; a non-integer literal fails with `FLM1073`.
 - `@loading(cascade: true)` cascades loading placeholders to every descendant (`kind: 'continue'` on composites, `kind: 'value'` on leaves).
 - Placing `@loading` on an operation or fragment definition enables global loading (`enableLoadingState: 'global'`); placing it only on specific fields sets `'local'`.
 
@@ -365,7 +365,7 @@ mutation ToggleFavorite($id: Int!) {
 }
 ```
 
-The field must be a list or connection (`FLM1007`), and every `@list` with the same name must share one element type across your project (`FLM1012`). Referencing an unregistered list name fails at compile time (`FLM1016`) or runtime (`cache.list("<name>")` throws `FLM4003`). Do not place `@list` beside `@paginate` on the same field (`FLM1033`); pass `name` directly to `@paginate(name:)` instead.
+The field must be a list or connection (`FLM1062`), and every `@list` with the same name must share one element type across your project (`FLM1012`). Referencing an unregistered list name fails at compile time (`FLM1016`) or runtime (`cache.list("<name>")` throws `FLM4003`). Do not place `@list` beside `@paginate` on the same field (`FLM1033`); pass `name` directly to `@paginate(name:)` instead.
 
 ## `@allLists`, `@includeListID`, and `@listID`
 
@@ -433,7 +433,7 @@ The compiler determines cursor vs. offset pagination from the field's schema typ
 
 | Invalid usage                                                                                  | Compiler diagnostic |
 | ---------------------------------------------------------------------------------------------- | ------------------- |
-| `@paginate` on a field that is neither a connection nor a list                                 | `FLM1007`           |
+| `@paginate` on a field that is neither a connection nor a list                                 | `FLM1063`           |
 | More than one `@paginate` field in a single document                                           | `FLM1009`           |
 | Cursor connection with neither `first` nor `last` (outside `SinglePage`)                       | `FLM1034`           |
 | Both `first` and `last` outside `SinglePage`                                                   | `FLM1035`           |
@@ -478,7 +478,7 @@ mutation AddToBox($id: Int!) {
 }
 ```
 
-`@listTarget` is valid only on list-operation spreads (`FLM1008`), requires a string literal `name` (`FLM1011`) matching a declared `@list` (`FLM1016`), and cannot be combined with `@allLists` (`FLM1042`). It replaces Houdini's `@parentID` for targeting by list name (use `@listID` to target a specific cached instance).
+`@listTarget` is valid only on list-operation spreads (`FLM1008`), requires a string literal `name` (`FLM1074`) matching a declared `@list` (`FLM1016`), and cannot be combined with `@allLists` (`FLM1042`). It replaces Houdini's `@parentID` for targeting by list name (use `@listID` to target a specific cached instance).
 
 ## `@append` and `@prepend`
 

@@ -206,13 +206,13 @@ describe('Oxc AST shapes the walker has to visit', () => {
 });
 
 describe('a script the parser rejects degrades to a diagnostic', () => {
-  it('reports FLM1011 instead of throwing and extracts nothing', () => {
+  it('reports FLM1069 instead of throwing and extracts nothing', () => {
     const code = 'export const a = graphql`query A { x }`\nconst = 1\n';
     expect(() => scan(code)).not.toThrow();
     const result = scan(code);
     expect(result.candidates).toEqual([]);
     expect(result.diagnostics).toHaveLength(1);
-    expect(result.diagnostics[0]?.code).toBe('FLM1011');
+    expect(result.diagnostics[0]?.code).toBe('FLM1069');
     expect(result.diagnostics[0]?.severity).toBe('error');
     expect(result.diagnostics[0]?.message).toContain('cannot parse the script block');
     expect(result.diagnostics[0]?.location).toEqual({

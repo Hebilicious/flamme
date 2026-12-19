@@ -243,7 +243,7 @@ describe('the planned route table', () => {
 
     expect(planned.routes.map((route) => route.name)).toEqual(['about']);
     expect(record(planned, 'about').layout).toBe('/app/src/pages/+layout.vue');
-    const warning = planned.warnings.find((entry) => entry.code === 'FLM3001');
+    const warning = planned.warnings.find((entry) => entry.code === 'FLM3019');
     expect(warning?.file).toBe('src/pages/+layout.vue');
     expect(warning?.message).toContain('has no index page');
   });
@@ -284,7 +284,7 @@ describe('the planned route table', () => {
     expect(planned.routes.map((route) => route.name)).toEqual(['[[id]]']);
     expect(record(planned, '[[id]]').parent).toBeUndefined();
     expect(record(planned, '[[id]]').layout).toBe('/app/src/pages/+layout.vue');
-    expect(planned.warnings.map((warning) => warning.code)).toContain('FLM3001');
+    expect(planned.warnings.map((warning) => warning.code)).toContain('FLM3019');
   });
 
   it('reads the query of each page from its own surface', () => {
@@ -490,7 +490,7 @@ describe('the warnings the generator reports', () => {
       ],
     });
 
-    const warning = planned.warnings.find((entry) => entry.code === 'FLM3003');
+    const warning = planned.warnings.find((entry) => entry.code === 'FLM3022');
     expect(warning?.file).toBe('src/pages/plain.vue');
     expect(warning?.message).toContain('$id');
     expect(warning?.message).toContain('/plain');
@@ -499,7 +499,7 @@ describe('the warnings the generator reports', () => {
   it('does not warn about a required variable that has a default', () => {
     const planned = plan();
 
-    expect(planned.warnings.filter((entry) => entry.code === 'FLM3003')).toEqual([]);
+    expect(planned.warnings.filter((entry) => entry.code === 'FLM3022')).toEqual([]);
   });
 
   it('warns when a page somehow declares two query documents, and names both', () => {
@@ -515,7 +515,7 @@ describe('the warnings the generator reports', () => {
       ],
     });
 
-    const warning = planned.warnings.find((entry) => entry.code === 'FLM3004');
+    const warning = planned.warnings.find((entry) => entry.code === 'FLM3023');
     expect(warning?.message).toContain('First');
     expect(warning?.message).toContain('Second');
     expect(record(planned, 'plain').loaders.map((loader) => loader.document)).toEqual(['First']);
@@ -525,7 +525,7 @@ describe('the warnings the generator reports', () => {
     const planned = plan({ artifacts: ['Home'] });
 
     const warning = planned.warnings.find(
-      (entry) => entry.code === 'FLM3002' && entry.file === 'src/pages/[id].vue',
+      (entry) => entry.code === 'FLM3021' && entry.file === 'src/pages/[id].vue',
     );
     expect(warning?.message).toContain('Species');
   });

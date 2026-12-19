@@ -47,11 +47,9 @@ export { fragmentKey, fragmentSubscriptionKey, hasFragment, isFragmentRef } from
 export { REQUIRED_MISSING_TYPENAME } from './required.js';
 export {
   ClientDisposedError,
-  FrozenSnapshotError,
   GraphQLHttpError,
   FlammeRuntimeError,
   HttpError,
-  MaskedFieldReadError,
   MissingFragmentSpreadError,
   MissingRecordError,
   NetworkError,

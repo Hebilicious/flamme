@@ -455,7 +455,7 @@ export function scanCode(
   } catch (error) {
     diagnostics.push(
       createDiagnostic({
-        code: 'FLM1011',
+        code: 'FLM1069',
         severity: 'error',
         message: `${relativePath}: cannot parse the script block: ${errorMessage(error)}`,
         location: locationAt(source, relativePath, offset),
@@ -652,7 +652,7 @@ export function scanCode(
       }
       diagnostics.push(
         createDiagnostic({
-          code: 'FLM1011',
+          code: 'FLM1066',
           severity: 'error',
           message: `${relativePath}: graphql(…) must be called with exactly one static string.`,
           location: locationAt(source, relativePath, offset + numberField(node, 'start')),
@@ -742,7 +742,7 @@ function readTemplate(
   if (quasis.length !== 1 || expressions.length > 0 || first === undefined) {
     diagnostics.push(
       createDiagnostic({
-        code: 'FLM1011',
+        code: 'FLM1067',
         severity: 'error',
         message: `${relativePath}: graphql\`…\` must be a static string; interpolation is not supported.`,
         location: locationAt(source, relativePath, offset + numberField(quasi, 'start')),
@@ -817,7 +817,7 @@ function documentFromCandidate(
     const where = locationAt(source, relativePath, candidate.offset);
     diagnostics.push(
       createDiagnostic({
-        code: 'FLM1011',
+        code: 'FLM1064',
         severity: 'error',
         message: `${where.file}:${where.line}:${where.column} a document must contain exactly one operation or fragment, found ${ast.definitions.length}.`,
         location: where,
@@ -831,7 +831,7 @@ function documentFromCandidate(
     const where = locationAt(source, relativePath, candidate.offset);
     diagnostics.push(
       createDiagnostic({
-        code: 'FLM1011',
+        code: 'FLM1065',
         severity: 'error',
         message: `${where.file}:${where.line}:${where.column} only operations and fragments can be compiled into artifacts.`,
         location: where,
@@ -960,7 +960,7 @@ function extractFile(prepared: PreparedFile, config: ResolvedConfig): FileResidu
   if (fileSource === undefined) {
     diagnostics.push(
       createDiagnostic({
-        code: 'FLM1011',
+        code: 'FLM1070',
         severity: 'error',
         message:
           parseError === undefined
@@ -1002,7 +1002,7 @@ function extractFile(prepared: PreparedFile, config: ResolvedConfig): FileResidu
     } catch (error) {
       diagnostics.push(
         createDiagnostic({
-          code: 'FLM1011',
+          code: 'FLM1069',
           severity: 'error',
           message: `${entry.relative}: ${errorMessage(error)}`,
           location: { file: entry.relative, line: 1, column: 1, length: 1 },
@@ -1428,7 +1428,7 @@ function colocatedDocument(relativePath: string, fileName: string): string | und
 
 function unboundTagDiagnostic(relativePath: string, source: string, offset: number): Diagnostic {
   return createDiagnostic({
-    code: 'FLM1011',
+    code: 'FLM1068',
     severity: 'warning',
     message: `${relativePath}: a graphql\`…\` tag is not bound to an import from '$flamme' and was ignored.`,
     location: locationAt(source, relativePath, offset),
@@ -1542,7 +1542,7 @@ function resolveScriptSource(
   if (prepared === undefined || 'error' in prepared) {
     diagnostics.push(
       createDiagnostic({
-        code: 'FLM1011',
+        code: 'FLM1070',
         severity: 'error',
         message: `${entry.relative}: cannot read <script src="${block.src}">: ${prepared?.error ?? 'unresolved'}`,
         location: locationAt(source, entry.relative, block.offset),
@@ -1573,7 +1573,7 @@ function resolveScriptTarget(
   if (relativePath.startsWith('..') || isAbsolute(relativePath)) {
     diagnostics.push(
       createDiagnostic({
-        code: 'FLM1011',
+        code: 'FLM1070',
         severity: 'error',
         message: `${entry.relative}: src="${src}" resolves outside the project.`,
         location: locationAt(source, entry.relative, offset),

@@ -453,13 +453,13 @@ describe('a variable conflict', () => {
     expect(composed(composition, '[slug].+layout')).toContain('$slug: String! = "home"');
   });
 
-  it('keeps the first default and warns FLM3013 when two defaults disagree', () => {
+  it('keeps the first default and warns FLM3024 when two defaults disagree', () => {
     const composition = compose({
       layout: 'query Chrome($slug: String! = "home") { site { name } }',
       page: 'query DocPage($slug: String! = "other") { species(id: 1) { id } }',
       group: 'query Body($slug: String!) { site { tagline } }',
     });
-    const warning = composition.warnings.find((entry) => entry.code === 'FLM3013');
+    const warning = composition.warnings.find((entry) => entry.code === 'FLM3024');
     expect(warning?.message).toContain('different defaults');
     expect(composed(composition, '[slug].+layout')).toContain('$slug: String! = "home"');
   });
@@ -514,14 +514,14 @@ describe('an operation-level directive', () => {
     expect(composition.warnings.some((entry) => entry.code === 'FLM3014')).toBe(true);
   });
 
-  it('drops a conflicting @dedupe, warns FLM3014 and still composes (design §2.7)', () => {
+  it('drops a conflicting @dedupe, warns FLM3025 and still composes (design §2.7)', () => {
     const composition = compose({
       layout: 'query Chrome @dedupe(match: variables, cancelFirst: true) { site { name } }',
       page: 'query DocPage($slug: String!) @dedupe(match: id) { species(id: 1) { id } }',
       group: 'query Body($slug: String!) { site { tagline } }',
     });
     const warning = composition.warnings.find(
-      (entry) => entry.code === 'FLM3014' && entry.message.includes('@dedupe'),
+      (entry) => entry.code === 'FLM3025' && entry.message.includes('@dedupe'),
     );
     expect(warning?.message).toContain('carries none');
     const raw = composed(composition, '[slug].+layout');

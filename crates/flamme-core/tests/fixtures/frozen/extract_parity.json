@@ -236,7 +236,7 @@
    {
     "relative": "src/emoji.ts",
     "absolute": "/fixtures/surface/src/emoji.ts",
-    "text": "// \ud83d\udc19 a comment before the tag shifts UTF-16 offsets from byte offsets\nimport { graphql } from '$flamme'\n\nexport const emoji = graphql`query Emoji { favorites @list(name: \"\ud83d\udc19\") { id } }`\n",
+    "text": "// 🐙 a comment before the tag shifts UTF-16 offsets from byte offsets\nimport { graphql } from '$flamme'\n\nexport const emoji = graphql`query Emoji { favorites @list(name: \"🐙\") { id } }`\n",
     "size": 191,
     "mtimeMs": 1789396309587.1729
    },
@@ -1053,7 +1053,7 @@
    {
     "name": "Emoji",
     "kind": "query",
-    "raw": "query Emoji { favorites @list(name: \"\ud83d\udc19\") { id } }",
+    "raw": "query Emoji { favorites @list(name: \"🐙\") { id } }",
     "file": "/fixtures/surface/src/emoji.ts",
     "relativePath": "src/emoji.ts",
     "surface": "tag",
@@ -1113,7 +1113,7 @@
      184,
      185
     ],
-    "source": "// \ud83d\udc19 a comment before the tag shifts UTF-16 offsets from byte offsets\nimport { graphql } from '$flamme'\n\nexport const emoji = graphql`query Emoji { favorites @list(name: \"\ud83d\udc19\") { id } }`\n"
+    "source": "// 🐙 a comment before the tag shifts UTF-16 offsets from byte offsets\nimport { graphql } from '$flamme'\n\nexport const emoji = graphql`query Emoji { favorites @list(name: \"🐙\") { id } }`\n"
    },
    {
     "name": "Escaped",
@@ -2778,9 +2778,9 @@
   ],
   "diagnostics": [
    {
-    "code": "FLM1011",
+    "code": "FLM1068",
     "severity": "warning",
-    "message": "src/alias.ts: a graphql`\u2026` tag is not bound to an import from '$flamme' and was ignored.",
+    "message": "src/alias.ts: a graphql`…` tag is not bound to an import from '$flamme' and was ignored.",
     "location": {
      "file": "src/alias.ts",
      "line": 9,
@@ -2790,9 +2790,9 @@
     "hint": "import { graphql } from '$flamme'"
    },
    {
-    "code": "FLM1011",
+    "code": "FLM1066",
     "severity": "error",
-    "message": "src/bad-call.ts: graphql(\u2026) must be called with exactly one static string.",
+    "message": "src/bad-call.ts: graphql(…) must be called with exactly one static string.",
     "location": {
      "file": "src/bad-call.ts",
      "line": 5,
@@ -2801,9 +2801,9 @@
     }
    },
    {
-    "code": "FLM1011",
+    "code": "FLM1066",
     "severity": "error",
-    "message": "src/bad-call.ts: graphql(\u2026) must be called with exactly one static string.",
+    "message": "src/bad-call.ts: graphql(…) must be called with exactly one static string.",
     "location": {
      "file": "src/bad-call.ts",
      "line": 6,
@@ -2812,9 +2812,9 @@
     }
    },
    {
-    "code": "FLM1011",
+    "code": "FLM1066",
     "severity": "error",
-    "message": "src/bad-call.ts: graphql(\u2026) must be called with exactly one static string.",
+    "message": "src/bad-call.ts: graphql(…) must be called with exactly one static string.",
     "location": {
      "file": "src/bad-call.ts",
      "line": 7,
@@ -2823,9 +2823,9 @@
     }
    },
    {
-    "code": "FLM1011",
+    "code": "FLM1067",
     "severity": "error",
-    "message": "src/bad-call.ts: graphql`\u2026` must be a static string; interpolation is not supported.",
+    "message": "src/bad-call.ts: graphql`…` must be a static string; interpolation is not supported.",
     "location": {
      "file": "src/bad-call.ts",
      "line": 8,
@@ -2867,7 +2867,7 @@
     }
    },
    {
-    "code": "FLM1011",
+    "code": "FLM1069",
     "severity": "error",
     "message": "src/components/Broken.vue: cannot parse the single file component: Element is missing end tag.",
     "location": {
@@ -2878,7 +2878,7 @@
     }
    },
    {
-    "code": "FLM1011",
+    "code": "FLM1069",
     "severity": "error",
     "message": "src/components/DuplicateAttr.vue: cannot parse the single file component: Duplicate attribute.",
     "location": {
@@ -2889,7 +2889,7 @@
     }
    },
    {
-    "code": "FLM1011",
+    "code": "FLM1069",
     "severity": "error",
     "message": "src/components/FunctionalTemplate.vue: cannot parse the single file component: <template functional> is no longer supported in Vue 3, since functional components no longer have significant performance difference from stateful ones. Just use a normal <template> instead.",
     "location": {
@@ -2900,7 +2900,7 @@
     }
    },
    {
-    "code": "FLM1011",
+    "code": "FLM1069",
     "severity": "error",
     "message": "src/components/MultipleScripts.vue: cannot parse the single file component: Single file component can contain only one <script> element",
     "location": {
@@ -2911,9 +2911,9 @@
     }
    },
    {
-    "code": "FLM1011",
+    "code": "FLM1068",
     "severity": "warning",
-    "message": "src/components/PlainFirst.vue: a graphql`\u2026` tag is not bound to an import from '$flamme' and was ignored.",
+    "message": "src/components/PlainFirst.vue: a graphql`…` tag is not bound to an import from '$flamme' and was ignored.",
     "location": {
      "file": "src/components/PlainFirst.vue",
      "line": 6,
@@ -2923,9 +2923,9 @@
     "hint": "import { graphql } from '$flamme'"
    },
    {
-    "code": "FLM1011",
+    "code": "FLM1068",
     "severity": "warning",
-    "message": "src/components/PlainFirst.vue: a graphql`\u2026` tag is not bound to an import from '$flamme' and was ignored.",
+    "message": "src/components/PlainFirst.vue: a graphql`…` tag is not bound to an import from '$flamme' and was ignored.",
     "location": {
      "file": "src/components/PlainFirst.vue",
      "line": 2,
@@ -2946,7 +2946,7 @@
     }
    },
    {
-    "code": "FLM1011",
+    "code": "FLM1069",
     "severity": "error",
     "message": "src/components/SetupSrc.vue: cannot parse the single file component: <script setup> cannot use the \"src\" attribute because its syntax will be ambiguous outside of the component.",
     "location": {
@@ -2957,7 +2957,7 @@
     }
    },
    {
-    "code": "FLM1011",
+    "code": "FLM1069",
     "severity": "error",
     "message": "src/components/StrayClose.vue: cannot parse the single file component: Invalid end tag.",
     "location": {
@@ -2968,7 +2968,7 @@
     }
    },
    {
-    "code": "FLM1011",
+    "code": "FLM1069",
     "severity": "error",
     "message": "src/components/StyleVars.vue: cannot parse the single file component: <style vars> has been replaced by a new proposal: https://github.com/vuejs/rfcs/pull/231",
     "location": {
@@ -2979,9 +2979,9 @@
     }
    },
    {
-    "code": "FLM1011",
+    "code": "FLM1068",
     "severity": "warning",
-    "message": "src/components/Unbound.vue: a graphql`\u2026` tag is not bound to an import from '$flamme' and was ignored.",
+    "message": "src/components/Unbound.vue: a graphql`…` tag is not bound to an import from '$flamme' and was ignored.",
     "location": {
      "file": "src/components/Unbound.vue",
      "line": 2,
@@ -2991,7 +2991,7 @@
     "hint": "import { graphql } from '$flamme'"
    },
    {
-    "code": "FLM1011",
+    "code": "FLM1069",
     "severity": "error",
     "message": "src/components/UnclosedTemplate.vue: cannot parse the single file component: Element is missing end tag.",
     "location": {
@@ -3002,7 +3002,7 @@
     }
    },
    {
-    "code": "FLM1011",
+    "code": "FLM1069",
     "severity": "error",
     "message": "src/components/XmlDecl.vue: cannot parse the single file component: '<?' is allowed only in XML context.",
     "location": {
@@ -3015,7 +3015,7 @@
    {
     "code": "FLM1022",
     "severity": "error",
-    "message": "src/graphql-type.ts:4:3 GraphQL<\u2026> is not a supported document surface; use a .graphql/.gql file, a graphql`\u2026` tag, or the Page export of a +page.ts.",
+    "message": "src/graphql-type.ts:4:3 GraphQL<…> is not a supported document surface; use a .graphql/.gql file, a graphql`…` tag, or the Page export of a +page.ts.",
     "location": {
      "file": "src/graphql-type.ts",
      "line": 4,
@@ -3026,7 +3026,7 @@
    {
     "code": "FLM1022",
     "severity": "error",
-    "message": "src/graphql-type.ts:11:1 GraphQL<\u2026> is not a supported document surface; use a .graphql/.gql file, a graphql`\u2026` tag, or the Page export of a +page.ts.",
+    "message": "src/graphql-type.ts:11:1 GraphQL<…> is not a supported document surface; use a .graphql/.gql file, a graphql`…` tag, or the Page export of a +page.ts.",
     "location": {
      "file": "src/graphql-type.ts",
      "line": 11,
@@ -3035,7 +3035,7 @@
     }
    },
    {
-    "code": "FLM1011",
+    "code": "FLM1064",
     "severity": "error",
     "message": "src/multi.gql:1:1 a document must contain exactly one operation or fragment, found 2.",
     "location": {
@@ -3046,9 +3046,9 @@
     }
    },
    {
-    "code": "FLM1011",
+    "code": "FLM1068",
     "severity": "warning",
-    "message": "src/other-import.ts: a graphql`\u2026` tag is not bound to an import from '$flamme' and was ignored.",
+    "message": "src/other-import.ts: a graphql`…` tag is not bound to an import from '$flamme' and was ignored.",
     "location": {
      "file": "src/other-import.ts",
      "line": 3,
@@ -3058,9 +3058,9 @@
     "hint": "import { graphql } from '$flamme'"
    },
    {
-    "code": "FLM1011",
+    "code": "FLM1068",
     "severity": "warning",
-    "message": "src/unbound.ts: a graphql`\u2026` tag is not bound to an import from '$flamme' and was ignored.",
+    "message": "src/unbound.ts: a graphql`…` tag is not bound to an import from '$flamme' and was ignored.",
     "location": {
      "file": "src/unbound.ts",
      "line": 3,
@@ -3070,9 +3070,9 @@
     "hint": "import { graphql } from '$flamme'"
    },
    {
-    "code": "FLM1011",
+    "code": "FLM1068",
     "severity": "warning",
-    "message": "src/unbound.ts: a graphql`\u2026` tag is not bound to an import from '$flamme' and was ignored.",
+    "message": "src/unbound.ts: a graphql`…` tag is not bound to an import from '$flamme' and was ignored.",
     "location": {
      "file": "src/unbound.ts",
      "line": 5,
@@ -3128,7 +3128,7 @@
    {
     "code": "FLM1028",
     "severity": "error",
-    "message": "src/pages/missing/+page.ts:1:1 \"src/pages/missing/+page.ts\" has no \"Page\" export; export the page's query as `export const Page = graphql`\u2026``, import it from a shared module, or delete the file.",
+    "message": "src/pages/missing/+page.ts:1:1 \"src/pages/missing/+page.ts\" has no \"Page\" export; export the page's query as `export const Page = graphql`…``, import it from a shared module, or delete the file.",
     "location": {
      "file": "src/pages/missing/+page.ts",
      "line": 1,

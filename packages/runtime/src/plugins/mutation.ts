@@ -165,7 +165,7 @@ function remapOptimisticKeys(ctx: RequestContext, layer: CacheLayer): void {
       keys.every((field) => record[field] !== undefined && record[field] !== null);
     if (!resolved) {
       devWarn(
-        `The confirmation for "${ctx.artifact.name}" left the @optimisticKey field unresolved at ${describePath(site.path)}; "${temporary}" stays in the cache (FLM1011).`,
+        `The confirmation for "${ctx.artifact.name}" left the @optimisticKey field unresolved at ${describePath(site.path)}; "${temporary}" stays in the cache (FLM4024).`,
         `select the field marked @optimisticKey on every "${site.type}" the mutation writes`,
       );
       continue;
@@ -176,7 +176,7 @@ function remapOptimisticKeys(ctx: RequestContext, layer: CacheLayer): void {
     }
     if (!ctx.client.cache.remapOptimistic(temporary, real, layer)) {
       devWarn(
-        `The @optimisticKey remap of "${temporary}" had no temporary record to move to "${real}"; its references were rewritten, so the cache holds no generated id (FLM1011).`,
+        `The @optimisticKey remap of "${temporary}" had no temporary record to move to "${real}"; its references were rewritten, so the cache holds no generated id (FLM4024).`,
         'the optimistic record was deleted before the server answered; do not delete an optimistic insert',
       );
     }

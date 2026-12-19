@@ -241,7 +241,7 @@ fn extraction_reports_the_expected_diagnostics() {
     );
     let expected: Vec<(&str, &str, &str, u32, u32, &str)> = vec![
         (
-            "FLM1011",
+            "FLM1068",
             "warning",
             "src/unbound.ts",
             3,
@@ -249,7 +249,7 @@ fn extraction_reports_the_expected_diagnostics() {
             "src/unbound.ts: a graphql`…` tag is not bound to an import from '$flamme' and was ignored.",
         ),
         (
-            "FLM1011",
+            "FLM1068",
             "warning",
             "src/alias.ts",
             9,
@@ -257,7 +257,7 @@ fn extraction_reports_the_expected_diagnostics() {
             "src/alias.ts: a graphql`…` tag is not bound to an import from '$flamme' and was ignored.",
         ),
         (
-            "FLM1011",
+            "FLM1068",
             "warning",
             "src/components/PlainFirst.vue",
             6,
@@ -265,7 +265,7 @@ fn extraction_reports_the_expected_diagnostics() {
             "src/components/PlainFirst.vue: a graphql`…` tag is not bound to an import from '$flamme' and was ignored.",
         ),
         (
-            "FLM1011",
+            "FLM1068",
             "warning",
             "src/components/PlainFirst.vue",
             2,
@@ -385,7 +385,7 @@ fn extraction_reports_the_expected_diagnostics() {
             "src/broken.gql:3:1 cannot parse the document: Syntax Error: Expected Name, found \"}\".",
         ),
         (
-            "FLM1011",
+            "FLM1064",
             "error",
             "src/multi.gql",
             1,
@@ -393,7 +393,7 @@ fn extraction_reports_the_expected_diagnostics() {
             "src/multi.gql:1:1 a document must contain exactly one operation or fragment, found 2.",
         ),
         (
-            "FLM1011",
+            "FLM1066",
             "error",
             "src/bad-call.ts",
             5,
@@ -401,7 +401,7 @@ fn extraction_reports_the_expected_diagnostics() {
             "src/bad-call.ts: graphql(…) must be called with exactly one static string.",
         ),
         (
-            "FLM1011",
+            "FLM1067",
             "error",
             "src/bad-call.ts",
             8,
@@ -409,7 +409,7 @@ fn extraction_reports_the_expected_diagnostics() {
             "src/bad-call.ts: graphql`…` must be a static string; interpolation is not supported.",
         ),
         (
-            "FLM1011",
+            "FLM1069",
             "error",
             "src/components/Broken.vue",
             1,
@@ -417,7 +417,7 @@ fn extraction_reports_the_expected_diagnostics() {
             "src/components/Broken.vue: cannot parse the single file component: Element is missing end tag.",
         ),
         (
-            "FLM1011",
+            "FLM1069",
             "error",
             "src/components/MultipleScripts.vue",
             5,
@@ -425,7 +425,7 @@ fn extraction_reports_the_expected_diagnostics() {
             "src/components/MultipleScripts.vue: cannot parse the single file component: Single file component can contain only one <script> element",
         ),
         (
-            "FLM1011",
+            "FLM1069",
             "error",
             "src/components/XmlDecl.vue",
             1,
@@ -433,7 +433,7 @@ fn extraction_reports_the_expected_diagnostics() {
             "src/components/XmlDecl.vue: cannot parse the single file component: '<?' is allowed only in XML context.",
         ),
         (
-            "FLM1011",
+            "FLM1069",
             "error",
             "src/components/DuplicateAttr.vue",
             1,
@@ -441,7 +441,7 @@ fn extraction_reports_the_expected_diagnostics() {
             "src/components/DuplicateAttr.vue: cannot parse the single file component: Duplicate attribute.",
         ),
         (
-            "FLM1011",
+            "FLM1069",
             "error",
             "src/components/StyleVars.vue",
             1,
@@ -449,7 +449,7 @@ fn extraction_reports_the_expected_diagnostics() {
             "src/components/StyleVars.vue: cannot parse the single file component: <style vars> has been replaced by a new proposal: https://github.com/vuejs/rfcs/pull/231",
         ),
         (
-            "FLM1011",
+            "FLM1069",
             "error",
             "src/components/FunctionalTemplate.vue",
             1,
@@ -457,7 +457,7 @@ fn extraction_reports_the_expected_diagnostics() {
             "src/components/FunctionalTemplate.vue: cannot parse the single file component: <template functional> is no longer supported in Vue 3, since functional components no longer have significant performance difference from stateful ones. Just use a normal <template> instead.",
         ),
         (
-            "FLM1011",
+            "FLM1069",
             "error",
             "src/components/StrayClose.vue",
             1,
@@ -465,7 +465,7 @@ fn extraction_reports_the_expected_diagnostics() {
             "src/components/StrayClose.vue: cannot parse the single file component: Invalid end tag.",
         ),
         (
-            "FLM1011",
+            "FLM1069",
             "error",
             "src/components/UnclosedTemplate.vue",
             1,
@@ -473,7 +473,7 @@ fn extraction_reports_the_expected_diagnostics() {
             "src/components/UnclosedTemplate.vue: cannot parse the single file component: Element is missing end tag.",
         ),
         (
-            "FLM1011",
+            "FLM1069",
             "error",
             "src/components/SetupSrc.vue",
             1,

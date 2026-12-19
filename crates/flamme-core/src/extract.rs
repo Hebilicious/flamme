@@ -1285,7 +1285,7 @@ impl<'a> CodeScanner<'a> {
         }
         let at = self.start_of(node);
         self.push_error(
-            "FLM1011",
+            "FLM1066",
             format!("{}: graphql(…) must be called with exactly one static string.", self.relative_path),
             at,
         );
@@ -1295,7 +1295,7 @@ impl<'a> CodeScanner<'a> {
         if quasi.quasis.len() != 1 || !quasi.expressions.is_empty() {
             let at = self.start_of(quasi);
             self.push_error(
-                "FLM1011",
+                "FLM1067",
                 format!(
                     "{}: graphql`…` must be a static string; interpolation is not supported.",
                     self.relative_path
@@ -2085,7 +2085,7 @@ pub(crate) fn scan_code_with_extensions(
             None => failure.message.to_string(),
         };
         scanner.result.diagnostics.push(create_diagnostic(DiagnosticInput::error(
-            "FLM1011",
+            "FLM1069",
             format!("{relative_path}: cannot parse the script block: {message}"),
             location_at(source, relative_path, offset, 1),
         )));
@@ -2223,7 +2223,7 @@ fn document_from_candidate(
     if ast.definitions.len() != 1 {
         let where_ = location_at(source, relative_path, candidate.offset, 1);
         diagnostics.push(create_diagnostic(DiagnosticInput::error(
-            "FLM1011",
+            "FLM1064",
             format!(
                 "{}:{}:{} a document must contain exactly one operation or fragment, found {}.",
                 where_.file,
@@ -2239,7 +2239,7 @@ fn document_from_candidate(
     let Some(kind) = kind_of(definition) else {
         let where_ = location_at(source, relative_path, candidate.offset, 1);
         diagnostics.push(create_diagnostic(DiagnosticInput::error(
-            "FLM1011",
+            "FLM1065",
             format!(
                 "{}:{}:{} only operations and fragments can be compiled into artifacts.",
                 where_.file, where_.line, where_.column
@@ -2573,7 +2573,7 @@ fn resolve_script_target(
     let relative = to_posix(&relative_path(&config.project_dir, &absolute));
     if relative.starts_with("..") || is_absolute(&relative) {
         diagnostics.push(create_diagnostic(DiagnosticInput::error(
-            "FLM1011",
+            "FLM1070",
             format!("{}: src=\"{src}\" resolves outside the project.", entry.relative),
             location_at(source, &entry.relative, offset, 1),
         )));
@@ -2633,7 +2633,7 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
             Ok(analysis) => analysis,
             Err(error) => {
                 residue.diagnostics.push(create_diagnostic(DiagnosticInput::error(
-                    "FLM1011",
+                    "FLM1069",
                     format!(
                         "{}: cannot parse the single file component: {}",
                         entry.relative, error.message
@@ -2678,7 +2678,7 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
                     Ok(text) => text,
                     Err(message) => {
                         residue.diagnostics.push(create_diagnostic(DiagnosticInput::error(
-                            "FLM1011",
+                            "FLM1070",
                             format!(
                                 "{}: cannot read <script src=\"{src}\">: {message}",
                                 entry.relative
@@ -2804,7 +2804,7 @@ fn inline_query_diagnostic(
 fn unbound_tag_diagnostic(relative_path: &str, source: &SourceText, offset: Offset) -> Diagnostic {
     create_diagnostic(
         DiagnosticInput::warning(
-            "FLM1011",
+            "FLM1068",
             format!(
                 "{relative_path}: a graphql`…` tag is not bound to an import from '$flamme' and was ignored."
             ),
@@ -3124,7 +3124,7 @@ mod tests {
         let result = scan_code(code, "/p/src/A.ts", "src/A.ts", 0, &SourceText::new(code), "ts");
         assert_eq!(result.diagnostics.len(), 1);
         let diagnostic = &result.diagnostics[0];
-        assert_eq!(diagnostic.code, "FLM1011");
+        assert_eq!(diagnostic.code, "FLM1069");
         assert_eq!(
             diagnostic.message,
             "src/A.ts: cannot parse the script block: Identifier `a` has already been declared (2:7)"

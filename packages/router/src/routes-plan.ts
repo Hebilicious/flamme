@@ -214,14 +214,15 @@ export interface PlannedRoute {
 export interface RouteWarning {
   /** A stable code, in the compiler's `FLM` namespace. */
   readonly code:
-    | 'FLM3001'
-    | 'FLM3002'
-    | 'FLM3003'
-    | 'FLM3004'
     | 'FLM3007'
     | 'FLM3010'
     | 'FLM3016'
-    | 'FLM3017';
+    | 'FLM3017'
+    | 'FLM3019'
+    | 'FLM3020'
+    | 'FLM3021'
+    | 'FLM3022'
+    | 'FLM3023';
   /** The project-relative file the warning is about. */
   readonly file: string;
   /** One actionable sentence. */
@@ -767,7 +768,7 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
       }
       if (report) {
         warnings.push({
-          code: 'FLM3003',
+          code: 'FLM3022',
           file: relativePath,
           message:
             `"${relativePath}" reads $${variable.name} (${variable.type}) but the route ` +
@@ -810,7 +811,7 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
     const chosen = queries[0];
     if (queries.length > 1 && report) {
       warnings.push({
-        code: 'FLM3004',
+        code: 'FLM3023',
         file: relativePath,
         message:
           `"${relativePath}" declares ${String(queries.length)} query documents ` +
@@ -1133,7 +1134,7 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
       continue;
     }
     warnings.push({
-      code: 'FLM3001',
+      code: 'FLM3019',
       file: relativeTo(input.projectDir, absolute),
       message:
         `"${relativeTo(input.projectDir, absolute)}" has no index page, so it is not a route ` +
@@ -1170,7 +1171,7 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
             )));
       if (declaresDocument) {
         warnings.push({
-          code: 'FLM3001',
+          code: 'FLM3019',
           file: relativeTo(input.projectDir, absolute),
           message:
             `"${relativeTo(input.projectDir, absolute)}" is a route group's layout, and it plans ` +
@@ -1220,7 +1221,7 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
         const winnerPath =
           winner === undefined ? 'another file' : relativeTo(input.projectDir, winner.component);
         warnings.push({
-          code: 'FLM3001',
+          code: 'FLM3020',
           file: relativeTo(input.projectDir, absolute),
           message:
             `"${relativeTo(input.projectDir, absolute)}" plans the same route name "${name}" as ` +
@@ -1339,7 +1340,7 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
     for (const loader of route.loaders) {
       if (artifacts.size > 0 && !artifacts.has(loader.document)) {
         warnings.push({
-          code: 'FLM3002',
+          code: 'FLM3021',
           file: loader.source,
           message:
             `"${loader.source}" declares "${loader.document}" but the compiler emitted no such ` +
