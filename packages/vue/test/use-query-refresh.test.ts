@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { defineComponent, h, ref } from 'vue';
+import { defineComponent, h, nextTick, ref } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createClient } from '@flamme-graphql/runtime';
@@ -244,6 +244,51 @@ describe('useQuery polling and focus/reconnect refresh', () => {
     await flushPromises();
     expect(calls).toBe(1);
 
+    wrapper.unmount();
+  });
+
+  it('registers at most one client disposal hook across repeated mounts and unmounts', async () => {
+    const realClient = createClient({
+      fetch: async () => ({ data: { species: speciesPayload({ id: 1 }) } }),
+      keys: { Species: ['id'] },
+    });
+    registerFragments(realClient.cache);
+    const retainSpy = vi.spyOn(realClient, 'retain');
+    const flamme = createFlamme({ client: realClient });
+
+    const Child = defineComponent({
+      setup() {
+        const query = useQuery(Info, { id: 1 }, { pollInterval: 500 });
+        return { query };
+      },
+      render() {
+        return h('span');
+      },
+    });
+
+    const show = ref(true);
+    const Host = defineComponent({
+      render() {
+        return h('div', show.value ? [h(Child)] : []);
+      },
+    });
+
+    const wrapper = mount(Host, { global: { plugins: [flamme.plugin] } });
+    await flushPromises();
+
+    const toggleOnce = async (): Promise<void> => {
+      show.value = false;
+      await nextTick();
+      show.value = true;
+      await nextTick();
+      await flushPromises();
+    };
+    await toggleOnce();
+    await toggleOnce();
+    await toggleOnce();
+    await toggleOnce();
+
+    expect(retainSpy).toHaveBeenCalledTimes(1);
     wrapper.unmount();
   });
 });
