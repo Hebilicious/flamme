@@ -10,6 +10,7 @@ on:
       - 'rust-toolchain.toml'
       - 'packages/core/src/native.ts'
       - 'packages/core/npm/**'
+      - 'packages/core/test/native-wasi-parity.test.ts'
       - '.github/workflows/native.yml'
       - '.github/actions/setup-ci/**'
   pull_request:
@@ -20,6 +21,7 @@ on:
       - 'rust-toolchain.toml'
       - 'packages/core/src/native.ts'
       - 'packages/core/npm/**'
+      - 'packages/core/test/native-wasi-parity.test.ts'
       - '.github/workflows/native.yml'
       - '.github/actions/setup-ci/**'
   workflow_call:

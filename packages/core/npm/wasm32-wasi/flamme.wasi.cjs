@@ -54,19 +54,6 @@ function sanitizeWorkerExecArgv(argv) {
 
 const workerExecArgv = sanitizeWorkerExecArgv(process.execArgv);
 
-function unrefWorker(worker) {
-  for (const symbol of Object.getOwnPropertySymbols(worker)) {
-    const label = symbol.toString();
-    if (label.includes('kPublicPort') || label.includes('kHandle')) {
-      const handle = worker[symbol];
-      if (handle && typeof handle === 'object') {
-        handle.ref = () => {};
-      }
-    }
-  }
-  worker.unref();
-}
-
 const { napiModule } = instantiateNapiModuleSync(fs.readFileSync(wasmFilePath), {
   context: createContext(),
   asyncWorkPoolSize: 4,
@@ -78,7 +65,7 @@ const { napiModule } = instantiateNapiModuleSync(fs.readFileSync(wasmFilePath), 
       execArgv: workerExecArgv,
       workerData: { rootDir },
     });
-    unrefWorker(worker);
+    worker.unref();
     return worker;
   },
   overwriteImports(importObject) {

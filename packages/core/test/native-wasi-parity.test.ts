@@ -123,9 +123,11 @@ describe.runIf(requireParity || hasBothBinaries)('WASM fallback parity with nati
 
     const nativeProject = parseCompileOutput(native.compileProject(projectRequestJson));
     const wasiProject = parseCompileOutput(wasi.compileProject(projectRequestJson));
+    const wasiProjectRepeat = parseCompileOutput(wasi.compileProject(projectRequestJson));
 
     expect(wasiProject.files.length).toBeGreaterThan(0);
     expect(JSON.stringify(wasiProject.rest)).toBe(JSON.stringify(nativeProject.rest));
+    expect(JSON.stringify(wasiProjectRepeat.rest)).toBe(JSON.stringify(nativeProject.rest));
     expect(wasiProject.sources.map(({ mtimeMs: _mtime, ...source }) => source)).toEqual(
       nativeProject.sources.map(({ mtimeMs: _mtime, ...source }) => source),
     );
