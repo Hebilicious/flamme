@@ -99,7 +99,7 @@ describe('the generated content module', () => {
     expect(backlinksFor('no-such-page')).toEqual([]);
   });
 
-  it('generates llms.txt covering every navigation section and page', () => {
+  it('generates llms.txt covering every navigation section and page with summaries', () => {
     const llms = buildLlmsTxt(docs);
     expect(llms).toContain(`# ${docs.site.name}`);
     expect(llms).toContain(`> ${docs.site.description}`);
@@ -108,7 +108,10 @@ describe('the generated content module', () => {
       expect(llms).toContain(`## ${section.title}`);
       for (const item of section.items) {
         const expectedUrl = item.path === '/' ? `${SITE_ORIGIN}/` : `${SITE_ORIGIN}${item.path}`;
-        expect(llms).toContain(`- [${item.title}](${expectedUrl})`);
+        const prefix = `- [${item.title}](${expectedUrl}): `;
+        const line = llms.split('\n').find((candidate) => candidate.startsWith(prefix));
+        expect(line, `missing summary line for ${item.slug}`).toBeDefined();
+        expect((line ?? '').slice(prefix.length).trim().length).toBeGreaterThan(20);
       }
     }
   });

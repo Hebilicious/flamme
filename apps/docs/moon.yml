@@ -161,6 +161,7 @@ tasks:
       - '~:codegen'
       - '~:typecheck'
     inputs:
+      - '$FLAMME_CF_PREVIEW'
       - 'index.html'
       - 'public/manrope*'
       - 'vite.config.ts'
