@@ -211,19 +211,32 @@ export class ListManager {
     parents.add(parentId);
   }
 
+  /** Removes a list site when its declaring field is replaced with `null`. */
+  forgetSite(name: string, parentId: RecordId, fieldKey?: string): void {
+    const sites = this.#sites.get(name);
+    if (sites !== undefined) {
+      const remaining = sites.filter(
+        (site) =>
+          site.parentId !== parentId || (fieldKey !== undefined && site.fieldKey !== fieldKey),
+      );
+      this.#sites.set(name, remaining);
+      const stillHasParent = remaining.some((site) => site.parentId === parentId);
+      if (!stillHasParent) {
+        this.#parents.get(name)?.delete(parentId);
+      }
+      return;
+    }
+    this.#parents.get(name)?.delete(parentId);
+  }
+
   /** Forgets any connection sites and parent registrations belonging to an evicted record. */
   forgetParent(recordId: RecordId): void {
-    for (const [name, parents] of this.#parents.entries()) {
+    for (const parents of this.#parents.values()) {
       parents.delete(recordId);
-      if (parents.size === 0) {
-        this.#parents.delete(name);
-      }
     }
     for (const [name, sites] of this.#sites.entries()) {
       const remaining = sites.filter((site) => site.parentId !== recordId);
-      if (remaining.length === 0) {
-        this.#sites.delete(name);
-      } else if (remaining.length !== sites.length) {
+      if (remaining.length !== sites.length) {
         this.#sites.set(name, remaining);
       }
     }
@@ -663,15 +676,21 @@ export class ListManager {
   }
 
   #hasLiveParent(spec: ListSpec, parentId: RecordId, layer: CacheLayer): boolean {
-    if (this.#isDeletedAt(parentId, layer)) {
+    if (this.#isDeletedAt(parentId, layer) || !this.#storage.knownRecords().has(parentId)) {
       return false;
     }
     if (spec.connection) {
       const sites = this.#sites.get(spec.name);
-      return sites !== undefined && sites.some((site) => site.parentId === parentId);
+      if (sites !== undefined) {
+        return sites.some((site) => site.parentId === parentId);
+      }
+      return true;
     }
     const parents = this.#parents.get(spec.name);
-    return parents !== undefined && parents.has(parentId);
+    if (parents !== undefined) {
+      return parents.has(parentId);
+    }
+    return true;
   }
 
   #isDeletedAt(recordId: RecordId, layer: CacheLayer): boolean {
