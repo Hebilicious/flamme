@@ -1681,7 +1681,7 @@ Additional rules:
   `<script setup>` and one in `<script>` of the same file are separate documents in the same file.
   A `<script setup>`/`<script>` block with no content is not analyzed.
 * `<script src="...">`: the block's content is empty and the real text lives elsewhere. We follow `src`
-  through the analyzer when it resolves inside `projectDir`, otherwise fail with FLM1011
+  through the analyzer when it resolves inside `projectDir`, otherwise fail with FLM1070
   (`[extraction-and-vite.md F risk 6]`).
 * `<script setup generic="...">` needs no special handling (we do not use Svelte's blanking trick; Vue's
   `innerLoc` gives the bounds directly `[extraction-and-vite.md B.3]`).
@@ -1723,12 +1723,11 @@ module beside the page:
   a `require('$flamme')` binding). Unresolved `graphql` identifiers are ignored, and the compiler emits
   a `logLevel: 'warn'` diagnostic naming the file so a mis-import is visible rather than silent.
 * Only a single `quasi` with no expressions is supported; `${…}` interpolation inside a document is an
-  error (FLM1011 detail: "graphql`…` must be a static string").
+  error (FLM1067 detail: "graphql`…` must be a static string").
 * The template content is taken from `quasi.quasis[0].value.raw` (escaping preserved) and `\`` unescaped
   exactly as Houdini does `[extraction-and-vite.md B.1 step, B.2]`.
-* Each string is parsed with `graphql.parse` and must contain **exactly one** definition, which must be an
-  operation or a fragment (a document with two definitions, or with only a type-system definition, is
-  FLM1011).
+* Each string is parsed with `graphql.parse` (FLM1011 on syntax error) and must contain **exactly one**
+  definition (FLM1064), which must be an operation or a fragment (FLM1065 for type-system definitions).
 
 **Step 4 — parse, validate, name, emit.** §4.4–§4.7.
 
@@ -1820,7 +1819,7 @@ mapped back to a source position. Custom rules and their codes:
 | FLM1008 | a directive that is not in the supported set (§7) | `Directive "@refetchable" is not supported by flamme 0.x; it is reserved (see spec/spec.md §7.11).` |
 | FLM1009 | more than one `@paginate` field in one document | `Document "Info" paginates two fields ("moves", "pokemon"); only one paginated field per document is supported.` |
 | FLM1010 | two standalone documents share a basename | `Ambiguous document filename "Info.gql": src/routes/Info.gql and src/other/Info.gql cannot both be imported as './Info.gql'.` |
-| FLM1011 | malformed input surface (`${}` in a document, zero or multiple definitions, unresolvable `<script src>`, non-static tag) | surface-specific text |
+| FLM1011 | GraphQL syntax parse error | `<path:line:col> cannot parse the document: <message>` |
 | FLM1012 | `@list` name reused for a different element type | `List "FavoriteSpecies" is also declared on type "Move" at …` |
 | FLM1013 | `@loading(count:)` on a non-list field | `@loading(count: 3) requires a list field; "name" is Species.name.` |
 | FLM1014 | both `@mask_enable` and `@mask_disable` on one spread | `Conflicting mask directives on the spread of "SpriteInfo".` |
@@ -2085,7 +2084,7 @@ export class CompileError extends Error {
   constructor(diagnostics: readonly Diagnostic[])
 }
 
-export class ConfigError extends Error { readonly code: 'FLM2001' | 'FLM2002' | 'FLM2004' }
+export class ConfigError extends Error { readonly code: 'FLM2001' | 'FLM2004' }
 export class SchemaError extends Error { readonly code: 'FLM2002' }
 export class EmitError extends Error { readonly code: 'FLM2003' }
 ```
@@ -3545,7 +3544,7 @@ final); both are supported and produce the same shimmer behaviour
 | Artifact | `loading: { kind: 'value'|'continue', list: { depth, count } }` on the field, `depth` = number of `]` in `FieldSpec.modifiers` (§3.2), `count` = the literal (default 3). `depth` is therefore a property of the *schema type*, not of the directive. |
 | Runtime | The frame builds a `depth`-nested array of `count` `PendingValue`s at that field, so `isPending(edges)` is true for the placeholder list and false for a list that has resolved (§8.7 property 1). |
 | Generated types | `LoadingType[]` at the same list depth. |
-| Misuse | `count:` on a non-list field is FLM1013; a non-integer or non-literal argument is FLM1011. |
+| Misuse | `count:` on a non-list field is FLM1013; a non-integer or non-literal argument is FLM1073. |
 
 ### 7.3 `@paginate`
 
@@ -3557,7 +3556,7 @@ final); both are supported and produce the same shimmer behaviour
 | Artifact | `pagination: PaginationSpec` on the field and a derived artifact-level `refetch: RefetchSpec`; `directives: [{ name: 'paginate', arguments: { mode } }]`; `updates` on the connection's mergeable fields (Infinite only); `keyRaw` gets `::paginated` and drops pagination args (Infinite only) or gains all four cursor args in canonical order (SinglePage, §6.8). `mode` defaults to `defaultPaginateMode` (`SinglePage`). |
 | Runtime | `cursorHandlers` (§6.8). SinglePage page requests use per-cursor cache keys with `artifact.policy`; Infinite requests are forced to `NetworkOnly` and merge via `updates` `[houdini-architecture.md E.3]`. |
 | Generated types | The `$result`/`$data` type gains the injected `pageInfo`, even when the user did not select it (it is `visible: false` and therefore absent from `$result` unless the user wrote it; the *handle* always exposes `pageInfo`, §8.3). |
-| `@paginate` on a non-connection is FLM1007-adjacent (FLM1007 with a hint listing the missing `pageInfo` field); two paginated fields is FLM1009. |
+| `@paginate` on a non-connection is FLM1063 (with a hint listing the missing `pageInfo` field); two paginated fields is FLM1009. |
 | Fragment pagination | `@paginate` inside a **fragment definition** is reserved in v1 (FLM1008) and names the companion document it would generate: `<FragmentName>_Pagination_Query` (Houdini's suffix, `[fragments-first-class.md D]`; the `$PaginationQuery` spelling in `houdini-architecture.md` is wrong, `research/verification-findings.md` §1, D2). Reserving it keeps the naming decision fixed so adding fragment pagination later does not change any generated path or type name. The PoC paginates inside the `Info` query, not inside a fragment |
 
 ### 7.4 `@list`
@@ -3570,7 +3569,7 @@ final); both are supported and produce the same shimmer behaviour
 | Artifact | `list: { name, connection, type, includeListID? }` on the field; `filters` when the field has arguments; on a mutation, `operations: [{ action, list, position?, target? }]` on the payload field that carries the spread. |
 | Runtime | `ListManager` (§6.7). Writing the list field seeds membership from the payload ids; a mutation's `operations` apply `insert`/`remove`/`toggle`/`upsert`/`delete`/`modify` to the named list inside the request's layer, so an optimistic toggle and its rollback are one layer operation. |
 | Generated types | No new types. The list field's element type in `$result` is unchanged; the metadata is runtime-only. `X_toggle` is never a document and therefore never has a `$data` type. |
-| Misuse | A spread of `X_*` with no matching list is FLM1016; two lists with one name on different element types is FLM1012; `@list` on a field whose type is neither a list nor a connection is FLM1007. |
+| Misuse | A spread of `X_*` with no matching list is FLM1016; two lists with one name on different element types is FLM1012; `@list` on a field whose type is neither a list nor a connection is FLM1062. |
 
 PoC usage: `favorites @list(name: "FavoriteSpecies")` in the favourites query and
 `...FavoriteSpecies_toggle` in the mutation payload; the cached list updates with no refetch
@@ -5009,7 +5008,7 @@ request, loading state and cache read belong to `useQuery`.
 
 **One record per directory, three component spellings.** A directory's record has a component from
 `+page.vue`, else `index.vue`, else `<directory>.vue` beside it (`[id].vue` for `[id]/`); all three
-plan the same name and URL, and a directory that declares two of them is `FLM3001`, which names the
+plan the same name and URL, and a directory that declares two of them is `FLM3020`, which names the
 loser and the winner (`+page.vue` wins, then `index.vue`, then the sibling). A record may declare a
 component and no document, or a document and no `+page.vue`: neither requires the other. Inside a
 parenthesised directory `+page.vue` is `FLM1050`, exactly like `+page.gql`: that is the pathless page
@@ -5048,7 +5047,7 @@ component reads it.
 **The retired spelling.** The named-document handle API is gone: `+page.<handle>.gql` and
 `+layout.<handle>.gql` never become loaders, and the planner reports them as FLM3007 naming the fragment
 or the standalone document that replaces them. `usePageQuery({ document })` throws FLM4015 with the same
-two replacements. Two query documents among one record's loader candidates is FLM3004, and the first
+two replacements. Two query documents among one record's loader candidates is FLM3023, and the first
 candidate wins. The retirement of the named-document handle API is recorded in `decisions.md` D9.
 
 ---

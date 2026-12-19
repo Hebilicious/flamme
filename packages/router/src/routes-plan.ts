@@ -22,7 +22,7 @@
  *
  * Fragments and mutations are never loaders. A directory that declares both surfaces is an error
  * (`FLM1030`, reported by the compiler) and the document file is the loader. A page that somehow
- * yields two query documents on its primary surface gets a warning naming both (`FLM3004`), so the
+ * yields two query documents on its primary surface gets a warning naming both (`FLM3023`), so the
  * choice is never silent.
  *
  * ## More than one document on a route
@@ -790,7 +790,7 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
   /**
    * The loaders one file's **primary** query documents produce, with the surface choice applied.
    *
-   * The first query wins, and more than one query on the surface is FLM3004. A second document is
+   * The first query wins, and more than one query on the surface is FLM3023. A second document is
    * declared by nesting a route group, so it is a loader of *its own record* and never competes for
    * this one.
    */

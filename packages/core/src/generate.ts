@@ -8,7 +8,7 @@
  * compiler one JSON request (plus the files a change set names), run the plugin
  * host over the tree it returned and land it with the atomic writer. Discovery,
  * reading, the incremental cache, schema indexing, extraction, validation, the IR
- * and emit all happen inside Rust; a run without the built module is an `FLM2002`
+ * and emit all happen inside Rust; a run without the built module is an `FLM2010`
  * failure, not a different compiler.
  */
 
