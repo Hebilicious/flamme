@@ -12,7 +12,12 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { NATIVE_TARGETS, detectNativeTarget } from '../packages/core/src/native.ts';
+import {
+  NATIVE_TARGETS,
+  WASM_BINARY_NAME,
+  WASM_PACKAGE_NAME,
+  detectNativeTarget,
+} from '../packages/core/src/native.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -279,6 +284,13 @@ try {
     platformOverrides[target.packageName] = `file:${platformTarball}`;
   }
 
+  const wasmDir = 'packages/core/npm/wasm32-wasi';
+  const wasmManifest = readManifest(join(ROOT, wasmDir, 'package.json'));
+  validateManifest(wasmDir, WASM_PACKAGE_NAME, wasmManifest);
+  const wasmStaged = existsSync(join(ROOT, wasmDir, WASM_BINARY_NAME));
+  const wasmTarball = packPackage(wasmDir, tarballsDir);
+  platformOverrides[WASM_PACKAGE_NAME] = `file:${wasmTarball}`;
+
   const tarballOverrides = {
     ...Object.fromEntries(packed.map((pkg) => [pkg.name, pkg.tarball])),
     ...platformOverrides,
@@ -358,12 +370,18 @@ try {
       );
     }
   }
+  const declaredWasm: string | undefined = coreOptionalDeps[WASM_PACKAGE_NAME];
+  if (declaredWasm !== expectedCoreVersion) {
+    throw new Error(
+      `Packed @flamme-graphql/core optionalDependencies.${WASM_PACKAGE_NAME} is ${declaredWasm ?? 'missing'}, expected exact version ${expectedCoreVersion}`,
+    );
+  }
   const installedCliDir = join(consumerDir, 'node_modules', '@flamme-graphql', 'cli');
   if (existsSync(join(installedCliDir, 'native'))) {
     throw new Error('@flamme-graphql/cli tarball must not bundle a raw host native directory');
   }
+  const coreRequire = createRequire(realpathSync(join(installedCoreDir, 'package.json')));
   if (hostTarget !== undefined) {
-    const coreRequire = createRequire(realpathSync(join(installedCoreDir, 'package.json')));
     const resolvedBinary = coreRequire.resolve(hostTarget.packageName);
     const installedPlatformDir = dirname(resolvedBinary);
     for (const requiredFile of ['LICENSE', 'README.md', hostTarget.binaryName]) {
@@ -372,6 +390,19 @@ try {
           `Installed tarball for ${hostTarget.packageName} is missing ${requiredFile}`,
         );
       }
+    }
+  }
+  const resolvedWasmEntry = coreRequire.resolve(WASM_PACKAGE_NAME);
+  const installedWasmDir = dirname(resolvedWasmEntry);
+  for (const requiredFile of [
+    'LICENSE',
+    'README.md',
+    'flamme.wasi.cjs',
+    'wasi-worker.mjs',
+    ...(wasmStaged ? [WASM_BINARY_NAME] : []),
+  ]) {
+    if (!existsSync(join(installedWasmDir, requiredFile))) {
+      throw new Error(`Installed tarball for ${WASM_PACKAGE_NAME} is missing ${requiredFile}`);
     }
   }
 

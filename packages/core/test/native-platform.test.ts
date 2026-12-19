@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   NATIVE_TARGETS,
+  WASM_PACKAGE_NAME,
   detectNativeTarget,
   formatMissingCompilerMessage,
   isMusl,
@@ -13,6 +14,12 @@ const FAKE_MODULE: NativeModule = {
   version: () => '0.0.0-test',
   compile: () => '{}',
   compileProject: () => '{}',
+};
+
+const FAKE_WASM_MODULE: NativeModule = {
+  version: () => '0.0.0-wasm-test',
+  compile: () => '{"wasm":true}',
+  compileProject: () => '{"wasm":true}',
 };
 
 describe('isMusl', () => {
@@ -167,7 +174,50 @@ describe('resolveNativeModule precedence and diagnostics', () => {
     ]);
   });
 
-  it('reports actionable diagnostics when both optional package and local build fail', () => {
+  it('falls back to the WASM binding when native candidates fail on a supported platform', () => {
+    const tried: string[] = [];
+    const result = resolveNativeModule({
+      platform: 'linux',
+      arch: 'x64',
+      musl: false,
+      env: {},
+      localPath: '/repo/packages/core/native/flamme.node',
+      requireModule: (specifier) => {
+        tried.push(specifier);
+        if (specifier === WASM_PACKAGE_NAME) {
+          return FAKE_WASM_MODULE;
+        }
+        throw new Error('MODULE_NOT_FOUND');
+      },
+    });
+    expect(result.module).toBe(FAKE_WASM_MODULE);
+    expect(tried).toEqual([
+      '@flamme-graphql/core-linux-x64-gnu',
+      '/repo/packages/core/native/flamme.node',
+      WASM_PACKAGE_NAME,
+    ]);
+  });
+
+  it('falls back to the WASM binding on unsupported platforms such as WebContainers or FreeBSD', () => {
+    const tried: string[] = [];
+    const result = resolveNativeModule({
+      platform: 'freebsd',
+      arch: 'x64',
+      env: {},
+      localPath: '/repo/packages/core/native/flamme.node',
+      requireModule: (specifier) => {
+        tried.push(specifier);
+        if (specifier === WASM_PACKAGE_NAME) {
+          return FAKE_WASM_MODULE;
+        }
+        throw new Error('MODULE_NOT_FOUND');
+      },
+    });
+    expect(result.module).toBe(FAKE_WASM_MODULE);
+    expect(tried).toEqual(['/repo/packages/core/native/flamme.node', WASM_PACKAGE_NAME]);
+  });
+
+  it('reports actionable diagnostics when native packages, local build, and WASM fallback all fail', () => {
     const result = resolveNativeModule({
       platform: 'win32',
       arch: 'x64',
@@ -182,8 +232,10 @@ describe('resolveNativeModule precedence and diagnostics', () => {
     });
     expect(result.module).toBeUndefined();
     expect(result.failure?.target?.packageName).toBe('@flamme-graphql/core-win32-x64-msvc');
+    expect(result.failure?.reason).toContain(WASM_PACKAGE_NAME);
     const message = formatMissingCompilerMessage(result.failure);
     expect(message).toContain('@flamme-graphql/core-win32-x64-msvc');
+    expect(message).toContain(WASM_PACKAGE_NAME);
     expect(message).toContain('--no-optional');
     expect(message).toContain('node crates/flamme-napi/install-native.ts');
   });

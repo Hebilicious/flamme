@@ -94,6 +94,10 @@ jobs:
               --target "$triplet" \
               --binary ".tmp/native-artifacts/flamme.${triplet}.node"
           done
+          node crates/flamme-napi/install-native.ts \
+            --stage \
+            --target wasm32-wasi \
+            --binary .tmp/native-artifacts/flamme.wasm32-wasi.wasm
 
       - name: Build packages and verify packed tarballs
         run: moon run root:npm-install-staged

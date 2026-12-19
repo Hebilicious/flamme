@@ -1,8 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 
 export const NATIVE_MODULE_FILE = 'native/flamme.node';
+export const WASM_PACKAGE_NAME = '@flamme-graphql/core-wasm32-wasi';
+export const WASM_BINARY_NAME = 'flamme.wasm32-wasi.wasm';
 
 export type NativeTriplet =
   | 'linux-x64-gnu'
@@ -216,7 +219,8 @@ function isNativeModule(value: unknown): value is NativeModule {
 /**
  * The path the loader looks at: `FLAMME_NATIVE_PATH` when set, otherwise the local
  * development build when present, otherwise the installed platform package binary,
- * falling back to the local development path when neither exists yet.
+ * otherwise the installed WASM fallback entry when its `.wasm` binary is present,
+ * falling back to the local development path when none exist yet.
  */
 export function nativeModulePath(): string {
   const override = process.env['FLAMME_NATIVE_PATH'];
@@ -227,17 +231,23 @@ export function nativeModulePath(): string {
   if (existsSync(local)) {
     return local;
   }
+  const requireFromHere = createRequire(import.meta.url);
   const target = detectNativeTarget();
   if (target !== undefined) {
     try {
-      const resolved = createRequire(import.meta.url).resolve(target.packageName);
+      const resolved = requireFromHere.resolve(target.packageName);
       if (existsSync(resolved)) {
         return resolved;
       }
-    } catch {
-      return local;
-    }
+    } catch {}
   }
+  try {
+    const wasmEntry = requireFromHere.resolve(WASM_PACKAGE_NAME);
+    const wasmBinary = join(dirname(wasmEntry), WASM_BINARY_NAME);
+    if (existsSync(wasmEntry) && existsSync(wasmBinary)) {
+      return wasmEntry;
+    }
+  } catch {}
   return local;
 }
 
@@ -258,9 +268,10 @@ function tryLoadCandidate(
 }
 
 /**
- * Resolves and loads the native binding without mutating the module-level cache.
+ * Resolves and loads the compiler binding without mutating the module-level cache.
  *
- * Resolution order: `FLAMME_NATIVE_PATH` -> `@flamme-graphql/core-<triplet>` -> local `../native/flamme.node`.
+ * Resolution order: `FLAMME_NATIVE_PATH` -> `@flamme-graphql/core-<triplet>` -> local
+ * `../native/flamme.node` -> `@flamme-graphql/core-wasm32-wasi`.
  */
 export function resolveNativeModule(probe: PlatformProbe = {}): {
   readonly module?: NativeModule;
@@ -300,6 +311,12 @@ export function resolveNativeModule(probe: PlatformProbe = {}): {
     return { module: localAttempt.module };
   }
   attempts.push(`${local}: ${localAttempt.reason ?? 'not built'}`);
+
+  const wasmAttempt = tryLoadCandidate(WASM_PACKAGE_NAME, requireModule);
+  if (wasmAttempt.module !== undefined) {
+    return { module: wasmAttempt.module };
+  }
+  attempts.push(`${WASM_PACKAGE_NAME}: ${wasmAttempt.reason ?? 'not installed'}`);
 
   if (target === undefined) {
     return {
@@ -354,14 +371,14 @@ export function formatMissingCompilerMessage(info: NativeLoadFailure | undefined
     const supported = NATIVE_TARGETS.map((entry) => entry.triplet).join(', ');
     return (
       `flamme: the Rust compiler is not available for unsupported platform "${info.unsupportedPlatform}" (${detail}). ` +
-      `Prebuilt binaries target: ${supported}. ` +
-      'Build from source with `node crates/flamme-napi/install-native.ts` or set `FLAMME_NATIVE_PATH`.'
+      `Prebuilt native binaries target: ${supported}; WASM fallback: ${WASM_PACKAGE_NAME}. ` +
+      'Install the WASM fallback, build from source with `node crates/flamme-napi/install-native.ts`, or set `FLAMME_NATIVE_PATH`.'
     );
   }
   if (info?.target !== undefined) {
     return (
       `flamme: the Rust compiler is not available (${detail}). ` +
-      `Ensure optional dependency "${info.target.packageName}" is installed (avoid \`--no-optional\`), ` +
+      `Ensure optional dependency "${info.target.packageName}" or "${WASM_PACKAGE_NAME}" is installed (avoid \`--no-optional\`), ` +
       'or run `node crates/flamme-napi/install-native.ts` in a source checkout.'
     );
   }

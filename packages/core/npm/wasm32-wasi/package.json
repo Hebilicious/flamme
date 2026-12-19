@@ -1,0 +1,35 @@
+{
+  "name": "@flamme-graphql/core-wasm32-wasi",
+  "version": "0.0.0",
+  "description": "WebAssembly (wasm32-wasip1) fallback compiler binding for @flamme-graphql/core.",
+  "license": "MIT",
+  "homepage": "https://github.com/Hebilicious/flamme#readme",
+  "bugs": {
+    "url": "https://github.com/Hebilicious/flamme/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Hebilicious/flamme.git",
+    "directory": "packages/core/npm/wasm32-wasi"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "main": "flamme.wasi.cjs",
+  "files": [
+    "flamme.wasi.cjs",
+    "wasi-worker.mjs",
+    "flamme.wasm32-wasi.wasm"
+  ],
+  "dependencies": {
+    "@emnapi/core": "2.0.0-beta.6",
+    "@emnapi/runtime": "2.0.0-beta.6",
+    "@napi-rs/wasm-runtime": "1.3.0"
+  },
+  "devDependencies": {
+    "emnapi": "2.0.0-beta.6"
+  }
+}

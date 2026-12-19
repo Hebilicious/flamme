@@ -629,6 +629,9 @@ importers:
       '@flamme-graphql/core-linux-x64-musl':
         specifier: workspace:*
         version: link:npm/linux-x64-musl
+      '@flamme-graphql/core-wasm32-wasi':
+        specifier: workspace:*
+        version: link:npm/wasm32-wasi
       '@flamme-graphql/core-win32-x64-msvc':
         specifier: workspace:*
         version: link:npm/win32-x64-msvc
@@ -644,6 +647,22 @@ importers:
   packages/core/npm/linux-x64-gnu: {}
 
   packages/core/npm/linux-x64-musl: {}
+
+  packages/core/npm/wasm32-wasi:
+    dependencies:
+      '@emnapi/core':
+        specifier: 2.0.0-beta.6
+        version: 2.0.0-beta.6
+      '@emnapi/runtime':
+        specifier: 2.0.0-beta.6
+        version: 2.0.0-beta.6
+      '@napi-rs/wasm-runtime':
+        specifier: 1.3.0
+        version: 1.3.0(@emnapi/core@2.0.0-beta.6)(@emnapi/runtime@2.0.0-beta.6)
+    devDependencies:
+      emnapi:
+        specifier: 2.0.0-beta.6
+        version: 2.0.0-beta.6
 
   packages/core/npm/win32-x64-msvc: {}
 
@@ -1158,8 +1177,17 @@ packages:
       effect: ^4.0.0-rc.115
       vue: '>=3.5.39 <4.0.0'
 
+  '@emnapi/core@2.0.0-beta.6':
+    resolution: {integrity: sha512-gy6sVz/5Zd8ng/46NqnYvef/vGK36Xl4u42VikNBXC2w+T2ISp8x2yRG7yhSEMKTAlAcih3wv4CttlRV8Mg3LA==}
+
   '@emnapi/runtime@1.11.3':
     resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
+
+  '@emnapi/runtime@2.0.0-beta.6':
+    resolution: {integrity: sha512-V2j0kebemt51/qkCE7vG9O+XERr8PGKExGEV1JiaCyF/l03+8hAD22gxZkb1YfOQmfcJnrg2WresbRIx3M+TiA==}
+
+  '@emnapi/wasi-threads@2.3.0':
+    resolution: {integrity: sha512-fROxOJj+d7zgWn3oX53EV7ivZoHXQh6JxmtKKp5WmbiymusFC9aZSEujS1LjHHgxxCwxLhGn2Mtb+KknBq1ICw==}
 
   '@envelop/core@5.6.1':
     resolution: {integrity: sha512-KEbJ7yrAA+W7IY9MZzpZJ77w/72ndaV/16+hhPapd+0Ohjqffl0mmF3QWy62/m3nRP4qidD+1eiEjJhS/O38Tg==}
@@ -2272,6 +2300,13 @@ packages:
     cpu: [x64]
     os: [linux]
     libc: [glibc]
+
+  '@napi-rs/wasm-runtime@1.3.0':
+    resolution: {integrity: sha512-S3gO1nTb64lybyfaHQ4MCRqCvNK34ikSCjkd56vZfSYbOpAHJ+C8Word1j98tZ2J0U8Ao8tG/d4uhSusnNbjNA==}
+    engines: {node: ^20.19.0 || ^22.13.0 || >=23.5.0}
+    peerDependencies:
+      '@emnapi/core': ^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3 || 2.0.0-beta.4 || 2.0.0-beta.5 || 2.0.0-beta.6
+      '@emnapi/runtime': ^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3 || 2.0.0-beta.4 || 2.0.0-beta.5 || 2.0.0-beta.6
 
   '@nkzw/fate@2.3.1':
     resolution: {integrity: sha512-cLKg9AQ7GnCpJCm3PjpJ4YhwcJqVSAJ1mKQr3q1qfl7oY/JS8V90bRRwczvn5J7acyziLVpIl2Ls4AnGBTY2MA==}
@@ -3468,6 +3503,9 @@ packages:
       next:
         optional: true
 
+  '@tybys/wasm-util@0.10.5':
+    resolution: {integrity: sha512-dOGOPxlaNV+G046mZzN+9C0dAcQZeSKcXiVaM0TYy/LM4ttTmgSBDxYfovcYI8Em3+eAbiAYpvWLOv8+ZVRJKA==}
+
   '@types/chai@5.2.3':
     resolution: {integrity: sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==}
 
@@ -4464,6 +4502,14 @@ packages:
 
   electron-to-chromium@1.5.458:
     resolution: {integrity: sha512-/hIH2gRSmxrf4/X4Nw/t/Wc8PVS22l8/3HnWjWTWsTOM5dsnMUPZF/+u+yr3LqweNuTBJE1rq6qAQzKkZVwMfA==}
+
+  emnapi@2.0.0-beta.6:
+    resolution: {integrity: sha512-aRurLEYiKZpo8TyMd3IQk94UWf48JoUXO4cSPGK+hALcM1NCaqAdsm3SQC6wSr9UF2TFd9yBdjG1jwIUOX3fJg==}
+    peerDependencies:
+      node-addon-api: '>= 6.1.0'
+    peerDependenciesMeta:
+      node-addon-api:
+        optional: true
 
   emoji-regex@10.6.0:
     resolution: {integrity: sha512-toUI84YS5YmxW219erniWD0CIVOo46xGKColeNQRgOzDorgBi1v4D71/OFzgD9GO2UGKIv1C3Sp8DAn0+j5w7A==}
@@ -7399,10 +7445,23 @@ snapshots:
       effect: 4.0.0-rc.115
       vue: 3.5.44(typescript@5.9.3)
 
+  '@emnapi/core@2.0.0-beta.6':
+    dependencies:
+      '@emnapi/wasi-threads': 2.3.0
+      tslib: 2.9.1
+
   '@emnapi/runtime@1.11.3':
     dependencies:
       tslib: 2.9.1
     optional: true
+
+  '@emnapi/runtime@2.0.0-beta.6':
+    dependencies:
+      tslib: 2.9.1
+
+  '@emnapi/wasi-threads@2.3.0':
+    dependencies:
+      tslib: 2.9.1
 
   '@envelop/core@5.6.1':
     dependencies:
@@ -8518,6 +8577,12 @@ snapshots:
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     optional: true
 
+  '@napi-rs/wasm-runtime@1.3.0(@emnapi/core@2.0.0-beta.6)(@emnapi/runtime@2.0.0-beta.6)':
+    dependencies:
+      '@emnapi/core': 2.0.0-beta.6
+      '@emnapi/runtime': 2.0.0-beta.6
+      '@tybys/wasm-util': 0.10.5
+
   '@nkzw/fate@2.3.1(@trpc/client@11.36.5(@trpc/server@11.36.5(@types/ws@8.18.2)(typescript@5.9.3))(typescript@5.9.3))(@trpc/server@11.36.5(@types/ws@8.18.2)(typescript@5.9.3))(graphql@16.15.0)(vite@8.3.4(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))':
     dependencies:
       '@trpc/client': 11.36.5(@trpc/server@11.36.5(@types/ws@8.18.2)(typescript@5.9.3))(typescript@5.9.3)
@@ -9460,6 +9525,10 @@ snapshots:
       typescript: 5.9.3
     optionalDependencies:
       '@types/ws': 8.18.2
+
+  '@tybys/wasm-util@0.10.5':
+    dependencies:
+      tslib: 2.9.1
 
   '@types/chai@5.2.3':
     dependencies:
@@ -10447,6 +10516,8 @@ snapshots:
   effect@4.0.0-rc.115: {}
 
   electron-to-chromium@1.5.458: {}
+
+  emnapi@2.0.0-beta.6: {}
 
   emoji-regex@10.6.0: {}
 

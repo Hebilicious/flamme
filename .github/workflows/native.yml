@@ -197,3 +197,107 @@ jobs:
           path: packages/core/npm/${{ matrix.triplet }}/flamme.${{ matrix.triplet }}.node
           if-no-files-found: error
           retention-days: 1
+
+  build-wasi:
+    name: Build flamme-napi (wasm32-wasip1)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - uses: ./.github/actions/setup-ci
+        with:
+          install-deps: 'true'
+          rust: 'true'
+          rust-target: wasm32-wasip1-threads
+          rust-shared-key: native-wasm32-wasi
+
+      - name: Build and stage WASI fallback module
+        shell: bash
+        run: node crates/flamme-napi/install-native.ts --wasi
+
+      - name: Smoke test WASI module without any .node binary
+        shell: bash
+        run: |
+          if find packages/core -name '*.node' | grep -q .; then
+            echo "Unexpected .node binary present during WASI-only smoke test" >&2
+            exit 1
+          fi
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            import { resolve } from "node:path";
+            import { resolveNativeModule } from "./packages/core/src/native.ts";
+
+            const resolved = resolveNativeModule({ env: {} });
+            if (resolved.module === undefined) {
+              throw new Error(`WASI fallback did not load: ${resolved.failure?.reason ?? "unknown"}`);
+            }
+            const binding = resolved.module;
+            const version = binding.version();
+            if (typeof version !== "string" || version.length === 0) {
+              throw new Error("WASI binding version() returned an invalid value");
+            }
+
+            const pocDir = resolve("crates/flamme-core/tests/fixtures/poc");
+            const sdl = readFileSync(resolve(pocDir, "server/schema.graphql"), "utf8");
+            const rawCfg = JSON.parse(readFileSync(resolve(pocDir, "flamme.config.json"), "utf8"));
+            const config = {
+              projectDir: pocDir,
+              runtimeDir: resolve(pocDir, ".flamme"),
+              include: rawCfg.include ?? ["src/**/*.{vue,ts,gql,graphql}"],
+              exclude: ["**/*.d.ts", "**/node_modules/**", ".flamme/**"],
+              scalars: rawCfg.scalars ?? {},
+              types: rawCfg.types ?? {},
+              defaultKeys: rawCfg.defaultKeys ?? ["id"],
+              defaultCachePolicy: "CacheOrNetwork",
+              defaultPartial: false,
+              defaultPaginateMode: "Infinite",
+              defaultListPosition: "last",
+              defaultListTarget: "single",
+              defaultFragmentMasking: "enable",
+              inlineLeafFragments: false,
+              logLevel: "info",
+              routing: rawCfg.routing ?? {},
+            };
+            const projectRes = JSON.parse(binding.compileProject(JSON.stringify({
+              config,
+              schema: { sdl, file: "server/schema.graphql" },
+              options: { check: false, persisted: false, includeIr: false, saveCache: false },
+              persistedCommitted: null,
+              persistedPath: ".flamme/persisted.json",
+              cache: null,
+            })));
+            if (!Array.isArray(projectRes.files) || projectRes.files.length === 0) {
+              throw new Error("WASI compileProject() returned no files");
+            }
+
+            const compileRes = JSON.parse(binding.compile(JSON.stringify({
+              config,
+              schema: { sdl, file: "server/schema.graphql" },
+              files: projectRes.sources,
+              options: { check: false, persisted: false, includeIr: false, saveCache: false },
+              persistedCommitted: null,
+              persistedPath: ".flamme/persisted.json",
+              cache: null,
+            })));
+            if (!Array.isArray(compileRes.files) || compileRes.files.length !== projectRes.files.length) {
+              throw new Error("WASI compile() file count did not match compileProject()");
+            }
+            console.log("flamme-napi WASI loaded:", version, "files:", compileRes.files.length);
+          '
+
+      - name: Verify byte-for-byte WASI vs native compiler parity
+        shell: bash
+        env:
+          FLAMME_REQUIRE_WASI_PARITY: '1'
+        run: |
+          node crates/flamme-napi/install-native.ts
+          pnpm exec vitest run packages/core/test/native-wasi-parity.test.ts
+
+      - name: Upload staged WASI module
+        if: ${{ inputs.upload-artifacts }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: flamme-native-wasm32-wasi
+          path: packages/core/npm/wasm32-wasi/flamme.wasm32-wasi.wasm
+          if-no-files-found: error
+          retention-days: 1
