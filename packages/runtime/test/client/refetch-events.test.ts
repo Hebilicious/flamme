@@ -84,14 +84,25 @@ describe('Client refetchOnFocus and refetchOnReconnect', () => {
       });
 
       stop();
-      const addedFocus = addSpy.mock.calls.filter(([type]) => type === 'focus').length;
-      const removedFocus = removeSpy.mock.calls.filter(([type]) => type === 'focus').length;
-      expect(addedFocus).toBe(1);
-      expect(removedFocus).toBe(1);
+      const addedCallbacks = addSpy.mock.calls
+        .filter(([type]) => type === 'focus')
+        .map(([, cb]) => cb);
+      const removedCallbacks = removeSpy.mock.calls
+        .filter(([type]) => type === 'focus')
+        .map(([, cb]) => cb);
+      expect(addedCallbacks).toHaveLength(1);
+      expect(removedCallbacks).toEqual(addedCallbacks);
 
       window.dispatchEvent(new Event('focus'));
       await Promise.resolve();
       expect(requestsFor(mock, 'Info')).toHaveLength(2);
+
+      const stopAgain = store.subscribe(() => {});
+      window.dispatchEvent(new Event('focus'));
+      await vi.waitFor(() => {
+        expect(requestsFor(mock, 'Info')).toHaveLength(3);
+      });
+      stopAgain();
 
       client.dispose();
     } finally {

@@ -249,7 +249,7 @@ export class Client {
     };
     const requests = new RequestRegistry();
     const stores = new Set<DocumentStore>();
-    const storePolicies = new Map<DocumentStore, StoreRefetchPolicy>();
+    const storePolicies = new WeakMap<DocumentStore, StoreRefetchPolicy>();
     const windowRefetch = createWindowRefetchCoordinator({
       client: this,
       stores,
@@ -620,7 +620,6 @@ export class Client {
       store.cleanup();
     }
     internals.stores.clear();
-    internals.storePolicies.clear();
     internals.requests.abortAll();
     let failure: unknown;
     try {
@@ -792,7 +791,7 @@ interface ClientInternals {
   readonly requests: RequestRegistry;
   readonly stack: DisposalStack;
   readonly stores: Set<DocumentStore>;
-  readonly storePolicies: Map<DocumentStore, StoreRefetchPolicy>;
+  readonly storePolicies: WeakMap<DocumentStore, StoreRefetchPolicy>;
   readonly windowRefetch: WindowRefetchCoordinator;
   disposed: boolean;
 }
@@ -842,7 +841,6 @@ export function retainStore(
 export function releaseStore(client: Client, store: DocumentStore): void {
   const internals = internalsOf(client, 'releaseStore');
   internals.stores.delete(store);
-  internals.storePolicies.delete(store);
   internals.windowRefetch.sync();
 }
 
@@ -855,7 +853,7 @@ export function releaseStore(client: Client, store: DocumentStore): void {
 function createWindowRefetchCoordinator(options: {
   readonly client: Client;
   readonly stores: ReadonlySet<DocumentStore>;
-  readonly storePolicies: ReadonlyMap<DocumentStore, StoreRefetchPolicy>;
+  readonly storePolicies: WeakMap<DocumentStore, StoreRefetchPolicy>;
 }): WindowRefetchCoordinator {
   let focusListener: (() => void) | null = null;
   let onlineListener: (() => void) | null = null;

@@ -23,7 +23,7 @@ type PollState =
       readonly timer: ReturnType<typeof setTimeout>;
       readonly intervalMs: number;
     }
-  | { readonly status: 'in_flight' }
+  | { readonly status: 'in_flight'; readonly requestId: number }
   | { readonly status: 'disposed' };
 
 function normalizeInterval(value: number | null | undefined): number | null {
@@ -53,6 +53,7 @@ export function createQueryRefreshController(
     refetchOnReconnect: initial.refetchOnReconnect,
   };
   let poll: PollState = { status: 'stopped' };
+  let nextRequestId = 0;
   let visibilityListener: (() => void) | null = null;
   let focusListener: (() => void) | null = null;
   let onlineListener: (() => void) | null = null;
@@ -110,9 +111,10 @@ export function createQueryRefreshController(
         reconcilePoll();
         return;
       }
-      poll = { status: 'in_flight' };
+      const requestId = ++nextRequestId;
+      poll = { status: 'in_flight', requestId };
       void pending.finally(() => {
-        if (poll.status !== 'in_flight') {
+        if (poll.status !== 'in_flight' || poll.requestId !== requestId) {
           return;
         }
         poll = { status: 'stopped' };

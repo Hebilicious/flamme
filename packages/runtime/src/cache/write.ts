@@ -156,6 +156,9 @@ function writeField(
   if (value === null) {
     state.context.storage.setLink(recordId, fieldKey, null, state.layer);
     mark(state, recordId, fieldKey, before);
+    if (spec.list !== undefined && state.layer === state.context.storage.baseLayer()) {
+      state.context.lists.forgetSite(spec.list.name, recordId, fieldKey);
+    }
     return;
   }
 
