@@ -1275,7 +1275,9 @@ async function clientOwnershipOf(
   extractions: readonly ExtractResult[],
 ): Promise<readonly Diagnostic[]> {
   const documents = extractions.flatMap((extraction) =>
-    extraction.documents.map((document) => document.relativePath),
+    extraction.documents
+      .filter((document) => document.surface !== 'composed')
+      .map((document) => document.relativePath),
   );
   const candidates = await documentCandidatesOf(config, documents);
   return clientOwnershipDiagnostics(config, candidates);
@@ -1416,12 +1418,14 @@ async function runClientPasses(
   if (hasErrors(diagnostics)) {
     return undefined;
   }
-  const union = first.flatMap((entry) => entry.run.extraction.documents);
+  const userDocumentsOf = (extraction: ExtractResult): readonly RawDocument[] =>
+    extraction.documents.filter((document) => document.surface !== 'composed');
+  const union = first.flatMap((entry) => userDocumentsOf(entry.run.extraction));
   const planned = await host.routeDocuments(
     union,
     first.map((entry) => ({
       name: entry.config.clientName ?? '',
-      documents: entry.run.extraction.documents,
+      documents: userDocumentsOf(entry.run.extraction),
     })),
   );
   const composed = planned?.documents ?? [];
