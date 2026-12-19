@@ -119,12 +119,13 @@ const { data, fetching, errors } = usePageQuery();
 
 Toolchain versions are pinned in `.prototools` and `rust-toolchain.toml`, managed by [proto](https://moonrepo.dev/proto) and `rustup`:
 
-| Tool | Version   |
-| ---- | --------- |
-| node | `22.23.2` |
-| pnpm | `12.4.1`  |
-| moon | `2.5.4`   |
-| rust | `1.94.1`  |
+| Tool  | Version   |
+| ----- | --------- |
+| node  | `22.23.2` |
+| pnpm  | `12.4.1`  |
+| moon  | `2.5.4`   |
+| rust  | `1.94.1`  |
+| kazix | `0.4.0`   |
 
 Install the pinned tools and workspace dependencies:
 

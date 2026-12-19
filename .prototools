@@ -1,3 +1,7 @@
 node = "22.23.2"
 pnpm = "12.4.1"
 moon = "2.5.4"
+kazix = "0.4.0"
+
+[plugins.tools]
+kazix = "https://raw.githubusercontent.com/Hebilicious/kazix/main/proto/kazix.toml"
