@@ -90,17 +90,8 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu
+          sudo apt-get install -y gcc-aarch64-linux-gnu libc6-dev-arm64-cross
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
-
-      - name: Install Linux musl cross-linker
-        if: matrix.triplet == 'linux-x64-musl'
-        shell: bash
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends musl-tools
-          echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc" >> "$GITHUB_ENV"
-          echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS=-C target-feature=-crt-static" >> "$GITHUB_ENV"
 
       - name: Run Rust unit tests on native host
         if: ${{ !matrix.cross }}
@@ -108,8 +99,32 @@ jobs:
         run: cargo test -p flamme-core --lib --target "${{ matrix.rust_target }}"
 
       - name: Build flamme-napi
+        if: matrix.triplet != 'linux-x64-musl'
         shell: bash
         run: cargo build --release -p flamme-napi --target "${{ matrix.rust_target }}"
+
+      - name: Build flamme-napi (Linux musl)
+        if: matrix.triplet == 'linux-x64-musl'
+        shell: bash
+        run: |
+          set -euo pipefail
+          rust_channel="$(sed -n 's/^channel = "\([^"]*\)"/\1/p' rust-toolchain.toml)"
+          mkdir -p "$HOME/.cargo"
+          docker run --rm \
+            -e CARGO_HOME=/cargo \
+            -e CARGO_INCREMENTAL=0 \
+            -e RUSTFLAGS="-C target-feature=-crt-static" \
+            -e HOST_UID="$(id -u)" \
+            -e HOST_GID="$(id -g)" \
+            -v "$HOME/.cargo:/cargo" \
+            -v "$PWD:/work" \
+            -w /work \
+            "rust:${rust_channel}-alpine" \
+            sh -eu -c '
+              apk add --no-cache musl-dev gcc
+              cargo build --release -p flamme-napi --target x86_64-unknown-linux-musl
+              chown -R "${HOST_UID}:${HOST_GID}" /work/target /cargo
+            '
 
       - name: Stage platform native module
         shell: bash

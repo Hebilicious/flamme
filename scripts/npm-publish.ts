@@ -3,10 +3,10 @@
  * Publishing (OIDC + SLSA provenance), publishing the 6 platform native packages
  * before `@flamme-graphql/core` and remaining packages in topological order.
  *
- * Usage: `node --experimental-strip-types scripts/npm-publish.ts [--dry-run]`
+ * Usage: `node --experimental-strip-types scripts/npm-publish.ts [--check | --dry-run]`
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -132,6 +132,7 @@ async function publishSequentially(
   await publishSequentially(entries, dryRun, index + 1);
 }
 
+const checkOnly = process.argv.includes('--check');
 const dryRun = process.argv.includes('--dry-run');
 const entries = PUBLISH_TARGETS.map(readPackageVersion);
 const coreEntry = entries.find((entry) => entry.name === '@flamme-graphql/core');
@@ -148,11 +149,27 @@ for (const entry of entries) {
     );
   }
   if (
+    !checkOnly &&
     entry.version !== '0.0.0' &&
     !existsSync(join(ROOT, entry.target.dir, entry.target.nativeBinary))
   ) {
     throw new Error(`Missing staged native binary for ${entry.name}: ${entry.target.nativeBinary}`);
   }
+}
+
+if (checkOnly) {
+  const releasable = entries.filter((entry) => entry.version !== '0.0.0');
+  const publishedFlags = await Promise.all(
+    releasable.map((entry) => isNpmVersionPublished(entry.name, entry.version)),
+  );
+  const needsPublish = publishedFlags.some((published) => !published);
+  const line = `needs_publish=${needsPublish ? 'true' : 'false'}\n`;
+  process.stdout.write(line);
+  const outputPath = process.env['GITHUB_OUTPUT'];
+  if (outputPath !== undefined && outputPath.length > 0) {
+    appendFileSync(outputPath, line, 'utf8');
+  }
+  process.exit(0);
 }
 
 await publishSequentially(entries, dryRun);
