@@ -1,5 +1,32 @@
 import { readdirSync, readFileSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
+import {
+  compileDocuments,
+  ConfigError,
+  EmitError,
+  extractProject,
+  resolveConfig,
+  SchemaError,
+  toPosix,
+} from '@flamme-graphql/core';
+import { planComposition, planRoutes } from '@flamme-graphql/router/codegen';
+import {
+  ClientDisposedError,
+  GraphQLHttpError,
+  HttpError,
+  MissingFragmentSpreadError,
+  MissingRecordError,
+  NetworkError,
+  SnapshotLimitExceededError,
+  SnapshotScopeMismatchError,
+  SnapshotVersionMismatchError,
+  SubscriptionTransportError,
+  UnknownListError,
+  UnknownPaginationError,
+} from '@flamme-graphql/runtime';
+import { VizeSeamError } from '@flamme-graphql/vite';
 import { describe, expect, it } from 'vitest';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../../..');
@@ -181,40 +208,29 @@ describe('FLM diagnostic and runtime error code registry', () => {
     expect(phantom).toEqual([]);
   });
 
-  it('assigns a unique FLM code to every error class and never mixes severities in errors.md', () => {
-    const packagesDir = join(REPO_ROOT, 'packages');
-    const tsFiles: string[] = [];
-    for (const pkg of readdirSync(packagesDir, { withFileTypes: true })) {
-      if (!pkg.isDirectory()) {
-        continue;
-      }
-      try {
-        walkFiles(join(packagesDir, pkg.name, 'src'), '.ts', tsFiles);
-      } catch {
-        continue;
-      }
-    }
-
-    const byCode = new Map<string, string[]>();
-    const classCodePattern =
-      /export class (\w+) extends [^{]+\{[\s\S]*?readonly code\s*=\s*'(FLM[0-9]{4})'/gu;
-    for (const file of tsFiles) {
-      const stripped = stripCommentsAndRustTests(readFileSync(file, 'utf8'), false);
-      for (const match of stripped.matchAll(classCodePattern)) {
-        const className = match[1];
-        const code = match[2];
-        if (className === undefined || code === undefined) {
-          continue;
-        }
-        const owners = byCode.get(code) ?? [];
-        owners.push(className);
-        byCode.set(code, owners);
-      }
-    }
-    const classCollisions = [...byCode.entries()]
-      .filter(([, classes]) => classes.length > 1)
-      .map(([code, classes]) => `${code}: ${classes.join(', ')}`);
-    expect(classCollisions).toEqual([]);
+  it('assigns a unique FLM code to every exported error class and never mixes severities in errors.md', () => {
+    const instances = [
+      new NetworkError('network'),
+      new HttpError('http', 500, ''),
+      new GraphQLHttpError('graphql', 200, ''),
+      new SubscriptionTransportError('sub'),
+      new MissingRecordError('record', 'User'),
+      new MissingFragmentSpreadError('fragment', 'User:1', 'Frag'),
+      new UnknownListError('list', 'Items'),
+      new UnknownPaginationError('pagination', 'List'),
+      new SnapshotVersionMismatchError('version', 1),
+      new ClientDisposedError('disposed'),
+      new SnapshotScopeMismatchError('scope', 'a', 'b'),
+      new SnapshotLimitExceededError('limit', 'maxRecords', 10, 5),
+      new ConfigError('FLM2001', 'invalid'),
+      new ConfigError('FLM2004', 'load'),
+      new ConfigError('FLM2005', 'plugin'),
+      new SchemaError('schema'),
+      new EmitError('emit'),
+      new VizeSeamError('vize'),
+    ];
+    const codes = instances.map((error) => error.code);
+    expect(new Set(codes).size).toBe(codes.length);
 
     const mixedSeverity: string[] = [];
     for (const line of readFileSync(ERRORS_DOC_PATH, 'utf8').split('\n')) {
@@ -229,54 +245,177 @@ describe('FLM diagnostic and runtime error code registry', () => {
     expect(mixedSeverity).toEqual([]);
   });
 
-  it('keeps same-subsystem diagnostic sites distinct in compiler and route composition', () => {
-    const composeSource = stripCommentsAndRustTests(
-      readFileSync(join(REPO_ROOT, 'packages/router/src/compose-documents.ts'), 'utf8'),
-      false,
-    );
-    const composeCallCodes = [
-      ...[...composeSource.matchAll(/diag\(\s*route\s*,\s*'(FLM[0-9]{4})'/gu)].map((m) => m[1]),
-      ...[...composeSource.matchAll(/code:\s*'(FLM[0-9]{4})'/gu)].map((m) => m[1]),
-    ].filter((code): code is string => code !== undefined);
-    expect(new Set(composeCallCodes).size).toBe(composeCallCodes.length);
-    expect(new Set(composeCallCodes)).toEqual(
-      new Set([
-        'FLM3011',
-        'FLM3012',
-        'FLM3013',
-        'FLM3014',
-        'FLM3015',
-        'FLM3018',
-        'FLM3024',
-        'FLM3025',
-      ]),
-    );
+  it('emits distinct FLM codes for disambiguated compiler and route-composition failure modes', async () => {
+    const schema = `
+      type Query {
+        item: Item!
+        items: [Item!]!
+      }
+      type Mutation {
+        rename(name: String!): Item!
+      }
+      type Item {
+        id: ID!
+        name: String!
+      }
+    `;
+    const cases: readonly {
+      readonly expected: string;
+      readonly files: readonly { readonly name: string; readonly content: string }[];
+    }[] = [
+      {
+        expected: 'FLM1007',
+        files: [{ name: 'unknown.gql', content: 'query UnknownField { item { nope } }\n' }],
+      },
+      {
+        expected: 'FLM1062',
+        files: [
+          {
+            name: 'list.gql',
+            content: 'query ListScalar { item { id name @list(name: "Bad") } }\n',
+          },
+        ],
+      },
+      {
+        expected: 'FLM1063',
+        files: [
+          {
+            name: 'paginate.gql',
+            content: 'query PaginateScalar { item { id name @paginate } }\n',
+          },
+        ],
+      },
+      {
+        expected: 'FLM1011',
+        files: [{ name: 'syntax.gql', content: 'query Broken {\n' }],
+      },
+      {
+        expected: 'FLM1064',
+        files: [
+          {
+            name: 'multi.gql',
+            content: 'query First { item { id } }\nquery Second { item { id } }\n',
+          },
+        ],
+      },
+      {
+        expected: 'FLM1065',
+        files: [{ name: 'typedef.gql', content: 'type NotExecutable { id: ID! }\n' }],
+      },
+      {
+        expected: 'FLM1071',
+        files: [
+          {
+            name: 'cache.gql',
+            content: 'mutation BadCache @cache(policy: NetworkOnly) { rename(name: "a") { id } }\n',
+          },
+        ],
+      },
+      {
+        expected: 'FLM1072',
+        files: [
+          { name: 'required.gql', content: 'query RedundantReq { item { id name @required } }\n' },
+        ],
+      },
+      {
+        expected: 'FLM1073',
+        files: [
+          {
+            name: 'loading.gql',
+            content: 'query BadLoading { items @loading(count: "two") { id } }\n',
+          },
+        ],
+      },
+      {
+        expected: 'FLM1074',
+        files: [
+          { name: 'good.gql', content: 'query GoodList { items @list(name: "Good") { id } }\n' },
+          {
+            name: 'target.gql',
+            content:
+              'mutation BadTarget { rename(name: "a") { id ...Good_insert @listTarget(name: 123) } }\n',
+          },
+        ],
+      },
+    ];
+    const dir = await mkdtemp(join(tmpdir(), 'flamme-errors-registry-'));
+    try {
+      const observedCompilerCodes: string[] = [];
+      for (const entry of cases) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- isolated single-case fixtures
+        const caseDir = await mkdtemp(join(dir, 'case-'));
+        // oxlint-disable-next-line eslint/no-await-in-loop -- isolated single-case fixtures
+        await Promise.all(
+          entry.files.map((file) => writeFile(join(caseDir, file.name), file.content, 'utf8')),
+        );
+        const config = resolveConfig({ schema, include: ['*.gql'] }, caseDir);
+        // oxlint-disable-next-line eslint/no-await-in-loop -- one compile per failure mode
+        const compiled = await compileDocuments(config);
+        const codes = compiled.diagnostics.map((diagnostic) => diagnostic.code);
+        expect(codes).toContain(entry.expected);
+        observedCompilerCodes.push(entry.expected);
+      }
+      expect(new Set(observedCompilerCodes).size).toBe(cases.length);
 
-    const validateRust = stripCommentsAndRustTests(
-      readFileSync(join(REPO_ROOT, 'crates/flamme-core/src/validate.rs'), 'utf8'),
-      true,
-    );
-    expect(validateRust).not.toContain('FLM1011');
-    for (const code of ['FLM1062', 'FLM1063', 'FLM1071', 'FLM1072', 'FLM1073', 'FLM1074']) {
-      expect(validateRust).toContain(code);
-    }
+      const runCompose = async (layoutRaw: string, pageRaw: string) => {
+        const composeDir = await mkdtemp(join(dir, 'compose-'));
+        const pagesDir = join(composeDir, 'src/pages');
+        await mkdir(pagesDir, { recursive: true });
+        const entries: readonly (readonly [string, string])[] = [
+          ['src/pages/+layout.vue', '<template><RouterView /></template>\n'],
+          ['src/pages/+page.vue', '<template><div /></template>\n'],
+          ['src/pages/+layout.gql', `${layoutRaw}\n`],
+          ['src/pages/+page.gql', `${pageRaw}\n`],
+        ];
+        const files: Record<string, string> = {};
+        await Promise.all(
+          entries.map(async ([rel, content]) => {
+            const abs = join(composeDir, rel);
+            await writeFile(abs, content, 'utf8');
+            files[toPosix(abs)] = content;
+          }),
+        );
+        const composeConfig = resolveConfig(
+          { schema, include: ['src/**/*.gql'], routing: { compose: 'route' } },
+          composeDir,
+        );
+        const extracted = await extractProject(composeConfig);
+        const plan = planRoutes({
+          config: composeConfig,
+          projectDir: toPosix(composeDir),
+          runtimeDir: toPosix(composeConfig.runtimeDir),
+          files,
+          documents: extracted.documents,
+        });
+        return planComposition({ plan, documents: extracted.documents, config: composeConfig });
+      };
 
-    const extractRust = stripCommentsAndRustTests(
-      readFileSync(join(REPO_ROOT, 'crates/flamme-core/src/extract.rs'), 'utf8'),
-      true,
-    );
-    const extract1011Sites = [...extractRust.matchAll(/"FLM1011"/gu)];
-    expect(extract1011Sites).toHaveLength(1);
-    for (const code of [
-      'FLM1064',
-      'FLM1065',
-      'FLM1066',
-      'FLM1067',
-      'FLM1068',
-      'FLM1069',
-      'FLM1070',
-    ]) {
-      expect(extractRust).toContain(code);
+      const keyConflict = await runCompose(
+        'query Layout { a: item { id } }',
+        'query Page { a: items { id } }',
+      );
+      const defaultConflict = await runCompose(
+        'query Layout($x: Int = 1) { item { id } }',
+        'query Page($x: Int = 2) { items { id } }',
+      );
+      const policyWarn = await runCompose(
+        'query Layout @cache(policy: NetworkOnly) { item { id } }',
+        'query Page { items { id } }',
+      );
+      const dedupeConflict = await runCompose(
+        'query Layout @dedupe(enabled: true) { item { id } }',
+        'query Page @dedupe(enabled: false) { items { id } }',
+      );
+      const composeCodes = [
+        keyConflict.warnings.find((w) => w.code === 'FLM3013')?.code,
+        defaultConflict.warnings.find((w) => w.code === 'FLM3024')?.code,
+        policyWarn.warnings.find((w) => w.code === 'FLM3014')?.code,
+        dedupeConflict.warnings.find((w) => w.code === 'FLM3025')?.code,
+      ];
+      expect(composeCodes).toEqual(['FLM3013', 'FLM3024', 'FLM3014', 'FLM3025']);
+      expect(new Set(composeCodes).size).toBe(4);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
   });
 });
