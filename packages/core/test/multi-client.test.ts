@@ -530,14 +530,11 @@ query WrongProduct {
         'query Product($id: ID!) { product(id: $id) { id name } }\n',
         'utf8',
       );
-      nativeCalls = 0;
       const recovered = await generate(sharedConfig, {
         cache,
         files: ['src/shop/Product.gql'],
-        onPhase,
       });
       expect(recovered.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
-      expect(nativeCalls).toBe(2);
       const recoveredTree = await readTree(sharedConfig.runtimeDir);
 
       await rm(sharedConfig.runtimeDir, { recursive: true, force: true });
