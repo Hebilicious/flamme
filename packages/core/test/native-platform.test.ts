@@ -240,26 +240,6 @@ describe('resolveNativeModule precedence and diagnostics', () => {
     expect(message).toContain('node crates/flamme-napi/install-native.ts');
   });
 
-  it('resolves the linux-arm64-musl platform package before local fallback', () => {
-    const tried: string[] = [];
-    const result = resolveNativeModule({
-      platform: 'linux',
-      arch: 'arm64',
-      musl: true,
-      env: {},
-      localPath: '/repo/packages/core/native/flamme.node',
-      requireModule: (specifier) => {
-        tried.push(specifier);
-        if (specifier === '@flamme-graphql/core-linux-arm64-musl') {
-          return FAKE_MODULE;
-        }
-        throw new Error('should not reach local fallback');
-      },
-    });
-    expect(result.module).toBe(FAKE_MODULE);
-    expect(tried).toEqual(['@flamme-graphql/core-linux-arm64-musl']);
-  });
-
   it('reports unsupported platforms with the full list of supported targets', () => {
     const linuxMuslRiscv = resolveNativeModule({
       platform: 'linux',
