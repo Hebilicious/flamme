@@ -218,6 +218,7 @@ export {
   extractPageInfo,
   keyFieldsForType,
   opaqueListID,
+  subscriptionEntriesOf,
 } from './cache.js';
 export type {
   CacheConfig,

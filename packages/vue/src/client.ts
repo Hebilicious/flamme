@@ -471,7 +471,6 @@ function buildClient(
 export function createFlamme<N extends string = string>(options: FlammeOptions<N>): FlammeApp {
   const scope = effectScope(true);
   const build = options.createClient ?? createClient;
-  const devtoolsEnabled = options.devtools !== false;
   const built = clientOptionsOf(options).map((entry) => buildClient(scope, build, entry));
   const primary = built[0];
   if (primary === undefined) {
@@ -517,8 +516,10 @@ export function createFlamme<N extends string = string>(options: FlammeOptions<N
         return;
       }
       disposed = true;
-      devtoolsHandle?.dispose();
-      devtoolsHandle = null;
+      if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
+        devtoolsHandle?.dispose();
+        devtoolsHandle = null;
+      }
       for (const entry of built) {
         entry.local?.dispose();
       }
@@ -550,7 +551,7 @@ export function createFlamme<N extends string = string>(options: FlammeOptions<N
         }
         if (
           (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV &&
-          devtoolsEnabled &&
+          options.devtools !== false &&
           typeof window !== 'undefined'
         ) {
           devtoolsHandle?.dispose();

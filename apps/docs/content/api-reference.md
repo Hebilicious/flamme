@@ -25,7 +25,7 @@ Notes:
 - Deep imports outside these documented entry points are internal; see
   [Limitations](/limitations) for details.
 
-Export counts: `@flamme-graphql/core` 164, `@flamme-graphql/runtime` 229, `@flamme-graphql/vue` 96, `@flamme-graphql/vite` 75, `@flamme-graphql/cli` 39, `@flamme-graphql/router` 25, `@flamme-graphql/effect` 41, `@flamme-graphql/local` 46, `@flamme-graphql/nuxt` 3, `@flamme-graphql/core/sfc` 7, `@flamme-graphql/router/auto` 37, `@flamme-graphql/router/codegen` 58, `@flamme-graphql/effect/vue` 20, `@flamme-graphql/local/vue` 7, `@flamme-graphql/local/server` 17, `@flamme-graphql/local/envelop` 3. Total 867.
+Export counts: `@flamme-graphql/core` 164, `@flamme-graphql/runtime` 230, `@flamme-graphql/vue` 96, `@flamme-graphql/vite` 75, `@flamme-graphql/cli` 39, `@flamme-graphql/router` 25, `@flamme-graphql/effect` 41, `@flamme-graphql/local` 46, `@flamme-graphql/nuxt` 3, `@flamme-graphql/core/sfc` 7, `@flamme-graphql/router/auto` 37, `@flamme-graphql/router/codegen` 58, `@flamme-graphql/effect/vue` 20, `@flamme-graphql/local/vue` 7, `@flamme-graphql/local/server` 17, `@flamme-graphql/local/envelop` 3. Total 868.
 
 ## `@flamme-graphql/core`
 
@@ -403,6 +403,7 @@ The client, document store, plugin pipeline and normalized cache. Framework-agno
 | `extractPageInfo`              | function  | `function extractPageInfo(data: unknown, path: readonly string[])`                                                                                            | src/cache/pages.ts          |
 | `keyFieldsForType`             | function  | `function keyFieldsForType(config: CacheConfig, type: string)`                                                                                                | src/cache/keys.ts           |
 | `opaqueListID`                 | function  | `function opaqueListID(parentId: RecordId, name: string)`                                                                                                     | src/cache/lists.ts          |
+| `subscriptionEntriesOf`        | function  | `function subscriptionEntriesOf(subscriptions: CacheSubscriptions)`                                                                                           | src/cache/subscriptions.ts  |
 | `CacheConfig`                  | interface | `interface CacheConfig { readonly keys?: Readonly<Record<string, readonly string[]>>; readonly defaultKeys?: readonly string[]; readonly scalars?:…`          | src/cache.ts                |
 | `CacheGcConfig`                | interface | `interface CacheGcConfig { readonly maxRecords?: number; readonly onEvict?: (recordIds: readonly RecordId[]) => void; }`                                      | src/cache.ts                |
 | `CacheLayer`                   | interface | `interface CacheLayer { readonly id: number; readonly optimistic: boolean; readonly fields: Map<string, Map<string, unknown>>; readonly links:…`              | src/cache.ts                |

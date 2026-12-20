@@ -51,6 +51,29 @@ interface Entry {
   hasSnapshot: boolean;
 }
 
+const devSubscriptionEntries = new WeakMap<CacheSubscriptions, Map<FragmentKey, Entry>>();
+
+/** Read-only summaries of every live subscription key in `subscriptions` for dev inspection. */
+export function subscriptionEntriesOf(
+  subscriptions: CacheSubscriptions,
+): readonly SubscriptionEntrySnapshot[] {
+  const entries = devSubscriptionEntries.get(subscriptions);
+  if (entries === undefined) {
+    return [];
+  }
+  const result: SubscriptionEntrySnapshot[] = [];
+  for (const entry of entries.values()) {
+    result.push({
+      key: entry.spec.key,
+      rootType: entry.spec.rootType,
+      parentID: entry.spec.parentID,
+      listeners: entry.listeners.size,
+      fields: entry.refs.map(([recordId, field]) => [recordId, field] as const),
+    });
+  }
+  return result;
+}
+
 /** The refcounted, microtask-coalesced registry behind `Cache.subscribe`. */
 export class CacheSubscriptions {
   readonly #entries = new Map<FragmentKey, Entry>();
@@ -77,6 +100,9 @@ export class CacheSubscriptions {
     this.#read = options.read;
     this.#lookup = options.lookup;
     this.onListenerError = options.onListenerError;
+    if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
+      devSubscriptionEntries.set(this, this.#entries);
+    }
   }
 
   /** Refcounts a listener under its key; the returned function is idempotent. */
@@ -259,21 +285,6 @@ export class CacheSubscriptions {
       }
     }
     return records;
-  }
-
-  /** Read-only summaries of every live subscription key for inspection tooling. */
-  entries(): readonly SubscriptionEntrySnapshot[] {
-    const result: SubscriptionEntrySnapshot[] = [];
-    for (const entry of this.#entries.values()) {
-      result.push({
-        key: entry.spec.key,
-        rootType: entry.spec.rootType,
-        parentID: entry.spec.parentID,
-        listeners: entry.listeners.size,
-        fields: entry.refs.map(([recordId, field]) => [recordId, field] as const),
-      });
-    }
-    return result;
   }
 
   /** The field index a fresh key starts from: a walk of its selection, following known links. */

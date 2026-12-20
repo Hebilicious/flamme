@@ -22,7 +22,12 @@ import type {
   RequestContext,
   Variables,
 } from '@flamme-graphql/runtime';
-import { attachObserverPlugin, requestStateOf, ROOT_RECORD } from '@flamme-graphql/runtime';
+import {
+  attachObserverPlugin,
+  requestStateOf,
+  ROOT_RECORD,
+  subscriptionEntriesOf,
+} from '@flamme-graphql/runtime';
 import type { LocalError, LocalFirst, LocalStatus } from '@flamme-graphql/local';
 
 import { activeStoresOf } from './stores.js';
@@ -613,8 +618,9 @@ function extractClientSnapshot(target: DevtoolsClientTarget): DevtoolsClientSnap
     },
   );
 
-  const cacheSubscriptions: DevtoolsCacheSubscriptionSnapshot[] = cache.subscriptions
-    .entries()
+  const cacheSubscriptions: DevtoolsCacheSubscriptionSnapshot[] = subscriptionEntriesOf(
+    cache.subscriptions,
+  )
     .map((entry): DevtoolsCacheSubscriptionSnapshot => ({
       key: entry.key,
       kind: entry.parentID === ROOT_RECORD ? 'query' : 'fragment',
@@ -1089,15 +1095,33 @@ export function buildInspectorState(
   return {};
 }
 
-function spliceGlobalQueue(key: string, entry: unknown): void {
+function pruneGlobalQueue(key: string, matches: (entry: unknown) => boolean): void {
   const existing: unknown = Reflect.get(globalThis, key);
   if (!Array.isArray(existing)) {
     return;
   }
-  const index = existing.indexOf(entry);
-  if (index !== -1) {
-    existing.splice(index, 1);
+  for (let index = existing.length - 1; index >= 0; index -= 1) {
+    if (matches(existing[index])) {
+      existing.splice(index, 1);
+    }
   }
+}
+
+function matchesRegisteredPlugin(
+  entry: unknown,
+  descriptor: DevtoolsPluginDescriptor,
+  setupFn: (api: DevtoolsPluginApiLike) => void,
+): boolean {
+  if (Array.isArray(entry)) {
+    return entry[0] === descriptor || entry[1] === setupFn;
+  }
+  if (typeof entry === 'object' && entry !== null) {
+    return (
+      Reflect.get(entry, 'pluginDescriptor') === descriptor ||
+      Reflect.get(entry, 'setupFn') === setupFn
+    );
+  }
+  return false;
 }
 
 function registerDevtoolsPlugin(
@@ -1106,14 +1130,28 @@ function registerDevtoolsPlugin(
   state: { readonly isDisposed: () => boolean; readonly isAttached: () => boolean },
   overrideHook?: DevtoolsHookLike,
 ): () => void {
+  let replayCallback: ((hook: DevtoolsHookLike) => void) | undefined;
+  const cleanup = (): void => {
+    pruneGlobalQueue(KIT_PLUGIN_BUFFER_KEY, (entry) =>
+      matchesRegisteredPlugin(entry, descriptor, setupFn),
+    );
+    pruneGlobalQueue(LEGACY_PLUGINS_KEY, (entry) =>
+      matchesRegisteredPlugin(entry, descriptor, setupFn),
+    );
+    if (replayCallback !== undefined) {
+      const target = replayCallback;
+      pruneGlobalQueue(HOOK_REPLAY_KEY, (entry) => entry === target);
+    }
+  };
+
   if (overrideHook !== undefined) {
     overrideHook.emit('devtools-plugin:setup', descriptor, setupFn);
-    return () => undefined;
+    return cleanup;
   }
   const existingHook: unknown = Reflect.get(globalThis, GLOBAL_HOOK_KEY);
   if (isDevtoolsHook(existingHook)) {
     existingHook.emit('devtools-plugin:setup', descriptor, setupFn);
-    return () => undefined;
+    return cleanup;
   }
 
   const kitEntry: readonly [DevtoolsPluginDescriptor, (api: DevtoolsPluginApiLike) => void] = [
@@ -1131,7 +1169,7 @@ function registerDevtoolsPlugin(
   legacy.push(legacyEntry);
   Reflect.set(globalThis, LEGACY_PLUGINS_KEY, legacy);
 
-  const replayCallback = (hook: DevtoolsHookLike): void => {
+  replayCallback = (hook: DevtoolsHookLike): void => {
     queueMicrotask(() => {
       if (!state.isDisposed() && !state.isAttached()) {
         hook.emit('devtools-plugin:setup', descriptor, setupFn);
@@ -1143,11 +1181,7 @@ function registerDevtoolsPlugin(
   replay.push(replayCallback);
   Reflect.set(globalThis, HOOK_REPLAY_KEY, replay);
 
-  return () => {
-    spliceGlobalQueue(KIT_PLUGIN_BUFFER_KEY, kitEntry);
-    spliceGlobalQueue(LEGACY_PLUGINS_KEY, legacyEntry);
-    spliceGlobalQueue(HOOK_REPLAY_KEY, replayCallback);
-  };
+  return cleanup;
 }
 
 /**

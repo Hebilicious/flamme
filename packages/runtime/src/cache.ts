@@ -146,7 +146,7 @@ export type CacheMessage =
   | { readonly kind: 'update'; readonly data: unknown }
   | { readonly kind: 'refetch'; readonly session?: unknown };
 
-export { CacheSubscriptions } from './cache/subscriptions.js';
+export { CacheSubscriptions, subscriptionEntriesOf } from './cache/subscriptions.js';
 export type { SubscriptionEntrySnapshot } from './cache/subscriptions.js';
 
 export { ListManager, opaqueListID } from './cache/lists.js';

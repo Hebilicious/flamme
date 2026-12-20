@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createApp, defineComponent, h } from 'vue';
+import { createApp, defineComponent, h, shallowRef } from 'vue';
 
 import { memoryAdapter } from '@flamme-graphql/local';
 import type {
@@ -76,6 +76,13 @@ function createFakeDevtoolsHost(): {
       if (event !== 'devtools-plugin:setup') {
         return;
       }
+      const existingKitBuffer: unknown = Reflect.get(
+        globalThis,
+        '__VUE_DEVTOOLS_KIT_PLUGIN_BUFFER__',
+      );
+      const kitBuffer: unknown[] = Array.isArray(existingKitBuffer) ? existingKitBuffer : [];
+      kitBuffer.push([descriptor, setupFn]);
+      Reflect.set(globalThis, '__VUE_DEVTOOLS_KIT_PLUGIN_BUFFER__', kitBuffer);
       descriptors.push(descriptor);
       let treeHandler:
         | ((payload: {
@@ -492,6 +499,7 @@ describe('Vue DevTools plugin hook registration and lifecycle', () => {
 
     flamme.dispose();
     expect(api.getTree()).toEqual([]);
+    expect(Reflect.get(globalThis, '__VUE_DEVTOOLS_KIT_PLUGIN_BUFFER__')).toEqual([]);
   });
 
   it('buffers late DevTools registration for Kit v7/v8 and v6, cleans queues on dispose, and respects devtools: false', async () => {
@@ -647,9 +655,14 @@ describe('Vue DevTools plugin hook registration and lifecycle', () => {
           readonly complete: () => void;
         }
       | undefined;
+    let refuseSynchronously = false;
     const flamme = createFlamme({
       fetch: () => Promise.resolve(speciesPayload(1, 'Bulbasaur')),
       subscribe: (_req, handlers) => {
+        if (refuseSynchronously) {
+          handlers.error(new Error('refused immediately'));
+          return () => undefined;
+        }
         handlersRef = handlers;
         return () => {
           handlersRef = undefined;
@@ -658,10 +671,11 @@ describe('Vue DevTools plugin hook registration and lifecycle', () => {
       keys: { Species: ['id'] },
     });
 
+    const idRef = shallowRef(1);
     const SubHost = defineComponent({
       name: 'SubActivityHost',
       setup() {
-        const sub = useSubscription(SpeciesFavoriteToggled, { id: 1 });
+        const sub = useSubscription(SpeciesFavoriteToggled, () => ({ id: idRef.value }));
         return () => h('div', String(sub.connected.value));
       },
     });
@@ -683,12 +697,28 @@ describe('Vue DevTools plugin hook registration and lifecycle', () => {
       api.timelineEvents.some((event) => event.title === 'subscription: SpeciesFavoriteToggled'),
     ).toBe(true);
 
-    handlersRef?.error(new Error('socket dropped'));
+    idRef.value = 2;
     await flushPromises();
-    const opsNode = api.getTree().find((node) => node.id === 'operations');
-    expect(opsNode?.children?.some((node) => node.label.includes('SpeciesFavoriteToggled'))).toBe(
-      true,
+    const opsAfterSwitch = api.getTree().find((node) => node.id === 'operations')?.children ?? [];
+    const closeOp = opsAfterSwitch.find((node) => node.label.includes('SpeciesFavoriteToggled'));
+    expect(closeOp).toBeDefined();
+    const closeEvent = opsAfterSwitch
+      .map((node) => api.getState(node.id))
+      .find(
+        (state) => state['Operation']?.find((field) => field.key === 'hash')?.value === 'close',
+      );
+    expect(closeEvent?.['Operation']?.find((field) => field.key === 'variables')?.value).toEqual({
+      id: 1,
+    });
+
+    refuseSynchronously = true;
+    idRef.value = 3;
+    await flushPromises();
+    const latestOps = (api.getTree().find((node) => node.id === 'operations')?.children ?? []).map(
+      (node) => api.getState(node.id)['Operation'],
     );
+    expect(latestOps[0]?.find((field) => field.key === 'hash')?.value).toBe('error');
+    expect(latestOps[0]?.find((field) => field.key === 'status')?.value).toBe('error');
 
     wrapper.unmount();
     flamme.dispose();

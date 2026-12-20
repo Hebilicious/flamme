@@ -142,6 +142,7 @@ export function useSubscription<A extends Artifact<'subscription'>>(
   const errors = shallowRef<readonly GraphQLResponseError[] | null>(null);
   const connected = shallowRef(false);
   let closeTransport: (() => void) | null = null;
+  let activeVars: Variables | null = null;
 
   function readBack(vars: Variables): void {
     const read = client.cache.read<TData>({
@@ -198,6 +199,7 @@ export function useSubscription<A extends Artifact<'subscription'>>(
         }
         settled = true;
         connected.value = false;
+        activeVars = null;
         const list = failure(error);
         errors.value = list;
         if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
@@ -215,6 +217,7 @@ export function useSubscription<A extends Artifact<'subscription'>>(
         }
         settled = true;
         connected.value = false;
+        activeVars = null;
         if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
           notifySubscriptionObservers(client, {
             type: 'complete',
@@ -226,19 +229,24 @@ export function useSubscription<A extends Artifact<'subscription'>>(
       },
     });
     connected.value = !settled;
-    if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
-      notifySubscriptionObservers(client, {
-        type: 'open',
-        name: document.name,
-        variables: vars,
-        errors: [],
-      });
+    if (!settled) {
+      activeVars = vars;
+      if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
+        notifySubscriptionObservers(client, {
+          type: 'open',
+          name: document.name,
+          variables: vars,
+          errors: [],
+        });
+      }
     }
     readBack(vars);
   }
 
   function close(): void {
     const hadTransport = closeTransport !== null;
+    const closingVars = activeVars;
+    activeVars = null;
     closeTransport?.();
     closeTransport = null;
     connected.value = false;
@@ -249,7 +257,7 @@ export function useSubscription<A extends Artifact<'subscription'>>(
       notifySubscriptionObservers(client, {
         type: 'close',
         name: document.name,
-        variables: asVariables(toValue(variables)),
+        variables: closingVars ?? asVariables(toValue(variables)),
         errors: [],
       });
     }

@@ -27,6 +27,7 @@ const DEVTOOLS_SENTINELS = [
   'observeSubscriptions',
   'liveSubscriptionsOf',
   'activeStoresOf',
+  'subscriptionEntriesOf',
 ];
 
 async function bundleApp(source: string, mode: 'production' | 'development'): Promise<string> {
@@ -112,6 +113,7 @@ describe('Vue DevTools production tree-shaking', () => {
       expect(enabledBundle).not.toContain(sentinel);
       expect(disabledBundle).not.toContain(sentinel);
     }
+    expect(defaultBundle).not.toContain('devtools');
 
     const defaultBytes = Buffer.byteLength(defaultBundle, 'utf8');
     const enabledBytes = Buffer.byteLength(enabledBundle, 'utf8');
