@@ -468,6 +468,85 @@ describe('FLM-12: maxAge persistence lifetimes', () => {
     expect(boundedSnapshot.meta?.documents.length).toBeLessThanOrEqual(2);
     alternating.local.dispose();
   });
+
+  it('preserves all collapsed expired ownership across successive expiry boundaries', async () => {
+    let time = 0;
+    const adapter = recordingAdapter();
+    const RosterQuery: Artifact<
+      'query',
+      { readonly roster: readonly { readonly id: number; readonly name: string }[] },
+      Record<string, never>
+    > = {
+      name: 'RosterQuery',
+      kind: 'query',
+      hash: 'hash-roster-boundaries',
+      raw: 'query RosterQuery { roster { id name } }',
+      rootType: 'Query',
+      selection: {
+        fields: {
+          roster: {
+            type: 'Species',
+            modifiers: '[Species!]!',
+            keyRaw: 'roster',
+            visible: true,
+            selection: {
+              fields: {
+                __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+                id: ID_FIELD,
+                name: NAME_FIELD,
+              },
+            },
+          },
+        },
+      },
+      stripVariables: [],
+      pluginData: {},
+    };
+
+    const responses = [
+      [
+        { __typename: 'Species', id: 1, name: 'A' },
+        { __typename: 'Species', id: 2, name: 'B' },
+        { __typename: 'Species', id: 3, name: 'C' },
+      ],
+      [
+        { __typename: 'Species', id: 2, name: 'B' },
+        { __typename: 'Species', id: 3, name: 'C' },
+      ],
+      [{ __typename: 'Species', id: 3, name: 'C' }],
+      [{ __typename: 'Species', id: 3, name: 'C' }],
+      [{ __typename: 'Species', id: 3, name: 'C' }],
+    ];
+    let step = 0;
+    const pair = buildPair({
+      adapter,
+      fetch: async () => {
+        const roster = responses[step] ?? responses.at(-1)!;
+        step += 1;
+        return { data: { roster } };
+      },
+      now: () => time,
+      maxAge: 10_000,
+    });
+    await pair.local.restore();
+
+    await pair.client.query(RosterQuery, { variables: {} });
+    time = 1_000;
+    await pair.client.query(RosterQuery, { variables: {}, policy: 'NetworkOnly' });
+    time = 2_000;
+    await pair.client.query(RosterQuery, { variables: {}, policy: 'NetworkOnly' });
+    time = 10_000;
+    await pair.client.query(RosterQuery, { variables: {}, policy: 'NetworkOnly' });
+    time = 11_000;
+    await pair.client.query(RosterQuery, { variables: {}, policy: 'NetworkOnly' });
+    await pair.local.persist();
+
+    const snapshot = decodedSnapshot(adapter.read(DEFAULT_KEY) ?? '');
+    expect(snapshot.cache.records['Species:1']).toBeUndefined();
+    expect(snapshot.cache.records['Species:2']).toBeUndefined();
+    expect(snapshot.cache.records['Species:3']?.['name']).toBe('C');
+    pair.local.dispose();
+  });
 });
 
 describe('FLM-12: maxBytes eviction budget and pending mutation guarantees', () => {
