@@ -9,5 +9,5 @@
     // typecheck fails with TS2304.
     "lib": ["ES2023", "DOM"]
   },
-  "include": ["src/**/*.ts", "test/**/*.ts"]
+  "include": ["src/**/*.ts", "test/**/*.ts", "build.ts"]
 }
