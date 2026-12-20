@@ -263,7 +263,9 @@ describe('the generated type surface', () => {
     expect([...corpus.files.keys()].toSorted()).toEqual([
       'ambient.d.ts',
       'artifacts/HumanExtra.ts',
+      'artifacts/HumanExtra_Refetch_Query.ts',
       'artifacts/HumanFriends.ts',
+      'artifacts/HumanFriends_Refetch_Query.ts',
       'artifacts/Search.ts',
       'graphql/enums.ts',
       'graphql/inputs.ts',

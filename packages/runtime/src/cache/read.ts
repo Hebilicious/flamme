@@ -20,6 +20,7 @@ import type { CacheLayer, ReadOptions, ReadResult } from '../cache.js';
 import { evaluateValue, isIncluded } from '../directives.js';
 import { markLoadingFrame, PendingValue } from '../loading.js';
 import { fragmentKey } from '../mask.js';
+import { isClientDeferredReference, markClientDeferredReference } from '../missing.js';
 import { REQUIRED_MISSING_TYPENAME, warnRequiredMissing } from '../required.js';
 import { mergeScalars, unmarshalScalarValue, type ScalarCodecs } from '../scalars.js';
 import type { FieldRef, ReadContext } from './internal.js';
@@ -806,9 +807,15 @@ function markerOf(
     if (recordId === null) {
       continue;
     }
-    refs[name] = isIncluded(spec, variables)
-      ? { parent: recordId, variables: evaluateArguments(spec.arguments, variables, spec.defaults) }
-      : undefined;
+    if (isIncluded(spec, variables)) {
+      const ref: FragmentReference = {
+        parent: recordId,
+        variables: evaluateArguments(spec.arguments, variables, spec.defaults),
+      };
+      refs[name] = spec.defer?.client === true ? markClientDeferredReference(ref) : ref;
+    } else {
+      refs[name] = undefined;
+    }
   }
   return refs;
 }
@@ -886,7 +893,11 @@ function reuseMarker(
       }
       continue;
     }
-    if (left.parent !== right.parent || !sameVariables(left.variables, right.variables)) {
+    if (
+      left.parent !== right.parent ||
+      isClientDeferredReference(left) !== isClientDeferredReference(right) ||
+      !sameVariables(left.variables, right.variables)
+    ) {
       return freeze(next);
     }
   }

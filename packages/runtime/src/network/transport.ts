@@ -124,10 +124,10 @@ async function send(
         ...persisted,
       };
 
-  const acceptHeader =
-    request.artifact.deferred === undefined || request.artifact.deferred.length === 0
-      ? {}
-      : { accept: INCREMENTAL_ACCEPT };
+  const hasServerIncremental =
+    request.artifact.deferred !== undefined &&
+    request.artifact.deferred.some((entry) => entry.client !== true);
+  const acceptHeader = hasServerIncremental ? { accept: INCREMENTAL_ACCEPT } : {};
   const customHeaders =
     typeof options.headers === 'function'
       ? await options.headers(request, signal)

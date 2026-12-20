@@ -200,8 +200,44 @@ pub fn build_ir(
     }
 
     let paginated = state.paginated.first().cloned();
+    let has_client_defer = config.defer == "client"
+        && !is_fragment
+        && state.deferred.iter().any(|spec| spec.client == Some(true));
     let mut wire;
-    let printed = if config.inline_leaf_fragments && !is_fragment && state.paginated.is_empty()
+    let mut client_defer_stripped_vars: Vec<String> = Vec::new();
+    let printed = if has_client_defer {
+        wire = definition.clone();
+        if let Definition::Operation(operation) = &mut wire {
+            strip_client_deferred_spreads(&mut operation.selection_set);
+        }
+        if config.inline_leaf_fragments
+            && state.paginated.is_empty()
+            && !fragment_arguments::needs_resolution(&wire, documents, index)
+        {
+            if let Definition::Operation(operation) = &mut wire {
+                inline_leaf_fragments(
+                    &mut operation.selection_set,
+                    &root_type,
+                    documents,
+                    index,
+                    schema,
+                );
+            }
+        }
+        let used = collect_used_variables(&wire, documents, index);
+        if let Definition::Operation(operation) = &mut wire {
+            let mut kept = Vec::with_capacity(operation.variable_definitions.len());
+            for var in operation.variable_definitions.drain(..) {
+                if used.contains(&var.variable.name.value) {
+                    kept.push(var);
+                } else {
+                    client_defer_stripped_vars.push(var.variable.name.value);
+                }
+            }
+            operation.variable_definitions = kept;
+        }
+        &wire
+    } else if config.inline_leaf_fragments && !is_fragment && state.paginated.is_empty()
         && !fragment_arguments::needs_resolution(definition, documents, index)
     {
         wire = definition.clone();
@@ -258,15 +294,27 @@ pub fn build_ir(
         lists: state.lists.clone(),
         deferred: if state.deferred.is_empty() { None } else { Some(state.deferred.clone()) },
         pagination_companion: None,
+        refetch_companion: None,
+        refetch_target: None,
+        client_deferred_companions: Vec::new(),
         optimistic_keys: if state.optimistic_keys { Some(true) } else { None },
         injected_keys: state.injected_keys.clone(),
         fragment_types,
         fragment_selections,
         document: document.clone(),
-        strip_variables: if state.synthesized.is_empty() {
-            Vec::new()
-        } else {
-            fragment_arguments::resolve_definition(definition, documents, index, schema, true).replaced
+        strip_variables: {
+            let mut stripped = if state.synthesized.is_empty() {
+                Vec::new()
+            } else {
+                fragment_arguments::resolve_definition(definition, documents, index, schema, true)
+                    .replaced
+            };
+            for name in client_defer_stripped_vars {
+                if !stripped.contains(&name) {
+                    stripped.push(name);
+                }
+            }
+            stripped
         },
     }
 }
@@ -2168,6 +2216,11 @@ fn fragment_defer_spec(
         }
     };
     let if_argument = defer_if_argument(directive);
+    let client = if state.config.defer == "client" && fragment.is_some() {
+        Some(true)
+    } else {
+        None
+    };
     DeferredSpec {
         label: defer_label(state, directive, &fallback),
         path: path.to_vec(),
@@ -2175,6 +2228,7 @@ fn fragment_defer_spec(
         if_value: if_argument,
         fragment: fragment.map(str::to_string),
         initial_count: None,
+        client,
     }
 }
 
@@ -2193,7 +2247,103 @@ fn stream_defer_spec(state: &mut State, directive: &Directive, path: &[String]) 
         if_value: if_argument,
         fragment: None,
         initial_count: Some(initial_count),
+        client: None,
     }
+}
+
+/// Removes `@defer`-annotated fragment spreads from a wire operation in `defer: 'client'` mode.
+fn strip_client_deferred_spreads(selection_set: &mut SelectionSet) {
+    selection_set.selections.retain(|selection| match selection {
+        Selection::FragmentSpread(spread) => !spread
+            .directives
+            .iter()
+            .any(|directive| directive.name.value == "defer"),
+        _ => true,
+    });
+    for selection in &mut selection_set.selections {
+        match selection {
+            Selection::Field(field) => {
+                if let Some(nested) = &mut field.selection_set {
+                    strip_client_deferred_spreads(nested);
+                }
+            }
+            Selection::InlineFragment(inline) => {
+                strip_client_deferred_spreads(&mut inline.selection_set);
+            }
+            Selection::FragmentSpread(_) => {}
+        }
+    }
+}
+
+/// Collects every variable name referenced by `definition` and its remaining transitive fragments.
+fn collect_used_variables(
+    definition: &Definition,
+    documents: &[RawDocument],
+    index: &DocumentIndex,
+) -> std::collections::HashSet<String> {
+    fn visit_value(value: &Value, used: &mut std::collections::HashSet<String>) {
+        match value {
+            Value::Variable(var) => {
+                used.insert(var.name.value.clone());
+            }
+            Value::ListValue { values, .. } => {
+                for entry in values {
+                    visit_value(entry, used);
+                }
+            }
+            Value::ObjectValue { fields, .. } => {
+                for field in fields {
+                    visit_value(&field.value, used);
+                }
+            }
+            _ => {}
+        }
+    }
+    fn visit_directives(directives: &[Directive], used: &mut std::collections::HashSet<String>) {
+        for directive in directives {
+            for arg in &directive.arguments {
+                visit_value(&arg.value, used);
+            }
+        }
+    }
+    fn visit_selection(
+        selection_set: &SelectionSet,
+        used: &mut std::collections::HashSet<String>,
+    ) {
+        for selection in &selection_set.selections {
+            match selection {
+                Selection::Field(field) => {
+                    for arg in &field.arguments {
+                        visit_value(&arg.value, used);
+                    }
+                    visit_directives(&field.directives, used);
+                    if let Some(nested) = &field.selection_set {
+                        visit_selection(nested, used);
+                    }
+                }
+                Selection::InlineFragment(inline) => {
+                    visit_directives(&inline.directives, used);
+                    visit_selection(&inline.selection_set, used);
+                }
+                Selection::FragmentSpread(spread) => {
+                    for arg in &spread.arguments {
+                        visit_value(&arg.value, used);
+                    }
+                    visit_directives(&spread.directives, used);
+                }
+            }
+        }
+    }
+    let mut used = std::collections::HashSet::new();
+    visit_directives(definition_directives(definition), &mut used);
+    visit_selection(definition_selection_set(definition), &mut used);
+    for name in transitive_spreads(definition, index) {
+        if let Some(fragment) = index.fragment_node(documents, &name) {
+            visit_directives(&fragment.directives, &mut used);
+            visit_selection(&fragment.selection_set, &mut used);
+        }
+    }
+    used
 }
 
 /// A copy of `spec` marked as delivered by the defer `metadata`.

@@ -36,7 +36,8 @@ import { deriveVariables, marshalInputs } from './variables.js';
 import type { ScalarCodecs } from './scalars.js';
 import { fragmentSubscriptionKey, isFragmentRef } from './mask.js';
 import { ClientDisposedError } from './errors.js';
-import { devWarn } from './dev.js';
+import { devWarn, isProduction } from './dev.js';
+import { MissingFieldBatcher } from './missing.js';
 
 export interface TransportRequest {
   /** `artifact.raw` — the operation plus its transitive fragments, already printed. */
@@ -184,6 +185,12 @@ export interface ClientConfig {
   /** Refetch active subscribed queries when the browser reconnects (`online` event). Default `false`. */
   readonly refetchOnReconnect?: boolean;
   /**
+   * Automatically fetch missing fragment fields via `<Fragment>_Refetch_Query` when a fragment
+   * reads `partial: true`. Defaults to `true` in development (so HMR fragment edits recover
+   * automatically) and `false` in production unless opted in per-client or per-`useFragment`.
+   */
+  readonly fetchMissing?: boolean;
+  /**
    * Persisted queries (`research/answers-report.md` Q4): send
    * `{ variables, extensions: { persistedQuery: { version: 1, sha256Hash } } }` with the document
    * left out, and retry once with the full document when the server answers
@@ -207,6 +214,7 @@ export interface ResolvedClientConfig extends ClientConfig {
   readonly scalars: ScalarCodecs;
   readonly enabled: boolean;
   readonly lifecycle: <TData>(options: QueryLifecycleOptions<TData>) => QueryLifecycle<TData>;
+  readonly fetchMissing: boolean;
   /** Resolved {@link PersistedQueryConfig}; absent when persisted queries are off. */
   readonly persistedQueries?: ResolvedPersistedQueryConfig;
 }
@@ -246,17 +254,20 @@ export class Client {
       throwOnError: config.throwOnError ?? true,
       refetchOnFocus: config.refetchOnFocus ?? false,
       refetchOnReconnect: config.refetchOnReconnect ?? false,
+      fetchMissing: config.fetchMissing ?? !isProduction(),
       ...(persisted === undefined ? {} : { persistedQueries: persisted }),
     };
     const requests = new RequestRegistry();
     const stores = new Set<DocumentStore>();
     const storePolicies = new WeakMap<DocumentStore, StoreRefetchPolicy>();
+    const missingBatcher = new MissingFieldBatcher(this);
     const windowRefetch = createWindowRefetchCoordinator({
       client: this,
       stores,
       storePolicies,
     });
     cache.onDataCleared(() => {
+      missingBatcher.reset();
       requests.abortAll();
       for (const store of Array.from(stores)) {
         if (store.kind === 'query' && store.subscriberCount > 0) {
@@ -272,6 +283,7 @@ export class Client {
         stores,
         storePolicies,
         windowRefetch,
+        missingBatcher,
         disposed: false,
       } satisfies ClientInternals,
       enumerable: false,
@@ -565,6 +577,61 @@ export class Client {
     return fetchPage(this, companion, variables, direction, 'fetchFragmentPage');
   }
 
+  /**
+   * Fetches only the missing fields of `artifact` for `reference` via its refetch companion,
+   * coalescing and deduplicating across all calls in the same microtask tick.
+   */
+  async fetchMissingFields(
+    artifact: Artifact,
+    reference: FragmentReference,
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<void> {
+    assertAlive(this, 'fetchMissingFields');
+    return internalsOf(this, 'fetchMissingFields').missingBatcher.enqueue(
+      artifact,
+      reference,
+      options,
+    );
+  }
+
+  /**
+   * Refetches a fragment through its refetch companion query (`<Fragment>_Refetch_Query` or
+   * `@refetchable(queryName:)`) with updated variables, writing the confirmed result back onto the
+   * owning record in the normalized cache.
+   */
+  async refetchFragment(
+    companion: Artifact<'query'>,
+    reference: FragmentReference,
+    variables: Variables = {},
+    options?: { readonly policy?: CachePolicy; readonly signal?: AbortSignal },
+  ): Promise<QueryResult> {
+    assertAlive(this, 'refetchFragment');
+    if (isPending(reference) || companion.kind !== 'query') {
+      return emptyResult(variables);
+    }
+    const target = companion.refetchTarget;
+    const entity =
+      target !== undefined
+        ? entityVariablesForTarget(this, reference, target)
+        : entityVariables(this, reference, companion.refetch?.targetType ?? '');
+    const merged = deriveVariables(companion.input, {
+      ...companion.input?.defaults,
+      ...entity,
+      ...reference.variables,
+      ...variables,
+    });
+    return this.query(companion, {
+      variables: merged,
+      policy: options?.policy ?? 'NetworkOnly',
+      ...(options?.signal === undefined ? {} : { signal: options.signal }),
+      sendOptions: {
+        cacheParams: {
+          disableSubscriptions: true,
+        },
+      },
+    });
+  }
+
   /** The one wire format (§6.10). */
   serialize(): SerializedCache {
     assertAlive(this, 'serialize');
@@ -617,6 +684,7 @@ export class Client {
       return;
     }
     internals.disposed = true;
+    internals.missingBatcher.dispose();
     internals.windowRefetch.dispose();
     for (const store of Array.from(internals.stores)) {
       store.cleanup();
@@ -795,6 +863,7 @@ interface ClientInternals {
   readonly stores: Set<DocumentStore>;
   readonly storePolicies: WeakMap<DocumentStore, StoreRefetchPolicy>;
   readonly windowRefetch: WindowRefetchCoordinator;
+  readonly missingBatcher: MissingFieldBatcher;
   disposed: boolean;
 }
 
@@ -1066,6 +1135,29 @@ async function fetchPage(
  * otherwise carry a key the write never produced. Houdini reads the same fields off
  * `reference.parent` in `pagination.ts:62-109`.
  */
+function entityVariablesForTarget(
+  client: Client,
+  reference: FragmentReference,
+  target: NonNullable<Artifact['refetchTarget']>,
+): Record<string, unknown> {
+  const resolved = client.cache.storage.resolve(reference.parent, target.keyField);
+  if (resolved.found && resolved.value !== undefined && resolved.value !== null) {
+    return { [target.argName]: resolved.value };
+  }
+  const prefix = `${target.targetType}:`;
+  if (reference.parent.startsWith(prefix)) {
+    const raw = reference.parent.slice(prefix.length);
+    if (target.argType.replace(/!$/, '') === 'Int') {
+      const parsed = Number(raw);
+      if (Number.isInteger(parsed)) {
+        return { [target.argName]: parsed };
+      }
+    }
+    return { [target.argName]: raw };
+  }
+  return {};
+}
+
 function entityVariables(
   client: Client,
   reference: FragmentReference,

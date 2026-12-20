@@ -140,6 +140,8 @@ export interface FlammeClientOptions {
   readonly refetchOnFocus?: boolean;
   /** Refetch active subscribed queries when the browser reconnects, forwarded to `createClient`. */
   readonly refetchOnReconnect?: boolean;
+  /** Fetch missing fragment fields via refetch companions when reads are partial. */
+  readonly fetchMissing?: boolean;
   /** Hash of the compiled GraphQL schema (`schemaHash` from `$flamme`), forwarded to `createClient`. */
   readonly schemaHash?: string;
   /** Snapshot compatibility scope override, forwarded to `createClient`. */
@@ -189,6 +191,8 @@ export interface FlammeOptions<N extends string = string> {
   readonly refetchOnFocus?: boolean;
   /** Refetch active subscribed queries when the browser reconnects, forwarded to {@link FlammeOptions.createClient}. */
   readonly refetchOnReconnect?: boolean;
+  /** Fetch missing fragment fields via refetch companions when reads are partial. */
+  readonly fetchMissing?: boolean;
   /** Hash of the compiled GraphQL schema (`schemaHash` from `$flamme`), forwarded to {@link FlammeOptions.createClient}. */
   readonly schemaHash?: string;
   /** Snapshot compatibility scope override, forwarded to {@link FlammeOptions.createClient}. */
@@ -299,6 +303,7 @@ function clientConfigOf(
     ...(options.refetchOnReconnect === undefined
       ? {}
       : { refetchOnReconnect: options.refetchOnReconnect }),
+    ...(options.fetchMissing === undefined ? {} : { fetchMissing: options.fetchMissing }),
     ...(options.schemaHash === undefined ? {} : { schemaHash: options.schemaHash }),
     ...(options.scope === undefined ? {} : { scope: options.scope }),
     ...(options.persistedQueries === undefined
