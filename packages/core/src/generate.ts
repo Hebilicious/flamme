@@ -243,7 +243,6 @@ export interface CachedClientRun {
   readonly schemaHash: string | undefined;
   readonly watchedFiles: ReadonlySet<string>;
   readonly expectedDiskFiles: readonly string[];
-  readonly persisted: boolean;
   readonly includeIr: boolean;
 }
 
@@ -1048,9 +1047,6 @@ interface ClientCodegenRunBase {
    * passes are done, because the probe reads the client's own generated directory.
    */
   emitArtifacts: ReadonlySet<string> | undefined;
-  readonly configFingerprint: string;
-  readonly composedFingerprint: string;
-  readonly schemaFingerprint: string | undefined;
 }
 
 interface ReusedClientCodegenRun extends ClientCodegenRunBase {
@@ -1060,6 +1056,9 @@ interface ReusedClientCodegenRun extends ClientCodegenRunBase {
 
 interface FreshClientCodegenRun extends ClientCodegenRunBase {
   readonly reused: false;
+  readonly configFingerprint: string;
+  readonly composedFingerprint: string;
+  readonly schemaFingerprint: string | undefined;
 }
 
 type ClientCodegenRun = ReusedClientCodegenRun | FreshClientCodegenRun;
@@ -1067,11 +1066,8 @@ type ClientCodegenRun = ReusedClientCodegenRun | FreshClientCodegenRun;
 type FirstPassClientRun =
   | {
       readonly config: ResolvedConfig;
-      readonly run: RustRun;
       readonly reused: true;
       readonly cached: CachedClientRun;
-      readonly configFingerprint: string;
-      readonly schemaFingerprint: string | undefined;
     }
   | {
       readonly config: ResolvedConfig;
@@ -1150,9 +1146,6 @@ function watchedFilesOf(run: RustRun, client: ResolvedConfig): ReadonlySet<strin
   for (const source of run.response.sources) {
     watched.add(toPosix(source.relative));
   }
-  for (const file of run.extraction.files) {
-    watched.add(toPosix(file.relative));
-  }
   for (const entry of run.extraction.imports) {
     if (entry.resolved !== undefined) {
       watched.add(toPosix(relative(client.projectDir, entry.resolved)));
@@ -1221,38 +1214,27 @@ function expectedDiskFilesOf(client: ResolvedConfig, run: RustRun): readonly str
   return [...files];
 }
 
-/** A cached `RustRun` shaped for a skipped client pass: no rewritten files, no compiled artifacts. */
-function reusedRunOf(cachedRun: RustRun): RustRun {
-  return {
-    ...cachedRun,
-    response: {
-      ...cachedRun.response,
-      files: [],
-      compiled: [],
-    },
-  };
-}
-
 /** Constructs a reused client run and replays its cached diagnostics into `diagnostics`. */
 function reusedClientRun(
   client: ResolvedConfig,
   cached: CachedClientRun,
-  configFingerprint: string,
-  composedFingerprint: string,
-  schemaFingerprint: string | undefined,
   diagnostics: Diagnostic[],
 ): ReusedClientCodegenRun {
   diagnostics.push(...cached.run.response.diagnostics);
   return {
     name: client.clientName ?? '',
     config: client,
-    run: reusedRunOf(cached.run),
+    run: {
+      ...cached.run,
+      response: {
+        ...cached.run.response,
+        files: [],
+        compiled: [],
+      },
+    },
     emitArtifacts: new Set<string>(),
     reused: true,
     cached,
-    configFingerprint,
-    composedFingerprint,
-    schemaFingerprint,
   };
 }
 
@@ -1332,13 +1314,7 @@ async function reusableClientRun(
   if (wantsIr && !cached.includeIr) {
     return undefined;
   }
-  if (cached.persisted) {
-    return undefined;
-  }
   if (cached.configFingerprint !== configFingerprint) {
-    return undefined;
-  }
-  if (schemaFilePathOf(client) !== undefined && schemaFingerprint === undefined) {
     return undefined;
   }
   if (cached.schemaFingerprint !== schemaFingerprint) {
@@ -1486,11 +1462,8 @@ async function runClientPasses(
     if (cached !== undefined) {
       first.push({
         config: client,
-        run: cached.run,
         reused: true,
         cached,
-        configFingerprint,
-        schemaFingerprint,
       });
       continue;
     }
@@ -1513,7 +1486,7 @@ async function runClientPasses(
     });
   }
   if (
-    first.some((entry) => !entry.run.prepared || (!entry.reused && hasErrors(entry.diagnostics)))
+    first.some((entry) => !entry.reused && (!entry.run.prepared || hasErrors(entry.diagnostics)))
   ) {
     flushFirstPassDiagnostics(first, diagnostics);
     return undefined;
@@ -1521,19 +1494,21 @@ async function runClientPasses(
   diagnostics.push(
     ...(await clientOwnershipOf(
       config,
-      first.map((entry) => entry.run.extraction),
+      first.map((entry) => (entry.reused ? entry.cached.run : entry.run).extraction),
     )),
   );
   if (hasErrors(diagnostics)) {
     flushFirstPassDiagnostics(first, diagnostics);
     return undefined;
   }
-  const union = first.flatMap((entry) => userDocumentsOf(entry.run.extraction));
+  const union = first.flatMap((entry) =>
+    userDocumentsOf((entry.reused ? entry.cached.run : entry.run).extraction),
+  );
   const planned = await host.routeDocuments(
     union,
     first.map((entry) => ({
       name: entry.config.clientName ?? '',
-      documents: userDocumentsOf(entry.run.extraction),
+      documents: userDocumentsOf((entry.reused ? entry.cached.run : entry.run).extraction),
     })),
   );
   const composed = planned?.documents ?? [];
@@ -1543,16 +1518,7 @@ async function runClientPasses(
     const clientComposed = composed.filter((document) => document.client === name);
     const composedFingerprint = composedFingerprintOf(clientComposed);
     if (entry.reused && entry.cached.composedFingerprint === composedFingerprint) {
-      runs.push(
-        reusedClientRun(
-          entry.config,
-          entry.cached,
-          entry.configFingerprint,
-          composedFingerprint,
-          entry.schemaFingerprint,
-          diagnostics,
-        ),
-      );
+      runs.push(reusedClientRun(entry.config, entry.cached, diagnostics));
       continue;
     }
     if (!entry.reused && clientComposed.length === 0) {
@@ -1568,7 +1534,8 @@ async function runClientPasses(
       );
       continue;
     }
-    const previousCache = entry.run.response.cacheState ?? options.cache?.clients?.[name];
+    const baseRun = entry.reused ? entry.cached.run : entry.run;
+    const previousCache = baseRun.response.cacheState ?? options.cache?.clients?.[name];
     invalidateClientCache(options, name);
     // oxlint-disable-next-line eslint/no-await-in-loop -- one native compile per client
     const run = await runNative(entry.config, options, diagnostics, plugins, {
@@ -1578,13 +1545,19 @@ async function runClientPasses(
       changeSet: [],
       discovered: entry.run.discovered,
     });
+    const configFingerprint = entry.reused
+      ? entry.cached.configFingerprint
+      : entry.configFingerprint;
+    const schemaFingerprint = entry.reused
+      ? entry.cached.schemaFingerprint
+      : entry.schemaFingerprint;
     runs.push(
       freshClientRun(
         entry.config,
         entry.reused ? run : afterEarlierPass(entry.run, run),
-        entry.configFingerprint,
+        configFingerprint,
         composedFingerprint,
-        entry.schemaFingerprint,
+        schemaFingerprint,
       ),
     );
   }
@@ -1620,16 +1593,7 @@ async function runClientPassesFor(
       composedFingerprint,
     );
     if (cached !== undefined) {
-      runs.push(
-        reusedClientRun(
-          client,
-          cached,
-          configFingerprint,
-          composedFingerprint,
-          schemaFingerprint,
-          diagnostics,
-        ),
-      );
+      runs.push(reusedClientRun(client, cached, diagnostics));
       continue;
     }
     const previousCache = previousNativeCacheOf(options, name, configFingerprint);
@@ -1870,7 +1834,6 @@ async function generateClients(
     if (options.cache !== undefined && Object.keys(cacheState).length > 0) {
       const nextRuns: Record<string, CachedClientRun> = {};
       const includeIr = needsIr(plugins);
-      const persisted = options.persisted === true;
       for (const entry of runs) {
         if (entry.reused) {
           nextRuns[entry.name] = entry.cached;
@@ -1884,7 +1847,6 @@ async function generateClients(
           schemaHash: schemaHashes[entry.name],
           watchedFiles: watchedFilesOf(entry.run, entry.config),
           expectedDiskFiles: expectedDiskFilesOf(entry.config, entry.run),
-          persisted,
           includeIr,
         };
       }
