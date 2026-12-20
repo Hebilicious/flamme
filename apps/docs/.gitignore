@@ -11,6 +11,7 @@ public/robots.txt
 public/sitemap.xml
 public/*.md
 public/errors/
+public/api-reference/
 public/favicon.*
 public/favicon-*.png
 public/apple-touch-icon.png

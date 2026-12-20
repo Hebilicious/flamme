@@ -3,25 +3,29 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
-  CODEGEN_PLUGIN_NAME,
-  MANIFEST_RESOLVED_ID,
-  MANIFEST_VIRTUAL_ID,
-  TRANSFORM_PLUGIN_NAME,
-  createPluginState,
-  flamme,
-  injectAliases,
   runBuildStart,
   runConfig,
   runConfigResolved,
   runLoad,
   runResolveId,
   runTransform,
-  warnOnPluginOrder,
+} from '../src/actions.js';
+import { injectAliases } from '../src/aliases.js';
+import {
+  CODEGEN_PLUGIN_NAME,
+  TRANSFORM_PLUGIN_NAME,
+  flamme,
   type FlammePluginOptions,
-  type PluginState,
 } from '../src/index.js';
+import { warnOnPluginOrder } from '../src/options.js';
+import { createPluginState, type PluginState } from '../src/state.js';
 import type { PluginContextLike } from '../src/context.js';
-import { ROUTES_RESOLVED_ID, ROUTES_VIRTUAL_ID } from '../src/virtual.js';
+import {
+  MANIFEST_RESOLVED_ID,
+  MANIFEST_VIRTUAL_ID,
+  ROUTES_RESOLVED_ID,
+  ROUTES_VIRTUAL_ID,
+} from '../src/virtual.js';
 
 import {
   FIXTURE_CONFIG,

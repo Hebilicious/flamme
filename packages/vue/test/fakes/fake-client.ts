@@ -14,7 +14,6 @@
 import {
   Cache,
   Pending,
-  fragmentSubscriptionKey,
   type Artifact,
   type ArtifactKind,
   type CacheConfig,
@@ -23,6 +22,7 @@ import {
   type Client,
   type ClientPlugin,
   type ConnectionSnapshot,
+  type FragmentKey,
   type FragmentReference,
   type GraphQLResponseError,
   type MutationOptions,
@@ -69,7 +69,7 @@ interface PendingRequest {
 const LOADING_FRAME: unique symbol = Symbol.for('flamme.loadingFrame');
 
 /** Marks a merged container as a loading frame, non-enumerably, exactly as the cache does. */
-function markLoadingFrame<T extends object>(frame: T): T {
+export function markLoadingFrame<T extends object>(frame: T): T {
   Object.defineProperty(frame, LOADING_FRAME, {
     value: true,
     enumerable: false,
@@ -77,6 +77,13 @@ function markLoadingFrame<T extends object>(frame: T): T {
     configurable: false,
   });
   return frame;
+}
+
+function fragmentSubscriptionKey(reference: FragmentReference, hash: string): FragmentKey {
+  const base = `${reference.parent}::${hash}`;
+  return Object.keys(reference.variables).length === 0
+    ? base
+    : `${base}::${stableStringify(reference.variables)}`;
 }
 
 /** `true` when a container holds a placeholder *directly*, which is what a frame means (§8.7). */

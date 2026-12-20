@@ -1,0 +1,28 @@
+query ApiPackagePage($pkg: String!) {
+  apiPackage(slug: $pkg) {
+    slug
+    packageName
+    subpaths
+    exports
+    summary
+    html
+    headings {
+      id
+      text
+      depth
+    }
+    markdownPath
+    prev {
+      slug
+      packageName
+      path
+      exports
+    }
+    next {
+      slug
+      packageName
+      path
+      exports
+    }
+  }
+}

@@ -78,6 +78,9 @@ export function markdownPathFor(pathname: string): string | null {
   if (segments.length === 2 && segments[0] === 'errors') {
     return `/errors/${segments[1]}.md`;
   }
+  if (segments.length === 2 && segments[0] === 'api-reference') {
+    return `/api-reference/${segments[1]}.md`;
+  }
   return null;
 }
 

@@ -14,7 +14,8 @@ import { extractProject, resolveConfig } from '@flamme-graphql/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { PluginContextLike } from '../src/context.js';
-import { createPluginState, runBuildStart, runConfig, runConfigResolved } from '../src/index.js';
+import { runBuildStart, runConfig, runConfigResolved } from '../src/actions.js';
+import { createPluginState } from '../src/state.js';
 import { generateRoutes } from '../src/routes.js';
 
 import { FIXTURE_CONFIG, FIXTURE_SCHEMA, createTempProject } from './helpers/fixtures.js';

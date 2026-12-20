@@ -6,15 +6,15 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import { canonicalJSON, computeID, evaluateKey, fnv1a32 } from '../../src/cache/keys.js';
+import { StaleManager } from '../../src/cache/stale.js';
+import { InMemoryStorage } from '../../src/cache/storage.js';
 import {
   Cache,
-  computeID,
   writeDocument,
   GarbageCollector,
-  InMemoryStorage,
   isPending,
   PendingValue,
-  StaleManager,
   type CacheLayer,
   type ListOperation,
   type RecordId,
@@ -39,7 +39,6 @@ import {
   speciesSelection,
   spriteInfoSelection,
 } from './fixture.js';
-import { fnv1a32, canonicalJSON, evaluateKey } from '../../src/cache/keys.js';
 import { listRecordId, LIST_IDS_FIELD } from '../../src/cache/lists.js';
 import {
   cursorHandlers,

@@ -21,14 +21,16 @@ describe('@flamme-graphql/cli public surface', () => {
       'main',
       'run',
       'parseArgs',
+      'usageLines',
       'EXIT_CODES',
-      'createPipelineLock',
-      'watchDirectory',
-      'formatCliDiagnostic',
-      'formatCliDiagnostics',
+      'exitMessage',
+      'jsonDiagnostics',
       'cliVersion',
     ]) {
       expect(cli).toHaveProperty(name);
+    }
+    for (const internal of ['createPipelineLock', 'watchDirectory', 'formatCliDiagnostic']) {
+      expect(cli).not.toHaveProperty(internal);
     }
     expect(cli.EXIT_CODES).toEqual({
       success: 0,

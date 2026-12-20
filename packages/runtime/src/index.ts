@@ -11,39 +11,10 @@
  * imports nothing from the workspace, never `vue` and never `@flamme-graphql/core` (§2.2 rule 3, D1).
  */
 
-export {
-  isLoaded,
-  isLoadingFrame,
-  isPending,
-  LOADING_FRAME,
-  markLoadingFrame,
-  Pending,
-  PendingValue,
-} from './loading.js';
-export {
-  advanceDeferredState,
-  applyIncrementalPatch,
-  cacheDeferredState,
-  deferKeys,
-  deferredLabels,
-  initialDeferredState,
-  insertItems,
-  isDeferred,
-  matchDeferred,
-  NO_DEFERRED,
-} from './incremental.js';
-export type { IncrementalPatch, PatchOutcome } from './incremental.js';
-export {
-  boundaryOf,
-  INCREMENTAL_ACCEPT,
-  isMultipart,
-  normalizePart,
-  parseMultipart,
-  readMultipartResponse,
-  readTransportResponse,
-} from './network/incremental.js';
-export type { IncrementalPart } from './network/incremental.js';
-export { fragmentKey, fragmentSubscriptionKey, hasFragment, isFragmentRef } from './mask.js';
+export { isLoaded, isPending, Pending, PendingValue } from './loading.js';
+export type { IncrementalPatch } from './incremental.js';
+export { INCREMENTAL_ACCEPT, isMultipart, readMultipartResponse } from './network/incremental.js';
+export { fragmentKey, hasFragment, isFragmentRef } from './mask.js';
 export { isClientDeferredReference } from './missing.js';
 export { REQUIRED_MISSING_TYPENAME } from './required.js';
 export {
@@ -105,7 +76,6 @@ export type { LoadedBranchOf, LoadingType } from './loading.js';
 export {
   Client,
   attachObserverPlugin,
-  clientRequests,
   createClient,
   createClientResolver,
   isClientDisposed,
@@ -131,16 +101,10 @@ export type {
   TransportResponse,
 } from './client.js';
 
-export {
-  cleanupPlugins,
-  createRequestContext,
-  requestStateOf,
-  runPipeline,
-  REQUEST_STATE,
-} from './pipeline.js';
-export type { ClientPlugin, PipelineStage, RequestContext, RequestState } from './pipeline.js';
+export { requestStateOf } from './pipeline.js';
+export type { ClientPlugin, PipelineStage, RequestContext } from './pipeline.js';
 
-export { createQueryLifecycle, DefaultQueryLifecycle, isStoreLifecycle } from './lifecycle.js';
+export { createQueryLifecycle, DefaultQueryLifecycle } from './lifecycle.js';
 export type {
   QueryLifecycle,
   QueryLifecycleOptions,
@@ -152,16 +116,7 @@ export { DocumentStore } from './store.js';
 export type { DocumentStoreOptions, SendOptions } from './store.js';
 export type { QueryResult } from './result.js';
 
-export { DisposalStack } from './disposal.js';
-
-export {
-  RequestRegistry,
-  dedupeConfigOf,
-  requestKey,
-  resolveCachePolicy,
-  stableStringify,
-} from './requests.js';
-export type { DedupeConfig, InFlightRequest } from './requests.js';
+export { stableStringify } from './requests.js';
 
 export {
   CACHE_MISS,
@@ -175,7 +130,6 @@ export {
   kindPlugin,
   mutationPlugin,
   queryPlugin,
-  requiresNetwork,
   subscriptionPlugin,
   throwOnError,
 } from './plugins/index.js';
@@ -198,26 +152,16 @@ export { isOptimisticId, OPTIMISTIC_ID_PREFIX } from './optimistic.js';
 export type { OptimisticKeySite } from './optimistic.js';
 export { marshalInputs } from './variables.js';
 export type { ScalarCodec, ScalarCodecFn, ScalarCodecs } from './scalars.js';
-export { devWarn, isProduction } from './dev.js';
-export { readDocument, reportPartial, writeDocument, ROOT_RECORD } from './reader.js';
+export { readDocument, writeDocument, ROOT_RECORD } from './reader.js';
 export type { DocumentRead, ReadDocumentOptions, WriteDocumentOptions } from './reader.js';
 
 export {
   Cache,
-  CacheSubscriptions,
   GarbageCollector,
-  InMemoryStorage,
-  ListManager,
-  StaleManager,
-  computeID,
-  computeKey,
   countPage,
   cursorHandlers,
-  evaluateKey,
   offsetHandlers,
   extractPageInfo,
-  keyFieldsForType,
-  opaqueListID,
   subscriptionEntriesOf,
 } from './cache.js';
 export type {

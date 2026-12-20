@@ -28,6 +28,8 @@ export default defineConfig({
     DocPage: { keys: ['slug'] },
     ErrorCode: { keys: ['code'] },
     ErrorCodeNav: { keys: ['code'] },
+    ApiPackage: { keys: ['slug'] },
+    ApiPackageNav: { keys: ['slug'] },
     Heading: { keys: ['id'] },
     Proof: { keys: ['id'] },
     ProofWrite: { keys: ['id'] },

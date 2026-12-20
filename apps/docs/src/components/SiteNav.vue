@@ -12,7 +12,7 @@ import { useRoute } from 'vue-router';
 import { graphql } from '$flamme';
 import type { SiteNav$key } from '$flamme';
 
-import { errorCodeByCode, errorGroups } from '../content.js';
+import { apiPackages, errorCodeByCode, errorGroups } from '../content.js';
 import { hasSidebar } from '../navigation.js';
 
 const props = defineProps<{
@@ -46,6 +46,9 @@ const currentPath = computed(() => route.path.replace(/\/$/, ''));
 const inErrors = computed(
   () => currentPath.value === '/errors' || currentPath.value.startsWith('/errors/'),
 );
+const inApiReference = computed(
+  () => currentPath.value === '/api-reference' || currentPath.value.startsWith('/api-reference/'),
+);
 const activeErrorGroupId = computed(() => {
   if (currentPath.value.startsWith('/errors/')) {
     const code = currentPath.value.slice('/errors/'.length);
@@ -56,6 +59,11 @@ const activeErrorGroupId = computed(() => {
   }
   return '';
 });
+const activeApiSlug = computed(() =>
+  currentPath.value.startsWith('/api-reference/')
+    ? currentPath.value.slice('/api-reference/'.length).toLowerCase()
+    : '',
+);
 /** The sections with their loaded entries, or `[]` while the fragment is a loading frame. */
 const sections = computed(() => {
   const value = data.value;
@@ -76,8 +84,36 @@ const sections = computed(() => {
         .map((item) => ({
           title: item.title,
           path: item.path,
-          current: item.path === path || (item.path === '/errors' && path.startsWith('/errors/')),
-          nested: item.path === '/errors' && inErrors.value ? errorGroups : [],
+          current:
+            item.path === path ||
+            (item.path === '/errors' && path.startsWith('/errors/')) ||
+            (item.path === '/api-reference' && path.startsWith('/api-reference/')),
+          nested:
+            item.path === '/errors' && inErrors.value
+              ? {
+                  label: 'Error categories',
+                  items: errorGroups.map((group) => ({
+                    id: group.id,
+                    title: group.title,
+                    href: group.href,
+                    count: group.items.length,
+                    active: activeErrorGroupId.value === group.id,
+                    ariaCurrent: 'location' as const,
+                  })),
+                }
+              : item.path === '/api-reference' && inApiReference.value
+                ? {
+                    label: 'Packages',
+                    items: apiPackages.map((pkg) => ({
+                      id: pkg.slug,
+                      title: pkg.slug,
+                      href: `/api-reference/${pkg.slug}`,
+                      count: pkg.exports,
+                      active: activeApiSlug.value === pkg.slug,
+                      ariaCurrent: 'page' as const,
+                    })),
+                  }
+                : null,
           pending: isPending(item.path) || isPending(item.title),
         })),
     }));
@@ -117,17 +153,21 @@ watchPostEffect(() => {
             :aria-current="item.current ? 'page' : undefined"
             >{{ item.title }}</a
           >
-          <ul v-if="item.nested.length > 0" class="subitems" aria-label="Error categories">
-            <li v-for="group in item.nested" :key="group.id">
+          <ul
+            v-if="item.nested && item.nested.items.length > 0"
+            class="subitems"
+            :aria-label="item.nested.label"
+          >
+            <li v-for="sub in item.nested.items" :key="sub.id">
               <a
                 class="subitem facet"
-                :class="{ current: activeErrorGroupId === group.id }"
-                :href="group.href"
-                :aria-current="activeErrorGroupId === group.id ? 'location' : undefined"
+                :class="{ current: sub.active }"
+                :href="sub.href"
+                :aria-current="sub.active ? sub.ariaCurrent : undefined"
                 @click="expanded = false"
               >
-                <span>{{ group.title }}</span>
-                <span class="subcount">{{ group.items.length }}</span>
+                <span>{{ sub.title }}</span>
+                <span class="subcount">{{ sub.count }}</span>
               </a>
             </li>
           </ul>

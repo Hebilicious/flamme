@@ -5,23 +5,21 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
+import { clientRequests } from '../../src/client.js';
+import { devWarn, isProduction } from '../../src/dev.js';
 import {
   Client,
-  clientRequests,
   createClient,
   createFetchTransport,
   createQueryLifecycle,
   defaultPlugins,
-  devWarn,
   type FragmentReference,
   GraphQLHttpError,
   HttpError,
   isClientDisposed,
   isPending,
-  isProduction,
   marshalInputs,
   pluginsFor,
-  requestKey,
   stableStringify,
   type QueryLifecycle,
   type QueryLifecycleOptions,
@@ -29,6 +27,7 @@ import {
   type TransportResponse,
   type Variables,
 } from '../../src/index.js';
+import { requestKey } from '../../src/requests.js';
 import { createMockTransport, flush } from '../helpers/mockTransport.js';
 import {
   KEYS,

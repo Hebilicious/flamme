@@ -4,15 +4,11 @@
  */
 
 export {
-  BUILT_IN_SCALARS,
-  CONFIG_FILE_NAMES,
   DEFAULT_DOCUMENT_EXTENSIONS,
-  DEFAULT_EXCLUDE,
   DEFAULT_INCLUDE,
   DEFAULT_RUNTIME_DIR,
   ConfigError,
   clientConfig,
-  clientRuntimeDirName,
   clientsOf,
   defineConfig,
   documentExtensionsOf,
@@ -35,13 +31,6 @@ export {
   type TypeConfig,
 } from './config.js';
 export {
-  clientOwnershipDiagnostics,
-  claimingClients,
-  documentCandidatesOf,
-  type DocumentCandidate,
-} from './clients.js';
-export {
-  PLUGIN_ERROR_CODE,
   createCompilerHost,
   definePlugin,
   type CompilerHook,
@@ -81,18 +70,11 @@ export {
 } from './schema.js';
 export {
   extractProject,
-  isIncluded,
   scanCode,
-  unescapeTemplate,
-  walkAst,
   type DocumentSurface,
   type ExtractOptions,
   type ExtractResult,
-  type GqlImport,
   type RawDocument,
-  type ScanBinding,
-  type ScanExport,
-  type ScanResult,
 } from './extract.js';
 export {
   analyzeVueSfc,
@@ -102,36 +84,21 @@ export {
   type SfcAnalyzerName,
   type SfcScriptBlock,
 } from './sfc.js';
-export {
-  DEFAULT_LAYOUT_DOCUMENT_FILE,
-  DEFAULT_PAGE_DOCUMENT_FILE,
-  LAYOUT_MODULE_FILE,
-  PAGE_EXPORT_NAME,
-  PAGE_MODULE_FILE,
-  pageModuleRole,
-  resolvePageModule,
-  type PageModuleCode,
-  type PageModuleResolution,
-  type ResolvePageModuleInput,
-} from './page-module.js';
+export { LAYOUT_MODULE_FILE, PAGE_MODULE_FILE, resolvePageModule } from './page-module.js';
 export { type IrDocument } from './ir.js';
-export { COMPILER_VERSION, GENERATED_BANNER, RUNTIME_VERSION, emitTsconfig } from './generated.js';
+export { COMPILER_VERSION as version, emitTsconfig } from './generated.js';
 export {
   compileDocuments,
   compileProject,
   emitProject,
   generate,
-  relativePath,
   type CodegenResult,
   type CompiledArtifact,
   type CompiledProject,
   type GenerateOptions,
 } from './generate.js';
 export {
-  artifactTypeNames,
-  explainDocument,
   explainDocumentOf,
-  findFragmentReferences,
   findReferences,
   type DocumentExplanation,
   type ExplainKey,
@@ -144,24 +111,10 @@ export {
   type FragmentSpreadSite,
   type ReferencesResult,
 } from './inspect.js';
-export {
-  artifactModulePath,
-  base36,
-  canonicalJson,
-  cloneFragmentName,
-  fnv1a32,
-  isIdentifier,
-} from './naming.js';
+export { base36, fnv1a32 } from './naming.js';
 export { hashDocument } from './hash.js';
-export { buildLineIndex, columnAt, lineAt, locationAt, nodeRange, toPosix } from './offsets.js';
-export {
-  expandBraces,
-  globToRegExp,
-  matchesAny,
-  matchesGlob,
-  walkFiles,
-  type DiscoveredFile,
-} from './glob.js';
+export { toPosix } from './offsets.js';
+export { matchesAny, walkFiles } from './glob.js';
 export type {
   Artifact,
   ArtifactKind,
@@ -178,11 +131,9 @@ export type {
   RefetchSpec,
   SubscriptionSelection,
 } from './contract.js';
-export { COMPILER_VERSION as version } from './generated.js';
 export {
   loadNativeModule,
   missingCompilerMessage,
-  nativeLoadFailure,
   nativeModuleBuilt,
   nativeModulePath,
   type NativeModule,

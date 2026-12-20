@@ -8,6 +8,7 @@
  */
 import { content } from '../.content/content.js';
 import type {
+  ApiPackageContent,
   BacklinkContent,
   ContentModule,
   ErrorCodeContent,
@@ -19,6 +20,8 @@ import type {
 } from './content-model.js';
 
 export type {
+  ApiPackageContent,
+  ApiPackageNavContent,
   BacklinkContent,
   ContentModule,
   ErrorCodeContent,
@@ -41,6 +44,18 @@ export const pages: readonly PageContent[] = content.pages;
 
 /** Every documented error code, in subsystem order. */
 export const errorCodes: readonly ErrorCodeContent[] = content.errorCodes;
+
+/** Every documented package API reference page, in canonical reading order. */
+export const apiPackages: readonly ApiPackageContent[] = content.apiPackages;
+
+const apiPackageMap: ReadonlyMap<string, ApiPackageContent> = new Map(
+  content.apiPackages.map((entry) => [entry.slug.toLowerCase(), entry]),
+);
+
+/** One package API reference page by slug (case-insensitive), or `null`. */
+export function apiPackageBySlug(slug: string): ApiPackageContent | null {
+  return apiPackageMap.get(slug.trim().toLowerCase()) ?? null;
+}
 
 const errorCodeMap: ReadonlyMap<string, ErrorCodeContent> = new Map(
   content.errorCodes.map((entry) => [entry.code.toUpperCase(), entry]),

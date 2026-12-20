@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { sortDiagnostics, type Diagnostic } from '@flamme-graphql/core';
 
-import { formatCliDiagnostic, formatCliDiagnostics } from '../src/index.js';
+import { formatCliDiagnostic, formatCliDiagnostics } from '../src/diagnostics-output.js';
 
 /** Builds a diagnostic with the given position. */
 function diagnostic(

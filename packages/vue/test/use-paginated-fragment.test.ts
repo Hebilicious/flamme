@@ -22,7 +22,6 @@ import { createApp, defineComponent, h, nextTick } from 'vue';
 import {
   PendingValue,
   createClient,
-  markLoadingFrame,
   type Artifact,
   type Client,
   type FieldSpec,
@@ -36,6 +35,7 @@ import {
 
 import { FlammePlugin, usePaginatedFragment, type PaginatedFragmentHandle } from '../src/index.js';
 import { resetWarnings } from '../src/dev.js';
+import { markLoadingFrame } from './fakes/fake-client.js';
 
 const KEYS: Readonly<Record<string, readonly string[]>> = { Species: ['id'], Friend: ['id'] };
 const DEFAULT_KEYS: readonly string[] = ['id'];

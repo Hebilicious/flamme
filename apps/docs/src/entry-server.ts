@@ -20,7 +20,7 @@ import { RouterView, createMemoryHistory } from 'vue-router';
 import { renderToString } from 'vue/server-renderer';
 
 import { createDocsClient } from './client.js';
-import { errorCodes, pages } from './content.js';
+import { apiPackages, errorCodes, pages } from './content.js';
 import { headFor } from './head.js';
 import { createAppRouter } from './routes.js';
 
@@ -35,6 +35,7 @@ export { handleGraphqlRequest } from './graphql-handler.js';
 export const routes: readonly string[] = [
   ...pages.map((page) => (page.slug === 'index' ? '/' : `/${page.slug}`)),
   ...errorCodes.map((entry) => `/errors/${entry.code}`),
+  ...apiPackages.map((entry) => `/api-reference/${entry.slug}`),
 ];
 
 /** One prerendered route: the markup, the cache it was rendered from, and its head facts. */

@@ -20,6 +20,7 @@ export const WORKER_RUN_FIRST: readonly string[] = [
   '!/sitemap.xml',
   '!/*.md',
   '!/errors/*.md',
+  '!/api-reference/*.md',
 ];
 
 export default defineConfig({

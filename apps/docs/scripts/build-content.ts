@@ -45,6 +45,8 @@ import { codeToHtml, pierreDark, pierreLight } from '@pierre/highlights';
 import { SITE } from '../content-source/site.mjs';
 import { renderFigure } from './figures.mjs';
 import type {
+  ApiPackageContent,
+  ApiPackageNavContent,
   ContentModule,
   ErrorCodeContent,
   ErrorCodeNavContent,
@@ -80,10 +82,22 @@ export const robotsTxtPublicPath = resolve(appDir, 'public/robots.txt');
 export const sitemapXmlPublicPath = resolve(appDir, 'public/sitemap.xml');
 const publicDir = resolve(appDir, 'public');
 const errorMarkdownPublicDir = resolve(appDir, 'public/errors');
+const apiMarkdownPublicDir = resolve(appDir, 'public/api-reference');
 /** Canonical production URL of the documentation site used in `llms.txt`. */
 export const SITE_ORIGIN = 'https://flamme.hebilicious.workers.dev';
 
 const ERROR_GROUP_ORDER: readonly string[] = ['Compiler', 'Config', 'Routes', 'Runtime'];
+const API_PACKAGE_ORDER: readonly string[] = [
+  'core',
+  'runtime',
+  'vue',
+  'vite',
+  'cli',
+  'router',
+  'effect',
+  'local',
+  'nuxt',
+];
 
 /** Languages allowed in markdown fences. The alias table below maps fence names onto them. */
 const HIGHLIGHT_LANGS = [
@@ -349,6 +363,8 @@ export async function renderMarkdown(
     readonly origin: string;
     readonly linkFor: (slug: string) => string | null;
     readonly errorCodes?: readonly ErrorCodeContent[];
+    readonly apiPackages?: readonly ApiPackageContent[];
+    readonly plainCodeBlocks?: boolean;
   },
 ): Promise<{
   html: string;
@@ -368,14 +384,17 @@ export async function renderMarkdown(
 
   const marked = new Marked({
     gfm: true,
-    extensions: [calloutExtension(page, options.errorCodes ?? [])],
+    extensions: [calloutExtension(page, options.errorCodes ?? [], options.apiPackages ?? [])],
   });
   const tokens = marked.lexer(source);
+  const plainCodeBlocks = options.plainCodeBlocks === true;
   for (const token of codeTokens(tokens)) {
     const info = token.lang ?? '';
     if (isProofFence(info)) continue;
     const spec = parseInfo(info, page, token.text);
-    highlight(page, token.text, spec);
+    if (!plainCodeBlocks) {
+      highlight(page, token.text, spec);
+    }
   }
 
   const renderer: Partial<RendererObject> = {
@@ -385,6 +404,9 @@ export async function renderMarkdown(
         return proofBlock(token.text, page);
       }
       const spec = parseInfo(info, page, token.text);
+      if (plainCodeBlocks) {
+        return codeFrame(`<pre><code>${escapeHtml(token.text)}</code></pre>`, spec);
+      }
       return codeFrame(highlight(page, token.text, spec), spec);
     },
     heading(token: Tokens.Heading): string {
@@ -510,13 +532,39 @@ function renderErrorIndex(page: PageRender, errorCodes: readonly ErrorCodeConten
   return `<div class="error-index">${sections.join('')}</div>`;
 }
 
+/** Renders the `/api-reference` package index hub. */
+function renderApiIndex(apiPackages: readonly ApiPackageContent[]): string {
+  const rows = apiPackages
+    .map((entry) => {
+      const subpaths =
+        entry.subpaths.length > 0
+          ? `<span class="api-index-subpaths">${entry.subpaths.map((sp) => `<code>${escapeHtml(sp)}</code>`).join(' ')}</span>`
+          : '';
+      return (
+        `<li id="pkg-${escapeAttr(entry.slug)}">` +
+        `<a class="api-index-row" href="/api-reference/${escapeAttr(entry.slug)}">` +
+        `<span class="api-index-main">` +
+        `<span class="api-index-pkg">${escapeHtml(entry.packageName)}</span>` +
+        `<span class="api-index-summary">${escapeHtml(entry.summary)}</span>` +
+        subpaths +
+        `</span>` +
+        `<span class="api-index-count">${entry.exports} exports</span>` +
+        `<span class="error-index-arrow" aria-hidden="true">›</span>` +
+        `</a></li>`
+      );
+    })
+    .join('');
+  return `<div class="api-index"><ul class="error-index-list api-index-list" role="list">${rows}</ul></div>`;
+}
+
 /**
- * The `:::` containers: `note`/`tip`/`warning`/`danger` callouts, `diagram` figures, and the
- * `error-index` block on `/errors`.
+ * The `:::` containers: `note`/`tip`/`warning`/`danger` callouts, `diagram` figures, the
+ * `error-index` block on `/errors`, and the `api-index` block on `/api-reference`.
  */
 function calloutExtension(
   page: PageRender,
   errorCodes: readonly ErrorCodeContent[],
+  apiPackages: readonly ApiPackageContent[],
 ): TokenizerAndRendererExtension {
   return {
     name: 'docsContainer',
@@ -526,12 +574,12 @@ function calloutExtension(
       return index === undefined || index < 0 ? undefined : index;
     },
     tokenizer(this: TokenizerThis, source: string): Tokens.Generic | undefined {
-      const indexMatch = /^:::[ \t]*error-index[ \t]*(?:\n|$)/.exec(source);
+      const indexMatch = /^:::[ \t]*(error-index|api-index)[ \t]*(?:\n|$)/.exec(source);
       if (indexMatch !== null) {
         return {
           type: 'docsContainer',
           raw: indexMatch[0],
-          kind: 'error-index',
+          kind: indexMatch[1] ?? 'error-index',
           title: '',
           text: '',
           tokens: [],
@@ -562,6 +610,9 @@ function calloutExtension(
       }
       if (kind === 'error-index') {
         return renderErrorIndex(page, errorCodes);
+      }
+      if (kind === 'api-index') {
+        return renderApiIndex(apiPackages);
       }
       if (kind === 'diagram' || kind === 'figure') {
         page.figures += 1;
@@ -830,6 +881,89 @@ function buildErrorMarkdown(source: SourceErrorCode): string {
   );
 }
 
+/** One raw per-package markdown file under `content/api-reference/<slug>.md`. */
+interface SourceApiPackage {
+  readonly slug: string;
+  readonly packageName: string;
+  readonly subpaths: readonly string[];
+  readonly exports: number;
+  readonly summary: string;
+  readonly file: string;
+  readonly markdown: string;
+}
+
+/** One generated plain-Markdown file served at `/api-reference/<slug>.md` for agents. */
+export interface ApiMarkdownAsset {
+  readonly slug: string;
+  readonly body: string;
+}
+
+function compareApiPackages(
+  left: { readonly slug: string },
+  right: { readonly slug: string },
+): number {
+  const li = API_PACKAGE_ORDER.indexOf(left.slug);
+  const ri = API_PACKAGE_ORDER.indexOf(right.slug);
+  return (
+    (li === -1 ? API_PACKAGE_ORDER.length : li) - (ri === -1 ? API_PACKAGE_ORDER.length : ri) ||
+    left.slug.localeCompare(right.slug)
+  );
+}
+
+/** Reads every per-package API markdown file under `content/api-reference/`. */
+async function readApiPackageSources(): Promise<SourceApiPackage[]> {
+  const dir = resolve(appContentDir, 'api-reference');
+  const files = await readDirMarkdown(dir);
+  const parsed = await Promise.all(
+    files.map(async (file): Promise<SourceApiPackage> => {
+      const raw = await readFile(resolve(dir, file), 'utf8');
+      const match = /^---\n([\s\S]*?)\n---\n?/.exec(raw);
+      if (match === null) {
+        throw new Error(`content/api-reference/${file}: API doc must start with front matter`);
+      }
+      const fields = new Map<string, string>();
+      for (const line of (match[1] ?? '').split('\n')) {
+        const pair = /^([a-z]+):\s*(.*)$/.exec(line.trim());
+        if (pair !== null) fields.set(pair[1] ?? '', unquoteFrontMatterValue(pair[2] ?? ''));
+      }
+      const slug = fields.get('slug') ?? '';
+      const packageName = fields.get('package') ?? '';
+      const subpathsRaw = fields.get('subpaths') ?? '';
+      const exportsCount = Number(fields.get('exports') ?? '0');
+      const summary = fields.get('summary') ?? '';
+      if (!slug || file !== `${slug}.md` || !packageName) {
+        throw new Error(
+          `content/api-reference/${file}: invalid front matter (slug=${JSON.stringify(slug)})`,
+        );
+      }
+      const subpaths = subpathsRaw
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter((entry) => entry.length > 0);
+      return {
+        slug,
+        packageName,
+        subpaths,
+        exports: Number.isFinite(exportsCount) ? exportsCount : 0,
+        summary,
+        file: `apps/docs/content/api-reference/${file}`,
+        markdown: raw.slice(match[0].length).trim(),
+      };
+    }),
+  );
+  return parsed.toSorted(compareApiPackages);
+}
+
+/** Builds the plain Markdown document served at `/api-reference/<slug>.md`. */
+function buildApiMarkdown(source: SourceApiPackage): string {
+  const base = SITE_ORIGIN.replace(/\/$/, '');
+  return (
+    `# ${source.packageName}\n\n` +
+    `> ${source.exports} exports · ${base}/api-reference/${source.slug}\n\n` +
+    `${source.markdown}\n`
+  );
+}
+
 /** Renders the grouped Markdown index for `::: error-index` inside `/errors.md`. */
 function renderErrorIndexMarkdown(errorCodes: readonly ErrorCodeContent[], base: string): string {
   const byGroup = new Map<string, ErrorCodeContent[]>();
@@ -849,6 +983,15 @@ function renderErrorIndexMarkdown(errorCodes: readonly ErrorCodeContent[], base:
     sections.push(`## ${group}\n\n${rows.join('\n')}`);
   }
   return sections.join('\n\n');
+}
+
+/** Renders the per-package Markdown index for `::: api-index` inside `/api-reference.md`. */
+function renderApiIndexMarkdown(apiPackages: readonly ApiPackageContent[], base: string): string {
+  const rows = apiPackages.map(
+    (entry) =>
+      `- [${entry.packageName}](${base}/api-reference/${entry.slug}.md) (${entry.exports} exports): ${entry.summary}`,
+  );
+  return rows.join('\n');
 }
 
 /** Formats a proof fence body as a plain Markdown blockquote for agent consumption. */
@@ -871,7 +1014,11 @@ function renderProofMarkdown(body: string): string {
  * `/llms-full.txt`, expanding site-specific `:::` containers, `proof` blocks, and `{style=...}`
  * code fences into standard Markdown without HTML or hydration bloat.
  */
-function buildPageMarkdown(source: SourcePage, errorCodes: readonly ErrorCodeContent[]): string {
+function buildPageMarkdown(
+  source: SourcePage,
+  errorCodes: readonly ErrorCodeContent[],
+  apiPackages: readonly ApiPackageContent[],
+): string {
   const base = SITE_ORIGIN.replace(/\/$/, '');
   const canonicalUrl = source.slug === 'index' ? `${base}/` : `${base}/${source.slug}`;
   const lines = source.markdown.replace(/\r\n/g, '\n').split('\n');
@@ -908,6 +1055,11 @@ function buildPageMarkdown(source: SourcePage, errorCodes: readonly ErrorCodeCon
 
     if (/^:::[ \t]*error-index[ \t]*$/.test(line)) {
       out.push(renderErrorIndexMarkdown(errorCodes, base));
+      continue;
+    }
+
+    if (/^:::[ \t]*api-index[ \t]*$/.test(line)) {
+      out.push(renderApiIndexMarkdown(apiPackages, base));
       continue;
     }
 
@@ -969,11 +1121,13 @@ export async function buildContent(): Promise<{
   content: ContentModule;
   pageMarkdowns: readonly PageMarkdownAsset[];
   errorMarkdowns: readonly ErrorMarkdownAsset[];
+  apiMarkdowns: readonly ApiMarkdownAsset[];
   warnings: readonly string[];
 }> {
-  const [sourcePages, sourceErrors] = await Promise.all([
+  const [sourcePages, sourceErrors, sourceApiPackages] = await Promise.all([
     readSourcePages(),
     readErrorCodeSources(),
+    readApiPackageSources(),
   ]);
   const slugs = new Set(sourcePages.map((page) => page.slug));
   const linkFor = (slug: string): string | null =>
@@ -1014,12 +1168,50 @@ export async function buildContent(): Promise<{
     body: buildErrorMarkdown(entry),
   }));
 
+  const apiNavItems: ApiPackageNavContent[] = sourceApiPackages.map((entry) => ({
+    __typename: 'ApiPackageNav',
+    slug: entry.slug,
+    packageName: entry.packageName,
+    path: `/api-reference/${entry.slug}`,
+    exports: entry.exports,
+  }));
+
+  const apiPackages: ApiPackageContent[] = await Promise.all(
+    sourceApiPackages.map(async (entry, index): Promise<ApiPackageContent> => {
+      const result = await renderMarkdown(entry.markdown, {
+        origin: entry.file,
+        linkFor,
+        plainCodeBlocks: true,
+      });
+      warnings.push(...result.warnings);
+      return {
+        __typename: 'ApiPackage',
+        slug: entry.slug,
+        packageName: entry.packageName,
+        subpaths: entry.subpaths,
+        exports: entry.exports,
+        summary: entry.summary,
+        html: result.html,
+        headings: result.headings,
+        markdownPath: `/api-reference/${entry.slug}.md`,
+        prev: apiNavItems[index - 1] ?? null,
+        next: apiNavItems[index + 1] ?? null,
+      };
+    }),
+  );
+
+  const apiMarkdowns: ApiMarkdownAsset[] = sourceApiPackages.map((entry) => ({
+    slug: entry.slug,
+    body: buildApiMarkdown(entry),
+  }));
+
   const rendered: PageContent[] = await Promise.all(
     sourcePages.map(async (page): Promise<PageContent> => {
       const result = await renderMarkdown(page.markdown, {
         origin: page.file,
         linkFor,
         ...(page.slug === 'errors' ? { errorCodes } : {}),
+        ...(page.slug === 'api-reference' ? { apiPackages } : {}),
       });
       warnings.push(...result.warnings);
       const description = page.description || pageSummaryOf(result.html);
@@ -1054,7 +1246,7 @@ export async function buildContent(): Promise<{
     const source = sourceBySlug.get(page.slug);
     return source === undefined
       ? []
-      : [{ slug: page.slug, body: buildPageMarkdown(source, errorCodes) }];
+      : [{ slug: page.slug, body: buildPageMarkdown(source, errorCodes, apiPackages) }];
   });
 
   const site: SiteContent = {
@@ -1066,7 +1258,13 @@ export async function buildContent(): Promise<{
     nav: sectionsOf(items),
   };
 
-  return { content: { site, pages, errorCodes }, pageMarkdowns, errorMarkdowns, warnings };
+  return {
+    content: { site, pages, errorCodes, apiPackages },
+    pageMarkdowns,
+    errorMarkdowns,
+    apiMarkdowns,
+    warnings,
+  };
 }
 
 /**
@@ -1121,6 +1319,14 @@ export function buildSearchIndex(content: ContentModule): SearchIndex {
         group: `Errors · ${entry.group}`,
         headings: [entry.code, entry.group, entry.label],
         text: `${entry.code} ${entry.title} ${searchTextOf(entry.html)}`,
+      })),
+      ...content.apiPackages.map((entry) => ({
+        slug: `api-reference/${entry.slug}`,
+        path: `/api-reference/${entry.slug}`,
+        title: entry.packageName,
+        group: 'API reference',
+        headings: entry.headings.map((heading) => heading.text),
+        text: `${entry.packageName} ${entry.subpaths.join(' ')} ${entry.summary} ${searchTextOf(entry.html)}`,
       })),
     ],
   };
@@ -1202,11 +1408,20 @@ ${source}`,
     export default errorCodes;
   `,
     ),
+    write(
+      resolve(folder, 'api-packages.ts'),
+      `
+    import type { ApiPackageContent } from '../src/content-model.ts';
+    const apiPackages: readonly ApiPackageContent[] = ${JSON.stringify(content.apiPackages)};
+    export default apiPackages;
+  `,
+    ),
   ]);
   await write(
     contentModulePath,
     `
 import type { ContentModule } from '../src/content-model.ts';
+import apiPackages from './api-packages.ts';
 import errorCodes from './error-codes.ts';
 ${sections.map(({ name, file }) => `import ${name} from './${file}.ts';`).join('\n')}
 
@@ -1214,6 +1429,7 @@ export const content: ContentModule = {
   site: ${JSON.stringify(content.site)},
   pages:[${sections.map(({ name }) => `...${name}`).join(',')}],
   errorCodes,
+  apiPackages,
 };
 export const site = content.site;
 export const pages = content.pages;
@@ -1240,6 +1456,17 @@ export async function writeErrorMarkdownFiles(
   await Promise.all(
     assets.map((asset) =>
       writeFile(resolve(errorMarkdownPublicDir, `${asset.code}.md`), asset.body, 'utf8'),
+    ),
+  );
+}
+
+/** Writes clean per-package Markdown files to `public/api-reference/<slug>.md`. */
+export async function writeApiMarkdownFiles(assets: readonly ApiMarkdownAsset[]): Promise<void> {
+  await rm(apiMarkdownPublicDir, { recursive: true, force: true });
+  await mkdir(apiMarkdownPublicDir, { recursive: true });
+  await Promise.all(
+    assets.map((asset) =>
+      writeFile(resolve(apiMarkdownPublicDir, `${asset.slug}.md`), asset.body, 'utf8'),
     ),
   );
 }
@@ -1313,6 +1540,14 @@ export function buildLlmsTxt(content: ContentModule, origin: string = SITE_ORIGI
       );
     }
   }
+  if (content.apiPackages.length > 0) {
+    lines.push(
+      '',
+      '## API reference',
+      '',
+      `Each of the ${content.apiPackages.length} packages has a dedicated Markdown page at \`${base}/api-reference/<package>.md\` (for example \`${base}/api-reference/runtime.md\`) and HTML reference at \`${base}/api-reference/<package>\`.`,
+    );
+  }
   if (content.errorCodes.length > 0) {
     lines.push(
       '',
@@ -1324,11 +1559,12 @@ export function buildLlmsTxt(content: ContentModule, origin: string = SITE_ORIGI
   return `${lines.join('\n')}\n`;
 }
 
-/** Generates the full concatenated Markdown corpus (pages and error references) served at `/llms-full.txt`. */
+/** Generates the full concatenated Markdown corpus (pages, API packages, and error references) served at `/llms-full.txt`. */
 export function buildLlmsFullTxt(
   content: ContentModule,
   pageMarkdowns: readonly PageMarkdownAsset[],
   errorMarkdowns: readonly ErrorMarkdownAsset[] = [],
+  apiMarkdowns: readonly ApiMarkdownAsset[] = [],
   origin: string = SITE_ORIGIN,
 ): string {
   const base = origin.replace(/\/$/, '');
@@ -1342,6 +1578,7 @@ export function buildLlmsFullTxt(
   ].join('\n');
   const sections = [
     ...pageMarkdowns.map((asset) => asset.body.trim()),
+    ...apiMarkdowns.map((asset) => asset.body.trim()),
     ...errorMarkdowns.map((asset) => asset.body.trim()),
   ];
   return `${header}\n\n---\n\n${sections.join('\n\n---\n\n')}\n`;
@@ -1353,11 +1590,12 @@ export function buildRobotsTxt(origin: string = SITE_ORIGIN): string {
   return `User-agent: *\nAllow: /\n\nSitemap: ${base}/sitemap.xml\n`;
 }
 
-/** Generates `/sitemap.xml` listing every canonical documentation and error-code route. */
+/** Generates `/sitemap.xml` listing every canonical documentation, API-package, and error-code route. */
 export function buildSitemapXml(content: ContentModule, origin: string = SITE_ORIGIN): string {
   const base = origin.replace(/\/$/, '');
   const urls = [
     ...content.pages.map((page) => (page.slug === 'index' ? `${base}/` : `${base}/${page.slug}`)),
+    ...content.apiPackages.map((entry) => `${base}/api-reference/${entry.slug}`),
     ...content.errorCodes.map((entry) => `${base}/errors/${entry.code}`),
   ];
   const entries = urls.map((url) => `  <url><loc>${escapeHtml(url)}</loc></url>`).join('\n');
@@ -1402,15 +1640,16 @@ export async function emitContent(): Promise<{
   index: SearchIndex;
   warnings: readonly string[];
 }> {
-  const { content, pageMarkdowns, errorMarkdowns, warnings } = await buildContent();
+  const { content, pageMarkdowns, errorMarkdowns, apiMarkdowns, warnings } = await buildContent();
   const index = buildSearchIndex(content);
   await Promise.all([
     writeContentModule(content),
     writePageMarkdownFiles(pageMarkdowns),
     writeErrorMarkdownFiles(errorMarkdowns),
+    writeApiMarkdownFiles(apiMarkdowns),
     writeSearchIndex(index),
     writeLlmsTxt(buildLlmsTxt(content)),
-    writeLlmsFullTxt(buildLlmsFullTxt(content, pageMarkdowns, errorMarkdowns)),
+    writeLlmsFullTxt(buildLlmsFullTxt(content, pageMarkdowns, errorMarkdowns, apiMarkdowns)),
     writeCrawlerFiles(buildRobotsTxt(), buildSitemapXml(content)),
     stageBrandAssets(),
   ]);
@@ -1424,8 +1663,8 @@ async function main(): Promise<void> {
   const proofs = content.pages.reduce((total, page) => total + page.proofs.length, 0);
   const headings = content.pages.reduce((total, page) => total + page.headings.length, 0);
   console.log(
-    `content: ${pages} pages, ${content.errorCodes.length} error codes, ${headings} headings, ${proofs} proofs, ` +
-      `${index.entries.length} search entries → ${relative(repoRoot, contentModulePath)}`,
+    `content: ${pages} pages, ${content.errorCodes.length} error codes, ${content.apiPackages.length} API packages, ` +
+      `${headings} headings, ${proofs} proofs, ${index.entries.length} search entries → ${relative(repoRoot, contentModulePath)}`,
   );
   for (const warning of warnings) {
     console.warn(`content: warning: ${warning}`);

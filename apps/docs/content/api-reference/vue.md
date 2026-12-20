@@ -1,0 +1,990 @@
+---
+slug: "vue"
+package: "@flamme-graphql/vue"
+subpaths: "@flamme-graphql/vue/devtools"
+exports: 96
+summary: "The app plugin and the composables, plus the runtime bindings a template needs."
+---
+
+## `@flamme-graphql/vue`
+
+The app plugin and the composables, plus the runtime bindings a template needs.
+
+### `FLAMME_CLIENTS_KEY`
+
+`const` · `src/client.ts`
+
+```ts
+const FLAMME_CLIENTS_KEY: InjectionKey<ClientResolver>;
+```
+
+### `FLAMME_KEY`
+
+`const` · `src/client.ts`
+
+```ts
+const FLAMME_KEY: InjectionKey<Client>;
+```
+
+### `FlammePlugin`
+
+`const` · `src/client.ts`
+
+```ts
+const FlammePlugin: {
+    install(app: App, options: FlammePluginOptions): void;
+};
+```
+
+### `createFlamme`
+
+`function` · `src/client.ts`
+
+```ts
+function createFlamme<N extends string = string>(options: FlammeOptions<N>): FlammeApp;
+```
+
+### `useClientFor`
+
+`function` · `src/client.ts`
+
+```ts
+function useClientFor(artifact?: { readonly client?: string }): Client;
+```
+
+### `useFlamme`
+
+`function` · `src/client.ts`
+
+```ts
+function useFlamme(name?: string): Client;
+```
+
+### `FlammeApp`
+
+`interface` · `src/client.ts`
+
+```ts
+interface FlammeApp {
+  readonly client: Client;
+  readonly clients: FlammeClients;
+  readonly resolver: ClientResolver;
+  readonly plugin: {
+    install(app: App): void;
+  };
+  readonly scope: EffectScope;
+  readonly local: LocalFirst | null;
+  readonly locals: Readonly<Record<string, LocalFirst>>;
+  readonly ready: Promise<void>;
+  dispose(): void;
+}
+```
+
+### `FlammeClientOptions`
+
+`interface` · `src/client.ts`
+
+```ts
+interface FlammeClientOptions {
+  readonly client?: Client;
+  readonly fetch?: TransportFn;
+  readonly subscribe?: SubscribeFn;
+  readonly cache?: Cache;
+  readonly plugins?: readonly ClientPlugin[];
+  readonly cachePolicy?: CachePolicy;
+  readonly keys?: Readonly<Record<string, readonly string[]>>;
+  readonly defaultKeys?: readonly string[];
+  readonly scalars?: ScalarCodecs;
+  readonly staleTime?: number | "infinite";
+  readonly gc?: CacheGcConfig;
+  readonly refetchOnFocus?: boolean;
+  readonly refetchOnReconnect?: boolean;
+  readonly fetchMissing?: boolean;
+  readonly schemaHash?: string;
+  readonly scope?: string;
+  readonly persistedQueries?: PersistedQueryConfig;
+  readonly hydrate?: SerializedCache;
+  readonly local?: boolean | FlammeLocalOptions;
+}
+```
+
+### `FlammeLocalOptions`
+
+`interface` · `src/client.ts`
+
+```ts
+interface FlammeLocalOptions {
+  readonly adapter?: LocalAdapter;
+  readonly key?: string;
+  readonly online?: OnlineSource;
+  readonly retry?: LocalRetryOptions;
+  readonly maxAttempts?: number;
+  readonly now?: () => number;
+  readonly schedule?: LocalScheduler;
+  readonly events?: LocalEventTarget | null;
+  readonly locks?: LocalLockManager | null;
+  readonly channel?: LocalChannelFactory | null;
+  readonly user?: string | null;
+  readonly maxAge?: number;
+  readonly queryMaxAge?: LocalQueryMaxAge;
+  readonly maxBytes?: number;
+}
+```
+
+### `FlammeOptions`
+
+`interface` · `src/client.ts`
+
+```ts
+interface FlammeOptions<N extends string = string> {
+  readonly client?: Client;
+  readonly createClient?: (config: ClientConfig) => Client;
+  readonly fetch?: TransportFn;
+  readonly subscribe?: SubscribeFn;
+  readonly cache?: Cache;
+  readonly plugins?: readonly ClientPlugin[];
+  readonly cachePolicy?: CachePolicy;
+  readonly keys?: Readonly<Record<string, readonly string[]>>;
+  readonly defaultKeys?: readonly string[];
+  readonly scalars?: ScalarCodecs;
+  readonly staleTime?: number | "infinite";
+  readonly gc?: CacheGcConfig;
+  readonly refetchOnFocus?: boolean;
+  readonly refetchOnReconnect?: boolean;
+  readonly fetchMissing?: boolean;
+  readonly schemaHash?: string;
+  readonly scope?: string;
+  readonly persistedQueries?: PersistedQueryConfig;
+  readonly hydrate?: SerializedCache;
+  readonly local?: boolean | FlammeLocalOptions;
+  readonly clients?: Readonly<Record<N, FlammeClientOptions>>;
+  readonly defaultClient?: string;
+  readonly devtools?: boolean;
+}
+```
+
+### `FlammePluginOptions (@flamme-graphql/vue)`
+
+`interface` · `src/client.ts`
+
+```ts
+interface FlammePluginOptions {
+  readonly client: Client;
+  readonly devtools?: boolean;
+}
+```
+
+### `bindClient`
+
+`function` · `src/bind.ts`
+
+```ts
+function bindClient(name: string): BoundFlammeComposables;
+```
+
+### `BoundFlammeComposables`
+
+`interface` · `src/bind.ts`
+
+```ts
+interface BoundFlammeComposables {
+  readonly useQuery: typeof useQuery;
+  readonly useFragment: typeof useFragment;
+  readonly useRefetchableFragment: typeof useRefetchableFragment;
+  readonly usePaginatedFragment: typeof usePaginatedFragment;
+  readonly useMutation: typeof useMutation;
+  readonly useSubscription: typeof useSubscription;
+}
+```
+
+### `useSyncStatus`
+
+`function` · `src/sync.ts`
+
+```ts
+function useSyncStatus(): SyncStatusHandle;
+```
+
+### `SyncStatusHandle`
+
+`interface` · `src/sync.ts`
+
+```ts
+interface SyncStatusHandle {
+  readonly status: ShallowRef<LocalStatus>;
+  readonly online: ComputedRef<boolean>;
+  readonly pending: ComputedRef<number>;
+  readonly syncing: ComputedRef<boolean>;
+  readonly lastSyncedAt: ComputedRef<number | null>;
+  readonly error: ComputedRef<LocalError | null>;
+  readonly awaitingCredentials: ComputedRef<boolean>;
+  readonly user: ComputedRef<string | null | undefined>;
+  readonly queue: ShallowRef<readonly StoredMutation[]>;
+  flush(): Promise<void>;
+  retry(): Promise<void>;
+  resume(): Promise<void>;
+  setUser(user: string | null): Promise<void>;
+  discard(id: string): Promise<void>;
+}
+```
+
+### `useQuery`
+
+`function` · `src/query.ts`
+
+```ts
+function useQuery<A extends Artifact<"query">>(
+  artifact: A,
+  variables?: MaybeRefOrGetter<ArtifactInput<A>>,
+  options?: UseQueryOptions,
+): QueryHandle<ArtifactData<A>>;
+```
+
+### `QueryHandle`
+
+`interface` · `src/query.ts`
+
+```ts
+interface QueryHandle<TData> {
+  readonly data: ShallowRef<TData | null>;
+  readonly errors: ShallowRef<readonly GraphQLResponseError[] | null>;
+  readonly fetching: ComputedRef<boolean>;
+  readonly partial: ComputedRef<boolean>;
+  readonly stale: ComputedRef<boolean>;
+  readonly hasNext: ComputedRef<boolean>;
+  readonly deferred: ComputedRef<DeferredState>;
+  readonly source: ComputedRef<DataSource | null>;
+  readonly variables: ShallowRef<Variables | null>;
+  readonly pageInfo?: ComputedRef<PageInfo | null>;
+  readonly connection?: ComputedRef<ConnectionSnapshot | null>;
+  readonly hasNextPage?: ComputedRef<boolean>;
+  readonly hasPreviousPage?: ComputedRef<boolean>;
+  readonly loadingNextPage: ComputedRef<boolean>;
+  readonly loadingPreviousPage?: ComputedRef<boolean>;
+  loadNextPage(): Promise<void>;
+  loadPreviousPage?(): Promise<void>;
+  refetch(): Promise<void>;
+  readonly store: DocumentStore<TData>;
+  settled?(): Promise<void>;
+}
+```
+
+### `UseQueryOptions`
+
+`interface` · `src/query.ts`
+
+```ts
+interface UseQueryOptions {
+  readonly policy?: CachePolicy;
+  readonly enabled?: MaybeRefOrGetter<boolean>;
+  readonly fetchOnMount?: boolean;
+  readonly keepPreviousData?: boolean;
+  readonly pollInterval?: MaybeRefOrGetter<number | null | undefined>;
+  readonly refetchOnFocus?: MaybeRefOrGetter<boolean | undefined>;
+  readonly refetchOnReconnect?: MaybeRefOrGetter<boolean | undefined>;
+  readonly persistMaxAge?: number;
+}
+```
+
+### `useAwaitedQuery`
+
+`function` · `src/ssr.ts`
+
+```ts
+async function useAwaitedQuery<A extends Artifact<"query">>(
+  artifact: A,
+  variables?: MaybeRefOrGetter<ArtifactInput<A>>,
+  options?: UseQueryOptions,
+): Promise<QueryHandle<ArtifactData<A>>>;
+```
+
+### `useFragment`
+
+`function` · `src/fragment.ts`
+
+```ts
+function useFragment<A extends Artifact<"fragment">>(
+  reference: MaybeRefOrGetter<ArtifactKey<A> | null | undefined>,
+  artifact: A,
+  options?: UseFragmentOptions,
+): ThenableFragmentHandle<ArtifactData<A>>;
+```
+
+### `usePaginatedFragment`
+
+`function` · `src/fragment.ts`
+
+```ts
+function usePaginatedFragment<A extends Artifact<"fragment">>(
+  reference: MaybeRefOrGetter<ArtifactKey<A> | null | undefined>,
+  artifact: A,
+  options?: PaginatedFragmentOptions,
+): PaginatedFragmentHandle<ArtifactData<A>>;
+```
+
+### `useRefetchableFragment`
+
+`function` · `src/fragment.ts`
+
+```ts
+function useRefetchableFragment<A extends Artifact<"fragment">>(
+  reference: MaybeRefOrGetter<ArtifactKey<A> | null | undefined>,
+  artifact: A,
+  options?: UseFragmentOptions,
+): RefetchableFragmentHandle<ArtifactData<A>, RefetchFragmentVariables<A>>;
+```
+
+### `FragmentHandle`
+
+`interface` · `src/fragment.ts`
+
+```ts
+interface FragmentHandle<TData> {
+  readonly data: ComputedRef<TData | null>;
+  readonly pending: ComputedRef<boolean>;
+  readonly partial: ComputedRef<boolean>;
+}
+```
+
+### `PaginatedFragmentHandle`
+
+`interface` · `src/fragment.ts`
+
+```ts
+interface PaginatedFragmentHandle<TData> extends FragmentHandle<TData> {
+  readonly pageInfo: ComputedRef<PageInfo | null>;
+  readonly hasNextPage: ComputedRef<boolean>;
+  readonly hasPreviousPage?: ComputedRef<boolean>;
+  readonly loadingNextPage: ComputedRef<boolean>;
+  readonly loadingPreviousPage?: ComputedRef<boolean>;
+  loadNextPage(): Promise<void>;
+  loadPreviousPage?(): Promise<void>;
+}
+```
+
+### `PaginatedFragmentOptions`
+
+`interface` · `src/fragment.ts`
+
+```ts
+interface PaginatedFragmentOptions {
+  readonly enabled?: MaybeRefOrGetter<boolean>;
+}
+```
+
+### `RefetchFragmentOptions`
+
+`interface` · `src/fragment.ts`
+
+```ts
+interface RefetchFragmentOptions {
+  readonly policy?: CachePolicy;
+}
+```
+
+### `RefetchFragmentVariables`
+
+`type` · `src/fragment.ts`
+
+```ts
+type RefetchFragmentVariables<A extends Artifact<"fragment">> = [ArtifactInput<A>] extends [never]
+  ? Variables
+  : Partial<ArtifactInput<A>>;
+```
+
+### `RefetchableFragmentHandle`
+
+`interface` · `src/fragment.ts`
+
+```ts
+interface RefetchableFragmentHandle<TData, TVariables = Variables> extends FragmentHandle<TData> {
+  readonly refetching: ComputedRef<boolean>;
+  readonly errors: ShallowRef<readonly GraphQLResponseError[] | null>;
+  refetch(variables?: TVariables, options?: RefetchFragmentOptions): Promise<void>;
+}
+```
+
+### `ThenableFragmentHandle`
+
+`type` · `src/fragment.ts`
+
+```ts
+type ThenableFragmentHandle<TData> = FragmentHandle<TData> & PromiseLike<FragmentHandle<TData>>;
+```
+
+### `UseFragmentOptions`
+
+`interface` · `src/fragment.ts`
+
+```ts
+interface UseFragmentOptions {
+  readonly fetchMissing?: boolean;
+}
+```
+
+### `Deferred`
+
+`const` · `src/deferred.ts`
+
+```ts
+const Deferred: DefineComponent;
+```
+
+### `useDeferred`
+
+`function` · `src/deferred.ts`
+
+```ts
+function useDeferred(input: DeferredInput | null | undefined, label: string): DeferredBoundary;
+```
+
+### `DeferredBoundary`
+
+`interface` · `src/deferred.ts`
+
+```ts
+interface DeferredBoundary {
+  readonly status: ComputedRef<DeferredStatus>;
+  readonly pending: ComputedRef<boolean>;
+  readonly ready: ComputedRef<boolean>;
+  readonly failed: ComputedRef<boolean>;
+}
+```
+
+### `DeferredInput`
+
+`type` · `src/deferred.ts`
+
+```ts
+type DeferredInput = DeferredSource | (() => QueryResult | DeferredSource);
+```
+
+### `DeferredSource`
+
+`interface` · `src/deferred.ts`
+
+```ts
+interface DeferredSource {
+  readonly deferred: MaybeRefOrGetter<DeferredState>;
+  readonly hasNext: MaybeRefOrGetter<boolean>;
+}
+```
+
+### `useMutation`
+
+`function` · `src/mutation.ts`
+
+```ts
+function useMutation<A extends Artifact<"mutation">>(
+  artifact: A,
+): MutationHandle<ArtifactData<A>, ArtifactInput<A>>;
+```
+
+### `DeepPartial`
+
+`type` · `src/mutation.ts`
+
+```ts
+type DeepPartial<T> = T extends readonly (infer U)[]
+  ? readonly DeepPartial<U>[]
+  : T extends object
+    ? {
+        readonly [K in keyof T]?: DeepPartial<T[K]>;
+      }
+    : T;
+```
+
+### `MutateOptions`
+
+`interface` · `src/mutation.ts`
+
+```ts
+interface MutateOptions<TData, TInput> {
+  readonly variables: TInput;
+  readonly optimistic?: DeepPartial<TData>;
+  readonly throwOnError?: boolean;
+}
+```
+
+### `MutationHandle`
+
+`interface` · `src/mutation.ts`
+
+```ts
+interface MutationHandle<TData, TInput> {
+  mutate(options: MutateOptions<TData, TInput>): Promise<TData | null>;
+  readonly pending: ComputedRef<boolean>;
+  readonly fetching: ComputedRef<boolean>;
+  readonly errors: ShallowRef<readonly GraphQLResponseError[] | null>;
+  readonly data: ShallowRef<TData | null>;
+  readonly outcome: ShallowRef<MutationOutcome<TData> | null>;
+}
+```
+
+### `MutationOutcome`
+
+`type` · `src/mutation.ts`
+
+```ts
+type MutationOutcome<TData> =
+  | {
+      readonly status: "confirmed";
+      readonly data: TData | null;
+    }
+  | {
+      readonly status: "queued";
+      readonly id: string;
+    }
+  | {
+      readonly status: "parked";
+      readonly id: string;
+      readonly error: LocalError;
+    };
+```
+
+### `useSubscription`
+
+`function` · `src/subscription.ts`
+
+```ts
+function useSubscription<A extends Artifact<"subscription">>(
+  artifact: A,
+  variables?: MaybeRefOrGetter<ArtifactInput<A>>,
+): SubscriptionHandle<ArtifactData<A>>;
+```
+
+### `SubscriptionHandle`
+
+`interface` · `src/subscription.ts`
+
+```ts
+interface SubscriptionHandle<TData> {
+  readonly data: ShallowRef<TData | null>;
+  readonly errors: ShallowRef<readonly GraphQLResponseError[] | null>;
+  readonly connected: ShallowRef<boolean>;
+  close(): void;
+}
+```
+
+Re-exported from [`@flamme-graphql/runtime`](/api-reference/runtime): [`Pending`](/api-reference/runtime#pending), [`PendingValue`](/api-reference/runtime#pendingvalue), [`isLoaded`](/api-reference/runtime#isloaded), [`isPending`](/api-reference/runtime#ispending), [`fragmentKey`](/api-reference/runtime#fragmentkey), [`isFragmentRef`](/api-reference/runtime#isfragmentref), [`Artifact`](/api-reference/runtime#artifact), [`ArtifactData`](/api-reference/runtime#artifactdata), [`ArtifactInput`](/api-reference/runtime#artifactinput), [`ArtifactKey`](/api-reference/runtime#artifactkey), [`CachePolicy`](/api-reference/runtime#cachepolicy), [`Client`](/api-reference/runtime#client), [`DataSource`](/api-reference/runtime#datasource), [`DeferredState`](/api-reference/runtime#deferredstate), [`DeferredStatus`](/api-reference/runtime#deferredstatus), [`FragmentRef`](/api-reference/runtime#fragmentref), [`FragmentReference`](/api-reference/runtime#fragmentreference), [`GraphQLResponseError`](/api-reference/runtime#graphqlresponseerror), [`LoadedBranchOf`](/api-reference/runtime#loadedbranchof), [`LoadingType`](/api-reference/runtime#loadingtype), [`PageInfo`](/api-reference/runtime#pageinfo), [`QueryResult`](/api-reference/runtime#queryresult), [`SerializedCache`](/api-reference/runtime#serializedcache), [`Variables`](/api-reference/runtime#variables).
+
+## `@flamme-graphql/vue/devtools`
+
+Vue DevTools and Nuxt DevTools inspector and operations timeline plugin. Tree-shaken to 0 bytes in production builds.
+
+### `FLAMME_DEVTOOLS_PLUGIN_ID`
+
+`const` · `src/devtools.ts`
+
+```ts
+const FLAMME_DEVTOOLS_PLUGIN_ID = "flamme-graphql";
+```
+
+### `FLAMME_DEVTOOLS_INSPECTOR_ID`
+
+`const` · `src/devtools.ts`
+
+```ts
+const FLAMME_DEVTOOLS_INSPECTOR_ID = "flamme-graphql";
+```
+
+### `FLAMME_DEVTOOLS_TIMELINE_ID`
+
+`const` · `src/devtools.ts`
+
+```ts
+const FLAMME_DEVTOOLS_TIMELINE_ID = "flamme-graphql:operations";
+```
+
+### `DevtoolsLayerKind`
+
+`type` · `src/devtools.ts`
+
+```ts
+type DevtoolsLayerKind = "Base" | "Optimistic" | "Local";
+```
+
+### `DevtoolsRecordSnapshot`
+
+`interface` · `src/devtools.ts`
+
+```ts
+interface DevtoolsRecordSnapshot {
+  readonly id: RecordId;
+  readonly type: string;
+  readonly key: string;
+  readonly fields: Readonly<Record<string, unknown>>;
+  readonly links: Readonly<Record<string, string | readonly string[] | null>>;
+  readonly stale: boolean;
+  readonly layers: readonly number[];
+}
+```
+
+### `DevtoolsLayerSnapshot`
+
+`interface` · `src/devtools.ts`
+
+```ts
+interface DevtoolsLayerSnapshot {
+  readonly id: number;
+  readonly kind: DevtoolsLayerKind;
+  readonly optimistic: boolean;
+  readonly mutationId?: string;
+  readonly operationName?: string;
+  readonly recordCount: number;
+  readonly deletedRecords: readonly RecordId[];
+  readonly listOperations: number;
+  readonly fields: Readonly<Record<RecordId, Readonly<Record<string, unknown>>>>;
+  readonly links: Readonly<
+    Record<RecordId, Readonly<Record<string, string | readonly string[] | null>>>
+  >;
+}
+```
+
+### `DevtoolsActiveQuerySnapshot`
+
+`interface` · `src/devtools.ts`
+
+```ts
+interface DevtoolsActiveQuerySnapshot {
+  readonly key: string;
+  readonly name: string;
+  readonly kind: ArtifactKind;
+  readonly refs: number;
+  readonly fetching: boolean;
+  readonly partial: boolean;
+  readonly stale: boolean;
+  readonly hasNext: boolean;
+  readonly source: DataSource | null;
+  readonly variables: Variables | null;
+  readonly errorCount: number;
+}
+```
+
+### `DevtoolsCacheSubscriptionSnapshot`
+
+`interface` · `src/devtools.ts`
+
+```ts
+interface DevtoolsCacheSubscriptionSnapshot {
+  readonly key: FragmentKey;
+  readonly kind: "query" | "fragment";
+  readonly rootType: string;
+  readonly parentID: RecordId;
+  readonly listeners: number;
+  readonly fields: readonly string[];
+}
+```
+
+### `DevtoolsLiveSubscriptionSnapshot`
+
+`interface` · `src/devtools.ts`
+
+```ts
+interface DevtoolsLiveSubscriptionSnapshot {
+  readonly id: number;
+  readonly name: string;
+  readonly variables: Variables;
+  readonly connected: boolean;
+  readonly hasData: boolean;
+  readonly errorCount: number;
+}
+```
+
+### `DevtoolsOperationSnapshot`
+
+`interface` · `src/devtools.ts`
+
+```ts
+interface DevtoolsOperationSnapshot {
+  readonly id: number;
+  readonly name: string;
+  readonly kind: ArtifactKind;
+  readonly hash: string;
+  readonly policy: CachePolicy;
+  readonly variables: Variables;
+  readonly status: "pending" | "complete" | "error" | "aborted";
+  readonly source: DataSource | null;
+  readonly startedAt: number;
+  readonly endedAt: number | null;
+  readonly durationMs: number | null;
+  readonly errors: readonly string[];
+}
+```
+
+### `DevtoolsOutboxEntrySnapshot`
+
+`interface` · `src/devtools.ts`
+
+```ts
+interface DevtoolsOutboxEntrySnapshot {
+  readonly id: string;
+  readonly operationName: string;
+  readonly variables: Variables;
+  readonly createdAt: number;
+  readonly attempts: number;
+  readonly sent: boolean;
+  readonly user?: string;
+  readonly parked?: LocalError;
+  readonly hasOptimistic: boolean;
+}
+```
+
+### `DevtoolsOutboxSnapshot`
+
+`interface` · `src/devtools.ts`
+
+```ts
+interface DevtoolsOutboxSnapshot {
+  readonly status: LocalStatus;
+  readonly entries: readonly DevtoolsOutboxEntrySnapshot[];
+}
+```
+
+### `DevtoolsClientSnapshot`
+
+`interface` · `src/devtools.ts`
+
+```ts
+interface DevtoolsClientSnapshot {
+  readonly name: string;
+  readonly epoch: number;
+  readonly records: readonly DevtoolsRecordSnapshot[];
+  readonly recordsByType: Readonly<Record<string, readonly DevtoolsRecordSnapshot[]>>;
+  readonly layers: readonly DevtoolsLayerSnapshot[];
+  readonly activeQueries: readonly DevtoolsActiveQuerySnapshot[];
+  readonly activeFragments: readonly DevtoolsCacheSubscriptionSnapshot[];
+  readonly liveSubscriptions: readonly DevtoolsLiveSubscriptionSnapshot[];
+  readonly recentOperations: readonly DevtoolsOperationSnapshot[];
+  readonly outbox: DevtoolsOutboxSnapshot | null;
+}
+```
+
+### `DevtoolsSnapshot`
+
+`interface` · `src/devtools.ts`
+
+```ts
+interface DevtoolsSnapshot {
+  readonly clients: readonly DevtoolsClientSnapshot[];
+}
+```
+
+### `DevtoolsClientTarget`
+
+`interface` · `src/devtools.ts`
+
+```ts
+interface DevtoolsClientTarget {
+  readonly name: string;
+  readonly client: Client;
+  readonly local: LocalFirst | null;
+  readonly tracker?: DevtoolsTracker;
+}
+```
+
+### `DevtoolsTracker`
+
+`interface` · `src/devtools.ts`
+
+```ts
+interface DevtoolsTracker {
+  readonly plugin: ClientPlugin;
+  operations(): readonly DevtoolsOperationSnapshot[];
+  subscribe(listener: (operation?: DevtoolsOperationSnapshot) => void): () => void;
+  recordSubscription(event: SubscriptionActivityEvent): void;
+  clear(): void;
+}
+```
+
+### `DevtoolsNodeTag`
+
+`interface` · `src/devtools.ts`
+
+```ts
+interface DevtoolsNodeTag {
+  readonly label: string;
+  readonly textColor: number;
+  readonly backgroundColor: number;
+}
+```
+
+### `DevtoolsTreeNode`
+
+`interface` · `src/devtools.ts`
+
+```ts
+interface DevtoolsTreeNode {
+  readonly id: string;
+  readonly label: string;
+  readonly tags?: readonly DevtoolsNodeTag[];
+  readonly children?: readonly DevtoolsTreeNode[];
+}
+```
+
+### `DevtoolsStateField`
+
+`interface` · `src/devtools.ts`
+
+```ts
+interface DevtoolsStateField {
+  readonly key: string;
+  readonly value: unknown;
+}
+```
+
+### `DevtoolsInspectorState`
+
+`type` · `src/devtools.ts`
+
+```ts
+type DevtoolsInspectorState = Readonly<Record<string, readonly DevtoolsStateField[]>>;
+```
+
+### `DevtoolsPluginDescriptor`
+
+`interface` · `src/devtools.ts`
+
+```ts
+interface DevtoolsPluginDescriptor {
+  readonly id: string;
+  readonly label: string;
+  readonly packageName: string;
+  readonly homepage: string;
+  readonly logo: string;
+  readonly app: App;
+}
+```
+
+### `DevtoolsPluginApiLike`
+
+`interface` · `src/devtools.ts`
+
+```ts
+interface DevtoolsPluginApiLike {
+  addInspector(options: {
+    readonly id: string;
+    readonly label: string;
+    readonly icon?: string;
+    readonly treeFilterPlaceholder?: string;
+    readonly actions?: readonly {
+      readonly icon: string;
+      readonly tooltip: string;
+      readonly action: () => void;
+    }[];
+  }): void;
+  addTimelineLayer?(options: {
+    readonly id: string;
+    readonly label: string;
+    readonly color: number;
+  }): void;
+  addTimelineEvent?(options: {
+    readonly layerId: string;
+    readonly event: {
+      readonly time: number;
+      readonly title: string;
+      readonly subtitle?: string;
+      readonly logType?: "default" | "warning" | "error";
+      readonly data: Readonly<Record<string, unknown>>;
+    };
+  }): void;
+  sendInspectorTree(inspectorId: string): void;
+  sendInspectorState(inspectorId: string): void;
+  readonly on: {
+    getInspectorTree(
+      handler: (payload: {
+        readonly app: unknown;
+        readonly inspectorId: string;
+        readonly filter: string;
+        rootNodes: DevtoolsTreeNode[];
+      }) => void,
+    ): void;
+    getInspectorState(
+      handler: (payload: {
+        readonly app: unknown;
+        readonly inspectorId: string;
+        readonly nodeId: string;
+        state: DevtoolsInspectorState;
+      }) => void,
+    ): void;
+  };
+}
+```
+
+### `DevtoolsHookLike`
+
+`interface` · `src/devtools.ts`
+
+```ts
+interface DevtoolsHookLike {
+  emit(
+    event: string,
+    descriptor: DevtoolsPluginDescriptor,
+    setupFn: (api: DevtoolsPluginApiLike) => void,
+  ): void;
+}
+```
+
+### `DevtoolsSetupOptions`
+
+`interface` · `src/devtools.ts`
+
+```ts
+interface DevtoolsSetupOptions {
+  readonly hook?: DevtoolsHookLike;
+}
+```
+
+### `DevtoolsHandle`
+
+`interface` · `src/devtools.ts`
+
+```ts
+interface DevtoolsHandle {
+  dispose(): void;
+}
+```
+
+### `createDevtoolsTracker`
+
+`function` · `src/devtools.ts`
+
+```ts
+function createDevtoolsTracker(maxOperations?): DevtoolsTracker;
+```
+
+### `extractDevtoolsSnapshot`
+
+`function` · `src/devtools.ts`
+
+```ts
+function extractDevtoolsSnapshot(targets: readonly DevtoolsClientTarget[]): DevtoolsSnapshot;
+```
+
+### `buildInspectorTree`
+
+`function` · `src/devtools.ts`
+
+```ts
+function buildInspectorTree(snapshot: DevtoolsSnapshot, filter?): readonly DevtoolsTreeNode[];
+```
+
+### `buildInspectorState`
+
+`function` · `src/devtools.ts`
+
+```ts
+function buildInspectorState(snapshot: DevtoolsSnapshot, nodeId: string): DevtoolsInspectorState;
+```
+
+### `setupFlammeDevtools`
+
+`function` · `src/devtools.ts`
+
+```ts
+function setupFlammeDevtools(
+  app: App,
+  targets: readonly DevtoolsClientTarget[],
+  options?: DevtoolsSetupOptions,
+): DevtoolsHandle;
+```

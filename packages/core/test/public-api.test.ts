@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
+import { BUILT_IN_SCALARS, CONFIG_FILE_NAMES, DEFAULT_EXCLUDE } from '../src/config.js';
+import { COMPILER_VERSION, GENERATED_BANNER, RUNTIME_VERSION } from '../src/generated.js';
+import { expandBraces, globToRegExp, matchesGlob } from '../src/glob.js';
 import * as core from '../src/index.js';
+import {
+  artifactModulePath,
+  canonicalJson,
+  cloneFragmentName,
+  isIdentifier,
+} from '../src/naming.js';
+import { buildLineIndex, columnAt, lineAt, locationAt, nodeRange } from '../src/offsets.js';
+import { PLUGIN_ERROR_CODE } from '../src/plugins/index.js';
 import { compileFixture } from './harness.js';
 
 /**
@@ -10,35 +21,16 @@ import { compileFixture } from './harness.js';
  * undocumented one fails the run.
  */
 const VALUES = [
-  'BUILT_IN_SCALARS',
-  'COMPILER_VERSION',
-  'CONFIG_FILE_NAMES',
   'DEFAULT_DOCUMENT_EXTENSIONS',
-  'DEFAULT_EXCLUDE',
   'DEFAULT_INCLUDE',
-  'DEFAULT_LAYOUT_DOCUMENT_FILE',
-  'DEFAULT_PAGE_DOCUMENT_FILE',
   'DEFAULT_RUNTIME_DIR',
-  'GENERATED_BANNER',
   'INTROSPECTION_QUERY',
   'LAYOUT_MODULE_FILE',
-  'PAGE_EXPORT_NAME',
   'PAGE_MODULE_FILE',
-  'PLUGIN_ERROR_CODE',
-  'RUNTIME_VERSION',
   'analyzeVueSfc',
-  'artifactModulePath',
-  'artifactTypeNames',
   'base36',
-  'buildLineIndex',
-  'canonicalJson',
-  'cloneFragmentName',
-  'claimingClients',
   'clientConfig',
-  'clientOwnershipDiagnostics',
-  'clientRuntimeDirName',
   'clientsOf',
-  'columnAt',
   'compileDocuments',
   'compileProject',
   'createCompilerHost',
@@ -46,52 +38,36 @@ const VALUES = [
   'createVueAnalyzer',
   'defineConfig',
   'definePlugin',
-  'documentCandidatesOf',
   'documentExtensionsOf',
   'documentFileNames',
   'emitProject',
   'emitTsconfig',
-  'expandBraces',
-  'explainDocument',
   'explainDocumentOf',
   'extractProject',
   'findConfigFile',
-  'findFragmentReferences',
   'findReferences',
   'fnv1a32',
   'formatDiagnostic',
   'formatDiagnostics',
   'generate',
-  'globToRegExp',
   'hasDocumentExtension',
   'isMultiClient',
   'hasErrors',
   'hashDocument',
-  'isIdentifier',
-  'isIncluded',
-  'lineAt',
   'loadConfig',
   'loadNativeModule',
-  'locationAt',
   'matchesAny',
-  'matchesGlob',
   'missingCompilerMessage',
-  'nativeLoadFailure',
   'nativeModuleBuilt',
   'nativeModulePath',
-  'nodeRange',
-  'pageModuleRole',
   'readSchemaSourceForCompiler',
-  'relativePath',
   'resolveConfig',
   'resolvePageModule',
   'runtimeDirRelative',
   'scanCode',
   'sortDiagnostics',
   'toPosix',
-  'unescapeTemplate',
   'version',
-  'walkAst',
   'walkFiles',
 ] as const;
 
@@ -129,19 +105,19 @@ describe('public API', () => {
     expect(core.base36(35, 2)).toBe('0z');
     expect(core.base36(1, 6)).toBe('000001');
     expect(core.base36(0xffff_ffff, 3)).toBe('1z141z3'.slice(-3));
-    expect(core.artifactModulePath('Info')).toBe('artifacts/Info.ts');
-    expect(core.isIdentifier('flavor_text')).toBe(true);
-    expect(core.isIdentifier(' $fragments')).toBe(false);
+    expect(artifactModulePath('Info')).toBe('artifacts/Info.ts');
+    expect(isIdentifier('flavor_text')).toBe(true);
+    expect(isIdentifier(' $fragments')).toBe(false);
     expect(
-      core.cloneFragmentName('SpeciesPreview', {
+      cloneFragmentName('SpeciesPreview', {
         id: { kind: 'IntValue', value: '1' },
       }),
     ).toMatch(/^SpeciesPreview_[0-9a-z]{6}$/);
     expect(
-      core.canonicalJson({ b: { kind: 'NullValue' }, a: { kind: 'BooleanValue', value: true } }),
+      canonicalJson({ b: { kind: 'NullValue' }, a: { kind: 'BooleanValue', value: true } }),
     ).toBe('{"a":{"kind":"BooleanValue","value":true},"b":{"kind":"NullValue"}}');
     expect(
-      core.canonicalJson({
+      canonicalJson({
         kind: 'ListValue',
         values: [
           { kind: 'Variable', name: 'id' },
@@ -189,30 +165,30 @@ describe('public API', () => {
 
   it('exposes working offset, glob and config helpers', () => {
     expect(core.toPosix('a\\b')).toBe('a/b');
-    const index = core.buildLineIndex('a\nbb\nccc');
-    expect(core.lineAt(index, 4)).toBe(2);
-    expect(core.columnAt(index, 4)).toBe(3);
-    expect(core.locationAt('a\nbb\nccc', 'x.gql', 100)).toEqual({
+    const index = buildLineIndex('a\nbb\nccc');
+    expect(lineAt(index, 4)).toBe(2);
+    expect(columnAt(index, 4)).toBe(3);
+    expect(locationAt('a\nbb\nccc', 'x.gql', 100)).toEqual({
       file: 'x.gql',
       line: 3,
       column: 4,
       length: 1,
     });
-    expect(core.nodeRange({ loc: { start: 1, end: 2 } }, 'abc')).toEqual({ start: 1, end: 2 });
-    expect(core.expandBraces('a{b,c}')).toEqual(['ab', 'ac']);
-    expect(core.matchesGlob('**/*.gql', 'src/a.gql')).toBe(true);
-    expect(core.globToRegExp('*.gql').test('a.gql')).toBe(true);
+    expect(nodeRange({ loc: { start: 1, end: 2 } }, 'abc')).toEqual({ start: 1, end: 2 });
+    expect(expandBraces('a{b,c}')).toEqual(['ab', 'ac']);
+    expect(matchesGlob('**/*.gql', 'src/a.gql')).toBe(true);
+    expect(globToRegExp('*.gql').test('a.gql')).toBe(true);
     expect(core.matchesAny(['**/*.gql', '!**/skip.gql'], 'skip.gql')).toBe(false);
-    expect(core.BUILT_IN_SCALARS['Int']).toBe('number');
+    expect(BUILT_IN_SCALARS['Int']).toBe('number');
     expect(core.DEFAULT_INCLUDE[0]).toContain('src/**/*');
-    expect(core.DEFAULT_EXCLUDE).toContain('<runtimeDir>/**');
-    expect(core.CONFIG_FILE_NAMES).toEqual(['flamme.config.ts', 'graphql.config.ts']);
+    expect(DEFAULT_EXCLUDE).toContain('<runtimeDir>/**');
+    expect(CONFIG_FILE_NAMES).toEqual(['flamme.config.ts', 'graphql.config.ts']);
     expect(core.DEFAULT_RUNTIME_DIR).toBe('.flamme');
     expect(core.DEFAULT_DOCUMENT_EXTENSIONS).toEqual(['.gql', '.graphql']);
-    expect(core.PLUGIN_ERROR_CODE).toBe('FLM2005');
-    expect(core.GENERATED_BANNER).toContain('automatically generated by Flamme');
-    expect(core.version).toBe(core.COMPILER_VERSION);
-    expect(core.RUNTIME_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(PLUGIN_ERROR_CODE).toBe('FLM2005');
+    expect(GENERATED_BANNER).toContain('automatically generated by Flamme');
+    expect(core.version).toBe(COMPILER_VERSION);
+    expect(RUNTIME_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
   });
 
   it('exposes the schema source and the generated schema modules', async () => {

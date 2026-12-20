@@ -49,6 +49,8 @@ describe('markdown content negotiation', () => {
     expect(markdownPathFor('/getting-started/')).toBe('/getting-started.md');
     expect(markdownPathFor('/errors/FLM1062')).toBe('/errors/FLM1062.md');
     expect(markdownPathFor('/errors/FLM1062/')).toBe('/errors/FLM1062.md');
+    expect(markdownPathFor('/api-reference/runtime')).toBe('/api-reference/runtime.md');
+    expect(markdownPathFor('/api-reference/runtime/')).toBe('/api-reference/runtime.md');
     expect(markdownPathFor('/getting-started.md')).toBeNull();
     expect(markdownPathFor('/assets/index.js')).toBeNull();
     expect(markdownPathFor('/api/graphql')).toBeNull();

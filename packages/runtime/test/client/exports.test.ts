@@ -12,8 +12,6 @@ const VALUE_EXPORTS: readonly (readonly [name: string, value: unknown])[] = [
   ['DocumentStore', runtime.DocumentStore],
   ['createQueryLifecycle', runtime.createQueryLifecycle],
   ['DefaultQueryLifecycle', runtime.DefaultQueryLifecycle],
-  ['DisposalStack', runtime.DisposalStack],
-  ['RequestRegistry', runtime.RequestRegistry],
   ['cachePlugin', runtime.cachePlugin],
   ['fetchPlugin', runtime.fetchPlugin],
   ['queryPlugin', runtime.queryPlugin],
@@ -22,19 +20,27 @@ const VALUE_EXPORTS: readonly (readonly [name: string, value: unknown])[] = [
   ['subscriptionPlugin', runtime.subscriptionPlugin],
   ['throwOnError', runtime.throwOnError],
   ['defaultPlugins', runtime.defaultPlugins],
-  ['runPipeline', runtime.runPipeline],
   ['marshalInputs', runtime.marshalInputs],
   ['createFetchTransport', runtime.createFetchTransport],
   ['CACHE_MISS', runtime.CACHE_MISS],
-  ['isLoadingFrame', runtime.isLoadingFrame],
-  ['markLoadingFrame', runtime.markLoadingFrame],
-  ['LOADING_FRAME', runtime.LOADING_FRAME],
 ];
 
-describe('the client slice exports every value the spec names', () => {
-  it('exports them defined', () => {
+const INTERNAL_EXCLUDED = [
+  'DisposalStack',
+  'RequestRegistry',
+  'runPipeline',
+  'isLoadingFrame',
+  'markLoadingFrame',
+  'LOADING_FRAME',
+];
+
+describe('the client slice exports every public value', () => {
+  it('exports public values defined and keeps internal helpers private', () => {
     for (const [name, value] of VALUE_EXPORTS) {
       expect(value, `missing export: ${name}`).toBeDefined();
+    }
+    for (const name of INTERNAL_EXCLUDED) {
+      expect(name in runtime, `internal export leaked: ${name}`).toBe(false);
     }
   });
 

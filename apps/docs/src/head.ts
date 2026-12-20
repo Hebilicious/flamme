@@ -3,7 +3,7 @@
  * derived directly from the generated content module.
  */
 
-import { errorCodeByCode, pageBySlug, site as siteContent } from './content.js';
+import { apiPackageBySlug, errorCodeByCode, pageBySlug, site as siteContent } from './content.js';
 
 /** Canonical production origin of the documentation site. */
 const CANONICAL_ORIGIN = 'https://flamme.hebilicious.workers.dev';
@@ -28,6 +28,17 @@ export function headFor(url: string): HeadMeta {
         title: `${entry.code}: ${entry.title} · ${siteContent.name}`,
         description: `${entry.code} (${entry.group}, ${entry.label}): ${entry.title}`,
         canonical: `${base}/errors/${entry.code}`,
+      };
+    }
+  }
+  if (clean.startsWith('api-reference/')) {
+    const slug = clean.slice('api-reference/'.length);
+    const entry = apiPackageBySlug(slug);
+    if (entry !== null) {
+      return {
+        title: `${entry.packageName} API · ${siteContent.name}`,
+        description: `${entry.packageName}: ${entry.summary}`,
+        canonical: `${base}/api-reference/${entry.slug}`,
       };
     }
   }

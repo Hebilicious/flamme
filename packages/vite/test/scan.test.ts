@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { scanBlock } from '../src/index.js';
+import { scanBlock } from '../src/scan.js';
 
 /** Scans one standalone block at file offset 0. */
 function scan(code: string, lang: 'ts' | 'tsx' = 'ts') {

@@ -5,14 +5,6 @@ import { CompileError } from '@flamme-graphql/core';
 import { describe, expect, it } from 'vitest';
 
 import {
-  CODEGEN_PLUGIN_NAME,
-  MANIFEST_RESOLVED_ID,
-  VizeSeamError,
-  createPluginState,
-  formatCompileError,
-  formatDiagnosticList,
-  runCodegen,
-  indexFromManifest,
   isOwnWrite,
   runBuildStart,
   runConfig,
@@ -22,8 +14,12 @@ import {
   runLoad,
   runResolveId,
   runTransform,
-  type PluginState,
-} from '../src/index.js';
+} from '../src/actions.js';
+import { formatCompileError, formatDiagnosticList, runCodegen } from '../src/codegen.js';
+import { CODEGEN_PLUGIN_NAME, VizeSeamError } from '../src/index.js';
+import { indexFromManifest } from '../src/indexes.js';
+import { createPluginState, type PluginState } from '../src/state.js';
+import { MANIFEST_RESOLVED_ID } from '../src/virtual.js';
 import type { DevServerLike, PluginContextLike } from '../src/context.js';
 
 import { FIXTURE_CONFIG, FIXTURE_SCHEMA, createTempProject } from './helpers/fixtures.js';

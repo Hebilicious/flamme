@@ -3,19 +3,11 @@ import { join } from 'node:path';
 import { loadConfig } from '@flamme-graphql/core';
 import { describe, expect, it } from 'vitest';
 
+import { runConfig, runConfigResolved, runConfigureServer, runHotUpdate } from '../src/actions.js';
 import { runCodegen, type GenerateCache } from '../src/codegen.js';
-import {
-  ARTIFACT_UPDATE_EVENT,
-  CODEGEN_PLUGIN_NAME,
-  createHmrRunner,
-  createPluginState,
-  runConfig,
-  runConfigResolved,
-  runConfigureServer,
-  runHotUpdate,
-  type ChangedArtifact,
-  type HmrRunner,
-} from '../src/index.js';
+import { createHmrRunner, type ChangedArtifact, type HmrRunner } from '../src/hmr.js';
+import { ARTIFACT_UPDATE_EVENT, CODEGEN_PLUGIN_NAME } from '../src/index.js';
+import { createPluginState } from '../src/state.js';
 import type { DevServerLike, PluginContextLike } from '../src/context.js';
 
 import {

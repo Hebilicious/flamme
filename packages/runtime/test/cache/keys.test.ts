@@ -1,14 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  computeID,
-  computeKey,
-  evaluateKey,
-  keyFieldsForType,
-  MissingRecordError,
-  type CacheConfig,
-  type GraphQLValue,
-} from '../../src/index.js';
+import { computeID, computeKey, evaluateKey, keyFieldsForType } from '../../src/cache/keys.js';
+import { MissingRecordError, type CacheConfig, type GraphQLValue } from '../../src/index.js';
 import { thrownBy } from './assert.js';
 import { CONFIG } from './fixture.js';
 

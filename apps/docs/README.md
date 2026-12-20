@@ -23,7 +23,7 @@ moon run docs-app:deploy              # deploy apps/docs/dist to https://flamme.
 moon run docs-app:deploy-preview      # deploy apps/docs/dist as a Cloudflare Worker Preview
 moon run docs-app:test                # the whole check suite
 moon run docs-app:checks              # the proofs alone (test/checks.test.ts)
-moon run docs-app:api-reference-write # regenerate content/api-reference.md
+moon run docs-app:api-reference-write # regenerate content/api-reference.md and content/api-reference/*.md
 moon run docs-app:typecheck           # vue-tsc
 moon run docs-app:fixtures            # recompile the proof project into src/proofs/fixtures/
 moon run docs-app:offline-check       # the browser evidence (needs a build)
@@ -57,7 +57,7 @@ when commits land on `main` and publishes branch previews at
 - `cloudflare.config.ts` defines the `flamme` Worker (`src/worker.ts`) with an `ASSETS` binding
   (`htmlHandling: 'drop-trailing-slash'`, `notFoundHandling: 'none'`, and `runWorkerFirst`
   excluding static assets, `/llms.txt`, `/llms-full.txt`, `/robots.txt`, `/sitemap.xml`, `/*.md`,
-  and `/errors/*.md`). Static files and direct `.md` endpoints are served from Cloudflare edge
+  `/errors/*.md`, and `/api-reference/*.md`). Static files and direct `.md` endpoints are served from Cloudflare edge
   assets; `/api/graphql` and `/api/graphql/sse` invoke `handleGraphqlRequest`; documentation routes
   negotiate `Accept: text/markdown` via `src/markdown-negotiation.ts` (returning `Vary: Accept`);
   and unknown paths return real HTTP 404 responses instead of soft-200 homepage HTML.
@@ -66,7 +66,7 @@ when commits land on `main` and publishes branch previews at
   `cf previews deploy --prebuilt`.
 - `public/_headers` caches content-hashed `/assets/*` files for one year (`immutable`), marks
   `/sw.js` and `/precache-manifest.json` as `no-cache, no-store, must-revalidate`, and sets UTF-8
-  `Content-Type` headers for `/*.md` (which also covers `/errors/*.md`), `/llms.txt`, `/llms-full.txt`, `/robots.txt`,
+  `Content-Type` headers for `/*.md`, `/errors/*.md`, `/api-reference/*.md`, `/llms.txt`, `/llms-full.txt`, `/robots.txt`,
   and `/sitemap.xml`.
 - `scripts/cloudflare.sh` is the Workers Builds entrypoint run from the repository root (`build` and
   `deploy` on `main`; `preview-build` and `preview` on non-main branches). It installs `proto`,
@@ -100,9 +100,9 @@ when commits land on `main` and publishes branch previews at
 | `src/sw.ts`                                         | Registration and the update path.                                                                                                                                                                                                               |
 | `scripts/service-worker.ts`                         | The worker itself, as a template the build renders.                                                                                                                                                                                             |
 | `scripts/sw-policy.ts`                              | The worker's policy: the content-hash pattern and the generation constants the template interpolates.                                                                                                                                           |
-| `scripts/build-content.ts`                          | The markdown pipeline, search index, `/llms.txt`, `/llms-full.txt`, `/<slug>.md`, `/errors/<CODE>.md`, `/robots.txt`, and `/sitemap.xml`.                                                                                                       |
+| `scripts/build-content.ts`                          | The markdown pipeline, search index, `/llms.txt`, `/llms-full.txt`, `/<slug>.md`, `/errors/<CODE>.md`, `/api-reference/<pkg>.md`, `/robots.txt`, and `/sitemap.xml`.                                                                            |
 | `scripts/figures.mjs`                               | The hand-written inline SVG sources a `::: diagram` block names.                                                                                                                                                                                |
-| `scripts/api-rows.mjs`                              | Generates `content/api-reference.md` from the packages' export maps, and fails when the page is stale.                                                                                                                                          |
+| `scripts/api-rows.ts`                               | Generates `content/api-reference.md` and `content/api-reference/*.md` from the packages' export maps, and fails when any page is stale.                                                                                                         |
 | `scripts/proof-fixtures.ts`                         | Compiles `fixtures/proof-project` and `fixtures/extensions-project` with the published CLI and writes both trees.                                                                                                                               |
 | `scripts/build.ts`, `scripts/prerender.ts`          | The build and the prerender pass.                                                                                                                                                                                                               |
 | `scripts/serve.ts`, `scripts/offline-check.ts`      | The static server and the offline browser check.                                                                                                                                                                                                |
@@ -179,7 +179,7 @@ schema or the emitter.
 | File                          | What it checks                                                                                                                                                                                                                                                                                      |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `test/checks.test.ts`         | Every proof, in CI, plus the registry invariants.                                                                                                                                                                                                                                                   |
-| `test/api-reference.test.ts`  | The API reference: the page is what the packages generate, every package and subpath entry has its own section, and no symbol carries two rows.                                                                                                                                                     |
+| `test/api-reference.test.ts`  | The API reference: the hub and per-package pages match what the packages generate, every package and subpath entry has its own section, signatures have no truncation or leaked bodies, and colliding names across packages are qualified.                                                          |
 | `test/content.test.ts`        | The pipeline: the shipped module is coherent and `renderMarkdown` still renders callouts, figures, style switches and proofs.                                                                                                                                                                       |
 | `test/docs.test.ts`           | The content-level rules: every page exists and every retired route but the syntax-switch one resolves, every proof names a registered check, no page names internal process, the generated banner rule, the offline guarantee, the search index, and every documented API name exists in a package. |
 | `test/transport.test.ts`      | The local transport: arguments, fragments, the unknown-root-field error.                                                                                                                                                                                                                            |

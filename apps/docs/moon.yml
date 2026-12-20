@@ -53,6 +53,7 @@ tasks:
       - 'public/sitemap.xml'
       - 'public/*.md'
       - 'public/errors/**'
+      - 'public/api-reference/**'
       - 'public/favicon.*'
       - 'public/favicon-*.png'
       - 'public/apple-touch-icon.png'
@@ -82,17 +83,21 @@ tasks:
   api-reference:
     command: 'node'
     args:
-      - 'scripts/api-rows.mjs'
+      - '--experimental-strip-types'
+      - 'scripts/api-rows.ts'
       - '--check'
     inputs:
-      - 'scripts/api-rows.mjs'
+      - 'scripts/api-rows.ts'
       - 'content/api-reference.md'
+      - 'content/api-reference/*.md'
+      - '/packages/*/package.json'
       - '/packages/*/src/**/*'
       - '/.oxfmtrc.json'
   api-reference-write:
     command: 'node'
     args:
-      - 'scripts/api-rows.mjs'
+      - '--experimental-strip-types'
+      - 'scripts/api-rows.ts'
       - '--write'
     options:
       cache: false
@@ -149,6 +154,7 @@ tasks:
       - '@group(tests)'
       - '@group(configs)'
       - '/crates/flamme-core/src/**/*.rs'
+      - '/packages/*/package.json'
       - '/packages/*/src/**/*.ts'
     options:
       mergeArgs: 'replace'

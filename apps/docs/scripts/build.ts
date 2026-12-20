@@ -97,7 +97,7 @@ async function writeCloudflareOutput(isPreview: boolean): Promise<void> {
 export async function buildApp(): Promise<void> {
   const { content, index, warnings } = await emitContent();
   console.log(
-    `build: content ${content.pages.length} pages, ${content.errorCodes.length} error codes, ${index.entries.length} search entries, llms.txt, llms-full.txt`,
+    `build: content ${content.pages.length} pages, ${content.errorCodes.length} error codes, ${content.apiPackages.length} API packages, ${index.entries.length} search entries, llms.txt, llms-full.txt`,
   );
   for (const warning of warnings) {
     console.warn(`build: content warning: ${warning}`);

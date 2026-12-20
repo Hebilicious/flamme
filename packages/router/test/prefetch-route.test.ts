@@ -9,7 +9,6 @@
  * in flight at the moment of the move" is a state the test controls rather than a race it hopes for.
  */
 import {
-  cacheDeferredState,
   createClient,
   type Artifact,
   type Client,
@@ -248,7 +247,15 @@ describe('prefetchRoute', () => {
     expect(state.data.value?.species?.name).toBe('Ivysaur');
     expect(transport.count()).toBe(1);
 
-    expect(cacheDeferredState(client.cache, artifact, { id: 2 })).toEqual({ extra: 'pending' });
+    const readDeferred = () => {
+      const store = client.observe({ artifact, variables: { id: 2 } });
+      try {
+        return store.state.deferred;
+      } finally {
+        store.cleanup();
+      }
+    };
+    expect(readDeferred()).toEqual({ extra: 'pending' });
 
     transport.release({
       path: ['species'],
@@ -259,7 +266,7 @@ describe('prefetchRoute', () => {
     await waitFor(() => state.data.value?.species?.extra === 'from the patch');
 
     expect(transport.count()).toBe(1);
-    expect(cacheDeferredState(client.cache, artifact, { id: 2 })).toEqual({ extra: 'ready' });
+    expect(readDeferred()).toEqual({ extra: 'ready' });
     await warm;
   });
 

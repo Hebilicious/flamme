@@ -22,16 +22,14 @@ import {
 import { describe, expect, it } from 'vitest';
 import type { Plugin } from 'vite';
 
+import { runBuildStart, runConfig, runConfigResolved } from '../src/actions.js';
 import {
   CODEGEN_PLUGIN_NAME,
   TRANSFORM_PLUGIN_NAME,
-  createPluginState,
   flamme,
   flammeRoutesPlugin,
-  runBuildStart,
-  runConfig,
-  runConfigResolved,
 } from '../src/index.js';
+import { createPluginState } from '../src/state.js';
 import { loadProjectConfig } from '../src/options.js';
 import { FIXTURE_CONFIG, FIXTURE_SCHEMA, createTempProject } from './helpers/fixtures.js';
 

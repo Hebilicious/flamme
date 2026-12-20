@@ -116,9 +116,34 @@ export interface ErrorCodeContent {
   readonly next: ErrorCodeNavContent | null;
 }
 
+/** One adjacent API package link in the per-package pager. */
+export interface ApiPackageNavContent {
+  readonly __typename: 'ApiPackageNav';
+  readonly slug: string;
+  readonly packageName: string;
+  readonly path: string;
+  readonly exports: number;
+}
+
+/** One package API reference page, rendered from `content/api-reference/<slug>.md`. */
+export interface ApiPackageContent {
+  readonly __typename: 'ApiPackage';
+  readonly slug: string;
+  readonly packageName: string;
+  readonly subpaths: readonly string[];
+  readonly exports: number;
+  readonly summary: string;
+  readonly html: string;
+  readonly headings: readonly HeadingContent[];
+  readonly markdownPath: string;
+  readonly prev: ApiPackageNavContent | null;
+  readonly next: ApiPackageNavContent | null;
+}
+
 /** The whole generated module. */
 export interface ContentModule {
   readonly site: SiteContent;
   readonly pages: readonly PageContent[];
   readonly errorCodes: readonly ErrorCodeContent[];
+  readonly apiPackages: readonly ApiPackageContent[];
 }

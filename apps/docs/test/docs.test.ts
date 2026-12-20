@@ -298,7 +298,6 @@ const DOCUMENTED_APIS: readonly { readonly name: string; readonly owner: Package
   { name: 'hasFragment', owner: '@flamme-graphql/runtime' },
   { name: 'definePlugin', owner: '@flamme-graphql/core' },
   { name: 'generate', owner: '@flamme-graphql/core' },
-  { name: 'explainDocument', owner: '@flamme-graphql/core' },
   { name: 'findReferences', owner: '@flamme-graphql/core' },
   { name: 'formatDiagnostic', owner: '@flamme-graphql/core' },
   { name: 'formatDiagnostics', owner: '@flamme-graphql/core' },
@@ -309,15 +308,16 @@ const DOCUMENTED_APIS: readonly { readonly name: string; readonly owner: Package
   { name: 'flammeAtomsPlugin', owner: '@flamme-graphql/effect/vue' },
   { name: 'useFlammeAtoms', owner: '@flamme-graphql/effect/vue' },
   { name: 'flammeRoutesPlugin', owner: '@flamme-graphql/vite' },
-  { name: 'formatDiagnosticList', owner: '@flamme-graphql/vite' },
   { name: 'parseArgs', owner: '@flamme-graphql/cli' },
-  { name: 'formatCliDiagnostic', owner: '@flamme-graphql/cli' },
 ];
 
 /** `true` when any page names the identifier, in prose or in an example. */
 function documented(name: string): boolean {
   const pattern = new RegExp(`\\b${name}\\b`);
-  return docs.pages.some((page) => pattern.test(page.html));
+  return (
+    docs.pages.some((page) => pattern.test(page.html)) ||
+    docs.apiPackages.some((pkg) => pattern.test(pkg.html))
+  );
 }
 
 /** The curated names the documentation actually uses. */
@@ -650,10 +650,11 @@ describe('the search index', () => {
     expect(rebuilt.version).toBe(1);
   });
 
-  it('has one entry per page and error code, with a path, a title and text', () => {
+  it('has one entry per page, error code, and API package, with a path, a title and text', () => {
     expect(shipped.entries.map((entry) => entry.slug)).toEqual([
       ...docs.pages.map((page) => page.slug),
       ...docs.errorCodes.map((entry) => `errors/${entry.code}`),
+      ...docs.apiPackages.map((entry) => `api-reference/${entry.slug}`),
     ]);
     for (const entry of shipped.entries) {
       labeled(entry.slug, () => {

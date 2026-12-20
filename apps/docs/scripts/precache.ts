@@ -67,6 +67,7 @@ export function precacheUrls(files: readonly string[]): string[] {
       file === 'sitemap.xml' ||
       file.endsWith('.md') ||
       file.startsWith('errors/FLM') ||
+      (file.startsWith('api-reference/') && file.endsWith('.md')) ||
       file.endsWith('.map') ||
       PROGRESSIVE_GPU_ASSETS.has(file)
     ) {
