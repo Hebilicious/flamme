@@ -25,6 +25,15 @@ tasks:
   build:
     deps:
       - '^:build'
+    inputs:
+      - 'npm/wasm32-wasi/src/**/*'
+      - 'npm/wasm32-wasi/tsconfig.json'
+    outputs:
+      - 'dist'
+      - 'npm/wasm32-wasi/dist'
+  lint:
+    inputs:
+      - 'npm/wasm32-wasi/src/**/*'
 
   native:
     command: 'node'
