@@ -7,7 +7,7 @@
  */
 import { createServer, type Server } from 'node:http';
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type {
   IncrementalPatch,
@@ -16,25 +16,23 @@ import type {
   TransportResponse,
 } from '@flamme-graphql/runtime';
 
-import { createGraphqlHandler, type GraphQLHandler } from '../server/handler.js';
+import { createGraphqlHandler } from '../server/handler.js';
 import { createTransport } from '../src/client.js';
 import { mountApp, waitFor } from './helpers/app.js';
 
 interface RecordedRequest {
-  readonly operationName: string;
   readonly id: unknown;
   readonly query: string;
   readonly incremental: boolean;
 }
 
-let current: GraphQLHandler;
 let server: Server;
 let endpoint: string;
 
 beforeAll(async () => {
-  current = createGraphqlHandler({ deferDelayMs: 0 });
+  const handler = createGraphqlHandler({ deferDelayMs: 0 });
   server = createServer((request, response) => {
-    void current(request, response);
+    void handler(request, response);
   });
   await new Promise<void>((resolve) => {
     server.listen(0, '127.0.0.1', resolve);
@@ -44,10 +42,6 @@ beforeAll(async () => {
     throw new Error('the fixture server did not report a port');
   }
   endpoint = `http://127.0.0.1:${address.port}/graphql`;
-});
-
-beforeEach(() => {
-  current = createGraphqlHandler({ deferDelayMs: 0 });
 });
 
 afterAll(async () => {
@@ -84,7 +78,6 @@ function gatedIncrementalTransport(): {
   ): Promise<TransportResponse> => {
     const incremental = (request.artifact.deferred?.length ?? 0) > 0;
     calls.push({
-      operationName: request.operationName,
       id: request.variables['id'],
       query: request.query,
       incremental,
@@ -163,9 +156,7 @@ describe('the /stats/[[id]] @defer screen over HTTP', () => {
   });
 
   it('is reachable from the species screen stats link and preserves the generation query on return', async () => {
-    const fixture = gatedIncrementalTransport();
-    fixture.release();
-    const app = await mountApp({ transport: fixture.transport, path: '/1?gen=1' });
+    const app = await mountApp({ transport: createTransport(endpoint), path: '/1?gen=1' });
 
     await waitFor(
       () => app.wrapper.find('[data-testid="stats-link"]').attributes('href') === '/stats/1?gen=1',
