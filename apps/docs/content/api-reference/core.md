@@ -15,7 +15,7 @@ The framework-agnostic GraphQL compiler: config, schema, extraction, validation,
 `const` · `src/config.ts`
 
 ```ts
-const DEFAULT_DOCUMENT_EXTENSIONS: const;
+const DEFAULT_DOCUMENT_EXTENSIONS = [".gql", ".graphql"] as const;
 ```
 
 ### `DEFAULT_INCLUDE`
@@ -23,7 +23,7 @@ const DEFAULT_DOCUMENT_EXTENSIONS: const;
 `const` · `src/config.ts`
 
 ```ts
-const DEFAULT_INCLUDE: const;
+const DEFAULT_INCLUDE = ["src/**/*.{vue,ts,tsx,gql,graphql}"] as const;
 ```
 
 ### `DEFAULT_RUNTIME_DIR`
@@ -541,7 +541,7 @@ class CompileError extends Error {
 
 ```ts
 class EmitError extends Error {
-  readonly code: unknown;
+  readonly code: "FLM2003";
   constructor(message: string);
 }
 ```
@@ -552,7 +552,7 @@ class EmitError extends Error {
 
 ```ts
 class SchemaError extends Error {
-  readonly code: unknown;
+  readonly code: "FLM2002";
   constructor(message: string);
 }
 ```
@@ -860,7 +860,7 @@ interface IrDocument {
 `const` · `src/generated.ts`
 
 ```ts
-const COMPILER_VERSION = "0.0.0";
+const version = "0.0.0";
 ```
 
 ### `emitTsconfig`

@@ -62,7 +62,7 @@ const TRANSFORM_PLUGIN_NAME = "vite:flamme:transform";
 
 ```ts
 class VizeSeamError extends Error {
-  readonly code: unknown;
+  readonly code: "FLM2012";
   readonly hint: string | undefined;
   constructor(
     message: string,

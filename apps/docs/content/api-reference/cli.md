@@ -15,7 +15,13 @@ The `flamme` executable and its programmatic surface: generate, check, explain, 
 `const` · `src/exit-codes.ts`
 
 ```ts
-const EXIT_CODES: const;
+const EXIT_CODES = {
+  success: 0,
+  compileError: 1,
+  configError: 2,
+  schemaError: 3,
+  internalError: 4,
+} as const;
 ```
 
 ### `exitMessage`

@@ -129,7 +129,7 @@ const REQUIRED_MISSING_TYPENAME = "@required field missing; don't match this";
 
 ```ts
 class ClientDisposedError extends FlammeRuntimeError {
-  readonly code: string;
+  readonly code: "FLM4006";
   constructor(message: string, options?: FlammeRuntimeErrorOptions);
 }
 ```
@@ -140,7 +140,7 @@ class ClientDisposedError extends FlammeRuntimeError {
 
 ```ts
 class GraphQLHttpError extends FlammeRuntimeError {
-  readonly code: string;
+  readonly code: "FLM3003";
   readonly status: number;
   readonly body: string;
   constructor(message: string, status: number, body: string, options?: FlammeRuntimeErrorOptions);
@@ -164,7 +164,7 @@ abstract class FlammeRuntimeError extends Error {
 
 ```ts
 class HttpError extends FlammeRuntimeError {
-  readonly code: string;
+  readonly code: "FLM3002";
   readonly status: number;
   readonly body: string;
   constructor(message: string, status: number, body: string, options?: FlammeRuntimeErrorOptions);
@@ -177,7 +177,7 @@ class HttpError extends FlammeRuntimeError {
 
 ```ts
 class MissingFragmentSpreadError extends FlammeRuntimeError {
-  readonly code: string;
+  readonly code: "FLM4002";
   readonly fragment: string;
   readonly parent: RecordId;
   constructor(
@@ -195,7 +195,7 @@ class MissingFragmentSpreadError extends FlammeRuntimeError {
 
 ```ts
 class MissingRecordError extends FlammeRuntimeError {
-  readonly code: string;
+  readonly code: "FLM4001";
   readonly type: string;
   constructor(message: string, type: string, options?: FlammeRuntimeErrorOptions);
 }
@@ -207,7 +207,7 @@ class MissingRecordError extends FlammeRuntimeError {
 
 ```ts
 class NetworkError extends FlammeRuntimeError {
-  readonly code: string;
+  readonly code: "FLM3001";
   readonly cause?: unknown;
   constructor(message: string, options?: FlammeRuntimeErrorOptions);
 }
@@ -219,7 +219,7 @@ class NetworkError extends FlammeRuntimeError {
 
 ```ts
 class SnapshotLimitExceededError extends FlammeRuntimeError {
-  readonly code: string;
+  readonly code: "FLM4023";
   readonly limit: SnapshotLimitKey;
   readonly actual: number;
   readonly max: number;
@@ -239,7 +239,7 @@ class SnapshotLimitExceededError extends FlammeRuntimeError {
 
 ```ts
 class SnapshotScopeMismatchError extends FlammeRuntimeError {
-  readonly code: string;
+  readonly code: "FLM4022";
   readonly found: string | null;
   readonly expected: string;
   constructor(
@@ -257,9 +257,9 @@ class SnapshotScopeMismatchError extends FlammeRuntimeError {
 
 ```ts
 class SnapshotVersionMismatchError extends FlammeRuntimeError {
-  readonly code: string;
+  readonly code: "FLM4005";
   readonly found: number;
-  readonly expected: number;
+  readonly expected: 2;
   constructor(message: string, found: number, options?: FlammeRuntimeErrorOptions);
 }
 ```
@@ -270,7 +270,7 @@ class SnapshotVersionMismatchError extends FlammeRuntimeError {
 
 ```ts
 class SubscriptionTransportError extends FlammeRuntimeError {
-  readonly code: string;
+  readonly code: "FLM3004";
   constructor(message: string, options?: FlammeRuntimeErrorOptions);
 }
 ```
@@ -281,7 +281,7 @@ class SubscriptionTransportError extends FlammeRuntimeError {
 
 ```ts
 class UnknownListError extends FlammeRuntimeError {
-  readonly code: string;
+  readonly code: "FLM4003";
   readonly list: string;
   constructor(message: string, list: string, options?: FlammeRuntimeErrorOptions);
 }
@@ -293,7 +293,7 @@ class UnknownListError extends FlammeRuntimeError {
 
 ```ts
 class UnknownPaginationError extends FlammeRuntimeError {
-  readonly code: string;
+  readonly code: "FLM4004";
   readonly artifact: string;
   constructor(message: string, artifact: string, options?: FlammeRuntimeErrorOptions);
 }

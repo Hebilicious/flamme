@@ -1,8 +1,8 @@
 ---
 slug: "nuxt"
 package: "@flamme-graphql/nuxt"
-subpaths: ""
-exports: 3
+subpaths: "@flamme-graphql/nuxt/runtime/plugin, @flamme-graphql/nuxt/runtime/transport"
+exports: 8
 summary: "**Node only.** The Nuxt module (`modules: ['@flamme-graphql/nuxt']`) and the two seams it is built from: the routing plugin that points Flamme at Nuxt's pages, and the page key it stamps on each page record."
 ---
 
@@ -26,6 +26,15 @@ interface ModuleOptions {
 }
 ```
 
+### `default (@flamme-graphql/nuxt)`
+
+`default` · `src/module.ts`
+
+```ts
+declare const _default: ReturnType<typeof defineNuxtModule<ModuleOptions>>;
+export default _default;
+```
+
 ### `nuxtRoutingPlugin`
 
 `function` · `src/pages.ts`
@@ -40,4 +49,62 @@ function nuxtRoutingPlugin(pagesDir: string): CompilerPlugin;
 
 ```ts
 function stampPages(pages: NuxtPage[], pagesDir: string): void;
+```
+
+## `@flamme-graphql/nuxt/runtime/plugin`
+
+The Nuxt runtime plugin registered automatically by `@flamme-graphql/nuxt`: installs one Flamme client per SSR request, serializes and hydrates the cache payload, and warms links.
+
+### `default (@flamme-graphql/nuxt/runtime/plugin)`
+
+`default` · `src/runtime/plugin.ts`
+
+```ts
+declare const _default: ReturnType<typeof defineNuxtPlugin>;
+export default _default;
+```
+
+## `@flamme-graphql/nuxt/runtime/transport`
+
+The POST transport over Nuxt's `$fetch.raw` supporting relative Nitro endpoints and incremental `multipart/mixed` responses.
+
+### `RawFetchResponse`
+
+`interface` · `src/runtime/transport.ts`
+
+```ts
+interface RawFetchResponse {
+  readonly status: number;
+  readonly headers: Headers;
+}
+```
+
+### `RawFetch`
+
+`type` · `src/runtime/transport.ts`
+
+```ts
+type RawFetch = (
+  request: string,
+  options: {
+    readonly method: "POST";
+    readonly headers: Readonly<Record<string, string>>;
+    readonly body: string;
+    readonly signal: AbortSignal;
+    readonly responseType: "stream";
+    readonly ignoreResponseError: true;
+  },
+) => Promise<RawFetchResponse>;
+```
+
+### `createNuxtTransport`
+
+`function` · `src/runtime/transport.ts`
+
+```ts
+function createNuxtTransport(
+  endpoint: string,
+  headers: Readonly<Record<string, string>>,
+  fetch: RawFetch,
+): TransportFn;
 ```
