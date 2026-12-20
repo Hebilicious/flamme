@@ -108,7 +108,7 @@ expected: One POST carries the document with `accept: text/event-stream`; stream
 
 ### Measured client bundle sizes
 
-All measured figures below were bundled at commit `c020e317` with `esbuild --bundle --minify --format=esm --target=es2022 --define:process.env.NODE_ENV='"production"' --define:import.meta.env.DEV=false` (marking framework packages external) and compressed with `gzip -9` (decimal KB, 1 KB = 1,000 B). Flamme's runtime trades larger bundle weight than minimal document-cache or core-only clients (such as `urql` or `villus`) for a built-in normalized cache, runtime fragment masking, incremental `@defer`/`@stream` parsing, and zero-dependency WebSocket/SSE transports:
+All measured figures below were bundled at commit `c020e317` with `esbuild --bundle --minify --format=esm --target=es2022 --define:process.env.NODE_ENV='"production"' --define:import.meta.env.DEV=false` (marking framework packages external) and compressed with `gzip -9` (decimal KB, 1 KB = 1,000 B). Flamme's runtime trades larger bundle weight than minimal document-cache or core-only clients (such as `urql`) for a built-in normalized cache, runtime fragment masking, incremental `@defer`/`@stream` parsing, and zero-dependency WebSocket/SSE transports:
 
 | Client / entry                                            | Gzipped                   | Notes                                                                                                                          |
 | --------------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
