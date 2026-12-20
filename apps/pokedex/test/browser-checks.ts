@@ -589,7 +589,7 @@ interface FastScrollMeasure {
   readonly rowsPassed: number;
   /** Sprite requests during the gesture. */
   readonly during: number;
-  /** Sprite requests once the scroll settled and the idle warm of the remainder ran. */
+  /** Sprite requests after visible sprites decode and in-flight requests settle. */
   readonly after: number;
   readonly distinct: number;
   /** Sprite requests the priming pass made before the measured gesture (a cold HTTP cache). */
@@ -2368,8 +2368,8 @@ const LEARNSET_GENERATIONS_PROBE = `async (page) => {
  * - visible `.sprite-placeholder` elements: the target is zero at every step;
  * - visible rows whose sprite is not decoded (`data-ready` on the sprite's own root): a fast scroll
  *   has to show a *decoded sprite* for every visible row, not merely an `<img>`;
- * - the sprite requests the gesture caused, and the ones the idle warm of the remainder causes once
- *   the scroll settles: the prefetch is bounded (six in flight, one request per URL), so the numbers
+ * - the sprite requests the gesture caused, and the count once visible sprites decode and in-flight
+ *   requests settle: the prefetch is bounded (six in flight, one request per URL), so the numbers
  *   are read against the rows the gesture passed, not against the dex.
  *
  * The same 15 steps are then driven back up, because a fling the other way is the same gesture and the
@@ -3462,7 +3462,7 @@ async function main(): Promise<void> {
     );
     note(
       'scroll: sprite requests',
-      `${String(scroll.during)} during the gesture, ${String(scroll.after)} after it settled (${String(scroll.distinct)} distinct)`,
+      `${String(scroll.during)} during the gesture, ${String(scroll.after)} after in-flight requests settled (${String(scroll.distinct)} distinct)`,
     );
     check(
       'scroll: no visible row ever shows a checkerboard',
