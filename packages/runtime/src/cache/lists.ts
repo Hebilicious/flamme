@@ -185,8 +185,6 @@ export class ListManager {
   readonly #sites = new Map<string, ConnectionSite[]>();
   /** Parent records known to hold each registered list name, for validating `@listID` targets. */
   readonly #parents = new Map<string, Set<RecordId>>();
-  /** Parents whose list field was explicitly replaced with `null`, even on hydrated lists. */
-  readonly #forgottenParents = new Map<string, Set<RecordId>>();
   /**
    * The declaring field's arguments, resolved at write time, per list name (§6.7). `@when` and
    * `@when_not` compare a mutation's own conditions against these; a name with no entry has no
@@ -205,7 +203,6 @@ export class ListManager {
 
   /** Remembers that `parentId` holds a `@list` field named `name`. */
   rememberParent(name: string, parentId: RecordId): void {
-    this.#forgottenParents.get(name)?.delete(parentId);
     let parents = this.#parents.get(name);
     if (parents === undefined) {
       parents = new Set();
@@ -230,16 +227,12 @@ export class ListManager {
     merge: 'replace' | 'preserve' = 'replace',
   ): void {
     if (merge === 'replace' || !this.#parents.has(name)) {
-      this.#forgottenParents.delete(name);
       this.#parents.set(name, new Set(parentIds));
       return;
     }
     const existing = this.#parents.get(name)!;
-    const forgotten = this.#forgottenParents.get(name);
     for (const parentId of parentIds) {
-      if (forgotten?.has(parentId) !== true) {
-        existing.add(parentId);
-      }
+      existing.add(parentId);
     }
   }
 
@@ -261,12 +254,6 @@ export class ListManager {
     if (parents === undefined) {
       this.#parents.set(name, new Set());
     }
-    let forgotten = this.#forgottenParents.get(name);
-    if (forgotten === undefined) {
-      forgotten = new Set();
-      this.#forgottenParents.set(name, forgotten);
-    }
-    forgotten.add(parentId);
     if (removed || parents === undefined) {
       this.#onRegister?.(name);
     }
@@ -358,7 +345,6 @@ export class ListManager {
         this.#lists.delete(name);
         this.#sites.delete(name);
         this.#parents.delete(name);
-        this.#forgottenParents.delete(name);
         this.#filters.delete(name);
       }
     }
@@ -725,9 +711,6 @@ export class ListManager {
     if (this.#isDeletedAt(parentId, layer) || !this.#storage.knownRecords().has(parentId)) {
       return false;
     }
-    if (this.#forgottenParents.get(spec.name)?.has(parentId) === true) {
-      return false;
-    }
     if (spec.connection) {
       const sites = this.#sites.get(spec.name);
       return sites !== undefined && sites.some((site) => site.parentId === parentId);
@@ -1079,12 +1062,9 @@ export class ListManager {
   /**
    * The sites one connection operation writes its edge into, most recent first.
    *
-   * The default target is the single most recently written site, which is today's behaviour. An
-   * `@allLists` operation fans out to every remembered site, and a `@listID` operation prefers the
-   * site whose parent the opaque id named; an opaque id whose parent is not remembered falls back to
-   * the name lookup (Houdini's `getByOpaqueID` miss, `cache/index.ts:1012-1034`). A name with no
-   * remembered site answers nothing: the connection field was never written, so there is no `edges`
-   * array to attach to (Houdini's `!exists` skip).
+   * The default target is the single most recently written site. An `@allLists` operation fans out
+   * to every remembered site, and a `@listID` operation targets the site whose parent the opaque id
+   * named (already validated by {@link #locate}). A name with no remembered site answers nothing.
    */
   #sitesFor(name: string, edge: EdgeTarget | undefined): readonly ConnectionSite[] {
     const sites = this.#sites.get(name);
@@ -1093,14 +1073,7 @@ export class ListManager {
     }
     if (edge?.parentId !== undefined) {
       const match = sites.find((site) => site.parentId === edge.parentId);
-      if (match !== undefined) {
-        return [match];
-      }
-      devWarn(
-        `The @listID parent "${edge.parentId}" has no connection recorded for the list "${name}", so the edge update was skipped (FLM4003).`,
-        'pass the __id of a list field the cache holds, or use @allLists to target every instance',
-      );
-      return [];
+      return match === undefined ? [] : [match];
     }
     return edge?.all === true ? sites : sites.slice(0, 1);
   }
