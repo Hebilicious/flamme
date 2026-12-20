@@ -16,7 +16,6 @@ import { usePageQuery } from '@flamme-graphql/router/auto';
 import { computed } from 'vue';
 import type { DocPage$result } from '$flamme';
 
-import ErrorCatalogBar from '../../components/ErrorCatalogBar.vue';
 import LinkedFrom from '../../components/LinkedFrom.vue';
 import PageArticle from '../../components/PageArticle.vue';
 import ProofLab from '../../components/ProofLab.vue';
@@ -40,10 +39,7 @@ const proofs = computed(() => page.value?.proofs ?? []);
         :page="page"
         :outline="!fullWidth"
         :key="page.slug"
-        :class="{
-          'benchmark-article': page.slug === 'client-benchmarks',
-          'error-article': page.slug === 'errors',
-        }"
+        :class="{ 'benchmark-article': page.slug === 'client-benchmarks' }"
       >
         <div class="chapter">
           <span class="eyebrow">{{
@@ -59,9 +55,6 @@ const proofs = computed(() => page.value?.proofs ?? []);
         </div>
         <template v-if="page.slug === 'proofs'" #afterTitle>
           <ProofLab class="page-lab" />
-        </template>
-        <template v-else-if="page.slug === 'errors'" #afterTitle>
-          <ErrorCatalogBar />
         </template>
       </PageArticle>
       <section

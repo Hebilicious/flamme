@@ -26,7 +26,7 @@
  * VitePress site was deleted at the cutover, so there is no second page table to agree with.
  */
 
-import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -46,6 +46,8 @@ import { SITE } from '../content-source/site.mjs';
 import { renderFigure } from './figures.mjs';
 import type {
   ContentModule,
+  ErrorCodeContent,
+  ErrorCodeNavContent,
   HeadingContent,
   NavItemContent,
   NavSectionContent,
@@ -70,8 +72,13 @@ export const searchIndexPublicPath = resolve(appDir, 'public/search-index.json')
 export const llmsTxtPath = resolve(appDir, '.content/llms.txt');
 /** Vite's `public/`, so dev and production builds serve `/llms.txt`. Gitignored. */
 export const llmsTxtPublicPath = resolve(appDir, 'public/llms.txt');
+/** Vite's `public/errors/`, so dev and production builds serve `/errors/<CODE>.md`. Gitignored. */
+export const errorMarkdownPublicDir = resolve(appDir, 'public/errors');
 /** Canonical production URL of the documentation site used in `llms.txt`. */
 export const SITE_ORIGIN = 'https://flamme.hebilicious.workers.dev';
+
+/** Subsystem display order for `/errors` and per-code navigation. */
+export const ERROR_GROUP_ORDER: readonly string[] = ['Compiler', 'Config', 'Routes', 'Runtime'];
 
 /** Languages allowed in markdown fences. The alias table below maps fence names onto them. */
 const HIGHLIGHT_LANGS = [
@@ -336,6 +343,7 @@ export async function renderMarkdown(
   options: {
     readonly origin: string;
     readonly linkFor: (slug: string) => string | null;
+    readonly errorCodes?: readonly ErrorCodeContent[];
   },
 ): Promise<{
   html: string;
@@ -353,7 +361,10 @@ export async function renderMarkdown(
     figures: 0,
   };
 
-  const marked = new Marked({ gfm: true, extensions: [calloutExtension(page)] });
+  const marked = new Marked({
+    gfm: true,
+    extensions: [calloutExtension(page, options.errorCodes ?? [])],
+  });
   const tokens = marked.lexer(source);
   for (const token of codeTokens(tokens)) {
     const info = token.lang ?? '';
@@ -379,26 +390,7 @@ export async function renderMarkdown(
       page.anchorCounts.set(base, seen + 1);
       const id = seen === 0 ? base : `${base}-${seen}`;
       page.headings.push({ __typename: 'Heading', id, text, depth: token.depth });
-      const content =
-        page.source === 'apps/docs/content/errors.md' && token.depth >= 2
-          ? formatErrorHeading(inline)
-          : inline;
-      return `<h${token.depth} id="${escapeAttr(id)}">${content}<a class="doc-anchor" href="#${escapeAttr(id)}" aria-hidden="true" tabindex="-1"></a></h${token.depth}>`;
-    },
-    table(token: Tokens.Table): string | false {
-      if (page.source !== 'apps/docs/content/errors.md') {
-        return false;
-      }
-      const renderInline = (slice: readonly Token[]): string => this.parser.parseInline([...slice]);
-      const headers = token.header.map((cell) => plainText(renderInline(cell.tokens)));
-      const heading = page.headings.at(-1);
-      if (headers[0] === 'Code' && heading !== undefined) {
-        return renderErrorCatalog(token, heading, headers, renderInline);
-      }
-      if (headers[0] === 'API' || headers[0] === 'onError mode' || headers[0] === 'Class') {
-        return renderErrorDefinitions(token, headers, renderInline);
-      }
-      return false;
+      return `<h${token.depth} id="${escapeAttr(id)}">${inline}<a class="doc-anchor" href="#${escapeAttr(id)}" aria-hidden="true" tabindex="-1"></a></h${token.depth}>`;
     },
     link(token: Tokens.Link): string {
       const href = rewriteHref(token.href, options.linkFor);
@@ -451,221 +443,6 @@ export async function renderMarkdown(
   return { html, headings: page.headings, proofs: page.proofs, warnings: page.warnings };
 }
 
-/** Strips a trailing parenthesised `FLM` code range from an error-page heading into a subordinate span. */
-function formatErrorHeading(inline: string): string {
-  const match = /^(.*?)(\s*\([^)]*FLM[^)]*\))$/u.exec(inline);
-  if (match === null) {
-    return inline;
-  }
-  const title = (match[1] ?? '').trimEnd();
-  const range = (match[2] ?? '').trim();
-  return `${title}<span class="ec-range">${range}</span>`;
-}
-
-/** Concise label for an error section, without its trailing parenthesised code range. */
-function conciseErrorSectionTitle(text: string): string {
-  return text.replace(/\s*\([^)]*FLM[^)]*\)$/u, '').trim();
-}
-
-/** True when `token` is a long inline message template rather than a short identifier span. */
-function isLongMessageCode(token: Token | undefined): boolean {
-  return token !== undefined && token.type === 'codespan' && token.raw.length >= 24;
-}
-
-/** Splits an error message cell into clean variant blocks without dropping any token. */
-function splitMessageVariants(
-  tokens: readonly Token[],
-  renderTokens: (slice: readonly Token[]) => string,
-): readonly string[] {
-  const groups: Token[][] = [[]];
-  for (let index = 0; index < tokens.length; index += 1) {
-    const token = tokens[index];
-    if (token === undefined) continue;
-    if (token.type === 'text') {
-      const prev = tokens[index - 1];
-      const next = tokens[index + 1];
-      if (
-        isLongMessageCode(prev) &&
-        isLongMessageCode(next) &&
-        /^\s*(?:,\s*(?:and\s+|or\s+)?|(?:\.\s*)?(?:Also|or|and)\s+)$/u.test(token.raw)
-      ) {
-        groups.push([]);
-        continue;
-      }
-      const boundary = /^(.*?)(\s+)(Also\s+|For a retired\s+[\s\S]*)$/u.exec(token.raw);
-      if (boundary !== null) {
-        const before = (boundary[1] ?? '').trimEnd();
-        const after = boundary[3] ?? '';
-        if (before.length > 0) {
-          groups.at(-1)?.push({ type: 'text', raw: before, text: before });
-        }
-        groups.push([{ type: 'text', raw: after, text: after }]);
-        continue;
-      }
-    }
-    groups.at(-1)?.push(token);
-  }
-  const rendered = groups
-    .map((group) => renderTokens(group).trim())
-    .filter((block) => block.length > 0);
-  return rendered.length > 0 ? rendered : [renderTokens(tokens)];
-}
-
-/** Channel metadata derived from one error catalog row. */
-interface ErrorChannelMeta {
-  readonly family: string;
-  readonly channel: string;
-  readonly label: string;
-  readonly qualifier: string;
-}
-
-/** Derives family, channel, label, and optional severity qualifier for one `FLM` row. */
-function classifyErrorRow(
-  code: string,
-  heading: HeadingContent,
-  headers: readonly string[],
-  cells: readonly string[],
-): ErrorChannelMeta {
-  const secondHeader = headers[1] ?? '';
-  if (secondHeader === 'Severity') {
-    const raw = plainText(cells[1] ?? '').trim();
-    const firstWord = /^([a-z]+)/iu.exec(raw)?.[1]?.toLowerCase() ?? 'error';
-    const qualifierMatch = /\(([^)]+)\)/u.exec(raw);
-    return {
-      family: code.startsWith('FLM2') ? 'config' : 'compiler',
-      channel: firstWord === 'warning' ? 'warning' : 'error',
-      label: firstWord === 'warning' ? 'Warning' : 'Error',
-      qualifier: qualifierMatch === null ? '' : (cells[1] ?? '').replace(/^[a-z]+\s*/iu, '').trim(),
-    };
-  }
-  if (secondHeader === 'Class') {
-    return { family: 'runtime', channel: 'class', label: 'Class', qualifier: '' };
-  }
-  if (secondHeader === 'Emitted by') {
-    return { family: 'runtime', channel: 'logs', label: 'Logs', qualifier: '' };
-  }
-  if (secondHeader === 'Thrown by') {
-    return { family: 'wiring', channel: 'throws', label: 'Throws', qualifier: '' };
-  }
-  if (heading.id.startsWith('route-table')) {
-    return { family: 'routes', channel: 'configurable', label: 'onError', qualifier: '' };
-  }
-  const messageText = plainText(cells[1] ?? '');
-  const isError = /\(error\)/iu.test(messageText);
-  return {
-    family: 'composition',
-    channel: isError ? 'error' : 'warning',
-    label: isError ? 'Error' : 'Warning',
-    qualifier: '',
-  };
-}
-
-/** Renders the collapsible message-template disclosure shared by compiler and route diagnostics. */
-function renderMessageDisclosure(
-  messageCell: Tokens.TableCell | undefined,
-  renderInline: (slice: readonly Token[]) => string,
-): string {
-  const variants =
-    messageCell === undefined ? [''] : splitMessageVariants(messageCell.tokens, renderInline);
-  const summary =
-    variants.length > 1 ? `Message templates · ${variants.length}` : 'Message template';
-  const variantsHtml = variants
-    .map((variant) => `<div class="ec-variant">${variant}</div>`)
-    .join('');
-  return `<details class="ec-details"><summary>${summary}</summary><div class="ec-message">${variantsHtml}</div></details>`;
-}
-
-/** Renders one `Code`-keyed table in `errors.md` as a structured semantic error reference list. */
-function renderErrorCatalog(
-  token: Tokens.Table,
-  heading: HeadingContent,
-  headers: readonly string[],
-  renderInline: (slice: readonly Token[]) => string,
-): string {
-  const sectionLabel = conciseErrorSectionTitle(heading.text);
-  const items = token.rows.map((row): string => {
-    const renderedCells = row.map((cell) => renderInline(cell.tokens));
-    const code = plainText(renderedCells[0] ?? '').trim();
-    const meta = classifyErrorRow(code, heading, headers, renderedCells);
-    const secondHeader = headers[1] ?? '';
-
-    let mainHtml = '';
-    if (secondHeader === 'Severity') {
-      const raisedWhen = renderedCells[3] ?? '';
-      const qualifierHtml =
-        meta.qualifier.length > 0 ? `<p class="ec-qualifier">${meta.qualifier}</p>` : '';
-      mainHtml =
-        `<p class="ec-when">${raisedWhen}</p>` +
-        qualifierHtml +
-        renderMessageDisclosure(row[2], renderInline);
-    } else if (secondHeader === 'Class') {
-      const classHtml = renderedCells[1] ?? '';
-      const fieldsHtml = renderedCells[2] ?? '';
-      const behaviourHtml = renderedCells[3] ?? '';
-      const fieldsPlain = plainText(fieldsHtml).trim();
-      const extraFields =
-        fieldsPlain.length > 0 &&
-        fieldsPlain !== '—' &&
-        fieldsPlain !== '-' &&
-        fieldsPlain.toLowerCase() !== 'none'
-          ? `<dl class="ec-fields"><dt>Fields</dt><dd>${fieldsHtml}</dd></dl>`
-          : '';
-      mainHtml =
-        `<div class="ec-name">${classHtml}</div>` +
-        `<p class="ec-when">${behaviourHtml}</p>` +
-        extraFields;
-    } else if (secondHeader === 'Emitted by' || secondHeader === 'Thrown by') {
-      const sourceHtml = renderedCells[1] ?? '';
-      const whenHtml = renderedCells[2] ?? '';
-      mainHtml = `<div class="ec-name">${sourceHtml}</div><p class="ec-when">${whenHtml}</p>`;
-    } else {
-      const raisedWhen = renderedCells[2] ?? '';
-      mainHtml =
-        `<p class="ec-when">${raisedWhen}</p>` + renderMessageDisclosure(row[1], renderInline);
-    }
-
-    return (
-      `<li id="${escapeAttr(code)}" class="ec-entry" data-family="${escapeAttr(meta.family)}" ` +
-      `data-channel="${escapeAttr(meta.channel)}" tabindex="-1">` +
-      `<div class="ec-meta">` +
-      `<a class="ec-code" href="#${escapeAttr(code)}"><code>${escapeHtml(code)}</code></a>` +
-      `<span class="ec-channel">${escapeHtml(meta.label)}</span>` +
-      `</div>` +
-      `<div class="ec-main">${mainHtml}</div>` +
-      `<button class="ec-copy" type="button" aria-label="Copy link to ${escapeAttr(code)}" title="Copy link" hidden></button>` +
-      `</li>`
-    );
-  });
-
-  return `<ul class="ec-list" role="list" aria-label="${escapeAttr(sectionLabel)}">${items.join('')}</ul>`;
-}
-
-/** Renders a supporting 2- or 3-column table in `errors.md` as a responsive definition list. */
-function renderErrorDefinitions(
-  token: Tokens.Table,
-  headers: readonly string[],
-  renderInline: (slice: readonly Token[]) => string,
-): string {
-  const firstHeader = headers[0] ?? '';
-  const label =
-    firstHeader === 'API'
-      ? 'Request failure behaviour'
-      : firstHeader === 'onError mode'
-        ? 'Route planner onError modes'
-        : 'Compiler and Vite error classes';
-  const rows = token.rows.map((row): string => {
-    const cells = row.map((cell) => renderInline(cell.tokens));
-    const term = cells[0] ?? '';
-    const primary = cells[1] ?? '';
-    const extra =
-      cells[2] !== undefined && plainText(cells[2]).trim().length > 0
-        ? `<div class="ec-extra"><strong>${escapeHtml(headers[2] ?? 'Details')}</strong>${cells[2]}</div>`
-        : '';
-    return `<div><dt>${term}</dt><dd>${primary}${extra}</dd></div>`;
-  });
-  return `<dl class="ec-definitions" aria-label="${escapeAttr(label)}">${rows.join('')}</dl>`;
-}
-
 /** A `href` from the markdown to the route that serves it. Unknown targets are left alone. */
 function rewriteHref(href: string, linkFor: (slug: string) => string | null): string {
   if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('//') || href.startsWith('#')) {
@@ -683,13 +460,59 @@ function rewriteHref(href: string, linkFor: (slug: string) => string | null): st
   return hash === '' ? path : `${path}#${hash}`;
 }
 
+/** Renders the compact Option A `/errors` subsystem index and registers its section headings. */
+function renderErrorIndex(page: PageRender, errorCodes: readonly ErrorCodeContent[]): string {
+  const byGroup = new Map<string, ErrorCodeContent[]>();
+  for (const group of ERROR_GROUP_ORDER) {
+    byGroup.set(group, []);
+  }
+  for (const entry of errorCodes) {
+    const bucket = byGroup.get(entry.group);
+    if (bucket !== undefined) {
+      bucket.push(entry);
+    }
+  }
+  const sections: string[] = [];
+  for (const group of ERROR_GROUP_ORDER) {
+    const entries = byGroup.get(group) ?? [];
+    if (entries.length === 0) continue;
+    const base = anchorId(group);
+    const seen = page.anchorCounts.get(base) ?? 0;
+    page.anchorCounts.set(base, seen + 1);
+    const id = seen === 0 ? base : `${base}-${seen}`;
+    page.headings.push({ __typename: 'Heading', id, text: group, depth: 2 });
+    const rows = entries
+      .map(
+        (entry) =>
+          `<li id="${escapeAttr(entry.code)}">` +
+          `<a class="error-index-row" href="/errors/${escapeAttr(entry.code)}">` +
+          `<span class="error-index-code">${escapeHtml(entry.code)}</span>` +
+          `<span class="error-index-title">${escapeHtml(entry.title)}</span>` +
+          `<span class="error-index-arrow" aria-hidden="true">›</span>` +
+          `</a></li>`,
+      )
+      .join('');
+    sections.push(
+      `<section class="error-index-section" aria-labelledby="${escapeAttr(id)}">` +
+        `<div class="error-index-heading">` +
+        `<h2 id="${escapeAttr(id)}">${escapeHtml(group)}<a class="doc-anchor" href="#${escapeAttr(id)}" aria-hidden="true" tabindex="-1"></a></h2>` +
+        `<span class="error-index-count">${entries.length} codes</span>` +
+        `</div>` +
+        `<ul class="error-index-list" role="list">${rows}</ul>` +
+        `</section>`,
+    );
+  }
+  return `<div class="error-index">${sections.join('')}</div>`;
+}
+
 /**
- * The `:::` containers: `note`/`tip`/`warning`/`danger` callouts and the `diagram` figures.
- *
- * The body of a callout is markdown and is lexed as such, so a callout can hold a list or a fenced
- * block. A figure's body is one name from `scripts/figures.mjs`, which throws on an unknown name.
+ * The `:::` containers: `note`/`tip`/`warning`/`danger` callouts, `diagram` figures, and the
+ * `error-index` block on `/errors`.
  */
-function calloutExtension(page: PageRender): TokenizerAndRendererExtension {
+function calloutExtension(
+  page: PageRender,
+  errorCodes: readonly ErrorCodeContent[],
+): TokenizerAndRendererExtension {
   return {
     name: 'docsContainer',
     level: 'block',
@@ -698,6 +521,17 @@ function calloutExtension(page: PageRender): TokenizerAndRendererExtension {
       return index === undefined || index < 0 ? undefined : index;
     },
     tokenizer(this: TokenizerThis, source: string): Tokens.Generic | undefined {
+      const indexMatch = /^:::[ \t]*error-index[ \t]*(?:\n|$)/.exec(source);
+      if (indexMatch !== null) {
+        return {
+          type: 'docsContainer',
+          raw: indexMatch[0],
+          kind: 'error-index',
+          title: '',
+          text: '',
+          tokens: [],
+        };
+      }
       const match = /^:::[ \t]*([a-zA-Z]+)[ \t]*(.*)\n([\s\S]*?)\n:::[ \t]*(?:\n|$)/.exec(source);
       if (match === null) {
         return undefined;
@@ -720,6 +554,9 @@ function calloutExtension(page: PageRender): TokenizerAndRendererExtension {
       const text: unknown = Reflect.get(token, 'text');
       if (typeof kind !== 'string' || typeof title !== 'string' || typeof text !== 'string') {
         throw new Error(`${page.source}: a ::: container lost its kind, title or body`);
+      }
+      if (kind === 'error-index') {
+        return renderErrorIndex(page, errorCodes);
       }
       if (kind === 'diagram' || kind === 'figure') {
         page.figures += 1;
@@ -901,23 +738,154 @@ async function readDirMarkdown(dir: string): Promise<string[]> {
   }
 }
 
+/** One raw per-code markdown file under `content/errors/FLM*.md`. */
+interface SourceErrorCode {
+  readonly code: string;
+  readonly title: string;
+  readonly group: string;
+  readonly channel: string;
+  readonly label: string;
+  readonly file: string;
+  readonly markdown: string;
+}
+
+/** One generated plain-Markdown file served at `/errors/<CODE>.md` for agents. */
+export interface ErrorMarkdownAsset {
+  readonly code: string;
+  readonly body: string;
+}
+
+function errorGroupRank(group: string): number {
+  const index = ERROR_GROUP_ORDER.indexOf(group);
+  return index === -1 ? ERROR_GROUP_ORDER.length : index;
+}
+
+function compareErrorCodes(
+  left: { readonly group: string; readonly code: string },
+  right: { readonly group: string; readonly code: string },
+): number {
+  return (
+    errorGroupRank(left.group) - errorGroupRank(right.group) || left.code.localeCompare(right.code)
+  );
+}
+
+/** Reads every per-code error markdown file under `content/errors/`. */
+async function readErrorCodeSources(): Promise<SourceErrorCode[]> {
+  const dir = resolve(appContentDir, 'errors');
+  const files = (await readDirMarkdown(dir)).toSorted((left, right) => left.localeCompare(right));
+  const parsed = await Promise.all(
+    files.map(async (file): Promise<SourceErrorCode> => {
+      const raw = await readFile(resolve(dir, file), 'utf8');
+      const match = /^---\n([\s\S]*?)\n---\n?/.exec(raw);
+      if (match === null) {
+        throw new Error(`content/errors/${file}: error doc must start with front matter`);
+      }
+      const fields = new Map<string, string>();
+      for (const line of (match[1] ?? '').split('\n')) {
+        const pair = /^([a-z]+):\s*(.*)$/.exec(line.trim());
+        if (pair !== null) fields.set(pair[1] ?? '', unquoteFrontMatterValue(pair[2] ?? ''));
+      }
+      const code = fields.get('code') ?? '';
+      const title = fields.get('title') ?? '';
+      const group = fields.get('group') ?? '';
+      const channel = fields.get('channel') ?? '';
+      const label = fields.get('label') ?? '';
+      if (!/^FLM[0-9]{4}$/u.test(code) || file !== `${code}.md`) {
+        throw new Error(`content/errors/${file}: code ${JSON.stringify(code)} must match filename`);
+      }
+      if (!title || !channel || !label || !ERROR_GROUP_ORDER.includes(group)) {
+        throw new Error(`content/errors/${file}: missing or invalid front matter fields`);
+      }
+      return {
+        code,
+        title,
+        group,
+        channel,
+        label,
+        file: `apps/docs/content/errors/${file}`,
+        markdown: raw.slice(match[0].length).trim(),
+      };
+    }),
+  );
+  return parsed.toSorted(compareErrorCodes);
+}
+
+/** Builds the plain Markdown document served at `/errors/<CODE>.md`. */
+export function buildErrorMarkdown(source: SourceErrorCode, origin: string = SITE_ORIGIN): string {
+  const base = origin.replace(/\/$/, '');
+  return (
+    `# ${source.code}: ${source.title}\n\n` +
+    `> ${source.group} · ${source.label} · ${base}/errors/${source.code}\n\n` +
+    `${source.markdown}\n`
+  );
+}
+
 /**
  * Builds the content module. Pure with respect to the repository: it reads the markdown and returns
  * the value, so `test/content.test.ts` can assert over the same thing the build ships.
  */
 export async function buildContent(): Promise<{
   content: ContentModule;
+  errorMarkdowns: readonly ErrorMarkdownAsset[];
   warnings: readonly string[];
 }> {
-  const sourcePages = await readSourcePages();
+  const [sourcePages, sourceErrors] = await Promise.all([
+    readSourcePages(),
+    readErrorCodeSources(),
+  ]);
   const slugs = new Set(sourcePages.map((page) => page.slug));
+  const linkFor = (slug: string): string | null =>
+    slugs.has(slug) ? (slug === 'index' ? '/' : `/${slug}`) : null;
   const warnings: string[] = [];
+
+  const renderedErrors: ErrorCodeContent[] = await Promise.all(
+    sourceErrors.map(async (entry): Promise<ErrorCodeContent> => {
+      const result = await renderMarkdown(entry.markdown, {
+        origin: entry.file,
+        linkFor,
+      });
+      warnings.push(...result.warnings);
+      return {
+        __typename: 'ErrorCode',
+        code: entry.code,
+        title: entry.title,
+        group: entry.group,
+        channel: entry.channel,
+        label: entry.label,
+        html: result.html,
+        markdownPath: `/errors/${entry.code}.md`,
+        prev: null,
+        next: null,
+        source: entry.file,
+      };
+    }),
+  );
+
+  const errorNavItems: ErrorCodeNavContent[] = renderedErrors.map((entry) => ({
+    __typename: 'ErrorCodeNav',
+    code: entry.code,
+    title: entry.title,
+    path: `/errors/${entry.code}`,
+  }));
+
+  const errorCodes: ErrorCodeContent[] = renderedErrors.map((entry, index) =>
+    Object.assign(entry, {
+      prev: errorNavItems[index - 1] ?? null,
+      next: errorNavItems[index + 1] ?? null,
+    }),
+  );
+
+  const errorMarkdowns: ErrorMarkdownAsset[] = sourceErrors.map((entry) => ({
+    code: entry.code,
+    body: buildErrorMarkdown(entry),
+  }));
 
   const rendered: PageContent[] = await Promise.all(
     sourcePages.map(async (page): Promise<PageContent> => {
       const result = await renderMarkdown(page.markdown, {
         origin: page.file,
-        linkFor: (slug) => (slugs.has(slug) ? (slug === 'index' ? '/' : `/${slug}`) : null),
+        linkFor,
+        ...(page.slug === 'errors' ? { errorCodes } : {}),
       });
       warnings.push(...result.warnings);
       return {
@@ -954,7 +922,7 @@ export async function buildContent(): Promise<{
     nav: sectionsOf(items),
   };
 
-  return { content: { site, pages }, warnings };
+  return { content: { site, pages, errorCodes }, errorMarkdowns, warnings };
 }
 
 /**
@@ -989,18 +957,28 @@ export function searchTextOf(html: string): string {
     .trim();
 }
 
-/** Builds the index from the rendered pages. */
+/** Builds the index from the rendered pages and per-code error reference pages. */
 export function buildSearchIndex(content: ContentModule): SearchIndex {
   return {
     version: 1,
-    entries: content.pages.map((page) => ({
-      slug: page.slug,
-      path: page.slug === 'index' ? '/' : `/${page.slug}`,
-      title: page.title,
-      group: page.group,
-      headings: page.headings.map((heading) => heading.text),
-      text: searchTextOf(page.html),
-    })),
+    entries: [
+      ...content.pages.map((page) => ({
+        slug: page.slug,
+        path: page.slug === 'index' ? '/' : `/${page.slug}`,
+        title: page.title,
+        group: page.group,
+        headings: page.headings.map((heading) => heading.text),
+        text: searchTextOf(page.html),
+      })),
+      ...content.errorCodes.map((entry) => ({
+        slug: `errors/${entry.code}`,
+        path: `/errors/${entry.code}`,
+        title: `${entry.code}: ${entry.title}`,
+        group: `Errors · ${entry.group}`,
+        headings: [entry.code, entry.group, entry.label],
+        text: `${entry.code} ${entry.title} ${searchTextOf(entry.html)}`,
+      })),
+    ],
   };
 }
 
@@ -1061,8 +1039,8 @@ ${source}`,
     name: `section${index}`,
     pages: content.pages.filter((page) => page.group === title),
   }));
-  await Promise.all(
-    sections.map(({ file, pages }) =>
+  await Promise.all([
+    ...sections.map(({ file, pages }) =>
       write(
         resolve(folder, `${file}.ts`),
         `
@@ -1072,20 +1050,43 @@ ${source}`,
   `,
       ),
     ),
-  );
+    write(
+      resolve(folder, 'error-codes.ts'),
+      `
+    import type { ErrorCodeContent } from '../src/content-model.ts';
+    const errorCodes: readonly ErrorCodeContent[] = ${JSON.stringify(content.errorCodes)};
+    export default errorCodes;
+  `,
+    ),
+  ]);
   await write(
     contentModulePath,
     `
 import type { ContentModule } from '../src/content-model.ts';
+import errorCodes from './error-codes.ts';
 ${sections.map(({ name, file }) => `import ${name} from './${file}.ts';`).join('\n')}
 
 export const content: ContentModule = {
   site: ${JSON.stringify(content.site)},
   pages:[${sections.map(({ name }) => `...${name}`).join(',')}],
+  errorCodes,
 };
 export const site = content.site;
 export const pages = content.pages;
+export { errorCodes };
 `,
+  );
+}
+
+/** Writes clean per-code Markdown files to `public/errors/<CODE>.md` for dev and production builds. */
+export async function writeErrorMarkdownFiles(
+  assets: readonly ErrorMarkdownAsset[],
+  targetDir: string = errorMarkdownPublicDir,
+): Promise<void> {
+  await rm(targetDir, { recursive: true, force: true });
+  await mkdir(targetDir, { recursive: true });
+  await Promise.all(
+    assets.map((asset) => writeFile(resolve(targetDir, `${asset.code}.md`), asset.body, 'utf8')),
   );
 }
 
@@ -1152,6 +1153,14 @@ export function buildLlmsTxt(content: ContentModule, origin: string = SITE_ORIGI
       );
     }
   }
+  if (content.errorCodes.length > 0) {
+    lines.push(
+      '',
+      '## Error codes',
+      '',
+      `Each of the ${content.errorCodes.length} FLM codes has a dedicated Markdown page at \`${base}/errors/<CODE>.md\` (for example \`${base}/errors/FLM1062.md\`) and HTML reference at \`${base}/errors/<CODE>\`.`,
+    );
+  }
   return `${lines.join('\n')}\n`;
 }
 
@@ -1169,8 +1178,9 @@ export async function writeLlmsTxt(body: string): Promise<void> {
 
 /** The CLI the `content` moon task runs. */
 async function main(): Promise<void> {
-  const { content, warnings } = await buildContent();
+  const { content, errorMarkdowns, warnings } = await buildContent();
   await writeContentModule(content);
+  await writeErrorMarkdownFiles(errorMarkdowns);
   const index = buildSearchIndex(content);
   await writeSearchIndex(index);
   await writeLlmsTxt(buildLlmsTxt(content));
@@ -1179,7 +1189,7 @@ async function main(): Promise<void> {
   const proofs = content.pages.reduce((total, page) => total + page.proofs.length, 0);
   const headings = content.pages.reduce((total, page) => total + page.headings.length, 0);
   console.log(
-    `content: ${pages} pages, ${headings} headings, ${proofs} proofs, ` +
+    `content: ${pages} pages, ${content.errorCodes.length} error codes, ${headings} headings, ${proofs} proofs, ` +
       `${index.entries.length} search entries → ${relative(repoRoot, contentModulePath)}`,
   );
   for (const warning of warnings) {

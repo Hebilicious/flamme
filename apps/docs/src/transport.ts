@@ -30,9 +30,12 @@ import type {
 
 import {
   backlinksFor,
+  errorCodeByCode,
+  errorCodes,
   pageBySlug,
   site as siteContent,
   type BacklinkContent,
+  type ErrorCodeContent,
   type PageContent,
   type SiteContent,
 } from './content.js';
@@ -56,6 +59,8 @@ export interface DocsSource {
   readonly site: SiteContent;
   readonly page: (slug: string) => PageContent | null;
   readonly backlinks: (slug: string) => readonly BacklinkContent[];
+  readonly errorCode: (code: string) => ErrorCodeContent | null;
+  readonly errorCodes: readonly ErrorCodeContent[];
   readonly recordProofWrite: (id: string, note: string) => ProofWrite;
   /** Every write {@link DocsSource.recordProofWrite} has recorded, oldest first. */
   readonly writes: readonly ProofWrite[];
@@ -88,6 +93,8 @@ export function createDocsSource(now: () => number = Date.now): DocsSource {
     site: siteContent,
     page: pageBySlug,
     backlinks: backlinksFor,
+    errorCode: errorCodeByCode,
+    errorCodes,
     recordProofWrite: (id: string, note: string): ProofWrite => {
       const write: ProofWrite = { __typename: 'ProofWrite', id, note, at: now() };
       writes.push(write);
@@ -257,6 +264,9 @@ function queryRoot(source: DocsSource): Source {
       source.page(typeof args['slug'] === 'string' ? args['slug'] : ''),
     backlinks: (args: Readonly<Record<string, unknown>>): readonly BacklinkContent[] =>
       source.backlinks(typeof args['slug'] === 'string' ? args['slug'] : ''),
+    errorCode: (args: Readonly<Record<string, unknown>>): ErrorCodeContent | null =>
+      source.errorCode(typeof args['code'] === 'string' ? args['code'] : ''),
+    errorCodes: source.errorCodes,
   };
 }
 

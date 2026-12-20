@@ -18,11 +18,12 @@ import {
 import { VizeSeamError } from '@flamme-graphql/vite';
 import { describe, expect, it } from 'vitest';
 
+import { buildLlmsTxt } from '../scripts/build-content.ts';
 import { inject } from '../scripts/prerender.ts';
 import { docs } from '../src/content.js';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../../..');
-const ERRORS_DOC_PATH = join(REPO_ROOT, 'apps/docs/content/errors.md');
+const ERRORS_DIR = join(REPO_ROOT, 'apps/docs/content/errors');
 
 type Subsystem =
   | 'compiler'
@@ -153,19 +154,20 @@ function extractEmittedCodes(): Map<string, Set<Subsystem>> {
 }
 
 function extractDocumentedCodes(): string[] {
-  const markdown = readFileSync(ERRORS_DOC_PATH, 'utf8');
   const documented: string[] = [];
-  for (const line of markdown.split('\n')) {
-    const match = /^\|\s*`(FLM[0-9]{4})`\s*\|/u.exec(line);
+  for (const entry of readdirSync(ERRORS_DIR, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.md')) continue;
+    const raw = readFileSync(join(ERRORS_DIR, entry.name), 'utf8');
+    const match = /^code:\s*"(FLM[0-9]{4})"/mu.exec(raw);
     if (match?.[1] !== undefined) {
       documented.push(match[1]);
     }
   }
-  return documented;
+  return documented.toSorted();
 }
 
 describe('FLM diagnostic and runtime error code registry', () => {
-  it('assigns every documented FLM code once with zero duplicate rows in errors.md', () => {
+  it('assigns every documented FLM code once with zero duplicate files under content/errors/', () => {
     const documented = extractDocumentedCodes();
     const seen = new Set<string>();
     const duplicates: string[] = [];
@@ -189,7 +191,7 @@ describe('FLM diagnostic and runtime error code registry', () => {
     expect(collisions).toEqual([]);
   });
 
-  it('keeps apps/docs/content/errors.md in exact sync with emitted FLM codes', () => {
+  it('keeps apps/docs/content/errors/ in exact sync with emitted FLM codes', () => {
     const emitted = new Set(extractEmittedCodes().keys());
     const documented = new Set(extractDocumentedCodes());
 
@@ -200,7 +202,7 @@ describe('FLM diagnostic and runtime error code registry', () => {
     expect(phantom).toEqual([]);
   });
 
-  it('assigns a unique FLM code to every exported error class and never mixes severities in errors.md', () => {
+  it('assigns a unique FLM code to every exported error class and never mixes severities', () => {
     const instances = [
       new NetworkError('network'),
       new HttpError('http', 500, ''),
@@ -225,38 +227,44 @@ describe('FLM diagnostic and runtime error code registry', () => {
     expect(new Set(codes).size).toBe(codes.length);
 
     const mixedSeverity: string[] = [];
-    for (const line of readFileSync(ERRORS_DOC_PATH, 'utf8').split('\n')) {
-      const row = /^\|\s*`(FLM[0-9]{4})`\s*\|\s*([^|]+)\|/u.exec(line);
-      if (row?.[1] !== undefined && row[2] !== undefined) {
-        const severity = row[2].toLowerCase();
-        if (severity.includes('error') && severity.includes('warning')) {
-          mixedSeverity.push(`${row[1]}: ${row[2].trim()}`);
-        }
+    for (const entry of docs.errorCodes) {
+      const label = entry.label.toLowerCase();
+      if (label.includes('error') && label.includes('warning')) {
+        mixedSeverity.push(`${entry.code}: ${entry.label}`);
       }
     }
     expect(mixedSeverity).toEqual([]);
   });
 
-  it('renders every documented FLM code as a deep-linkable anchor with zero raw tables', () => {
+  it('indexes every documented FLM code on /errors and generates a per-code page and .md path', () => {
     const errorsPage = docs.pages.find((page) => page.slug === 'errors');
     expect(errorsPage).toBeDefined();
     const html = errorsPage?.html ?? '';
-    expect(html).not.toContain('<table');
+    const documented = extractDocumentedCodes();
 
-    const renderedIds = [...html.matchAll(/\bid="(FLM[0-9]{4})"/gu)]
+    const hubLinks = [...html.matchAll(/\bhref="\/errors\/(FLM[0-9]{4})"/gu)]
       .map((match) => match[1])
       .filter((code): code is string => code !== undefined);
-    const documented = extractDocumentedCodes();
-    expect(renderedIds).toHaveLength(documented.length);
-    expect([...new Set(renderedIds)].toSorted()).toEqual([...documented].toSorted());
+    expect(new Set(hubLinks).size).toBe(documented.length);
+    expect([...new Set(hubLinks)].toSorted()).toEqual(documented);
 
-    const anchorTargets = new Set(
-      [...html.matchAll(/\bhref="#(FLM[0-9]{4})"/gu)]
-        .map((match) => match[1])
-        .filter((code): code is string => code !== undefined),
-    );
-    expect(documented.filter((code) => !anchorTargets.has(code))).toEqual([]);
-    expect(html).toContain('$&lt;variable&gt;');
+    const hubIds = [...html.matchAll(/\bid="(FLM[0-9]{4})"/gu)]
+      .map((match) => match[1])
+      .filter((code): code is string => code !== undefined);
+    expect(hubIds).toHaveLength(documented.length);
+    expect([...new Set(hubIds)].toSorted()).toEqual(documented);
+
+    expect(docs.errorCodes).toHaveLength(documented.length);
+    expect(docs.errorCodes.map((entry) => entry.code).toSorted()).toEqual(documented);
+    for (const entry of docs.errorCodes) {
+      expect(entry.markdownPath).toBe(`/errors/${entry.code}.md`);
+      expect(entry.html.length).toBeGreaterThan(20);
+      expect(entry.html).not.toContain('<table');
+    }
+
+    const flm3022 = docs.errorCodes.find((entry) => entry.code === 'FLM3022');
+    expect(flm3022?.html).toContain('$&lt;variable&gt;');
+    expect(buildLlmsTxt(docs)).toContain('/errors/<CODE>.md');
   });
 
   it('preserves literal dollar-prefixed placeholders when prerendering HTML', () => {

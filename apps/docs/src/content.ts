@@ -10,6 +10,7 @@ import { content } from '../.content/content.js';
 import type {
   BacklinkContent,
   ContentModule,
+  ErrorCodeContent,
   NavSectionContent,
   PageContent,
   ProofContent,
@@ -19,6 +20,8 @@ import type {
 export type {
   BacklinkContent,
   ContentModule,
+  ErrorCodeContent,
+  ErrorCodeNavContent,
   HeadingContent,
   NavItemContent,
   NavSectionContent,
@@ -35,6 +38,18 @@ export const site: SiteContent = content.site;
 
 /** Every page, in reading order. */
 export const pages: readonly PageContent[] = content.pages;
+
+/** Every documented error code, in subsystem order. */
+export const errorCodes: readonly ErrorCodeContent[] = content.errorCodes;
+
+const errorCodeMap: ReadonlyMap<string, ErrorCodeContent> = new Map(
+  content.errorCodes.map((entry) => [entry.code.toUpperCase(), entry]),
+);
+
+/** One error code by code (case-insensitive), or `null`. */
+export function errorCodeByCode(code: string): ErrorCodeContent | null {
+  return errorCodeMap.get(code.trim().toUpperCase()) ?? null;
+}
 
 /** One page by slug, or `null`. The local transport's `page(slug:)` resolver is this function. */
 export function pageBySlug(slug: string): PageContent | null {

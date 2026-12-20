@@ -91,8 +91,34 @@ export interface PageContent {
   readonly source: string;
 }
 
+/** One adjacent error code link in the per-code pager. */
+export interface ErrorCodeNavContent {
+  readonly __typename: 'ErrorCodeNav';
+  readonly code: string;
+  readonly title: string;
+  readonly path: string;
+}
+
+/** One error code page, rendered from `content/errors/<CODE>.md`. */
+export interface ErrorCodeContent {
+  readonly __typename: 'ErrorCode';
+  readonly code: string;
+  readonly title: string;
+  readonly group: string;
+  readonly channel: string;
+  readonly label: string;
+  /** The rendered article body HTML (message templates, explanation, fields, hints). */
+  readonly html: string;
+  /** The static plain-Markdown endpoint served for agents (`/errors/<CODE>.md`). */
+  readonly markdownPath: string;
+  readonly prev: ErrorCodeNavContent | null;
+  readonly next: ErrorCodeNavContent | null;
+  readonly source: string;
+}
+
 /** The whole generated module. */
 export interface ContentModule {
   readonly site: SiteContent;
   readonly pages: readonly PageContent[];
+  readonly errorCodes: readonly ErrorCodeContent[];
 }

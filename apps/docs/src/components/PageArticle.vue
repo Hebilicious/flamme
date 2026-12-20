@@ -10,7 +10,7 @@
  * The page route passes the masked object from its ArticleBody spread.
  */
 import { isPending, useFragment } from '@flamme-graphql/vue';
-import { computed, nextTick, ref, onMounted, onBeforeUnmount, useSlots } from 'vue';
+import { computed, ref, onMounted, onBeforeUnmount, useSlots } from 'vue';
 import { graphql } from '$flamme';
 import { applyStyle, currentStyle } from '../style-switch.js';
 import type { ArticleBody$key } from '$flamme';
@@ -53,16 +53,7 @@ const article = computed(() => {
   return {
     titleHtml: html.slice(0, start),
     html: html.slice(start),
-    outline: headings
-      .filter((heading) => heading.depth === 2 || heading.depth === 3)
-      .map((heading) => ({
-        id: heading.id,
-        depth: heading.depth,
-        label:
-          value.slug === 'errors'
-            ? heading.text.replace(/\s*\([^)]*FLM[^)]*\)$/u, '').trim()
-            : heading.text,
-      })),
+    outline: headings.filter((heading) => heading.depth === 2 || heading.depth === 3),
   };
 });
 const current = ref('');
@@ -72,20 +63,10 @@ function track() {
   if (!headings) return;
   let active = '';
   for (const heading of headings) {
-    if (heading.getClientRects().length === 0) continue;
     if (heading.getBoundingClientRect().top > 112) break;
     active = heading.id;
   }
   current.value = active;
-}
-function onOutlineClick(event: MouseEvent, id: string): void {
-  if (event.defaultPrevented || event.button !== 0) return;
-  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-  if (!expanded.value) return;
-  expanded.value = false;
-  void nextTick(() => {
-    document.getElementById(id)?.scrollIntoView({ block: 'start' });
-  });
 }
 onMounted(() => {
   if (body.value?.querySelector('.style-switch')) applyStyle(currentStyle());
@@ -123,8 +104,8 @@ onBeforeUnmount(() => window.removeEventListener('scroll', track));
               class="facet"
               :aria-current="current === heading.id ? 'location' : undefined"
               :href="`#${heading.id}`"
-              @click="onOutlineClick($event, heading.id)"
-              >{{ heading.label }}</a
+              @click="expanded = false"
+              >{{ heading.text }}</a
             >
           </li>
         </ul>

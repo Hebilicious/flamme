@@ -70,6 +70,7 @@ export function precacheUrls(files: readonly string[]): string[] {
       file === MANIFEST_FILE ||
       file === '_headers' ||
       file === 'llms.txt' ||
+      file.startsWith('errors/FLM') ||
       file.endsWith('.map') ||
       PROGRESSIVE_GPU_ASSETS.has(file)
     ) {

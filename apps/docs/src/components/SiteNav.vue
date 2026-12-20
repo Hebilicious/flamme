@@ -58,7 +58,9 @@ const sections = computed(() => {
         .map((item) => ({
           title: item.title,
           path: item.path,
-          current: item.path === currentPath,
+          current:
+            item.path === currentPath ||
+            (item.path === '/errors' && currentPath.startsWith('/errors/')),
           pending: isPending(item.path) || isPending(item.title),
         })),
     }));

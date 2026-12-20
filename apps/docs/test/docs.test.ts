@@ -590,8 +590,11 @@ describe('the search index', () => {
     expect(rebuilt.version).toBe(1);
   });
 
-  it('has one entry per page, with a path, a title and text', () => {
-    expect(shipped.entries.map((entry) => entry.slug)).toEqual(docs.pages.map((page) => page.slug));
+  it('has one entry per page and error code, with a path, a title and text', () => {
+    expect(shipped.entries.map((entry) => entry.slug)).toEqual([
+      ...docs.pages.map((page) => page.slug),
+      ...docs.errorCodes.map((entry) => `errors/${entry.code}`),
+    ]);
     for (const entry of shipped.entries) {
       labeled(entry.slug, () => {
         expect(entry.title.trim().length).toBeGreaterThan(0);

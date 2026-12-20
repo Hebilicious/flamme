@@ -23,6 +23,14 @@ type Query {
   select it, and `src/components/LinkedFrom.vue` asks for it in a query of its own.
   """
   backlinks(slug: String!): [Backlink!]!
+  """
+  One error code reference page by code (case-insensitive), or `null` when unknown.
+  """
+  errorCode(code: String!): ErrorCode
+  """
+  Every documented error code in subsystem order.
+  """
+  errorCodes: [ErrorCode!]!
 }
 
 type Mutation {
@@ -132,6 +140,30 @@ type Proof {
   What the reader should observe when the claim holds.
   """
   expected: String!
+}
+
+"""
+One adjacent error code in the per-code pager.
+"""
+type ErrorCodeNav {
+  code: String!
+  title: String!
+  path: String!
+}
+
+"""
+One error code reference page, rendered from `content/errors/<CODE>.md`.
+"""
+type ErrorCode {
+  code: String!
+  title: String!
+  group: String!
+  channel: String!
+  label: String!
+  html: String!
+  markdownPath: String!
+  prev: ErrorCodeNav
+  next: ErrorCodeNav
 }
 
 """
