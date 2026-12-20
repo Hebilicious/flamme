@@ -6,6 +6,10 @@ dist-ssr/
 .cloudflare/
 public/search-index.json
 public/llms.txt
+public/llms-full.txt
+public/robots.txt
+public/sitemap.xml
+public/*.md
 public/errors/
 public/api-reference/
 public/favicon.*

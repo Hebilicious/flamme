@@ -19,18 +19,8 @@ import { resolve } from 'node:path';
 
 import { build } from 'vite';
 
-import {
-  appDir,
-  buildContent,
-  buildLlmsTxt,
-  buildSearchIndex,
-  stageBrandAssets,
-  writeApiMarkdownFiles,
-  writeContentModule,
-  writeErrorMarkdownFiles,
-  writeLlmsTxt,
-  writeSearchIndex,
-} from './build-content.ts';
+import { WORKER_RUN_FIRST } from '../cloudflare.config.ts';
+import { appDir, emitContent } from './build-content.ts';
 import { prerender } from './prerender.ts';
 
 /** Emits Cloudflare Build Output Specification v1 (`.cloudflare/output/v1/`) for `cf deploy --prebuilt`. */
@@ -80,10 +70,13 @@ async function writeCloudflareOutput(isPreview: boolean): Promise<void> {
         name: 'flamme',
         compatibilityDate: '2026-12-01',
         workersDev: true,
+        env: {
+          ASSETS: { type: 'assets' },
+        },
         assets: {
           htmlHandling: 'drop-trailing-slash',
-          notFoundHandling: 'single-page-application',
-          runWorkerFirst: ['/api/*'],
+          notFoundHandling: 'none',
+          runWorkerFirst: [...WORKER_RUN_FIRST],
         },
         manifest: {
           type: 'complete',
@@ -102,16 +95,9 @@ async function writeCloudflareOutput(isPreview: boolean): Promise<void> {
 
 /** Runs the whole build and prints what it produced. */
 export async function buildApp(): Promise<void> {
-  const { content, errorMarkdowns, apiMarkdowns, warnings } = await buildContent();
-  await writeContentModule(content);
-  await writeErrorMarkdownFiles(errorMarkdowns);
-  await writeApiMarkdownFiles(apiMarkdowns);
-  const index = buildSearchIndex(content);
-  await writeSearchIndex(index);
-  await writeLlmsTxt(buildLlmsTxt(content));
-  await stageBrandAssets();
+  const { content, index, warnings } = await emitContent();
   console.log(
-    `build: content ${content.pages.length} pages, ${content.errorCodes.length} error codes, ${content.apiPackages.length} API packages, ${index.entries.length} search entries, llms.txt`,
+    `build: content ${content.pages.length} pages, ${content.errorCodes.length} error codes, ${content.apiPackages.length} API packages, ${index.entries.length} search entries, llms.txt, llms-full.txt`,
   );
   for (const warning of warnings) {
     console.warn(`build: content warning: ${warning}`);

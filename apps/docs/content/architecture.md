@@ -7,7 +7,7 @@ slug: "architecture"
 
 # Architecture
 
-Flamme splits GraphQL work cleanly across build time and runtime: a native Rust compiler validates and compiles your documents into typed TypeScript modules, while a lightweight TypeScript runtime manages a normalized cache, reactive Vue subscriptions, and route loaders.
+Flamme splits GraphQL work cleanly across build time and runtime: a native Rust compiler validates and compiles your documents into typed TypeScript modules, while a zero-parser TypeScript runtime (49.6 KB gzip for runtime; 57.3 KB with Vue; 66.0 KB with Vue and router) manages a normalized cache, reactive Vue subscriptions, and route loaders.
 
 ## Why Flamme works this way
 

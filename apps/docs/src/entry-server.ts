@@ -20,15 +20,8 @@ import { RouterView, createMemoryHistory } from 'vue-router';
 import { renderToString } from 'vue/server-renderer';
 
 import { createDocsClient } from './client.js';
-import {
-  apiPackageBySlug,
-  apiPackages,
-  errorCodeByCode,
-  errorCodes,
-  pageBySlug,
-  pages,
-  site as siteContent,
-} from './content.js';
+import { apiPackages, errorCodes, pages } from './content.js';
+import { headFor } from './head.js';
 import { createAppRouter } from './routes.js';
 
 export { pages, site } from './content.js';
@@ -53,43 +46,7 @@ export interface RenderResult {
   readonly cache: SerializedCache;
   readonly title: string;
   readonly description: string;
-}
-
-/** The `<title>` and description for one route, from the content, not from a second table. */
-function headFor(url: string): { title: string; description: string } {
-  const clean = url.replace(/^\/+|\/+$/g, '');
-  if (clean.startsWith('errors/')) {
-    const code = clean.slice('errors/'.length);
-    const entry = errorCodeByCode(code);
-    if (entry !== null) {
-      return {
-        title: `${entry.code}: ${entry.title} · ${siteContent.name}`,
-        description: `${entry.code} (${entry.group}, ${entry.label}): ${entry.title}`,
-      };
-    }
-  }
-  if (clean.startsWith('api-reference/')) {
-    const slug = clean.slice('api-reference/'.length);
-    const entry = apiPackageBySlug(slug);
-    if (entry !== null) {
-      return {
-        title: `${entry.packageName} API · ${siteContent.name}`,
-        description: `${entry.packageName}: ${entry.summary}`,
-      };
-    }
-  }
-  const slug = clean === '' ? 'index' : clean;
-  const page = pageBySlug(slug);
-  if (page === null || slug === 'index') {
-    return {
-      title: `${siteContent.name} · ${siteContent.tagline}`,
-      description: siteContent.description,
-    };
-  }
-  return {
-    title: `${page.title} · ${siteContent.name}`,
-    description: `${page.title} - ${siteContent.name} documentation`,
-  };
+  readonly canonical: string;
 }
 
 /** Renders one route. The client is created and disposed inside this call. */

@@ -48,6 +48,10 @@ tasks:
       - '.content/**'
       - 'public/search-index.json'
       - 'public/llms.txt'
+      - 'public/llms-full.txt'
+      - 'public/robots.txt'
+      - 'public/sitemap.xml'
+      - 'public/*.md'
       - 'public/errors/**'
       - 'public/api-reference/**'
       - 'public/favicon.*'
@@ -86,6 +90,7 @@ tasks:
       - 'scripts/api-rows.ts'
       - 'content/api-reference.md'
       - 'content/api-reference/*.md'
+      - '/packages/*/package.json'
       - '/packages/*/src/**/*'
       - '/.oxfmtrc.json'
   api-reference-write:
@@ -162,6 +167,7 @@ tasks:
       - '@group(tests)'
       - '@group(configs)'
       - '/crates/flamme-core/src/**/*.rs'
+      - '/packages/*/package.json'
       - '/packages/*/src/**/*.ts'
     options:
       mergeArgs: 'replace'

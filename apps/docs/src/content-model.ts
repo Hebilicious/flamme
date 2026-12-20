@@ -79,6 +79,7 @@ export interface PageContent {
   readonly __typename: 'DocPage';
   readonly slug: string;
   readonly title: string;
+  readonly description: string;
   readonly group: string;
   readonly order: number;
   /** The page body, rendered to HTML at build time: no markdown runtime reaches the browser. */

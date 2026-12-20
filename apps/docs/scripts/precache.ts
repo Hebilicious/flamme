@@ -62,6 +62,10 @@ export function precacheUrls(files: readonly string[]): string[] {
       file === MANIFEST_FILE ||
       file === '_headers' ||
       file === 'llms.txt' ||
+      file === 'llms-full.txt' ||
+      file === 'robots.txt' ||
+      file === 'sitemap.xml' ||
+      file.endsWith('.md') ||
       file.startsWith('errors/FLM') ||
       (file.startsWith('api-reference/') && file.endsWith('.md')) ||
       file.endsWith('.map') ||
