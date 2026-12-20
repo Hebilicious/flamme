@@ -3,14 +3,17 @@
  *
  * Explicit state machine for tick-coalesced batching:
  *
- * - States: `'idle' | 'scheduled' | 'flushing'`.
+ * - States: `'idle' | 'scheduled' | 'flushing' | 'disposed'`.
  * - Enqueueing a missing-field read transitions `'idle' -> 'scheduled'` and schedules one
- *   microtask flush; enqueueing while `'flushing'` marks the next tick so nothing is dropped.
+ *   microtask flush; enqueueing while `'flushing'` queues for the next tick so nothing is dropped.
  * - Identical `(parent, artifact, variables, missingKeys)` requests in the same tick share one
- *   promise, and distinct records sharing the same target/selection batch into a single GraphQL
- *   request (`nodes(ids: $ids)` when the schema exposes it, otherwise aliased root fields).
- * - Loop prevention: any field still missing after a completed fetch is recorded in `#attempted`
- *   with a dev warning and never fetched again until `cache.clearData()` resets it.
+ *   promise, and distinct records sharing the same target, variable declarations, and values batch
+ *   into a single GraphQL request (`nodes(ids: $ids)` when available, else aliased root fields).
+ * - Account isolation: every recovery batch captures `cache.dataEpoch` and `resetGeneration`;
+ *   `reset()` (called on `cache.clearData()`) aborts every active request, drops queued entries,
+ *   and prevents any late response from the previous account from writing into the next cache.
+ * - Loop prevention: any field (including nested paths) still missing after a completed fetch is
+ *   recorded in `#attempted` with a dev warning and never fetched again until `clearData()`.
  */
 import type {
   Artifact,
@@ -25,9 +28,14 @@ import type {
 import type { Cache } from './cache.js';
 import { asRecord, evaluateKey, fieldNameOf, isRecord, keyFieldsForType } from './cache/keys.js';
 import { evaluateArguments } from './cache/read.js';
-import type { Client, GraphQLResponseError } from './client.js';
+import {
+  clientMissingBatcher,
+  isClientDisposed,
+  type Client,
+  type GraphQLResponseError,
+} from './client.js';
 import { devWarn } from './dev.js';
-import { evaluateValue, isIncluded } from './directives.js';
+import { isIncluded } from './directives.js';
 import { isPending } from './loading.js';
 import { ROOT_RECORD } from './reader.js';
 import { stableStringify } from './requests.js';
@@ -61,13 +69,17 @@ interface PendingEntry {
   readonly variables: Variables;
   readonly missing: MissingSelection;
   readonly printed: string;
+  readonly extraDecls: readonly string[];
+  readonly extraValues: Readonly<Record<string, unknown>>;
   readonly targetKey: string;
   readonly dedupeKey: string;
-  readonly resolve: () => void;
+  readonly epoch: number;
+  readonly generation: number;
+  readonly resolve: (errors: readonly GraphQLResponseError[]) => void;
   readonly reject: (error: unknown) => void;
 }
 
-type BatcherState = 'idle' | 'scheduled' | 'flushing';
+type BatcherState = 'idle' | 'scheduled' | 'flushing' | 'disposed';
 
 /** Extracts the fragment's own selection from either a fragment artifact or its refetch companion. */
 export function fragmentSelectionOf(artifact: Artifact): SubscriptionSelection {
@@ -91,10 +103,15 @@ export function fragmentSelectionOf(artifact: Artifact): SubscriptionSelection {
   return rootField.selection ?? artifact.selection;
 }
 
+function joinMissingPath(prefix: string, segment: string): string {
+  return prefix.length === 0 ? segment : `${prefix}.${segment}`;
+}
+
 /**
  * Walks `selection` against `cache.storage` for `(parent, variables)` and returns only the fields
  * missing from cache (plus `__typename` and key fields so the response normalizes onto `parent`).
- * Returns `null` when every included field is already cached.
+ * Excludes any full dotted path present in `excludedKeys` so nested missing fields never loop.
+ * Returns `null` when every included field is already cached or excluded.
  */
 export function findMissingSelection(
   cache: Cache,
@@ -102,6 +119,7 @@ export function findMissingSelection(
   parent: RecordId,
   variables: Variables,
   excludedKeys?: ReadonlySet<string>,
+  pathPrefix = '',
 ): MissingSelection | null {
   const fields = selection.fields;
   if (fields === undefined) {
@@ -118,39 +136,54 @@ export function findMissingSelection(
       continue;
     }
     const fieldKey = evaluateKey(spec.keyRaw, variables);
-    if (excludedKeys?.has(fieldKey) === true) {
+    const fullPath = joinMissingPath(pathPrefix, fieldKey);
+    if (excludedKeys?.has(fullPath) === true) {
       continue;
     }
     const resolved = cache.storage.resolve(parent, fieldKey);
     if (!resolved.found) {
       missingFields[name] = spec;
-      keys.push(fieldKey);
+      keys.push(fullPath);
       continue;
     }
     if (spec.selection !== undefined) {
       if (resolved.link && typeof resolved.value === 'string') {
-        const sub = findMissingSelection(cache, spec.selection, resolved.value, variables);
+        const sub = findMissingSelection(
+          cache,
+          spec.selection,
+          resolved.value,
+          variables,
+          excludedKeys,
+          fullPath,
+        );
         if (sub !== null) {
           missingFields[name] = { ...spec, selection: sub.selection };
-          for (const subKey of sub.keys) {
-            keys.push(`${fieldKey}.${subKey}`);
-          }
+          keys.push(...sub.keys);
         }
       } else if (resolved.link && Array.isArray(resolved.value)) {
-        const merged = mergeArrayMissing(cache, spec.selection, resolved.value, variables);
+        const merged = mergeArrayMissing(
+          cache,
+          spec.selection,
+          resolved.value,
+          variables,
+          excludedKeys,
+          `${fullPath}[]`,
+        );
         if (merged !== null) {
           missingFields[name] = { ...spec, selection: merged.selection };
-          for (const subKey of merged.keys) {
-            keys.push(`${fieldKey}[].${subKey}`);
-          }
+          keys.push(...merged.keys);
         }
       } else if (!resolved.link && isRecord(resolved.value)) {
-        const sub = findMissingInline(spec.selection, resolved.value, variables);
+        const sub = findMissingInline(
+          spec.selection,
+          resolved.value,
+          variables,
+          excludedKeys,
+          fullPath,
+        );
         if (sub !== null) {
           missingFields[name] = { ...spec, selection: sub.selection };
-          for (const subKey of sub.keys) {
-            keys.push(`${fieldKey}.${subKey}`);
-          }
+          keys.push(...sub.keys);
         }
       }
     }
@@ -183,6 +216,8 @@ function mergeArrayMissing(
   selection: SubscriptionSelection,
   ids: readonly unknown[],
   variables: Variables,
+  excludedKeys: ReadonlySet<string> | undefined,
+  pathPrefix: string,
 ): MissingSelection | null {
   const fields: Record<string, FieldSpec> = {};
   const keys = new Set<string>();
@@ -190,7 +225,7 @@ function mergeArrayMissing(
     if (typeof id !== 'string') {
       continue;
     }
-    const sub = findMissingSelection(cache, selection, id, variables);
+    const sub = findMissingSelection(cache, selection, id, variables, excludedKeys, pathPrefix);
     if (sub === null) {
       continue;
     }
@@ -214,6 +249,8 @@ function findMissingInline(
   selection: SubscriptionSelection,
   value: Readonly<Record<string, unknown>>,
   variables: Variables,
+  excludedKeys: ReadonlySet<string> | undefined,
+  pathPrefix: string,
 ): MissingSelection | null {
   const fields = selection.fields;
   if (fields === undefined) {
@@ -225,16 +262,18 @@ function findMissingInline(
     if (name === '__typename' || !isIncluded(spec, variables)) {
       continue;
     }
+    const fullPath = joinMissingPath(pathPrefix, name);
+    if (excludedKeys?.has(fullPath) === true) {
+      continue;
+    }
     if (!Object.hasOwn(value, name)) {
       missingFields[name] = spec;
-      keys.push(name);
+      keys.push(fullPath);
     } else if (spec.selection !== undefined && isRecord(value[name])) {
-      const sub = findMissingInline(spec.selection, value[name], variables);
+      const sub = findMissingInline(spec.selection, value[name], variables, excludedKeys, fullPath);
       if (sub !== null) {
         missingFields[name] = { ...spec, selection: sub.selection };
-        for (const subKey of sub.keys) {
-          keys.push(`${name}.${subKey}`);
-        }
+        keys.push(...sub.keys);
       }
     }
   }
@@ -288,6 +327,38 @@ export function printSelectionGql(selection: SubscriptionSelection, variables: V
   return parts.join(' ');
 }
 
+/** Extracts every `$variable` identifier referenced outside string literals in printed GraphQL. */
+function referencedVariableNames(printed: string): ReadonlySet<string> {
+  const names = new Set<string>();
+  let inString = false;
+  for (let index = 0; index < printed.length; index += 1) {
+    const char = printed[index];
+    if (inString) {
+      if (char === '\\') {
+        index += 1;
+      } else if (char === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (char === '"') {
+      inString = true;
+      continue;
+    }
+    if (char === '$') {
+      let end = index + 1;
+      while (end < printed.length && /[A-Za-z0-9_]/u.test(printed[end] ?? '')) {
+        end += 1;
+      }
+      if (end > index + 1) {
+        names.add(printed.slice(index + 1, end));
+      }
+      index = end - 1;
+    }
+  }
+  return names;
+}
+
 /** Extracts the owner record's lookup key value from cache storage or its `Type:key` record id. */
 function extractKeyValue(cache: Cache, parent: RecordId, target: RefetchTargetSpec): unknown {
   const resolved = cache.storage.resolve(parent, target.keyField);
@@ -308,21 +379,24 @@ function extractKeyValue(cache: Cache, parent: RecordId, target: RefetchTargetSp
   return undefined;
 }
 
-/** Builds variable declarations and marshalled values for a fragment's extra arguments. */
+/** Builds variable declarations and marshalled values for only the variables referenced by `printed`. */
 function extraVariableDefinitions(
   companion: Artifact<'query'>,
   target: RefetchTargetSpec,
   variables: Variables,
   scalars: ScalarCodecs | undefined,
+  usedNames: ReadonlySet<string>,
 ): { readonly decls: readonly string[]; readonly values: Record<string, unknown> } {
   const decls: string[] = [];
   const values: Record<string, unknown> = {};
   const input = companion.input;
-  if (input === undefined) {
+  if (input === undefined || usedNames.size === 0) {
     return { decls, values };
   }
-  for (const [name, fieldType] of Object.entries(input.fields)) {
-    if (name === target.argName) {
+  for (const [name, fieldType] of Object.entries(input.fields).toSorted(([a], [b]) =>
+    a.localeCompare(b),
+  )) {
+    if (name === target.argName || !usedNames.has(name)) {
       continue;
     }
     decls.push(`$${name}: ${fieldType}`);
@@ -346,54 +420,73 @@ function extraVariableDefinitions(
 export class MissingFieldBatcher {
   readonly #client: Client;
   #state: BatcherState = 'idle';
+  #resetGeneration = 0;
   #pending: PendingEntry[] = [];
-  readonly #inFlight = new Map<string, Promise<void>>();
+  readonly #inFlight = new Map<string, Promise<readonly GraphQLResponseError[]>>();
   readonly #attempted = new Map<string, Set<string>>();
   readonly #warned = new Set<string>();
-  #controllers = new Set<AbortController>();
-  #disposed = false;
+  readonly #controllers = new Set<AbortController>();
 
   constructor(client: Client) {
     this.#client = client;
   }
 
-  /** Resets loop-prevention memory (called on `cache.clearData()`). */
+  /**
+   * Resets recovery state on `cache.clearData()` (account switch): aborts all in-flight recovery
+   * batches, drains queued work cleanly without writing, and clears loop-prevention memory.
+   */
   reset(): void {
-    this.#attempted.clear();
-    this.#warned.clear();
-  }
-
-  /** Aborts every in-flight missing-field fetch and rejects queued work cleanly. */
-  dispose(): void {
-    if (this.#disposed) {
-      return;
-    }
-    this.#disposed = true;
+    this.#resetGeneration += 1;
     for (const controller of this.#controllers) {
       controller.abort();
     }
     this.#controllers.clear();
     const queued = this.#pending.splice(0);
     for (const entry of queued) {
-      entry.resolve();
+      entry.resolve([]);
     }
     this.#inFlight.clear();
     this.#attempted.clear();
     this.#warned.clear();
-    this.#state = 'idle';
+    if (this.#state === 'scheduled') {
+      this.#state = 'idle';
+    }
+  }
+
+  /** Permanently disposes this batcher, aborting every in-flight fetch and settling waiters. */
+  dispose(): void {
+    if (this.#state === 'disposed') {
+      return;
+    }
+    this.reset();
+    this.#state = 'disposed';
   }
 
   /**
    * Enqueues missing-field recovery for `(artifact, reference)`. Coalesces all requests made in
    * the same microtask tick, deduplicates identical entries, and prevents infinite refetch loops.
    */
-  enqueue(
+  async enqueue(
     artifact: Artifact,
     reference: FragmentReference,
     options?: { readonly signal?: AbortSignal },
   ): Promise<void> {
-    if (this.#disposed || isPending(reference) || !this.#client.config.enabled) {
-      return Promise.resolve();
+    await this.enqueueWithErrors(artifact, reference, options);
+  }
+
+  /** Like {@link enqueue}, returning any GraphQL errors produced by the recovery batch. */
+  enqueueWithErrors(
+    artifact: Artifact,
+    reference: FragmentReference,
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<readonly GraphQLResponseError[]> {
+    if (
+      this.#state === 'disposed' ||
+      isPending(reference) ||
+      !this.#client.config.enabled ||
+      options?.signal?.aborted === true
+    ) {
+      return Promise.resolve([]);
     }
     const companion: Artifact<'query'> | undefined =
       artifact.kind === 'query'
@@ -401,7 +494,7 @@ export class MissingFieldBatcher {
         : (artifact.refetchArtifact ?? undefined);
     const target = artifact.refetchTarget ?? companion?.refetchTarget;
     if (companion === undefined || target === undefined) {
-      return Promise.resolve();
+      return Promise.resolve([]);
     }
 
     const selection = fragmentSelectionOf(artifact);
@@ -430,12 +523,12 @@ export class MissingFieldBatcher {
           );
         }
       }
-      return Promise.resolve();
+      return Promise.resolve([]);
     }
 
     const keyValue = extractKeyValue(this.#client.cache, reference.parent, target);
     if (keyValue === undefined) {
-      return Promise.resolve();
+      return Promise.resolve([]);
     }
 
     const dedupeKey = `${targetKey}::${missing.keys.join(',')}`;
@@ -446,14 +539,22 @@ export class MissingFieldBatcher {
 
     const printed = printSelectionGql(missing.selection, reference.variables);
     if (printed.length === 0) {
-      return Promise.resolve();
+      return Promise.resolve([]);
     }
 
-    const promise = new Promise<void>((resolve, reject) => {
-      if (options?.signal?.aborted === true) {
-        resolve();
-        return;
-      }
+    const scalars = mergeScalars(artifact.scalars, this.#client.config.scalars);
+    const usedVars = referencedVariableNames(printed);
+    const extra = extraVariableDefinitions(
+      companion,
+      target,
+      reference.variables,
+      scalars,
+      usedVars,
+    );
+    const epoch = this.#client.cache.dataEpoch;
+    const generation = this.#resetGeneration;
+
+    const promise = new Promise<readonly GraphQLResponseError[]>((resolve, reject) => {
       this.#pending.push({
         artifact,
         companion,
@@ -463,8 +564,12 @@ export class MissingFieldBatcher {
         variables: reference.variables,
         missing,
         printed,
+        extraDecls: extra.decls,
+        extraValues: extra.values,
         targetKey,
         dedupeKey,
+        epoch,
+        generation,
         resolve,
         reject,
       });
@@ -472,29 +577,25 @@ export class MissingFieldBatcher {
     });
 
     this.#inFlight.set(dedupeKey, promise);
-    void promise.finally(() => {
-      if (this.#inFlight.get(dedupeKey) === promise) {
-        this.#inFlight.delete(dedupeKey);
-      }
-    });
     return promise;
   }
 
+  #clearInFlight(entry: PendingEntry): void {
+    this.#inFlight.delete(entry.dedupeKey);
+  }
+
   #schedule(): void {
-    if (this.#state === 'scheduled' || this.#disposed) {
+    if (this.#state !== 'idle') {
       return;
     }
-    if (this.#state === 'idle') {
-      this.#state = 'scheduled';
-      queueMicrotask(() => {
-        void this.#flush();
-      });
-    }
+    this.#state = 'scheduled';
+    queueMicrotask(() => {
+      void this.#flush();
+    });
   }
 
   async #flush(): Promise<void> {
-    if (this.#disposed) {
-      this.#state = 'idle';
+    if (this.#state === 'disposed') {
       return;
     }
     if (this.#pending.length === 0) {
@@ -506,7 +607,16 @@ export class MissingFieldBatcher {
 
     const groups = new Map<string, PendingEntry[]>();
     for (const entry of batch) {
-      const groupKey = `${entry.target.field}::${entry.target.argName}::${entry.target.argType}::${entry.target.targetType}::${stableStringify(entry.variables)}`;
+      const groupKey = [
+        entry.epoch,
+        entry.generation,
+        entry.target.field,
+        entry.target.argName,
+        entry.target.argType,
+        entry.target.targetType,
+        entry.extraDecls.join(','),
+        stableStringify(entry.extraValues),
+      ].join('::');
       const list = groups.get(groupKey);
       if (list === undefined) {
         groups.set(groupKey, [entry]);
@@ -517,7 +627,10 @@ export class MissingFieldBatcher {
 
     await Promise.all([...groups.values()].map((group) => this.#executeGroup(group)));
 
-    if (!this.#disposed && this.#pending.length > 0) {
+    if (this.#isDisposed()) {
+      return;
+    }
+    if (this.#pending.length > 0) {
       this.#state = 'scheduled';
       queueMicrotask(() => {
         void this.#flush();
@@ -527,6 +640,20 @@ export class MissingFieldBatcher {
     }
   }
 
+  #isDisposed(): boolean {
+    return this.#state === 'disposed';
+  }
+
+  #isStaleBatch(epoch: number, generation: number, signal: AbortSignal): boolean {
+    return (
+      this.#state === 'disposed' ||
+      isClientDisposed(this.#client) ||
+      signal.aborted ||
+      generation !== this.#resetGeneration ||
+      this.#client.cache.dataEpoch !== epoch
+    );
+  }
+
   async #executeGroup(group: readonly PendingEntry[]): Promise<void> {
     const first = group[0];
     if (first === undefined) {
@@ -534,7 +661,6 @@ export class MissingFieldBatcher {
     }
     const target = first.target;
     const scalars = mergeScalars(first.artifact.scalars, this.#client.config.scalars);
-    const extra = extraVariableDefinitions(first.companion, target, first.variables, scalars);
 
     const sameSelection = group.every((entry) => entry.printed === first.printed);
     const useBatchNodes =
@@ -546,10 +672,10 @@ export class MissingFieldBatcher {
 
     const operationName = `${first.artifact.name}_Missing_Query`;
     let query: string;
-    const variables: Record<string, unknown> = { ...extra.values };
+    const variables: Record<string, unknown> = { ...first.extraValues };
 
     if (useBatchNodes) {
-      const decls = [`$ids: ${target.batchArgType}`, ...extra.decls];
+      const decls = [`$ids: ${target.batchArgType}`, ...first.extraDecls];
       const inner = target.inlineFragment
         ? `__typename ... on ${target.targetType} { ${first.printed} }`
         : first.printed;
@@ -559,7 +685,10 @@ export class MissingFieldBatcher {
       const decls: string[] = [];
       const fields: string[] = [];
       for (let index = 0; index < group.length; index += 1) {
-        const entry = group[index]!;
+        const entry = group[index];
+        if (entry === undefined) {
+          continue;
+        }
         const varName = group.length === 1 ? target.argName : `${target.argName}_${index}`;
         const alias = group.length === 1 ? target.field : `_n${index}: ${target.field}`;
         decls.push(`$${varName}: ${target.argType}`);
@@ -569,7 +698,7 @@ export class MissingFieldBatcher {
           : entry.printed;
         fields.push(`  ${alias}(${target.argName}: $${varName}) {\n    ${inner}\n  }`);
       }
-      decls.push(...extra.decls);
+      decls.push(...first.extraDecls);
       query = `query ${operationName}(${decls.join(', ')}) {\n${fields.join('\n')}\n}\n`;
     }
 
@@ -582,6 +711,13 @@ export class MissingFieldBatcher {
     };
 
     try {
+      if (this.#isStaleBatch(first.epoch, first.generation, controller.signal)) {
+        for (const entry of group) {
+          this.#clearInFlight(entry);
+          entry.resolve([]);
+        }
+        return;
+      }
       const response = await this.#client.config.fetch(
         {
           query,
@@ -592,42 +728,53 @@ export class MissingFieldBatcher {
         },
         controller.signal,
       );
-      if (this.#disposed) {
+      if (this.#isStaleBatch(first.epoch, first.generation, controller.signal)) {
         for (const entry of group) {
-          entry.resolve();
+          this.#clearInFlight(entry);
+          entry.resolve([]);
         }
         return;
       }
+      const responseErrors: readonly GraphQLResponseError[] = response.errors ?? [];
       const data = asRecord(response.data);
       if (data !== null) {
         if (useBatchNodes && target.batchField !== undefined) {
           const list = data[target.batchField];
           if (Array.isArray(list)) {
             for (let index = 0; index < group.length; index += 1) {
-              const entry = group[index]!;
+              const entry = group[index];
               const node = asRecord(list[index]);
-              if (node !== null) {
+              if (entry !== undefined && node !== null) {
                 this.#writeRecovered(entry, node, scalars);
               }
             }
           }
         } else {
           for (let index = 0; index < group.length; index += 1) {
-            const entry = group[index]!;
+            const entry = group[index];
             const key = group.length === 1 ? target.field : `_n${index}`;
             const node = asRecord(data[key]);
-            if (node !== null) {
+            if (entry !== undefined && node !== null) {
               this.#writeRecovered(entry, node, scalars);
             }
           }
         }
       }
       for (const entry of group) {
+        this.#clearInFlight(entry);
         this.#recordStillMissing(entry);
-        entry.resolve();
+        entry.resolve(responseErrors);
       }
     } catch (error) {
+      if (this.#isStaleBatch(first.epoch, first.generation, controller.signal)) {
+        for (const entry of group) {
+          this.#clearInFlight(entry);
+          entry.resolve([]);
+        }
+        return;
+      }
       for (const entry of group) {
+        this.#clearInFlight(entry);
         entry.reject(error);
       }
     } finally {
@@ -726,35 +873,42 @@ export function collectClientDeferredRefs(
     return [];
   }
   const spread = selection.fragments?.[fragmentName];
+  if (spread !== undefined && !isIncluded(spread, variables)) {
+    return [];
+  }
   const spreadVars =
     spread === undefined ? {} : evaluateArguments(spread.arguments, variables, spread.defaults);
 
   const unique = new Set<RecordId>(records);
-  return [...unique].map((parent) => ({
-    parent,
-    variables: spreadVars,
-    deferred: true,
-  }));
+  return [...unique].map((parent) =>
+    markClientDeferredReference({
+      parent,
+      variables: spreadVars,
+    }),
+  );
 }
 
-/** Returns the active client-mode `@defer` targets of `artifact` under `variables`. */
+/**
+ * Returns every client-mode `@defer` target of `artifact`.
+ *
+ * Non-static-false `@defer` spreads are stripped from the wire operation in `defer: 'client'`
+ * mode, so even when a dynamic `if: $cond` evaluates to `false` at runtime the companion still
+ * fetches the spread rather than losing its selection.
+ */
 export function activeClientDeferredSpecs(
   artifact: Artifact,
-  variables: Variables,
+  _variables: Variables,
 ): readonly DeferredSpec[] {
   const deferred = artifact.deferred;
   if (deferred === undefined || deferred.length === 0) {
     return [];
   }
-  return deferred.filter((spec) => {
-    if (spec.client !== true || spec.fragment === undefined) {
-      return false;
-    }
-    if (spec.if !== undefined && evaluateValue(spec.if, variables) === false) {
-      return false;
-    }
-    return artifact.clientDeferredArtifacts?.[spec.fragment] !== undefined;
-  });
+  return deferred.filter(
+    (spec) =>
+      spec.client === true &&
+      spec.fragment !== undefined &&
+      artifact.clientDeferredArtifacts?.[spec.fragment] !== undefined,
+  );
 }
 
 /** Fetches one client-mode `@defer` target across all records at its path in a single batch. */
@@ -777,8 +931,13 @@ export async function fetchClientDeferredSpec(
   if (refs.length === 0) {
     return { errors: [] };
   }
-  await Promise.all(
-    refs.map((reference) => client.fetchMissingFields(companion, reference, { signal })),
+  const batcher = clientMissingBatcher(client);
+  const perRef = await Promise.all(
+    refs.map((reference) => batcher.enqueueWithErrors(companion, reference, { signal })),
   );
-  return { errors: [] };
+  const errors: GraphQLResponseError[] = [];
+  for (const list of perRef) {
+    errors.push(...list);
+  }
+  return { errors };
 }

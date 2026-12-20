@@ -34,7 +34,7 @@ import { applyOperations } from './plugins/mutation.js';
 import { recordTransportFailure } from './plugins/fetch.js';
 import { NO_DEFERRED, cacheDeferredState } from './incremental.js';
 import { ROOT_RECORD, readDocument, writeDocument, reportPartial } from './reader.js';
-import { marshalInputs } from './variables.js';
+import { marshalInputs, wireVariablesOf } from './variables.js';
 import {
   isClientDisposed,
   mutationPolicy,
@@ -123,7 +123,11 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     this.#onSubscriptionClose = options.onSubscriptionClose;
     this.#variables =
       preMarshalled ??
-      marshalInputs(options.artifact, options.variables ?? {}, options.client.config.scalars);
+      resolveInputVariables(
+        options.artifact,
+        options.variables ?? {},
+        options.client.config.scalars,
+      );
     const deferred = cacheDeferredState(options.client.cache, options.artifact, this.#variables);
     this.#result = freezeResult<TData>({
       data: options.initialValue ?? null,
@@ -304,7 +308,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     const setup = options.setup === true;
     const resolved = this.#resending
       ? variables
-      : marshalInputs(artifact, variables, client.config.scalars);
+      : resolveInputVariables(artifact, variables, client.config.scalars);
     const fallback =
       artifact.kind === 'mutation' ? mutationPolicy(client) : client.config.cachePolicy;
     const policy = resolveCachePolicy(options.policy, artifact, fallback);
@@ -824,6 +828,21 @@ function rejectDisposedMutation<T>(
 }
 
 /** The transport request one lifecycle fetch builds. */
+function resolveInputVariables<TData>(
+  artifact: Artifact<ArtifactKind, TData>,
+  variables: Variables,
+  scalars: Client['config']['scalars'],
+): Variables {
+  const keepStripped =
+    artifact.clientDeferredArtifacts !== undefined && artifact.stripVariables.length > 0;
+  return marshalInputs(
+    artifact,
+    variables,
+    scalars,
+    keepStripped ? { keepStripped: true } : undefined,
+  );
+}
+
 function buildRequest<TData>(
   artifact: Artifact<ArtifactKind, TData>,
   variables: Variables,
@@ -832,7 +851,7 @@ function buildRequest<TData>(
     query: artifact.raw,
     operationName: artifact.name,
     hash: artifact.hash,
-    variables,
+    variables: wireVariablesOf(artifact, variables),
     artifact,
   };
 }

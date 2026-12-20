@@ -2198,6 +2198,14 @@ fn defer_label(state: &mut State, directive: &Directive, fallback: &str) -> Stri
     label
 }
 
+/// `true` when `@defer` carries a literal `if: false`, meaning the spread is never deferred.
+fn is_static_false_defer(directive: &Directive) -> bool {
+    matches!(
+        directive.argument("if").map(|arg| &arg.value),
+        Some(Value::BooleanValue { value: false, .. })
+    )
+}
+
 /// The `@defer` metadata of a spread or inline fragment at `path`.
 fn fragment_defer_spec(
     state: &mut State,
@@ -2216,11 +2224,13 @@ fn fragment_defer_spec(
         }
     };
     let if_argument = defer_if_argument(directive);
-    let client = if state.config.defer == "client" && fragment.is_some() {
-        Some(true)
-    } else {
-        None
-    };
+    let client =
+        if state.config.defer == "client" && fragment.is_some() && !is_static_false_defer(directive)
+        {
+            Some(true)
+        } else {
+            None
+        };
     DeferredSpec {
         label: defer_label(state, directive, &fallback),
         path: path.to_vec(),
@@ -2251,13 +2261,13 @@ fn stream_defer_spec(state: &mut State, directive: &Directive, path: &[String]) 
     }
 }
 
-/// Removes `@defer`-annotated fragment spreads from a wire operation in `defer: 'client'` mode.
+/// Removes active `@defer`-annotated fragment spreads from a wire operation in `defer: 'client'` mode.
 fn strip_client_deferred_spreads(selection_set: &mut SelectionSet) {
     selection_set.selections.retain(|selection| match selection {
         Selection::FragmentSpread(spread) => !spread
             .directives
             .iter()
-            .any(|directive| directive.name.value == "defer"),
+            .any(|directive| directive.name.value == "defer" && !is_static_false_defer(directive)),
         _ => true,
     });
     for selection in &mut selection_set.selections {

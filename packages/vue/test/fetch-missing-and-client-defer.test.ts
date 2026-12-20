@@ -46,14 +46,11 @@ interface ProfileData {
   } | null;
 }
 
-const settle = async (): Promise<void> => {
-  await Promise.all(
-    Array.from({ length: 6 }, async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      await nextTick();
-    }),
+const settle = (): Promise<void> =>
+  Array.from({ length: 8 }).reduce<Promise<void>>(
+    (chain) => chain.then(() => Promise.resolve()).then(() => nextTick()),
+    Promise.resolve(),
   );
-};
 
 async function* serverBioPatches(): AsyncGenerator<IncrementalPatch> {
   await Promise.resolve();
@@ -588,5 +585,291 @@ describe('missing-field recovery and client-mode @defer (FLM-11)', () => {
     expect(client.links).toEqual(server.links);
     expect(client.requests).toHaveLength(2);
     expect(client.requests[0]?.query).not.toContain('@defer');
+  });
+
+  it('aborts in-flight recovery and drops late Account A responses after cache.clearData()', async () => {
+    let releaseStale: (() => void) | undefined;
+    let sawAbort = false;
+    const client = createClient({
+      keys: { User: ['id'] },
+      fetch: (_request, signal) =>
+        new Promise((resolve) => {
+          signal.addEventListener('abort', () => {
+            sawAbort = true;
+          });
+          releaseStale = () => {
+            resolve({
+              data: { node: { __typename: 'User', id: '1', bio: 'Account A secret bio' } },
+            });
+          };
+        }),
+    });
+
+    client.cache.write({
+      selection: {
+        fields: {
+          __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+          id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+          name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+        },
+      },
+      parent: 'User:1',
+      data: { __typename: 'User', id: '1', name: 'Account A' },
+      variables: {},
+    });
+
+    const frag = userCardFragment(false);
+    const pending = client.fetchMissingFields(frag, { parent: 'User:1', variables: {} });
+    await settle();
+
+    client.cache.clearData();
+    expect(sawAbort).toBe(true);
+
+    client.cache.write({
+      selection: {
+        fields: {
+          __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+          id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+          name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+        },
+      },
+      parent: 'User:1',
+      data: { __typename: 'User', id: '1', name: 'Account B' },
+      variables: {},
+    });
+
+    releaseStale?.();
+    await pending;
+
+    expect(client.cache.storage.get('User:1', 'name')).toBe('Account B');
+    expect(client.cache.storage.get('User:1', 'bio')).toBeUndefined();
+    client.dispose();
+  });
+
+  it('prevents infinite loops on nested missing fields and omits unused fragment variables', async () => {
+    const requests: TransportRequest[] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const companion: Artifact<'query'> = {
+      name: 'UserDetails_Refetch_Query',
+      kind: 'query',
+      hash: 'user-details-refetch-hash',
+      raw: 'query UserDetails_Refetch_Query($id: ID!, $locale: String = "en") { node(id: $id) { ... on User { __typename id profile { __typename id bio } greeting(locale: $locale) } } }',
+      rootType: 'Query',
+      stripVariables: [],
+      pluginData: {},
+      refetchTarget: userTarget(false),
+      input: {
+        fields: { id: 'ID!', locale: 'String' },
+        types: {},
+        defaults: { locale: 'en' },
+        runtimeScalars: {},
+      },
+      selection: { fields: {} },
+    };
+    const frag: Artifact<'fragment'> = {
+      name: 'UserDetails',
+      kind: 'fragment',
+      hash: 'user-details-frag-hash',
+      raw: 'fragment UserDetails on User { __typename id profile { __typename id bio } greeting(locale: $locale) }',
+      rootType: 'User',
+      stripVariables: [],
+      pluginData: {},
+      refetchArtifact: companion,
+      refetchTarget: userTarget(false),
+      selection: {
+        fields: {
+          __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+          id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+          greeting: {
+            type: 'String',
+            modifiers: 'String!',
+            keyRaw: 'greeting(locale:$locale)',
+            visible: true,
+          },
+          profile: {
+            type: 'Profile',
+            modifiers: 'Profile',
+            keyRaw: 'profile',
+            visible: true,
+            selection: {
+              fields: {
+                __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+                id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+                bio: { type: 'String', modifiers: 'String', keyRaw: 'bio', visible: true },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    try {
+      const client = createClient({
+        keys: { User: ['id'], Profile: ['id'] },
+        fetch: (request) => {
+          requests.push(request);
+          return Promise.resolve({
+            data: {
+              node: { __typename: 'User', id: '1', profile: { __typename: 'Profile', id: 'p1' } },
+            },
+          });
+        },
+      });
+      client.cache.write({
+        selection: {
+          fields: {
+            __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+            id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+            greeting: {
+              type: 'String',
+              modifiers: 'String!',
+              keyRaw: 'greeting(locale:$locale)',
+              visible: true,
+            },
+            profile: {
+              type: 'Profile',
+              modifiers: 'Profile',
+              keyRaw: 'profile',
+              visible: true,
+              selection: {
+                fields: {
+                  __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+                  id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+                },
+              },
+            },
+          },
+        },
+        parent: 'User:1',
+        data: {
+          __typename: 'User',
+          id: '1',
+          greeting: 'Bonjour',
+          profile: { __typename: 'Profile', id: 'p1' },
+        },
+        variables: { locale: 'fr' },
+      });
+
+      await client.fetchMissingFields(frag, { parent: 'User:1', variables: { locale: 'fr' } });
+      await client.fetchMissingFields(frag, { parent: 'User:1', variables: { locale: 'fr' } });
+
+      expect(requests).toHaveLength(1);
+      expect(requests[0]?.query).not.toContain('$locale');
+      expect(requests[0]?.variables).toEqual({ id: '1' });
+      expect(warn).toHaveBeenCalledTimes(1);
+      client.dispose();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('preserves deferred-only variables and propagates GraphQL errors in client-mode @defer', async () => {
+    const requests: TransportRequest[] = [];
+    const bioCompanion: Artifact<'query'> = {
+      name: 'LocalizedBio_Refetch_Query',
+      kind: 'query',
+      hash: 'localized-bio-refetch-hash',
+      raw: 'query LocalizedBio_Refetch_Query($id: ID!, $locale: String = "en") { node(id: $id) { ... on User { __typename id bio(locale: $locale) } } }',
+      rootType: 'Query',
+      stripVariables: [],
+      pluginData: {},
+      refetchTarget: userTarget(false),
+      input: {
+        fields: { id: 'ID!', locale: 'String' },
+        types: {},
+        defaults: { locale: 'en' },
+        runtimeScalars: {},
+      },
+      selection: {
+        fields: {
+          node: {
+            type: 'Node',
+            modifiers: 'Node',
+            keyRaw: 'node(id: $id)',
+            visible: true,
+            abstractFields: {
+              User: {
+                fields: {
+                  __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+                  id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+                  bio: {
+                    type: 'String',
+                    modifiers: 'String',
+                    keyRaw: 'bio(locale:$locale)',
+                    visible: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+    const queryDoc: Artifact<'query'> = {
+      name: 'LocalizedProfile',
+      kind: 'query',
+      hash: 'localized-profile-hash',
+      raw: 'query LocalizedProfile($id: ID!) { user(id: $id) { __typename id name } }',
+      rootType: 'Query',
+      stripVariables: ['locale'],
+      pluginData: {},
+      input: {
+        fields: { id: 'ID!', locale: 'String' },
+        types: {},
+        defaults: { locale: 'en' },
+        runtimeScalars: {},
+      },
+      deferred: [
+        { label: 'bio', path: ['user'], kind: 'fragment', fragment: 'LocalizedBio', client: true },
+      ],
+      clientDeferredArtifacts: { LocalizedBio: bioCompanion },
+      selection: {
+        fields: {
+          user: {
+            type: 'User',
+            modifiers: 'User',
+            keyRaw: 'user(id:$id)',
+            visible: true,
+            selection: {
+              fields: {
+                __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+                id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+                name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+              },
+              fragments: {
+                LocalizedBio: {
+                  arguments: { locale: { kind: 'Variable', name: 'locale' } },
+                  defer: { label: 'bio', path: ['user'], kind: 'fragment', client: true },
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const client = createClient({
+      keys: { User: ['id'] },
+      fetch: (request) => {
+        requests.push(request);
+        if (request.operationName === 'LocalizedProfile') {
+          return Promise.resolve({
+            data: { user: { __typename: 'User', id: '1', name: 'Ada' } },
+          });
+        }
+        return Promise.resolve({
+          data: { node: { __typename: 'User', id: '1', bio: 'Biographie' } },
+          errors: [{ message: 'partial bio warning' }],
+        });
+      },
+    });
+
+    const outcome = await client.query(queryDoc, { variables: { id: '1', locale: 'fr' } });
+
+    expect(requests).toHaveLength(2);
+    expect(requests[0]?.variables).toEqual({ id: '1' });
+    expect(requests[1]?.variables).toEqual({ id: '1', locale: 'fr' });
+    expect(outcome.errors).toEqual([{ message: 'partial bio warning' }]);
+    client.dispose();
   });
 });
