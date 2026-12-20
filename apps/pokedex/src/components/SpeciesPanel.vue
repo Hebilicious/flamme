@@ -23,8 +23,10 @@ import { computed } from 'vue';
 
 import { type InfoSpecies } from '../species-types.js';
 import { FAVORITE_POP_CLASS } from '../favorite-feedback.js';
+import { statsLocation } from '../species-path.js';
 import { heroPendingSprite, SPRITE_SLOT_NAME } from '../sprite-slot.js';
 import Icon from './Icon.vue';
+import NavLink from './NavLink.vue';
 import Panel from './Panel.vue';
 import Shimmer from './Shimmer.vue';
 import SpeciesName from './SpeciesName.vue';
@@ -47,6 +49,8 @@ const props = defineProps<{
   readonly favoriteFailed?: boolean | undefined;
   /** `true` while this species' star is popping (its own feedback, `src/favorite-feedback.ts`). */
   readonly starPopping?: boolean | undefined;
+  /** The URL's chosen generation, preserved when opening the secondary biometrics screen. */
+  readonly speciesGeneration?: number | null | undefined;
 }>();
 
 /**
@@ -79,6 +83,14 @@ function onContextMenu(event: MouseEvent): void {
 <template>
   <Panel side="left" id="species-panel" title="Species data">
     <template #actions>
+      <NavLink
+        :to="statsLocation(props.species?.id ?? 1, props.speciesGeneration ?? null)"
+        :disabled="props.species === null"
+        class="stats-link"
+        data-testid="stats-link"
+      >
+        stats
+      </NavLink>
       <button
         v-if="props.favoriteFailed === true"
         type="button"
@@ -230,6 +242,33 @@ function onContextMenu(event: MouseEvent): void {
 }
 .favorite-retry:active {
   background: var(--lcd-dim);
+}
+.stats-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 1.6rem;
+  padding: 0 0.45rem;
+  border: 2px solid var(--ink-soft);
+  border-radius: 3px;
+  background: var(--ink-soft);
+  color: white;
+  font-family: var(--readout);
+  font-size: 1rem;
+  line-height: 1;
+  text-transform: uppercase;
+  user-select: none;
+}
+.stats-link:hover {
+  background: var(--lcd);
+  color: var(--ink);
+}
+.stats-link:active {
+  background: var(--lcd-dim);
+  color: var(--ink);
+}
+.stats-link[data-disabled='true'] {
+  opacity: 0.4;
 }
 @media (max-width: 48rem) {
   .species-sprite-frame {

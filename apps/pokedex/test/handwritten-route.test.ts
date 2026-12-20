@@ -52,6 +52,7 @@ describe('a hand-written route beside the generated table', () => {
       '+layout',
       '[[id]]',
       'dex',
+      'stats.[[id]]',
       'legacy-species',
     ]);
     const legacy = app.routes.find((route) => route.name === 'legacy-species');

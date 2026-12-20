@@ -47,15 +47,9 @@ query Info($id: Int! = 1) @loading {
     moves(generation: 0) {
       edges @loading(count: 1) {
         node {
-          learned_at
-          method
           generation
           move {
             name
-            accuracy
-            power
-            pp
-            type
           }
           ...MoveDisplay
         }
