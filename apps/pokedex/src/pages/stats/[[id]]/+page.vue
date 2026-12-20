@@ -21,6 +21,7 @@ import Shimmer from '../../../components/Shimmer.vue';
 import SpeciesPreviewNumber from '../../../components/SpeciesPreviewNumber.vue';
 import SpeciesTypes from '../../../components/SpeciesTypes.vue';
 import Sprite from '../../../components/Sprite.vue';
+import { generationFromQuery, GENERATION_QUERY_KEY } from '../../../generation-filter.js';
 import { rememberSpecies } from '../../../last-species.js';
 import { speciesIdOf } from '../../../species-id.js';
 import { speciesLocation } from '../../../species-path.js';
@@ -38,6 +39,7 @@ const MAX_BASE_STAT = 255;
 
 const route = useRoute();
 const id = computed(() => speciesIdOf(route.params['id']));
+const chosenGeneration = computed(() => generationFromQuery(route.query[GENERATION_QUERY_KEY]));
 
 watch(id, rememberSpecies, { immediate: true });
 
@@ -88,7 +90,11 @@ const failed = computed(
   <Container v-else :data-species-id="id">
     <Panel side="left" id="stats-species-panel" title="Species">
       <template #actions>
-        <NavLink :to="speciesLocation(id, null)" class="back-link" data-testid="back-to-species">
+        <NavLink
+          :to="speciesLocation(id, chosenGeneration)"
+          class="back-link"
+          data-testid="back-to-species"
+        >
           species
         </NavLink>
       </template>

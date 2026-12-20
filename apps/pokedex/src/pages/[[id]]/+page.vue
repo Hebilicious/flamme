@@ -543,6 +543,7 @@ async function retryFavorite(): Promise<void> {
       :favorite-busy="favoriteIsBusy"
       :favorite-failed="favoriteHasFailed"
       :star-popping="starPopping"
+      :species-generation="chosenGeneration"
       @toggle="toggleFavorite"
       @remove="removeFavorite"
       @retry="retryFavorite"

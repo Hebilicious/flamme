@@ -162,15 +162,15 @@ describe('the /stats/[[id]] @defer screen over HTTP', () => {
     app.dispose();
   });
 
-  it('is reachable from the species screen stats link', async () => {
+  it('is reachable from the species screen stats link and preserves the generation query on return', async () => {
     const fixture = gatedIncrementalTransport();
     fixture.release();
-    const app = await mountApp({ transport: fixture.transport, path: '/1' });
+    const app = await mountApp({ transport: fixture.transport, path: '/1?gen=1' });
 
     await waitFor(
-      () => app.wrapper.find('[data-testid="stats-link"]').attributes('href') === '/stats/1',
+      () => app.wrapper.find('[data-testid="stats-link"]').attributes('href') === '/stats/1?gen=1',
       app.client,
-      'the species stats link',
+      'the species stats link with generation query',
       8000,
     );
 
@@ -182,8 +182,19 @@ describe('the /stats/[[id]] @defer screen over HTTP', () => {
       'the biometrics screen after clicking stats',
       8000,
     );
-    expect(app.router.currentRoute.value.path).toBe('/stats/1');
+    expect(app.router.currentRoute.value.fullPath).toBe('/stats/1?gen=1');
     expect(app.wrapper.find('[data-testid="species-height"]').text()).toBe('0.7 m');
+    expect(app.wrapper.find('[data-testid="back-to-species"]').attributes('href')).toBe('/1?gen=1');
+
+    await app.wrapper.find('[data-testid="back-to-species"]').trigger('click');
+
+    await waitFor(
+      () => app.wrapper.find('[data-testid="move-counter"]').text() === '1 / 23',
+      app.client,
+      'returning to Gen 1 learnset on species screen',
+      8000,
+    );
+    expect(app.router.currentRoute.value.fullPath).toBe('/1?gen=1');
     app.dispose();
   });
 });

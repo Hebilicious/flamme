@@ -23,6 +23,7 @@ import { computed } from 'vue';
 
 import { type InfoSpecies } from '../species-types.js';
 import { FAVORITE_POP_CLASS } from '../favorite-feedback.js';
+import { statsLocation } from '../species-path.js';
 import { heroPendingSprite, SPRITE_SLOT_NAME } from '../sprite-slot.js';
 import Icon from './Icon.vue';
 import NavLink from './NavLink.vue';
@@ -48,6 +49,8 @@ const props = defineProps<{
   readonly favoriteFailed?: boolean | undefined;
   /** `true` while this species' star is popping (its own feedback, `src/favorite-feedback.ts`). */
   readonly starPopping?: boolean | undefined;
+  /** The URL's chosen generation, preserved when opening the secondary biometrics screen. */
+  readonly speciesGeneration?: number | null | undefined;
 }>();
 
 /**
@@ -81,7 +84,7 @@ function onContextMenu(event: MouseEvent): void {
   <Panel side="left" id="species-panel" title="Species data">
     <template #actions>
       <NavLink
-        :to="props.species === null ? '/stats/1' : `/stats/${String(props.species.id)}`"
+        :to="statsLocation(props.species?.id ?? 1, props.speciesGeneration ?? null)"
         :disabled="props.species === null"
         class="stats-link"
         data-testid="stats-link"

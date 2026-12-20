@@ -7,12 +7,13 @@ library, and then taken where the 2015 pokedex.org article pointed: the **whole 
 **purpose-built mobile layout**, and a **service worker** so the installed app cold-starts with the
 network gone.
 
-Two routes: `/dex` (the list: search, type and generation filters, windowed rows) and `/[[id]]` (the
-species page, the optional id defaulting to `1`). The original operations (`Info`, `Favorites`,
-and the favourite write, idempotent as `setFavorite` now) are still there, the fragment graph is still
-(`SpriteInfo`, `SpeciesPreview` → `SpriteInfo`, `MoveDisplay`, `FavoritePreview`,
+Three routes: `/dex` (the list: search, type and generation filters, windowed rows), `/[[id]]` (the
+species page, the optional id defaulting to `1`), and `/stats/[[id]]` (the secondary biometrics &
+base-stats screen demonstrating reader-visible `@defer`). The original operations (`Info`,
+`Favorites`, and the favourite write, idempotent as `setFavorite` now) are still there, the fragment
+graph is still (`SpriteInfo`, `SpeciesPreview` → `SpriteInfo`, `MoveDisplay`, `FavoritePreview`,
 `FavoriteSpecies_toggle`, `DexRow`), and the bundled fixture GraphQL API under `server/` serves the
-real data.
+real data (including `multipart/mixed; deferSpec=20220824` controlled by `POKEDEX_DEFER_DELAY_MS`).
 
 | What                                                    | Where                                                                                               |
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
@@ -470,6 +471,8 @@ src/pages/dex/+page.gql   the list's SpeciesList document, and therefore its rou
 src/pages/[[id]]/+page.vue      the species page: usePageQuery() + useMutation + useSyncStatus,
                           the swipe gesture and the arrow keys
 src/pages/[[id]]/+page.gql the page's Info document, and therefore its route loader
+src/pages/stats/[[id]]/+page.vue secondary biometrics screen: useQuery(SpeciesStats) + <Deferred>
+src/documents/SpeciesStats.gql   SpeciesStats query with @defer(label: "biometrics")
 src/dex-types.ts          the list row's type, narrowed from the generated artifact
 src/dex-navigation.ts     the one place a programmatic navigation goes through a transition
 src/view-transition.ts    startViewTransition, direction, fallback, reduced motion, history
