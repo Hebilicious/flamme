@@ -66,10 +66,13 @@ expected: The JSON output is an array containing an `FLM1xxx` error record with 
 
 ### Checking persisted queries
 
-If your server uses a persisted-query allowlist, generate the manifest locally and verify it stays up to date in CI:
+If your server uses a persisted-query allowlist, generate and commit the manifest locally (`flamme generate --persisted`), then run `flamme check --persisted` alone in CI so drift fails the build instead of being silently overwritten:
 
 ```bash
+# Local: regenerate and commit .flamme/persisted.json
 flamme generate --persisted
+
+# CI: verify the committed manifest matches the current documents
 flamme check --persisted
 ```
 
@@ -149,7 +152,7 @@ This writes `.flamme/persisted.json` with one entry per operation (fragments are
   "format": "flamme-persisted-query-manifest",
   "version": 1,
   "idRule": "sha256(raw)",
-  "compiler": "0.0.0",
+  "compiler": "0.1.0",
   "operations": [
     {
       "id": "97a269a62aa1c2118c59ed0009e56e1dcd686a89efe354e93194349d09842de2",
@@ -211,17 +214,19 @@ Always filter scripts by `code` (for example `jq '.[] | select(.code == "FLM1031
 
 ## Headless verification loop
 
-Without an IDE, two commands verify both GraphQL documents and TypeScript component code:
+On a clean checkout (where `.flamme/` is gitignored), generate artifacts before running `vue-tsc`. When `.flamme/` is already up to date, `flamme check --json` validates documents without writing files:
 
 ```bash
+flamme generate
 flamme check --json
 vue-tsc --noEmit --pretty false
 ```
 
 Run them in that order:
 
-1. `flamme check --json` validates your GraphQL documents against the schema and checks that codegen succeeds. If it fails, stop here because `.flamme/` was not updated and `vue-tsc` would check stale types.
-2. `vue-tsc --noEmit --pretty false` type-checks all Vue components and TypeScript files against the generated `$result`, `$input`, `$data`, and `$key` types.
+1. `flamme generate` writes `.flamme/` (including `.flamme/tsconfig.json`, artifacts, and generated types) so `vue-tsc` can resolve `$flamme` on a clean CI checkout.
+2. `flamme check --json` emits machine-readable diagnostics (`[]` on a clean project) and exits `1` on any compile error. If it fails, stop before `vue-tsc`.
+3. `vue-tsc --noEmit --pretty false` type-checks all Vue components and TypeScript files against the generated `$result`, `$input`, `$data`, and `$key` types.
 
 Passing `--pretty false` disables ANSI color codes and formats every TypeScript error onto a single parseable line:
 

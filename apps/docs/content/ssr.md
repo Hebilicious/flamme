@@ -100,7 +100,7 @@ After `renderToString(app)` finishes, call `flamme.client.serialize()` to produc
 ```json
 {
   "v": 2,
-  "compiler": "0.0.0",
+  "compiler": "0.1.0",
   "records": {
     "Species:1": {
       "__typename": "Species",
@@ -225,7 +225,7 @@ createServer((req, res) => {
 ### Client hydration entry
 
 ```ts:src/entry-client.ts
-import { createApp } from 'vue';
+import { createSSRApp } from 'vue';
 import { DataLoaderPlugin, createFlammeRouter } from '@flamme-graphql/router/auto';
 import { createFlamme } from '@flamme-graphql/vue';
 import type { SerializedCache } from '@flamme-graphql/runtime';
@@ -247,7 +247,7 @@ const flamme = createFlamme({
 });
 
 const { router, dataLoader } = await createFlammeRouter({ client: flamme.client });
-const app = createApp(App);
+const app = createSSRApp(App);
 
 app.use(flamme.plugin);
 app.use(DataLoaderPlugin, dataLoader());

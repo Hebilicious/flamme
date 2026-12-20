@@ -14,6 +14,8 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { backlinksFor, docs } from '../src/content.js';
+import { render as renderServerRoute } from '../src/entry-server.js';
+import { headFor } from '../src/head.js';
 import {
   appDir,
   buildLlmsTxt,
@@ -170,6 +172,25 @@ describe('the generated content module', () => {
     expect(sitemap).toContain(`<loc>${SITE_ORIGIN}/</loc>`);
     expect(sitemap).toContain(`<loc>${SITE_ORIGIN}/getting-started</loc>`);
     expect(sitemap).toContain(`<loc>${SITE_ORIGIN}/errors/FLM1062</loc>`);
+  });
+
+  it('produces per-page meta descriptions and canonical URLs and omits the backlinks loading placeholder during SSR', async () => {
+    const homeHead = headFor('/');
+    const gsHead = headFor('/getting-started');
+    const errorHead = headFor('/errors/FLM1062');
+
+    expect(homeHead.canonical).toBe(`${SITE_ORIGIN}/`);
+    expect(gsHead.canonical).toBe(`${SITE_ORIGIN}/getting-started`);
+    expect(errorHead.canonical).toBe(`${SITE_ORIGIN}/errors/FLM1062`);
+    expect(gsHead.description).not.toBe(
+      `${docs.pages.find((p) => p.slug === 'getting-started')?.title} - ${docs.site.name} documentation`,
+    );
+    expect(gsHead.description.length).toBeGreaterThan(20);
+
+    const rendered = await renderServerRoute('/getting-started');
+    expect(rendered.canonical).toBe(`${SITE_ORIGIN}/getting-started`);
+    expect(rendered.description).toBe(gsHead.description);
+    expect(rendered.html).not.toContain('Looking for pages that link here');
   });
 });
 

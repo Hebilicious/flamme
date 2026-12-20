@@ -219,7 +219,7 @@ Available reactive properties on `useSyncStatus()`:
 - `awaitingCredentials`: `true` when the server answered HTTP 401 or `UNAUTHENTICATED` and the queue is paused until `resume()`.
 - `user`: current signed-in user ID (see [Users](#users)).
 - `queue`: reactive snapshot of queued mutations, oldest first.
-- `status`: the full `LocalStatus` object, including `status.durable` (`false` if the storage adapter is currently refusing writes) and `status.coordinated` (`true` when Web Locks coordinate delivery across tabs; see [Offline](/offline#tabs)).
+- `status`: the full `LocalStatus` object, including `status.durable` (`false` if the storage adapter is currently refusing writes) and `status.coordinated` (`true` when Web Locks coordinate delivery across tabs; see [Offline](/offline#multi-tab-coordination)).
 
 Outside Vue, read `flamme.local.status` and listen to events with `local.subscribe(listener)`:
 
@@ -239,7 +239,7 @@ The queue replays strictly in order, one mutation at a time. A parked entry bloc
 
 - **GraphQL errors park the entry.** They are never retried automatically. `status.error` and the `parked` event carry the errors so your UI can call `retry()` to replay or `discard(id)` to drop the entry and roll back its local write.
 - **Transport failures retry with exponential backoff.** Delays default to 1 s, 2 s, 4 s, capped at 30 s (configure via `retry: { initialDelayMs, maxDelayMs, factor, maxAttempts }`). Exhausting `maxAttempts` parks the entry. HTTP 4xx responses and unreadable response bodies park immediately. Coming back online triggers an immediate retry.
-- **Unauthenticated responses pause for sign-in.** HTTP 401 or a GraphQL error with `extensions.code: 'UNAUTHENTICATED'` (even alongside partial `data`) keeps the entry pending without parking or timer retries: `status.awaitingCredentials` becomes `true` and `status.error.kind` is `'auth'`. The hold clears automatically once any other client request succeeds, retries once when the tab regains focus/visibility/connectivity ([Offline](/offline#credentials)), or clears manually via `resume()`. Calling `retry()` also lifts the hold and retries parked entries, whereas `resume()` leaves parked entries alone.
+- **Unauthenticated responses pause for sign-in.** HTTP 401 or a GraphQL error with `extensions.code: 'UNAUTHENTICATED'` (even alongside partial `data`) keeps the entry pending without parking or timer retries: `status.awaitingCredentials` becomes `true` and `status.error.kind` is `'auth'`. The hold clears automatically once any other client request succeeds, retries once when the tab regains focus/visibility/connectivity ([Offline](/offline#expired-credentials-and-auth-holds)), or clears manually via `resume()`. Calling `retry()` also lifts the hold and retries parked entries, whereas `resume()` leaves parked entries alone.
 - **Forbidden responses park.** HTTP 403 or `extensions.code: 'FORBIDDEN'` parks the entry with `status.error.kind === 'forbidden'`, because re-authenticating will not resolve a permission refusal.
 - **Idempotency keys prevent duplicate execution.** Every attempt sends the entry ID in `extensions.idempotencyKey`. After a reload, an entry whose previous attempt outcome is unknown is sent with `extensions.replayOnly` first so a receipt-aware server never executes it twice ([Offline](/offline#a-queued-write-runs-once)).
 - **Attempt counts persist across reloads.** Backoff schedules and `maxAttempts` survive page refreshes, though a fresh reload back online retries once immediately instead of waiting out the previous delay.

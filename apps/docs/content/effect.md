@@ -21,10 +21,6 @@ pnpm add @flamme-graphql/effect effect@4.0.0-rc.115 @effect/atom-vue@4.0.0-rc.11
 
 Pin `effect` to the Effect v4 line (`4.0.0-rc.115`; npm's `latest` tag still points to Effect v3, which has a different API). `@effect/atom-vue` and `vue` are optional peers required only if you import `@flamme-graphql/effect/vue`.
 
-::: warning Pre-release packages
-Packages in this repository are currently workspace-local (`0.0.0`). See [Getting started](/getting-started) for `link:` / `file:` installation instructions.
-:::
-
 ## Service and layers
 
 `Flamme` is an Effect `Context.Service` holding the runtime `client`, optional local-first `queue`, and bound operations (`query`, `mutate`, `prefetch`, `subscribe`, `incremental`).

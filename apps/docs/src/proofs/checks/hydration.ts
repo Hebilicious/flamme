@@ -1,10 +1,10 @@
 /**
  * Proof: hydrating from this page's SSR cache payload answers the initial read with zero requests.
  *
- * In the browser on a prerendered page, the check reads the actual `<script id="flamme-hydrate">`
- * JSON payload embedded in the current document, hydrates a fresh Flamme client whose transport
+ * In the browser on a prerendered page, the check reads the actual `globalThis.flammeHydrate`
+ * payload embedded in the current document, hydrates a fresh Flamme client whose transport
  * throws, and reads the hydrated page directly from that cache with zero network requests. In CI
- * (or when no `<script id="flamme-hydrate">` tag exists), it delegates to `ssrRendersARoute`.
+ * (or when no `globalThis.flammeHydrate` payload exists for the active route), it delegates to `ssrRendersARoute`.
  */
 
 import { DocPage, Home } from '$flamme';
@@ -58,8 +58,8 @@ export const hydrationKeepsTheCache: ProofCheck = async (host): Promise<ProofOut
     return {
       ok: hydrateOk,
       observed: hydrateOk
-        ? `Read "${title}" directly from this page's embedded <script id="flamme-hydrate"> payload (${String(recordCount)} cached records, ${String(payloadBytes)} B) with 0 network requests while the transport was blocked.`
-        : `Hydrating from this page's <script id="flamme-hydrate"> payload returned "${title ?? 'missing'}" (partial: ${String(read.partial)}, requests: ${String(hydrationRequests)}).`,
+        ? `Read "${title}" directly from this page's embedded globalThis.flammeHydrate payload (${String(recordCount)} cached records, ${String(payloadBytes)} B) with 0 network requests while the transport was blocked.`
+        : `Hydrating from this page's globalThis.flammeHydrate payload returned "${title ?? 'missing'}" (partial: ${String(read.partial)}, requests: ${String(hydrationRequests)}).`,
       metrics: [
         { label: 'DOM payload', value: `${String(payloadBytes)} B` },
         { label: 'Cached records', value: String(recordCount) },
@@ -68,7 +68,7 @@ export const hydrationKeepsTheCache: ProofCheck = async (host): Promise<ProofOut
       ],
       steps: [
         {
-          label: 'Read <script id="flamme-hydrate"> from the live document',
+          label: 'Read globalThis.flammeHydrate from the live document',
           detail: `Parsed the page's real SSR cache payload (${String(recordCount)} normalized records, ${String(payloadBytes)} B).`,
           ok: recordCount > 0,
         },

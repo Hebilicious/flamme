@@ -20,7 +20,8 @@ import { RouterView, createMemoryHistory } from 'vue-router';
 import { renderToString } from 'vue/server-renderer';
 
 import { createDocsClient } from './client.js';
-import { errorCodeByCode, errorCodes, pageBySlug, pages, site as siteContent } from './content.js';
+import { errorCodes, pages } from './content.js';
+import { headFor } from './head.js';
 import { createAppRouter } from './routes.js';
 
 export { pages, site } from './content.js';
@@ -44,33 +45,7 @@ export interface RenderResult {
   readonly cache: SerializedCache;
   readonly title: string;
   readonly description: string;
-}
-
-/** The `<title>` and description for one route, from the content, not from a second table. */
-function headFor(url: string): { title: string; description: string } {
-  const clean = url.replace(/^\/+|\/+$/g, '');
-  if (clean.startsWith('errors/')) {
-    const code = clean.slice('errors/'.length);
-    const entry = errorCodeByCode(code);
-    if (entry !== null) {
-      return {
-        title: `${entry.code}: ${entry.title} · ${siteContent.name}`,
-        description: `${entry.code} (${entry.group}, ${entry.label}): ${entry.title}`,
-      };
-    }
-  }
-  const slug = clean === '' ? 'index' : clean;
-  const page = pageBySlug(slug);
-  if (page === null || slug === 'index') {
-    return {
-      title: `${siteContent.name} · ${siteContent.tagline}`,
-      description: siteContent.description,
-    };
-  }
-  return {
-    title: `${page.title} · ${siteContent.name}`,
-    description: `${page.title} - ${siteContent.name} documentation`,
-  };
+  readonly canonical: string;
 }
 
 /** Renders one route. The client is created and disposed inside this call. */
