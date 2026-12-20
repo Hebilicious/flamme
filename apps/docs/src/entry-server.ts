@@ -20,7 +20,7 @@ import { RouterView, createMemoryHistory } from 'vue-router';
 import { renderToString } from 'vue/server-renderer';
 
 import { createDocsClient } from './client.js';
-import { pageBySlug, pages, site as siteContent } from './content.js';
+import { errorCodeByCode, errorCodes, pageBySlug, pages, site as siteContent } from './content.js';
 import { createAppRouter } from './routes.js';
 
 export { pages, site } from './content.js';
@@ -31,9 +31,10 @@ export { handleGraphqlRequest } from './graphql-handler.js';
  * The prerender reads this rather than the content module, because the two are separate programs (the
  * prerender imports the built bundle, not the sources).
  */
-export const routes: readonly string[] = pages.map((page) =>
-  page.slug === 'index' ? '/' : `/${page.slug}`,
-);
+export const routes: readonly string[] = [
+  ...pages.map((page) => (page.slug === 'index' ? '/' : `/${page.slug}`)),
+  ...errorCodes.map((entry) => `/errors/${entry.code}`),
+];
 
 /** One prerendered route: the markup, the cache it was rendered from, and its head facts. */
 export interface RenderResult {
@@ -47,7 +48,18 @@ export interface RenderResult {
 
 /** The `<title>` and description for one route, from the content, not from a second table. */
 function headFor(url: string): { title: string; description: string } {
-  const slug = url === '/' ? 'index' : url.replace(/^\/+|\/+$/g, '');
+  const clean = url.replace(/^\/+|\/+$/g, '');
+  if (clean.startsWith('errors/')) {
+    const code = clean.slice('errors/'.length);
+    const entry = errorCodeByCode(code);
+    if (entry !== null) {
+      return {
+        title: `${entry.code}: ${entry.title} · ${siteContent.name}`,
+        description: `${entry.code} (${entry.group}, ${entry.label}): ${entry.title}`,
+      };
+    }
+  }
+  const slug = clean === '' ? 'index' : clean;
   const page = pageBySlug(slug);
   if (page === null || slug === 'index') {
     return {
