@@ -9,3 +9,6 @@
 
 /errors/*.md
   Content-Type: text/markdown; charset=utf-8
+
+/api-reference/*.md
+  Content-Type: text/markdown; charset=utf-8

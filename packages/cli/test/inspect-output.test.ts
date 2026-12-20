@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { DocumentExplanation, FragmentReferences } from '@flamme-graphql/core';
 
-import { formatExplanation, formatReferences } from '../src/index.js';
+import { formatExplanation, formatReferences } from '../src/inspect-output.js';
 
 /** A synthetic explanation that carries every renderable flag at once. */
 function richExplanation(): DocumentExplanation {

@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { MANIFEST_RESOLVED_ID, MANIFEST_VIRTUAL_ID, vizeCompiledFile } from '../src/index.js';
-import { ROUTES_RESOLVED_ID, ROUTES_VIRTUAL_ID } from '../src/virtual.js';
+import {
+  MANIFEST_RESOLVED_ID,
+  MANIFEST_VIRTUAL_ID,
+  ROUTES_RESOLVED_ID,
+  ROUTES_VIRTUAL_ID,
+  vizeCompiledFile,
+} from '../src/virtual.js';
 
 describe('virtual module ids', () => {
   it('keeps the manifest id namespaced and NUL-resolved', () => {

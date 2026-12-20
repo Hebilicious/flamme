@@ -12,7 +12,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   createClient,
-  markLoadingFrame,
   PendingValue,
   type Artifact,
   type FieldSpec,
@@ -20,6 +19,7 @@ import {
   type QueryResult,
   type SubscriptionSelection,
 } from '../../src/index.js';
+import { markLoadingFrame } from '../../src/loading.js';
 import { createMockTransport, requestsFor } from '../helpers/mockTransport.js';
 
 const KEYS = { Friend: ['id'] };

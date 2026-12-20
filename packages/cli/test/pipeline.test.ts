@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createPipelineLock } from '../src/index.js';
+import { createPipelineLock } from '../src/pipeline.js';
 
 /** Yields to the event loop so queued microtasks run. */
 function tick(): Promise<void> {

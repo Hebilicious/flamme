@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { fragmentKey, hasFragment, isFragmentRef, markLoadingFrame } from '../src/index.js';
+import { fragmentKey, hasFragment, isFragmentRef } from '../src/index.js';
+import { markLoadingFrame } from '../src/loading.js';
 import type { FragmentMarker, FragmentReference } from '../src/index.js';
 
 const reference: FragmentReference = { parent: 'Species:1', variables: { id: 1 } };

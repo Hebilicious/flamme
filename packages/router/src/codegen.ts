@@ -26,59 +26,18 @@ export type {
   RoutePlan,
   RouteWarning,
 } from './routes-plan.js';
-export {
-  RECORDS_DIRECTORY,
-  RECORDS_INDEX_FILE,
-  emitRoutesModule,
-  recordSpecifierOf,
-} from './routes-module.js';
-export {
-  PAGES_DIRECTORY,
-  PAGE_LOADER_EXPORT,
-  emitNuxtPagesModule,
-  pageKeyOf,
-} from './nuxt-module.js';
-export { nuxtPathOf, parseNuxtSegment, planNuxtRoutes } from './nuxt-plan.js';
+export { RECORDS_DIRECTORY, emitRoutesModule } from './routes-module.js';
+export { PAGES_DIRECTORY } from './nuxt-module.js';
 export { PAGE_META_KEY } from './page-key.js';
 export type { EmittedRoutes, RecordModule, RouteImport } from './routes-module.js';
-export { COMPOSED_DIRECTORY, composedDocumentName, planComposition } from './compose-documents.js';
+export { planComposition } from './compose-documents.js';
 export type {
   ComposedDocumentSource,
   ComposedRecord,
   PlanCompositionInput,
   RouteComposition,
 } from './compose-documents.js';
-export {
-  emitNuxtRoutesShim,
-  emitRoutesShim,
-  GENERATED_ROUTES_SPECIFIER,
-  GENERATED_SHIM_SPECIFIER,
-} from './routes-shim.js';
-export {
-  DEFAULT_PAGES_DIR,
-  LAYOUT_DOCUMENT_FILE,
-  LAYOUT_FILE,
-  NOT_FOUND_FILES,
-  NOT_FOUND_ROUTE_NAME,
-  PAGE_DOCUMENT_FILE,
-  canonicalName,
-  isLayoutFile,
-  isNotFoundFile,
-  isPageFile,
-  nameOfLayout,
-  nameOfPage,
-  parseSegment,
-  pathOfPage,
-  segmentPattern,
-} from './conventions.js';
-export {
-  coerceParam,
-  coercionOf,
-  paramSources,
-  resolveRouteVariables,
-  variablesOfDocument,
-} from './variables.js';
-export type { RouteParamSource, RouteVariable, VariableCoercion } from './variables.js';
+export { emitNuxtRoutesShim, emitRoutesShim } from './routes-shim.js';
 
 /**
  * The generated modules of one plan, whichever convention planned it: the route table and its

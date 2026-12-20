@@ -9,7 +9,6 @@ import {
   Cache,
   createClient,
   fragmentKey,
-  fragmentSubscriptionKey,
   hasFragment,
   isLoaded,
   type Artifact,
@@ -18,6 +17,7 @@ import {
   type QueryResult,
   type SubscriptionSelection,
 } from '../src/index.js';
+import { fragmentSubscriptionKey } from '../src/mask.js';
 import { createMockTransport } from './helpers/mockTransport.js';
 
 const TYPENAME: FieldSpec = { type: 'String', modifiers: 'String!', keyRaw: '__typename' };

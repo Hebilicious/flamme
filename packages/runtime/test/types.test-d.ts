@@ -1,5 +1,16 @@
 import { expectTypeOf, test } from 'vitest';
 
+import type {
+  CacheSubscriptions,
+  InMemoryStorage,
+  ListManager,
+  StaleManager,
+  computeID,
+  computeKey,
+  evaluateKey,
+  keyFieldsForType,
+} from '../src/cache.js';
+import type { DisposalStack } from '../src/disposal.js';
 import {
   fragmentKey,
   isLoaded,
@@ -14,7 +25,6 @@ import {
   type CacheConfig,
   type CacheLayer,
   type CacheMessage,
-  type CacheSubscriptions,
   type CachePolicy,
   type Client,
   type ClientConfig,
@@ -24,7 +34,6 @@ import {
   type DataSource,
   type DefaultQueryLifecycle,
   type DirectiveSpec,
-  type DisposalStack,
   type DocumentStore,
   type DocumentStoreOptions,
   type FieldSpec,
@@ -41,10 +50,8 @@ import {
   type FlammeRuntimeError,
   type FlammeRuntimeErrorOptions,
   type HttpError,
-  type InMemoryStorage,
   type InputObject,
   type ListHandle,
-  type ListManager,
   type ListOperation,
   type ListSnapshot,
   type ListSpec,
@@ -74,7 +81,6 @@ import {
   type SerializedCache,
   type SerializedPage,
   type SnapshotVersionMismatchError,
-  type StaleManager,
   type StorageSnapshot,
   type SubscribeFn,
   type SubscriptionSelection,
@@ -88,14 +94,10 @@ import {
   type Variables,
   type WriteOptions,
   type WriteResult,
-  type computeID,
-  type computeKey,
   type createClient,
   type createQueryLifecycle,
   type cursorHandlers,
-  type evaluateKey,
   type extractPageInfo,
-  type keyFieldsForType,
 } from '../src/index.js';
 
 /**

@@ -20,6 +20,10 @@ type Query {
   One error code reference page by code (case-insensitive), or `null` when unknown.
   """
   errorCode(code: String!): ErrorCode
+  """
+  One package API reference page by short slug (e.g. `runtime`, `vue`), or `null` when unknown.
+  """
+  apiPackage(slug: String!): ApiPackage
 }
 
 type Mutation {
@@ -153,6 +157,32 @@ type ErrorCode {
   markdownPath: String!
   prev: ErrorCodeNav
   next: ErrorCodeNav
+}
+
+"""
+One adjacent package in the per-package API reference pager.
+"""
+type ApiPackageNav {
+  slug: String!
+  packageName: String!
+  path: String!
+  exports: Int!
+}
+
+"""
+One package API reference page, rendered from `content/api-reference/<slug>.md`.
+"""
+type ApiPackage {
+  slug: String!
+  packageName: String!
+  subpaths: [String!]!
+  exports: Int!
+  summary: String!
+  html: String!
+  headings: [Heading!]!
+  markdownPath: String!
+  prev: ApiPackageNav
+  next: ApiPackageNav
 }
 
 """

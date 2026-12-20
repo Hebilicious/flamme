@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { run, watchDirectory, type WatchFactory } from '../src/index.js';
+import { run } from '../src/index.js';
+import { watchDirectory, type WatchFactory } from '../src/watch.js';
 import { createFixture, type CliFixture } from './fixture.js';
 
 const fixtures: CliFixture[] = [];

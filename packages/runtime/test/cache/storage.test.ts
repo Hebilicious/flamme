@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
+import { InMemoryStorage } from '../../src/cache/storage.js';
 import {
   Cache,
   GarbageCollector,
-  InMemoryStorage,
   createClient,
   type RecordId,
   type Variables,

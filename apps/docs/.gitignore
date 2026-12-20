@@ -7,6 +7,7 @@ dist-ssr/
 public/search-index.json
 public/llms.txt
 public/errors/
+public/api-reference/
 public/favicon.*
 public/favicon-*.png
 public/apple-touch-icon.png

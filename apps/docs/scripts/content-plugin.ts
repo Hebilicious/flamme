@@ -17,6 +17,7 @@ import {
   buildLlmsTxt,
   buildSearchIndex,
   stageBrandAssets,
+  writeApiMarkdownFiles,
   writeContentModule,
   writeErrorMarkdownFiles,
   writeLlmsTxt,
@@ -36,9 +37,10 @@ export function docsContent(): Plugin {
   let pending: Promise<void> | null = null;
   const regenerate = (): Promise<void> => {
     pending ??= buildContent()
-      .then(async ({ content, errorMarkdowns, warnings }) => {
+      .then(async ({ content, errorMarkdowns, apiMarkdowns, warnings }) => {
         await writeContentModule(content);
         await writeErrorMarkdownFiles(errorMarkdowns);
+        await writeApiMarkdownFiles(apiMarkdowns);
         await writeSearchIndex(buildSearchIndex(content));
         await writeLlmsTxt(buildLlmsTxt(content));
         await stageBrandAssets();

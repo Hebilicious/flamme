@@ -3,13 +3,11 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
+import { DisposalStack } from '../../src/disposal.js';
 import {
   ClientDisposedError,
   createClient,
-  DisposalStack,
   marshalInputs,
-  runPipeline,
-  createRequestContext,
   requestStateOf,
   SubscriptionTransportError,
   type Client,
@@ -18,6 +16,7 @@ import {
   type RequestContext,
   type QueryResult,
 } from '../../src/index.js';
+import { createRequestContext, runPipeline } from '../../src/pipeline.js';
 import { createMockTransport, flush, type MockTransport } from '../helpers/mockTransport.js';
 import { recordOf } from './support.js';
 import {

@@ -3,38 +3,27 @@ import { describe, expect, it } from 'vitest';
 import * as runtime from '../../src/index.js';
 import { isRecord } from './assert.js';
 
-/** Every cache value `index.ts` must expose at runtime (slice 2 replaces the declarations). */
+/** Every cache value `index.ts` exposes on the public 0.1.0 surface. */
 const CACHE_VALUES: readonly (readonly [name: string, value: unknown])[] = [
   ['Cache', runtime.Cache],
-  ['InMemoryStorage', runtime.InMemoryStorage],
-  ['CacheSubscriptions', runtime.CacheSubscriptions],
-  ['ListManager', runtime.ListManager],
-  ['StaleManager', runtime.StaleManager],
   ['GarbageCollector', runtime.GarbageCollector],
-  ['computeKey', runtime.computeKey],
-  ['evaluateKey', runtime.evaluateKey],
-  ['computeID', runtime.computeID],
-  ['keyFieldsForType', runtime.keyFieldsForType],
+  ['countPage', runtime.countPage],
   ['extractPageInfo', runtime.extractPageInfo],
   ['cursorHandlers', runtime.cursorHandlers],
-  ['opaqueListID', runtime.opaqueListID],
+  ['offsetHandlers', runtime.offsetHandlers],
 ];
 
-const CLASSES = [
-  'Cache',
+const CLASSES = ['Cache', 'GarbageCollector'];
+const FUNCTIONS = ['countPage', 'extractPageInfo', 'cursorHandlers', 'offsetHandlers'];
+const INTERNAL_EXCLUDED = [
   'InMemoryStorage',
   'CacheSubscriptions',
   'ListManager',
   'StaleManager',
-  'GarbageCollector',
-];
-const FUNCTIONS = [
   'computeKey',
   'evaluateKey',
   'computeID',
   'keyFieldsForType',
-  'extractPageInfo',
-  'cursorHandlers',
   'opaqueListID',
 ];
 
@@ -42,9 +31,12 @@ const FUNCTIONS = [
 const exported = (name: string): unknown => ({ ...runtime })[name];
 
 describe('@flamme-graphql/runtime cache exports', () => {
-  it('exports every cache value the spec lists', () => {
+  it('exports every public cache value and keeps internal cache managers private', () => {
     for (const [name, value] of CACHE_VALUES) {
       expect(value, `missing export: ${name}`).toBeDefined();
+    }
+    for (const name of INTERNAL_EXCLUDED) {
+      expect(name in runtime, `internal export leaked: ${name}`).toBe(false);
     }
   });
 

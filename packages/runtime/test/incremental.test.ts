@@ -10,19 +10,18 @@ import { describe, expect, it } from 'vitest';
 
 import {
   advanceDeferredState,
-  fragmentKey,
   applyIncrementalPatch,
   cacheDeferredState,
-  createClient,
   deferredLabels,
   initialDeferredState,
   insertItems,
   isDeferred,
-  isPending,
   NO_DEFERRED,
-  normalizePart,
-  parseMultipart,
-  readTransportResponse,
+} from '../src/incremental.js';
+import {
+  fragmentKey,
+  createClient,
+  isPending,
   type Artifact,
   type Client,
   type FieldSpec,
@@ -34,6 +33,11 @@ import {
   type TransportFn,
   type TransportResponse,
 } from '../src/index.js';
+import {
+  normalizePart,
+  parseMultipart,
+  readTransportResponse,
+} from '../src/network/incremental.js';
 import { createMockTransport, flush } from './helpers/mockTransport.js';
 
 const TYPENAME: FieldSpec = { type: 'String', modifiers: 'String!', keyRaw: '__typename' };

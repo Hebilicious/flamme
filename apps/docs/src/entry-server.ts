@@ -20,7 +20,15 @@ import { RouterView, createMemoryHistory } from 'vue-router';
 import { renderToString } from 'vue/server-renderer';
 
 import { createDocsClient } from './client.js';
-import { errorCodeByCode, errorCodes, pageBySlug, pages, site as siteContent } from './content.js';
+import {
+  apiPackageBySlug,
+  apiPackages,
+  errorCodeByCode,
+  errorCodes,
+  pageBySlug,
+  pages,
+  site as siteContent,
+} from './content.js';
 import { createAppRouter } from './routes.js';
 
 export { pages, site } from './content.js';
@@ -34,6 +42,7 @@ export { handleGraphqlRequest } from './graphql-handler.js';
 export const routes: readonly string[] = [
   ...pages.map((page) => (page.slug === 'index' ? '/' : `/${page.slug}`)),
   ...errorCodes.map((entry) => `/errors/${entry.code}`),
+  ...apiPackages.map((entry) => `/api-reference/${entry.slug}`),
 ];
 
 /** One prerendered route: the markup, the cache it was rendered from, and its head facts. */
@@ -56,6 +65,16 @@ function headFor(url: string): { title: string; description: string } {
       return {
         title: `${entry.code}: ${entry.title} · ${siteContent.name}`,
         description: `${entry.code} (${entry.group}, ${entry.label}): ${entry.title}`,
+      };
+    }
+  }
+  if (clean.startsWith('api-reference/')) {
+    const slug = clean.slice('api-reference/'.length);
+    const entry = apiPackageBySlug(slug);
+    if (entry !== null) {
+      return {
+        title: `${entry.packageName} API · ${siteContent.name}`,
+        description: `${entry.packageName}: ${entry.summary}`,
       };
     }
   }

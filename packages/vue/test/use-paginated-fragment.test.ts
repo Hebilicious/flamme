@@ -22,7 +22,6 @@ import { createApp, defineComponent, h, nextTick } from 'vue';
 import {
   PendingValue,
   createClient,
-  markLoadingFrame,
   type Artifact,
   type Client,
   type FieldSpec,
@@ -33,6 +32,18 @@ import {
   type TransportRequest,
   type Variables,
 } from '@flamme-graphql/runtime';
+
+const LOADING_FRAME: unique symbol = Symbol.for('flamme.loadingFrame');
+
+function markLoadingFrame<T extends object>(frame: T): T {
+  Object.defineProperty(frame, LOADING_FRAME, {
+    value: true,
+    enumerable: false,
+    writable: false,
+    configurable: false,
+  });
+  return frame;
+}
 
 import { FlammePlugin, usePaginatedFragment, type PaginatedFragmentHandle } from '../src/index.js';
 import { resetWarnings } from '../src/dev.js';

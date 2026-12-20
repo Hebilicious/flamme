@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { resolveConfig, type FlammeConfig, type ResolvedConfig } from '../src/config.js';
-import { extractProject, isIncluded, matchesGlob } from '../src/index.js';
-import { walkFiles } from '../src/glob.js';
+import { extractProject, isIncluded } from '../src/extract.js';
+import { matchesGlob, walkFiles } from '../src/glob.js';
 import { createFixtureProject } from './fixtures.js';
 
 const SCHEMA = 'type Query { favorites: [Species!]! } type Species { id: ID! name: String! }';

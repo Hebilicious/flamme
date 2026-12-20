@@ -1,135 +1,56 @@
 #!/usr/bin/env node
 /**
- * Generates `apps/docs/content/api-reference.md` from the packages' public entry points.
+ * Generates `apps/docs/content/api-reference.md` (the package index hub) and
+ * `apps/docs/content/api-reference/<pkg>.md` (one page per package) from the public entry points.
  *
- * Each declared entry point is the source of truth: the set of names it re-exports *is* the public
- * API of that package or subpath. For each name this walks the re-export graph until it reaches the
- * declaration and transcribes the declaration as written there, so a new export cannot land without
- * a row and a removed one cannot leave a stale row behind.
+ * Each declared entry point is the source of truth: the set of names it exports *is* the public
+ * API of that package or subpath. For each name this walks the re-export graph until it reaches
+ * the declaring module, parses it with TypeScript's own compiler API, and emits a complete,
+ * untruncated signature with zero leaked constructor bodies or private `#fields`.
  *
- * Two properties the page has to keep:
- *
- *   - every name is documented where it is declared, by the entry point nearest that declaration,
- *     so an entry that merely republishes a name (from another package, or from a sibling entry of
- *     the same package) points at the owning section instead of repeating the row;
- *   - nothing is dropped quietly. A name that resolves to no declaration is reported by name and
- *     listed on the page as `unresolved`, and a binding whose declaration lives in a dependency is
- *     listed as `external` with the specifier that owns it.
+ * Ownership is keyed by declaration identity (`file::localName` or `external::specifier::name`)
+ * rather than bare symbol name, so distinct declarations sharing a name across packages (such as
+ * `@flamme-graphql/runtime`'s `ClientConfig` and `@flamme-graphql/core`'s `ClientConfig`) are both
+ * documented cleanly under their owning packages without colliding.
  *
  * Usage:  node apps/docs/scripts/api-rows.mjs [--check | --write] [--root <dir>]
- *
- *   (default)  print one line per export, with its kind, its declaration and its file, plus the
- *              names that did not resolve
- *   --write    write `apps/docs/content/api-reference.md`
- *   --check    regenerate in memory and compare with the committed page; non-zero when it is stale,
- *              and non-zero when an export resolves to no declaration at all
- *
- * `--root <dir>` (or `FLAMME_REPO_ROOT`) reads another checkout instead of this one, which is how the
- * script is exercised against a copy of the workspace. The default is computed from this file's own
- * location (`apps/docs/scripts` -> three levels up), never hardcoded.
- *
- * The page is formatted with Oxfmt before it is written or compared, because the app's own format
- * check reads `content/**` as markdown: a generator that emitted its own table padding would make
- * every regeneration a formatting failure.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { format } from 'oxfmt';
+import ts from 'typescript';
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** `apps/docs`. */
 const appDir = resolve(here, '..');
-/** `apps/docs/content/api-reference.md`, the page this script owns. */
+/** `apps/docs/content/api-reference.md`, the hub page this script owns. */
 export const pagePath = resolve(appDir, 'content/api-reference.md');
+/** `apps/docs/content/api-reference`, the per-package directory this script owns. */
+export const apiDir = resolve(appDir, 'content/api-reference');
 
-/** The page inside the checkout a run reads, so `--root <dir>` writes where it read. */
 const pageIn = (root) => resolve(root, 'apps/docs/content/api-reference.md');
-/** The repository root, unless `--root` or `FLAMME_REPO_ROOT` says otherwise. */
+const apiDirIn = (root) => resolve(root, 'apps/docs/content/api-reference');
 const computedRepoRoot = resolve(here, '../../..');
 
 /**
- * The nine package roots and the five subpath entries, in the order the page documents them.
- *
- * `title` is both the heading and the specifier an app imports, so the same string keys the entry
- * table below. A subpath is its own section because it is its own public surface: an app imports
- * `@flamme-graphql/router/auto`, not the package root, and a page that folded the two together would
- * document neither.
+ * The nine packages and their subpath entry points, in the order the reference documents them.
  */
 const SECTIONS = [
   {
     key: 'core',
+    pkg: 'core',
     title: '@flamme-graphql/core',
     entry: 'packages/core/src/index.ts',
     blurb:
       'The framework-agnostic GraphQL compiler: config, schema, extraction, validation, IR, ' +
-      'inspection and the generated tree. Node only.',
-  },
-  {
-    key: 'runtime',
-    title: '@flamme-graphql/runtime',
-    entry: 'packages/runtime/src/index.ts',
-    blurb:
-      'The client, document store, plugin pipeline and normalized cache. Framework-agnostic and ' +
-      'free of workspace dependencies.',
-  },
-  {
-    key: 'vue',
-    title: '@flamme-graphql/vue',
-    entry: 'packages/vue/src/index.ts',
-    blurb: 'The app plugin and the composables, plus the runtime bindings a template needs.',
-  },
-  {
-    key: 'vite',
-    title: '@flamme-graphql/vite',
-    entry: 'packages/vite/src/index.ts',
-    blurb:
-      'One `flamme()` call returning the SFC rewrite plugin and the codegen/HMR plugin, and the ' +
-      'seams they are built from.',
-  },
-  {
-    key: 'cli',
-    title: '@flamme-graphql/cli',
-    entry: 'packages/cli/src/index.ts',
-    blurb:
-      'The `flamme` executable and its programmatic surface: generate, check, explain, refs, init and lsp.',
-  },
-  {
-    key: 'router',
-    title: '@flamme-graphql/router',
-    entry: 'packages/router/src/index.ts',
-    blurb: 'The vue-router data-loader adapter and the loader-backed query handle.',
-  },
-  {
-    key: 'effect',
-    title: '@flamme-graphql/effect',
-    entry: 'packages/effect/src/index.ts',
-    blurb:
-      'The Effect-native client: a `Context.Service` over a Flamme client, the layers that build ' +
-      'it, and queries, mutations and subscriptions as `Effect`s and `Stream`s. `effect` is a peer ' +
-      'dependency.',
-  },
-  {
-    key: 'local',
-    title: '@flamme-graphql/local',
-    entry: 'packages/local/src/index.ts',
-    blurb:
-      'The local-first store: a durable normalized cache, queued local mutations with replay, the ' +
-      'adapters it persists through, and the sync status a UI renders.',
-  },
-  {
-    key: 'nuxt',
-    title: '@flamme-graphql/nuxt',
-    entry: 'packages/nuxt/src/module.ts',
-    blurb:
-      "**Node only.** The Nuxt module (`modules: ['@flamme-graphql/nuxt']`) and the two seams it is " +
-      "built from: the routing plugin that points Flamme at Nuxt's pages, and the page key it " +
-      'stamps on each page record.',
+      'inspection, and the generated tree. Node only.',
   },
   {
     key: 'core/sfc',
+    pkg: 'core',
     title: '@flamme-graphql/core/sfc',
     entry: 'packages/core/src/sfc.ts',
     blurb:
@@ -137,24 +58,87 @@ const SECTIONS = [
       'interface.',
   },
   {
+    key: 'runtime',
+    pkg: 'runtime',
+    title: '@flamme-graphql/runtime',
+    entry: 'packages/runtime/src/index.ts',
+    blurb:
+      'The client, document store, plugin pipeline, and normalized cache. Framework-agnostic and ' +
+      'free of workspace dependencies.',
+  },
+  {
+    key: 'vue',
+    pkg: 'vue',
+    title: '@flamme-graphql/vue',
+    entry: 'packages/vue/src/index.ts',
+    blurb: 'The app plugin and the composables, plus the runtime bindings a template needs.',
+  },
+  {
+    key: 'vue/devtools',
+    pkg: 'vue',
+    title: '@flamme-graphql/vue/devtools',
+    entry: 'packages/vue/src/devtools.ts',
+    blurb:
+      'Vue DevTools and Nuxt DevTools inspector and operations timeline plugin. Tree-shaken to 0 ' +
+      'bytes in production builds.',
+  },
+  {
+    key: 'vite',
+    pkg: 'vite',
+    title: '@flamme-graphql/vite',
+    entry: 'packages/vite/src/index.ts',
+    blurb:
+      'One `flamme()` call returning the SFC rewrite plugin and the codegen/HMR plugin, plus ' +
+      '`flammeRoutesPlugin()` for CLI route generation.',
+  },
+  {
+    key: 'cli',
+    pkg: 'cli',
+    title: '@flamme-graphql/cli',
+    entry: 'packages/cli/src/index.ts',
+    blurb:
+      'The `flamme` executable and its programmatic surface: generate, check, explain, refs, init, ' +
+      'and lsp.',
+  },
+  {
+    key: 'router',
+    pkg: 'router',
+    title: '@flamme-graphql/router',
+    entry: 'packages/router/src/index.ts',
+    blurb: 'The vue-router data-loader adapter and the loader-backed query handle.',
+  },
+  {
     key: 'router/auto',
+    pkg: 'router',
     title: '@flamme-graphql/router/auto',
     entry: 'packages/router/src/auto.ts',
     blurb:
       '**The entry an app imports.** Filesystem routing with automatic loaders: ' +
-      "`createFlammeRouter`, `usePageQuery`, the route table types and the generator's runtime " +
+      "`createFlammeRouter`, `usePageQuery`, the route table types, and the generator's runtime " +
       'contract.',
   },
   {
     key: 'router/codegen',
+    pkg: 'router',
     title: '@flamme-graphql/router/codegen',
     entry: 'packages/router/src/codegen.ts',
     blurb:
-      '**Node only.** The filesystem route generator: the conventions, the planner, the document ' +
-      'composition planner and the emitters `@flamme-graphql/vite` calls.',
+      '**Node only.** The filesystem route generator: the planner, the document composition ' +
+      'planner, and the emitters `@flamme-graphql/vite` calls.',
+  },
+  {
+    key: 'effect',
+    pkg: 'effect',
+    title: '@flamme-graphql/effect',
+    entry: 'packages/effect/src/index.ts',
+    blurb:
+      'The Effect-native client: a `Context.Service` over a Flamme client, the layers that build ' +
+      'it, and queries, mutations, and subscriptions as `Effect`s and `Stream`s. `effect` is a ' +
+      'peer dependency.',
   },
   {
     key: 'effect/vue',
+    pkg: 'effect',
     title: '@flamme-graphql/effect/vue',
     entry: 'packages/effect/src/vue/index.ts',
     blurb:
@@ -162,270 +146,446 @@ const SECTIONS = [
       'them, the accessor a component reads, and the atom types per document kind.',
   },
   {
+    key: 'local',
+    pkg: 'local',
+    title: '@flamme-graphql/local',
+    entry: 'packages/local/src/index.ts',
+    blurb:
+      'The local-first store: a durable normalized cache, queued local mutations with replay, the ' +
+      'adapters it persists through, and the sync status a UI renders.',
+  },
+  {
     key: 'local/vue',
+    pkg: 'local',
     title: '@flamme-graphql/local/vue',
     entry: 'packages/local/src/vue.ts',
     blurb:
-      'The Vue binding of the local-first store: the plugin, the sync handle and the per-call ' +
+      'The Vue binding of the local-first store: the plugin, the sync handle, and the per-call ' +
       'mutation handle. `vue` is a peer dependency of this entry point only.',
   },
   {
     key: 'local/server',
+    pkg: 'local',
     title: '@flamme-graphql/local/server',
     entry: 'packages/local/src/server.ts',
     blurb:
-      '**Server only.** The receipt contract of the local-first queue, framework-agnostic: read the ' +
-      'idempotency extensions, run a mutation at most once per user and key inside your own ' +
+      '**Server only.** The receipt contract of the local-first queue, framework-agnostic: read ' +
+      'the idempotency extensions, run a mutation at most once per user and key inside your own ' +
       'database transaction, and answer each refusal with its status.',
   },
   {
     key: 'local/envelop',
+    pkg: 'local',
     title: '@flamme-graphql/local/envelop',
     entry: 'packages/local/src/envelop.ts',
     blurb:
-      '**Server only.** The receipt contract as an envelop plugin for GraphQL Yoga. `@envelop/core` ' +
-      'and `graphql` are optional peer dependencies used by this entry point only.',
+      '**Server only.** The receipt contract as an envelop plugin for GraphQL Yoga. ' +
+      '`@envelop/core` and `graphql` are optional peer dependencies used by this entry point only.',
+  },
+  {
+    key: 'nuxt',
+    pkg: 'nuxt',
+    title: '@flamme-graphql/nuxt',
+    entry: 'packages/nuxt/src/module.ts',
+    blurb:
+      "**Node only.** The Nuxt module (`modules: ['@flamme-graphql/nuxt']`) and the two seams it " +
+      "is built from: the routing plugin that points Flamme at Nuxt's pages, and the page key it " +
+      'stamps on each page record.',
   },
 ];
 
-/** Every declared entry point, by the specifier a workspace package imports it under. */
+const PACKAGE_ORDER = [
+  'core',
+  'runtime',
+  'vue',
+  'vite',
+  'cli',
+  'router',
+  'effect',
+  'local',
+  'nuxt',
+];
+
 const ENTRIES = new Map(SECTIONS.map((section) => [section.title, section.entry]));
 
-/** The repository root the current run reads. `buildSurface` sets it; the default is computed. */
 let repoRoot = computedRepoRoot;
+const sourceCache = new Map();
 
-/** Removes comments while preserving newlines and leaving string contents untouched. */
-function stripComments(text) {
-  let out = '';
-  let quote = null;
-  let i = 0;
-  while (i < text.length) {
-    const c = text[i];
-    const next = text[i + 1];
-    if (quote !== null) {
-      out += c;
-      if (c === '\\') {
-        out += next ?? '';
-        i += 2;
-        continue;
-      }
-      if (c === quote) quote = null;
-      i += 1;
-      continue;
-    }
-    if (c === '"' || c === "'" || c === '`') {
-      quote = c;
-      out += c;
-      i += 1;
-      continue;
-    }
-    if (c === '/' && next === '/') {
-      while (i < text.length && text[i] !== '\n') i += 1;
-      continue;
-    }
-    if (c === '/' && next === '*') {
-      const end = text.indexOf('*/', i + 2);
-      const block = text.slice(i, end === -1 ? text.length : end + 2);
-      out += block.replace(/[^\n]/g, ' ');
-      i += block.length;
-      continue;
-    }
-    out += c;
-    i += 1;
-  }
-  return out;
+function readSourceFile(filePath) {
+  const cached = sourceCache.get(filePath);
+  if (cached !== undefined) return cached;
+  const text = readFileSync(filePath, 'utf8');
+  const sf = ts.createSourceFile(filePath, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const entry = { text, sf };
+  sourceCache.set(filePath, entry);
+  return entry;
 }
 
-/** The end offset of the brace group that opens at `from`. */
-function endOfBlock(src, from) {
-  let depth = 0;
-  let quote = null;
-  for (let i = from; i < src.length; i += 1) {
-    const c = src[i];
-    if (quote !== null) {
-      if (c === '\\') i += 1;
-      else if (c === quote) quote = null;
-      continue;
-    }
-    if (c === '"' || c === "'" || c === '`') {
-      quote = c;
-      continue;
-    }
-    if (c === '{') depth += 1;
-    else if (c === '}') {
-      depth -= 1;
-      if (depth === 0) return i;
-    }
-  }
-  return -1;
+const printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed });
+
+function printNode(node, sf) {
+  return printer.printNode(ts.EmitHint.Unspecified, node, sf).trim();
 }
 
-/**
- * A top-level exported declaration, as the scan for an entry point's own names reads it.
- *
- * `function*` (a generator) is why the kind is followed by an optional `*` rather than by
- * whitespace alone: `export async function* parseMultipart()` is a declaration like any other, and a
- * pattern that missed it would drop the name from the page without a word.
- */
-const EXPORTED_DECLARATION =
-  /^export\s+(?:(?:declare|async|abstract)\s+)*(?:const|let|var|function|class|interface|type|enum)\b(?:\s*\*\s*|\s+)([A-Za-z0-9_$]+)/gm;
+function hasModifier(node, kind) {
+  const mods = ts.canHaveModifiers(node) ? ts.getModifiers(node) : undefined;
+  return mods?.some((mod) => mod.kind === kind) ?? false;
+}
 
-/** The declaration of `name` in `source`, with comments stripped and whitespace collapsed. */
-function declaration(source, name) {
-  const clean = stripComments(source);
-  const re = new RegExp(
-    `^(?:export\\s+)?(?:(?:declare|async|abstract)\\s+)*(const|let|var|function|class|interface|type|enum)\\b(?:\\s*\\*\\s*|\\s+)${name}\\b`,
-    'm',
+function stripExportModifiers(modifiers) {
+  if (!modifiers) return undefined;
+  const kept = modifiers.filter(
+    (mod) =>
+      mod.kind !== ts.SyntaxKind.ExportKeyword &&
+      mod.kind !== ts.SyntaxKind.DefaultKeyword &&
+      mod.kind !== ts.SyntaxKind.DeclareKeyword,
   );
-  const match = re.exec(clean);
-  if (match === null) return null;
-  const kind = match[1];
-  const start = match.index;
-  if (kind === 'function') {
-    const open = clean.indexOf('{', start);
-    const semi = clean.indexOf(';', start);
-    if (open === -1 || (semi !== -1 && semi < open)) {
-      return {
-        kind: 'function',
-        text: clean
-          .slice(start, semi + 1)
-          .replace(/\s+/g, ' ')
-          .trim(),
-      };
+  return kept.length > 0 ? kept : undefined;
+}
+
+function formatTypeParams(typeParams, sf) {
+  if (!typeParams || typeParams.length === 0) return '';
+  return `<${typeParams.map((tp) => printNode(tp, sf)).join(', ')}>`;
+}
+
+function formatParams(params, sf) {
+  return params
+    .map((param) => {
+      if (param.initializer === undefined) {
+        return printNode(param, sf);
+      }
+      const optional = ts.factory.updateParameterDeclaration(
+        param,
+        param.modifiers,
+        param.dotDotDotToken,
+        param.name,
+        param.questionToken ?? ts.factory.createToken(ts.SyntaxKind.QuestionToken),
+        param.type,
+        undefined,
+      );
+      return printNode(optional, sf);
+    })
+    .join(', ');
+}
+
+function formatReturnType(typeNode, sf) {
+  return typeNode ? `: ${printNode(typeNode, sf)}` : '';
+}
+
+function renderFunctionSignature(node, sf) {
+  const asyncPrefix = hasModifier(node, ts.SyntaxKind.AsyncKeyword) ? 'async ' : '';
+  const star = node.asteriskToken ? '*' : '';
+  const name = node.name ? node.name.getText(sf) : '';
+  const typeParams = formatTypeParams(node.typeParameters, sf);
+  const params = formatParams(node.parameters, sf);
+  const ret = formatReturnType(node.type, sf);
+  return `${asyncPrefix}function${star} ${name}${typeParams}(${params})${ret};`;
+}
+
+function renderClassSignature(node, sf) {
+  const abstractPrefix = hasModifier(node, ts.SyntaxKind.AbstractKeyword) ? 'abstract ' : '';
+  const name = node.name ? node.name.getText(sf) : '';
+  const typeParams = formatTypeParams(node.typeParameters, sf);
+  const heritage = node.heritageClauses
+    ? ` ${node.heritageClauses.map((clause) => printNode(clause, sf)).join(' ')}`
+    : '';
+
+  const overloadedMethodNames = new Set();
+  for (const member of node.members) {
+    if (
+      ts.isMethodDeclaration(member) &&
+      member.body === undefined &&
+      member.name &&
+      !ts.isPrivateIdentifier(member.name)
+    ) {
+      overloadedMethodNames.add(member.name.getText(sf));
     }
-    const params = clean.indexOf('(', start);
-    let depth = 0;
-    let quote = null;
-    for (let i = params; i < clean.length; i += 1) {
-      const c = clean[i];
-      if (quote !== null) {
-        if (c === '\\') i += 1;
-        else if (c === quote) quote = null;
-        continue;
+  }
+  const hasConstructorOverloads = node.members.some(
+    (member) => ts.isConstructorDeclaration(member) && member.body === undefined,
+  );
+
+  const memberLines = [];
+  for (const member of node.members) {
+    if (ts.isClassStaticBlockDeclaration(member) || ts.isSemicolonClassElement(member)) {
+      continue;
+    }
+    if (
+      hasModifier(member, ts.SyntaxKind.PrivateKeyword) ||
+      hasModifier(member, ts.SyntaxKind.ProtectedKeyword)
+    ) {
+      if (
+        ts.isConstructorDeclaration(member) &&
+        hasModifier(member, ts.SyntaxKind.PrivateKeyword)
+      ) {
+        memberLines.push('  private constructor();');
       }
-      if (c === '"' || c === "'" || c === '`') {
-        quote = c;
-        continue;
+      continue;
+    }
+    if (member.name && ts.isPrivateIdentifier(member.name)) {
+      continue;
+    }
+
+    if (ts.isConstructorDeclaration(member)) {
+      if (hasConstructorOverloads && member.body !== undefined) continue;
+      const params = formatParams(member.parameters, sf);
+      memberLines.push(`  constructor(${params});`);
+      continue;
+    }
+
+    if (ts.isPropertyDeclaration(member)) {
+      const staticPrefix = hasModifier(member, ts.SyntaxKind.StaticKeyword) ? 'static ' : '';
+      const readonlyPrefix = hasModifier(member, ts.SyntaxKind.ReadonlyKeyword) ? 'readonly ' : '';
+      const propName = member.name.getText(sf);
+      const q = member.questionToken ? '?' : '';
+      let typeText = member.type ? printNode(member.type, sf) : '';
+      if (!typeText && member.initializer) {
+        if (ts.isNewExpression(member.initializer)) {
+          typeText = member.initializer.expression.getText(sf);
+        } else if (ts.isStringLiteral(member.initializer)) {
+          typeText = 'string';
+        } else if (ts.isNumericLiteral(member.initializer)) {
+          typeText = 'number';
+        } else if (
+          member.initializer.kind === ts.SyntaxKind.TrueKeyword ||
+          member.initializer.kind === ts.SyntaxKind.FalseKeyword
+        ) {
+          typeText = 'boolean';
+        } else {
+          typeText = 'unknown';
+        }
       }
-      if (c === '(') depth += 1;
-      else if (c === ')') {
-        depth -= 1;
-        if (depth === 0) {
-          return {
-            kind: 'function',
-            text: clean
-              .slice(start, i + 1)
-              .replace(/\s+/g, ' ')
-              .trim(),
-          };
+      memberLines.push(
+        `  ${staticPrefix}${readonlyPrefix}${propName}${q}${typeText ? `: ${typeText}` : ''};`,
+      );
+      continue;
+    }
+
+    if (ts.isGetAccessorDeclaration(member)) {
+      const staticPrefix = hasModifier(member, ts.SyntaxKind.StaticKeyword) ? 'static ' : '';
+      const propName = member.name.getText(sf);
+      const ret = formatReturnType(member.type, sf);
+      memberLines.push(`  ${staticPrefix}get ${propName}()${ret};`);
+      continue;
+    }
+
+    if (ts.isSetAccessorDeclaration(member)) {
+      const staticPrefix = hasModifier(member, ts.SyntaxKind.StaticKeyword) ? 'static ' : '';
+      const propName = member.name.getText(sf);
+      const params = formatParams(member.parameters, sf);
+      memberLines.push(`  ${staticPrefix}set ${propName}(${params});`);
+      continue;
+    }
+
+    if (ts.isMethodDeclaration(member)) {
+      const methodName = member.name.getText(sf);
+      if (overloadedMethodNames.has(methodName) && member.body !== undefined) continue;
+      const staticPrefix = hasModifier(member, ts.SyntaxKind.StaticKeyword) ? 'static ' : '';
+      const asyncPrefix = hasModifier(member, ts.SyntaxKind.AsyncKeyword) ? 'async ' : '';
+      const star = member.asteriskToken ? '*' : '';
+      const q = member.questionToken ? '?' : '';
+      const tp = formatTypeParams(member.typeParameters, sf);
+      const params = formatParams(member.parameters, sf);
+      const ret = formatReturnType(member.type, sf);
+      memberLines.push(
+        `  ${staticPrefix}${asyncPrefix}${star}${methodName}${q}${tp}(${params})${ret};`,
+      );
+    }
+  }
+
+  if (memberLines.length === 0) {
+    return `${abstractPrefix}class ${name}${typeParams}${heritage} {}`;
+  }
+  return `${abstractPrefix}class ${name}${typeParams}${heritage} {\n${memberLines.join('\n')}\n}`;
+}
+
+function renderVariableSignature(decl, sf) {
+  const name = decl.name.getText(sf);
+  if (decl.type) {
+    return `const ${name}: ${printNode(decl.type, sf)};`;
+  }
+  const init = decl.initializer;
+  if (!init) {
+    return `const ${name};`;
+  }
+  if (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) {
+    const asyncPrefix = hasModifier(init, ts.SyntaxKind.AsyncKeyword) ? 'async ' : '';
+    const tp = formatTypeParams(init.typeParameters, sf);
+    const params = formatParams(init.parameters, sf);
+    const ret = formatReturnType(init.type, sf);
+    return `const ${name}: ${asyncPrefix}${tp}(${params}) => ${ret ? ret.slice(2) : 'unknown'};`;
+  }
+  if (ts.isAsExpression(init) && ts.isTypeReferenceNode(init.type)) {
+    return `const ${name}: ${printNode(init.type, sf)};`;
+  }
+  const printed = printNode(init, sf);
+  if (printed.length <= 240 && !printed.includes('=>')) {
+    return `const ${name} = ${printed};`;
+  }
+  if (ts.isCallExpression(init)) {
+    const callee = init.expression.getText(sf);
+    if (callee === 'defineComponent') {
+      return `const ${name}: DefineComponent;`;
+    }
+  }
+  return `const ${name}: unknown;`;
+}
+
+function stripExportFromDeclaration(node, sf) {
+  if (ts.isInterfaceDeclaration(node)) {
+    const clone = ts.factory.updateInterfaceDeclaration(
+      node,
+      stripExportModifiers(node.modifiers),
+      node.name,
+      node.typeParameters,
+      node.heritageClauses,
+      node.members,
+    );
+    return printNode(clone, sf);
+  }
+  if (ts.isTypeAliasDeclaration(node)) {
+    const clone = ts.factory.updateTypeAliasDeclaration(
+      node,
+      stripExportModifiers(node.modifiers),
+      node.name,
+      node.typeParameters,
+      node.type,
+    );
+    return printNode(clone, sf);
+  }
+  if (ts.isEnumDeclaration(node)) {
+    const clone = ts.factory.updateEnumDeclaration(
+      node,
+      stripExportModifiers(node.modifiers),
+      node.name,
+      node.members,
+    );
+    return printNode(clone, sf);
+  }
+  return printNode(node, sf);
+}
+
+/** Finds the declaration of `name` in `filePath` using the TypeScript AST. */
+function declaration(filePath, name) {
+  const { sf } = readSourceFile(filePath);
+  const funcOverloads = [];
+  let funcImpl = null;
+
+  for (const stmt of sf.statements) {
+    if (ts.isFunctionDeclaration(stmt) && stmt.name?.text === name) {
+      if (stmt.body === undefined) {
+        funcOverloads.push(stmt);
+      } else {
+        funcImpl = stmt;
+      }
+      continue;
+    }
+    if (ts.isClassDeclaration(stmt) && stmt.name?.text === name) {
+      return { kind: 'class', text: renderClassSignature(stmt, sf) };
+    }
+    if (ts.isInterfaceDeclaration(stmt) && stmt.name.text === name) {
+      return { kind: 'interface', text: stripExportFromDeclaration(stmt, sf) };
+    }
+    if (ts.isTypeAliasDeclaration(stmt) && stmt.name.text === name) {
+      return { kind: 'type', text: stripExportFromDeclaration(stmt, sf) };
+    }
+    if (ts.isEnumDeclaration(stmt) && stmt.name.text === name) {
+      return { kind: 'enum', text: stripExportFromDeclaration(stmt, sf) };
+    }
+    if (ts.isVariableStatement(stmt)) {
+      for (const decl of stmt.declarationList.declarations) {
+        if (ts.isIdentifier(decl.name) && decl.name.text === name) {
+          return { kind: 'const', text: renderVariableSignature(decl, sf) };
         }
       }
     }
-    return { kind: 'function', text: clean.slice(start, open).replace(/\s+/g, ' ').trim() };
   }
-  if (kind === 'interface' || kind === 'class' || kind === 'enum') {
-    const open = clean.indexOf('{', start);
-    if (open === -1) return null;
-    const end = endOfBlock(clean, open);
+
+  if (funcOverloads.length > 0) {
     return {
-      kind,
-      text: clean
-        .slice(start, end + 1)
-        .replace(/\s+/g, ' ')
-        .trim(),
+      kind: 'function',
+      text: funcOverloads.map((fn) => renderFunctionSignature(fn, sf)).join('\n'),
     };
   }
-  let depth = 0;
-  let quote = null;
-  for (let i = start; i < clean.length; i += 1) {
-    const c = clean[i];
-    if (quote !== null) {
-      if (c === '\\') i += 1;
-      else if (c === quote) quote = null;
-      continue;
-    }
-    if (c === '"' || c === "'" || c === '`') {
-      quote = c;
-      continue;
-    }
-    if (c === '{' || c === '(' || c === '[' || c === '<') depth += 1;
-    else if (c === '}' || c === ')' || c === ']' || c === '>') depth -= 1;
-    else if (c === ';' && depth <= 0) {
-      return {
-        kind: kind === 'let' || kind === 'var' ? 'const' : kind,
-        text: clean
-          .slice(start, i + 1)
-          .replace(/\s+/g, ' ')
-          .trim(),
-      };
-    }
+  if (funcImpl !== null) {
+    return { kind: 'function', text: renderFunctionSignature(funcImpl, sf) };
   }
   return null;
 }
 
-/**
- * Every re-export clause in a module, in source order: `export { a, type B as C } from './x.js'`.
- *
- * `local` is the name the binding has in the module it came from, which differs from the public name
- * after `export { Local as public }`; `from` is `.` when the clause has no `from` at all, meaning the
- * binding is imported at the top of the same file.
- */
-function reExports(source) {
-  const clean = stripComments(source);
-  const out = [];
-  const pattern =
-    /export\s+(?:type\s+)?\{([\s\S]*?)\}\s*(?:from\s*['"]([^'"]+)['"])?|export\s+\*\s+from\s*['"]([^'"]+)['"]/g;
-  for (const match of clean.matchAll(pattern)) {
-    if (match[3] !== undefined) {
-      out.push({ name: '*', local: '*', from: match[3] });
+/** Reads every top-level exported declaration and re-export clause of a file via the TS AST. */
+function moduleStructure(filePath) {
+  const { sf } = readSourceFile(filePath);
+  const exportedDecls = [];
+  const exportsList = [];
+  const importsList = [];
+
+  for (const stmt of sf.statements) {
+    if (ts.isImportDeclaration(stmt) && ts.isStringLiteral(stmt.moduleSpecifier)) {
+      const from = stmt.moduleSpecifier.text;
+      const bindings = stmt.importClause?.namedBindings;
+      if (bindings && ts.isNamedImports(bindings)) {
+        for (const el of bindings.elements) {
+          importsList.push({
+            imported: (el.propertyName ?? el.name).text,
+            local: el.name.text,
+            from,
+          });
+        }
+      }
       continue;
     }
-    const from = match[2] ?? '.';
-    for (const raw of (match[1] ?? '').split(',')) {
-      const part = raw.trim();
-      if (part === '') continue;
-      const bare = part.replace(/^type\s+/, '');
-      const pieces = bare.split(/\s+as\s+/).map((piece) => piece.trim());
-      const local = pieces[0] ?? '';
-      const name = pieces.at(-1) ?? '';
-      if (!/^[A-Za-z0-9_$]+$/.test(name) || !/^[A-Za-z0-9_$]+$/.test(local)) continue;
-      out.push({ name, local, from });
+
+    if (ts.isExportDeclaration(stmt)) {
+      const from =
+        stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)
+          ? stmt.moduleSpecifier.text
+          : '.';
+      if (!stmt.exportClause) {
+        exportsList.push({ name: '*', local: '*', from });
+      } else if (ts.isNamedExports(stmt.exportClause)) {
+        for (const el of stmt.exportClause.elements) {
+          exportsList.push({
+            name: el.name.text,
+            local: (el.propertyName ?? el.name).text,
+            from,
+          });
+        }
+      }
+      continue;
+    }
+
+    if (hasModifier(stmt, ts.SyntaxKind.ExportKeyword)) {
+      if (
+        (ts.isFunctionDeclaration(stmt) ||
+          ts.isClassDeclaration(stmt) ||
+          ts.isInterfaceDeclaration(stmt) ||
+          ts.isTypeAliasDeclaration(stmt) ||
+          ts.isEnumDeclaration(stmt)) &&
+        stmt.name
+      ) {
+        exportedDecls.push(stmt.name.text);
+      } else if (ts.isVariableStatement(stmt)) {
+        for (const decl of stmt.declarationList.declarations) {
+          if (ts.isIdentifier(decl.name)) {
+            exportedDecls.push(decl.name.text);
+          }
+        }
+      }
     }
   }
-  return out;
+
+  return { exportedDecls, exportsList, importsList };
 }
 
-/** The bindings a module imports: `import { A as B, type C } from './x.js'` -> `A` as local `B`. */
-function boundImports(source) {
-  const clean = stripComments(source);
-  const out = [];
-  for (const match of clean.matchAll(
-    /import\s+(?:type\s+)?\{([\s\S]*?)\}\s*from\s*['"]([^'"]+)['"]/g,
-  )) {
-    for (const raw of (match[1] ?? '').split(',')) {
-      const bare = raw.replace(/^type\s+/, '').trim();
-      if (bare === '') continue;
-      const pieces = bare.split(/\s+as\s+/).map((piece) => piece.trim());
-      const imported = pieces[0] ?? '';
-      const local = pieces.at(-1) ?? '';
-      if (!/^[A-Za-z0-9_$]+$/.test(imported) || !/^[A-Za-z0-9_$]+$/.test(local)) continue;
-      out.push({ imported, local, from: match[2] });
-    }
-  }
-  return out;
-}
+const resolveSpecifier = (file, specifier) => {
+  const direct = join(dirname(file), specifier.replace(/\.js$/, '.ts'));
+  if (existsSync(direct)) return direct;
+  const idx = join(dirname(file), specifier, 'index.ts');
+  if (existsSync(idx)) return idx;
+  return direct;
+};
 
-/** Resolves `./x.js` next to `file` to the `.ts` source that actually declares it. */
-const resolveSpecifier = (file, specifier) =>
-  join(dirname(file), specifier.replace(/\.js$/, '.ts'));
-
-/**
- * Where a specifier points: another module of the workspace, a declared entry point, or a dependency.
- *
- * The distinction is what makes the page's ownership rule possible: a binding reached through
- * `@flamme-graphql/runtime` is documented in that package's section, and a binding reached through
- * `vue-router/experimental` has no declaration in this repository to transcribe.
- */
 function targetOf(file, specifier) {
   if (specifier === '.') return { kind: 'file', file };
   if (specifier.startsWith('.')) {
@@ -438,39 +598,6 @@ function targetOf(file, specifier) {
   return { kind: 'external', specifier };
 }
 
-/**
- * The public names of one entry point, in the order the entry writes them.
- *
- * `export * from './x.js'` contributes the names of that module, which is the one case where an
- * entry's surface is not spelled out in the entry itself.
- */
-function publicNames(entryFile) {
-  const names = [];
-  const push = (name) => {
-    if (!names.includes(name)) names.push(name);
-  };
-  const source = readFileSync(entryFile, 'utf8');
-  const clean = stripComments(source);
-  for (const match of clean.matchAll(EXPORTED_DECLARATION)) {
-    push(match[1]);
-  }
-  for (const clause of reExports(source)) {
-    if (clause.name === '*') {
-      for (const name of moduleExportNames(targetOf(entryFile, clause.from))) push(name);
-      continue;
-    }
-    push(clause.name);
-  }
-  return names;
-}
-
-/**
- * Every name a module exports, following the relative `export *` clauses it contains.
- *
- * A `export *` from a package outside the workspace cannot be expanded, and the caller is told
- * rather than handed a short list: a silently missing expansion is exactly the kind of loss the
- * generator exists to prevent.
- */
 function moduleExportNames(target, seen = new Set()) {
   if (target.kind === 'external') {
     throw new Error(
@@ -480,16 +607,13 @@ function moduleExportNames(target, seen = new Set()) {
   }
   if (seen.has(target.file)) return [];
   seen.add(target.file);
-  const source = readFileSync(target.file, 'utf8');
-  const clean = stripComments(source);
+  const { exportedDecls, exportsList } = moduleStructure(target.file);
   const names = [];
   const push = (name) => {
     if (!names.includes(name)) names.push(name);
   };
-  for (const match of clean.matchAll(EXPORTED_DECLARATION)) {
-    push(match[1]);
-  }
-  for (const clause of reExports(source)) {
+  for (const name of exportedDecls) push(name);
+  for (const clause of exportsList) {
     if (clause.name === '*') {
       for (const name of moduleExportNames(targetOf(target.file, clause.from), seen)) push(name);
       continue;
@@ -499,19 +623,10 @@ function moduleExportNames(target, seen = new Set()) {
   return names;
 }
 
-/**
- * Resolves one public name through the re-export graph of `entryFile`.
- *
- * The result is the declaration nearest the entry point:
- *
- *   - `{ kind, text, file, distance }` when a module of this workspace declares it;
- *   - `{ external, distance }` when the binding belongs to a dependency;
- *   - `{ distance: Infinity }` when nothing declares it, which the caller reports and never drops.
- *
- * Breadth first, so the declaration an entry point actually re-exports wins over one it could only
- * reach through another package, and one level past an external binding is enough to know no
- * declaration is nearer.
- */
+function publicNames(entryFile) {
+  return moduleExportNames({ kind: 'file', file: entryFile });
+}
+
 function resolveName(entryFile, name) {
   const queue = [{ file: entryFile, local: name, distance: 0 }];
   const visited = new Set();
@@ -522,23 +637,19 @@ function resolveName(entryFile, name) {
     const key = `${current.file}::${current.local}`;
     if (visited.has(key)) continue;
     visited.add(key);
-    let source;
-    try {
-      source = readFileSync(current.file, 'utf8');
-    } catch {
-      continue;
-    }
-    const found = declaration(source, current.local);
+    if (!existsSync(current.file)) continue;
+    const found = declaration(current.file, current.local);
     if (found !== null) {
-      return { ...found, file: current.file, distance: current.distance };
+      return { ...found, file: current.file, local: current.local, distance: current.distance };
     }
+    const { exportsList, importsList } = moduleStructure(current.file);
     const edges = [];
-    for (const clause of boundImports(source)) {
+    for (const clause of importsList) {
       if (clause.local === current.local) {
         edges.push({ specifier: clause.from, local: clause.imported });
       }
     }
-    for (const clause of reExports(source)) {
+    for (const clause of exportsList) {
       if (clause.name === '*') {
         edges.push({ specifier: clause.from, local: current.local });
       } else if (clause.name === current.local) {
@@ -550,7 +661,7 @@ function resolveName(entryFile, name) {
       const distance = current.distance + 1;
       if (target.kind === 'external') {
         if (external === null || distance < external.distance) {
-          external = { external: target.specifier, distance };
+          external = { external: target.specifier, local: edge.local, distance };
         }
         continue;
       }
@@ -560,238 +671,44 @@ function resolveName(entryFile, name) {
   return external ?? { distance: Number.POSITIVE_INFINITY };
 }
 
-/** The package a section belongs to: `@flamme-graphql/router/auto` is `@flamme-graphql/router`. */
 const packageOf = (title) => title.split('/').slice(0, 2).join('/');
 
-/** The file a row names: relative to the package, e.g. `packages/core/src/config.ts` -> `src/config.ts`. */
 function fileCell(file) {
-  const path = relative(repoRoot, file);
+  const path = relative(repoRoot, file).replaceAll('\\', '/');
   return path.replace(/^packages\/[^/]+\//, '');
 }
 
-/** Two resolutions describe the same declaration when they name the same file or specifier. */
-function sameDeclaration(left, right) {
-  if (left === undefined || right === undefined) return false;
-  if (left.file !== undefined && right.file !== undefined) return left.file === right.file;
-  if (left.external !== undefined && right.external !== undefined) {
-    return left.external === right.external;
+/** Stable identity of a declaration so distinct symbols sharing a name never collide. */
+function declarationIdentity(name, resolution) {
+  if (resolution.file !== undefined) {
+    return `file::${resolution.file}::${resolution.local ?? name}`;
   }
-  return left.file === undefined && right.file === undefined;
+  if (resolution.external !== undefined) {
+    return `external::${resolution.external}::${resolution.local ?? name}`;
+  }
+  return `unresolved::${name}`;
+}
+
+function anchorId(text) {
+  const slug = text
+    .trim()
+    .toLowerCase()
+    .replaceAll('_', '-')
+    .replaceAll(/\s+/g, '-')
+    .replaceAll(/[^\w-]/g, '');
+  return /^\d/.test(slug) ? `_${slug}` : slug;
 }
 
 /**
- * The exported classes whose public methods are documented as rows of their own.
+ * Reads every entry point and decides which section documents each declaration.
  *
- * A class row answers "the class exists" and, clipped at 150 characters, not much more: the runtime
- * read a reader looks for by name is `fetchFragmentPage`, and a row that only says `Client` sends
- * that reader to the source. The list is explicit rather than every exported class, because the
- * error classes and the cache internals declare no method a page documents and a table of all of
- * them would bury the surface it describes.
- */
-const METHOD_CLASSES = new Set(['Client']);
-
-/** The header of a class member: its modifiers, its accessor kind, its name and its parameter list. */
-const MEMBER_HEADER =
-  /^((?:(?:public|protected|private|static|readonly|abstract|override|declare)\s+)*)(?:(get|set)\s+)?(?:async\s+)?(\*)?\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*(?:<[^<>()]*>)?\s*\(/;
-
-/** The offset of the bracket that closes the one opening at `from`, or `-1` when it never does. */
-function matchingBracket(text, from) {
-  const open = text[from];
-  const close = open === '(' ? ')' : open === '[' ? ']' : '}';
-  let depth = 0;
-  let quote = null;
-  for (let i = from; i < text.length; i += 1) {
-    const c = text[i];
-    if (quote !== null) {
-      if (c === '\\') i += 1;
-      else if (c === quote) quote = null;
-      continue;
-    }
-    if (c === '"' || c === "'" || c === '`') {
-      quote = c;
-      continue;
-    }
-    if (c === open) depth += 1;
-    else if (c === close) {
-      depth -= 1;
-      if (depth === 0) return i;
-    }
-  }
-  return -1;
-}
-
-/**
- * The offset just past the class member that starts at `from`, whatever kind of member it is.
- *
- * A member ends at the `{` that opens its body, at the `{` of an initializer, or at the `;` of a
- * declaration. Braces inside a parameter list or a type belong to the member, so only a brace at the
- * top level ends it.
- */
-function endOfMember(text, from) {
-  let depth = 0;
-  let quote = null;
-  for (let i = from; i < text.length; i += 1) {
-    const c = text[i];
-    if (quote !== null) {
-      if (c === '\\') i += 1;
-      else if (c === quote) quote = null;
-      continue;
-    }
-    if (c === '"' || c === "'" || c === '`') {
-      quote = c;
-      continue;
-    }
-    if (c === '(' || c === '[' || c === '{') {
-      if (c === '{' && depth === 0) {
-        const close = endOfBlock(text, i);
-        return close === -1 ? text.length : close + 1;
-      }
-      depth += 1;
-      continue;
-    }
-    if (c === ')' || c === ']' || c === '}') {
-      depth -= 1;
-      continue;
-    }
-    if (c === ';' && depth <= 0) return i + 1;
-  }
-  return text.length;
-}
-
-/**
- * The end of a method's return type, which starts just after the parameter list, or `from` when no
- * return type is written.
- *
- * The return type is what a caller most needs from a method row (`observe` returns a
- * `DocumentStore`, `serialize` a `SerializedCache`), so it is kept. A top-level `{` after the
- * parameter list is either the body or an object type: the group is part of the type when the body's
- * `{` or an overload's `;` follows it, and the body otherwise.
- */
-function endOfReturnType(text, from) {
-  let i = from;
-  while (i < text.length && /\s/u.test(text[i])) i += 1;
-  if (text[i] !== ':') return from;
-  let depth = 0;
-  for (i += 1; i < text.length; i += 1) {
-    const c = text[i];
-    if (c === '(' || c === '[' || c === '<') depth += 1;
-    else if (c === ')' || c === ']' || c === '>') depth -= 1;
-    else if (c === '{') {
-      if (depth > 0) {
-        depth += 1;
-        continue;
-      }
-      const close = endOfBlock(text, i);
-      if (close === -1) return i;
-      let next = close + 1;
-      while (next < text.length && /\s/u.test(text[next])) next += 1;
-      if (text[next] === '{' || text[next] === ';') {
-        i = close;
-        continue;
-      }
-      return i;
-    } else if (c === ';' && depth <= 0) {
-      return i;
-    }
-  }
-  return text.length;
-}
-
-/**
- * The public methods a class declares, in source order, each with its signature as written.
- *
- * The scan walks the body one member at a time. `private` and `protected` members are collected but
- * not returned, a `#`-named member is skipped as the property it is, the constructor is left to the
- * class row, and a `get`/`set` accessor keeps its own kind. An overloaded method is one row: the
- * first signature is the documented one, as it is for an overloaded function.
- */
-function classMethods(source, className) {
-  const clean = stripComments(source);
-  const at = new RegExp(
-    `^(?:export\\s+)?(?:(?:declare|abstract)\\s+)*class\\b(?:\\s*\\*\\s*|\\s+)${className}\\b`,
-    'm',
-  ).exec(clean);
-  if (at === null) return [];
-  const open = clean.indexOf('{', at.index);
-  const end = open === -1 ? -1 : endOfBlock(clean, open);
-  if (end === -1) return [];
-  const body = clean.slice(open + 1, end);
-  const methods = [];
-  const documented = new Set();
-  let cursor = 0;
-  while (cursor < body.length) {
-    const gap = /^[\s;]+/.exec(body.slice(cursor));
-    if (gap !== null) {
-      cursor += gap[0].length;
-      continue;
-    }
-    const header = MEMBER_HEADER.exec(body.slice(cursor));
-    const stop = endOfMember(body, cursor);
-    if (header !== null) {
-      const modifiers = header[1] ?? '';
-      const name = header[4] ?? '';
-      const params = cursor + header[0].length - 1;
-      const close = matchingBracket(body, params);
-      const hidden = /(?:^|\s)(?:private|protected)\s/u.test(modifiers);
-      if (close !== -1 && !hidden && name !== 'constructor' && !documented.has(name)) {
-        documented.add(name);
-        const signature = body.slice(cursor, endOfReturnType(body, close + 1));
-        methods.push({
-          name,
-          kind: header[2] === undefined ? 'method' : 'getter',
-          text: signature.replace(/\s+/g, ' ').trim(),
-        });
-      }
-    }
-    cursor = stop;
-  }
-  return methods;
-}
-
-/** One row: a method of a documented class, named `Class.method` so it cannot be read as a duplicate. */
-function methodRowsOf(name, resolution) {
-  if (!METHOD_CLASSES.has(name) || resolution.kind !== 'class' || resolution.file === undefined) {
-    return [];
-  }
-  const file = fileCell(resolution.file);
-  return classMethods(readFileSync(resolution.file, 'utf8'), name).map((method) => ({
-    name: `${name}.${method.name}`,
-    kind: method.kind,
-    text: method.text,
-    file,
-  }));
-}
-
-/**
- * One row of the page.
- *
- * @typedef {object} ApiRow
- * @property {string} name The export name, as the entry point writes it.
- * @property {string} kind `const`, `function`, `class`, `interface`, `type`, `enum`, `external` or
- *   `unresolved`.
- * @property {string} text The declaration as written at its declaration site, or what owns the name.
- * @property {string} file The declaring file relative to its package, or the owning specifier.
- */
-
-/**
- * The names of one section that another section documents.
- *
- * @typedef {object} ApiElsewhere
- * @property {{ title: string }} owner The section that carries the rows.
- * @property {'foreign' | 'shared' | 'separate'} kind How this section reaches the names.
- * @property {{ name: string, file: string }[]} names The names, each with this section's own
- *   declaration site when it declares the name separately.
- * @property {string} sentence The line the page prints.
- */
-
-/**
- * Reads every entry point and decides which section documents each name.
- *
- * Ownership is the declaration nearest an entry point (the smallest re-export distance), and the
- * earliest section wins a tie, so the page is deterministic. A section that also exports a name it
- * does not own lists it under a one-line cross-reference instead of a second row.
+ * Ownership is keyed by declaration identity (`file::local` or `external::specifier::local`), so
+ * two packages that each declare their own `ClientConfig` (e.g. `@flamme-graphql/core` and
+ * `@flamme-graphql/runtime`) both document their own declaration in full, while genuine re-exports
+ * point back to their owning package.
  */
 export function buildSurface(options = {}) {
+  sourceCache.clear();
   repoRoot = options.repoRoot === undefined ? computedRepoRoot : resolve(options.repoRoot);
   const sections = [];
   for (const definition of SECTIONS) {
@@ -803,14 +720,15 @@ export function buildSurface(options = {}) {
     const resolved = new Map(names.map((name) => [name, resolveName(entryFile, name)]));
     sections.push({
       key: definition.key,
+      pkg: definition.pkg,
       title: definition.title,
       entry: definition.entry,
       blurb: definition.blurb,
       names,
       resolved,
-      /** @type {ApiRow[]} */
+      /** @type {any[]} */
       rows: [],
-      /** @type {ApiElsewhere[]} */
+      /** @type {any[]} */
       elsewhere: [],
       /** @type {string[]} */
       unresolved: [],
@@ -820,56 +738,91 @@ export function buildSurface(options = {}) {
   const owners = new Map();
   for (const section of sections) {
     for (const name of section.names) {
-      const candidate = { section, resolution: section.resolved.get(name) };
-      const current = owners.get(name);
+      const resolution = section.resolved.get(name);
+      const id = declarationIdentity(name, resolution);
+      const candidate = { section, resolution };
+      const current = owners.get(id);
       const better =
         current === undefined ||
         candidate.resolution.distance < current.resolution.distance ||
         (candidate.resolution.distance === current.resolution.distance &&
           sections.indexOf(candidate.section) < sections.indexOf(current.section));
-      if (better) owners.set(name, candidate);
+      if (better) owners.set(id, candidate);
     }
   }
 
   for (const section of sections) {
     const groups = new Map();
     for (const name of section.names) {
-      const owner = owners.get(name);
       const resolution = section.resolved.get(name);
+      const id = declarationIdentity(name, resolution);
+      const owner = owners.get(id);
       if (owner === undefined || owner.section === section) {
-        section.rows.push(rowOf(name, resolution));
-        for (const method of methodRowsOf(name, resolution)) section.rows.push(method);
+        section.rows.push(rowOf(name, resolution, section.title));
         if (resolution.file === undefined && resolution.external === undefined) {
           section.unresolved.push(name);
         }
         continue;
       }
-      const kind = sameDeclaration(resolution, owner.resolution)
-        ? packageOf(owner.section.title) === packageOf(section.title)
-          ? 'shared'
-          : 'foreign'
-        : 'separate';
+      const kind =
+        packageOf(owner.section.title) === packageOf(section.title) ? 'shared' : 'foreign';
       const key = `${owner.section.title}::${kind}`;
       const group = groups.get(key) ?? { owner: owner.section, kind, names: [], sentence: '' };
-      group.names.push({
-        name,
-        file: kind === 'separate' && resolution.file !== undefined ? fileCell(resolution.file) : '',
-      });
+      group.names.push({ name });
       groups.set(key, group);
     }
     for (const group of groups.values()) {
-      group.sentence = crossReference(group);
       section.elsewhere.push(group);
     }
   }
+
+  const nameOwners = new Map();
+  for (const section of sections) {
+    for (const row of section.rows) {
+      const ownersList = nameOwners.get(row.name) ?? [];
+      ownersList.push(section.title);
+      nameOwners.set(row.name, ownersList);
+    }
+  }
+  const duplicateNames = new Set(
+    [...nameOwners.entries()]
+      .filter(([, ownersList]) => ownersList.length > 1)
+      .map(([name]) => name),
+  );
+  for (const section of sections) {
+    for (const row of section.rows) {
+      row.qualified = duplicateNames.has(row.name);
+    }
+  }
+  for (const section of sections) {
+    for (const group of section.elsewhere) {
+      group.sentence = crossReference(group, duplicateNames);
+    }
+  }
+
+  const packages = PACKAGE_ORDER.map((slug) => {
+    const pkgSections = sections.filter((section) => section.pkg === slug);
+    const rootSection = pkgSections[0];
+    return {
+      slug,
+      packageName: rootSection.title,
+      summary: rootSection.blurb,
+      subpaths: pkgSections.slice(1).map((section) => section.title),
+      sections: pkgSections,
+      exports: pkgSections.reduce((sum, section) => sum + section.names.length, 0),
+      rows: pkgSections.reduce((sum, section) => sum + section.rows.length, 0),
+    };
+  });
 
   const counts = sections.map((section) => ({
     title: section.title,
     rows: section.rows.length,
     total: section.names.length,
   }));
+
   return {
     sections,
+    packages,
     counts,
     total: counts.reduce((sum, entry) => sum + entry.total, 0),
     rows: counts.reduce((sum, entry) => sum + entry.rows, 0),
@@ -879,100 +832,73 @@ export function buildSurface(options = {}) {
   };
 }
 
-/** One row: the export name, its kind, its declaration text and the file that declares it. */
-function rowOf(name, resolution) {
+function rowOf(name, resolution, sectionTitle) {
   if (resolution.external !== undefined) {
     return {
       name,
+      section: sectionTitle,
       kind: 'external',
-      text: `re-exported from ${resolution.external}, whose source is outside this repository`,
+      text: `export { ${name} } from '${resolution.external}';`,
       file: resolution.external,
+      qualified: false,
     };
   }
   if (resolution.file === undefined) {
     return {
       name,
+      section: sectionTitle,
       kind: 'unresolved',
-      text: 'no declaration was found through this entry point',
+      text: `// no declaration found for ${name}`,
       file: 'not found',
+      qualified: false,
     };
   }
-  return { name, kind: resolution.kind, text: resolution.text, file: fileCell(resolution.file) };
+  return {
+    name,
+    section: sectionTitle,
+    kind: resolution.kind,
+    text: resolution.text,
+    file: fileCell(resolution.file),
+    qualified: false,
+  };
 }
 
-/** The one line a section uses for the names another section documents. */
-function crossReference(group) {
+function crossReference(group, duplicateNames) {
+  const ownerPkg = group.owner.pkg;
   const names = group.names
-    .map((entry) =>
-      entry.file === '' ? `\`${entry.name}\`` : `\`${entry.name}\` (\`${entry.file}\`)`,
-    )
+    .map((entry) => {
+      const heading = duplicateNames.has(entry.name)
+        ? `${entry.name} (${group.owner.title})`
+        : entry.name;
+      return `[\`${entry.name}\`](/api-reference/${ownerPkg}#${anchorId(heading)})`;
+    })
     .join(', ');
   if (group.kind === 'foreign') {
-    return `Re-exported from \`${group.owner.title}\`, documented in that section: ${names}.`;
+    return `Re-exported from [\`${group.owner.title}\`](/api-reference/${ownerPkg}): ${names}.`;
   }
-  if (group.kind === 'shared') {
-    return `Documented in the \`${group.owner.title}\` section: ${names}.`;
-  }
-  return `Separate declarations, documented in the \`${group.owner.title}\` section: ${names}.`;
+  return `Also exported from \`${group.owner.title}\`: ${names}.`;
 }
 
-/**
- * A table cell has to stay readable, so a signature longer than this is cut at a word boundary and
- * marked with `…`. The full text is always in the file named in the last column.
- */
-const CLIP = 150;
-
-/**
- * The declarations whose members the page is read for, so they are transcribed whole.
- *
- * `RoutingConfig` is the config a reader looks up a key in (`routing.compose`,
- * `routing.documentExtensions`), and a row clipped at `layoutDocumentFile` sends that reader to the
- * source for the two members the routing pages name. The list is explicit rather than a higher CLIP,
- * because the value of the clip is that every other row stays one screen wide.
- */
-const FULL_SIGNATURE = new Set(['RoutingConfig']);
-
-/** One table cell: pipes escaped, newlines collapsed. */
-const cell = (text) => `\`${String(text).replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim()}\``;
-
-/** One signature cell: the `export` keyword dropped, then clipped unless the name is transcribed whole. */
-const signatureCell = (text, name) => {
-  const flat = String(text)
-    .replace(/^export\s+/, '')
-    .replace(/\s+/g, ' ')
-    .replace(/\(\s+/g, '(')
-    .replace(/\s+\)/g, ')')
-    .replace(/,\s*\)/g, ')')
-    .trim();
-  if (flat.length <= CLIP || FULL_SIGNATURE.has(name)) return cell(flat);
-  const cut = flat.slice(0, CLIP);
-  const at = cut.lastIndexOf(' ');
-  return cell(`${(at > CLIP * 0.6 ? cut.slice(0, at) : cut).trimEnd()}…`);
-};
-
-/** The page's opening paragraph, kept as lines so the wrapping stays stable. */
 const PREAMBLE = [
-  'Complete public API reference for every Flamme package and subpath entry, generated directly from',
-  'the source declarations so every signature stays in sync with the shipped packages.',
+  'Complete public 0.1.0 API reference for every `@flamme-graphql/*` package and subpath entry,',
+  'generated directly from the TypeScript source declarations so every signature stays in sync with',
+  'the shipped packages.',
 ];
 
-/** What a reader has to know to read the tables, and nothing about how this app is built. */
 const NOTES = [
   '- `type` and `interface` entries are type-only. Under `verbatimModuleSyntax`, import them with',
   '  `import type { ... }`.',
-  '- Each symbol is documented once under the package or subpath that declares it. Re-exporting',
-  '  entry points list the symbol under re-exports instead of duplicating the signature.',
-  '- Public methods on `Client` (such as `Client.query` and `Client.fetchFragmentPage`) appear',
-  '  directly after the `Client` class row.',
-  '- Subpath entries (`@flamme-graphql/core/sfc`, `@flamme-graphql/router/auto`,',
-  '  `@flamme-graphql/router/codegen`, `@flamme-graphql/effect/vue`, `@flamme-graphql/local/vue`,',
-  '  `@flamme-graphql/local/server`, `@flamme-graphql/local/envelop`) have their own sections so you',
-  '  can copy exact import specifiers.',
-  '- Deep imports outside these documented entry points are internal; see',
-  '  [Limitations](/limitations) for details.',
+  '- Each declaration is documented in full under the package that declares it. Re-exporting',
+  '  packages link to the declaring package rather than duplicating the signature.',
+  '- When two packages declare distinct types with the same name (such as',
+  '  `@flamme-graphql/runtime` `ClientConfig` and `@flamme-graphql/core` `ClientConfig`), each',
+  '  package page documents its own declaration in full.',
+  '- Only the package roots and subpath entries listed here are part of the public 0.1.0 API.',
+  '  Direct imports into internal files or `dist/` paths are unsupported.',
+  '- Fetch `/api-reference/<package>.md` directly for plain Markdown (for example',
+  '  `/api-reference/runtime.md`).',
 ];
 
-/** Related guide links at the bottom of the API reference. */
 const RELATED = [
   '- [Getting started](/getting-started) for installation and first query setup.',
   '- [Routing and route loaders](/routing) for `@flamme-graphql/router/auto` file conventions.',
@@ -980,13 +906,12 @@ const RELATED = [
   '- [Limitations](/limitations) for current constraints and unsupported patterns.',
 ];
 
-/** The counts line, the same shape the retired page used. */
 function countsLine(surface) {
-  const parts = surface.counts.map((entry) => `\`${entry.title}\` ${entry.total}`);
+  const parts = surface.packages.map((pkg) => `\`${pkg.packageName}\` ${pkg.exports}`);
   return `Export counts: ${parts.join(', ')}. Total ${surface.total}.`;
 }
 
-function loadOxfmtOptions(root) {
+function loadOxfmtOptions(root, ext) {
   const configPath = resolve(root, '.oxfmtrc.json');
   if (!existsSync(configPath)) {
     return {};
@@ -999,7 +924,7 @@ function loadOxfmtOptions(root) {
   for (const override of overrides) {
     if (
       Array.isArray(override?.files) &&
-      override.files.some((pattern) => typeof pattern === 'string' && pattern.endsWith('.md')) &&
+      override.files.some((pattern) => typeof pattern === 'string' && pattern.endsWith(ext)) &&
       override.options &&
       typeof override.options === 'object'
     ) {
@@ -1009,50 +934,42 @@ function loadOxfmtOptions(root) {
   return parsed;
 }
 
-/** The page, formatted with the repository's Oxfmt configuration. */
-export async function renderPage(surface) {
-  const lines = [];
-  lines.push('---');
-  lines.push('title: "API reference"');
-  lines.push('group: "Operating"');
-  lines.push('order: 5');
-  lines.push('slug: "api-reference"');
-  lines.push('---');
-  lines.push('');
-  lines.push('# API reference');
-  lines.push('');
-  lines.push(...PREAMBLE);
-  lines.push('');
-  lines.push('Notes:');
-  lines.push('');
-  lines.push(...NOTES);
-  lines.push('');
-  lines.push(countsLine(surface));
-  lines.push('');
-  for (const section of surface.sections) {
-    lines.push(`## \`${section.title}\``);
-    lines.push('');
-    lines.push(section.blurb);
-    lines.push('');
-    lines.push('| Export | Kind | Signature | File |');
-    lines.push('| --- | --- | --- | --- |');
-    for (const row of section.rows) {
-      lines.push(
-        `| ${cell(row.name)} | ${row.kind} | ${signatureCell(row.text, row.name)} | ${row.file} |`,
-      );
-    }
-    for (const group of section.elsewhere) {
-      lines.push('');
-      lines.push(group.sentence);
-    }
-    lines.push('');
+async function formatSignature(text, tsConfig) {
+  const result = await format('signature.ts', text, tsConfig);
+  if (result.errors.length > 0) {
+    return text.trim();
   }
-  lines.push('## Related pages');
-  lines.push('');
-  lines.push(...RELATED);
-  lines.push('');
+  return result.code.trim();
+}
+
+async function renderHub(surface, mdConfig) {
+  const lines = [
+    '---',
+    'title: "API reference"',
+    'group: "Operating"',
+    'order: 5',
+    'slug: "api-reference"',
+    '---',
+    '',
+    '# API reference',
+    '',
+    ...PREAMBLE,
+    '',
+    '::: api-index',
+    '',
+    '## Reading this reference',
+    '',
+    ...NOTES,
+    '',
+    countsLine(surface),
+    '',
+    '## Related pages',
+    '',
+    ...RELATED,
+    '',
+  ];
   const target = pageIn(repoRoot);
-  const result = await format(target, lines.join('\n'), loadOxfmtOptions(repoRoot));
+  const result = await format(target, lines.join('\n'), mdConfig);
   if (result.errors.length > 0) {
     throw new Error(
       `oxfmt failed on ${target}: ${result.errors.map((err) => err.message).join('; ')}`,
@@ -1061,29 +978,140 @@ export async function renderPage(surface) {
   return result.code;
 }
 
-/**
- * Regenerates the page in memory and compares it with the committed one.
- *
- * The result carries the first differing line in both directions, because "the page is stale" is not
- * a diagnostic and a line number is: `diff` is `null` when the two agree.
- */
+async function renderPackagePage(pkg, mdConfig, tsConfig) {
+  const lines = [
+    '---',
+    `slug: ${JSON.stringify(pkg.slug)}`,
+    `package: ${JSON.stringify(pkg.packageName)}`,
+    `subpaths: ${JSON.stringify(pkg.subpaths.join(', '))}`,
+    `exports: ${pkg.exports}`,
+    `summary: ${JSON.stringify(pkg.summary)}`,
+    '---',
+    '',
+  ];
+
+  const formattedSections = await Promise.all(
+    pkg.sections.map(async (section) => ({
+      section,
+      formattedRows: await Promise.all(
+        section.rows.map(async (row) => ({
+          row,
+          sig: await formatSignature(row.text, tsConfig),
+        })),
+      ),
+    })),
+  );
+
+  for (const { section, formattedRows } of formattedSections) {
+    lines.push(`## \`${section.title}\``);
+    lines.push('');
+    lines.push(section.blurb);
+    lines.push('');
+    for (const { row, sig } of formattedRows) {
+      const heading = row.qualified ? `${row.name} (${section.title})` : row.name;
+      lines.push(`### \`${heading}\``);
+      lines.push('');
+      lines.push(`\`${row.kind}\` · \`${row.file}\``);
+      lines.push('');
+      lines.push('```ts');
+      lines.push(sig);
+      lines.push('```');
+      lines.push('');
+    }
+    for (const group of section.elsewhere) {
+      lines.push(group.sentence);
+      lines.push('');
+    }
+  }
+
+  const target = resolve(apiDirIn(repoRoot), `${pkg.slug}.md`);
+  const result = await format(target, lines.join('\n'), mdConfig);
+  if (result.errors.length > 0) {
+    throw new Error(
+      `oxfmt failed on ${target}: ${result.errors.map((err) => err.message).join('; ')}`,
+    );
+  }
+  return result.code;
+}
+
+/** Renders the hub page and every per-package page, formatted with Oxfmt. */
+export async function renderPages(surface) {
+  const mdConfig = loadOxfmtOptions(repoRoot, '.md');
+  const tsConfig = loadOxfmtOptions(repoRoot, '.ts');
+  const hub = await renderHub(surface, mdConfig);
+  const renderedPackages = await Promise.all(
+    surface.packages.map(async (pkg) => [
+      `${pkg.slug}.md`,
+      await renderPackagePage(pkg, mdConfig, tsConfig),
+    ]),
+  );
+  const packages = new Map(renderedPackages);
+  return { hub, packages };
+}
+
+/** Compares actual vs generated files across the hub and all per-package pages. */
 export async function checkPage(options = {}) {
   const surface = buildSurface(options);
-  const generated = await renderPage(surface);
-  const target = pageIn(repoRoot);
-  const actual = existsSync(target) ? readFileSync(target, 'utf8') : null;
-  const comparison = compare(actual, generated);
+  const rendered = await renderPages(surface);
+  const hubTarget = pageIn(repoRoot);
+  const actualHub = existsSync(hubTarget) ? readFileSync(hubTarget, 'utf8') : null;
+  const hubDiff = compare(actualHub, rendered.hub, 'content/api-reference.md');
+  if (hubDiff.difference !== null) {
+    return {
+      current: false,
+      rows: surface.rows,
+      packages: surface.packages.length,
+      unresolved: surface.unresolved,
+      difference: hubDiff.difference,
+    };
+  }
+
+  const dir = apiDirIn(repoRoot);
+  const existingFiles = existsSync(dir)
+    ? readdirSync(dir)
+        .filter((file) => file.endsWith('.md'))
+        .toSorted((left, right) => left.localeCompare(right))
+    : [];
+  const expectedFiles = [...rendered.packages.keys()].toSorted((left, right) =>
+    left.localeCompare(right),
+  );
+  const extraFiles = existingFiles.filter((file) => !rendered.packages.has(file));
+  if (extraFiles.length > 0) {
+    return {
+      current: false,
+      rows: surface.rows,
+      packages: surface.packages.length,
+      unresolved: surface.unresolved,
+      difference: `unexpected files in content/api-reference/: ${extraFiles.join(', ')}`,
+    };
+  }
+
+  for (const file of expectedFiles) {
+    const target = resolve(dir, file);
+    const actual = existsSync(target) ? readFileSync(target, 'utf8') : null;
+    const diff = compare(actual, rendered.packages.get(file), `content/api-reference/${file}`);
+    if (diff.difference !== null) {
+      return {
+        current: false,
+        rows: surface.rows,
+        packages: surface.packages.length,
+        unresolved: surface.unresolved,
+        difference: diff.difference,
+      };
+    }
+  }
+
   return {
-    current: comparison.difference === null && surface.unresolved.length === 0,
+    current: surface.unresolved.length === 0,
     rows: surface.rows,
+    packages: surface.packages.length,
     unresolved: surface.unresolved,
-    difference: comparison.difference,
+    difference: null,
   };
 }
 
-/** The first line on which the page and the generated text differ, as a report, or `null`. */
-function compare(actual, generated) {
-  if (actual === null) return { difference: 'the page does not exist' };
+function compare(actual, generated, label) {
+  if (actual === null) return { difference: `${label} does not exist` };
   if (actual === generated) return { difference: null };
   const pageLines = actual.split('\n');
   const generatedLines = generated.split('\n');
@@ -1092,18 +1120,17 @@ function compare(actual, generated) {
     if (pageLines[i] !== generatedLines[i]) {
       return {
         difference:
-          `line ${i + 1}:\n` +
+          `${label} line ${i + 1}:\n` +
           `    page:      ${JSON.stringify((pageLines[i] ?? '<missing>').slice(0, 140))}\n` +
           `    generated: ${JSON.stringify((generatedLines[i] ?? '<missing>').slice(0, 140))}`,
       };
     }
   }
   return {
-    difference: `the page has ${pageLines.length} lines, the generated page has ${generatedLines.length}`,
+    difference: `${label} has ${pageLines.length} lines, generated has ${generatedLines.length}`,
   };
 }
 
-/** Reads `--root <dir>` / `--root=<dir>` from an argument list, or `undefined` when absent. */
 function rootArgument(argv) {
   const index = argv.indexOf('--root');
   if (index !== -1) return argv[index + 1];
@@ -1111,19 +1138,19 @@ function rootArgument(argv) {
   return inline === undefined ? undefined : inline.slice('--root='.length);
 }
 
-/** The repository root for this run: the flag, then the environment, then this file's location. */
 function rootOf(argv) {
   return resolve(rootArgument(argv) ?? process.env.FLAMME_REPO_ROOT ?? computedRepoRoot);
 }
 
-/** The default mode: one line per export, per section, with the unresolved names called out. */
 function list(surface) {
   for (const section of surface.sections) {
     console.log(
       `${section.title}: ${section.names.length} exports, ${section.rows.length} rows here`,
     );
     for (const row of section.rows) {
-      console.log(`  ${row.name}\t${row.kind}\t${row.text.slice(0, 120)}\t${row.file}`);
+      console.log(
+        `  ${row.name}\t${row.kind}\t${row.text.slice(0, 120).replace(/\n/g, ' ')}\t${row.file}`,
+      );
     }
     for (const group of section.elsewhere) {
       console.log(`  ${group.sentence}`);
@@ -1140,10 +1167,21 @@ async function main() {
   const repoRootOption = { repoRoot: rootOf(argv) };
   if (argv.includes('--write')) {
     const surface = buildSurface(repoRootOption);
-    const target = pageIn(repoRoot);
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, await renderPage(surface), 'utf8');
-    console.log(`content/api-reference.md written (${surface.rows} rows)`);
+    const rendered = await renderPages(surface);
+    const hubTarget = pageIn(repoRoot);
+    mkdirSync(dirname(hubTarget), { recursive: true });
+    writeFileSync(hubTarget, rendered.hub, 'utf8');
+
+    const dir = apiDirIn(repoRoot);
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    for (const [file, body] of rendered.packages) {
+      writeFileSync(resolve(dir, file), body, 'utf8');
+    }
+
+    console.log(
+      `content/api-reference.md + ${rendered.packages.size} package pages written (${surface.rows} declarations)`,
+    );
     console.log(countsLine(surface));
     for (const name of surface.unresolved) {
       console.warn(`api-rows: UNRESOLVED: ${name}`);
@@ -1154,19 +1192,21 @@ async function main() {
     const result = await checkPage(repoRootOption);
     if (result.unresolved.length > 0) {
       console.error(
-        `api-reference.md cannot be checked: ${result.unresolved.length} export(s) resolve to no ` +
+        `api-reference cannot be checked: ${result.unresolved.length} export(s) resolve to no ` +
           `declaration:\n  ${result.unresolved.join('\n  ')}`,
       );
       process.exitCode = 1;
       return;
     }
     if (result.difference !== null) {
-      console.error('api-reference.md is out of date: run `node scripts/api-rows.mjs --write`');
+      console.error('api-reference is out of date: run `node scripts/api-rows.mjs --write`');
       console.error(`  ${result.difference}`);
       process.exitCode = 1;
       return;
     }
-    console.log(`api-reference.md matches the packages (${result.rows} rows)`);
+    console.log(
+      `api-reference matches the packages (${result.packages} package pages, ${result.rows} declarations)`,
+    );
     return;
   }
   const surface = buildSurface(repoRootOption);

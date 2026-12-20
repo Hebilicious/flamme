@@ -6,11 +6,11 @@ import type { Plugin } from 'vite';
 import type { RawSourceMapLike, TransformOutput } from '../src/context.js';
 import {
   flamme,
-  type ArtifactIndex,
   type FlammePluginOptions,
   type FlammeVitePlugin,
   type VizeSeamError,
 } from '../src/index.js';
+import type { ArtifactIndex } from '../src/indexes.js';
 import type { RewriteOptions } from '../src/rewrite.js';
 test('flamme takes plugin options and returns the two Vite plugins', () => {
   expectTypeOf(flamme).parameter(0).toEqualTypeOf<FlammePluginOptions | undefined>();

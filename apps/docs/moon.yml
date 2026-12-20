@@ -49,6 +49,7 @@ tasks:
       - 'public/search-index.json'
       - 'public/llms.txt'
       - 'public/errors/**'
+      - 'public/api-reference/**'
       - 'public/favicon.*'
       - 'public/favicon-*.png'
       - 'public/apple-touch-icon.png'
@@ -83,6 +84,7 @@ tasks:
     inputs:
       - 'scripts/api-rows.mjs'
       - 'content/api-reference.md'
+      - 'content/api-reference/*.md'
       - '/packages/*/src/**/*'
       - '/.oxfmtrc.json'
   api-reference-write:

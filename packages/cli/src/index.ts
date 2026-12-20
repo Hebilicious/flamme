@@ -23,27 +23,5 @@ export {
 } from './args.js';
 export { main, run, type RunOptions } from './main.js';
 export type { CliIo } from './io.js';
-export { formatCliDiagnostic, formatCliDiagnostics } from './diagnostics-output.js';
-export { formatExplanation, formatReferences } from './inspect-output.js';
-export {
-  assertClientName,
-  attributeClient,
-  clientScopeOf,
-  type ClientDiagnostic,
-} from './client-scope.js';
-export {
-  jsonDiagnostics,
-  runDiagnosticsOf,
-  type JsonDiagnostic,
-  type RunDiagnostics,
-} from './commands/report.js';
-export { createPipelineLock, type PipelineLock } from './pipeline.js';
-export {
-  WATCH_DEBOUNCE_MS,
-  watchDirectory,
-  type WatchFactory,
-  type WatchHandle,
-  type WatchOptions,
-  type WatchSession,
-} from './watch.js';
+export { jsonDiagnostics, type JsonDiagnostic } from './commands/report.js';
 export { cliVersion } from './version.js';

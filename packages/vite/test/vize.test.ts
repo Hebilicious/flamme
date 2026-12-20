@@ -2,20 +2,16 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { runBuildStart, runConfig, runConfigResolved, runTransform } from '../src/actions.js';
 import {
-  CODEGEN_PLUGIN_NAME,
   VIZE_NATIVE_SPECIFIER,
-  VizeSeamError,
-  createPluginState,
   createVizeAnalyzer,
   loadVizeNative,
-  runBuildStart,
-  runConfig,
-  runConfigResolved,
-  runTransform,
   scriptBlocks,
   selectAnalyzer,
-} from '../src/index.js';
+} from '../src/analyzer.js';
+import { CODEGEN_PLUGIN_NAME, VizeSeamError } from '../src/index.js';
+import { createPluginState } from '../src/state.js';
 import type { PluginContextLike } from '../src/context.js';
 
 import {

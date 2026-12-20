@@ -1,0 +1,13 @@
+{
+  "summary": "Trim internal classes and helpers from public @flamme-graphql/* package barrels before freezing the 0.1.0 API surface.",
+  "kind": "improvement",
+  "changes": {
+    "runtime": "minor",
+    "core": "minor",
+    "vite": "minor",
+    "cli": "minor",
+    "router": "minor",
+    "vue": "patch",
+    "tooling": "patch"
+  }
+}

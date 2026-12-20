@@ -10,7 +10,8 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { formatReferences, run } from '../src/index.js';
+import { run } from '../src/index.js';
+import { formatReferences } from '../src/inspect-output.js';
 import { createFixture, type CliFixture, type FixtureOverrides } from './fixture.js';
 
 const GOLDEN_DIR = fileURLToPath(new URL('./golden', import.meta.url));
