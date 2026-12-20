@@ -145,7 +145,7 @@ The trailing kind column (`fragment`, `query`, `mutation`, or `subscription`) te
 flamme generate --persisted
 ```
 
-This writes `.flamme/persisted.json` with one entry per operation (fragments are inlined into their parent operations and never appear as standalone entries; `compiler` reflects your installed `@flamme-graphql/core` version, shown here for `0.1.0`):
+This writes `.flamme/persisted.json` with one entry per operation (fragments are inlined into their parent operations and never appear as standalone entries; `compiler` is shown with an illustrative version string):
 
 ```json
 {
