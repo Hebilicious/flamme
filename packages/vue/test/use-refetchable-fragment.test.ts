@@ -2,7 +2,7 @@
 
 import { mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
-import { defineComponent, h, nextTick, ref, type PropType } from 'vue';
+import { defineComponent, h, nextTick, type PropType } from 'vue';
 import type {
   Artifact,
   FragmentRef,
@@ -697,20 +697,17 @@ describe('useRefetchableFragment and non-Node resolveQuery pagination (FLM-69)',
     });
 
     let loadNext: (() => Promise<void>) | undefined;
-    const handleRef = ref<string>('');
 
     const Child = defineComponent({
       props: { product: { type: Object as PropType<ProductReviewsKey>, required: true } },
       setup(props) {
         const paged = usePaginatedFragment(() => props.product, ProductReviewsFragment);
         loadNext = () => paged.loadNextPage();
-        return () => {
-          const bodies = (paged.data.value?.reviews.edges ?? [])
-            .map((e) => e.node?.body ?? '')
-            .join(',');
-          handleRef.value = bodies;
-          return h('div', bodies);
-        };
+        return () =>
+          h(
+            'div',
+            (paged.data.value?.reviews.edges ?? []).map((e) => e.node?.body ?? '').join(','),
+          );
       },
     });
 

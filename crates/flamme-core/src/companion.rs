@@ -114,6 +114,7 @@ pub fn build_companions(
         };
         let condition = node.type_condition.name.value.clone();
         let entity = resolve_entity(schema, config, &condition);
+        let declared = crate::fragment_arguments::declared_arguments(node).unwrap_or_default();
 
         let pagination = paginated_fields(schema, config, node);
         if !pagination.fields.is_empty() {
@@ -126,7 +127,6 @@ pub fn build_companions(
             let clone_node = clone_definition(node, &clone, &pagination.fields);
             let clone_text =
                 print_companion_clone(&clone_node, schema, &pagination.specs, &list_fragments);
-            let declared = crate::fragment_arguments::declared_arguments(node).unwrap_or_default();
             let reserved: Vec<&str> = std::iter::once(entity.arg_name.as_str())
                 .chain(
                     pagination
@@ -228,7 +228,6 @@ pub fn build_companions(
                 ));
                 continue;
             };
-            let declared = crate::fragment_arguments::declared_arguments(node).unwrap_or_default();
             let clashes: Vec<&crate::fragment_arguments::DeclaredArgument> = declared
                 .iter()
                 .filter(|argument| argument.name == entity.arg_name)
@@ -271,7 +270,6 @@ pub fn build_companions(
         }
 
         if let Some(entity) = entity.as_ref() {
-            let declared = crate::fragment_arguments::declared_arguments(node).unwrap_or_default();
             if declared.iter().any(|arg| arg.name == entity.arg_name) {
                 continue;
             }
@@ -829,55 +827,18 @@ fn page_arguments(entry: &PaginatedInFragment<'_>) -> Vec<Argument> {
     arguments
 }
 
-/// The companion's text: the wrapper query plus the internal clone.
-fn companion_text(
-    name: &str,
-    clone: &str,
-    condition: &str,
-    entity: &Entity,
-    pagination: &FragmentPagination<'_>,
-    fragment_variables: &[String],
-    clone_text: &str,
-) -> String {
-    let mut variables = vec![format!("${}: {}", entity.arg_name, entity.arg_type)];
-    variables.extend(fragment_variables.iter().cloned());
-    for entry in &pagination.fields {
-        for variable in page_variable_names(entry.method) {
-            variables.push(format!(
-                "${variable}: {}{}",
-                page_argument_type(variable),
-                page_default(entry, variable)
-            ));
-        }
-    }
-    let body = if entity.inline_fragment {
-        format!(
-            "\t{}({}: ${}) {{\n\t\t... on {condition} {{\n\t\t\t...{clone} @mask_disable\n\t\t}}\n\t}}",
-            entity.field, entity.arg_name, entity.arg_name
-        )
-    } else {
-        format!(
-            "\t{}({}: ${}) {{\n\t\t...{clone} @mask_disable\n\t}}",
-            entity.field, entity.arg_name, entity.arg_name
-        )
-    };
-    format!(
-        "query {name}({}) {{\n{body}\n}}\n\n{clone_text}\n",
-        variables.join(", "),
-    )
-}
-
-/// The refetch companion's query text (with optional internal clone when the fragment has arguments).
-fn refetch_companion_text(
+/// Prints a companion wrapper query (`query <name>(...) { <field>(...) { ... } }`) with an
+/// optional appended internal clone fragment.
+fn wrapper_companion_text(
     name: &str,
     spread: &str,
     condition: &str,
     entity: &Entity,
-    fragment_variables: &[String],
+    extra_variables: &[String],
     clone_text: &str,
 ) -> String {
     let mut variables = vec![format!("${}: {}", entity.arg_name, entity.arg_type)];
-    variables.extend(fragment_variables.iter().cloned());
+    variables.extend(extra_variables.iter().cloned());
     let body = if entity.inline_fragment {
         format!(
             "\t{}({}: ${}) {{\n\t\t... on {condition} {{\n\t\t\t...{spread} @mask_disable\n\t\t}}\n\t}}",
@@ -897,6 +858,41 @@ fn refetch_companion_text(
             variables.join(", ")
         )
     }
+}
+
+/// The companion's text: the wrapper query plus the internal clone.
+fn companion_text(
+    name: &str,
+    clone: &str,
+    condition: &str,
+    entity: &Entity,
+    pagination: &FragmentPagination<'_>,
+    fragment_variables: &[String],
+    clone_text: &str,
+) -> String {
+    let mut extra = fragment_variables.to_vec();
+    for entry in &pagination.fields {
+        for variable in page_variable_names(entry.method) {
+            extra.push(format!(
+                "${variable}: {}{}",
+                page_argument_type(variable),
+                page_default(entry, variable)
+            ));
+        }
+    }
+    wrapper_companion_text(name, clone, condition, entity, &extra, clone_text)
+}
+
+/// The refetch companion's query text (with optional internal clone when needed).
+fn refetch_companion_text(
+    name: &str,
+    spread: &str,
+    condition: &str,
+    entity: &Entity,
+    fragment_variables: &[String],
+    clone_text: &str,
+) -> String {
+    wrapper_companion_text(name, spread, condition, entity, fragment_variables, clone_text)
 }
 
 /// The `keyRaw` of the paginated field one document reads, following its `refetch.path`.

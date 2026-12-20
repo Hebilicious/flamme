@@ -415,6 +415,12 @@ export function hasDocumentExtension(path: string, extensions: readonly string[]
   return extensions.some((extension) => lower.endsWith(extension));
 }
 
+function assertNonEmptyString(value: unknown, option: string): void {
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    throw new ConfigError('FLM2001', `"${option}" must be a non-empty string.`);
+  }
+}
+
 function assertStringArray(value: unknown, option: string): void {
   if (!Array.isArray(value) || value.some((entry) => typeof entry !== 'string')) {
     throw new ConfigError('FLM2001', `"${option}" must be an array of strings.`);
@@ -497,39 +503,14 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
       }
       if (type.resolveQuery !== undefined) {
         if (typeof type.resolveQuery === 'string') {
-          if (type.resolveQuery.trim().length === 0) {
-            throw new ConfigError(
-              'FLM2001',
-              `"types.${name}.resolveQuery" must be a non-empty Query field name.`,
-            );
-          }
+          assertNonEmptyString(type.resolveQuery, `types.${name}.resolveQuery`);
         } else if (typeof type.resolveQuery === 'object' && type.resolveQuery !== null) {
-          if (
-            typeof type.resolveQuery.field !== 'string' ||
-            type.resolveQuery.field.trim().length === 0
-          ) {
-            throw new ConfigError(
-              'FLM2001',
-              `"types.${name}.resolveQuery.field" must be a non-empty string.`,
-            );
+          assertNonEmptyString(type.resolveQuery.field, `types.${name}.resolveQuery.field`);
+          if (type.resolveQuery.arg !== undefined) {
+            assertNonEmptyString(type.resolveQuery.arg, `types.${name}.resolveQuery.arg`);
           }
-          if (
-            type.resolveQuery.arg !== undefined &&
-            (typeof type.resolveQuery.arg !== 'string' || type.resolveQuery.arg.trim().length === 0)
-          ) {
-            throw new ConfigError(
-              'FLM2001',
-              `"types.${name}.resolveQuery.arg" must be a non-empty string.`,
-            );
-          }
-          if (
-            type.resolveQuery.key !== undefined &&
-            (typeof type.resolveQuery.key !== 'string' || type.resolveQuery.key.trim().length === 0)
-          ) {
-            throw new ConfigError(
-              'FLM2001',
-              `"types.${name}.resolveQuery.key" must be a non-empty string.`,
-            );
+          if (type.resolveQuery.key !== undefined) {
+            assertNonEmptyString(type.resolveQuery.key, `types.${name}.resolveQuery.key`);
           }
         } else {
           throw new ConfigError(
