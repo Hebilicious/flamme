@@ -3658,7 +3658,7 @@ unacceptable" argument, applied to the compiler).
 |---|---|
 | `@required` | Changes nullability and bubbles it up the selection; needs its own type-generation pass `[houdini-architecture.md directive table]` |
 | `@plural` | A list-shaped fragment needs a per-array-slot subscription and a `readonly T[]` reference type `[houdini-architecture.md C]` |
-| `@refetch`, `@refetchable` | Generates companion query documents; fragment arguments (§7.15) are the prerequisite, and the companion would declare them as variables the way the pagination companion does |
+| `@refetch` | Shorthand alias; use `@refetchable(queryName:)` on fragment definitions |
 | `@optimisticKey`, `@listID`, `@parentID`, `@includeListID` | Optimistic id remapping and pinned list targets; the `keyMap` hook exists in the cache but is inert |
 | `@when`, `@when_not`, `@allLists`, `@listTarget` | Conditional/targeted list operations |
 | `@endpoint`, `@session`, `@componentField` | Progressive-enhancement forms, app session writes, component-valued fields |
@@ -3680,6 +3680,7 @@ unacceptable" argument, applied to the compiler).
 | `@dedupe` | query, mutation | `pluginData.dedupe` | share or cancel in-flight | none |
 | `@prepend` / `@append` | spread | `operations[].position` | list insert position | none |
 | `@as` | spread | `fragmentAliases.<alias>`, aliased clone fields | a reference property per alias | `<alias>: <Name>$key`-shaped |
+| `@refetchable` | fragment definition | `refetchArtifact`, `refetchTarget`, generated companion query | `useRefetchableFragment` reactive `refetch(variables)` | `<Fragment>$input` + typed companion query |
 
 ### 7.15 Fragment arguments, and `@as`
 

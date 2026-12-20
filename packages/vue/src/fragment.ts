@@ -30,7 +30,6 @@ import {
   MissingFragmentSpreadError,
   extractPageInfo,
   fragmentKey,
-  isAbortError,
   isClientDeferredReference,
   isFragmentRef,
   isLoaded,
@@ -319,14 +318,21 @@ function normalizeRefetchErrors(error: unknown): readonly GraphQLResponseError[]
   return [{ message: String(error) }];
 }
 
-type RefetchMachineState = 'idle' | 'refetching' | 'disposed';
+type RefetchMachineState =
+  | { readonly kind: 'idle' }
+  | {
+      readonly kind: 'refetching';
+      readonly generation: number;
+      readonly controller: AbortController;
+    }
+  | { readonly kind: 'disposed' };
 
 /**
  * Fragment handle with reactive `refetch(variables)` backed by `@refetchable(queryName:)` or the
  * generated `<Fragment>_Refetch_Query` companion.
  *
  * Explicit state machine for refetch lifecycle:
- * - States: `'idle' | 'refetching' | 'disposed'`.
+ * - States: `{ kind: 'idle' } | { kind: 'refetching', generation, controller } | { kind: 'disposed' }`.
  * - Starting a new `refetch(...)` while `'refetching'` aborts the previous `AbortController` and
  *   bumps the generation counter so superseded responses never overwrite newer state.
  * - Changing the parent fragment reference aborts any in-flight refetch and resets variable
@@ -348,26 +354,34 @@ export function useRefetchableFragment<A extends Artifact<'fragment'>>(
   const refetching = shallowRef(false);
   const errors = shallowRef<readonly GraphQLResponseError[] | null>(null);
 
-  let state: RefetchMachineState = 'idle';
+  let state: RefetchMachineState = { kind: 'idle' };
+  let nextGeneration = 0;
   let baseRef: FragmentReference | null = null;
   let activeRef: FragmentReference | null = null;
   let overrideVariables: Variables | null = null;
   let unsubscribe: (() => void) | null = null;
   let recoveryGeneration = 0;
-  let refetchGeneration = 0;
-  let activeController: AbortController | null = null;
 
-  function isDisposed(): boolean {
-    return state === 'disposed';
+  function transition(next: RefetchMachineState): void {
+    if (state.kind === 'refetching') {
+      state.controller.abort();
+    }
+    state = next;
+    refetching.value = next.kind === 'refetching';
   }
 
-  function abortInFlight(): void {
-    activeController?.abort();
-    activeController = null;
-    refetchGeneration += 1;
-    refetching.value = false;
-    if (state === 'refetching') {
-      state = 'idle';
+  function isCurrentRefetch(generation: number, controller: AbortController): boolean {
+    return (
+      state.kind === 'refetching' &&
+      state.generation === generation &&
+      state.controller === controller &&
+      !controller.signal.aborted
+    );
+  }
+
+  function cancelRefetch(): void {
+    if (state.kind === 'refetching') {
+      transition({ kind: 'idle' });
     }
   }
 
@@ -425,7 +439,7 @@ export function useRefetchableFragment<A extends Artifact<'fragment'>>(
   function updateFromParent(incoming: unknown): void {
     const next = spreadOf(incoming, artifact.name);
     if (next === null) {
-      abortInFlight();
+      cancelRefetch();
       detachSubscription();
       baseRef = null;
       overrideVariables = null;
@@ -447,7 +461,7 @@ export function useRefetchableFragment<A extends Artifact<'fragment'>>(
     if (baseRef !== null && sameReference(baseRef, next)) {
       return;
     }
-    abortInFlight();
+    cancelRefetch();
     baseRef = next;
     overrideVariables = null;
     errors.value = null;
@@ -461,11 +475,10 @@ export function useRefetchableFragment<A extends Artifact<'fragment'>>(
 
   function dispose(): void {
     stopReference();
-    abortInFlight();
+    transition({ kind: 'disposed' });
     detachSubscription();
     baseRef = null;
     overrideVariables = null;
-    state = 'disposed';
   }
 
   if (getCurrentScope()) {
@@ -483,7 +496,7 @@ export function useRefetchableFragment<A extends Artifact<'fragment'>>(
     variables?: RefetchFragmentVariables<A>,
     refetchOptions?: RefetchFragmentOptions,
   ): Promise<void> {
-    if (state === 'disposed') {
+    if (state.kind === 'disposed') {
       return;
     }
     const companion = artifact.refetchArtifact;
@@ -500,12 +513,9 @@ export function useRefetchableFragment<A extends Artifact<'fragment'>>(
     if (target === null) {
       return;
     }
-    activeController?.abort();
     const controller = new AbortController();
-    activeController = controller;
-    const generation = ++refetchGeneration;
-    state = 'refetching';
-    refetching.value = true;
+    const generation = ++nextGeneration;
+    transition({ kind: 'refetching', generation, controller });
     errors.value = null;
 
     const patch = isRecord(variables) ? variables : {};
@@ -520,11 +530,10 @@ export function useRefetchableFragment<A extends Artifact<'fragment'>>(
         ...(refetchOptions?.policy === undefined ? {} : { policy: refetchOptions.policy }),
         signal: controller.signal,
       });
-      if (isDisposed() || generation !== refetchGeneration || controller.signal.aborted) {
+      if (!isCurrentRefetch(generation, controller)) {
         return;
       }
-      activeController = null;
-      state = 'idle';
+      state = { kind: 'idle' };
       refetching.value = false;
       if (outcome.errors !== null && outcome.errors.length > 0) {
         errors.value = outcome.errors;
@@ -542,16 +551,10 @@ export function useRefetchableFragment<A extends Artifact<'fragment'>>(
         }
       }
     } catch (error) {
-      if (
-        isDisposed() ||
-        generation !== refetchGeneration ||
-        controller.signal.aborted ||
-        isAbortError(error, controller.signal)
-      ) {
+      if (!isCurrentRefetch(generation, controller)) {
         return;
       }
-      activeController = null;
-      state = 'idle';
+      state = { kind: 'idle' };
       refetching.value = false;
       errors.value = normalizeRefetchErrors(error);
     }

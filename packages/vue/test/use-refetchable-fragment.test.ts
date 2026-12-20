@@ -438,10 +438,11 @@ const ProductPageQuery: Artifact<
   pluginData: {},
 };
 
-async function flush(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 10));
-  await Promise.resolve();
-  await nextTick();
+function flush(): Promise<void> {
+  return Array.from({ length: 8 }).reduce<Promise<void>>(
+    (chain) => chain.then(() => Promise.resolve()).then(() => nextTick()),
+    Promise.resolve(),
+  );
 }
 
 describe('useRefetchableFragment and non-Node resolveQuery pagination (FLM-69)', () => {
