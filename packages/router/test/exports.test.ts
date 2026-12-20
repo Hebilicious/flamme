@@ -15,6 +15,7 @@ describe('@flamme-graphql/router public surface', () => {
         'DataLoaderPlugin',
         'QueryLoaderError',
         'createRouteLoaders',
+        'installFlammeNavigation',
         'prefetch',
         'prefetchFragment',
         'prefetchOnNavigate',
@@ -22,11 +23,14 @@ describe('@flamme-graphql/router public surface', () => {
         'queryLoader',
         'reroute',
         'routeLoadersKey',
+        'usePendingNavigation',
         'useRouteLoaders',
         'useRouteQuery',
       ].toSorted(),
     );
     expect(typeof router.queryLoader).toBe('function');
+    expect(typeof router.installFlammeNavigation).toBe('function');
+    expect(typeof router.usePendingNavigation).toBe('function');
     expect(typeof router.prefetch).toBe('function');
     expect(typeof router.prefetchFragment).toBe('function');
     expect(typeof router.prefetchRoute).toBe('function');

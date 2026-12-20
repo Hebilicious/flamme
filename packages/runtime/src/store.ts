@@ -19,7 +19,7 @@ import { isStoreLifecycle } from './lifecycle.js';
 import type { ClientPlugin } from './pipeline.js';
 import type { QueryResult } from './result.js';
 import { ClientDisposedError } from './errors.js';
-import { clientRequests, isClientDisposed, releaseStore } from './client.js';
+import { clientRequests, isClientDisposed, releaseStore, retainStore } from './client.js';
 
 export class DocumentStore<TData = unknown> {
   readonly #client: Client;
@@ -57,6 +57,9 @@ export class DocumentStore<TData = unknown> {
     assertAlive(this.#client);
     const off = this.#lifecycle.subscribe(run);
     this.#subscriberCount += 1;
+    if (this.#subscriberCount === 1) {
+      retainStore(this.#client, this);
+    }
     if (this.#subscriberCount === 1 && !this.#started) {
       this.#started = true;
       void this.send({ setup: true }).catch(() => {
@@ -154,6 +157,8 @@ export interface SendOptions {
     readonly applyUpdates?: readonly ('append' | 'prepend')[];
   };
   readonly optimistic?: Readonly<Record<string, unknown>>;
+  /** Per-query persistence TTL in milliseconds for `@flamme-graphql/local`. */
+  readonly persistMaxAge?: number;
 }
 
 /** The `QueryOptions` one `send` builds; `sendOptions` carries the store-level §5.3 fields. */
@@ -163,6 +168,7 @@ function queryOptionsOf(options: SendOptions, policy: CachePolicy | undefined): 
     ...(options.silenceEcho === undefined ? {} : { silenceEcho: options.silenceEcho }),
     ...(options.cacheParams === undefined ? {} : { cacheParams: options.cacheParams }),
     ...(options.optimistic === undefined ? {} : { optimistic: options.optimistic }),
+    ...(options.persistMaxAge === undefined ? {} : { persistMaxAge: options.persistMaxAge }),
   };
   return {
     ...(options.variables === undefined ? {} : { variables: options.variables }),

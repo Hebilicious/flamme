@@ -17,9 +17,11 @@ export {
   createWebHistory,
   matchedRouteKey,
   useRoute,
+  useRouter,
 } from 'vue-router';
 export type {
   RouteLocationNormalizedLoaded,
+  RouteLocationRaw,
   RouteRecordNormalized,
   RouteRecordRaw,
   Router,

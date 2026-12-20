@@ -217,9 +217,11 @@ export {
 } from './cache.js';
 export type {
   CacheConfig,
+  CacheGcConfig,
   CacheLayer,
   CacheMessage,
   ConnectionSnapshot,
+  GarbageCollectorOptions,
   ListHandle,
   ListMutationOptions,
   ListSnapshot,
