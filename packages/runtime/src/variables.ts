@@ -43,6 +43,7 @@ export function marshalInputs<TData>(
   artifact: Artifact<ArtifactKind, TData>,
   variables: Variables = {},
   scalars?: ScalarCodecs,
+  options?: { readonly keepStripped?: boolean },
 ): Variables {
   const provided: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(variables)) {
@@ -60,6 +61,7 @@ export function marshalInputs<TData>(
     }
   }
 
+  const keepStripped = options?.keepStripped === true;
   const merged = deriveVariables(input, { ...input?.defaults, ...provided });
   for (const name of Object.keys(merged)) {
     const declared =
@@ -67,7 +69,7 @@ export function marshalInputs<TData>(
       Object.hasOwn(input.fields, name) ||
       Object.hasOwn(input.defaults, name) ||
       Object.hasOwn(input.derived ?? {}, name);
-    if (!declared || artifact.stripVariables.includes(name)) {
+    if (!declared || (!keepStripped && artifact.stripVariables.includes(name))) {
       delete merged[name];
       continue;
     }
@@ -79,4 +81,21 @@ export function marshalInputs<TData>(
     }
   }
   return Object.freeze(merged);
+}
+
+/** Strips `artifact.stripVariables` from `variables` right before building a wire request. */
+export function wireVariablesOf<TData>(
+  artifact: Artifact<ArtifactKind, TData>,
+  variables: Variables,
+): Variables {
+  if (artifact.stripVariables.length === 0) {
+    return variables;
+  }
+  const filtered: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(variables)) {
+    if (!artifact.stripVariables.includes(name)) {
+      filtered[name] = value;
+    }
+  }
+  return Object.freeze(filtered);
 }

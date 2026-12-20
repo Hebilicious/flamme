@@ -30,6 +30,7 @@ import {
   MissingFragmentSpreadError,
   extractPageInfo,
   fragmentKey,
+  isClientDeferredReference,
   isFragmentRef,
   isLoaded,
   isPending,
@@ -46,6 +47,16 @@ import { useClientFor } from './client.js';
 import { warnOnce } from './dev.js';
 import { isRecord, sameVariables } from './keys.js';
 
+/** Options accepted by {@link useFragment}. */
+export interface UseFragmentOptions {
+  /**
+   * Automatically fetch missing fields via the fragment's refetch companion when cached data is
+   * partial. Defaults to `client.config.fetchMissing` (enabled in development by default so HMR
+   * edits recover automatically; always active for client-mode `@defer` spreads).
+   */
+  readonly fetchMissing?: boolean;
+}
+
 /** The reactive fragment handle: the fragment's own data and its parent's pending state. */
 export interface FragmentHandle<TData> {
   /** The fragment's masked selection, or `null` when the parent did not spread the fragment. */
@@ -59,6 +70,14 @@ export interface FragmentHandle<TData> {
    */
   readonly partial: ComputedRef<boolean>;
 }
+
+/**
+ * The fragment handle returned by {@link useFragment}: usable synchronously (`const { data } =
+ * useFragment(...)`) or awaited inside `<Suspense>` (`const { data } = await useFragment(...)`) to
+ * wait for any in-flight missing-field recovery.
+ */
+export type ThenableFragmentHandle<TData> = FragmentHandle<TData> &
+  PromiseLike<FragmentHandle<TData>>;
 
 /** Reads the ` $fragments` entry a masked parent carries for one fragment (§3.2, D3). */
 function spreadOf(value: unknown, name: string): FragmentReference | null {
@@ -110,20 +129,57 @@ function parentOf(value: unknown): string {
 export function useFragment<A extends Artifact<'fragment'>>(
   reference: MaybeRefOrGetter<ArtifactKey<A> | null | undefined>,
   artifact: A,
-): FragmentHandle<ArtifactData<A>> {
+  options?: UseFragmentOptions,
+): ThenableFragmentHandle<ArtifactData<A>> {
   type TData = ArtifactData<A>;
 
   const client = useClientFor(artifact);
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom carriers are not reachable through the constraint, so the document is re-typed once here (the generated module performs the same narrow)
   const document = artifact as Artifact<'fragment', TData, unknown, ArtifactKey<A>>;
   const result = shallowRef<QueryResult<TData> | null>(null);
+  const recovering = shallowRef(false);
   let current: FragmentReference | null = null;
   let unsubscribe: (() => void) | null = null;
+  let recoveryPromise: Promise<void> = Promise.resolve();
+  let recoveryGeneration = 0;
+
+  function shouldFetchMissing(target: FragmentReference): boolean {
+    if (document.refetchArtifact === undefined && document.refetchTarget === undefined) {
+      return false;
+    }
+    if (options?.fetchMissing !== undefined) {
+      return options.fetchMissing;
+    }
+    if (isClientDeferredReference(target)) {
+      return true;
+    }
+    return client.config.fetchMissing;
+  }
+
+  function triggerMissingRecovery(target: FragmentReference, read: QueryResult<TData>): void {
+    if (!read.partial || !shouldFetchMissing(target)) {
+      return;
+    }
+    const generation = ++recoveryGeneration;
+    recovering.value = true;
+    const settled = client
+      .fetchMissingFields(document, target)
+      .catch(() => undefined)
+      .finally(() => {
+        if (generation === recoveryGeneration) {
+          recovering.value = false;
+        }
+      });
+    recoveryPromise = settled;
+  }
 
   function detach(): void {
     unsubscribe?.();
     unsubscribe = null;
     current = null;
+    recoveryGeneration += 1;
+    recovering.value = false;
+    recoveryPromise = Promise.resolve();
   }
 
   /** Re-reads and re-registers whenever the reference (or its variables) changes. */
@@ -150,9 +206,14 @@ export function useFragment<A extends Artifact<'fragment'>>(
     }
     detach();
     current = next;
-    result.value = client.readFragment<TData, ArtifactKey<A>>(document, next);
+    const initial = client.readFragment<TData, ArtifactKey<A>>(document, next);
+    result.value = initial;
+    triggerMissingRecovery(next, initial);
     unsubscribe = client.subscribeFragment<TData, ArtifactKey<A>>(document, next, (value) => {
       result.value = value;
+      if (current !== null && value.partial && !recovering.value) {
+        triggerMissingRecovery(current, value);
+      }
     });
   }
 
@@ -176,14 +237,30 @@ export function useFragment<A extends Artifact<'fragment'>>(
 
   const data = computed(() => result.value?.data ?? null);
   const pending = computed(() => {
+    if (recovering.value) {
+      return true;
+    }
     const value = toValue(reference);
     if (value !== null && value !== undefined && (isPending(value) || !isLoaded(value))) {
       return true;
     }
     return data.value !== null && isPending(data.value);
   });
+  const partial = computed(() => result.value?.partial ?? false);
+  const baseHandle: FragmentHandle<TData> = { data, pending, partial };
 
-  return { data, pending, partial: computed(() => result.value?.partial ?? false) };
+  return {
+    data,
+    pending,
+    partial,
+    // oxlint-disable-next-line unicorn/no-thenable -- intentional PromiseLike handle so `await useFragment(...)` suspends under <Suspense>
+    then<TResult1 = FragmentHandle<TData>, TResult2 = never>(
+      onfulfilled?: ((value: FragmentHandle<TData>) => TResult1 | PromiseLike<TResult1>) | null,
+      onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
+    ): PromiseLike<TResult1 | TResult2> {
+      return recoveryPromise.then(() => baseHandle).then(onfulfilled, onrejected);
+    },
+  };
 }
 
 /** The reactive paginated-fragment handle of §8.3: the fragment handle plus the page surface. */

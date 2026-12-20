@@ -40,6 +40,8 @@ export type {
   FragmentHandle,
   PaginatedFragmentHandle,
   PaginatedFragmentOptions,
+  ThenableFragmentHandle,
+  UseFragmentOptions,
 } from './fragment.js';
 
 export { Deferred, useDeferred } from './deferred.js';

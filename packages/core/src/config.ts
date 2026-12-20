@@ -84,6 +84,8 @@ export interface ClientConfig {
   readonly scalars?: Readonly<Record<string, ScalarConfig>>;
   /** Per-type cache-key configuration for this client's schema. */
   readonly types?: Readonly<Record<string, TypeConfig>>;
+  /** How `@defer` fragment spreads are executed: `'server'` (incremental delivery) or `'client'` (refetch companion). */
+  readonly defer?: 'server' | 'client';
 }
 
 /** A `clients` entry with its name and every default applied. */
@@ -96,6 +98,7 @@ export interface ResolvedClientConfig extends ClientConfig {
   readonly exclude: readonly string[];
   readonly scalars: Readonly<Record<string, ScalarConfig>>;
   readonly types: Readonly<Record<string, TypeConfig>>;
+  readonly defer: 'server' | 'client';
 }
 
 /**
@@ -241,6 +244,12 @@ export interface FlammeConfig {
   /** Print eligible leaf fragment fields directly in operations, preserving the masked selection. */
   readonly inlineLeafFragments?: boolean;
   /**
+   * How `@defer` fragment spreads are executed: `'server'` (default, incremental delivery) or
+   * `'client'` (compiler strips `@defer` spreads from the wire operation and fetches them via
+   * refetch companions on the client).
+   */
+  readonly defer?: 'server' | 'client';
+  /**
    * Filesystem routing conventions (`research/routing-report.md`): the pages directory, the
    * colocated document name and the per-route param renames. Read by the generator, validated here.
    */
@@ -266,6 +275,7 @@ export interface ResolvedConfig extends FlammeConfig {
   readonly defaultListTarget: 'all' | 'single';
   readonly defaultFragmentMasking: 'enable' | 'disable';
   readonly inlineLeafFragments: boolean;
+  readonly defer: 'server' | 'client';
   readonly scalars: Readonly<Record<string, ScalarConfig>>;
   readonly logLevel: 'error' | 'warn' | 'info' | 'debug';
   readonly plugins: readonly CompilerPlugin[];
@@ -498,6 +508,9 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
   if (config.plugins !== undefined && !Array.isArray(config.plugins)) {
     throw new ConfigError('FLM2001', '"plugins" must be an array of plugin objects.');
   }
+  if (config.defer !== undefined) {
+    assertOneOf(config.defer, 'defer', ['server', 'client']);
+  }
   if (config.routing !== undefined) {
     assertRouting(config.routing);
   }
@@ -524,6 +537,7 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
       routing,
       scalars,
       types,
+      defer: config.defer ?? 'server',
     });
     const include = [...new Set(Object.values(clients).flatMap((client) => client.include))];
     const exclude = [...new Set(Object.values(clients).flatMap((client) => client.exclude))];
@@ -546,6 +560,7 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
       defaultListTarget: config.defaultListTarget ?? 'single',
       defaultFragmentMasking: config.defaultFragmentMasking ?? 'enable',
       inlineLeafFragments: config.inlineLeafFragments ?? false,
+      defer: config.defer ?? 'server',
       logLevel: config.logLevel ?? 'info',
       plugins: config.plugins ?? [],
     };
@@ -592,6 +607,7 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
     defaultListTarget: config.defaultListTarget ?? 'single',
     defaultFragmentMasking: config.defaultFragmentMasking ?? 'enable',
     inlineLeafFragments: config.inlineLeafFragments ?? false,
+    defer: config.defer ?? 'server',
     logLevel: config.logLevel ?? 'info',
     plugins: config.plugins ?? [],
   };
@@ -640,6 +656,7 @@ export function clientConfig(config: ResolvedConfig, name: string): ResolvedConf
     exclude: client.exclude,
     scalars: client.scalars,
     types: client.types,
+    defer: client.defer,
     runtimeDir: join(config.runtimeDir, name),
     clientName: name,
   };
@@ -778,6 +795,7 @@ interface ResolveClientsInput {
   readonly routing: RoutingConfig;
   readonly scalars: Readonly<Record<string, ScalarConfig>>;
   readonly types: Readonly<Record<string, TypeConfig>>;
+  readonly defer: 'server' | 'client';
 }
 
 /** One resolved client per declaration, in declaration order. */
@@ -806,6 +824,9 @@ function resolveClients(
         `No schema source for client "${name}": set one of "schemaPath", "schema" or "url" in "clients.${name}".`,
       );
     }
+    if (client.defer !== undefined) {
+      assertOneOf(client.defer, `clients.${name}.defer`, ['server', 'client']);
+    }
     resolved[name] = {
       ...client,
       name,
@@ -813,6 +834,7 @@ function resolveClients(
       exclude,
       scalars: client.scalars ?? input.scalars,
       types: client.types ?? input.types,
+      defer: client.defer ?? input.defer,
       ...(client.schemaPath === undefined && conventionSchema !== undefined
         ? { schemaPath: conventionSchema }
         : {}),

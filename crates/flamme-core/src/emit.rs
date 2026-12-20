@@ -808,6 +808,31 @@ fn deferred_lit(spec: &DeferredSpec) -> Lit {
     if let Some(condition) = &spec.if_value {
         entries.push(sep_entry("if", graphql_value_lit(condition)));
     }
+    if spec.client == Some(true) {
+        entries.push(entry("client", bool_lit(true)));
+    }
+    obj(entries)
+}
+
+/// One `RefetchTargetSpec` literal describing how to re-resolve a fragment's owner record.
+fn refetch_target_lit(target: &crate::contract::RefetchTargetSpec) -> Lit {
+    let mut entries: Vec<LitEntry> = vec![
+        entry("field", str_lit(target.field.clone())),
+        entry("keyField", str_lit(target.key_field.clone())),
+        entry("argName", str_lit(target.arg_name.clone())),
+        entry("argType", str_lit(target.arg_type.clone())),
+        entry("targetType", str_lit(target.target_type.clone())),
+        entry("inlineFragment", bool_lit(target.inline_fragment)),
+    ];
+    if let Some(batch_field) = &target.batch_field {
+        entries.push(entry("batchField", str_lit(batch_field.clone())));
+    }
+    if let Some(batch_arg) = &target.batch_arg {
+        entries.push(entry("batchArg", str_lit(batch_arg.clone())));
+    }
+    if let Some(batch_arg_type) = &target.batch_arg_type {
+        entries.push(entry("batchArgType", str_lit(batch_arg_type.clone())));
+    }
     obj(entries)
 }
 
@@ -862,6 +887,24 @@ fn artifact_lit(document: &IrDocument, config: &RustConfig) -> Lit {
     if let Some(companion) = &document.pagination_companion {
         entries.push(sep_entry("paginationArtifact", raw("paginationArtifact")));
         let _ = companion;
+    }
+    if let Some(companion) = &document.refetch_companion {
+        entries.push(sep_entry("refetchArtifact", raw("refetchArtifact")));
+        let _ = companion;
+    }
+    if let Some(target) = &document.refetch_target {
+        entries.push(sep_entry("refetchTarget", refetch_target_lit(target)));
+    }
+    if !document.client_deferred_companions.is_empty() {
+        let map_entries = document
+            .client_deferred_companions
+            .iter()
+            .enumerate()
+            .map(|(index, (fragment, _))| {
+                entry(fragment, raw(format!("clientDeferred_{index}")))
+            })
+            .collect();
+        entries.push(sep_entry("clientDeferredArtifacts", obj(map_entries)));
     }
     if document_uses_runtime_scalars(document, config) {
         entries.push(sep_entry("scalars", raw("artifactScalars")));
@@ -1107,6 +1150,16 @@ pub fn emit_artifact(
     if let Some(companion) = &document.pagination_companion {
         lines.push(format!(
             "import paginationArtifact from './{companion}.js'"
+        ));
+    }
+    if let Some(companion) = &document.refetch_companion {
+        lines.push(format!(
+            "import refetchArtifact from './{companion}.js'"
+        ));
+    }
+    for (index, (_, companion)) in document.client_deferred_companions.iter().enumerate() {
+        lines.push(format!(
+            "import clientDeferred_{index} from './{companion}.js'"
         ));
     }
     if document_uses_runtime_scalars(document, config) {

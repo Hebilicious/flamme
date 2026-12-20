@@ -86,6 +86,7 @@ export function createFakeClient(cache: Cache): FakeClient {
     defaultKeys: ['id'],
     scalars: {},
     enabled: true,
+    fetchMissing: false,
     lifecycle,
   };
 
@@ -134,6 +135,8 @@ export function createFakeClient(cache: Cache): FakeClient {
       fetches.push({ direction: direction === 'forward' ? 'next' : 'previous', variables });
       handler?.(direction === 'forward' ? 'next' : 'previous', variables);
     },
+    fetchMissingFields: async (): Promise<void> => undefined,
+    refetchFragment: async <TData>(): Promise<QueryResult<TData>> => EMPTY_RESULT,
     serialize: (): SerializedCache => cache.serialize(),
     serializeChanges: (): SerializedChanges => cache.serializeChanges(),
     hasSerializedChanges: (): boolean => cache.hasSerializedChanges(),

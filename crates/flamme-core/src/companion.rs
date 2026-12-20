@@ -20,11 +20,12 @@
 //! fragment share one companion.
 
 use crate::config::RustConfig;
-use crate::contract::ArtifactKind;
+use crate::contract::{ArtifactKind, RefetchTargetSpec};
 use crate::diagnostics::{Diagnostic, DiagnosticInput, Severity, SourceLocation};
 use crate::extract::{DocumentSurface, RawDocument};
 use crate::graphql::ast::{
-    Argument, Definition, Field, FragmentDefinition, Name, Selection, SelectionSet, Value, Variable,
+    Argument, Definition, Field, FragmentDefinition, Name, Selection, SelectionSet, TypeNode,
+    Value, Variable,
 };
 use crate::graphql::print_value;
 use crate::ir::{print_companion_clone, PaginatedField};
@@ -36,11 +37,20 @@ use crate::validate::{DocumentIndex, FragmentDefinition as IndexedFragment};
 /// The companion query's name suffix (`graphql.PaginationQuerySuffix`).
 pub const PAGINATION_QUERY_SUFFIX: &str = "_Pagination_Query";
 
+/// The refetch companion query's default name suffix.
+pub const REFETCH_QUERY_SUFFIX: &str = "_Refetch_Query";
+
 /// The internal clone's name suffix.
 pub const PAGINATED_SUFFIX: &str = "_paginated";
 
+/// The internal refetch clone's name suffix (used when a fragment declares arguments).
+pub const REFETCH_CLONE_SUFFIX: &str = "_refetch";
+
 /// The wrapper field a non-operation type condition is resolved through.
 pub const NODE_FIELD: &str = "node";
+
+/// The batched wrapper field a schema may expose alongside `node(id:)`.
+pub const NODES_FIELD: &str = "nodes";
 
 /// One synthesized companion: the fragment it belongs to, the clone's name and the
 /// query document itself.
@@ -54,14 +64,27 @@ pub struct Companion {
     pub document: RawDocument,
 }
 
-/// What one fragment pagination pass produced: the companions, the index extended
-/// with their clones, and the companion documents in generation order.
+/// One synthesized refetch companion for a `Node` (or `resolveQuery`) fragment.
+#[derive(Clone)]
+pub struct RefetchCompanion {
+    /// The fragment whose owner record this companion refetches.
+    pub fragment: String,
+    /// Target metadata for batched missing-field recovery and refetching.
+    pub target: RefetchTargetSpec,
+    /// The companion query document (`<Fragment>_Refetch_Query` or `@refetchable(queryName:)`).
+    pub document: RawDocument,
+}
+
+/// What one companion pass produced: pagination companions, refetch companions, the
+/// index extended with their clones, and every companion document in generation order.
 pub struct CompanionSet {
     /// One entry per paginated fragment.
     pub companions: Vec<Companion>,
+    /// One entry per eligible `Node` / refetchable fragment.
+    pub refetch_companions: Vec<RefetchCompanion>,
     /// The project index plus one fragment entry per clone.
     pub index: DocumentIndex,
-    /// The companion documents, in the order `companions` holds them.
+    /// All synthesized companion documents (pagination + refetch).
     pub documents: Vec<RawDocument>,
 }
 
@@ -74,6 +97,7 @@ pub fn build_companions(
     diagnostics: &mut Vec<Diagnostic>,
 ) -> CompanionSet {
     let mut companions: Vec<Companion> = Vec::new();
+    let mut refetch_companions: Vec<RefetchCompanion> = Vec::new();
     let mut extended = index.clone();
     let mut generated: Vec<RawDocument> = Vec::new();
     let list_fragments = crate::ir::list_fragment_names(extended.lists.keys().into_iter());
@@ -84,135 +108,310 @@ pub fn build_companions(
         let Some(Definition::Fragment(node)) = document.ast.definitions.first() else {
             continue;
         };
-        let pagination = paginated_fields(schema, config, node);
-        if pagination.fields.is_empty() {
-            continue;
-        }
         let condition = node.type_condition.name.value.clone();
-        let Some(entity) = resolve_entity(schema, &condition) else {
-            diagnostics.push(companion_unresolvable(document, &condition, node));
-            continue;
-        };
-        let clone = format!("{}{PAGINATED_SUFFIX}", node.name.value);
-        let companion_name = format!("{}{PAGINATION_QUERY_SUFFIX}", node.name.value);
-        let clone_node = clone_definition(node, &clone, &pagination.fields);
-        let clone_text =
-            print_companion_clone(&clone_node, schema, &pagination.specs, &list_fragments);
-        let declared = crate::fragment_arguments::declared_arguments(node).unwrap_or_default();
-        let reserved: Vec<&str> = std::iter::once(entity.key.as_str())
-            .chain(pagination.fields.iter().flat_map(|entry| page_variable_names(entry.method).iter().copied()))
-            .collect();
-        let clashes: Vec<&crate::fragment_arguments::DeclaredArgument> = declared
-            .iter()
-            .filter(|argument| reserved.contains(&argument.name.as_str()))
-            .collect();
-        if !clashes.is_empty() {
-            for argument in clashes {
-                diagnostics.push(
-                    DiagnosticInput::error(
-                        "FLM1059",
-                        format!(
-                            "Variable \"${}\" of fragment \"{}\" is also a variable of its pagination companion \"{companion_name}\" (the owner's key or a page argument), so a page request could not tell the two apart; rename it.",
-                            argument.name, node.name.value
-                        ),
-                        crate::validate::document_location(document, argument.loc),
-                    )
-                    .build(),
-                );
-            }
-            continue;
-        }
-        let fragment_variables: Vec<String> = declared
-            .iter()
-            .filter_map(|argument| {
-                let type_node = argument.type_node.as_ref()?;
-                let default = argument
-                    .default
-                    .as_ref()
-                    .map(|value| format!(" = {}", print_value(value)))
-                    .unwrap_or_default();
-                Some(format!("${}: {}{default}", argument.name, type_node.to_type_string()))
-            })
-            .collect();
-        let raw = companion_text(
-            &companion_name,
-            &clone,
-            &condition,
-            &entity,
-            &pagination,
-            &fragment_variables,
-            &clone_text,
-        );
-        let ast = match crate::graphql::parse_document(&raw) {
-            Ok(ast) => ast,
-            Err(error) => {
-                diagnostics.push(
-                    DiagnosticInput::error(
-                        "FLM2002",
-                        format!(
-                            "The generated pagination companion \"{companion_name}\" does not parse: {error}"
-                        ),
-                        SourceLocation::config(),
-                    )
-                    .build(),
-                );
+        let entity = resolve_entity(schema, config, &condition);
+
+        let pagination = paginated_fields(schema, config, node);
+        if !pagination.fields.is_empty() {
+            let Some(entity) = entity.as_ref() else {
+                diagnostics.push(companion_unresolvable(document, &condition, node, "@paginate"));
+                continue;
+            };
+            let clone = format!("{}{PAGINATED_SUFFIX}", node.name.value);
+            let companion_name = format!("{}{PAGINATION_QUERY_SUFFIX}", node.name.value);
+            let clone_node = clone_definition(node, &clone, &pagination.fields);
+            let clone_text =
+                print_companion_clone(&clone_node, schema, &pagination.specs, &list_fragments);
+            let declared = crate::fragment_arguments::declared_arguments(node).unwrap_or_default();
+            let reserved: Vec<&str> = std::iter::once(entity.arg_name.as_str())
+                .chain(
+                    pagination
+                        .fields
+                        .iter()
+                        .flat_map(|entry| page_variable_names(entry.method).iter().copied()),
+                )
+                .collect();
+            let clashes: Vec<&crate::fragment_arguments::DeclaredArgument> = declared
+                .iter()
+                .filter(|argument| reserved.contains(&argument.name.as_str()))
+                .collect();
+            if !clashes.is_empty() {
+                for argument in clashes {
+                    diagnostics.push(
+                        DiagnosticInput::error(
+                            "FLM1059",
+                            format!(
+                                "Variable \"${}\" of fragment \"{}\" is also a variable of its pagination companion \"{companion_name}\" (the owner's key or a page argument), so a page request could not tell the two apart; rename it.",
+                                argument.name, node.name.value
+                            ),
+                            crate::validate::document_location(document, argument.loc),
+                        )
+                        .build(),
+                    );
+                }
                 continue;
             }
-        };
-        extended.fragments.insert(
-            clone.clone(),
-            IndexedFragment {
-                name: clone.clone(),
-                type_condition: condition.clone(),
-                document: documents.len() + generated.len(),
-                definition: 1,
-            },
-        );
-        extended
-            .spread_graph
-            .insert(clone.clone(), spread_names(&clone_node.selection_set));
-        let synthesized = RawDocument {
-            name: companion_name,
-            kind: ArtifactKind::Query,
-            raw,
-            file: document.file.clone(),
-            relative_path: format!("{}{PAGINATION_QUERY_SUFFIX}", document.relative_path),
-            surface: DocumentSurface::File,
-            offset: 0,
-            start: 0,
-            end: 0 as Offset,
-            source_offsets: Vec::new(),
-            ast,
-            source: SourceText::new(""),
-        };
-        generated.push(synthesized.clone());
-        companions.push(Companion {
-            fragment: node.name.value.clone(),
-            clone,
-            document: synthesized,
-        });
+            let fragment_variables = format_fragment_variables(&declared);
+            let raw = companion_text(
+                &companion_name,
+                &clone,
+                &condition,
+                entity,
+                &pagination,
+                &fragment_variables,
+                &clone_text,
+            );
+            let ast = match crate::graphql::parse_document(&raw) {
+                Ok(ast) => ast,
+                Err(error) => {
+                    diagnostics.push(
+                        DiagnosticInput::error(
+                            "FLM2002",
+                            format!(
+                                "The generated pagination companion \"{companion_name}\" does not parse: {error}"
+                            ),
+                            SourceLocation::config(),
+                        )
+                        .build(),
+                    );
+                    continue;
+                }
+            };
+            extended.fragments.insert(
+                clone.clone(),
+                IndexedFragment {
+                    name: clone.clone(),
+                    type_condition: condition.clone(),
+                    document: documents.len() + generated.len(),
+                    definition: 1,
+                },
+            );
+            extended
+                .spread_graph
+                .insert(clone.clone(), spread_names(&clone_node.selection_set));
+            let synthesized = RawDocument {
+                name: companion_name,
+                kind: ArtifactKind::Query,
+                raw,
+                file: document.file.clone(),
+                relative_path: format!("{}{PAGINATION_QUERY_SUFFIX}", document.relative_path),
+                surface: DocumentSurface::File,
+                offset: 0,
+                start: 0,
+                end: 0 as Offset,
+                source_offsets: Vec::new(),
+                ast,
+                source: SourceText::new(""),
+            };
+            generated.push(synthesized.clone());
+            companions.push(Companion {
+                fragment: node.name.value.clone(),
+                clone,
+                document: synthesized,
+            });
+        }
+
+        if let Some(entity) = entity.as_ref() {
+            let declared = crate::fragment_arguments::declared_arguments(node).unwrap_or_default();
+            if declared.iter().any(|arg| arg.name == entity.arg_name) {
+                continue;
+            }
+            let companion_name = format!("{}{REFETCH_QUERY_SUFFIX}", node.name.value);
+            let fragment_variables = format_fragment_variables(&declared);
+            let (spread_name, clone_name, clone_text, clone_node) = if declared.is_empty() {
+                (node.name.value.clone(), None, String::new(), None)
+            } else {
+                let clone = format!("{}{REFETCH_CLONE_SUFFIX}", node.name.value);
+                let mut cloned = node.clone();
+                cloned.name = Name::synthetic(&clone);
+                cloned.variable_definitions = Vec::new();
+                let text = print_companion_clone(&cloned, schema, &[], &list_fragments);
+                (clone.clone(), Some(clone), text, Some(cloned))
+            };
+            let raw = refetch_companion_text(
+                &companion_name,
+                &spread_name,
+                &condition,
+                entity,
+                &fragment_variables,
+                &clone_text,
+            );
+            let ast = match crate::graphql::parse_document(&raw) {
+                Ok(ast) => ast,
+                Err(error) => {
+                    diagnostics.push(
+                        DiagnosticInput::error(
+                            "FLM2002",
+                            format!(
+                                "The generated refetch companion \"{companion_name}\" does not parse: {error}"
+                            ),
+                            SourceLocation::config(),
+                        )
+                        .build(),
+                    );
+                    continue;
+                }
+            };
+            if let (Some(clone), Some(cloned)) = (&clone_name, &clone_node) {
+                extended.fragments.insert(
+                    clone.clone(),
+                    IndexedFragment {
+                        name: clone.clone(),
+                        type_condition: condition.clone(),
+                        document: documents.len() + generated.len(),
+                        definition: 1,
+                    },
+                );
+                extended
+                    .spread_graph
+                    .insert(clone.clone(), spread_names(&cloned.selection_set));
+            }
+            let synthesized = RawDocument {
+                name: companion_name,
+                kind: ArtifactKind::Query,
+                raw,
+                file: document.file.clone(),
+                relative_path: format!("{}{REFETCH_QUERY_SUFFIX}", document.relative_path),
+                surface: DocumentSurface::File,
+                offset: 0,
+                start: 0,
+                end: 0 as Offset,
+                source_offsets: Vec::new(),
+                ast,
+                source: SourceText::new(""),
+            };
+            generated.push(synthesized.clone());
+            refetch_companions.push(RefetchCompanion {
+                fragment: node.name.value.clone(),
+                target: entity.to_target_spec(&condition),
+                document: synthesized,
+            });
+        }
     }
+
+    if config.defer == "client" {
+        validate_client_defer_targets(documents, index, schema, config, diagnostics);
+    }
+
     CompanionSet {
         companions,
+        refetch_companions,
         index: extended,
         documents: generated,
     }
 }
 
+/// Validates that every `@defer` fragment spread in client mode targets a resolvable entity
+/// (`FLM1047`, shared with pagination and refetch companions).
+fn validate_client_defer_targets(
+    documents: &[RawDocument],
+    index: &DocumentIndex,
+    schema: &SchemaIndex,
+    config: &RustConfig,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    fn walk(
+        document: &RawDocument,
+        selection_set: &SelectionSet,
+        documents: &[RawDocument],
+        index: &DocumentIndex,
+        schema: &SchemaIndex,
+        config: &RustConfig,
+        diagnostics: &mut Vec<Diagnostic>,
+    ) {
+        for selection in &selection_set.selections {
+            match selection {
+                Selection::FragmentSpread(spread) => {
+                    if spread
+                        .directives
+                        .iter()
+                        .any(|directive| directive.name.value == "defer")
+                    {
+                        if let Some(fragment) = index.fragment_node(documents, &spread.name.value) {
+                            let condition = &fragment.type_condition.name.value;
+                            if resolve_entity(schema, config, condition).is_none() {
+                                diagnostics.push(companion_unresolvable(
+                                    document,
+                                    condition,
+                                    fragment,
+                                    "client-mode @defer",
+                                ));
+                            }
+                        }
+                    }
+                }
+                Selection::InlineFragment(inline) => {
+                    walk(
+                        document,
+                        &inline.selection_set,
+                        documents,
+                        index,
+                        schema,
+                        config,
+                        diagnostics,
+                    );
+                }
+                Selection::Field(field) => {
+                    if let Some(nested) = &field.selection_set {
+                        walk(document, nested, documents, index, schema, config, diagnostics);
+                    }
+                }
+            }
+        }
+    }
+    for document in documents {
+        if document.kind == ArtifactKind::Fragment {
+            continue;
+        }
+        if let Some(Definition::Operation(operation)) = document.ast.definitions.first() {
+            walk(
+                document,
+                &operation.selection_set,
+                documents,
+                index,
+                schema,
+                config,
+                diagnostics,
+            );
+        }
+    }
+}
+
+fn format_fragment_variables(
+    declared: &[crate::fragment_arguments::DeclaredArgument],
+) -> Vec<String> {
+    declared
+        .iter()
+        .filter_map(|argument| {
+            let type_node = argument.type_node.as_ref()?;
+            let default = argument
+                .default
+                .as_ref()
+                .map(|value| format!(" = {}", print_value(value)))
+                .unwrap_or_default();
+            Some(format!(
+                "${}: {}{default}",
+                argument.name,
+                type_node.to_type_string()
+            ))
+        })
+        .collect()
+}
+
 /// The diagnostic for a fragment whose owner record cannot be re-resolved.
 ///
-/// Houdini's wording (`lists/validate.go:244-261`): the type condition must
-/// implement `Node` or carry a `resolve_query`.
+/// Shared across `@paginate`, `<Fragment>_Refetch_Query`, and client-mode `@defer`.
 fn companion_unresolvable(
     document: &RawDocument,
     condition: &str,
     node: &FragmentDefinition,
+    feature: &str,
 ) -> Diagnostic {
     DiagnosticInput {
         code: "FLM1047".into(),
         severity: Some(Severity::Error),
         message: format!(
-            "Document \"{}\" uses @paginate but its type condition \"{condition}\" is invalid. It must either implement Node or have a type_configs entry with a valid resolve_query.",
+            "Document \"{}\" uses {feature} but its type condition \"{condition}\" is invalid. It must either implement Node or have a type_configs entry with a valid resolve_query.",
             node.name.value
         ),
         location: SourceLocation {
@@ -223,7 +422,7 @@ fn companion_unresolvable(
         },
         related: None,
         hint: Some(format!(
-            "make \"{condition}\" implement Node with an `id: ID!` field, or remove @paginate from the fragment"
+            "make \"{condition}\" implement Node with an `id: ID!` field, or configure `types.{condition}.resolveQuery`"
         )),
     }
     .build()
@@ -233,15 +432,62 @@ fn companion_unresolvable(
 struct Entity {
     /// The wrapper field's name (`node`).
     field: String,
-    /// The key field, which is also the variable name (`id`).
-    key: String,
-    /// The key field's GraphQL type, printed (`ID!`).
-    key_type: String,
+    /// The owner key field read from the cache (`id`).
+    key_field: String,
+    /// The root query argument name (`id`).
+    arg_name: String,
+    /// The root query argument's GraphQL type, printed (`ID!`).
+    arg_type: String,
+    /// `true` when the root field returns an abstract type (`Node`) and needs `... on T`.
+    inline_fragment: bool,
+    /// Optional batched `nodes(ids: [ID!]!)` root field metadata.
+    batch: Option<(String, String, String)>,
+}
+
+impl Entity {
+    fn to_target_spec(&self, target_type: &str) -> RefetchTargetSpec {
+        RefetchTargetSpec {
+            field: self.field.clone(),
+            key_field: self.key_field.clone(),
+            arg_name: self.arg_name.clone(),
+            arg_type: self.arg_type.clone(),
+            target_type: target_type.to_string(),
+            inline_fragment: self.inline_fragment,
+            batch_field: self.batch.as_ref().map(|entry| entry.0.clone()),
+            batch_arg: self.batch.as_ref().map(|entry| entry.1.clone()),
+            batch_arg_type: self.batch.as_ref().map(|entry| entry.2.clone()),
+        }
+    }
+}
+
+/// Detects a Relay-style `Query.nodes(ids: [ID!]!): [Node]` root field for batched refetching.
+fn detect_nodes_root(schema: &SchemaIndex, query_type: &str) -> Option<(String, String, String)> {
+    let return_type = schema.field_type(query_type, NODES_FIELD)?;
+    let is_list_return = matches!(return_type, TypeNode::List(_))
+        || matches!(return_type, TypeNode::NonNull(inner) if matches!(inner.type_node.as_ref(), TypeNode::List(_)));
+    if !is_list_return || return_type.named_type().name.value != "Node" {
+        return None;
+    }
+    let arg_type = schema.argument_type(query_type, NODES_FIELD, "ids")?;
+    let is_list_arg = matches!(arg_type, TypeNode::List(_))
+        || matches!(arg_type, TypeNode::NonNull(inner) if matches!(inner.type_node.as_ref(), TypeNode::List(_)));
+    if !is_list_arg {
+        return None;
+    }
+    Some((
+        NODES_FIELD.to_string(),
+        "ids".to_string(),
+        type_ref_string(arg_type),
+    ))
 }
 
 /// The entity resolution of a fragment's type condition, or `None` when the type
 /// cannot be re-resolved from its keys alone.
-fn resolve_entity(schema: &SchemaIndex, condition: &str) -> Option<Entity> {
+fn resolve_entity(
+    schema: &SchemaIndex,
+    _config: &RustConfig,
+    condition: &str,
+) -> Option<Entity> {
     let keys = schema.key_fields_for_type(condition);
     if keys.len() != 1 || keys[0] != "id" {
         return None;
@@ -255,11 +501,16 @@ fn resolve_entity(schema: &SchemaIndex, condition: &str) -> Option<Entity> {
     }
     let query_type = crate::ir::root_type_of(ArtifactKind::Query, schema);
     schema.field_type(&query_type, NODE_FIELD)?;
-    let field_type = schema.field_type(condition, "id")?;
+    let arg_type = schema
+        .argument_type(&query_type, NODE_FIELD, "id")
+        .or_else(|| schema.field_type(condition, "id"))?;
     Some(Entity {
         field: NODE_FIELD.to_string(),
-        key: "id".to_string(),
-        key_type: type_ref_string(field_type),
+        key_field: "id".to_string(),
+        arg_name: "id".to_string(),
+        arg_type: type_ref_string(arg_type),
+        inline_fragment: true,
+        batch: detect_nodes_root(schema, &query_type),
     })
 }
 
@@ -460,7 +711,7 @@ fn companion_text(
     fragment_variables: &[String],
     clone_text: &str,
 ) -> String {
-    let mut variables = vec![format!("${}: {}", entity.key, entity.key_type)];
+    let mut variables = vec![format!("${}: {}", entity.arg_name, entity.arg_type)];
     variables.extend(fragment_variables.iter().cloned());
     for entry in &pagination.fields {
         for variable in page_variable_names(entry.method) {
@@ -471,13 +722,53 @@ fn companion_text(
             ));
         }
     }
+    let body = if entity.inline_fragment {
+        format!(
+            "\t{}({}: ${}) {{\n\t\t... on {condition} {{\n\t\t\t...{clone} @mask_disable\n\t\t}}\n\t}}",
+            entity.field, entity.arg_name, entity.arg_name
+        )
+    } else {
+        format!(
+            "\t{}({}: ${}) {{\n\t\t...{clone} @mask_disable\n\t}}",
+            entity.field, entity.arg_name, entity.arg_name
+        )
+    };
     format!(
-        "query {name}({}) {{\n\t{}({}: ${}) {{\n\t\t... on {condition} {{\n\t\t\t...{clone} @mask_disable\n\t\t}}\n\t}}\n}}\n\n{clone_text}\n",
+        "query {name}({}) {{\n{body}\n}}\n\n{clone_text}\n",
         variables.join(", "),
-        entity.field,
-        entity.key,
-        entity.key,
     )
+}
+
+/// The refetch companion's query text (with optional internal clone when the fragment has arguments).
+fn refetch_companion_text(
+    name: &str,
+    spread: &str,
+    condition: &str,
+    entity: &Entity,
+    fragment_variables: &[String],
+    clone_text: &str,
+) -> String {
+    let mut variables = vec![format!("${}: {}", entity.arg_name, entity.arg_type)];
+    variables.extend(fragment_variables.iter().cloned());
+    let body = if entity.inline_fragment {
+        format!(
+            "\t{}({}: ${}) {{\n\t\t... on {condition} {{\n\t\t\t...{spread} @mask_disable\n\t\t}}\n\t}}",
+            entity.field, entity.arg_name, entity.arg_name
+        )
+    } else {
+        format!(
+            "\t{}({}: ${}) {{\n\t\t...{spread} @mask_disable\n\t}}",
+            entity.field, entity.arg_name, entity.arg_name
+        )
+    };
+    if clone_text.is_empty() {
+        format!("query {name}({}) {{\n{body}\n}}\n", variables.join(", "))
+    } else {
+        format!(
+            "query {name}({}) {{\n{body}\n}}\n\n{clone_text}\n",
+            variables.join(", ")
+        )
+    }
 }
 
 /// The `keyRaw` of the paginated field one document reads, following its `refetch.path`.

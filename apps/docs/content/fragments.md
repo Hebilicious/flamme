@@ -280,6 +280,13 @@ query Info($id: Int!) {
 - `@mask_disable` exposes the fragment's fields directly on the parent and omits the ` $fragments` entry (calling `useFragment` on that object returns `null` with warning `FLM4002`).
 - Combining `@mask_enable` and `@mask_disable` on the same spread fails with `FLM1014`.
 
+## Missing-field recovery and client-side `@defer`
+
+For every fragment whose type condition is resolvable by ID (`Node` with `Query.node(id:)`), the compiler generates a refetch companion query (`<FragmentName>_Refetch_Query`) attached to `artifact.refetchArtifact`. Two capabilities build on that companion:
+
+- **Missing-field recovery (`fetchMissing`):** When a fragment reads `partial: true` (after adding a field in HMR, GC eviction, or a partial snapshot), `useFragment(props.user, UserCard, { fetchMissing: true })` fetches only the missing fields for only the mounted records, batched into a single request per tick (`nodes(ids:)` when available, otherwise aliased `node()` fields). It defaults to `true` in development (`fetchMissing` on `createFlamme` / `createClient` overrides the default), supports `<Suspense>` via `await useFragment(...)`, and marks fields that remain absent after a fetch with a dev warning so it never loops.
+- **Client-side `@defer` (`defer: 'client'`):** Set `defer: 'client'` in `flamme.config.ts` (globally or per endpoint) to use `@defer` against GraphQL servers that do not implement incremental delivery. The compiler strips `@defer` spreads and their unused variables from the wire operation and attaches the refetch companions so `<Deferred>`, `useDeferred`, and `useFragment` behave identically to server-mode `@defer`.
+
 ## Composing nested fragments
 
 Fragments compose cleanly across multiple component layers. If `SpeciesPreview` spreads `...SpriteInfo`, the generated `SpeciesPreview$key` includes both `SpeciesPreview` and `SpriteInfo`. The middle component reads its own fields and passes its prop object down to `<Sprite>` unchanged, without ever knowing which fields the leaf component reads.
