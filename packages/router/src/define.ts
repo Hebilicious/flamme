@@ -93,7 +93,6 @@ export interface FlammeRoute {
   readonly params?: readonly string[] | undefined;
   /** The record's kind and its loader factories. */
   readonly meta: {
-    /** `'page'` or `'layout'`. */
     readonly flamme: 'page' | 'layout';
   };
   /**
@@ -189,11 +188,6 @@ export function createComposedPageLoader<A extends Artifact<'query'>>(
   background?: boolean,
 ): RouteQueryLoader<ArtifactData<A>> {
   const slot = artifact.client ?? '';
-  /**
-   * The route each client's arbitration last claimed on, so its request marks the same navigation.
-   * Keyed by the client the loader reads through: an injected loader serves one client per request,
-   * and two requests rendering at once each mark their own navigation.
-   */
   const claimed = new WeakMap<Client, RouteLocation>();
   const track = (target: Client): Client => {
     const tracked: Client = new Proxy(target, {
