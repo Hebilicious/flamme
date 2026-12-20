@@ -72,16 +72,10 @@ export const searchIndexPublicPath = resolve(appDir, 'public/search-index.json')
 export const llmsTxtPath = resolve(appDir, '.content/llms.txt');
 /** Vite's `public/`, so dev and production builds serve `/llms.txt`. Gitignored. */
 export const llmsTxtPublicPath = resolve(appDir, 'public/llms.txt');
-/** Where the concatenated `llms-full.txt` document is written alongside the content module. */
-export const llmsFullTxtPath = resolve(appDir, '.content/llms-full.txt');
 /** Vite's `public/`, so dev and production builds serve `/llms-full.txt`. Gitignored. */
 export const llmsFullTxtPublicPath = resolve(appDir, 'public/llms-full.txt');
-/** Where `robots.txt` is written alongside the content module. */
-export const robotsTxtPath = resolve(appDir, '.content/robots.txt');
 /** Vite's `public/`, so dev and production builds serve `/robots.txt`. Gitignored. */
 export const robotsTxtPublicPath = resolve(appDir, 'public/robots.txt');
-/** Where `sitemap.xml` is written alongside the content module. */
-export const sitemapXmlPath = resolve(appDir, '.content/sitemap.xml');
 /** Vite's `public/`, so dev and production builds serve `/sitemap.xml`. Gitignored. */
 export const sitemapXmlPublicPath = resolve(appDir, 'public/sitemap.xml');
 const publicDir = resolve(appDir, 'public');
@@ -877,12 +871,8 @@ function renderProofMarkdown(body: string): string {
  * `/llms-full.txt`, expanding site-specific `:::` containers, `proof` blocks, and `{style=...}`
  * code fences into standard Markdown without HTML or hydration bloat.
  */
-function buildPageMarkdown(
-  source: SourcePage,
-  errorCodes: readonly ErrorCodeContent[],
-  origin: string = SITE_ORIGIN,
-): string {
-  const base = origin.replace(/\/$/, '');
+function buildPageMarkdown(source: SourcePage, errorCodes: readonly ErrorCodeContent[]): string {
+  const base = SITE_ORIGIN.replace(/\/$/, '');
   const canonicalUrl = source.slug === 'index' ? `${base}/` : `${base}/${source.slug}`;
   const lines = source.markdown.replace(/\r\n/g, '\n').split('\n');
   const out: string[] = [];
@@ -1275,7 +1265,7 @@ export async function stageBrandAssets(): Promise<void> {
 }
 
 /** Extracts a concise, complete one-line summary from a page's first standalone prose paragraph. */
-export function pageSummaryOf(html: string): string {
+function pageSummaryOf(html: string): string {
   const withoutCallouts = html.replaceAll(/<aside\b[^>]*>[\s\S]*?<\/aside>/g, ' ');
   const paragraphs = withoutCallouts.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/g);
   let fallback = '';
@@ -1391,44 +1381,45 @@ export async function writeLlmsTxt(body: string): Promise<void> {
   ]);
 }
 
-/** Writes `.content/llms-full.txt` and `public/llms-full.txt` so dev and production serve `/llms-full.txt`. */
+/** Writes `public/llms-full.txt` so dev and production serve `/llms-full.txt`. */
 export async function writeLlmsFullTxt(body: string): Promise<void> {
-  await Promise.all([
-    mkdir(dirname(llmsFullTxtPath), { recursive: true }),
-    mkdir(dirname(llmsFullTxtPublicPath), { recursive: true }),
-  ]);
-  await Promise.all([
-    writeFile(llmsFullTxtPath, body, 'utf8'),
-    writeFile(llmsFullTxtPublicPath, body, 'utf8'),
-  ]);
+  await mkdir(dirname(llmsFullTxtPublicPath), { recursive: true });
+  await writeFile(llmsFullTxtPublicPath, body, 'utf8');
 }
 
-/** Writes `/robots.txt` and `/sitemap.xml` to `.content/` and `public/`. */
+/** Writes `public/robots.txt` and `public/sitemap.xml` for crawlers. */
 export async function writeCrawlerFiles(robots: string, sitemap: string): Promise<void> {
+  await mkdir(dirname(robotsTxtPublicPath), { recursive: true });
   await Promise.all([
-    mkdir(dirname(robotsTxtPath), { recursive: true }),
-    mkdir(dirname(robotsTxtPublicPath), { recursive: true }),
-  ]);
-  await Promise.all([
-    writeFile(robotsTxtPath, robots, 'utf8'),
     writeFile(robotsTxtPublicPath, robots, 'utf8'),
-    writeFile(sitemapXmlPath, sitemap, 'utf8'),
     writeFile(sitemapXmlPublicPath, sitemap, 'utf8'),
   ]);
 }
 
+/** Builds and writes every generated content module, search index, Markdown, and crawler asset. */
+export async function emitContent(): Promise<{
+  content: ContentModule;
+  index: SearchIndex;
+  warnings: readonly string[];
+}> {
+  const { content, pageMarkdowns, errorMarkdowns, warnings } = await buildContent();
+  const index = buildSearchIndex(content);
+  await Promise.all([
+    writeContentModule(content),
+    writePageMarkdownFiles(pageMarkdowns),
+    writeErrorMarkdownFiles(errorMarkdowns),
+    writeSearchIndex(index),
+    writeLlmsTxt(buildLlmsTxt(content)),
+    writeLlmsFullTxt(buildLlmsFullTxt(content, pageMarkdowns, errorMarkdowns)),
+    writeCrawlerFiles(buildRobotsTxt(), buildSitemapXml(content)),
+    stageBrandAssets(),
+  ]);
+  return { content, index, warnings };
+}
+
 /** The CLI the `content` moon task runs. */
 async function main(): Promise<void> {
-  const { content, pageMarkdowns, errorMarkdowns, warnings } = await buildContent();
-  await writeContentModule(content);
-  await writePageMarkdownFiles(pageMarkdowns);
-  await writeErrorMarkdownFiles(errorMarkdowns);
-  const index = buildSearchIndex(content);
-  await writeSearchIndex(index);
-  await writeLlmsTxt(buildLlmsTxt(content));
-  await writeLlmsFullTxt(buildLlmsFullTxt(content, pageMarkdowns, errorMarkdowns));
-  await writeCrawlerFiles(buildRobotsTxt(), buildSitemapXml(content));
-  await stageBrandAssets();
+  const { content, index, warnings } = await emitContent();
   const pages = content.pages.length;
   const proofs = content.pages.reduce((total, page) => total + page.proofs.length, 0);
   const headings = content.pages.reduce((total, page) => total + page.headings.length, 0);

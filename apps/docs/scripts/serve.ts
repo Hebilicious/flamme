@@ -170,40 +170,23 @@ async function respond(
   const method = (request.method ?? 'GET').toUpperCase();
   const markdownPath = markdownPathFor(pathname);
   const varyHeaders: Record<string, string> = markdownPath === null ? {} : { vary: 'Accept' };
-  const acceptHeader = request.headers.accept;
 
+  let file: string | null = null;
   if (
     markdownPath !== null &&
     (method === 'GET' || method === 'HEAD') &&
-    prefersMarkdown(acceptHeader)
+    prefersMarkdown(request.headers.accept)
   ) {
     const mdTarget = resolveWithin(root, markdownPath);
-    if (mdTarget !== null && (await isFile(mdTarget))) {
-      response.writeHead(200, {
-        'content-type': 'text/markdown; charset=utf-8',
-        'cache-control': 'no-store',
-        vary: 'Accept',
-      });
-      if (method === 'HEAD') {
-        response.end();
-      } else {
-        createReadStream(mdTarget).pipe(response);
-      }
-      return;
+    file = mdTarget !== null && (await isFile(mdTarget)) ? mdTarget : null;
+  } else {
+    const target = resolveWithin(root, pathname);
+    file = target !== null && (await isFile(target)) ? target : null;
+    if (file === null && target !== null && (await isFile(join(target, 'index.html')))) {
+      file = join(target, 'index.html');
     }
-    response.writeHead(404, {
-      'content-type': 'text/plain; charset=utf-8',
-      vary: 'Accept',
-    });
-    response.end(method === 'HEAD' ? undefined : `not found: ${pathname}\n`);
-    return;
   }
 
-  const target = resolveWithin(root, pathname);
-  let file = target !== null && (await isFile(target)) ? target : null;
-  if (file === null && target !== null && (await isFile(join(target, 'index.html')))) {
-    file = join(target, 'index.html');
-  }
   if (file === null) {
     response.writeHead(404, {
       'content-type': 'text/plain; charset=utf-8',
