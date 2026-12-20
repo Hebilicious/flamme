@@ -863,6 +863,9 @@ fn artifact_lit(document: &IrDocument, config: &RustConfig) -> Lit {
         entries.push(sep_entry("paginationArtifact", raw("paginationArtifact")));
         let _ = companion;
     }
+    if document_uses_runtime_scalars(document, config) {
+        entries.push(sep_entry("scalars", raw("artifactScalars")));
+    }
     entries.push(sep_entry("pluginData", obj(Vec::new())));
     if let Some(deferred) = &document.deferred {
         if !deferred.is_empty() {
@@ -1105,6 +1108,9 @@ pub fn emit_artifact(
         lines.push(format!(
             "import paginationArtifact from './{companion}.js'"
         ));
+    }
+    if document_uses_runtime_scalars(document, config) {
+        lines.push("import { scalars as artifactScalars } from '../runtime/index.js'".into());
     }
     lines.extend(imports);
     lines.push(String::new());
@@ -2441,23 +2447,123 @@ pub fn emit_index(documents: &[IrDocument]) -> String {
     format!("{}\n", lines.join("\n"))
 }
 
+/// True when a scalar config entry carries runtime `marshal` or `unmarshal` source.
+fn has_runtime_codec(scalar: &crate::config::ScalarConfig) -> bool {
+    scalar.marshal_source.is_some() || scalar.unmarshal_source.is_some()
+}
+
+/// True when `document` selects or accepts any custom scalar that defines runtime hooks.
+fn document_uses_runtime_scalars(document: &IrDocument, config: &RustConfig) -> bool {
+    let runtime_scalars: std::collections::HashSet<&str> = config
+        .scalars
+        .iter()
+        .filter(|(_, scalar)| has_runtime_codec(scalar))
+        .map(|(name, _)| name)
+        .collect();
+    if runtime_scalars.is_empty() {
+        return false;
+    }
+    fn type_string_uses(text: &str, scalars: &std::collections::HashSet<&str>) -> bool {
+        let named = safe_parse_type(text).named_type().name.value.clone();
+        scalars.contains(named.as_str())
+    }
+    fn selection_uses(
+        selection: &SubscriptionSelection,
+        scalars: &std::collections::HashSet<&str>,
+    ) -> bool {
+        for field in selection.fields.values() {
+            if field.selection.is_none() && scalars.contains(field.type_name.as_str()) {
+                return true;
+            }
+            if let Some(nested) = &field.selection {
+                if selection_uses(nested, scalars) {
+                    return true;
+                }
+            }
+            if let Some(branches) = &field.abstract_fields {
+                if branches.values().any(|branch| selection_uses(branch, scalars)) {
+                    return true;
+                }
+            }
+        }
+        selection.abstract_fields.values().any(|branch| selection_uses(branch, scalars))
+    }
+    if selection_uses(&document.selection, &runtime_scalars) {
+        return true;
+    }
+    if document
+        .fragment_selections
+        .iter()
+        .any(|(_, selection)| selection_uses(selection, &runtime_scalars))
+    {
+        return true;
+    }
+    if document.input.fields.values().any(|ty| type_string_uses(ty, &runtime_scalars)) {
+        return true;
+    }
+    document
+        .input
+        .types
+        .values()
+        .any(|fields| fields.values().any(|ty| type_string_uses(ty, &runtime_scalars)))
+}
+
 /// `runtime/index.ts`: the runtime re-export plus the generated constants (§4.7).
 pub fn emit_runtime_index(schema: &SchemaIndex, config: &RustConfig) -> String {
     let mut keys: Vec<&str> = schema.key_fields.keys();
     keys.sort_by(|a, b| compare_names(a, b));
     let snapshot_scope = compute_snapshot_scope(schema, config, &keys);
-    let mut lines = vec![
-        GENERATED_BANNER.to_string(),
-        String::new(),
-        "export * from '@flamme-graphql/runtime'".into(),
-        String::new(),
-        format!("export const COMPILER_VERSION = '{COMPILER_VERSION}'"),
-        format!("export const RUNTIME_VERSION = '{RUNTIME_VERSION}'"),
-        format!("export const schemaHash = {}", json_string(&schema.hash)),
-        String::new(),
-        "/** Key fields per type, as resolved from the schema and the config. */".into(),
-        "export const cacheKeys: Readonly<Record<string, readonly string[]>> = {".into(),
-    ];
+    let mut runtime_scalars: Vec<(&str, &crate::config::ScalarConfig)> = config
+        .scalars
+        .iter()
+        .filter(|(_, scalar)| has_runtime_codec(scalar))
+        .collect();
+    runtime_scalars.sort_by(|a, b| compare_names(a.0, b.0));
+
+    let mut lines = vec![GENERATED_BANNER.to_string(), String::new()];
+    if !runtime_scalars.is_empty() {
+        lines.push("import type { ScalarCodecs } from '@flamme-graphql/runtime'".into());
+        for (_, scalar) in &runtime_scalars {
+            let Some(module) = scalar.module.as_deref() else {
+                continue;
+            };
+            let Some(type_name) = scalar.type_name.as_deref() else {
+                continue;
+            };
+            if !is_identifier(type_name) {
+                continue;
+            }
+            let value_used = scalar
+                .marshal_source
+                .as_deref()
+                .is_some_and(|src| contains_word(src, type_name))
+                || scalar
+                    .unmarshal_source
+                    .as_deref()
+                    .is_some_and(|src| contains_word(src, type_name));
+            if value_used {
+                if scalar.default == Some(true) {
+                    lines.push(format!("import {type_name} from '{module}'"));
+                } else {
+                    lines.push(format!("import {{ {type_name} }} from '{module}'"));
+                }
+            } else if scalar.marshal_source.is_some() {
+                if scalar.default == Some(true) {
+                    lines.push(format!("import type {type_name} from '{module}'"));
+                } else {
+                    lines.push(format!("import type {{ {type_name} }} from '{module}'"));
+                }
+            }
+        }
+    }
+    lines.push("export * from '@flamme-graphql/runtime'".into());
+    lines.push(String::new());
+    lines.push(format!("export const COMPILER_VERSION = '{COMPILER_VERSION}'"));
+    lines.push(format!("export const RUNTIME_VERSION = '{RUNTIME_VERSION}'"));
+    lines.push(format!("export const schemaHash = {}", json_string(&schema.hash)));
+    lines.push(String::new());
+    lines.push("/** Key fields per type, as resolved from the schema and the config. */".into());
+    lines.push("export const cacheKeys: Readonly<Record<string, readonly string[]>> = {".into());
     for name in keys {
         let fields = schema.key_fields.get(name).cloned().unwrap_or_default();
         let rendered: Vec<String> =
@@ -2475,6 +2581,29 @@ pub fn emit_runtime_index(schema: &SchemaIndex, config: &RustConfig) -> String {
     lines.push(String::new());
     lines.push("/** Compatibility scope derived from schemaHash, cacheKeys, defaultKeys, and snapshot version. */".into());
     lines.push(format!("export const snapshotScope = {}", json_string(&snapshot_scope)));
+    if !runtime_scalars.is_empty() {
+        lines.push(String::new());
+        lines.push("/** Runtime custom scalar codecs from `flamme.config.ts`. */".into());
+        lines.push("export const scalars: ScalarCodecs = {".into());
+        for (name, scalar) in &runtime_scalars {
+            let value_type = scalar
+                .type_name
+                .as_deref()
+                .filter(|ty| !ty.is_empty())
+                .unwrap_or("unknown");
+            lines.push(format!("  {}: {{", json_string(name)));
+            if let Some(marshal) = &scalar.marshal_source {
+                lines.push(format!("    marshal: {marshal},"));
+            }
+            if let Some(unmarshal) = &scalar.unmarshal_source {
+                lines.push(format!("    unmarshal: {unmarshal},"));
+            }
+            lines.push(format!(
+                "  }} satisfies {{ readonly marshal?: (value: {value_type}) => unknown; readonly unmarshal?: (value: any) => unknown }},"
+            ));
+        }
+        lines.push("}".into());
+    }
     format!("{}\n", lines.join("\n"))
 }
 

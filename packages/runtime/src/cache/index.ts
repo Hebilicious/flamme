@@ -197,6 +197,7 @@ export class Cache {
           parent: spec.parentID,
           variables: spec.variables(),
           previous,
+          ...(spec.scalars === undefined ? {} : { scalars: spec.scalars }),
         }),
       lookup: (recordId, field) => this.storage.getLink(recordId, field),
     });

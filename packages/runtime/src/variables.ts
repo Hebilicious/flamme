@@ -3,10 +3,12 @@
  *
  * The artifact carries the defaults the document declares (`$id: Int! = 1`), so a caller may omit
  * them; `stripVariables` names the variables that survive printing but are unused, and they are
- * dropped before the request is built. Scalars are *output* configuration (`config.scalars`), so
- * unmarshalling happens in the cache on write, never here.
+ * dropped before the request is built. Custom scalar `marshal` hooks convert caller-provided
+ * runtime values (including nested inputs, lists, and nullable fields) into GraphQL wire format,
+ * while AST defaults (already wire JSON) stay untouched.
  */
 import type { Artifact, ArtifactKind, InputObject, Variables } from './artifact.js';
+import { marshalVariableValue, mergeScalars, type ScalarCodecs } from './scalars.js';
 
 /**
  * Copies each provided source variable into the variable the compiler synthesized for it
@@ -27,9 +29,10 @@ export function deriveVariables(
 
 /**
  * Merges the artifact's variable defaults under `variables`, fills the synthesized variables
- * (`input.derived`), and keeps only the variables the printed operation declares: the artifact's
- * declared inputs, defaults and synthesized variables, minus `stripVariables`. A strict server rejects a
- * variable the operation does not declare.
+ * (`input.derived`), marshals custom scalar values from caller-provided variables to wire format,
+ * and keeps only the variables the printed operation declares: the artifact's declared inputs,
+ * defaults and synthesized variables, minus `stripVariables`. A strict server rejects a variable
+ * the operation does not declare.
  *
  * `undefined` values in the input are treated as "not provided", which is what makes a variable
  * with a default optional at the call site. The result is frozen: variables are plain data and the
@@ -39,6 +42,7 @@ export function deriveVariables(
 export function marshalInputs<TData>(
   artifact: Artifact<ArtifactKind, TData>,
   variables: Variables = {},
+  scalars?: ScalarCodecs,
 ): Variables {
   const provided: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(variables)) {
@@ -48,6 +52,14 @@ export function marshalInputs<TData>(
   }
 
   const input = artifact.input;
+  const activeScalars = mergeScalars(artifact.scalars, scalars);
+  const providedKeys = new Set<string>(Object.keys(provided));
+  for (const [name, source] of Object.entries(input?.derived ?? {})) {
+    if (providedKeys.has(source)) {
+      providedKeys.add(name);
+    }
+  }
+
   const merged = deriveVariables(input, { ...input?.defaults, ...provided });
   for (const name of Object.keys(merged)) {
     const declared =
@@ -57,6 +69,13 @@ export function marshalInputs<TData>(
       Object.hasOwn(input.derived ?? {}, name);
     if (!declared || artifact.stripVariables.includes(name)) {
       delete merged[name];
+      continue;
+    }
+    if (activeScalars !== undefined && input !== undefined && providedKeys.has(name)) {
+      const fieldType = input.fields[name];
+      if (fieldType !== undefined) {
+        merged[name] = marshalVariableValue(merged[name], fieldType, input.types, activeScalars);
+      }
     }
   }
   return Object.freeze(merged);

@@ -33,6 +33,7 @@ import { RequestRegistry, resolveCachePolicy } from './requests.js';
 import { cachePlugin, fetchPlugin, throwOnError, defaultPlugins } from './plugins/index.js';
 import { readDocument, reportPartial, type DocumentRead } from './reader.js';
 import { deriveVariables, marshalInputs } from './variables.js';
+import type { ScalarCodecs } from './scalars.js';
 import { fragmentSubscriptionKey, isFragmentRef } from './mask.js';
 import { ClientDisposedError } from './errors.js';
 import { devWarn } from './dev.js';
@@ -160,7 +161,7 @@ export interface ClientConfig {
   /** Cache-key configuration: type name → key fields. The compiler merges schema `@key` with `config.types`. */
   readonly keys?: Readonly<Record<string, readonly string[]>>;
   readonly defaultKeys?: readonly string[];
-  readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>;
+  readonly scalars?: ScalarCodecs;
   /** Milliseconds after which a read is stale, forwarded to `CacheConfig.staleTime`. Default `'infinite'`. */
   readonly staleTime?: number | 'infinite';
   /** Cache garbage collection budget and eviction hook, forwarded to `CacheConfig.gc`. */
@@ -203,7 +204,7 @@ export interface ResolvedClientConfig extends ClientConfig {
   readonly partial: boolean;
   readonly keys: Readonly<Record<string, readonly string[]>>;
   readonly defaultKeys: readonly string[];
-  readonly scalars: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>;
+  readonly scalars: ScalarCodecs;
   readonly enabled: boolean;
   readonly lifecycle: <TData>(options: QueryLifecycleOptions<TData>) => QueryLifecycle<TData>;
   /** Resolved {@link PersistedQueryConfig}; absent when persisted queries are off. */
@@ -324,7 +325,7 @@ export class Client {
       resolveCachePolicy(options.policy, artifact, this.config.cachePolicy) === 'CacheOrNetwork' &&
       clientRequests(this).size === 0
     ) {
-      const variables = marshalInputs(artifact, options.variables);
+      const variables = marshalInputs(artifact, options.variables, this.config.scalars);
       const hit = readDocument<TData>(this.cache, artifact, variables);
       if (hit.hasData && !hit.partial && !hit.stale) {
         const epoch = this.cache.dataEpoch;
@@ -477,13 +478,14 @@ export class Client {
       parentID: reference.parent,
       variables: () => reference.variables,
       onMessage: () => read(),
+      ...(artifact.scalars === undefined ? {} : { scalars: artifact.scalars }),
     });
   }
 
   /** The masked cache read of a document, as a `QueryResult` a composable can seed from. */
   readQuery<TData>(artifact: Artifact<'query', TData>, variables: Variables): QueryResult<TData> {
     assertAlive(this, 'readQuery');
-    const resolved = marshalInputs(artifact, variables);
+    const resolved = marshalInputs(artifact, variables, this.config.scalars);
     const read = readDocument<TData>(this.cache, artifact, resolved);
     return cachedResult(read, resolved, artifact.partial ?? this.config.partial);
   }
@@ -494,7 +496,7 @@ export class Client {
     variables: Variables,
   ): ConnectionSnapshot {
     assertAlive(this, 'readConnection');
-    const resolved = marshalInputs(artifact, variables);
+    const resolved = marshalInputs(artifact, variables, this.config.scalars);
     return (
       this.cache.connection(artifact, resolved) ?? {
         path: artifact.refetch?.path ?? [],

@@ -46,6 +46,7 @@ import type {
   ClientResolver,
   FlammeClients,
   PersistedQueryConfig,
+  ScalarCodecs,
   SerializedCache,
   SubscribeFn,
   TransportFn,
@@ -129,8 +130,8 @@ export interface FlammeClientOptions {
   readonly keys?: Readonly<Record<string, readonly string[]>>;
   /** The key fields used for a type with no entry. */
   readonly defaultKeys?: readonly string[];
-  /** Custom scalar unmarshalling, forwarded to `createClient`. */
-  readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>;
+  /** Custom scalar codecs (`marshal` / `unmarshal`), forwarded to `createClient`. */
+  readonly scalars?: ScalarCodecs;
   /** Milliseconds after which a read is stale, forwarded to `createClient`. Default `'infinite'`. */
   readonly staleTime?: number | 'infinite';
   /** Cache garbage collection budget and eviction hook, forwarded to `createClient`. */
@@ -178,8 +179,8 @@ export interface FlammeOptions<N extends string = string> {
   readonly keys?: Readonly<Record<string, readonly string[]>>;
   /** The key fields used for a type with no entry. */
   readonly defaultKeys?: readonly string[];
-  /** Custom scalar unmarshalling, forwarded to {@link FlammeOptions.createClient}. */
-  readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>;
+  /** Custom scalar codecs (`marshal` / `unmarshal`), forwarded to {@link FlammeOptions.createClient}. */
+  readonly scalars?: ScalarCodecs;
   /** Milliseconds after which a read is stale, forwarded to {@link FlammeOptions.createClient}. Default `'infinite'`. */
   readonly staleTime?: number | 'infinite';
   /** Cache garbage collection budget and eviction hook, forwarded to {@link FlammeOptions.createClient}. */

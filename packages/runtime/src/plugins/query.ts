@@ -35,6 +35,7 @@ export function queryPlugin(): ClientPlugin {
         selection: artifact.selection,
         parentID: ROOT_RECORD,
         variables: () => state.storeVariables,
+        ...(artifact.scalars === undefined ? {} : { scalars: artifact.scalars }),
         onMessage: (message: CacheMessage) => {
           if (message.kind === 'refetch') {
             state.resetPartialRecovery();

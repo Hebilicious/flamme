@@ -1,0 +1,454 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import {
+  createClient,
+  marshalInputs,
+  type Artifact,
+  type ScalarCodecs,
+  type TransportRequest,
+} from '../src/index.js';
+
+interface EventItem {
+  readonly id: string;
+  readonly startsAt: Date;
+  readonly endsAt: Date | null;
+  readonly checkpoints: readonly (Date | null)[];
+  readonly amount: bigint;
+  readonly meta: {
+    readonly recordedAt: Date;
+    readonly tags: readonly string[];
+  } | null;
+}
+
+interface EventQueryData {
+  readonly events: readonly EventItem[];
+}
+
+interface EventFragmentData {
+  readonly id: string;
+  readonly startsAt: Date;
+  readonly amount: bigint;
+}
+
+const SCALARS: ScalarCodecs = {
+  DateTime: {
+    marshal: (value: Date) => value.toISOString(),
+    unmarshal: (value: string) => new Date(value),
+  },
+  BigInt: {
+    marshal: (value: bigint) => value.toString(),
+    unmarshal: (value: string) => BigInt(value),
+  },
+};
+
+function eventQueryArtifact(embedScalars = true): Artifact<'query', EventQueryData> {
+  return {
+    name: 'Events',
+    kind: 'query',
+    hash: 'events-hash-1',
+    raw: 'query Events($since: DateTime! = "2026-01-01T00:00:00.000Z", $filter: EventFilter, $dates: [DateTime]) { events(since: $since, filter: $filter, dates: $dates) { __typename id startsAt endsAt checkpoints amount meta { recordedAt tags } } }',
+    rootType: 'Query',
+    stripVariables: [],
+    pluginData: {},
+    ...(embedScalars ? { scalars: SCALARS } : {}),
+    input: {
+      fields: {
+        since: 'DateTime!',
+        filter: 'EventFilter',
+        dates: '[DateTime]',
+      },
+      types: {
+        EventFilter: {
+          after: 'DateTime',
+          range: 'DateRangeInput',
+          minAmount: 'BigInt',
+          buckets: '[[BigInt!]]',
+        },
+        DateRangeInput: {
+          start: 'DateTime!',
+          end: 'DateTime',
+        },
+      },
+      defaults: {
+        since: '2026-01-01T00:00:00.000Z',
+      },
+      runtimeScalars: {},
+    },
+    selection: {
+      fields: {
+        events: {
+          type: 'Event',
+          modifiers: '[Event!]!',
+          keyRaw: 'events(since: $since, filter: $filter, dates: $dates)',
+          visible: true,
+          selection: {
+            fields: {
+              __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+              id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+              startsAt: {
+                type: 'DateTime',
+                modifiers: 'DateTime!',
+                keyRaw: 'startsAt',
+                visible: true,
+              },
+              endsAt: {
+                type: 'DateTime',
+                modifiers: 'DateTime',
+                keyRaw: 'endsAt',
+                nullable: true,
+                visible: true,
+              },
+              checkpoints: {
+                type: 'DateTime',
+                modifiers: '[DateTime]!',
+                keyRaw: 'checkpoints',
+                visible: true,
+              },
+              amount: { type: 'BigInt', modifiers: 'BigInt!', keyRaw: 'amount', visible: true },
+              meta: {
+                type: 'EventMeta',
+                modifiers: 'EventMeta',
+                keyRaw: 'meta',
+                nullable: true,
+                visible: true,
+                selection: {
+                  scalarKeys: ['recordedAt', 'tags'],
+                  fields: {
+                    recordedAt: {
+                      type: 'DateTime',
+                      modifiers: 'DateTime!',
+                      keyRaw: 'recordedAt',
+                      visible: true,
+                    },
+                    tags: {
+                      type: 'String',
+                      modifiers: '[String!]!',
+                      keyRaw: 'tags',
+                      visible: true,
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+}
+
+function updateEventMutationArtifact(): Artifact<'mutation'> {
+  return {
+    name: 'UpdateEvent',
+    kind: 'mutation',
+    hash: 'update-event-hash-1',
+    raw: 'mutation UpdateEvent($id: ID!, $startsAt: DateTime!, $amount: BigInt!) { updateEvent(id: $id, startsAt: $startsAt, amount: $amount) { __typename id startsAt amount } }',
+    rootType: 'Mutation',
+    stripVariables: [],
+    pluginData: {},
+    scalars: SCALARS,
+    input: {
+      fields: {
+        id: 'ID!',
+        startsAt: 'DateTime!',
+        amount: 'BigInt!',
+      },
+      types: {},
+      defaults: {},
+      runtimeScalars: {},
+    },
+    selection: {
+      fields: {
+        updateEvent: {
+          type: 'Event',
+          modifiers: 'Event!',
+          keyRaw: 'updateEvent(id: $id, startsAt: $startsAt, amount: $amount)',
+          visible: true,
+          selection: {
+            scalarKeys: ['__typename', 'id', 'startsAt', 'amount'],
+            fields: {
+              __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+              id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+              startsAt: {
+                type: 'DateTime',
+                modifiers: 'DateTime!',
+                keyRaw: 'startsAt',
+                visible: true,
+              },
+              amount: { type: 'BigInt', modifiers: 'BigInt!', keyRaw: 'amount', visible: true },
+            },
+          },
+        },
+      },
+    },
+  };
+}
+
+function eventFragmentArtifact(): Artifact<'fragment', EventFragmentData> {
+  return {
+    name: 'EventTimes',
+    kind: 'fragment',
+    hash: 'event-times-frag-1',
+    raw: 'fragment EventTimes on Event { __typename id startsAt amount }',
+    rootType: 'Event',
+    stripVariables: [],
+    pluginData: {},
+    scalars: SCALARS,
+    selection: {
+      scalarKeys: ['__typename', 'id', 'startsAt', 'amount'],
+      fields: {
+        __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+        id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+        startsAt: { type: 'DateTime', modifiers: 'DateTime!', keyRaw: 'startsAt', visible: true },
+        amount: { type: 'BigInt', modifiers: 'BigInt!', keyRaw: 'amount', visible: true },
+      },
+    },
+  };
+}
+
+describe('custom scalar marshalling and unmarshalling (FLM-72)', () => {
+  it('marshals top-level, nested input, list, and nullable variables while preserving AST wire defaults', () => {
+    const artifact = eventQueryArtifact();
+    const start = new Date('2026-03-01T12:00:00.000Z');
+    const after = new Date('2026-02-01T00:00:00.000Z');
+
+    const withDefault = marshalInputs(artifact, {
+      filter: {
+        after,
+        range: { start, end: null },
+        minAmount: 9007199254740993n,
+        buckets: [[10n, 20n], null],
+      },
+      dates: [start, null],
+    });
+
+    expect(withDefault).toEqual({
+      since: '2026-01-01T00:00:00.000Z',
+      filter: {
+        after: '2026-02-01T00:00:00.000Z',
+        range: { start: '2026-03-01T12:00:00.000Z', end: null },
+        minAmount: '9007199254740993',
+        buckets: [['10', '20'], null],
+      },
+      dates: ['2026-03-01T12:00:00.000Z', null],
+    });
+
+    const explicitSince = marshalInputs(artifact, {
+      since: start,
+      filter: null,
+    });
+    expect(explicitSince).toEqual({
+      since: '2026-03-01T12:00:00.000Z',
+      filter: null,
+    });
+  });
+
+  it('unmarshals inbound responses across fields, lists, nulls, embedded objects, and SSR hydration snapshots', async () => {
+    const requests: TransportRequest[] = [];
+    const artifact = eventQueryArtifact();
+    const since = new Date('2026-04-01T00:00:00.000Z');
+
+    const serverClient = createClient({
+      keys: { Event: ['id'] },
+      fetch: (request) => {
+        requests.push(request);
+        return Promise.resolve({
+          data: {
+            events: [
+              {
+                __typename: 'Event',
+                id: 'e1',
+                startsAt: '2026-05-01T10:30:00.000Z',
+                endsAt: null,
+                checkpoints: ['2026-05-01T11:00:00.000Z', null],
+                amount: '9007199254740999',
+                meta: {
+                  recordedAt: '2026-05-01T09:00:00.000Z',
+                  tags: ['launch'],
+                },
+              },
+            ],
+          },
+        });
+      },
+    });
+
+    const result = await serverClient.query(artifact, {
+      variables: { since },
+    });
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.variables).toEqual({ since: '2026-04-01T00:00:00.000Z' });
+
+    const event = result.data?.events[0];
+    expect(event?.startsAt).toBeInstanceOf(Date);
+    expect(event?.startsAt.toISOString()).toBe('2026-05-01T10:30:00.000Z');
+    expect(event?.endsAt).toBeNull();
+    expect(event?.checkpoints[0]).toBeInstanceOf(Date);
+    expect(event?.checkpoints[0]?.toISOString()).toBe('2026-05-01T11:00:00.000Z');
+    expect(event?.checkpoints[1]).toBeNull();
+    expect(event?.amount).toBe(9007199254740999n);
+    expect(event?.meta?.recordedAt).toBeInstanceOf(Date);
+    expect(event?.meta?.recordedAt.toISOString()).toBe('2026-05-01T09:00:00.000Z');
+
+    const serialized = serverClient.cache.serializeJSON();
+    serverClient.dispose();
+
+    const browserClient = createClient({
+      keys: { Event: ['id'] },
+      fetch: () => Promise.reject(new Error('should not hit network after hydration')),
+    });
+    browserClient.cache.hydrateJSON(serialized);
+
+    const hydrated = browserClient.readQuery(artifact, { since });
+    const hydratedEvent = hydrated.data?.events[0];
+    expect(hydratedEvent?.startsAt).toBeInstanceOf(Date);
+    expect(hydratedEvent?.startsAt.toISOString()).toBe('2026-05-01T10:30:00.000Z');
+    expect(hydratedEvent?.amount).toBe(9007199254740999n);
+    expect(hydratedEvent?.meta?.recordedAt).toBeInstanceOf(Date);
+
+    const frag = browserClient.readFragment(eventFragmentArtifact(), {
+      parent: 'Event:e1',
+      variables: {},
+    });
+    expect(frag.data?.startsAt).toBeInstanceOf(Date);
+    expect(frag.data?.startsAt.toISOString()).toBe('2026-05-01T10:30:00.000Z');
+    expect(frag.data?.amount).toBe(9007199254740999n);
+
+    browserClient.dispose();
+  });
+
+  it('reuses unmarshalled object identity across repeated reads when wire value is unchanged', () => {
+    const unmarshal = vi.fn<(value: string) => Date>((value) => new Date(value));
+    const client = createClient({
+      keys: { Event: ['id'] },
+      scalars: { DateTime: { unmarshal } },
+      fetch: () => Promise.resolve({ data: {} }),
+    });
+    const frag = { ...eventFragmentArtifact(), scalars: undefined };
+    client.cache.write({
+      selection: frag.selection,
+      parent: 'Event:1',
+      data: {
+        __typename: 'Event',
+        id: '1',
+        startsAt: '2026-06-01T00:00:00.000Z',
+        amount: '42',
+      },
+      variables: {},
+    });
+
+    const first = client.cache.read<{ readonly startsAt: Date }>({
+      selection: frag.selection,
+      parent: 'Event:1',
+    });
+    const second = client.cache.read<{ readonly startsAt: Date }>({
+      selection: frag.selection,
+      parent: 'Event:1',
+      previous: first.data,
+    });
+    expect(second.data?.startsAt).toBe(first.data?.startsAt);
+    expect(unmarshal).toHaveBeenCalledTimes(1);
+    client.dispose();
+  });
+
+  it('marshals optimistic mutation payloads into wire storage and unmarshals them on read', async () => {
+    let resolveMutation!: (value: { data: Record<string, unknown> }) => void;
+    let markFetchCalled!: () => void;
+    const fetchCalled = new Promise<void>((resolve) => {
+      markFetchCalled = resolve;
+    });
+    const requests: TransportRequest[] = [];
+    const client = createClient({
+      keys: { Event: ['id'] },
+      fetch: (request) => {
+        requests.push(request);
+        markFetchCalled();
+        return new Promise((resolve) => {
+          resolveMutation = resolve;
+        });
+      },
+    });
+
+    const mutation = updateEventMutationArtifact();
+    const frag = eventFragmentArtifact();
+    const optimisticDate = new Date('2026-07-01T08:00:00.000Z');
+    const pending = client.mutate(mutation, {
+      variables: { id: 'e9', startsAt: optimisticDate, amount: 777n },
+      optimistic: {
+        updateEvent: {
+          __typename: 'Event',
+          id: 'e9',
+          startsAt: optimisticDate,
+          amount: 777n,
+        },
+      },
+    });
+
+    await fetchCalled;
+    expect(client.cache.storage.get('Event:e9', 'startsAt')).toBe('2026-07-01T08:00:00.000Z');
+    expect(client.cache.storage.get('Event:e9', 'amount')).toBe('777');
+    const optimisticRead = client.readFragment(frag, { parent: 'Event:e9', variables: {} });
+    expect(optimisticRead.data?.startsAt).toBeInstanceOf(Date);
+    expect(optimisticRead.data?.startsAt.toISOString()).toBe('2026-07-01T08:00:00.000Z');
+    expect(optimisticRead.data?.amount).toBe(777n);
+
+    resolveMutation({
+      data: {
+        updateEvent: {
+          __typename: 'Event',
+          id: 'e9',
+          startsAt: '2026-07-01T09:00:00.000Z',
+          amount: '888',
+        },
+      },
+    });
+    await pending;
+
+    expect(requests[0]?.variables).toEqual({
+      id: 'e9',
+      startsAt: '2026-07-01T08:00:00.000Z',
+      amount: '777',
+    });
+    const confirmed = client.readFragment(frag, { parent: 'Event:e9', variables: {} });
+    expect(confirmed.data?.startsAt.toISOString()).toBe('2026-07-01T09:00:00.000Z');
+    expect(confirmed.data?.amount).toBe(888n);
+    client.dispose();
+  });
+
+  it('lets client-level scalars override artifact-level codecs', async () => {
+    const artifact = eventQueryArtifact(false);
+    const requests: TransportRequest[] = [];
+    const client = createClient({
+      keys: { Event: ['id'] },
+      scalars: SCALARS,
+      fetch: (request) => {
+        requests.push(request);
+        return Promise.resolve({
+          data: {
+            events: [
+              {
+                __typename: 'Event',
+                id: 'e2',
+                startsAt: '2026-08-01T00:00:00.000Z',
+                endsAt: null,
+                checkpoints: [],
+                amount: '123',
+                meta: null,
+              },
+            ],
+          },
+        });
+      },
+    });
+
+    const result = await client.query(artifact, {
+      variables: { since: new Date('2026-08-01T00:00:00.000Z') },
+    });
+    expect(requests[0]?.variables).toEqual({ since: '2026-08-01T00:00:00.000Z' });
+    const event = result.data?.events[0];
+    expect(event?.startsAt).toBeInstanceOf(Date);
+    expect(event?.amount).toBe(123n);
+    client.dispose();
+  });
+});

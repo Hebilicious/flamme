@@ -528,27 +528,31 @@ fn build_input(
     InputObject { fields, types, defaults, runtime_scalars: JsObject::new(), derived }
 }
 
-/// Records the input object type a variable's type names, once.
+/// Records the input object type a variable's type names, and every nested input object type
+/// transitively reachable through its fields (guarded against cycles).
 fn collect_input_types(
     node: &TypeNode,
     schema: &SchemaIndex,
     types: &mut JsObject<JsObject<String>>,
 ) {
-    let mut current = node;
-    loop {
-        match current {
-            TypeNode::Named(named) => {
-                if let Some(fields) = schema.input_fields(&named.name.value) {
-                    if !types.contains_key(&named.name.value) {
-                        types.insert(named.name.value.clone(), fields.clone());
-                    }
+    fn visit_named(
+        type_name: &str,
+        schema: &SchemaIndex,
+        types: &mut JsObject<JsObject<String>>,
+    ) {
+        if types.contains_key(type_name) {
+            return;
+        }
+        if let Some(fields) = schema.input_fields(type_name) {
+            types.insert(type_name.to_string(), fields.clone());
+            for field_type in fields.values() {
+                if let Ok(parsed) = crate::graphql::parse_type(field_type) {
+                    visit_named(&parsed.named_type().name.value, schema, types);
                 }
-                return;
             }
-            TypeNode::List(list) => current = &list.type_node,
-            TypeNode::NonNull(non_null) => current = &non_null.type_node,
         }
     }
+    visit_named(&node.named_type().name.value, schema, types);
 }
 
 /// `valueFromAst`: a value node as plain JSON, with JavaScript number semantics.
