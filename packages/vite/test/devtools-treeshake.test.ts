@@ -117,12 +117,24 @@ describe('Vue DevTools production tree-shaking', () => {
       expect(devBundle).toContain(identifier);
     }
 
-    const unminifiedProd = await bundleApp(appFixture(''), 'production', false);
-    expect(unminifiedProd.length).toBeGreaterThan(10_000);
-    for (const identifier of INSTRUMENTATION_IDENTIFIERS) {
-      expect(unminifiedProd).not.toContain(identifier);
+    const unminifiedDefault = await bundleApp(appFixture(''), 'production', false);
+    const unminifiedEnabled = await bundleApp(
+      appFixture('    devtools: true,'),
+      'production',
+      false,
+    );
+    const unminifiedDisabled = await bundleApp(
+      appFixture('    devtools: false,'),
+      'production',
+      false,
+    );
+    for (const bundle of [unminifiedDefault, unminifiedEnabled, unminifiedDisabled]) {
+      expect(bundle.length).toBeGreaterThan(10_000);
+      for (const identifier of INSTRUMENTATION_IDENTIFIERS) {
+        expect(bundle).not.toContain(identifier);
+      }
     }
-    expect(unminifiedProd).not.toContain('devtools');
+    expect(unminifiedDefault).not.toContain('devtools');
 
     const defaultBundle = await bundleApp(appFixture(''), 'production', true);
     const enabledBundle = await bundleApp(appFixture('    devtools: true,'), 'production', true);
