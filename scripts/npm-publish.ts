@@ -1,6 +1,6 @@
 /**
  * Publishes all `@flamme-graphql/*` packages to npm idempotently via npm Trusted
- * Publishing (OIDC + SLSA provenance), publishing the 6 platform native packages
+ * Publishing (OIDC + SLSA provenance), publishing the platform native packages
  * before `@flamme-graphql/core` and remaining packages in topological order.
  *
  * Usage: `node --experimental-strip-types scripts/npm-publish.ts [--check | --dry-run]`
@@ -10,7 +10,7 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { NATIVE_TARGETS } from '../packages/core/src/native.ts';
+import { NATIVE_TARGETS, WASM_BINARY_NAME } from '../packages/core/src/native.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -30,6 +30,7 @@ const PUBLISH_TARGETS: readonly PublishTarget[] = [
     dir: join('packages/core/npm', target.triplet),
     nativeBinary: target.binaryName,
   })),
+  { dir: 'packages/core/npm/wasm32-wasi', nativeBinary: WASM_BINARY_NAME },
   { dir: 'packages/runtime' },
   { dir: 'packages/local' },
   { dir: 'packages/vue' },
