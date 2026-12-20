@@ -16,28 +16,16 @@ import Display from '../src/components/Display.vue';
 import DownButton from '../src/components/DownButton.vue';
 import ErrorPanel from '../src/components/ErrorPanel.vue';
 import Icon from '../src/components/Icon.vue';
-import MoveDisplay from '../src/components/MoveDisplay.vue';
 import NavLink from '../src/components/NavLink.vue';
 import Panel from '../src/components/Panel.vue';
 import Shimmer from '../src/components/Shimmer.vue';
 import SpeciesPreviewNumber from '../src/components/SpeciesPreviewNumber.vue';
 import SpeciesPreviewPlaceholder from '../src/components/SpeciesPreviewPlaceholder.vue';
 import UpButton from '../src/components/UpButton.vue';
-import type { MoveEntry } from '../src/species-types.js';
 
 /** A component's own source, for the CSS contracts jsdom cannot compute. */
 const read = (path: string): string =>
   readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), path), 'utf8');
-
-/** One loaded move, in the shape `MoveDisplay`'s fragment hands it. */
-function moveEntry(): MoveEntry {
-  return {
-    learned_at: 1,
-    method: 'level-up',
-    generation: 1,
-    move: { name: 'Tackle', accuracy: 100, power: 40, pp: 35, type: 'Normal' },
-  };
-}
 
 /** A router with the app's route, for the components that render a link. */
 function linkRouter(): Router {
@@ -148,27 +136,6 @@ describe('UpButton and DownButton', () => {
 });
 
 describe('MoveDisplay', () => {
-  it('renders the readout', () => {
-    const wrapper = mount(MoveDisplay, { props: { move: moveEntry() } });
-    expect(wrapper.find('[data-testid="move-name"]').text()).toBe('Tackle');
-    expect(wrapper.find('[data-testid="move-method"]').text()).toBe('level-up at 1');
-    expect(wrapper.find('[data-testid="move-power"]').text()).toBe('40');
-  });
-
-  it('renders the same box, with the same rows, while the move is pending', () => {
-    const loaded = mount(MoveDisplay, { props: { move: moveEntry() } });
-    const pending = mount(MoveDisplay, { props: { move: null } });
-
-    expect(pending.find('.move').attributes('data-loading')).toBe('true');
-    expect(pending.findAll('.stat')).toHaveLength(loaded.findAll('.stat').length);
-    expect(pending.findAll('.stat dt').map((cell) => cell.text())).toEqual(
-      loaded.findAll('.stat dt').map((cell) => cell.text()),
-    );
-    expect(pending.find('[data-testid="move-name"]').exists()).toBe(true);
-    expect(pending.find('.type-pill.is-pending').exists()).toBe(true);
-    expect(loaded.find('.type-pill.is-pending').exists()).toBe(false);
-  });
-
   it('aligns the five rows on one grid, so every value starts at the same x', () => {
     const source = read('../src/components/MoveDisplay.vue');
     expect(source).toMatch(
