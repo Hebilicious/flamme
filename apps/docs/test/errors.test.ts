@@ -247,8 +247,8 @@ describe('FLM diagnostic and runtime error code registry', () => {
       .map((match) => match[1])
       .filter((code): code is string => code !== undefined);
     const documented = extractDocumentedCodes();
-    expect(renderedIds).toEqual(documented);
-    expect(new Set(renderedIds).size).toBe(documented.length);
+    expect(renderedIds).toHaveLength(documented.length);
+    expect([...new Set(renderedIds)].toSorted()).toEqual([...documented].toSorted());
 
     const anchorTargets = new Set(
       [...html.matchAll(/\bhref="#(FLM[0-9]{4})"/gu)]

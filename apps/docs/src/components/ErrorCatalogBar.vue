@@ -158,7 +158,7 @@ function jump(): void {
   }
   const nextHash = `#${target.code}`;
   if (window.location.hash !== nextHash) {
-    window.history.replaceState(null, '', nextHash);
+    window.history.replaceState(window.history.state, '', nextHash);
   }
   focusTarget(target.node);
 }
@@ -237,12 +237,12 @@ async function copyLink(button: HTMLButtonElement): Promise<void> {
       markCopied(`Link copied for ${code}`);
     } catch {
       if (lifecycle !== 'active') return;
-      window.history.replaceState(null, '', `#${code}`);
+      window.history.replaceState(window.history.state, '', `#${code}`);
       markCopied(`Updated address bar for ${code}`);
     }
     return;
   }
-  window.history.replaceState(null, '', `#${code}`);
+  window.history.replaceState(window.history.state, '', `#${code}`);
   markCopied(`Updated address bar for ${code}`);
 }
 
