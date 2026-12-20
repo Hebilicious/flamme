@@ -634,13 +634,6 @@ class LocalFirstStore implements LocalFirst {
         return normalized;
       }
     }
-    const artifactOverride = artifact.pluginData['persistMaxAge'];
-    if (typeof artifactOverride === 'number') {
-      const normalized = normalizePositiveFinite(artifactOverride);
-      if (normalized !== undefined) {
-        return normalized;
-      }
-    }
     return this.#maxAge;
   }
 

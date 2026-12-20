@@ -122,12 +122,6 @@ export interface AppClientOptions {
    * better passes its own, and the store also listens for the browser's `online`/`offline` events.
    */
   readonly online?: OnlineSource;
-  /** Default persisted cache TTL in milliseconds. Default {@link DEFAULT_POKEDEX_MAX_AGE}. */
-  readonly maxAge?: number;
-  /** Per-query persistence TTL overrides. Default {@link POKEDEX_QUERY_MAX_AGE}. */
-  readonly queryMaxAge?: LocalQueryMaxAge;
-  /** Optional byte budget for the persisted snapshot. */
-  readonly maxBytes?: number;
   /** Clock override for persistence expiry tests. */
   readonly now?: () => number;
 }
@@ -156,9 +150,8 @@ export function createAppClient(options: AppClientOptions = {}): AppClient {
     local: {
       adapter: options.adapter ?? browserAdapter(),
       key: options.key ?? LOCAL_SNAPSHOT_KEY,
-      maxAge: options.maxAge ?? DEFAULT_POKEDEX_MAX_AGE,
-      queryMaxAge: options.queryMaxAge ?? POKEDEX_QUERY_MAX_AGE,
-      ...(options.maxBytes === undefined ? {} : { maxBytes: options.maxBytes }),
+      maxAge: DEFAULT_POKEDEX_MAX_AGE,
+      queryMaxAge: POKEDEX_QUERY_MAX_AGE,
       ...(options.now === undefined ? {} : { now: options.now }),
       ...(options.online === undefined ? {} : { online: options.online }),
     },
