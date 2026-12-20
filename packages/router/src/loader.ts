@@ -342,6 +342,8 @@ interface ClientRead<TData> {
   settleFirstPayload: (() => void) | null;
   /** The request's first-payload result, once it has one (the leader's, when this read joined). */
   firstPayload: QueryResult<TData> | null;
+  /** Abort controller for this loader's in-flight request, so a newer navigation cancels an open stream. */
+  activeController: AbortController | null;
 }
 
 /** Resolves when the current request's first payload has reached the cache. */
@@ -382,6 +384,7 @@ export function buildQueryLoader<A extends Artifact<'query'>>(
       reloadOnClear: null,
       settleFirstPayload: null,
       firstPayload: null,
+      activeController: null,
     };
     reads.set(raw, created);
     return created;
@@ -448,13 +451,36 @@ export function buildQueryLoader<A extends Artifact<'query'>>(
         return read.view.value;
       }
       const signal = context.signal;
+      read.activeController?.abort(new DOMException('Superseded by navigation', 'AbortError'));
+      const controller = new AbortController();
+      read.activeController = controller;
+      const forwardAbort = (): void => {
+        controller.abort(signal?.reason);
+      };
+      if (signal?.aborted === true) {
+        forwardAbort();
+      } else {
+        signal?.addEventListener('abort', forwardAbort, { once: true });
+      }
       const pending = nextPayload(read);
       const unmark = options.background === true ? markBackgroundPending(loader) : null;
       try {
-        const request = read.client.query<ArtifactData<A>>(
-          query,
-          requestOptions(variables, options.policy, signal, firstPayloadListener(read)),
-        );
+        const request = read.client
+          .query<ArtifactData<A>>(
+            query,
+            requestOptions(
+              variables,
+              options.policy,
+              controller.signal,
+              firstPayloadListener(read),
+            ),
+          )
+          .finally(() => {
+            signal?.removeEventListener('abort', forwardAbort);
+            if (read.activeController === controller) {
+              read.activeController = null;
+            }
+          });
         const settled: QueryResult<ArtifactData<A>> | null = await Promise.race([
           pending.then(() => null),
           request,

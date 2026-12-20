@@ -38,7 +38,11 @@ import { createClientResolver } from '@flamme-graphql/runtime';
 import type { Artifact, ArtifactData, Client, GraphQLResponseError } from '@flamme-graphql/runtime';
 import type { RouteLocation, RouteRecordNormalized, Router, RouterHistory } from 'vue-router';
 
-import { composedRequestInFlight, defineFlammeRoutes, type FlammeRoute } from './define.js';
+import {
+  composedRequestBlocksParticipant,
+  defineFlammeRoutes,
+  type FlammeRoute,
+} from './define.js';
 
 import { composeFlammeRoutes } from './compose.js';
 import { pageOfRecord, type FlammePage } from './page-exports.js';
@@ -177,7 +181,7 @@ export function usePageQuery(options?: UseRouteQueryOptions): RouteQueryHandle<u
           ...options,
           enabled: () =>
             (options?.enabled?.() ?? true) &&
-            !composedRequestInFlight(route, resolved.loader.artifact.client),
+            !composedRequestBlocksParticipant(route, resolved.loader.artifact.client),
         },
   );
   return withComposedFailure(handle, route);

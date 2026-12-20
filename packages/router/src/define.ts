@@ -201,9 +201,22 @@ export function createComposedPageLoader<A extends Artifact<'query'>>(
         ): Promise<QueryResult> => {
           const meta = claimed.get(tracked)?.meta;
           markComposed(meta, slot, chain, 1);
-          return proxied.query(requestArtifact, options).finally(() => {
-            markComposed(meta, slot, chain, -1);
-          });
+          return proxied.query(requestArtifact, options).then(
+            (result) => {
+              markComposed(
+                meta,
+                slot,
+                chain,
+                -1,
+                result.errors !== null && result.errors.length > 0,
+              );
+              return result;
+            },
+            (error: unknown) => {
+              markComposed(meta, slot, chain, -1, true);
+              throw error;
+            },
+          );
         };
       },
     });
@@ -239,6 +252,8 @@ interface ComposedClaim {
   readonly arbitrating: Ref<boolean>;
   /** `ref`, so a reader that suppresses its own request re-evaluates when the request settles. */
   readonly pending: Ref<number>;
+  /** `true` once the composed request ended by error or abort, so participant reads do not duplicate it. */
+  readonly failed: Ref<boolean>;
 }
 
 /** Every client's claim on one navigation. The key is the generated client name, `''` for one schema. */
@@ -290,14 +305,44 @@ export function composedRequestInFlight(route: RouteLocation, slot?: string): bo
   return false;
 }
 
+/**
+ * `true` while a participant read should not issue its own request for `route`: either the
+ * composed request is still in flight or it ended by cancellation/error.
+ */
+export function composedRequestBlocksParticipant(route: RouteLocation, slot?: string): boolean {
+  const claims = claimsOf(route.meta);
+  if (claims === undefined) {
+    return false;
+  }
+  if (slot !== undefined) {
+    const claim = claims.get(slot);
+    return isClaimActive(claim) || claim?.failed.value === true;
+  }
+  for (const claim of claims.values()) {
+    if (isClaimActive(claim) || claim.failed.value) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Adds `delta` to the open-request count of one client's claim on one navigation. */
-function markComposed(meta: unknown, slot: string, chain: readonly string[], delta: number): void {
+function markComposed(
+  meta: unknown,
+  slot: string,
+  chain: readonly string[],
+  delta: number,
+  failed?: boolean,
+): void {
   const claim = claimOf(meta, slot);
   if (claim === undefined || claim.chain !== chain) {
     return;
   }
   if (delta > 0) {
     claim.arbitrating.value = false;
+    claim.failed.value = false;
+  } else if (failed === true) {
+    claim.failed.value = true;
   }
   claim.pending.value = Math.max(0, claim.pending.value + delta);
 }
@@ -335,7 +380,12 @@ function claimLongest(
     }
     const existing = claims.get(slot);
     if (existing === undefined || chain.length >= existing.chain.length) {
-      claims.set(slot, { chain, arbitrating: ref(true), pending: ref(0) } satisfies ComposedClaim);
+      claims.set(slot, {
+        chain,
+        arbitrating: ref(true),
+        pending: ref(0),
+        failed: ref(false),
+      } satisfies ComposedClaim);
     }
   }
   return Promise.resolve().then(() => {
@@ -344,9 +394,11 @@ function claimLongest(
       return false;
     }
     queueMicrotask(() => {
-      if (claimOf(meta, slot)?.chain === chain && current.arbitrating.value) {
-        current.arbitrating.value = false;
-      }
+      queueMicrotask(() => {
+        if (claimOf(meta, slot)?.chain === chain && current.arbitrating.value) {
+          current.arbitrating.value = false;
+        }
+      });
     });
     return true;
   });
