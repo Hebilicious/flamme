@@ -245,10 +245,10 @@ Long-running SPAs bound in-memory cache growth with `GarbageCollector` (`cache.g
 
 Eviction is deterministic least-recently-touched (LRT): every write increments a monotonic touch counter on each written record, and ties break by record ID rather than wall-clock timestamps. Records protected by any pin survive collection even when the cache is over budget:
 
-- **`_ROOT_`** — the root `Query` record is always pinned.
-- **Active subscriptions** — every record read by a currently mounted `useQuery`, `useFragment`, or `client.observe()` subscriber is pinned while mounted and becomes evictable once unmounted.
-- **Lists and pages** — every registered `List:<name>` record, its current member IDs, and records referenced by retained pagination page snapshots are pinned.
-- **Explicit pins** — call `cache.gc.pin(recordId)` and `cache.gc.unpin(recordId)` to protect or release critical records manually.
+- **`_ROOT_`**: the root `Query` record is always pinned.
+- **Active subscriptions**: every record read by a currently mounted `useQuery`, `useFragment`, or `client.observe()` subscriber is pinned while mounted and becomes evictable once unmounted.
+- **Lists and pages**: every registered `List:<name>` record, its current member IDs, and records referenced by retained pagination page snapshots are pinned.
+- **Explicit pins**: call `cache.gc.pin(recordId)` and `cache.gc.unpin(recordId)` to protect or release critical records manually.
 
 When a record is evicted, Flamme removes it from every layer, drops its staleness and list-parent bookkeeping, and marks any key that previously read it dirty. A subsequent read of an evicted record reports `partial: true` and refetches cleanly under `CacheOrNetwork` or `CacheAndNetwork`.
 
