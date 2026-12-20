@@ -55,7 +55,7 @@ export function isClientDeferredReference(reference: FragmentReference): boolean
 }
 
 /** Missing subset of a fragment's selection for one cached record. */
-export interface MissingSelection {
+interface MissingSelection {
   readonly selection: SubscriptionSelection;
   readonly keys: readonly string[];
 }
@@ -82,7 +82,7 @@ interface PendingEntry {
 type BatcherState = 'idle' | 'scheduled' | 'flushing' | 'disposed';
 
 /** Extracts the fragment's own selection from either a fragment artifact or its refetch companion. */
-export function fragmentSelectionOf(artifact: Artifact): SubscriptionSelection {
+function fragmentSelectionOf(artifact: Artifact): SubscriptionSelection {
   if (artifact.kind === 'fragment') {
     return artifact.selection;
   }
@@ -113,7 +113,7 @@ function joinMissingPath(prefix: string, segment: string): string {
  * Excludes any full dotted path present in `excludedKeys` so nested missing fields never loop.
  * Returns `null` when every included field is already cached or excluded.
  */
-export function findMissingSelection(
+function findMissingSelection(
   cache: Cache,
   selection: SubscriptionSelection,
   parent: RecordId,
@@ -292,7 +292,7 @@ function cleanKeyRaw(keyRaw: string): string {
 }
 
 /** Prints a `SubscriptionSelection` as GraphQL field syntax for a batched missing-field query. */
-export function printSelectionGql(selection: SubscriptionSelection, variables: Variables): string {
+function printSelectionGql(selection: SubscriptionSelection, variables: Variables): string {
   const parts: string[] = [];
   const entries = Object.entries(selection.fields ?? {}).toSorted(([a], [b]) => {
     if (a === '__typename') return -1;
@@ -360,7 +360,11 @@ function referencedVariableNames(printed: string): ReadonlySet<string> {
 }
 
 /** Extracts the owner record's lookup key value from cache storage or its `Type:key` record id. */
-function extractKeyValue(cache: Cache, parent: RecordId, target: RefetchTargetSpec): unknown {
+export function extractKeyValue(
+  cache: Cache,
+  parent: RecordId,
+  target: RefetchTargetSpec,
+): unknown {
   const resolved = cache.storage.resolve(parent, target.keyField);
   if (resolved.found && resolved.value !== undefined && resolved.value !== null) {
     return resolved.value;
@@ -491,18 +495,10 @@ export class MissingFieldBatcher {
 
   /**
    * Enqueues missing-field recovery for `(artifact, reference)`. Coalesces all requests made in
-   * the same microtask tick, deduplicates identical entries, and prevents infinite refetch loops.
+   * the same microtask tick, deduplicates identical entries, prevents infinite refetch loops, and
+   * resolves with any GraphQL errors attributed to this entry.
    */
-  async enqueue(
-    artifact: Artifact,
-    reference: FragmentReference,
-    options?: { readonly signal?: AbortSignal },
-  ): Promise<void> {
-    await this.enqueueWithErrors(artifact, reference, options);
-  }
-
-  /** Like {@link enqueue}, returning any GraphQL errors produced by the recovery batch. */
-  enqueueWithErrors(
+  enqueue(
     artifact: Artifact,
     reference: FragmentReference,
     options?: { readonly signal?: AbortSignal },
@@ -535,21 +531,6 @@ export class MissingFieldBatcher {
       attempted,
     );
     if (missing === null) {
-      if (attempted !== undefined && attempted.size > 0 && !this.#warned.has(targetKey)) {
-        const stillMissing = findMissingSelection(
-          this.#client.cache,
-          selection,
-          reference.parent,
-          reference.variables,
-        );
-        if (stillMissing !== null) {
-          this.#warned.add(targetKey);
-          devWarn(
-            `Fragment "${artifact.name}" on "${reference.parent}" is still missing field(s) [${stillMissing.keys.join(', ')}] after recovery; reporting partial: true instead of refetching again.`,
-            'ensure the server returns those fields on the refetch query, or call cache.clearData() to retry',
-          );
-        }
-      }
       return Promise.resolve([]);
     }
 
@@ -601,7 +582,9 @@ export class MissingFieldBatcher {
   }
 
   #clearInFlight(entry: PendingEntry): void {
-    this.#inFlight.delete(entry.dedupeKey);
+    if (entry.generation === this.#resetGeneration) {
+      this.#inFlight.delete(entry.dedupeKey);
+    }
   }
 
   #schedule(): void {
@@ -865,7 +848,7 @@ export class MissingFieldBatcher {
  * Resolves every cached `(recordId, fragmentVariables)` targeted by a client-mode `@defer` spec
  * on `artifact`, walking `spec.path` from `_ROOT_` through links and arrays.
  */
-export function collectClientDeferredRefs(
+function collectClientDeferredRefs(
   cache: Cache,
   artifact: Artifact,
   spec: DeferredSpec,
@@ -926,10 +909,7 @@ export function collectClientDeferredRefs(
  * mode, so even when a dynamic `if: $cond` evaluates to `false` at runtime the companion still
  * fetches the spread rather than losing its selection.
  */
-export function activeClientDeferredSpecs(
-  artifact: Artifact,
-  _variables: Variables,
-): readonly DeferredSpec[] {
+export function activeClientDeferredSpecs(artifact: Artifact): readonly DeferredSpec[] {
   const deferred = artifact.deferred;
   if (deferred === undefined || deferred.length === 0) {
     return [];
@@ -964,7 +944,7 @@ export async function fetchClientDeferredSpec(
   }
   const batcher = clientMissingBatcher(client);
   const perRef = await Promise.all(
-    refs.map((reference) => batcher.enqueueWithErrors(companion, reference, { signal })),
+    refs.map((reference) => batcher.enqueue(companion, reference, { signal })),
   );
   const errors: GraphQLResponseError[] = [];
   for (const list of perRef) {

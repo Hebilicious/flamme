@@ -589,6 +589,7 @@ describe('missing-field recovery and client-mode @defer (FLM-11)', () => {
 
   it('aborts in-flight recovery and drops late Account A responses after cache.clearData()', async () => {
     let releaseStale: (() => void) | undefined;
+    let releaseFresh: (() => void) | undefined;
     let sawAbort = false;
     let callCount = 0;
     const client = createClient({
@@ -607,8 +608,12 @@ describe('missing-field recovery and client-mode @defer (FLM-11)', () => {
             };
           });
         }
-        return Promise.resolve({
-          data: { node: { __typename: 'User', id: '1', bio: 'Account B fresh bio' } },
+        return new Promise((resolve) => {
+          releaseFresh = () => {
+            resolve({
+              data: { node: { __typename: 'User', id: '1', bio: 'Account B fresh bio' } },
+            });
+          };
         });
       },
     });
@@ -646,11 +651,19 @@ describe('missing-field recovery and client-mode @defer (FLM-11)', () => {
       variables: {},
     });
 
-    await client.fetchMissingFields(frag, { parent: 'User:1', variables: {} });
-    expect(client.cache.storage.get('User:1', 'bio')).toBe('Account B fresh bio');
+    const freshPending = client.fetchMissingFields(frag, { parent: 'User:1', variables: {} });
+    await settle();
 
     releaseStale?.();
     await stalePending;
+    expect(client.cache.storage.get('User:1', 'bio')).toBeUndefined();
+
+    const dedupedFresh = client.fetchMissingFields(frag, { parent: 'User:1', variables: {} });
+    await settle();
+    expect(callCount).toBe(2);
+
+    releaseFresh?.();
+    await Promise.all([freshPending, dedupedFresh]);
 
     expect(client.cache.storage.get('User:1', 'name')).toBe('Account B');
     expect(client.cache.storage.get('User:1', 'bio')).toBe('Account B fresh bio');

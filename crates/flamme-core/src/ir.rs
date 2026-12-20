@@ -203,51 +203,48 @@ pub fn build_ir(
     let has_client_defer = config.defer == "client"
         && !is_fragment
         && state.deferred.iter().any(|spec| spec.client == Some(true));
-    let mut wire;
+    let mut wire: Option<Definition> = None;
     let mut client_defer_stripped_vars: Vec<String> = Vec::new();
-    let printed = if has_client_defer {
-        wire = definition.clone();
-        if let Definition::Operation(operation) = &mut wire {
+    if has_client_defer {
+        let mut cloned = definition.clone();
+        if let Definition::Operation(operation) = &mut cloned {
             strip_client_deferred_spreads(&mut operation.selection_set);
         }
-        if config.inline_leaf_fragments
-            && state.paginated.is_empty()
-            && !fragment_arguments::needs_resolution(&wire, documents, index)
-        {
-            if let Definition::Operation(operation) = &mut wire {
-                inline_leaf_fragments(
-                    &mut operation.selection_set,
-                    &root_type,
-                    documents,
-                    index,
-                    schema,
-                );
-            }
-        }
-        let used = collect_used_variables(&wire, documents, index);
-        if let Definition::Operation(operation) = &mut wire {
-            let mut kept = Vec::with_capacity(operation.variable_definitions.len());
-            for var in operation.variable_definitions.drain(..) {
-                if used.contains(&var.variable.name.value) {
-                    kept.push(var);
-                } else {
-                    client_defer_stripped_vars.push(var.variable.name.value);
-                }
-            }
-            operation.variable_definitions = kept;
-        }
-        &wire
-    } else if config.inline_leaf_fragments && !is_fragment && state.paginated.is_empty()
-        && !fragment_arguments::needs_resolution(definition, documents, index)
+        wire = Some(cloned);
+    }
+    if config.inline_leaf_fragments
+        && !is_fragment
+        && state.paginated.is_empty()
+        && !fragment_arguments::needs_resolution(wire.as_ref().unwrap_or(definition), documents, index)
     {
-        wire = definition.clone();
-        if let Definition::Operation(operation) = &mut wire {
-            inline_leaf_fragments(&mut operation.selection_set, &root_type, documents, index, schema);
+        let target = wire.get_or_insert_with(|| definition.clone());
+        if let Definition::Operation(operation) = target {
+            inline_leaf_fragments(
+                &mut operation.selection_set,
+                &root_type,
+                documents,
+                index,
+                schema,
+            );
         }
-        &wire
-    } else {
-        definition
-    };
+    }
+    if has_client_defer {
+        if let Some(target) = wire.as_mut() {
+            let used = collect_used_variables(target, documents, index);
+            if let Definition::Operation(operation) = target {
+                let mut kept = Vec::with_capacity(operation.variable_definitions.len());
+                for var in operation.variable_definitions.drain(..) {
+                    if used.contains(&var.variable.name.value) {
+                        kept.push(var);
+                    } else {
+                        client_defer_stripped_vars.push(var.variable.name.value);
+                    }
+                }
+                operation.variable_definitions = kept;
+            }
+        }
+    }
+    let printed = wire.as_ref().unwrap_or(definition);
     let raw = print_raw(
         document,
         printed,

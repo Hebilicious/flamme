@@ -44,7 +44,7 @@ export {
 } from './network/incremental.js';
 export type { IncrementalPart } from './network/incremental.js';
 export { fragmentKey, fragmentSubscriptionKey, hasFragment, isFragmentRef } from './mask.js';
-export { isClientDeferredReference, markClientDeferredReference } from './missing.js';
+export { isClientDeferredReference } from './missing.js';
 export { REQUIRED_MISSING_TYPENAME } from './required.js';
 export {
   ClientDisposedError,

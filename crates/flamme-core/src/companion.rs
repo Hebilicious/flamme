@@ -69,8 +69,6 @@ pub struct Companion {
 pub struct RefetchCompanion {
     /// The fragment whose owner record this companion refetches.
     pub fragment: String,
-    /// The internal clone's name, if the fragment declared arguments and needed one.
-    pub clone: Option<String>,
     /// Target metadata for batched missing-field recovery and refetching.
     pub target: RefetchTargetSpec,
     /// The companion query document (`<Fragment>_Refetch_Query` or `@refetchable(queryName:)`).
@@ -285,7 +283,6 @@ pub fn build_companions(
             generated.push(synthesized.clone());
             refetch_companions.push(RefetchCompanion {
                 fragment: node.name.value.clone(),
-                clone: clone_name,
                 target: entity.to_target_spec(&condition),
                 document: synthesized,
             });
@@ -432,19 +429,19 @@ fn companion_unresolvable(
 }
 
 /// The owner type's key field and the wrapper field that resolves it.
-pub(crate) struct Entity {
+struct Entity {
     /// The wrapper field's name (`node`).
-    pub field: String,
+    field: String,
     /// The owner key field read from the cache (`id`).
-    pub key_field: String,
+    key_field: String,
     /// The root query argument name (`id`).
-    pub arg_name: String,
+    arg_name: String,
     /// The root query argument's GraphQL type, printed (`ID!`).
-    pub arg_type: String,
+    arg_type: String,
     /// `true` when the root field returns an abstract type (`Node`) and needs `... on T`.
-    pub inline_fragment: bool,
+    inline_fragment: bool,
     /// Optional batched `nodes(ids: [ID!]!)` root field metadata.
-    pub batch: Option<(String, String, String)>,
+    batch: Option<(String, String, String)>,
 }
 
 impl Entity {
@@ -486,7 +483,7 @@ fn detect_nodes_root(schema: &SchemaIndex, query_type: &str) -> Option<(String, 
 
 /// The entity resolution of a fragment's type condition, or `None` when the type
 /// cannot be re-resolved from its keys alone.
-pub(crate) fn resolve_entity(
+fn resolve_entity(
     schema: &SchemaIndex,
     _config: &RustConfig,
     condition: &str,
