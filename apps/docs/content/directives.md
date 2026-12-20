@@ -394,13 +394,13 @@ mutation AddToBox($id: Int!, $boxId: ID!) {
 }
 ```
 
-| Directive         | Location                     | Behavior                                                                                                                                                  | Diagnostics                                                            |
-| ----------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `@allLists`       | List-operation spread        | Applies the operation to every cached instance of the list instead of only the most recent one.                                                           | `FLM1041` (invalid location), `FLM1042` (combined with `@listTarget`). |
-| `@includeListID`  | `@list` or `@paginate` field | Stamps an opaque `__id` (`<parentRecordId>::<listName>`, e.g. `User:1::BoxSpecies`) onto the returned connection or array at runtime.                     | `FLM1043` (field lacks `@list` / `@paginate`).                         |
-| `@listID(value:)` | List-operation spread        | Targets the exact list instance encoded in `value` (literal or variable). Falls back to the default list name with a dev warning if the ID is not cached. | `FLM1044` (missing value), `FLM1045` (invalid location).               |
+| Directive         | Location                     | Behavior                                                                                                                                                                                                 | Diagnostics                                                            |
+| ----------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `@allLists`       | List-operation spread        | Applies the operation to every cached instance of the list instead of only the most recent one.                                                                                                          | `FLM1041` (invalid location), `FLM1042` (combined with `@listTarget`). |
+| `@includeListID`  | `@list` or `@paginate` field | Stamps an opaque `__id` (`<parentRecordId>::<listName>`, e.g. `User:1::BoxSpecies`) onto the returned connection or array at runtime and emits `readonly __id: string` on its generated TypeScript type. | `FLM1043` (field lacks `@list` / `@paginate`).                         |
+| `@listID(value:)` | List-operation spread        | Targets the exact list instance encoded in `value` (literal or variable). Falls back to the default list name with a dev warning if the ID is not cached.                                                | `FLM1044` (missing value), `FLM1045` (invalid location).               |
 
-Because `__id` is stamped at runtime and omitted from the generated GraphQL type, narrow or read it before passing it as a mutation variable.
+Read `list.__id` directly from the typed query or fragment result and pass it as a mutation variable to `@listID(value: $boxId)`.
 
 ## `@paginate`
 

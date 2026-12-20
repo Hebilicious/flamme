@@ -1003,6 +1003,7 @@ pub fn emit_artifact(
                 false,
                 None,
                 true,
+                false,
             )
         )
     } else {
@@ -1042,6 +1043,7 @@ pub fn emit_artifact(
                 false,
                 None,
                 true,
+                false,
             )
         )
     };
@@ -1059,6 +1061,7 @@ pub fn emit_artifact(
                 false,
                 None,
                 true,
+                false,
             )
         )
     } else {
@@ -1576,6 +1579,7 @@ fn result_type(document: &IrDocument, context: &TypeContext) -> String {
         true,
         None,
         true,
+        false,
     );
     if document.enable_loading_state.is_none() {
         return loaded;
@@ -1593,6 +1597,7 @@ fn result_type(document: &IrDocument, context: &TypeContext) -> String {
             true,
             None,
             true,
+            false,
         )
     )
 }
@@ -1668,6 +1673,7 @@ fn render_type(
     top_level: bool,
     branch_type: Option<&str>,
     addressable: bool,
+    include_list_id: bool,
 ) -> String {
     let abstract_selection = !selection.abstract_fields.is_empty();
     if branch_type.is_none() && abstract_selection {
@@ -1681,11 +1687,15 @@ fn render_type(
             frame_object,
             top_level,
             addressable,
+            include_list_id,
         );
     }
     let mut lines: Vec<String> = Vec::new();
     if let Some(branch) = branch_type {
         lines.push(format!("{}readonly __typename: {};", tab(depth + 1), json_string(branch)));
+    }
+    if include_list_id {
+        lines.push(format!("{}readonly __id: string;", tab(depth + 1)));
     }
     for (name, field) in selection.fields.iter() {
         let injected = is_injected_typename(field);
@@ -1848,6 +1858,7 @@ fn render_abstract_union(
     frame_object: bool,
     top_level: bool,
     addressable: bool,
+    include_list_id: bool,
 ) -> String {
     let branches = &selection.abstract_fields;
     let mut parts: Vec<String> = Vec::new();
@@ -1868,6 +1879,7 @@ fn render_abstract_union(
                 top_level,
                 Some(&concrete),
                 !context.schema.is_embedded(&concrete),
+                include_list_id,
             ));
         }
     }
@@ -1889,6 +1901,7 @@ fn render_abstract_union(
         top_level,
         Some("%other"),
         addressable,
+        include_list_id,
     ));
     parts.join(" | ")
 }
@@ -2109,6 +2122,15 @@ fn forced_record(field: &FieldSpec) -> bool {
     !is_list && (field.pagination.is_some() || field.list.is_some())
 }
 
+/// True when the outermost type (unwrapping `NonNull`) is a GraphQL list.
+fn is_list_type(node: &TypeNode) -> bool {
+    match node {
+        TypeNode::List(_) => true,
+        TypeNode::NonNull(inner) => matches!(inner.type_node.as_ref(), TypeNode::List(_)),
+        TypeNode::Named(_) => false,
+    }
+}
+
 /// Applies the artifact's type-modifier string to produce the field's TS type.
 fn render_field_type(
     field: &FieldSpec,
@@ -2119,6 +2141,15 @@ fn render_field_type(
     addressable: bool,
 ) -> String {
     let node = safe_parse_type(&field.modifiers);
+    let include_list_id = field
+        .list
+        .as_ref()
+        .and_then(|list| list.include_list_id)
+        .unwrap_or(false)
+        && !matches!(mode, Mode::Frame | Mode::Optimistic)
+        && (field.visible == Some(true) || mode == Mode::Unmasked);
+    let list_type = is_list_type(&node);
+    let object_list_id = include_list_id && !list_type;
     let base = |named: &str| -> String {
         if field.selection.is_some() && context.schema.possible_types.get(named).is_some() {
             let nested_mode =
@@ -2145,6 +2176,7 @@ fn render_field_type(
                     frame_object,
                     false,
                     addressable,
+                    object_list_id,
                 );
             }
             return render_type(
@@ -2158,6 +2190,7 @@ fn render_field_type(
                 false,
                 None,
                 child_addressable,
+                object_list_id,
             );
         }
         let leaf = leaf_ts_type(named, context);
@@ -2173,6 +2206,7 @@ fn render_field_type(
         &base,
         if keep_nullable { Mode::Unmasked } else { Mode::Frame },
         outermost_nullability(field),
+        include_list_id && list_type,
     )
 }
 
@@ -2190,6 +2224,7 @@ fn apply_wrappers(
     base: &dyn Fn(&str) -> String,
     mode: Mode,
     outermost: Outermost,
+    include_list_id: bool,
 ) -> String {
     fn walk(
         current: &TypeNode,
@@ -2198,13 +2233,21 @@ fn apply_wrappers(
         base: &dyn Fn(&str) -> String,
         mode: Mode,
         outermost: Outermost,
+        include_list_id: bool,
     ) -> String {
         if let TypeNode::NonNull(inner) = current {
-            return walk(&inner.type_node, false, depth, base, mode, outermost);
+            return walk(&inner.type_node, false, depth, base, mode, outermost, include_list_id);
         }
         if let TypeNode::List(inner) = current {
-            let inner_text = walk(&inner.type_node, true, depth + 1, base, mode, outermost);
+            let inner_text =
+                walk(&inner.type_node, true, depth + 1, base, mode, outermost, false);
             let list = format!("ReadonlyArray<{inner_text}>");
+            let stamped = depth == 0 && include_list_id;
+            let list_type = if stamped {
+                format!("{list} & {{ readonly __id: string }}")
+            } else {
+                list
+            };
             let nullable_here = if depth == 0 && outermost != Outermost::Schema && mode != Mode::Frame
             {
                 outermost == Outermost::Nullable
@@ -2212,9 +2255,13 @@ fn apply_wrappers(
                 nullable
             };
             return if nullable_here && mode != Mode::Frame {
-                format!("{list} | null")
+                if stamped {
+                    format!("({list_type}) | null")
+                } else {
+                    format!("{list_type} | null")
+                }
             } else {
-                list
+                list_type
             };
         }
         let named = &current.named_type().name.value;
@@ -2226,7 +2273,7 @@ fn apply_wrappers(
         };
         if nullable_here && mode != Mode::Frame { format!("{text} | null") } else { text }
     }
-    walk(node, true, 0, base, mode, outermost)
+    walk(node, true, 0, base, mode, outermost, include_list_id)
 }
 
 /// A named type's TypeScript rendering (§9.1).
@@ -2265,7 +2312,7 @@ fn ts_type_of_type_string(text: &str, context: Option<&TypeContext>) -> String {
             None => built_in_scalar(named).unwrap_or("unknown").to_string(),
         }
     };
-    apply_wrappers(&node, &base, Mode::Unmasked, Outermost::Schema)
+    apply_wrappers(&node, &base, Mode::Unmasked, Outermost::Schema, false)
 }
 
 /// The generated `tsconfig.json`, verbatim from §2.4.
@@ -2638,7 +2685,7 @@ fn ts_input_type(text: &str, schema: &SchemaIndex) -> String {
         }
         built_in_scalar(named).unwrap_or("unknown").to_string()
     };
-    apply_wrappers(&node, &base, Mode::Unmasked, Outermost::Schema)
+    apply_wrappers(&node, &base, Mode::Unmasked, Outermost::Schema, false)
 }
 
 /// Module declarations for document imports, one per basename per configured extension.

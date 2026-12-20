@@ -25,7 +25,7 @@ Notes:
 - Deep imports outside these documented entry points are internal; see
   [Limitations](/limitations) for details.
 
-Export counts: `@flamme-graphql/core` 162, `@flamme-graphql/runtime` 221, `@flamme-graphql/vue` 60, `@flamme-graphql/vite` 75, `@flamme-graphql/cli` 38, `@flamme-graphql/router` 25, `@flamme-graphql/effect` 41, `@flamme-graphql/local` 46, `@flamme-graphql/nuxt` 3, `@flamme-graphql/core/sfc` 7, `@flamme-graphql/router/auto` 37, `@flamme-graphql/router/codegen` 58, `@flamme-graphql/effect/vue` 20, `@flamme-graphql/local/vue` 7, `@flamme-graphql/local/server` 17, `@flamme-graphql/local/envelop` 3. Total 820.
+Export counts: `@flamme-graphql/core` 162, `@flamme-graphql/runtime` 222, `@flamme-graphql/vue` 60, `@flamme-graphql/vite` 75, `@flamme-graphql/cli` 38, `@flamme-graphql/router` 25, `@flamme-graphql/effect` 41, `@flamme-graphql/local` 46, `@flamme-graphql/nuxt` 3, `@flamme-graphql/core/sfc` 7, `@flamme-graphql/router/auto` 37, `@flamme-graphql/router/codegen` 58, `@flamme-graphql/effect/vue` 20, `@flamme-graphql/local/vue` 7, `@flamme-graphql/local/server` 17, `@flamme-graphql/local/envelop` 3. Total 821.
 
 ## `@flamme-graphql/core`
 
@@ -354,8 +354,9 @@ The client, document store, plugin pipeline and normalized cache. Framework-agno
 | `ThrowOnErrorOptions`          | interface | `interface ThrowOnErrorOptions { readonly enabled?: boolean; }`                                                                                               | src/plugins/throwOnError.ts |
 | `createFetchTransport`         | function  | `function createFetchTransport(options: FetchTransportOptions)`                                                                                               | src/network/transport.ts    |
 | `isPersistedQueryMiss`         | function  | `function isPersistedQueryMiss(payload: unknown)`                                                                                                             | src/network/transport.ts    |
+| `FetchHeaders`                 | type      | `type FetchHeaders = \| Readonly<Record<string, string>> \| ((request: TransportRequest, signal: AbortSignal) => Readonly<Record<string, string>> \|…`        | src/network/transport.ts    |
 | `FetchLike`                    | type      | `type FetchLike = (input: string, init: RequestInit) => Promise<Response>;`                                                                                   | src/network/transport.ts    |
-| `FetchTransportOptions`        | interface | `interface FetchTransportOptions { readonly url: string; readonly fetch?: FetchLike; readonly headers?: Readonly<Record<string, string>>; readonly…`          | src/network/transport.ts    |
+| `FetchTransportOptions`        | interface | `interface FetchTransportOptions { readonly url: string; readonly fetch?: FetchLike; readonly headers?: FetchHeaders; readonly credentials?:…`                | src/network/transport.ts    |
 | `createWebSocketTransport`     | function  | `function createWebSocketTransport(options: WebSocketTransportOptions)`                                                                                       | src/network/websocket.ts    |
 | `SubscriptionTransport`        | interface | `interface SubscriptionTransport extends SubscribeFn { dispose(): void; readonly disposed: boolean; readonly connected: boolean; readonly active:…`           | src/network/websocket.ts    |
 | `WebSocketEventLike`           | interface | `interface WebSocketEventLike { readonly data?: unknown; readonly code?: number; readonly reason?: string; readonly wasClean?: boolean; readonly…`            | src/network/websocket.ts    |
