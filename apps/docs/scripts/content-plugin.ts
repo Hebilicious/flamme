@@ -48,7 +48,7 @@ export function docsContent(): Plugin {
         await writeErrorMarkdownFiles(errorMarkdowns);
         await writeSearchIndex(buildSearchIndex(content));
         await writeLlmsTxt(buildLlmsTxt(content));
-        await writeLlmsFullTxt(buildLlmsFullTxt(content, pageMarkdowns));
+        await writeLlmsFullTxt(buildLlmsFullTxt(content, pageMarkdowns, errorMarkdowns));
         await writeCrawlerFiles(buildRobotsTxt(), buildSitemapXml(content));
         await stageBrandAssets();
         for (const warning of warnings) {
