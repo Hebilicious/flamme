@@ -451,4 +451,89 @@ describe('custom scalar marshalling and unmarshalling (FLM-72)', () => {
     expect(event?.amount).toBe(123n);
     client.dispose();
   });
+
+  it('never double-marshals custom scalars on mutation fallback or store resend', async () => {
+    const marshalCalls: unknown[] = [];
+    const strictScalars: ScalarCodecs = {
+      ...SCALARS,
+      DateTime: {
+        marshal: (value: Date): string => {
+          marshalCalls.push(value);
+          return value.toISOString();
+        },
+        unmarshal: (value: string): Date => new Date(value),
+      },
+    };
+
+    const mutation: Artifact<'mutation'> = {
+      ...updateEventMutationArtifact(),
+      scalars: strictScalars,
+    };
+    const query: Artifact<'query', EventQueryData> = {
+      ...eventQueryArtifact(false),
+      scalars: strictScalars,
+    };
+
+    let queryCalls = 0;
+    let onSecondQuery: (() => void) | undefined;
+    const secondQueryDone = new Promise<void>((resolve) => {
+      onSecondQuery = resolve;
+    });
+    const client = createClient({
+      keys: { Event: ['id'] },
+      fetch: (request) => {
+        if (request.operationName === 'UpdateEvent') {
+          return Promise.resolve({
+            data: null,
+            errors: [{ message: 'validation failed' }],
+          });
+        }
+        queryCalls += 1;
+        if (queryCalls === 2) {
+          onSecondQuery?.();
+        }
+        return Promise.resolve({
+          data: {
+            events: [
+              {
+                __typename: 'Event',
+                id: 'e10',
+                startsAt: '2026-09-01T00:00:00.000Z',
+                endsAt: null,
+                checkpoints: [],
+                amount: '10',
+                meta: null,
+              },
+            ],
+          },
+        });
+      },
+    });
+
+    const when = new Date('2026-09-01T00:00:00.000Z');
+    await expect(
+      client.mutate(mutation, {
+        variables: { id: 'e10', startsAt: when, amount: 10n },
+      }),
+    ).rejects.toEqual([{ message: 'validation failed' }]);
+    expect(marshalCalls).toEqual([when]);
+
+    marshalCalls.length = 0;
+    const store = client.observe({
+      artifact: query,
+      variables: { since: when },
+      policy: 'CacheOrNetwork',
+    });
+    const off = store.subscribe(() => {});
+    await store.send({ variables: { since: when }, policy: 'CacheOrNetwork' });
+    expect(queryCalls).toBe(1);
+
+    client.cache.clearData();
+    await secondQueryDone;
+    expect(queryCalls).toBe(2);
+    expect(marshalCalls.every((entry) => entry instanceof Date)).toBe(true);
+
+    off();
+    client.dispose();
+  });
 });
