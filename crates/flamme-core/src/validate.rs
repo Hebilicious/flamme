@@ -44,6 +44,7 @@ pub const SUPPORTED_DIRECTIVES: &[&str] = &[
     "includeListID",
     "listID",
     "as",
+    "refetchable",
 ];
 
 /// Directives passed through to the server.
@@ -53,13 +54,16 @@ pub const PASS_THROUGH_DIRECTIVES: &[&str] = &["include", "skip", "defer", "stre
 pub const RESERVED_DIRECTIVES: &[&str] = &[
     "plural",
     "refetch",
-    "refetchable",
     "parentID",
     "endpoint",
     "session",
     "componentField",
     "__runtimeScalar",
 ];
+
+/// FLM1008's message for `@refetchable` outside a fragment definition.
+const REFETCHABLE_LOCATION_MESSAGE: &str =
+    "Directive \"@refetchable\" is only supported on a fragment definition; place @refetchable(queryName: \"...\") on the fragment declaration.";
 
 /// FLM1008's message for `@optimisticKey` outside a field (§7.14).
 const OPTIMISTIC_KEY_LOCATION_MESSAGE: &str =
@@ -1091,6 +1095,28 @@ fn validate_document(
                 },
                 ctx.at(directive.loc),
             ).build());
+        }
+        if name == "refetchable" && document.kind != ArtifactKind::Fragment {
+            diagnostics.push(
+                DiagnosticInput::error("FLM1008", REFETCHABLE_LOCATION_MESSAGE, ctx.at(directive.loc))
+                    .build(),
+            );
+        }
+        if name == "refetchable" && document.kind == ArtifactKind::Fragment {
+            if let Some(query_name) = directive_string_argument(Some(directive), "queryName") {
+                if !is_usable_document_name(&query_name) {
+                    diagnostics.push(
+                        DiagnosticInput::error(
+                            "FLM1008",
+                            format!(
+                                "Directive \"@refetchable\" queryName \"{query_name}\" is not a valid GraphQL operation name."
+                            ),
+                            ctx.at(directive.loc),
+                        )
+                        .build(),
+                    );
+                }
+            }
         }
         if name == "cache" && document.kind == ArtifactKind::Fragment {
             diagnostics.push(DiagnosticInput::error(
@@ -2763,6 +2789,14 @@ fn walk_field(
             ).build());
             continue;
         }
+        if name == "refetchable" {
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1008",
+                REFETCHABLE_LOCATION_MESSAGE,
+                ctx.at(directive.loc),
+            ).build());
+            continue;
+        }
         if name == "allLists" {
             diagnostics.push(DiagnosticInput::error(
                 "FLM1041",
@@ -3062,6 +3096,13 @@ fn walk_spread(
             diagnostics.push(DiagnosticInput::error(
                 "FLM1008",
                 OPTIMISTIC_KEY_LOCATION_MESSAGE,
+                ctx.at(directive.loc),
+            ).build());
+        }
+        if directive.name.value == "refetchable" {
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1008",
+                REFETCHABLE_LOCATION_MESSAGE,
                 ctx.at(directive.loc),
             ).build());
         }

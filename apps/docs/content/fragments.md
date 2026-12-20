@@ -224,9 +224,69 @@ expected: Initial read shows 2 edges, the page request sends the fragment's curs
 
 ### Limits on paginated fragments
 
-- **Re-resolvable owner required (`FLM1047`):** The fragment's type must have a single `id` key field, implement `Node`, and your schema's `Query` type must expose a `node` field.
+- **Re-resolvable owner required (`FLM1047`):** The fragment's type must either implement `Node` (single `id` key + `Query.node(id:)`) or declare `types.<Type>.resolveQuery` in `flamme.config.ts`.
 - **No `@paginate` inside `@list` (`FLM1046`):** Paginated fields cannot sit inside a `@list` field directly or via a nested spread.
-- **Automatic naming:** Flamme always names the companion `<FragmentName>_Pagination_Query` (there is no `@refetchable` directive to configure).
+
+## Refetching fragments (`@refetchable` and `useRefetchableFragment`)
+
+Add `@refetchable(queryName: "...")` on a fragment definition to give its refetch companion an explicit query name and drive filter, sort, or tab refetches with `useRefetchableFragment`:
+
+```gql:UserPosts.gql
+fragment UserPosts($filter: PostFilter = ALL) on User
+@refetchable(queryName: "UserPostsRefetchQuery") {
+  id
+  posts(filter: $filter) {
+    id
+    title
+  }
+}
+```
+
+```vue:UserPosts.vue
+<script setup lang="ts">
+import { useRefetchableFragment } from '@flamme-graphql/vue';
+import UserPosts, { type UserPosts$key } from './UserPosts.gql';
+
+const props = defineProps<{ readonly user: UserPosts$key }>();
+const { data, pending, refetching, errors, refetch } = useRefetchableFragment(
+  () => props.user,
+  UserPosts,
+);
+</script>
+
+<template>
+  <button :disabled="refetching" @click="refetch({ filter: 'ARCHIVED' })">Archived</button>
+  <p v-if="errors">{{ errors[0]?.message }}</p>
+  <ul v-else-if="data">
+    <li v-for="post in data.posts" :key="post.id">{{ post.title }}</li>
+  </ul>
+</template>
+```
+
+Calling `refetch(variables, { policy })` merges the new fragment variables with the current bound arguments, aborts any earlier in-flight refetch on the same handle, executes `UserPostsRefetchQuery` (defaulting to `NetworkOnly`), writes the result into the normalized cache, and switches the fragment's subscription to the updated arguments once the response lands.
+
+## Non-`Node` schemas (`resolveQuery`)
+
+Schemas that resolve entities via type-specific root fields (such as `Query.user(id: ID!)` or `Query.product(handle: String!)`) instead of Relay's `Query.node(id: ID!)` can configure `types.<Type>.resolveQuery` in `flamme.config.ts`:
+
+```ts:flamme.config.ts
+import { defineConfig } from '@flamme-graphql/core';
+
+export default defineConfig({
+  schemaPath: './schema.graphql',
+  types: {
+    Account: {
+      resolveQuery: 'account',
+    },
+    Product: {
+      keys: ['slug'],
+      resolveQuery: { field: 'product', arg: 'handle', key: 'slug' },
+    },
+  },
+});
+```
+
+With `resolveQuery` configured, `@paginate`, `@refetchable`, `fetchMissing`, and client-mode `@defer` all generate companions rooted at that field (`product(handle: $handle)` instead of `node(id: $id)`), with `arg` defaulting to `key` and `key` defaulting to the type's configured key field.
 
 ## Fragment props: type-only vs runtime validation
 
@@ -282,7 +342,7 @@ query Info($id: Int!) {
 
 ## Missing-field recovery and client-side `@defer`
 
-For every fragment whose type condition is resolvable by ID (`Node` with `Query.node(id:)`), the compiler generates a refetch companion query (`<FragmentName>_Refetch_Query`) attached to `artifact.refetchArtifact`. Two capabilities build on that companion:
+For every fragment whose type condition is resolvable (`Node` with `Query.node(id:)`, or configured with `types.<Type>.resolveQuery`), the compiler generates a refetch companion query (`<FragmentName>_Refetch_Query`, or the name passed to `@refetchable(queryName:)`) attached to `artifact.refetchArtifact`. Two additional capabilities build on that companion:
 
 - **Missing-field recovery (`fetchMissing`):** When a fragment reads `partial: true` (after adding a field in HMR, GC eviction, or a partial snapshot), `useFragment(props.user, UserCard, { fetchMissing: true })` fetches only the missing fields for only the mounted records, batched into a single request per tick (`nodes(ids:)` when available, otherwise aliased `node()` fields). It defaults to `true` in development (`fetchMissing` on `createFlamme` / `createClient` overrides the default), supports `<Suspense>` via `await useFragment(...)`, and marks fields that remain absent after a fetch with a dev warning so it never loops.
 - **Client-side `@defer` (`defer: 'client'`):** Set `defer: 'client'` in `flamme.config.ts` (globally or per endpoint) to use `@defer` against GraphQL servers that do not implement incremental delivery. The compiler strips `@defer` spreads and their unused variables from the wire operation and attaches the refetch companions so `<Deferred>`, `useDeferred`, and `useFragment` behave identically to server-mode `@defer`.

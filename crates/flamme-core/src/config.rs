@@ -32,12 +32,28 @@ pub struct ScalarConfig {
     pub unmarshal_source: Option<String>,
 }
 
-/// Per-type cache-key configuration.
+/// Per-type root query resolution for non-`Node` `@paginate`, `@refetchable`, and client `@defer`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ResolveQueryConfig {
+    /// Root `Query` field name that resolves one record of this type (e.g. `"user"`).
+    pub field: String,
+    /// Optional argument name on `Query.<field>`; defaults to `key` or the type's key field.
+    #[serde(default)]
+    pub arg: Option<String>,
+    /// Optional key field on the type read from cache; defaults to the type's configured key field.
+    #[serde(default)]
+    pub key: Option<String>,
+}
+
+/// Per-type cache-key and entity-resolution configuration.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct TypeConfig {
     /// Fields that make up the record id, in order.
     #[serde(default)]
     pub keys: Option<Vec<String>>,
+    /// Root `Query` field that resolves one record of this type on non-`Node` schemas.
+    #[serde(rename = "resolveQuery", default)]
+    pub resolve_query: Option<ResolveQueryConfig>,
 }
 
 /// Filesystem routing conventions.

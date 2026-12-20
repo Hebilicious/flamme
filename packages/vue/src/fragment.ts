@@ -30,14 +30,18 @@ import {
   MissingFragmentSpreadError,
   extractPageInfo,
   fragmentKey,
+  isAbortError,
   isClientDeferredReference,
   isFragmentRef,
   isLoaded,
   isPending,
   type Artifact,
   type ArtifactData,
+  type ArtifactInput,
   type ArtifactKey,
+  type CachePolicy,
   type FragmentReference,
+  type GraphQLResponseError,
   type PageInfo,
   type QueryResult,
   type Variables,
@@ -260,6 +264,319 @@ export function useFragment<A extends Artifact<'fragment'>>(
     ): PromiseLike<TResult1 | TResult2> {
       return recoveryPromise.then(() => baseHandle).then(onfulfilled, onrejected);
     },
+  };
+}
+
+/** Options accepted by {@link RefetchableFragmentHandle.refetch}. */
+export interface RefetchFragmentOptions {
+  /** Cache policy for the refetch companion query. Defaults to `'NetworkOnly'`. */
+  readonly policy?: CachePolicy;
+}
+
+/** Variables accepted by {@link RefetchableFragmentHandle.refetch}. */
+export type RefetchFragmentVariables<A extends Artifact<'fragment'>> = [ArtifactInput<A>] extends [
+  never,
+]
+  ? Variables
+  : Partial<ArtifactInput<A>>;
+
+/**
+ * The reactive refetchable-fragment handle: the fragment handle plus reactive `refetch(variables)`,
+ * `refetching`, and `errors` state.
+ */
+export interface RefetchableFragmentHandle<
+  TData,
+  TVariables = Variables,
+> extends FragmentHandle<TData> {
+  /** `true` while a `refetch(...)` request started by this handle is in flight. */
+  readonly refetching: ComputedRef<boolean>;
+  /** GraphQL or transport errors from the most recent `refetch(...)`, or `null`. */
+  readonly errors: ShallowRef<readonly GraphQLResponseError[] | null>;
+  /**
+   * Refetches the fragment through its generated companion query (`@refetchable(queryName:)` or
+   * `<Fragment>_Refetch_Query`) with merged variables, updating the fragment's reactive data once
+   * the confirmed response lands in cache.
+   */
+  refetch(variables?: TVariables, options?: RefetchFragmentOptions): Promise<void>;
+}
+
+function normalizeRefetchErrors(error: unknown): readonly GraphQLResponseError[] {
+  if (Array.isArray(error)) {
+    const valid = error.filter(
+      (entry): entry is GraphQLResponseError =>
+        isRecord(entry) && typeof entry['message'] === 'string',
+    );
+    if (valid.length > 0) {
+      return valid;
+    }
+  }
+  if (error instanceof Error) {
+    return [{ message: error.message }];
+  }
+  if (isRecord(error) && typeof error['message'] === 'string') {
+    return [{ message: error['message'] }];
+  }
+  return [{ message: String(error) }];
+}
+
+type RefetchMachineState = 'idle' | 'refetching' | 'disposed';
+
+/**
+ * Fragment handle with reactive `refetch(variables)` backed by `@refetchable(queryName:)` or the
+ * generated `<Fragment>_Refetch_Query` companion.
+ *
+ * Explicit state machine for refetch lifecycle:
+ * - States: `'idle' | 'refetching' | 'disposed'`.
+ * - Starting a new `refetch(...)` while `'refetching'` aborts the previous `AbortController` and
+ *   bumps the generation counter so superseded responses never overwrite newer state.
+ * - Changing the parent fragment reference aborts any in-flight refetch and resets variable
+ *   overrides to match the new parent spread.
+ * - Disposing the Vue scope aborts any in-flight refetch and transitions permanently to `'disposed'`.
+ */
+export function useRefetchableFragment<A extends Artifact<'fragment'>>(
+  reference: MaybeRefOrGetter<ArtifactKey<A> | null | undefined>,
+  artifact: A,
+  options?: UseFragmentOptions,
+): RefetchableFragmentHandle<ArtifactData<A>, RefetchFragmentVariables<A>> {
+  type TData = ArtifactData<A>;
+
+  const client = useClientFor(artifact);
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom carriers are not reachable through the constraint, so the document is re-typed once here (the generated module performs the same narrow)
+  const document = artifact as Artifact<'fragment', TData, unknown, ArtifactKey<A>>;
+  const result = shallowRef<QueryResult<TData> | null>(null);
+  const recovering = shallowRef(false);
+  const refetching = shallowRef(false);
+  const errors = shallowRef<readonly GraphQLResponseError[] | null>(null);
+
+  let state: RefetchMachineState = 'idle';
+  let baseRef: FragmentReference | null = null;
+  let activeRef: FragmentReference | null = null;
+  let overrideVariables: Variables | null = null;
+  let unsubscribe: (() => void) | null = null;
+  let recoveryGeneration = 0;
+  let refetchGeneration = 0;
+  let activeController: AbortController | null = null;
+
+  function isDisposed(): boolean {
+    return state === 'disposed';
+  }
+
+  function abortInFlight(): void {
+    activeController?.abort();
+    activeController = null;
+    refetchGeneration += 1;
+    refetching.value = false;
+    if (state === 'refetching') {
+      state = 'idle';
+    }
+  }
+
+  function shouldFetchMissing(target: FragmentReference): boolean {
+    if (document.refetchArtifact === undefined && document.refetchTarget === undefined) {
+      return false;
+    }
+    if (options?.fetchMissing !== undefined) {
+      return options.fetchMissing;
+    }
+    if (isClientDeferredReference(target)) {
+      return true;
+    }
+    return client.config.fetchMissing;
+  }
+
+  function triggerMissingRecovery(target: FragmentReference, read: QueryResult<TData>): void {
+    if (!read.partial || !shouldFetchMissing(target)) {
+      return;
+    }
+    const generation = ++recoveryGeneration;
+    recovering.value = true;
+    void client
+      .fetchMissingFields(document, target)
+      .catch(() => undefined)
+      .finally(() => {
+        if (generation === recoveryGeneration) {
+          recovering.value = false;
+        }
+      });
+  }
+
+  function detachSubscription(): void {
+    unsubscribe?.();
+    unsubscribe = null;
+    activeRef = null;
+    recoveryGeneration += 1;
+    recovering.value = false;
+  }
+
+  function bindTarget(target: FragmentReference): void {
+    detachSubscription();
+    activeRef = target;
+    const initial = client.readFragment<TData, ArtifactKey<A>>(document, target);
+    result.value = initial;
+    triggerMissingRecovery(target, initial);
+    unsubscribe = client.subscribeFragment<TData, ArtifactKey<A>>(document, target, (value) => {
+      result.value = value;
+      if (activeRef !== null && value.partial && !recovering.value) {
+        triggerMissingRecovery(activeRef, value);
+      }
+    });
+  }
+
+  function updateFromParent(incoming: unknown): void {
+    const next = spreadOf(incoming, artifact.name);
+    if (next === null) {
+      abortInFlight();
+      detachSubscription();
+      baseRef = null;
+      overrideVariables = null;
+      errors.value = null;
+      result.value = null;
+      if (incoming !== null && incoming !== undefined && !excludedSpread(incoming, artifact.name)) {
+        const error = new MissingFragmentSpreadError(
+          `useRefetchableFragment(${artifact.name}) was handed a parent without a \`${artifact.name}\` spread; ` +
+            'add `...' +
+            artifact.name +
+            '` to the parent document or guard the prop with `isLoaded`',
+          artifact.name,
+          parentOf(incoming),
+        );
+        warnOnce(`missing-spread:${artifact.name}`, `${error.message} (${error.code})`);
+      }
+      return;
+    }
+    if (baseRef !== null && sameReference(baseRef, next)) {
+      return;
+    }
+    abortInFlight();
+    baseRef = next;
+    overrideVariables = null;
+    errors.value = null;
+    bindTarget(next);
+  }
+
+  const stopReference = watch(() => toValue(reference), updateFromParent, {
+    immediate: true,
+    flush: 'pre',
+  });
+
+  function dispose(): void {
+    stopReference();
+    abortInFlight();
+    detachSubscription();
+    baseRef = null;
+    overrideVariables = null;
+    state = 'disposed';
+  }
+
+  if (getCurrentScope()) {
+    onScopeDispose(dispose);
+  } else {
+    client.retain({ dispose });
+    warnOnce(
+      'detached-use',
+      'useRefetchableFragment() was called outside a component scope (a plain function, a test or a route loader); ' +
+        'the subscription is retained by the client and disposed with it (D6, §8.10).',
+    );
+  }
+
+  async function refetch(
+    variables?: RefetchFragmentVariables<A>,
+    refetchOptions?: RefetchFragmentOptions,
+  ): Promise<void> {
+    if (state === 'disposed') {
+      return;
+    }
+    const companion = artifact.refetchArtifact;
+    if (companion === undefined) {
+      warnOnce(
+        `fragment-refetch:${artifact.name}`,
+        `useRefetchableFragment(${artifact.name}) has no refetch companion artifact: make the ` +
+          'fragment target implement Node or configure types.<Type>.resolveQuery, add ' +
+          '`@refetchable(queryName: "...")`, and regenerate.',
+      );
+      return;
+    }
+    const target = baseRef;
+    if (target === null) {
+      return;
+    }
+    activeController?.abort();
+    const controller = new AbortController();
+    activeController = controller;
+    const generation = ++refetchGeneration;
+    state = 'refetching';
+    refetching.value = true;
+    errors.value = null;
+
+    const patch = isRecord(variables) ? variables : {};
+    const nextVariables: Variables = {
+      ...target.variables,
+      ...overrideVariables,
+      ...patch,
+    };
+
+    try {
+      const outcome = await client.refetchFragment(companion, target, nextVariables, {
+        ...(refetchOptions?.policy === undefined ? {} : { policy: refetchOptions.policy }),
+        signal: controller.signal,
+      });
+      if (isDisposed() || generation !== refetchGeneration || controller.signal.aborted) {
+        return;
+      }
+      activeController = null;
+      state = 'idle';
+      refetching.value = false;
+      if (outcome.errors !== null && outcome.errors.length > 0) {
+        errors.value = outcome.errors;
+      }
+      if (outcome.data !== null) {
+        overrideVariables = nextVariables;
+        const rebound: FragmentReference = {
+          parent: target.parent,
+          variables: nextVariables,
+        };
+        if (activeRef === null || !sameReference(activeRef, rebound)) {
+          bindTarget(rebound);
+        } else {
+          result.value = client.readFragment<TData, ArtifactKey<A>>(document, rebound);
+        }
+      }
+    } catch (error) {
+      if (
+        isDisposed() ||
+        generation !== refetchGeneration ||
+        controller.signal.aborted ||
+        isAbortError(error, controller.signal)
+      ) {
+        return;
+      }
+      activeController = null;
+      state = 'idle';
+      refetching.value = false;
+      errors.value = normalizeRefetchErrors(error);
+    }
+  }
+
+  const data = computed(() => result.value?.data ?? null);
+  const pending = computed(() => {
+    if (refetching.value || recovering.value) {
+      return true;
+    }
+    const value = toValue(reference);
+    if (value !== null && value !== undefined && (isPending(value) || !isLoaded(value))) {
+      return true;
+    }
+    return data.value !== null && isPending(data.value);
+  });
+  const partial = computed(() => result.value?.partial ?? false);
+
+  return {
+    data,
+    pending,
+    partial,
+    refetching: computed(() => refetching.value),
+    errors,
+    refetch,
   };
 }
 

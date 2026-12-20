@@ -4,7 +4,7 @@ export * from '@flamme-graphql/runtime'
 
 export const COMPILER_VERSION = '0.0.0'
 export const RUNTIME_VERSION = '0.0.0'
-export const schemaHash = "e20f00d6fe7f3d6a0ace4b95f13ea2430d2ab192633accd8175aada7b8c02ed1"
+export const schemaHash = "f15dfc1962124834828dc77bae15130d93682332db046a87efd490b61ae3f178"
 
 /** Key fields per type, as resolved from the schema and the config. */
 export const cacheKeys: Readonly<Record<string, readonly string[]>> = {
@@ -14,4 +14,4 @@ export const cacheKeys: Readonly<Record<string, readonly string[]>> = {
 export const defaultKeys: readonly string[] = ["id"]
 
 /** Compatibility scope derived from schemaHash, cacheKeys, defaultKeys, and snapshot version. */
-export const snapshotScope = "s2:95f7b9a216d77fd8"
+export const snapshotScope = "s2:687095af1c285379"
