@@ -25,7 +25,7 @@ Notes:
 - Deep imports outside these documented entry points are internal; see
   [Limitations](/limitations) for details.
 
-Export counts: `@flamme-graphql/core` 162, `@flamme-graphql/runtime` 223, `@flamme-graphql/vue` 60, `@flamme-graphql/vite` 75, `@flamme-graphql/cli` 38, `@flamme-graphql/router` 23, `@flamme-graphql/effect` 41, `@flamme-graphql/local` 46, `@flamme-graphql/nuxt` 3, `@flamme-graphql/core/sfc` 7, `@flamme-graphql/router/auto` 35, `@flamme-graphql/router/codegen` 58, `@flamme-graphql/effect/vue` 20, `@flamme-graphql/local/vue` 7, `@flamme-graphql/local/server` 17, `@flamme-graphql/local/envelop` 3. Total 818.
+Export counts: `@flamme-graphql/core` 162, `@flamme-graphql/runtime` 223, `@flamme-graphql/vue` 60, `@flamme-graphql/vite` 75, `@flamme-graphql/cli` 38, `@flamme-graphql/router` 25, `@flamme-graphql/effect` 41, `@flamme-graphql/local` 46, `@flamme-graphql/nuxt` 3, `@flamme-graphql/core/sfc` 7, `@flamme-graphql/router/auto` 37, `@flamme-graphql/router/codegen` 58, `@flamme-graphql/effect/vue` 20, `@flamme-graphql/local/vue` 7, `@flamme-graphql/local/server` 17, `@flamme-graphql/local/envelop` 3. Total 822.
 
 ## `@flamme-graphql/core`
 
@@ -633,6 +633,8 @@ The vue-router data-loader adapter and the loader-backed query handle.
 | `useRouteQuery`           | function  | `function useRouteQuery<TData>(loader: RouteQueryLoader<TData>, options: UseRouteQueryOptions = {})`                                                     | src/query.ts            |
 | `RouteQueryHandle`        | interface | `interface RouteQueryHandle<TData> extends Omit<QueryHandle<TData>, 'errors'> { readonly errors: ComputedRef<readonly GraphQLResponseError[] \| null>;…` | src/query.ts            |
 | `UseRouteQueryOptions`    | interface | `interface UseRouteQueryOptions { readonly fetchOnMount?: boolean; readonly keepPreviousData?: boolean; readonly enabled?: () => boolean; }`             | src/query.ts            |
+| `installFlammeNavigation` | function  | `function installFlammeNavigation(router: Router)`                                                                                                       | src/navigation.ts       |
+| `usePendingNavigation`    | function  | `function usePendingNavigation(router?: Router)`                                                                                                         | src/navigation.ts       |
 
 ## `@flamme-graphql/effect`
 
@@ -772,7 +774,7 @@ Re-exported from `@flamme-graphql/runtime`, documented in that section: `Seriali
 | `PageData`                 | type      | `type PageData<A extends Artifact<'query'>> = ArtifactData<A>;`                                                                                           | src/auto.ts         |
 | `usePageQuery`             | function  | `function usePageQuery<TData extends GeneratedData = GeneratedData>(options?: UseRouteQueryOptions): RouteQueryHandle<TData>;`                            | src/auto.ts         |
 | `FlammeRouterOptions`      | interface | `interface FlammeRouterOptions { readonly client?: Client; readonly clients?: Readonly<Record<string, Client>>; readonly defaultClient?: string;…`        | src/auto.ts         |
-| `FlammeRouter`             | interface | `interface FlammeRouter { readonly router: Router; readonly routes: readonly FlammeRoute[]; readonly dataLoader: () => { readonly router: Router;…`       | src/auto.ts         |
+| `FlammeRouter`             | interface | `interface FlammeRouter { readonly router: Router; readonly pendingNavigation: ComputedRef<RouteLocation \| null>; readonly routes: readonly…`            | src/auto.ts         |
 | `createFlammeRouter`       | function  | `async function createFlammeRouter(options: FlammeRouterOptions)`                                                                                         | src/auto.ts         |
 | `setGeneratedRoutes`       | function  | `function setGeneratedRoutes(routes: readonly FlammeRoute[])`                                                                                             | src/auto.ts         |
 | `createComposedPageLoader` | function  | `function createComposedPageLoader<A extends Artifact<'query'>>(client: LoaderClient, artifact: A, params: readonly RouteParamSource[], chain:…`          | src/define.ts       |
@@ -793,7 +795,7 @@ Re-exported from `@flamme-graphql/runtime`, documented in that section: `Seriali
 | `createRouter`             | external  | `re-exported from vue-router, whose source is outside this repository`                                                                                    | vue-router          |
 | `createWebHistory`         | external  | `re-exported from vue-router, whose source is outside this repository`                                                                                    | vue-router          |
 
-Documented in the `@flamme-graphql/router` section: `DataLoaderPlugin`, `QueryLoaderError`, `reroute`, `RouteQueryDefinition`, `RouteQueryLoader`, `prefetchOnNavigate`, `prefetchRoute`, `PrefetchRouteOptions`, `RouteQueryHandle`, `UseRouteQueryOptions`.
+Documented in the `@flamme-graphql/router` section: `DataLoaderPlugin`, `QueryLoaderError`, `reroute`, `RouteQueryDefinition`, `RouteQueryLoader`, `installFlammeNavigation`, `usePendingNavigation`, `prefetchOnNavigate`, `prefetchRoute`, `PrefetchRouteOptions`, `RouteQueryHandle`, `UseRouteQueryOptions`.
 
 Documented in the `@flamme-graphql/router/codegen` section: `PAGE_META_KEY`.
 

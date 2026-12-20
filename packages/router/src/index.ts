@@ -62,3 +62,6 @@ export type { QueryDefinitionOptions, RouteLoaders } from './loaders.js';
 /** The composable that renders a route loader's query, and its handle. */
 export { useRouteQuery } from './query.js';
 export type { RouteQueryHandle, UseRouteQueryOptions } from './query.js';
+
+/** Query-only replace loader skipping and reactive in-flight navigation accessor. */
+export { installFlammeNavigation, usePendingNavigation } from './navigation.js';

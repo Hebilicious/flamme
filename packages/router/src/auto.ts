@@ -32,7 +32,7 @@
  * from.
  */
 
-import { computed, inject } from 'vue';
+import { computed, inject, type ComputedRef } from 'vue';
 
 import { createClientResolver } from '@flamme-graphql/runtime';
 import type { Artifact, ArtifactData, Client, GraphQLResponseError } from '@flamme-graphql/runtime';
@@ -44,6 +44,7 @@ import { composeFlammeRoutes } from './compose.js';
 import { pageOfRecord, type FlammePage } from './page-exports.js';
 import { GENERATED_SHIM_ID, importGeneratedShim } from './auto-shim.js';
 import { QueryLoaderError, type ClientResolverFn, type RouteQueryLoader } from './loader.js';
+import { installFlammeNavigation } from './navigation.js';
 import {
   isServerRender,
   readLoaderState,
@@ -61,6 +62,7 @@ import {
 
 export { DataLoaderPlugin, QueryLoaderError, reroute } from './loader.js';
 export type { RouteQueryDefinition, RouteQueryLoader } from './loader.js';
+export { installFlammeNavigation, usePendingNavigation } from './navigation.js';
 export { prefetchOnNavigate, prefetchRoute } from './prefetch-route.js';
 export type { PrefetchRouteOptions } from './prefetch-route.js';
 export { createComposedPageLoader, createPageLoader, defineFlammeRoutes } from './define.js';
@@ -467,6 +469,8 @@ export interface FlammeRouterOptions {
 export interface FlammeRouter {
   /** The vue-router instance, with every generated loader in its records' `meta.loaders`. */
   readonly router: Router;
+  /** Reactive accessor for the router's currently in-flight navigation target, or `null` when idle. */
+  readonly pendingNavigation: ComputedRef<RouteLocation | null>;
   /**
    * The composed flat table the router was built from: the generated records with the hand-written
    * ones merged in. Exported for tools and tests (a route listing, a diagnostic), never read by
@@ -514,11 +518,12 @@ export async function createFlammeRouter(options: FlammeRouterOptions): Promise<
     history: options.history ?? createWebHistory(),
     routes: defineFlammeRoutes(routes, resolve),
   });
+  const pendingNavigation = installFlammeNavigation(router);
   const dataLoader = (): {
     readonly router: Router;
     readonly errors: (typeof QueryLoaderError)[];
   } => ({ router, errors: [QueryLoaderError] });
-  return { router, dataLoader, routes };
+  return { router, pendingNavigation, dataLoader, routes };
 }
 
 /**
