@@ -39,7 +39,7 @@ import { isIncluded } from './directives.js';
 import { isPending } from './loading.js';
 import { ROOT_RECORD } from './reader.js';
 import { stableStringify } from './requests.js';
-import { marshalVariableValue, mergeScalars, type ScalarCodecs } from './scalars.js';
+import { mergeScalars, type ScalarCodecs } from './scalars.js';
 
 const clientDeferredReferences = new WeakSet<FragmentReference>();
 
@@ -379,12 +379,11 @@ function extractKeyValue(cache: Cache, parent: RecordId, target: RefetchTargetSp
   return undefined;
 }
 
-/** Builds variable declarations and marshalled values for only the variables referenced by `printed`. */
+/** Builds variable declarations and values for only the variables referenced by `printed`. */
 function extraVariableDefinitions(
   companion: Artifact<'query'>,
   target: RefetchTargetSpec,
   variables: Variables,
-  scalars: ScalarCodecs | undefined,
   usedNames: ReadonlySet<string>,
 ): { readonly decls: readonly string[]; readonly values: Record<string, unknown> } {
   const decls: string[] = [];
@@ -402,15 +401,43 @@ function extraVariableDefinitions(
     decls.push(`$${name}: ${fieldType}`);
     const provided = variables[name];
     if (provided !== undefined) {
-      values[name] =
-        scalars === undefined
-          ? provided
-          : marshalVariableValue(provided, fieldType, input.types, scalars);
+      values[name] = provided;
     } else if (Object.hasOwn(input.defaults, name)) {
       values[name] = input.defaults[name];
     }
   }
   return { decls, values };
+}
+
+/** Partitions batched GraphQL errors by record index without duplicating top-level errors. */
+function attributeGroupErrors(
+  errors: readonly GraphQLResponseError[],
+  count: number,
+  useBatchNodes: boolean,
+  batchField: string | undefined,
+): readonly (readonly GraphQLResponseError[])[] {
+  const buckets: GraphQLResponseError[][] = Array.from({ length: count }, () => []);
+  for (const error of errors) {
+    const path = error.path;
+    let targetIndex = 0;
+    if (Array.isArray(path) && path.length > 0) {
+      if (useBatchNodes && path[0] === batchField && typeof path[1] === 'number') {
+        if (path[1] >= 0 && path[1] < count) {
+          targetIndex = path[1];
+        }
+      } else if (!useBatchNodes && count > 1 && typeof path[0] === 'string') {
+        const match = /^_n(\d+)$/u.exec(path[0]);
+        if (match?.[1] !== undefined) {
+          const parsed = Number(match[1]);
+          if (parsed >= 0 && parsed < count) {
+            targetIndex = parsed;
+          }
+        }
+      }
+    }
+    buckets[targetIndex]?.push(error);
+  }
+  return buckets;
 }
 
 /**
@@ -448,7 +475,7 @@ export class MissingFieldBatcher {
     this.#inFlight.clear();
     this.#attempted.clear();
     this.#warned.clear();
-    if (this.#state === 'scheduled') {
+    if (this.#state !== 'disposed') {
       this.#state = 'idle';
     }
   }
@@ -542,15 +569,8 @@ export class MissingFieldBatcher {
       return Promise.resolve([]);
     }
 
-    const scalars = mergeScalars(artifact.scalars, this.#client.config.scalars);
     const usedVars = referencedVariableNames(printed);
-    const extra = extraVariableDefinitions(
-      companion,
-      target,
-      reference.variables,
-      scalars,
-      usedVars,
-    );
+    const extra = extraVariableDefinitions(companion, target, reference.variables, usedVars);
     const epoch = this.#client.cache.dataEpoch;
     const generation = this.#resetGeneration;
 
@@ -603,6 +623,7 @@ export class MissingFieldBatcher {
       return;
     }
     this.#state = 'flushing';
+    const flushGeneration = this.#resetGeneration;
     const batch = this.#pending.splice(0);
 
     const groups = new Map<string, PendingEntry[]>();
@@ -627,7 +648,7 @@ export class MissingFieldBatcher {
 
     await Promise.all([...groups.values()].map((group) => this.#executeGroup(group)));
 
-    if (this.#isDisposed()) {
+    if (this.#isDisposed() || flushGeneration !== this.#resetGeneration) {
       return;
     }
     if (this.#pending.length > 0) {
@@ -760,10 +781,20 @@ export class MissingFieldBatcher {
           }
         }
       }
-      for (const entry of group) {
+      const perEntryErrors = attributeGroupErrors(
+        responseErrors,
+        group.length,
+        useBatchNodes,
+        target.batchField,
+      );
+      for (let index = 0; index < group.length; index += 1) {
+        const entry = group[index];
+        if (entry === undefined) {
+          continue;
+        }
         this.#clearInFlight(entry);
         this.#recordStillMissing(entry);
-        entry.resolve(responseErrors);
+        entry.resolve(perEntryErrors[index] ?? []);
       }
     } catch (error) {
       if (this.#isStaleBatch(first.epoch, first.generation, controller.signal)) {

@@ -590,19 +590,27 @@ describe('missing-field recovery and client-mode @defer (FLM-11)', () => {
   it('aborts in-flight recovery and drops late Account A responses after cache.clearData()', async () => {
     let releaseStale: (() => void) | undefined;
     let sawAbort = false;
+    let callCount = 0;
     const client = createClient({
       keys: { User: ['id'] },
-      fetch: (_request, signal) =>
-        new Promise((resolve) => {
-          signal.addEventListener('abort', () => {
-            sawAbort = true;
-          });
-          releaseStale = () => {
-            resolve({
-              data: { node: { __typename: 'User', id: '1', bio: 'Account A secret bio' } },
+      fetch: (_request, signal) => {
+        callCount += 1;
+        if (callCount === 1) {
+          return new Promise((resolve) => {
+            signal.addEventListener('abort', () => {
+              sawAbort = true;
             });
-          };
-        }),
+            releaseStale = () => {
+              resolve({
+                data: { node: { __typename: 'User', id: '1', bio: 'Account A secret bio' } },
+              });
+            };
+          });
+        }
+        return Promise.resolve({
+          data: { node: { __typename: 'User', id: '1', bio: 'Account B fresh bio' } },
+        });
+      },
     });
 
     client.cache.write({
@@ -619,7 +627,7 @@ describe('missing-field recovery and client-mode @defer (FLM-11)', () => {
     });
 
     const frag = userCardFragment(false);
-    const pending = client.fetchMissingFields(frag, { parent: 'User:1', variables: {} });
+    const stalePending = client.fetchMissingFields(frag, { parent: 'User:1', variables: {} });
     await settle();
 
     client.cache.clearData();
@@ -638,11 +646,14 @@ describe('missing-field recovery and client-mode @defer (FLM-11)', () => {
       variables: {},
     });
 
+    await client.fetchMissingFields(frag, { parent: 'User:1', variables: {} });
+    expect(client.cache.storage.get('User:1', 'bio')).toBe('Account B fresh bio');
+
     releaseStale?.();
-    await pending;
+    await stalePending;
 
     expect(client.cache.storage.get('User:1', 'name')).toBe('Account B');
-    expect(client.cache.storage.get('User:1', 'bio')).toBeUndefined();
+    expect(client.cache.storage.get('User:1', 'bio')).toBe('Account B fresh bio');
     client.dispose();
   });
 
