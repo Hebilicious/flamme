@@ -1,5 +1,6 @@
 ---
 title: "Effect"
+description: "Integrate Flamme with Effect v4 via Context.Service layers, typed Data.TaggedError operations, and reactive @effect/atom-vue atoms."
 group: "Guides"
 order: 5
 slug: "effect"

@@ -1,5 +1,6 @@
 ---
 title: "Server rendering"
+description: "Render Flamme routes on the server with an isolated per-request client, serialize the normalized cache into HTML, and hydrate on the client with zero duplicate requests."
 group: "Guides"
 order: 4
 slug: "ssr"

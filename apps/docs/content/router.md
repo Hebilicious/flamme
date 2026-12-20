@@ -1,5 +1,6 @@
 ---
 title: "Router integration (explicit API)"
+description: "Build custom Vue Router tables, mix hand-written routes with generated routes, and trigger route, query, or fragment prefetching manually."
 group: "Guides"
 order: 3
 slug: "router"

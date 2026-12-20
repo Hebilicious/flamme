@@ -14,8 +14,10 @@
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { dirname, extname, join, normalize, resolve } from 'node:path';
+import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import { markdownPathFor, prefersMarkdown } from '../src/markdown-negotiation.ts';
 
 /** `apps/docs/scripts`. */
 const here = dirname(fileURLToPath(import.meta.url));
@@ -39,6 +41,7 @@ const CONTENT_TYPES = new Map<string, string>([
   ['.woff2', 'font/woff2'],
   ['.txt', 'text/plain; charset=utf-8'],
   ['.md', 'text/markdown; charset=utf-8'],
+  ['.xml', 'application/xml; charset=utf-8'],
   ['.map', 'application/json; charset=utf-8'],
 ]);
 
@@ -135,36 +138,89 @@ async function respondGraphql(
   response.end(bytes);
 }
 
-/** Serves one request from `root`, with real GraphQL endpoints and an app-shell fallback. */
+/** Resolves `pathname` inside `root`, returning `null` if the path escapes `root`. */
+function resolveWithin(root: string, pathname: string): string | null {
+  const base = resolve(root);
+  const candidate = resolve(base, `.${pathname}`);
+  if (candidate !== base && !candidate.startsWith(`${base}${sep}`)) {
+    return null;
+  }
+  return candidate;
+}
+
+/** Serves one request from `root`, with GraphQL endpoints, Markdown negotiation, and real 404s. */
 async function respond(
   root: string,
   request: IncomingMessage,
   response: ServerResponse,
 ): Promise<void> {
   const url = new URL(request.url ?? '/', 'http://localhost');
-  const pathname = decodeURIComponent(url.pathname);
+  let pathname: string;
+  try {
+    pathname = decodeURIComponent(url.pathname);
+  } catch {
+    response.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+    response.end('bad request\n');
+    return;
+  }
   if (pathname === '/api/graphql' || pathname === '/api/graphql/sse') {
     await respondGraphql(root, url, request, response);
     return;
   }
-  const target = join(root, normalize(pathname).replace(/^(\.\.[/\\])+/, ''));
-  let file = (await isFile(target)) ? target : null;
-  if (file === null && (await isFile(join(target, 'index.html')))) {
+  const method = (request.method ?? 'GET').toUpperCase();
+  const markdownPath = markdownPathFor(pathname);
+  const varyHeaders: Record<string, string> = markdownPath === null ? {} : { vary: 'Accept' };
+  const acceptHeader = request.headers.accept;
+
+  if (
+    markdownPath !== null &&
+    (method === 'GET' || method === 'HEAD') &&
+    prefersMarkdown(acceptHeader)
+  ) {
+    const mdTarget = resolveWithin(root, markdownPath);
+    if (mdTarget !== null && (await isFile(mdTarget))) {
+      response.writeHead(200, {
+        'content-type': 'text/markdown; charset=utf-8',
+        'cache-control': 'no-store',
+        vary: 'Accept',
+      });
+      if (method === 'HEAD') {
+        response.end();
+      } else {
+        createReadStream(mdTarget).pipe(response);
+      }
+      return;
+    }
+    response.writeHead(404, {
+      'content-type': 'text/plain; charset=utf-8',
+      vary: 'Accept',
+    });
+    response.end(method === 'HEAD' ? undefined : `not found: ${pathname}\n`);
+    return;
+  }
+
+  const target = resolveWithin(root, pathname);
+  let file = target !== null && (await isFile(target)) ? target : null;
+  if (file === null && target !== null && (await isFile(join(target, 'index.html')))) {
     file = join(target, 'index.html');
   }
-  if (file === null && !extname(pathname)) {
-    const shell = join(root, 'index.html');
-    file = (await isFile(shell)) ? shell : null;
-  }
   if (file === null) {
-    response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
-    response.end(`not found: ${pathname}\n`);
+    response.writeHead(404, {
+      'content-type': 'text/plain; charset=utf-8',
+      ...varyHeaders,
+    });
+    response.end(method === 'HEAD' ? undefined : `not found: ${pathname}\n`);
     return;
   }
   response.writeHead(200, {
     'content-type': CONTENT_TYPES.get(extname(file)) ?? 'application/octet-stream',
     'cache-control': 'no-store',
+    ...varyHeaders,
   });
+  if (method === 'HEAD') {
+    response.end();
+    return;
+  }
   createReadStream(file).pipe(response);
 }
 

@@ -14,12 +14,18 @@ import type { Plugin } from 'vite';
 import {
   appDir,
   buildContent,
+  buildLlmsFullTxt,
   buildLlmsTxt,
+  buildRobotsTxt,
   buildSearchIndex,
+  buildSitemapXml,
   stageBrandAssets,
   writeContentModule,
+  writeCrawlerFiles,
   writeErrorMarkdownFiles,
+  writeLlmsFullTxt,
   writeLlmsTxt,
+  writePageMarkdownFiles,
   writeSearchIndex,
 } from './build-content.ts';
 
@@ -36,11 +42,14 @@ export function docsContent(): Plugin {
   let pending: Promise<void> | null = null;
   const regenerate = (): Promise<void> => {
     pending ??= buildContent()
-      .then(async ({ content, errorMarkdowns, warnings }) => {
+      .then(async ({ content, pageMarkdowns, errorMarkdowns, warnings }) => {
         await writeContentModule(content);
+        await writePageMarkdownFiles(pageMarkdowns);
         await writeErrorMarkdownFiles(errorMarkdowns);
         await writeSearchIndex(buildSearchIndex(content));
         await writeLlmsTxt(buildLlmsTxt(content));
+        await writeLlmsFullTxt(buildLlmsFullTxt(content, pageMarkdowns));
+        await writeCrawlerFiles(buildRobotsTxt(), buildSitemapXml(content));
         await stageBrandAssets();
         for (const warning of warnings) {
           console.warn(`[docs-content] ${warning}`);

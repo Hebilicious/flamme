@@ -162,6 +162,11 @@ describe('the generated service worker', () => {
         'precache-manifest.json',
         '_headers',
         'llms.txt',
+        'llms-full.txt',
+        'robots.txt',
+        'sitemap.xml',
+        'index.md',
+        'getting-started.md',
         'assets/index-Bd3xY9z1.js.map',
       ];
       const manifest = resolve(appDir, 'dist/precache-manifest.json');
@@ -171,6 +176,11 @@ describe('the generated service worker', () => {
       const producedUrls = precacheUrls(produced);
       expect(producedUrls).not.toContain('/_headers');
       expect(producedUrls).not.toContain('/llms.txt');
+      expect(producedUrls).not.toContain('/llms-full.txt');
+      expect(producedUrls).not.toContain('/robots.txt');
+      expect(producedUrls).not.toContain('/sitemap.xml');
+      expect(producedUrls).not.toContain('/index.md');
+      expect(producedUrls).not.toContain('/getting-started.md');
       const urls = [...producedUrls, ...built];
       const wrong = urls.filter(
         (url) => (strategyFor(url) === 'cache-first') !== isContentHashed(url),
