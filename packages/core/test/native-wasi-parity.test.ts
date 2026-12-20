@@ -11,11 +11,12 @@ import type { NativeResponse } from '../src/rust-backend.js';
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const POC_DIR = join(ROOT, 'crates/flamme-core/tests/fixtures/poc');
 const NATIVE_PATH = join(ROOT, 'packages/core/native/flamme.node');
-const WASI_ENTRY = join(ROOT, 'packages/core/npm/wasm32-wasi/flamme.wasi.cjs');
+const WASI_ENTRY = join(ROOT, 'packages/core/npm/wasm32-wasi/dist/index.js');
 const WASI_BINARY = join(ROOT, 'packages/core/npm/wasm32-wasi', WASM_BINARY_NAME);
 
 const requireParity = process.env['FLAMME_REQUIRE_WASI_PARITY'] === '1';
-const hasBothBinaries = existsSync(NATIVE_PATH) && existsSync(WASI_BINARY);
+const hasBothBinaries =
+  existsSync(NATIVE_PATH) && existsSync(WASI_ENTRY) && existsSync(WASI_BINARY);
 
 function parseOutput(rawJson: string): NativeResponse {
   return JSON.parse(rawJson);
@@ -57,6 +58,7 @@ function buildPocBaseRequest(): Record<string, unknown> {
 describe.runIf(requireParity || hasBothBinaries)('WASM fallback parity with native addon', () => {
   it('matches native version(), compileProject(), compile(), and error handling byte-for-byte', () => {
     expect(existsSync(NATIVE_PATH), `missing native binary at ${NATIVE_PATH}`).toBe(true);
+    expect(existsSync(WASI_ENTRY), `missing compiled WASI loader at ${WASI_ENTRY}`).toBe(true);
     expect(existsSync(WASI_BINARY), `missing WASI binary at ${WASI_BINARY}`).toBe(true);
 
     const native = loadBinding(NATIVE_PATH);

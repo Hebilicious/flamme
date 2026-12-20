@@ -66,6 +66,8 @@ if (stageDir !== undefined) {
     const staged = stagePlatformBinary(target.triplet, join(sourceDir, target.binaryName));
     process.stdout.write(`flamme: staged native module at ${staged}\n`);
   }
+  const stagedWasi = stagePlatformBinary(WASM_TARGET_NAME, join(sourceDir, WASM_BINARY_NAME));
+  process.stdout.write(`flamme: staged WASI module at ${stagedWasi}\n`);
   process.exit(0);
 }
 
@@ -84,6 +86,16 @@ const debug = argv.includes('--debug');
 const profile = debug ? 'debug' : 'release';
 
 if (argv.includes('--wasi')) {
+  const tscBin = join(
+    REPO,
+    'node_modules',
+    '.bin',
+    process.platform === 'win32' ? 'tsc.cmd' : 'tsc',
+  );
+  execFileSync(tscBin, ['-p', join(REPO, 'packages/core/npm/wasm32-wasi/tsconfig.build.json')], {
+    cwd: REPO,
+    stdio: 'inherit',
+  });
   const emnapiLinkDir = resolveEmnapiLinkDir();
   execFileSync(
     'cargo',

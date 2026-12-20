@@ -246,7 +246,8 @@ export function resolveNativeModulePath(probe: PlatformProbe = {}): string {
   }
   try {
     const wasmEntry = resolveModule(WASM_PACKAGE_NAME);
-    const wasmBinary = join(dirname(wasmEntry), WASM_BINARY_NAME);
+    const wasmPkgJson = resolveModule(`${WASM_PACKAGE_NAME}/package.json`);
+    const wasmBinary = join(dirname(wasmPkgJson), WASM_BINARY_NAME);
     if (hasFile(wasmEntry) && hasFile(wasmBinary)) {
       return wasmEntry;
     }

@@ -1,15 +1,23 @@
 /**
- * Smoke-tests or inspects staged native compiler binaries in CI.
+ * Smoke-tests or inspects staged native and WASI compiler bindings in CI.
  *
  * Usage:
  * - `node scripts/smoke-native.ts --binary <path>` — loads a host `.node` addon and checks exports.
  * - `node scripts/smoke-native.ts --verify-binary <path> --triplet <triplet>` — validates binary
  *   format, architecture, and musl linkage for cross-compiled targets.
+ * - `node scripts/smoke-native.ts --wasi` — verifies zero `.node` files exist under `packages/core`,
+ *   loads the WASI fallback via `resolveNativeModule()`, and exercises `version()`, `compileProject()`,
+ *   and `compile()` against the PoC fixture.
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { resolveNativeModule } from '../packages/core/src/native.ts';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 function flagValue(argv: readonly string[], flag: string): string | undefined {
   const index = argv.indexOf(flag);
@@ -17,6 +25,26 @@ function flagValue(argv: readonly string[], flag: string): string | undefined {
     return undefined;
   }
   return argv[index + 1];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function findNodeBinaries(dir: string): string[] {
+  const found: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === 'node_modules' || entry.name === 'dist') {
+      continue;
+    }
+    const fullPath = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      found.push(...findNodeBinaries(fullPath));
+    } else if (entry.name.endsWith('.node')) {
+      found.push(fullPath);
+    }
+  }
+  return found;
 }
 
 function smokeHostBinary(binaryPath: string): void {
@@ -105,7 +133,102 @@ function verifyCrossBinary(binaryPath: string, triplet: string): void {
   console.log(`flamme-napi verified (${triplet}): ${String(info.size)} bytes`);
 }
 
+function smokeWasiFallback(): void {
+  const strayNodeBinaries = findNodeBinaries(join(ROOT, 'packages/core'));
+  if (strayNodeBinaries.length > 0) {
+    throw new Error(
+      `Unexpected .node binary present during WASI-only smoke test: ${strayNodeBinaries.join(', ')}`,
+    );
+  }
+
+  const resolved = resolveNativeModule({ env: {} });
+  if (resolved.module === undefined) {
+    throw new Error(`WASI fallback did not load: ${resolved.failure?.reason ?? 'unknown'}`);
+  }
+  const binding = resolved.module;
+  const version = binding.version();
+  if (typeof version !== 'string' || version.length === 0) {
+    throw new Error('WASI binding version() returned an invalid value');
+  }
+
+  const pocDir = join(ROOT, 'crates/flamme-core/tests/fixtures/poc');
+  const sdl = readFileSync(join(pocDir, 'server/schema.graphql'), 'utf8');
+  const parsedConfig: unknown = JSON.parse(
+    readFileSync(join(pocDir, 'flamme.config.json'), 'utf8'),
+  );
+  const rawCfg = isRecord(parsedConfig) ? parsedConfig : {};
+  const config = {
+    projectDir: pocDir,
+    runtimeDir: join(pocDir, '.flamme'),
+    include: Array.isArray(rawCfg['include'])
+      ? rawCfg['include']
+      : ['src/**/*.{vue,ts,gql,graphql}'],
+    exclude: ['**/*.d.ts', '**/node_modules/**', '.flamme/**'],
+    scalars: isRecord(rawCfg['scalars']) ? rawCfg['scalars'] : {},
+    types: isRecord(rawCfg['types']) ? rawCfg['types'] : {},
+    defaultKeys: Array.isArray(rawCfg['defaultKeys']) ? rawCfg['defaultKeys'] : ['id'],
+    defaultCachePolicy: 'CacheOrNetwork',
+    defaultPartial: false,
+    defaultPaginateMode: 'Infinite',
+    defaultListPosition: 'last',
+    defaultListTarget: 'single',
+    defaultFragmentMasking: 'enable',
+    inlineLeafFragments: false,
+    logLevel: 'info',
+    routing: isRecord(rawCfg['routing']) ? rawCfg['routing'] : {},
+  };
+
+  const projectParsed: unknown = JSON.parse(
+    binding.compileProject(
+      JSON.stringify({
+        config,
+        schema: { sdl, file: 'server/schema.graphql' },
+        options: { check: false, persisted: false, includeIr: false, saveCache: false },
+        persistedCommitted: null,
+        persistedPath: '.flamme/persisted.json',
+        cache: null,
+      }),
+    ),
+  );
+  if (
+    !isRecord(projectParsed) ||
+    !Array.isArray(projectParsed['files']) ||
+    projectParsed['files'].length === 0 ||
+    !Array.isArray(projectParsed['sources'])
+  ) {
+    throw new Error('WASI compileProject() returned no files');
+  }
+
+  const compileParsed: unknown = JSON.parse(
+    binding.compile(
+      JSON.stringify({
+        config,
+        schema: { sdl, file: 'server/schema.graphql' },
+        files: projectParsed['sources'],
+        options: { check: false, persisted: false, includeIr: false, saveCache: false },
+        persistedCommitted: null,
+        persistedPath: '.flamme/persisted.json',
+        cache: null,
+      }),
+    ),
+  );
+  if (
+    !isRecord(compileParsed) ||
+    !Array.isArray(compileParsed['files']) ||
+    compileParsed['files'].length !== projectParsed['files'].length
+  ) {
+    throw new Error('WASI compile() file count did not match compileProject()');
+  }
+
+  console.log('flamme-napi WASI loaded:', version, 'files:', compileParsed['files'].length);
+}
+
 const argv = process.argv.slice(2);
+if (argv.includes('--wasi')) {
+  smokeWasiFallback();
+  process.exit(0);
+}
+
 const binary = flagValue(argv, '--binary');
 if (binary !== undefined) {
   smokeHostBinary(binary);
@@ -119,4 +242,6 @@ if (verifyBinary !== undefined && triplet !== undefined) {
   process.exit(0);
 }
 
-throw new Error('smoke-native: pass --binary <path> or --verify-binary <path> --triplet <triplet>');
+throw new Error(
+  'smoke-native: pass --wasi, --binary <path>, or --verify-binary <path> --triplet <triplet>',
+);

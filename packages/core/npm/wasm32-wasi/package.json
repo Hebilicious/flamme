@@ -18,10 +18,10 @@
   "publishConfig": {
     "access": "public"
   },
-  "main": "flamme.wasi.cjs",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "files": [
-    "flamme.wasi.cjs",
-    "wasi-worker.mjs",
+    "dist",
     "flamme.wasm32-wasi.wasm"
   ],
   "dependencies": {

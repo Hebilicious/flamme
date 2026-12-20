@@ -3,27 +3,35 @@
  *
  * Hosts WASI thread workers spawned by `flamme-core` during parallel project reads.
  */
-import fs from 'node:fs';
-import { createRequire } from 'node:module';
+import * as fs from 'node:fs';
 import { parse } from 'node:path';
 import { parentPort, Worker, workerData } from 'node:worker_threads';
 
-const require = createRequire(import.meta.url);
-const {
-  WASI,
+import {
   MessageHandler,
+  WASI,
   emnapiAsyncWorkPlugin,
   emnapiTSFNPlugin,
   getDefaultContext,
   instantiateNapiModuleSync,
-} = require('@napi-rs/wasm-runtime');
+} from '@napi-rs/wasm-runtime';
+
+function extractRootDir(data: unknown): string {
+  if (typeof data === 'object' && data !== null) {
+    const candidate: unknown = Reflect.get(data, 'rootDir');
+    if (typeof candidate === 'string' && candidate.length > 0) {
+      return candidate;
+    }
+  }
+  return parse(process.cwd()).root;
+}
 
 Object.assign(globalThis, {
   self: globalThis,
   require,
   Worker,
-  postMessage(message) {
-    if (parentPort) {
+  postMessage(message: unknown) {
+    if (parentPort !== null) {
       // oxlint-disable-next-line unicorn/require-post-message-target-origin -- node:worker_threads MessagePort takes no targetOrigin
       parentPort.postMessage(message);
     }
@@ -31,10 +39,7 @@ Object.assign(globalThis, {
 });
 
 const emnapiContext = getDefaultContext();
-const rootDir =
-  workerData && typeof workerData.rootDir === 'string' && workerData.rootDir.length > 0
-    ? workerData.rootDir
-    : parse(process.cwd()).root;
+const rootDir = extractRootDir(workerData);
 
 const handler = new MessageHandler({
   onLoad({ wasmModule, wasmMemory }) {
@@ -62,8 +67,8 @@ const handler = new MessageHandler({
   },
 });
 
-if (parentPort) {
-  parentPort.on('message', (data) => {
+if (parentPort !== null) {
+  parentPort.on('message', (data: unknown) => {
     handler.handle({ data });
   });
 }

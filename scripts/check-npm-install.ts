@@ -392,13 +392,14 @@ try {
       }
     }
   }
-  const resolvedWasmEntry = coreRequire.resolve(WASM_PACKAGE_NAME);
-  const installedWasmDir = dirname(resolvedWasmEntry);
+  const resolvedWasmManifest = coreRequire.resolve(`${WASM_PACKAGE_NAME}/package.json`);
+  const installedWasmDir = dirname(resolvedWasmManifest);
   for (const requiredFile of [
     'LICENSE',
     'README.md',
-    'flamme.wasi.cjs',
-    'wasi-worker.mjs',
+    'dist/index.js',
+    'dist/index.d.ts',
+    'dist/wasi-worker.js',
     ...(wasmStaged ? [WASM_BINARY_NAME] : []),
   ]) {
     if (!existsSync(join(installedWasmDir, requiredFile))) {

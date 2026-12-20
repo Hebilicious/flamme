@@ -281,7 +281,8 @@ describe('resolveNativeModulePath resolution', () => {
     const local = '/repo/packages/core/native/flamme.node';
     const platformBinary =
       '/node_modules/@flamme-graphql/core-linux-x64-gnu/flamme.linux-x64-gnu.node';
-    const wasmEntry = '/node_modules/@flamme-graphql/core-wasm32-wasi/flamme.wasi.cjs';
+    const wasmPkgJson = '/node_modules/@flamme-graphql/core-wasm32-wasi/package.json';
+    const wasmEntry = '/node_modules/@flamme-graphql/core-wasm32-wasi/dist/index.js';
     const wasmBinary = `/node_modules/@flamme-graphql/core-wasm32-wasi/${WASM_BINARY_NAME}`;
 
     expect(
@@ -328,6 +329,9 @@ describe('resolveNativeModulePath resolution', () => {
           if (specifier === WASM_PACKAGE_NAME) {
             return wasmEntry;
           }
+          if (specifier === `${WASM_PACKAGE_NAME}/package.json`) {
+            return wasmPkgJson;
+          }
           throw new Error('MODULE_NOT_FOUND');
         },
       }),
@@ -344,6 +348,9 @@ describe('resolveNativeModulePath resolution', () => {
         resolveModule: (specifier) => {
           if (specifier === WASM_PACKAGE_NAME) {
             return wasmEntry;
+          }
+          if (specifier === `${WASM_PACKAGE_NAME}/package.json`) {
+            return wasmPkgJson;
           }
           throw new Error('MODULE_NOT_FOUND');
         },
