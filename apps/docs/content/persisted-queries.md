@@ -21,7 +21,7 @@ Flamme ships three pieces out of the box: manifest generation (`flamme generate 
 
 ## Generating the manifest
 
-Run `flamme generate --persisted` to emit `.flamme/persisted.json`:
+Run `flamme generate --persisted` to emit `.flamme/persisted.json` (`compiler` reflects your installed `@flamme-graphql/core` version, shown here for `0.1.0`):
 
 ```json:.flamme/persisted.json
 {
