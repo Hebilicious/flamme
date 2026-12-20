@@ -25,7 +25,7 @@ Notes:
 - Deep imports outside these documented entry points are internal; see
   [Limitations](/limitations) for details.
 
-Export counts: `@flamme-graphql/core` 162, `@flamme-graphql/runtime` 221, `@flamme-graphql/vue` 60, `@flamme-graphql/vite` 75, `@flamme-graphql/cli` 38, `@flamme-graphql/router` 25, `@flamme-graphql/effect` 41, `@flamme-graphql/local` 46, `@flamme-graphql/nuxt` 3, `@flamme-graphql/core/sfc` 7, `@flamme-graphql/router/auto` 37, `@flamme-graphql/router/codegen` 58, `@flamme-graphql/effect/vue` 20, `@flamme-graphql/local/vue` 7, `@flamme-graphql/local/server` 17, `@flamme-graphql/local/envelop` 3. Total 820.
+Export counts: `@flamme-graphql/core` 162, `@flamme-graphql/runtime` 221, `@flamme-graphql/vue` 60, `@flamme-graphql/vite` 75, `@flamme-graphql/cli` 39, `@flamme-graphql/router` 25, `@flamme-graphql/effect` 41, `@flamme-graphql/local` 46, `@flamme-graphql/nuxt` 3, `@flamme-graphql/core/sfc` 7, `@flamme-graphql/router/auto` 37, `@flamme-graphql/router/codegen` 58, `@flamme-graphql/effect/vue` 20, `@flamme-graphql/local/vue` 7, `@flamme-graphql/local/server` 17, `@flamme-graphql/local/envelop` 3. Total 821.
 
 ## `@flamme-graphql/core`
 
@@ -174,7 +174,7 @@ The framework-agnostic GraphQL compiler: config, schema, extraction, validation,
 | `nativeLoadFailure`            | function  | `function nativeLoadFailure()`                                                                                                                                                                                                                                                                                                                                                                                                                             | src/native.ts       |
 | `nativeModuleBuilt`            | function  | `function nativeModuleBuilt()`                                                                                                                                                                                                                                                                                                                                                                                                                             | src/native.ts       |
 | `nativeModulePath`             | function  | `function nativeModulePath()`                                                                                                                                                                                                                                                                                                                                                                                                                              | src/native.ts       |
-| `NativeModule`                 | interface | `interface NativeModule { version(): string; compile(requestJson: string): string; compileProject(requestJson: string): string; }`                                                                                                                                                                                                                                                                                                                         | src/native.ts       |
+| `NativeModule`                 | interface | `interface NativeModule { version(): string; compile(requestJson: string): string; compileProject(requestJson: string): string;…`                                                                                                                                                                                                                                                                                                                          | src/native.ts       |
 
 Documented in the `@flamme-graphql/core/sfc` section: `analyzeVueSfc`, `createVueAnalyzer`, `SfcAnalysis`, `SfcAnalyzer`, `SfcAnalyzerName`, `SfcScriptBlock`.
 
@@ -559,7 +559,7 @@ Re-exported from `@flamme-graphql/core/sfc`, documented in that section: `create
 
 ## `@flamme-graphql/cli`
 
-The `flamme` executable and its programmatic surface: generate, check, explain, refs and init.
+The `flamme` executable and its programmatic surface: generate, check, explain, refs, init and lsp.
 
 | Export                 | Kind      | Signature                                                                                                                                                    | File                      |
 | ---------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
@@ -569,16 +569,17 @@ The `flamme` executable and its programmatic surface: generate, check, explain, 
 | `parseArgs`            | function  | `function parseArgs(argv: readonly string[])`                                                                                                                | src/args.ts               |
 | `usageLines`           | function  | `function usageLines(command?: CommandName)`                                                                                                                 | src/args.ts               |
 | `CheckArgs`            | interface | `interface CheckArgs { readonly command: 'check'; readonly configFile: string \| undefined; readonly json: boolean; readonly persisted: boolean;…`           | src/args.ts               |
-| `CommandName`          | type      | `type CommandName = 'generate' \| 'check' \| 'explain' \| 'refs' \| 'init';`                                                                                 | src/args.ts               |
+| `CommandName`          | type      | `type CommandName = 'generate' \| 'check' \| 'explain' \| 'refs' \| 'init' \| 'lsp';`                                                                        | src/args.ts               |
 | `ExplainArgs`          | interface | `interface ExplainArgs { readonly command: 'explain'; readonly configFile: string \| undefined; readonly document: string \| undefined; readonly…`           | src/args.ts               |
 | `GenerateArgs`         | interface | `interface GenerateArgs { readonly command: 'generate'; readonly configFile: string \| undefined; readonly watch: boolean; readonly force: boolean;…`        | src/args.ts               |
 | `InitArgs`             | interface | `interface InitArgs { readonly command: 'init'; readonly dryRun: boolean; }`                                                                                 | src/args.ts               |
+| `LspArgs`              | interface | `interface LspArgs { readonly command: 'lsp'; readonly configFile: string \| undefined; readonly client: string \| undefined; readonly stdio: boolean; }`    | src/args.ts               |
 | `ParseResult`          | type      | `type ParseResult = \| { readonly kind: 'command'; readonly args: ParsedArgs } \| { readonly kind: 'help'; readonly command: CommandName \| undefined } \|…` | src/args.ts               |
-| `ParsedArgs`           | type      | `type ParsedArgs = GenerateArgs \| CheckArgs \| ExplainArgs \| RefsArgs \| InitArgs;`                                                                        | src/args.ts               |
+| `ParsedArgs`           | type      | `type ParsedArgs = GenerateArgs \| CheckArgs \| ExplainArgs \| RefsArgs \| InitArgs \| LspArgs;`                                                             | src/args.ts               |
 | `RefsArgs`             | interface | `interface RefsArgs { readonly command: 'refs'; readonly configFile: string \| undefined; readonly fragment: string; readonly json: boolean; readonly…`      | src/args.ts               |
 | `main`                 | function  | `async function main(argv: readonly string[], io: CliIo = {}, options: RunOptions = {})`                                                                     | src/main.ts               |
 | `run`                  | const     | `const run = main;`                                                                                                                                          | src/main.ts               |
-| `RunOptions`           | interface | `interface RunOptions { readonly signal?: AbortSignal \| undefined; }`                                                                                       | src/main.ts               |
+| `RunOptions`           | interface | `interface RunOptions { readonly signal?: AbortSignal \| undefined; readonly input?: Readable \| undefined; readonly output?: Writable \| undefined; }`      | src/main.ts               |
 | `CliIo`                | interface | `interface CliIo { readonly cwd?: string; readonly stdout?: (line: string) => void; readonly stderr?: (line: string) => void; }`                             | src/io.ts                 |
 | `formatCliDiagnostic`  | function  | `function formatCliDiagnostic(diagnostic: Diagnostic, client?: string)`                                                                                      | src/diagnostics-output.ts |
 | `formatCliDiagnostics` | function  | `function formatCliDiagnostics(diagnostics: readonly Diagnostic[])`                                                                                          | src/diagnostics-output.ts |

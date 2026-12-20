@@ -37,10 +37,9 @@ For a side-by-side comparison with Houdini, Relay, urql, GraphQL Code Generator,
 
 ## Editor tooling
 
-| Limitation                             | Current behavior                                                                                                                                                                                                                   | What it would take                                                                                                        |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| No dedicated GraphQL LSP               | Type checking runs through `vue-tsc` against generated artifacts, and GraphQL validation runs through `flamme check` and the Vite plugin. There are no live inline GraphQL autocomplete or hover tooltips inside template strings. | A language server backed by the same Rust compiler so editor diagnostics never diverge from `flamme check` and `vue-tsc`. |
-| `GraphQL<...>` type helper is rejected | Using `GraphQL<...>` with type arguments in a script block raises `FLM1022`. Put documents in `.gql`/`.graphql` files, `graphql()` tags, or `+page.ts` `Page` exports.                                                             | Not planned.                                                                                                              |
+| Limitation                             | Current behavior                                                                                                                                                       | What it would take |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| `GraphQL<...>` type helper is rejected | Using `GraphQL<...>` with type arguments in a script block raises `FLM1022`. Put documents in `.gql`/`.graphql` files, `graphql()` tags, or `+page.ts` `Page` exports. | Not planned.       |
 
 ## Routing and pages
 
@@ -52,6 +51,7 @@ For a side-by-side comparison with Houdini, Relay, urql, GraphQL Code Generator,
 ## Related pages
 
 - [Comparison with other clients](/parity) for how these tradeoffs compare across GraphQL clients.
+- [Editor setup and LSP](/editor-setup) for configuring `flamme lsp` in VS Code, Neovim, Helix, and Zed.
 - [Errors](/errors) for diagnostics mentioned here (`FLM1022`, `FLM1047`, `FLM2005`, `FLM3019`).
 - [Routing](/routing) for route file conventions.
 - [Persisted queries](/persisted-queries) for the server-side allowlist contract.

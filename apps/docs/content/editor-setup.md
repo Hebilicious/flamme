@@ -1,0 +1,108 @@
+---
+title: "Editor setup and LSP"
+group: "Operating"
+order: 7
+slug: "editor-setup"
+---
+
+# Editor setup and LSP
+
+Flamme ships a GraphQL Language Server (`flamme-lsp`) backed directly by the Rust compiler. Because editor diagnostics run the exact same extraction and validation pipeline as `flamme check`, squiggles in your editor match CI without drift.
+
+## What the language server provides
+
+- **Schema-aware completion:** Field names, field arguments, enum values, input types, and inline fragment type conditions inside `.gql`/`.graphql` files and `graphql(\`...\`)`blocks in`.vue`, `.ts`, and `.tsx` files.
+- **Flamme directive completion:** Location-aware completions with argument snippets for `@list`, `@paginate`, `@as`, `@required`, `@loading`, `@defer`, `@stream`, `@cache`, `@dedupe`, `@mask_enable`, `@mask_disable`, `@prepend`, `@append`, `@listTarget`, `@allLists`, `@when`, `@when_not`, `@listID`, `@includeListID`, `@optimisticKey`, `@include`, and `@skip`, plus any custom directives in your schema.
+- **Hover documentation:** Field signatures, SDL descriptions, deprecation reasons, cache key badges, directive signatures, and fragment definition previews.
+- **Go-to-definition:** Jump from a fragment spread (`...SpriteInfo`) to its definition across `.vue`, `.ts`, and `.gql` files, from a type or field name to its declaration in `schema.graphql`, and from `$variable` references to their variable definitions.
+- **Real-time `FLM` diagnostics:** Live squiggles with diagnostic codes (`FLM1xxx` / `FLM2xxx`), links to `/errors/<CODE>`, and related locations as you type, including cross-file fragment validation inside Vue SFCs.
+
+## Running the language server
+
+Most projects run the server through `@flamme-graphql/cli`, which loads `flamme.config.ts` (including TypeScript configs, introspection JSON files, and HTTP schema endpoints) and bridges stdio directly to the native Rust engine:
+
+```bash
+pnpm exec flamme lsp --stdio
+```
+
+Pass `--config <path>` to target a non-default config file, or `--client <name>` to scope the language server to one client in a [multi-client project](/clients):
+
+```bash
+pnpm exec flamme lsp --stdio --config ./apps/web/flamme.config.ts --client shop
+```
+
+If you prefer a standalone native binary with no Node wrapper, install or build the `flamme-lsp` binary and run `flamme-lsp --stdio`. Standalone mode discovers `flamme.config.json`, `schemaPath` in `flamme.config.ts`, or a root `schema.graphql` file automatically.
+
+## Editor configurations
+
+### VS Code and Cursor
+
+Attach any generic LSP client extension (or a workspace language-client configuration) to `flamme lsp --stdio` for GraphQL, Vue, and TypeScript documents:
+
+```json:.vscode/settings.json
+{
+  "flamme.lsp.command": "pnpm",
+  "flamme.lsp.args": ["exec", "flamme", "lsp", "--stdio"],
+  "flamme.lsp.documentSelector": ["graphql", "vue", "typescript", "typescriptreact"]
+}
+```
+
+Pair this with the official **Vue (Official)** extension (`Vue.volar`) for `<script setup>` and template type checking against `.flamme/tsconfig.json`.
+
+### Neovim
+
+Register `flamme-lsp` with Neovim's built-in LSP configuration (`vim.lsp.config` in Neovim 0.11+):
+
+```text:init.lua
+vim.lsp.config('flamme', {
+  cmd = { 'pnpm', 'exec', 'flamme', 'lsp', '--stdio' },
+  filetypes = { 'graphql', 'vue', 'typescript', 'typescriptreact' },
+  root_markers = { 'flamme.config.ts', 'flamme.config.json', 'schema.graphql' },
+})
+vim.lsp.enable('flamme')
+```
+
+### Helix
+
+Add the language server in `~/.config/helix/languages.toml` and attach it to `graphql`, `vue`, and `typescript`:
+
+```text:languages.toml
+[language-server.flamme-lsp]
+command = "pnpm"
+args = ["exec", "flamme", "lsp", "--stdio"]
+
+[[language]]
+name = "graphql"
+language-servers = ["flamme-lsp"]
+
+[[language]]
+name = "vue"
+language-servers = ["vuels", "flamme-lsp"]
+
+[[language]]
+name = "typescript"
+language-servers = ["typescript-language-server", "flamme-lsp"]
+```
+
+### Zed
+
+Configure a custom language server command in Zed's settings:
+
+```json:settings.json
+{
+  "lsp": {
+    "flamme-lsp": {
+      "binary": {
+        "path": "pnpm",
+        "arguments": ["exec", "flamme", "lsp", "--stdio"]
+      }
+    }
+  }
+}
+```
+
+## Related pages
+
+- [For agents and CI](/agents-and-ci) for non-interactive `flamme check`, `flamme explain`, and `flamme refs`.
+- [Directives](/directives) for the full reference of directives completed by the language server.
+- [Comparison with other clients](/parity) for how Flamme's editor tooling compares with Relay, Houdini, urql, and gql.tada.

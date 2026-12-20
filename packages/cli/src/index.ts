@@ -16,6 +16,7 @@ export {
   type ExplainArgs,
   type GenerateArgs,
   type InitArgs,
+  type LspArgs,
   type ParseResult,
   type ParsedArgs,
   type RefsArgs,

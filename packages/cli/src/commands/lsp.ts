@@ -1,0 +1,257 @@
+/**
+ * `flamme lsp`: runs the Flamme GraphQL Language Server over stdio using the
+ * native `flamme-lsp` engine backed by `crates/flamme-core`.
+ *
+ * Loading `flamme.config.ts` and the schema in Node lets the language server
+ * support TypeScript configs, introspection JSON files, and HTTP schema URLs
+ * without requiring a separate Rust toolchain.
+ */
+
+import type { Readable, Writable } from 'node:stream';
+
+import {
+  CompileError,
+  ConfigError,
+  createDiagnostic,
+  loadNativeModule,
+  missingCompilerMessage,
+  readSchemaSourceForCompiler,
+  type ResolvedConfig,
+} from '@flamme-graphql/core';
+
+import { clientScopeOf } from '../client-scope.js';
+import { EXIT_CODES, type ExitCode } from '../exit-codes.js';
+import type { ResolvedIo } from '../io.js';
+import { loadProjectConfig } from './project.js';
+
+/** Everything `flamme lsp` needs from the parsed command line. */
+export interface LspContext {
+  /** Resolved output sinks and working directory. */
+  readonly io: ResolvedIo;
+  /** Explicit `--config` path, if any. */
+  readonly configFile: string | undefined;
+  /** `--client <name>`: scope the server to one client of a multi-client project. */
+  readonly client: string | undefined;
+  /** Optional abort signal for stopping the stdio loop. */
+  readonly signal?: AbortSignal | undefined;
+  /** Input byte stream (defaults to `process.stdin`). */
+  readonly input?: Readable | undefined;
+  /** Output byte stream (defaults to `process.stdout`). */
+  readonly output?: Writable | undefined;
+}
+
+/** Parsed response from `NativeModule.lspHandleMessage`. */
+interface NativeLspResponse {
+  readonly messages: readonly string[];
+  readonly exitCode: number | null;
+}
+
+/** Serializes the `RustConfig` subset expected by `crates/flamme-core`. */
+function serializeNativeConfig(config: ResolvedConfig): Record<string, unknown> {
+  return {
+    projectDir: config.projectDir,
+    runtimeDir: config.runtimeDir,
+    include: config.include,
+    exclude: config.exclude,
+    scalars: config.scalars,
+    types: config.types,
+    defaultKeys: config.defaultKeys,
+    defaultCachePolicy: config.defaultCachePolicy,
+    defaultPartial: config.defaultPartial,
+    defaultPaginateMode: config.defaultPaginateMode,
+    defaultListPosition: config.defaultListPosition,
+    defaultListTarget: config.defaultListTarget,
+    defaultFragmentMasking: config.defaultFragmentMasking,
+    inlineLeafFragments: config.inlineLeafFragments,
+    logLevel: config.logLevel,
+    routing: config.routing ?? {},
+    ...(config.clientName === undefined ? {} : { client: config.clientName }),
+  };
+}
+
+/** Builds the optional `WorkspacePreset` JSON when a project config is present. */
+async function buildWorkspacePreset(context: LspContext): Promise<string> {
+  let project: ResolvedConfig;
+  try {
+    project = await loadProjectConfig(context.io, context.configFile);
+  } catch (error) {
+    if (context.configFile === undefined && error instanceof ConfigError) {
+      return '{}';
+    }
+    throw error;
+  }
+  const scope = clientScopeOf(project, context.client);
+  const schema = await readSchemaSourceForCompiler(scope);
+  return JSON.stringify({
+    config: serializeNativeConfig(scope),
+    schemaSdl: schema.sdl,
+    schemaFile: schema.file,
+  });
+}
+
+/** Writes one `Content-Length`-framed LSP JSON-RPC payload to `output`. */
+function writeFramedMessage(output: Writable, payload: string): void {
+  const bytes = Buffer.from(payload, 'utf8');
+  output.write(`Content-Length: ${bytes.byteLength}\r\n\r\n`);
+  output.write(bytes);
+}
+
+/** Extracts the `Content-Length` byte count from a raw LSP header block. */
+function parseContentLength(headerText: string): number | undefined {
+  for (const line of headerText.split(/\r?\n/u)) {
+    const colon = line.indexOf(':');
+    if (colon === -1) {
+      continue;
+    }
+    const name = line.slice(0, colon).trim().toLowerCase();
+    if (name === 'content-length') {
+      const value = Number.parseInt(line.slice(colon + 1).trim(), 10);
+      if (Number.isFinite(value) && value >= 0) {
+        return value;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** Finds the byte offset and length of the header/body separator (`\r\n\r\n` or `\n\n`). */
+function findHeaderBoundary(
+  buffer: Buffer,
+): { readonly index: number; readonly length: number } | undefined {
+  const crlf = buffer.indexOf('\r\n\r\n');
+  const lf = buffer.indexOf('\n\n');
+  if (crlf !== -1 && (lf === -1 || crlf < lf)) {
+    return { index: crlf, length: 4 };
+  }
+  if (lf !== -1) {
+    return { index: lf, length: 2 };
+  }
+  return undefined;
+}
+
+/** Runs `flamme lsp` over stdio and returns its exit code. */
+export async function runLsp(context: LspContext): Promise<ExitCode> {
+  const native = loadNativeModule();
+  if (
+    native === undefined ||
+    native.lspCreateSession === undefined ||
+    native.lspHandleMessage === undefined ||
+    native.lspCloseSession === undefined
+  ) {
+    throw new CompileError([
+      createDiagnostic({
+        code: 'FLM2010',
+        severity: 'error',
+        message: missingCompilerMessage(),
+        location: { file: 'flamme.config.ts', line: 1, column: 1, length: 1 },
+      }),
+    ]);
+  }
+
+  const presetJson = await buildWorkspacePreset(context);
+  const sessionId = native.lspCreateSession(presetJson);
+  const handleMessage = (id: number, message: string): string =>
+    native.lspHandleMessage?.(id, message) ?? '{"messages":[],"exitCode":null}';
+  const closeSession = (id: number): void => {
+    native.lspCloseSession?.(id);
+  };
+
+  const input = context.input ?? process.stdin;
+  const output = context.output ?? process.stdout;
+
+  try {
+    const exitCode = await new Promise<ExitCode>((resolve, reject) => {
+      let buffer: Buffer = Buffer.alloc(0);
+      let settled = false;
+
+      const finish = (code: ExitCode): void => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        cleanup();
+        resolve(code);
+      };
+
+      const fail = (error: unknown): void => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        cleanup();
+        reject(error);
+      };
+
+      const onAbort = (): void => {
+        finish(EXIT_CODES.success);
+      };
+
+      const onData = (chunk: Buffer | string): void => {
+        if (settled) {
+          return;
+        }
+        const incoming = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk;
+        buffer = buffer.byteLength === 0 ? incoming : Buffer.concat([buffer, incoming]);
+        try {
+          while (true) {
+            const boundary = findHeaderBoundary(buffer);
+            if (boundary === undefined) {
+              break;
+            }
+            const headerText = buffer.subarray(0, boundary.index).toString('ascii');
+            const contentLength = parseContentLength(headerText);
+            if (contentLength === undefined) {
+              fail(new Error('flamme lsp: missing Content-Length header'));
+              return;
+            }
+            const bodyStart = boundary.index + boundary.length;
+            const bodyEnd = bodyStart + contentLength;
+            if (buffer.byteLength < bodyEnd) {
+              break;
+            }
+            const body = buffer.subarray(bodyStart, bodyEnd).toString('utf8');
+            buffer = buffer.subarray(bodyEnd);
+
+            const parsed: NativeLspResponse = JSON.parse(handleMessage(sessionId, body));
+            for (const outgoing of parsed.messages) {
+              writeFramedMessage(output, outgoing);
+            }
+            if (parsed.exitCode !== null) {
+              finish(parsed.exitCode === 0 ? EXIT_CODES.success : EXIT_CODES.compileError);
+              return;
+            }
+          }
+        } catch (error) {
+          fail(error);
+        }
+      };
+
+      const onEnd = (): void => {
+        finish(EXIT_CODES.success);
+      };
+
+      const onError = (error: Error): void => {
+        fail(error);
+      };
+
+      const cleanup = (): void => {
+        input.off('data', onData);
+        input.off('end', onEnd);
+        input.off('error', onError);
+        context.signal?.removeEventListener('abort', onAbort);
+      };
+
+      if (context.signal?.aborted === true) {
+        finish(EXIT_CODES.success);
+        return;
+      }
+      context.signal?.addEventListener('abort', onAbort, { once: true });
+      input.on('data', onData);
+      input.on('end', onEnd);
+      input.on('error', onError);
+    });
+    return exitCode;
+  } finally {
+    closeSession(sessionId);
+  }
+}

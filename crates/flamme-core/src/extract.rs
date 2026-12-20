@@ -3002,6 +3002,101 @@ pub fn resolve_page_module(
     )
 }
 
+/// One raw GraphQL block located in a source file, returned even when the GraphQL text
+/// inside the block does not yet parse cleanly.
+#[derive(Clone, Debug)]
+pub struct GraphQLBlock {
+    /// The cooked GraphQL text.
+    pub text: String,
+    /// Absolute UTF-16 offset of the block's first character in the file.
+    pub offset: Offset,
+    /// Absolute UTF-16 offset of the block's start in the file.
+    pub start: Offset,
+    /// Absolute UTF-16 offset just past the block's last character in the file.
+    pub end: Offset,
+    /// `source_offsets[i]` is the absolute UTF-16 offset of `text`'s `i`-th UTF-16 code unit;
+    /// the last entry is `end`.
+    pub source_offsets: Vec<Offset>,
+    pub surface: DocumentSurface,
+}
+
+impl GraphQLBlock {
+    fn from_candidate(candidate: Candidate, surface: DocumentSurface) -> Self {
+        let text_len = SourceText::new(&candidate.text).utf16_len() as usize;
+        let start = candidate.source_offsets.first().copied().unwrap_or(candidate.offset);
+        let end = candidate.source_offsets.get(text_len).copied().unwrap_or(candidate.offset);
+        Self {
+            text: candidate.text,
+            offset: candidate.offset,
+            start,
+            end,
+            source_offsets: candidate.source_offsets,
+            surface,
+        }
+    }
+}
+
+/// Extracts every raw GraphQL block from one `.gql`/`.graphql`, `.vue`, `.ts`, `.tsx`,
+/// `.js`, or `.jsx` file without failing when the GraphQL text inside is incomplete.
+pub fn extract_graphql_blocks(config: &RustConfig, entry: &SourceFile) -> Vec<GraphQLBlock> {
+    let source = SourceText::new(&entry.text);
+    let extension = extname(&entry.relative).to_lowercase();
+
+    if config.routing.has_document_extension(&extension) {
+        return vec![GraphQLBlock::from_candidate(
+            plain_candidate(&entry.text, 0),
+            DocumentSurface::File,
+        )];
+    }
+
+    let mut blocks = Vec::new();
+    if extension == ".vue" {
+        let Ok(analysis) = analyze_vue_sfc(&entry.text, &entry.absolute) else {
+            return blocks;
+        };
+        for block in &analysis.scripts {
+            if block.src.is_some() {
+                continue;
+            }
+            let scanned = scan_code_with_extensions(
+                &block.content,
+                &entry.absolute,
+                &entry.relative,
+                block.offset,
+                &source,
+                &block.lang,
+                &config.routing.document_extensions(),
+            );
+            for candidate in scanned.candidates {
+                blocks.push(GraphQLBlock::from_candidate(candidate, DocumentSurface::Script));
+            }
+        }
+        return blocks;
+    }
+
+    if extension == ".ts" || extension == ".tsx" || extension == ".js" || extension == ".jsx" {
+        let lang = match extension.as_str() {
+            ".tsx" => "tsx",
+            ".ts" => "ts",
+            _ => "jsx",
+        };
+        let scanned = scan_code_with_extensions(
+            &entry.text,
+            &entry.absolute,
+            &entry.relative,
+            0,
+            &source,
+            lang,
+            &config.routing.document_extensions(),
+        );
+        for candidate in scanned.candidates {
+            blocks.push(GraphQLBlock::from_candidate(candidate, DocumentSurface::Tag));
+        }
+    }
+
+    blocks
+}
+
 /// True when `path` is matched by `include` and not by `exclude`.
 pub fn is_included(config: &RustConfig, path: &str) -> bool {
     crate::config::is_included(config, path)

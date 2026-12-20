@@ -158,10 +158,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "flamme-lsp"
+version = "0.0.0"
+dependencies = [
+ "flamme-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "flamme-napi"
 version = "0.0.0"
 dependencies = [
  "flamme-core",
+ "flamme-lsp",
  "napi",
  "napi-build",
  "napi-derive",
