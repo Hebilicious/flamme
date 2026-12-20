@@ -1,13 +1,17 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 
 export const NATIVE_MODULE_FILE = 'native/flamme.node';
+export const WASM_PACKAGE_NAME = '@flamme-graphql/core-wasm32-wasi';
+export const WASM_BINARY_NAME = 'flamme.wasm32-wasi.wasm';
 
 export type NativeTriplet =
   | 'linux-x64-gnu'
   | 'linux-arm64-gnu'
   | 'linux-x64-musl'
+  | 'linux-arm64-musl'
   | 'darwin-arm64'
   | 'darwin-x64'
   | 'win32-x64-msvc';
@@ -47,6 +51,14 @@ export const NATIVE_TARGETS: readonly NativeTarget[] = [
     libc: 'musl',
   },
   {
+    triplet: 'linux-arm64-musl',
+    packageName: '@flamme-graphql/core-linux-arm64-musl',
+    binaryName: 'flamme.linux-arm64-musl.node',
+    platform: 'linux',
+    arch: 'arm64',
+    libc: 'musl',
+  },
+  {
     triplet: 'darwin-arm64',
     packageName: '@flamme-graphql/core-darwin-arm64',
     binaryName: 'flamme.darwin-arm64.node',
@@ -75,6 +87,8 @@ export interface PlatformProbe {
   readonly musl?: boolean;
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly localPath?: string;
+  readonly exists?: (path: string) => boolean;
+  readonly resolveModule?: (specifier: string) => string;
   readonly getReport?: () => unknown;
   readonly readFile?: (path: string) => string;
   readonly requireModule?: (specifier: string) => unknown;
@@ -191,7 +205,6 @@ function describeHost(probe: PlatformProbe = {}): string {
   return `${platform}-${arch}`;
 }
 
-/** True when a loaded value has the binding's shape. */
 function isNativeModule(value: unknown): value is NativeModule {
   if (typeof value !== 'object' || value === null) {
     return false;
@@ -205,31 +218,51 @@ function isNativeModule(value: unknown): value is NativeModule {
 }
 
 /**
- * The path the loader looks at: `FLAMME_NATIVE_PATH` when set, otherwise the local
- * development build when present, otherwise the installed platform package binary,
- * falling back to the local development path when neither exists yet.
+ * Resolves the compiler binary path without mutating the module-level cache:
+ * `FLAMME_NATIVE_PATH` when set, otherwise the local development build when present,
+ * otherwise the installed platform package binary, otherwise the installed WASM fallback
+ * entry when its `.wasm` binary is present, falling back to the local development path.
  */
-export function nativeModulePath(): string {
-  const override = process.env['FLAMME_NATIVE_PATH'];
+export function resolveNativeModulePath(probe: PlatformProbe = {}): string {
+  const env = probe.env ?? process.env;
+  const override = env['FLAMME_NATIVE_PATH'];
   if (override !== undefined && override.length > 0) {
     return override;
   }
-  const local = localNativeModulePath();
-  if (existsSync(local)) {
+  const hasFile = probe.exists ?? existsSync;
+  const local = probe.localPath ?? localNativeModulePath();
+  if (hasFile(local)) {
     return local;
   }
-  const target = detectNativeTarget();
+  const resolveModule = probe.resolveModule ?? createRequire(import.meta.url).resolve;
+  const target = detectNativeTarget(probe);
   if (target !== undefined) {
     try {
-      const resolved = createRequire(import.meta.url).resolve(target.packageName);
-      if (existsSync(resolved)) {
+      const resolved = resolveModule(target.packageName);
+      if (hasFile(resolved)) {
         return resolved;
       }
-    } catch {
-      return local;
-    }
+    } catch {}
   }
+  try {
+    const wasmEntry = resolveModule(WASM_PACKAGE_NAME);
+    const wasmPkgJson = resolveModule(`${WASM_PACKAGE_NAME}/package.json`);
+    const wasmBinary = join(dirname(wasmPkgJson), WASM_BINARY_NAME);
+    if (hasFile(wasmEntry) && hasFile(wasmBinary)) {
+      return wasmEntry;
+    }
+  } catch {}
   return local;
+}
+
+/**
+ * The path the loader looks at: `FLAMME_NATIVE_PATH` when set, otherwise the local
+ * development build when present, otherwise the installed platform package binary,
+ * otherwise the installed WASM fallback entry when its `.wasm` binary is present,
+ * falling back to the local development path when none exist yet.
+ */
+export function nativeModulePath(): string {
+  return resolveNativeModulePath();
 }
 
 function tryLoadCandidate(
@@ -249,9 +282,10 @@ function tryLoadCandidate(
 }
 
 /**
- * Resolves and loads the native binding without mutating the module-level cache.
+ * Resolves and loads the compiler binding without mutating the module-level cache.
  *
- * Resolution order: `FLAMME_NATIVE_PATH` -> `@flamme-graphql/core-<triplet>` -> local `../native/flamme.node`.
+ * Resolution order: `FLAMME_NATIVE_PATH` -> `@flamme-graphql/core-<triplet>` -> local
+ * `../native/flamme.node` -> `@flamme-graphql/core-wasm32-wasi`.
  */
 export function resolveNativeModule(probe: PlatformProbe = {}): {
   readonly module?: NativeModule;
@@ -291,6 +325,12 @@ export function resolveNativeModule(probe: PlatformProbe = {}): {
     return { module: localAttempt.module };
   }
   attempts.push(`${local}: ${localAttempt.reason ?? 'not built'}`);
+
+  const wasmAttempt = tryLoadCandidate(WASM_PACKAGE_NAME, requireModule);
+  if (wasmAttempt.module !== undefined) {
+    return { module: wasmAttempt.module };
+  }
+  attempts.push(`${WASM_PACKAGE_NAME}: ${wasmAttempt.reason ?? 'not installed'}`);
 
   if (target === undefined) {
     return {
@@ -345,14 +385,14 @@ export function formatMissingCompilerMessage(info: NativeLoadFailure | undefined
     const supported = NATIVE_TARGETS.map((entry) => entry.triplet).join(', ');
     return (
       `flamme: the Rust compiler is not available for unsupported platform "${info.unsupportedPlatform}" (${detail}). ` +
-      `Prebuilt binaries target: ${supported}. ` +
-      'Build from source with `node crates/flamme-napi/install-native.ts` or set `FLAMME_NATIVE_PATH`.'
+      `Prebuilt native binaries target: ${supported}; WASM fallback: ${WASM_PACKAGE_NAME}. ` +
+      'Install the WASM fallback, build from source with `node crates/flamme-napi/install-native.ts`, or set `FLAMME_NATIVE_PATH`.'
     );
   }
   if (info?.target !== undefined) {
     return (
       `flamme: the Rust compiler is not available (${detail}). ` +
-      `Ensure optional dependency "${info.target.packageName}" is installed (avoid \`--no-optional\`), ` +
+      `Ensure optional dependency "${info.target.packageName}" or "${WASM_PACKAGE_NAME}" is installed (avoid \`--no-optional\`), ` +
       'or run `node crates/flamme-napi/install-native.ts` in a source checkout.'
     );
   }

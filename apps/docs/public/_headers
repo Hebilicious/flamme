@@ -6,3 +6,6 @@
 
 /precache-manifest.json
   Cache-Control: no-cache, no-store, must-revalidate
+
+/errors/*.md
+  Content-Type: text/markdown; charset=utf-8

@@ -289,7 +289,7 @@ defineExpose({ verify });
   display: inline-flex;
   align-items: center;
   gap: 0.65rem;
-  color: var(--accent);
+  color: var(--ok);
   flex: none;
 }
 .execution.offline strong {
@@ -353,7 +353,7 @@ defineExpose({ verify });
   background: var(--danger);
 }
 [data-state='Passed'] {
-  color: var(--accent) !important;
+  color: var(--ok) !important;
 }
 [data-state='Failed'] {
   color: var(--danger) !important;

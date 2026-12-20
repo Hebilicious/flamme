@@ -26,6 +26,7 @@ import {
   buildSearchIndex,
   stageBrandAssets,
   writeContentModule,
+  writeErrorMarkdownFiles,
   writeLlmsTxt,
   writeSearchIndex,
 } from './build-content.ts';
@@ -100,14 +101,15 @@ async function writeCloudflareOutput(isPreview: boolean): Promise<void> {
 
 /** Runs the whole build and prints what it produced. */
 export async function buildApp(): Promise<void> {
-  const { content, warnings } = await buildContent();
+  const { content, errorMarkdowns, warnings } = await buildContent();
   await writeContentModule(content);
+  await writeErrorMarkdownFiles(errorMarkdowns);
   const index = buildSearchIndex(content);
   await writeSearchIndex(index);
   await writeLlmsTxt(buildLlmsTxt(content));
   await stageBrandAssets();
   console.log(
-    `build: content ${content.pages.length} pages, ${index.entries.length} search entries, llms.txt`,
+    `build: content ${content.pages.length} pages, ${content.errorCodes.length} error codes, ${index.entries.length} search entries, llms.txt`,
   );
   for (const warning of warnings) {
     console.warn(`build: content warning: ${warning}`);

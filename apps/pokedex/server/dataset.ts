@@ -19,7 +19,7 @@
  * Both modules this imports are pure (no filesystem, no network), because this file is also loaded by
  * the jsdom test suites, where `import.meta.url` is not a `file://` URL.
  */
-import rawFixture from '../data/pokeapi.json';
+import rawFixture from '../data/pokeapi.json' with { type: 'json' };
 
 import { decodeSnapshot } from '../data/compact.js';
 import { deriveDataset, type PokedexDataset } from '../data/dataset.js';
