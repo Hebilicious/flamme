@@ -194,6 +194,7 @@ export type { SseMode, SseTransportOptions } from './network/sse.js';
 export { isOptimisticId, OPTIMISTIC_ID_PREFIX } from './optimistic.js';
 export type { OptimisticKeySite } from './optimistic.js';
 export { marshalInputs } from './variables.js';
+export type { ScalarCodec, ScalarCodecFn, ScalarCodecs } from './scalars.js';
 export { devWarn, isProduction } from './dev.js';
 export { readDocument, reportPartial, writeDocument, ROOT_RECORD } from './reader.js';
 export type { DocumentRead, ReadDocumentOptions, WriteDocumentOptions } from './reader.js';

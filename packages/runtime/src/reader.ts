@@ -49,6 +49,7 @@ export interface WriteDocumentOptions {
   readonly parent?: RecordId;
   readonly layer?: CacheLayer;
   readonly applyUpdates?: readonly ('append' | 'prepend')[];
+  readonly optimistic?: boolean;
 }
 
 /** The one masked read of a document's selection, with structural sharing when `previous` is given. */
@@ -65,6 +66,7 @@ export function readDocument<TData>(
     ...(options.loading === undefined ? {} : { loading: options.loading }),
     ...(options.previous === undefined ? {} : { previous: options.previous }),
     ...(options.layer === undefined ? {} : { layer: options.layer }),
+    ...(artifact.scalars === undefined ? {} : { scalars: artifact.scalars }),
   });
   const stored: DocumentRead<TData> = {
     data: result.data,
@@ -168,10 +170,12 @@ export function writeDocument(
     variables,
     ...(options.layer === undefined ? {} : { layer: options.layer }),
     ...(options.applyUpdates === undefined ? {} : { applyUpdates: options.applyUpdates }),
+    ...(options.optimistic === undefined ? {} : { optimistic: options.optimistic }),
+    ...(artifact.scalars === undefined ? {} : { scalars: artifact.scalars }),
   });
 
   if (parent === ROOT_RECORD) {
-    writeNestedRecords(cache, selection, data, variables, options);
+    writeNestedRecords(cache, selection, data, variables, options, false, artifact.scalars);
   }
 }
 
@@ -187,6 +191,7 @@ function writeNestedRecords(
   variables: Variables,
   options: WriteDocumentOptions,
   inlinedParent = false,
+  scalars?: Artifact['scalars'],
 ): void {
   const record = asRecord(data);
   if (record === null) {
@@ -213,7 +218,7 @@ function writeNestedRecords(
       const type = typeof single['__typename'] === 'string' ? single['__typename'] : spec.type;
       const id = recordIdFor(cache.config, type, single);
       if (id === null) {
-        writeNestedRecords(cache, spec.selection, single, variables, options, true);
+        writeNestedRecords(cache, spec.selection, single, variables, options, true, scalars);
         continue;
       }
       if (inlinedParent) {
@@ -223,9 +228,11 @@ function writeNestedRecords(
           data: single,
           variables,
           ...(options.layer === undefined ? {} : { layer: options.layer }),
+          ...(options.optimistic === undefined ? {} : { optimistic: options.optimistic }),
+          ...(scalars === undefined ? {} : { scalars }),
         });
       }
-      writeNestedRecords(cache, spec.selection, single, variables, options, false);
+      writeNestedRecords(cache, spec.selection, single, variables, options, false, scalars);
     }
   }
 }

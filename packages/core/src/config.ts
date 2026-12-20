@@ -27,7 +27,12 @@ export type { CompilerPlugin, DiagnosticSink, EmitContext } from './plugins/host
 import { matchesAny } from './glob.js';
 import { toPosix } from './offsets.js';
 
-/** Custom scalar mapping. `type` is the TS type; `module` emits an import. */
+/** Bivariant scalar codec hook so typed functions like `(value: Date) => string` assign directly. */
+export type ScalarCodecFn = {
+  bivarianceHack(value: unknown): unknown;
+}['bivarianceHack'];
+
+/** Custom scalar mapping. `type` is the TS type; `module` emits an import; `marshal`/`unmarshal` run at runtime. */
 export interface ScalarConfig {
   /** TypeScript type of a parsed value. */
   readonly type: string;
@@ -35,6 +40,10 @@ export interface ScalarConfig {
   readonly module?: string;
   /** Import as a default export. */
   readonly default?: boolean;
+  /** Outbound variable marshaller: converts a runtime JS value into its GraphQL wire value. */
+  readonly marshal?: ScalarCodecFn;
+  /** Inbound response unmarshaller: converts a GraphQL wire value into its runtime JS value. */
+  readonly unmarshal?: ScalarCodecFn;
 }
 
 /** Per-type cache-key configuration. */
@@ -441,6 +450,12 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
       }
       if (scalar.module !== undefined && typeof scalar.module !== 'string') {
         throw new ConfigError('FLM2001', `"scalars.${name}.module" must be a string.`);
+      }
+      if (scalar.marshal !== undefined && typeof scalar.marshal !== 'function') {
+        throw new ConfigError('FLM2001', `"scalars.${name}.marshal" must be a function.`);
+      }
+      if (scalar.unmarshal !== undefined && typeof scalar.unmarshal !== 'function') {
+        throw new ConfigError('FLM2001', `"scalars.${name}.unmarshal" must be a function.`);
       }
     }
   }

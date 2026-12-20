@@ -29,6 +29,7 @@ export {
   type ResolvedClientConfig,
   type ResolvedConfig,
   type RoutingConfig,
+  type ScalarCodecFn,
   type ScalarConfig,
   type TypeConfig,
 } from './config.js';

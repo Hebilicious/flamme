@@ -6,6 +6,8 @@
  * (§2.2 rule 2). An artifact is plain data and is never mutated by the runtime.
  */
 
+import type { ScalarCodecs } from './scalars.js';
+
 /** The four document kinds. Lowercase deliberately (D2); Houdini's literals are `HoudiniQuery`, … */
 export type ArtifactKind = 'query' | 'fragment' | 'mutation' | 'subscription';
 
@@ -76,6 +78,11 @@ export interface Artifact<
    * that declares none, which is what keeps a non-incremental artifact byte-identical.
    */
   readonly deferred?: readonly DeferredSpec[];
+  /**
+   * Runtime custom scalar codecs compiled from `flamme.config.ts` (`marshal` / `unmarshal`).
+   * Absent when no custom scalar in this document defines runtime hooks.
+   */
+  readonly scalars?: ScalarCodecs;
 
   /** @internal phantom result carrier — never present at runtime. */
   readonly __data?: TData;

@@ -22,7 +22,7 @@ Everything lives in `.flamme/` (gitignored and regenerated on every build):
 | `index.ts`                        | The `$flamme` barrel: re-exports every document value, `$result`, `$input`, `$unmasked`, `$data`, `$key`, `$artifact`, `DocumentMap`, and typed `graphql()` overloads.                  |
 | `ambient.d.ts`                    | `declare module` entries for configured document extensions (`.gql` and `.graphql` by default) so direct imports are typed.                                                             |
 | `props.ts`                        | `<Name>Prop` and `is<Name>Key` runtime prop helpers imported from `$flamme/props`.                                                                                                      |
-| `runtime/index.ts`                | Re-exports `@flamme-graphql/runtime` alongside your generated `cacheKeys` and `defaultKeys`.                                                                                            |
+| `runtime/index.ts`                | Re-exports `@flamme-graphql/runtime` alongside your generated `cacheKeys`, `defaultKeys`, and `scalars` (when custom scalar hooks are configured).                                      |
 | `tsconfig.json`                   | Defines `$flamme` path aliases, strict compiler flags, and `include` paths.                                                                                                             |
 
 Because each document gets its own file instead of one giant `graphql.ts`, editing a query only invalidates the TypeScript module for that document.
@@ -146,16 +146,46 @@ Generated properties follow your GraphQL schema nullability unless a directive c
 
 ## How schema types map to TypeScript
 
-| GraphQL construct    | Generated TypeScript                                                                                                                                                     |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Enum                 | `<Enum>$options` string-literal union in `.flamme/graphql/enums.ts`.                                                                                                     |
-| Input object         | Readonly interface in `.flamme/graphql/inputs.ts` (`?` for nullable fields).                                                                                             |
-| Union or interface   | Discriminated union on `__typename` with an explicit `'%other'` catch-all branch so `switch (value.__typename)` stays exhaustive and handles future schema types safely. |
-| Custom scalar        | Uses `scalars` in `flamme.config.ts`. Unconfigured custom scalars emit `unknown`, never `any`.                                                                           |
-| Field alias          | Uses the alias as the property name with the underlying field's type.                                                                                                    |
-| `@defer` / `@stream` | Optional incremental fields wrapped in `Incremental<T>`, narrowed with `is<Label>Ready` and `has<Label>`.                                                                |
+| GraphQL construct    | Generated TypeScript                                                                                                                                                                   |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Enum                 | `<Enum>$options` string-literal union in `.flamme/graphql/enums.ts`.                                                                                                                   |
+| Input object         | Readonly interface in `.flamme/graphql/inputs.ts` (`?` for nullable fields).                                                                                                           |
+| Union or interface   | Discriminated union on `__typename` with an explicit `'%other'` catch-all branch so `switch (value.__typename)` stays exhaustive and handles future schema types safely.               |
+| Custom scalar        | Uses `scalars` in `flamme.config.ts` (`type`, optional `module`/`default`, and optional runtime `marshal`/`unmarshal` hooks). Unconfigured custom scalars emit `unknown`, never `any`. |
+| Field alias          | Uses the alias as the property name with the underlying field's type.                                                                                                                  |
+| `@defer` / `@stream` | Optional incremental fields wrapped in `Incremental<T>`, narrowed with `is<Label>Ready` and `has<Label>`.                                                                              |
 
 Deprecated schema fields, arguments, and enum values emit compiler warning `FLM1031` (via `NoDeprecatedCustomRule`) without failing the build, so deprecations appear in `flamme check --json` while keeping exit code `0`.
+
+## Custom scalar marshalling
+
+Configure `marshal` and `unmarshal` per custom scalar in `flamme.config.ts` so runtime values match their generated TypeScript types automatically without manual conversion:
+
+```ts:flamme.config.ts
+import { defineConfig } from '@flamme-graphql/core';
+
+export default defineConfig({
+  schemaPath: './schema.graphql',
+  scalars: {
+    DateTime: {
+      type: 'Date',
+      marshal: (value: Date) => value.toISOString(),
+      unmarshal: (value: string) => new Date(value),
+    },
+    BigInt: {
+      type: 'bigint',
+      marshal: (value: bigint) => value.toString(),
+      unmarshal: (value: string) => BigInt(value),
+    },
+  },
+});
+```
+
+- **Wired into generated artifacts:** The compiler emits `export const scalars` in `.flamme/runtime/index.ts` and attaches those codecs to every generated artifact that reads or accepts a configured scalar.
+- **Outbound variables (`marshal`):** `marshalInputs` converts caller-provided runtime values back into wire format across top-level variables, nested input objects, lists, and nullable fields while leaving GraphQL AST defaults intact.
+- **Inbound cache reads and SSR hydration (`unmarshal`):** Cache storage keeps JSON-safe wire values so `client.serialize()`, SSR hydration snapshots, and local-first storage round-trip non-JSON types such as `Date` and `bigint` cleanly. Reads and subscriptions unmarshal values on demand and preserve object identity when the wire value has not changed.
+- **Optimistic payloads:** Passing runtime values (such as a `Date` or `bigint`) in `optimistic` mutation payloads marshals them into the optimistic layer and unmarshals them back on read.
+- **Runtime overrides:** Pass `scalars` to `createFlamme({ scalars })` or `createClient({ scalars })` to register or override codecs at runtime.
 
 ## How `vue-tsc` wires it all together
 

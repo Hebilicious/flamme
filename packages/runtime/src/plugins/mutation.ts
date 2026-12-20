@@ -58,7 +58,10 @@ export function mutationPlugin(): ClientPlugin {
       }
       const stamped = stampOptimisticKeys(ctx.artifact, optimistic);
       state.optimisticKeySites = stamped.sites;
-      writeDocument(ctx.client.cache, ctx.artifact, stamped.data, ctx.variables, { layer });
+      writeDocument(ctx.client.cache, ctx.artifact, stamped.data, ctx.variables, {
+        layer,
+        optimistic: true,
+      });
       applyOperations(ctx.client.cache, ctx.artifact, stamped.data, ctx.variables, layer);
       const read = readDocument<unknown>(ctx.client.cache, ctx.artifact, state.storeVariables, {
         layer,

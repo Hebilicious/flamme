@@ -15,6 +15,7 @@ import type {
   SubscriptionSelection,
   Variables,
 } from './artifact.js';
+import type { ScalarCodecs } from './scalars.js';
 
 export interface CacheLayer {
   readonly id: number;
@@ -66,7 +67,7 @@ export interface CacheConfig {
   /** Type name → key fields. Produced by the compiler (schema `@key` wins over `config.types`) and passed in. */
   readonly keys?: Readonly<Record<string, readonly string[]>>;
   readonly defaultKeys?: readonly string[];
-  readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>;
+  readonly scalars?: ScalarCodecs;
   /** Milliseconds after which a read is stale. Default `'infinite'`: staleness is invalidation-driven. */
   readonly staleTime?: number | 'infinite';
   /** Cache garbage collection budget and eviction hook. */
@@ -99,6 +100,8 @@ export interface ReadOptions {
    */
   readonly previous?: unknown;
   readonly layer?: CacheLayer;
+  /** Document-level scalar codecs merged beneath `CacheConfig.scalars`. */
+  readonly scalars?: ScalarCodecs;
 }
 
 export interface ReadResult<TData> {
@@ -117,6 +120,10 @@ export interface WriteOptions {
   readonly variables?: Variables;
   readonly layer?: CacheLayer;
   readonly applyUpdates?: readonly ('append' | 'prepend')[];
+  /** `true` when `data` holds typed client-side optimistic values that must be marshalled to wire format. */
+  readonly optimistic?: boolean;
+  /** Document-level scalar codecs merged beneath `CacheConfig.scalars` for optimistic writes. */
+  readonly scalars?: ScalarCodecs;
 }
 
 export interface WriteResult {
@@ -133,6 +140,8 @@ export interface SubscriptionSpec {
   readonly parentID: RecordId;
   readonly variables: () => Variables;
   readonly onMessage: (message: CacheMessage) => void;
+  /** Document-level scalar codecs merged beneath `CacheConfig.scalars`. */
+  readonly scalars?: ScalarCodecs;
 }
 
 export type CacheMessage =

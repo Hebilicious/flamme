@@ -24,6 +24,12 @@ pub struct ScalarConfig {
     /// Import as a default export.
     #[serde(default)]
     pub default: Option<bool>,
+    /// Serialized JS expression for the runtime outbound variable marshaller.
+    #[serde(rename = "marshalSource", default)]
+    pub marshal_source: Option<String>,
+    /// Serialized JS expression for the runtime inbound cache unmarshaller.
+    #[serde(rename = "unmarshalSource", default)]
+    pub unmarshal_source: Option<String>,
 }
 
 /// Per-type cache-key configuration.
