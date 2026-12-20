@@ -6,65 +6,19 @@
  * client-side navigation resolve from the bundled content module with zero network round-trips.
  */
 import { usePageQuery } from '@flamme-graphql/router/auto';
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import type { ApiPackagePage$result } from '$flamme';
 
 const { data } = usePageQuery<ApiPackagePage$result>();
 const entry = computed(() => data.value?.apiPackage ?? null);
 const railExpanded = ref(false);
 
-type CopyState =
-  | { readonly kind: 'idle' }
-  | { readonly kind: 'pending'; readonly id: number }
-  | { readonly kind: 'copied'; readonly id: number; readonly timer: number }
-  | { readonly kind: 'disposed' };
-
-const copyState = ref<CopyState>({ kind: 'idle' });
-const copied = computed(() => copyState.value.kind === 'copied');
-let nextCopyId = 0;
-
-function transitionCopy(next: CopyState): void {
-  const current = copyState.value;
-  if (current.kind === 'disposed') return;
-  if (current.kind === 'copied') {
-    window.clearTimeout(current.timer);
-  }
-  copyState.value = next;
-}
-
 watch(
   () => entry.value?.slug,
   () => {
-    transitionCopy({ kind: 'idle' });
     railExpanded.value = false;
   },
 );
-
-async function copyPackage(): Promise<void> {
-  const name = entry.value?.packageName;
-  if (!name || copyState.value.kind === 'disposed') return;
-  if (navigator.clipboard?.writeText === undefined) return;
-  const id = ++nextCopyId;
-  transitionCopy({ kind: 'pending', id });
-  try {
-    await navigator.clipboard.writeText(name);
-    if (copyState.value.kind !== 'pending' || copyState.value.id !== id) return;
-    const timer = window.setTimeout(() => {
-      if (copyState.value.kind === 'copied' && copyState.value.id === id) {
-        transitionCopy({ kind: 'idle' });
-      }
-    }, 1800);
-    transitionCopy({ kind: 'copied', id, timer });
-  } catch {
-    if (copyState.value.kind === 'pending' && copyState.value.id === id) {
-      transitionCopy({ kind: 'idle' });
-    }
-  }
-}
-
-onBeforeUnmount(() => {
-  transitionCopy({ kind: 'disposed' });
-});
 </script>
 
 <template>
@@ -104,15 +58,6 @@ onBeforeUnmount(() => {
         <div class="error-subnav">
           <a class="error-back" href="/api-reference">← API reference</a>
           <div class="error-actions">
-            <button
-              type="button"
-              class="error-action"
-              :data-copied="copied ? '' : undefined"
-              :aria-label="`Copy package name ${entry.packageName}`"
-              @click="void copyPackage()"
-            >
-              {{ copied ? 'Copied' : 'Copy package' }}
-            </button>
             <a class="error-action" :href="entry.markdownPath" rel="alternate" type="text/markdown">
               Raw .md
             </a>

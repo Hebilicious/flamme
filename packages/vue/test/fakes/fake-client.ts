@@ -69,7 +69,7 @@ interface PendingRequest {
 const LOADING_FRAME: unique symbol = Symbol.for('flamme.loadingFrame');
 
 /** Marks a merged container as a loading frame, non-enumerably, exactly as the cache does. */
-function markLoadingFrame<T extends object>(frame: T): T {
+export function markLoadingFrame<T extends object>(frame: T): T {
   Object.defineProperty(frame, LOADING_FRAME, {
     value: true,
     enumerable: false,

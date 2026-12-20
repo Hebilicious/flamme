@@ -20,17 +20,7 @@ import { labeled } from './labeled.js';
 const repoRoot = resolve(apiDir, '../../../..');
 const hub = readFileSync(pagePath, 'utf8');
 
-const PACKAGES = [
-  'core',
-  'runtime',
-  'vue',
-  'vite',
-  'cli',
-  'router',
-  'effect',
-  'local',
-  'nuxt',
-] as const;
+const PACKAGES = [...new Set(SECTIONS.map((section) => section.pkg))];
 
 interface ApiEntry {
   readonly pkg: string;
@@ -126,10 +116,9 @@ describe('the API reference', () => {
     }
   });
 
-  it('documents every declaration identity at most once and qualifies duplicate bare names', async () => {
+  it('documents every declaration identity at most once and qualifies duplicate bare names', () => {
     const surface = buildSurface();
-    const result = await checkPage();
-    expect(allEntries.length).toBe(result.rows);
+    expect(allEntries.length).toBe(surface.rows);
     expect(allEntries.filter((row) => row.kind === 'unresolved')).toEqual([]);
 
     const seenIds = new Set<string>();

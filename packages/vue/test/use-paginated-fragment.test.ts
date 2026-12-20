@@ -33,20 +33,9 @@ import {
   type Variables,
 } from '@flamme-graphql/runtime';
 
-const LOADING_FRAME: unique symbol = Symbol.for('flamme.loadingFrame');
-
-function markLoadingFrame<T extends object>(frame: T): T {
-  Object.defineProperty(frame, LOADING_FRAME, {
-    value: true,
-    enumerable: false,
-    writable: false,
-    configurable: false,
-  });
-  return frame;
-}
-
 import { FlammePlugin, usePaginatedFragment, type PaginatedFragmentHandle } from '../src/index.js';
 import { resetWarnings } from '../src/dev.js';
+import { markLoadingFrame } from './fakes/fake-client.js';
 
 const KEYS: Readonly<Record<string, readonly string[]>> = { Species: ['id'], Friend: ['id'] };
 const DEFAULT_KEYS: readonly string[] = ['id'];
