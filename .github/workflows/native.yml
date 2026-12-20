@@ -66,7 +66,7 @@ jobs:
             cross: true
             use_zig: true
           - triplet: linux-arm64-musl
-            os: ubuntu-latest
+            os: ubuntu-24.04-arm
             rust_target: aarch64-unknown-linux-musl
             lib_name: libflamme_napi.so
             cross: true
@@ -149,6 +149,14 @@ jobs:
           node scripts/smoke-native.ts
           --verify-binary "packages/core/npm/${{ matrix.triplet }}/flamme.${{ matrix.triplet }}.node"
           --triplet "${{ matrix.triplet }}"
+
+      - name: Smoke test staged musl native module in Alpine Node
+        if: ${{ matrix.use_zig }}
+        shell: bash
+        run: >-
+          docker run --rm -v "$PWD:/work" -w /work node:22-alpine
+          node scripts/smoke-native.ts
+          --binary "packages/core/npm/${{ matrix.triplet }}/flamme.${{ matrix.triplet }}.node"
 
       - name: Upload staged native module
         if: ${{ inputs.upload-artifacts }}
