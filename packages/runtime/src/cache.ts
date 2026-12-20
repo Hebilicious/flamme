@@ -54,6 +54,14 @@ export { computeID } from './cache/keys.js';
 /** `config.keys[type]` → `config.defaultKeys` → `['id']`, filtered to fields the type has. */
 export { keyFieldsForType } from './cache/keys.js';
 
+/** Garbage collection tuning passed via `CacheConfig.gc`, `ClientConfig.gc`, or `createFlamme`. */
+export interface CacheGcConfig {
+  /** Records above which a collection evicts least-recently-touched unpinned records; default 10 000. */
+  readonly maxRecords?: number;
+  /** Called with the evicted record ids, oldest first, after the cache drops them. */
+  readonly onEvict?: (recordIds: readonly RecordId[]) => void;
+}
+
 export interface CacheConfig {
   /** Type name → key fields. Produced by the compiler (schema `@key` wins over `config.types`) and passed in. */
   readonly keys?: Readonly<Record<string, readonly string[]>>;
@@ -61,7 +69,8 @@ export interface CacheConfig {
   readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>;
   /** Milliseconds after which a read is stale. Default `'infinite'`: staleness is invalidation-driven. */
   readonly staleTime?: number | 'infinite';
-  readonly gc?: { readonly maxRecords?: number };
+  /** Cache garbage collection budget and eviction hook. */
+  readonly gc?: CacheGcConfig;
   /**
    * Hash of the compiled GraphQL schema (`schemaHash` from `.flamme/runtime/index.ts`), folded into
    * the default snapshot compatibility scope.
@@ -192,3 +201,4 @@ export type { OffsetHandlers } from './cache/pages.js';
 export { StaleManager } from './cache/stale.js';
 
 export { GarbageCollector } from './cache/gc.js';
+export type { GarbageCollectorOptions } from './cache/gc.js';

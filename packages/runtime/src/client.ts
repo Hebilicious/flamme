@@ -16,7 +16,7 @@ import type {
   FragmentReference,
   Variables,
 } from './artifact.js';
-import { Cache, type ConnectionSnapshot } from './cache.js';
+import { Cache, type CacheGcConfig, type ConnectionSnapshot } from './cache.js';
 import { keyFieldsForType } from './cache/keys.js';
 import { NULL_PAGE_INFO } from './cache/pages.js';
 import type { IncrementalPatch } from './incremental.js';
@@ -161,6 +161,10 @@ export interface ClientConfig {
   readonly keys?: Readonly<Record<string, readonly string[]>>;
   readonly defaultKeys?: readonly string[];
   readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>;
+  /** Milliseconds after which a read is stale, forwarded to `CacheConfig.staleTime`. Default `'infinite'`. */
+  readonly staleTime?: number | 'infinite';
+  /** Cache garbage collection budget and eviction hook, forwarded to `CacheConfig.gc`. */
+  readonly gc?: CacheGcConfig;
   /** Hash of the compiled GraphQL schema, forwarded to `CacheConfig.schemaHash`. */
   readonly schemaHash?: string;
   /** Snapshot compatibility scope override, forwarded to `CacheConfig.scope`. */
@@ -214,6 +218,8 @@ export class Client {
         ...(config.keys === undefined ? {} : { keys: config.keys }),
         ...(config.defaultKeys === undefined ? {} : { defaultKeys: config.defaultKeys }),
         ...(config.scalars === undefined ? {} : { scalars: config.scalars }),
+        ...(config.staleTime === undefined ? {} : { staleTime: config.staleTime }),
+        ...(config.gc === undefined ? {} : { gc: config.gc }),
         ...(config.schemaHash === undefined ? {} : { schemaHash: config.schemaHash }),
         ...(config.scope === undefined ? {} : { scope: config.scope }),
       });
