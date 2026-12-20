@@ -1,5 +1,6 @@
 ---
 title: "Offline and the service worker"
+description: "Combine a versioned precaching service worker with @flamme-graphql/local storage so pages reload offline, hydrate cleanly, and update across deployments."
 group: "Operating"
 order: 9
 slug: "offline"

@@ -11,17 +11,7 @@ import { resolve } from 'node:path';
 
 import type { Plugin } from 'vite';
 
-import {
-  appDir,
-  buildContent,
-  buildLlmsTxt,
-  buildSearchIndex,
-  stageBrandAssets,
-  writeContentModule,
-  writeErrorMarkdownFiles,
-  writeLlmsTxt,
-  writeSearchIndex,
-} from './build-content.ts';
+import { appDir, emitContent } from './build-content.ts';
 
 /** The one markdown directory the pipeline reads: `apps/docs/content`. */
 const WATCHED = [resolve(appDir, 'content')];
@@ -35,13 +25,8 @@ function isSourceMarkdown(file: string): boolean {
 export function docsContent(): Plugin {
   let pending: Promise<void> | null = null;
   const regenerate = (): Promise<void> => {
-    pending ??= buildContent()
-      .then(async ({ content, errorMarkdowns, warnings }) => {
-        await writeContentModule(content);
-        await writeErrorMarkdownFiles(errorMarkdowns);
-        await writeSearchIndex(buildSearchIndex(content));
-        await writeLlmsTxt(buildLlmsTxt(content));
-        await stageBrandAssets();
+    pending ??= emitContent()
+      .then(({ warnings }) => {
         for (const warning of warnings) {
           console.warn(`[docs-content] ${warning}`);
         }

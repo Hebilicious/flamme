@@ -162,6 +162,11 @@ describe('the generated service worker', () => {
         'precache-manifest.json',
         '_headers',
         'llms.txt',
+        'llms-full.txt',
+        'robots.txt',
+        'sitemap.xml',
+        'index.md',
+        'getting-started.md',
         'assets/index-Bd3xY9z1.js.map',
       ];
       const manifest = resolve(appDir, 'dist/precache-manifest.json');
@@ -171,6 +176,11 @@ describe('the generated service worker', () => {
       const producedUrls = precacheUrls(produced);
       expect(producedUrls).not.toContain('/_headers');
       expect(producedUrls).not.toContain('/llms.txt');
+      expect(producedUrls).not.toContain('/llms-full.txt');
+      expect(producedUrls).not.toContain('/robots.txt');
+      expect(producedUrls).not.toContain('/sitemap.xml');
+      expect(producedUrls).not.toContain('/index.md');
+      expect(producedUrls).not.toContain('/getting-started.md');
       const urls = [...producedUrls, ...built];
       const wrong = urls.filter(
         (url) => (strategyFor(url) === 'cache-first') !== isContentHashed(url),
@@ -225,11 +235,19 @@ describe('the generated service worker', () => {
       expect((await harness.fetchEvent(navigation('/'))).body).toBe(`${V1} /`);
     });
 
-    it('falls back to the shell for a route the build never wrote', async () => {
+    it('falls back to the shell for a route the build never wrote when offline', async () => {
       const harness = await publish(newState(), V1, buildFiles(V1, ENTRY_1));
       harness.online = false;
       const response = await harness.fetchEvent(navigation('/no-such-route'));
       expect(response.body).toBe(`${V1} /index.html`);
+    });
+
+    it('preserves real HTTP 404 responses on online navigations instead of serving the shell', async () => {
+      const harness = await publish(newState(), V1, buildFiles(V1, ENTRY_1));
+      harness.network.set('/no-such-route', new FakeResponse('Not found\n', { status: 404 }));
+      const response = await harness.fetchEvent(navigation('/no-such-route'));
+      expect(response.status).toBe(404);
+      expect(response.body).toBe('Not found\n');
     });
 
     it('serves a content-hashed asset from the cache without asking the network', async () => {
