@@ -11,6 +11,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 flamme-core = { workspace = true }
+flamme-lsp = { workspace = true }
 napi = { version = "3", default-features = false, features = ["napi8", "serde-json"] }
 napi-derive = "3"
 serde = { workspace = true }

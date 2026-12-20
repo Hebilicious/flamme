@@ -94,7 +94,7 @@ const SECTIONS = [
     title: '@flamme-graphql/cli',
     entry: 'packages/cli/src/index.ts',
     blurb:
-      'The `flamme` executable and its programmatic surface: generate, check, explain, refs and init.',
+      'The `flamme` executable and its programmatic surface: generate, check, explain, refs, init and lsp.',
   },
   {
     key: 'router',

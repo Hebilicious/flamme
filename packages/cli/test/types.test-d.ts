@@ -11,6 +11,7 @@ import {
   type ExplainArgs,
   type GenerateArgs,
   type InitArgs,
+  type LspArgs,
   type ParseResult,
   type ParsedArgs,
   type RefsArgs,
@@ -43,7 +44,7 @@ test('parseArgs takes argv and returns a ParseResult union', () => {
 
 test('parsed args are discriminated on command', () => {
   expectTypeOf<ParsedArgs['command']>().toEqualTypeOf<
-    'generate' | 'check' | 'explain' | 'refs' | 'init'
+    'generate' | 'check' | 'explain' | 'refs' | 'init' | 'lsp'
   >();
   expectTypeOf<GenerateArgs['command']>().toEqualTypeOf<'generate'>();
   expectTypeOf<GenerateArgs['configFile']>().toEqualTypeOf<string | undefined>();
@@ -61,6 +62,10 @@ test('parsed args are discriminated on command', () => {
   expectTypeOf<RefsArgs['fragment']>().toEqualTypeOf<string>();
   expectTypeOf<InitArgs['command']>().toEqualTypeOf<'init'>();
   expectTypeOf<InitArgs['dryRun']>().toEqualTypeOf<boolean>();
+  expectTypeOf<LspArgs['command']>().toEqualTypeOf<'lsp'>();
+  expectTypeOf<LspArgs['configFile']>().toEqualTypeOf<string | undefined>();
+  expectTypeOf<LspArgs['client']>().toEqualTypeOf<string | undefined>();
+  expectTypeOf<LspArgs['stdio']>().toEqualTypeOf<boolean>();
 });
 
 test('ParseResult narrows to a command, help, version or usage error', () => {
