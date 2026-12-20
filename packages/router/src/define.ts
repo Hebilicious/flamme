@@ -241,6 +241,8 @@ const COMPOSED_CLAIM: unique symbol = Symbol.for('flamme.composedClaim');
 /** What one navigation's arbitration holds for one client: the winning chain and its open requests. */
 interface ComposedClaim {
   readonly chain: readonly string[];
+  /** `true` while longest-chain arbitration is settling, before the winning query begins. */
+  readonly arbitrating: Ref<boolean>;
   /** `ref`, so a reader that suppresses its own request re-evaluates when the request settles. */
   readonly pending: Ref<number>;
 }
@@ -262,6 +264,11 @@ function claimOf(meta: unknown, slot: string): ComposedClaim | undefined {
   return claimsOf(meta)?.get(slot);
 }
 
+/** `true` while a claim is either settling arbitration or streaming its composed request. */
+function isClaimActive(claim: ComposedClaim | undefined): boolean {
+  return claim !== undefined && (claim.arbitrating.value || claim.pending.value > 0);
+}
+
 /**
  * `true` while a navigation's composed request for `slot` is still open.
  *
@@ -279,10 +286,10 @@ export function composedRequestInFlight(route: RouteLocation, slot?: string): bo
     return false;
   }
   if (slot !== undefined) {
-    return (claims.get(slot)?.pending.value ?? 0) > 0;
+    return isClaimActive(claims.get(slot));
   }
   for (const claim of claims.values()) {
-    if (claim.pending.value > 0) {
+    if (isClaimActive(claim)) {
       return true;
     }
   }
@@ -294,6 +301,9 @@ function markComposed(meta: unknown, slot: string, chain: readonly string[], del
   const claim = claimOf(meta, slot);
   if (claim === undefined || claim.chain !== chain) {
     return;
+  }
+  if (delta > 0) {
+    claim.arbitrating.value = false;
   }
   claim.pending.value = Math.max(0, claim.pending.value + delta);
 }
@@ -331,10 +341,21 @@ function claimLongest(
     }
     const existing = claims.get(slot);
     if (existing === undefined || chain.length >= existing.chain.length) {
-      claims.set(slot, { chain, pending: ref(0) } satisfies ComposedClaim);
+      claims.set(slot, { chain, arbitrating: ref(true), pending: ref(0) } satisfies ComposedClaim);
     }
   }
-  return Promise.resolve().then(() => claimOf(meta, slot)?.chain === chain);
+  return Promise.resolve().then(() => {
+    const current = claimOf(meta, slot);
+    if (current === undefined || current.chain !== chain) {
+      return false;
+    }
+    queueMicrotask(() => {
+      if (claimOf(meta, slot)?.chain === chain && current.arbitrating.value) {
+        current.arbitrating.value = false;
+      }
+    });
+    return true;
+  });
 }
 
 /**

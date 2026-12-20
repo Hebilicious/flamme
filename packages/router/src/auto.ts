@@ -175,7 +175,9 @@ export function usePageQuery(options?: UseRouteQueryOptions): RouteQueryHandle<u
       ? (options ?? {})
       : {
           ...options,
-          enabled: () => (options?.enabled?.() ?? true) && !composedRequestInFlight(route),
+          enabled: () =>
+            (options?.enabled?.() ?? true) &&
+            !composedRequestInFlight(route, resolved.loader.artifact.client),
         },
   );
   return withComposedFailure(handle, route);
