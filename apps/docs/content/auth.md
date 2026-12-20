@@ -82,16 +82,9 @@ export function createAuthTransport(
   }
 
   return async (request, signal) => {
+    let response: Awaited<ReturnType<typeof base>>;
     try {
-      const response = await base(request, signal);
-      if (!hasUnauthenticatedError(response)) {
-        return response;
-      }
-      const nextToken = await refreshOnce(signal);
-      if (!nextToken) {
-        return response;
-      }
-      return await base(request, signal);
+      response = await base(request, signal);
     } catch (error) {
       if (error instanceof HttpError && error.status === 401) {
         const nextToken = await refreshOnce(signal);
@@ -101,6 +94,15 @@ export function createAuthTransport(
       }
       throw error;
     }
+
+    if (!hasUnauthenticatedError(response)) {
+      return response;
+    }
+    const nextToken = await refreshOnce(signal);
+    if (!nextToken) {
+      return response;
+    }
+    return await base(request, signal);
   };
 }
 ```

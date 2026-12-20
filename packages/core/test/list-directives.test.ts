@@ -179,8 +179,25 @@ describe('list operation directives', () => {
     expect(codes(marked)).toEqual([]);
     const emitted = await marked.artifact('Inbox');
     expect(emitted).toContain('"includeListID": true');
-    expect(emitted).toContain('& { readonly __id: string }');
-    expect(emitted).toContain('readonly __id: string;');
+    expect(emitted).toContain(`export type Inbox$result = {
+\treadonly items: ReadonlyArray<{
+\t\treadonly id: string;
+\t\treadonly " $loadingFrame"?: undefined;
+\t}> & { readonly __id: string };
+\treadonly nullableItems: (ReadonlyArray<{
+\t\treadonly id: string;
+\t\treadonly " $loadingFrame"?: undefined;
+\t}> & { readonly __id: string }) | null;
+\treadonly paged: {
+\t\treadonly __id: string;
+\t\treadonly edges: ReadonlyArray<{
+\t\t\treadonly node: {
+\t\t\t\treadonly id: string;
+\t\t\t};
+\t\t}>;
+\t\treadonly " $loadingFrame"?: undefined;
+\t};
+};`);
   });
 
   it('typechecks reading __id from @includeListID fields under vue-tsc', async () => {
