@@ -18,9 +18,10 @@ import {
 import { VizeSeamError } from '@flamme-graphql/vite';
 import { describe, expect, it } from 'vitest';
 
-import { buildLlmsTxt } from '../scripts/build-content.ts';
+import { buildLlmsTxt, searchTextOf } from '../scripts/build-content.ts';
 import { inject } from '../scripts/prerender.ts';
 import { docs } from '../src/content.js';
+import { readHydratePayload } from '../src/hydrate.js';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../../..');
 const ERRORS_DIR = join(REPO_ROOT, 'apps/docs/content/errors');
@@ -258,28 +259,58 @@ describe('FLM diagnostic and runtime error code registry', () => {
     expect(docs.errorCodes.map((entry) => entry.code).toSorted()).toEqual(documented);
     for (const entry of docs.errorCodes) {
       expect(entry.markdownPath).toBe(`/errors/${entry.code}.md`);
-      expect(entry.html.length).toBeGreaterThan(20);
+      expect(searchTextOf(entry.html).length).toBeGreaterThan(0);
       expect(entry.html).not.toContain('<table');
     }
 
     const flm3022 = docs.errorCodes.find((entry) => entry.code === 'FLM3022');
     expect(flm3022?.html).toContain('$&lt;variable&gt;');
+    expect(flm3022?.html).toContain('routing.params');
     expect(buildLlmsTxt(docs)).toContain('/errors/<CODE>.md');
   });
 
-  it('preserves literal dollar-prefixed placeholders when prerendering HTML', () => {
+  it('preserves literal dollar-prefixed placeholders and scopes hydration payloads to their route', () => {
     const template =
       '<!doctype html><html><head><title>x</title><meta name="description" content="y"></head>' +
       '<body><div id="app"><!--app-html--></div></body></html>';
-    const rendered = inject(template, {
-      html: '<p>reads $&lt;variable&gt; and $&amp; literally</p>',
-      cache: { version: 2, records: {}, schemaHash: '$&' },
-      title: 'Errors $&',
-      description: 'Reads $&lt;variable&gt;',
-    });
+    const rendered = inject(
+      template,
+      {
+        html: '<p>reads $&lt;variable&gt; and $&amp; literally</p>',
+        cache: { version: 2, records: {}, schemaHash: '$&' },
+        title: 'Errors $&',
+        description: 'Reads $&lt;variable&gt;',
+      },
+      '/errors/FLM3022',
+    );
     expect(rendered).toContain('reads $&lt;variable&gt; and $&amp; literally');
     expect(rendered).not.toContain('<!--app-html-->lt;variable&gt;');
     expect(rendered).toContain('<title>Errors $&amp;</title>');
     expect(rendered).toContain('content="Reads $&amp;lt;variable&amp;gt;"');
+    expect(rendered).toContain('globalThis.flammeHydrateRoute = "/errors/FLM3022"');
+
+    const prevHydrate = globalThis.flammeHydrate;
+    const prevRoute = globalThis.flammeHydrateRoute;
+    try {
+      const sample = {
+        v: 2 as const,
+        compiler: '0.1.0',
+        records: {},
+        links: {},
+        lists: {},
+        pages: {},
+        fetchedAt: 0,
+      };
+      globalThis.flammeHydrate = sample;
+      globalThis.flammeHydrateRoute = '/';
+      expect(readHydratePayload('/')).toBe(sample);
+      expect(readHydratePayload('/errors/FLM1062')).toBeUndefined();
+      expect(readHydratePayload('/errors/flm1062')).toBeUndefined();
+      globalThis.flammeHydrateRoute = '/errors/FLM1062';
+      expect(readHydratePayload('/errors/FLM1062/')).toBe(sample);
+    } finally {
+      globalThis.flammeHydrate = prevHydrate;
+      globalThis.flammeHydrateRoute = prevRoute;
+    }
   });
 });

@@ -65,9 +65,13 @@ function escapeHtml(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
-/** The static HTML one route gets: its head, its markup, and its cache payload. */
-export function inject(template: string, result: RenderResult): string {
+/** The static HTML one route gets: its head, its markup, and its route-scoped cache payload. */
+export function inject(template: string, result: RenderResult, route?: string): string {
   const payload = JSON.stringify(result.cache).replaceAll('<', '\\u003c');
+  const routeAssignment =
+    route === undefined
+      ? ''
+      : `globalThis.flammeHydrateRoute = ${JSON.stringify(route).replaceAll('<', '\\u003c')}; `;
   return template
     .replace(/<title>[\s\S]*?<\/title>/, () => `<title>${escapeHtml(result.title)}</title>`)
     .replace(
@@ -77,14 +81,15 @@ export function inject(template: string, result: RenderResult): string {
     .replace('<!--app-html-->', () => result.html)
     .replace(
       '</head>',
-      () => `  <script>globalThis.flammeHydrate = ${payload}\u003c/script>\n  </head>`,
+      () =>
+        `  <script>${routeAssignment}globalThis.flammeHydrate = ${payload}\u003c/script>\n  </head>`,
     );
 }
 
 /** Renders one route and writes its file. Each call has its own client and cache (§8.11). */
 async function writeRoute(entry: ServerEntry, template: string, route: string): Promise<void> {
   const result = await entry.render(route);
-  const html = inject(template, result);
+  const html = inject(template, result, route);
   const file =
     route === '/' ? resolve(DIST, 'index.html') : resolve(DIST, route.slice(1), 'index.html');
   await mkdir(dirname(file), { recursive: true });

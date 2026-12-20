@@ -14,6 +14,7 @@ const entry = computed(() => data.value?.errorCode ?? null);
 
 const copied = ref(false);
 let disposed = false;
+let copyRequestId = 0;
 let copyTimer: number | null = null;
 
 function clearCopyTimer(): void {
@@ -26,6 +27,7 @@ function clearCopyTimer(): void {
 watch(
   () => entry.value?.code,
   () => {
+    copyRequestId += 1;
     clearCopyTimer();
     copied.value = false;
   },
@@ -34,23 +36,29 @@ watch(
 async function copyCode(): Promise<void> {
   const code = entry.value?.code;
   if (!code || disposed) return;
+  const requestId = ++copyRequestId;
+  clearCopyTimer();
   try {
     if (navigator.clipboard?.writeText === undefined) return;
     await navigator.clipboard.writeText(code);
-    if (disposed) return;
+    if (disposed || requestId !== copyRequestId) return;
     copied.value = true;
-    clearCopyTimer();
     copyTimer = window.setTimeout(() => {
       copyTimer = null;
-      if (!disposed) copied.value = false;
+      if (!disposed && requestId === copyRequestId) {
+        copied.value = false;
+      }
     }, 1800);
   } catch {
-    copied.value = false;
+    if (!disposed && requestId === copyRequestId) {
+      copied.value = false;
+    }
   }
 }
 
 onBeforeUnmount(() => {
   disposed = true;
+  copyRequestId += 1;
   clearCopyTimer();
 });
 </script>
