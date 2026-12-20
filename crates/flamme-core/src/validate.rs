@@ -295,9 +295,8 @@ pub struct ValidateOptions<'a> {
 pub fn validate_project(options: &ValidateOptions<'_>) -> Vec<Diagnostic> {
     let schema = options.schema;
     let documents = options.documents;
+    let index = options.index;
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
-    let mut index = options.index.clone();
-    register_lists(documents, schema, &mut index, &mut diagnostics);
 
     let view = SchemaView::build(schema);
     let schema_errors = schema_validation_errors(&view);
@@ -306,7 +305,7 @@ pub fn validate_project(options: &ValidateOptions<'_>) -> Vec<Diagnostic> {
         validate_document(
             document,
             documents,
-            &index,
+            index,
             &view,
             &schema_errors,
             options.config,
@@ -314,7 +313,7 @@ pub fn validate_project(options: &ValidateOptions<'_>) -> Vec<Diagnostic> {
             &mut cycles,
         );
     }
-    validate_reachability(&index, documents, &mut diagnostics);
+    validate_reachability(index, documents, &mut diagnostics);
     diagnostics
 }
 
@@ -1301,6 +1300,12 @@ fn register_lists(
                     existing.offset,
                     1,
                 );
+                let second = location_at(
+                    &document.source,
+                    &document.relative_path,
+                    registration.offset,
+                    1,
+                );
                 diagnostics.push(
                     DiagnosticInput::error(
                         "FLM1012",
@@ -1312,17 +1317,21 @@ fn register_lists(
                             first.line,
                             first.column
                         ),
-                        location_at(
-                            &document.source,
-                            &document.relative_path,
-                            registration.offset,
-                            1,
-                        ),
+                        second.clone(),
                     )
-                    .with_related(vec![RelatedInformation {
-                        message: format!("first declared on \"{}\" here", existing.type_name),
-                        location: first,
-                    }])
+                    .with_related(vec![
+                        RelatedInformation {
+                            message: format!("first declared on \"{}\" here", existing.type_name),
+                            location: first,
+                        },
+                        RelatedInformation {
+                            message: format!(
+                                "also declared on \"{}\" here",
+                                registration.element
+                            ),
+                            location: second,
+                        },
+                    ])
                     .build(),
                 );
                 return;
