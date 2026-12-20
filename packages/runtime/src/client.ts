@@ -591,7 +591,7 @@ export class Client {
     options?: { readonly signal?: AbortSignal },
   ): Promise<void> {
     assertAlive(this, 'fetchMissingFields');
-    return internalsOf(this, 'fetchMissingFields').missingBatcher.enqueue(
+    await internalsOf(this, 'fetchMissingFields').missingBatcher.enqueue(
       artifact,
       reference,
       options,
@@ -1176,6 +1176,11 @@ function entityVariables(
     out[key] = resolved.value;
   }
   return out;
+}
+
+/** Returns the client's internal missing-field batcher (used by client-mode `@defer`). */
+export function clientMissingBatcher(client: Client): MissingFieldBatcher {
+  return internalsOf(client, 'fetchMissingFields').missingBatcher;
 }
 
 /** The `QueryOptions` a one-shot call builds from its own options. */

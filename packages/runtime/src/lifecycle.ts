@@ -34,7 +34,7 @@ import { applyOperations } from './plugins/mutation.js';
 import { recordTransportFailure } from './plugins/fetch.js';
 import { NO_DEFERRED, cacheDeferredState } from './incremental.js';
 import { ROOT_RECORD, readDocument, writeDocument, reportPartial } from './reader.js';
-import { marshalInputs } from './variables.js';
+import { marshalInputs, wireVariablesOf } from './variables.js';
 import {
   isClientDisposed,
   mutationPolicy,
@@ -113,7 +113,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
   /** Unregisters this request's first-payload observer (`QueryOptions.onFirstPayload`). */
   #stopFirstPayload: (() => void) | null = null;
 
-  constructor(options: QueryLifecycleOptions<TData>) {
+  constructor(options: QueryLifecycleOptions<TData>, preMarshalled?: Variables) {
     this.#client = options.client;
     this.#artifact = options.artifact;
     this.#plugins = options.plugins;
@@ -121,11 +121,13 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     this.#reference = options.reference ?? null;
     this.#onSubscriptionOpen = options.onSubscriptionOpen;
     this.#onSubscriptionClose = options.onSubscriptionClose;
-    this.#variables = marshalInputs(
-      options.artifact,
-      options.variables ?? {},
-      options.client.config.scalars,
-    );
+    this.#variables =
+      preMarshalled ??
+      resolveInputVariables(
+        options.artifact,
+        options.variables ?? {},
+        options.client.config.scalars,
+      );
     const deferred = cacheDeferredState(options.client.cache, options.artifact, this.#variables);
     this.#result = freezeResult<TData>({
       data: options.initialValue ?? null,
@@ -175,14 +177,15 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       response.hasNext ||
       response.errors?.length
     ) {
-      const store = new DefaultLifecycle<T>({
-        client,
-        artifact,
+      const store = new DefaultLifecycle<T>(
+        {
+          client,
+          artifact,
+          requests,
+          plugins: pluginsFor(client, 'mutation'),
+        },
         variables,
-        requests,
-        plugins: pluginsFor(client, 'mutation'),
-      });
-      store.#variables = variables;
+      );
       const ctx = store.#buildContext({
         options: {},
         controller,
@@ -303,7 +306,9 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     const send = options.sendOptions ?? {};
     const pageRequest = send.cacheParams?.disableSubscriptions === true;
     const setup = options.setup === true;
-    const resolved = marshalInputs(artifact, variables, client.config.scalars);
+    const resolved = this.#resending
+      ? variables
+      : resolveInputVariables(artifact, variables, client.config.scalars);
     const fallback =
       artifact.kind === 'mutation' ? mutationPolicy(client) : client.config.cachePolicy;
     const policy = resolveCachePolicy(options.policy, artifact, fallback);
@@ -823,6 +828,21 @@ function rejectDisposedMutation<T>(
 }
 
 /** The transport request one lifecycle fetch builds. */
+function resolveInputVariables<TData>(
+  artifact: Artifact<ArtifactKind, TData>,
+  variables: Variables,
+  scalars: Client['config']['scalars'],
+): Variables {
+  const keepStripped =
+    artifact.clientDeferredArtifacts !== undefined && artifact.stripVariables.length > 0;
+  return marshalInputs(
+    artifact,
+    variables,
+    scalars,
+    keepStripped ? { keepStripped: true } : undefined,
+  );
+}
+
 function buildRequest<TData>(
   artifact: Artifact<ArtifactKind, TData>,
   variables: Variables,
@@ -831,7 +851,7 @@ function buildRequest<TData>(
     query: artifact.raw,
     operationName: artifact.name,
     hash: artifact.hash,
-    variables,
+    variables: wireVariablesOf(artifact, variables),
     artifact,
   };
 }

@@ -245,6 +245,7 @@ async function consumeClientDeferred(
   specs: readonly NonNullable<Artifact['deferred']>[number][],
 ): Promise<void> {
   const state = requestStateOf(ctx);
+  const epoch = ctx.client.cache.dataEpoch;
   const partialOk = ctx.artifact.partial ?? ctx.client.config.partial;
   const variables = state.pageRequest ? state.storeVariables : ctx.variables;
   const initialErrors = ctx.result.errors ?? [];
@@ -253,7 +254,7 @@ async function consumeClientDeferred(
   try {
     await Promise.all(
       specs.map(async (spec) => {
-        if (ctx.signal.aborted || isStaleRequest(ctx)) {
+        if (ctx.signal.aborted || isStaleRequest(ctx) || ctx.client.cache.dataEpoch !== epoch) {
           return;
         }
         const outcome = await fetchClientDeferredSpec(
@@ -263,7 +264,7 @@ async function consumeClientDeferred(
           variables,
           ctx.signal,
         );
-        if (ctx.signal.aborted || isStaleRequest(ctx)) {
+        if (ctx.signal.aborted || isStaleRequest(ctx) || ctx.client.cache.dataEpoch !== epoch) {
           return;
         }
         if (outcome.errors.length > 0) {
