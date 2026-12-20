@@ -311,9 +311,11 @@ export async function runNative(
      * The two-pass composition path uses it to make its second call a change-set run (`[]`, an
      * empty change set) whose cache the first call filled: every file is re-used and only the
      * composed documents are extracted, while the request's `files` still has to list the whole
-     * project, which is what the walk below produces.
+     * project, which is what the walk below produces (or `discovered` supplies from the first pass).
      */
     readonly changeSet?: readonly string[] | undefined;
+    /** Already-discovered project files from an earlier pass, avoiding a duplicate TypeScript walk. */
+    readonly discovered?: readonly DiscoveredFile[] | undefined;
   } = {},
 ): Promise<RustRun> {
   const native = loadNativeModule();
@@ -346,7 +348,8 @@ export async function runNative(
   const discovered =
     files === undefined
       ? []
-      : await walkFiles(config.projectDir, config.include, config.exclude, diagnostics);
+      : (extra.discovered ??
+        (await walkFiles(config.projectDir, config.include, config.exclude, diagnostics)));
   const sources = files === undefined ? [] : await readSources(discovered, files);
   let schema: Awaited<ReturnType<typeof readSchemaSourceForCompiler>> | undefined;
   let failure: string | undefined;
@@ -432,14 +435,17 @@ export async function runNative(
     response.sources,
     config.clientName,
   );
+  const composedPaths = new Set(routeDocuments.map((document) => document.relative));
   return {
     host,
     response,
     extraction,
-    discovered: response.sources.map((source) => ({
-      relative: source.relative,
-      absolute: source.absolute,
-    })),
+    discovered: response.sources
+      .filter((source) => !composedPaths.has(source.relative))
+      .map((source) => ({
+        relative: source.relative,
+        absolute: source.absolute,
+      })),
     prepared: true,
   };
 }
