@@ -1,0 +1,16 @@
+[package]
+name = "flamme-lsp"
+description = "GraphQL Language Server for Flamme (.gql, .graphql, .vue, and .ts files)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "flamme-lsp"
+path = "src/main.rs"
+
+[dependencies]
+flamme-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
