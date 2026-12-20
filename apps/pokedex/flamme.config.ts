@@ -6,10 +6,10 @@
  * surface the app uses: `.vue` components and `.ts` modules (`graphql()` tags)
  * and `.gql` files.
  *
- * `types.SpeciesMove.keys` reproduces the React example's config verbatim
- * (`research/pokedex-example-spec.md` E). It is a **verified no-op**: `SpeciesMove`
- * has no `name` field and no document selects one, so nothing in the app depends on
- * it (D4, `verification-findings.md` §2, spec §14.2 row 34). It is kept for fidelity.
+ * `types.SpeciesMove.keys` keys each learnset entry by its four fields
+ * (`learned_at`, `method`, `generation`, `move`) so `SpeciesMove` is addressable
+ * in the normalized cache and `MoveDisplay` emits a `$fragments` reference without
+ * colliding across moves or generations.
  */
 import { defineConfig } from '@flamme-graphql/core';
 import { flammeRoutesPlugin } from '@flamme-graphql/vite';
@@ -20,7 +20,7 @@ export default defineConfig({
   runtimeDir: '.flamme',
   types: {
     SpeciesMove: {
-      keys: ['name'],
+      keys: ['learned_at', 'method', 'generation', 'move'],
     },
   },
   routing: {

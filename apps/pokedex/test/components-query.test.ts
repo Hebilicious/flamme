@@ -76,7 +76,7 @@ describe('FavoritePreview', () => {
 });
 
 describe('MoveDisplay', () => {
-  it('renders the move stats of the first page', async () => {
+  it('renders the move stats of the first page through its fragment reference', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES });
     const mounted = mountWithClient(MoveDisplayHarness, { transport: mock.transport });
     await waitFor(() => mounted.wrapper.findComponent(MoveDisplay).exists(), mounted.client);
@@ -87,6 +87,27 @@ describe('MoveDisplay', () => {
     expect(mounted.wrapper.find('[data-testid="move-accuracy"]').text()).toBe('100');
     expect(mounted.wrapper.find('[data-testid="move-pp"]').text()).toBe('35');
     mounted.dispose();
+  });
+
+  it('renders the same box, with the same rows, while the move is pending', async () => {
+    const mock = createMockTransport({ species: FIXTURE_SPECIES });
+    const loaded = mountWithClient(MoveDisplayHarness, { transport: mock.transport });
+    const pending = mountWithClient(MoveDisplay, {
+      transport: mock.transport,
+      props: { move: null },
+    });
+    await waitFor(() => loaded.wrapper.findComponent(MoveDisplay).exists(), loaded.client);
+
+    expect(pending.wrapper.find('.move').attributes('data-loading')).toBe('true');
+    expect(pending.wrapper.findAll('.stat')).toHaveLength(loaded.wrapper.findAll('.stat').length);
+    expect(pending.wrapper.findAll('.stat dt').map((cell) => cell.text())).toEqual(
+      loaded.wrapper.findAll('.stat dt').map((cell) => cell.text()),
+    );
+    expect(pending.wrapper.find('[data-testid="move-name"]').exists()).toBe(true);
+    expect(pending.wrapper.find('.type-pill.is-pending').exists()).toBe(true);
+    expect(loaded.wrapper.find('.type-pill.is-pending').exists()).toBe(false);
+    loaded.dispose();
+    pending.dispose();
   });
 });
 

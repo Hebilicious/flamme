@@ -9,6 +9,7 @@ coverage/
 /target/
 packages/core/native/
 packages/core/npm/*/*.node
+packages/core/npm/*/*.wasm
 packages/cli/native/
 
 .vite/

@@ -1,0 +1,10 @@
+{
+  "summary": "Generate <Fragment>_Refetch_Query companions for Node fragments, add tick-batched missing-field recovery (useFragment(..., { fetchMissing: true })) with loop prevention and account isolation, and support client-side @defer (defer: 'client').",
+  "kind": "feature",
+  "changes": {
+    "core": "minor",
+    "runtime": "minor",
+    "vue": "minor",
+    "tooling": "patch"
+  }
+}

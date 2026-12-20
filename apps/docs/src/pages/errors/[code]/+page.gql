@@ -1,0 +1,21 @@
+query ErrorCodePage($code: String!) {
+  errorCode(code: $code) {
+    code
+    title
+    group
+    channel
+    label
+    html
+    markdownPath
+    prev {
+      code
+      title
+      path
+    }
+    next {
+      code
+      title
+      path
+    }
+  }
+}
