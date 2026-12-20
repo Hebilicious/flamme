@@ -6,6 +6,13 @@ tags: ['typescript', 'tool']
 
 tasks:
   test:
+    inputs:
+      - '@group(sources)'
+      - '@group(tests)'
+      - '@group(configs)'
+      - '/packages/vue/src/**/*'
+      - '/packages/runtime/src/**/*'
+      - '/packages/local/src/**/*'
     args:
       [
         '--project',

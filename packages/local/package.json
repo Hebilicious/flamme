@@ -2,6 +2,7 @@
   "name": "@flamme-graphql/local",
   "version": "0.0.0",
   "type": "module",
+  "sideEffects": false,
   "description": "Local-first layer: durable cache, offline mutations, replay and sync status.",
   "license": "MIT",
   "homepage": "https://github.com/Hebilicious/flamme#readme",

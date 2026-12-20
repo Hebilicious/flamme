@@ -4,9 +4,10 @@
  * Inspects normalized cache records grouped by GraphQL type (`Type:key`), cache layers
  * (`Base`, `Optimistic`, `Local`), active queries/fragments/subscriptions, recent operations, and
  * `@flamme-graphql/local` offline outbox state. Communicates directly with the standard Vue
- * DevTools global hook protocol (`__VUE_DEVTOOLS_GLOBAL_HOOK__`, `__VUE_DEVTOOLS_HOOK_REPLAY__`,
- * and `__VUE_DEVTOOLS_PLUGINS__`) so it works in Vue DevTools v6/v7/v8 and Nuxt DevTools with
- * zero runtime dependencies and tree-shakes to 0 bytes in production builds.
+ * DevTools global hook protocol (`__VUE_DEVTOOLS_GLOBAL_HOOK__`, `__VUE_DEVTOOLS_KIT_PLUGIN_BUFFER__`,
+ * `__VUE_DEVTOOLS_HOOK_REPLAY__`, and `__VUE_DEVTOOLS_PLUGINS__`) so it works in Vue DevTools
+ * v6/v7/v8 and Nuxt DevTools with zero runtime dependencies and tree-shakes to 0 bytes in
+ * production builds.
  */
 import type { App } from 'vue';
 import type {
@@ -25,7 +26,11 @@ import { attachObserverPlugin, requestStateOf, ROOT_RECORD } from '@flamme-graph
 import type { LocalError, LocalFirst, LocalStatus } from '@flamme-graphql/local';
 
 import { activeStoresOf } from './stores.js';
-import { liveSubscriptionsOf } from './subscription.js';
+import {
+  liveSubscriptionsOf,
+  observeSubscriptions,
+  type SubscriptionActivityEvent,
+} from './subscription.js';
 
 /** Vue DevTools plugin identifier registered by Flamme. */
 export const FLAMME_DEVTOOLS_PLUGIN_ID = 'flamme-graphql';
@@ -173,6 +178,7 @@ export interface DevtoolsTracker {
   readonly plugin: ClientPlugin;
   operations(): readonly DevtoolsOperationSnapshot[];
   subscribe(listener: (operation?: DevtoolsOperationSnapshot) => void): () => void;
+  recordSubscription(event: SubscriptionActivityEvent): void;
   clear(): void;
 }
 
@@ -303,7 +309,8 @@ interface MutableOperation {
 
 const GLOBAL_HOOK_KEY = '__VUE_DEVTOOLS_GLOBAL_HOOK__';
 const HOOK_REPLAY_KEY = '__VUE_DEVTOOLS_HOOK_REPLAY__';
-const PLUGINS_BUFFER_KEY = '__VUE_DEVTOOLS_PLUGINS__';
+const KIT_PLUGIN_BUFFER_KEY = '__VUE_DEVTOOLS_KIT_PLUGIN_BUFFER__';
+const LEGACY_PLUGINS_KEY = '__VUE_DEVTOOLS_PLUGINS__';
 
 function isDevtoolsHook(value: unknown): value is DevtoolsHookLike {
   return (
@@ -471,6 +478,28 @@ export function createDevtoolsTracker(maxOperations = DEFAULT_MAX_OPERATIONS): D
         listeners.delete(listener);
       };
     },
+    recordSubscription(event: SubscriptionActivityEvent) {
+      const now = Date.now();
+      const record: MutableOperation = {
+        id: nextId++,
+        name: event.name,
+        kind: 'subscription',
+        hash: event.type,
+        policy: 'NetworkOnly',
+        variables: event.variables,
+        status: event.type === 'error' ? 'error' : 'complete',
+        source: 'network',
+        startedAt: now,
+        endedAt: now,
+        durationMs: 0,
+        errors: event.errors,
+      };
+      entries.unshift(record);
+      if (entries.length > limit) {
+        entries.length = limit;
+      }
+      notify(freezeOperation(record));
+    },
     clear() {
       entries.length = 0;
       notify();
@@ -566,13 +595,13 @@ function extractClientSnapshot(target: DevtoolsClientTarget): DevtoolsClientSnap
   }
 
   const activeQueries: DevtoolsActiveQuerySnapshot[] = activeStoresOf(target.client).map(
-    (entry) => {
-      const state = entry.store.state;
+    (active) => {
+      const state = active.entry.store.state;
       return {
-        key: entry.key,
-        name: entry.artifactName,
-        kind: entry.artifactKind,
-        refs: entry.refs,
+        key: active.entry.key,
+        name: active.artifactName,
+        kind: active.artifactKind,
+        refs: active.entry.refs,
         fetching: state.fetching,
         partial: state.partial,
         stale: state.stale,
@@ -1060,31 +1089,65 @@ export function buildInspectorState(
   return {};
 }
 
+function spliceGlobalQueue(key: string, entry: unknown): void {
+  const existing: unknown = Reflect.get(globalThis, key);
+  if (!Array.isArray(existing)) {
+    return;
+  }
+  const index = existing.indexOf(entry);
+  if (index !== -1) {
+    existing.splice(index, 1);
+  }
+}
+
 function registerDevtoolsPlugin(
   descriptor: DevtoolsPluginDescriptor,
   setupFn: (api: DevtoolsPluginApiLike) => void,
+  state: { readonly isDisposed: () => boolean; readonly isAttached: () => boolean },
   overrideHook?: DevtoolsHookLike,
-): void {
+): () => void {
   if (overrideHook !== undefined) {
     overrideHook.emit('devtools-plugin:setup', descriptor, setupFn);
-    return;
+    return () => undefined;
   }
   const existingHook: unknown = Reflect.get(globalThis, GLOBAL_HOOK_KEY);
   if (isDevtoolsHook(existingHook)) {
     existingHook.emit('devtools-plugin:setup', descriptor, setupFn);
-    return;
+    return () => undefined;
   }
+
+  const kitEntry: readonly [DevtoolsPluginDescriptor, (api: DevtoolsPluginApiLike) => void] = [
+    descriptor,
+    setupFn,
+  ];
+  const existingKitBuffer: unknown = Reflect.get(globalThis, KIT_PLUGIN_BUFFER_KEY);
+  const kitBuffer: unknown[] = Array.isArray(existingKitBuffer) ? existingKitBuffer : [];
+  kitBuffer.push(kitEntry);
+  Reflect.set(globalThis, KIT_PLUGIN_BUFFER_KEY, kitBuffer);
+
+  const legacyEntry = { pluginDescriptor: descriptor, setupFn };
+  const existingLegacy: unknown = Reflect.get(globalThis, LEGACY_PLUGINS_KEY);
+  const legacy: unknown[] = Array.isArray(existingLegacy) ? existingLegacy : [];
+  legacy.push(legacyEntry);
+  Reflect.set(globalThis, LEGACY_PLUGINS_KEY, legacy);
+
+  const replayCallback = (hook: DevtoolsHookLike): void => {
+    queueMicrotask(() => {
+      if (!state.isDisposed() && !state.isAttached()) {
+        hook.emit('devtools-plugin:setup', descriptor, setupFn);
+      }
+    });
+  };
   const existingReplay: unknown = Reflect.get(globalThis, HOOK_REPLAY_KEY);
   const replay: unknown[] = Array.isArray(existingReplay) ? existingReplay : [];
-  replay.push((hook: DevtoolsHookLike) => {
-    hook.emit('devtools-plugin:setup', descriptor, setupFn);
-  });
+  replay.push(replayCallback);
   Reflect.set(globalThis, HOOK_REPLAY_KEY, replay);
 
-  const existingBuffer: unknown = Reflect.get(globalThis, PLUGINS_BUFFER_KEY);
-  const buffer: unknown[] = Array.isArray(existingBuffer) ? existingBuffer : [];
-  buffer.push([descriptor, setupFn]);
-  Reflect.set(globalThis, PLUGINS_BUFFER_KEY, buffer);
+  return () => {
+    spliceGlobalQueue(KIT_PLUGIN_BUFFER_KEY, kitEntry);
+    spliceGlobalQueue(LEGACY_PLUGINS_KEY, legacyEntry);
+    spliceGlobalQueue(HOOK_REPLAY_KEY, replayCallback);
+  };
 }
 
 /**
@@ -1099,6 +1162,7 @@ export function setupFlammeDevtools(
   options: DevtoolsSetupOptions = {},
 ): DevtoolsHandle {
   let disposed = false;
+  let attached = false;
   let api: DevtoolsPluginApiLike | null = null;
   let refreshQueued = false;
   const unsubscribers: (() => void)[] = [];
@@ -1128,16 +1192,20 @@ export function setupFlammeDevtools(
   });
 
   for (const target of resolvedTargets) {
-    if (target.tracker !== undefined) {
+    const tracker = target.tracker;
+    if (tracker !== undefined) {
       unsubscribers.push(
-        target.tracker.subscribe((operation) => {
+        tracker.subscribe((operation) => {
           if (operation !== undefined && api !== null && !disposed) {
             api.addTimelineEvent?.({
               layerId: FLAMME_DEVTOOLS_TIMELINE_ID,
               event: {
                 time: operation.endedAt ?? operation.startedAt,
                 title: `${operation.kind}: ${operation.name}`,
-                subtitle: operation.source ?? operation.status,
+                subtitle:
+                  operation.kind === 'subscription'
+                    ? operation.hash
+                    : (operation.source ?? operation.status),
                 logType: operation.status === 'error' ? 'error' : 'default',
                 data: {
                   client: target.name,
@@ -1151,6 +1219,11 @@ export function setupFlammeDevtools(
             });
           }
           scheduleRefresh();
+        }),
+      );
+      unsubscribers.push(
+        observeSubscriptions(target.client, (event) => {
+          tracker.recordSubscription(event);
         }),
       );
     }
@@ -1184,12 +1257,13 @@ export function setupFlammeDevtools(
     app,
   };
 
-  registerDevtoolsPlugin(
+  const unregisterPlugin = registerDevtoolsPlugin(
     descriptor,
     (devtoolsApi) => {
-      if (disposed) {
+      if (disposed || attached) {
         return;
       }
+      attached = true;
       api = devtoolsApi;
       devtoolsApi.addInspector({
         id: FLAMME_DEVTOOLS_INSPECTOR_ID,
@@ -1215,7 +1289,11 @@ export function setupFlammeDevtools(
         color: FLAMME_COLOR,
       });
       devtoolsApi.on.getInspectorTree((payload) => {
-        if (disposed || payload.inspectorId !== FLAMME_DEVTOOLS_INSPECTOR_ID) {
+        if (
+          disposed ||
+          payload.inspectorId !== FLAMME_DEVTOOLS_INSPECTOR_ID ||
+          (payload.app !== undefined && payload.app !== app)
+        ) {
           return;
         }
         payload.rootNodes = [
@@ -1223,7 +1301,11 @@ export function setupFlammeDevtools(
         ];
       });
       devtoolsApi.on.getInspectorState((payload) => {
-        if (disposed || payload.inspectorId !== FLAMME_DEVTOOLS_INSPECTOR_ID) {
+        if (
+          disposed ||
+          payload.inspectorId !== FLAMME_DEVTOOLS_INSPECTOR_ID ||
+          (payload.app !== undefined && payload.app !== app)
+        ) {
           return;
         }
         payload.state = buildInspectorState(
@@ -1231,6 +1313,10 @@ export function setupFlammeDevtools(
           payload.nodeId,
         );
       });
+    },
+    {
+      isDisposed: () => disposed,
+      isAttached: () => attached,
     },
     options.hook,
   );
@@ -1242,9 +1328,11 @@ export function setupFlammeDevtools(
       }
       disposed = true;
       api = null;
+      unregisterPlugin();
       for (const unsubscribe of unsubscribers.splice(0)) {
         unsubscribe();
       }
+      resolvedTargets.length = 0;
     },
   };
 }

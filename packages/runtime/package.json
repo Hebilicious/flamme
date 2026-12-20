@@ -2,6 +2,7 @@
   "name": "@flamme-graphql/runtime",
   "version": "0.0.0",
   "type": "module",
+  "sideEffects": false,
   "description": "Network layer, normalized cache and reactive stores.",
   "license": "MIT",
   "homepage": "https://github.com/Hebilicious/flamme#readme",

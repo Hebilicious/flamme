@@ -2215,7 +2215,9 @@ class LocalFirstStore implements LocalFirst {
     this.#queueRevision += 1;
     if (entry.optimistic !== undefined) {
       const layer = client.cache.createLayer(true);
-      markLocalLayer(layer, entry);
+      if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
+        markLocalLayer(layer, entry);
+      }
       this.#layers.set(entry.id, layer);
       this.#writeEntry(entry, layer);
       client.cache.flush();
@@ -2610,7 +2612,9 @@ class LocalFirstStore implements LocalFirst {
         continue;
       }
       const layer = client.cache.createLayer(true);
-      markLocalLayer(layer, entry);
+      if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
+        markLocalLayer(layer, entry);
+      }
       this.#layers.set(entry.id, layer);
       this.#writeEntry(entry, layer);
     }

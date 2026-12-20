@@ -54,9 +54,23 @@ function createFakeDevtoolsHost(): {
   readonly hook: DevtoolsHookLike;
   readonly descriptors: DevtoolsPluginDescriptor[];
   readonly apis: RecordedApi[];
+  dispatchTree(app: unknown, filter?: string): DevtoolsTreeNode[];
+  dispatchState(app: unknown, nodeId: string): DevtoolsInspectorState;
 } {
   const descriptors: DevtoolsPluginDescriptor[] = [];
   const apis: RecordedApi[] = [];
+  const treeHandlers: ((payload: {
+    readonly app: unknown;
+    readonly inspectorId: string;
+    readonly filter: string;
+    rootNodes: DevtoolsTreeNode[];
+  }) => void)[] = [];
+  const stateHandlers: ((payload: {
+    readonly app: unknown;
+    readonly inspectorId: string;
+    readonly nodeId: string;
+    state: DevtoolsInspectorState;
+  }) => void)[] = [];
   const hook: DevtoolsHookLike = {
     emit(event, descriptor, setupFn) {
       if (event !== 'devtools-plugin:setup') {
@@ -134,9 +148,11 @@ function createFakeDevtoolsHost(): {
         on: {
           getInspectorTree(handler) {
             treeHandler = handler;
+            treeHandlers.push(handler);
           },
           getInspectorState(handler) {
             stateHandler = handler;
+            stateHandlers.push(handler);
           },
         },
       };
@@ -144,7 +160,35 @@ function createFakeDevtoolsHost(): {
       setupFn(api);
     },
   };
-  return { hook, descriptors, apis };
+  return {
+    hook,
+    descriptors,
+    apis,
+    dispatchTree(app: unknown, filter = '') {
+      const payload = {
+        app,
+        inspectorId: FLAMME_DEVTOOLS_INSPECTOR_ID,
+        filter,
+        rootNodes: [] as DevtoolsTreeNode[],
+      };
+      for (const handler of treeHandlers) {
+        handler(payload);
+      }
+      return payload.rootNodes;
+    },
+    dispatchState(app: unknown, nodeId: string) {
+      const payload = {
+        app,
+        inspectorId: FLAMME_DEVTOOLS_INSPECTOR_ID,
+        nodeId,
+        state: {} as DevtoolsInspectorState,
+      };
+      for (const handler of stateHandlers) {
+        handler(payload);
+      }
+      return payload.state;
+    },
+  };
 }
 
 function speciesPayload(id = 1, name = 'Bulbasaur', favorite = false): TransportResponse {
@@ -180,6 +224,7 @@ function speciesPayload(id = 1, name = 'Bulbasaur', favorite = false): Transport
 afterEach(() => {
   const carrier = globalThis as Record<string, unknown>;
   delete carrier['__VUE_DEVTOOLS_GLOBAL_HOOK__'];
+  delete carrier['__VUE_DEVTOOLS_KIT_PLUGIN_BUFFER__'];
   delete carrier['__VUE_DEVTOOLS_HOOK_REPLAY__'];
   delete carrier['__VUE_DEVTOOLS_PLUGINS__'];
   vi.restoreAllMocks();
@@ -214,13 +259,15 @@ describe('Vue DevTools snapshot extraction', () => {
     };
 
     const tracker = createDevtoolsTracker(10);
+    const host = createFakeDevtoolsHost();
+    const carrier = globalThis as Record<string, unknown>;
+    carrier['__VUE_DEVTOOLS_GLOBAL_HOOK__'] = host.hook;
     const flamme = createFlamme({
       fetch: transport,
       subscribe,
       keys: { Species: ['id'] },
       defaultKeys: ['id'],
       plugins: [tracker.plugin],
-      devtools: false,
       local: {
         adapter: memoryAdapter(),
         key: 'devtools-test',
@@ -447,39 +494,204 @@ describe('Vue DevTools plugin hook registration and lifecycle', () => {
     expect(api.getTree()).toEqual([]);
   });
 
-  it('queues plugin setup into __VUE_DEVTOOLS_HOOK_REPLAY__ when DevTools loads later, and respects devtools: false', () => {
+  it('buffers late DevTools registration for Kit v7/v8 and v6, cleans queues on dispose, and respects devtools: false', async () => {
     const flammeDisabled = createFlamme({
       fetch: () => Promise.resolve(speciesPayload()),
+      subscribe: () => () => undefined,
       devtools: false,
     });
-    const appDisabled = createApp({ render: () => null });
-    appDisabled.use(flammeDisabled.plugin);
+    const DisabledHost = defineComponent({
+      name: 'DisabledHost',
+      setup() {
+        useSubscription(SpeciesFavoriteToggled, { id: 1 });
+        return () => h('div');
+      },
+    });
+    const disabledWrapper = mount(DisabledHost, {
+      global: { plugins: [flammeDisabled.plugin] },
+    });
 
     const carrier = globalThis as Record<string, unknown>;
+    expect(carrier['__VUE_DEVTOOLS_KIT_PLUGIN_BUFFER__']).toBeUndefined();
     expect(carrier['__VUE_DEVTOOLS_HOOK_REPLAY__']).toBeUndefined();
+    expect(carrier['__VUE_DEVTOOLS_PLUGINS__']).toBeUndefined();
+    expect(
+      extractDevtoolsSnapshot([{ name: 'default', client: flammeDisabled.client, local: null }])
+        .clients[0]?.liveSubscriptions,
+    ).toEqual([]);
+    disabledWrapper.unmount();
     flammeDisabled.dispose();
 
-    const flammeEnabled = createFlamme({
+    const flammeDisposedBeforeInit = createFlamme({
       fetch: () => Promise.resolve(speciesPayload()),
+    });
+    const disposedApp = createApp({ render: () => null });
+    disposedApp.use(flammeDisposedBeforeInit.plugin);
+    expect(Reflect.get(globalThis, '__VUE_DEVTOOLS_KIT_PLUGIN_BUFFER__')).toHaveLength(1);
+    expect(Reflect.get(globalThis, '__VUE_DEVTOOLS_PLUGINS__')).toHaveLength(1);
+    expect(Reflect.get(globalThis, '__VUE_DEVTOOLS_HOOK_REPLAY__')).toHaveLength(1);
+
+    flammeDisposedBeforeInit.dispose();
+    expect(Reflect.get(globalThis, '__VUE_DEVTOOLS_KIT_PLUGIN_BUFFER__')).toEqual([]);
+    expect(Reflect.get(globalThis, '__VUE_DEVTOOLS_PLUGINS__')).toEqual([]);
+    expect(Reflect.get(globalThis, '__VUE_DEVTOOLS_HOOK_REPLAY__')).toEqual([]);
+
+    const flammeEnabled = createFlamme({
+      fetch: () => Promise.resolve(speciesPayload(1, 'Bulbasaur')),
     });
     const appEnabled = createApp({ render: () => null });
     appEnabled.use(flammeEnabled.plugin);
 
     const replay: unknown = Reflect.get(globalThis, '__VUE_DEVTOOLS_HOOK_REPLAY__');
+    const kitBuffer: unknown = Reflect.get(globalThis, '__VUE_DEVTOOLS_KIT_PLUGIN_BUFFER__');
     expect(Array.isArray(replay)).toBe(true);
-    if (!Array.isArray(replay)) {
-      throw new Error('expected replay queue');
+    expect(Array.isArray(kitBuffer)).toBe(true);
+    if (!Array.isArray(replay) || !Array.isArray(kitBuffer)) {
+      throw new Error('expected late registration queues');
     }
-    expect(replay).toHaveLength(1);
 
     const host = createFakeDevtoolsHost();
-    const entry: unknown = replay[0];
-    if (typeof entry === 'function') {
-      entry(host.hook);
+    let subscribed = false;
+    const kitStyleHook: DevtoolsHookLike = {
+      emit(event, descriptor, setupFn) {
+        if (!subscribed) {
+          return;
+        }
+        host.hook.emit(event, descriptor, setupFn);
+      },
+    };
+    for (const cb of replay) {
+      if (typeof cb === 'function') {
+        cb(kitStyleHook);
+      }
     }
+    subscribed = true;
+    await flushPromises();
     expect(host.descriptors).toHaveLength(1);
     expect(host.apis[0]?.inspectorRegistrations).toEqual([FLAMME_DEVTOOLS_INSPECTOR_ID]);
+
+    const kitEntry: unknown = kitBuffer[0];
+    if (Array.isArray(kitEntry) && typeof kitEntry[1] === 'function') {
+      kitEntry[1]({
+        addInspector: () => {
+          throw new Error('duplicate setup must not run once attached');
+        },
+        sendInspectorTree: () => undefined,
+        sendInspectorState: () => undefined,
+        on: { getInspectorTree: () => undefined, getInspectorState: () => undefined },
+      });
+    }
     flammeEnabled.dispose();
+  });
+
+  it('isolates inspector trees and state across two Vue apps sharing one DevTools host', async () => {
+    const host = createFakeDevtoolsHost();
+    const carrier = globalThis as Record<string, unknown>;
+    carrier['__VUE_DEVTOOLS_GLOBAL_HOOK__'] = host.hook;
+
+    const flammeA = createFlamme({
+      fetch: () => Promise.resolve(speciesPayload(1, 'Bulbasaur')),
+      keys: { Species: ['id'] },
+    });
+    const flammeB = createFlamme({
+      fetch: () => Promise.resolve(speciesPayload(25, 'Pikachu')),
+      keys: { Species: ['id'] },
+    });
+
+    const appA = createApp({ render: () => null });
+    const appB = createApp({ render: () => null });
+    appA.use(flammeA.plugin);
+    appB.use(flammeB.plugin);
+
+    await flammeA.client.query(Info, { variables: { id: 1 } });
+    await flammeB.client.query(Info, { variables: { id: 25 } });
+
+    const treeA = host.dispatchTree(appA);
+    const treeB = host.dispatchTree(appB);
+    const idsA =
+      treeA
+        .find((node) => node.id === 'records')
+        ?.children?.find((node) => node.id === 'type:Species')
+        ?.children?.map((node) => node.id) ?? [];
+    const idsB =
+      treeB
+        .find((node) => node.id === 'records')
+        ?.children?.find((node) => node.id === 'type:Species')
+        ?.children?.map((node) => node.id) ?? [];
+
+    expect(idsA).toEqual(['record:Species:1']);
+    expect(idsB).toEqual(['record:Species:25']);
+
+    expect(
+      host.dispatchState(appA, 'record:Species:1')['Fields']?.find((field) => field.key === 'name')
+        ?.value,
+    ).toBe('Bulbasaur');
+    expect(
+      host.dispatchState(appB, 'record:Species:25')['Fields']?.find((field) => field.key === 'name')
+        ?.value,
+    ).toBe('Pikachu');
+
+    flammeA.dispose();
+    flammeB.dispose();
+  });
+
+  it('tracks subscription lifecycle activity in recent operations, timeline, and inspector refreshes', async () => {
+    const host = createFakeDevtoolsHost();
+    const carrier = globalThis as Record<string, unknown>;
+    carrier['__VUE_DEVTOOLS_GLOBAL_HOOK__'] = host.hook;
+
+    let handlersRef:
+      | {
+          readonly next: (value: TransportResponse) => void;
+          readonly error: (error: unknown) => void;
+          readonly complete: () => void;
+        }
+      | undefined;
+    const flamme = createFlamme({
+      fetch: () => Promise.resolve(speciesPayload(1, 'Bulbasaur')),
+      subscribe: (_req, handlers) => {
+        handlersRef = handlers;
+        return () => {
+          handlersRef = undefined;
+        };
+      },
+      keys: { Species: ['id'] },
+    });
+
+    const SubHost = defineComponent({
+      name: 'SubActivityHost',
+      setup() {
+        const sub = useSubscription(SpeciesFavoriteToggled, { id: 1 });
+        return () => h('div', String(sub.connected.value));
+      },
+    });
+    const wrapper = mount(SubHost, {
+      global: { plugins: [flamme.plugin] },
+    });
+    await flushPromises();
+
+    const api = host.apis[0]!;
+    const beforeUpdates = api.treeUpdates;
+    handlersRef?.next({
+      data: {
+        speciesFavoriteToggled: { __typename: 'Species', id: 1, favorite: true },
+      },
+    });
+    await flushPromises();
+    expect(api.treeUpdates).toBeGreaterThan(beforeUpdates);
+    expect(
+      api.timelineEvents.some((event) => event.title === 'subscription: SpeciesFavoriteToggled'),
+    ).toBe(true);
+
+    handlersRef?.error(new Error('socket dropped'));
+    await flushPromises();
+    const opsNode = api.getTree().find((node) => node.id === 'operations');
+    expect(opsNode?.children?.some((node) => node.label.includes('SpeciesFavoriteToggled'))).toBe(
+      true,
+    );
+
+    wrapper.unmount();
+    flamme.dispose();
   });
 
   it('also registers DevTools through FlammePlugin and supports tracker ring buffer + clear + direct setupFlammeDevtools', async () => {

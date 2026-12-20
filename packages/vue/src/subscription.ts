@@ -45,13 +45,54 @@ export interface LiveSubscriptionRecord {
   readonly errorCount: () => number;
 }
 
+/** Dev-only lifecycle event emitted by `useSubscription` when a DevTools observer is attached. */
+export interface SubscriptionActivityEvent {
+  readonly type: 'open' | 'next' | 'error' | 'complete' | 'close';
+  readonly name: string;
+  readonly variables: Variables;
+  readonly errors: readonly string[];
+}
+
 const liveSubscriptions = new WeakMap<Client, Set<LiveSubscriptionRecord>>();
+const subscriptionObservers = new WeakMap<
+  Client,
+  Set<(event: SubscriptionActivityEvent) => void>
+>();
 let nextLiveSubscriptionId = 1;
 
 /** Returns every live `useSubscription` handle currently open on `client`. */
 export function liveSubscriptionsOf(client: Client): readonly LiveSubscriptionRecord[] {
   const bucket = liveSubscriptions.get(client);
   return bucket === undefined ? [] : [...bucket];
+}
+
+/** Subscribes a dev-only observer (such as Vue DevTools) to `useSubscription` activity on `client`. */
+export function observeSubscriptions(
+  client: Client,
+  listener: (event: SubscriptionActivityEvent) => void,
+): () => void {
+  let bucket = subscriptionObservers.get(client);
+  if (bucket === undefined) {
+    bucket = new Set();
+    subscriptionObservers.set(client, bucket);
+  }
+  bucket.add(listener);
+  return () => {
+    bucket.delete(listener);
+    if (bucket.size === 0) {
+      subscriptionObservers.delete(client);
+    }
+  };
+}
+
+function notifySubscriptionObservers(client: Client, event: SubscriptionActivityEvent): void {
+  const bucket = subscriptionObservers.get(client);
+  if (bucket === undefined) {
+    return;
+  }
+  for (const listener of bucket) {
+    listener(event);
+  }
 }
 
 function registerLiveSubscription(client: Client, record: LiveSubscriptionRecord): () => void {
@@ -142,6 +183,14 @@ export function useSubscription<A extends Artifact<'subscription'>>(
           client.cache.write({ selection: document.selection, data: value.data, variables: vars });
           readBack(vars);
         }
+        if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
+          notifySubscriptionObservers(client, {
+            type: 'next',
+            name: document.name,
+            variables: vars,
+            errors: (value.errors ?? []).map((entry) => entry.message),
+          });
+        }
       },
       error: (error) => {
         if (epoch !== client.cache.dataEpoch) {
@@ -149,7 +198,16 @@ export function useSubscription<A extends Artifact<'subscription'>>(
         }
         settled = true;
         connected.value = false;
-        errors.value = failure(error);
+        const list = failure(error);
+        errors.value = list;
+        if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
+          notifySubscriptionObservers(client, {
+            type: 'error',
+            name: document.name,
+            variables: vars,
+            errors: list.map((entry) => entry.message),
+          });
+        }
       },
       complete: () => {
         if (epoch !== client.cache.dataEpoch) {
@@ -157,16 +215,44 @@ export function useSubscription<A extends Artifact<'subscription'>>(
         }
         settled = true;
         connected.value = false;
+        if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
+          notifySubscriptionObservers(client, {
+            type: 'complete',
+            name: document.name,
+            variables: vars,
+            errors: [],
+          });
+        }
       },
     });
     connected.value = !settled;
+    if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
+      notifySubscriptionObservers(client, {
+        type: 'open',
+        name: document.name,
+        variables: vars,
+        errors: [],
+      });
+    }
     readBack(vars);
   }
 
   function close(): void {
+    const hadTransport = closeTransport !== null;
     closeTransport?.();
     closeTransport = null;
     connected.value = false;
+    if (
+      hadTransport &&
+      (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV
+    ) {
+      notifySubscriptionObservers(client, {
+        type: 'close',
+        name: document.name,
+        variables: asVariables(toValue(variables)),
+        errors: [],
+      });
+    }
   }
 
   const stopVariables = watch(() => (variables === undefined ? null : toValue(variables)), open, {
@@ -184,7 +270,10 @@ export function useSubscription<A extends Artifact<'subscription'>>(
   });
 
   let unregisterLive: (() => void) | null = null;
-  if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
+  if (
+    (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV &&
+    subscriptionObservers.has(client)
+  ) {
     unregisterLive = registerLiveSubscription(client, {
       id: nextLiveSubscriptionId++,
       name: document.name,

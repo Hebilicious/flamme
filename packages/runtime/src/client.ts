@@ -329,7 +329,8 @@ export class Client {
     if (
       this.config.lifecycle === createQueryLifecycle &&
       this.config.plugins.length === 0 &&
-      !observerPlugins.has(this) &&
+      (!(import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ||
+        !observerPlugins.has(this)) &&
       options.setup !== true &&
       options.sendOptions === undefined &&
       options.signal === undefined &&
@@ -385,7 +386,8 @@ export class Client {
       options.signal === undefined &&
       this.config.lifecycle === createQueryLifecycle &&
       this.config.plugins.length === 0 &&
-      !observerPlugins.has(this) &&
+      (!(import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ||
+        !observerPlugins.has(this)) &&
       this.config.enabled &&
       this.config.persistedQueries === undefined &&
       artifact.deferred === undefined &&
@@ -1052,7 +1054,10 @@ export function attachObserverPlugin(client: Client, plugin: ClientPlugin): () =
 
 /** The default plugin list for one artifact kind, with this client's user plugins (§5.2). */
 export function pluginsFor(client: Client, kind: ArtifactKind): readonly ClientPlugin[] {
-  const observers = observerPlugins.get(client);
+  const observers = (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env
+    ?.DEV
+    ? observerPlugins.get(client)
+    : undefined;
   const userPlugins =
     observers === undefined || observers.size === 0
       ? client.config.plugins
@@ -1105,7 +1110,8 @@ function lifecycleFor<TData>(
       artifact.kind === 'query' &&
       client.config.lifecycle === createQueryLifecycle &&
       client.config.plugins.length === 0 &&
-      !observerPlugins.has(client)
+      (!(import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ||
+        !observerPlugins.has(client))
         ? [
             cachePlugin(),
             fetchPlugin(),
