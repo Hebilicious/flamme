@@ -274,8 +274,10 @@ export class ListManager {
 
   /** Forgets any connection sites and parent registrations belonging to an evicted record. */
   forgetParent(recordId: RecordId): void {
-    for (const parents of this.#parents.values()) {
-      parents.delete(recordId);
+    for (const [name, parents] of this.#parents.entries()) {
+      if (parents.delete(recordId)) {
+        this.#onRegister?.(name);
+      }
     }
     for (const [name, sites] of this.#sites.entries()) {
       const remaining = sites.filter((site) => site.parentId !== recordId);

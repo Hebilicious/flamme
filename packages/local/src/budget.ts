@@ -121,6 +121,29 @@ export function reconcileRetiredDocuments(
   const prefix = `${docKey}::retired:`;
   const expiredBucketKey = `${prefix}expired`;
   const nextPageSet = new Set(nextPages);
+  let expiredBucket: StoredDocumentMeta | undefined;
+
+  const mergeIntoExpired = (entry: StoredDocumentMeta, pages: readonly PageKey[]): void => {
+    const mergedFields =
+      expiredBucket === undefined
+        ? entry.fields
+        : mergeFieldMaps(expiredBucket.fields, entry.fields);
+    const mergedPages = mergePages(expiredBucket?.pages, pages);
+    expiredBucket = {
+      key: expiredBucketKey,
+      fetchedAt:
+        expiredBucket === undefined
+          ? entry.fetchedAt
+          : Math.min(expiredBucket.fetchedAt, entry.fetchedAt),
+      lastUsedAt:
+        expiredBucket === undefined
+          ? entry.lastUsedAt
+          : Math.min(expiredBucket.lastUsedAt, entry.lastUsedAt),
+      expiresAt: 0,
+      fields: mergedFields,
+      ...(mergedPages.length === 0 ? {} : { pages: mergedPages }),
+    };
+  };
 
   for (const [key, entry] of Array.from(documents.entries())) {
     if (!key.startsWith(prefix)) {
@@ -140,27 +163,15 @@ export function reconcileRetiredDocuments(
       fields: reduced.fields,
       ...(remainingPages.length === 0 ? {} : { pages: remainingPages }),
     };
-    if (updated.expiresAt !== undefined && updated.expiresAt <= now && key !== expiredBucketKey) {
+    if (key === expiredBucketKey || (updated.expiresAt !== undefined && updated.expiresAt <= now)) {
       documents.delete(key);
-      const bucket = documents.get(expiredBucketKey);
-      const mergedFields =
-        bucket === undefined ? updated.fields : mergeFieldMaps(bucket.fields, updated.fields);
-      const mergedPages = mergePages(bucket?.pages, remainingPages);
-      documents.set(expiredBucketKey, {
-        key: expiredBucketKey,
-        fetchedAt:
-          bucket === undefined ? updated.fetchedAt : Math.min(bucket.fetchedAt, updated.fetchedAt),
-        lastUsedAt:
-          bucket === undefined
-            ? updated.lastUsedAt
-            : Math.min(bucket.lastUsedAt, updated.lastUsedAt),
-        expiresAt: 0,
-        fields: mergedFields,
-        ...(mergedPages.length === 0 ? {} : { pages: mergedPages }),
-      });
+      mergeIntoExpired(updated, remainingPages);
     } else {
       documents.set(key, updated);
     }
+  }
+  if (expiredBucket !== undefined) {
+    documents.set(expiredBucketKey, expiredBucket);
   }
 
   if (previous === undefined) {
