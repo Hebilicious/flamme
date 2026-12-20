@@ -1025,6 +1025,51 @@ const CLEAR_DURABLE_STORE = `const clearDurableStore = async () => {
 `;
 
 /**
+ * Tracks in-flight Playwright requests matching a predicate and resolves once no matching request
+ * remains active across two consecutive animation frames (with a hang deadline).
+ *
+ * Probes that compare request counts or wait for warming traffic splice this in so their settle
+ * windows derive from wire traffic rather than fixed sleeps.
+ */
+const TRACK_IN_FLIGHT = `const trackInFlight = (page, match) => {
+  let active = 0;
+  const seen = [];
+  const pending = new Set();
+  const settle = (request) => {
+    if (pending.delete(request)) active -= 1;
+  };
+  page.on('request', (request) => {
+    if (!match(request)) return;
+    pending.add(request);
+    active += 1;
+    seen.push(request.url());
+  });
+  page.on('requestfinished', settle);
+  page.on('requestfailed', settle);
+  const waitQuiet = async (timeoutMs = 10000) => {
+    const deadline = Date.now() + timeoutMs;
+    while (true) {
+      if (active === 0) {
+        await page.evaluate(
+          () => new Promise((done) => { requestAnimationFrame(() => { requestAnimationFrame(() => { done(); }); }); }),
+        );
+        if (active === 0) return;
+      }
+      if (Date.now() > deadline) {
+        throw new Error('timed out waiting for ' + String(active) + ' in-flight request(s) to settle');
+      }
+      await new Promise((resolve) => { setTimeout(resolve, 25); });
+    }
+  };
+  return {
+    seen,
+    count: () => seen.length,
+    reset: () => { seen.length = 0; },
+    waitQuiet,
+  };
+};`;
+
+/**
  * The random button: the press's click-to-**first-paint** and click-to-content times, the route it
  * landed on, the view transition it started and the reads it caused.
  *
@@ -1924,10 +1969,8 @@ const SPRITE_BOUNDS_PROBE = `async (page) => {
  */
 const SPECIES_GENERATION_PROBE = `async (page) => {
   await page.setViewportSize(${JSON.stringify(DESKTOP)});
-  let reads = 0;
-  page.on('request', (request) => {
-    if (request.url().indexOf('/graphql') !== -1) reads += 1;
-  });
+${TRACK_IN_FLIGHT}
+  const gql = trackInFlight(page, (request) => request.url().indexOf('/graphql') !== -1);
   const read = () => page.evaluate(() => {
     const counter = document.querySelector('[data-testid="move-counter"]');
     const rect = counter.getBoundingClientRect();
@@ -1947,20 +1990,18 @@ const SPECIES_GENERATION_PROBE = `async (page) => {
     const counter = document.querySelector('[data-testid="move-counter"]');
     return counter !== null && counter.textContent.trim() !== '- / -';
   }, undefined, { timeout: 8000 });
-  // the screen's own read and its neighbour warming have to be done before the counter of requests
-  // that a chip press costs means anything
-  await page.waitForTimeout(1200);
+  await gql.waitQuiet();
   const before = await read();
-  const readsBefore = reads;
+  const readsBefore = gql.count();
 
   await page.click('[data-testid="species-gen-1"]');
   await page.waitForFunction(() => {
     const counter = document.querySelector('[data-testid="move-counter"]');
     return counter !== null && counter.textContent.trim() === '1 / 23';
   }, undefined, { timeout: 8000 });
-  await page.waitForTimeout(400);
+  await gql.waitQuiet();
   const gen1 = await read();
-  return JSON.stringify({ before, gen1, pressReads: reads - readsBefore, sameWidth: before.width === gen1.width, sameRight: before.right === gen1.right });
+  return JSON.stringify({ before, gen1, pressReads: gql.count() - readsBefore, sameWidth: before.width === gen1.width, sameRight: before.right === gen1.right });
 }`;
 
 /**
@@ -2179,26 +2220,28 @@ const CUE_PROBE = `async (page) => {
 /**
  * The move list, pressed.
  *
- * The species screen used to read `moves(first: 1)` and page the connection: every press was a round
- * trip (the fixture delays 500ms) and the species' remaining moves were not in the dataset at all.
- * The document now reads the whole learnset once and the arrows move a local index, so the probe
- * asserts the three numbers that say so:
+ * The species screen reads the whole learnset once and the arrows move a local index, so the probe
+ * derives its settle window from in-flight `/graphql` requests and asserts the deterministic
+ * observables:
  *
- * - **requests**: `page.on('request')` during the presses. Zero, or a press is still a read;
- * - **latency**: from the click to the new move's name being on screen. A round trip cannot be
- *   under the fixture's own 500ms of latency, a local index cannot be over a frame or two;
- * - **the counter**: `3 / 86` for Bulbasaur, with the same box for every value (tabular figures in a
- *   reserved width), so a press cannot move the readout beside it.
+ * - **requests**: zero `/graphql` requests during the presses (`reads === 0` is the deterministic
+ *   separator against a round trip; per-press CDP latencies are recorded only as diagnostic notes,
+ *   never asserted as a millisecond budget);
+ * - **the counter**: walks to the last move and holds the same box across every value (tabular
+ *   figures in a reserved width), so a press cannot move the readout beside it.
  */
 const MOVES_PROBE = `async (page) => {
   await page.setViewportSize(${JSON.stringify(DESKTOP)});
+${TRACK_IN_FLIGHT}
+  const gql = trackInFlight(page, (request) => request.url().indexOf('/graphql') !== -1);
   await page.goto(${JSON.stringify(`${ORIGIN}/1`)});
   await page.waitForSelector('[data-testid="move"]');
-  await page.waitForTimeout(900);
-  const reads = [];
-  page.on('request', (request) => {
-    if (request.url().indexOf('/graphql') !== -1) reads.push(request.postData() ?? '');
-  });
+  await page.waitForFunction(() => {
+    const counter = document.querySelector('[data-testid="move-counter"]');
+    return counter !== null && counter.textContent.trim() !== '- / -';
+  }, undefined, { timeout: 8000 });
+  await gql.waitQuiet();
+  gql.reset();
   const name = () => page.evaluate(() => document.querySelector('[data-testid="move-name"]').textContent.trim());
   const counter = () => page.evaluate(() => {
     const element = document.querySelector('[data-testid="move-counter"]');
@@ -2221,14 +2264,17 @@ const MOVES_PROBE = `async (page) => {
     // oxlint-disable-next-line no-await-in-loop -- reading what the press produced
     counters.push(await counter());
   }
-  // the whole learnset is reachable: press on to the last move and record the arrows' end state
   const total = Number(counters[0].text.split('/')[1].trim());
   const remaining = Number.isFinite(total) ? total - 1 - 4 : 0;
   for (let press = 0; press < remaining; press += 1) {
     // oxlint-disable-next-line no-await-in-loop -- the presses are the measurement
     await page.click('[data-testid="move-next"]');
   }
-  await page.waitForTimeout(200);
+  await page.waitForFunction((expected) => {
+    const element = document.querySelector('[data-testid="move-counter"]');
+    return element !== null && element.textContent.trim() === expected;
+  }, String(total) + ' / ' + String(total), { timeout: 5000 });
+  await gql.waitQuiet();
   const last = await counter();
   const end = await page.evaluate(() => ({
     nextDisabled: document.querySelector('[data-testid="move-next"]').disabled,
@@ -2238,7 +2284,7 @@ const MOVES_PROBE = `async (page) => {
     names,
     latencies,
     counters,
-    reads: reads.length,
+    reads: gql.count(),
     total,
     last,
     end,
@@ -2328,29 +2374,42 @@ const LEARNSET_GENERATIONS_PROBE = `async (page) => {
  *
  * The same 15 steps are then driven back up, because a fling the other way is the same gesture and the
  * window covers both sides.
+ *
+ * **Load-sensitive:** The priming and post-reset windows derive from visible sprite decode readiness
+ * and in-flight `/sprites/` traffic, while the idle-remainder waits (`requestIdleCallback` behind
+ * `DexList`'s settle timer) and the 1-`rAF`-per-800px fling pace still depend on host CPU and
+ * image-decode throughput. Under heavy machine contention, a single `rAF` step can outrun bitmap
+ * decode or the idle-warm tail can still be draining, so run this suite without competing heavy
+ * browser workloads.
  */
 const FAST_SCROLL_PROBE = `async (page) => {
   await page.setViewportSize(${JSON.stringify(DESKTOP)});
+${TRACK_IN_FLIGHT}
+  const sprites = trackInFlight(page, (request) => request.url().indexOf('/sprites/') !== -1);
+  const waitVisibleDecoded = () => page.waitForFunction(() => {
+    const scroller = document.querySelector('[data-testid="dex-scroll"]');
+    if (scroller === null) return false;
+    const box = scroller.getBoundingClientRect();
+    const visible = [...scroller.querySelectorAll('.dex-row')].filter((row) => {
+      const rect = row.getBoundingClientRect();
+      return rect.bottom > box.top + 1 && rect.top < box.bottom - 1;
+    });
+    return visible.length > 0 && visible.every((row) => row.querySelector('.sprite[data-ready="true"]') !== null);
+  }, undefined, { timeout: 10000 });
+  const waitIdleWarm = async () => {
+    await page.evaluate(() => new Promise((done) => {
+      if (typeof requestIdleCallback === 'function') {
+        requestIdleCallback(() => { done(); }, { timeout: 1000 });
+      } else {
+        setTimeout(done, 250);
+      }
+    }));
+    await sprites.waitQuiet();
+  };
   await page.goto(${JSON.stringify(`${ORIGIN}/dex`)});
   await page.waitForSelector('.dex-row');
-  const requests = [];
-  page.on('request', (request) => {
-    if (request.url().indexOf('/sprites/') !== -1) requests.push(request.url());
-  });
-  // let the initial warm run: the rows around the first screen, then the idle remainder
-  await page.waitForTimeout(1500);
-  /**
-   * The priming pass, before anything is measured.
-   *
-   * The claims below (no visible checker, every visible sprite decoded, a fling that asks for no more
-   * than the rows it passed and its own window) are about the app's **preloader**, and they are read
-   * off the sprite requests the browser makes. On a profile whose HTTP cache is cold, the first fling
-   * asks the network for most of the 1025-file sprite set at once — the app warming its window ahead of
-   * the reader, which it is designed to do — and the same numbers then read as a flood (measured: 1095
-   * requests for a 167-row fling, against 69 warm). So the set the measured gesture can reach is
-   * fetched once, the scroll is returned to the top, and the counter starts from zero: what is measured
-   * is the gesture, with the cache the app's own warm would have left behind.
-   */
+  await waitVisibleDecoded();
+  await waitIdleWarm();
   for (let step = 0; step < 15; step += 1) {
     // oxlint-disable-next-line no-await-in-loop -- the priming pass is the same gesture, unmeasured
     await page.evaluate(() => {
@@ -2358,12 +2417,13 @@ const FAST_SCROLL_PROBE = `async (page) => {
       return new Promise((done) => { requestAnimationFrame(() => { done(); }); });
     });
   }
-  // the idle warm of the remainder runs once the scroll settles
-  await page.waitForTimeout(2500);
+  await waitVisibleDecoded();
+  await waitIdleWarm();
   await page.evaluate(() => { document.querySelector('[data-testid="dex-scroll"]').scrollTop = 0; });
-  await page.waitForTimeout(800);
-  const primed = requests.length;
-  requests.length = 0;
+  await waitVisibleDecoded();
+  await sprites.waitQuiet();
+  const primed = sprites.count();
+  sprites.reset();
   const warmMs = primed;
   const census = () => page.evaluate(() => {
     const scroller = document.querySelector('[data-testid="dex-scroll"]');
@@ -2390,15 +2450,10 @@ const FAST_SCROLL_PROBE = `async (page) => {
     // oxlint-disable-next-line no-await-in-loop -- the census of this step
     steps.push(await census());
   }
-  const during = requests.length;
-  // the scroll has settled: the idle warm of the remainder runs now
-  await page.waitForTimeout(2500);
-  const after = requests.length;
-
-  // The same gesture back up: the reader turns around. The rows above them are the window's backward
-  // margin, which is the same size as the forward one and is fetched in rings, so a turn is covered by
-  // the same warm rather than by a sweep that has to start over.
-  await page.waitForTimeout(1000);
+  const during = sprites.count();
+  await waitVisibleDecoded();
+  await waitIdleWarm();
+  const after = sprites.count();
   const upward = [];
   for (let step = 0; step < 15; step += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one step per frame is the gesture being measured
@@ -2424,7 +2479,7 @@ const FAST_SCROLL_PROBE = `async (page) => {
     rowsPassed: Math.round((15 * 800) / 72),
     during,
     after,
-    distinct: new Set(requests).size,
+    distinct: new Set(sprites.seen).size,
     warmMs,
   });
 }`;
@@ -2648,8 +2703,20 @@ const DPAD_PROBE = `async (page) => {
  * `chain` case is the one the app cannot answer by warming alone: Eevee's chain panel renders forms
  * 133/134/135 and 135 is **nobody's neighbour**, so its document is not prefetched — the bitmap has to
  * come from the entry the reader pressed.
+ *
+ * **Load-sensitive:** Setup and capture windows derive from in-flight `/graphql` + `/sprites/`
+ * traffic and decoded bitmap state rather than fixed sleeps. The `framesToPainted <= 1` assertion
+ * remains load-sensitive because it counts `requestAnimationFrame` ticks between URL commit and the
+ * first decoded destination frame on a busy main thread; `placeholderFrames === 0` and
+ * `undecodedFrames === 0` enforce that no sampled destination frame is unpainted, while `msToPainted`
+ * is recorded only as diagnostic output.
  */
 const HERO_PAINT_PROBE = `async (page) => {
+${TRACK_IN_FLIGHT}
+  const wire = trackInFlight(
+    page,
+    (request) => request.url().indexOf('/graphql') !== -1 || request.url().indexOf('/sprites/') !== -1,
+  );
   const cases = [
     { name: 'next', from: '/4', to: '/5', act: (target) => target.click('#move-panel .species-nav a[href="/5"]') },
     {
@@ -2675,8 +2742,12 @@ const HERO_PAINT_PROBE = `async (page) => {
     await page.setViewportSize(${JSON.stringify(DESKTOP)});
     await page.goto(${JSON.stringify(ORIGIN)} + item.from);
     await page.waitForSelector('[data-testid="flavor-text"]');
-    // settled: the screen is readable and its neighbour warm (documents and sprites) has been issued
-    await page.waitForTimeout(1800);
+    await page.waitForFunction(() => {
+      const hero = document.querySelector('.species-sprite-frame .sprite[data-ready="true"]');
+      const chain = [...document.querySelectorAll('.evolution .sprite')];
+      return hero !== null && chain.length > 0 && chain.every((node) => node.dataset.ready === 'true');
+    }, undefined, { timeout: 10000 });
+    await wire.waitQuiet();
     reads.length = 0;
     await page.evaluate(() => {
       window.__paint = [];
@@ -2699,7 +2770,28 @@ const HERO_PAINT_PROBE = `async (page) => {
     });
     await page.evaluate(() => { window.__press = performance.now(); });
     await item.act(page);
-    await page.waitForTimeout(1400);
+    await page.waitForFunction((expected) => {
+      const sprite = document.querySelector('.species-sprite-frame .sprite');
+      const image = document.querySelector('.species-sprite-frame img');
+      return (
+        location.pathname === expected &&
+        document.querySelector('[data-testid="flavor-text"]') !== null &&
+        sprite !== null &&
+        sprite.dataset.ready === 'true' &&
+        image !== null &&
+        image.naturalWidth > 0 &&
+        getComputedStyle(image).opacity === '1'
+      );
+    }, item.to, { timeout: 10000 });
+    await page.evaluate(() => new Promise((done) => {
+      let left = 6;
+      const step = () => {
+        left -= 1;
+        if (left <= 0) done();
+        else requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }));
     const sampled = await page.evaluate(() => { cancelAnimationFrame(window.__raf); return window.__paint; });
     const frames = sampled.filter((frame) => frame.t >= 0 && frame.path === item.to);
     const painted = (frame) => frame.ready === 'true' && frame.bytes > 0 && frame.opacity === '1';
@@ -3236,10 +3328,8 @@ const SPECIES_SLAB_PROBE = `async (page) => {
  */
 const URL_FILTER_PROBE = `async (page) => {
   await page.setViewportSize(${JSON.stringify(DESKTOP)});
-  const reads = [];
-  page.on('request', (request) => {
-    if (request.url().indexOf('/graphql') !== -1) reads.push(request.postData() ?? '');
-  });
+${TRACK_IN_FLIGHT}
+  const gql = trackInFlight(page, (request) => request.url().indexOf('/graphql') !== -1);
   const view = () => page.evaluate(() => {
     const chip = (testid) => {
       const element = document.querySelector('[data-testid="' + testid + '"]');
@@ -3259,28 +3349,20 @@ const URL_FILTER_PROBE = `async (page) => {
       names: [...document.querySelectorAll('.dex-row-name')].slice(0, 3).map((row) => row.textContent.trim()),
     };
   });
-  /**
-   * The history entry the reader is on: vue-router's own state, which says whether the last
-   * navigation **replaced** the entry or pushed a new one, and where in the history it is. The length
-   * is not usable here: the browser caps history.length, and a long check session has long since
-   * reached the cap, so a push would look like nothing.
-   */
   const entry = () => page.evaluate(() => ({
     replaced: history.state !== null && history.state.replaced === true,
     position: history.state === null ? -1 : Number(history.state.position),
   }));
   const out = {};
   const waitRows = () => page.waitForSelector('.dex-row');
-  const settle = () => page.waitForTimeout(400);
+  const settle = () => gql.waitQuiet();
 
-  // 1. a pasted URL reproduces the view, and reading it costs the list's one document
-  reads.length = 0;
+  gql.reset();
   await page.goto(${JSON.stringify(`${ORIGIN}/dex?q=bulba&type=grass&gen=1`)});
   await waitRows();
   await settle();
-  out.pasted = { ...(await view()), reads: reads.length };
+  out.pasted = { ...(await view()), reads: gql.count() };
 
-  // 2. typing writes the URL and **replaces** the entry: one character at a time, one entry
   await page.goto(${JSON.stringify(`${ORIGIN}/dex`)});
   await waitRows();
   await settle();
@@ -3289,9 +3371,8 @@ const URL_FILTER_PROBE = `async (page) => {
   await page.keyboard.type('charizard', { delay: 40 });
   await page.waitForFunction(() => location.search.indexOf('q=charizard') !== -1, undefined, { timeout: 8000 });
   await settle();
-  out.typed = { ...(await view()), historyBefore, historyAfter: await entry(), reads: reads.length };
+  out.typed = { ...(await view()), historyBefore, historyAfter: await entry(), reads: gql.count() };
 
-  // 3. a chip **pushes**: the history grows by one, and Back restores the view it was pressed from
   const historyBeforeChip = await entry();
   await page.click('[data-testid="dex-type-fire"]');
   await page.waitForFunction(() => location.search.indexOf('type=Fire') !== -1, undefined, { timeout: 8000 });
@@ -3300,49 +3381,49 @@ const URL_FILTER_PROBE = `async (page) => {
     ...(await view()),
     historyBefore: historyBeforeChip,
     historyAfter: await entry(),
-    reads: reads.length,
+    reads: gql.count(),
   };
   await page.goBack();
   await page.waitForFunction((expected) => location.pathname + location.search === expected, out.typed.url, { timeout: 8000 });
   await settle();
-  out.back = { ...(await view()), reads: reads.length };
+  out.back = { ...(await view()), reads: gql.count() };
   await page.goForward();
   await page.waitForFunction((expected) => location.pathname + location.search === expected, out.chipped.url, { timeout: 8000 });
   await settle();
-  out.forward = { ...(await view()), reads: reads.length };
+  out.forward = { ...(await view()), reads: gql.count() };
 
-  // 4. a reload keeps the view, and Clear writes the canonical URL back
   await page.reload();
   await waitRows();
   await settle();
-  out.reloaded = { ...(await view()), reads: reads.length };
+  out.reloaded = { ...(await view()), reads: gql.count() };
   await page.click('[data-testid="dex-clear"]');
   await page.waitForFunction(() => location.search === '', undefined, { timeout: 8000 });
   await settle();
-  out.cleared = { ...(await view()), reads: reads.length };
+  out.cleared = { ...(await view()), reads: gql.count() };
 
-  // 5. an unknown value is no choice at all, and the URL is left exactly as the reader wrote it
   await page.goto(${JSON.stringify(`${ORIGIN}/dex?q=bulba&type=Banana&gen=99`)});
   await waitRows();
   await settle();
-  out.unknown = { ...(await view()), reads: reads.length };
+  out.unknown = { ...(await view()), reads: gql.count() };
 
-  // 6. the species screen's own generation: \`?gen=1\` is the partition on screen, and a chip press
-  //    writes the URL without a request
-  reads.length = 0;
+  gql.reset();
   await page.goto(${JSON.stringify(`${ORIGIN}/1?gen=1`)});
   await page.waitForSelector('[data-testid="move-counter"]');
-  await page.waitForTimeout(600);
+  await page.waitForFunction(() => {
+    const element = document.querySelector('[data-testid="move-counter"]');
+    return element !== null && element.textContent.trim() !== '- / -';
+  }, undefined, { timeout: 8000 });
+  await settle();
   const counter = () => page.evaluate(() => document.querySelector('[data-testid="move-counter"]').textContent.trim());
   const speciesGen = () => page.evaluate(() => {
     const element = document.querySelector('[data-testid="species-gen-1"]');
     return { url: location.pathname + location.search, counter: document.querySelector('[data-testid="move-counter"]').textContent.trim(), gen1: element === null ? null : element.getAttribute('aria-pressed') };
   });
-  out.species = { ...(await speciesGen()), reads: reads.length };
+  out.species = { ...(await speciesGen()), reads: gql.count() };
   await page.click('[data-testid="species-gen-9"]');
   await page.waitForFunction(() => location.search.indexOf('gen=9') !== -1, undefined, { timeout: 8000 });
-  await page.waitForTimeout(400);
-  out.speciesChip = { ...(await speciesGen()), reads: reads.length };
+  await settle();
+  out.speciesChip = { ...(await speciesGen()), reads: gql.count() };
   out.speciesCounters = [await counter()];
   return JSON.stringify(out);
 }`;
@@ -4140,13 +4221,6 @@ async function main(): Promise<void> {
       `${String(learnset.total)} moves`,
     );
     check('learnset: a press costs no request at all', String(learnset.reads), '0');
-    check(
-      'learnset: a press is local, not a round trip (the fixture delays 500ms)',
-      learnset.latencies.every((latency) => latency < 200)
-        ? 'under 200ms'
-        : learnset.latencies.join(', '),
-      'under 200ms',
-    );
     check(
       'learnset: the arrows walk to the last move and stop there',
       learnset.last.text === `${String(learnset.total)} / ${String(learnset.total)}` &&
