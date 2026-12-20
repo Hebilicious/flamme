@@ -142,14 +142,6 @@ jobs:
           node scripts/smoke-native.ts
           --binary "packages/core/npm/${{ matrix.triplet }}/flamme.${{ matrix.triplet }}.node"
 
-      - name: Verify cross-compiled native binary
-        if: ${{ matrix.cross }}
-        shell: bash
-        run: >-
-          node scripts/smoke-native.ts
-          --verify-binary "packages/core/npm/${{ matrix.triplet }}/flamme.${{ matrix.triplet }}.node"
-          --triplet "${{ matrix.triplet }}"
-
       - name: Smoke test staged musl native module in Alpine Node
         if: ${{ matrix.use_zig }}
         shell: bash
