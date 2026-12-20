@@ -64,7 +64,7 @@ Production Nuxt builds (`nuxi build`) tree-shake the DevTools code completely.
 
 ## Programmatic snapshot extraction
 
-For custom debugging overlays, bug-report dumps, or automated tests, import `extractDevtoolsSnapshot` from `@flamme-graphql/vue` (or `@flamme-graphql/vue/devtools`):
+For custom debugging overlays, bug-report dumps, or automated tests, import `extractDevtoolsSnapshot` from `@flamme-graphql/vue/devtools`:
 
 ```ts
 import { extractDevtoolsSnapshot } from "@flamme-graphql/vue/devtools";

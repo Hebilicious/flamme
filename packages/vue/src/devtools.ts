@@ -159,7 +159,6 @@ export interface DevtoolsClientSnapshot {
   readonly layers: readonly DevtoolsLayerSnapshot[];
   readonly activeQueries: readonly DevtoolsActiveQuerySnapshot[];
   readonly activeFragments: readonly DevtoolsCacheSubscriptionSnapshot[];
-  readonly cacheSubscriptions: readonly DevtoolsCacheSubscriptionSnapshot[];
   readonly liveSubscriptions: readonly DevtoolsLiveSubscriptionSnapshot[];
   readonly recentOperations: readonly DevtoolsOperationSnapshot[];
   readonly outbox: DevtoolsOutboxSnapshot | null;
@@ -387,21 +386,14 @@ function layerKindOf(
   return 'Optimistic';
 }
 
-function freezeOperation(op: MutableOperation): DevtoolsOperationSnapshot {
-  return {
-    id: op.id,
-    name: op.name,
-    kind: op.kind,
-    hash: op.hash,
-    policy: op.policy,
-    variables: op.variables,
-    status: op.status,
-    source: op.source,
-    startedAt: op.startedAt,
-    endedAt: op.endedAt,
-    durationMs: op.durationMs,
-    errors: op.errors,
-  };
+function fieldsOf(record: object): DevtoolsStateField[] {
+  const result: DevtoolsStateField[] = [];
+  for (const [key, value] of Object.entries(record)) {
+    if (value !== undefined) {
+      result.push({ key, value });
+    }
+  }
+  return result;
 }
 
 /**
@@ -470,13 +462,13 @@ export function createDevtoolsTracker(maxOperations = DEFAULT_MAX_OPERATIONS): D
       } else {
         record.status = 'complete';
       }
-      notify(freezeOperation(record));
+      notify({ ...record });
     },
   };
 
   return {
     plugin,
-    operations: () => entries.map(freezeOperation),
+    operations: () => entries.map((op) => ({ ...op })),
     subscribe(listener) {
       listeners.add(listener);
       return () => {
@@ -503,7 +495,7 @@ export function createDevtoolsTracker(maxOperations = DEFAULT_MAX_OPERATIONS): D
       if (entries.length > limit) {
         entries.length = limit;
       }
-      notify(freezeOperation(record));
+      notify({ ...record });
     },
     clear() {
       entries.length = 0;
@@ -618,20 +610,19 @@ function extractClientSnapshot(target: DevtoolsClientTarget): DevtoolsClientSnap
     },
   );
 
-  const cacheSubscriptions: DevtoolsCacheSubscriptionSnapshot[] = subscriptionEntriesOf(
+  const activeFragments: DevtoolsCacheSubscriptionSnapshot[] = subscriptionEntriesOf(
     cache.subscriptions,
   )
+    .filter((entry) => entry.parentID !== ROOT_RECORD)
     .map((entry): DevtoolsCacheSubscriptionSnapshot => ({
       key: entry.key,
-      kind: entry.parentID === ROOT_RECORD ? 'query' : 'fragment',
+      kind: 'fragment',
       rootType: entry.rootType,
       parentID: entry.parentID,
       listeners: entry.listeners,
       fields: entry.fields.map(([recordId, field]) => `${recordId}.${field}`),
     }))
     .toSorted((left, right) => left.key.localeCompare(right.key));
-
-  const activeFragments = cacheSubscriptions.filter((entry) => entry.kind === 'fragment');
 
   const liveSubscriptions: DevtoolsLiveSubscriptionSnapshot[] = liveSubscriptionsOf(
     target.client,
@@ -670,7 +661,6 @@ function extractClientSnapshot(target: DevtoolsClientTarget): DevtoolsClientSnap
     layers: layerSnapshots,
     activeQueries,
     activeFragments,
-    cacheSubscriptions,
     liveSubscriptions,
     recentOperations: target.tracker?.operations() ?? [],
     outbox,
@@ -888,41 +878,31 @@ export function buildInspectorState(
 
   if (localId === 'records') {
     return {
-      Summary: [
-        { key: 'totalRecords', value: client.records.length },
-        { key: 'types', value: Object.keys(client.recordsByType) },
-        { key: 'cacheEpoch', value: client.epoch },
-      ],
+      Summary: fieldsOf({
+        totalRecords: client.records.length,
+        types: Object.keys(client.recordsByType),
+        cacheEpoch: client.epoch,
+      }),
     };
   }
   if (localId.startsWith('type:')) {
     const type = localId.slice('type:'.length);
     const list = client.recordsByType[type] ?? [];
     return {
-      Type: [
-        { key: 'name', value: type },
-        { key: 'count', value: list.length },
-        { key: 'ids', value: list.map((record) => record.id) },
-      ],
+      Type: fieldsOf({
+        name: type,
+        count: list.length,
+        ids: list.map((record) => record.id),
+      }),
     };
   }
   if (localId.startsWith('record:')) {
-    const id = localId.slice('record:'.length);
-    const record = client.records.find((entry) => entry.id === id);
+    const record = client.records.find((entry) => entry.id === localId.slice('record:'.length));
     if (record === undefined) {
       return {};
     }
-    return {
-      Metadata: [
-        { key: 'id', value: record.id },
-        { key: 'type', value: record.type },
-        { key: 'key', value: record.key },
-        { key: 'stale', value: record.stale },
-        { key: 'layers', value: record.layers },
-      ],
-      Fields: Object.entries(record.fields).map(([key, value]) => ({ key, value })),
-      Links: Object.entries(record.links).map(([key, value]) => ({ key, value })),
-    };
+    const { fields, links, ...metadata } = record;
+    return { Metadata: fieldsOf(metadata), Fields: fieldsOf(fields), Links: fieldsOf(links) };
   }
   if (localId === 'layers') {
     return {
@@ -939,91 +919,47 @@ export function buildInspectorState(
     };
   }
   if (localId.startsWith('layer:')) {
-    const layerId = Number(localId.slice('layer:'.length));
-    const layer = client.layers.find((entry) => entry.id === layerId);
+    const layer = client.layers.find(
+      (entry) => entry.id === Number(localId.slice('layer:'.length)),
+    );
     if (layer === undefined) {
       return {};
     }
-    return {
-      Layer: [
-        { key: 'id', value: layer.id },
-        { key: 'kind', value: layer.kind },
-        { key: 'optimistic', value: layer.optimistic },
-        ...(layer.mutationId === undefined ? [] : [{ key: 'mutationId', value: layer.mutationId }]),
-        ...(layer.operationName === undefined
-          ? []
-          : [{ key: 'operationName', value: layer.operationName }]),
-        { key: 'recordCount', value: layer.recordCount },
-        { key: 'deletedRecords', value: layer.deletedRecords },
-        { key: 'listOperations', value: layer.listOperations },
-      ],
-      Fields: Object.entries(layer.fields).map(([key, value]) => ({ key, value })),
-      Links: Object.entries(layer.links).map(([key, value]) => ({ key, value })),
-    };
+    const { fields, links, ...metadata } = layer;
+    return { Layer: fieldsOf(metadata), Fields: fieldsOf(fields), Links: fieldsOf(links) };
   }
   if (localId === 'active') {
     return {
-      Summary: [
-        { key: 'activeQueries', value: client.activeQueries.length },
-        { key: 'activeFragments', value: client.activeFragments.length },
-        { key: 'cacheSubscriptions', value: client.cacheSubscriptions.length },
-        { key: 'liveSubscriptions', value: client.liveSubscriptions.length },
-      ],
+      Summary: fieldsOf({
+        activeQueries: client.activeQueries.length,
+        activeFragments: client.activeFragments.length,
+        liveSubscriptions: client.liveSubscriptions.length,
+      }),
     };
   }
   if (localId.startsWith('query:')) {
-    const key = localId.slice('query:'.length);
-    const query = client.activeQueries.find((entry) => entry.key === key);
+    const query = client.activeQueries.find(
+      (entry) => entry.key === localId.slice('query:'.length),
+    );
     if (query === undefined) {
       return {};
     }
-    return {
-      Query: [
-        { key: 'name', value: query.name },
-        { key: 'kind', value: query.kind },
-        { key: 'refs', value: query.refs },
-        { key: 'fetching', value: query.fetching },
-        { key: 'partial', value: query.partial },
-        { key: 'stale', value: query.stale },
-        { key: 'hasNext', value: query.hasNext },
-        { key: 'source', value: query.source },
-        { key: 'variables', value: query.variables },
-        { key: 'errorCount', value: query.errorCount },
-      ],
-    };
+    const { key: _key, ...rest } = query;
+    return { Query: fieldsOf(rest) };
   }
   if (localId.startsWith('sub:')) {
-    const key = localId.slice('sub:'.length);
-    const sub = client.cacheSubscriptions.find((entry) => entry.key === key);
-    if (sub === undefined) {
-      return {};
-    }
-    return {
-      Subscription: [
-        { key: 'key', value: sub.key },
-        { key: 'kind', value: sub.kind },
-        { key: 'rootType', value: sub.rootType },
-        { key: 'parentID', value: sub.parentID },
-        { key: 'listeners', value: sub.listeners },
-        { key: 'fields', value: sub.fields },
-      ],
-    };
+    const sub = client.activeFragments.find((entry) => entry.key === localId.slice('sub:'.length));
+    return sub === undefined ? {} : { Subscription: fieldsOf(sub) };
   }
   if (localId.startsWith('live:')) {
-    const liveId = Number(localId.slice('live:'.length));
-    const sub = client.liveSubscriptions.find((entry) => entry.id === liveId);
+    const sub = client.liveSubscriptions.find(
+      (entry) => entry.id === Number(localId.slice('live:'.length)),
+    );
     if (sub === undefined) {
       return {};
     }
-    return {
-      Subscription: [
-        { key: 'name', value: sub.name },
-        { key: 'connected', value: sub.connected },
-        { key: 'hasData', value: sub.hasData },
-        { key: 'variables', value: sub.variables },
-        { key: 'errorCount', value: sub.errorCount },
-      ],
-    };
+    const { id: _id, ...rest } = sub;
+    return { Subscription: fieldsOf(rest) };
   }
   if (localId === 'operations') {
     return {
@@ -1034,62 +970,21 @@ export function buildInspectorState(
     };
   }
   if (localId.startsWith('op:')) {
-    const opId = Number(localId.slice('op:'.length));
-    const op = client.recentOperations.find((entry) => entry.id === opId);
+    const op = client.recentOperations.find(
+      (entry) => entry.id === Number(localId.slice('op:'.length)),
+    );
     if (op === undefined) {
       return {};
     }
-    return {
-      Operation: [
-        { key: 'id', value: op.id },
-        { key: 'name', value: op.name },
-        { key: 'kind', value: op.kind },
-        { key: 'hash', value: op.hash },
-        { key: 'policy', value: op.policy },
-        { key: 'status', value: op.status },
-        { key: 'source', value: op.source },
-        { key: 'durationMs', value: op.durationMs },
-        { key: 'variables', value: op.variables },
-        { key: 'errors', value: op.errors },
-      ],
-    };
+    const { startedAt: _startedAt, endedAt: _endedAt, ...rest } = op;
+    return { Operation: fieldsOf(rest) };
   }
   if (localId === 'outbox' && client.outbox !== null) {
-    const status = client.outbox.status;
-    return {
-      Status: [
-        { key: 'online', value: status.online },
-        { key: 'pending', value: status.pending },
-        { key: 'syncing', value: status.syncing },
-        { key: 'lastSyncedAt', value: status.lastSyncedAt },
-        { key: 'awaitingCredentials', value: status.awaitingCredentials },
-        { key: 'coordinated', value: status.coordinated },
-        { key: 'durable', value: status.durable },
-        { key: 'user', value: status.user },
-        { key: 'unscopedPending', value: status.unscopedPending },
-        { key: 'error', value: status.error },
-      ],
-    };
+    return { Status: fieldsOf(client.outbox.status) };
   }
   if (localId.startsWith('outbox:') && client.outbox !== null) {
-    const entryId = localId.slice('outbox:'.length);
-    const entry = client.outbox.entries.find((item) => item.id === entryId);
-    if (entry === undefined) {
-      return {};
-    }
-    return {
-      'Queue Entry': [
-        { key: 'id', value: entry.id },
-        { key: 'operationName', value: entry.operationName },
-        { key: 'variables', value: entry.variables },
-        { key: 'createdAt', value: entry.createdAt },
-        { key: 'attempts', value: entry.attempts },
-        { key: 'sent', value: entry.sent },
-        { key: 'hasOptimistic', value: entry.hasOptimistic },
-        ...(entry.user === undefined ? [] : [{ key: 'user', value: entry.user }]),
-        ...(entry.parked === undefined ? [] : [{ key: 'parked', value: entry.parked }]),
-      ],
-    };
+    const entry = client.outbox.entries.find((item) => item.id === localId.slice('outbox:'.length));
+    return entry === undefined ? {} : { 'Queue Entry': fieldsOf(entry) };
   }
 
   return {};

@@ -56,41 +56,6 @@ export type { DeepPartial, MutateOptions, MutationHandle, MutationOutcome } from
 export { useSubscription } from './subscription.js';
 export type { SubscriptionHandle } from './subscription.js';
 
-export {
-  FLAMME_DEVTOOLS_INSPECTOR_ID,
-  FLAMME_DEVTOOLS_PLUGIN_ID,
-  FLAMME_DEVTOOLS_TIMELINE_ID,
-  buildInspectorState,
-  buildInspectorTree,
-  createDevtoolsTracker,
-  extractDevtoolsSnapshot,
-  setupFlammeDevtools,
-} from './devtools.js';
-export type {
-  DevtoolsActiveQuerySnapshot,
-  DevtoolsCacheSubscriptionSnapshot,
-  DevtoolsClientSnapshot,
-  DevtoolsClientTarget,
-  DevtoolsHandle,
-  DevtoolsHookLike,
-  DevtoolsInspectorState,
-  DevtoolsLayerKind,
-  DevtoolsLayerSnapshot,
-  DevtoolsLiveSubscriptionSnapshot,
-  DevtoolsNodeTag,
-  DevtoolsOperationSnapshot,
-  DevtoolsOutboxEntrySnapshot,
-  DevtoolsOutboxSnapshot,
-  DevtoolsPluginApiLike,
-  DevtoolsPluginDescriptor,
-  DevtoolsRecordSnapshot,
-  DevtoolsSetupOptions,
-  DevtoolsSnapshot,
-  DevtoolsStateField,
-  DevtoolsTracker,
-  DevtoolsTreeNode,
-} from './devtools.js';
-
 export { Pending, PendingValue, isLoaded, isPending } from '@flamme-graphql/runtime';
 export { fragmentKey, isFragmentRef } from '@flamme-graphql/runtime';
 
