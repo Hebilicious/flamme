@@ -817,7 +817,11 @@ const IDEMPOTENCY_KEY_EXTENSION = "idempotencyKey";
 `const` · `src/protocol.ts`
 
 ```ts
-const IDEMPOTENCY_REFUSALS: const;
+const IDEMPOTENCY_REFUSALS = {
+  missing: { status: 404, code: "IDEMPOTENCY_RECEIPT_NOT_FOUND" },
+  conflict: { status: 422, code: "IDEMPOTENCY_KEY_REUSED" },
+  user: { status: 409, code: "QUEUED_FOR_ANOTHER_USER" },
+} as const;
 ```
 
 ### `QUEUED_FOR_EXTENSION`

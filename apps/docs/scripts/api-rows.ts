@@ -13,14 +13,14 @@
  * `@flamme-graphql/runtime`'s `ClientConfig` and `@flamme-graphql/core`'s `ClientConfig`) are both
  * documented cleanly under their owning packages without colliding.
  *
- * Usage:  node apps/docs/scripts/api-rows.mjs [--check | --write] [--root <dir>]
+ * Usage:  node --experimental-strip-types apps/docs/scripts/api-rows.ts [--check | --write] [--root <dir>]
  */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { format } from 'oxfmt';
+import { format, type FormatOptions } from 'oxfmt';
 import ts from 'typescript';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -31,14 +31,112 @@ export const pagePath = resolve(appDir, 'content/api-reference.md');
 /** `apps/docs/content/api-reference`, the per-package directory this script owns. */
 export const apiDir = resolve(appDir, 'content/api-reference');
 
-const pageIn = (root) => resolve(root, 'apps/docs/content/api-reference.md');
-const apiDirIn = (root) => resolve(root, 'apps/docs/content/api-reference');
+const pageIn = (root: string): string => resolve(root, 'apps/docs/content/api-reference.md');
+const apiDirIn = (root: string): string => resolve(root, 'apps/docs/content/api-reference');
 const computedRepoRoot = resolve(here, '../../..');
+
+/** Static metadata for one published package root or subpath entry point. */
+export interface SectionDefinition {
+  readonly key: string;
+  readonly pkg: string;
+  readonly title: string;
+  readonly entry: string;
+  readonly blurb: string;
+}
+
+/** A resolved declaration produced by walking the re-export graph. */
+interface Resolution {
+  readonly kind?: string;
+  readonly text?: string;
+  readonly file?: string;
+  readonly local?: string;
+  readonly external?: string;
+  readonly distance: number;
+}
+
+/** One documented export row rendered under its owning section. */
+export interface ApiRow {
+  readonly id: string;
+  readonly name: string;
+  readonly section: string;
+  readonly kind: string;
+  readonly text: string;
+  readonly file: string;
+  qualified: boolean;
+}
+
+/** Re-export cross-reference group pointing back to an owning section. */
+export interface CrossReferenceGroup {
+  readonly owner: SurfaceSection;
+  readonly kind: 'shared' | 'foreign';
+  readonly names: { readonly name: string }[];
+  sentence: string;
+}
+
+/** One resolved entry-point section in the computed API surface. */
+export interface SurfaceSection {
+  readonly key: string;
+  readonly pkg: string;
+  readonly title: string;
+  readonly entry: string;
+  readonly blurb: string;
+  readonly names: readonly string[];
+  readonly resolved: ReadonlyMap<string, Resolution>;
+  readonly rows: ApiRow[];
+  readonly elsewhere: CrossReferenceGroup[];
+}
+
+/** Aggregated package view grouping root and subpath sections. */
+export interface PackageSurface {
+  readonly slug: string;
+  readonly packageName: string;
+  readonly summary: string;
+  readonly subpaths: readonly string[];
+  readonly sections: readonly SurfaceSection[];
+  readonly exports: number;
+  readonly rows: number;
+}
+
+/** Export and row counts for one entry-point section. */
+export interface SectionCount {
+  readonly title: string;
+  readonly rows: number;
+  readonly total: number;
+}
+
+/** Full computed API surface across all published packages. */
+export interface ApiSurface {
+  readonly sections: readonly SurfaceSection[];
+  readonly packages: readonly PackageSurface[];
+  readonly counts: readonly SectionCount[];
+  readonly total: number;
+  readonly rows: number;
+  readonly unresolved: readonly string[];
+}
+
+/** Result of comparing the on-disk API reference pages against freshly generated output. */
+export interface ApiReferenceCheck {
+  /** `true` when the hub and every per-package page match the packages and nothing is unresolved. */
+  readonly current: boolean;
+  /** Number of declarations rendered across all package pages. */
+  readonly rows: number;
+  /** Number of per-package pages rendered. */
+  readonly packages: number;
+  /** Export names that resolved to no declaration in the workspace or an external package. */
+  readonly unresolved: readonly string[];
+  /** First differing line between the on-disk pages and the generated output, or `null` when equal. */
+  readonly difference: string | null;
+}
+
+/** Options accepted by `buildSurface` and `checkPage`. */
+export interface ApiSurfaceOptions {
+  readonly repoRoot?: string;
+}
 
 /**
  * The nine packages and their subpath entry points, in the order the reference documents them.
  */
-const SECTIONS = [
+export const SECTIONS: readonly SectionDefinition[] = [
   {
     key: 'core',
     pkg: 'core',
@@ -192,6 +290,24 @@ const SECTIONS = [
       "is built from: the routing plugin that points Flamme at Nuxt's pages, and the page key it " +
       'stamps on each page record.',
   },
+  {
+    key: 'nuxt/runtime/plugin',
+    pkg: 'nuxt',
+    title: '@flamme-graphql/nuxt/runtime/plugin',
+    entry: 'packages/nuxt/src/runtime/plugin.ts',
+    blurb:
+      'The Nuxt runtime plugin registered automatically by `@flamme-graphql/nuxt`: installs one ' +
+      'Flamme client per SSR request, serializes and hydrates the cache payload, and warms links.',
+  },
+  {
+    key: 'nuxt/runtime/transport',
+    pkg: 'nuxt',
+    title: '@flamme-graphql/nuxt/runtime/transport',
+    entry: 'packages/nuxt/src/runtime/transport.ts',
+    blurb:
+      "The POST transport over Nuxt's `$fetch.raw` supporting relative Nitro endpoints and " +
+      'incremental `multipart/mixed` responses.',
+  },
 ];
 
 const PACKAGE_ORDER = [
@@ -204,14 +320,14 @@ const PACKAGE_ORDER = [
   'effect',
   'local',
   'nuxt',
-];
+] as const;
 
-const ENTRIES = new Map(SECTIONS.map((section) => [section.title, section.entry]));
+const ENTRIES = new Map<string, string>(SECTIONS.map((section) => [section.title, section.entry]));
 
 let repoRoot = computedRepoRoot;
-const sourceCache = new Map();
+const sourceCache = new Map<string, { readonly text: string; readonly sf: ts.SourceFile }>();
 
-function readSourceFile(filePath) {
+function readSourceFile(filePath: string): { readonly text: string; readonly sf: ts.SourceFile } {
   const cached = sourceCache.get(filePath);
   if (cached !== undefined) return cached;
   const text = readFileSync(filePath, 'utf8');
@@ -223,16 +339,18 @@ function readSourceFile(filePath) {
 
 const printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed });
 
-function printNode(node, sf) {
+function printNode(node: ts.Node, sf: ts.SourceFile): string {
   return printer.printNode(ts.EmitHint.Unspecified, node, sf).trim();
 }
 
-function hasModifier(node, kind) {
+function hasModifier(node: ts.Node, kind: ts.SyntaxKind): boolean {
   const mods = ts.canHaveModifiers(node) ? ts.getModifiers(node) : undefined;
   return mods?.some((mod) => mod.kind === kind) ?? false;
 }
 
-function stripExportModifiers(modifiers) {
+function stripExportModifiers(
+  modifiers: ts.NodeArray<ts.ModifierLike> | undefined,
+): readonly ts.ModifierLike[] | undefined {
   if (!modifiers) return undefined;
   const kept = modifiers.filter(
     (mod) =>
@@ -243,12 +361,15 @@ function stripExportModifiers(modifiers) {
   return kept.length > 0 ? kept : undefined;
 }
 
-function formatTypeParams(typeParams, sf) {
+function formatTypeParams(
+  typeParams: ts.NodeArray<ts.TypeParameterDeclaration> | undefined,
+  sf: ts.SourceFile,
+): string {
   if (!typeParams || typeParams.length === 0) return '';
   return `<${typeParams.map((tp) => printNode(tp, sf)).join(', ')}>`;
 }
 
-function formatParams(params, sf) {
+function formatParams(params: ts.NodeArray<ts.ParameterDeclaration>, sf: ts.SourceFile): string {
   return params
     .map((param) => {
       if (param.initializer === undefined) {
@@ -268,34 +389,70 @@ function formatParams(params, sf) {
     .join(', ');
 }
 
-function formatReturnType(typeNode, sf) {
+function formatReturnType(typeNode: ts.TypeNode | undefined, sf: ts.SourceFile): string {
   return typeNode ? `: ${printNode(typeNode, sf)}` : '';
 }
 
-function renderFunctionSignature(node, sf) {
+function inferInitializerType(init: ts.Expression, isReadonly: boolean, sf: ts.SourceFile): string {
+  if (ts.isParenthesizedExpression(init)) {
+    return inferInitializerType(init.expression, isReadonly, sf);
+  }
+  if (ts.isAsExpression(init)) {
+    if (ts.isTypeReferenceNode(init.type) && init.type.typeName.getText(sf) === 'const') {
+      return inferInitializerType(init.expression, true, sf);
+    }
+    return printNode(init.type, sf);
+  }
+  if (ts.isSatisfiesExpression(init)) {
+    return inferInitializerType(init.expression, isReadonly, sf);
+  }
+  if (ts.isNewExpression(init)) {
+    return init.expression.getText(sf);
+  }
+  if (ts.isStringLiteral(init) || ts.isNoSubstitutionTemplateLiteral(init)) {
+    return isReadonly ? JSON.stringify(init.text) : 'string';
+  }
+  if (ts.isNumericLiteral(init)) {
+    return isReadonly ? init.text : 'number';
+  }
+  if (init.kind === ts.SyntaxKind.TrueKeyword || init.kind === ts.SyntaxKind.FalseKeyword) {
+    if (!isReadonly) return 'boolean';
+    return init.kind === ts.SyntaxKind.TrueKeyword ? 'true' : 'false';
+  }
+  return 'unknown';
+}
+
+function renderFunctionSignature(
+  node: ts.FunctionDeclaration,
+  sf: ts.SourceFile,
+  exportedName?: string,
+): string {
   const asyncPrefix = hasModifier(node, ts.SyntaxKind.AsyncKeyword) ? 'async ' : '';
   const star = node.asteriskToken ? '*' : '';
-  const name = node.name ? node.name.getText(sf) : '';
+  const name = exportedName ?? (node.name ? node.name.getText(sf) : '');
   const typeParams = formatTypeParams(node.typeParameters, sf);
   const params = formatParams(node.parameters, sf);
   const ret = formatReturnType(node.type, sf);
   return `${asyncPrefix}function${star} ${name}${typeParams}(${params})${ret};`;
 }
 
-function renderClassSignature(node, sf) {
+function renderClassSignature(
+  node: ts.ClassDeclaration,
+  sf: ts.SourceFile,
+  exportedName?: string,
+): string {
   const abstractPrefix = hasModifier(node, ts.SyntaxKind.AbstractKeyword) ? 'abstract ' : '';
-  const name = node.name ? node.name.getText(sf) : '';
+  const name = exportedName ?? (node.name ? node.name.getText(sf) : '');
   const typeParams = formatTypeParams(node.typeParameters, sf);
   const heritage = node.heritageClauses
     ? ` ${node.heritageClauses.map((clause) => printNode(clause, sf)).join(' ')}`
     : '';
 
-  const overloadedMethodNames = new Set();
+  const overloadedMethodNames = new Set<string>();
   for (const member of node.members) {
     if (
       ts.isMethodDeclaration(member) &&
       member.body === undefined &&
-      member.name &&
       !ts.isPrivateIdentifier(member.name)
     ) {
       overloadedMethodNames.add(member.name.getText(sf));
@@ -305,7 +462,7 @@ function renderClassSignature(node, sf) {
     (member) => ts.isConstructorDeclaration(member) && member.body === undefined,
   );
 
-  const memberLines = [];
+  const memberLines: string[] = [];
   for (const member of node.members) {
     if (ts.isClassStaticBlockDeclaration(member) || ts.isSemicolonClassElement(member)) {
       continue;
@@ -335,25 +492,13 @@ function renderClassSignature(node, sf) {
 
     if (ts.isPropertyDeclaration(member)) {
       const staticPrefix = hasModifier(member, ts.SyntaxKind.StaticKeyword) ? 'static ' : '';
-      const readonlyPrefix = hasModifier(member, ts.SyntaxKind.ReadonlyKeyword) ? 'readonly ' : '';
+      const isReadonly = hasModifier(member, ts.SyntaxKind.ReadonlyKeyword);
+      const readonlyPrefix = isReadonly ? 'readonly ' : '';
       const propName = member.name.getText(sf);
       const q = member.questionToken ? '?' : '';
       let typeText = member.type ? printNode(member.type, sf) : '';
       if (!typeText && member.initializer) {
-        if (ts.isNewExpression(member.initializer)) {
-          typeText = member.initializer.expression.getText(sf);
-        } else if (ts.isStringLiteral(member.initializer)) {
-          typeText = 'string';
-        } else if (ts.isNumericLiteral(member.initializer)) {
-          typeText = 'number';
-        } else if (
-          member.initializer.kind === ts.SyntaxKind.TrueKeyword ||
-          member.initializer.kind === ts.SyntaxKind.FalseKeyword
-        ) {
-          typeText = 'boolean';
-        } else {
-          typeText = 'unknown';
-        }
+        typeText = inferInitializerType(member.initializer, isReadonly, sf);
       }
       memberLines.push(
         `  ${staticPrefix}${readonlyPrefix}${propName}${q}${typeText ? `: ${typeText}` : ''};`,
@@ -399,8 +544,12 @@ function renderClassSignature(node, sf) {
   return `${abstractPrefix}class ${name}${typeParams}${heritage} {\n${memberLines.join('\n')}\n}`;
 }
 
-function renderVariableSignature(decl, sf) {
-  const name = decl.name.getText(sf);
+function renderVariableSignature(
+  decl: ts.VariableDeclaration,
+  sf: ts.SourceFile,
+  exportedName?: string,
+): string {
+  const name = exportedName ?? decl.name.getText(sf);
   if (decl.type) {
     return `const ${name}: ${printNode(decl.type, sf)};`;
   }
@@ -415,8 +564,15 @@ function renderVariableSignature(decl, sf) {
     const ret = formatReturnType(init.type, sf);
     return `const ${name}: ${asyncPrefix}${tp}(${params}) => ${ret ? ret.slice(2) : 'unknown'};`;
   }
-  if (ts.isAsExpression(init) && ts.isTypeReferenceNode(init.type)) {
-    return `const ${name}: ${printNode(init.type, sf)};`;
+  if (ts.isAsExpression(init)) {
+    if (ts.isTypeReferenceNode(init.type) && init.type.typeName.getText(sf) === 'const') {
+      const inferred = inferInitializerType(init.expression, true, sf);
+      if (inferred !== 'unknown') {
+        return `const ${name}: ${inferred};`;
+      }
+    } else if (ts.isTypeReferenceNode(init.type)) {
+      return `const ${name}: ${printNode(init.type, sf)};`;
+    }
   }
   const printed = printNode(init, sf);
   if (printed.length <= 240 && !printed.includes('=>')) {
@@ -431,12 +587,33 @@ function renderVariableSignature(decl, sf) {
   return `const ${name}: unknown;`;
 }
 
-function stripExportFromDeclaration(node, sf) {
+function renderDefaultExport(node: ts.ExportAssignment, sf: ts.SourceFile): string {
+  const expr = node.expression;
+  if (ts.isCallExpression(expr)) {
+    const callee = expr.expression.getText(sf);
+    const typeArgs =
+      expr.typeArguments && expr.typeArguments.length > 0
+        ? `<${expr.typeArguments.map((ta) => printNode(ta, sf)).join(', ')}>`
+        : '';
+    return `declare const _default: ReturnType<typeof ${callee}${typeArgs}>;\nexport default _default;`;
+  }
+  if (ts.isIdentifier(expr)) {
+    return `export default ${expr.text};`;
+  }
+  return 'declare const _default: unknown;\nexport default _default;';
+}
+
+function stripExportFromDeclaration(
+  node: ts.InterfaceDeclaration | ts.TypeAliasDeclaration | ts.EnumDeclaration,
+  sf: ts.SourceFile,
+  exportedName?: string,
+): string {
+  const id = exportedName ? ts.factory.createIdentifier(exportedName) : node.name;
   if (ts.isInterfaceDeclaration(node)) {
     const clone = ts.factory.updateInterfaceDeclaration(
       node,
       stripExportModifiers(node.modifiers),
-      node.name,
+      id,
       node.typeParameters,
       node.heritageClauses,
       node.members,
@@ -447,32 +624,48 @@ function stripExportFromDeclaration(node, sf) {
     const clone = ts.factory.updateTypeAliasDeclaration(
       node,
       stripExportModifiers(node.modifiers),
-      node.name,
+      id,
       node.typeParameters,
       node.type,
     );
     return printNode(clone, sf);
   }
-  if (ts.isEnumDeclaration(node)) {
-    const clone = ts.factory.updateEnumDeclaration(
-      node,
-      stripExportModifiers(node.modifiers),
-      node.name,
-      node.members,
-    );
-    return printNode(clone, sf);
-  }
-  return printNode(node, sf);
+  const clone = ts.factory.updateEnumDeclaration(
+    node,
+    stripExportModifiers(node.modifiers),
+    id,
+    node.members,
+  );
+  return printNode(clone, sf);
 }
 
 /** Finds the declaration of `name` in `filePath` using the TypeScript AST. */
-function declaration(filePath, name) {
+function declaration(
+  filePath: string,
+  localName: string,
+  exportedName: string = localName,
+): { readonly kind: string; readonly text: string } | null {
   const { sf } = readSourceFile(filePath);
-  const funcOverloads = [];
-  let funcImpl = null;
+  const funcOverloads: ts.FunctionDeclaration[] = [];
+  let funcImpl: ts.FunctionDeclaration | null = null;
 
   for (const stmt of sf.statements) {
-    if (ts.isFunctionDeclaration(stmt) && stmt.name?.text === name) {
+    if (localName === 'default') {
+      if (ts.isExportAssignment(stmt) && !stmt.isExportEquals) {
+        return { kind: 'default', text: renderDefaultExport(stmt, sf) };
+      }
+      if (hasModifier(stmt, ts.SyntaxKind.DefaultKeyword)) {
+        if (ts.isFunctionDeclaration(stmt)) {
+          return { kind: 'function', text: renderFunctionSignature(stmt, sf, 'default') };
+        }
+        if (ts.isClassDeclaration(stmt)) {
+          return { kind: 'class', text: renderClassSignature(stmt, sf, 'default') };
+        }
+      }
+      continue;
+    }
+
+    if (ts.isFunctionDeclaration(stmt) && stmt.name?.text === localName) {
       if (stmt.body === undefined) {
         funcOverloads.push(stmt);
       } else {
@@ -480,22 +673,22 @@ function declaration(filePath, name) {
       }
       continue;
     }
-    if (ts.isClassDeclaration(stmt) && stmt.name?.text === name) {
-      return { kind: 'class', text: renderClassSignature(stmt, sf) };
+    if (ts.isClassDeclaration(stmt) && stmt.name?.text === localName) {
+      return { kind: 'class', text: renderClassSignature(stmt, sf, exportedName) };
     }
-    if (ts.isInterfaceDeclaration(stmt) && stmt.name.text === name) {
-      return { kind: 'interface', text: stripExportFromDeclaration(stmt, sf) };
+    if (ts.isInterfaceDeclaration(stmt) && stmt.name.text === localName) {
+      return { kind: 'interface', text: stripExportFromDeclaration(stmt, sf, exportedName) };
     }
-    if (ts.isTypeAliasDeclaration(stmt) && stmt.name.text === name) {
-      return { kind: 'type', text: stripExportFromDeclaration(stmt, sf) };
+    if (ts.isTypeAliasDeclaration(stmt) && stmt.name.text === localName) {
+      return { kind: 'type', text: stripExportFromDeclaration(stmt, sf, exportedName) };
     }
-    if (ts.isEnumDeclaration(stmt) && stmt.name.text === name) {
-      return { kind: 'enum', text: stripExportFromDeclaration(stmt, sf) };
+    if (ts.isEnumDeclaration(stmt) && stmt.name.text === localName) {
+      return { kind: 'enum', text: stripExportFromDeclaration(stmt, sf, exportedName) };
     }
     if (ts.isVariableStatement(stmt)) {
       for (const decl of stmt.declarationList.declarations) {
-        if (ts.isIdentifier(decl.name) && decl.name.text === name) {
-          return { kind: 'const', text: renderVariableSignature(decl, sf) };
+        if (ts.isIdentifier(decl.name) && decl.name.text === localName) {
+          return { kind: 'const', text: renderVariableSignature(decl, sf, exportedName) };
         }
       }
     }
@@ -504,21 +697,37 @@ function declaration(filePath, name) {
   if (funcOverloads.length > 0) {
     return {
       kind: 'function',
-      text: funcOverloads.map((fn) => renderFunctionSignature(fn, sf)).join('\n'),
+      text: funcOverloads.map((fn) => renderFunctionSignature(fn, sf, exportedName)).join('\n'),
     };
   }
   if (funcImpl !== null) {
-    return { kind: 'function', text: renderFunctionSignature(funcImpl, sf) };
+    return { kind: 'function', text: renderFunctionSignature(funcImpl, sf, exportedName) };
   }
   return null;
 }
 
+interface ExportClauseInfo {
+  readonly name: string;
+  readonly local: string;
+  readonly from: string;
+}
+
+interface ImportClauseInfo {
+  readonly imported: string;
+  readonly local: string;
+  readonly from: string;
+}
+
 /** Reads every top-level exported declaration and re-export clause of a file via the TS AST. */
-function moduleStructure(filePath) {
+function moduleStructure(filePath: string): {
+  readonly exportedDecls: readonly string[];
+  readonly exportsList: readonly ExportClauseInfo[];
+  readonly importsList: readonly ImportClauseInfo[];
+} {
   const { sf } = readSourceFile(filePath);
-  const exportedDecls = [];
-  const exportsList = [];
-  const importsList = [];
+  const exportedDecls: string[] = [];
+  const exportsList: ExportClauseInfo[] = [];
+  const importsList: ImportClauseInfo[] = [];
 
   for (const stmt of sf.statements) {
     if (ts.isImportDeclaration(stmt) && ts.isStringLiteral(stmt.moduleSpecifier)) {
@@ -533,6 +742,11 @@ function moduleStructure(filePath) {
           });
         }
       }
+      continue;
+    }
+
+    if (ts.isExportAssignment(stmt) && !stmt.isExportEquals) {
+      exportedDecls.push('default');
       continue;
     }
 
@@ -556,7 +770,9 @@ function moduleStructure(filePath) {
     }
 
     if (hasModifier(stmt, ts.SyntaxKind.ExportKeyword)) {
-      if (
+      if (hasModifier(stmt, ts.SyntaxKind.DefaultKeyword)) {
+        exportedDecls.push('default');
+      } else if (
         (ts.isFunctionDeclaration(stmt) ||
           ts.isClassDeclaration(stmt) ||
           ts.isInterfaceDeclaration(stmt) ||
@@ -578,15 +794,20 @@ function moduleStructure(filePath) {
   return { exportedDecls, exportsList, importsList };
 }
 
-const resolveSpecifier = (file, specifier) => {
+function resolveSpecifier(file: string, specifier: string): string {
   const direct = join(dirname(file), specifier.replace(/\.js$/, '.ts'));
   if (existsSync(direct)) return direct;
   const idx = join(dirname(file), specifier, 'index.ts');
   if (existsSync(idx)) return idx;
   return direct;
-};
+}
 
-function targetOf(file, specifier) {
+type ModuleTarget =
+  | { readonly kind: 'file'; readonly file: string }
+  | { readonly kind: 'entry'; readonly file: string; readonly title: string }
+  | { readonly kind: 'external'; readonly specifier: string };
+
+function targetOf(file: string, specifier: string): ModuleTarget {
   if (specifier === '.') return { kind: 'file', file };
   if (specifier.startsWith('.')) {
     return { kind: 'file', file: resolveSpecifier(file, specifier) };
@@ -598,7 +819,7 @@ function targetOf(file, specifier) {
   return { kind: 'external', specifier };
 }
 
-function moduleExportNames(target, seen = new Set()) {
+function moduleExportNames(target: ModuleTarget, seen: Set<string> = new Set()): string[] {
   if (target.kind === 'external') {
     throw new Error(
       `api-rows: \`export * from '${target.specifier}'\` cannot be expanded: ` +
@@ -608,8 +829,8 @@ function moduleExportNames(target, seen = new Set()) {
   if (seen.has(target.file)) return [];
   seen.add(target.file);
   const { exportedDecls, exportsList } = moduleStructure(target.file);
-  const names = [];
-  const push = (name) => {
+  const names: string[] = [];
+  const push = (name: string): void => {
     if (!names.includes(name)) names.push(name);
   };
   for (const name of exportedDecls) push(name);
@@ -623,27 +844,30 @@ function moduleExportNames(target, seen = new Set()) {
   return names;
 }
 
-function publicNames(entryFile) {
+function publicNames(entryFile: string): string[] {
   return moduleExportNames({ kind: 'file', file: entryFile });
 }
 
-function resolveName(entryFile, name) {
-  const queue = [{ file: entryFile, local: name, distance: 0 }];
-  const visited = new Set();
-  let external = null;
+function resolveName(entryFile: string, exportedName: string): Resolution {
+  const queue: { readonly file: string; readonly local: string; readonly distance: number }[] = [
+    { file: entryFile, local: exportedName, distance: 0 },
+  ];
+  const visited = new Set<string>();
+  let external: Resolution | null = null;
   while (queue.length > 0) {
     const current = queue.shift();
+    if (current === undefined) break;
     if (external !== null && current.distance > external.distance) return external;
     const key = `${current.file}::${current.local}`;
     if (visited.has(key)) continue;
     visited.add(key);
     if (!existsSync(current.file)) continue;
-    const found = declaration(current.file, current.local);
+    const found = declaration(current.file, current.local, exportedName);
     if (found !== null) {
       return { ...found, file: current.file, local: current.local, distance: current.distance };
     }
     const { exportsList, importsList } = moduleStructure(current.file);
-    const edges = [];
+    const edges: { readonly specifier: string; readonly local: string }[] = [];
     for (const clause of importsList) {
       if (clause.local === current.local) {
         edges.push({ specifier: clause.from, local: clause.imported });
@@ -671,15 +895,15 @@ function resolveName(entryFile, name) {
   return external ?? { distance: Number.POSITIVE_INFINITY };
 }
 
-const packageOf = (title) => title.split('/').slice(0, 2).join('/');
+const packageOf = (title: string): string => title.split('/').slice(0, 2).join('/');
 
-function fileCell(file) {
+function fileCell(file: string): string {
   const path = relative(repoRoot, file).replaceAll('\\', '/');
   return path.replace(/^packages\/[^/]+\//, '');
 }
 
 /** Stable identity of a declaration so distinct symbols sharing a name never collide. */
-function declarationIdentity(name, resolution) {
+function declarationIdentity(name: string, resolution: Resolution): string {
   if (resolution.file !== undefined) {
     return `file::${resolution.file}::${resolution.local ?? name}`;
   }
@@ -689,7 +913,7 @@ function declarationIdentity(name, resolution) {
   return `unresolved::${name}`;
 }
 
-function anchorId(text) {
+function anchorId(text: string): string {
   const slug = text
     .trim()
     .toLowerCase()
@@ -707,17 +931,19 @@ function anchorId(text) {
  * `@flamme-graphql/runtime`) both document their own declaration in full, while genuine re-exports
  * point back to their owning package.
  */
-export function buildSurface(options = {}) {
+export function buildSurface(options: ApiSurfaceOptions = {}): ApiSurface {
   sourceCache.clear();
   repoRoot = options.repoRoot === undefined ? computedRepoRoot : resolve(options.repoRoot);
-  const sections = [];
+  const sections: SurfaceSection[] = [];
   for (const definition of SECTIONS) {
     const entryFile = resolve(repoRoot, definition.entry);
     if (!existsSync(entryFile)) {
       throw new Error(`api-rows: ${definition.title} has no entry point at ${definition.entry}`);
     }
     const names = publicNames(entryFile);
-    const resolved = new Map(names.map((name) => [name, resolveName(entryFile, name)]));
+    const resolved = new Map<string, Resolution>(
+      names.map((name) => [name, resolveName(entryFile, name)]),
+    );
     sections.push({
       key: definition.key,
       pkg: definition.pkg,
@@ -731,12 +957,15 @@ export function buildSurface(options = {}) {
     });
   }
 
-  const unresolved = [];
+  const unresolved: string[] = [];
 
-  const owners = new Map();
+  const owners = new Map<
+    string,
+    { readonly section: SurfaceSection; readonly resolution: Resolution }
+  >();
   for (const section of sections) {
     for (const name of section.names) {
-      const resolution = section.resolved.get(name);
+      const resolution = section.resolved.get(name) ?? { distance: Number.POSITIVE_INFINITY };
       const id = declarationIdentity(name, resolution);
       const candidate = { section, resolution };
       const current = owners.get(id);
@@ -750,22 +979,27 @@ export function buildSurface(options = {}) {
   }
 
   for (const section of sections) {
-    const groups = new Map();
+    const groups = new Map<string, CrossReferenceGroup>();
     for (const name of section.names) {
-      const resolution = section.resolved.get(name);
+      const resolution = section.resolved.get(name) ?? { distance: Number.POSITIVE_INFINITY };
       const id = declarationIdentity(name, resolution);
       const owner = owners.get(id);
       if (owner === undefined || owner.section === section) {
-        section.rows.push(rowOf(name, resolution, section.title));
+        section.rows.push(rowOf(id, name, resolution, section.title));
         if (resolution.file === undefined && resolution.external === undefined) {
           unresolved.push(`${section.title}: ${name}`);
         }
         continue;
       }
-      const kind =
+      const kind: 'shared' | 'foreign' =
         packageOf(owner.section.title) === packageOf(section.title) ? 'shared' : 'foreign';
       const key = `${owner.section.title}::${kind}`;
-      const group = groups.get(key) ?? { owner: owner.section, kind, names: [], sentence: '' };
+      const group: CrossReferenceGroup = groups.get(key) ?? {
+        owner: owner.section,
+        kind,
+        names: [],
+        sentence: '',
+      };
       group.names.push({ name });
       groups.set(key, group);
     }
@@ -774,7 +1008,7 @@ export function buildSurface(options = {}) {
     }
   }
 
-  const nameOwners = new Map();
+  const nameOwners = new Map<string, string[]>();
   for (const section of sections) {
     for (const row of section.rows) {
       const ownersList = nameOwners.get(row.name) ?? [];
@@ -798,9 +1032,12 @@ export function buildSurface(options = {}) {
     }
   }
 
-  const packages = PACKAGE_ORDER.map((slug) => {
+  const packages: PackageSurface[] = PACKAGE_ORDER.map((slug) => {
     const pkgSections = sections.filter((section) => section.pkg === slug);
     const rootSection = pkgSections[0];
+    if (rootSection === undefined) {
+      throw new Error(`api-rows: missing root section for package "${slug}"`);
+    }
     return {
       slug,
       packageName: rootSection.title,
@@ -812,7 +1049,7 @@ export function buildSurface(options = {}) {
     };
   });
 
-  const counts = sections.map((section) => ({
+  const counts: SectionCount[] = sections.map((section) => ({
     title: section.title,
     rows: section.rows.length,
     total: section.names.length,
@@ -828,9 +1065,10 @@ export function buildSurface(options = {}) {
   };
 }
 
-function rowOf(name, resolution, sectionTitle) {
+function rowOf(id: string, name: string, resolution: Resolution, sectionTitle: string): ApiRow {
   if (resolution.external !== undefined) {
     return {
+      id,
       name,
       section: sectionTitle,
       kind: 'external',
@@ -841,6 +1079,7 @@ function rowOf(name, resolution, sectionTitle) {
   }
   if (resolution.file === undefined) {
     return {
+      id,
       name,
       section: sectionTitle,
       kind: 'unresolved',
@@ -850,16 +1089,17 @@ function rowOf(name, resolution, sectionTitle) {
     };
   }
   return {
+    id,
     name,
     section: sectionTitle,
-    kind: resolution.kind,
-    text: resolution.text,
+    kind: resolution.kind ?? 'unknown',
+    text: resolution.text ?? '',
     file: fileCell(resolution.file),
     qualified: false,
   };
 }
 
-function crossReference(group, duplicateNames) {
+function crossReference(group: CrossReferenceGroup, duplicateNames: ReadonlySet<string>): string {
   const ownerPkg = group.owner.pkg;
   const names = group.names
     .map((entry) => {
@@ -902,35 +1142,44 @@ const RELATED = [
   '- [Limitations](/limitations) for current constraints and unsupported patterns.',
 ];
 
-function countsLine(surface) {
-  const parts = surface.packages.map((pkg) => `\`${pkg.packageName}\` ${pkg.exports}`);
-  return `Export counts: ${parts.join(', ')}. Total ${surface.total}.`;
+function countsLine(surface: ApiSurface): string {
+  const parts = surface.packages.map((pkg) => `\`${pkg.packageName}\` ${String(pkg.exports)}`);
+  return `Export counts: ${parts.join(', ')}. Total ${String(surface.total)}.`;
 }
 
-function loadOxfmtOptions(root, ext) {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function loadOxfmtOptions(root: string, ext: string): FormatOptions {
   const configPath = resolve(root, '.oxfmtrc.json');
   if (!existsSync(configPath)) {
     return {};
   }
-  const parsed = JSON.parse(readFileSync(configPath, 'utf8'));
-  const overrides = Array.isArray(parsed.overrides) ? parsed.overrides : [];
-  delete parsed.$schema;
-  delete parsed.ignorePatterns;
-  delete parsed.overrides;
+  const parsed: unknown = JSON.parse(readFileSync(configPath, 'utf8'));
+  if (!isRecord(parsed)) return {};
+  const merged: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(parsed)) {
+    if (key === '$schema' || key === 'ignorePatterns' || key === 'overrides') continue;
+    merged[key] = value;
+  }
+  const overrides = Array.isArray(parsed['overrides']) ? parsed['overrides'] : [];
   for (const override of overrides) {
+    if (!isRecord(override)) continue;
+    const files = override['files'];
+    const options = override['options'];
     if (
-      Array.isArray(override?.files) &&
-      override.files.some((pattern) => typeof pattern === 'string' && pattern.endsWith(ext)) &&
-      override.options &&
-      typeof override.options === 'object'
+      Array.isArray(files) &&
+      files.some((pattern) => typeof pattern === 'string' && pattern.endsWith(ext)) &&
+      isRecord(options)
     ) {
-      Object.assign(parsed, override.options);
+      Object.assign(merged, options);
     }
   }
-  return parsed;
+  return merged;
 }
 
-async function formatSignature(text, tsConfig) {
+async function formatSignature(text: string, tsConfig: FormatOptions): Promise<string> {
   const result = await format('signature.ts', text, tsConfig);
   if (result.errors.length > 0) {
     return text.trim();
@@ -938,7 +1187,7 @@ async function formatSignature(text, tsConfig) {
   return result.code.trim();
 }
 
-async function renderHub(surface, mdConfig) {
+async function renderHub(surface: ApiSurface, mdConfig: FormatOptions): Promise<string> {
   const lines = [
     '---',
     'title: "API reference"',
@@ -974,13 +1223,17 @@ async function renderHub(surface, mdConfig) {
   return result.code;
 }
 
-async function renderPackagePage(pkg, mdConfig, tsConfig) {
+async function renderPackagePage(
+  pkg: PackageSurface,
+  mdConfig: FormatOptions,
+  tsConfig: FormatOptions,
+): Promise<string> {
   const lines = [
     '---',
     `slug: ${JSON.stringify(pkg.slug)}`,
     `package: ${JSON.stringify(pkg.packageName)}`,
     `subpaths: ${JSON.stringify(pkg.subpaths.join(', '))}`,
-    `exports: ${pkg.exports}`,
+    `exports: ${String(pkg.exports)}`,
     `summary: ${JSON.stringify(pkg.summary)}`,
     '---',
     '',
@@ -1031,12 +1284,14 @@ async function renderPackagePage(pkg, mdConfig, tsConfig) {
 }
 
 /** Renders the hub page and every per-package page, formatted with Oxfmt. */
-export async function renderPages(surface) {
+export async function renderPages(
+  surface: ApiSurface,
+): Promise<{ readonly hub: string; readonly packages: ReadonlyMap<string, string> }> {
   const mdConfig = loadOxfmtOptions(repoRoot, '.md');
   const tsConfig = loadOxfmtOptions(repoRoot, '.ts');
   const hub = await renderHub(surface, mdConfig);
   const renderedPackages = await Promise.all(
-    surface.packages.map(async (pkg) => [
+    surface.packages.map(async (pkg): Promise<readonly [string, string]> => [
       `${pkg.slug}.md`,
       await renderPackagePage(pkg, mdConfig, tsConfig),
     ]),
@@ -1046,7 +1301,7 @@ export async function renderPages(surface) {
 }
 
 /** Compares actual vs generated files across the hub and all per-package pages. */
-export async function checkPage(options = {}) {
+export async function checkPage(options: ApiSurfaceOptions = {}): Promise<ApiReferenceCheck> {
   const surface = buildSurface(options);
   const rendered = await renderPages(surface);
   const hubTarget = pageIn(repoRoot);
@@ -1085,7 +1340,11 @@ export async function checkPage(options = {}) {
   for (const file of expectedFiles) {
     const target = resolve(dir, file);
     const actual = existsSync(target) ? readFileSync(target, 'utf8') : null;
-    const diff = compare(actual, rendered.packages.get(file), `content/api-reference/${file}`);
+    const diff = compare(
+      actual,
+      rendered.packages.get(file) ?? '',
+      `content/api-reference/${file}`,
+    );
     if (diff.difference !== null) {
       return {
         current: false,
@@ -1106,7 +1365,11 @@ export async function checkPage(options = {}) {
   };
 }
 
-function compare(actual, generated, label) {
+function compare(
+  actual: string | null,
+  generated: string,
+  label: string,
+): { readonly difference: string | null } {
   if (actual === null) return { difference: `${label} does not exist` };
   if (actual === generated) return { difference: null };
   const pageLines = actual.split('\n');
@@ -1116,32 +1379,32 @@ function compare(actual, generated, label) {
     if (pageLines[i] !== generatedLines[i]) {
       return {
         difference:
-          `${label} line ${i + 1}:\n` +
+          `${label} line ${String(i + 1)}:\n` +
           `    page:      ${JSON.stringify((pageLines[i] ?? '<missing>').slice(0, 140))}\n` +
           `    generated: ${JSON.stringify((generatedLines[i] ?? '<missing>').slice(0, 140))}`,
       };
     }
   }
   return {
-    difference: `${label} has ${pageLines.length} lines, generated has ${generatedLines.length}`,
+    difference: `${label} has ${String(pageLines.length)} lines, generated has ${String(generatedLines.length)}`,
   };
 }
 
-function rootArgument(argv) {
+function rootArgument(argv: readonly string[]): string | undefined {
   const index = argv.indexOf('--root');
   if (index !== -1) return argv[index + 1];
   const inline = argv.find((argument) => argument.startsWith('--root='));
   return inline === undefined ? undefined : inline.slice('--root='.length);
 }
 
-function rootOf(argv) {
-  return resolve(rootArgument(argv) ?? process.env.FLAMME_REPO_ROOT ?? computedRepoRoot);
+function rootOf(argv: readonly string[]): string {
+  return resolve(rootArgument(argv) ?? process.env['FLAMME_REPO_ROOT'] ?? computedRepoRoot);
 }
 
-function list(surface) {
+function list(surface: ApiSurface): void {
   for (const section of surface.sections) {
     console.log(
-      `${section.title}: ${section.names.length} exports, ${section.rows.length} rows here`,
+      `${section.title}: ${String(section.names.length)} exports, ${String(section.rows.length)} rows here`,
     );
     for (const row of section.rows) {
       console.log(
@@ -1151,14 +1414,14 @@ function list(surface) {
     for (const group of section.elsewhere) {
       console.log(`  ${group.sentence}`);
     }
-    if (section.unresolved.length > 0) {
-      console.log(`  UNRESOLVED: ${section.unresolved.join(', ')}`);
-    }
+  }
+  if (surface.unresolved.length > 0) {
+    console.log(`  UNRESOLVED: ${surface.unresolved.join(', ')}`);
   }
   console.log(countsLine(surface));
 }
 
-async function main() {
+async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const repoRootOption = { repoRoot: rootOf(argv) };
   if (argv.includes('--write')) {
@@ -1176,7 +1439,7 @@ async function main() {
     }
 
     console.log(
-      `content/api-reference.md + ${rendered.packages.size} package pages written (${surface.rows} declarations)`,
+      `content/api-reference.md + ${String(rendered.packages.size)} package pages written (${String(surface.rows)} declarations)`,
     );
     console.log(countsLine(surface));
     for (const name of surface.unresolved) {
@@ -1188,20 +1451,20 @@ async function main() {
     const result = await checkPage(repoRootOption);
     if (result.unresolved.length > 0) {
       console.error(
-        `api-reference cannot be checked: ${result.unresolved.length} export(s) resolve to no ` +
+        `api-reference cannot be checked: ${String(result.unresolved.length)} export(s) resolve to no ` +
           `declaration:\n  ${result.unresolved.join('\n  ')}`,
       );
       process.exitCode = 1;
       return;
     }
     if (result.difference !== null) {
-      console.error('api-reference is out of date: run `node scripts/api-rows.mjs --write`');
+      console.error('api-reference is out of date: run `moon run docs-app:api-reference-write`');
       console.error(`  ${result.difference}`);
       process.exitCode = 1;
       return;
     }
     console.log(
-      `api-reference matches the packages (${result.packages} package pages, ${result.rows} declarations)`,
+      `api-reference matches the packages (${String(result.packages)} package pages, ${String(result.rows)} declarations)`,
     );
     return;
   }

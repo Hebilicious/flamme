@@ -79,10 +79,11 @@ tasks:
   api-reference:
     command: 'node'
     args:
-      - 'scripts/api-rows.mjs'
+      - '--experimental-strip-types'
+      - 'scripts/api-rows.ts'
       - '--check'
     inputs:
-      - 'scripts/api-rows.mjs'
+      - 'scripts/api-rows.ts'
       - 'content/api-reference.md'
       - 'content/api-reference/*.md'
       - '/packages/*/src/**/*'
@@ -90,7 +91,8 @@ tasks:
   api-reference-write:
     command: 'node'
     args:
-      - 'scripts/api-rows.mjs'
+      - '--experimental-strip-types'
+      - 'scripts/api-rows.ts'
       - '--write'
     options:
       cache: false
