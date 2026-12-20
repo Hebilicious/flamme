@@ -12,7 +12,7 @@ const RUNTIME_PACKAGE_ENTRY = join(REPO_ROOT, 'packages/runtime/src/index.ts');
 const LOCAL_PACKAGE_ENTRY = join(REPO_ROOT, 'packages/local/src/index.ts');
 const LOCAL_VUE_ENTRY = join(REPO_ROOT, 'packages/local/src/vue.ts');
 
-const DEVTOOLS_SENTINELS = [
+const INSTRUMENTATION_IDENTIFIERS = [
   'flamme-graphql:operations',
   'Flamme Operations',
   'Filter records, layers, operations...',
@@ -22,17 +22,31 @@ const DEVTOOLS_SENTINELS = [
   '__VUE_DEVTOOLS_PLUGINS__',
   'setupFlammeDevtools',
   'extractDevtoolsSnapshot',
+  'createDevtoolsTracker',
   'flamme.localLayer',
+  'markLocalLayer',
+  'observerPlugins',
   'attachObserverPlugin',
-  'observeSubscriptions',
-  'liveSubscriptionsOf',
-  'activeStoresOf',
+  'devSubscriptionEntries',
   'subscriptionEntriesOf',
+  'storeMeta',
+  'activeStoresOf',
+  'liveSubscriptions',
+  'subscriptionObservers',
+  'observeSubscriptions',
+  'notifySubscriptionObservers',
+  'registerLiveSubscription',
+  'devtoolsHandle',
+  'activeVars',
 ];
 
-async function bundleApp(source: string, mode: 'production' | 'development'): Promise<string> {
+async function bundleApp(
+  source: string,
+  mode: 'production' | 'development',
+  minify: boolean,
+): Promise<string> {
   mkdirSync(TMP_ROOT, { recursive: true });
-  const dir = mkdtempSync(join(TMP_ROOT, 'flamme-devtools-treeshake-'));
+  const dir = mkdtempSync(join(TMP_ROOT, 'flamme-treeshake-'));
   const previousNodeEnv = process.env['NODE_ENV'];
   process.env['NODE_ENV'] = mode;
   try {
@@ -53,7 +67,7 @@ async function bundleApp(source: string, mode: 'production' | 'development'): Pr
       },
       build: {
         write: false,
-        minify: mode === 'production',
+        minify,
         rollupOptions: {
           input: entry,
           external: ['vue'],
@@ -97,22 +111,23 @@ function appFixture(devtoolsLine: string): string {
 
 describe('Vue DevTools production tree-shaking', () => {
   it('eliminates 100% of DevTools and dev-only instrumentation (0 bytes overhead) in production builds', async () => {
-    const devBundle = await bundleApp(appFixture('    devtools: true,'), 'development');
+    const devBundle = await bundleApp(appFixture('    devtools: true,'), 'development', false);
     expect(devBundle.length).toBeGreaterThan(10_000);
-    expect(devBundle).toContain('flamme-graphql:operations');
-    expect(devBundle).toContain('__VUE_DEVTOOLS_KIT_PLUGIN_BUFFER__');
-    expect(devBundle).toContain('flamme.localLayer');
-
-    const defaultBundle = await bundleApp(appFixture(''), 'production');
-    const enabledBundle = await bundleApp(appFixture('    devtools: true,'), 'production');
-    const disabledBundle = await bundleApp(appFixture('    devtools: false,'), 'production');
-    expect(defaultBundle.length).toBeGreaterThan(10_000);
-
-    for (const sentinel of DEVTOOLS_SENTINELS) {
-      expect(defaultBundle).not.toContain(sentinel);
-      expect(enabledBundle).not.toContain(sentinel);
-      expect(disabledBundle).not.toContain(sentinel);
+    for (const identifier of INSTRUMENTATION_IDENTIFIERS) {
+      expect(devBundle).toContain(identifier);
     }
+
+    const unminifiedProd = await bundleApp(appFixture(''), 'production', false);
+    expect(unminifiedProd.length).toBeGreaterThan(10_000);
+    for (const identifier of INSTRUMENTATION_IDENTIFIERS) {
+      expect(unminifiedProd).not.toContain(identifier);
+    }
+    expect(unminifiedProd).not.toContain('devtools');
+
+    const defaultBundle = await bundleApp(appFixture(''), 'production', true);
+    const enabledBundle = await bundleApp(appFixture('    devtools: true,'), 'production', true);
+    const disabledBundle = await bundleApp(appFixture('    devtools: false,'), 'production', true);
+    expect(defaultBundle.length).toBeGreaterThan(10_000);
     expect(defaultBundle).not.toContain('devtools');
 
     const defaultBytes = Buffer.byteLength(defaultBundle, 'utf8');

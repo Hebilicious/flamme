@@ -199,10 +199,10 @@ export function useSubscription<A extends Artifact<'subscription'>>(
         }
         settled = true;
         connected.value = false;
-        activeVars = null;
         const list = failure(error);
         errors.value = list;
         if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
+          activeVars = null;
           notifySubscriptionObservers(client, {
             type: 'error',
             name: document.name,
@@ -217,8 +217,8 @@ export function useSubscription<A extends Artifact<'subscription'>>(
         }
         settled = true;
         connected.value = false;
-        activeVars = null;
         if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
+          activeVars = null;
           notifySubscriptionObservers(client, {
             type: 'complete',
             name: document.name,
@@ -229,35 +229,35 @@ export function useSubscription<A extends Artifact<'subscription'>>(
       },
     });
     connected.value = !settled;
-    if (!settled) {
+    if (
+      !settled &&
+      (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV
+    ) {
       activeVars = vars;
-      if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
-        notifySubscriptionObservers(client, {
-          type: 'open',
-          name: document.name,
-          variables: vars,
-          errors: [],
-        });
-      }
+      notifySubscriptionObservers(client, {
+        type: 'open',
+        name: document.name,
+        variables: vars,
+        errors: [],
+      });
     }
     readBack(vars);
   }
 
   function close(): void {
-    const hadTransport = closeTransport !== null;
-    const closingVars = activeVars;
-    activeVars = null;
     closeTransport?.();
     closeTransport = null;
     connected.value = false;
     if (
-      hadTransport &&
-      (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV
+      (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV &&
+      activeVars !== null
     ) {
+      const closingVars = activeVars;
+      activeVars = null;
       notifySubscriptionObservers(client, {
         type: 'close',
         name: document.name,
-        variables: closingVars ?? asVariables(toValue(variables)),
+        variables: closingVars,
         errors: [],
       });
     }

@@ -720,6 +720,19 @@ describe('Vue DevTools plugin hook registration and lifecycle', () => {
     expect(latestOps[0]?.find((field) => field.key === 'hash')?.value).toBe('error');
     expect(latestOps[0]?.find((field) => field.key === 'status')?.value).toBe('error');
 
+    const closeCountBefore = latestOps.filter(
+      (op) => op?.find((field) => field.key === 'hash')?.value === 'close',
+    ).length;
+    idRef.value = 4;
+    await flushPromises();
+    const opsAfterSettledSwitch = (
+      api.getTree().find((node) => node.id === 'operations')?.children ?? []
+    ).map((node) => api.getState(node.id)['Operation']);
+    const closeCountAfter = opsAfterSettledSwitch.filter(
+      (op) => op?.find((field) => field.key === 'hash')?.value === 'close',
+    ).length;
+    expect(closeCountAfter).toBe(closeCountBefore);
+
     wrapper.unmount();
     flamme.dispose();
   });
