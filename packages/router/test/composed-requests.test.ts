@@ -830,6 +830,12 @@ describe('a composed navigation whose response is still streaming', () => {
       input: { fields: { id: 'Int' }, types: {}, defaults: { id: 1 }, runtimeScalars: {} },
     };
 
+    const participantCleanup: Artifact<'query', Record<string, unknown>> = {
+      ...deferredComposed,
+      name: 'ParticipantDeferredCleanup',
+      hash: 'participant-deferred-cleanup-hash',
+    };
+
     let failPatch: ((err: Error) => void) | undefined;
     let firstAborted = false;
     let callIndex = 0;
@@ -839,11 +845,25 @@ describe('a composed navigation whose response is still streaming', () => {
       const currentCall = callIndex;
       calls.push({ name: request.operationName, variables: request.variables });
       if (currentCall === 1) {
-        return new Promise((_, reject) => {
-          signal.addEventListener('abort', () => {
-            firstAborted = true;
-            reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
-          });
+        return Promise.resolve({
+          data: {
+            species: { __typename: 'Species', id: request.variables['id'], name: 'Bulbasaur' },
+          },
+          hasNext: true,
+          patches: (async function* patches(): AsyncGenerator<IncrementalPatch> {
+            await new Promise<void>((_, reject) => {
+              if (signal.aborted) {
+                firstAborted = true;
+                reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+                return;
+              }
+              signal.addEventListener('abort', () => {
+                firstAborted = true;
+                reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+              });
+            });
+            yield { path: ['species'], label: 'a', data: { height: 7 }, hasNext: false };
+          })(),
         });
       }
       return Promise.resolve({
@@ -869,13 +889,15 @@ describe('a composed navigation whose response is still streaming', () => {
         loaders: [
           {
             load: (c: Client) =>
-              createComposedPageLoader(c, deferredComposed, idParam, ['SpeciesDeferredCleanup']),
+              createComposedPageLoader(c, deferredComposed, idParam, [
+                'ParticipantDeferredCleanup',
+              ]),
           },
         ],
         unattachedLoaders: [
-          { load: (c: Client) => createPageLoader(c, deferredComposed, idParam) },
+          { load: (c: Client) => createPageLoader(c, participantCleanup, idParam) },
         ],
-        composedChain: ['SpeciesDeferredCleanup'],
+        composedChain: ['ParticipantDeferredCleanup'],
       },
     ];
     const counting: Counting = {
@@ -887,16 +909,31 @@ describe('a composed navigation whose response is still streaming', () => {
     };
 
     const app = await mount(counting, routes, '/stats/1');
-    await waitFor(() => calls.length === 1);
+    await app.navigation;
+    await app.router.isReady();
+    const firstRoute = app.router.currentRoute.value;
+    expect(composedRequestInFlight(firstRoute)).toBe(true);
+    expect(calls.map((call) => call.name)).toEqual(['RouteDeferredCleanup']);
+
     const secondNav = app.router.push('/stats/2');
     await waitFor(() => firstAborted);
+    await waitFor(() => !composedRequestInFlight(firstRoute));
     await secondNav;
-    await app.router.isReady();
-    expect(composedRequestInFlight(app.router.currentRoute.value)).toBe(true);
+    const secondRoute = app.router.currentRoute.value;
+    expect(composedRequestInFlight(secondRoute)).toBe(true);
+    expect(calls.map((call) => call.name)).toEqual([
+      'RouteDeferredCleanup',
+      'RouteDeferredCleanup',
+    ]);
 
     failPatch?.(new Error('stream interrupted'));
-    await waitFor(() => !composedRequestInFlight(app.router.currentRoute.value));
-    expect(composedRequestInFlight(app.router.currentRoute.value)).toBe(false);
+    await waitFor(() => !composedRequestInFlight(secondRoute));
+    await nextTick();
+    expect(composedRequestInFlight(secondRoute)).toBe(false);
+    expect(calls.map((call) => call.name)).toEqual([
+      'RouteDeferredCleanup',
+      'RouteDeferredCleanup',
+    ]);
 
     app.dispose();
   });
