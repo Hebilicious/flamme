@@ -45,6 +45,7 @@ import type {
   ClientPlugin,
   ClientResolver,
   FlammeClients,
+  PersistedQueryConfig,
   SerializedCache,
   SubscribeFn,
   TransportFn,
@@ -142,6 +143,8 @@ export interface FlammeClientOptions {
   readonly schemaHash?: string;
   /** Snapshot compatibility scope override, forwarded to `createClient`. */
   readonly scope?: string;
+  /** Persisted queries (APQ), forwarded to `createClient`. */
+  readonly persistedQueries?: PersistedQueryConfig;
   /** Hydrated synchronously, before the app mounts (§8.11). */
   readonly hydrate?: SerializedCache;
   /** Local-first for this client, exactly as {@link FlammeOptions.local} is for a whole app. */
@@ -189,6 +192,8 @@ export interface FlammeOptions<N extends string = string> {
   readonly schemaHash?: string;
   /** Snapshot compatibility scope override, forwarded to {@link FlammeOptions.createClient}. */
   readonly scope?: string;
+  /** Persisted queries (APQ), forwarded to {@link FlammeOptions.createClient}. */
+  readonly persistedQueries?: PersistedQueryConfig;
   /** Hydrated synchronously, before the app mounts (§8.11). */
   readonly hydrate?: SerializedCache;
   /**
@@ -295,6 +300,9 @@ function clientConfigOf(
       : { refetchOnReconnect: options.refetchOnReconnect }),
     ...(options.schemaHash === undefined ? {} : { schemaHash: options.schemaHash }),
     ...(options.scope === undefined ? {} : { scope: options.scope }),
+    ...(options.persistedQueries === undefined
+      ? {}
+      : { persistedQueries: options.persistedQueries }),
   };
 }
 
@@ -378,6 +386,9 @@ function clientOptionsOf<N extends string>(options: FlammeOptions<N>): readonly 
     }
     if (entry.local === undefined && options.local !== undefined) {
       entry.local = options.local;
+    }
+    if (entry.persistedQueries === undefined && options.persistedQueries !== undefined) {
+      entry.persistedQueries = options.persistedQueries;
     }
     entries.push(entry);
   }

@@ -153,6 +153,61 @@ describe('createFlamme entry point', () => {
     }
   });
 
+  it('forwards persistedQueries directly without a createClient wrapper', async () => {
+    const requests: TransportRequest[] = [];
+    const app = createFlamme({
+      fetch: (request) => {
+        requests.push(request);
+        return Promise.resolve({ data: infoPayload() });
+      },
+      persistedQueries: true,
+    });
+
+    expect(app.client.config.persistedQueries).toEqual({
+      mode: 'apq',
+      retryOnNotFound: true,
+    });
+    await app.client.query(infoArtifact(), { variables: { id: 1 } });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.persistedQuery).toEqual({
+      mode: 'apq',
+      hash: infoArtifact().hash,
+      sendDocument: false,
+      retryOnNotFound: true,
+    });
+    app.dispose();
+
+    const strict = createFlamme({
+      fetch: () => Promise.resolve({ data: {} }),
+      persistedQueries: { retryOnNotFound: false },
+    });
+    expect(strict.client.config.persistedQueries).toEqual({
+      mode: 'apq',
+      retryOnNotFound: false,
+    });
+    strict.dispose();
+
+    const multi = createFlamme({
+      persistedQueries: true,
+      clients: {
+        catalog: { fetch: () => Promise.resolve({ data: {} }) },
+        admin: {
+          fetch: () => Promise.resolve({ data: {} }),
+          persistedQueries: { retryOnNotFound: false },
+        },
+      },
+    });
+    expect(multi.clients['catalog']?.config.persistedQueries).toEqual({
+      mode: 'apq',
+      retryOnNotFound: true,
+    });
+    expect(multi.clients['admin']?.config.persistedQueries).toEqual({
+      mode: 'apq',
+      retryOnNotFound: false,
+    });
+    multi.dispose();
+  });
+
   it('name the real problem when no transport and no factory were given', () => {
     expect(() => createFlamme({})).toThrowError(
       'createFlamme() needs { fetch } (or { client } / { createClient }) to build a client',

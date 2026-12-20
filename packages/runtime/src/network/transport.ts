@@ -33,12 +33,21 @@ import { INCREMENTAL_ACCEPT, readTransportResponse } from './incremental.js';
 /** The `fetch` shape this transport needs; injected so tests never touch the network. */
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
+/** Static HTTP headers or a per-request sync/async header resolver. */
+export type FetchHeaders =
+  | Readonly<Record<string, string>>
+  | ((
+      request: TransportRequest,
+      signal: AbortSignal,
+    ) => Readonly<Record<string, string>> | Promise<Readonly<Record<string, string>>>);
+
 export interface FetchTransportOptions {
   /** The GraphQL endpoint. */
   readonly url: string;
   /** Defaults to `globalThis.fetch`. */
   readonly fetch?: FetchLike;
-  readonly headers?: Readonly<Record<string, string>>;
+  /** Static HTTP headers or a sync/async function returning headers for each request. */
+  readonly headers?: FetchHeaders;
   readonly credentials?: RequestCredentials;
   /** Extra body members merged in after `query`/`variables`/`operationName` (client name, …). */
   readonly body?: Readonly<Record<string, unknown>>;
@@ -81,7 +90,7 @@ function retryAllowed(request: TransportRequest): boolean {
 }
 
 /** One HTTP round trip: multipart FormData for uploads, GET for eligible queries, or JSON POST. */
-function send(
+async function send(
   impl: FetchLike,
   options: FetchTransportOptions,
   request: TransportRequest,
@@ -119,9 +128,21 @@ function send(
     request.artifact.deferred === undefined || request.artifact.deferred.length === 0
       ? {}
       : { accept: INCREMENTAL_ACCEPT };
+  const customHeaders =
+    typeof options.headers === 'function'
+      ? await options.headers(request, signal)
+      : options.headers;
 
   if (extracted.files.size > 0) {
-    return sendMultipart(impl, options, payload, extracted.files, acceptHeader, signal);
+    return sendMultipart(
+      impl,
+      options,
+      payload,
+      extracted.files,
+      acceptHeader,
+      customHeaders,
+      signal,
+    );
   }
 
   if (shouldUseGet(options.preferGetForQueries, request, includeDocument)) {
@@ -133,6 +154,7 @@ function send(
       extra,
       includeDocument,
       acceptHeader,
+      customHeaders,
       signal,
     );
   }
@@ -142,7 +164,7 @@ function send(
     headers: {
       'content-type': 'application/json',
       ...acceptHeader,
-      ...options.headers,
+      ...customHeaders,
     },
     body: JSON.stringify(payload),
     signal,
@@ -176,6 +198,7 @@ function sendGet(
   extra: Readonly<Record<string, unknown>>,
   includeDocument: boolean,
   acceptHeader: Readonly<Record<string, string>>,
+  customHeaders: Readonly<Record<string, string>> | undefined,
   signal: AbortSignal,
 ): Promise<Response> {
   const hashIndex = options.url.indexOf('#');
@@ -208,7 +231,7 @@ function sendGet(
   const headers = stripContentType({
     accept: 'application/graphql-response+json, application/json',
     ...acceptHeader,
-    ...options.headers,
+    ...customHeaders,
   });
 
   return impl(targetUrl, {
@@ -226,6 +249,7 @@ function sendMultipart(
   operations: Readonly<Record<string, unknown>>,
   files: ReadonlyMap<Blob, readonly string[]>,
   acceptHeader: Readonly<Record<string, string>>,
+  customHeaders: Readonly<Record<string, string>> | undefined,
   signal: AbortSignal,
 ): Promise<Response> {
   const form = new FormData();
@@ -250,7 +274,7 @@ function sendMultipart(
 
   const headers = stripContentType({
     ...acceptHeader,
-    ...options.headers,
+    ...customHeaders,
   });
 
   return impl(options.url, {

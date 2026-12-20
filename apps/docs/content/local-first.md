@@ -14,7 +14,11 @@ Flamme separates confirmed data from pending local edits:
 - **The persisted cache snapshot** stores only server-confirmed data (`client.serialize()` writes the base cache layer alone).
 - **The durable mutation queue** stores unconfirmed local writes. On restore, Flamme replays each queued mutation's optimistic payload into a fresh optimistic layer on top of the confirmed cache.
 
-Because local intent lives in the queue rather than the base snapshot, a reload can never apply a queued write twice or resurrect a write you discarded.
+Because local intent lives in the queue rather than the base snapshot, a reload never applies a queued write's optimistic layer twice or resurrects a write you discarded.
+
+::: note Delivery semantics: at-least-once by default, exactly-once with server receipts
+Enabling `local: true` gives you **at-least-once** mutation delivery out of the box. Flamme automatically attaches a stable `extensions.idempotencyKey` to every queued write and sends `extensions.replayOnly: true` when recovering an in-flight write after a crash or reload, so a dropped response can still be reconciled. **Exactly-once** server execution is not automatic from `local: true` alone: your GraphQL server must implement the transactional receipt contract (via `@flamme-graphql/local/server`, `@flamme-graphql/local/envelop`, or the five rules in [Offline: the server contract](/offline#the-server-contract)).
+:::
 
 Local-first mode is **off by default**. Without `local`, `flamme.local` is `null` and calling `useSyncStatus()` throws.
 
@@ -99,7 +103,7 @@ Because `flamme.ready` finishes before your router initializes, the initial rout
 
 When the device is offline, calling `mutate()` writes your `optimistic` payload into a cache layer, saves the mutation to the durable queue, and resolves cleanly without throwing. The UI updates immediately, `outcome.value.status` is `'queued'`, and zero network requests are sent.
 
-Once the browser comes back online, the queue drains in strict FIFO order. Each queued write executes once, writes the server's confirmed response to the base cache, and leaves the queue. Reloading while offline changes nothing: the restored snapshot holds confirmed server state, and the queue re-applies pending local edits on top.
+Once the browser comes back online, the queue drains in strict FIFO order. Each queued write is sent to the server with its `extensions.idempotencyKey`, writes the server's confirmed response to the base cache, and leaves the queue. With a receipt-backed server ([the server contract](/offline#the-server-contract)), execution is guaranteed exactly-once even across dropped responses or reloads; without server receipts, delivery is at-least-once. Reloading while offline changes nothing: the restored snapshot holds confirmed server state, and the queue re-applies pending local edits on top.
 
 ```proof
 id: offline-write-replays-once
@@ -377,4 +381,4 @@ If the storage adapter fails to read or times out after 10 seconds, Flamme refus
 - **String-serialized storage.** Each persist serializes the snapshot to JSON. Prefer IndexedDB (`browserAdapter()` default) over `localStorage`, which hits a ~5 MB ceiling quickly on large caches.
 - **No Background Sync API.** Queued mutations replay only while a tab is open.
 - **Degraded durability on adapter errors.** If storage writes fail, the app continues working in memory and delivers online writes with idempotency keys, but `status.durable` stays `false` until a write succeeds; a crash or reload during that window loses unsaved writes.
-- **Set `user` for multi-user devices.** Without `local.user`, all sessions in the same browser profile share one queue.
+- **Set `user` for multi-user devices.** Without `local.user`, all sessions in the same browser profile share one queue. See [Authentication](/auth) for integrating token refresh, WebSocket auth, and account switches.

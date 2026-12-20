@@ -393,6 +393,7 @@ describe('the pages the content ships', () => {
       'persisted-queries',
       'api-reference',
       'nuxt',
+      'auth',
     ];
     const slugs = new Set(docs.pages.map((page) => page.slug));
     expect(promised.filter((slug) => !slugs.has(slug))).toEqual([]);

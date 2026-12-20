@@ -179,7 +179,7 @@ export {
 export type { DefaultPluginsOptions, ThrowOnErrorOptions } from './plugins/index.js';
 
 export { createFetchTransport, isPersistedQueryMiss } from './network/transport.js';
-export type { FetchLike, FetchTransportOptions } from './network/transport.js';
+export type { FetchHeaders, FetchLike, FetchTransportOptions } from './network/transport.js';
 export { createWebSocketTransport } from './network/websocket.js';
 export type {
   SubscriptionTransport,

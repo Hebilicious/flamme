@@ -5,8 +5,11 @@
  * The IR is pinned directly by `crates/flamme-core/tests/list_directives.rs`; this
  * suite proves the diagnostics and the emitted artifact a project actually gets.
  */
-import { readFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -15,8 +18,14 @@ import type { Diagnostic } from '../src/diagnostics.js';
 import { generate } from '../src/generate.js';
 import { createFixtureProject, type FixtureProject } from './fixtures.js';
 
+const execFileAsync = promisify(execFile);
+const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+const VUE_TSC = join(REPO_ROOT, 'node_modules/.bin/vue-tsc');
+
 const SCHEMA = `type Query {
   items(status: String, limit: Int): [Item!]!
+  nullableItems(status: String): [Item!]
+  paged(first: Int, after: String): ItemConnection!
   favorites(offset: Int, limit: Int): [Item!]!
   users: [User!]!
   viewer: User
@@ -25,6 +34,9 @@ const SCHEMA = `type Query {
 interface Node { id: ID! }
 type User implements Node { id: ID! name: String! }
 type Item { id: ID! name: String! }
+type ItemConnection { edges: [ItemEdge!]! pageInfo: PageInfo! }
+type ItemEdge { cursor: String node: Item! }
+type PageInfo { endCursor: String hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: String }
 type Mutation { addItem(status: String): ItemPayload! }
 type ItemPayload { item: Item! }
 `;
@@ -162,11 +174,64 @@ describe('list operation directives', () => {
 
     const marked = await compile({
       'src/Inbox.gql':
-        'query Inbox { items(status: "active") @list(name: "All_Items") @includeListID { id } }',
+        'query Inbox { items(status: "active") @list(name: "All_Items") @includeListID { id } nullableItems @list(name: "Null_Items") @includeListID { id } paged(first: 5) @paginate(name: "Paged_Items", mode: Infinite) @includeListID { edges { node { id } } } }',
     });
     expect(codes(marked)).toEqual([]);
-    expect(await marked.artifact('Inbox')).toContain('"includeListID": true');
+    const emitted = await marked.artifact('Inbox');
+    expect(emitted).toContain('"includeListID": true');
+    expect(emitted).toContain('& { readonly __id: string }');
+    expect(emitted).toContain('readonly __id: string;');
   });
+
+  it('typechecks reading __id from @includeListID fields under vue-tsc', async () => {
+    const compiled = await compile({
+      'src/Inbox.gql': `
+        query Inbox {
+          items(status: "active") @list(name: "All_Items") @includeListID { id }
+          plain: items(status: "plain") @list(name: "Plain_Items") { id }
+          paged(first: 5) @paginate(name: "Paged_Items", mode: Infinite) @includeListID {
+            edges { node { id } }
+          }
+        }
+      `,
+      'src/ListIdConsumer.vue': `
+        <script setup lang="ts">
+        import type { Inbox$result } from '$flamme';
+
+        const props = defineProps<{ readonly result: Inbox$result }>();
+        const listId: string = props.result.items.__id;
+        const connId: string = props.result.paged.__id;
+        // @ts-expect-error -- plain list without @includeListID does not declare __id
+        const missingId: string = props.result.plain.__id;
+        void listId;
+        void connId;
+        void missingId;
+        </script>
+        <template>
+          <div>{{ props.result.items.__id }} {{ props.result.paged.__id }}</div>
+        </template>
+      `,
+    });
+    expect(codes(compiled)).toEqual([]);
+    const root = compiled.config.projectDir;
+    await mkdir(join(root, 'node_modules/@flamme-graphql'), { recursive: true });
+    await symlink(
+      join(REPO_ROOT, 'packages/runtime'),
+      join(root, 'node_modules/@flamme-graphql/runtime'),
+    );
+    await symlink(join(REPO_ROOT, 'node_modules/vue'), join(root, 'node_modules/vue'));
+    await writeFile(
+      join(root, 'tsconfig.json'),
+      JSON.stringify({ extends: './.flamme/tsconfig.json' }, null, 2),
+      'utf8',
+    );
+    const { stdout, stderr } = await execFileAsync(
+      VUE_TSC,
+      ['--noEmit', '-p', join(root, 'tsconfig.json')],
+      { cwd: REPO_ROOT, maxBuffer: 16 * 1024 * 1024 },
+    );
+    expect(`${stdout}${stderr}`).toBe('');
+  }, 30_000);
 
   it('carries @listID(value:) into the operation', async () => {
     const compiled = await compile({
