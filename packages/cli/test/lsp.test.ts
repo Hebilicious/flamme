@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
+import { PassThrough, Writable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -345,5 +345,37 @@ describe('flamme lsp', () => {
     } finally {
       child.kill();
     }
+  });
+
+  it('handles a failing stdout write without throwing an unhandled stream error', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'flamme-cli-lsp-write-err-'));
+    tempDirs.push(root);
+    writeFileSync(join(root, 'schema.graphql'), SCHEMA, 'utf8');
+    writeFileSync(
+      join(root, 'flamme.config.ts'),
+      `export default { schemaPath: './schema.graphql', include: ['src/**/*.{vue,ts,gql}'] };\n`,
+      'utf8',
+    );
+    const input = new PassThrough();
+    const failingOutput = new Writable({
+      write(_chunk, _encoding, callback) {
+        callback(new Error('EPIPE: broken pipe'));
+      },
+    });
+    const stderr: string[] = [];
+    const runPromise = run(
+      ['lsp', '--stdio'],
+      { cwd: root, stdout: () => {}, stderr: (line) => stderr.push(line) },
+      { input, output: failingOutput },
+    );
+    sendLsp(input, {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { rootUri: pathToFileURL(root).href },
+    });
+    const code = await runPromise;
+    expect(code).toBe(EXIT_CODES.internalError);
+    expect(stderr.join('\n')).toContain('EPIPE: broken pipe');
   });
 });

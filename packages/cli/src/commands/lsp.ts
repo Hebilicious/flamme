@@ -183,7 +183,7 @@ export async function runLsp(context: LspContext): Promise<ExitCode> {
 
       const close = (): void => {
         detachInput();
-        output.off('error', onError);
+        output.off('error', onOutputError);
       };
 
       const settleIfDrained = (): void => {
@@ -204,12 +204,16 @@ export async function runLsp(context: LspContext): Promise<ExitCode> {
         settleIfDrained();
       };
 
-      const fail = (error: unknown): void => {
+      const fail = (error: unknown, keepOutputErrorListener = false): void => {
         if (state === 'closed') {
           return;
         }
         state = 'closed';
-        close();
+        if (keepOutputErrorListener) {
+          detachInput();
+        } else {
+          close();
+        }
         reject(error);
       };
 
@@ -249,7 +253,7 @@ export async function runLsp(context: LspContext): Promise<ExitCode> {
               writeFramedMessage(output, outgoing, (writeError) => {
                 pendingWrites -= 1;
                 if (writeError !== undefined && writeError !== null) {
-                  fail(writeError);
+                  fail(writeError, true);
                   return;
                 }
                 settleIfDrained();
@@ -273,6 +277,14 @@ export async function runLsp(context: LspContext): Promise<ExitCode> {
         fail(error);
       };
 
+      const onOutputError = (error: Error): void => {
+        if (state === 'closed') {
+          output.off('error', onOutputError);
+          return;
+        }
+        fail(error);
+      };
+
       if (context.signal?.aborted === true) {
         finish(EXIT_CODES.success);
         return;
@@ -281,7 +293,7 @@ export async function runLsp(context: LspContext): Promise<ExitCode> {
       input.on('data', onData);
       input.on('end', onEnd);
       input.on('error', onError);
-      output.on('error', onError);
+      output.on('error', onOutputError);
     });
     return exitCode;
   } finally {
