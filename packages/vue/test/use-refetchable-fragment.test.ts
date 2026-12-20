@@ -12,6 +12,7 @@ import type {
 } from '@flamme-graphql/runtime';
 
 import {
+  bindClient,
   createFlamme,
   usePaginatedFragment,
   useQuery,
@@ -732,5 +733,135 @@ describe('useRefetchableFragment and non-Node resolveQuery pagination (FLM-69)',
 
     wrapper.unmount();
     flamme.client.dispose();
+  });
+
+  it('handles missing companion, null parent, parent prop change, error normalization, disposal, and bindClient', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let rejectWith: unknown = null;
+    const flamme = createFlamme({
+      clients: {
+        shop: {
+          fetch: (request) => {
+            if (request.operationName === 'UserPageQuery') {
+              const id = String(request.variables['id']);
+              return Promise.resolve({
+                data: {
+                  user: {
+                    __typename: 'User',
+                    id,
+                    posts: [{ __typename: 'Post', id: `${id}-p1`, title: `User ${id}` }],
+                  },
+                },
+              });
+            }
+            if (rejectWith !== null) {
+              const err = rejectWith;
+              rejectWith = null;
+              return Promise.reject(err);
+            }
+            return Promise.resolve({
+              data: {
+                node: {
+                  __typename: 'User',
+                  id: String(request.variables['id']),
+                  posts: [{ __typename: 'Post', id: 'p-same', title: 'Same Vars Refreshed' }],
+                },
+              },
+            });
+          },
+        },
+      },
+    });
+
+    const shop = bindClient('shop');
+    const noCompanion: Artifact<'fragment', UserPostsData, UserPostsInput, UserPostsKey> = {
+      name: 'NoCompanionPosts',
+      kind: 'fragment',
+      hash: 'no-comp-1',
+      raw: UserPosts.raw,
+      rootType: 'User',
+      stripVariables: [],
+      selection: UserPosts.selection,
+      pluginData: {},
+    };
+
+    let noCompHandle!: ReturnType<typeof useRefetchableFragment<typeof noCompanion>>;
+    let boundHandle!: ReturnType<typeof useRefetchableFragment<typeof UserPosts>>;
+    const userId = { value: 'u1' };
+
+    const Harness = defineComponent({
+      props: {
+        uid: { type: String, required: true },
+        showUser: { type: Boolean, default: true },
+      },
+      setup(props) {
+        const q = useQuery({ ...UserPageQuery, client: 'shop' }, () => ({ id: props.uid }));
+        noCompHandle = useRefetchableFragment(() => (props.showUser ? q.data.value?.user : null), {
+          ...noCompanion,
+          client: 'shop',
+        });
+        boundHandle = shop.useRefetchableFragment(
+          () => (props.showUser ? q.data.value?.user : null),
+          UserPosts,
+        );
+        return () => h('div', boundHandle.data.value?.posts.map((p) => p.title).join(',') ?? '');
+      },
+    });
+
+    const wrapper = mount(Harness, {
+      props: { uid: userId.value, showUser: false },
+      global: { plugins: [flamme.plugin] },
+    });
+    await flush();
+
+    await boundHandle.refetch();
+    expect(boundHandle.errors.value).toBeNull();
+
+    await noCompHandle.refetch();
+    expect(warnSpy).toHaveBeenCalled();
+
+    await wrapper.setProps({ showUser: true });
+    await flush();
+    expect(wrapper.text()).toBe('User u1');
+
+    await boundHandle.refetch(undefined, { policy: 'NetworkOnly' });
+    await nextTick();
+    expect(wrapper.text()).toBe('Same Vars Refreshed');
+
+    rejectWith = new Error('transport exploded');
+    await boundHandle.refetch({ filter: 'ERR1' });
+    expect(boundHandle.errors.value?.[0]?.message).toContain('rejected before a response existed');
+
+    const shopClient = flamme.clients.shop;
+    if (shopClient === undefined) {
+      throw new Error('expected shop client');
+    }
+    const refetchSpy = vi
+      .spyOn(shopClient, 'refetchFragment')
+      .mockRejectedValueOnce(new Error('direct error'))
+      .mockRejectedValueOnce({ message: 'plain object failure' })
+      .mockRejectedValueOnce('raw string failure');
+
+    await boundHandle.refetch({ filter: 'ERR2' });
+    expect(boundHandle.errors.value).toEqual([{ message: 'direct error' }]);
+
+    await boundHandle.refetch({ filter: 'ERR3' });
+    expect(boundHandle.errors.value).toEqual([{ message: 'plain object failure' }]);
+
+    await boundHandle.refetch({ filter: 'ERR4' });
+    expect(boundHandle.errors.value).toEqual([{ message: 'raw string failure' }]);
+
+    refetchSpy.mockRestore();
+
+    await wrapper.setProps({ uid: 'u2' });
+    await flush();
+    expect(wrapper.text()).toBe('User u2');
+
+    wrapper.unmount();
+    await boundHandle.refetch({ filter: 'AFTER_UNMOUNT' });
+    expect(boundHandle.refetching.value).toBe(false);
+
+    warnSpy.mockRestore();
+    flamme.dispose();
   });
 });
