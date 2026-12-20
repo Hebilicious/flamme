@@ -95,7 +95,7 @@ On the server, `useAwaitedQuery` awaits the response so `renderToString` outputs
 
 ## 3. Serializing and hydrating the cache
 
-After `renderToString(app)` finishes, call `flamme.client.serialize()` to produce a JSON-safe `SerializedCache` snapshot (base layer only; optimistic layers are excluded):
+After `renderToString(app)` finishes, call `flamme.client.serialize()` to produce a JSON-safe `SerializedCache` snapshot (base layer only; optimistic layers are excluded; `compiler` reflects your installed `@flamme-graphql/core` version, shown here for `0.1.0`):
 
 ```json
 {

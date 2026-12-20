@@ -160,6 +160,9 @@ describe('the generated content module', () => {
     expect(llmsFull.startsWith(`# ${docs.site.name}`)).toBe(true);
     expect(llmsFull).toContain(`${SITE_ORIGIN}/getting-started`);
     expect(llmsFull).toContain(`${SITE_ORIGIN}/errors/FLM1062.md`);
+    const sampleError = docs.errorCodes.find((entry) => entry.code === 'FLM1062');
+    expect(sampleError).toBeDefined();
+    expect(llmsFull).toContain(`# FLM1062: ${sampleError?.title ?? ''}`);
     expect(llmsFull).not.toContain('globalThis.flammeHydrateRoute');
     expect(llmsFull).not.toContain('class="highlights');
 

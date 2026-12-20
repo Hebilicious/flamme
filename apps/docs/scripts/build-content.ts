@@ -1334,10 +1334,11 @@ export function buildLlmsTxt(content: ContentModule, origin: string = SITE_ORIGI
   return `${lines.join('\n')}\n`;
 }
 
-/** Generates the full concatenated Markdown corpus served at `/llms-full.txt`. */
+/** Generates the full concatenated Markdown corpus (pages and error references) served at `/llms-full.txt`. */
 export function buildLlmsFullTxt(
   content: ContentModule,
   pageMarkdowns: readonly PageMarkdownAsset[],
+  errorMarkdowns: readonly ErrorMarkdownAsset[] = [],
   origin: string = SITE_ORIGIN,
 ): string {
   const base = origin.replace(/\/$/, '');
@@ -1349,7 +1350,10 @@ export function buildLlmsFullTxt(
     `Source repository: ${content.site.repo}`,
     `Index: ${base}/llms.txt`,
   ].join('\n');
-  const sections = pageMarkdowns.map((asset) => asset.body.trim());
+  const sections = [
+    ...pageMarkdowns.map((asset) => asset.body.trim()),
+    ...errorMarkdowns.map((asset) => asset.body.trim()),
+  ];
   return `${header}\n\n---\n\n${sections.join('\n\n---\n\n')}\n`;
 }
 
@@ -1422,7 +1426,7 @@ async function main(): Promise<void> {
   const index = buildSearchIndex(content);
   await writeSearchIndex(index);
   await writeLlmsTxt(buildLlmsTxt(content));
-  await writeLlmsFullTxt(buildLlmsFullTxt(content, pageMarkdowns));
+  await writeLlmsFullTxt(buildLlmsFullTxt(content, pageMarkdowns, errorMarkdowns));
   await writeCrawlerFiles(buildRobotsTxt(), buildSitemapXml(content));
   await stageBrandAssets();
   const pages = content.pages.length;
