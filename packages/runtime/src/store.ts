@@ -19,7 +19,7 @@ import { isStoreLifecycle } from './lifecycle.js';
 import type { ClientPlugin } from './pipeline.js';
 import type { QueryResult } from './result.js';
 import { ClientDisposedError } from './errors.js';
-import { clientRequests, isClientDisposed, releaseStore } from './client.js';
+import { clientRequests, isClientDisposed, releaseStore, retainStore } from './client.js';
 
 export class DocumentStore<TData = unknown> {
   readonly #client: Client;
@@ -57,6 +57,9 @@ export class DocumentStore<TData = unknown> {
     assertAlive(this.#client);
     const off = this.#lifecycle.subscribe(run);
     this.#subscriberCount += 1;
+    if (this.#subscriberCount === 1) {
+      retainStore(this.#client, this);
+    }
     if (this.#subscriberCount === 1 && !this.#started) {
       this.#started = true;
       void this.send({ setup: true }).catch(() => {

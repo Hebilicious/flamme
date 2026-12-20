@@ -46,6 +46,10 @@ An optimistic response is temporary. A successful response supplies the confirme
 
 Configure `gc: { maxRecords, onEvict }` and `staleTime` on `createClient` or `new Cache` to bound memory in long-running sessions. `cache.gc` (`GarbageCollector`) evicts least-recently-touched unpinned records while keeping `_ROOT_`, active subscriptions, lists, page snapshots, and explicit `cache.gc.pin()` entries intact. See [Cache](../../apps/docs/content/cache.md).
 
+## HTTP transport and window refresh
+
+`createFetchTransport` supports `preferGetForQueries: true | 'apq'` for CDN-cacheable HTTP GET queries and APQ hash-only reads, and automatically encodes `File`/`Blob` variables using the GraphQL multipart request specification. Enable `refetchOnFocus` and `refetchOnReconnect` on `createClient` or `client.observe()` to refresh active subscribed queries when returning to the tab or reconnecting.
+
 ## Smaller SSR payloads
 
 Use `cache.serializeJSON()` on the server and `cache.hydrateJSON(text)` on the client.

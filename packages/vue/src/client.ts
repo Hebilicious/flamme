@@ -127,6 +127,10 @@ export interface FlammeClientOptions {
   readonly staleTime?: number | 'infinite';
   /** Cache garbage collection budget and eviction hook, forwarded to `createClient`. */
   readonly gc?: CacheGcConfig;
+  /** Refetch active subscribed queries when the window regains focus, forwarded to `createClient`. */
+  readonly refetchOnFocus?: boolean;
+  /** Refetch active subscribed queries when the browser reconnects, forwarded to `createClient`. */
+  readonly refetchOnReconnect?: boolean;
   /** Hash of the compiled GraphQL schema (`schemaHash` from `$flamme`), forwarded to `createClient`. */
   readonly schemaHash?: string;
   /** Snapshot compatibility scope override, forwarded to `createClient`. */
@@ -170,6 +174,10 @@ export interface FlammeOptions<N extends string = string> {
   readonly staleTime?: number | 'infinite';
   /** Cache garbage collection budget and eviction hook, forwarded to {@link FlammeOptions.createClient}. */
   readonly gc?: CacheGcConfig;
+  /** Refetch active subscribed queries when the window regains focus, forwarded to {@link FlammeOptions.createClient}. */
+  readonly refetchOnFocus?: boolean;
+  /** Refetch active subscribed queries when the browser reconnects, forwarded to {@link FlammeOptions.createClient}. */
+  readonly refetchOnReconnect?: boolean;
   /** Hash of the compiled GraphQL schema (`schemaHash` from `$flamme`), forwarded to {@link FlammeOptions.createClient}. */
   readonly schemaHash?: string;
   /** Snapshot compatibility scope override, forwarded to {@link FlammeOptions.createClient}. */
@@ -274,6 +282,10 @@ function clientConfigOf(
     ...(options.scalars === undefined ? {} : { scalars: options.scalars }),
     ...(options.staleTime === undefined ? {} : { staleTime: options.staleTime }),
     ...(options.gc === undefined ? {} : { gc: options.gc }),
+    ...(options.refetchOnFocus === undefined ? {} : { refetchOnFocus: options.refetchOnFocus }),
+    ...(options.refetchOnReconnect === undefined
+      ? {}
+      : { refetchOnReconnect: options.refetchOnReconnect }),
     ...(options.schemaHash === undefined ? {} : { schemaHash: options.schemaHash }),
     ...(options.scope === undefined ? {} : { scope: options.scope }),
   };
