@@ -3,12 +3,12 @@
  * Verifies `apps/docs/content/errors/FLM*.md` against the diagnostic and runtime error message
  * templates emitted in `crates/flamme-core/src/**` and `packages/ * /src/**`.
  *
- * Same style as `apps/docs/scripts/api-rows.mjs`: deterministic, zero network calls, zero build
- * artifacts required. Extracts every emitted `FLMxxxx` code, its severity/channel, and its message
- * templates from the Rust compiler and TypeScript packages, then compares them against the
- * committed error catalog pages.
+ * Deterministic, zero network calls, zero build artifacts required. Extracts every emitted
+ * `FLMxxxx` code, its severity/channel, and its message templates from the Rust compiler and
+ * TypeScript packages (including runtime `FlammeRuntimeError` throw sites and dev warnings), then
+ * verifies them against the committed error catalog pages.
  *
- * Usage:  node apps/docs/scripts/errors-sync.mjs [--check | --list] [--root <dir>]
+ * Usage:  node --experimental-strip-types apps/docs/scripts/errors-sync.ts [--check | --list] [--root <dir>]
  */
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -26,7 +26,38 @@ const SLOT = '\u0000';
 /** `apps/docs/content/errors`, the catalog directory this script checks. */
 export const errorsDir = resolve(computedRepoRoot, 'apps/docs/content/errors');
 
-function walkFiles(dir, extension, out = []) {
+/** Result of comparing `apps/docs/content/errors/FLM*.md` against compiler and runtime sources. */
+export interface ErrorsSyncResult {
+  readonly current: boolean;
+  readonly checkedCodes: number;
+  readonly extractedCodes: number;
+  readonly issues: readonly string[];
+}
+
+/** Options accepted by `checkErrorsSync`. */
+export interface ErrorsSyncOptions {
+  readonly repoRoot?: string;
+}
+
+interface ExtractedRecord {
+  readonly code: string;
+  readonly channel: string;
+  readonly templates: readonly string[];
+  readonly source: string;
+}
+
+interface ParsedErrorDoc {
+  readonly code: string;
+  readonly title: string;
+  readonly group: string;
+  readonly channel: string;
+  readonly label: string;
+  readonly templates: readonly string[];
+  readonly body: string;
+  readonly file: string;
+}
+
+function walkFiles(dir: string, extension: string, out: string[] = []): string[] {
   if (!existsSync(dir)) return out;
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
@@ -40,7 +71,12 @@ function walkFiles(dir, extension, out = []) {
 }
 
 /** Finds matching closing delimiter in Rust source, respecting string/raw-string/char literals and comments. */
-function findMatchingRustDelimiter(src, openIndex, openChar, closeChar) {
+function findMatchingRustDelimiter(
+  src: string,
+  openIndex: number,
+  openChar: string,
+  closeChar: string,
+): number {
   let depth = 0;
   let i = openIndex;
   while (i < src.length) {
@@ -95,8 +131,8 @@ function findMatchingRustDelimiter(src, openIndex, openChar, closeChar) {
 }
 
 /** Splits a Rust argument list at top-level commas. */
-function splitRustArgs(text) {
-  const args = [];
+function splitRustArgs(text: string): string[] {
+  const args: string[] = [];
   let depth = 0;
   let start = 0;
   let i = 0;
@@ -155,7 +191,7 @@ function splitRustArgs(text) {
 }
 
 /** Unescapes a Rust double-quoted string literal (with line-continuation `\` handling). */
-function unescapeRustString(raw) {
+function unescapeRustString(raw: string): string | null {
   const rawMatch = /^r(#*)"([\s\S]*)"\1$/u.exec(raw);
   if (rawMatch !== null) {
     return rawMatch[2] ?? '';
@@ -166,13 +202,13 @@ function unescapeRustString(raw) {
   for (let i = 0; i < inner.length; i += 1) {
     const c = inner[i];
     if (c !== '\\') {
-      out += c;
+      out += c ?? '';
       continue;
     }
     const next = inner[i + 1];
     if (next === '\n' || next === '\r') {
       i += 1;
-      while (i + 1 < inner.length && /[ \t\r\n]/u.test(inner[i + 1])) i += 1;
+      while (i + 1 < inner.length && /[ \t\r\n]/u.test(inner[i + 1] ?? '')) i += 1;
       continue;
     }
     if (next === '"') out += '"';
@@ -187,7 +223,7 @@ function unescapeRustString(raw) {
 }
 
 /** Converts a Rust `format!(...)` format string into our SLOT-normalized template. */
-function rustFormatToTemplate(fmt) {
+function rustFormatToTemplate(fmt: string): string {
   return fmt
     .replaceAll('{{', '\u0001')
     .replaceAll('}}', '\u0002')
@@ -197,7 +233,7 @@ function rustFormatToTemplate(fmt) {
 }
 
 /** Finds the next top-level `;` in Rust source, respecting strings and comments. */
-function findRustStatementEnd(src, from) {
+function findRustStatementEnd(src: string, from: number): number {
   let depth = 0;
   let i = from;
   while (i < src.length) {
@@ -250,17 +286,18 @@ function findRustStatementEnd(src, from) {
 }
 
 /** Extracts Rust `const NAME: &str = ...;` string constants in a file. */
-function extractRustStringConstants(src) {
-  const map = new Map();
+function extractRustStringConstants(src: string): Map<string, string> {
+  const map = new Map<string, string>();
   const re = /\bconst\s+([A-Z0-9_]+)\s*:\s*&str\s*=/gu;
   for (const match of src.matchAll(re)) {
     const name = match[1];
+    if (name === undefined) continue;
     const rhsStart = match.index + match[0].length;
     const end = findRustStatementEnd(src, rhsStart);
     if (end === -1) continue;
     const rhs = src.slice(rhsStart, end).trim();
     const evaluated = evalRustMessageExpr(rhs, map);
-    if (evaluated.length === 1) {
+    if (evaluated.length === 1 && evaluated[0] !== undefined) {
       map.set(name, evaluated[0]);
     }
   }
@@ -268,15 +305,16 @@ function extractRustStringConstants(src) {
 }
 
 /** Evaluates a Rust message expression into one or more template strings. */
-function evalRustMessageExpr(expr, consts) {
+function evalRustMessageExpr(expr: string, consts: ReadonlyMap<string, string>): string[] {
   const trimmed = expr
     .trim()
     .replace(/\.to_string\(\)$/u, '')
     .replace(/\.into\(\)$/u, '')
     .trim();
 
-  if (consts.has(trimmed)) {
-    return [consts.get(trimmed)];
+  const known = consts.get(trimmed);
+  if (known !== undefined) {
+    return [known];
   }
 
   const lit = unescapeRustString(trimmed);
@@ -296,7 +334,7 @@ function evalRustMessageExpr(expr, consts) {
   if (trimmed.startsWith('concat!(') && trimmed.endsWith(')')) {
     const inner = trimmed.slice('concat!('.length, -1);
     const parts = splitRustArgs(inner).map((arg) => unescapeRustString(arg));
-    if (parts.length > 0 && parts.every((part) => part !== null)) {
+    if (parts.length > 0 && parts.every((part): part is string => part !== null)) {
       return [parts.join('')];
     }
   }
@@ -310,7 +348,7 @@ function evalRustMessageExpr(expr, consts) {
         if (rest.startsWith('else')) {
           const afterElse = rest.slice('else'.length).trim();
           const left = evalRustMessageExpr(trimmed.slice(open1 + 1, close1), consts);
-          let right = [];
+          let right: string[] = [];
           if (afterElse.startsWith('{')) {
             const close2 = findMatchingRustDelimiter(afterElse, 0, '{', '}');
             if (close2 !== -1) {
@@ -331,13 +369,17 @@ function evalRustMessageExpr(expr, consts) {
     return evalRustMessageExpr(trimmed.slice(1, -1), consts);
   }
 
+  if (trimmed === 'error.message.clone()' || trimmed === 'error.message') {
+    return [SLOT];
+  }
+
   return [];
 }
 
 /** Extracts emitted diagnostics from all Rust source files under `crates/flamme-core/src`. */
-function extractFromRust(root) {
+function extractFromRust(root: string): ExtractedRecord[] {
   const files = walkFiles(join(root, 'crates/flamme-core/src'), '.rs');
-  const results = [];
+  const results: ExtractedRecord[] = [];
   for (const file of files) {
     const rel = relative(root, file).replaceAll('\\', '/');
     const raw = readFileSync(file, 'utf8');
@@ -346,7 +388,7 @@ function extractFromRust(root) {
 
     const re = /DiagnosticInput::(error|warning)\s*\(/gu;
     for (const match of src.matchAll(re)) {
-      const severity = match[1];
+      const severity = match[1] ?? 'error';
       const open = match.index + match[0].length - 1;
       const close = findMatchingRustDelimiter(src, open, '(', ')');
       if (close === -1) continue;
@@ -355,9 +397,9 @@ function extractFromRust(root) {
       const codeExpr = args[0] ?? '';
       const msgExpr = args[1] ?? '';
 
-      const codes = [];
+      const codes: string[] = [];
       const directCode = /^"(FLM[0-9]{4})"$/u.exec(codeExpr);
-      if (directCode !== null) {
+      if (directCode !== null && directCode[1] !== undefined) {
         codes.push(directCode[1]);
       } else {
         for (const m of codeExpr.matchAll(/FLM[0-9]{4}/gu)) {
@@ -370,9 +412,9 @@ function extractFromRust(root) {
       if (templates.length === 0 && /^[a-z_][a-z0-9_]*$/u.test(msgExpr)) {
         const localRe = new RegExp(`let\\s+${msgExpr}(?:\\s*:[^=]+)?\\s*=\\s*([\\s\\S]*?);`, 'gu');
         const before = src.slice(Math.max(0, match.index - 2000), match.index);
-        let lastAssign = null;
+        let lastAssign: string | null = null;
         for (const assign of before.matchAll(localRe)) {
-          lastAssign = assign[1];
+          lastAssign = assign[1] ?? null;
         }
         if (lastAssign !== null) {
           templates = evalRustMessageExpr(lastAssign, consts);
@@ -437,7 +479,11 @@ function extractFromRust(root) {
 }
 
 /** Evaluates a TypeScript AST expression into one or more template strings. */
-function evalTsExpr(node, consts, depth = 0) {
+function evalTsExpr(
+  node: ts.Expression | undefined,
+  consts: ReadonlyMap<string, readonly string[]>,
+  depth = 0,
+): string[] {
   if (depth > 8 || node === undefined) return [];
   if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node)) {
     return evalTsExpr(node.expression, consts, depth + 1);
@@ -449,7 +495,7 @@ function evalTsExpr(node, consts, depth = 0) {
     let out = node.head.text;
     for (const span of node.templateSpans) {
       const sub = evalTsExpr(span.expression, consts, depth + 1);
-      if (sub.length === 1 && !sub[0].includes(SLOT)) {
+      if (sub.length === 1 && sub[0] !== undefined && !sub[0].includes(SLOT)) {
         out += sub[0];
       } else {
         out += SLOT;
@@ -463,7 +509,7 @@ function evalTsExpr(node, consts, depth = 0) {
     const rights = evalTsExpr(node.right, consts, depth + 1);
     const lList = lefts.length > 0 ? lefts : [SLOT];
     const rList = rights.length > 0 ? rights : [SLOT];
-    const combined = [];
+    const combined: string[] = [];
     for (const l of lList) {
       for (const r of rList) {
         combined.push(l + r);
@@ -479,16 +525,16 @@ function evalTsExpr(node, consts, depth = 0) {
   }
   if (ts.isIdentifier(node)) {
     const known = consts.get(node.text);
-    if (known !== undefined) return known;
+    if (known !== undefined) return [...known];
   }
   if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
     const known = consts.get(`fn:${node.expression.text}`);
-    if (known !== undefined) return known;
+    if (known !== undefined) return [...known];
   }
   return [];
 }
 
-function getProperty(obj, name) {
+function getProperty(obj: ts.ObjectLiteralExpression, name: string): ts.Expression | undefined {
   for (const prop of obj.properties) {
     if (
       ts.isPropertyAssignment(prop) &&
@@ -501,73 +547,152 @@ function getProperty(obj, name) {
   return undefined;
 }
 
+/** Discovers concrete error classes that declare a literal `FLMxxxx` `code` field. */
+function collectErrorClassMap(
+  root: string,
+): ReadonlyMap<
+  string,
+  { readonly code: string; readonly channel: string; readonly source: string }
+> {
+  const map = new Map<
+    string,
+    { readonly code: string; readonly channel: string; readonly source: string }
+  >();
+  const errorFiles = [
+    'packages/runtime/src/errors.ts',
+    'packages/core/src/diagnostics.ts',
+    'packages/vite/src/errors.ts',
+  ];
+  for (const rel of errorFiles) {
+    const full = join(root, rel);
+    if (!existsSync(full)) continue;
+    const text = readFileSync(full, 'utf8');
+    const sf = ts.createSourceFile(full, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    const channel = rel.startsWith('packages/runtime/') ? 'class' : 'error';
+    for (const stmt of sf.statements) {
+      if (!ts.isClassDeclaration(stmt) || !stmt.name || !stmt.heritageClauses) continue;
+      const extendsError = stmt.heritageClauses.some((clause) =>
+        clause.types.some((t) => {
+          const name = t.expression.getText(sf);
+          return name === 'FlammeRuntimeError' || name === 'Error';
+        }),
+      );
+      if (!extendsError) continue;
+      for (const member of stmt.members) {
+        if (
+          ts.isPropertyDeclaration(member) &&
+          ts.isIdentifier(member.name) &&
+          member.name.text === 'code'
+        ) {
+          const codeText = member.initializer?.getText(sf) ?? member.type?.getText(sf) ?? '';
+          const match = /FLM[0-9]{4}/u.exec(codeText);
+          if (match !== null) {
+            map.set(stmt.name.text, { code: match[0], channel, source: rel });
+          }
+        }
+      }
+    }
+  }
+  return map;
+}
+
 /** Extracts emitted diagnostics and runtime errors from TypeScript package sources. */
-function extractFromTypeScript(root) {
+function extractFromTypeScript(root: string): ExtractedRecord[] {
   const packagesDir = join(root, 'packages');
-  const tsFiles = [];
-  for (const pkg of readdirSync(packagesDir, { withFileTypes: true })) {
-    if (!pkg.isDirectory()) continue;
-    walkFiles(join(packagesDir, pkg.name, 'src'), '.ts', tsFiles);
+  const tsFiles: string[] = [];
+  if (existsSync(packagesDir)) {
+    for (const pkg of readdirSync(packagesDir, { withFileTypes: true })) {
+      if (!pkg.isDirectory()) continue;
+      walkFiles(join(packagesDir, pkg.name, 'src'), '.ts', tsFiles);
+    }
   }
 
-  const results = [];
+  const errorClasses = collectErrorClassMap(root);
+  const classNames = [...errorClasses.keys()];
+  const fileFilter = new RegExp(
+    `(?:FLM[0-9]{4}|ConfigError${classNames.length > 0 ? `|${classNames.join('|')}` : ''})`,
+    'u',
+  );
+
+  const exportedFnTemplates = new Map<string, string[]>();
+  const collectFunctionReturns = (
+    body: ts.ConciseBody,
+    consts: ReadonlyMap<string, readonly string[]>,
+  ): string[] => {
+    if (!ts.isBlock(body)) {
+      return evalTsExpr(body, consts);
+    }
+    const returns: string[] = [];
+    const scanReturns = (node: ts.Node): void => {
+      if (ts.isReturnStatement(node) && node.expression) {
+        returns.push(...evalTsExpr(node.expression, consts));
+      } else if (!ts.isFunctionLike(node)) {
+        ts.forEachChild(node, scanReturns);
+      }
+    };
+    scanReturns(body);
+    return returns;
+  };
+
+  for (const file of tsFiles) {
+    const rel = relative(root, file).replaceAll('\\', '/');
+    if (rel !== 'packages/core/src/native.ts') continue;
+    const text = readFileSync(file, 'utf8');
+    const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    const localConsts = new Map<string, string[]>();
+    const scanNative = (node: ts.Node): void => {
+      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+        const vals = evalTsExpr(node.initializer, localConsts);
+        if (vals.length > 0) localConsts.set(node.name.text, vals);
+      }
+      if (ts.isFunctionDeclaration(node) && node.name && node.body) {
+        const returns = collectFunctionReturns(node.body, localConsts);
+        if (returns.length > 0) {
+          localConsts.set(`fn:${node.name.text}`, returns);
+          exportedFnTemplates.set(`fn:${node.name.text}`, returns);
+        }
+      }
+      ts.forEachChild(node, scanNative);
+    };
+    scanNative(sf);
+  }
+
+  const results: ExtractedRecord[] = [];
   for (const file of tsFiles) {
     const rel = relative(root, file).replaceAll('\\', '/');
     const text = readFileSync(file, 'utf8');
-    if (!/(?:FLM[0-9]{4}|SchemaError|EmitError|VizeSeamError)/u.test(text)) continue;
+    if (!fileFilter.test(text)) continue;
     const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 
-    const consts = new Map();
-    const collectConsts = (node) => {
+    const consts = new Map<string, string[]>(exportedFnTemplates);
+    const collectConsts = (node: ts.Node): void => {
       if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
-        const vals = evalTsExpr(node.initializer, consts);
-        if (vals.length > 0) consts.set(node.name.text, vals);
+        if (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer)) {
+          const returns = collectFunctionReturns(node.initializer.body, consts);
+          if (returns.length > 0) consts.set(`fn:${node.name.text}`, returns);
+        } else {
+          const vals = evalTsExpr(node.initializer, consts);
+          if (vals.length > 0) consts.set(node.name.text, vals);
+        }
       }
       if (ts.isFunctionDeclaration(node) && node.name && node.body) {
-        const returns = [];
-        for (const stmt of node.body.statements) {
-          if (ts.isReturnStatement(stmt) && stmt.expression) {
-            returns.push(...evalTsExpr(stmt.expression, consts));
-          }
-        }
+        const returns = collectFunctionReturns(node.body, consts);
         if (returns.length > 0) consts.set(`fn:${node.name.text}`, returns);
       }
       ts.forEachChild(node, collectConsts);
     };
     collectConsts(sf);
 
-    const visit = (node) => {
-      if (ts.isClassDeclaration(node) && node.heritageClauses) {
-        const extendsRuntimeError = node.heritageClauses.some((clause) =>
-          clause.types.some((t) => {
-            const name = t.expression.getText(sf);
-            return name === 'FlammeRuntimeError' || name === 'Error';
-          }),
-        );
-        if (extendsRuntimeError) {
-          for (const member of node.members) {
-            if (
-              ts.isPropertyDeclaration(member) &&
-              ts.isIdentifier(member.name) &&
-              member.name.text === 'code'
-            ) {
-              const codeText = member.initializer?.getText(sf) ?? member.type?.getText(sf) ?? '';
-              for (const m of codeText.matchAll(/FLM[0-9]{4}/gu)) {
-                const isRuntimeError =
-                  rel === 'packages/runtime/src/errors.ts' ||
-                  rel === 'packages/core/src/diagnostics.ts' ||
-                  rel === 'packages/vite/src/errors.ts';
-                if (isRuntimeError) {
-                  results.push({
-                    code: m[0],
-                    channel: rel.startsWith('packages/runtime/') ? 'class' : 'error',
-                    templates: [],
-                    source: rel,
-                  });
-                }
-              }
-            }
-          }
+    const visit = (node: ts.Node): void => {
+      if (ts.isClassDeclaration(node) && node.name && errorClasses.has(node.name.text)) {
+        const info = errorClasses.get(node.name.text);
+        if (info !== undefined && info.source === rel) {
+          results.push({
+            code: info.code,
+            channel: info.channel,
+            templates: [],
+            source: rel,
+          });
         }
       }
 
@@ -605,9 +730,10 @@ function extractFromTypeScript(root) {
         if ((callee === 'warning' || callee === 'diag') && node.arguments.length >= 5) {
           const codeVals = evalTsExpr(node.arguments[1], consts);
           const opts = node.arguments[4];
-          const msgProp = ts.isObjectLiteralExpression(opts)
-            ? getProperty(opts, 'message')
-            : undefined;
+          const msgProp =
+            opts !== undefined && ts.isObjectLiteralExpression(opts)
+              ? getProperty(opts, 'message')
+              : undefined;
           const msgVals = msgProp ? evalTsExpr(msgProp, consts) : [];
           for (const rawCode of codeVals) {
             for (const m of rawCode.matchAll(/FLM[0-9]{4}/gu)) {
@@ -647,17 +773,19 @@ function extractFromTypeScript(root) {
             }
           }
         }
-        if (callee === 'SchemaError' && node.arguments && node.arguments.length >= 1) {
-          const msgVals = evalTsExpr(node.arguments[0], consts);
-          results.push({ code: 'FLM2002', channel: 'error', templates: msgVals, source: rel });
-        }
-        if (callee === 'EmitError' && node.arguments && node.arguments.length >= 1) {
-          const msgVals = evalTsExpr(node.arguments[0], consts);
-          results.push({ code: 'FLM2003', channel: 'error', templates: msgVals, source: rel });
-        }
-        if (callee === 'VizeSeamError' && node.arguments && node.arguments.length >= 1) {
-          const msgVals = evalTsExpr(node.arguments[0], consts);
-          results.push({ code: 'FLM2012', channel: 'error', templates: msgVals, source: rel });
+        const classInfo = errorClasses.get(callee);
+        if (classInfo !== undefined && node.arguments && node.arguments.length >= 1) {
+          const msgVals = evalTsExpr(node.arguments[0], consts).filter(
+            (tpl) => tpl.replaceAll(SLOT, '').trim().length > 0,
+          );
+          if (msgVals.length > 0) {
+            results.push({
+              code: classInfo.code,
+              channel: classInfo.channel,
+              templates: msgVals,
+              source: rel,
+            });
+          }
         }
         if (callee === 'Error' && node.arguments && node.arguments.length > 0) {
           const msgVals = evalTsExpr(node.arguments[0], consts);
@@ -682,7 +810,7 @@ function extractFromTypeScript(root) {
 }
 
 /** Normalizes a documented or source template into a comparable skeleton string. */
-function normalizeTemplate(text) {
+function normalizeTemplate(text: string): string {
   return text
     .replaceAll('\r\n', '\n')
     .replaceAll('\n', ' ')
@@ -693,13 +821,33 @@ function normalizeTemplate(text) {
     .replace(new RegExp(`${SLOT}(?:[:\\s,./_-]*${SLOT})+`, 'gu'), SLOT);
 }
 
-/** Checks whether a source template matches a documented template (literal chunks match in order). */
-function templatesMatch(sourceTemplate, docTemplate) {
+/** Literal non-placeholder text remaining after stripping slots. */
+function literalText(normalized: string): string {
+  return normalized.replaceAll(SLOT, '').trim();
+}
+
+/**
+ * Checks whether a source template matches a documented template.
+ *
+ * Pure-wildcard doc templates (like bare `<message>`) are rejected whenever the source emits real
+ * literal text, and raw JS interpolation (`${...}`) in a doc template is never matched against a
+ * placeholder slot.
+ */
+function templatesMatch(sourceTemplate: string, docTemplate: string): boolean {
+  if (/\$\{[^}]+\}/u.test(docTemplate) && !sourceTemplate.includes('${')) {
+    return false;
+  }
   const sNorm = normalizeTemplate(sourceTemplate);
   const dNorm = normalizeTemplate(docTemplate);
   if (sNorm === dNorm) return true;
 
-  const toRegex = (pattern) => {
+  const sLit = literalText(sNorm);
+  const dLit = literalText(dNorm);
+  if (dLit.length === 0 || sLit.length === 0) {
+    return sLit.length === 0 && dLit.length === 0;
+  }
+
+  const toRegex = (pattern: string): RegExp => {
     const escaped = pattern
       .split(SLOT)
       .map((part) => part.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'))
@@ -707,14 +855,46 @@ function templatesMatch(sourceTemplate, docTemplate) {
     return new RegExp(`^${escaped}$`, 'u');
   };
 
-  return toRegex(sNorm).test(dNorm) || toRegex(dNorm).test(sNorm);
+  if (dLit.length < 4 && sLit.length >= 4) {
+    return false;
+  }
+
+  if (toRegex(sNorm).test(dNorm)) {
+    return dLit.length >= Math.min(sLit.length, 4);
+  }
+  if (toRegex(dNorm).test(sNorm)) {
+    return dLit.length >= Math.floor(sLit.length * 0.5);
+  }
+  return false;
+}
+
+function extractInlineCodeSpan(text: string): string | null {
+  const trimmed = text.trim();
+  if (trimmed.startsWith('``')) {
+    const close = trimmed.indexOf('``', 2);
+    if (close !== -1) return trimmed.slice(2, close).trim();
+  }
+  if (!trimmed.startsWith('`')) return null;
+  let out = '';
+  for (let i = 1; i < trimmed.length; i += 1) {
+    if (trimmed[i] === '\\' && trimmed[i + 1] === '`') {
+      out += '`';
+      i += 1;
+      continue;
+    }
+    if (trimmed[i] === '`') {
+      return out.trim();
+    }
+    out += trimmed[i] ?? '';
+  }
+  return null;
 }
 
 /** Parses one `apps/docs/content/errors/FLMxxxx.md` file. */
-function parseErrorDoc(filePath) {
+function parseErrorDoc(filePath: string): ParsedErrorDoc {
   const raw = readFileSync(filePath, 'utf8');
   const fmMatch = /^---\n([\s\S]*?)\n---\n?/u.exec(raw);
-  const fields = new Map();
+  const fields = new Map<string, string>();
   if (fmMatch !== null) {
     for (const line of (fmMatch[1] ?? '').split('\n')) {
       const pair = /^([a-z]+):\s*(.*)$/u.exec(line.trim());
@@ -725,7 +905,7 @@ function parseErrorDoc(filePath) {
     }
   }
   const body = fmMatch === null ? raw : raw.slice(fmMatch[0].length);
-  const templates = [];
+  const templates: string[] = [];
   const sectionMatch = /(?:^|\n)## Message templates?\n([\s\S]*?)(?=\n## |$)/u.exec(body);
   if (sectionMatch !== null) {
     const section = sectionMatch[1] ?? '';
@@ -733,9 +913,18 @@ function parseErrorDoc(filePath) {
       const text = (block[1] ?? '').trim();
       if (text.length > 0) templates.push(text);
     }
-    for (const bullet of section.matchAll(/^- `([^`\n]+)`/gmu)) {
-      const text = (bullet[1] ?? '').trim();
-      if (text.length > 0) templates.push(text);
+    for (const line of section.split('\n')) {
+      const bullet = /^-\s+(.*)$/u.exec(line);
+      if (bullet !== null) {
+        const span = extractInlineCodeSpan(bullet[1] ?? '');
+        if (span !== null && span.length > 0) templates.push(span);
+      }
+    }
+    if (templates.length === 0) {
+      for (const line of section.split('\n')) {
+        const span = extractInlineCodeSpan(line);
+        if (span !== null && span.length > 0) templates.push(span);
+      }
     }
   }
   return {
@@ -751,7 +940,7 @@ function parseErrorDoc(filePath) {
 }
 
 /** Error-class codes that throw many field-specific variants; docs list representative templates. */
-const REPRESENTATIVE_TEMPLATE_CODES = new Set([
+const REPRESENTATIVE_TEMPLATE_CODES = new Set<string>([
   'FLM2001',
   'FLM2002',
   'FLM2003',
@@ -760,7 +949,7 @@ const REPRESENTATIVE_TEMPLATE_CODES = new Set([
 ]);
 
 /** Extracts all emitted codes and compares them against `apps/docs/content/errors/`. */
-export function checkErrorsSync(options = {}) {
+export function checkErrorsSync(options: ErrorsSyncOptions = {}): ErrorsSyncResult {
   const root = options.repoRoot === undefined ? computedRepoRoot : resolve(options.repoRoot);
   const dir = resolve(root, 'apps/docs/content/errors');
 
@@ -768,7 +957,14 @@ export function checkErrorsSync(options = {}) {
   const tsRecords = extractFromTypeScript(root);
   const allSource = [...rustRecords, ...tsRecords];
 
-  const byCode = new Map();
+  const byCode = new Map<
+    string,
+    {
+      readonly channels: Set<string>;
+      readonly templates: Set<string>;
+      readonly sources: Set<string>;
+    }
+  >();
   for (const record of allSource) {
     let entry = byCode.get(record.code);
     if (entry === undefined) {
@@ -782,14 +978,14 @@ export function checkErrorsSync(options = {}) {
     }
   }
 
-  const docs = new Map();
+  const docs = new Map<string, ParsedErrorDoc>();
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (!entry.isFile() || !entry.name.endsWith('.md')) continue;
     const parsed = parseErrorDoc(join(dir, entry.name));
     if (parsed.code) docs.set(parsed.code, parsed);
   }
 
-  const issues = [];
+  const issues: string[] = [];
 
   for (const code of [...byCode.keys()].toSorted((a, b) => a.localeCompare(b))) {
     if (!docs.has(code)) {
@@ -821,20 +1017,32 @@ export function checkErrorsSync(options = {}) {
     }
 
     const sourceTemplates = [...src.templates];
-    if (doc.templates.length > 0 && sourceTemplates.length > 0) {
-      if (!REPRESENTATIVE_TEMPLATE_CODES.has(code)) {
-        for (const sTpl of sourceTemplates) {
-          if (!doc.templates.some((dTpl) => templatesMatch(sTpl, dTpl))) {
-            issues.push(
-              `${code}: source template not matched in doc:\n    source: ${sTpl.replaceAll(SLOT, '<*>')}`,
-            );
-          }
+    if (sourceTemplates.length === 0) {
+      issues.push(
+        `${code}: emitter in ${[...src.sources].join(', ')} extracted zero message templates`,
+      );
+      continue;
+    }
+    if (doc.templates.length === 0) {
+      issues.push(
+        `${code}: missing ## Message template(s) in apps/docs/content/errors/${code}.md` +
+          sourceTemplates.map((tpl) => `\n    source: ${tpl.replaceAll(SLOT, '<*>')}`).join(''),
+      );
+      continue;
+    }
+
+    if (!REPRESENTATIVE_TEMPLATE_CODES.has(code)) {
+      for (const sTpl of sourceTemplates) {
+        if (!doc.templates.some((dTpl) => templatesMatch(sTpl, dTpl))) {
+          issues.push(
+            `${code}: source template not matched in doc:\n    source: ${sTpl.replaceAll(SLOT, '<*>')}`,
+          );
         }
       }
-      for (const dTpl of doc.templates) {
-        if (!sourceTemplates.some((sTpl) => templatesMatch(sTpl, dTpl))) {
-          issues.push(`${code}: documented template not found in source:\n    doc:    ${dTpl}`);
-        }
+    }
+    for (const dTpl of doc.templates) {
+      if (!sourceTemplates.some((sTpl) => templatesMatch(sTpl, dTpl))) {
+        issues.push(`${code}: documented template not found in source:\n    doc:    ${dTpl}`);
       }
     }
   }
@@ -847,32 +1055,36 @@ export function checkErrorsSync(options = {}) {
   };
 }
 
-function rootArgument(argv) {
+function rootArgument(argv: readonly string[]): string | undefined {
   const index = argv.indexOf('--root');
   if (index !== -1) return argv[index + 1];
   const inline = argv.find((argument) => argument.startsWith('--root='));
   return inline === undefined ? undefined : inline.slice('--root='.length);
 }
 
-function rootOf(argv) {
-  return resolve(rootArgument(argv) ?? process.env.FLAMME_REPO_ROOT ?? computedRepoRoot);
+function rootOf(argv: readonly string[]): string {
+  return resolve(rootArgument(argv) ?? process.env['FLAMME_REPO_ROOT'] ?? computedRepoRoot);
 }
 
-function main() {
+function main(): void {
   const argv = process.argv.slice(2);
-  const result = checkErrorsSync({ repoRoot: rootOf(argv) });
+  const root = rootOf(argv);
+  const result = checkErrorsSync({ repoRoot: root });
+
   if (argv.includes('--list')) {
     console.log(
-      `errors-sync: checked ${result.checkedCodes} docs against ${result.extractedCodes} extracted codes (${result.issues.length} issue(s))`,
+      `errors-sync: ${String(result.extractedCodes)} extracted codes, ${String(result.checkedCodes)} documented codes, ${String(result.issues.length)} issues`,
     );
     for (const issue of result.issues) {
       console.log(`  - ${issue}`);
     }
+    if (!result.current) process.exitCode = 1;
     return;
   }
+
   if (!result.current) {
     console.error(
-      `errors catalog is out of sync with compiler/runtime sources (${result.issues.length} issue(s)):`,
+      `errors catalog is out of sync with compiler/runtime sources (${String(result.issues.length)} issue(s)):`,
     );
     for (const issue of result.issues) {
       console.error(`  - ${issue}`);
@@ -880,8 +1092,9 @@ function main() {
     process.exitCode = 1;
     return;
   }
+
   console.log(
-    `errors catalog matches compiler/runtime sources (${result.checkedCodes} codes verified)`,
+    `errors catalog matches compiler/runtime sources (${String(result.checkedCodes)} codes verified)`,
   );
 }
 

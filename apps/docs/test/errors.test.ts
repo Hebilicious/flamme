@@ -20,7 +20,7 @@ import { VizeSeamError } from '@flamme-graphql/vite';
 import { describe, expect, it } from 'vitest';
 
 import { buildLlmsTxt, searchTextOf } from '../scripts/build-content.ts';
-import { checkErrorsSync } from '../scripts/errors-sync.mjs';
+import { checkErrorsSync } from '../scripts/errors-sync.ts';
 import { inject } from '../scripts/prerender.ts';
 import { docs } from '../src/content.js';
 import { readHydratePayload } from '../src/hydrate.js';
@@ -213,13 +213,13 @@ describe('FLM diagnostic and runtime error code registry', () => {
     expect(sync.checkedCodes).toBeGreaterThanOrEqual(128);
   });
 
-  it('flags template drift, channel mismatches, and undocumented emitted codes', () => {
+  it('flags template drift, channel mismatches, missing sections, bare wildcards, ${...} syntax, and runtime drift', () => {
     const tmpBase = join(REPO_ROOT, '.tmp');
     mkdirSync(tmpBase, { recursive: true });
     const fakeRoot = mkdtempSync(join(tmpBase, 'errors-sync-'));
     try {
       mkdirSync(join(fakeRoot, 'crates/flamme-core/src'), { recursive: true });
-      mkdirSync(join(fakeRoot, 'packages/demo/src'), { recursive: true });
+      mkdirSync(join(fakeRoot, 'packages/runtime/src'), { recursive: true });
       mkdirSync(join(fakeRoot, 'apps/docs/content/errors'), { recursive: true });
       writeFileSync(
         join(fakeRoot, 'crates/flamme-core/src/validate.rs'),
@@ -227,6 +227,28 @@ describe('FLM diagnostic and runtime error code registry', () => {
           'fn check() {',
           '  DiagnosticInput::warning("FLM1099", format!("Actual message for \\"{name}\\"."), loc);',
           '  DiagnosticInput::error("FLM1098", "Undocumented error.", loc);',
+          '  DiagnosticInput::error("FLM1097", format!("Unknown item \\"{name}\\"."), loc);',
+          '  DiagnosticInput::error("FLM1096", "Real literal compiler message.", loc);',
+          '  DiagnosticInput::error("FLM1095", "Deleted doc section message.", loc);',
+          '}',
+          '',
+        ].join('\n'),
+      );
+      writeFileSync(
+        join(fakeRoot, 'packages/runtime/src/errors.ts'),
+        ['export class NetworkError extends Error {', "  readonly code = 'FLM3001';", '}', ''].join(
+          '\n',
+        ),
+      );
+      writeFileSync(
+        join(fakeRoot, 'packages/runtime/src/socket.ts'),
+        [
+          "import { NetworkError } from './errors.js';",
+          'export function fail() {',
+          "  throw new NetworkError('Socket closed unexpectedly.');",
+          '}',
+          'export function warn(devWarn: (m: string) => void) {',
+          "  devWarn('Rollback failed cleanly (FLM4007).');",
           '}',
           '',
         ].join('\n'),
@@ -250,6 +272,97 @@ describe('FLM diagnostic and runtime error code registry', () => {
           '',
         ].join('\n'),
       );
+      writeFileSync(
+        join(fakeRoot, 'apps/docs/content/errors/FLM1097.md'),
+        [
+          '---',
+          'code: "FLM1097"',
+          'title: "JsInterp"',
+          'group: "Compiler"',
+          'channel: "error"',
+          'label: "Error"',
+          '---',
+          '',
+          '## Message template',
+          '',
+          '```text',
+          'Unknown item "${name}".',
+          '```',
+          '',
+        ].join('\n'),
+      );
+      writeFileSync(
+        join(fakeRoot, 'apps/docs/content/errors/FLM1096.md'),
+        [
+          '---',
+          'code: "FLM1096"',
+          'title: "BareWildcard"',
+          'group: "Compiler"',
+          'channel: "error"',
+          'label: "Error"',
+          '---',
+          '',
+          '## Message template',
+          '',
+          '```text',
+          '<message>',
+          '```',
+          '',
+        ].join('\n'),
+      );
+      writeFileSync(
+        join(fakeRoot, 'apps/docs/content/errors/FLM1095.md'),
+        [
+          '---',
+          'code: "FLM1095"',
+          'title: "NoSection"',
+          'group: "Compiler"',
+          'channel: "error"',
+          'label: "Error"',
+          '---',
+          '',
+          'No message template heading here.',
+          '',
+        ].join('\n'),
+      );
+      writeFileSync(
+        join(fakeRoot, 'apps/docs/content/errors/FLM3001.md'),
+        [
+          '---',
+          'code: "FLM3001"',
+          'title: "NetworkError"',
+          'group: "Runtime"',
+          'channel: "class"',
+          'label: "Runtime class"',
+          '---',
+          '',
+          '## Message template',
+          '',
+          '```text',
+          'Old network message.',
+          '```',
+          '',
+        ].join('\n'),
+      );
+      writeFileSync(
+        join(fakeRoot, 'apps/docs/content/errors/FLM4007.md'),
+        [
+          '---',
+          'code: "FLM4007"',
+          'title: "Rollback"',
+          'group: "Runtime"',
+          'channel: "logs"',
+          'label: "Dev warning"',
+          '---',
+          '',
+          '## Message template',
+          '',
+          '```text',
+          'Different warning wording (FLM4007).',
+          '```',
+          '',
+        ].join('\n'),
+      );
 
       const sync = checkErrorsSync({ repoRoot: fakeRoot });
       expect(sync.current).toBe(false);
@@ -263,7 +376,21 @@ describe('FLM diagnostic and runtime error code registry', () => {
         sync.issues.some((msg) => msg.includes('FLM1099') && msg.includes('Actual message')),
       ).toBe(true);
       expect(
-        sync.issues.some((msg) => msg.includes('FLM1099') && msg.includes('Stale message')),
+        sync.issues.some(
+          (msg) => msg.includes('FLM1097') && msg.includes('Unknown item "${name}"'),
+        ),
+      ).toBe(true);
+      expect(sync.issues.some((msg) => msg.includes('FLM1096') && msg.includes('<message>'))).toBe(
+        true,
+      );
+      expect(
+        sync.issues.some((msg) => msg.includes('FLM1095') && msg.includes('missing ## Message')),
+      ).toBe(true);
+      expect(
+        sync.issues.some((msg) => msg.includes('FLM3001') && msg.includes('Socket closed')),
+      ).toBe(true);
+      expect(
+        sync.issues.some((msg) => msg.includes('FLM4007') && msg.includes('Rollback failed')),
       ).toBe(true);
     } finally {
       rmSync(fakeRoot, { recursive: true, force: true });

@@ -99,10 +99,11 @@ tasks:
   errors-sync:
     command: 'node'
     args:
-      - 'scripts/errors-sync.mjs'
+      - '--experimental-strip-types'
+      - 'scripts/errors-sync.ts'
       - '--check'
     inputs:
-      - 'scripts/errors-sync.mjs'
+      - 'scripts/errors-sync.ts'
       - 'content/errors/*.md'
       - '/crates/flamme-core/src/**/*.rs'
       - '/packages/*/src/**/*.ts'
