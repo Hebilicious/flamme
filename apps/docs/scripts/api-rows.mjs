@@ -726,14 +726,12 @@ export function buildSurface(options = {}) {
       blurb: definition.blurb,
       names,
       resolved,
-      /** @type {any[]} */
       rows: [],
-      /** @type {any[]} */
       elsewhere: [],
-      /** @type {string[]} */
-      unresolved: [],
     });
   }
+
+  const unresolved = [];
 
   const owners = new Map();
   for (const section of sections) {
@@ -760,7 +758,7 @@ export function buildSurface(options = {}) {
       if (owner === undefined || owner.section === section) {
         section.rows.push(rowOf(name, resolution, section.title));
         if (resolution.file === undefined && resolution.external === undefined) {
-          section.unresolved.push(name);
+          unresolved.push(`${section.title}: ${name}`);
         }
         continue;
       }
@@ -826,9 +824,7 @@ export function buildSurface(options = {}) {
     counts,
     total: counts.reduce((sum, entry) => sum + entry.total, 0),
     rows: counts.reduce((sum, entry) => sum + entry.rows, 0),
-    unresolved: sections.flatMap((section) =>
-      section.unresolved.map((name) => `${section.title}: ${name}`),
-    ),
+    unresolved,
   };
 }
 
