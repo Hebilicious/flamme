@@ -208,10 +208,7 @@ export function cachePlugin(): ClientPlugin {
         },
       );
       state.read = read;
-      const clientDeferred = activeClientDeferredSpecs(
-        ctx.artifact,
-        state.pageRequest ? state.storeVariables : ctx.variables,
-      );
+      const clientDeferred = activeClientDeferredSpecs(ctx.artifact);
       const incremental = response.hasNext === true || clientDeferred.length > 0;
       state.deferred = initialDeferredState(ctx.artifact, ctx.variables, incremental);
       ctx.commit({

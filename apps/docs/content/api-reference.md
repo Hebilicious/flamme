@@ -25,7 +25,7 @@ Notes:
 - Deep imports outside these documented entry points are internal; see
   [Limitations](/limitations) for details.
 
-Export counts: `@flamme-graphql/core` 164, `@flamme-graphql/runtime` 228, `@flamme-graphql/vue` 66, `@flamme-graphql/vite` 75, `@flamme-graphql/cli` 38, `@flamme-graphql/router` 25, `@flamme-graphql/effect` 41, `@flamme-graphql/local` 46, `@flamme-graphql/nuxt` 3, `@flamme-graphql/core/sfc` 7, `@flamme-graphql/router/auto` 37, `@flamme-graphql/router/codegen` 58, `@flamme-graphql/effect/vue` 20, `@flamme-graphql/local/vue` 7, `@flamme-graphql/local/server` 17, `@flamme-graphql/local/envelop` 3. Total 835.
+Export counts: `@flamme-graphql/core` 164, `@flamme-graphql/runtime` 227, `@flamme-graphql/vue` 66, `@flamme-graphql/vite` 75, `@flamme-graphql/cli` 38, `@flamme-graphql/router` 25, `@flamme-graphql/effect` 41, `@flamme-graphql/local` 46, `@flamme-graphql/nuxt` 3, `@flamme-graphql/core/sfc` 7, `@flamme-graphql/router/auto` 37, `@flamme-graphql/router/codegen` 58, `@flamme-graphql/effect/vue` 20, `@flamme-graphql/local/vue` 7, `@flamme-graphql/local/server` 17, `@flamme-graphql/local/envelop` 3. Total 834.
 
 ## `@flamme-graphql/core`
 
@@ -220,7 +220,6 @@ The client, document store, plugin pipeline and normalized cache. Framework-agno
 | `hasFragment`                  | function  | `function hasFragment(value: unknown, name: string)`                                                                                                          | src/mask.ts                 |
 | `isFragmentRef`                | function  | `function isFragmentRef(value: unknown)`                                                                                                                      | src/mask.ts                 |
 | `isClientDeferredReference`    | function  | `function isClientDeferredReference(reference: FragmentReference)`                                                                                            | src/missing.ts              |
-| `markClientDeferredReference`  | function  | `function markClientDeferredReference(reference: FragmentReference)`                                                                                          | src/missing.ts              |
 | `REQUIRED_MISSING_TYPENAME`    | const     | `const REQUIRED_MISSING_TYPENAME = "@required field missing; don't match this";`                                                                              | src/required.ts             |
 | `ClientDisposedError`          | class     | `class ClientDisposedError extends FlammeRuntimeError { readonly code = 'FLM4006'; constructor(message: string, options: FlammeRuntimeErrorOptions =…`        | src/errors.ts               |
 | `GraphQLHttpError`             | class     | `class GraphQLHttpError extends FlammeRuntimeError { readonly code = 'FLM3003'; readonly status: number; readonly body: string; constructor(message:…`        | src/errors.ts               |

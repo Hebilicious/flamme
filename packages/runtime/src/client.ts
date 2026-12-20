@@ -37,7 +37,7 @@ import type { ScalarCodecs } from './scalars.js';
 import { fragmentSubscriptionKey, isFragmentRef } from './mask.js';
 import { ClientDisposedError } from './errors.js';
 import { devWarn, isProduction } from './dev.js';
-import { MissingFieldBatcher } from './missing.js';
+import { extractKeyValue, MissingFieldBatcher } from './missing.js';
 
 export interface TransportRequest {
   /** `artifact.raw` — the operation plus its transitive fragments, already printed. */
@@ -1144,22 +1144,8 @@ function entityVariablesForTarget(
   reference: FragmentReference,
   target: NonNullable<Artifact['refetchTarget']>,
 ): Record<string, unknown> {
-  const resolved = client.cache.storage.resolve(reference.parent, target.keyField);
-  if (resolved.found && resolved.value !== undefined && resolved.value !== null) {
-    return { [target.argName]: resolved.value };
-  }
-  const prefix = `${target.targetType}:`;
-  if (reference.parent.startsWith(prefix)) {
-    const raw = reference.parent.slice(prefix.length);
-    if (target.argType.replace(/!$/, '') === 'Int') {
-      const parsed = Number(raw);
-      if (Number.isInteger(parsed)) {
-        return { [target.argName]: parsed };
-      }
-    }
-    return { [target.argName]: raw };
-  }
-  return {};
+  const value = extractKeyValue(client.cache, reference.parent, target);
+  return value === undefined ? {} : { [target.argName]: value };
 }
 
 function entityVariables(
