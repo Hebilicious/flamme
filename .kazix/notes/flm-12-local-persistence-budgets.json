@@ -1,0 +1,10 @@
+{
+  "summary": "Add maxAge persistence lifetimes and maxBytes LRU eviction budgets with pending mutation durability guarantees to @flamme-graphql/local.",
+  "kind": "feature",
+  "changes": {
+    "local": "minor",
+    "runtime": "minor",
+    "vue": "minor",
+    "tooling": "patch"
+  }
+}
