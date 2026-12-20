@@ -66,7 +66,7 @@ when commits land on `main` and publishes branch previews at
   `cf previews deploy --prebuilt`.
 - `public/_headers` caches content-hashed `/assets/*` files for one year (`immutable`), marks
   `/sw.js` and `/precache-manifest.json` as `no-cache, no-store, must-revalidate`, and sets UTF-8
-  `Content-Type` headers for `/*.md`, `/errors/*.md`, `/llms.txt`, `/llms-full.txt`, `/robots.txt`,
+  `Content-Type` headers for `/*.md` (which also covers `/errors/*.md`), `/llms.txt`, `/llms-full.txt`, `/robots.txt`,
   and `/sitemap.xml`.
 - `scripts/cloudflare.sh` is the Workers Builds entrypoint run from the repository root (`build` and
   `deploy` on `main`; `preview-build` and `preview` on non-main branches). It installs `proto`,
