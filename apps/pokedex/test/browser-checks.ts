@@ -2375,12 +2375,11 @@ const LEARNSET_GENERATIONS_PROBE = `async (page) => {
  * The same 15 steps are then driven back up, because a fling the other way is the same gesture and the
  * window covers both sides.
  *
- * **Load-sensitive:** The priming and post-reset windows derive from visible sprite decode readiness
- * and in-flight `/sprites/` traffic, while the idle-remainder waits (`requestIdleCallback` behind
- * `DexList`'s settle timer) and the 1-`rAF`-per-800px fling pace still depend on host CPU and
- * image-decode throughput. Under heavy machine contention, a single `rAF` step can outrun bitmap
- * decode or the idle-warm tail can still be draining, so run this suite without competing heavy
- * browser workloads.
+ * **Load-sensitive:** The priming and post-reset windows observe visible sprite decode readiness
+ * (`data-ready="true"`) and in-flight `/sprites/` traffic directly rather than fixed sleeps. The
+ * probe remains load-sensitive because `DexList` schedules its idle-remainder warm behind a 160ms
+ * settle timer plus `requestIdleCallback` and because the 1-`rAF`-per-800px fling pace depends on
+ * host CPU and image-decode throughput; run this suite without competing heavy browser workloads.
  */
 const FAST_SCROLL_PROBE = `async (page) => {
   await page.setViewportSize(${JSON.stringify(DESKTOP)});
@@ -2396,20 +2395,10 @@ ${TRACK_IN_FLIGHT}
     });
     return visible.length > 0 && visible.every((row) => row.querySelector('.sprite[data-ready="true"]') !== null);
   }, undefined, { timeout: 10000 });
-  const waitIdleWarm = async () => {
-    await page.evaluate(() => new Promise((done) => {
-      if (typeof requestIdleCallback === 'function') {
-        requestIdleCallback(() => { done(); }, { timeout: 1000 });
-      } else {
-        setTimeout(done, 250);
-      }
-    }));
-    await sprites.waitQuiet();
-  };
   await page.goto(${JSON.stringify(`${ORIGIN}/dex`)});
   await page.waitForSelector('.dex-row');
   await waitVisibleDecoded();
-  await waitIdleWarm();
+  await sprites.waitQuiet();
   for (let step = 0; step < 15; step += 1) {
     // oxlint-disable-next-line no-await-in-loop -- the priming pass is the same gesture, unmeasured
     await page.evaluate(() => {
@@ -2418,7 +2407,7 @@ ${TRACK_IN_FLIGHT}
     });
   }
   await waitVisibleDecoded();
-  await waitIdleWarm();
+  await sprites.waitQuiet();
   await page.evaluate(() => { document.querySelector('[data-testid="dex-scroll"]').scrollTop = 0; });
   await waitVisibleDecoded();
   await sprites.waitQuiet();
@@ -2452,7 +2441,7 @@ ${TRACK_IN_FLIGHT}
   }
   const during = sprites.count();
   await waitVisibleDecoded();
-  await waitIdleWarm();
+  await sprites.waitQuiet();
   const after = sprites.count();
   const upward = [];
   for (let step = 0; step < 15; step += 1) {
