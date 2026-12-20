@@ -27,7 +27,12 @@ export type { CompilerPlugin, DiagnosticSink, EmitContext } from './plugins/host
 import { matchesAny } from './glob.js';
 import { toPosix } from './offsets.js';
 
-/** Custom scalar mapping. `type` is the TS type; `module` emits an import. */
+/** Bivariant scalar codec hook so typed functions like `(value: Date) => string` assign directly. */
+export type ScalarCodecFn = {
+  bivarianceHack(value: unknown): unknown;
+}['bivarianceHack'];
+
+/** Custom scalar mapping. `type` is the TS type; `module` emits an import; `marshal`/`unmarshal` run at runtime. */
 export interface ScalarConfig {
   /** TypeScript type of a parsed value. */
   readonly type: string;
@@ -35,12 +40,34 @@ export interface ScalarConfig {
   readonly module?: string;
   /** Import as a default export. */
   readonly default?: boolean;
+  /** Outbound variable marshaller: converts a runtime JS value into its GraphQL wire value. */
+  readonly marshal?: ScalarCodecFn;
+  /** Inbound response unmarshaller: converts a GraphQL wire value into its runtime JS value. */
+  readonly unmarshal?: ScalarCodecFn;
 }
 
-/** Per-type cache-key configuration. */
+/**
+ * Per-type root query resolution for `@paginate`, `@refetchable`, missing-field recovery, and
+ * client-mode `@defer` on schemas without Relay's `Query.node(id: ID!)`.
+ */
+export interface ResolveQueryConfig {
+  /** Root `Query` field name that resolves one record of this type (e.g. `'user'` or `'product'`). */
+  readonly field: string;
+  /** Argument name on that root `Query` field. Defaults to `key` or the type's configured key field. */
+  readonly arg?: string;
+  /** Key field on the type read from cache. Defaults to the type's first configured key field (`'id'`). */
+  readonly key?: string;
+}
+
+/** Per-type cache-key and entity-resolution configuration. */
 export interface TypeConfig {
   /** Fields that make up the record id, in order. */
   readonly keys?: readonly string[];
+  /**
+   * Root `Query` field that resolves one record of this type on schemas without `Query.node(id: ID!)`.
+   * Accepts a root field name (`'user'`) or `{ field, arg?, key? }`.
+   */
+  readonly resolveQuery?: string | ResolveQueryConfig;
 }
 
 /**
@@ -75,6 +102,8 @@ export interface ClientConfig {
   readonly scalars?: Readonly<Record<string, ScalarConfig>>;
   /** Per-type cache-key configuration for this client's schema. */
   readonly types?: Readonly<Record<string, TypeConfig>>;
+  /** How `@defer` fragment spreads are executed: `'server'` (incremental delivery) or `'client'` (refetch companion). */
+  readonly defer?: 'server' | 'client';
 }
 
 /** A `clients` entry with its name and every default applied. */
@@ -87,6 +116,7 @@ export interface ResolvedClientConfig extends ClientConfig {
   readonly exclude: readonly string[];
   readonly scalars: Readonly<Record<string, ScalarConfig>>;
   readonly types: Readonly<Record<string, TypeConfig>>;
+  readonly defer: 'server' | 'client';
 }
 
 /**
@@ -232,6 +262,12 @@ export interface FlammeConfig {
   /** Print eligible leaf fragment fields directly in operations, preserving the masked selection. */
   readonly inlineLeafFragments?: boolean;
   /**
+   * How `@defer` fragment spreads are executed: `'server'` (default, incremental delivery) or
+   * `'client'` (compiler strips `@defer` spreads from the wire operation and fetches them via
+   * refetch companions on the client).
+   */
+  readonly defer?: 'server' | 'client';
+  /**
    * Filesystem routing conventions (`research/routing-report.md`): the pages directory, the
    * colocated document name and the per-route param renames. Read by the generator, validated here.
    */
@@ -257,6 +293,7 @@ export interface ResolvedConfig extends FlammeConfig {
   readonly defaultListTarget: 'all' | 'single';
   readonly defaultFragmentMasking: 'enable' | 'disable';
   readonly inlineLeafFragments: boolean;
+  readonly defer: 'server' | 'client';
   readonly scalars: Readonly<Record<string, ScalarConfig>>;
   readonly logLevel: 'error' | 'warn' | 'info' | 'debug';
   readonly plugins: readonly CompilerPlugin[];
@@ -378,6 +415,12 @@ export function hasDocumentExtension(path: string, extensions: readonly string[]
   return extensions.some((extension) => lower.endsWith(extension));
 }
 
+function assertNonEmptyString(value: unknown, option: string): void {
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    throw new ConfigError('FLM2001', `"${option}" must be a non-empty string.`);
+  }
+}
+
 function assertStringArray(value: unknown, option: string): void {
   if (!Array.isArray(value) || value.some((entry) => typeof entry !== 'string')) {
     throw new ConfigError('FLM2001', `"${option}" must be an array of strings.`);
@@ -442,6 +485,12 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
       if (scalar.module !== undefined && typeof scalar.module !== 'string') {
         throw new ConfigError('FLM2001', `"scalars.${name}.module" must be a string.`);
       }
+      if (scalar.marshal !== undefined && typeof scalar.marshal !== 'function') {
+        throw new ConfigError('FLM2001', `"scalars.${name}.marshal" must be a function.`);
+      }
+      if (scalar.unmarshal !== undefined && typeof scalar.unmarshal !== 'function') {
+        throw new ConfigError('FLM2001', `"scalars.${name}.unmarshal" must be a function.`);
+      }
     }
   }
   if (config.types !== undefined) {
@@ -451,6 +500,24 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
       }
       if (type.keys !== undefined) {
         assertStringArray(type.keys, `types.${name}.keys`);
+      }
+      if (type.resolveQuery !== undefined) {
+        if (typeof type.resolveQuery === 'string') {
+          assertNonEmptyString(type.resolveQuery, `types.${name}.resolveQuery`);
+        } else if (typeof type.resolveQuery === 'object' && type.resolveQuery !== null) {
+          assertNonEmptyString(type.resolveQuery.field, `types.${name}.resolveQuery.field`);
+          if (type.resolveQuery.arg !== undefined) {
+            assertNonEmptyString(type.resolveQuery.arg, `types.${name}.resolveQuery.arg`);
+          }
+          if (type.resolveQuery.key !== undefined) {
+            assertNonEmptyString(type.resolveQuery.key, `types.${name}.resolveQuery.key`);
+          }
+        } else {
+          throw new ConfigError(
+            'FLM2001',
+            `"types.${name}.resolveQuery" must be a Query field name string or { field, arg?, key? }.`,
+          );
+        }
       }
     }
   }
@@ -483,6 +550,9 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
   if (config.plugins !== undefined && !Array.isArray(config.plugins)) {
     throw new ConfigError('FLM2001', '"plugins" must be an array of plugin objects.');
   }
+  if (config.defer !== undefined) {
+    assertOneOf(config.defer, 'defer', ['server', 'client']);
+  }
   if (config.routing !== undefined) {
     assertRouting(config.routing);
   }
@@ -509,6 +579,7 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
       routing,
       scalars,
       types,
+      defer: config.defer ?? 'server',
     });
     const include = [...new Set(Object.values(clients).flatMap((client) => client.include))];
     const exclude = [...new Set(Object.values(clients).flatMap((client) => client.exclude))];
@@ -531,6 +602,7 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
       defaultListTarget: config.defaultListTarget ?? 'single',
       defaultFragmentMasking: config.defaultFragmentMasking ?? 'enable',
       inlineLeafFragments: config.inlineLeafFragments ?? false,
+      defer: config.defer ?? 'server',
       logLevel: config.logLevel ?? 'info',
       plugins: config.plugins ?? [],
     };
@@ -577,6 +649,7 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
     defaultListTarget: config.defaultListTarget ?? 'single',
     defaultFragmentMasking: config.defaultFragmentMasking ?? 'enable',
     inlineLeafFragments: config.inlineLeafFragments ?? false,
+    defer: config.defer ?? 'server',
     logLevel: config.logLevel ?? 'info',
     plugins: config.plugins ?? [],
   };
@@ -625,6 +698,7 @@ export function clientConfig(config: ResolvedConfig, name: string): ResolvedConf
     exclude: client.exclude,
     scalars: client.scalars,
     types: client.types,
+    defer: client.defer,
     runtimeDir: join(config.runtimeDir, name),
     clientName: name,
   };
@@ -763,6 +837,7 @@ interface ResolveClientsInput {
   readonly routing: RoutingConfig;
   readonly scalars: Readonly<Record<string, ScalarConfig>>;
   readonly types: Readonly<Record<string, TypeConfig>>;
+  readonly defer: 'server' | 'client';
 }
 
 /** One resolved client per declaration, in declaration order. */
@@ -791,6 +866,9 @@ function resolveClients(
         `No schema source for client "${name}": set one of "schemaPath", "schema" or "url" in "clients.${name}".`,
       );
     }
+    if (client.defer !== undefined) {
+      assertOneOf(client.defer, `clients.${name}.defer`, ['server', 'client']);
+    }
     resolved[name] = {
       ...client,
       name,
@@ -798,6 +876,7 @@ function resolveClients(
       exclude,
       scalars: client.scalars ?? input.scalars,
       types: client.types ?? input.types,
+      defer: client.defer ?? input.defer,
       ...(client.schemaPath === undefined && conventionSchema !== undefined
         ? { schemaPath: conventionSchema }
         : {}),

@@ -214,6 +214,58 @@ export function needsIr(plugins: readonly CompilerPlugin[]): boolean {
   );
 }
 
+/** Normalizes a scalar codec function to an expression safe to emit inside an object literal. */
+function serializeCodecFn(fn: { toString(): string }, key: 'marshal' | 'unmarshal'): string {
+  const source = fn.toString().trim();
+  if (new RegExp(`^${key}\\s*\\(`).test(source)) {
+    return `function ${source}`;
+  }
+  return source;
+}
+
+/** Serializes `config.scalars` for the native compiler, including runtime codec function sources. */
+function serializeScalars(
+  scalars: ResolvedConfig['scalars'],
+): Record<string, Record<string, unknown>> {
+  const out: Record<string, Record<string, unknown>> = {};
+  for (const [name, scalar] of Object.entries(scalars)) {
+    out[name] = {
+      type: scalar.type,
+      ...(scalar.module === undefined ? {} : { module: scalar.module }),
+      ...(scalar.default === undefined ? {} : { default: scalar.default }),
+      ...(scalar.marshal === undefined
+        ? {}
+        : { marshalSource: serializeCodecFn(scalar.marshal, 'marshal') }),
+      ...(scalar.unmarshal === undefined
+        ? {}
+        : { unmarshalSource: serializeCodecFn(scalar.unmarshal, 'unmarshal') }),
+    };
+  }
+  return out;
+}
+
+function serializeTypes(types: ResolvedConfig['types']): Record<string, Record<string, unknown>> {
+  const out: Record<string, Record<string, unknown>> = {};
+  for (const [name, entry] of Object.entries(types)) {
+    const rq = entry.resolveQuery;
+    const resolveQuery =
+      rq === undefined
+        ? undefined
+        : typeof rq === 'string'
+          ? { field: rq }
+          : {
+              field: rq.field,
+              ...(rq.arg === undefined ? {} : { arg: rq.arg }),
+              ...(rq.key === undefined ? {} : { key: rq.key }),
+            };
+    out[name] = {
+      ...(entry.keys === undefined ? {} : { keys: entry.keys }),
+      ...(resolveQuery === undefined ? {} : { resolveQuery }),
+    };
+  }
+  return out;
+}
+
 /** The config subset the native compiler reads, in its own field names. */
 function nativeConfig(config: ResolvedConfig): Record<string, unknown> {
   return {
@@ -221,8 +273,8 @@ function nativeConfig(config: ResolvedConfig): Record<string, unknown> {
     runtimeDir: config.runtimeDir,
     include: config.include,
     exclude: config.exclude,
-    scalars: config.scalars,
-    types: config.types,
+    scalars: serializeScalars(config.scalars),
+    types: serializeTypes(config.types),
     defaultKeys: config.defaultKeys,
     defaultCachePolicy: config.defaultCachePolicy,
     defaultPartial: config.defaultPartial,
@@ -231,6 +283,7 @@ function nativeConfig(config: ResolvedConfig): Record<string, unknown> {
     defaultListTarget: config.defaultListTarget,
     defaultFragmentMasking: config.defaultFragmentMasking,
     inlineLeafFragments: config.inlineLeafFragments,
+    defer: config.defer,
     logLevel: config.logLevel,
     routing: config.routing ?? {},
     ...(config.clientName === undefined ? {} : { client: config.clientName }),

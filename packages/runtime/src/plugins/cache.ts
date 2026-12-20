@@ -18,6 +18,7 @@ import {
   matchDeferred,
   type IncrementalPatch,
 } from '../incremental.js';
+import { activeClientDeferredSpecs, fetchClientDeferredSpec } from '../missing.js';
 import { isAbortError } from './fetch.js';
 import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { isStaleRequest, requestStateOf } from '../pipeline.js';
@@ -207,7 +208,8 @@ export function cachePlugin(): ClientPlugin {
         },
       );
       state.read = read;
-      const incremental = response.hasNext === true;
+      const clientDeferred = activeClientDeferredSpecs(ctx.artifact);
+      const incremental = response.hasNext === true || clientDeferred.length > 0;
       state.deferred = initialDeferredState(ctx.artifact, ctx.variables, incremental);
       ctx.commit({
         data: read.data,
@@ -222,11 +224,89 @@ export function cachePlugin(): ClientPlugin {
         variables: state.pageRequest ? state.storeVariables : ctx.variables,
       });
 
-      if (incremental && response.patches !== undefined) {
+      if (response.hasNext === true && response.patches !== undefined) {
         await consumePatches(ctx, response.patches);
+      } else if (clientDeferred.length > 0) {
+        await consumeClientDeferred(ctx, clientDeferred);
       }
     },
   };
+}
+
+/**
+ * Fetches every client-mode `@defer` fragment target through its refetch companion after the
+ * initial payload commits, updating `deferred[label]` and `hasNext` identically to server mode.
+ */
+async function consumeClientDeferred(
+  ctx: RequestContext,
+  specs: readonly NonNullable<Artifact['deferred']>[number][],
+): Promise<void> {
+  const state = requestStateOf(ctx);
+  const epoch = ctx.client.cache.dataEpoch;
+  const partialOk = ctx.artifact.partial ?? ctx.client.config.partial;
+  const variables = state.pageRequest ? state.storeVariables : ctx.variables;
+  const initialErrors = ctx.result.errors ?? [];
+  const collected: GraphQLResponseError[] = [];
+
+  try {
+    await Promise.all(
+      specs.map(async (spec) => {
+        if (ctx.signal.aborted || isStaleRequest(ctx) || ctx.client.cache.dataEpoch !== epoch) {
+          return;
+        }
+        const outcome = await fetchClientDeferredSpec(
+          ctx.client,
+          ctx.artifact,
+          spec,
+          variables,
+          ctx.signal,
+        );
+        if (ctx.signal.aborted || isStaleRequest(ctx) || ctx.client.cache.dataEpoch !== epoch) {
+          return;
+        }
+        if (outcome.errors.length > 0) {
+          collected.push(...outcome.errors);
+        }
+        state.deferred = advanceDeferredState(state.deferred, ctx.artifact, {
+          path: spec.path,
+          label: spec.label,
+          hasNext: true,
+        });
+        const remainingPending = Object.values(state.deferred).includes('pending');
+        const read = readDocument<unknown>(ctx.client.cache, ctx.artifact, variables, {
+          previous: ctx.result.data,
+        });
+        state.read = read;
+        ctx.commit({
+          data: read.data,
+          partial: reportPartial(read.partial, partialOk),
+          stale: read.stale,
+          source: 'network',
+          errors: collected.length === 0 ? ctx.result.errors : [...initialErrors, ...collected],
+          hasNext: remainingPending,
+          deferred: state.deferred,
+          variables,
+        });
+      }),
+    );
+  } catch (error) {
+    if (isAbortError(error, ctx.signal)) {
+      ctx.commit({ hasNext: false, fetching: false, deferred: state.deferred });
+      return;
+    }
+    const failure =
+      error instanceof FlammeRuntimeError
+        ? error
+        : new NetworkError('Client-side @defer companion request failed.', { cause: error });
+    ctx.commit({
+      errors: [...initialErrors, ...collected, failure],
+      hasNext: false,
+      fetching: false,
+      deferred: state.deferred,
+    });
+    return;
+  }
+  ctx.commit({ hasNext: false, fetching: false, deferred: state.deferred });
 }
 
 /**

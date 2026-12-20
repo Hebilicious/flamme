@@ -80,6 +80,12 @@ pub struct SessionCache {
     pub schema_hash: String,
     /// The project's `@list` registrations, as a fingerprint string.
     pub lists: String,
+    /// Configured `@defer` mode (`"server"` or `"client"`).
+    #[serde(default)]
+    pub defer: String,
+    /// Configured `types.<T>.resolveQuery` fingerprint for cache invalidation.
+    #[serde(default)]
+    pub resolve_queries: String,
     /// Fragment name to its text as written, for the dependency check.
     pub fragments: Vec<(String, String)>,
     /// One record per discovered file.
@@ -383,6 +389,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
     let companions = if has_errors(&diagnostics) {
         crate::companion::CompanionSet {
             companions: Vec::new(),
+            refetch_companions: Vec::new(),
             index: prepared.index.clone(),
             documents: Vec::new(),
         }
@@ -406,8 +413,12 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
         let previous_fragments =
             previous.as_ref().map(SessionCache::fragment_map).unwrap_or_default();
         let lists = list_fingerprint(&prepared.index);
+        let resolve_queries = resolve_queries_fingerprint(config);
         let rebuild_everything = previous.as_ref().is_none_or(|previous| {
-            previous.schema_hash != schema.hash || previous.lists != lists
+            previous.schema_hash != schema.hash
+                || previous.lists != lists
+                || previous.defer != config.defer
+                || previous.resolve_queries != resolve_queries
         });
         for document in &extracted.documents {
             let cached = match (&previous, rebuild_everything) {
@@ -454,7 +465,62 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
                 fragment.pagination_companion = Some(companion.document.name.clone());
             }
             ir.pagination_companion = None;
+            ir.refetch_target = Some(companion.target.clone());
             documents.push(ir);
+        }
+        for companion in &companions.refetch_companions {
+            compiled.push(companion.document.name.clone());
+            let mut ir = build_ir(
+                &companion.document,
+                &all_documents,
+                companion_index,
+                &schema,
+                config,
+            );
+            ir.refetch_target = Some(companion.target.clone());
+            if let Some(fragment_doc) =
+                documents.iter().find(|entry| entry.name == companion.fragment)
+            {
+                if let (Some(key), Some(frag_path)) = (
+                    crate::companion::paginated_field_key(fragment_doc),
+                    fragment_doc.refetch.as_ref().map(|r| &r.path),
+                ) {
+                    let mut full_path = vec![companion.target.field.clone()];
+                    full_path.extend(frag_path.iter().cloned());
+                    crate::companion::set_paginated_field_key(&mut ir, &full_path, &key);
+                }
+            }
+            if let Some(fragment) =
+                documents.iter_mut().find(|entry| entry.name == companion.fragment)
+            {
+                fragment.refetch_companion = Some(companion.document.name.clone());
+                fragment.refetch_target = Some(companion.target.clone());
+            }
+            documents.push(ir);
+        }
+        let refetch_by_fragment: HashMap<String, String> = companions
+            .refetch_companions
+            .iter()
+            .map(|entry| (entry.fragment.clone(), entry.document.name.clone()))
+            .collect();
+        for doc in &mut documents {
+            if let Some(deferred) = &doc.deferred {
+                let mut pairs: Vec<(String, String)> = Vec::new();
+                for spec in deferred {
+                    if spec.client != Some(true) {
+                        continue;
+                    }
+                    let Some(fragment_name) = spec.fragment.as_deref() else {
+                        continue;
+                    };
+                    if let Some(companion_name) = refetch_by_fragment.get(fragment_name) {
+                        if !pairs.iter().any(|(frag, _)| frag == fragment_name) {
+                            pairs.push((fragment_name.to_string(), companion_name.clone()));
+                        }
+                    }
+                }
+                doc.client_deferred_companions = pairs;
+            }
         }
     }
 
@@ -550,6 +616,8 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
         Some(SessionCache {
             schema_hash: schema.hash.clone(),
             lists: list_fingerprint(&prepared.index),
+            defer: config.defer.clone(),
+            resolve_queries: resolve_queries_fingerprint(config),
             fragments: current_fragments.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
             files: sources
                 .iter()
@@ -884,6 +952,24 @@ fn list_fingerprint(index: &DocumentIndex) -> String {
         .lists
         .iter()
         .map(|(name, list)| format!("{name}:{}:{}", list.type_name, list.connection))
+        .collect();
+    entries.sort();
+    entries.join("|")
+}
+
+fn resolve_queries_fingerprint(config: &RustConfig) -> String {
+    let mut entries: Vec<String> = config
+        .types
+        .iter()
+        .filter_map(|(name, type_config)| {
+            let rq = type_config.resolve_query.as_ref()?;
+            Some(format!(
+                "{name}:{}:{}:{}",
+                rq.field,
+                rq.arg.as_deref().unwrap_or(""),
+                rq.key.as_deref().unwrap_or("")
+            ))
+        })
         .collect();
     entries.sort();
     entries.join("|")

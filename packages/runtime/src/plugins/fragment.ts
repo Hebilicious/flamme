@@ -42,6 +42,7 @@ export function fragmentPlugin(): ClientPlugin {
         selection: artifact.selection,
         parentID: reference.parent,
         variables: () => reference.variables,
+        ...(artifact.scalars === undefined ? {} : { scalars: artifact.scalars }),
         onMessage: (_message: CacheMessage) => {
           const read = readDocument<unknown>(cache, artifact, reference.variables, {
             parent: reference.parent,

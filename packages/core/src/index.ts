@@ -28,7 +28,9 @@ export {
   type LoadConfigOptions,
   type ResolvedClientConfig,
   type ResolvedConfig,
+  type ResolveQueryConfig,
   type RoutingConfig,
+  type ScalarCodecFn,
   type ScalarConfig,
   type TypeConfig,
 } from './config.js';

@@ -19,7 +19,9 @@ use flamme_core::validate::{prepare_project, validate_project, ValidateOptions};
 const SCHEMA: &str = r#"
 type Query {
 	items(status: String, limit: Int): [Item!]!
+	nullableItems(status: String): [Item!]
 	paged(status: String, first: Int, after: String): ItemConnection!
+	nullablePaged(status: String, first: Int, after: String): ItemConnection
 	users: [User!]!
 	node(id: ID!): Node
 }
@@ -354,6 +356,86 @@ fn include_list_id_requires_a_list_or_paginate_field() {
         .and_then(|spec| spec.list.clone())
         .expect("the list spec");
     assert_eq!(list.include_list_id, Some(true));
+}
+
+/// `@includeListID` emits `readonly __id: string` on plain lists and connections
+/// (both non-null and nullable) in loaded/data/unmasked types, and omits it on
+/// loading frames.
+#[test]
+fn include_list_id_emits_typed_id_on_lists_and_connections() {
+    let query = document(
+        "ListsWithId",
+        ArtifactKind::Query,
+        r#"
+        query ListsWithId @loading {
+            items(status: "active") @list(name: "Active_Items") @includeListID { id }
+            nullableItems @list(name: "Nullable_Items") @includeListID { id }
+            paged(first: 5) @paginate(name: "Paged_Items", mode: Infinite) @includeListID {
+                edges { node { id } }
+            }
+            nullablePaged(first: 5) @list(name: "Nullable_Paged") @includeListID {
+                edges { node { id } }
+            }
+        }
+        "#,
+    );
+    let config = RustConfig::default();
+    let schema = build_schema_index(SCHEMA, &SchemaIndexOptions::default(), "schema.graphql")
+        .expect("schema");
+    let (artifacts, diagnostics) = compile(vec![query]);
+    assert!(diagnostics.is_empty(), "unexpected diagnostics: {diagnostics:?}");
+    let emitted = flamme_core::emit::emit_artifact(
+        &artifacts[0],
+        &schema,
+        &config,
+        &std::collections::HashSet::new(),
+    );
+
+    let result_start = emitted
+        .find("export type ListsWithId$result =")
+        .expect("$result alias");
+    let input_start = emitted
+        .find("export type ListsWithId$input =")
+        .expect("$input alias");
+    let unmasked_start = emitted
+        .find("export type ListsWithId$unmasked =")
+        .expect("$unmasked alias");
+    let result_section = &emitted[result_start..input_start];
+    let unmasked_section = &emitted[unmasked_start..];
+
+    let (loaded_branch, frame_branch) = result_section
+        .split_once("} | {")
+        .expect("loading union split");
+
+    assert!(
+        loaded_branch.contains(
+            "readonly items: ReadonlyArray<{\n\t\treadonly id: string;\n\t\treadonly \" $loadingFrame\"?: undefined;\n\t}> & { readonly __id: string };"
+        ),
+        "expected non-null list __id in loaded $result:\n{loaded_branch}"
+    );
+    assert!(
+        loaded_branch.contains(
+            "readonly nullableItems: (ReadonlyArray<{\n\t\treadonly id: string;\n\t\treadonly \" $loadingFrame\"?: undefined;\n\t}> & { readonly __id: string }) | null;"
+        ),
+        "expected nullable list __id in loaded $result:\n{loaded_branch}"
+    );
+    assert!(
+        loaded_branch.contains("readonly paged: {\n\t\treadonly __id: string;"),
+        "expected non-null connection __id in loaded $result:\n{loaded_branch}"
+    );
+    assert!(
+        loaded_branch.contains("readonly nullablePaged: {\n\t\treadonly __id: string;"),
+        "expected nullable connection __id in loaded $result:\n{loaded_branch}"
+    );
+    assert!(
+        !frame_branch.contains("__id"),
+        "loading frame must not declare __id:\n{frame_branch}"
+    );
+    assert!(
+        unmasked_section.contains("& { readonly __id: string }")
+            && unmasked_section.contains("readonly __id: string;"),
+        "expected __id in $unmasked:\n{unmasked_section}"
+    );
 }
 
 /// `@listID(value:)` carries the opaque list id into the operation, literal or

@@ -6,6 +6,8 @@
  * (§2.2 rule 2). An artifact is plain data and is never mutated by the runtime.
  */
 
+import type { ScalarCodecs } from './scalars.js';
+
 /** The four document kinds. Lowercase deliberately (D2); Houdini's literals are `HoudiniQuery`, … */
 export type ArtifactKind = 'query' | 'fragment' | 'mutation' | 'subscription';
 
@@ -58,6 +60,19 @@ export interface Artifact<
    * record the fragment reads through. Absent on every other artifact.
    */
   readonly paginationArtifact?: Artifact<'query'>;
+  /**
+   * The companion query a `Node` (or `@refetchable` / `resolveQuery`) fragment refetches through
+   * (`<FragmentName>_Refetch_Query` or `@refetchable(queryName:)`). Used for missing-field
+   * recovery (`fetchMissing`), client-mode `@defer`, and `useRefetchableFragment`.
+   */
+  readonly refetchArtifact?: Artifact<'query'>;
+  /** Target metadata describing how to re-resolve this fragment's owner record. */
+  readonly refetchTarget?: RefetchTargetSpec;
+  /**
+   * Companion queries for client-mode `@defer` fragment spreads referenced by this query, keyed
+   * by fragment name. Present only under `defer: 'client'`.
+   */
+  readonly clientDeferredArtifacts?: Readonly<Record<string, Artifact<'query'>>>;
   readonly operations?: readonly ListOperation[];
   readonly pluginData: Readonly<Record<string, unknown>>;
   /** Queries only. */
@@ -76,6 +91,11 @@ export interface Artifact<
    * that declares none, which is what keeps a non-incremental artifact byte-identical.
    */
   readonly deferred?: readonly DeferredSpec[];
+  /**
+   * Runtime custom scalar codecs compiled from `flamme.config.ts` (`marshal` / `unmarshal`).
+   * Absent when no custom scalar in this document defines runtime hooks.
+   */
+  readonly scalars?: ScalarCodecs;
 
   /** @internal phantom result carrier — never present at runtime. */
   readonly __data?: TData;
@@ -246,6 +266,8 @@ export interface DeferredSpec {
   readonly fragment?: string;
   /** `kind: 'list'`: `@stream(initialCount: n)`, the literal or the default (0). */
   readonly initialCount?: number;
+  /** `true` when compiled under `defer: 'client'` so the client fetches this fragment via its companion. */
+  readonly client?: boolean;
 }
 
 /** The delivery state of one `@defer`/`@stream` target on a result (§7.13). */
@@ -393,6 +415,19 @@ export interface RefetchSpec {
   readonly targetType: string;
   readonly paginated: boolean;
   readonly direction: 'forward' | 'backward' | 'both';
+}
+
+/** Target metadata describing how a refetch or missing-field companion resolves an owner record. */
+export interface RefetchTargetSpec {
+  readonly field: string;
+  readonly keyField: string;
+  readonly argName: string;
+  readonly argType: string;
+  readonly targetType: string;
+  readonly inlineFragment: boolean;
+  readonly batchField?: string;
+  readonly batchArg?: string;
+  readonly batchArgType?: string;
 }
 
 /** Variables spec. `fields` maps a variable name to its GraphQL type string. */

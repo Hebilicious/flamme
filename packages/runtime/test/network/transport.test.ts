@@ -315,3 +315,79 @@ describe('createFetchTransport — GraphQL multipart file uploads', () => {
     expect(fake.calls[0]!.init.body).toBeInstanceOf(FormData);
   });
 });
+
+describe('createFetchTransport — dynamic headers', () => {
+  it('resolves a synchronous headers function per request across POST, GET, and multipart', async () => {
+    let counter = 0;
+    const fake = createFakeFetch(() => jsonResponse({ data: { species: [] } }));
+    const transport = createFetchTransport({
+      url: '/graphql',
+      fetch: fake.fetch,
+      preferGetForQueries: true,
+      headers: (request) => {
+        counter += 1;
+        return {
+          authorization: `Bearer token-${counter}`,
+          'x-op': request.operationName,
+        };
+      },
+    });
+
+    await transport(requestFor(queryArtifact('First')), new AbortController().signal);
+    await transport(requestFor(mutationArtifact('Second')), new AbortController().signal);
+    await transport(
+      requestFor(mutationArtifact('Upload'), {
+        variables: { file: new Blob(['x'], { type: 'text/plain' }) },
+      }),
+      new AbortController().signal,
+    );
+
+    expect(fake.calls).toHaveLength(3);
+    expect(headerRecord(fake.calls[0]!.init.headers)['authorization']).toBe('Bearer token-1');
+    expect(headerRecord(fake.calls[0]!.init.headers)['x-op']).toBe('First');
+    expect(headerRecord(fake.calls[1]!.init.headers)['authorization']).toBe('Bearer token-2');
+    expect(headerRecord(fake.calls[1]!.init.headers)['x-op']).toBe('Second');
+    expect(headerRecord(fake.calls[2]!.init.headers)['authorization']).toBe('Bearer token-3');
+    expect(headerRecord(fake.calls[2]!.init.headers)['x-op']).toBe('Upload');
+  });
+
+  it('awaits an async headers function on every round trip including APQ retries', async () => {
+    let token = 'expired-token';
+    const fake = createFakeFetch((_call, index) => {
+      if (index === 0) {
+        token = 'refreshed-token';
+        return jsonResponse({ errors: [{ message: 'PersistedQueryNotFound' }] });
+      }
+      return jsonResponse({ data: { species: [] } });
+    });
+    const transport = createFetchTransport({
+      url: '/graphql',
+      fetch: fake.fetch,
+      headers: async (_request, signal) => {
+        expect(signal).toBeInstanceOf(AbortSignal);
+        await Promise.resolve();
+        return { authorization: `Bearer ${token}` };
+      },
+    });
+
+    const artifact = queryArtifact('SpeciesList');
+    const response = await transport(
+      requestFor(artifact, {
+        persistedQuery: {
+          mode: 'apq',
+          hash: artifact.hash,
+          sendDocument: false,
+          retryOnNotFound: true,
+        },
+      }),
+      new AbortController().signal,
+    );
+
+    expect(response.data).toEqual({ species: [] });
+    expect(fake.calls).toHaveLength(2);
+    expect(headerRecord(fake.calls[0]!.init.headers)['authorization']).toBe('Bearer expired-token');
+    expect(headerRecord(fake.calls[1]!.init.headers)['authorization']).toBe(
+      'Bearer refreshed-token',
+    );
+  });
+});

@@ -35,11 +35,16 @@ export type { QueryHandle, UseQueryOptions } from './query.js';
 /** The awaited SSR read of a document no route loader covers (§8.11). */
 export { useAwaitedQuery } from './ssr.js';
 
-export { useFragment, usePaginatedFragment } from './fragment.js';
+export { useFragment, usePaginatedFragment, useRefetchableFragment } from './fragment.js';
 export type {
   FragmentHandle,
   PaginatedFragmentHandle,
   PaginatedFragmentOptions,
+  RefetchFragmentOptions,
+  RefetchFragmentVariables,
+  RefetchableFragmentHandle,
+  ThenableFragmentHandle,
+  UseFragmentOptions,
 } from './fragment.js';
 
 export { Deferred, useDeferred } from './deferred.js';

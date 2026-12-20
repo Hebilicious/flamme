@@ -43,6 +43,7 @@ pub const SCHEMA_DIRECTIVE_DEFINITIONS: &[&str] = &[
     "directive @listID(value: ID!) on FRAGMENT_SPREAD",
     "directive @includeListID on FIELD",
     "directive @as(name: String!) on FRAGMENT_SPREAD",
+    "directive @refetchable(queryName: String!) on FRAGMENT_DEFINITION",
     "directive @defer(if: Boolean = true, label: String) on FRAGMENT_SPREAD | INLINE_FRAGMENT",
     "directive @stream(if: Boolean = true, label: String, initialCount: Int = 0) on FIELD",
     "enum PaginateMode { SinglePage Infinite }",
@@ -1815,7 +1816,7 @@ mod tests {
         let mut options = SchemaIndexOptions::default();
         options
             .types
-            .insert("Configured", TypeConfig { keys: Some(vec!["slug".into()]) });
+            .insert("Configured", TypeConfig { keys: Some(vec!["slug".into()]), resolve_query: None });
         let indexed = index(&schema, &options);
         assert_eq!(indexed.key_fields_for_type("Item"), ["id"]);
         assert_eq!(indexed.key_fields_for_type("Configured"), ["slug"]);

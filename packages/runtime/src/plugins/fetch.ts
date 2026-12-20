@@ -22,6 +22,7 @@ import { requestStateOf } from '../pipeline.js';
 import type { TransportRequest } from '../client.js';
 import { FlammeRuntimeError, NetworkError } from '../errors.js';
 import { isPersistedQueryMiss } from '../network/transport.js';
+import { wireVariablesOf } from '../variables.js';
 
 /** `true` when a signal rejected the request (either the client aborted it or the transport did). */
 export function isAbortError(error: unknown, signal: AbortSignal): boolean {
@@ -46,7 +47,7 @@ export function fetchPlugin(): ClientPlugin {
         query: ctx.artifact.raw,
         operationName: ctx.artifact.name,
         hash: ctx.artifact.hash,
-        variables: ctx.variables,
+        variables: wireVariablesOf(ctx.artifact, ctx.variables),
         artifact: ctx.artifact,
         ...(persisted === undefined
           ? {}

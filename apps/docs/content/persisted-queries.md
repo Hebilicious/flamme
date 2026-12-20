@@ -108,15 +108,15 @@ createClient({
 });
 ```
 
-In a Vue app, configure `persistedQueries` through the `createClient` factory option on `createFlamme`:
+In a Vue app, pass `persistedQueries` directly on `createFlamme`:
 
 ```ts
-import { createClient, createFetchTransport } from "@flamme-graphql/runtime";
+import { createFetchTransport } from "@flamme-graphql/runtime";
 import { createFlamme } from "@flamme-graphql/vue";
 
 export const flamme = createFlamme({
   fetch: createFetchTransport({ url: "/graphql" }),
-  createClient: (config) => createClient({ ...config, persistedQueries: true }),
+  persistedQueries: true,
 });
 ```
 

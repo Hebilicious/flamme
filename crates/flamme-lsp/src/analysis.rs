@@ -797,7 +797,6 @@ enum SymbolAtCursor {
     },
     TypeName {
         name: String,
-        range: Range,
     },
     Field {
         parent_type: String,
@@ -852,7 +851,6 @@ fn symbol_at_cursor(
     {
         return Some(SymbolAtCursor::TypeName {
             name: token.text.clone(),
-            range,
         });
     }
 

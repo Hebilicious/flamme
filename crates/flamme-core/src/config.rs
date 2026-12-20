@@ -24,14 +24,36 @@ pub struct ScalarConfig {
     /// Import as a default export.
     #[serde(default)]
     pub default: Option<bool>,
+    /// Serialized JS expression for the runtime outbound variable marshaller.
+    #[serde(rename = "marshalSource", default)]
+    pub marshal_source: Option<String>,
+    /// Serialized JS expression for the runtime inbound cache unmarshaller.
+    #[serde(rename = "unmarshalSource", default)]
+    pub unmarshal_source: Option<String>,
 }
 
-/// Per-type cache-key configuration.
+/// Per-type root query resolution for non-`Node` `@paginate`, `@refetchable`, and client `@defer`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ResolveQueryConfig {
+    /// Root `Query` field name that resolves one record of this type (e.g. `"user"`).
+    pub field: String,
+    /// Optional argument name on `Query.<field>`; defaults to `key` or the type's key field.
+    #[serde(default)]
+    pub arg: Option<String>,
+    /// Optional key field on the type read from cache; defaults to the type's configured key field.
+    #[serde(default)]
+    pub key: Option<String>,
+}
+
+/// Per-type cache-key and entity-resolution configuration.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct TypeConfig {
     /// Fields that make up the record id, in order.
     #[serde(default)]
     pub keys: Option<Vec<String>>,
+    /// Root `Query` field that resolves one record of this type on non-`Node` schemas.
+    #[serde(rename = "resolveQuery", default)]
+    pub resolve_query: Option<ResolveQueryConfig>,
 }
 
 /// Filesystem routing conventions.
@@ -197,6 +219,9 @@ pub struct RustConfig {
     /// Inline unconditional scalar spreads in the wire operation only.
     #[serde(default)]
     pub inline_leaf_fragments: bool,
+    /// `@defer` execution mode: `"server"` (default) or `"client"`.
+    #[serde(default = "default_defer_mode")]
+    pub defer: String,
     /// Verbosity of the compiler's own reporting.
     pub log_level: String,
     /// Filesystem routing conventions.
@@ -240,11 +265,16 @@ impl Default for RustConfig {
             default_list_target: "single".into(),
             default_fragment_masking: "enable".into(),
             inline_leaf_fragments: false,
+            defer: default_defer_mode(),
             log_level: "info".into(),
             routing: RoutingConfig::default(),
             client: None,
         }
     }
+}
+
+fn default_defer_mode() -> String {
+    "server".into()
 }
 
 /// True when `path` (project-relative posix) is discovered by `config.include` and

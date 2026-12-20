@@ -808,6 +808,31 @@ fn deferred_lit(spec: &DeferredSpec) -> Lit {
     if let Some(condition) = &spec.if_value {
         entries.push(sep_entry("if", graphql_value_lit(condition)));
     }
+    if spec.client == Some(true) {
+        entries.push(entry("client", bool_lit(true)));
+    }
+    obj(entries)
+}
+
+/// One `RefetchTargetSpec` literal describing how to re-resolve a fragment's owner record.
+fn refetch_target_lit(target: &crate::contract::RefetchTargetSpec) -> Lit {
+    let mut entries: Vec<LitEntry> = vec![
+        entry("field", str_lit(target.field.clone())),
+        entry("keyField", str_lit(target.key_field.clone())),
+        entry("argName", str_lit(target.arg_name.clone())),
+        entry("argType", str_lit(target.arg_type.clone())),
+        entry("targetType", str_lit(target.target_type.clone())),
+        entry("inlineFragment", bool_lit(target.inline_fragment)),
+    ];
+    if let Some(batch_field) = &target.batch_field {
+        entries.push(entry("batchField", str_lit(batch_field.clone())));
+    }
+    if let Some(batch_arg) = &target.batch_arg {
+        entries.push(entry("batchArg", str_lit(batch_arg.clone())));
+    }
+    if let Some(batch_arg_type) = &target.batch_arg_type {
+        entries.push(entry("batchArgType", str_lit(batch_arg_type.clone())));
+    }
     obj(entries)
 }
 
@@ -862,6 +887,27 @@ fn artifact_lit(document: &IrDocument, config: &RustConfig) -> Lit {
     if let Some(companion) = &document.pagination_companion {
         entries.push(sep_entry("paginationArtifact", raw("paginationArtifact")));
         let _ = companion;
+    }
+    if let Some(companion) = &document.refetch_companion {
+        entries.push(sep_entry("refetchArtifact", raw("refetchArtifact")));
+        let _ = companion;
+    }
+    if let Some(target) = &document.refetch_target {
+        entries.push(sep_entry("refetchTarget", refetch_target_lit(target)));
+    }
+    if !document.client_deferred_companions.is_empty() {
+        let map_entries = document
+            .client_deferred_companions
+            .iter()
+            .enumerate()
+            .map(|(index, (fragment, _))| {
+                entry(fragment, raw(format!("clientDeferred_{index}")))
+            })
+            .collect();
+        entries.push(sep_entry("clientDeferredArtifacts", obj(map_entries)));
+    }
+    if document_uses_runtime_scalars(document, config) {
+        entries.push(sep_entry("scalars", raw("artifactScalars")));
     }
     entries.push(sep_entry("pluginData", obj(Vec::new())));
     if let Some(deferred) = &document.deferred {
@@ -1003,13 +1049,19 @@ pub fn emit_artifact(
                 false,
                 None,
                 true,
+                false,
             )
         )
     } else {
         String::new()
     };
+    let has_fragment_input = is_fragment && !document.input.fields.is_empty();
     let handle_block = if is_fragment {
-        format!("export type {name} = Artifact<'fragment', {name}$data, never, {name}$key>")
+        if has_fragment_input {
+            format!("export type {name} = Artifact<'fragment', {name}$data, {name}$input, {name}$key>")
+        } else {
+            format!("export type {name} = Artifact<'fragment', {name}$data, never, {name}$key>")
+        }
     } else {
         format!(
             "export type {name} = Artifact<'{}', {name}$result, {name}$input, never>",
@@ -1021,7 +1073,7 @@ pub fn emit_artifact(
     } else {
         format!("export type {name}$result = {};", result_type(document, &type_context))
     };
-    let input_block = if is_fragment {
+    let input_block = if is_fragment && !has_fragment_input {
         String::new()
     } else {
         format!("export type {name}$input = {};", input_type(&document.input, &type_context))
@@ -1042,6 +1094,7 @@ pub fn emit_artifact(
                 false,
                 None,
                 true,
+                false,
             )
         )
     };
@@ -1059,6 +1112,7 @@ pub fn emit_artifact(
                 false,
                 None,
                 true,
+                false,
             )
         )
     } else {
@@ -1103,6 +1157,19 @@ pub fn emit_artifact(
             "import paginationArtifact from './{companion}.js'"
         ));
     }
+    if let Some(companion) = &document.refetch_companion {
+        lines.push(format!(
+            "import refetchArtifact from './{companion}.js'"
+        ));
+    }
+    for (index, (_, companion)) in document.client_deferred_companions.iter().enumerate() {
+        lines.push(format!(
+            "import clientDeferred_{index} from './{companion}.js'"
+        ));
+    }
+    if document_uses_runtime_scalars(document, config) {
+        lines.push("import { scalars as artifactScalars } from '../runtime/index.js'".into());
+    }
     lines.extend(imports);
     lines.push(String::new());
     lines.push("const artifact = {".into());
@@ -1117,6 +1184,10 @@ pub fn emit_artifact(
         lines.push(String::new());
         lines.push(data_block);
         lines.push(String::new());
+        if !input_block.is_empty() {
+            lines.push(input_block);
+            lines.push(String::new());
+        }
         lines.push(handle_block);
         lines.push(String::new());
         lines.push(format!("const document: {name} = artifact as unknown as {name}"));
@@ -1576,6 +1647,7 @@ fn result_type(document: &IrDocument, context: &TypeContext) -> String {
         true,
         None,
         true,
+        false,
     );
     if document.enable_loading_state.is_none() {
         return loaded;
@@ -1593,6 +1665,7 @@ fn result_type(document: &IrDocument, context: &TypeContext) -> String {
             true,
             None,
             true,
+            false,
         )
     )
 }
@@ -1668,6 +1741,7 @@ fn render_type(
     top_level: bool,
     branch_type: Option<&str>,
     addressable: bool,
+    include_list_id: bool,
 ) -> String {
     let abstract_selection = !selection.abstract_fields.is_empty();
     if branch_type.is_none() && abstract_selection {
@@ -1681,11 +1755,15 @@ fn render_type(
             frame_object,
             top_level,
             addressable,
+            include_list_id,
         );
     }
     let mut lines: Vec<String> = Vec::new();
     if let Some(branch) = branch_type {
         lines.push(format!("{}readonly __typename: {};", tab(depth + 1), json_string(branch)));
+    }
+    if include_list_id {
+        lines.push(format!("{}readonly __id: string;", tab(depth + 1)));
     }
     for (name, field) in selection.fields.iter() {
         let injected = is_injected_typename(field);
@@ -1848,6 +1926,7 @@ fn render_abstract_union(
     frame_object: bool,
     top_level: bool,
     addressable: bool,
+    include_list_id: bool,
 ) -> String {
     let branches = &selection.abstract_fields;
     let mut parts: Vec<String> = Vec::new();
@@ -1868,6 +1947,7 @@ fn render_abstract_union(
                 top_level,
                 Some(&concrete),
                 !context.schema.is_embedded(&concrete),
+                include_list_id,
             ));
         }
     }
@@ -1889,6 +1969,7 @@ fn render_abstract_union(
         top_level,
         Some("%other"),
         addressable,
+        include_list_id,
     ));
     parts.join(" | ")
 }
@@ -2109,6 +2190,15 @@ fn forced_record(field: &FieldSpec) -> bool {
     !is_list && (field.pagination.is_some() || field.list.is_some())
 }
 
+/// True when the outermost type (unwrapping `NonNull`) is a GraphQL list.
+fn is_list_type(node: &TypeNode) -> bool {
+    match node {
+        TypeNode::List(_) => true,
+        TypeNode::NonNull(inner) => matches!(inner.type_node.as_ref(), TypeNode::List(_)),
+        TypeNode::Named(_) => false,
+    }
+}
+
 /// Applies the artifact's type-modifier string to produce the field's TS type.
 fn render_field_type(
     field: &FieldSpec,
@@ -2119,6 +2209,15 @@ fn render_field_type(
     addressable: bool,
 ) -> String {
     let node = safe_parse_type(&field.modifiers);
+    let include_list_id = field
+        .list
+        .as_ref()
+        .and_then(|list| list.include_list_id)
+        .unwrap_or(false)
+        && !matches!(mode, Mode::Frame | Mode::Optimistic)
+        && (field.visible == Some(true) || mode == Mode::Unmasked);
+    let list_type = is_list_type(&node);
+    let object_list_id = include_list_id && !list_type;
     let base = |named: &str| -> String {
         if field.selection.is_some() && context.schema.possible_types.get(named).is_some() {
             let nested_mode =
@@ -2145,6 +2244,7 @@ fn render_field_type(
                     frame_object,
                     false,
                     addressable,
+                    object_list_id,
                 );
             }
             return render_type(
@@ -2158,6 +2258,7 @@ fn render_field_type(
                 false,
                 None,
                 child_addressable,
+                object_list_id,
             );
         }
         let leaf = leaf_ts_type(named, context);
@@ -2173,6 +2274,7 @@ fn render_field_type(
         &base,
         if keep_nullable { Mode::Unmasked } else { Mode::Frame },
         outermost_nullability(field),
+        include_list_id && list_type,
     )
 }
 
@@ -2190,6 +2292,7 @@ fn apply_wrappers(
     base: &dyn Fn(&str) -> String,
     mode: Mode,
     outermost: Outermost,
+    include_list_id: bool,
 ) -> String {
     fn walk(
         current: &TypeNode,
@@ -2198,13 +2301,21 @@ fn apply_wrappers(
         base: &dyn Fn(&str) -> String,
         mode: Mode,
         outermost: Outermost,
+        include_list_id: bool,
     ) -> String {
         if let TypeNode::NonNull(inner) = current {
-            return walk(&inner.type_node, false, depth, base, mode, outermost);
+            return walk(&inner.type_node, false, depth, base, mode, outermost, include_list_id);
         }
         if let TypeNode::List(inner) = current {
-            let inner_text = walk(&inner.type_node, true, depth + 1, base, mode, outermost);
+            let inner_text =
+                walk(&inner.type_node, true, depth + 1, base, mode, outermost, false);
             let list = format!("ReadonlyArray<{inner_text}>");
+            let stamped = depth == 0 && include_list_id;
+            let list_type = if stamped {
+                format!("{list} & {{ readonly __id: string }}")
+            } else {
+                list
+            };
             let nullable_here = if depth == 0 && outermost != Outermost::Schema && mode != Mode::Frame
             {
                 outermost == Outermost::Nullable
@@ -2212,9 +2323,13 @@ fn apply_wrappers(
                 nullable
             };
             return if nullable_here && mode != Mode::Frame {
-                format!("{list} | null")
+                if stamped {
+                    format!("({list_type}) | null")
+                } else {
+                    format!("{list_type} | null")
+                }
             } else {
-                list
+                list_type
             };
         }
         let named = &current.named_type().name.value;
@@ -2226,7 +2341,7 @@ fn apply_wrappers(
         };
         if nullable_here && mode != Mode::Frame { format!("{text} | null") } else { text }
     }
-    walk(node, true, 0, base, mode, outermost)
+    walk(node, true, 0, base, mode, outermost, include_list_id)
 }
 
 /// A named type's TypeScript rendering (§9.1).
@@ -2265,7 +2380,7 @@ fn ts_type_of_type_string(text: &str, context: Option<&TypeContext>) -> String {
             None => built_in_scalar(named).unwrap_or("unknown").to_string(),
         }
     };
-    apply_wrappers(&node, &base, Mode::Unmasked, Outermost::Schema)
+    apply_wrappers(&node, &base, Mode::Unmasked, Outermost::Schema, false)
 }
 
 /// The generated `tsconfig.json`, verbatim from §2.4.
@@ -2344,7 +2459,12 @@ pub fn emit_index(documents: &[IrDocument]) -> String {
         let name = &document.name;
         lines.push(format!("export {{ default as {name} }} from './artifacts/{name}'"));
         let types: Vec<String> = if document.kind == ArtifactKind::Fragment {
-            vec![format!("{name}$data"), format!("{name}$key"), format!("{name}$artifact")]
+            let mut list = vec![format!("{name}$data"), format!("{name}$key")];
+            if !document.input.fields.is_empty() {
+                list.push(format!("{name}$input"));
+            }
+            list.push(format!("{name}$artifact"));
+            list
         } else {
             vec![
                 format!("{name}$result"),
@@ -2394,23 +2514,123 @@ pub fn emit_index(documents: &[IrDocument]) -> String {
     format!("{}\n", lines.join("\n"))
 }
 
+/// True when a scalar config entry carries runtime `marshal` or `unmarshal` source.
+fn has_runtime_codec(scalar: &crate::config::ScalarConfig) -> bool {
+    scalar.marshal_source.is_some() || scalar.unmarshal_source.is_some()
+}
+
+/// True when `document` selects or accepts any custom scalar that defines runtime hooks.
+fn document_uses_runtime_scalars(document: &IrDocument, config: &RustConfig) -> bool {
+    let runtime_scalars: std::collections::HashSet<&str> = config
+        .scalars
+        .iter()
+        .filter(|(_, scalar)| has_runtime_codec(scalar))
+        .map(|(name, _)| name)
+        .collect();
+    if runtime_scalars.is_empty() {
+        return false;
+    }
+    fn type_string_uses(text: &str, scalars: &std::collections::HashSet<&str>) -> bool {
+        let named = safe_parse_type(text).named_type().name.value.clone();
+        scalars.contains(named.as_str())
+    }
+    fn selection_uses(
+        selection: &SubscriptionSelection,
+        scalars: &std::collections::HashSet<&str>,
+    ) -> bool {
+        for field in selection.fields.values() {
+            if field.selection.is_none() && scalars.contains(field.type_name.as_str()) {
+                return true;
+            }
+            if let Some(nested) = &field.selection {
+                if selection_uses(nested, scalars) {
+                    return true;
+                }
+            }
+            if let Some(branches) = &field.abstract_fields {
+                if branches.values().any(|branch| selection_uses(branch, scalars)) {
+                    return true;
+                }
+            }
+        }
+        selection.abstract_fields.values().any(|branch| selection_uses(branch, scalars))
+    }
+    if selection_uses(&document.selection, &runtime_scalars) {
+        return true;
+    }
+    if document
+        .fragment_selections
+        .iter()
+        .any(|(_, selection)| selection_uses(selection, &runtime_scalars))
+    {
+        return true;
+    }
+    if document.input.fields.values().any(|ty| type_string_uses(ty, &runtime_scalars)) {
+        return true;
+    }
+    document
+        .input
+        .types
+        .values()
+        .any(|fields| fields.values().any(|ty| type_string_uses(ty, &runtime_scalars)))
+}
+
 /// `runtime/index.ts`: the runtime re-export plus the generated constants (§4.7).
 pub fn emit_runtime_index(schema: &SchemaIndex, config: &RustConfig) -> String {
     let mut keys: Vec<&str> = schema.key_fields.keys();
     keys.sort_by(|a, b| compare_names(a, b));
     let snapshot_scope = compute_snapshot_scope(schema, config, &keys);
-    let mut lines = vec![
-        GENERATED_BANNER.to_string(),
-        String::new(),
-        "export * from '@flamme-graphql/runtime'".into(),
-        String::new(),
-        format!("export const COMPILER_VERSION = '{COMPILER_VERSION}'"),
-        format!("export const RUNTIME_VERSION = '{RUNTIME_VERSION}'"),
-        format!("export const schemaHash = {}", json_string(&schema.hash)),
-        String::new(),
-        "/** Key fields per type, as resolved from the schema and the config. */".into(),
-        "export const cacheKeys: Readonly<Record<string, readonly string[]>> = {".into(),
-    ];
+    let mut runtime_scalars: Vec<(&str, &crate::config::ScalarConfig)> = config
+        .scalars
+        .iter()
+        .filter(|(_, scalar)| has_runtime_codec(scalar))
+        .collect();
+    runtime_scalars.sort_by(|a, b| compare_names(a.0, b.0));
+
+    let mut lines = vec![GENERATED_BANNER.to_string(), String::new()];
+    if !runtime_scalars.is_empty() {
+        lines.push("import type { ScalarCodecs } from '@flamme-graphql/runtime'".into());
+        for (_, scalar) in &runtime_scalars {
+            let Some(module) = scalar.module.as_deref() else {
+                continue;
+            };
+            let Some(type_name) = scalar.type_name.as_deref() else {
+                continue;
+            };
+            if !is_identifier(type_name) {
+                continue;
+            }
+            let value_used = scalar
+                .marshal_source
+                .as_deref()
+                .is_some_and(|src| contains_word(src, type_name))
+                || scalar
+                    .unmarshal_source
+                    .as_deref()
+                    .is_some_and(|src| contains_word(src, type_name));
+            if value_used {
+                if scalar.default == Some(true) {
+                    lines.push(format!("import {type_name} from '{module}'"));
+                } else {
+                    lines.push(format!("import {{ {type_name} }} from '{module}'"));
+                }
+            } else if scalar.marshal_source.is_some() {
+                if scalar.default == Some(true) {
+                    lines.push(format!("import type {type_name} from '{module}'"));
+                } else {
+                    lines.push(format!("import type {{ {type_name} }} from '{module}'"));
+                }
+            }
+        }
+    }
+    lines.push("export * from '@flamme-graphql/runtime'".into());
+    lines.push(String::new());
+    lines.push(format!("export const COMPILER_VERSION = '{COMPILER_VERSION}'"));
+    lines.push(format!("export const RUNTIME_VERSION = '{RUNTIME_VERSION}'"));
+    lines.push(format!("export const schemaHash = {}", json_string(&schema.hash)));
+    lines.push(String::new());
+    lines.push("/** Key fields per type, as resolved from the schema and the config. */".into());
+    lines.push("export const cacheKeys: Readonly<Record<string, readonly string[]>> = {".into());
     for name in keys {
         let fields = schema.key_fields.get(name).cloned().unwrap_or_default();
         let rendered: Vec<String> =
@@ -2428,6 +2648,29 @@ pub fn emit_runtime_index(schema: &SchemaIndex, config: &RustConfig) -> String {
     lines.push(String::new());
     lines.push("/** Compatibility scope derived from schemaHash, cacheKeys, defaultKeys, and snapshot version. */".into());
     lines.push(format!("export const snapshotScope = {}", json_string(&snapshot_scope)));
+    if !runtime_scalars.is_empty() {
+        lines.push(String::new());
+        lines.push("/** Runtime custom scalar codecs from `flamme.config.ts`. */".into());
+        lines.push("export const scalars: ScalarCodecs = {".into());
+        for (name, scalar) in &runtime_scalars {
+            let value_type = scalar
+                .type_name
+                .as_deref()
+                .filter(|ty| !ty.is_empty())
+                .unwrap_or("unknown");
+            lines.push(format!("  {}: {{", json_string(name)));
+            if let Some(marshal) = &scalar.marshal_source {
+                lines.push(format!("    marshal: {marshal},"));
+            }
+            if let Some(unmarshal) = &scalar.unmarshal_source {
+                lines.push(format!("    unmarshal: {unmarshal},"));
+            }
+            lines.push(format!(
+                "  }} satisfies {{ readonly marshal?: (value: {value_type}) => unknown; readonly unmarshal?: (value: any) => unknown }},"
+            ));
+        }
+        lines.push("}".into());
+    }
     format!("{}\n", lines.join("\n"))
 }
 
@@ -2638,7 +2881,7 @@ fn ts_input_type(text: &str, schema: &SchemaIndex) -> String {
         }
         built_in_scalar(named).unwrap_or("unknown").to_string()
     };
-    apply_wrappers(&node, &base, Mode::Unmasked, Outermost::Schema)
+    apply_wrappers(&node, &base, Mode::Unmasked, Outermost::Schema, false)
 }
 
 /// Module declarations for document imports, one per basename per configured extension.

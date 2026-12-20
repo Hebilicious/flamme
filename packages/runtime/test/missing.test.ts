@@ -1,0 +1,762 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import {
+  createClient,
+  NetworkError,
+  PendingValue,
+  type Artifact,
+  type Client,
+  type FragmentReference,
+  type QueryResult,
+  type RefetchTargetSpec,
+  type TransportRequest,
+  type TransportResponse,
+} from '../src/index.js';
+import { clientMissingBatcher } from '../src/client.js';
+import { markLoadingFrame } from '../src/loading.js';
+import {
+  activeClientDeferredSpecs,
+  extractKeyValue,
+  fetchClientDeferredSpec,
+  isClientDeferredReference,
+  markClientDeferredReference,
+} from '../src/missing.js';
+
+const NODE_TARGET: RefetchTargetSpec = {
+  field: 'node',
+  argName: 'id',
+  argType: 'ID!',
+  keyField: 'id',
+  targetType: 'User',
+  inlineFragment: true,
+  batchField: 'nodes',
+  batchArg: 'ids',
+  batchArgType: '[ID!]!',
+};
+
+const ALIAS_TARGET: RefetchTargetSpec = {
+  field: 'userByInt',
+  argName: 'userId',
+  argType: 'Int!',
+  keyField: 'id',
+  targetType: 'User',
+  inlineFragment: false,
+};
+
+function writeFields(
+  client: Client,
+  recordId: string,
+  fields: Readonly<Record<string, unknown>>,
+): void {
+  const base = client.cache.storage.baseLayer();
+  for (const [key, value] of Object.entries(fields)) {
+    client.cache.storage.set(recordId, key, value, base);
+  }
+}
+
+function writeLink(
+  client: Client,
+  recordId: string,
+  field: string,
+  target: string | readonly string[] | null,
+): void {
+  const base = client.cache.storage.baseLayer();
+  client.cache.storage.setLink(recordId, field, target, base);
+}
+
+function makeUserCompanion(target: RefetchTargetSpec = NODE_TARGET): Artifact<'query'> {
+  const selection = {
+    fields: {
+      __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+      id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+      name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+      bio: {
+        type: 'String',
+        modifiers: 'String',
+        keyRaw: 'bio(locale: $locale, hint: "$notAVar \\"escaped\\"")',
+        visible: true,
+      },
+      extra: {
+        type: 'String',
+        modifiers: 'String',
+        keyRaw: 'extra(unused: $unused)',
+        visible: true,
+        directives: [
+          {
+            name: 'include',
+            arguments: { if: { kind: 'Variable' as const, name: 'includeExtra' } },
+          },
+        ],
+      },
+    },
+  };
+  return {
+    name: 'UserCard_Refetch_Query',
+    kind: 'query',
+    hash: 'user-card-refetch-1',
+    raw: 'query UserCard_Refetch_Query($id: ID!, $locale: String = "en", $unused: String, $includeExtra: Boolean) { node(id: $id) { __typename ... on User { id name bio(locale: $locale) } } }',
+    rootType: 'Query',
+    stripVariables: [],
+    pluginData: {},
+    refetchTarget: target,
+    input: {
+      fields: {
+        [target.argName]: target.argType,
+        locale: 'String',
+        unused: 'String',
+        includeExtra: 'Boolean',
+      },
+      types: {},
+      defaults: {
+        locale: 'en',
+      },
+      runtimeScalars: {},
+    },
+    selection: {
+      fields: {
+        [target.field]: target.inlineFragment
+          ? {
+              type: 'Node',
+              modifiers: 'Node',
+              keyRaw: `${target.field}(${target.argName}: $${target.argName})`,
+              visible: true,
+              abstractFields: {
+                User: selection,
+              },
+            }
+          : {
+              type: 'User',
+              modifiers: 'User',
+              keyRaw: `${target.field}(${target.argName}: $${target.argName})`,
+              visible: true,
+              selection,
+            },
+      },
+    },
+  };
+}
+
+function makeUserFragment(
+  companion: Artifact<'query'> = makeUserCompanion(),
+): Artifact<'fragment'> {
+  return {
+    name: 'UserCard',
+    kind: 'fragment',
+    hash: 'user-card-frag-1',
+    raw: 'fragment UserCard on User { __typename id name bio(locale: $locale) }',
+    rootType: 'User',
+    stripVariables: [],
+    pluginData: {},
+    ...(companion.refetchTarget === undefined ? {} : { refetchTarget: companion.refetchTarget }),
+    refetchArtifact: companion,
+    selection: {
+      fields: {
+        __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+        id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+        name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+        bio: {
+          type: 'String',
+          modifiers: 'String',
+          keyRaw: 'bio(locale: $locale, hint: "$notAVar \\"escaped\\"")',
+          visible: true,
+        },
+        extra: {
+          type: 'String',
+          modifiers: 'String',
+          keyRaw: 'extra(unused: $unused)',
+          visible: true,
+          directives: [
+            {
+              name: 'include',
+              arguments: { if: { kind: 'Variable' as const, name: 'includeExtra' } },
+            },
+          ],
+        },
+      },
+    },
+  };
+}
+
+function makeNestedFragment(): Artifact<'fragment'> {
+  const selection = {
+    fields: {
+      __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+      id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+      profile: {
+        type: 'Profile',
+        modifiers: 'Profile',
+        keyRaw: 'profile',
+        visible: true,
+        selection: {
+          fields: {
+            __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+            id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+            tagline: { type: 'String', modifiers: 'String', keyRaw: 'tagline', visible: true },
+          },
+        },
+      },
+      friends: {
+        type: 'User',
+        modifiers: '[User!]!',
+        keyRaw: 'friends::paginated',
+        visible: true,
+        selection: {
+          fields: {
+            __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+            id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+            displayName: {
+              type: 'String',
+              modifiers: 'String',
+              keyRaw: 'name',
+              visible: true,
+            },
+          },
+        },
+      },
+      meta: {
+        type: 'UserMeta',
+        modifiers: 'UserMeta',
+        keyRaw: 'meta',
+        visible: true,
+        selection: {
+          fields: {
+            __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+            badge: { type: 'String', modifiers: 'String', keyRaw: 'badge', visible: true },
+            nested: {
+              type: 'InnerMeta',
+              modifiers: 'InnerMeta',
+              keyRaw: 'nested',
+              visible: true,
+              selection: {
+                fields: {
+                  level: { type: 'Int', modifiers: 'Int', keyRaw: 'level', visible: true },
+                },
+              },
+            },
+          },
+        },
+      },
+      detail: {
+        type: 'Detail',
+        modifiers: 'Detail',
+        keyRaw: 'detail',
+        visible: true,
+        selection: {
+          abstractFields: {
+            '%other': {
+              fields: {
+                __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+              },
+            },
+            PublicDetail: {
+              fields: {
+                note: { type: 'String', modifiers: 'String', keyRaw: 'note', visible: true },
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+  const companion: Artifact<'query'> = {
+    name: 'NestedUser_Refetch_Query',
+    kind: 'query',
+    hash: 'nested-user-refetch-1',
+    raw: 'query NestedUser_Refetch_Query($id: ID!) { node(id: $id) { __typename ... on User { id } } }',
+    rootType: 'Query',
+    stripVariables: [],
+    pluginData: {},
+    refetchTarget: NODE_TARGET,
+    input: {
+      fields: { id: 'ID!' },
+      types: {},
+      defaults: {},
+      runtimeScalars: {},
+    },
+    selection: {
+      fields: {
+        node: {
+          type: 'Node',
+          modifiers: 'Node',
+          keyRaw: 'node(id: $id)',
+          visible: true,
+          abstractFields: {
+            User: selection,
+          },
+        },
+      },
+    },
+  };
+  return {
+    name: 'NestedUser',
+    kind: 'fragment',
+    hash: 'nested-user-frag-1',
+    raw: 'fragment NestedUser on User { id }',
+    rootType: 'User',
+    stripVariables: [],
+    pluginData: {},
+    refetchTarget: NODE_TARGET,
+    refetchArtifact: companion,
+    selection,
+  };
+}
+
+interface DeferFeedData {
+  readonly users: readonly { readonly id: string; readonly name: string }[];
+}
+
+function makeClientDeferQuery(companion: Artifact<'query'>): Artifact<'query', DeferFeedData> {
+  return {
+    name: 'FeedWithDefer',
+    kind: 'query',
+    hash: 'feed-defer-1',
+    raw: 'query FeedWithDefer { users { __typename id name } }',
+    rootType: 'Query',
+    stripVariables: ['locale'],
+    pluginData: {},
+    input: {
+      fields: { locale: 'String' },
+      types: {},
+      defaults: { locale: 'fr' },
+      runtimeScalars: {},
+    },
+    deferred: [
+      {
+        label: 'bio',
+        path: ['users'],
+        kind: 'fragment',
+        fragment: 'UserCard',
+        client: true,
+      },
+    ],
+    clientDeferredArtifacts: {
+      UserCard: companion,
+    },
+    selection: {
+      fields: {
+        users: {
+          type: 'User',
+          modifiers: '[User!]!',
+          keyRaw: 'users',
+          visible: true,
+          selection: {
+            fields: {
+              __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+              id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+              name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+            },
+            fragments: {
+              UserCard: {
+                arguments: { locale: { kind: 'Variable', name: 'locale' } },
+                defaults: {},
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+}
+
+describe('missing-field recovery and client-mode @defer (FLM-11)', () => {
+  it('batches identical-selection records via nodes(ids:), dedupes same-tick requests, and strips unused variables', async () => {
+    const requests: TransportRequest[] = [];
+    const client = createClient({
+      keys: { User: ['id'] },
+      fetch: (request) => {
+        requests.push(request);
+        return Promise.resolve({
+          data: {
+            nodes: [
+              {
+                __typename: 'User',
+                id: '1',
+                bio: 'Bio 1',
+              },
+              {
+                __typename: 'User',
+                id: '2',
+                bio: 'Bio 2',
+              },
+            ],
+          },
+          errors: [
+            { message: 'bio warning for user 2', path: ['nodes', 1, 'bio'] },
+            { message: 'top-level notice' },
+          ],
+        });
+      },
+    });
+
+    writeFields(client, 'User:1', { __typename: 'User', id: '1', name: 'Ada' });
+    writeFields(client, 'User:2', { __typename: 'User', id: '2', name: 'Grace' });
+
+    const fragment = makeUserFragment();
+    const ref1 = { parent: 'User:1', variables: { includeExtra: false } };
+    const ref2 = { parent: 'User:2', variables: { includeExtra: false } };
+    const batcher = clientMissingBatcher(client);
+
+    const [p1a, p1b, p2] = [
+      batcher.enqueue(fragment, ref1),
+      batcher.enqueue(fragment, ref1),
+      batcher.enqueue(fragment, ref2),
+    ];
+    expect(p1a).toBe(p1b);
+
+    const [errors1, errors2] = await Promise.all([p1a, p2]);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.query).toContain('nodes(ids: $ids)');
+    expect(requests[0]?.query).toContain('$locale: String');
+    expect(requests[0]?.query).not.toContain('$unused');
+    expect(requests[0]?.query).not.toContain('$notAVar:');
+    expect(requests[0]?.variables).toEqual({
+      ids: ['1', '2'],
+      locale: 'en',
+    });
+    expect(errors1).toEqual([{ message: 'top-level notice' }]);
+    expect(errors2).toEqual([{ message: 'bio warning for user 2', path: ['nodes', 1, 'bio'] }]);
+
+    const r1 = client.readFragment(fragment, ref1);
+    expect(r1.partial).toBe(false);
+    expect(r1.data).toMatchObject({ id: '1', name: 'Ada', bio: 'Bio 1' });
+
+    await client.fetchMissingFields(fragment, ref1);
+    expect(requests).toHaveLength(1);
+
+    client.dispose();
+  });
+
+  it('falls back to aliased root queries with non-inline targets, Int key extraction, and per-alias error attribution', async () => {
+    const requests: TransportRequest[] = [];
+    const client = createClient({
+      keys: { User: ['id'] },
+      fetch: (request) => {
+        requests.push(request);
+        return Promise.resolve({
+          data: {
+            _n0: { __typename: 'User', id: 10, bio: 'Ten bio' },
+            _n1: { __typename: 'User', id: 20, name: 'Twenty' },
+          },
+          errors: [{ message: 'second user err', path: ['_n1', 'name'] }],
+        });
+      },
+    });
+
+    expect(extractKeyValue(client.cache, 'User:42', ALIAS_TARGET)).toBe(42);
+    expect(extractKeyValue(client.cache, 'Other:42', ALIAS_TARGET)).toBeUndefined();
+
+    writeFields(client, 'User:10', { __typename: 'User', name: 'Ten' });
+    writeFields(client, 'User:20', {
+      __typename: 'User',
+      'bio(hint:"$notAVar \\"escaped\\"",locale:"en")': 'Twenty bio',
+    });
+
+    const fragment = makeUserFragment(makeUserCompanion(ALIAS_TARGET));
+    const batcher = clientMissingBatcher(client);
+    const [e1, e2] = await Promise.all([
+      batcher.enqueue(fragment, {
+        parent: 'User:10',
+        variables: { locale: 'en', includeExtra: false },
+      }),
+      batcher.enqueue(fragment, {
+        parent: 'User:20',
+        variables: { locale: 'en', includeExtra: false },
+      }),
+    ]);
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.query).toContain('_n0: userByInt(userId: $userId_0)');
+    expect(requests[0]?.query).toContain('_n1: userByInt(userId: $userId_1)');
+    expect(requests[0]?.query).not.toContain('... on User');
+    expect(requests[0]?.variables).toMatchObject({ userId_0: 10, userId_1: 20 });
+    expect(e1).toEqual([]);
+    expect(e2).toEqual([{ message: 'second user err', path: ['_n1', 'name'] }]);
+    client.dispose();
+  });
+
+  it('recovers nested links, linked arrays, inline embedded objects, aliases, abstract branches, and stops missing-field loops', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const requests: TransportRequest[] = [];
+    const client = createClient({
+      keys: { User: ['id'], Profile: ['id'] },
+      fetch: (request) => {
+        requests.push(request);
+        return Promise.resolve({
+          data: {
+            node: {
+              __typename: 'User',
+              id: 'u1',
+              profile: { __typename: 'Profile', id: 'p1' },
+              friends: [{ __typename: 'User', id: 'f1', name: 'Friend One' }],
+              meta: { __typename: 'UserMeta', badge: 'gold', nested: { level: 3 } },
+              detail: { __typename: 'PublicDetail', note: 'hello' },
+            },
+          },
+        });
+      },
+    });
+
+    writeFields(client, 'Profile:p1', { __typename: 'Profile', id: 'p1' });
+    writeFields(client, 'User:f1', { __typename: 'User', id: 'f1' });
+    writeFields(client, 'User:u1', {
+      __typename: 'User',
+      id: 'u1',
+      meta: { __typename: 'UserMeta', nested: {} },
+    });
+    writeLink(client, 'User:u1', 'profile', 'Profile:p1');
+    writeLink(client, 'User:u1', 'friends::paginated', ['User:f1']);
+
+    const fragment = makeNestedFragment();
+    const ref = { parent: 'User:u1', variables: {} };
+    await client.fetchMissingFields(fragment, ref);
+
+    expect(requests).toHaveLength(1);
+    const printed = requests[0]?.query ?? '';
+    expect(printed).toContain('displayName: name');
+    expect(printed).toContain('friends {');
+    expect(printed).not.toContain('::paginated');
+    expect(printed).toContain('... on PublicDetail');
+    expect(printed).not.toContain('%other');
+    const missingWarns = warnSpy.mock.calls.filter(([msg]) =>
+      String(msg).includes('still missing field(s)'),
+    );
+    expect(missingWarns).toHaveLength(1);
+
+    await client.fetchMissingFields(fragment, ref);
+    expect(requests).toHaveLength(1);
+
+    warnSpy.mockRestore();
+    client.dispose();
+  });
+
+  it('isolates account switches mid-flush without stalling or clearing the next account dedupe entry', async () => {
+    let resolveA!: (value: TransportResponse) => void;
+    let resolveB!: (value: TransportResponse) => void;
+    let call = 0;
+
+    const client = createClient({
+      keys: { User: ['id'] },
+      fetch: () => {
+        call += 1;
+        if (call === 1) {
+          return new Promise<TransportResponse>((resolve) => {
+            resolveA = resolve;
+          });
+        }
+        return new Promise<TransportResponse>((resolve) => {
+          resolveB = resolve;
+        });
+      },
+    });
+
+    const fragment = makeUserFragment();
+    const ref = { parent: 'User:1', variables: { locale: 'en', includeExtra: false } };
+    const batcher = clientMissingBatcher(client);
+
+    writeFields(client, 'User:1', { __typename: 'User', id: '1', name: 'Account A' });
+    const reqA = batcher.enqueue(fragment, ref);
+    await Promise.resolve();
+    expect(call).toBe(1);
+
+    client.cache.clearData();
+    writeFields(client, 'User:1', { __typename: 'User', id: '1', name: 'Account B' });
+
+    const reqB1 = batcher.enqueue(fragment, ref);
+    await Promise.resolve();
+    expect(call).toBe(2);
+
+    resolveA({
+      data: { node: { __typename: 'User', id: '1', bio: 'LEAKED FROM A' } },
+    });
+    expect(await reqA).toEqual([]);
+    expect(client.readFragment(fragment, ref).partial).toBe(true);
+
+    const reqB2 = batcher.enqueue(fragment, ref);
+    expect(reqB2).toBe(reqB1);
+    expect(call).toBe(2);
+
+    resolveB({
+      data: { node: { __typename: 'User', id: '1', bio: 'Account B bio' } },
+    });
+    expect(await reqB1).toEqual([]);
+    const accountBRead = client.readFragment(fragment, ref);
+    expect(accountBRead.partial).toBe(false);
+    expect(accountBRead.data).toMatchObject({ bio: 'Account B bio' });
+    client.dispose();
+  });
+
+  it('handles disabled clients, pending/aborted/missing-companion calls, transport errors, disposal, and refetchFragment', async () => {
+    const companion = makeUserCompanion();
+    const fragment = makeUserFragment(companion);
+    const disabledClient = createClient({
+      enabled: false,
+      fetch: () => Promise.reject(new Error('should not fetch')),
+    });
+    await disabledClient.fetchMissingFields(fragment, { parent: 'User:1', variables: {} });
+    disabledClient.dispose();
+
+    const controller = new AbortController();
+    controller.abort();
+    const client = createClient({
+      keys: { User: ['id'] },
+      fetch: (request) => {
+        if (request.operationName === 'UserCard_Refetch_Query') {
+          return Promise.resolve({
+            data: { node: { __typename: 'User', id: '9', name: 'Nine', bio: 'Refetched' } },
+          });
+        }
+        return Promise.reject(new Error('boom'));
+      },
+    });
+    writeFields(client, 'User:9', { __typename: 'User', id: '9', name: 'Nine' });
+    const batcher = clientMissingBatcher(client);
+    const pendingRef: FragmentReference = markLoadingFrame({
+      parent: 'User:9',
+      variables: markLoadingFrame({ locale: PendingValue }),
+    });
+
+    expect(
+      await batcher.enqueue(
+        fragment,
+        { parent: 'User:9', variables: {} },
+        { signal: controller.signal },
+      ),
+    ).toEqual([]);
+    expect(await batcher.enqueue(fragment, pendingRef)).toEqual([]);
+    const bareFragment: Artifact<'fragment'> = {
+      name: 'Bare',
+      kind: 'fragment',
+      hash: 'bare-1',
+      raw: 'fragment Bare on User { id }',
+      rootType: 'User',
+      stripVariables: [],
+      pluginData: {},
+      selection: fragment.selection,
+    };
+    expect(await batcher.enqueue(bareFragment, { parent: 'User:9', variables: {} })).toEqual([]);
+
+    await expect(
+      client.fetchMissingFields(fragment, {
+        parent: 'User:9',
+        variables: { locale: 'en', includeExtra: false },
+      }),
+    ).rejects.toThrow('boom');
+
+    const pendingRefetch = await client.refetchFragment(companion, pendingRef);
+    expect(pendingRefetch.data).toBeNull();
+    const refetched = await client.refetchFragment(companion, {
+      parent: 'User:9',
+      variables: { locale: 'en', includeExtra: false },
+    });
+    expect(refetched.data).toMatchObject({
+      node: { id: '9', bio: 'Refetched' },
+    });
+
+    client.dispose();
+    client.dispose();
+    expect(await batcher.enqueue(fragment, { parent: 'User:9', variables: {} })).toEqual([]);
+  });
+
+  it('executes client-mode @defer targets, propagates GraphQL errors, wraps transport failures, and respects clearData', async () => {
+    const ref = markClientDeferredReference({ parent: 'User:1', variables: {} });
+    expect(isClientDeferredReference(ref)).toBe(true);
+    expect(isClientDeferredReference({ parent: 'User:1', variables: {} })).toBe(false);
+
+    const companion = makeUserCompanion();
+    const query = makeClientDeferQuery(companion);
+    expect(activeClientDeferredSpecs(query)).toHaveLength(1);
+    expect(activeClientDeferredSpecs(companion)).toEqual([]);
+
+    const requests: TransportRequest[] = [];
+    const client = createClient({
+      keys: { User: ['id'] },
+      fetch: (request) => {
+        requests.push(request);
+        if (request.operationName === 'FeedWithDefer') {
+          return Promise.resolve({
+            data: {
+              users: [
+                { __typename: 'User', id: '1', name: 'Ada' },
+                { __typename: 'User', id: '2', name: 'Grace' },
+              ],
+            },
+          });
+        }
+        return Promise.resolve({
+          data: {
+            nodes: [
+              { __typename: 'User', id: '1', bio: 'Bonjour Ada' },
+              { __typename: 'User', id: '2', bio: 'Bonjour Grace' },
+            ],
+          },
+          errors: [{ message: 'partial bio note', path: ['nodes', 0, 'bio'] }],
+        });
+      },
+    });
+
+    const result = await client.query(query, { variables: { locale: 'fr' } });
+    expect(requests).toHaveLength(2);
+    expect(requests[0]?.variables).toEqual({});
+    expect(requests[1]?.variables).toEqual({ ids: ['1', '2'], locale: 'fr' });
+    expect(result.hasNext).toBe(false);
+    expect(result.deferred['bio']).toBe('ready');
+    expect(result.errors).toEqual([{ message: 'partial bio note', path: ['nodes', 0, 'bio'] }]);
+
+    const noSpecOutcome = await fetchClientDeferredSpec(
+      client,
+      query,
+      { label: 'missing', path: ['users'], kind: 'fragment', client: true },
+      {},
+      new AbortController().signal,
+    );
+    expect(noSpecOutcome).toEqual({ errors: [] });
+    client.dispose();
+
+    const failingClient = createClient({
+      keys: { User: ['id'] },
+      fetch: (request) => {
+        if (request.operationName === 'FeedWithDefer') {
+          return Promise.resolve({
+            data: { users: [{ __typename: 'User', id: '1', name: 'Ada' }] },
+          });
+        }
+        return Promise.reject(new Error('companion network down'));
+      },
+    });
+    const failedStore = failingClient.observe({ artifact: query, variables: { locale: 'en' } });
+    let failedSnap: QueryResult<DeferFeedData> | undefined;
+    const offFail = failedStore.subscribe((next) => {
+      failedSnap = next;
+    });
+    await failedStore.send({ variables: { locale: 'en' } });
+    expect(failedSnap?.hasNext).toBe(false);
+    expect(failedSnap?.errors?.[0]).toBeInstanceOf(NetworkError);
+    offFail();
+    failingClient.dispose();
+
+    const runtimeErrClient = createClient({
+      keys: { User: ['id'] },
+      fetch: (request) => {
+        if (request.operationName === 'FeedWithDefer') {
+          return Promise.resolve({
+            data: { users: [{ __typename: 'User', id: '1', name: 'Ada' }] },
+          });
+        }
+        return Promise.reject(new NetworkError('already wrapped'));
+      },
+    });
+    const runtimeErrStore = runtimeErrClient.observe({
+      artifact: query,
+      variables: { locale: 'en' },
+    });
+    let runtimeErrSnap: QueryResult<DeferFeedData> | undefined;
+    const offRt = runtimeErrStore.subscribe((next) => {
+      runtimeErrSnap = next;
+    });
+    await runtimeErrStore.send({ variables: { locale: 'en' } });
+    expect(runtimeErrSnap?.errors?.[0]).toBeInstanceOf(NetworkError);
+    expect(runtimeErrSnap?.errors?.[0]?.message).toBe('already wrapped');
+    offRt();
+    runtimeErrClient.dispose();
+  });
+});

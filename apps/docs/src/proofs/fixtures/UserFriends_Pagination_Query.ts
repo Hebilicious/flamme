@@ -473,6 +473,15 @@ fragment UserFriends_paginated on User {
         "direction": "forward",
     },
 
+    "refetchTarget": {
+        "field": "node",
+        "keyField": "id",
+        "argName": "id",
+        "argType": "ID!",
+        "targetType": "User",
+        "inlineFragment": true,
+    },
+
     "pluginData": {},
     "policy": "CacheOrNetwork",
     "partial": false

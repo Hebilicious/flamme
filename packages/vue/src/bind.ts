@@ -10,7 +10,7 @@
  * document's own `Artifact.client` (or the app's only client) is the answer.
  */
 import { useFlamme } from './client.js';
-import { useFragment, usePaginatedFragment } from './fragment.js';
+import { useFragment, usePaginatedFragment, useRefetchableFragment } from './fragment.js';
 import { useMutation } from './mutation.js';
 import { useQuery } from './query.js';
 import { useSubscription } from './subscription.js';
@@ -19,6 +19,7 @@ import { useSubscription } from './subscription.js';
 export interface BoundFlammeComposables {
   readonly useQuery: typeof useQuery;
   readonly useFragment: typeof useFragment;
+  readonly useRefetchableFragment: typeof useRefetchableFragment;
   readonly usePaginatedFragment: typeof usePaginatedFragment;
   readonly useMutation: typeof useMutation;
   readonly useSubscription: typeof useSubscription;
@@ -52,8 +53,11 @@ export function bindClient(name: string): BoundFlammeComposables {
     useQuery(artifact, variables, options) {
       return useQuery(bound(artifact), variables, options);
     },
-    useFragment(reference, artifact) {
-      return useFragment(reference, bound(artifact));
+    useFragment(reference, artifact, options) {
+      return useFragment(reference, bound(artifact), options);
+    },
+    useRefetchableFragment(reference, artifact, options) {
+      return useRefetchableFragment(reference, bound(artifact), options);
     },
     usePaginatedFragment(reference, artifact, options) {
       return usePaginatedFragment(reference, bound(artifact), options);

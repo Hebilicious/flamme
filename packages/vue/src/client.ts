@@ -45,6 +45,8 @@ import type {
   ClientPlugin,
   ClientResolver,
   FlammeClients,
+  PersistedQueryConfig,
+  ScalarCodecs,
   SerializedCache,
   SubscribeFn,
   TransportFn,
@@ -128,8 +130,8 @@ export interface FlammeClientOptions {
   readonly keys?: Readonly<Record<string, readonly string[]>>;
   /** The key fields used for a type with no entry. */
   readonly defaultKeys?: readonly string[];
-  /** Custom scalar unmarshalling, forwarded to `createClient`. */
-  readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>;
+  /** Custom scalar codecs (`marshal` / `unmarshal`), forwarded to `createClient`. */
+  readonly scalars?: ScalarCodecs;
   /** Milliseconds after which a read is stale, forwarded to `createClient`. Default `'infinite'`. */
   readonly staleTime?: number | 'infinite';
   /** Cache garbage collection budget and eviction hook, forwarded to `createClient`. */
@@ -138,10 +140,14 @@ export interface FlammeClientOptions {
   readonly refetchOnFocus?: boolean;
   /** Refetch active subscribed queries when the browser reconnects, forwarded to `createClient`. */
   readonly refetchOnReconnect?: boolean;
+  /** Fetch missing fragment fields via refetch companions when reads are partial. */
+  readonly fetchMissing?: boolean;
   /** Hash of the compiled GraphQL schema (`schemaHash` from `$flamme`), forwarded to `createClient`. */
   readonly schemaHash?: string;
   /** Snapshot compatibility scope override, forwarded to `createClient`. */
   readonly scope?: string;
+  /** Persisted queries (APQ), forwarded to `createClient`. */
+  readonly persistedQueries?: PersistedQueryConfig;
   /** Hydrated synchronously, before the app mounts (§8.11). */
   readonly hydrate?: SerializedCache;
   /** Local-first for this client, exactly as {@link FlammeOptions.local} is for a whole app. */
@@ -175,8 +181,8 @@ export interface FlammeOptions<N extends string = string> {
   readonly keys?: Readonly<Record<string, readonly string[]>>;
   /** The key fields used for a type with no entry. */
   readonly defaultKeys?: readonly string[];
-  /** Custom scalar unmarshalling, forwarded to {@link FlammeOptions.createClient}. */
-  readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>;
+  /** Custom scalar codecs (`marshal` / `unmarshal`), forwarded to {@link FlammeOptions.createClient}. */
+  readonly scalars?: ScalarCodecs;
   /** Milliseconds after which a read is stale, forwarded to {@link FlammeOptions.createClient}. Default `'infinite'`. */
   readonly staleTime?: number | 'infinite';
   /** Cache garbage collection budget and eviction hook, forwarded to {@link FlammeOptions.createClient}. */
@@ -185,10 +191,14 @@ export interface FlammeOptions<N extends string = string> {
   readonly refetchOnFocus?: boolean;
   /** Refetch active subscribed queries when the browser reconnects, forwarded to {@link FlammeOptions.createClient}. */
   readonly refetchOnReconnect?: boolean;
+  /** Fetch missing fragment fields via refetch companions when reads are partial. */
+  readonly fetchMissing?: boolean;
   /** Hash of the compiled GraphQL schema (`schemaHash` from `$flamme`), forwarded to {@link FlammeOptions.createClient}. */
   readonly schemaHash?: string;
   /** Snapshot compatibility scope override, forwarded to {@link FlammeOptions.createClient}. */
   readonly scope?: string;
+  /** Persisted queries (APQ), forwarded to {@link FlammeOptions.createClient}. */
+  readonly persistedQueries?: PersistedQueryConfig;
   /** Hydrated synchronously, before the app mounts (§8.11). */
   readonly hydrate?: SerializedCache;
   /**
@@ -293,8 +303,12 @@ function clientConfigOf(
     ...(options.refetchOnReconnect === undefined
       ? {}
       : { refetchOnReconnect: options.refetchOnReconnect }),
+    ...(options.fetchMissing === undefined ? {} : { fetchMissing: options.fetchMissing }),
     ...(options.schemaHash === undefined ? {} : { schemaHash: options.schemaHash }),
     ...(options.scope === undefined ? {} : { scope: options.scope }),
+    ...(options.persistedQueries === undefined
+      ? {}
+      : { persistedQueries: options.persistedQueries }),
   };
 }
 
@@ -378,6 +392,9 @@ function clientOptionsOf<N extends string>(options: FlammeOptions<N>): readonly 
     }
     if (entry.local === undefined && options.local !== undefined) {
       entry.local = options.local;
+    }
+    if (entry.persistedQueries === undefined && options.persistedQueries !== undefined) {
+      entry.persistedQueries = options.persistedQueries;
     }
     entries.push(entry);
   }

@@ -20,7 +20,9 @@ import type { CacheLayer, ReadOptions, ReadResult } from '../cache.js';
 import { evaluateValue, isIncluded } from '../directives.js';
 import { markLoadingFrame, PendingValue } from '../loading.js';
 import { fragmentKey } from '../mask.js';
+import { isClientDeferredReference, markClientDeferredReference } from '../missing.js';
 import { REQUIRED_MISSING_TYPENAME, warnRequiredMissing } from '../required.js';
+import { mergeScalars, unmarshalScalarValue, type ScalarCodecs } from '../scalars.js';
 import type { FieldRef, ReadContext } from './internal.js';
 import { asRecord, evaluateKey, isRecord, keyFieldsForType } from './keys.js';
 import { LIST_IDS_FIELD, listRecordId, opaqueListID } from './lists.js';
@@ -31,6 +33,7 @@ interface ReadState {
   readonly mask: boolean;
   readonly variables: Variables;
   readonly top: CacheLayer | undefined;
+  readonly scalars: ScalarCodecs | undefined;
   readonly track: (record: RecordId, field: string) => void;
   /**
    * How many levels below a connection field this read is, or `null` outside one.
@@ -100,6 +103,7 @@ export function readForSubscription(
     readonly parent: RecordId;
     readonly variables: Variables;
     readonly previous?: unknown;
+    readonly scalars?: ScalarCodecs;
   },
 ): { data: unknown; refs: readonly FieldRef[] } {
   const parent = options.parent;
@@ -144,7 +148,12 @@ function readRecord(
       markStale(state, recordId, key);
       const resolved = state.context.storage.resolve(recordId, key, state.top);
       if (resolved.found) {
-        out[key] = copyLeaf(resolved.value, previousValue(previous, key));
+        out[key] = unmarshalField(
+          state,
+          fields![key]!,
+          resolved.value,
+          previousValue(previous, key),
+        );
         found += 1;
       } else {
         state.partial = true;
@@ -321,14 +330,14 @@ function readField(
   if (!resolved.link) {
     const value = resolved.value;
     if (spec.selection === undefined) {
-      return { missing: false, value: copyLeaf(value, previous) };
+      return { missing: false, value: unmarshalField(state, spec, value, previous) };
     }
     return readInline(state, spec, value, previous);
   }
 
   const link = resolved.value;
   if (spec.selection === undefined) {
-    return { missing: false, value: copyLeaf(link, previous) };
+    return { missing: false, value: unmarshalField(state, spec, link, previous) };
   }
   if (!isLinkValue(link)) {
     return { missing: false, value: null };
@@ -607,6 +616,9 @@ function readInlineField(
   if (spec.selection !== undefined && typeof value === 'string') {
     return readLinked(state, spec, value, previous);
   }
+  if (spec.selection === undefined) {
+    return { missing: false, value: unmarshalField(state, spec, value, previous) };
+  }
   return readInline(state, spec, value, previous);
 }
 
@@ -795,9 +807,15 @@ function markerOf(
     if (recordId === null) {
       continue;
     }
-    refs[name] = isIncluded(spec, variables)
-      ? { parent: recordId, variables: evaluateArguments(spec.arguments, variables, spec.defaults) }
-      : undefined;
+    if (isIncluded(spec, variables)) {
+      const ref: FragmentReference = {
+        parent: recordId,
+        variables: evaluateArguments(spec.arguments, variables, spec.defaults),
+      };
+      refs[name] = spec.defer?.client === true ? markClientDeferredReference(ref) : ref;
+    } else {
+      refs[name] = undefined;
+    }
   }
   return refs;
 }
@@ -875,7 +893,11 @@ function reuseMarker(
       }
       continue;
     }
-    if (left.parent !== right.parent || !sameVariables(left.variables, right.variables)) {
+    if (
+      left.parent !== right.parent ||
+      isClientDeferredReference(left) !== isClientDeferredReference(right) ||
+      !sameVariables(left.variables, right.variables)
+    ) {
       return freeze(next);
     }
   }
@@ -1006,6 +1028,7 @@ function createState(
     readonly mask?: boolean;
     readonly variables?: Variables;
     readonly layer?: CacheLayer;
+    readonly scalars?: ScalarCodecs;
   },
   track: ReadState['track'],
 ): ReadState {
@@ -1014,11 +1037,25 @@ function createState(
     mask: options.mask ?? true,
     variables: options.variables ?? {},
     top: options.layer,
+    scalars: mergeScalars(options.scalars, context.config.scalars),
     track,
     stepsFromConnection: null,
     partial: false,
     stale: false,
   };
+}
+
+/** Unmarshals a scalar leaf or scalar list against `state.scalars`, or falls back to `copyLeaf`. */
+function unmarshalField(
+  state: ReadState,
+  spec: FieldSpec,
+  value: unknown,
+  previous: unknown,
+): unknown {
+  if (state.scalars !== undefined && state.scalars[spec.type]?.unmarshal !== undefined) {
+    return unmarshalScalarValue(value, spec.type, spec.modifiers, state.scalars, previous);
+  }
+  return copyLeaf(value, previous);
 }
 
 /**

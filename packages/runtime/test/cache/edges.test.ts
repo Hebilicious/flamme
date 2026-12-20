@@ -664,18 +664,24 @@ describe('write edges (§6.4, §6.8)', () => {
     expect(cache.list('MoveList').ids()).toEqual([]);
   });
 
-  it('a scalar unmarshal runs once, at write time', () => {
+  it('a scalar unmarshal runs on read while storage keeps the JSON-safe wire value', () => {
     const cache = new Cache({
       ...CONFIG,
       scalars: { Int: { unmarshal: (value) => Number(value) * 2 } },
     });
+    const selection = { fields: { pokedexNumber: field('Int', 'pokedexNumber') } };
     cache.write({
-      selection: { fields: { pokedexNumber: field('Int', 'pokedexNumber') } },
+      selection,
       data: { pokedexNumber: 21 },
       parent: SPECIES,
       variables: {},
     });
-    expect(cache.storage.get(SPECIES, 'pokedexNumber')).toBe(42);
+    expect(cache.storage.get(SPECIES, 'pokedexNumber')).toBe(21);
+    expect(
+      cache.read<{ readonly pokedexNumber: number }>({ selection, parent: SPECIES }).data,
+    ).toEqual({
+      pokedexNumber: 42,
+    });
   });
 
   it('applies a prepend merge to an array and keeps the older value for a prepended scalar', () => {

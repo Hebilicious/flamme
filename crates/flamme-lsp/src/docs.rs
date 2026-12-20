@@ -214,6 +214,22 @@ pub const DIRECTIVE_CATALOG: &[DirectiveDoc] = &[
         is_snippet: true,
     },
     DirectiveDoc {
+        name: "refetchable",
+        signature: "directive @refetchable(queryName: String!) on FRAGMENT_DEFINITION",
+        detail: "Flamme refetchable fragment companion query",
+        summary: "Names the generated refetch companion query for `useRefetchableFragment` on `Node` types or types with `resolveQuery`.",
+        locations: &[DirectiveLocation::FragmentDefinition],
+        arguments: &[DirectiveArgDoc {
+            name: "queryName",
+            type_str: "String!",
+            default_value: None,
+            enum_values: &[],
+            description: "Operation name for the generated refetch companion query.",
+        }],
+        snippet: "refetchable(queryName: \"$1\")",
+        is_snippet: true,
+    },
+    DirectiveDoc {
         name: "required",
         signature: "directive @required on FIELD | FRAGMENT_SPREAD",
         detail: "Flamme non-null field assertion",

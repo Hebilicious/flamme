@@ -9,12 +9,12 @@ slug: "directives"
 
 Flamme uses GraphQL directives to control fragment masking, nullability, caching, loading placeholders, incremental delivery, pagination, and automatic list updates.
 
-| Group                   | Directives                                                                                                                                                                                                                         | Behavior                                                               |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Compiler directives     | `@loading`, `@paginate`, `@list`, `@mask_enable`, `@mask_disable`, `@cache`, `@dedupe`, `@prepend`, `@append`, `@listTarget`, `@optimisticKey`, `@required`, `@when`, `@when_not`, `@allLists`, `@listID`, `@includeListID`, `@as` | Processed at build time and stripped from the wire query (`raw`).      |
-| Pass-through directives | `@include`, `@skip`, `@defer`, `@stream`                                                                                                                                                                                           | Kept in `raw` for the server and also evaluated by the client runtime. |
-| Reserved directives     | `@plural`, `@refetch`, `@refetchable`, `@parentID`, `@endpoint`, `@session`, `@componentField`, `@__runtimeScalar`                                                                                                                 | Always rejected with `FLM1008`.                                        |
-| Schema directive        | `@key`                                                                                                                                                                                                                             | Read from your schema SDL; rejected on documents with `FLM1008`.       |
+| Group                   | Directives                                                                                                                                                                                                                                         | Behavior                                                               |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Compiler directives     | `@loading`, `@paginate`, `@list`, `@mask_enable`, `@mask_disable`, `@cache`, `@dedupe`, `@prepend`, `@append`, `@listTarget`, `@optimisticKey`, `@required`, `@when`, `@when_not`, `@allLists`, `@listID`, `@includeListID`, `@as`, `@refetchable` | Processed at build time and stripped from the wire query (`raw`).      |
+| Pass-through directives | `@include`, `@skip`, `@defer`, `@stream`                                                                                                                                                                                                           | Kept in `raw` for the server and also evaluated by the client runtime. |
+| Reserved directives     | `@plural`, `@refetch`, `@parentID`, `@endpoint`, `@session`, `@componentField`, `@__runtimeScalar`                                                                                                                                                 | Always rejected with `FLM1008`.                                        |
+| Schema directive        | `@key`                                                                                                                                                                                                                                             | Read from your schema SDL; rejected on documents with `FLM1008`.       |
 
 `@arguments` and `@with` are not directives in Flamme. Fragment variables use the standard GraphQL fragment-arguments RFC syntax (see [Fragments](/fragments#fragment-arguments)). Documents still using `@arguments` or `@with` fail with `FLM1061`, which prints the replacement syntax.
 
@@ -31,6 +31,7 @@ directive @listID(value: ID!) on FRAGMENT_SPREAD
 directive @includeListID on FIELD
 directive @listTarget(name: String!) on FRAGMENT_SPREAD
 directive @as(name: String!) on FRAGMENT_SPREAD
+directive @refetchable(queryName: String!) on FRAGMENT_DEFINITION
 enum PaginateMode { SinglePage Infinite }
 ```
 
@@ -58,6 +59,7 @@ enum PaginateMode { SinglePage Infinite }
 | `@optimisticKey` | none                                                           | field                                                  | Assigns a temporary record ID during optimistic writes and remaps references on confirmation.                                                                                       | `FLM1008`                                                          |
 | `@required`      | none                                                           | field, fragment spread                                 | Removes `null` from a field's generated type and bubbles missing values to the nearest nullable parent.                                                                             | `FLM1007`, `FLM1008`, `FLM1072` (warning)                          |
 | `@as`            | `name: String!`                                                | fragment spread                                        | Binds a fragment spread under its own reference name on the parent (for multiple argument bindings on one record).                                                                  | `FLM1057`                                                          |
+| `@refetchable`   | `queryName: String!`                                           | fragment definition                                    | Names the generated refetch companion query for `useRefetchableFragment` (works on `Node` types and types with `resolveQuery`).                                                     | `FLM1004`, `FLM1008`, `FLM1047`, `FLM1059`                         |
 | `@include`       | `if: Boolean!`                                                 | field, fragment spread, inline fragment                | Omits the field or sets a fragment reference to `undefined` when `if` is `false`.                                                                                                   | `FLM1007`                                                          |
 | `@skip`          | `if: Boolean!`                                                 | field, fragment spread, inline fragment                | Inverse of `@include`.                                                                                                                                                              | `FLM1007`                                                          |
 | `@defer`         | `if: Boolean = true`, `label: String`                          | fragment spread, inline fragment                       | Streams a fragment in a follow-up patch while rendering a fallback first.                                                                                                           | `FLM1007`, `FLM1008`, `FLM1026`                                    |
@@ -394,13 +396,13 @@ mutation AddToBox($id: Int!, $boxId: ID!) {
 }
 ```
 
-| Directive         | Location                     | Behavior                                                                                                                                                  | Diagnostics                                                            |
-| ----------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `@allLists`       | List-operation spread        | Applies the operation to every cached instance of the list instead of only the most recent one.                                                           | `FLM1041` (invalid location), `FLM1042` (combined with `@listTarget`). |
-| `@includeListID`  | `@list` or `@paginate` field | Stamps an opaque `__id` (`<parentRecordId>::<listName>`, e.g. `User:1::BoxSpecies`) onto the returned connection or array at runtime.                     | `FLM1043` (field lacks `@list` / `@paginate`).                         |
-| `@listID(value:)` | List-operation spread        | Targets the exact list instance encoded in `value` (literal or variable). Falls back to the default list name with a dev warning if the ID is not cached. | `FLM1044` (missing value), `FLM1045` (invalid location).               |
+| Directive         | Location                     | Behavior                                                                                                                                                                                                 | Diagnostics                                                            |
+| ----------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `@allLists`       | List-operation spread        | Applies the operation to every cached instance of the list instead of only the most recent one.                                                                                                          | `FLM1041` (invalid location), `FLM1042` (combined with `@listTarget`). |
+| `@includeListID`  | `@list` or `@paginate` field | Stamps an opaque `__id` (`<parentRecordId>::<listName>`, e.g. `User:1::BoxSpecies`) onto the returned connection or array at runtime and emits `readonly __id: string` on its generated TypeScript type. | `FLM1043` (field lacks `@list` / `@paginate`).                         |
+| `@listID(value:)` | List-operation spread        | Targets the exact list instance encoded in `value` (literal or variable). Falls back to the default list name with a dev warning if the ID is not cached.                                                | `FLM1044` (missing value), `FLM1045` (invalid location).               |
 
-Because `__id` is stamped at runtime and omitted from the generated GraphQL type, narrow or read it before passing it as a mutation variable.
+Read `list.__id` directly from the typed query or fragment result and pass it as a mutation variable to `@listID(value: $boxId)`.
 
 ## `@paginate`
 
@@ -521,4 +523,4 @@ Using multiple `@key` directives on one type or referencing a non-scalar field f
 
 ## Reserved directives
 
-Flamme rejects `@plural`, `@refetch`, `@refetchable`, `@parentID`, `@endpoint`, `@session`, `@componentField`, and `@__runtimeScalar` with `FLM1008` everywhere (along with `@key` on documents) so unsupported directives are never silently ignored. For `@parentID`, use `@listTarget(name:)` to name a list or `@listID(value:)` to target a specific list instance.
+Flamme rejects `@plural`, `@refetch`, `@parentID`, `@endpoint`, `@session`, `@componentField`, and `@__runtimeScalar` with `FLM1008` everywhere (along with `@key` on documents) so unsupported directives are never silently ignored. For `@parentID`, use `@listTarget(name:)` to name a list or `@listID(value:)` to target a specific list instance.

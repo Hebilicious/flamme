@@ -17,6 +17,7 @@ import type {
 import type { CacheLayer, WriteOptions } from '../cache.js';
 import { devWarn } from '../dev.js';
 import { evaluateValue, isIncluded, whenSatisfied } from '../directives.js';
+import { marshalScalarValue, mergeScalars, type ScalarCodecs } from '../scalars.js';
 import type { FieldRef, WriteContext, WriteOutcome } from './internal.js';
 import { evaluateArguments } from './read.js';
 import { asRecord, computeID, evaluateKey, isRecord, recordIdFor, responseKeyFor } from './keys.js';
@@ -27,6 +28,8 @@ interface WriteState {
   readonly context: WriteContext;
   readonly variables: Variables;
   readonly layer: CacheLayer;
+  readonly optimistic: boolean;
+  readonly scalars: ScalarCodecs | undefined;
   readonly applyUpdates: readonly ('append' | 'prepend')[];
   readonly records: Set<RecordId>;
   readonly fields: Set<string>;
@@ -39,6 +42,8 @@ export function writeSelection(context: WriteContext, options: WriteOptions): Wr
     context,
     variables: options.variables ?? {},
     layer: options.layer ?? context.storage.baseLayer(),
+    optimistic: options.optimistic === true,
+    scalars: mergeScalars(options.scalars, context.config.scalars),
     applyUpdates: options.applyUpdates ?? [],
     records: new Set(),
     fields: new Set(),
@@ -133,12 +138,11 @@ function writeField(
 
   if (spec.selection === undefined) {
     const scalar = mergeScalar(state, spec, before, raw);
-    const value = unmarshal(state, spec, scalar);
+    const value = marshalOptimistic(state, spec, scalar);
     const storage = state.context.storage;
     if (
       storage.layers.length === 1 &&
       !before.link &&
-      state.context.config.scalars === undefined &&
       (value === null || typeof value !== 'object')
     ) {
       if (!before.found || !Object.is(before.value, value)) {
@@ -312,7 +316,10 @@ function inlineComposite(
 
 /** One field of an inlined composite: a leaf verbatim, an embedded value inline, a keyed one a link. */
 function inlineFieldValue(state: WriteState, spec: FieldSpec, value: unknown): unknown {
-  if (spec.selection === undefined || value === null || typeof value !== 'object') {
+  if (spec.selection === undefined) {
+    return marshalOptimistic(state, spec, value);
+  }
+  if (value === null || typeof value !== 'object') {
     return value;
   }
   if (Array.isArray(value)) {
@@ -920,14 +927,12 @@ function mergeLinkArray(
   return direction === 'append' ? [...previous, ...targets] : [...targets, ...previous];
 }
 
-/** Applies the configured scalar unmarshal to a leaf value, once, at write time. */
-function unmarshal(state: WriteState, spec: FieldSpec, value: unknown): unknown {
-  const scalars = state.context.config.scalars;
-  if (scalars === undefined) {
+/** Marshals optimistic scalar leaves back to wire format so storage stays JSON-safe. */
+function marshalOptimistic(state: WriteState, spec: FieldSpec, value: unknown): unknown {
+  if (!state.optimistic || state.scalars === undefined) {
     return value;
   }
-  const scalarUnmarshal = scalars[spec.type]?.unmarshal;
-  return scalarUnmarshal === undefined ? value : scalarUnmarshal(value);
+  return marshalScalarValue(value, spec.type, spec.modifiers, state.scalars);
 }
 
 /**

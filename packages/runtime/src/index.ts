@@ -44,6 +44,7 @@ export {
 } from './network/incremental.js';
 export type { IncrementalPart } from './network/incremental.js';
 export { fragmentKey, fragmentSubscriptionKey, hasFragment, isFragmentRef } from './mask.js';
+export { isClientDeferredReference } from './missing.js';
 export { REQUIRED_MISSING_TYPENAME } from './required.js';
 export {
   ClientDisposedError,
@@ -93,6 +94,7 @@ export type {
   PaginationSpec,
   RecordId,
   RefetchSpec,
+  RefetchTargetSpec,
   SubscriptionSelection,
   Variables,
   WhenCondition,
@@ -179,7 +181,7 @@ export {
 export type { DefaultPluginsOptions, ThrowOnErrorOptions } from './plugins/index.js';
 
 export { createFetchTransport, isPersistedQueryMiss } from './network/transport.js';
-export type { FetchLike, FetchTransportOptions } from './network/transport.js';
+export type { FetchHeaders, FetchLike, FetchTransportOptions } from './network/transport.js';
 export { createWebSocketTransport } from './network/websocket.js';
 export type {
   SubscriptionTransport,
@@ -194,6 +196,7 @@ export type { SseMode, SseTransportOptions } from './network/sse.js';
 export { isOptimisticId, OPTIMISTIC_ID_PREFIX } from './optimistic.js';
 export type { OptimisticKeySite } from './optimistic.js';
 export { marshalInputs } from './variables.js';
+export type { ScalarCodec, ScalarCodecFn, ScalarCodecs } from './scalars.js';
 export { devWarn, isProduction } from './dev.js';
 export { readDocument, reportPartial, writeDocument, ROOT_RECORD } from './reader.js';
 export type { DocumentRead, ReadDocumentOptions, WriteDocumentOptions } from './reader.js';

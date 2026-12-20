@@ -23,6 +23,7 @@ import {
   type PageInfo,
   type QueryHandle,
   type SubscriptionHandle,
+  type ThenableFragmentHandle,
   type Variables,
 } from '../src/index.js';
 import {
@@ -133,7 +134,8 @@ test('useMutation and useSubscription are typed by their artifacts', () => {
 
 test('useFragment is typed by its artifact, including nested composition', () => {
   const fragment = useFragment(() => null as SpriteInfo$key | null, SpriteInfo);
-  expectTypeOf(fragment).toEqualTypeOf<FragmentHandle<SpriteInfo$data>>();
+  expectTypeOf(fragment).toEqualTypeOf<ThenableFragmentHandle<SpriteInfo$data>>();
+  expectTypeOf(fragment).toExtend<FragmentHandle<SpriteInfo$data>>();
   expectTypeOf(fragment.data).toEqualTypeOf<ComputedRef<SpriteInfo$data | null>>();
   expectTypeOf(fragment.pending).toEqualTypeOf<ComputedRef<boolean>>();
 

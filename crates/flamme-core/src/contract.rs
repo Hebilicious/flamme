@@ -284,6 +284,9 @@ pub struct DeferredSpec {
     /// `@stream(initialCount: n)`.
     #[serde(rename = "initialCount", default, skip_serializing_if = "Option::is_none")]
     pub initial_count: Option<i64>,
+    /// `true` when compiled under `defer: 'client'` so the client fetches this fragment via its companion.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<bool>,
 }
 
 /// One `@when(argument: "x")` / `@when_not(argument: "x")` condition.
@@ -445,6 +448,34 @@ pub struct RefetchSpec {
     pub direction: String,
 }
 
+/// How a refetch or missing-field companion re-resolves a fragment's owner record.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefetchTargetSpec {
+    /// Root query field that resolves one record (e.g. `"node"`).
+    pub field: String,
+    /// Owner record key field read from the cache (e.g. `"id"`).
+    pub key_field: String,
+    /// Argument name on the root query field (e.g. `"id"`).
+    pub arg_name: String,
+    /// Printed GraphQL type of the root query argument (e.g. `"ID!"`).
+    pub arg_type: String,
+    /// Concrete/interface fragment type condition (e.g. `"User"`).
+    pub target_type: String,
+    /// `true` when the root field returns an abstract type (like `Node`) and needs `... on <Type>`.
+    #[serde(default)]
+    pub inline_fragment: bool,
+    /// Optional batched root field (`"nodes"`) when the schema exposes `Query.nodes(ids: [ID!]!)`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch_field: Option<String>,
+    /// Optional batched root argument name (`"ids"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch_arg: Option<String>,
+    /// Optional batched root argument GraphQL type (`"[ID!]!"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch_arg_type: Option<String>,
+}
+
 /// Variables spec.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct InputObject {
@@ -515,6 +546,16 @@ pub struct IrDocument {
     /// (`<FragmentName>_Pagination_Query`), when one was generated.
     #[serde(rename = "paginationCompanion", default, skip_serializing_if = "Option::is_none")]
     pub pagination_companion: Option<String>,
+    /// The companion query a `Node` / `@refetchable` fragment refetches through
+    /// (`<FragmentName>_Refetch_Query` or custom `queryName`), when one was generated.
+    #[serde(rename = "refetchCompanion", default, skip_serializing_if = "Option::is_none")]
+    pub refetch_companion: Option<String>,
+    /// Target metadata describing how to re-resolve this fragment's owner record.
+    #[serde(rename = "refetchTarget", default, skip_serializing_if = "Option::is_none")]
+    pub refetch_target: Option<RefetchTargetSpec>,
+    /// Client-mode `@defer` companions referenced by this query (`(fragment_name, companion_name)`).
+    #[serde(rename = "clientDeferredCompanions", default, skip_serializing_if = "Vec::is_empty")]
+    pub client_deferred_companions: Vec<(String, String)>,
     /// `true` when a field of the document is marked `@optimisticKey`.
     pub optimistic_keys: Option<bool>,
     /// Selection path plus key field, to the type whose key field was injected.
