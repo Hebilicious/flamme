@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import { runInThisContext } from 'node:vm';
 import { ConfigError, EmitError, SchemaError } from '@flamme-graphql/core';
 import {
   ClientDisposedError,
@@ -273,11 +274,20 @@ describe('FLM diagnostic and runtime error code registry', () => {
     const template =
       '<!doctype html><html><head><title>x</title><meta name="description" content="y"></head>' +
       '<body><div id="app"><!--app-html--></div></body></html>';
+    const sample = {
+      v: 2 as const,
+      compiler: '0.1.0',
+      records: {},
+      links: {},
+      lists: {},
+      pages: {},
+      fetchedAt: 0,
+    };
     const rendered = inject(
       template,
       {
         html: '<p>reads $&lt;variable&gt; and $&amp; literally</p>',
-        cache: { version: 2, records: {}, schemaHash: '$&' },
+        cache: sample,
         title: 'Errors $&',
         description: 'Reads $&lt;variable&gt;',
       },
@@ -287,27 +297,18 @@ describe('FLM diagnostic and runtime error code registry', () => {
     expect(rendered).not.toContain('<!--app-html-->lt;variable&gt;');
     expect(rendered).toContain('<title>Errors $&amp;</title>');
     expect(rendered).toContain('content="Reads $&amp;lt;variable&amp;gt;"');
-    expect(rendered).toContain('globalThis.flammeHydrateRoute = "/errors/FLM3022"');
+
+    const scriptMatch = /<script>([\s\S]*?)<\/script>/u.exec(rendered);
+    expect(scriptMatch?.[1]).toBeDefined();
 
     const prevHydrate = globalThis.flammeHydrate;
     const prevRoute = globalThis.flammeHydrateRoute;
     try {
-      const sample = {
-        v: 2 as const,
-        compiler: '0.1.0',
-        records: {},
-        links: {},
-        lists: {},
-        pages: {},
-        fetchedAt: 0,
-      };
-      globalThis.flammeHydrate = sample;
-      globalThis.flammeHydrateRoute = '/';
-      expect(readHydratePayload('/')).toBe(sample);
-      expect(readHydratePayload('/errors/FLM1062')).toBeUndefined();
-      expect(readHydratePayload('/errors/flm1062')).toBeUndefined();
-      globalThis.flammeHydrateRoute = '/errors/FLM1062';
-      expect(readHydratePayload('/errors/FLM1062/')).toBe(sample);
+      runInThisContext(scriptMatch?.[1] ?? '');
+      expect(readHydratePayload('/errors/FLM3022')).toEqual(sample);
+      expect(readHydratePayload('/errors/FLM3022/')).toEqual(sample);
+      expect(readHydratePayload('/')).toBeUndefined();
+      expect(readHydratePayload('/errors/flm3022')).toBeUndefined();
     } finally {
       globalThis.flammeHydrate = prevHydrate;
       globalThis.flammeHydrateRoute = prevRoute;

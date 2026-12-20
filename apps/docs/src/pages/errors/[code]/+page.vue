@@ -12,54 +12,56 @@ import type { ErrorCodePage$result } from '$flamme';
 const { data } = usePageQuery<ErrorCodePage$result>();
 const entry = computed(() => data.value?.errorCode ?? null);
 
-const copied = ref(false);
-let disposed = false;
-let copyRequestId = 0;
-let copyTimer: number | null = null;
+type CopyState =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'pending'; readonly id: number }
+  | { readonly kind: 'copied'; readonly id: number; readonly timer: number }
+  | { readonly kind: 'disposed' };
 
-function clearCopyTimer(): void {
-  if (copyTimer !== null) {
-    window.clearTimeout(copyTimer);
-    copyTimer = null;
+const copyState = ref<CopyState>({ kind: 'idle' });
+const copied = computed(() => copyState.value.kind === 'copied');
+let nextCopyId = 0;
+
+function transitionCopy(next: CopyState): void {
+  const current = copyState.value;
+  if (current.kind === 'disposed') return;
+  if (current.kind === 'copied') {
+    window.clearTimeout(current.timer);
   }
+  copyState.value = next;
 }
 
 watch(
   () => entry.value?.code,
   () => {
-    copyRequestId += 1;
-    clearCopyTimer();
-    copied.value = false;
+    transitionCopy({ kind: 'idle' });
   },
 );
 
 async function copyCode(): Promise<void> {
   const code = entry.value?.code;
-  if (!code || disposed) return;
-  const requestId = ++copyRequestId;
-  clearCopyTimer();
+  if (!code || copyState.value.kind === 'disposed') return;
+  if (navigator.clipboard?.writeText === undefined) return;
+  const id = ++nextCopyId;
+  transitionCopy({ kind: 'pending', id });
   try {
-    if (navigator.clipboard?.writeText === undefined) return;
     await navigator.clipboard.writeText(code);
-    if (disposed || requestId !== copyRequestId) return;
-    copied.value = true;
-    copyTimer = window.setTimeout(() => {
-      copyTimer = null;
-      if (!disposed && requestId === copyRequestId) {
-        copied.value = false;
+    if (copyState.value.kind !== 'pending' || copyState.value.id !== id) return;
+    const timer = window.setTimeout(() => {
+      if (copyState.value.kind === 'copied' && copyState.value.id === id) {
+        transitionCopy({ kind: 'idle' });
       }
     }, 1800);
+    transitionCopy({ kind: 'copied', id, timer });
   } catch {
-    if (!disposed && requestId === copyRequestId) {
-      copied.value = false;
+    if (copyState.value.kind === 'pending' && copyState.value.id === id) {
+      transitionCopy({ kind: 'idle' });
     }
   }
 }
 
 onBeforeUnmount(() => {
-  disposed = true;
-  copyRequestId += 1;
-  clearCopyTimer();
+  transitionCopy({ kind: 'disposed' });
 });
 </script>
 
