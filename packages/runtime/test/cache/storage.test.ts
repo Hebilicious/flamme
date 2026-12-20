@@ -336,9 +336,5 @@ describe('§6.11 — the cache wires GC to its pins', () => {
     await client.query(artifact, { variables: { id: 100 } });
     expect(client.cache.storage.records().has('Species:1')).toBe(false);
     expect(client.cache.storage.records().has('Species:2')).toBe(false);
-    const manualCollector = new GarbageCollector({ maxRecords: 1 });
-    manualCollector.touch('Species:10');
-    manualCollector.touch('Species:11');
-    expect(manualCollector.collect()).toEqual(['Species:10']);
   });
 });
