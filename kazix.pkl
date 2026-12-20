@@ -6,6 +6,7 @@ local nativeTriplets: Listing<String> = new {
   "darwin-arm64"
   "darwin-x64"
   "linux-arm64-gnu"
+  "linux-arm64-musl"
   "linux-x64-gnu"
   "linux-x64-musl"
   "win32-x64-msvc"
@@ -16,6 +17,9 @@ packages {
     ["core-\(triplet)"] = (module.npmPackage("packages/core/npm/\(triplet)")) {
       changelog = null
     }
+  }
+  ["core-wasm32-wasi"] = (module.npmPackage("packages/core/npm/wasm32-wasi")) {
+    changelog = null
   }
   ["runtime"] = module.npmPackage("packages/runtime")
   ["local"] = (module.npmPackage("packages/local")) {
@@ -106,6 +110,7 @@ groups {
       for (triplet in nativeTriplets) {
         "core-\(triplet)"
       }
+      "core-wasm32-wasi"
     }
     tag = "core@{version}"
     publish = "release"

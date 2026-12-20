@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import {
   NATIVE_TARGETS,
+  WASM_BINARY_NAME,
+  WASM_PACKAGE_NAME,
   detectNativeTarget,
   formatMissingCompilerMessage,
   isMusl,
   resolveNativeModule,
+  resolveNativeModulePath,
   type NativeModule,
 } from '../src/native.js';
 
@@ -13,6 +16,12 @@ const FAKE_MODULE: NativeModule = {
   version: () => '0.0.0-test',
   compile: () => '{}',
   compileProject: () => '{}',
+};
+
+const FAKE_WASM_MODULE: NativeModule = {
+  version: () => '0.0.0-wasm-test',
+  compile: () => '{"wasm":true}',
+  compileProject: () => '{"wasm":true}',
 };
 
 describe('isMusl', () => {
@@ -64,6 +73,7 @@ describe('detectNativeTarget', () => {
     { platform: 'linux', arch: 'x64', musl: false, triplet: 'linux-x64-gnu' },
     { platform: 'linux', arch: 'arm64', musl: false, triplet: 'linux-arm64-gnu' },
     { platform: 'linux', arch: 'x64', musl: true, triplet: 'linux-x64-musl' },
+    { platform: 'linux', arch: 'arm64', musl: true, triplet: 'linux-arm64-musl' },
     { platform: 'darwin', arch: 'arm64', musl: false, triplet: 'darwin-arm64' },
     { platform: 'darwin', arch: 'x64', musl: false, triplet: 'darwin-x64' },
     { platform: 'win32', arch: 'x64', musl: false, triplet: 'win32-x64-msvc' },
@@ -80,9 +90,9 @@ describe('detectNativeTarget', () => {
   );
 
   it('returns undefined for unsupported platform/arch/libc combinations', () => {
-    expect(NATIVE_TARGETS).toHaveLength(6);
+    expect(NATIVE_TARGETS).toHaveLength(7);
     expect(detectNativeTarget({ platform: 'freebsd', arch: 'x64' })).toBeUndefined();
-    expect(detectNativeTarget({ platform: 'linux', arch: 'arm64', musl: true })).toBeUndefined();
+    expect(detectNativeTarget({ platform: 'linux', arch: 'riscv64', musl: true })).toBeUndefined();
     expect(detectNativeTarget({ platform: 'win32', arch: 'arm64' })).toBeUndefined();
     expect(detectNativeTarget({ platform: 'darwin', arch: 'ia32' })).toBeUndefined();
   });
@@ -166,7 +176,50 @@ describe('resolveNativeModule precedence and diagnostics', () => {
     ]);
   });
 
-  it('reports actionable diagnostics when both optional package and local build fail', () => {
+  it('falls back to the WASM binding when native candidates fail on a supported platform', () => {
+    const tried: string[] = [];
+    const result = resolveNativeModule({
+      platform: 'linux',
+      arch: 'x64',
+      musl: false,
+      env: {},
+      localPath: '/repo/packages/core/native/flamme.node',
+      requireModule: (specifier) => {
+        tried.push(specifier);
+        if (specifier === WASM_PACKAGE_NAME) {
+          return FAKE_WASM_MODULE;
+        }
+        throw new Error('MODULE_NOT_FOUND');
+      },
+    });
+    expect(result.module).toBe(FAKE_WASM_MODULE);
+    expect(tried).toEqual([
+      '@flamme-graphql/core-linux-x64-gnu',
+      '/repo/packages/core/native/flamme.node',
+      WASM_PACKAGE_NAME,
+    ]);
+  });
+
+  it('falls back to the WASM binding on unsupported platforms such as WebContainers or FreeBSD', () => {
+    const tried: string[] = [];
+    const result = resolveNativeModule({
+      platform: 'freebsd',
+      arch: 'x64',
+      env: {},
+      localPath: '/repo/packages/core/native/flamme.node',
+      requireModule: (specifier) => {
+        tried.push(specifier);
+        if (specifier === WASM_PACKAGE_NAME) {
+          return FAKE_WASM_MODULE;
+        }
+        throw new Error('MODULE_NOT_FOUND');
+      },
+    });
+    expect(result.module).toBe(FAKE_WASM_MODULE);
+    expect(tried).toEqual(['/repo/packages/core/native/flamme.node', WASM_PACKAGE_NAME]);
+  });
+
+  it('reports actionable diagnostics when native packages, local build, and WASM fallback all fail', () => {
     const result = resolveNativeModule({
       platform: 'win32',
       arch: 'x64',
@@ -181,16 +234,18 @@ describe('resolveNativeModule precedence and diagnostics', () => {
     });
     expect(result.module).toBeUndefined();
     expect(result.failure?.target?.packageName).toBe('@flamme-graphql/core-win32-x64-msvc');
+    expect(result.failure?.reason).toContain(WASM_PACKAGE_NAME);
     const message = formatMissingCompilerMessage(result.failure);
     expect(message).toContain('@flamme-graphql/core-win32-x64-msvc');
+    expect(message).toContain(WASM_PACKAGE_NAME);
     expect(message).toContain('--no-optional');
     expect(message).toContain('node crates/flamme-napi/install-native.ts');
   });
 
   it('reports unsupported platforms with the full list of supported targets', () => {
-    const linuxMuslArm = resolveNativeModule({
+    const linuxMuslRiscv = resolveNativeModule({
       platform: 'linux',
-      arch: 'arm64',
+      arch: 'riscv64',
       musl: true,
       env: {},
       localPath: '/repo/packages/core/native/flamme.node',
@@ -198,10 +253,11 @@ describe('resolveNativeModule precedence and diagnostics', () => {
         throw new Error('ENOENT');
       },
     });
-    expect(linuxMuslArm.failure?.unsupportedPlatform).toBe('linux-arm64-musl');
-    const muslMessage = formatMissingCompilerMessage(linuxMuslArm.failure);
-    expect(muslMessage).toContain('unsupported platform "linux-arm64-musl"');
+    expect(linuxMuslRiscv.failure?.unsupportedPlatform).toBe('linux-riscv64-musl');
+    const muslMessage = formatMissingCompilerMessage(linuxMuslRiscv.failure);
+    expect(muslMessage).toContain('unsupported platform "linux-riscv64-musl"');
     expect(muslMessage).toContain('linux-x64-gnu');
+    expect(muslMessage).toContain('linux-arm64-musl');
     expect(muslMessage).toContain('win32-x64-msvc');
     expect(muslMessage).toContain('FLAMME_NATIVE_PATH');
 
@@ -217,5 +273,101 @@ describe('resolveNativeModule precedence and diagnostics', () => {
     expect(bsd.failure?.unsupportedPlatform).toBe('freebsd-x64');
     expect(formatMissingCompilerMessage(bsd.failure)).toContain('freebsd-x64');
     expect(formatMissingCompilerMessage(undefined)).toContain('not built');
+  });
+});
+
+describe('resolveNativeModulePath resolution', () => {
+  it('prefers override, then local build, then platform binary, then staged WASM fallback', () => {
+    const local = '/repo/packages/core/native/flamme.node';
+    const platformBinary =
+      '/node_modules/@flamme-graphql/core-linux-x64-gnu/flamme.linux-x64-gnu.node';
+    const wasmPkgJson = '/node_modules/@flamme-graphql/core-wasm32-wasi/package.json';
+    const wasmEntry = '/node_modules/@flamme-graphql/core-wasm32-wasi/dist/index.js';
+    const wasmBinary = `/node_modules/@flamme-graphql/core-wasm32-wasi/${WASM_BINARY_NAME}`;
+
+    expect(
+      resolveNativeModulePath({
+        env: { FLAMME_NATIVE_PATH: '/custom/flamme.node' },
+        localPath: local,
+        exists: () => false,
+      }),
+    ).toBe('/custom/flamme.node');
+
+    expect(
+      resolveNativeModulePath({
+        env: {},
+        localPath: local,
+        exists: (path) => path === local,
+      }),
+    ).toBe(local);
+
+    expect(
+      resolveNativeModulePath({
+        platform: 'linux',
+        arch: 'x64',
+        musl: false,
+        env: {},
+        localPath: local,
+        exists: (path) => path === platformBinary,
+        resolveModule: (specifier) => {
+          if (specifier === '@flamme-graphql/core-linux-x64-gnu') {
+            return platformBinary;
+          }
+          throw new Error('MODULE_NOT_FOUND');
+        },
+      }),
+    ).toBe(platformBinary);
+
+    expect(
+      resolveNativeModulePath({
+        platform: 'freebsd',
+        arch: 'x64',
+        env: {},
+        localPath: local,
+        exists: (path) => path === wasmEntry || path === wasmBinary,
+        resolveModule: (specifier) => {
+          if (specifier === WASM_PACKAGE_NAME) {
+            return wasmEntry;
+          }
+          if (specifier === `${WASM_PACKAGE_NAME}/package.json`) {
+            return wasmPkgJson;
+          }
+          throw new Error('MODULE_NOT_FOUND');
+        },
+      }),
+    ).toBe(wasmEntry);
+
+    expect(
+      resolveNativeModulePath({
+        platform: 'linux',
+        arch: 'x64',
+        musl: false,
+        env: {},
+        localPath: local,
+        exists: (path) => path === wasmEntry,
+        resolveModule: (specifier) => {
+          if (specifier === WASM_PACKAGE_NAME) {
+            return wasmEntry;
+          }
+          if (specifier === `${WASM_PACKAGE_NAME}/package.json`) {
+            return wasmPkgJson;
+          }
+          throw new Error('MODULE_NOT_FOUND');
+        },
+      }),
+    ).toBe(local);
+
+    expect(
+      resolveNativeModulePath({
+        platform: 'freebsd',
+        arch: 'x64',
+        env: {},
+        localPath: local,
+        exists: () => false,
+        resolveModule: () => {
+          throw new Error('MODULE_NOT_FOUND');
+        },
+      }),
+    ).toBe(local);
   });
 });
