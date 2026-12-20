@@ -25,6 +25,7 @@ import { type InfoSpecies } from '../species-types.js';
 import { FAVORITE_POP_CLASS } from '../favorite-feedback.js';
 import { heroPendingSprite, SPRITE_SLOT_NAME } from '../sprite-slot.js';
 import Icon from './Icon.vue';
+import NavLink from './NavLink.vue';
 import Panel from './Panel.vue';
 import Shimmer from './Shimmer.vue';
 import SpeciesName from './SpeciesName.vue';
@@ -79,6 +80,14 @@ function onContextMenu(event: MouseEvent): void {
 <template>
   <Panel side="left" id="species-panel" title="Species data">
     <template #actions>
+      <NavLink
+        :to="props.species === null ? '/stats/1' : `/stats/${String(props.species.id)}`"
+        :disabled="props.species === null"
+        class="stats-link"
+        data-testid="stats-link"
+      >
+        stats
+      </NavLink>
       <button
         v-if="props.favoriteFailed === true"
         type="button"
@@ -230,6 +239,33 @@ function onContextMenu(event: MouseEvent): void {
 }
 .favorite-retry:active {
   background: var(--lcd-dim);
+}
+.stats-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 1.6rem;
+  padding: 0 0.45rem;
+  border: 2px solid var(--ink-soft);
+  border-radius: 3px;
+  background: var(--ink-soft);
+  color: white;
+  font-family: var(--readout);
+  font-size: 1rem;
+  line-height: 1;
+  text-transform: uppercase;
+  user-select: none;
+}
+.stats-link:hover {
+  background: var(--lcd);
+  color: var(--ink);
+}
+.stats-link:active {
+  background: var(--lcd-dim);
+  color: var(--ink);
+}
+.stats-link[data-disabled='true'] {
+  opacity: 0.4;
 }
 @media (max-width: 48rem) {
   .species-sprite-frame {
