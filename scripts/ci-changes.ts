@@ -1,11 +1,11 @@
 /**
  * Computes which CI gate jobs must run for a pull request or push event.
  *
- * Fails open to all gates when `--full` is set, on non-pull-request events,
- * when the changed-file list cannot be determined, or when any path is unclassified.
+ * Fails open to all gates on non-pull-request events, when the changed-file list
+ * cannot be determined, or when any path is unclassified.
  */
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync } from 'node:fs';
 
 const GATES = ['rust', 'packages', 'docs', 'apps', 'benchmarks'] as const;
 type Gate = (typeof GATES)[number];
@@ -40,8 +40,8 @@ const RULES: readonly (readonly [RegExp, readonly Gate[]])[] = [
   [/^benchmarks\/clients\//u, ['benchmarks']],
 ];
 
-function decide(files: readonly string[] | null, full = false): Record<Gate, boolean> {
-  if (full || files === null) {
+function decide(files: readonly string[] | null): Record<Gate, boolean> {
+  if (files === null) {
     return { rust: true, packages: true, docs: true, apps: true, benchmarks: true };
   }
   const active = new Set<Gate>();
@@ -82,32 +82,8 @@ function changedFilesFromGit(): string[] | null {
   }
 }
 
-function resolveInputs(argv: readonly string[]): {
-  readonly files: readonly string[] | null;
-  readonly full: boolean;
-} {
-  if (argv.includes('--full')) {
-    return { files: null, full: true };
-  }
-  const pathsIndex = argv.indexOf('--paths');
-  if (pathsIndex !== -1) {
-    const filePath = argv[pathsIndex + 1];
-    if (filePath === undefined) {
-      throw new Error('ci-changes: --paths requires a file path');
-    }
-    const files = readFileSync(filePath, 'utf8')
-      .split(/\r?\n/u)
-      .filter((line) => line.length > 0);
-    return { files, full: false };
-  }
-  if (process.env['EVENT_NAME'] !== 'pull_request') {
-    return { files: null, full: true };
-  }
-  return { files: changedFilesFromGit(), full: false };
-}
-
-const { files, full } = resolveInputs(process.argv.slice(2));
-const outputs = decide(files, full);
+const files = process.env['EVENT_NAME'] === 'pull_request' ? changedFilesFromGit() : null;
+const outputs = decide(files);
 const lines = GATES.map((gate) => `${gate}=${outputs[gate] ? 'true' : 'false'}\n`).join('');
 process.stdout.write(lines);
 
