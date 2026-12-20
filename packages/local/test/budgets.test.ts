@@ -97,6 +97,41 @@ function speciesFavoriteArtifact(
   };
 }
 
+function rosterArtifact(
+  hash: string,
+): Artifact<
+  'query',
+  { readonly roster: readonly { readonly id: number; readonly name: string }[] },
+  Record<string, never>
+> {
+  return {
+    name: 'RosterQuery',
+    kind: 'query',
+    hash,
+    raw: 'query RosterQuery { roster { id name } }',
+    rootType: 'Query',
+    selection: {
+      fields: {
+        roster: {
+          type: 'Species',
+          modifiers: '[Species!]!',
+          keyRaw: 'roster',
+          visible: true,
+          selection: {
+            fields: {
+              __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+              id: ID_FIELD,
+              name: NAME_FIELD,
+            },
+          },
+        },
+      },
+    },
+    stripVariables: [],
+    pluginData: {},
+  };
+}
+
 function makeSpeciesTransport(
   dataById: Readonly<Record<number, { readonly name: string; readonly favorite: boolean }>>,
 ): {
@@ -277,36 +312,7 @@ describe('FLM-12: maxAge persistence lifetimes', () => {
   it('expires records dropped when a document refetches with a smaller result set', async () => {
     let time = 1_000;
     const adapter = recordingAdapter();
-    const RosterQuery: Artifact<
-      'query',
-      { readonly roster: readonly { readonly id: number; readonly name: string }[] },
-      Record<string, never>
-    > = {
-      name: 'RosterQuery',
-      kind: 'query',
-      hash: 'hash-roster-query',
-      raw: 'query RosterQuery { roster { id name } }',
-      rootType: 'Query',
-      selection: {
-        fields: {
-          roster: {
-            type: 'Species',
-            modifiers: '[Species!]!',
-            keyRaw: 'roster',
-            visible: true,
-            selection: {
-              fields: {
-                __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
-                id: ID_FIELD,
-                name: NAME_FIELD,
-              },
-            },
-          },
-        },
-      },
-      stripVariables: [],
-      pluginData: {},
-    };
+    const RosterQuery = rosterArtifact('hash-roster-query');
 
     let responseStep = 0;
     const fetch: TransportFn = async () => {
@@ -351,36 +357,7 @@ describe('FLM-12: maxAge persistence lifetimes', () => {
   it('preserves distinct retired ownership across restore and keeps alternating refetches bounded', async () => {
     let time = 1_000;
     const adapter = recordingAdapter();
-    const RosterQuery: Artifact<
-      'query',
-      { readonly roster: readonly { readonly id: number; readonly name: string }[] },
-      Record<string, never>
-    > = {
-      name: 'RosterQuery',
-      kind: 'query',
-      hash: 'hash-roster-restore',
-      raw: 'query RosterQuery { roster { id name } }',
-      rootType: 'Query',
-      selection: {
-        fields: {
-          roster: {
-            type: 'Species',
-            modifiers: '[Species!]!',
-            keyRaw: 'roster',
-            visible: true,
-            selection: {
-              fields: {
-                __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
-                id: ID_FIELD,
-                name: NAME_FIELD,
-              },
-            },
-          },
-        },
-      },
-      stripVariables: [],
-      pluginData: {},
-    };
+    const RosterQuery = rosterArtifact('hash-roster-restore');
 
     const responses = [
       [
@@ -472,36 +449,7 @@ describe('FLM-12: maxAge persistence lifetimes', () => {
   it('preserves all collapsed expired ownership across successive expiry boundaries', async () => {
     let time = 0;
     const adapter = recordingAdapter();
-    const RosterQuery: Artifact<
-      'query',
-      { readonly roster: readonly { readonly id: number; readonly name: string }[] },
-      Record<string, never>
-    > = {
-      name: 'RosterQuery',
-      kind: 'query',
-      hash: 'hash-roster-boundaries',
-      raw: 'query RosterQuery { roster { id name } }',
-      rootType: 'Query',
-      selection: {
-        fields: {
-          roster: {
-            type: 'Species',
-            modifiers: '[Species!]!',
-            keyRaw: 'roster',
-            visible: true,
-            selection: {
-              fields: {
-                __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
-                id: ID_FIELD,
-                name: NAME_FIELD,
-              },
-            },
-          },
-        },
-      },
-      stripVariables: [],
-      pluginData: {},
-    };
+    const RosterQuery = rosterArtifact('hash-roster-boundaries');
 
     const responses = [
       [
