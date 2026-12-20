@@ -94,6 +94,16 @@ tasks:
       - '--write'
     options:
       cache: false
+  errors-sync:
+    command: 'node'
+    args:
+      - 'scripts/errors-sync.mjs'
+      - '--check'
+    inputs:
+      - 'scripts/errors-sync.mjs'
+      - 'content/errors/*.md'
+      - '/crates/flamme-core/src/**/*.rs'
+      - '/packages/*/src/**/*.ts'
   fixtures:
     command: 'node'
     args:
@@ -123,6 +133,7 @@ tasks:
       - '~:content'
       - '~:codegen'
       - '~:api-reference'
+      - '~:errors-sync'
   offline-check:
     command: 'node'
     args:
@@ -142,6 +153,7 @@ tasks:
       - '~:content'
       - '~:codegen'
       - '~:api-reference'
+      - '~:errors-sync'
     inputs:
       - '@group(sources)'
       - '@group(tests)'

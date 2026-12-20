@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { runInThisContext } from 'node:vm';
 import { ConfigError, EmitError, SchemaError } from '@flamme-graphql/core';
@@ -20,6 +20,7 @@ import { VizeSeamError } from '@flamme-graphql/vite';
 import { describe, expect, it } from 'vitest';
 
 import { buildLlmsTxt, searchTextOf } from '../scripts/build-content.ts';
+import { checkErrorsSync } from '../scripts/errors-sync.mjs';
 import { inject } from '../scripts/prerender.ts';
 import { docs } from '../src/content.js';
 import { readHydratePayload } from '../src/hydrate.js';
@@ -202,6 +203,71 @@ describe('FLM diagnostic and runtime error code registry', () => {
 
     expect(undocumented).toEqual([]);
     expect(phantom).toEqual([]);
+  });
+
+  it('verifies documented error message templates and severities against compiler and runtime sources', () => {
+    const sync = checkErrorsSync();
+    expect(sync.issues).toEqual([]);
+    expect(sync.current).toBe(true);
+    expect(sync.checkedCodes).toBe(sync.extractedCodes);
+    expect(sync.checkedCodes).toBeGreaterThanOrEqual(128);
+  });
+
+  it('flags template drift, channel mismatches, and undocumented emitted codes', () => {
+    const tmpBase = join(REPO_ROOT, '.tmp');
+    mkdirSync(tmpBase, { recursive: true });
+    const fakeRoot = mkdtempSync(join(tmpBase, 'errors-sync-'));
+    try {
+      mkdirSync(join(fakeRoot, 'crates/flamme-core/src'), { recursive: true });
+      mkdirSync(join(fakeRoot, 'packages/demo/src'), { recursive: true });
+      mkdirSync(join(fakeRoot, 'apps/docs/content/errors'), { recursive: true });
+      writeFileSync(
+        join(fakeRoot, 'crates/flamme-core/src/validate.rs'),
+        [
+          'fn check() {',
+          '  DiagnosticInput::warning("FLM1099", format!("Actual message for \\"{name}\\"."), loc);',
+          '  DiagnosticInput::error("FLM1098", "Undocumented error.", loc);',
+          '}',
+          '',
+        ].join('\n'),
+      );
+      writeFileSync(
+        join(fakeRoot, 'apps/docs/content/errors/FLM1099.md'),
+        [
+          '---',
+          'code: "FLM1099"',
+          'title: "Demo"',
+          'group: "Compiler"',
+          'channel: "error"',
+          'label: "Error"',
+          '---',
+          '',
+          '## Message template',
+          '',
+          '```text',
+          'Stale message for "<name>".',
+          '```',
+          '',
+        ].join('\n'),
+      );
+
+      const sync = checkErrorsSync({ repoRoot: fakeRoot });
+      expect(sync.current).toBe(false);
+      expect(sync.issues.some((msg) => msg.includes('FLM1098') && msg.includes('missing'))).toBe(
+        true,
+      );
+      expect(sync.issues.some((msg) => msg.includes('FLM1099') && msg.includes('channel'))).toBe(
+        true,
+      );
+      expect(
+        sync.issues.some((msg) => msg.includes('FLM1099') && msg.includes('Actual message')),
+      ).toBe(true);
+      expect(
+        sync.issues.some((msg) => msg.includes('FLM1099') && msg.includes('Stale message')),
+      ).toBe(true);
+    } finally {
+      rmSync(fakeRoot, { recursive: true, force: true });
+    }
   });
 
   it('assigns a unique FLM code to every exported error class and never mixes severities', () => {
