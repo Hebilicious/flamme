@@ -10,7 +10,7 @@
  * The page route passes the masked object from its ArticleBody spread.
  */
 import { isPending, useFragment } from '@flamme-graphql/vue';
-import { computed, ref, onMounted, onBeforeUnmount, useSlots } from 'vue';
+import { computed, nextTick, ref, onMounted, onBeforeUnmount, useSlots } from 'vue';
 import { graphql } from '$flamme';
 import { applyStyle, currentStyle } from '../style-switch.js';
 import type { ArticleBody$key } from '$flamme';
@@ -53,7 +53,16 @@ const article = computed(() => {
   return {
     titleHtml: html.slice(0, start),
     html: html.slice(start),
-    outline: headings.filter((heading) => heading.depth === 2 || heading.depth === 3),
+    outline: headings
+      .filter((heading) => heading.depth === 2 || heading.depth === 3)
+      .map((heading) => ({
+        id: heading.id,
+        depth: heading.depth,
+        label:
+          value.slug === 'errors'
+            ? heading.text.replace(/\s*\([^)]*FLM[^)]*\)$/u, '').trim()
+            : heading.text,
+      })),
   };
 });
 const current = ref('');
@@ -63,10 +72,18 @@ function track() {
   if (!headings) return;
   let active = '';
   for (const heading of headings) {
+    if (heading.getClientRects().length === 0) continue;
     if (heading.getBoundingClientRect().top > 112) break;
     active = heading.id;
   }
   current.value = active;
+}
+function onOutlineClick(id: string): void {
+  if (!expanded.value) return;
+  expanded.value = false;
+  void nextTick(() => {
+    document.getElementById(id)?.scrollIntoView({ block: 'start' });
+  });
 }
 onMounted(() => {
   if (body.value?.querySelector('.style-switch')) applyStyle(currentStyle());
@@ -104,8 +121,8 @@ onBeforeUnmount(() => window.removeEventListener('scroll', track));
               class="facet"
               :aria-current="current === heading.id ? 'location' : undefined"
               :href="`#${heading.id}`"
-              @click="expanded = false"
-              >{{ heading.text }}</a
+              @click="onOutlineClick(heading.id)"
+              >{{ heading.label }}</a
             >
           </li>
         </ul>

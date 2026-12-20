@@ -66,16 +66,19 @@ function escapeHtml(value: string): string {
 }
 
 /** The static HTML one route gets: its head, its markup, and its cache payload. */
-function inject(template: string, result: RenderResult): string {
+export function inject(template: string, result: RenderResult): string {
   const payload = JSON.stringify(result.cache).replaceAll('<', '\\u003c');
   return template
-    .replace(/<title>[\s\S]*?<\/title>/, `<title>${escapeHtml(result.title)}</title>`)
+    .replace(/<title>[\s\S]*?<\/title>/, () => `<title>${escapeHtml(result.title)}</title>`)
     .replace(
       /(<meta name="description" content=")[^"]*(")/,
-      `$1${escapeHtml(result.description)}$2`,
+      (_, prefix: string, suffix: string) => `${prefix}${escapeHtml(result.description)}${suffix}`,
     )
-    .replace('<!--app-html-->', result.html)
-    .replace('</head>', `  <script>globalThis.flammeHydrate = ${payload}\u003c/script>\n  </head>`);
+    .replace('<!--app-html-->', () => result.html)
+    .replace(
+      '</head>',
+      () => `  <script>globalThis.flammeHydrate = ${payload}\u003c/script>\n  </head>`,
+    );
 }
 
 /** Renders one route and writes its file. Each call has its own client and cache (§8.11). */

@@ -379,7 +379,26 @@ export async function renderMarkdown(
       page.anchorCounts.set(base, seen + 1);
       const id = seen === 0 ? base : `${base}-${seen}`;
       page.headings.push({ __typename: 'Heading', id, text, depth: token.depth });
-      return `<h${token.depth} id="${escapeAttr(id)}">${inline}<a class="doc-anchor" href="#${escapeAttr(id)}" aria-hidden="true" tabindex="-1"></a></h${token.depth}>`;
+      const content =
+        page.source === 'apps/docs/content/errors.md' && token.depth >= 2
+          ? formatErrorHeading(inline)
+          : inline;
+      return `<h${token.depth} id="${escapeAttr(id)}">${content}<a class="doc-anchor" href="#${escapeAttr(id)}" aria-hidden="true" tabindex="-1"></a></h${token.depth}>`;
+    },
+    table(token: Tokens.Table): string | false {
+      if (page.source !== 'apps/docs/content/errors.md') {
+        return false;
+      }
+      const renderInline = (slice: readonly Token[]): string => this.parser.parseInline([...slice]);
+      const headers = token.header.map((cell) => plainText(renderInline(cell.tokens)));
+      const heading = page.headings.at(-1);
+      if (headers[0] === 'Code' && heading !== undefined) {
+        return renderErrorCatalog(token, heading, headers, renderInline);
+      }
+      if (headers[0] === 'API' || headers[0] === 'onError mode' || headers[0] === 'Class') {
+        return renderErrorDefinitions(token, headers, renderInline);
+      }
+      return false;
     },
     link(token: Tokens.Link): string {
       const href = rewriteHref(token.href, options.linkFor);
@@ -433,6 +452,230 @@ export async function renderMarkdown(
 }
 
 /** A `href` from the markdown to the route that serves it. Unknown targets are left alone. */
+/** Strips a trailing parenthesised `FLM` code range from an error-page heading into a subordinate span. */
+function formatErrorHeading(inline: string): string {
+  const match = /^(.*?)(\s*\([^)]*FLM[^)]*\))$/u.exec(inline);
+  if (match === null) {
+    return inline;
+  }
+  const title = (match[1] ?? '').trimEnd();
+  const range = (match[2] ?? '').trim();
+  return `${title}<span class="ec-range">${range}</span>`;
+}
+
+/** Concise label for an error section, without its trailing parenthesised code range. */
+function conciseErrorSectionTitle(text: string): string {
+  return text.replace(/\s*\([^)]*FLM[^)]*\)$/u, '').trim();
+}
+
+/** True when `token` is a long inline message template rather than a short identifier span. */
+function isLongMessageCode(token: Token | undefined): boolean {
+  return token !== undefined && token.type === 'codespan' && token.raw.length >= 24;
+}
+
+/** Splits an error message cell into clean variant blocks without dropping any token. */
+function splitMessageVariants(
+  tokens: readonly Token[],
+  renderTokens: (slice: readonly Token[]) => string,
+): readonly string[] {
+  const groups: Token[][] = [[]];
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (token === undefined) continue;
+    if (token.type === 'text') {
+      const prev = tokens[index - 1];
+      const next = tokens[index + 1];
+      if (
+        isLongMessageCode(prev) &&
+        isLongMessageCode(next) &&
+        /^\s*(?:,\s*(?:and\s+|or\s+)?|(?:\.\s*)?(?:Also|or|and)\s+)$/u.test(token.raw)
+      ) {
+        groups.push([]);
+        continue;
+      }
+      const boundary = /^(.*?)(\s+)(Also\s+|For a retired\s+[\s\S]*)$/u.exec(token.raw);
+      if (boundary !== null) {
+        const before = (boundary[1] ?? '').trimEnd();
+        const after = boundary[3] ?? '';
+        if (before.length > 0) {
+          groups.at(-1)?.push({ type: 'text', raw: before, text: before });
+        }
+        groups.push([{ type: 'text', raw: after, text: after }]);
+        continue;
+      }
+    }
+    groups.at(-1)?.push(token);
+  }
+  const rendered = groups
+    .map((group) => renderTokens(group).trim())
+    .filter((block) => block.length > 0);
+  return rendered.length > 0 ? rendered : [renderTokens(tokens)];
+}
+
+/** Channel metadata derived from one error catalog row. */
+interface ErrorChannelMeta {
+  readonly family: string;
+  readonly channel: string;
+  readonly label: string;
+  readonly qualifier: string;
+}
+
+/** Derives family, channel, label, and optional severity qualifier for one `FLM` row. */
+function classifyErrorRow(
+  code: string,
+  heading: HeadingContent,
+  headers: readonly string[],
+  cells: readonly string[],
+): ErrorChannelMeta {
+  const secondHeader = headers[1] ?? '';
+  if (secondHeader === 'Severity') {
+    const raw = plainText(cells[1] ?? '').trim();
+    const firstWord = /^([a-z]+)/iu.exec(raw)?.[1]?.toLowerCase() ?? 'error';
+    const qualifierMatch = /\(([^)]+)\)/u.exec(raw);
+    return {
+      family: code.startsWith('FLM2') ? 'config' : 'compiler',
+      channel: firstWord === 'warning' ? 'warning' : 'error',
+      label: firstWord === 'warning' ? 'Warning' : 'Error',
+      qualifier: qualifierMatch === null ? '' : (cells[1] ?? '').replace(/^[a-z]+\s*/iu, '').trim(),
+    };
+  }
+  if (secondHeader === 'Class') {
+    return { family: 'runtime', channel: 'class', label: 'Class', qualifier: '' };
+  }
+  if (secondHeader === 'Emitted by') {
+    return { family: 'runtime', channel: 'logs', label: 'Logs', qualifier: '' };
+  }
+  if (secondHeader === 'Thrown by') {
+    return { family: 'wiring', channel: 'throws', label: 'Throws', qualifier: '' };
+  }
+  if (heading.id.startsWith('route-table')) {
+    return { family: 'routes', channel: 'configurable', label: 'onError', qualifier: '' };
+  }
+  const messageText = plainText(cells[1] ?? '');
+  const isError = /\(error\)/iu.test(messageText);
+  return {
+    family: 'composition',
+    channel: isError ? 'error' : 'warning',
+    label: isError ? 'Error' : 'Warning',
+    qualifier: '',
+  };
+}
+
+/** Renders one `Code`-keyed table in `errors.md` as a structured semantic error reference list. */
+function renderErrorCatalog(
+  token: Tokens.Table,
+  heading: HeadingContent,
+  headers: readonly string[],
+  renderInline: (slice: readonly Token[]) => string,
+): string {
+  const sectionLabel = conciseErrorSectionTitle(heading.text);
+  const items = token.rows.map((row): string => {
+    const renderedCells = row.map((cell) => renderInline(cell.tokens));
+    const code = plainText(renderedCells[0] ?? '').trim();
+    const meta = classifyErrorRow(code, heading, headers, renderedCells);
+    const secondHeader = headers[1] ?? '';
+
+    let mainHtml = '';
+    if (secondHeader === 'Severity') {
+      const raisedWhen = renderedCells[3] ?? '';
+      const messageCell = row[2];
+      const variants =
+        messageCell === undefined
+          ? [renderedCells[2] ?? '']
+          : splitMessageVariants(messageCell.tokens, renderInline);
+      const summary =
+        variants.length > 1 ? `Message templates · ${variants.length}` : 'Message template';
+      const qualifierHtml =
+        meta.qualifier.length > 0 ? `<p class="ec-qualifier">${meta.qualifier}</p>` : '';
+      const variantsHtml = variants
+        .map((variant) => `<div class="ec-variant">${variant}</div>`)
+        .join('');
+      mainHtml =
+        `<p class="ec-when">${raisedWhen}</p>` +
+        qualifierHtml +
+        `<details class="ec-details"><summary>${summary}</summary><div class="ec-message">${variantsHtml}</div></details>`;
+    } else if (secondHeader === 'Class') {
+      const classHtml = renderedCells[1] ?? '';
+      const fieldsHtml = renderedCells[2] ?? '';
+      const behaviourHtml = renderedCells[3] ?? '';
+      const fieldsPlain = plainText(fieldsHtml).trim();
+      const extraFields =
+        fieldsPlain.length > 0 &&
+        fieldsPlain !== '—' &&
+        fieldsPlain !== '-' &&
+        fieldsPlain.toLowerCase() !== 'none'
+          ? `<dl class="ec-fields"><dt>Fields</dt><dd>${fieldsHtml}</dd></dl>`
+          : '';
+      mainHtml =
+        `<div class="ec-name">${classHtml}</div>` +
+        `<p class="ec-when">${behaviourHtml}</p>` +
+        extraFields;
+    } else if (secondHeader === 'Emitted by' || secondHeader === 'Thrown by') {
+      const sourceHtml = renderedCells[1] ?? '';
+      const whenHtml = renderedCells[2] ?? '';
+      mainHtml = `<div class="ec-name">${sourceHtml}</div><p class="ec-when">${whenHtml}</p>`;
+    } else {
+      const raisedWhen = renderedCells[2] ?? '';
+      const messageCell = row[1];
+      const variants =
+        messageCell === undefined
+          ? [renderedCells[1] ?? '']
+          : splitMessageVariants(messageCell.tokens, renderInline);
+      const summary =
+        variants.length > 1 ? `Message templates · ${variants.length}` : 'Message template';
+      const variantsHtml = variants
+        .map((variant) => `<div class="ec-variant">${variant}</div>`)
+        .join('');
+      mainHtml =
+        `<p class="ec-when">${raisedWhen}</p>` +
+        `<details class="ec-details"><summary>${summary}</summary><div class="ec-message">${variantsHtml}</div></details>`;
+    }
+
+    return (
+      `<li id="${escapeAttr(code)}" class="ec-entry" data-family="${escapeAttr(meta.family)}" ` +
+      `data-channel="${escapeAttr(meta.channel)}" tabindex="-1">` +
+      `<div class="ec-meta">` +
+      `<a class="ec-code" href="#${escapeAttr(code)}"><code>${escapeHtml(code)}</code></a>` +
+      `<span class="ec-channel">${escapeHtml(meta.label)}</span>` +
+      `</div>` +
+      `<div class="ec-main">${mainHtml}</div>` +
+      `<button class="ec-copy" type="button" aria-label="Copy link to ${escapeAttr(code)}" title="Copy link" hidden></button>` +
+      `</li>`
+    );
+  });
+
+  return (
+    `<ul class="ec-list" role="list" aria-label="${escapeAttr(sectionLabel)}" ` +
+    `data-section="${escapeAttr(heading.id)}">${items.join('')}</ul>`
+  );
+}
+
+/** Renders a supporting 2- or 3-column table in `errors.md` as a responsive definition list. */
+function renderErrorDefinitions(
+  token: Tokens.Table,
+  headers: readonly string[],
+  renderInline: (slice: readonly Token[]) => string,
+): string {
+  const firstHeader = headers[0] ?? '';
+  const label =
+    firstHeader === 'API'
+      ? 'Request failure behaviour'
+      : firstHeader === 'onError mode'
+        ? 'Route planner onError modes'
+        : 'Compiler and Vite error classes';
+  const rows = token.rows.map((row): string => {
+    const cells = row.map((cell) => renderInline(cell.tokens));
+    const term = cells[0] ?? '';
+    const primary = cells[1] ?? '';
+    const extra =
+      cells[2] !== undefined && plainText(cells[2]).trim().length > 0
+        ? `<div class="ec-extra"><strong>${escapeHtml(headers[2] ?? 'Details')}</strong>${cells[2]}</div>`
+        : '';
+    return `<div><dt>${term}</dt><dd>${primary}${extra}</dd></div>`;
+  });
+  return `<dl class="ec-definitions" aria-label="${escapeAttr(label)}">${rows.join('')}</dl>`;
+}
+
 function rewriteHref(href: string, linkFor: (slug: string) => string | null): string {
   if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('//') || href.startsWith('#')) {
     return href;

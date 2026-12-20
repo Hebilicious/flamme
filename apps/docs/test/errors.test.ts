@@ -18,6 +18,9 @@ import {
 import { VizeSeamError } from '@flamme-graphql/vite';
 import { describe, expect, it } from 'vitest';
 
+import { inject } from '../scripts/prerender.ts';
+import { docs } from '../src/content.js';
+
 const REPO_ROOT = resolve(import.meta.dirname, '../../..');
 const ERRORS_DOC_PATH = join(REPO_ROOT, 'apps/docs/content/errors.md');
 
@@ -232,5 +235,39 @@ describe('FLM diagnostic and runtime error code registry', () => {
       }
     }
     expect(mixedSeverity).toEqual([]);
+  });
+
+  it('renders every documented FLM code as a deep-linkable catalog entry with zero raw tables', () => {
+    const errorsPage = docs.pages.find((page) => page.slug === 'errors');
+    expect(errorsPage).toBeDefined();
+    const html = errorsPage?.html ?? '';
+    expect(html).not.toContain('<table');
+
+    const renderedIds = [...html.matchAll(/<li id="(FLM[0-9]{4})" class="ec-entry"/gu)]
+      .map((match) => match[1])
+      .filter((code): code is string => code !== undefined);
+    const documented = extractDocumentedCodes();
+    expect(renderedIds).toEqual(documented);
+    expect(new Set(renderedIds).size).toBe(documented.length);
+
+    expect(html).toContain('class="ec-definitions"');
+    expect(html).toContain('class="ec-range"');
+    expect(html).toContain('$&lt;variable&gt;');
+  });
+
+  it('preserves literal dollar-prefixed placeholders when prerendering HTML', () => {
+    const template =
+      '<!doctype html><html><head><title>x</title><meta name="description" content="y"></head>' +
+      '<body><div id="app"><!--app-html--></div></body></html>';
+    const rendered = inject(template, {
+      html: '<p>reads $&lt;variable&gt; and $&amp; literally</p>',
+      cache: { version: 2, records: {}, schemaHash: '$&' },
+      title: 'Errors $&',
+      description: 'Reads $&lt;variable&gt;',
+    });
+    expect(rendered).toContain('reads $&lt;variable&gt; and $&amp; literally');
+    expect(rendered).not.toContain('<!--app-html-->lt;variable&gt;');
+    expect(rendered).toContain('<title>Errors $&amp;</title>');
+    expect(rendered).toContain('content="Reads $&amp;lt;variable&amp;gt;"');
   });
 });
