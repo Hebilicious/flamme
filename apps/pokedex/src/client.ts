@@ -15,6 +15,7 @@ import {
   browserAdapter,
   type LocalAdapter,
   type LocalFirst,
+  type LocalQueryMaxAge,
   type OnlineSource,
 } from '@flamme-graphql/local';
 import {
@@ -37,6 +38,23 @@ export const ENDPOINT = '/graphql';
  * `'flamme.local.v1'`). Named here so a test can read exactly what the app wrote.
  */
 export const LOCAL_SNAPSHOT_KEY = 'pokedex.local.v1';
+
+/** Default persistence lifetime for Pokédex cached queries: 24 hours from fetch. */
+export const DEFAULT_POKEDEX_MAX_AGE = 24 * 60 * 60 * 1000;
+
+/** Persistence lifetime for Pokédex detail pages (`Info` / composed `[[id]]` route): 1 hour. */
+export const DETAIL_POKEDEX_MAX_AGE = 60 * 60 * 1000;
+
+/**
+ * Per-route persistence lifetimes for Pokédex documents (milliseconds from fetch).
+ *
+ * Detail documents (`Info` and its composed route artifact `Route__id__*`) expire after 1 hour;
+ * dex list documents (`SpeciesList`, `Routedex_*`) and other queries inherit the 24-hour default.
+ */
+export const POKEDEX_QUERY_MAX_AGE: LocalQueryMaxAge = (artifact) =>
+  artifact.name === 'Info' || artifact.name.startsWith('Route__id__')
+    ? DETAIL_POKEDEX_MAX_AGE
+    : undefined;
 
 /** A JSON body is a transport response when it is an object (all of its fields are optional). */
 function isTransportResponse(value: unknown): value is TransportResponse {
@@ -104,6 +122,8 @@ export interface AppClientOptions {
    * better passes its own, and the store also listens for the browser's `online`/`offline` events.
    */
   readonly online?: OnlineSource;
+  /** Clock override for persistence expiry tests. */
+  readonly now?: () => number;
 }
 
 /** The app's Flamme container, plus the local-first store that makes it durable and offline-capable. */
@@ -130,6 +150,9 @@ export function createAppClient(options: AppClientOptions = {}): AppClient {
     local: {
       adapter: options.adapter ?? browserAdapter(),
       key: options.key ?? LOCAL_SNAPSHOT_KEY,
+      maxAge: DEFAULT_POKEDEX_MAX_AGE,
+      queryMaxAge: POKEDEX_QUERY_MAX_AGE,
+      ...(options.now === undefined ? {} : { now: options.now }),
       ...(options.online === undefined ? {} : { online: options.online }),
     },
     ...(options.hydrate === undefined ? {} : { hydrate: options.hydrate }),

@@ -107,7 +107,27 @@ Set `routing.compose: 'document'` in `flamme.config.ts` if you have a frozen ser
 
 ## Background loading (`routing.loaders`)
 
-By default (`routing.loaders: 'await'`), navigation waits for route loaders to settle before swapping views. To transition immediately and render skeletons on the destination page instead, switch to background mode:
+By default (`routing.loaders: 'await'`), navigation waits for route loaders to settle before swapping views.
+
+### Query-only `router.replace` and `usePendingNavigation()`
+
+When URL query parameters drive local UI state (such as search boxes or filter chips on `/dex?q=pika`), calling `router.replace({ query })` on the exact same matched route record with unchanged `params` skips re-running loaders whose variables did not change, while still letting navigation guards observe the navigation once. Loaders whose variables read `route.query` still re-run whenever their resolved variables change.
+
+To read the in-flight navigation target synchronously (before Vue Router commits `route.query` or `route.path`), call `usePendingNavigation()` (or read `flammeRouter.pendingNavigation`):
+
+```ts
+import { computed } from "vue";
+import { usePendingNavigation } from "@flamme-graphql/router";
+import { useRoute } from "vue-router";
+
+const route = useRoute();
+const pending = usePendingNavigation();
+const activeQuery = computed(() =>
+  pending.value !== null && pending.value.path === route.path ? pending.value.query : route.query,
+);
+```
+
+To transition immediately and render skeletons on the destination page instead, switch to background mode:
 
 ```ts:flamme.config.ts
 import { defineConfig } from '@flamme-graphql/core';

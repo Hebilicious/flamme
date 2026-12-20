@@ -30,6 +30,7 @@ import type {
   LocalEventTarget,
   LocalFirst,
   LocalLockManager,
+  LocalQueryMaxAge,
   LocalRetryOptions,
   LocalScheduler,
   OnlineSource,
@@ -37,6 +38,7 @@ import type {
 import { LOCAL_KEY, localFirstKey } from '@flamme-graphql/local/vue';
 import type {
   Cache,
+  CacheGcConfig,
   CachePolicy,
   Client,
   ClientConfig,
@@ -100,6 +102,12 @@ export interface FlammeLocalOptions {
    * under their own key, and `setUser()` switches without a reload.
    */
   readonly user?: string | null;
+  /** Default time-to-live for persisted query data in milliseconds, measured from the fetch. */
+  readonly maxAge?: number;
+  /** Per-query `maxAge` overrides (milliseconds) by operation name or resolver callback. */
+  readonly queryMaxAge?: LocalQueryMaxAge;
+  /** Maximum persisted snapshot size in UTF-8 bytes; drops expired then LRU, never pending mutations. */
+  readonly maxBytes?: number;
 }
 
 /** Everything one client of a multi-client app needs (`spec/spec.md` §4.10). */
@@ -122,6 +130,14 @@ export interface FlammeClientOptions {
   readonly defaultKeys?: readonly string[];
   /** Custom scalar unmarshalling, forwarded to `createClient`. */
   readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>;
+  /** Milliseconds after which a read is stale, forwarded to `createClient`. Default `'infinite'`. */
+  readonly staleTime?: number | 'infinite';
+  /** Cache garbage collection budget and eviction hook, forwarded to `createClient`. */
+  readonly gc?: CacheGcConfig;
+  /** Refetch active subscribed queries when the window regains focus, forwarded to `createClient`. */
+  readonly refetchOnFocus?: boolean;
+  /** Refetch active subscribed queries when the browser reconnects, forwarded to `createClient`. */
+  readonly refetchOnReconnect?: boolean;
   /** Hash of the compiled GraphQL schema (`schemaHash` from `$flamme`), forwarded to `createClient`. */
   readonly schemaHash?: string;
   /** Snapshot compatibility scope override, forwarded to `createClient`. */
@@ -161,6 +177,14 @@ export interface FlammeOptions<N extends string = string> {
   readonly defaultKeys?: readonly string[];
   /** Custom scalar unmarshalling, forwarded to {@link FlammeOptions.createClient}. */
   readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>;
+  /** Milliseconds after which a read is stale, forwarded to {@link FlammeOptions.createClient}. Default `'infinite'`. */
+  readonly staleTime?: number | 'infinite';
+  /** Cache garbage collection budget and eviction hook, forwarded to {@link FlammeOptions.createClient}. */
+  readonly gc?: CacheGcConfig;
+  /** Refetch active subscribed queries when the window regains focus, forwarded to {@link FlammeOptions.createClient}. */
+  readonly refetchOnFocus?: boolean;
+  /** Refetch active subscribed queries when the browser reconnects, forwarded to {@link FlammeOptions.createClient}. */
+  readonly refetchOnReconnect?: boolean;
   /** Hash of the compiled GraphQL schema (`schemaHash` from `$flamme`), forwarded to {@link FlammeOptions.createClient}. */
   readonly schemaHash?: string;
   /** Snapshot compatibility scope override, forwarded to {@link FlammeOptions.createClient}. */
@@ -263,6 +287,12 @@ function clientConfigOf(
     ...(options.keys === undefined ? {} : { keys: options.keys }),
     ...(options.defaultKeys === undefined ? {} : { defaultKeys: options.defaultKeys }),
     ...(options.scalars === undefined ? {} : { scalars: options.scalars }),
+    ...(options.staleTime === undefined ? {} : { staleTime: options.staleTime }),
+    ...(options.gc === undefined ? {} : { gc: options.gc }),
+    ...(options.refetchOnFocus === undefined ? {} : { refetchOnFocus: options.refetchOnFocus }),
+    ...(options.refetchOnReconnect === undefined
+      ? {}
+      : { refetchOnReconnect: options.refetchOnReconnect }),
     ...(options.schemaHash === undefined ? {} : { schemaHash: options.schemaHash }),
     ...(options.scope === undefined ? {} : { scope: options.scope }),
   };
@@ -294,6 +324,9 @@ function localStoreOf(local: FlammeOptions['local'], name?: string): LocalFirst 
     ...(configured.locks === undefined ? {} : { locks: configured.locks }),
     ...(configured.channel === undefined ? {} : { channel: configured.channel }),
     ...(configured.user === undefined ? {} : { user: configured.user }),
+    ...(configured.maxAge === undefined ? {} : { maxAge: configured.maxAge }),
+    ...(configured.queryMaxAge === undefined ? {} : { queryMaxAge: configured.queryMaxAge }),
+    ...(configured.maxBytes === undefined ? {} : { maxBytes: configured.maxBytes }),
   });
 }
 

@@ -72,7 +72,13 @@ export function acquireStore<TData>(
     existing.refs += 1;
     return asTyped<TData>(existing);
   }
-  const store = client.observe<TData>({ artifact, variables, initialValue: seed });
+  const store = client.observe<TData>({
+    artifact,
+    variables,
+    initialValue: seed,
+    refetchOnFocus: false,
+    refetchOnReconnect: false,
+  });
   const entry: StoreEntry<TData> = { store, key, refs: 1, started: false };
   registry.set(key, entry);
   return entry;

@@ -9,7 +9,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 
 import { createFlamme } from '../src/index.js';
-import type { SubscriptionSelection } from '@flamme-graphql/runtime';
+import { createClient, type SubscriptionSelection } from '@flamme-graphql/runtime';
 
 import { Info, ToggleFavorite, registerFragments, speciesPayload } from './fakes/artifacts.js';
 import { FakeClient, asClient } from './fakes/fake-client.js';
@@ -93,7 +93,7 @@ describe('useMutation', () => {
     wrapper.unmount();
   });
 
-  it('rolls back and reports the errors of a GraphQL-error response', async () => {
+  it('rolls back and preserves structured GraphQL errors consistently with client.mutate', async () => {
     const client = new FakeClient();
     registerFragments(client.cache);
     client.writeArtifact(Info, { species: speciesPayload() }, { id: 1 });
@@ -101,16 +101,52 @@ describe('useMutation', () => {
     const wrapper = mount(FavoriteButton, { global: { plugins: [plugin] } });
     const handle = wrapper.vm.handle;
 
+    const structuredErrors = [
+      {
+        message: 'No Pokémon found with id 1',
+        path: ['toggleFavorite'],
+        locations: [{ line: 2, column: 3 }],
+        extensions: { code: 'NOT_FOUND', id: 1 },
+      },
+      {
+        message: 'Secondary detail',
+        extensions: { code: 'EXTRA' },
+      },
+    ] as const;
+
     const pending = handle.mutate({
       variables: { id: 1 },
       optimistic: { toggleFavorite: { id: 1, favorite: true } },
     });
-    client.resolveNext({ data: null, errors: [{ message: 'No Pokémon found with id 1' }] });
+    client.resolveNext({ data: null, errors: structuredErrors });
 
-    await expect(pending).rejects.toThrow('No Pokémon found with id 1');
+    await expect(pending).rejects.toEqual(structuredErrors);
     expect(handle.fetching.value).toBe(false);
-    expect(handle.errors.value?.[0]?.message).toBe('No Pokémon found with id 1');
+    expect(handle.errors.value).toEqual(structuredErrors);
     expect(favoriteOf(client)).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('captures and rethrows structured GraphQL errors from a real client.mutate rejection', async () => {
+    const structuredErrors = [
+      {
+        message: 'Forbidden',
+        path: ['toggleFavorite'],
+        locations: [{ line: 1, column: 12 }],
+        extensions: { code: 'FORBIDDEN' },
+      },
+    ] as const;
+    const client = createClient({
+      fetch: async () => ({ data: null, errors: structuredErrors }),
+      keys: { Species: ['id'] },
+    });
+    const plugin = createFlamme({ client }).plugin;
+    const wrapper = mount(FavoriteButton, { global: { plugins: [plugin] } });
+    const handle = wrapper.vm.handle;
+
+    await expect(handle.mutate({ variables: { id: 1 } })).rejects.toEqual(structuredErrors);
+    expect(handle.errors.value).toEqual(structuredErrors);
+    expect(handle.fetching.value).toBe(false);
     wrapper.unmount();
   });
 
