@@ -17,6 +17,7 @@ pnpm exec flamme check             # validate documents and verify generated tre
 pnpm exec flamme explain <name>    # inspect a compiled document's types, keys, and lists
 pnpm exec flamme refs <fragment>   # list every spread site of a fragment
 pnpm exec flamme init              # scaffold flamme.config.ts
+pnpm exec flamme lsp --stdio       # run the GraphQL Language Server over stdio
 ```
 
 ## Programmatic API

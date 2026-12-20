@@ -103,7 +103,7 @@ const { data, fetching, errors } = usePageQuery();
 | `@flamme-graphql/vue`     | `packages/vue`     | Vue composables (`useQuery`, `useFragment`, `useMutation`, `useSubscription`) and plugin  |
 | `@flamme-graphql/router`  | `packages/router`  | `vue-router` data-loader adapter, filesystem route tables, and `usePageQuery`             |
 | `@flamme-graphql/vite`    | `packages/vite`    | Vite transform plugin, `$flamme` aliases, and dev-server codegen integration              |
-| `@flamme-graphql/cli`     | `packages/cli`     | CLI (`flamme generate`, `check`, `explain`, `refs`, `init`)                               |
+| `@flamme-graphql/cli`     | `packages/cli`     | CLI (`flamme generate`, `check`, `explain`, `refs`, `init`, `lsp`)                        |
 | `@flamme-graphql/local`   | `packages/local`   | Local-first durable cache, offline mutation queue, replay, and sync status                |
 | `@flamme-graphql/effect`  | `packages/effect`  | Effect-native bindings: queries, mutations, and subscriptions as Effects and atoms        |
 | `@flamme-graphql/nuxt`    | `packages/nuxt`    | Nuxt module: Flamme build integration, per-request SSR client, payload, and page loaders  |

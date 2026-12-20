@@ -21,6 +21,9 @@ interface FlammeWasiExports {
   readonly version: () => string;
   readonly compile: (requestJson: string) => string;
   readonly compileProject: (requestJson: string) => string;
+  readonly lspCreateSession: (presetJson: string) => number;
+  readonly lspHandleMessage: (sessionId: number, messageJson: string) => string;
+  readonly lspCloseSession: (sessionId: number) => void;
 }
 
 function sanitizeWorkerExecArgv(argv: readonly string[]): string[] {
@@ -46,10 +49,16 @@ function assertWasiExports(value: Record<string, unknown>): FlammeWasiExports {
   const versionValue = value['version'];
   const compileValue = value['compile'];
   const compileProjectValue = value['compileProject'];
+  const lspCreateValue = value['lspCreateSession'];
+  const lspHandleValue = value['lspHandleMessage'];
+  const lspCloseValue = value['lspCloseSession'];
   if (
     typeof versionValue !== 'function' ||
     typeof compileValue !== 'function' ||
-    typeof compileProjectValue !== 'function'
+    typeof compileProjectValue !== 'function' ||
+    typeof lspCreateValue !== 'function' ||
+    typeof lspHandleValue !== 'function' ||
+    typeof lspCloseValue !== 'function'
   ) {
     throw new Error('flamme-napi WASI module is missing expected exports');
   }
@@ -58,6 +67,13 @@ function assertWasiExports(value: Record<string, unknown>): FlammeWasiExports {
     compile: (requestJson: string) => String(Reflect.apply(compileValue, value, [requestJson])),
     compileProject: (requestJson: string) =>
       String(Reflect.apply(compileProjectValue, value, [requestJson])),
+    lspCreateSession: (presetJson: string) =>
+      Number(Reflect.apply(lspCreateValue, value, [presetJson])),
+    lspHandleMessage: (sessionId: number, messageJson: string) =>
+      String(Reflect.apply(lspHandleValue, value, [sessionId, messageJson])),
+    lspCloseSession: (sessionId: number) => {
+      Reflect.apply(lspCloseValue, value, [sessionId]);
+    },
   };
 }
 
@@ -120,3 +136,7 @@ const bindings = assertWasiExports(napiModule.exports);
 export const version: () => string = bindings.version;
 export const compile: (requestJson: string) => string = bindings.compile;
 export const compileProject: (requestJson: string) => string = bindings.compileProject;
+export const lspCreateSession: (presetJson: string) => number = bindings.lspCreateSession;
+export const lspHandleMessage: (sessionId: number, messageJson: string) => string =
+  bindings.lspHandleMessage;
+export const lspCloseSession: (sessionId: number) => void = bindings.lspCloseSession;
