@@ -230,6 +230,7 @@ describe('FLM diagnostic and runtime error code registry', () => {
           '  DiagnosticInput::error("FLM1097", format!("Unknown item \\"{name}\\"."), loc);',
           '  DiagnosticInput::error("FLM1096", "Real literal compiler message.", loc);',
           '  DiagnosticInput::error("FLM1095", "Deleted doc section message.", loc);',
+          '  DiagnosticInput::error("FLM1094", format!("{}.{} has a bad argument.", ty, field), loc);',
           '}',
           '',
         ].join('\n'),
@@ -332,6 +333,25 @@ describe('FLM diagnostic and runtime error code registry', () => {
         ].join('\n'),
       );
       writeFileSync(
+        join(fakeRoot, 'apps/docs/content/errors/FLM1094.md'),
+        [
+          '---',
+          'code: "FLM1094"',
+          'title: "ChangedSeparator"',
+          'group: "Compiler"',
+          'channel: "error"',
+          'label: "Error"',
+          '---',
+          '',
+          '## Message template',
+          '',
+          '```text',
+          '<type>:<field> has a bad argument.',
+          '```',
+          '',
+        ].join('\n'),
+      );
+      writeFileSync(
         join(fakeRoot, 'apps/docs/content/errors/FLM3001.md'),
         [
           '---',
@@ -391,6 +411,9 @@ describe('FLM diagnostic and runtime error code registry', () => {
       );
       expect(
         sync.issues.some((msg) => msg.includes('FLM1095') && msg.includes('missing ## Message')),
+      ).toBe(true);
+      expect(
+        sync.issues.some((msg) => msg.includes('FLM1094') && msg.includes('<type>:<field>')),
       ).toBe(true);
       expect(
         sync.issues.some(

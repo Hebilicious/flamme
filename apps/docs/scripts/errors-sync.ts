@@ -867,15 +867,19 @@ function extractFromTypeScript(root: string): ExtractedRecord[] {
   return results;
 }
 
-/** Normalizes a documented or source template into a comparable skeleton string. */
+/** Normalizes a documented or source template into a comparable skeleton string while preserving fixed punctuation. */
 function normalizeTemplate(text: string): string {
   return text
     .replaceAll('\r\n', '\n')
     .replaceAll('\n', ' ')
-    .replace(/<[A-Za-z0-9_.:|/*-]+>/gu, SLOT)
+    .replace(
+      /<([A-Za-z0-9_.*-]+):([A-Za-z0-9_.*-]+):([A-Za-z0-9_.*-]+)>/gu,
+      `${SLOT}:${SLOT}:${SLOT}`,
+    )
+    .replace(/<([A-Za-z0-9_.*-]+):([A-Za-z0-9_.*-]+)>/gu, `${SLOT}:${SLOT}`)
+    .replace(/<[A-Za-z0-9_.*|/-]+>/gu, SLOT)
     .replace(/\s+/gu, ' ')
-    .trim()
-    .replace(new RegExp(`${SLOT}(?:[:\\s,./_-]*${SLOT})+`, 'gu'), SLOT);
+    .trim();
 }
 
 /**
