@@ -6,18 +6,18 @@
 import { errorCodeByCode, pageBySlug, site as siteContent } from './content.js';
 
 /** Canonical production origin of the documentation site. */
-export const CANONICAL_ORIGIN = 'https://flamme.hebilicious.workers.dev';
+const CANONICAL_ORIGIN = 'https://flamme.hebilicious.workers.dev';
 
 /** Resolved head metadata for one documentation route. */
-export interface HeadMeta {
+interface HeadMeta {
   readonly title: string;
   readonly description: string;
   readonly canonical: string;
 }
 
 /** Resolves the title, description, and canonical URL for a route path. */
-export function headFor(url: string, origin: string = CANONICAL_ORIGIN): HeadMeta {
-  const base = origin.replace(/\/$/, '');
+export function headFor(url: string): HeadMeta {
+  const base = CANONICAL_ORIGIN;
   const pathname = url.split(/[?#]/, 1)[0] ?? '/';
   const clean = pathname.replace(/^\/+|\/+$/g, '');
   if (clean.startsWith('errors/')) {
