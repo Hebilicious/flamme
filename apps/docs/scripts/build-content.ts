@@ -563,13 +563,10 @@ function classifyErrorRow(
 /** Renders the collapsible message-template disclosure shared by compiler and route diagnostics. */
 function renderMessageDisclosure(
   messageCell: Tokens.TableCell | undefined,
-  fallbackHtml: string,
   renderInline: (slice: readonly Token[]) => string,
 ): string {
   const variants =
-    messageCell === undefined
-      ? [fallbackHtml]
-      : splitMessageVariants(messageCell.tokens, renderInline);
+    messageCell === undefined ? [''] : splitMessageVariants(messageCell.tokens, renderInline);
   const summary =
     variants.length > 1 ? `Message templates · ${variants.length}` : 'Message template';
   const variantsHtml = variants
@@ -600,7 +597,7 @@ function renderErrorCatalog(
       mainHtml =
         `<p class="ec-when">${raisedWhen}</p>` +
         qualifierHtml +
-        renderMessageDisclosure(row[2], renderedCells[2] ?? '', renderInline);
+        renderMessageDisclosure(row[2], renderInline);
     } else if (secondHeader === 'Class') {
       const classHtml = renderedCells[1] ?? '';
       const fieldsHtml = renderedCells[2] ?? '';
@@ -624,8 +621,7 @@ function renderErrorCatalog(
     } else {
       const raisedWhen = renderedCells[2] ?? '';
       mainHtml =
-        `<p class="ec-when">${raisedWhen}</p>` +
-        renderMessageDisclosure(row[1], renderedCells[1] ?? '', renderInline);
+        `<p class="ec-when">${raisedWhen}</p>` + renderMessageDisclosure(row[1], renderInline);
     }
 
     return (
@@ -641,10 +637,7 @@ function renderErrorCatalog(
     );
   });
 
-  return (
-    `<ul class="ec-list" role="list" aria-label="${escapeAttr(sectionLabel)}" ` +
-    `data-section="${escapeAttr(heading.id)}">${items.join('')}</ul>`
-  );
+  return `<ul class="ec-list" role="list" aria-label="${escapeAttr(sectionLabel)}">${items.join('')}</ul>`;
 }
 
 /** Renders a supporting 2- or 3-column table in `errors.md` as a responsive definition list. */

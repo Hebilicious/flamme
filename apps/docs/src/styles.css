@@ -1387,18 +1387,13 @@ html[data-theme='light'] .wordmark {
 }
 
 .error-article {
-  --ec-surface: var(--bg-raised);
   --ec-readout: var(--code-bg);
   --ec-selected: var(--accent-soft);
-  --ec-rule: var(--border);
-  --ec-lead: var(--text);
   --ec-sky: #67e8f9;
   --ec-violet: #c4b5fd;
-  --ec-indent: 7rem;
 }
 
 html[data-theme='light'] .error-article {
-  --ec-surface: var(--bg-raised);
   --ec-readout: color-mix(in srgb, var(--bg-sunken) 58%, var(--code-bg));
   --ec-selected: color-mix(in srgb, var(--accent-soft) 72%, var(--bg-raised));
   --ec-sky: #0e6c80;
@@ -1409,8 +1404,7 @@ html[data-theme='light'] .error-article {
   scroll-margin-top: 0.5rem;
 }
 
-.error-article :is(h2, h3):target {
-  color: var(--accent);
+.error-article h2:target {
   border-color: var(--accent-bright);
 }
 
@@ -1464,7 +1458,6 @@ html[data-theme='light'] .error-article {
   gap: 1rem;
   padding: clamp(1rem, 3cqw, 1.5rem);
   margin: 1.4rem 0 1.8rem;
-  background: var(--plate);
   border-color: var(--border-strong);
 }
 
@@ -1484,10 +1477,6 @@ html[data-theme='light'] .error-article {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem 1rem;
-}
-
-.ec-bar-title .eyebrow {
-  font-size: 0.69rem;
 }
 
 .ec-search {
@@ -1588,7 +1577,6 @@ html[data-theme='light'] .error-article {
 .ec-bar-footer output {
   color: var(--text-soft);
   font: 500 0.76rem/1.5 var(--mono);
-  font-variant-numeric: tabular-nums;
 }
 
 .ec-reset {
@@ -1626,13 +1614,9 @@ html[data-theme='light'] .error-article {
   list-style: none;
   padding: 0;
   margin: 1.35rem 0 2.25rem;
-  border: 1px solid var(--ec-rule);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--ec-surface);
-}
-
-.error-article .body [hidden] {
-  display: none;
+  background: var(--bg-raised);
 }
 
 .error-article .body[data-filtering] > :not(.ec-list) {
@@ -1658,7 +1642,7 @@ html[data-theme='light'] .error-article {
 .error-article .body .ec-entry {
   position: relative;
   display: grid;
-  grid-template-columns: var(--ec-indent) minmax(0, 1fr) 2.75rem;
+  grid-template-columns: 7rem minmax(0, 1fr) 2.75rem;
   grid-template-areas: 'meta main copy';
   align-items: start;
   gap: 0.85rem;
@@ -1671,15 +1655,14 @@ html[data-theme='light'] .error-article {
 
 .error-article .body .ec-entry + .ec-entry {
   margin-top: 0;
-  border-top: 1px solid var(--ec-rule);
+  border-top: 1px solid var(--border);
 }
 
 .error-article .body .ec-entry.ec-first {
   border-top: 0;
 }
 
-.error-article .body .ec-entry[hidden],
-.error-article .body .ec-list[hidden] {
+.error-article .body [hidden] {
   display: none;
 }
 
@@ -1707,13 +1690,8 @@ html[data-theme='light'] .error-article {
   --ec-tone: var(--ec-sky);
 }
 
-.ec-entry[data-channel='class'],
-.ec-entry[data-channel='configurable'] {
-  --ec-tone: var(--metal);
-}
-
 .ec-entry:target {
-  background: linear-gradient(105deg, var(--wash), transparent 75%), var(--ec-surface);
+  background: linear-gradient(105deg, var(--wash), transparent 75%), var(--bg-raised);
   box-shadow:
     inset 3px 0 var(--accent-bright),
     inset 0 0 0 1px var(--border-strong);
@@ -1756,7 +1734,6 @@ html[data-theme='light'] .error-article {
 .error-article .body .ec-entry:target .ec-code code {
   border-color: var(--accent);
   background: var(--ec-selected);
-  color: var(--accent-strong);
 }
 
 .ec-channel {
@@ -1789,7 +1766,6 @@ html[data-theme='light'] .error-article {
 .error-article .body .ec-when {
   max-width: none;
   margin: 0;
-  color: var(--ec-lead);
 }
 
 .ec-name {
@@ -1821,14 +1797,6 @@ html[data-theme='light'] .error-article {
   color: var(--text-soft);
   font-size: 0.85rem;
   line-height: 1.55;
-}
-
-.ec-main code,
-.ec-definitions code {
-  white-space: normal;
-  overflow-wrap: anywhere;
-  word-break: normal;
-  hyphens: none;
 }
 
 .ec-fields {
@@ -1909,8 +1877,6 @@ html[data-theme='light'] .error-article {
   color: var(--text-soft);
   font-size: 0.875rem;
   line-height: 1.7;
-  overflow-wrap: anywhere;
-  word-break: normal;
 }
 
 .ec-variant {
@@ -1931,9 +1897,6 @@ html[data-theme='light'] .error-article {
   font: 400 0.845rem/1.7 var(--mono);
   font-variant-ligatures: none;
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  word-break: normal;
-  hyphens: none;
 }
 
 .ec-copy {
@@ -1968,7 +1931,7 @@ html[data-theme='light'] .error-article {
 
 .ec-copy::after {
   transform: translate(0.13rem, 0.13rem);
-  background: var(--ec-surface);
+  background: var(--bg-raised);
 }
 
 .ec-copy:hover,
@@ -1999,7 +1962,7 @@ html[data-theme='light'] .error-article {
   padding: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--ec-surface);
+  background: var(--bg-raised);
 }
 
 .ec-definitions > div {
@@ -2033,10 +1996,6 @@ html[data-theme='light'] .error-article {
   border: 0;
   background: transparent;
   color: var(--accent-strong);
-}
-
-.ec-definitions dd {
-  color: var(--text);
 }
 
 .ec-extra {
@@ -2083,8 +2042,6 @@ html[data-theme='light'] .error-article {
 
   .ec-main {
     padding-top: 0;
-    font-size: 0.95rem;
-    line-height: 1.65;
   }
 
   .ec-copy {
@@ -2158,17 +2115,6 @@ html[data-theme='light'] .error-article {
     overflow-wrap: anywhere;
     padding: 1rem;
   }
-
-  .error-article .body .code-block pre code {
-    white-space: inherit;
-    overflow-wrap: anywhere;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ec-details summary::before {
-    transition: none;
-  }
 }
 
 @media (forced-colors: active) {
@@ -2182,40 +2128,5 @@ html[data-theme='light'] .error-article {
 
   .ec-families button[aria-pressed='true'] {
     border: 2px solid Highlight;
-  }
-}
-
-@media print {
-  .error-article .ec-host,
-  .error-article .ec-copy,
-  .error-article .outline {
-    display: none;
-  }
-
-  .error-article .body[data-filtering] > :not(.ec-list),
-  .error-article .body .ec-list[hidden] {
-    display: block;
-  }
-
-  .error-article .body .ec-entry[hidden] {
-    display: grid;
-  }
-
-  .error-article .body .ec-list,
-  .error-article .ec-definitions,
-  .error-article .ec-message {
-    background: transparent;
-    box-shadow: none;
-  }
-
-  .ec-entry,
-  .ec-definitions > div,
-  .ec-variant {
-    break-inside: avoid;
-  }
-
-  .ec-details::details-content {
-    display: block;
-    content-visibility: visible;
   }
 }

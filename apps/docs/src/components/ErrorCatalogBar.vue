@@ -45,7 +45,6 @@ let articleEl: HTMLElement | null = null;
 let bodyEl: HTMLElement | null = null;
 let entries: CatalogEntry[] = [];
 let lists: HTMLElement[] = [];
-let printOpened: HTMLDetailsElement[] = [];
 const copyTimers = new Map<HTMLElement, number>();
 
 const active = computed(
@@ -76,7 +75,7 @@ function applyFilters(): void {
   const terms = normalised.split(/\s+/u).filter(Boolean);
   const isFiltering = active.value;
 
-  const visibleByList = new Map<HTMLElement, CatalogEntry[]>();
+  const visibleLists = new Set<HTMLElement>();
   const matchedEntries: CatalogEntry[] = [];
 
   for (const entry of entries) {
@@ -92,19 +91,15 @@ function applyFilters(): void {
     entry.node.classList.remove('ec-first');
     if (visible) {
       matchedEntries.push(entry);
-      const bucket = visibleByList.get(entry.list);
-      if (bucket === undefined) {
-        visibleByList.set(entry.list, [entry]);
-      } else {
-        bucket.push(entry);
+      if (!visibleLists.has(entry.list)) {
+        visibleLists.add(entry.list);
+        entry.node.classList.add('ec-first');
       }
     }
   }
 
   for (const list of lists) {
-    const visible = visibleByList.get(list);
-    list.hidden = visible === undefined || visible.length === 0;
-    visible?.[0]?.node.classList.add('ec-first');
+    list.hidden = !visibleLists.has(list);
   }
 
   if (isFiltering) {
@@ -139,11 +134,6 @@ function reset(): void {
   input.value?.focus();
 }
 
-function focusTarget(element: HTMLElement): void {
-  element.scrollIntoView({ block: 'start' });
-  element.focus({ preventScroll: true });
-}
-
 function jump(): void {
   const normalised = normaliseQuery(query.value);
   const exactCode = exactCodeQuery(normalised);
@@ -160,7 +150,8 @@ function jump(): void {
   if (window.location.hash !== nextHash) {
     window.history.replaceState(window.history.state, '', nextHash);
   }
-  focusTarget(target.node);
+  target.node.scrollIntoView({ block: 'start' });
+  target.node.focus({ preventScroll: true });
 }
 
 function revealHash(rawHash: string, scroll: boolean): void {
@@ -178,13 +169,7 @@ function revealHash(rawHash: string, scroll: boolean): void {
   const isSection = bodyEl !== null && bodyEl.contains(target) && entry === undefined;
   let revealed = false;
 
-  if (entry !== undefined && entry.node.hidden) {
-    query.value = '';
-    family.value = '';
-    channel.value = '';
-    applyFilters();
-    revealed = true;
-  } else if (isSection && active.value) {
+  if ((entry !== undefined && entry.node.hidden) || (isSection && active.value)) {
     query.value = '';
     family.value = '';
     channel.value = '';
@@ -235,12 +220,10 @@ async function copyLink(button: HTMLButtonElement): Promise<void> {
     try {
       await navigator.clipboard.writeText(url.href);
       markCopied(`Link copied for ${code}`);
+      return;
     } catch {
       if (lifecycle !== 'active') return;
-      window.history.replaceState(window.history.state, '', `#${code}`);
-      markCopied(`Updated address bar for ${code}`);
     }
-    return;
   }
   window.history.replaceState(window.history.state, '', `#${code}`);
   markCopied(`Updated address bar for ${code}`);
@@ -263,23 +246,6 @@ function handleArticleClick(event: MouseEvent): void {
   if (active.value || href === window.location.hash) {
     revealHash(href, true);
   }
-}
-
-function handleBeforePrint(): void {
-  printOpened = [];
-  for (const entry of entries) {
-    if (entry.details !== null && !entry.details.open) {
-      entry.details.open = true;
-      printOpened.push(entry.details);
-    }
-  }
-}
-
-function handleAfterPrint(): void {
-  for (const details of printOpened) {
-    details.open = false;
-  }
-  printOpened = [];
 }
 
 watch([query, family, channel], applyFilters);
@@ -327,8 +293,6 @@ onMounted(() => {
 
   articleEl.addEventListener('click', handleArticleClick);
   window.addEventListener('hashchange', handleHashChange);
-  window.addEventListener('beforeprint', handleBeforePrint);
-  window.addEventListener('afterprint', handleAfterPrint);
 
   if (window.location.hash.length > 1) {
     revealHash(window.location.hash, false);
@@ -340,8 +304,6 @@ onBeforeUnmount(() => {
   articleEl?.removeEventListener('click', handleArticleClick);
   articleEl = null;
   window.removeEventListener('hashchange', handleHashChange);
-  window.removeEventListener('beforeprint', handleBeforePrint);
-  window.removeEventListener('afterprint', handleAfterPrint);
   for (const timer of copyTimers.values()) {
     window.clearTimeout(timer);
   }
