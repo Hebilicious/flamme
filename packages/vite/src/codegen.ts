@@ -19,6 +19,7 @@ import {
   toPosix,
   walkFiles,
   type CodegenResult,
+  type CompilerPlugin,
   type Diagnostic,
   type ExtractResult,
   type GenerateOptions,
@@ -52,10 +53,8 @@ export interface CodegenRun {
   /** The transform's lookup over the artifacts. */
   readonly index: ArtifactIndex;
   /**
-   * The filesystem route generation pass (`research/routing-report.md`). `generate()` reports the
-   * artifacts but not the raw documents the route planner needs, so the extraction is repeated
-   * through the same `extractProject` entry point: both calls walk the same config, so the document
-   * set is identical, and no second scanner can drift from the compiler.
+   * The filesystem route generation pass (`research/routing-report.md`), fed directly from the
+   * documents the native compiler extracted so the source tree is walked once per codegen pass.
    */
   readonly routes: RoutesRun;
 }
@@ -167,29 +166,22 @@ export async function composeClientRoutes(
   config: ResolvedConfig,
   extractions: Readonly<Record<string, ExtractResult>>,
 ): Promise<RouteComposition> {
-  const routing = config.routing;
-  const compose =
-    typeof routing === 'object' && routing !== null ? Reflect.get(routing, 'compose') : undefined;
-  if (compose === 'document') {
-    return { documents: [], byRecord: new Map(), warnings: [], errors: [] };
-  }
-  const documents = clientDocuments(config, extractions);
-  const plan = planRoutes({
+  return composeRoutes(
     config,
-    projectDir: config.projectDir,
-    runtimeDir: config.runtimeDir,
-    files: await pageFileSources(config),
-    documents,
-  });
-  return planComposition({
-    plan,
-    documents,
-    config,
-    clients: clientsOf(config).map((client) => ({
+    clientDocuments(config, extractions),
+    clientsOf(config).map((client) => ({
       name: client.name,
       documents: extractions[client.name]?.documents ?? [],
     })),
-  });
+  );
+}
+
+/** The configured `routing.compose` mode, or `undefined` when left at the default. */
+function routingComposeMode(config: ResolvedConfig): unknown {
+  const routing = config.routing;
+  return typeof routing === 'object' && routing !== null
+    ? Reflect.get(routing, 'compose')
+    : undefined;
 }
 
 /** The composition restricted to the records whose composed artifact module is already on disk. */
@@ -253,119 +245,87 @@ export function formatCompileError(error: CompileError): string {
 /**
  * Runs one codegen pass and throws `CompileError` when any error diagnostic
  * exists, so the Vite build fails instead of serving a half-generated tree.
+ *
+ * Route planning and route composition are fed directly from the native compiler's
+ * extraction response, avoiding any duplicate TypeScript walk of the source tree.
  */
 export async function runCodegen(options: CodegenOptions): Promise<CodegenRun> {
-  if (options.config.clients !== undefined) {
-    return runCodegenClients(options);
-  }
-  const extraction =
-    options.cache?.extraction === undefined
-      ? await extractProject(
-          options.config,
-          options.files === undefined ? {} : { files: options.files },
-        )
-      : await extractProject(options.config, {
-          ...(options.files === undefined ? {} : { files: options.files }),
-          previous: options.cache.extraction,
-        });
-  const documents = projectDocuments(
-    options.cache?.routeDocuments,
-    extraction.documents,
-    options.files,
-  );
-  const composition = await composeRoutes(options.config, documents);
-  if (composition.errors.length > 0) {
-    throw new CompileError(composition.errors);
-  }
-  const result = await generate(options.config, {
-    extraction,
-    ...(options.files === undefined ? {} : { files: options.files }),
-    ...(options.cache === undefined ? {} : { cache: options.cache }),
-    ...(composition.documents.length === 0 ? {} : { routeDocuments: composition.documents }),
-  });
-  if (hasErrors(result.diagnostics)) {
-    throw new CompileError(result.diagnostics);
-  }
-  const diagnostics = mergeDiagnostics(result.diagnostics, composition.warnings);
-  const routes = await generateRoutes({
-    config: options.config,
-    documents,
-    artifacts:
-      options.files === undefined
-        ? result.artifacts.map((artifact) => artifact.name)
-        : documents.map((document) => document.name),
-    composition,
-  });
-  if (options.cache !== undefined) {
-    options.cache.routeDocuments = documents;
-  }
-  return {
-    result: { ...result, diagnostics },
-    index: indexFromCodegen(result),
-    routes,
-  };
-}
-
-/**
- * One codegen pass over a multi-client project (`spec/spec.md` §4.10).
- *
- * The shape mirrors the single-schema pass: extract every client, plan the composition once over the
- * union, hand both to `generate()` (which compiles one native pass per client and merges the trees),
- * then write the one app-level route table. The record's own loaders and the composed ones carry the
- * client the planner attributed them to, so the generated `$flamme/routes` names
- * `$flamme/<client>/artifacts/<Name>` and binds each loader to its own client.
- */
-async function runCodegenClients(options: CodegenOptions): Promise<CodegenRun> {
   const { config } = options;
-  const extractions = await extractClients(config, {
-    ...(options.files === undefined ? {} : { files: options.files }),
-    ...(options.cache?.clientExtractions === undefined
-      ? {}
-      : { previous: options.cache.clientExtractions }),
-  });
-  const composition = await composeClientRoutes(config, extractions);
-  if (composition.errors.length > 0) {
-    throw new CompileError(composition.errors);
-  }
-  const result = await generate(config, {
-    clientsExtraction: extractions,
+  const existingPlugins = config.plugins ?? [];
+  const hasFlammeRoutesPlugin = existingPlugins.some((plugin) => plugin.name === 'flamme:routes');
+  const composes = routingComposeMode(config) !== 'document';
+  let plannedComposition: RouteComposition | undefined;
+
+  const routeComposerPlugin: CompilerPlugin = {
+    name: 'flamme:vite-route-compose',
+    routeDocuments: async (input) => {
+      const composition = await composeRoutes(input.config, input.documents, input.clients);
+      plannedComposition = composition;
+      return {
+        documents: composition.errors.length > 0 ? [] : composition.documents,
+        diagnostics: [...composition.errors, ...composition.warnings],
+      };
+    },
+  };
+
+  const effectiveConfig: ResolvedConfig =
+    hasFlammeRoutesPlugin || !composes
+      ? config
+      : {
+          ...config,
+          plugins: [...existingPlugins, routeComposerPlugin],
+        };
+
+  const result = await generate(effectiveConfig, {
     ...(options.files === undefined ? {} : { files: options.files }),
     ...(options.cache === undefined ? {} : { cache: options.cache }),
-    ...(composition.documents.length === 0 ? {} : { routeDocuments: composition.documents }),
   });
   if (hasErrors(result.diagnostics)) {
     throw new CompileError(result.diagnostics);
   }
-  const documents = clientDocuments(config, extractions);
-  const diagnostics = mergeDiagnostics(result.diagnostics, composition.warnings);
+  const documents = (result.extraction?.documents ?? []).filter(
+    (document) => document.surface !== 'composed',
+  );
+  const composition =
+    plannedComposition ??
+    (composes
+      ? await composeRoutes(
+          config,
+          documents,
+          config.clients === undefined
+            ? undefined
+            : clientsOf(config).map((client) => ({
+                name: client.name,
+                documents: documents.filter((document) => document.client === client.name),
+              })),
+        )
+      : { documents: [], byRecord: new Map(), warnings: [], errors: [] });
   const routes = await generateRoutes({
     config,
     documents,
     artifacts: result.artifacts.map((artifact) => artifact.name),
     composition,
   });
-  if (options.cache !== undefined) {
-    options.cache.clientExtractions = extractions;
-    delete options.cache.extraction;
-  }
-  return { result: { ...result, diagnostics }, index: indexFromCodegen(result), routes };
+  return {
+    result,
+    index: indexFromCodegen(result),
+    routes,
+  };
 }
 
 /**
  * Plans the project's composed route documents, or nothing when the project composes per document.
  *
  * The route table is planned **without** artifacts here (they do not exist yet); `generateRoutes`
- * plans it again with them, which is what reports `FLM3002`. `planRoutes` is pure and cheap, so
+ * plans it again with them, which is what reports `FLM3021`. `planRoutes` is pure and cheap, so
  * planning twice is the cheapest way to keep the compile single-pass.
  */
 export async function composeRoutes(
   config: ResolvedConfig,
   documents: readonly Parameters<typeof planRoutes>[0]['documents'][number][],
+  clients?: readonly { readonly name: string; readonly documents: readonly RawDocument[] }[],
 ): Promise<RouteComposition> {
-  const routing = config.routing;
-  const compose =
-    typeof routing === 'object' && routing !== null ? Reflect.get(routing, 'compose') : undefined;
-  if (compose === 'document') {
+  if (routingComposeMode(config) === 'document') {
     return { documents: [], byRecord: new Map(), warnings: [], errors: [] };
   }
   const files = await pageFileSources(config);
@@ -376,7 +336,12 @@ export async function composeRoutes(
     files,
     documents,
   });
-  return planComposition({ plan, documents, config });
+  return planComposition({
+    plan,
+    documents,
+    config,
+    ...(clients === undefined ? {} : { clients }),
+  });
 }
 
 /** The pages tree, as absolute posix path -> source; the planner reads it for the record set. */
@@ -403,21 +368,4 @@ async function pageFileSources(config: ResolvedConfig): Promise<Readonly<Record<
     }),
   );
   return files;
-}
-
-/**
- * The composition warnings appended to the run's diagnostics.
- *
- * Reported through `CodegenResult.diagnostics`, which is the one list the Vite plugin logs
- * (`reportWarnings`) and the CLI prints, so a fallen-back route is visible in dev, in `flamme
- * generate` and in `flamme check`.
- */
-function mergeDiagnostics(
-  diagnostics: readonly Diagnostic[],
-  composition: readonly Diagnostic[],
-): readonly Diagnostic[] {
-  if (composition.length === 0) {
-    return diagnostics;
-  }
-  return [...diagnostics, ...composition];
 }

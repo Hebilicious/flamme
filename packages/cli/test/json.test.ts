@@ -178,7 +178,7 @@ describe('check --json', () => {
     });
     expect(await run(['check', '--json'], project.io)).toBe(0);
     const record = recordsOf(project)[0] ?? {};
-    expect(record['code']).toBe('FLM1011');
+    expect(record['code']).toBe('FLM1068');
     expect(record['severity']).toBe('warning');
     expect(record['hint']).toBe("import { graphql } from '$flamme'");
   });

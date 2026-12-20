@@ -25,7 +25,7 @@ Flamme's model builds on nine core ideas. Once you know how these fit together, 
 
 A **document** is a single named GraphQL definition: one `query`, `mutation`, `subscription`, or `fragment`. The compiler turns each document into one artifact module using its GraphQL name as the filename, barrel export, and CLI identifier.
 
-Putting two definitions in one file fails with `FLM1011`. When an operation spreads fragments, those fragments live in their own component files and the compiler merges them into the operation automatically.
+Putting two definitions in one file fails with `FLM1064`. When an operation spreads fragments, those fragments live in their own component files and the compiler merges them into the operation automatically.
 
 Two built-in checks keep your document graph clean:
 
@@ -50,8 +50,8 @@ export { Species as Page } from '../../documents/species.js';
 
 Three rules apply to `graphql()` calls everywhere:
 
-1. `graphql` must be imported from `$flamme`. Any other `graphql` binding emits warning `FLM1011` and throws at runtime because the compiler leaves it untouched.
-2. Document strings must be static literals. Template interpolation (`${...}`) fails with `FLM1011`.
+1. `graphql` must be imported from `$flamme`. Any other `graphql` binding emits warning `FLM1068` and throws at runtime because the compiler leaves it untouched.
+2. Document strings must be static literals. Template interpolation (`${...}`) fails with `FLM1067`.
 3. `GraphQL<...>` type-argument syntax is not supported (`FLM1022`).
 
 ## Artifact and compiled selection
@@ -174,7 +174,7 @@ const { data, errors, fetching, refetch } = usePageQuery();
 `usePageQuery()` walks `route.matched` from the deepest route outward, picks the first record marked `meta.flamme === 'page'` (intentionally skipping layout records), and returns reactive refs for `data`, `errors`, `fetching`, `partial`, `stale`, `source`, `variables`, pagination helpers (`pageInfo`, `hasNextPage`, `hasPreviousPage`, `loadingNextPage`, `loadingPreviousPage`, `loadNextPage`, `loadPreviousPage`), `refetch`, and `loaderError`.
 
 - Calling `usePageQuery()` on a page without a query throws `FLM4010`. Pages without queries simply skip the call.
-- Each page supports one primary query. Declaring both `+page.gql` and `+page.ts` in the same directory fails with `FLM1030`, and multiple queries on one surface emit `FLM3004`.
+- Each page supports one primary query. Declaring both `+page.gql` and `+page.ts` in the same directory fails with `FLM1030`, and multiple queries on one surface emit `FLM3023`.
 
 ## Route loader
 

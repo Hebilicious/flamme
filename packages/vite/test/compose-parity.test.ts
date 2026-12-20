@@ -501,7 +501,7 @@ describe('the CLI driver (flammeRoutesPlugin)', () => {
 });
 
 describe('a composed name that collides with a document', () => {
-  it('fails the run with FLM1032 and writes no route table', async () => {
+  it('fails the run with FLM3018 and writes no route table', async () => {
     const project = await createTempProject([
       ...FILES.filter((file) => file.path !== 'src/pages/+layout.gql'),
       { path: 'src/pages/+layout.gql', content: LAYOUT_QUERY },
@@ -513,7 +513,7 @@ describe('a composed name that collides with a document', () => {
     projects.push(project);
     const config = await loadConfig(project.dir);
     await expect(runCodegen({ config })).rejects.toMatchObject({ name: 'CompileError' });
-    await expect(runCodegen({ config })).rejects.toThrow(/FLM1032/u);
+    await expect(runCodegen({ config })).rejects.toThrow(/FLM3018/u);
   });
 });
 
@@ -539,5 +539,28 @@ describe('routing.compose: document', () => {
     const { config: off } = await projectWith('document');
     const plain = await codegen(off);
     expect(participantNames(plain)).toEqual(participantNames(composed));
+  });
+
+  it('still composes and compiles route artifacts when an unrelated routeDocuments plugin is present', async () => {
+    const { project, config } = await projectWith('route');
+    const withUnrelatedPlugin: ResolvedConfig = {
+      ...config,
+      plugins: [
+        ...(config.plugins ?? []),
+        {
+          name: 'test:unrelated-route-docs',
+          routeDocuments: () => undefined,
+        },
+      ],
+    };
+    const run = await codegen(withUnrelatedPlugin);
+    const composedNames = [...composedArtifacts(run.result.artifacts).keys()];
+    expect(composedNames.length).toBeGreaterThan(0);
+    const present = await Promise.all(
+      composedNames.map((name) => project.exists(`.flamme/artifacts/${name}.ts`)),
+    );
+    expect(present.every(Boolean)).toBe(true);
+    const routes = await project.read('.flamme/routes.ts');
+    expect(routes).toContain('createComposedPageLoader');
   });
 });

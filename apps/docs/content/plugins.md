@@ -122,7 +122,7 @@ Import `print` and `visit` from `graphql` 17 in plugins that inspect or serializ
 
 ### Configuring `flammeRoutesPlugin`
 
-`flammeRoutesPlugin({ onError })` controls how filesystem routing findings (`FLM3001`-`FLM3017`) affect builds:
+`flammeRoutesPlugin({ onError })` controls how filesystem routing findings (`FLM3007`-`FLM3025`) affect builds:
 
 | `onError`            | Behavior                                                     | `flamme generate` / `flamme check` |
 | -------------------- | ------------------------------------------------------------ | ---------------------------------- |

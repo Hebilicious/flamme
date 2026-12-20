@@ -53,7 +53,7 @@ async function reportFailure(error: unknown, io: ResolvedIo, json = false): Prom
       io.stdout(jsonFailure(error.code, error.message));
     }
     io.stderr(`flamme: ${error.code}: ${error.message}`);
-    return error.code === 'FLM2002' ? EXIT_CODES.schemaError : EXIT_CODES.configError;
+    return EXIT_CODES.configError;
   }
   if (error instanceof SchemaError) {
     if (json) {

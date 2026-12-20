@@ -154,7 +154,7 @@ describe('a page module as the loader surface', () => {
   it('reports a route whose loader document has no artifact', () => {
     const planned = plan({ artifacts: ['Home', 'A', 'Layout'] });
     const warning = planned.warnings.find(
-      (entry) => entry.code === 'FLM3002' && entry.message.includes('"Shared"'),
+      (entry) => entry.code === 'FLM3021' && entry.message.includes('"Shared"'),
     );
     expect(warning).toBeDefined();
   });

@@ -280,7 +280,7 @@ export const q = graphql\`query Typed { favorites { id } }\`
       'src/M.gql':
         'mutation M { toggle(id: 1) @paginate(mode: Infinite, name: "No_Connection") { id } }',
     });
-    expect(nonConnection.diagnostics.map((entry) => entry.code)).toEqual(['FLM1007']);
+    expect(nonConnection.diagnostics.map((entry) => entry.code)).toEqual(['FLM1063']);
     expect(nonConnection.diagnostics[0]?.message).toContain('requires a connection field');
   });
 

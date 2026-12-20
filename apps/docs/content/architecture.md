@@ -36,7 +36,7 @@ compile-pipeline
 
 ## Rust compiler, TypeScript orchestration
 
-`@flamme-graphql/core` loads a prebuilt native Rust binding via its platform optional dependency (`@flamme-graphql/core-*`). There is only one compiler engine and no JS fallback. If the native addon cannot load, Flamme fails loudly with `FLM2002` naming the missing platform package, supported targets, or `FLAMME_NATIVE_PATH` error.
+`@flamme-graphql/core` loads a prebuilt native Rust binding via its platform optional dependency (`@flamme-graphql/core-*`). There is only one compiler engine and no JS fallback. If the native addon cannot load, Flamme fails loudly with `FLM2010` naming the missing platform package, supported targets, or `FLAMME_NATIVE_PATH` error.
 
 TypeScript handles Node-side orchestration (config loading, schema fetching, plugin hooks, and atomic disk writes), while Rust handles the heavy lifting:
 

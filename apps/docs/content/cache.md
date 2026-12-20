@@ -116,7 +116,7 @@ mutation ToggleFavorite($id: Int!) {
 | `...X_toggle`    | Adds the record if absent; removes it if present.                                                                                      |
 | `...X_remove`    | Removes the record from the list while keeping the record in the cache.                                                                |
 
-Spreading an unregistered list name fails with `FLM1016`, reusing one list name across incompatible element types fails with `FLM1012`, and placing `@list` on a non-list field fails with `FLM1007`.
+Spreading an unregistered list name fails with `FLM1016`, reusing one list name across incompatible element types fails with `FLM1012`, and placing `@list` on a non-list field fails with `FLM1062`.
 
 You can also manipulate lists imperatively via `cache.list(name)` (throws `UnknownListError` / `FLM4003` for unknown names):
 
@@ -311,7 +311,7 @@ Control how a query balances cache reads against network requests with `CachePol
 | `CacheAndNetwork`                | Returns cached data immediately, then refreshes in the background (ignored for pagination page fetches).                                                                                              |
 | `CacheOnly`                      | Reads from cache only and never hits the network. On a miss, returns `partial: true`, `source: 'cache'`, `fetching: false`, and `errors: [CACHE_MISS]` (tested with `isCacheMiss`) without rejecting. |
 
-Policy precedence is: per-call send option -> document `@cache(policy: ...)` directive -> `defaultCachePolicy` in `flamme.config.ts` -> built-in default (`CacheOrNetwork` for queries, `NetworkOnly` for mutations). Placing `@cache` on a fragment fails with `FLM1008`; on a mutation or subscription it warns with `FLM1011` and has no effect.
+Policy precedence is: per-call send option -> document `@cache(policy: ...)` directive -> `defaultCachePolicy` in `flamme.config.ts` -> built-in default (`CacheOrNetwork` for queries, `NetworkOnly` for mutations). Placing `@cache` on a fragment fails with `FLM1008`; on a mutation or subscription it warns with `FLM1071` and has no effect.
 
 ::: tip One-shot vs live client calls
 `client.query()` returns a one-shot snapshot without keeping a live subscription; use `client.observe()` (or `useQuery` in Vue) for reactive updates. Plain network-only `client.mutate()` calls resolve with the masked result as soon as the confirmed layer merges, while still running configured plugins and lifecycles.

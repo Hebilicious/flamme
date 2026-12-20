@@ -8,12 +8,13 @@
  * compiler one JSON request (plus the files a change set names), run the plugin
  * host over the tree it returned and land it with the atomic writer. Discovery,
  * reading, the incremental cache, schema indexing, extraction, validation, the IR
- * and emit all happen inside Rust; a run without the built module is an `FLM2002`
+ * and emit all happen inside Rust; a run without the built module is an `FLM2010`
  * failure, not a different compiler.
  */
 
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 
 import {
   clientConfig,
@@ -24,6 +25,7 @@ import {
   type ResolvedConfig,
 } from './config.js';
 import { clientOwnershipDiagnostics, documentCandidatesOf } from './clients.js';
+import { matchesAny } from './glob.js';
 import {
   emitAggregateManifest,
   emitClientBindings,
@@ -225,6 +227,23 @@ export interface GenerateCache {
    * that owns them, and nothing else.
    */
   clientExtractions?: Readonly<Record<string, ExtractResult>>;
+  /**
+   * Cached per-client native runs from the last landed multi-client write, keyed by client name,
+   * so an incremental pass skips unaffected clients without invoking Rust.
+   */
+  clientRuns?: Record<string, CachedClientRun>;
+}
+
+/** One client's cached native run and input fingerprints for incremental skipping. */
+export interface CachedClientRun {
+  readonly run: RustRun;
+  readonly configFingerprint: string;
+  readonly composedFingerprint: string;
+  readonly schemaFingerprint: string | undefined;
+  readonly schemaHash: string | undefined;
+  readonly watchedFiles: ReadonlySet<string>;
+  readonly expectedDiskFiles: readonly string[];
+  readonly includeIr: boolean;
 }
 
 /**
@@ -389,14 +408,14 @@ async function timed<T>(
 /**
  * Runs one native compile, composing the route documents when a plugin plans them.
  *
- * A caller that already extracted and planned (`@flamme-graphql/vite`'s codegen driver) passes
- * `routeDocuments`, and the run is a single native call whose request carries them. A caller that
- * did not - `flamme generate`, where `generate()` is the only driver - has no extraction in
- * TypeScript, so this runs the native compiler twice: the first call compiles the project and
- * returns what it extracted, the plugin host plans the composition from that, and the second call
- * carries the composed documents and the first call's cache state. The second call is a change-set
- * run with an empty change set, so it re-uses every file the first call read and extracts only the
- * composed documents, which are a handful of small queries.
+ * A caller that already supplies `options.routeDocuments` gets a single native call carrying them.
+ * Otherwise, when a plugin implements `routeDocuments` (such as `flammeRoutesPlugin` in
+ * `flamme generate` or `@flamme-graphql/vite`'s codegen driver), this runs the native compiler
+ * twice: the first call compiles the project and returns what it extracted, the plugin host plans
+ * the composition from that, and the second call carries the composed documents, the first call's
+ * discovered source list, and its cache state. The second call is a change-set run with an empty
+ * change set, so it re-uses every file the first call read and extracts only the composed
+ * documents, which are a handful of small queries.
  */
 async function runNativeComposed(
   config: ResolvedConfig,
@@ -435,7 +454,8 @@ async function runNativeComposed(
     ...extra,
     routeDocuments: composed.documents,
     previousCache: first.response.cacheState,
-    ...(options.files === undefined ? { changeSet: [] } : {}),
+    changeSet: [],
+    discovered: first.discovered,
   });
   diagnostics.push(...composedDiagnostics);
   const relocated = relocateComposedDiagnostics(diagnostics, composed.documents);
@@ -1016,7 +1036,7 @@ export async function generate(
  * the schema, the discovery globs and the generated tree are all per client, and the runtime's
  * caches are separate by construction.
  */
-interface ClientCodegenRun {
+interface ClientCodegenRunBase {
   /** The client name (a key of `config.clients`). */
   readonly name: string;
   /** The client's own resolved config: its schema, its globs, `<runtimeDir>/<name>`. */
@@ -1027,6 +1047,287 @@ interface ClientCodegenRun {
    * passes are done, because the probe reads the client's own generated directory.
    */
   emitArtifacts: ReadonlySet<string> | undefined;
+}
+
+interface ReusedClientCodegenRun extends ClientCodegenRunBase {
+  readonly reused: true;
+  readonly cached: CachedClientRun;
+}
+
+interface FreshClientCodegenRun extends ClientCodegenRunBase {
+  readonly reused: false;
+  readonly configFingerprint: string;
+  readonly composedFingerprint: string;
+  readonly schemaFingerprint: string | undefined;
+}
+
+type ClientCodegenRun = ReusedClientCodegenRun | FreshClientCodegenRun;
+
+type FirstPassClientRun =
+  | {
+      readonly config: ResolvedConfig;
+      readonly reused: true;
+      readonly cached: CachedClientRun;
+    }
+  | {
+      readonly config: ResolvedConfig;
+      readonly run: RustRun;
+      readonly reused: false;
+      readonly diagnostics: readonly Diagnostic[];
+      readonly configFingerprint: string;
+      readonly schemaFingerprint: string | undefined;
+    };
+
+/** Deterministic fingerprint of every config field that affects one client's compile. */
+function clientConfigFingerprint(client: ResolvedConfig, persisted: boolean): string {
+  return JSON.stringify({
+    projectDir: client.projectDir,
+    runtimeDir: client.runtimeDir,
+    include: client.include,
+    exclude: client.exclude,
+    scalars: client.scalars,
+    types: client.types,
+    defaultKeys: client.defaultKeys,
+    defaultCachePolicy: client.defaultCachePolicy,
+    defaultPartial: client.defaultPartial,
+    defaultPaginateMode: client.defaultPaginateMode,
+    defaultListPosition: client.defaultListPosition,
+    defaultListTarget: client.defaultListTarget,
+    defaultFragmentMasking: client.defaultFragmentMasking,
+    inlineLeafFragments: client.inlineLeafFragments,
+    logLevel: client.logLevel,
+    routing: client.routing,
+    clientName: client.clientName,
+    schemaPath: client.schemaPath,
+    schema: client.schema,
+    url: client.url,
+    persisted,
+  });
+}
+
+/** Deterministic fingerprint of one client's composed route documents. */
+function composedFingerprintOf(composed: readonly RouteDocument[]): string {
+  return JSON.stringify(
+    composed.map((document) => [document.name, document.relativePath, document.raw]),
+  );
+}
+
+/** Absolute path to a client's local schema file, or `undefined` for inline/URL schemas. */
+function schemaFilePathOf(client: ResolvedConfig): string | undefined {
+  const raw =
+    client.schemaPath ??
+    (typeof client.schema === 'string' &&
+    !/^\s*(schema|type|interface|union|enum|input|scalar|directive|extend)\b/mu.test(client.schema)
+      ? client.schema
+      : undefined);
+  if (raw === undefined) {
+    return undefined;
+  }
+  return resolve(client.projectDir, raw);
+}
+
+/** Content hash of a local schema file, or `undefined` when absent or unreadable. */
+async function schemaFileFingerprint(client: ResolvedConfig): Promise<string | undefined> {
+  const path = schemaFilePathOf(client);
+  if (path === undefined) {
+    return undefined;
+  }
+  try {
+    const content = await readFile(path);
+    return createHash('sha256').update(content).digest('hex');
+  } catch {
+    return undefined;
+  }
+}
+
+/** Every project-relative posix path that fed one client's native compile. */
+function watchedFilesOf(run: RustRun, client: ResolvedConfig): ReadonlySet<string> {
+  const watched = new Set<string>();
+  for (const source of run.response.sources) {
+    watched.add(toPosix(source.relative));
+  }
+  for (const entry of run.extraction.imports) {
+    if (entry.resolved !== undefined) {
+      watched.add(toPosix(relative(client.projectDir, entry.resolved)));
+    }
+  }
+  const schemaFile = schemaFilePathOf(client);
+  if (schemaFile !== undefined) {
+    watched.add(toPosix(relative(client.projectDir, schemaFile)));
+  }
+  return watched;
+}
+
+/** True when any path in `changedFiles` can affect `client`. */
+function clientFilesAffected(
+  client: ResolvedConfig,
+  cached: CachedClientRun,
+  changedFiles: readonly string[],
+): boolean {
+  for (const raw of changedFiles) {
+    const file = toPosix(raw);
+    if (file === 'flamme.config.ts' || file === 'graphql.config.ts') {
+      return true;
+    }
+    if (matchesAny(client.include, file) && !matchesAny(client.exclude, file)) {
+      return true;
+    }
+    if (cached.watchedFiles.has(file)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** True when every generated file a cached client expects is still present on disk. */
+async function expectedFilesExist(files: readonly string[]): Promise<boolean> {
+  const checks = await Promise.all(
+    files.map((file) =>
+      stat(file).then(
+        (entry) => entry.isFile(),
+        () => false,
+      ),
+    ),
+  );
+  return checks.every(Boolean);
+}
+
+/** The files that must remain on disk for a cached client run to be safely skipped. */
+function expectedDiskFilesOf(client: ResolvedConfig, run: RustRun): readonly string[] {
+  const files = new Set<string>();
+  for (const file of run.response.files) {
+    if (rootOwnedPath(file.path)) {
+      continue;
+    }
+    if (file.path === 'index.ts') {
+      files.add(join(client.runtimeDir, 'bindings.ts'));
+    }
+    files.add(join(client.runtimeDir, file.path));
+  }
+  for (const artifact of run.response.artifacts) {
+    files.add(join(client.runtimeDir, artifact.artifactFile));
+  }
+  return [...files];
+}
+
+/** Constructs a reused client run and replays its cached diagnostics into `diagnostics`. */
+function reusedClientRun(
+  name: string,
+  client: ResolvedConfig,
+  cached: CachedClientRun,
+  diagnostics: Diagnostic[],
+): ReusedClientCodegenRun {
+  diagnostics.push(...cached.run.response.diagnostics);
+  return {
+    name,
+    config: client,
+    run: {
+      ...cached.run,
+      response: {
+        ...cached.run.response,
+        files: [],
+        compiled: [],
+      },
+    },
+    emitArtifacts: new Set<string>(),
+    reused: true,
+    cached,
+  };
+}
+
+/** Constructs a freshly compiled client run. */
+function freshClientRun(
+  name: string,
+  client: ResolvedConfig,
+  run: RustRun,
+  configFingerprint: string,
+  composedFingerprint: string,
+  schemaFingerprint: string | undefined,
+): FreshClientCodegenRun {
+  return {
+    name,
+    config: client,
+    run,
+    emitArtifacts: undefined,
+    reused: false,
+    configFingerprint,
+    composedFingerprint,
+    schemaFingerprint,
+  };
+}
+
+/** Previous native cache state for `name`, dropped when the client's config fingerprint changed. */
+function previousNativeCacheOf(
+  options: GenerateOptions,
+  name: string,
+  configFingerprint: string,
+): string | undefined {
+  return options.cache?.clientRuns?.[name]?.configFingerprint === configFingerprint
+    ? options.cache?.clients?.[name]
+    : undefined;
+}
+
+/** Drops one client's cached run once it is invalidated so a failed compile cannot be reused later. */
+function invalidateClientCache(options: GenerateOptions, name: string): void {
+  if (
+    options.cache?.clientRuns !== undefined &&
+    options.check !== true &&
+    options.update !== false
+  ) {
+    delete options.cache.clientRuns[name];
+  }
+}
+
+/** Flushes Pass 1 per-client diagnostics into `diagnostics` when two-pass compilation exits early. */
+function flushFirstPassDiagnostics(
+  first: readonly FirstPassClientRun[],
+  diagnostics: Diagnostic[],
+): void {
+  for (const entry of first) {
+    if (!entry.reused) {
+      diagnostics.push(...entry.diagnostics);
+    }
+  }
+}
+
+/** Returns the cached client run when `client` is provably unaffected by this incremental pass. */
+async function reusableClientRun(
+  name: string,
+  client: ResolvedConfig,
+  options: GenerateOptions,
+  plugins: readonly CompilerPlugin[],
+  extra: { readonly includeIr?: boolean },
+  configFingerprint: string,
+  schemaFingerprint: string | undefined,
+  composedFingerprint: string | undefined,
+): Promise<CachedClientRun | undefined> {
+  if (options.files === undefined || options.persisted === true || client.url !== undefined) {
+    return undefined;
+  }
+  const cached = options.cache?.clientRuns?.[name];
+  if (cached === undefined || !cached.run.prepared) {
+    return undefined;
+  }
+  const wantsIr = extra.includeIr === true || needsIr(plugins);
+  if (wantsIr && !cached.includeIr) {
+    return undefined;
+  }
+  if (cached.configFingerprint !== configFingerprint) {
+    return undefined;
+  }
+  if (cached.schemaFingerprint !== schemaFingerprint) {
+    return undefined;
+  }
+  if (composedFingerprint !== undefined && cached.composedFingerprint !== composedFingerprint) {
+    return undefined;
+  }
+  if (clientFilesAffected(client, cached, options.files)) {
+    return undefined;
+  }
+  if (!(await expectedFilesExist(cached.expectedDiskFiles))) {
+    return undefined;
+  }
+  return cached;
 }
 
 /** One client's compiled IR, for the read-only inspectors (`flamme explain`, `flamme refs`). */
@@ -1047,6 +1348,11 @@ function clientConfigsOf(config: ResolvedConfig): readonly ResolvedConfig[] {
   return clientsOf(config).map((client) => clientConfig(config, client.name));
 }
 
+/** User-authored documents of an extraction, excluding synthetic composed route documents. */
+function userDocumentsOf(extraction: ExtractResult): readonly RawDocument[] {
+  return extraction.documents.filter((document) => document.surface !== 'composed');
+}
+
 /**
  * The ownership check of a multi-client run (`FLM2006`/`FLM2007`).
  *
@@ -1059,7 +1365,7 @@ async function clientOwnershipOf(
   extractions: readonly ExtractResult[],
 ): Promise<readonly Diagnostic[]> {
   const documents = extractions.flatMap((extraction) =>
-    extraction.documents.map((document) => document.relativePath),
+    userDocumentsOf(extraction).map((document) => document.relativePath),
   );
   const candidates = await documentCandidatesOf(config, documents);
   return clientOwnershipDiagnostics(config, candidates);
@@ -1071,10 +1377,10 @@ async function clientOwnershipOf(
  *
  * Two shapes, mirroring the single-schema `runNativeComposed`:
  *
- * - a caller that extracted and planned itself (`options.clientsExtraction`, the Vite driver) gives
- *   each client's share of the composed documents, and one native pass per client is enough;
- * - a caller that did not (`flamme generate`, where `generate()` is the only driver) gets the
- *   two-phase shape: one pass per client to extract, the composition planned **once** over the
+ * - a caller that passes pre-extracted per-client documents (`options.clientsExtraction`) plans
+ *   from them and runs one native pass per client;
+ * - a caller that relies on native extraction (`flamme generate` and `@flamme-graphql/vite`) gets
+ *   the two-phase shape: one pass per client to extract, the composition planned **once** over the
  *   union, and a second pass per client carrying its own composed documents. Planning once is what
  *   makes a navigation touching two clients one composed request **per client**, in parallel.
  */
@@ -1134,56 +1440,132 @@ async function runClientPasses(
     return hasErrors(diagnostics) ? undefined : runs;
   }
 
-  const first: { readonly config: ResolvedConfig; readonly run: RustRun }[] = [];
+  const first: FirstPassClientRun[] = [];
+  const persisted = options.persisted === true;
   for (const client of configs) {
+    const name = client.clientName ?? '';
+    const configFingerprint = clientConfigFingerprint(client, persisted);
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one schema check per client
+    const schemaFingerprint = await schemaFileFingerprint(client);
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one reuse check per client
+    const cached = await reusableClientRun(
+      name,
+      client,
+      options,
+      plugins,
+      extra,
+      configFingerprint,
+      schemaFingerprint,
+      undefined,
+    );
+    if (cached !== undefined) {
+      first.push({
+        config: client,
+        reused: true,
+        cached,
+      });
+      continue;
+    }
+    const previousCache = previousNativeCacheOf(options, name, configFingerprint);
+    invalidateClientCache(options, name);
+    const clientDiagnostics: Diagnostic[] = [];
     // oxlint-disable-next-line eslint/no-await-in-loop -- one native compile per client
-    const run = await runNative(client, options, diagnostics, plugins, {
+    const run = await runNative(client, options, clientDiagnostics, plugins, {
       ...extra,
+      previousCache,
       saveCache: true,
     });
-    first.push({ config: client, run });
+    first.push({
+      config: client,
+      run,
+      reused: false,
+      diagnostics: clientDiagnostics,
+      configFingerprint,
+      schemaFingerprint,
+    });
   }
-  if (first.some((entry) => !entry.run.prepared)) {
+  if (
+    first.some((entry) => !entry.reused && (!entry.run.prepared || hasErrors(entry.diagnostics)))
+  ) {
+    flushFirstPassDiagnostics(first, diagnostics);
     return undefined;
   }
   diagnostics.push(
     ...(await clientOwnershipOf(
       config,
-      first.map((entry) => entry.run.extraction),
+      first.map((entry) => (entry.reused ? entry.cached.run : entry.run).extraction),
     )),
   );
   if (hasErrors(diagnostics)) {
+    flushFirstPassDiagnostics(first, diagnostics);
     return undefined;
   }
-  const union = first.flatMap((entry) => entry.run.extraction.documents);
+  const union = first.flatMap((entry) =>
+    userDocumentsOf((entry.reused ? entry.cached.run : entry.run).extraction),
+  );
   const planned = await host.routeDocuments(
     union,
     first.map((entry) => ({
       name: entry.config.clientName ?? '',
-      documents: entry.run.extraction.documents,
+      documents: userDocumentsOf((entry.reused ? entry.cached.run : entry.run).extraction),
     })),
   );
   const composed = planned?.documents ?? [];
   const runs: ClientCodegenRun[] = [];
   for (const entry of first) {
+    const name = entry.config.clientName ?? '';
+    const clientComposed = composed.filter((document) => document.client === name);
+    const composedFingerprint = composedFingerprintOf(clientComposed);
+    if (entry.reused && entry.cached.composedFingerprint === composedFingerprint) {
+      runs.push(reusedClientRun(name, entry.config, entry.cached, diagnostics));
+      continue;
+    }
+    if (!entry.reused && clientComposed.length === 0) {
+      diagnostics.push(...entry.diagnostics);
+      runs.push(
+        freshClientRun(
+          name,
+          entry.config,
+          entry.run,
+          entry.configFingerprint,
+          composedFingerprint,
+          entry.schemaFingerprint,
+        ),
+      );
+      continue;
+    }
+    const baseRun = entry.reused ? entry.cached.run : entry.run;
+    const previousCache = baseRun.response.cacheState ?? options.cache?.clients?.[name];
+    invalidateClientCache(options, name);
     // oxlint-disable-next-line eslint/no-await-in-loop -- one native compile per client
     const run = await runNative(entry.config, options, diagnostics, plugins, {
       ...extra,
-      routeDocuments: composed.filter((document) => document.client === entry.config.clientName),
-      previousCache: entry.run.response.cacheState,
-      ...(options.files === undefined ? { changeSet: [] } : {}),
+      routeDocuments: clientComposed,
+      previousCache,
+      changeSet: [],
+      discovered: baseRun.discovered,
     });
-    runs.push({
-      name: entry.config.clientName ?? '',
-      config: entry.config,
-      run: afterEarlierPass(entry.run, run),
-      emitArtifacts: undefined,
-    });
+    const configFingerprint = entry.reused
+      ? entry.cached.configFingerprint
+      : entry.configFingerprint;
+    const schemaFingerprint = entry.reused
+      ? entry.cached.schemaFingerprint
+      : entry.schemaFingerprint;
+    runs.push(
+      freshClientRun(
+        name,
+        entry.config,
+        entry.reused ? run : afterEarlierPass(entry.run, run),
+        configFingerprint,
+        composedFingerprint,
+        schemaFingerprint,
+      ),
+    );
   }
   return runs;
 }
 
-/** One native pass per client, carrying each client's share of the composed documents. */
+/** One native pass per client, skipping clients unaffected by an incremental change set. */
 async function runClientPassesFor(
   configs: readonly ResolvedConfig[],
   options: GenerateOptions,
@@ -1193,13 +1575,40 @@ async function runClientPassesFor(
   composed: readonly RouteDocument[],
 ): Promise<readonly ClientCodegenRun[]> {
   const runs: ClientCodegenRun[] = [];
+  const persisted = options.persisted === true;
   for (const client of configs) {
+    const name = client.clientName ?? '';
+    const clientComposed = composed.filter((document) => document.client === name);
+    const configFingerprint = clientConfigFingerprint(client, persisted);
+    const composedFingerprint = composedFingerprintOf(clientComposed);
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one schema check per client
+    const schemaFingerprint = await schemaFileFingerprint(client);
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one reuse check per client
+    const cached = await reusableClientRun(
+      name,
+      client,
+      options,
+      plugins,
+      extra,
+      configFingerprint,
+      schemaFingerprint,
+      composedFingerprint,
+    );
+    if (cached !== undefined) {
+      runs.push(reusedClientRun(name, client, cached, diagnostics));
+      continue;
+    }
+    const previousCache = previousNativeCacheOf(options, name, configFingerprint);
+    invalidateClientCache(options, name);
     // oxlint-disable-next-line eslint/no-await-in-loop -- one native compile per client
     const run = await runNative(client, options, diagnostics, plugins, {
       ...extra,
-      routeDocuments: composed.filter((document) => document.client === client.clientName),
+      previousCache,
+      routeDocuments: clientComposed,
     });
-    runs.push({ name: client.clientName ?? '', config: client, run, emitArtifacts: undefined });
+    runs.push(
+      freshClientRun(name, client, run, configFingerprint, composedFingerprint, schemaFingerprint),
+    );
   }
   return runs;
 }
@@ -1300,6 +1709,9 @@ function schemaHashesOf(
   for (const entry of runs) {
     const manifest = host.emit.get(`${entry.name}/manifest.json`);
     if (manifest === undefined) {
+      if (entry.reused && entry.cached.schemaHash !== undefined) {
+        hashes[entry.name] = entry.cached.schemaHash;
+      }
       continue;
     }
     try {
@@ -1359,6 +1771,13 @@ async function generateClients(
   const compiled: string[] = [];
   const cacheState: Record<string, string> = {};
   for (const entry of runs) {
+    if (entry.reused) {
+      const state = entry.run.response.cacheState;
+      if (state !== undefined) {
+        cacheState[entry.name] = state;
+      }
+      continue;
+    }
     const clientArtifacts = entry.run.response.artifacts;
     const clientCompiled = entry.run.response.compiled;
     // oxlint-disable-next-line eslint/no-await-in-loop -- one probe per client
@@ -1397,10 +1816,8 @@ async function generateClients(
   host.emit.set('index.ts', emitRootIndex());
   host.emit.set('tsconfig.json', emitRootTsconfig(config));
   host.emit.set('ambient.d.ts', merged.contents);
-  host.emit.set(
-    'manifest.json',
-    emitAggregateManifest(config, schemaHashesOf(host, runs), manifestDocuments),
-  );
+  const schemaHashes = schemaHashesOf(host, runs);
+  host.emit.set('manifest.json', emitAggregateManifest(config, schemaHashes, manifestDocuments));
   const documentNames = runs.flatMap((entry) =>
     entry.run.response.artifacts.map((artifact) => `${entry.name}/${artifact.artifactFile}`),
   );
@@ -1417,7 +1834,26 @@ async function generateClients(
       ...(options.onPhase === undefined ? {} : { onPhase: options.onPhase }),
     });
     if (options.cache !== undefined && Object.keys(cacheState).length > 0) {
+      const nextRuns: Record<string, CachedClientRun> = {};
+      const includeIr = needsIr(plugins);
+      for (const entry of runs) {
+        if (entry.reused) {
+          nextRuns[entry.name] = entry.cached;
+          continue;
+        }
+        nextRuns[entry.name] = {
+          run: entry.run,
+          configFingerprint: entry.configFingerprint,
+          composedFingerprint: entry.composedFingerprint,
+          schemaFingerprint: entry.schemaFingerprint,
+          schemaHash: schemaHashes[entry.name],
+          watchedFiles: watchedFilesOf(entry.run, entry.config),
+          expectedDiskFiles: expectedDiskFilesOf(entry.config, entry.run),
+          includeIr,
+        };
+      }
       options.cache.clients = cacheState;
+      options.cache.clientRuns = nextRuns;
       delete options.cache.native;
       delete options.cache.extraction;
       delete options.cache.documents;

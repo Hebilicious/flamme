@@ -223,11 +223,11 @@ describe('native module loading', () => {
 });
 
 describe('a run without the compiler', () => {
-  it('fails with FLM2002 instead of compiling with something else', async () => {
+  it('fails with FLM2010 instead of compiling with something else', async () => {
     const runtimeDir = await scratch('flamme-missing-compiler-');
     const result = await generate(await pocConfig(runtimeDir), { update: false });
     const errors = result.diagnostics.filter((entry) => entry.severity === 'error');
-    expect(errors.map((entry) => entry.code)).toEqual(['FLM2002']);
+    expect(errors.map((entry) => entry.code)).toEqual(['FLM2010']);
     expect(errors[0]?.message).toContain('the Rust compiler is not available');
     expect(result.written).toEqual([]);
   });

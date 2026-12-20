@@ -139,6 +139,12 @@ tasks:
       - '~:content'
       - '~:codegen'
       - '~:api-reference'
+    inputs:
+      - '@group(sources)'
+      - '@group(tests)'
+      - '@group(configs)'
+      - '/crates/flamme-core/src/**/*.rs'
+      - '/packages/*/src/**/*.ts'
     options:
       mergeArgs: 'replace'
     args:

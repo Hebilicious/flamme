@@ -42,7 +42,7 @@ pub fn compile(request_json: String) -> napi::Result<String> {
 ///
 /// The request is the same shape; its `files` must be absent, because the walk is
 /// what this entry point is for (`flamme_core::request::CompileRequest::files` states
-/// the contract, and a request that carries the field is rejected with `FLM2002`
+/// the contract, and a request that carries the field is rejected with `FLM2011`
 /// rather than silently walked). Reading is all it does to the filesystem: nothing
 /// under `runtimeDir` is written.
 #[napi]
