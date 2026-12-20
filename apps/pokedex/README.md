@@ -455,8 +455,8 @@ first payload, exactly as it does on its own.
 ## Layout
 
 ```
-flamme.config.ts     schemaPath server/schema.graphql, include src/**/*.{vue,ts,gql},
-                          types.SpeciesMove.keys (the example's verified no-op)
+flamme.config.ts          schemaPath server/schema.graphql, include src/**/*.{vue,ts,gql},
+                          types.SpeciesMove.keys (['learned_at', 'method', 'generation', 'move'])
 vite.config.ts            flamme() + @vitejs/plugin-vue + the fixture API
 vite.config.vize.ts       flamme() + vize() + the fixture API
 vite.fixture-api.ts       the /graphql middleware both configs mount
@@ -527,10 +527,9 @@ name, flavour, moves, chain, types and sprite land in one frame. The trade is th
 for its own sprites before painting text, which on a warm move costs nothing because `useSpeciesWarm`
 has already decoded them.
 
-`MoveDisplay` reads its move node from the parent's selection rather than through
-`useFragment` (`@mask_disable` was not available when the page was written); the fragment is still
-declared with `graphql()`, so the fragment graph is unchanged. The Vize compiler's own divergences
-from `@vue/compiler-sfc` are upstream behaviour, not app configuration.
+`MoveDisplay` declares its `SpeciesMove` fragment with `graphql()` and reads it through
+`useFragment` (addressable via `types.SpeciesMove.keys` in `flamme.config.ts`). The Vize
+compiler's own divergences from `@vue/compiler-sfc` are upstream behaviour, not app configuration.
 
 The list's route is `/dex` rather than `/`, because `/` belongs to the species page (the app's
 original contract, and what the existing acceptance tests pin): the route generator gives the root
