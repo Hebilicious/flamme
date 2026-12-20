@@ -69,8 +69,9 @@ It uses no npm token in CI.
    (`has_pending == 'false'`), the `version` job runs
    `moon run root:npm-publish -- --check` (emitting `needs_publish=true|false`
    for any unpublished non-`0.0.0` version):
-   - when `needs_publish == 'true'`, `build-native` compiles all 6 `flamme-napi`
-     platform binaries and `publish` checks `kazix versions check`, runs
+   - when `needs_publish == 'true'`, `build-native` compiles all 7 `flamme-napi`
+     platform binaries plus the `wasm32-wasip1` WASI fallback and `publish` checks
+     `kazix versions check`, runs
      `moon run root:npm-install-staged`, and publishes each unpublished package
      idempotently via npm Trusted Publishing (OIDC + provenance);
    - when `needs_publish == 'false'` (ordinary non-release commits, `0.0.0`
@@ -160,13 +161,15 @@ provide the `npm trust` subcommand. Configure and verify Trusted Publishers on
   - Publishing: allowed
 - Complete any `npmjs.com` 2FA prompt with `npm-totp` (see
   [npm authentication and 2FA](#npm-authentication-and-2fa)).
-- Configure a Trusted Publisher entry for **every** published package (all 15
-  packages — the 6 native platform packages and the 9 JS packages):
+- Configure a Trusted Publisher entry for **every** published package (all 17
+  packages — the 7 native platform packages, the WASI fallback package, and the 9 JS packages):
   - `@flamme-graphql/core-darwin-arm64`
   - `@flamme-graphql/core-darwin-x64`
   - `@flamme-graphql/core-linux-arm64-gnu`
+  - `@flamme-graphql/core-linux-arm64-musl`
   - `@flamme-graphql/core-linux-x64-gnu`
   - `@flamme-graphql/core-linux-x64-musl`
+  - `@flamme-graphql/core-wasm32-wasi`
   - `@flamme-graphql/core-win32-x64-msvc`
   - `@flamme-graphql/runtime`
   - `@flamme-graphql/local`
