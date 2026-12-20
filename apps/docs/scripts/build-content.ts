@@ -451,7 +451,6 @@ export async function renderMarkdown(
   return { html, headings: page.headings, proofs: page.proofs, warnings: page.warnings };
 }
 
-/** A `href` from the markdown to the route that serves it. Unknown targets are left alone. */
 /** Strips a trailing parenthesised `FLM` code range from an error-page heading into a subordinate span. */
 function formatErrorHeading(inline: string): string {
   const match = /^(.*?)(\s*\([^)]*FLM[^)]*\))$/u.exec(inline);
@@ -676,6 +675,7 @@ function renderErrorDefinitions(
   return `<dl class="ec-definitions" aria-label="${escapeAttr(label)}">${rows.join('')}</dl>`;
 }
 
+/** A `href` from the markdown to the route that serves it. Unknown targets are left alone. */
 function rewriteHref(href: string, linkFor: (slug: string) => string | null): string {
   if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('//') || href.startsWith('#')) {
     return href;
