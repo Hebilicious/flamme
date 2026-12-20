@@ -517,10 +517,21 @@ function evalTsExpr(
     }
     return combined;
   }
+  if (
+    ts.isBinaryExpression(node) &&
+    node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken
+  ) {
+    const lefts = evalTsExpr(node.left, consts, depth + 1);
+    const rights = evalTsExpr(node.right, consts, depth + 1);
+    return [...(lefts.length > 0 ? lefts : [SLOT]), ...(rights.length > 0 ? rights : [SLOT])];
+  }
   if (ts.isConditionalExpression(node)) {
+    const whenTrue = evalTsExpr(node.whenTrue, consts, depth + 1);
+    const whenFalse = evalTsExpr(node.whenFalse, consts, depth + 1);
+    if (whenTrue.length === 0 && whenFalse.length === 0) return [];
     return [
-      ...evalTsExpr(node.whenTrue, consts, depth + 1),
-      ...evalTsExpr(node.whenFalse, consts, depth + 1),
+      ...(whenTrue.length > 0 ? whenTrue : [SLOT]),
+      ...(whenFalse.length > 0 ? whenFalse : [SLOT]),
     ];
   }
   if (ts.isIdentifier(node)) {
@@ -664,10 +675,41 @@ function extractFromTypeScript(root: string): ExtractedRecord[] {
     if (!fileFilter.test(text)) continue;
     const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 
+    const errorWrappers = new Map<
+      string,
+      { readonly code: string; readonly channel: string; readonly paramIndex: number }
+    >();
+    const scanWrapperParams = (
+      fnName: string,
+      params: ts.NodeArray<ts.ParameterDeclaration>,
+      body: ts.ConciseBody,
+    ): void => {
+      const paramNames = params.map((p) => (ts.isIdentifier(p.name) ? p.name.text : ''));
+      const findNew = (n: ts.Node): void => {
+        if (ts.isNewExpression(n)) {
+          const info = errorClasses.get(n.expression.getText(sf));
+          const firstArg = n.arguments?.[0];
+          if (info !== undefined && firstArg !== undefined && ts.isIdentifier(firstArg)) {
+            const idx = paramNames.indexOf(firstArg.text);
+            if (idx !== -1) {
+              errorWrappers.set(fnName, {
+                code: info.code,
+                channel: info.channel,
+                paramIndex: idx,
+              });
+            }
+          }
+        }
+        ts.forEachChild(n, findNew);
+      };
+      findNew(body);
+    };
+
     const consts = new Map<string, string[]>(exportedFnTemplates);
     const collectConsts = (node: ts.Node): void => {
       if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
         if (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer)) {
+          scanWrapperParams(node.name.text, node.initializer.parameters, node.initializer.body);
           const returns = collectFunctionReturns(node.initializer.body, consts);
           if (returns.length > 0) consts.set(`fn:${node.name.text}`, returns);
         } else {
@@ -676,6 +718,7 @@ function extractFromTypeScript(root: string): ExtractedRecord[] {
         }
       }
       if (ts.isFunctionDeclaration(node) && node.name && node.body) {
+        scanWrapperParams(node.name.text, node.parameters, node.body);
         const returns = collectFunctionReturns(node.body, consts);
         if (returns.length > 0) consts.set(`fn:${node.name.text}`, returns);
       }
@@ -760,6 +803,21 @@ function extractFromTypeScript(root: string): ExtractedRecord[] {
             }
           }
         }
+        const wrapperInfo = errorWrappers.get(callee);
+        if (wrapperInfo !== undefined) {
+          const msgArg = node.arguments[wrapperInfo.paramIndex];
+          const msgVals = evalTsExpr(msgArg, consts).filter(
+            (tpl) => tpl.replaceAll(SLOT, '').trim().length > 0,
+          );
+          if (msgVals.length > 0) {
+            results.push({
+              code: wrapperInfo.code,
+              channel: wrapperInfo.channel,
+              templates: msgVals,
+              source: rel,
+            });
+          }
+        }
       }
 
       if (ts.isNewExpression(node)) {
@@ -814,24 +872,20 @@ function normalizeTemplate(text: string): string {
   return text
     .replaceAll('\r\n', '\n')
     .replaceAll('\n', ' ')
-    .replace(/<[^>\n]+>/gu, SLOT)
-    .replace(/…|\.\.\./gu, SLOT)
+    .replace(/<[A-Za-z0-9_.:|/*-]+>/gu, SLOT)
     .replace(/\s+/gu, ' ')
     .trim()
     .replace(new RegExp(`${SLOT}(?:[:\\s,./_-]*${SLOT})+`, 'gu'), SLOT);
 }
 
-/** Literal non-placeholder text remaining after stripping slots. */
-function literalText(normalized: string): string {
-  return normalized.replaceAll(SLOT, '').trim();
-}
-
 /**
- * Checks whether a source template matches a documented template.
+ * Checks whether a documented template matches a source template without wildcarding away fixed
+ * literal text.
  *
- * Pure-wildcard doc templates (like bare `<message>`) are rejected whenever the source emits real
- * literal text, and raw JS interpolation (`${...}`) in a doc template is never matched against a
- * placeholder slot.
+ * Matching is strictly one-way (source pattern → documented instance): every fixed literal segment
+ * emitted by the source must appear verbatim in order in the documented template. A doc may
+ * specialize a dynamic source slot with a concrete example (such as `"+page.gql"` for `{file}`),
+ * but a doc placeholder or ellipsis can never swallow fixed literal text from the source.
  */
 function templatesMatch(sourceTemplate: string, docTemplate: string): boolean {
   if (/\$\{[^}]+\}/u.test(docTemplate) && !sourceTemplate.includes('${')) {
@@ -840,32 +894,14 @@ function templatesMatch(sourceTemplate: string, docTemplate: string): boolean {
   const sNorm = normalizeTemplate(sourceTemplate);
   const dNorm = normalizeTemplate(docTemplate);
   if (sNorm === dNorm) return true;
+  if (sNorm === SLOT) return dNorm === SLOT;
+  if (dNorm === SLOT) return false;
 
-  const sLit = literalText(sNorm);
-  const dLit = literalText(dNorm);
-  if (dLit.length === 0 || sLit.length === 0) {
-    return sLit.length === 0 && dLit.length === 0;
-  }
-
-  const toRegex = (pattern: string): RegExp => {
-    const escaped = pattern
-      .split(SLOT)
-      .map((part) => part.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'))
-      .join('.*?');
-    return new RegExp(`^${escaped}$`, 'u');
-  };
-
-  if (dLit.length < 4 && sLit.length >= 4) {
-    return false;
-  }
-
-  if (toRegex(sNorm).test(dNorm)) {
-    return dLit.length >= Math.min(sLit.length, 4);
-  }
-  if (toRegex(dNorm).test(sNorm)) {
-    return dLit.length >= Math.floor(sLit.length * 0.5);
-  }
-  return false;
+  const escaped = sNorm
+    .split(SLOT)
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'))
+    .join('.*?');
+  return new RegExp(`^${escaped}$`, 'u').test(dNorm);
 }
 
 function extractInlineCodeSpan(text: string): string | null {

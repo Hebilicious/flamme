@@ -244,8 +244,14 @@ describe('FLM diagnostic and runtime error code registry', () => {
         join(fakeRoot, 'packages/runtime/src/socket.ts'),
         [
           "import { NetworkError } from './errors.js';",
+          'function asNetworkError(error: unknown, message: string): NetworkError {',
+          '  return error instanceof NetworkError ? error : new NetworkError(message);',
+          '}',
           'export function fail() {',
-          "  throw new NetworkError('Socket closed unexpectedly.');",
+          "  throw new NetworkError('The transport rejected before a response existed.');",
+          '}',
+          'export function failForwarded(err: unknown) {',
+          "  return asNetworkError(err, 'The subscription stream failed mid-flight.');",
           '}',
           'export function warn(devWarn: (m: string) => void) {',
           "  devWarn('Rollback failed cleanly (FLM4007).');",
@@ -339,7 +345,7 @@ describe('FLM diagnostic and runtime error code registry', () => {
           '## Message template',
           '',
           '```text',
-          'Old network message.',
+          'The transport rejected before <message>.',
           '```',
           '',
         ].join('\n'),
@@ -387,7 +393,17 @@ describe('FLM diagnostic and runtime error code registry', () => {
         sync.issues.some((msg) => msg.includes('FLM1095') && msg.includes('missing ## Message')),
       ).toBe(true);
       expect(
-        sync.issues.some((msg) => msg.includes('FLM3001') && msg.includes('Socket closed')),
+        sync.issues.some(
+          (msg) =>
+            msg.includes('FLM3001') &&
+            msg.includes('The transport rejected before a response existed.'),
+        ),
+      ).toBe(true);
+      expect(
+        sync.issues.some(
+          (msg) =>
+            msg.includes('FLM3001') && msg.includes('The subscription stream failed mid-flight.'),
+        ),
       ).toBe(true);
       expect(
         sync.issues.some((msg) => msg.includes('FLM4007') && msg.includes('Rollback failed')),
