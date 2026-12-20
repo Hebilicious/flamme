@@ -12,7 +12,7 @@ import { useRoute } from 'vue-router';
 import { graphql } from '$flamme';
 import type { SiteNav$key } from '$flamme';
 
-import { apiPackageNavItems, errorCodeByCode, errorGroups } from '../content.js';
+import { apiPackages, errorCodeByCode, errorGroups } from '../content.js';
 import { hasSidebar } from '../navigation.js';
 
 const props = defineProps<{
@@ -104,10 +104,10 @@ const sections = computed(() => {
               : item.path === '/api-reference' && inApiReference.value
                 ? {
                     label: 'Packages',
-                    items: apiPackageNavItems.map((pkg) => ({
+                    items: apiPackages.map((pkg) => ({
                       id: pkg.slug,
                       title: pkg.slug,
-                      href: pkg.path,
+                      href: `/api-reference/${pkg.slug}`,
                       count: pkg.exports,
                       active: activeApiSlug.value === pkg.slug,
                       ariaCurrent: 'page' as const,

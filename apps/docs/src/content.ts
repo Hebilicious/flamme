@@ -9,7 +9,6 @@
 import { content } from '../.content/content.js';
 import type {
   ApiPackageContent,
-  ApiPackageNavContent,
   BacklinkContent,
   ContentModule,
   ErrorCodeContent,
@@ -57,17 +56,6 @@ const apiPackageMap: ReadonlyMap<string, ApiPackageContent> = new Map(
 export function apiPackageBySlug(slug: string): ApiPackageContent | null {
   return apiPackageMap.get(slug.trim().toLowerCase()) ?? null;
 }
-
-/** Package navigation items for the left sidebar under `/api-reference`. */
-export const apiPackageNavItems: readonly ApiPackageNavContent[] = content.apiPackages.map(
-  (entry) => ({
-    __typename: 'ApiPackageNav',
-    slug: entry.slug,
-    packageName: entry.packageName,
-    path: `/api-reference/${entry.slug}`,
-    exports: entry.exports,
-  }),
-);
 
 const errorCodeMap: ReadonlyMap<string, ErrorCodeContent> = new Map(
   content.errorCodes.map((entry) => [entry.code.toUpperCase(), entry]),

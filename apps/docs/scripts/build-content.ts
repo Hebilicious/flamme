@@ -1146,7 +1146,6 @@ export async function buildContent(): Promise<{
       const result = await renderMarkdown(entry.markdown, {
         origin: entry.file,
         linkFor,
-        plainCodeBlocks: true,
       });
       warnings.push(...result.warnings);
       return {
