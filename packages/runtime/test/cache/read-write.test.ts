@@ -2,10 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
   Cache,
-  FrozenSnapshotError,
   isFragmentRef,
   isPending,
-  MaskedFieldReadError,
   PendingValue,
   type ReadResult,
   type Variables,
@@ -465,18 +463,6 @@ describe('§6.4 — loading reads build frames (D3, §7.1)', () => {
       SpriteInfo: { parent: 'Species:1', variables: {} },
     });
     expect(isPending(species)).toBe(true);
-  });
-});
-
-describe('MaskedFieldReadError / FrozenSnapshotError are part of the cache contract', () => {
-  it('the two errors are exported and constructible with their code fields', () => {
-    const masked = new MaskedFieldReadError('masked', 'sprites', SPECIES);
-    expect(masked.code).toBe('FLM4007');
-    expect(masked.field).toBe('sprites');
-    expect(masked.recordId).toBe(SPECIES);
-    const frozen = new FrozenSnapshotError('frozen', SPECIES);
-    expect(frozen.code).toBe('FLM4008');
-    expect(frozen.recordId).toBe(SPECIES);
   });
 });
 

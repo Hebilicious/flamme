@@ -243,7 +243,7 @@ describe('@required — compiler', () => {
       'src/Q.gql': 'query Q($id: Int!) { species(id: $id) { id name @required } }',
     });
     try {
-      const diagnostics = redundant.diagnostics.filter((entry) => entry.code === 'FLM1011');
+      const diagnostics = redundant.diagnostics.filter((entry) => entry.code === 'FLM1072');
       expect(diagnostics).toHaveLength(1);
       expect(diagnostics[0]?.severity).toBe('warning');
       expect(diagnostics[0]?.message).toContain('already non-null');

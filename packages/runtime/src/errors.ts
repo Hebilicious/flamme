@@ -171,37 +171,6 @@ export class ClientDisposedError extends FlammeRuntimeError {
   }
 }
 
-/** FLM4007: a read of a field that masking excluded. Throws in DEV; returns `undefined` in production. */
-export class MaskedFieldReadError extends FlammeRuntimeError {
-  readonly code = 'FLM4007';
-  readonly field: string;
-  readonly recordId: RecordId;
-
-  constructor(
-    message: string,
-    field: string,
-    recordId: RecordId,
-    options: FlammeRuntimeErrorOptions = {},
-  ) {
-    super(message, options);
-    this.name = 'MaskedFieldReadError';
-    this.field = field;
-    this.recordId = recordId;
-  }
-}
-
-/** FLM4008: a write into a frozen snapshot. Throws in every build. */
-export class FrozenSnapshotError extends FlammeRuntimeError {
-  readonly code = 'FLM4008';
-  readonly recordId: RecordId;
-
-  constructor(message: string, recordId: RecordId, options: FlammeRuntimeErrorOptions = {}) {
-    super(message, options);
-    this.name = 'FrozenSnapshotError';
-    this.recordId = recordId;
-  }
-}
-
 /** Limit names enforced during snapshot hydration (FLM4023). */
 export type SnapshotLimitKey =
   | 'maxBytes'

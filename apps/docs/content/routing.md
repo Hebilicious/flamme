@@ -32,7 +32,7 @@ This page covers the default file-based convention. If you maintain a manual Vue
 | `(name)/+layout.vue`        | Route group: shared layout with no URL segment          | `(name)/+layout.gql`                              |
 | `404.vue`                   | `/:pathMatch(.*)*`, nested under its directory's record | Optional `+page.gql`                              |
 
-Each directory accepts one page component (`+page.vue` preferred, then `index.vue`, then flat `<name>.vue`). Declaring two in the same directory emits `FLM3001` and uses the higher-precedence file.
+Each directory accepts one page component (`+page.vue` preferred, then `index.vue`, then flat `<name>.vue`). Declaring two in the same directory emits `FLM3020` and uses the higher-precedence file.
 
 Dynamic segments use `[param]` (`:param` is also accepted). If a route parameter has a different name from the GraphQL variable it feeds, remap it in `flamme.config.ts` with `routing.params`:
 
@@ -81,7 +81,7 @@ If two documents in a route chain cannot be safely merged, Flamme falls back to 
 - `FLM3013`: same response key pointing to different fields or arguments.
 - `FLM3015`: more than one `@paginate` field in the composed chain.
 
-Conflicting `@dedupe` directives still compose into one request (`FLM3014`), dropping `@dedupe` so the runtime default applies. Overlapping response keys with different `@include`/`@skip` directives also compose cleanly because both selections print with their conditions intact. If a generated `Route*` name collides with an existing user document name, the build fails with `FLM1032`.
+Conflicting `@dedupe` directives still compose into one request (`FLM3025`), dropping `@dedupe` so the runtime default applies. Overlapping response keys with different `@include`/`@skip` directives also compose cleanly because both selections print with their conditions intact. If a generated `Route*` name collides with an existing user document name, the build fails with `FLM3018`.
 
 ```proof
 id: one-composed-request-per-navigation

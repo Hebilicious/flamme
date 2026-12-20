@@ -263,7 +263,7 @@ export const Page = graphql\`query About { species(id: 1) { id } }\`
       '/app/src/pages/dex/+page.vue': '<template><p>colocated</p></template>',
     });
 
-    const reported = planned.warnings.filter((warning) => warning.code === 'FLM3001');
+    const reported = planned.warnings.filter((warning) => warning.code === 'FLM3020');
     expect(reported.map((warning) => warning.file)).toEqual([
       'src/pages/dex.vue',
       'src/pages/teams/index.vue',
@@ -384,7 +384,7 @@ export const Page = graphql\`query About { species(id: 1) { id } }\`
       ],
     );
 
-    const warning = planned.warnings.find((entry) => entry.code === 'FLM3001');
+    const warning = planned.warnings.find((entry) => entry.code === 'FLM3019');
     expect(warning?.file).toBe('src/pages/+layout.vue');
     expect(warning?.message).toContain('has no index page');
     expect(planned.routes.map((route) => route.name)).toEqual(['[[id]]']);
@@ -411,7 +411,7 @@ export const Page = graphql\`query About { species(id: 1) { id } }\`
 
     expect(record(planned, '+layout').indexRedirect).toBe('/1');
     expect(record(planned, '[[id]]').component).toBe('/app/src/pages/[[id]]/+page.vue');
-    const collisions = planned.warnings.filter((entry) => entry.code === 'FLM3001');
+    const collisions = planned.warnings.filter((entry) => entry.code === 'FLM3020');
     expect(collisions.map((entry) => entry.file)).toEqual(['src/pages/[[id]]/index.vue']);
     expect(collisions[0]?.message).toContain('"src/pages/[[id]]/+page.vue" wins');
   });
@@ -424,7 +424,7 @@ export const Page = graphql\`query About { species(id: 1) { id } }\`
 
     expect(planned.routes.map((route) => route.name)).toEqual(['dex']);
     expect(record(planned, 'dex').layout).toBe('/app/src/pages/+layout.vue');
-    expect(planned.warnings.map((warning) => warning.code)).toEqual(['FLM3001']);
+    expect(planned.warnings.map((warning) => warning.code)).toEqual(['FLM3019']);
   });
 
   it('plans a +page.vue below a group as an ordinary route of the group', async () => {

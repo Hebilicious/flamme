@@ -52,7 +52,7 @@ const COVERED_CODES: &[&str] = &[
     "FLM1001", "FLM1002", "FLM1003", "FLM1004", "FLM1005", "FLM1006", "FLM1007", "FLM1008",
     "FLM1009", "FLM1010", "FLM1011", "FLM1012", "FLM1013", "FLM1014", "FLM1015", "FLM1016",
     "FLM1019", "FLM1020", "FLM1021", "FLM1023", "FLM1024", "FLM1026", "FLM1027", "FLM1031",
-    "FLM2002",
+    "FLM1062", "FLM1071", "FLM1072", "FLM1073", "FLM2002",
 ];
 
 /// The `graphql.validate` rules the port implements, in `specifiedRules` order.
@@ -272,12 +272,16 @@ fn validate_rules_matches_the_frozen_expectation() {
     assert_eq!(species.type_name, "Species");
     assert!(!species.connection);
 
-    let conflicts = validated
+    let conflicts: Vec<&Diagnostic> = validated
         .diagnostics
         .iter()
         .filter(|diagnostic| diagnostic.code == "FLM1012")
-        .count();
-    assert_eq!(conflicts, 2, "FLM1012 is reported by prepare and again by validate");
+        .collect();
+    assert_eq!(conflicts.len(), 1, "one FLM1012 per conflicting @list declaration");
+    let related = conflicts[0].related.as_deref().expect("FLM1012 carries related locations");
+    assert_eq!(related.len(), 2, "FLM1012 includes both declaration locations in related");
+    assert_eq!(related[0].location.file, "src/broken/ListConflict.gql");
+    assert_eq!(related[1].location.file, "src/broken/ListMisuse.gql");
 }
 
 /// `OverlappingFieldsCanBeMergedRule`: every conflict class the rule reports, with

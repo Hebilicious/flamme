@@ -120,13 +120,14 @@ describe('the client-aware index and manifest', () => {
     expect(String(failed)).toContain(composed!.name);
   });
 
-  it('re-uses the previous per-client extraction on an incremental pass', async () => {
+  it('re-uses the per-client native cache on an incremental pass', async () => {
     const root = await twoClientProject();
     const config = configOf(root);
     const cache: NonNullable<Parameters<typeof runCodegen>[0]['cache']> = {};
     await runCodegen({ config, cache });
-    expect(Object.keys(cache.clientExtractions ?? {})).toEqual(['shop', 'cms']);
+    expect(Object.keys(cache.clients ?? {})).toEqual(['shop', 'cms']);
     expect(cache.extraction).toBeUndefined();
+    expect(cache.clientExtractions).toBeUndefined();
     await writeFile(
       join(root, 'src/pages/shop/+page.gql'),
       'query Home { product(id: "2") { id name } }',
@@ -139,6 +140,9 @@ describe('the client-aware index and manifest', () => {
     });
     expect(run.result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
     expect(run.index.byName('Home')?.client).toBe('shop');
+    expect(run.result.compiled.some((file) => file.startsWith('shop/'))).toBe(true);
+    expect(run.result.compiled.some((file) => file.startsWith('cms/'))).toBe(false);
+    expect(run.result.written.some((file) => file.startsWith('cms/'))).toBe(false);
   });
 });
 

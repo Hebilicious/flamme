@@ -182,7 +182,7 @@ describe('validation diagnostics', () => {
     );
   });
 
-  it('FLM1011: a non-static tag, a two-definition document and an unreadable <script src>', async () => {
+  it('FLM1064/FLM1067/FLM1070: a non-static tag, a two-definition document and an unreadable <script src>', async () => {
     const diagnostics = await diagnose({
       'src/interp.ts':
         "import { graphql } from '$flamme'\nconst id = 1\nexport const q = graphql`query Q { species(id: ${id}) { id } }`\n",
@@ -196,23 +196,23 @@ describe('validation diagnostics', () => {
 <template><div /></template>
 `,
     });
-    const messages = diagnostics
-      .filter((entry) => entry.code === 'FLM1011')
+    expect(only(diagnostics, 'FLM1067').message).toContain('must be a static string');
+    expect(only(diagnostics, 'FLM1064').message).toContain('exactly one operation or fragment');
+    const readMessages = diagnostics
+      .filter((entry) => entry.code === 'FLM1070')
       .map((entry) => entry.message);
-    expect(messages.some((message) => message.includes('must be a static string'))).toBe(true);
-    expect(messages.some((message) => message.includes('exactly one operation or fragment'))).toBe(
+    expect(readMessages.some((message) => message.includes('cannot read <script src'))).toBe(true);
+    expect(readMessages.some((message) => message.includes('resolves outside the project'))).toBe(
       true,
     );
-    expect(messages.some((message) => message.includes('cannot read <script src'))).toBe(true);
-    expect(messages.some((message) => message.includes('resolves outside the project'))).toBe(true);
   });
 
-  it('FLM1011: two definitions in one graphql() tag', async () => {
+  it('FLM1064: two definitions in one graphql() tag', async () => {
     const diagnostics = await diagnose({
       'src/two.ts':
         "import { graphql } from '$flamme'\nexport const q = graphql`fragment A on Species { id }\nfragment B on Species { id }`\n",
     });
-    const diagnostic = only(diagnostics, 'FLM1011');
+    const diagnostic = only(diagnostics, 'FLM1064');
     expect(diagnostic.message).toContain(
       'a document must contain exactly one operation or fragment',
     );
@@ -226,11 +226,14 @@ describe('validation diagnostics', () => {
         'query B { species { moves(first: 1) @list(name: "Fav") { edges { node { learned_at } } } } }',
     });
     const conflicts = diagnostics.filter((entry) => entry.code === 'FLM1012');
-    expect(conflicts.length).toBeGreaterThanOrEqual(1);
-    for (const conflict of conflicts) {
-      expect(conflict.severity).toBe('error');
-      expect(conflict.message).toContain('List "Fav" is also declared on type "Species"');
-    }
+    expect(conflicts).toHaveLength(1);
+    const conflict = conflicts[0]!;
+    expect(conflict.severity).toBe('error');
+    expect(conflict.message).toContain('List "Fav" is also declared on type "Species"');
+    expect(conflict.related?.map((entry) => entry.location.file)).toEqual([
+      'src/a.gql',
+      'src/b.gql',
+    ]);
   });
 
   it('FLM1013: @loading(count:) on a non-list field', async () => {

@@ -126,7 +126,7 @@ describe('small utilities', () => {
     const error = new VizeSeamError('outer', { cause });
 
     expect(error.cause).toBe(cause);
-    expect(error.code).toBe('FLM2004');
+    expect(error.code).toBe('FLM2012');
   });
 
   it('reads the installed Vize version and survives a failed lookup', async () => {

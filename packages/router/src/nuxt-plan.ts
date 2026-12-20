@@ -215,7 +215,7 @@ export function planNuxtRoutes(input: PlanRoutesInput, routing: ResolvedRoutingC
     const source = toPosix(chosen.relativePath);
     if (queries.length > 1) {
       warnings.push({
-        code: 'FLM3004',
+        code: 'FLM3023',
         file: source,
         message:
           `"${source}" declares ${String(queries.length)} query documents ` +
@@ -225,7 +225,7 @@ export function planNuxtRoutes(input: PlanRoutesInput, routing: ResolvedRoutingC
     }
     if (artifacts !== undefined && !artifacts.has(chosen.name)) {
       warnings.push({
-        code: 'FLM3002',
+        code: 'FLM3021',
         file: source,
         message:
           `"${source}" declares "${chosen.name}" but the compiler emitted no such artifact; the ` +
@@ -245,7 +245,7 @@ export function planNuxtRoutes(input: PlanRoutesInput, routing: ResolvedRoutingC
         continue;
       }
       warnings.push({
-        code: 'FLM3003',
+        code: 'FLM3022',
         file: source,
         message:
           `"${source}" reads $${variable.name} (${variable.type}) but the page "${path}" declares ` +

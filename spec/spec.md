@@ -91,7 +91,7 @@ backend. Each of these is listed in `apps/docs/content/limitations.md` (§13.8).
 |---|---|---|---|
 | `@flamme-graphql/core` | no | none | `defineConfig`, `loadConfig`, `resolveConfig`, `FlammeConfig`, `ResolvedConfig`, `compileProject`, `validateProject`, `emitProject`, `CodegenResult`, `SchemaIndex`, `loadSchema`, `printDocument`, `hashDocument`, `cloneFragmentName`, `fnv1a32`, the compiler plugin host (`definePlugin`, `createCompilerHost`, `defaultPlugins`, the six built-in factories `artifactsPlugin`/`propsPlugin`/`schemaPlugin`/`tsconfigPlugin`/`runtimePlugin`/`persistedPlugin`, `CompilerPlugin`, `PluginContext`, `EmitBag`, `PLUGIN_ERROR_CODE`), error classes. **No artifact or runtime types** (they live in `runtime`, including `CacheConfig`; core imports them `import type` only, §2.2 rule 2) |
 | `@flamme-graphql/core/sfc` | compiler-only | `@vue/compiler-sfc` (optional), `@vizejs/native` (optional) | `analyzeVueSfc`, `SfcScriptBlock`, `SfcCustomBlock`, `SfcAnalysis`, `SfcAnalyzer`, `createVueAnalyzer`, `createVizeAnalyzer`, `SfcAnalyzerName` |
-| `@flamme-graphql/runtime` | no | none | **All artifact and runtime types, and §5/§6 are the authoritative lists** (this row is the summary): types `Artifact`, `ArtifactKind`, `ArtifactData`, `ArtifactInput`, `ArtifactKey`, `SubscriptionSelection`, `FieldSpec`, `FragmentSpec`, `DirectiveSpec`, `GraphQLValue`, `LoadingSpec`, `ListSpec`, `ListOperation`, `PaginationSpec`, `RefetchSpec`, `InputObject`, `CachePolicy`, `DataSource`, `QueryResult`, `QueryLifecycle`, `QueryLifecycleOptions`, `DefaultQueryLifecycle`, `SerializedCache`, `StorageSnapshot`, `FragmentReference`, `FragmentRef`, `FrameKey`, `FragmentKey`, `RecordId`, `Variables`, `FragmentMarker`, `CacheConfig`, `CacheLayer`, `ReadOptions`, `ReadResult`, `WriteOptions`, `WriteResult`, `SubscriptionSpec`, `CacheMessage`, `ListHandle`, `ListSnapshot`, `PageInfo`, `ConnectionSnapshot`, `DocumentStoreOptions`, `SendOptions`, `ObserveOptions`, `QueryOptions`, `MutationOptions`, `ClientConfig`, `ResolvedClientConfig`, `TransportRequest`, `TransportResponse`, `GraphQLResponseError`, `TransportFn`, `SubscribeFn`, `PipelineStage`, `RequestContext`, `ClientPlugin`; values `Client`, `createClient`, `createQueryLifecycle`, `DocumentStore`, `Cache`, `InMemoryStorage`, `CacheSubscriptions`, `ListManager`, `StaleManager`, `GarbageCollector`, `DisposalStack`, `Pending`, `PendingValue`, `LoadingType`, `isPending`, `isLoaded`, `fragmentKey`, `marshalInputs`, `extractPageInfo`, `cursorHandlers`, plugin factories (`cachePlugin`, `queryPlugin`, `fragmentPlugin`, `mutationPlugin`, `subscriptionPlugin`, `fetchPlugin`, `throwOnError`), and the runtime error classes (`NetworkError`, `HttpError`, `GraphQLHttpError`, `SubscriptionTransportError`, `MissingRecordError`, `MissingFragmentSpreadError`, `UnknownListError`, `UnknownPaginationError`, `SnapshotVersionMismatchError`, `ClientDisposedError`, `MaskedFieldReadError`, `FrozenSnapshotError`) |
+| `@flamme-graphql/runtime` | no | none | **All artifact and runtime types, and §5/§6 are the authoritative lists** (this row is the summary): types `Artifact`, `ArtifactKind`, `ArtifactData`, `ArtifactInput`, `ArtifactKey`, `SubscriptionSelection`, `FieldSpec`, `FragmentSpec`, `DirectiveSpec`, `GraphQLValue`, `LoadingSpec`, `ListSpec`, `ListOperation`, `PaginationSpec`, `RefetchSpec`, `InputObject`, `CachePolicy`, `DataSource`, `QueryResult`, `QueryLifecycle`, `QueryLifecycleOptions`, `DefaultQueryLifecycle`, `SerializedCache`, `StorageSnapshot`, `FragmentReference`, `FragmentRef`, `FrameKey`, `FragmentKey`, `RecordId`, `Variables`, `FragmentMarker`, `CacheConfig`, `CacheLayer`, `ReadOptions`, `ReadResult`, `WriteOptions`, `WriteResult`, `SubscriptionSpec`, `CacheMessage`, `ListHandle`, `ListSnapshot`, `PageInfo`, `ConnectionSnapshot`, `DocumentStoreOptions`, `SendOptions`, `ObserveOptions`, `QueryOptions`, `MutationOptions`, `ClientConfig`, `ResolvedClientConfig`, `TransportRequest`, `TransportResponse`, `GraphQLResponseError`, `TransportFn`, `SubscribeFn`, `PipelineStage`, `RequestContext`, `ClientPlugin`; values `Client`, `createClient`, `createQueryLifecycle`, `DocumentStore`, `Cache`, `InMemoryStorage`, `CacheSubscriptions`, `ListManager`, `StaleManager`, `GarbageCollector`, `DisposalStack`, `Pending`, `PendingValue`, `LoadingType`, `isPending`, `isLoaded`, `fragmentKey`, `marshalInputs`, `extractPageInfo`, `cursorHandlers`, plugin factories (`cachePlugin`, `queryPlugin`, `fragmentPlugin`, `mutationPlugin`, `subscriptionPlugin`, `fetchPlugin`, `throwOnError`), and the runtime error classes (`NetworkError`, `HttpError`, `GraphQLHttpError`, `SubscriptionTransportError`, `MissingRecordError`, `MissingFragmentSpreadError`, `UnknownListError`, `UnknownPaginationError`, `SnapshotVersionMismatchError`, `ClientDisposedError`, `SnapshotScopeMismatchError`, `SnapshotLimitExceededError`) |
 | `@flamme-graphql/vue` | yes | `vue@3.5.42` | `createFlamme`, `FlammePlugin`, `FLAMME_KEY`, `useFlamme`, `useQuery`, `useFragment`, `useMutation`, `useSubscription`, `QueryHandle`, `UseQueryOptions`, `FragmentHandle`, `MutationHandle`, `MutateOptions`, `SubscriptionHandle`, `FlammeOptions`, `FlammePluginOptions`, `FlammeApp`, `DeepPartial`, `ReactiveQueryLifecycle` (re-exports `isPending`, `isLoaded`, `Pending`, `LoadingType` for template use) |
 | `@flamme-graphql/vite` | yes (bundler layer) | `vite@8.3.0` | `flamme(options)`, `FlammePluginOptions`, `runCodegen`, `virtualIds` (`\0flamme:manifest`, `\0flamme:auto-routes`) |
 | `@flamme-graphql/cli` | no | none | `run(argv, io)`, `generate`, `check`, `ExitCode`, `CliIo` (bin: `flamme`) |
@@ -1681,7 +1681,7 @@ Additional rules:
   `<script setup>` and one in `<script>` of the same file are separate documents in the same file.
   A `<script setup>`/`<script>` block with no content is not analyzed.
 * `<script src="...">`: the block's content is empty and the real text lives elsewhere. We follow `src`
-  through the analyzer when it resolves inside `projectDir`, otherwise fail with FLM1011
+  through the analyzer when it resolves inside `projectDir`, otherwise fail with FLM1070
   (`[extraction-and-vite.md F risk 6]`).
 * `<script setup generic="...">` needs no special handling (we do not use Svelte's blanking trick; Vue's
   `innerLoc` gives the bounds directly `[extraction-and-vite.md B.3]`).
@@ -1723,12 +1723,11 @@ module beside the page:
   a `require('$flamme')` binding). Unresolved `graphql` identifiers are ignored, and the compiler emits
   a `logLevel: 'warn'` diagnostic naming the file so a mis-import is visible rather than silent.
 * Only a single `quasi` with no expressions is supported; `${…}` interpolation inside a document is an
-  error (FLM1011 detail: "graphql`…` must be a static string").
+  error (FLM1067 detail: "graphql`…` must be a static string").
 * The template content is taken from `quasi.quasis[0].value.raw` (escaping preserved) and `\`` unescaped
   exactly as Houdini does `[extraction-and-vite.md B.1 step, B.2]`.
-* Each string is parsed with `graphql.parse` and must contain **exactly one** definition, which must be an
-  operation or a fragment (a document with two definitions, or with only a type-system definition, is
-  FLM1011).
+* Each string is parsed with `graphql.parse` (FLM1011 on syntax error) and must contain **exactly one**
+  definition (FLM1064), which must be an operation or a fragment (FLM1065 for type-system definitions).
 
 **Step 4 — parse, validate, name, emit.** §4.4–§4.7.
 
@@ -1820,7 +1819,7 @@ mapped back to a source position. Custom rules and their codes:
 | FLM1008 | a directive that is not in the supported set (§7) | `Directive "@refetchable" is not supported by flamme 0.x; it is reserved (see spec/spec.md §7.11).` |
 | FLM1009 | more than one `@paginate` field in one document | `Document "Info" paginates two fields ("moves", "pokemon"); only one paginated field per document is supported.` |
 | FLM1010 | two standalone documents share a basename | `Ambiguous document filename "Info.gql": src/routes/Info.gql and src/other/Info.gql cannot both be imported as './Info.gql'.` |
-| FLM1011 | malformed input surface (`${}` in a document, zero or multiple definitions, unresolvable `<script src>`, non-static tag) | surface-specific text |
+| FLM1011 | GraphQL syntax parse error | `<path:line:col> cannot parse the document: <message>` |
 | FLM1012 | `@list` name reused for a different element type | `List "FavoriteSpecies" is also declared on type "Move" at …` |
 | FLM1013 | `@loading(count:)` on a non-list field | `@loading(count: 3) requires a list field; "name" is Species.name.` |
 | FLM1014 | both `@mask_enable` and `@mask_disable` on one spread | `Conflicting mask directives on the spread of "SpriteInfo".` |
@@ -2085,7 +2084,7 @@ export class CompileError extends Error {
   constructor(diagnostics: readonly Diagnostic[])
 }
 
-export class ConfigError extends Error { readonly code: 'FLM2001' | 'FLM2002' | 'FLM2004' }
+export class ConfigError extends Error { readonly code: 'FLM2001' | 'FLM2004' }
 export class SchemaError extends Error { readonly code: 'FLM2002' }
 export class EmitError extends Error { readonly code: 'FLM2003' }
 ```
@@ -3545,7 +3544,7 @@ final); both are supported and produce the same shimmer behaviour
 | Artifact | `loading: { kind: 'value'|'continue', list: { depth, count } }` on the field, `depth` = number of `]` in `FieldSpec.modifiers` (§3.2), `count` = the literal (default 3). `depth` is therefore a property of the *schema type*, not of the directive. |
 | Runtime | The frame builds a `depth`-nested array of `count` `PendingValue`s at that field, so `isPending(edges)` is true for the placeholder list and false for a list that has resolved (§8.7 property 1). |
 | Generated types | `LoadingType[]` at the same list depth. |
-| Misuse | `count:` on a non-list field is FLM1013; a non-integer or non-literal argument is FLM1011. |
+| Misuse | `count:` on a non-list field is FLM1013; a non-integer or non-literal argument is FLM1073. |
 
 ### 7.3 `@paginate`
 
@@ -3557,7 +3556,7 @@ final); both are supported and produce the same shimmer behaviour
 | Artifact | `pagination: PaginationSpec` on the field and a derived artifact-level `refetch: RefetchSpec`; `directives: [{ name: 'paginate', arguments: { mode } }]`; `updates` on the connection's mergeable fields (Infinite only); `keyRaw` gets `::paginated` and drops pagination args (Infinite only) or gains all four cursor args in canonical order (SinglePage, §6.8). `mode` defaults to `defaultPaginateMode` (`SinglePage`). |
 | Runtime | `cursorHandlers` (§6.8). SinglePage page requests use per-cursor cache keys with `artifact.policy`; Infinite requests are forced to `NetworkOnly` and merge via `updates` `[houdini-architecture.md E.3]`. |
 | Generated types | The `$result`/`$data` type gains the injected `pageInfo`, even when the user did not select it (it is `visible: false` and therefore absent from `$result` unless the user wrote it; the *handle* always exposes `pageInfo`, §8.3). |
-| `@paginate` on a non-connection is FLM1007-adjacent (FLM1007 with a hint listing the missing `pageInfo` field); two paginated fields is FLM1009. |
+| `@paginate` on a non-connection is FLM1063 (with a hint listing the missing `pageInfo` field); two paginated fields is FLM1009. |
 | Fragment pagination | `@paginate` inside a **fragment definition** is reserved in v1 (FLM1008) and names the companion document it would generate: `<FragmentName>_Pagination_Query` (Houdini's suffix, `[fragments-first-class.md D]`; the `$PaginationQuery` spelling in `houdini-architecture.md` is wrong, `research/verification-findings.md` §1, D2). Reserving it keeps the naming decision fixed so adding fragment pagination later does not change any generated path or type name. The PoC paginates inside the `Info` query, not inside a fragment |
 
 ### 7.4 `@list`
@@ -3570,7 +3569,7 @@ final); both are supported and produce the same shimmer behaviour
 | Artifact | `list: { name, connection, type, includeListID? }` on the field; `filters` when the field has arguments; on a mutation, `operations: [{ action, list, position?, target? }]` on the payload field that carries the spread. |
 | Runtime | `ListManager` (§6.7). Writing the list field seeds membership from the payload ids; a mutation's `operations` apply `insert`/`remove`/`toggle`/`upsert`/`delete`/`modify` to the named list inside the request's layer, so an optimistic toggle and its rollback are one layer operation. |
 | Generated types | No new types. The list field's element type in `$result` is unchanged; the metadata is runtime-only. `X_toggle` is never a document and therefore never has a `$data` type. |
-| Misuse | A spread of `X_*` with no matching list is FLM1016; two lists with one name on different element types is FLM1012; `@list` on a field whose type is neither a list nor a connection is FLM1007. |
+| Misuse | A spread of `X_*` with no matching list is FLM1016; two lists with one name on different element types is FLM1012; `@list` on a field whose type is neither a list nor a connection is FLM1062. |
 
 PoC usage: `favorites @list(name: "FavoriteSpecies")` in the favourites query and
 `...FavoriteSpecies_toggle` in the mutation payload; the cached list updates with no refetch
@@ -4688,7 +4687,7 @@ Protocol, step by step:
    rewrites the surviving `graphql()` tags and `.gql` specifiers, and returns `null` when nothing changed
    `[vize.md D, E.2b]`.
 4. **Fail loudly.** If a rewritten module still carries a `graphql()` document with no compiled artifact,
-   `VizeSeamError` (FLM2004) names the file and the document at build time instead of shipping the tag
+   `VizeSeamError` (FLM2012) names the file and the document at build time instead of shipping the tag
    source, whose runtime throws `graphql() must be compiled away` into an empty `#app` (D8, §10.4).
 5. **Watch path.** Our watcher registers every file we extracted from and re-runs codegen on any change, so
    a document edit invalidates the modules that read it regardless of the bundler's own heuristics.
@@ -5009,7 +5008,7 @@ request, loading state and cache read belong to `useQuery`.
 
 **One record per directory, three component spellings.** A directory's record has a component from
 `+page.vue`, else `index.vue`, else `<directory>.vue` beside it (`[id].vue` for `[id]/`); all three
-plan the same name and URL, and a directory that declares two of them is `FLM3001`, which names the
+plan the same name and URL, and a directory that declares two of them is `FLM3020`, which names the
 loser and the winner (`+page.vue` wins, then `index.vue`, then the sibling). A record may declare a
 component and no document, or a document and no `+page.vue`: neither requires the other. Inside a
 parenthesised directory `+page.vue` is `FLM1050`, exactly like `+page.gql`: that is the pathless page
@@ -5048,7 +5047,7 @@ component reads it.
 **The retired spelling.** The named-document handle API is gone: `+page.<handle>.gql` and
 `+layout.<handle>.gql` never become loaders, and the planner reports them as FLM3007 naming the fragment
 or the standalone document that replaces them. `usePageQuery({ document })` throws FLM4015 with the same
-two replacements. Two query documents among one record's loader candidates is FLM3004, and the first
+two replacements. Two query documents among one record's loader candidates is FLM3023, and the first
 candidate wins. The retirement of the named-document handle API is recorded in `decisions.md` D9.
 
 ---
@@ -5059,11 +5058,11 @@ candidate wins. The retirement of the named-document handle API is recorded in `
 
 | Class | Codes | Where it surfaces | What the user sees |
 |---|---|---|---|
-| **Compile-time** | FLM1001–FLM1050 | `CompileError.diagnostics`, the Vite overlay, `moon run :codegen` stderr | `file:line:col  FLM1005  Type "Species" declares key fields [id] but the selection for "species" provides none of them; …` with a hint. The build fails; nothing is emitted for the failing document |
-| **Config / IO** | FLM2001 invalid option, FLM2002 schema load, FLM2003 artifact write, FLM2004 SFC analyzer or Vize seam | thrown `ConfigError` / `SchemaError` / `EmitError` / `VizeSeamError` from the CLI or the plugin | a single-line error with the config key and the expected shape; `vite` fails the build rather than serving a half-generated tree |
+| **Compile-time** | FLM1001–FLM1074 | `CompileError.diagnostics`, the Vite overlay, `moon run :codegen` stderr | `file:line:col  FLM1005  Type "Species" declares key fields [id] but the selection for "species" provides none of them; …` with a hint. The build fails; nothing is emitted for the failing document |
+| **Config / IO** | FLM2001 invalid option, FLM2002 schema load, FLM2003 artifact write, FLM2004 config module load, FLM2005 plugin hook, FLM2006–FLM2008 multi-client, FLM2009 graphql<17, FLM2010 native addon load, FLM2011 invalid native request, FLM2012 SFC analyzer or Vize seam | thrown `ConfigError` / `SchemaError` / `EmitError` / `VizeSeamError` from the CLI or the plugin | a single-line error with the config key and the expected shape; `vite` fails the build rather than serving a half-generated tree |
 | **Transport** | FLM3001 `NetworkError` (fetch rejected), FLM3002 `HttpError` (non-2xx, carries `status` and `body`), FLM3003 `GraphQLHttpError` (2xx with a non-JSON body or a `errors`-only body), FLM3004 `SubscriptionTransportError` | `QueryResult.errors`, and a rejected promise when `throwOnError` is enabled | the error view (§12.3); the store keeps its previous data and sets `fetching: false` |
 | **GraphQL execution** | no code of ours; the server's `errors[]` | `QueryResult.errors` with `data` present or `null` | `errors.length > 0 && data !== null` → render the data and an inline warning row; `data === null` → the error view |
-| **Cache / masking misuse** | FLM4001 `MissingRecordError` (warn), FLM4002 `MissingFragmentSpreadError` (warn once per key), FLM4003 `UnknownListError` (warn), FLM4004 `UnknownPaginationError` (warn), FLM4005 `SnapshotVersionMismatchError` (warn and ignore the snapshot), FLM4006 `ClientDisposedError` (**throw in every build**), FLM4007 `MaskedFieldReadError` (**throw in DEV**, return `undefined` in production), FLM4008 `FrozenSnapshotError` (**throw in every build**) | per code, as listed: DEV-only `console.warn` for FLM4001–FLM4005, a throw for FLM4006/FLM4008 everywhere and for FLM4007 in DEV | a developer-facing message, never a user-facing one |
+| **Cache / runtime misuse** | FLM4001 `MissingRecordError` (warn), FLM4002 `MissingFragmentSpreadError` (warn once per key), FLM4003 `UnknownListError` (warn), FLM4004 `UnknownPaginationError` (warn), FLM4005 `SnapshotVersionMismatchError` (throw), FLM4006 `ClientDisposedError` (**throw in every build**), FLM4007 failed mutation rollback (warn), FLM4008 shared SSR client (warn), FLM4022 `SnapshotScopeMismatchError` (throw), FLM4023 `SnapshotLimitExceededError` (throw), FLM4024 unresolved `@optimisticKey` (warn) | per code, as listed | a developer-facing message, never a user-facing one |
 
 The runtime error classes are declared and exported from `@flamme-graphql/runtime` (§2.1). Every one
 extends `FlammeRuntimeError` so a caller can catch the family, and every one carries its `FLMxxxx` code
@@ -5097,14 +5096,14 @@ export class UnknownPaginationError extends FlammeRuntimeError { readonly code: 
 export class SnapshotVersionMismatchError extends FlammeRuntimeError { readonly code: 'FLM4005'; readonly found: number; readonly expected: 1 }
 /** FLM4006: any store call after `client.dispose()`. Throws in every build. */
 export class ClientDisposedError extends FlammeRuntimeError { readonly code: 'FLM4006' }
-/** FLM4007: a read of a field that masking excluded. Throws in DEV; returns `undefined` in production. */
-export class MaskedFieldReadError extends FlammeRuntimeError { readonly code: 'FLM4007'; readonly field: string; readonly recordId: RecordId }
-/** FLM4008: a write into a frozen snapshot. Throws in every build. */
-export class FrozenSnapshotError extends FlammeRuntimeError { readonly code: 'FLM4008'; readonly recordId: RecordId }
+/** FLM4022: `hydrate` saw a snapshot whose scope differs from the cache's scope. */
+export class SnapshotScopeMismatchError extends FlammeRuntimeError { readonly code: 'FLM4022'; readonly found: string | null; readonly expected: string }
+/** FLM4023: `hydrate` rejected a snapshot exceeding size or depth limits. */
+export class SnapshotLimitExceededError extends FlammeRuntimeError { readonly code: 'FLM4023'; readonly limit: SnapshotLimitKey; readonly actual: number; readonly max: number }
 ```
 
 The compile-time errors (`CompileError`, `ConfigError`, `SchemaError`, `EmitError`, §4.9) are exported from
-`@flamme-graphql/core`; `VizeSeamError` (§10.3) carries FLM2004 and is exported from `@flamme-graphql/vite`. No
+`@flamme-graphql/core`; `VizeSeamError` (§10.3) carries FLM2012 and is exported from `@flamme-graphql/vite`. No
 runtime error class is thrown for a GraphQL `errors[]` payload: that is data, and it travels in
 `QueryResult.errors` (§5.4). §5.5's `errors: [CacheMiss]` is the one exception and is a plain marker object,
 not a class, because a `CacheOnly` miss is an expected state rather than a failure.
@@ -5130,8 +5129,11 @@ Three rules make the taxonomy usable:
 | FLM4004 | `fetchNextPage` on an artifact with no `refetch` spec | no-op | dev warning; the returned promise resolves |
 | FLM4005 | `hydrate` with an unknown snapshot version or a different compiler major | wrong data shapes | warning, the snapshot is ignored, the cache starts empty |
 | FLM4006 | any store call after `client.dispose()` | a request that can never be delivered | throws in every build (`ClientDisposedError`) |
-| FLM4007 | a read of a field that masking excluded (only reachable through a hand-built selection) | cross-fragment data leak | throws in DEV; returns `undefined` in production |
-| FLM4008 | a write into a frozen snapshot | a silently missed re-render | throws in every build |
+| FLM4007 | failed mutation rollback threw while clearing its optimistic layer | inconsistent optimistic state | dev warning; the layer is dropped directly |
+| FLM4008 | same Flamme client installed into a second app on the server | cross-request SSR data leak | dev warning once per client |
+| FLM4022 | `hydrate` snapshot scope differs from the cache's compatibility scope | stale or mismatched cache records | throws `SnapshotScopeMismatchError`, leaves cache untouched |
+| FLM4023 | `hydrate` snapshot exceeds `DEFAULT_SNAPSHOT_LIMITS` or custom bounds | unbounded memory/CPU usage | throws `SnapshotLimitExceededError`, leaves cache untouched |
+| FLM4024 | `@optimisticKey` confirmation left the key field unresolved or missing its temporary record | orphaned temporary id in cache | dev warning |
 
 ### 12.3 The PoC error view contract
 

@@ -334,7 +334,7 @@ describe('a route group in the plan', () => {
       ],
     );
 
-    const warning = planned.warnings.find((entry) => entry.code === 'FLM3001');
+    const warning = planned.warnings.find((entry) => entry.code === 'FLM3019');
     expect(warning?.file).toBe('src/pages/(shell)/+layout.vue');
     expect(warning?.message).toContain('no record of its own');
     expect(record(planned, '(shell).sub.note').layout).toBe('/app/src/pages/(shell)/+layout.vue');
@@ -363,7 +363,7 @@ describe('a route group in the plan', () => {
         ),
       ],
     );
-    const rootWarnings = root.warnings.filter((entry) => entry.code === 'FLM3001');
+    const rootWarnings = root.warnings.filter((entry) => entry.code === 'FLM3019');
     expect(rootWarnings).toHaveLength(1);
     expect(rootWarnings[0]?.message).toContain('has no index page');
   });
@@ -399,7 +399,7 @@ describe('a route group in the plan', () => {
     expect(planned.routes.some((route) => route.name === '(shell).+layout')).toBe(false);
     expect(record(planned, 'about').layout).toBe('/app/src/pages/+layout.vue');
     expect(record(planned, '(shell).contact').layout).toBe('/app/src/pages/(shell)/+layout.vue');
-    expect(planned.warnings.map((warning) => warning.code)).toContain('FLM3001');
+    expect(planned.warnings.map((warning) => warning.code)).toContain('FLM3019');
   });
 });
 
@@ -469,9 +469,9 @@ describe('route-group diagnostics', () => {
     ]);
   });
 
-  it('keeps FLM3002 for a document no artifact backs, the group layout included', () => {
+  it('keeps FLM3021 for a document no artifact backs, the group layout included', () => {
     const planned = planOf(GROUP_FILES, GROUP_DOCUMENTS, undefined, ['Home', 'About']);
-    const warnings = planned.warnings.filter((entry) => entry.code === 'FLM3002');
+    const warnings = planned.warnings.filter((entry) => entry.code === 'FLM3021');
 
     expect(warnings.map((entry) => entry.file)).toEqual(['src/pages/(shell)/+layout.vue']);
     expect(warnings[0]?.message).toContain('"Chrome"');

@@ -1211,7 +1211,7 @@ impl State<'_> {
     ///   argument definitions on the field (`first`/`after`, `last`/`before`), never from
     ///   the arguments the document happens to apply. Offset pagination is forward-only.
     ///
-    /// A field that is neither a connection nor a list is `FLM1007`; the spec is `None` so
+    /// A field that is neither a connection nor a list is `FLM1063`; the spec is `None` so
     /// nothing downstream treats it as paginated.
     fn register_pagination(
         &mut self,

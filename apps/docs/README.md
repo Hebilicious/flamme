@@ -415,7 +415,7 @@ the same paths plus its own `/proofs` and `/offline`. `test/docs.test.ts` pins t
 
 - **There is one compiler.** `flamme.config.ts` pins nothing: the Rust compiler is what the CLI, the
   Vite plugin and this app's codegen run, and the composed route documents the app ships are emitted by
-  it. A checkout without the built native module fails the run with `FLM2002` and the build command.
+  it. A checkout without the built native module fails the run with `FLM2010` and the build command.
 - **`vue-tsc` is checked against the packages' built types** (`tsconfig.json` maps `@flamme-graphql/*` to
   `packages/*/dist/*.d.ts`), not their sources. `moon run docs-app:typecheck` builds them through
   `docs-app:codegen`'s `^:build` first.

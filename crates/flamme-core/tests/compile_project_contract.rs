@@ -74,7 +74,7 @@ fn a_request_that_carries_files_is_rejected() {
     ));
     assert_eq!(response.diagnostics.len(), 1, "the rejection is the only diagnostic");
     let diagnostic = &response.diagnostics[0];
-    assert_eq!(diagnostic.code, "FLM2002");
+    assert_eq!(diagnostic.code, "FLM2011");
     assert_eq!(diagnostic.severity, Severity::Error);
     assert_eq!(
         diagnostic.message,
@@ -98,7 +98,7 @@ fn a_request_without_files_still_walks() {
         vec!["A"]
     );
     assert!(
-        response.diagnostics.iter().all(|diagnostic| diagnostic.code != "FLM2002"),
+        response.diagnostics.iter().all(|diagnostic| diagnostic.code != "FLM2011"),
         "the walk ran: {:?}",
         response.diagnostics
     );

@@ -476,7 +476,7 @@ describe('HMR edges', () => {
 
 describe('small helpers', () => {
   it('formats a VizeSeamError with and without a hint', () => {
-    expect(new VizeSeamError('plain').format()).toBe('FLM2004  plain');
+    expect(new VizeSeamError('plain').format()).toBe('FLM2012  plain');
     expect(new VizeSeamError('with hint', { hint: 'do this' }).format()).toContain('do this');
   });
 
@@ -543,7 +543,7 @@ describe('diagnostic reporting', () => {
 
       await runBuildStart(state, ctx);
 
-      expect(ctx.warnings.join('\n')).toContain('FLM1011');
+      expect(ctx.warnings.join('\n')).toContain('FLM1068');
       expect(ctx.warnings.join('\n')).toContain('src/App.vue');
     } finally {
       await project.cleanup();

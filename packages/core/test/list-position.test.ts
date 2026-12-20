@@ -221,7 +221,7 @@ describe('@listTarget', () => {
       found.some((message) => message.startsWith('FLM1008:') && message.includes('@listTarget')),
     ).toBe(true);
     expect(
-      found.some((message) => message.startsWith('FLM1011:') && message.includes('@listTarget')),
+      found.some((message) => message.startsWith('FLM1074:') && message.includes('@listTarget')),
     ).toBe(true);
     await result.dispose();
   });

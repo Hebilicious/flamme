@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import {
   ClientDisposedError,
-  FrozenSnapshotError,
   GraphQLHttpError,
   FlammeRuntimeError,
   HttpError,
-  MaskedFieldReadError,
   MissingFragmentSpreadError,
   MissingRecordError,
   NetworkError,
+  SnapshotLimitExceededError,
+  SnapshotScopeMismatchError,
   SnapshotVersionMismatchError,
   SubscriptionTransportError,
   UnknownListError,
@@ -86,16 +86,16 @@ const TAXONOMY: readonly TaxonomyCase[] = [
     message: 'disposed',
   },
   {
-    error: new MaskedFieldReadError('masked', 'sprites', 'Species:1'),
-    name: 'MaskedFieldReadError',
-    code: 'FLM4007',
-    message: 'masked',
+    error: new SnapshotScopeMismatchError('scope mismatch', 'old', 'new'),
+    name: 'SnapshotScopeMismatchError',
+    code: 'FLM4022',
+    message: 'scope mismatch',
   },
   {
-    error: new FrozenSnapshotError('frozen', 'Species:1'),
-    name: 'FrozenSnapshotError',
-    code: 'FLM4008',
-    message: 'frozen',
+    error: new SnapshotLimitExceededError('limit exceeded', 'maxRecords', 100, 50),
+    name: 'SnapshotLimitExceededError',
+    code: 'FLM4023',
+    message: 'limit exceeded',
   },
 ];
 
@@ -129,8 +129,8 @@ describe('the runtime error taxonomy (§12.1)', () => {
       'FLM4004',
       'FLM4005',
       'FLM4006',
-      'FLM4007',
-      'FLM4008',
+      'FLM4022',
+      'FLM4023',
     ]);
     for (const entry of TAXONOMY) {
       expect(entry.error.code).toBe(entry.code);
@@ -162,17 +162,8 @@ describe('the runtime error taxonomy (§12.1)', () => {
     }
     expect(disposed).toBeInstanceOf(ClientDisposedError);
     expect(codeOf(disposed)).toBe('FLM4006');
-    expect(disposed instanceof FrozenSnapshotError).toBe(false);
+    expect(disposed instanceof SnapshotScopeMismatchError).toBe(false);
 
-    let frozen: unknown;
-    try {
-      throw new FrozenSnapshotError('frozen', 'Species:1');
-    } catch (error) {
-      frozen = error;
-    }
-    expect(frozen).toBeInstanceOf(FrozenSnapshotError);
-    expect(frozen).toMatchObject({ recordId: 'Species:1' });
-    expect(codeOf(frozen)).toBe('FLM4008');
     expect(() => {
       throw new HttpError('bad status', 500, '<html>');
     }).toThrow(HttpError);
@@ -217,16 +208,6 @@ describe('error fields', () => {
     const error = new SnapshotVersionMismatchError('unknown snapshot version', 2);
     expect(error.found).toBe(2);
     expect(error.expected).toBe(2);
-  });
-
-  it('MaskedFieldReadError carries the field and the record', () => {
-    const error = new MaskedFieldReadError('masked read', 'sprites', 'Species:1');
-    expect(error.field).toBe('sprites');
-    expect(error.recordId).toBe('Species:1');
-  });
-
-  it('FrozenSnapshotError carries the record', () => {
-    expect(new FrozenSnapshotError('frozen write', 'Species:1').recordId).toBe('Species:1');
   });
 });
 

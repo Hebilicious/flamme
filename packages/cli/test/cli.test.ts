@@ -103,7 +103,7 @@ describe('check', () => {
     });
     expect(await run(['check'], project.io)).toBe(0);
     expect(project.err).toEqual([]);
-    expect(project.out.some((line) => /^src\/warn\.ts:\d+:\d+ {2}FLM1011 {2}\S/.test(line))).toBe(
+    expect(project.out.some((line) => /^src\/warn\.ts:\d+:\d+ {2}FLM1068 {2}\S/.test(line))).toBe(
       true,
     );
     expect(await project.exists('.flamme')).toBe(false);
