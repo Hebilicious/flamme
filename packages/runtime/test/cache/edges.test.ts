@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { computeID } from '../../src/cache/keys.js';
+import { canonicalJSON, computeID, evaluateKey, fnv1a32 } from '../../src/cache/keys.js';
 import { StaleManager } from '../../src/cache/stale.js';
 import { InMemoryStorage } from '../../src/cache/storage.js';
 import {
@@ -39,7 +39,6 @@ import {
   speciesSelection,
   spriteInfoSelection,
 } from './fixture.js';
-import { fnv1a32, canonicalJSON, evaluateKey } from '../../src/cache/keys.js';
 import { listRecordId, LIST_IDS_FIELD } from '../../src/cache/lists.js';
 import {
   cursorHandlers,
