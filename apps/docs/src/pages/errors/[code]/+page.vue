@@ -18,6 +18,7 @@ const siblings = computed(() =>
 );
 
 const rail = ref<HTMLElement>();
+const railList = ref<HTMLElement>();
 const railExpanded = ref(false);
 
 type CopyState =
@@ -49,13 +50,18 @@ watch(
 
 watchPostEffect(() => {
   const code = entry.value?.code;
-  const container = rail.value;
-  if (!code || !container || !container.clientHeight) return;
-  const active = container.querySelector<HTMLElement>('[aria-current="page"]');
+  const expanded = railExpanded.value;
+  const nav = rail.value;
+  const list = railList.value;
+  if (!code || !nav) return;
+  const scroller = list && list.scrollHeight > list.clientHeight ? list : nav;
+  if (!expanded && scroller === list && !list.clientHeight) return;
+  if (!scroller.clientHeight) return;
+  const active = scroller.querySelector<HTMLElement>('[aria-current="page"]');
   if (!active) return;
-  const offset = active.getBoundingClientRect().top - container.getBoundingClientRect().top;
-  if (offset < 0 || offset + active.offsetHeight > container.clientHeight) {
-    container.scrollTop += offset - container.clientHeight / 2;
+  const offset = active.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  if (offset < 0 || offset + active.offsetHeight > scroller.clientHeight) {
+    scroller.scrollTop += offset - scroller.clientHeight / 2;
   }
 });
 
@@ -108,7 +114,7 @@ onBeforeUnmount(() => {
           In {{ entry.group }} ({{ siblings.length }})
           <span aria-hidden="true">{{ railExpanded ? '−' : '+' }}</span>
         </button>
-        <ul>
+        <ul ref="railList">
           <li v-for="sibling in siblings" :key="sibling.code">
             <a
               class="facet"

@@ -565,43 +565,6 @@ pre {
 .bench-median:is(:hover, :focus) [role='tooltip'] {
   visibility: visible;
 }
-@media (max-width: 74rem) {
-  .error-layout {
-    display: block;
-  }
-
-  .error-rail {
-    position: static;
-    max-height: none;
-    margin-bottom: 1.5rem;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .error-rail-title,
-  .error-rail-toggle[aria-expanded='false'] + ul {
-    display: none;
-  }
-
-  .error-rail-toggle {
-    display: flex;
-    justify-content: space-between;
-    width: 100%;
-    border: none;
-    background: none;
-    padding: 0.65rem 0;
-    text-align: left;
-    color: var(--metal);
-    font-size: 0.88rem;
-    font-weight: 650;
-  }
-
-  .error-rail ul {
-    max-height: 50dvh;
-    overflow-y: auto;
-    padding-bottom: 0.75rem;
-  }
-}
-
 @media (max-width: 40rem) {
   .benchmark-article :is(h2, h3) {
     scroll-margin-top: 3rem;

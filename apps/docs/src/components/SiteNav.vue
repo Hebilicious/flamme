@@ -7,7 +7,7 @@
  * reader is on is a fact about the URL, and the content does not need to know it.
  */
 import { isPending, useFragment } from '@flamme-graphql/vue';
-import { computed, ref, watchPostEffect } from 'vue';
+import { computed, onMounted, ref, watchPostEffect } from 'vue';
 import { useRoute } from 'vue-router';
 import { graphql } from '$flamme';
 import type { SiteNav$key } from '$flamme';
@@ -38,6 +38,10 @@ const { data } = useFragment(() => props.site, siteNav);
 const route = useRoute();
 const expanded = ref(false);
 const sidebar = ref<HTMLElement>();
+const mounted = ref(false);
+onMounted(() => {
+  mounted.value = true;
+});
 const currentPath = computed(() => route.path.replace(/\/$/, ''));
 const inErrors = computed(
   () => currentPath.value === '/errors' || currentPath.value.startsWith('/errors/'),
@@ -47,7 +51,7 @@ const activeErrorGroupId = computed(() => {
     const code = currentPath.value.slice('/errors/'.length);
     return errorCodeByCode(code)?.group.toLowerCase() ?? '';
   }
-  if (currentPath.value === '/errors' && route.hash.length > 1) {
+  if (mounted.value && currentPath.value === '/errors' && route.hash.length > 1) {
     return route.hash.slice(1).toLowerCase();
   }
   return '';
