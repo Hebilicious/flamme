@@ -72,13 +72,11 @@ export const searchIndexPublicPath = resolve(appDir, 'public/search-index.json')
 export const llmsTxtPath = resolve(appDir, '.content/llms.txt');
 /** Vite's `public/`, so dev and production builds serve `/llms.txt`. Gitignored. */
 export const llmsTxtPublicPath = resolve(appDir, 'public/llms.txt');
-/** Vite's `public/errors/`, so dev and production builds serve `/errors/<CODE>.md`. Gitignored. */
-export const errorMarkdownPublicDir = resolve(appDir, 'public/errors');
+const errorMarkdownPublicDir = resolve(appDir, 'public/errors');
 /** Canonical production URL of the documentation site used in `llms.txt`. */
 export const SITE_ORIGIN = 'https://flamme.hebilicious.workers.dev';
 
-/** Subsystem display order for `/errors` and per-code navigation. */
-export const ERROR_GROUP_ORDER: readonly string[] = ['Compiler', 'Config', 'Routes', 'Runtime'];
+const ERROR_GROUP_ORDER: readonly string[] = ['Compiler', 'Config', 'Routes', 'Runtime'];
 
 /** Languages allowed in markdown fences. The alias table below maps fence names onto them. */
 const HIGHLIGHT_LANGS = [
@@ -755,24 +753,20 @@ export interface ErrorMarkdownAsset {
   readonly body: string;
 }
 
-function errorGroupRank(group: string): number {
-  const index = ERROR_GROUP_ORDER.indexOf(group);
-  return index === -1 ? ERROR_GROUP_ORDER.length : index;
-}
-
 function compareErrorCodes(
   left: { readonly group: string; readonly code: string },
   right: { readonly group: string; readonly code: string },
 ): number {
   return (
-    errorGroupRank(left.group) - errorGroupRank(right.group) || left.code.localeCompare(right.code)
+    ERROR_GROUP_ORDER.indexOf(left.group) - ERROR_GROUP_ORDER.indexOf(right.group) ||
+    left.code.localeCompare(right.code)
   );
 }
 
 /** Reads every per-code error markdown file under `content/errors/`. */
 async function readErrorCodeSources(): Promise<SourceErrorCode[]> {
   const dir = resolve(appContentDir, 'errors');
-  const files = (await readDirMarkdown(dir)).toSorted((left, right) => left.localeCompare(right));
+  const files = await readDirMarkdown(dir);
   const parsed = await Promise.all(
     files.map(async (file): Promise<SourceErrorCode> => {
       const raw = await readFile(resolve(dir, file), 'utf8');
@@ -811,8 +805,8 @@ async function readErrorCodeSources(): Promise<SourceErrorCode[]> {
 }
 
 /** Builds the plain Markdown document served at `/errors/<CODE>.md`. */
-export function buildErrorMarkdown(source: SourceErrorCode, origin: string = SITE_ORIGIN): string {
-  const base = origin.replace(/\/$/, '');
+function buildErrorMarkdown(source: SourceErrorCode): string {
+  const base = SITE_ORIGIN.replace(/\/$/, '');
   return (
     `# ${source.code}: ${source.title}\n\n` +
     `> ${source.group} · ${source.label} · ${base}/errors/${source.code}\n\n` +
@@ -838,8 +832,15 @@ export async function buildContent(): Promise<{
     slugs.has(slug) ? (slug === 'index' ? '/' : `/${slug}`) : null;
   const warnings: string[] = [];
 
-  const renderedErrors: ErrorCodeContent[] = await Promise.all(
-    sourceErrors.map(async (entry): Promise<ErrorCodeContent> => {
+  const errorNavItems: ErrorCodeNavContent[] = sourceErrors.map((entry) => ({
+    __typename: 'ErrorCodeNav',
+    code: entry.code,
+    title: entry.title,
+    path: `/errors/${entry.code}`,
+  }));
+
+  const errorCodes: ErrorCodeContent[] = await Promise.all(
+    sourceErrors.map(async (entry, index): Promise<ErrorCodeContent> => {
       const result = await renderMarkdown(entry.markdown, {
         origin: entry.file,
         linkFor,
@@ -854,24 +855,9 @@ export async function buildContent(): Promise<{
         label: entry.label,
         html: result.html,
         markdownPath: `/errors/${entry.code}.md`,
-        prev: null,
-        next: null,
-        source: entry.file,
+        prev: errorNavItems[index - 1] ?? null,
+        next: errorNavItems[index + 1] ?? null,
       };
-    }),
-  );
-
-  const errorNavItems: ErrorCodeNavContent[] = renderedErrors.map((entry) => ({
-    __typename: 'ErrorCodeNav',
-    code: entry.code,
-    title: entry.title,
-    path: `/errors/${entry.code}`,
-  }));
-
-  const errorCodes: ErrorCodeContent[] = renderedErrors.map((entry, index) =>
-    Object.assign(entry, {
-      prev: errorNavItems[index - 1] ?? null,
-      next: errorNavItems[index + 1] ?? null,
     }),
   );
 
@@ -1073,7 +1059,6 @@ export const content: ContentModule = {
 };
 export const site = content.site;
 export const pages = content.pages;
-export { errorCodes };
 `,
   );
 }
@@ -1081,12 +1066,13 @@ export { errorCodes };
 /** Writes clean per-code Markdown files to `public/errors/<CODE>.md` for dev and production builds. */
 export async function writeErrorMarkdownFiles(
   assets: readonly ErrorMarkdownAsset[],
-  targetDir: string = errorMarkdownPublicDir,
 ): Promise<void> {
-  await rm(targetDir, { recursive: true, force: true });
-  await mkdir(targetDir, { recursive: true });
+  await rm(errorMarkdownPublicDir, { recursive: true, force: true });
+  await mkdir(errorMarkdownPublicDir, { recursive: true });
   await Promise.all(
-    assets.map((asset) => writeFile(resolve(targetDir, `${asset.code}.md`), asset.body, 'utf8')),
+    assets.map((asset) =>
+      writeFile(resolve(errorMarkdownPublicDir, `${asset.code}.md`), asset.body, 'utf8'),
+    ),
   );
 }
 

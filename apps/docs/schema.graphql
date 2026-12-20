@@ -20,10 +20,6 @@ type Query {
   One error code reference page by code (case-insensitive), or `null` when unknown.
   """
   errorCode(code: String!): ErrorCode
-  """
-  Every documented error code in subsystem order.
-  """
-  errorCodes: [ErrorCode!]!
 }
 
 type Mutation {

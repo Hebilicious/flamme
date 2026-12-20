@@ -1404,9 +1404,7 @@ html[data-theme='light'] .wordmark {
 .body .error-index-heading h2 {
   margin: 0 0 0.75rem;
   border-top: 0;
-  border-bottom: 0;
   padding-top: 0;
-  padding-bottom: 0;
 }
 
 .error-index-count {
@@ -1424,7 +1422,6 @@ html[data-theme='light'] .wordmark {
 
 .body .error-index-list > li {
   margin: 0;
-  padding: 0;
   scroll-margin-top: calc(var(--topbar-height) + 1rem);
 }
 
@@ -1448,7 +1445,6 @@ html[data-theme='light'] .wordmark {
 .body .error-index-row:hover,
 .body .error-index-row:focus-visible {
   background: var(--wash);
-  text-decoration: none;
 }
 
 .error-index-code {
@@ -1574,16 +1570,13 @@ html[data-theme='light'] .wordmark {
   --error-tone: var(--warning);
 }
 
-.error-channel-pill[data-channel='class'] {
+.error-channel-pill[data-channel='class'],
+.error-channel-pill[data-channel='logs'] {
   --error-tone: var(--sky);
 }
 
 .error-channel-pill[data-channel='throws'] {
   --error-tone: var(--violet);
-}
-
-.error-channel-pill[data-channel='logs'] {
-  --error-tone: var(--sky);
 }
 
 .error-group {
@@ -1598,12 +1591,7 @@ html[data-theme='light'] .wordmark {
   line-height: 1.2;
 }
 
-.error-detail .body .code-block pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.error-detail .body li code {
+.error-detail .body :is(.code-block pre, li code) {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

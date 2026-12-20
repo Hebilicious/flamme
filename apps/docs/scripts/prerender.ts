@@ -66,12 +66,9 @@ function escapeHtml(value: string): string {
 }
 
 /** The static HTML one route gets: its head, its markup, and its route-scoped cache payload. */
-export function inject(template: string, result: RenderResult, route?: string): string {
+export function inject(template: string, result: RenderResult, route: string): string {
   const payload = JSON.stringify(result.cache).replaceAll('<', '\\u003c');
-  const routeAssignment =
-    route === undefined
-      ? ''
-      : `globalThis.flammeHydrateRoute = ${JSON.stringify(route).replaceAll('<', '\\u003c')}; `;
+  const routeLiteral = JSON.stringify(route).replaceAll('<', '\\u003c');
   return template
     .replace(/<title>[\s\S]*?<\/title>/, () => `<title>${escapeHtml(result.title)}</title>`)
     .replace(
@@ -82,7 +79,7 @@ export function inject(template: string, result: RenderResult, route?: string): 
     .replace(
       '</head>',
       () =>
-        `  <script>${routeAssignment}globalThis.flammeHydrate = ${payload}\u003c/script>\n  </head>`,
+        `  <script>globalThis.flammeHydrateRoute = ${routeLiteral}; globalThis.flammeHydrate = ${payload}\u003c/script>\n  </head>`,
     );
 }
 

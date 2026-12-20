@@ -113,7 +113,6 @@ export interface ErrorCodeContent {
   readonly markdownPath: string;
   readonly prev: ErrorCodeNavContent | null;
   readonly next: ErrorCodeNavContent | null;
-  readonly source: string;
 }
 
 /** The whole generated module. */

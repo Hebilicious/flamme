@@ -21,7 +21,6 @@ export type {
   BacklinkContent,
   ContentModule,
   ErrorCodeContent,
-  ErrorCodeNavContent,
   HeadingContent,
   NavItemContent,
   NavSectionContent,

@@ -247,7 +247,6 @@ describe('FLM diagnostic and runtime error code registry', () => {
     const hubLinks = [...html.matchAll(/\bhref="\/errors\/(FLM[0-9]{4})"/gu)]
       .map((match) => match[1])
       .filter((code): code is string => code !== undefined);
-    expect(new Set(hubLinks).size).toBe(documented.length);
     expect([...new Set(hubLinks)].toSorted()).toEqual(documented);
 
     const hubIds = [...html.matchAll(/\bid="(FLM[0-9]{4})"/gu)]
@@ -256,7 +255,6 @@ describe('FLM diagnostic and runtime error code registry', () => {
     expect(hubIds).toHaveLength(documented.length);
     expect([...new Set(hubIds)].toSorted()).toEqual(documented);
 
-    expect(docs.errorCodes).toHaveLength(documented.length);
     expect(docs.errorCodes.map((entry) => entry.code).toSorted()).toEqual(documented);
     for (const entry of docs.errorCodes) {
       expect(entry.markdownPath).toBe(`/errors/${entry.code}.md`);
