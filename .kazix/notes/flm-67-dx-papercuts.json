@@ -1,0 +1,10 @@
+{
+  "summary": "Emit readonly __id on @includeListID types, expose persistedQueries on createFlamme(), support dynamic sync/async headers in createFetchTransport with an Auth guide, and clarify local-first delivery semantics.",
+  "kind": "feature",
+  "changes": {
+    "core": "minor",
+    "runtime": "minor",
+    "vue": "minor",
+    "tooling": "patch"
+  }
+}
