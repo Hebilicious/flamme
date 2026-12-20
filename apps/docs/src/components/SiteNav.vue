@@ -12,6 +12,7 @@ import { useRoute } from 'vue-router';
 import { graphql } from '$flamme';
 import type { SiteNav$key } from '$flamme';
 
+import { errorCodeByCode, errorGroups } from '../content.js';
 import { hasSidebar } from '../navigation.js';
 
 const props = defineProps<{
@@ -37,16 +38,29 @@ const { data } = useFragment(() => props.site, siteNav);
 const route = useRoute();
 const expanded = ref(false);
 const sidebar = ref<HTMLElement>();
+const currentPath = computed(() => route.path.replace(/\/$/, ''));
+const inErrors = computed(
+  () => currentPath.value === '/errors' || currentPath.value.startsWith('/errors/'),
+);
+const activeErrorGroupId = computed(() => {
+  if (currentPath.value.startsWith('/errors/')) {
+    const code = currentPath.value.slice('/errors/'.length);
+    return errorCodeByCode(code)?.group.toLowerCase() ?? '';
+  }
+  if (currentPath.value === '/errors' && route.hash.length > 1) {
+    return route.hash.slice(1).toLowerCase();
+  }
+  return '';
+});
 /** The sections with their loaded entries, or `[]` while the fragment is a loading frame. */
 const sections = computed(() => {
   const value = data.value;
   if (value === null) return [];
   const nav = value.nav;
   if (isPending(nav)) return [];
-  const currentPath = route.path.replace(/\/$/, '');
+  const path = currentPath.value;
   const guides = nav.some(
-    (section) =>
-      section.slug === 'guides' && section.items.some((item) => item.path === currentPath),
+    (section) => section.slug === 'guides' && section.items.some((item) => item.path === path),
   );
   return nav
     .filter((section) => (section.slug === 'guides') === guides)
@@ -58,9 +72,8 @@ const sections = computed(() => {
         .map((item) => ({
           title: item.title,
           path: item.path,
-          current:
-            item.path === currentPath ||
-            (item.path === '/errors' && currentPath.startsWith('/errors/')),
+          current: item.path === path || (item.path === '/errors' && path.startsWith('/errors/')),
+          nested: item.path === '/errors' && inErrors.value ? errorGroups : [],
           pending: isPending(item.path) || isPending(item.title),
         })),
     }));
@@ -100,6 +113,20 @@ watchPostEffect(() => {
             :aria-current="item.current ? 'page' : undefined"
             >{{ item.title }}</a
           >
+          <ul v-if="item.nested.length > 0" class="subitems" aria-label="Error categories">
+            <li v-for="group in item.nested" :key="group.id">
+              <a
+                class="subitem facet"
+                :class="{ current: activeErrorGroupId === group.id }"
+                :href="group.href"
+                :aria-current="activeErrorGroupId === group.id ? 'location' : undefined"
+                @click="expanded = false"
+              >
+                <span>{{ group.title }}</span>
+                <span class="subcount">{{ group.items.length }}</span>
+              </a>
+            </li>
+          </ul>
         </li>
       </ul>
     </section>
@@ -154,6 +181,37 @@ watchPostEffect(() => {
   border-left-color: var(--accent-bright);
   color: var(--text-strong);
   font-weight: 700;
+}
+.subitems {
+  list-style: none;
+  margin: 0.15rem 0 0.4rem;
+  padding: 0;
+}
+.subitem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.36rem 0.75rem 0.36rem 1.75rem;
+  border-radius: 0 6px 6px 0;
+  border-left: 1px solid var(--border);
+  color: var(--text-soft);
+  text-decoration: none;
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+.subitem:hover {
+  border-left-color: var(--border-strong);
+  color: var(--text-strong);
+}
+.subitem.current {
+  border-left-color: var(--accent-bright);
+  color: var(--accent);
+  font-weight: 650;
+}
+.subcount {
+  color: var(--text-faint);
+  font: 500 0.72rem/1 var(--mono);
 }
 .section-title span {
   font-size: 0.64rem;

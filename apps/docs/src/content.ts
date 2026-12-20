@@ -11,6 +11,7 @@ import type {
   BacklinkContent,
   ContentModule,
   ErrorCodeContent,
+  ErrorCodeNavContent,
   NavSectionContent,
   PageContent,
   ProofContent,
@@ -44,6 +45,46 @@ export const errorCodes: readonly ErrorCodeContent[] = content.errorCodes;
 const errorCodeMap: ReadonlyMap<string, ErrorCodeContent> = new Map(
   content.errorCodes.map((entry) => [entry.code.toUpperCase(), entry]),
 );
+
+/** One error subsystem group, for the left sidebar and per-code sibling rail. */
+export interface ErrorGroupNav {
+  readonly title: string;
+  readonly id: string;
+  readonly href: string;
+  readonly items: readonly ErrorCodeNavContent[];
+}
+
+/** The four error subsystems in display order, with their codes. */
+export const errorGroups: readonly ErrorGroupNav[] = (() => {
+  const byGroup = new Map<string, ErrorCodeNavContent[]>();
+  for (const entry of content.errorCodes) {
+    const navItem: ErrorCodeNavContent = {
+      __typename: 'ErrorCodeNav',
+      code: entry.code,
+      title: entry.title,
+      path: `/errors/${entry.code}`,
+    };
+    const bucket = byGroup.get(entry.group);
+    if (bucket === undefined) {
+      byGroup.set(entry.group, [navItem]);
+    } else {
+      bucket.push(navItem);
+    }
+  }
+  return [...byGroup].map(([title, items]) => {
+    const id = title.toLowerCase();
+    return { title, id, href: `/errors#${id}`, items };
+  });
+})();
+
+const errorGroupMap: ReadonlyMap<string, ErrorGroupNav> = new Map(
+  errorGroups.map((group) => [group.title, group]),
+);
+
+/** One error subsystem by display title, or `null`. */
+export function errorGroupByTitle(title: string): ErrorGroupNav | null {
+  return errorGroupMap.get(title) ?? null;
+}
 
 /** One error code by code (case-insensitive), or `null`. */
 export function errorCodeByCode(code: string): ErrorCodeContent | null {

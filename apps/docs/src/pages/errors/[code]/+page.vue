@@ -6,11 +6,19 @@
  * client-side navigation resolve from the bundled content module with zero network round-trips.
  */
 import { usePageQuery } from '@flamme-graphql/router/auto';
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch, watchPostEffect } from 'vue';
 import type { ErrorCodePage$result } from '$flamme';
+
+import { errorGroupByTitle } from '../../../content.js';
 
 const { data } = usePageQuery<ErrorCodePage$result>();
 const entry = computed(() => data.value?.errorCode ?? null);
+const siblings = computed(() =>
+  entry.value === null ? [] : (errorGroupByTitle(entry.value.group)?.items ?? []),
+);
+
+const rail = ref<HTMLElement>();
+const railExpanded = ref(false);
 
 type CopyState =
   | { readonly kind: 'idle' }
@@ -35,8 +43,21 @@ watch(
   () => entry.value?.code,
   () => {
     transitionCopy({ kind: 'idle' });
+    railExpanded.value = false;
   },
 );
+
+watchPostEffect(() => {
+  const code = entry.value?.code;
+  const container = rail.value;
+  if (!code || !container || !container.clientHeight) return;
+  const active = container.querySelector<HTMLElement>('[aria-current="page"]');
+  if (!active) return;
+  const offset = active.getBoundingClientRect().top - container.getBoundingClientRect().top;
+  if (offset < 0 || offset + active.offsetHeight > container.clientHeight) {
+    container.scrollTop += offset - container.clientHeight / 2;
+  }
+});
 
 async function copyCode(): Promise<void> {
   const code = entry.value?.code;
@@ -66,55 +87,96 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="error-page">
+  <div class="error-layout">
     <template v-if="entry">
-      <div class="error-subnav">
-        <a class="error-back" href="/errors">← Error index</a>
-        <div class="error-actions">
-          <button
-            type="button"
-            class="error-action"
-            :aria-label="`Copy error code ${entry.code}`"
-            @click="void copyCode()"
-          >
-            {{ copied ? 'Copied' : 'Copy code' }}
-          </button>
-          <a class="error-action" :href="entry.markdownPath" rel="alternate" type="text/markdown">
-            Raw .md
-          </a>
-        </div>
-      </div>
-
-      <article class="error-detail">
-        <div class="error-meta">
-          <code class="error-code-pill">{{ entry.code }}</code>
-          <span class="error-channel-pill" :data-channel="entry.channel">
-            <i aria-hidden="true" />{{ entry.label }}
-          </span>
-          <span class="error-group">{{ entry.group }}</span>
-        </div>
-
-        <h1>{{ entry.title }}</h1>
-
-        <div class="body" data-testid="error-body" v-html="entry.html" />
-      </article>
-
-      <nav class="error-pager" aria-label="Adjacent error codes">
-        <a v-if="entry.prev" class="instrument error-pager-link" :href="entry.prev.path" rel="prev">
-          <span class="error-pager-label">← {{ entry.prev.code }}</span>
-          <span class="error-pager-title">{{ entry.prev.title }}</span>
-        </a>
-        <span v-else />
-        <a
-          v-if="entry.next"
-          class="instrument error-pager-link next"
-          :href="entry.next.path"
-          rel="next"
+      <nav
+        v-if="siblings.length > 0"
+        ref="rail"
+        class="error-rail"
+        :aria-label="`In ${entry.group}`"
+        data-testid="error-rail"
+      >
+        <p class="error-rail-title eyebrow">
+          In {{ entry.group }} <span>{{ siblings.length }}</span>
+        </p>
+        <button
+          type="button"
+          class="error-rail-toggle"
+          :aria-expanded="railExpanded"
+          @click="railExpanded = !railExpanded"
         >
-          <span class="error-pager-label">{{ entry.next.code }} →</span>
-          <span class="error-pager-title">{{ entry.next.title }}</span>
-        </a>
+          In {{ entry.group }} ({{ siblings.length }})
+          <span aria-hidden="true">{{ railExpanded ? '−' : '+' }}</span>
+        </button>
+        <ul>
+          <li v-for="sibling in siblings" :key="sibling.code">
+            <a
+              class="facet"
+              :href="sibling.path"
+              :aria-current="sibling.code === entry.code ? 'page' : undefined"
+              @click="railExpanded = false"
+            >
+              <span class="error-rail-code">{{ sibling.code }}</span>
+              <span class="error-rail-label">{{ sibling.title }}</span>
+            </a>
+          </li>
+        </ul>
       </nav>
+
+      <div class="error-page">
+        <div class="error-subnav">
+          <a class="error-back" href="/errors">← Error index</a>
+          <div class="error-actions">
+            <button
+              type="button"
+              class="error-action"
+              :aria-label="`Copy error code ${entry.code}`"
+              @click="void copyCode()"
+            >
+              {{ copied ? 'Copied' : 'Copy code' }}
+            </button>
+            <a class="error-action" :href="entry.markdownPath" rel="alternate" type="text/markdown">
+              Raw .md
+            </a>
+          </div>
+        </div>
+
+        <article class="error-detail">
+          <div class="error-meta">
+            <code class="error-code-pill">{{ entry.code }}</code>
+            <span class="error-channel-pill" :data-channel="entry.channel">
+              <i aria-hidden="true" />{{ entry.label }}
+            </span>
+            <span class="error-group">{{ entry.group }}</span>
+          </div>
+
+          <h1>{{ entry.title }}</h1>
+
+          <div class="body" data-testid="error-body" v-html="entry.html" />
+        </article>
+
+        <nav class="error-pager" aria-label="Adjacent error codes">
+          <a
+            v-if="entry.prev"
+            class="instrument error-pager-link"
+            :href="entry.prev.path"
+            rel="prev"
+          >
+            <span class="error-pager-label">← {{ entry.prev.code }}</span>
+            <span class="error-pager-title">{{ entry.prev.title }}</span>
+          </a>
+          <span v-else />
+          <a
+            v-if="entry.next"
+            class="instrument error-pager-link next"
+            :href="entry.next.path"
+            rel="next"
+          >
+            <span class="error-pager-label">{{ entry.next.code }} →</span>
+            <span class="error-pager-title">{{ entry.next.title }}</span>
+          </a>
+        </nav>
+      </div>
     </template>
 
     <section v-else class="not-found" data-testid="not-found">
