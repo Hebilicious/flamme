@@ -63,6 +63,8 @@ export interface FlammeSetupInput {
   readonly router: Router;
   /** Whether `NuxtLink`'s prefetch warms the target page's reads. Default `true`. */
   readonly prefetchLinks?: boolean;
+  /** Whether the Flamme Vue DevTools inspector is enabled in dev builds. Default `true`. */
+  readonly devtools?: boolean;
 }
 
 /** The endpoints `runtimeConfig.public.flamme` carries. */
@@ -216,10 +218,12 @@ export function installFlamme(nuxtApp: NuxtAppLike, input: FlammeSetupInput): Fl
   };
   const only = input.clients.length === 1 ? input.clients[0] : undefined;
   const single = only !== undefined && only.name === undefined;
+  const devtools = !input.server && input.devtools !== false;
   const options: FlammeOptions =
     single && only !== undefined
-      ? optionsOf(only)
+      ? { ...optionsOf(only), devtools }
       : {
+          devtools,
           clients: Object.fromEntries(
             input.clients.map((entry) => [entry.name ?? '', optionsOf(entry)]),
           ),

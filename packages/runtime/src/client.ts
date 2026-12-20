@@ -329,6 +329,8 @@ export class Client {
     if (
       this.config.lifecycle === createQueryLifecycle &&
       this.config.plugins.length === 0 &&
+      (!(import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ||
+        !observerPlugins.has(this)) &&
       options.setup !== true &&
       options.sendOptions === undefined &&
       options.signal === undefined &&
@@ -384,6 +386,8 @@ export class Client {
       options.signal === undefined &&
       this.config.lifecycle === createQueryLifecycle &&
       this.config.plugins.length === 0 &&
+      (!(import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ||
+        !observerPlugins.has(this)) &&
       this.config.enabled &&
       this.config.persistedQueries === undefined &&
       artifact.deferred === undefined &&
@@ -1027,10 +1031,39 @@ function createWindowRefetchCoordinator(options: {
   };
 }
 
+const observerPlugins = new WeakMap<Client, Set<ClientPlugin>>();
+
+/**
+ * Attaches an observation plugin (such as Vue DevTools) to `client` without mutating
+ * `client.config.plugins`. Returns a disposer that detaches the plugin.
+ */
+export function attachObserverPlugin(client: Client, plugin: ClientPlugin): () => void {
+  let set = observerPlugins.get(client);
+  if (set === undefined) {
+    set = new Set();
+    observerPlugins.set(client, set);
+  }
+  set.add(plugin);
+  return () => {
+    set.delete(plugin);
+    if (set.size === 0) {
+      observerPlugins.delete(client);
+    }
+  };
+}
+
 /** The default plugin list for one artifact kind, with this client's user plugins (§5.2). */
 export function pluginsFor(client: Client, kind: ArtifactKind): readonly ClientPlugin[] {
+  const observers = (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env
+    ?.DEV
+    ? observerPlugins.get(client)
+    : undefined;
+  const userPlugins =
+    observers === undefined || observers.size === 0
+      ? client.config.plugins
+      : [...client.config.plugins, ...observers];
   return defaultPlugins(kind, {
-    userPlugins: client.config.plugins,
+    userPlugins,
     throwOnError: client.config.throwOnError ?? true,
   });
 }
@@ -1076,7 +1109,9 @@ function lifecycleFor<TData>(
     plugins:
       artifact.kind === 'query' &&
       client.config.lifecycle === createQueryLifecycle &&
-      client.config.plugins.length === 0
+      client.config.plugins.length === 0 &&
+      (!(import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ||
+        !observerPlugins.has(client))
         ? [
             cachePlugin(),
             fetchPlugin(),

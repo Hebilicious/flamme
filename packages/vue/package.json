@@ -2,6 +2,7 @@
   "name": "@flamme-graphql/vue",
   "version": "0.0.0",
   "type": "module",
+  "sideEffects": false,
   "description": "Vue composables and bindings for Flamme artifacts.",
   "license": "MIT",
   "homepage": "https://github.com/Hebilicious/flamme#readme",
@@ -32,6 +33,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./devtools": {
+      "types": "./dist/devtools.d.ts",
+      "import": "./dist/devtools.js"
     }
   },
   "files": [

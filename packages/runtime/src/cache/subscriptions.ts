@@ -19,6 +19,15 @@ export interface SnapshotRead {
   readonly refs: readonly FieldRef[];
 }
 
+/** Read-only summary of one live subscription key, used by inspection tooling. */
+export interface SubscriptionEntrySnapshot {
+  readonly key: FragmentKey;
+  readonly rootType: string;
+  readonly parentID: RecordId;
+  readonly listeners: number;
+  readonly fields: readonly (readonly [RecordId, string])[];
+}
+
 /** The read and the link lookup the registry needs from the cache that owns it. */
 export interface CacheSubscriptionsOptions {
   /** Reads a key's selection; called with the key's last snapshot as `previous`. */
@@ -40,6 +49,29 @@ interface Entry {
   refs: readonly FieldRef[];
   snapshot: unknown;
   hasSnapshot: boolean;
+}
+
+const devSubscriptionEntries = new WeakMap<CacheSubscriptions, Map<FragmentKey, Entry>>();
+
+/** Read-only summaries of every live subscription key in `subscriptions` for dev inspection. */
+export function subscriptionEntriesOf(
+  subscriptions: CacheSubscriptions,
+): readonly SubscriptionEntrySnapshot[] {
+  const entries = devSubscriptionEntries.get(subscriptions);
+  if (entries === undefined) {
+    return [];
+  }
+  const result: SubscriptionEntrySnapshot[] = [];
+  for (const entry of entries.values()) {
+    result.push({
+      key: entry.spec.key,
+      rootType: entry.spec.rootType,
+      parentID: entry.spec.parentID,
+      listeners: entry.listeners.size,
+      fields: entry.refs.map(([recordId, field]) => [recordId, field] as const),
+    });
+  }
+  return result;
 }
 
 /** The refcounted, microtask-coalesced registry behind `Cache.subscribe`. */
@@ -68,6 +100,9 @@ export class CacheSubscriptions {
     this.#read = options.read;
     this.#lookup = options.lookup;
     this.onListenerError = options.onListenerError;
+    if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
+      devSubscriptionEntries.set(this, this.#entries);
+    }
   }
 
   /** Refcounts a listener under its key; the returned function is idempotent. */

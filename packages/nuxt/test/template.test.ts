@@ -23,6 +23,7 @@ describe('the #build/flamme.mjs template', () => {
         'export const forwardHeaders = ["cookie"]',
         'export const forwardHeadersTo = []',
         'export const prefetchLinks = true',
+        'export const devtools = true',
         'export const clients = [{ name: undefined, keys: cacheKeys, defaultKeys, schemaHash }]',
         '',
       ].join('\n'),
@@ -35,6 +36,7 @@ describe('the #build/flamme.mjs template', () => {
       forwardHeaders: [],
       forwardHeadersTo: ['https://api.example.com'],
       prefetchLinks: false,
+      devtools: false,
     });
     expect(source).toContain('export const forwardHeadersTo = ["https://api.example.com"]');
     expect(source).toContain(
@@ -44,6 +46,7 @@ describe('the #build/flamme.mjs template', () => {
       'import { cacheKeys as keys1, defaultKeys as defaults1, schemaHash as schemaHash1 } from "$flamme/cms"',
     );
     expect(source).toContain('export const prefetchLinks = false');
+    expect(source).toContain('export const devtools = false');
     expect(source).toContain(
       'export const clients = [{ name: "shop", keys: keys0, defaultKeys: defaults0, schemaHash: schemaHash0 }, { name: "cms", keys: keys1, defaultKeys: defaults1, schemaHash: schemaHash1 }]',
     );

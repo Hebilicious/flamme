@@ -24,6 +24,7 @@ import type {
   Artifact,
   ArtifactData,
   ArtifactInput,
+  Client,
   GraphQLResponseError,
   SubscribeFn,
   TransportRequest,
@@ -33,6 +34,78 @@ import type {
 import { useClientFor } from './client.js';
 import { warnOnce } from './dev.js';
 import { asVariables } from './keys.js';
+
+/** Live GraphQL subscription record tracked in dev builds for DevTools inspection. */
+export interface LiveSubscriptionRecord {
+  readonly id: number;
+  readonly name: string;
+  readonly variables: () => Variables;
+  readonly connected: () => boolean;
+  readonly hasData: () => boolean;
+  readonly errorCount: () => number;
+}
+
+/** Dev-only lifecycle event emitted by `useSubscription` when a DevTools observer is attached. */
+export interface SubscriptionActivityEvent {
+  readonly type: 'open' | 'next' | 'error' | 'complete' | 'close';
+  readonly name: string;
+  readonly variables: Variables;
+  readonly errors: readonly string[];
+}
+
+const liveSubscriptions = new WeakMap<Client, Set<LiveSubscriptionRecord>>();
+const subscriptionObservers = new WeakMap<
+  Client,
+  Set<(event: SubscriptionActivityEvent) => void>
+>();
+let nextLiveSubscriptionId = 1;
+
+/** Returns every live `useSubscription` handle currently open on `client`. */
+export function liveSubscriptionsOf(client: Client): readonly LiveSubscriptionRecord[] {
+  const bucket = liveSubscriptions.get(client);
+  return bucket === undefined ? [] : [...bucket];
+}
+
+/** Subscribes a dev-only observer (such as Vue DevTools) to `useSubscription` activity on `client`. */
+export function observeSubscriptions(
+  client: Client,
+  listener: (event: SubscriptionActivityEvent) => void,
+): () => void {
+  let bucket = subscriptionObservers.get(client);
+  if (bucket === undefined) {
+    bucket = new Set();
+    subscriptionObservers.set(client, bucket);
+  }
+  bucket.add(listener);
+  return () => {
+    bucket.delete(listener);
+    if (bucket.size === 0) {
+      subscriptionObservers.delete(client);
+    }
+  };
+}
+
+function notifySubscriptionObservers(client: Client, event: SubscriptionActivityEvent): void {
+  const bucket = subscriptionObservers.get(client);
+  if (bucket === undefined) {
+    return;
+  }
+  for (const listener of bucket) {
+    listener(event);
+  }
+}
+
+function registerLiveSubscription(client: Client, record: LiveSubscriptionRecord): () => void {
+  let bucket = liveSubscriptions.get(client);
+  if (bucket === undefined) {
+    bucket = new Set();
+    liveSubscriptions.set(client, bucket);
+  }
+  bucket.add(record);
+  return () => {
+    bucket.delete(record);
+  };
+}
 
 /** The reactive subscription handle of §8.6. */
 export interface SubscriptionHandle<TData> {
@@ -69,8 +142,8 @@ export function useSubscription<A extends Artifact<'subscription'>>(
   const errors = shallowRef<readonly GraphQLResponseError[] | null>(null);
   const connected = shallowRef(false);
   let closeTransport: (() => void) | null = null;
+  let activeVars: Variables | null = null;
 
-  /** The masked read of what this subscription has written so far (§6.4). */
   function readBack(vars: Variables): void {
     const read = client.cache.read<TData>({
       selection: document.selection,
@@ -111,6 +184,14 @@ export function useSubscription<A extends Artifact<'subscription'>>(
           client.cache.write({ selection: document.selection, data: value.data, variables: vars });
           readBack(vars);
         }
+        if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
+          notifySubscriptionObservers(client, {
+            type: 'next',
+            name: document.name,
+            variables: vars,
+            errors: (value.errors ?? []).map((entry) => entry.message),
+          });
+        }
       },
       error: (error) => {
         if (epoch !== client.cache.dataEpoch) {
@@ -118,7 +199,17 @@ export function useSubscription<A extends Artifact<'subscription'>>(
         }
         settled = true;
         connected.value = false;
-        errors.value = failure(error);
+        const list = failure(error);
+        errors.value = list;
+        if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
+          activeVars = null;
+          notifySubscriptionObservers(client, {
+            type: 'error',
+            name: document.name,
+            variables: vars,
+            errors: list.map((entry) => entry.message),
+          });
+        }
       },
       complete: () => {
         if (epoch !== client.cache.dataEpoch) {
@@ -126,9 +217,30 @@ export function useSubscription<A extends Artifact<'subscription'>>(
         }
         settled = true;
         connected.value = false;
+        if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
+          activeVars = null;
+          notifySubscriptionObservers(client, {
+            type: 'complete',
+            name: document.name,
+            variables: vars,
+            errors: [],
+          });
+        }
       },
     });
     connected.value = !settled;
+    if (
+      !settled &&
+      (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV
+    ) {
+      activeVars = vars;
+      notifySubscriptionObservers(client, {
+        type: 'open',
+        name: document.name,
+        variables: vars,
+        errors: [],
+      });
+    }
     readBack(vars);
   }
 
@@ -136,6 +248,19 @@ export function useSubscription<A extends Artifact<'subscription'>>(
     closeTransport?.();
     closeTransport = null;
     connected.value = false;
+    if (
+      (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV &&
+      activeVars !== null
+    ) {
+      const closingVars = activeVars;
+      activeVars = null;
+      notifySubscriptionObservers(client, {
+        type: 'close',
+        name: document.name,
+        variables: closingVars,
+        errors: [],
+      });
+    }
   }
 
   const stopVariables = watch(() => (variables === undefined ? null : toValue(variables)), open, {
@@ -152,7 +277,24 @@ export function useSubscription<A extends Artifact<'subscription'>>(
     errors.value = null;
   });
 
+  let unregisterLive: (() => void) | null = null;
+  if (
+    (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV &&
+    subscriptionObservers.has(client)
+  ) {
+    unregisterLive = registerLiveSubscription(client, {
+      id: nextLiveSubscriptionId++,
+      name: document.name,
+      variables: () => asVariables(toValue(variables)),
+      connected: () => connected.value,
+      hasData: () => data.value !== null,
+      errorCount: () => errors.value?.length ?? 0,
+    });
+  }
+
   function dispose(): void {
+    unregisterLive?.();
+    unregisterLive = null;
     stopVariables();
     stopRestart();
     close();

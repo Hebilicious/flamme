@@ -26,10 +26,8 @@ export interface CacheLayer {
   readonly links: Map<string, Map<string, string | string[] | null>>;
   readonly deleted: Set<RecordId>;
   /**
-   * Every `@list` operation this layer recorded, in application order. Mutable on purpose: the
-   * runtime appends through `storage.recordOperation`, so a holder (a plugin, `serialize`) sees the
-   * layer's real log rather than a copy frozen at the moment it was read
-   * (`review-slice34-adversarial.md` M10).
+   * Every `@list` operation recorded on this layer in application order; kept mutable so plugins
+   * and `serialize` observe appends made through `storage.recordOperation`.
    */
   readonly operations: ListOperation[];
 }
@@ -148,7 +146,8 @@ export type CacheMessage =
   | { readonly kind: 'update'; readonly data: unknown }
   | { readonly kind: 'refetch'; readonly session?: unknown };
 
-export { CacheSubscriptions } from './cache/subscriptions.js';
+export { CacheSubscriptions, subscriptionEntriesOf } from './cache/subscriptions.js';
+export type { SubscriptionEntrySnapshot } from './cache/subscriptions.js';
 
 export { ListManager, opaqueListID } from './cache/lists.js';
 

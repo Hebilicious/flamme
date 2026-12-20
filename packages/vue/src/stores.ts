@@ -29,6 +29,13 @@ export interface StoreEntry<TData> {
   started: boolean;
 }
 
+/** Dev-only metadata for an active store, read by DevTools inspection. */
+export interface ActiveStoreSnapshot {
+  readonly entry: StoreEntry<unknown>;
+  readonly artifactName: string;
+  readonly artifactKind: ArtifactKind;
+}
+
 /**
  * The registry is type-erased: a store's data type is only known to the composable that acquired it,
  * and `ArtifactData<A>` is a deferred conditional type that cannot be carried through a `Map`.
@@ -43,6 +50,11 @@ function asTyped<TData>(entry: StoredEntry): StoreEntry<TData> {
 
 /** Client instance → its registry. Never holds records, only stores the client owns anyway. */
 const registries = new WeakMap<Client, Map<string, StoredEntry>>();
+
+const storeMeta = new WeakMap<
+  StoredEntry,
+  { readonly artifactName: string; readonly artifactKind: ArtifactKind }
+>();
 
 /** The registry of one client, created on first use. */
 function registryOf(client: Client): Map<string, StoredEntry> {
@@ -79,9 +91,35 @@ export function acquireStore<TData>(
     refetchOnFocus: false,
     refetchOnReconnect: false,
   });
-  const entry: StoreEntry<TData> = { store, key, refs: 1, started: false };
+  const entry: StoreEntry<TData> = {
+    store,
+    key,
+    refs: 1,
+    started: false,
+  };
+  if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
+    storeMeta.set(entry, { artifactName: artifact.name, artifactKind: artifact.kind });
+  }
   registry.set(key, entry);
   return entry;
+}
+
+/** Read-only snapshot of every active store held by `client`, used by DevTools inspection. */
+export function activeStoresOf(client: Client): readonly ActiveStoreSnapshot[] {
+  const registry = registries.get(client);
+  if (registry === undefined) {
+    return [];
+  }
+  const result: ActiveStoreSnapshot[] = [];
+  for (const entry of registry.values()) {
+    const meta = storeMeta.get(entry);
+    result.push({
+      entry,
+      artifactName: meta?.artifactName ?? entry.key,
+      artifactKind: meta?.artifactKind ?? 'query',
+    });
+  }
+  return result;
 }
 
 /** Drops one reference; the last one cleans the store up and forgets the entry (§8.10). */

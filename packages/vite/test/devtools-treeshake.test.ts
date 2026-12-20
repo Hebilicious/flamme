@@ -1,0 +1,151 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { build } from 'vite';
+import { describe, expect, it } from 'vitest';
+
+const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
+const TMP_ROOT = join(REPO_ROOT, '.tmp');
+const VUE_PACKAGE_ENTRY = join(REPO_ROOT, 'packages/vue/src/index.ts');
+const RUNTIME_PACKAGE_ENTRY = join(REPO_ROOT, 'packages/runtime/src/index.ts');
+const LOCAL_PACKAGE_ENTRY = join(REPO_ROOT, 'packages/local/src/index.ts');
+const LOCAL_VUE_ENTRY = join(REPO_ROOT, 'packages/local/src/vue.ts');
+
+const INSTRUMENTATION_IDENTIFIERS = [
+  'flamme-graphql:operations',
+  'Flamme Operations',
+  'Filter records, layers, operations...',
+  '__VUE_DEVTOOLS_GLOBAL_HOOK__',
+  '__VUE_DEVTOOLS_KIT_PLUGIN_BUFFER__',
+  '__VUE_DEVTOOLS_HOOK_REPLAY__',
+  '__VUE_DEVTOOLS_PLUGINS__',
+  'setupFlammeDevtools',
+  'extractDevtoolsSnapshot',
+  'createDevtoolsTracker',
+  'flamme.localLayer',
+  'markLocalLayer',
+  'observerPlugins',
+  'attachObserverPlugin',
+  'devSubscriptionEntries',
+  'subscriptionEntriesOf',
+  'storeMeta',
+  'activeStoresOf',
+  'liveSubscriptions',
+  'subscriptionObservers',
+  'observeSubscriptions',
+  'notifySubscriptionObservers',
+  'registerLiveSubscription',
+  'devtoolsHandle',
+  'activeVars',
+];
+
+async function bundleApp(
+  source: string,
+  mode: 'production' | 'development',
+  minify: boolean,
+): Promise<string> {
+  mkdirSync(TMP_ROOT, { recursive: true });
+  const dir = mkdtempSync(join(TMP_ROOT, 'flamme-treeshake-'));
+  const previousNodeEnv = process.env['NODE_ENV'];
+  process.env['NODE_ENV'] = mode;
+  try {
+    const entry = join(dir, 'entry.ts');
+    writeFileSync(entry, source, 'utf8');
+    const result = await build({
+      root: dir,
+      configFile: false,
+      logLevel: 'silent',
+      mode,
+      resolve: {
+        alias: [
+          { find: /^@flamme-graphql\/vue$/, replacement: VUE_PACKAGE_ENTRY },
+          { find: /^@flamme-graphql\/runtime$/, replacement: RUNTIME_PACKAGE_ENTRY },
+          { find: /^@flamme-graphql\/local$/, replacement: LOCAL_PACKAGE_ENTRY },
+          { find: /^@flamme-graphql\/local\/vue$/, replacement: LOCAL_VUE_ENTRY },
+        ],
+      },
+      build: {
+        write: false,
+        minify,
+        rollupOptions: {
+          input: entry,
+          external: ['vue'],
+        },
+      },
+    });
+    const output = Array.isArray(result) ? result[0] : result;
+    if (output === undefined || !('output' in output)) {
+      throw new Error('Vite build produced no bundle output');
+    }
+    return output.output
+      .filter((chunk) => chunk.type === 'chunk')
+      .map((chunk) => chunk.code)
+      .join('\n');
+  } finally {
+    if (previousNodeEnv === undefined) {
+      delete process.env['NODE_ENV'];
+    } else {
+      process.env['NODE_ENV'] = previousNodeEnv;
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function appFixture(devtoolsLine: string): string {
+  return [
+    "import { createFlamme, useFragment, useMutation, useQuery, useSubscription } from '@flamme-graphql/vue';",
+    "import { memoryAdapter } from '@flamme-graphql/local';",
+    'function boot(q: any, f: any, m: any, s: any, ref: any) {',
+    '  const flamme = createFlamme({',
+    '    fetch: async () => ({ data: {} }),',
+    '    subscribe: () => () => undefined,',
+    '    local: { adapter: memoryAdapter(), key: "prod-tree-shake" },',
+    devtoolsLine,
+    '  });',
+    '  return { flamme, q: useQuery(q), f: useFragment(f, ref), m: useMutation(m), s: useSubscription(s) };',
+    '}',
+    'Reflect.set(globalThis, "__flammeBoot", boot);',
+  ].join('\n');
+}
+
+describe('Vue DevTools production tree-shaking', () => {
+  it('eliminates 100% of DevTools and dev-only instrumentation (0 bytes overhead) in production builds', async () => {
+    const devBundle = await bundleApp(appFixture('    devtools: true,'), 'development', false);
+    expect(devBundle.length).toBeGreaterThan(10_000);
+    for (const identifier of INSTRUMENTATION_IDENTIFIERS) {
+      expect(devBundle).toContain(identifier);
+    }
+
+    const unminifiedDefault = await bundleApp(appFixture(''), 'production', false);
+    const unminifiedEnabled = await bundleApp(
+      appFixture('    devtools: true,'),
+      'production',
+      false,
+    );
+    const unminifiedDisabled = await bundleApp(
+      appFixture('    devtools: false,'),
+      'production',
+      false,
+    );
+    for (const bundle of [unminifiedDefault, unminifiedEnabled, unminifiedDisabled]) {
+      expect(bundle.length).toBeGreaterThan(10_000);
+      for (const identifier of INSTRUMENTATION_IDENTIFIERS) {
+        expect(bundle).not.toContain(identifier);
+      }
+    }
+    expect(unminifiedDefault).not.toContain('devtools');
+
+    const defaultBundle = await bundleApp(appFixture(''), 'production', true);
+    const enabledBundle = await bundleApp(appFixture('    devtools: true,'), 'production', true);
+    const disabledBundle = await bundleApp(appFixture('    devtools: false,'), 'production', true);
+    expect(defaultBundle.length).toBeGreaterThan(10_000);
+    expect(defaultBundle).not.toContain('devtools');
+
+    const defaultBytes = Buffer.byteLength(defaultBundle, 'utf8');
+    const enabledBytes = Buffer.byteLength(enabledBundle, 'utf8');
+    const disabledBytes = Buffer.byteLength(disabledBundle, 'utf8');
+    expect(enabledBytes).toBe(disabledBytes);
+    expect(defaultBytes).toBeLessThanOrEqual(disabledBytes);
+  });
+});

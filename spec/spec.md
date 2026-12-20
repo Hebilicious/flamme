@@ -5415,7 +5415,7 @@ error message.
 | Persisted-query manifest | not emitted; `hash` is on every artifact and in `manifest.json` | Needs a server-side contract the PoC does not have; the enabling identifier is already in place (§4.6) |
 | Reserved directives | the set in §7.11 is rejected with **FLM1008** | Each one changes what data is fetched or written; silently ignoring it would under-fetch |
 | Second cache backend | none; `InMemoryStorage` only | The storage interface is internal so a backend can be added without touching the cache facade (§6.1) |
-| Devtools | no Vue DevTools panel | The data needed (record → fragment key → subscribers) already exists in the registry; §6.6's `fieldSubs` index is the query a panel would use `[vue-graphql-prior-art.md C8]` |
+| Devtools | shipped in `@flamme-graphql/vue` (`setupFlammeDevtools`, enabled automatically in dev via `createFlamme` and `@flamme-graphql/nuxt`) | Inspects normalized cache records, `Base`/`Optimistic`/`Local` layers, active queries/fragments/subscriptions, recent operations, and `@flamme-graphql/local` outbox state; tree-shaken to 0 bytes in production builds |
 
 ---
 

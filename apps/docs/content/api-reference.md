@@ -25,7 +25,7 @@ Notes:
 - Deep imports outside these documented entry points are internal; see
   [Limitations](/limitations) for details.
 
-Export counts: `@flamme-graphql/core` 164, `@flamme-graphql/runtime` 227, `@flamme-graphql/vue` 66, `@flamme-graphql/vite` 75, `@flamme-graphql/cli` 39, `@flamme-graphql/router` 25, `@flamme-graphql/effect` 41, `@flamme-graphql/local` 46, `@flamme-graphql/nuxt` 3, `@flamme-graphql/core/sfc` 7, `@flamme-graphql/router/auto` 37, `@flamme-graphql/router/codegen` 58, `@flamme-graphql/effect/vue` 20, `@flamme-graphql/local/vue` 7, `@flamme-graphql/local/server` 17, `@flamme-graphql/local/envelop` 3. Total 835.
+Export counts: `@flamme-graphql/core` 164, `@flamme-graphql/runtime` 230, `@flamme-graphql/vue` 66, `@flamme-graphql/vite` 75, `@flamme-graphql/cli` 39, `@flamme-graphql/router` 25, `@flamme-graphql/effect` 41, `@flamme-graphql/local` 46, `@flamme-graphql/nuxt` 3, `@flamme-graphql/core/sfc` 7, `@flamme-graphql/router/auto` 37, `@flamme-graphql/router/codegen` 58, `@flamme-graphql/effect/vue` 20, `@flamme-graphql/local/vue` 7, `@flamme-graphql/local/server` 17, `@flamme-graphql/local/envelop` 3. Total 838.
 
 ## `@flamme-graphql/core`
 
@@ -294,6 +294,7 @@ The client, document store, plugin pipeline and normalized cache. Framework-agno
 | `Client.flushNow`              | method    | `flushNow(): void`                                                                                                                                            | src/client.ts               |
 | `Client.retain`                | method    | `retain(disposable: { dispose(): void }): void`                                                                                                               | src/client.ts               |
 | `Client.dispose`               | method    | `dispose(): void`                                                                                                                                             | src/client.ts               |
+| `attachObserverPlugin`         | function  | `function attachObserverPlugin(client: Client, plugin: ClientPlugin)`                                                                                         | src/client.ts               |
 | `clientRequests`               | function  | `function clientRequests(client: Client)`                                                                                                                     | src/client.ts               |
 | `createClient`                 | function  | `function createClient(config: ClientConfig)`                                                                                                                 | src/client.ts               |
 | `createClientResolver`         | function  | `function createClientResolver<N extends string>(clients: FlammeClients<N>, defaultName?: string, single?: Client)`                                           | src/client.ts               |
@@ -402,6 +403,7 @@ The client, document store, plugin pipeline and normalized cache. Framework-agno
 | `extractPageInfo`              | function  | `function extractPageInfo(data: unknown, path: readonly string[])`                                                                                            | src/cache/pages.ts          |
 | `keyFieldsForType`             | function  | `function keyFieldsForType(config: CacheConfig, type: string)`                                                                                                | src/cache/keys.ts           |
 | `opaqueListID`                 | function  | `function opaqueListID(parentId: RecordId, name: string)`                                                                                                     | src/cache/lists.ts          |
+| `subscriptionEntriesOf`        | function  | `function subscriptionEntriesOf(subscriptions: CacheSubscriptions)`                                                                                           | src/cache/subscriptions.ts  |
 | `CacheConfig`                  | interface | `interface CacheConfig { readonly keys?: Readonly<Record<string, readonly string[]>>; readonly defaultKeys?: readonly string[]; readonly scalars?:…`          | src/cache.ts                |
 | `CacheGcConfig`                | interface | `interface CacheGcConfig { readonly maxRecords?: number; readonly onEvict?: (recordIds: readonly RecordId[]) => void; }`                                      | src/cache.ts                |
 | `CacheLayer`                   | interface | `interface CacheLayer { readonly id: number; readonly optimistic: boolean; readonly fields: Map<string, Map<string, unknown>>; readonly links:…`              | src/cache.ts                |
@@ -416,6 +418,7 @@ The client, document store, plugin pipeline and normalized cache. Framework-agno
 | `ReadOptions`                  | interface | `interface ReadOptions { readonly selection: SubscriptionSelection; readonly parent?: RecordId; readonly variables?: Variables; readonly mask?:…`             | src/cache.ts                |
 | `ReadResult`                   | interface | `interface ReadResult<TData> { readonly data: TData \| null; readonly partial: boolean; readonly stale: boolean; readonly hasData: boolean; readonly…`        | src/cache.ts                |
 | `StorageSnapshot`              | interface | `interface StorageSnapshot { readonly records: Readonly<Record<RecordId, Readonly<Record<string, unknown>>>>; readonly links: Readonly<…`                     | src/cache.ts                |
+| `SubscriptionEntrySnapshot`    | interface | `interface SubscriptionEntrySnapshot { readonly key: FragmentKey; readonly rootType: string; readonly parentID: RecordId; readonly listeners: number;…`       | src/cache/subscriptions.ts  |
 | `SubscriptionSpec`             | interface | `interface SubscriptionSpec { readonly key: FragmentKey; readonly rootType: string; readonly selection: SubscriptionSelection; readonly parentID:…`           | src/cache.ts                |
 | `WriteOptions`                 | interface | `interface WriteOptions { readonly selection: SubscriptionSelection; readonly data: unknown; readonly parent?: RecordId; readonly variables?:…`               | src/cache.ts                |
 | `WriteResult`                  | interface | `interface WriteResult { readonly records: readonly RecordId[]; readonly fields: readonly string[]; readonly dirty: readonly FragmentKey[]; }`                | src/cache.ts                |
@@ -453,7 +456,7 @@ The app plugin and the composables, plus the runtime bindings a template needs.
 | `FlammeClientOptions`       | interface | `interface FlammeClientOptions { readonly client?: Client; readonly fetch?: TransportFn; readonly subscribe?: SubscribeFn; readonly cache?: Cache;…`        | src/client.ts       |
 | `FlammeLocalOptions`        | interface | `interface FlammeLocalOptions { readonly adapter?: LocalAdapter; readonly key?: string; readonly online?: OnlineSource; readonly retry?:…`                  | src/client.ts       |
 | `FlammeOptions`             | interface | `interface FlammeOptions<N extends string = string> { readonly client?: Client; readonly createClient?: (config: ClientConfig) => Client; readonly…`        | src/client.ts       |
-| `FlammePluginOptions`       | interface | `interface FlammePluginOptions { readonly client: Client; }`                                                                                                | src/client.ts       |
+| `FlammePluginOptions`       | interface | `interface FlammePluginOptions { readonly client: Client; readonly devtools?: boolean; }`                                                                   | src/client.ts       |
 | `bindClient`                | function  | `function bindClient(name: string)`                                                                                                                         | src/bind.ts         |
 | `BoundFlammeComposables`    | interface | `interface BoundFlammeComposables { readonly useQuery: typeof useQuery; readonly useFragment: typeof useFragment; readonly useRefetchableFragment:…`        | src/bind.ts         |
 | `useSyncStatus`             | function  | `function useSyncStatus()`                                                                                                                                  | src/sync.ts         |

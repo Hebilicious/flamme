@@ -21,6 +21,8 @@ export interface ClientTemplateInput {
   readonly forwardHeadersTo: readonly string[];
   /** Whether `NuxtLink`'s prefetch warms the target page's reads. */
   readonly prefetchLinks: boolean;
+  /** Whether the Flamme Vue DevTools inspector is enabled in dev builds. Default `true`. */
+  readonly devtools?: boolean;
 }
 
 /** Renders `#build/flamme.mjs`. */
@@ -40,6 +42,7 @@ export function clientTemplate(input: ClientTemplateInput): string {
   lines.push(`export const forwardHeaders = ${JSON.stringify(input.forwardHeaders)}`);
   lines.push(`export const forwardHeadersTo = ${JSON.stringify(input.forwardHeadersTo)}`);
   lines.push(`export const prefetchLinks = ${JSON.stringify(input.prefetchLinks)}`);
+  lines.push(`export const devtools = ${JSON.stringify(input.devtools ?? true)}`);
   if (input.clients === undefined) {
     lines.push(
       'export const clients = [{ name: undefined, keys: cacheKeys, defaultKeys, schemaHash }]',

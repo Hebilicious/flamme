@@ -11,6 +11,8 @@ declare module '#build/flamme.mjs' {
   export const forwardHeadersTo: readonly string[];
   /** Whether `NuxtLink`'s prefetch warms the target page's reads. */
   export const prefetchLinks: boolean;
+  /** Whether the Flamme Vue DevTools inspector is enabled in dev builds. */
+  export const devtools: boolean;
   /** One entry per client: its generated name (`undefined` for one schema) and its cache keys. */
   export const clients: readonly {
     readonly name: string | undefined;
