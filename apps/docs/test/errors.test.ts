@@ -287,14 +287,18 @@ describe('FLM diagnostic and runtime error code registry', () => {
         html: '<p>reads $&lt;variable&gt; and $&amp; literally</p>',
         cache: sample,
         title: 'Errors $&',
-        description: 'Reads $&lt;variable&gt;',
+        description: 'Reads $&lt;variable&gt; "quoted"',
+        canonical: 'https://flamme.hebilicious.workers.dev/errors/FLM3022',
       },
       '/errors/FLM3022',
     );
     expect(rendered).toContain('reads $&lt;variable&gt; and $&amp; literally');
     expect(rendered).not.toContain('<!--app-html-->lt;variable&gt;');
     expect(rendered).toContain('<title>Errors $&amp;</title>');
-    expect(rendered).toContain('content="Reads $&amp;lt;variable&amp;gt;"');
+    expect(rendered).toContain('content="Reads $&amp;lt;variable&amp;gt; &quot;quoted&quot;"');
+    expect(rendered).toContain(
+      '<link rel="canonical" href="https://flamme.hebilicious.workers.dev/errors/FLM3022" />',
+    );
 
     const scriptMatch = /<script>([\s\S]*?)<\/script>/u.exec(rendered);
     expect(scriptMatch?.[1]).toBeDefined();

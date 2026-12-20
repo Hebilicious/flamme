@@ -220,7 +220,7 @@ the Web-Standard `handleGraphqlRequest` handler (`src/graphql-handler.ts`, bundl
 bypasses `/api/**` completely. Both the live website (`src/main.ts`, via `src/http-transport.ts`)
 and live proofs share that same HTTP transport when online, and cache/hydration proofs
 (`warm-cache-paints`, `one-request-per-navigation`, `hydration-keeps-the-cache`) run directly
-against the mounted website's `FLAMME_KEY` client and `<script id="flamme-hydrate">` DOM payload so
+against the mounted website's `FLAMME_KEY` client and embedded `globalThis.flammeHydrate` payload so
 warm hits emit zero requests in DevTools Network. Open **DevTools → Network** and filter for
 `/api/graphql` to inspect genuine server HTTP requests and full JSON or `text/event-stream`
 responses, including APQ persisted query misses (`PersistedQueryNotFound`) and retries. Client-only

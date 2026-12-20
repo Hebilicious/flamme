@@ -21,14 +21,14 @@ Flamme ships three pieces out of the box: manifest generation (`flamme generate 
 
 ## Generating the manifest
 
-Run `flamme generate --persisted` to emit `.flamme/persisted.json`:
+Run `flamme generate --persisted` to emit `.flamme/persisted.json` (`compiler` is shown with an illustrative version string):
 
 ```json:.flamme/persisted.json
 {
   "format": "flamme-persisted-query-manifest",
   "version": 1,
   "idRule": "sha256(raw)",
-  "compiler": "0.0.0",
+  "compiler": "0.1.0",
   "operations": [
     {
       "id": "f82cf68488ff4d1e838081cd6418923f32df976b896e755b59c35321c6c14fef",
@@ -65,17 +65,16 @@ Use `flamme check --persisted` or `persistedIdMap` from `@flamme-graphql/core` t
 
 ## Checking the manifest in CI
 
-Commit `.flamme/persisted.json` so your deployment pipeline can ship it to the GraphQL server. Because `flamme init` ignores `.flamme/`, add an exception in `.gitignore`:
+Commit `.flamme/persisted.json` so your deployment pipeline can ship it to the GraphQL server. Because Git does not re-include files inside a directory ignored with a trailing slash (`.flamme/`), ignore the directory contents with `.flamme/*` and negate the manifest file:
 
 ```text:.gitignore
-.flamme/
+.flamme/*
 !.flamme/persisted.json
 ```
 
-Add `flamme check --persisted` to CI:
+Run `flamme generate --persisted` locally whenever queries change and commit the updated `.flamme/persisted.json`. In CI, run `flamme check --persisted` by itself (never run `flamme generate --persisted` right before it in CI, or CI will overwrite drift and hide stale manifests):
 
 ```bash
-flamme generate --persisted
 flamme check --persisted
 ```
 

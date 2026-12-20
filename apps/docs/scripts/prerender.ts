@@ -27,6 +27,7 @@ interface RenderResult {
   readonly cache: unknown;
   readonly title: string;
   readonly description: string;
+  readonly canonical: string;
 }
 
 /** The shape `src/entry-server.ts` exports, as this script needs it. */
@@ -65,16 +66,25 @@ function escapeHtml(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
+function escapeAttr(value: string): string {
+  return escapeHtml(value).replaceAll('"', '&quot;');
+}
+
 /** The static HTML one route gets: its head, its markup, and its route-scoped cache payload. */
 export function inject(template: string, result: RenderResult, route: string): string {
   const payload = JSON.stringify(result.cache).replaceAll('<', '\\u003c');
   const routeLiteral = JSON.stringify(route).replaceAll('<', '\\u003c');
-  return template
+  const canonicalTag = `<link rel="canonical" href="${escapeAttr(result.canonical)}" />`;
+  const withHead = template
     .replace(/<title>[\s\S]*?<\/title>/, () => `<title>${escapeHtml(result.title)}</title>`)
     .replace(
       /(<meta name="description" content=")[^"]*(")/,
-      (_, prefix: string, suffix: string) => `${prefix}${escapeHtml(result.description)}${suffix}`,
-    )
+      (_, prefix: string, suffix: string) => `${prefix}${escapeAttr(result.description)}${suffix}`,
+    );
+  const withCanonical = /<link rel="canonical" href="[^"]*"\s*\/?>/.test(withHead)
+    ? withHead.replace(/<link rel="canonical" href="[^"]*"\s*\/?>/, () => canonicalTag)
+    : withHead.replace('</head>', () => `  ${canonicalTag}\n  </head>`);
+  return withCanonical
     .replace('<!--app-html-->', () => result.html)
     .replace(
       '</head>',
