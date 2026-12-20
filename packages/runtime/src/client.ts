@@ -16,7 +16,7 @@ import type {
   FragmentReference,
   Variables,
 } from './artifact.js';
-import { Cache, type ConnectionSnapshot } from './cache.js';
+import { Cache, type CacheGcConfig, type ConnectionSnapshot } from './cache.js';
 import { keyFieldsForType } from './cache/keys.js';
 import { NULL_PAGE_INFO } from './cache/pages.js';
 import type { IncrementalPatch } from './incremental.js';
@@ -161,6 +161,10 @@ export interface ClientConfig {
   readonly keys?: Readonly<Record<string, readonly string[]>>;
   readonly defaultKeys?: readonly string[];
   readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>;
+  /** Milliseconds after which a read is stale, forwarded to `CacheConfig.staleTime`. Default `'infinite'`. */
+  readonly staleTime?: number | 'infinite';
+  /** Cache garbage collection budget and eviction hook, forwarded to `CacheConfig.gc`. */
+  readonly gc?: CacheGcConfig;
   /** Hash of the compiled GraphQL schema, forwarded to `CacheConfig.schemaHash`. */
   readonly schemaHash?: string;
   /** Snapshot compatibility scope override, forwarded to `CacheConfig.scope`. */
@@ -174,6 +178,10 @@ export interface ClientConfig {
   readonly lifecycle?: <TData>(options: QueryLifecycleOptions<TData>) => QueryLifecycle<TData>;
   /** `false` makes `send` resolve with the errors in the state instead of rejecting (additive, §12.1). */
   readonly throwOnError?: boolean;
+  /** Refetch active subscribed queries when the window regains focus. Default `false`. */
+  readonly refetchOnFocus?: boolean;
+  /** Refetch active subscribed queries when the browser reconnects (`online` event). Default `false`. */
+  readonly refetchOnReconnect?: boolean;
   /**
    * Persisted queries (`research/answers-report.md` Q4): send
    * `{ variables, extensions: { persistedQuery: { version: 1, sha256Hash } } }` with the document
@@ -214,6 +222,8 @@ export class Client {
         ...(config.keys === undefined ? {} : { keys: config.keys }),
         ...(config.defaultKeys === undefined ? {} : { defaultKeys: config.defaultKeys }),
         ...(config.scalars === undefined ? {} : { scalars: config.scalars }),
+        ...(config.staleTime === undefined ? {} : { staleTime: config.staleTime }),
+        ...(config.gc === undefined ? {} : { gc: config.gc }),
         ...(config.schemaHash === undefined ? {} : { schemaHash: config.schemaHash }),
         ...(config.scope === undefined ? {} : { scope: config.scope }),
       });
@@ -233,10 +243,18 @@ export class Client {
       enabled: config.enabled ?? true,
       lifecycle: config.lifecycle ?? createQueryLifecycle,
       throwOnError: config.throwOnError ?? true,
+      refetchOnFocus: config.refetchOnFocus ?? false,
+      refetchOnReconnect: config.refetchOnReconnect ?? false,
       ...(persisted === undefined ? {} : { persistedQueries: persisted }),
     };
     const requests = new RequestRegistry();
     const stores = new Set<DocumentStore>();
+    const storePolicies = new WeakMap<DocumentStore, StoreRefetchPolicy>();
+    const windowRefetch = createWindowRefetchCoordinator({
+      client: this,
+      stores,
+      storePolicies,
+    });
     cache.onDataCleared(() => {
       requests.abortAll();
       for (const store of Array.from(stores)) {
@@ -251,12 +269,15 @@ export class Client {
         mutationPolicy: config.cachePolicy ?? 'NetworkOnly',
         stack: new DisposalStack(),
         stores,
+        storePolicies,
+        windowRefetch,
         disposed: false,
       } satisfies ClientInternals,
       enumerable: false,
       writable: false,
       configurable: false,
     });
+    windowRefetch.sync();
   }
 
   /** Monotonic counter bumped whenever a notification flush completes (the cache's counter). */
@@ -277,7 +298,12 @@ export class Client {
       ...(options.policy === undefined ? {} : { policy: options.policy }),
       ...(options.reference === undefined ? {} : { reference: options.reference }),
     });
-    retainStore(this, store);
+    retainStore(this, store, {
+      ...(options.refetchOnFocus === undefined ? {} : { refetchOnFocus: options.refetchOnFocus }),
+      ...(options.refetchOnReconnect === undefined
+        ? {}
+        : { refetchOnReconnect: options.refetchOnReconnect }),
+    });
     return store;
   }
 
@@ -589,6 +615,7 @@ export class Client {
       return;
     }
     internals.disposed = true;
+    internals.windowRefetch.dispose();
     for (const store of Array.from(internals.stores)) {
       store.cleanup();
     }
@@ -697,6 +724,10 @@ export interface ObserveOptions<TData> {
   readonly policy?: CachePolicy;
   /** The fragment reference a fragment store reads through (§5.3, additive). */
   readonly reference?: FragmentReference;
+  /** Override `ClientConfig.refetchOnFocus` for this observed query store. */
+  readonly refetchOnFocus?: boolean;
+  /** Override `ClientConfig.refetchOnReconnect` for this observed query store. */
+  readonly refetchOnReconnect?: boolean;
 }
 
 export interface QueryOptions {
@@ -726,6 +757,8 @@ export interface QueryOptions {
       readonly applyUpdates?: readonly ('append' | 'prepend')[];
     };
     readonly optimistic?: Readonly<Record<string, unknown>>;
+    /** Per-query persistence TTL in milliseconds for `@flamme-graphql/local`. */
+    readonly persistMaxAge?: number;
   };
 }
 
@@ -743,11 +776,23 @@ export interface MutationOptions {
 
 const INTERNALS: unique symbol = Symbol('flamme.client');
 
+interface StoreRefetchPolicy {
+  readonly refetchOnFocus?: boolean;
+  readonly refetchOnReconnect?: boolean;
+}
+
+interface WindowRefetchCoordinator {
+  sync(): void;
+  dispose(): void;
+}
+
 interface ClientInternals {
   readonly mutationPolicy: CachePolicy;
   readonly requests: RequestRegistry;
   readonly stack: DisposalStack;
   readonly stores: Set<DocumentStore>;
+  readonly storePolicies: WeakMap<DocumentStore, StoreRefetchPolicy>;
+  readonly windowRefetch: WindowRefetchCoordinator;
   disposed: boolean;
 }
 
@@ -779,13 +824,132 @@ export function clientRequests(client: Client): RequestRegistry {
 }
 
 /** Registers a live store so `dispose()` can tear it down. */
-export function retainStore(client: Client, store: DocumentStore): void {
-  internalsOf(client, 'retainStore').stores.add(store);
+export function retainStore(
+  client: Client,
+  store: DocumentStore,
+  policy?: StoreRefetchPolicy,
+): void {
+  const internals = internalsOf(client, 'retainStore');
+  internals.stores.add(store);
+  if (policy !== undefined) {
+    internals.storePolicies.set(store, policy);
+  }
+  internals.windowRefetch.sync();
 }
 
 /** Removes a store that cleaned itself up from the teardown set. */
 export function releaseStore(client: Client, store: DocumentStore): void {
-  internalsOf(client, 'releaseStore').stores.delete(store);
+  const internals = internalsOf(client, 'releaseStore');
+  internals.stores.delete(store);
+  internals.windowRefetch.sync();
+}
+
+/**
+ * Coordinates window `focus` and `online` listeners for a `Client`.
+ *
+ * Listeners attach only when enabled by client defaults or an observed query store, and detach
+ * immediately when no active consumer needs them or when the client is disposed.
+ */
+function createWindowRefetchCoordinator(options: {
+  readonly client: Client;
+  readonly stores: ReadonlySet<DocumentStore>;
+  readonly storePolicies: WeakMap<DocumentStore, StoreRefetchPolicy>;
+}): WindowRefetchCoordinator {
+  let focusListener: (() => void) | null = null;
+  let onlineListener: (() => void) | null = null;
+  let disposed = false;
+
+  function effectiveFocus(store: DocumentStore): boolean {
+    const policy = options.storePolicies.get(store);
+    return policy?.refetchOnFocus ?? options.client.config.refetchOnFocus ?? false;
+  }
+
+  function effectiveReconnect(store: DocumentStore): boolean {
+    const policy = options.storePolicies.get(store);
+    return policy?.refetchOnReconnect ?? options.client.config.refetchOnReconnect ?? false;
+  }
+
+  function refetchMatching(predicate: (store: DocumentStore) => boolean): void {
+    if (disposed || !options.client.config.enabled) {
+      return;
+    }
+    for (const store of Array.from(options.stores)) {
+      if (
+        store.kind === 'query' &&
+        store.subscriberCount > 0 &&
+        !store.state.fetching &&
+        predicate(store)
+      ) {
+        void store.send({ policy: 'NetworkOnly' }).catch(() => undefined);
+      }
+    }
+  }
+
+  function detachFocus(): void {
+    if (focusListener !== null && typeof window !== 'undefined') {
+      window.removeEventListener('focus', focusListener);
+      focusListener = null;
+    }
+  }
+
+  function detachOnline(): void {
+    if (onlineListener !== null && typeof window !== 'undefined') {
+      window.removeEventListener('online', onlineListener);
+      onlineListener = null;
+    }
+  }
+
+  return {
+    sync(): void {
+      if (disposed || typeof window === 'undefined') {
+        return;
+      }
+      let wantFocus = options.client.config.refetchOnFocus ?? false;
+      let wantOnline = options.client.config.refetchOnReconnect ?? false;
+      if (!wantFocus || !wantOnline) {
+        for (const store of options.stores) {
+          if (store.kind !== 'query') {
+            continue;
+          }
+          if (!wantFocus && effectiveFocus(store)) {
+            wantFocus = true;
+          }
+          if (!wantOnline && effectiveReconnect(store)) {
+            wantOnline = true;
+          }
+          if (wantFocus && wantOnline) {
+            break;
+          }
+        }
+      }
+
+      if (wantFocus && focusListener === null) {
+        focusListener = () => {
+          refetchMatching(effectiveFocus);
+        };
+        window.addEventListener('focus', focusListener);
+      } else if (!wantFocus) {
+        detachFocus();
+      }
+
+      if (wantOnline && onlineListener === null) {
+        onlineListener = () => {
+          refetchMatching(effectiveReconnect);
+        };
+        window.addEventListener('online', onlineListener);
+      } else if (!wantOnline) {
+        detachOnline();
+      }
+    },
+    dispose(): void {
+      if (disposed) {
+        return;
+      }
+      disposed = true;
+      detachFocus();
+      detachOnline();
+    },
+  };
 }
 
 /** The default plugin list for one artifact kind, with this client's user plugins (§5.2). */

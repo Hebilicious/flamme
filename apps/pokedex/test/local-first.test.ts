@@ -527,3 +527,65 @@ describe('a right-click removal is local-first', () => {
     second.dispose();
   });
 });
+
+describe('route persistence maxAge on reload (FLM-12)', () => {
+  it('applies the 1-hour detail maxAge to the composed species route while keeping the 24-hour dex list warm', async () => {
+    let time = 1_000;
+    const adapter = memoryAdapter();
+    const firstNet = gatedNetwork(dexFixture(12));
+    const first = await mountApp({
+      transport: firstNet.transport,
+      adapter,
+      restore: true,
+      path: '/dex',
+      online: () => firstNet.online,
+      now: () => time,
+    });
+    await waitForList(first);
+    await first.router.push('/1');
+    await waitForSpecies(first);
+    await first.local.persist();
+    first.dispose();
+
+    time = 1_000 + 30 * 60 * 1000;
+    const warmNet = gatedNetwork(dexFixture(12));
+    const warm = await mountApp({
+      transport: warmNet.transport,
+      adapter,
+      restore: true,
+      path: '/1',
+      online: () => warmNet.online,
+      now: () => time,
+    });
+    await waitForSpecies(warm);
+    expect(operations(warmNet)).toEqual([]);
+    warm.dispose();
+
+    time = 1_000 + 90 * 60 * 1000;
+    const dexStillWarmNet = gatedNetwork(dexFixture(12));
+    const dexStillWarm = await mountApp({
+      transport: dexStillWarmNet.transport,
+      adapter,
+      restore: true,
+      path: '/dex',
+      online: () => dexStillWarmNet.online,
+      now: () => time,
+    });
+    await waitForList(dexStillWarm);
+    expect(operations(dexStillWarmNet)).toEqual([]);
+    dexStillWarm.dispose();
+
+    const detailExpiredNet = gatedNetwork(dexFixture(12));
+    const detailExpired = await mountApp({
+      transport: detailExpiredNet.transport,
+      adapter,
+      restore: true,
+      path: '/1',
+      online: () => detailExpiredNet.online,
+      now: () => time,
+    });
+    await waitForSpecies(detailExpired);
+    expect(operations(detailExpiredNet)).toContain(COMPOSED_PAGE_OPERATION);
+    detailExpired.dispose();
+  });
+});

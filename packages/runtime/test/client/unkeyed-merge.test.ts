@@ -361,6 +361,147 @@ describe('unkeyed embedded object merge and partial refetch (FLM-17)', () => {
     }
   });
 
+  it('never merges reordered unkeyed arrays with disjoint partial selections by index', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const disjointSelection = shelvesSelection('cards', 'Card', '[!]!', {
+        badge: scalarField('badge'),
+      });
+      const cache = new Cache({ keys: KEYS, defaultKeys: DEFAULT_KEYS });
+      cache.write({
+        selection: positionalWideSelection,
+        data: {
+          shelves: [
+            {
+              slug: 'web',
+              cards: [
+                { heading: 'First', cover: '/1.png' },
+                { heading: 'Second', cover: '/2.png' },
+              ],
+            },
+          ],
+        },
+      });
+
+      cache.write({
+        selection: disjointSelection,
+        data: {
+          shelves: [
+            {
+              slug: 'web',
+              cards: [{ badge: 'top-second' }, { badge: 'top-first' }],
+            },
+          ],
+        },
+      });
+
+      const readWide = cache.read<CardsWideData>({ selection: positionalWideSelection });
+      expect(readWide.partial).toBe(true);
+      expect(cache.storage.get('Shelf:web', 'cards')).toEqual([
+        { badge: 'top-second' },
+        { badge: 'top-first' },
+      ]);
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('never merges equal-length unkeyed arrays when overlapping scalars are not unique across items', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const groupWide = shelvesSelection('cards', 'Card', '[!]!', {
+        category: scalarField('category'),
+        cover: scalarField('cover'),
+      });
+      const groupNarrow = shelvesSelection('cards', 'Card', '[!]!', {
+        category: scalarField('category'),
+        badge: scalarField('badge'),
+      });
+      const cache = new Cache({ keys: KEYS, defaultKeys: DEFAULT_KEYS });
+      cache.write({
+        selection: groupWide,
+        data: {
+          shelves: [
+            {
+              slug: 'web',
+              cards: [
+                { category: 'featured', cover: '/item-a.png' },
+                { category: 'featured', cover: '/item-b.png' },
+              ],
+            },
+          ],
+        },
+      });
+
+      cache.write({
+        selection: groupNarrow,
+        data: {
+          shelves: [
+            {
+              slug: 'web',
+              cards: [
+                { category: 'featured', badge: 'for-b' },
+                { category: 'featured', badge: 'for-a' },
+              ],
+            },
+          ],
+        },
+      });
+
+      expect(cache.storage.get('Shelf:web', 'cards')).toEqual([
+        { category: 'featured', badge: 'for-b' },
+        { category: 'featured', badge: 'for-a' },
+      ]);
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('refuses positional merge for the entire array when a partial reorder disagrees at any index', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const cache = new Cache({ keys: KEYS, defaultKeys: DEFAULT_KEYS });
+      cache.write({
+        selection: positionalWideSelection,
+        data: {
+          shelves: [
+            {
+              slug: 'web',
+              cards: [
+                { heading: 'A', cover: '/a.png' },
+                { heading: 'B', cover: '/b.png' },
+                { heading: 'C', cover: '/c.png' },
+              ],
+            },
+          ],
+        },
+      });
+
+      cache.write({
+        selection: positionalNarrowSelection,
+        data: {
+          shelves: [
+            {
+              slug: 'web',
+              cards: [{ heading: 'A' }, { heading: 'C' }, { heading: 'B' }],
+            },
+          ],
+        },
+      });
+
+      expect(cache.storage.get('Shelf:web', 'cards')).toEqual([
+        { heading: 'A' },
+        { heading: 'C' },
+        { heading: 'B' },
+      ]);
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('merges a single embedded object when overlapping scalars agree and avoids copying stale fields when they disagree', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {

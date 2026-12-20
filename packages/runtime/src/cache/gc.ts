@@ -66,12 +66,12 @@ export class GarbageCollector {
     return this.#maxRecords;
   }
 
-  /** Evicts the least-recently-touched unpinned records down to the budget. */
-  collect(): void {
+  /** Evicts the least-recently-touched unpinned records down to the budget and returns the evicted ids. */
+  collect(): readonly RecordId[] {
     const candidates: RecordId[] =
       this.#records === undefined ? [...this.#touched.keys()] : [...this.#records()];
     if (candidates.length <= this.#maxRecords) {
-      return;
+      return [];
     }
 
     const pinned = new Set(this.#explicitPins);
@@ -94,12 +94,13 @@ export class GarbageCollector {
 
     const evicted = evictable.slice(0, candidates.length - this.#maxRecords);
     if (evicted.length === 0) {
-      return;
+      return [];
     }
     for (const recordId of evicted) {
       this.#touched.delete(recordId);
     }
     this.#onEvict?.(evicted);
+    return evicted;
   }
 
   /** Pins a record so no collection evicts it (a mounted query's root, a live page). */

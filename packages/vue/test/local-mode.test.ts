@@ -351,9 +351,17 @@ describe('useMutation with a local store', () => {
     mounted.dispose();
   });
 
-  it('still rejects a parked write when the caller asks for it', async () => {
+  it('still rejects a parked write with structured GraphQL errors when the caller asks for it', async () => {
     const network = createNetwork();
-    network.answer = () => ({ data: null, errors: [{ message: 'the star is on strike' }] });
+    const structuredErrors = [
+      {
+        message: 'the star is on strike',
+        path: ['toggleFavorite'],
+        locations: [{ line: 2, column: 3 }],
+        extensions: { code: 'STRIKE' },
+      },
+    ] as const;
+    network.answer = () => ({ data: null, errors: structuredErrors });
     const mounted = mountContainer(
       createFlamme({ fetch: network.transport, local: localOptions(network) }),
     );
@@ -369,8 +377,8 @@ describe('useMutation with a local store', () => {
         optimistic: { toggleFavorite: { id: 1, favorite: true } },
         throwOnError: true,
       }),
-    ).rejects.toThrow('the star is on strike');
-    expect(handle.errors.value?.[0]?.message).toBe('the star is on strike');
+    ).rejects.toEqual(structuredErrors);
+    expect(handle.errors.value).toEqual(structuredErrors);
     mounted.dispose();
   });
 
