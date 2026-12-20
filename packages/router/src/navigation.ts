@@ -41,7 +41,6 @@ type NavigationMode =
   | {
       readonly status: 'in_flight';
       readonly token: symbol;
-      readonly target: RouteLocation | null;
       readonly guardRoute: RouteLocationNormalizedLoaded | null;
       readonly skipLoaders: boolean;
     };
@@ -55,7 +54,7 @@ const navigationStates = new WeakMap<Router, NavigationState>();
 const wrappedLoaders = new WeakSet<object>();
 
 /** `true` when two route locations match the exact same record chain, path, and params. */
-export function isQueryOnlySameRecord(from: RouteLocation, to: RouteLocation): boolean {
+function isQueryOnlySameRecord(from: RouteLocation, to: RouteLocation): boolean {
   if (from.matched.length === 0 || from.matched.length !== to.matched.length) {
     return false;
   }
@@ -246,7 +245,6 @@ export function installFlammeNavigation(router: Router): ComputedRef<RouteLocati
     state.mode = {
       status: 'in_flight',
       token,
-      target: resolved,
       guardRoute: null,
       skipLoaders,
     };
@@ -272,7 +270,6 @@ export function installFlammeNavigation(router: Router): ComputedRef<RouteLocati
     if (state.mode.status === 'in_flight') {
       state.mode = {
         ...state.mode,
-        target: to,
         guardRoute: to,
         skipLoaders: state.mode.skipLoaders && isQueryOnlySameRecord(router.currentRoute.value, to),
       };
@@ -280,7 +277,6 @@ export function installFlammeNavigation(router: Router): ComputedRef<RouteLocati
       state.mode = {
         status: 'in_flight',
         token: Symbol('flamme.navigation.guard'),
-        target: to,
         guardRoute: to,
         skipLoaders: false,
       };

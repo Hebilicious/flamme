@@ -34,9 +34,8 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
-import { usePendingNavigation } from '@flamme-graphql/router';
 import { useSyncStatus } from '@flamme-graphql/vue';
-import { RouterView, useRoute } from 'vue-router';
+import { RouterView, useRoute, useRouter } from 'vue-router';
 
 import FavoritesContainer from '../components/FavoritesContainer.vue';
 import MobileTabBar from '../components/MobileTabBar.vue';
@@ -78,11 +77,19 @@ const led = computed(() => (!online.value ? 'red' : pending.value > 0 ? 'yellow'
  * the search box or pressing a chip is a query-only navigation that commits in the same tick, and
  * flagging those would strobe the strip on every keystroke.
  */
-const route = useRoute();
-const pendingNavigation = usePendingNavigation();
-const navigating = computed(
-  () => pendingNavigation.value !== null && pendingNavigation.value.path !== route.path,
-);
+const router = useRouter();
+const navigating = ref(false);
+router.beforeEach((to, from) => {
+  if (to.path !== from.path) {
+    navigating.value = true;
+  }
+});
+router.afterEach(() => {
+  navigating.value = false;
+});
+router.onError(() => {
+  navigating.value = false;
+});
 
 /** The strip's text: what the app has to report, else what it is doing, else that it is ready. */
 const readout = computed(() => {
@@ -124,6 +131,7 @@ let endObserver: IntersectionObserver | null = null;
  * its scroll cue are untouched — and it is reset in the same tick as the route change, so the
  * transition's snapshot of the new screen is already at the top.
  */
+const route = useRoute();
 watch(
   () => route.path,
   () => {
