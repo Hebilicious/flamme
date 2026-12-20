@@ -3,21 +3,14 @@
  * The move stats readout (`MoveDisplay.tsx` in the example).
  *
  * The `MoveDisplay` fragment is declared here, next to the component that renders it, and is spread
- * by the `Info` query as `...MoveDisplay` (so the fragment graph is the example's). `Info` also
- * selects the same fields directly, which the example does not need: `SpeciesMove` is an **embedded**
- * type (no key field, so the compiler emits no ` $fragments` reference for the node and
- * `useFragment` cannot read it — `packages/core/src/emit.ts` drops refs below an embedded composite
- * and `packages/runtime/src/cache/write.ts` inlines the node), and `@mask_disable` cannot be used to
- * inline the fragment instead because the compiler leaves that directive in the printed `raw`, which
- * a real GraphQL server rejects. Selecting the fields in the parent is the remaining way to keep both
- * the fragment graph and a valid document. See `research/slice7-report.md` for the blocker entries.
- *
- * The document is exported so the `graphql()` tag is a real use site and not dead code.
+ * by the `Info` query as `...MoveDisplay`. `SpeciesMove` is keyed in `flamme.config.ts`, so the
+ * compiler emits a ` $fragments` reference for each move node and this component reads its fields
+ * through `useFragment`.
  */
 import { graphql } from '$flamme';
 
 export const MoveDisplayFragment = graphql(`
-  fragment MoveDisplay on SpeciesMove @loading {
+  fragment MoveDisplay on SpeciesMove {
     learned_at
     method
     move {
@@ -39,34 +32,37 @@ export const MoveDisplayFragment = graphql(`
  * rows with their labels, and placeholder values inside them. The panel's height is therefore
  * decided by this component's own layout rather than by whether the route's documents have landed,
  * which is what makes the pending screen's geometry identical to the loaded one and a navigation
- * contribute zero layout shift. A plain `Shimmer` block of an arbitrary height used to stand in for
- * the readout, and the panel grew 59px when the payload arrived (measured: 128px pending against
- * 187px loaded at 1280x900).
+ * contribute zero layout shift.
  *
  * The rows are a **grid with a fixed label column** (`--stat-label`), so `method`, `type`, `power`,
  * `accuracy` and `pp` all start their values at the same x, with the dot leader filling whatever the
- * label leaves. Left to themselves the five rows right-aligned their values against nothing and the
- * readout drifted row by row.
+ * label leaves.
  */
-import type { MoveEntry } from '../species-types.js';
+import { computed } from 'vue';
+
+import { useFragment } from '@flamme-graphql/vue';
+import type { MoveDisplay$key } from '$flamme';
+
 import Shimmer from './Shimmer.vue';
 
-const props = defineProps<{ readonly move: MoveEntry | null }>();
+const props = defineProps<{ readonly move: MoveDisplay$key | null }>();
+
+const { data, pending } = useFragment(() => props.move, MoveDisplayFragment);
+
+const loaded = computed(() => (pending.value ? null : data.value));
 </script>
 
 <template>
-  <div class="move" data-testid="move" :data-loading="String(props.move === null)">
+  <div class="move" data-testid="move" :data-loading="String(loaded === null)">
     <h3 class="move-name" data-testid="move-name">
-      <template v-if="props.move !== null">{{ props.move.move.name }}</template>
+      <template v-if="loaded !== null">{{ loaded.move.name }}</template>
       <Shimmer v-else class="skeleton-name" width="45%" height="1.1em" />
     </h3>
     <dl class="move-stats">
       <div class="stat">
         <dt>method</dt>
         <dd data-testid="move-method">
-          <template v-if="props.move !== null"
-            >{{ props.move.method }} at {{ props.move.learned_at }}</template
-          >
+          <template v-if="loaded !== null">{{ loaded.method }} at {{ loaded.learned_at }}</template>
           <Shimmer v-else class="skeleton-value" width="70%" height="1.3em" />
         </dd>
       </div>
@@ -74,13 +70,13 @@ const props = defineProps<{ readonly move: MoveEntry | null }>();
         <dt>type</dt>
         <dd data-testid="move-type">
           <span
-            v-if="props.move !== null && props.move.move.type !== null"
+            v-if="loaded !== null && loaded.move.type !== null"
             class="type-pill"
-            :data-type="props.move.move.type.toLowerCase()"
+            :data-type="loaded.move.type.toLowerCase()"
           >
-            {{ props.move.move.type }}
+            {{ loaded.move.type }}
           </span>
-          <span v-else-if="props.move === null" class="type-pill is-pending" aria-hidden="true"
+          <span v-else-if="loaded === null" class="type-pill is-pending" aria-hidden="true"
             >&#160;</span
           >
           <template v-else>—</template>
@@ -89,21 +85,21 @@ const props = defineProps<{ readonly move: MoveEntry | null }>();
       <div class="stat">
         <dt>power</dt>
         <dd data-testid="move-power">
-          <template v-if="props.move !== null">{{ props.move.move.power ?? '—' }}</template>
+          <template v-if="loaded !== null">{{ loaded.move.power ?? '—' }}</template>
           <Shimmer v-else class="skeleton-value" width="40%" height="1.3em" />
         </dd>
       </div>
       <div class="stat">
         <dt>accuracy</dt>
         <dd data-testid="move-accuracy">
-          <template v-if="props.move !== null">{{ props.move.move.accuracy ?? '—' }}</template>
+          <template v-if="loaded !== null">{{ loaded.move.accuracy ?? '—' }}</template>
           <Shimmer v-else class="skeleton-value" width="40%" height="1.3em" />
         </dd>
       </div>
       <div class="stat">
         <dt>pp</dt>
         <dd data-testid="move-pp">
-          <template v-if="props.move !== null">{{ props.move.move.pp }}</template>
+          <template v-if="loaded !== null">{{ loaded.move.pp }}</template>
           <Shimmer v-else class="skeleton-value" width="30%" height="1.3em" />
         </dd>
       </div>
