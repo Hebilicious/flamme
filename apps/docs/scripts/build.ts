@@ -20,23 +20,7 @@ import { resolve } from 'node:path';
 import { build } from 'vite';
 
 import { WORKER_RUN_FIRST } from '../cloudflare.config.ts';
-import {
-  appDir,
-  buildContent,
-  buildLlmsFullTxt,
-  buildLlmsTxt,
-  buildRobotsTxt,
-  buildSearchIndex,
-  buildSitemapXml,
-  stageBrandAssets,
-  writeContentModule,
-  writeCrawlerFiles,
-  writeErrorMarkdownFiles,
-  writeLlmsFullTxt,
-  writeLlmsTxt,
-  writePageMarkdownFiles,
-  writeSearchIndex,
-} from './build-content.ts';
+import { appDir, emitContent } from './build-content.ts';
 import { prerender } from './prerender.ts';
 
 /** Emits Cloudflare Build Output Specification v1 (`.cloudflare/output/v1/`) for `cf deploy --prebuilt`. */
@@ -111,16 +95,7 @@ async function writeCloudflareOutput(isPreview: boolean): Promise<void> {
 
 /** Runs the whole build and prints what it produced. */
 export async function buildApp(): Promise<void> {
-  const { content, pageMarkdowns, errorMarkdowns, warnings } = await buildContent();
-  await writeContentModule(content);
-  await writePageMarkdownFiles(pageMarkdowns);
-  await writeErrorMarkdownFiles(errorMarkdowns);
-  const index = buildSearchIndex(content);
-  await writeSearchIndex(index);
-  await writeLlmsTxt(buildLlmsTxt(content));
-  await writeLlmsFullTxt(buildLlmsFullTxt(content, pageMarkdowns, errorMarkdowns));
-  await writeCrawlerFiles(buildRobotsTxt(), buildSitemapXml(content));
-  await stageBrandAssets();
+  const { content, index, warnings } = await emitContent();
   console.log(
     `build: content ${content.pages.length} pages, ${content.errorCodes.length} error codes, ${index.entries.length} search entries, llms.txt, llms-full.txt`,
   );
