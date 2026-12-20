@@ -231,6 +231,19 @@ pub struct InitializeParams {
     pub workspace_folders: Option<Vec<WorkspaceFolder>>,
     #[serde(default)]
     pub initialization_options: Option<Value>,
+    #[serde(default)]
+    pub capabilities: Option<Value>,
+}
+
+impl InitializeParams {
+    /// True when the client advertises `textDocument.completion.completionItem.snippetSupport: true`.
+    pub fn supports_snippets(&self) -> bool {
+        self.capabilities
+            .as_ref()
+            .and_then(|caps| caps.pointer("/textDocument/completion/completionItem/snippetSupport"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    }
 }
 
 /// One watched file event inside `workspace/didChangeWatchedFiles`.

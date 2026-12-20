@@ -243,7 +243,6 @@ describe('flamme lsp', () => {
     });
     sendLsp(input, { jsonrpc: '2.0', id: 6, method: 'shutdown' });
     sendLsp(input, { jsonrpc: '2.0', method: 'exit' });
-    input.end();
 
     const code = await runPromise;
     expect(stderr).toEqual([]);
@@ -278,5 +277,20 @@ describe('flamme lsp', () => {
     const queryDiagLists = diagnosticsForUri(frames, queryUri);
     expect(queryDiagLists.some((entries) => entries.length > 0)).toBe(true);
     expect(queryDiagLists.at(-1)).toEqual([]);
+  });
+
+  it('fails with configError instead of silently falling back when flamme.config.ts is invalid', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'flamme-cli-lsp-badcfg-'));
+    tempDirs.push(root);
+    writeFileSync(join(root, 'flamme.config.ts'), 'export default { schemaPath: 123 };\n', 'utf8');
+
+    const stderr: string[] = [];
+    const code = await run(
+      ['lsp', '--stdio'],
+      { cwd: root, stdout: () => {}, stderr: (line) => stderr.push(line) },
+      { input: new PassThrough(), output: new PassThrough() },
+    );
+    expect(code).toBe(EXIT_CODES.configError);
+    expect(stderr.join('\n')).toContain('FLM2001');
   });
 });

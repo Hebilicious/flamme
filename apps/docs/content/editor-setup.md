@@ -37,14 +37,28 @@ If you prefer a standalone native binary with no Node wrapper, install or build 
 
 ### VS Code and Cursor
 
-Attach any generic LSP client extension (or a workspace language-client configuration) to `flamme lsp --stdio` for GraphQL, Vue, and TypeScript documents:
+Wire `flamme lsp --stdio` through `vscode-languageclient` in a VS Code extension targeting GraphQL, Vue, and TypeScript documents:
 
-```json:.vscode/settings.json
-{
-  "flamme.lsp.command": "pnpm",
-  "flamme.lsp.args": ["exec", "flamme", "lsp", "--stdio"],
-  "flamme.lsp.documentSelector": ["graphql", "vue", "typescript", "typescriptreact"]
-}
+```ts:extension.ts
+import { LanguageClient, TransportKind } from 'vscode-languageclient/node';
+
+export const client = new LanguageClient(
+  'flamme',
+  'Flamme GraphQL Language Server',
+  {
+    command: 'pnpm',
+    args: ['exec', 'flamme', 'lsp', '--stdio'],
+    transport: TransportKind.stdio,
+  },
+  {
+    documentSelector: [
+      { scheme: 'file', language: 'graphql' },
+      { scheme: 'file', language: 'vue' },
+      { scheme: 'file', language: 'typescript' },
+      { scheme: 'file', language: 'typescriptreact' },
+    ],
+  },
+);
 ```
 
 Pair this with the official **Vue (Official)** extension (`Vue.volar`) for `<script setup>` and template type checking against `.flamme/tsconfig.json`.

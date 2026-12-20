@@ -57,17 +57,29 @@ struct OpenDocument {
     text: String,
 }
 
+/// Explicit ownership state for the active schema source.
+#[derive(Clone, Debug)]
+enum SchemaOverlay {
+    /// Active schema matches the disk or preset SDL.
+    Disk,
+    /// An editor buffer currently owns unsaved edits to the schema file.
+    Open { text: String },
+}
+
 /// Live workspace backing an initialized LSP session.
 pub struct Workspace {
     config: RustConfig,
     schema_file: String,
     schema_uri: Option<String>,
+    disk_schema_sdl: String,
+    schema_overlay: SchemaOverlay,
     schema_sdl: String,
     schema_source: SourceText,
     schema_lines: Vec<Offset>,
     schema_index: Option<SchemaIndex>,
     schema_meta: Option<SchemaMeta>,
     schema_error: Option<String>,
+    snippet_support: bool,
     disk_files: BTreeMap<String, SourceFile>,
     open_files: HashMap<String, OpenDocument>,
     fragments: HashMap<String, FragmentIndexEntry>,
@@ -81,6 +93,7 @@ impl Workspace {
         preset: Option<WorkspacePreset>,
         root_dir: Option<String>,
         init_options: Option<&Value>,
+        snippet_support: bool,
     ) -> Self {
         let from_init: Option<WorkspacePreset> =
             init_options.and_then(|value| serde_json::from_value(value.clone()).ok());
@@ -135,12 +148,15 @@ impl Workspace {
             config,
             schema_file: String::new(),
             schema_uri: None,
+            disk_schema_sdl: schema_sdl.clone(),
+            schema_overlay: SchemaOverlay::Disk,
             schema_sdl: String::new(),
             schema_source: SourceText::new(""),
             schema_lines: vec![0],
             schema_index: None,
             schema_meta: None,
             schema_error: None,
+            snippet_support,
             disk_files: BTreeMap::new(),
             open_files: HashMap::new(),
             fragments: HashMap::new(),
@@ -212,10 +228,14 @@ impl Workspace {
             return Vec::new();
         };
         if self.is_schema_path(&absolute) {
+            self.schema_overlay = SchemaOverlay::Open { text: text.clone() };
             self.set_schema(&absolute, &text);
             return self.recompute_diagnostics();
         }
         let relative = relative_to_project(&self.config.project_dir, &absolute);
+        if !is_included(&self.config, &relative) {
+            return Vec::new();
+        }
         let key = to_posix(&absolute);
         self.open_files.insert(
             key,
@@ -241,12 +261,22 @@ impl Workspace {
             return Vec::new();
         };
         if self.is_schema_path(&absolute) {
-            let mut updated = self.schema_sdl.clone();
+            let mut updated = match &self.schema_overlay {
+                SchemaOverlay::Open { text } => text.clone(),
+                SchemaOverlay::Disk => self.schema_sdl.clone(),
+            };
             for change in changes {
                 updated = apply_text_change(&updated, change.range, &change.text);
             }
+            self.schema_overlay = SchemaOverlay::Open {
+                text: updated.clone(),
+            };
             self.set_schema(&absolute, &updated);
             return self.recompute_diagnostics();
+        }
+        let relative = relative_to_project(&self.config.project_dir, &absolute);
+        if !is_included(&self.config, &relative) {
+            return Vec::new();
         }
         let key = to_posix(&absolute);
         if let Some(doc) = self.open_files.get_mut(&key) {
@@ -259,7 +289,6 @@ impl Workspace {
             for change in changes {
                 text = apply_text_change(&text, change.range, &change.text);
             }
-            let relative = relative_to_project(&self.config.project_dir, &absolute);
             self.open_files.insert(
                 key,
                 OpenDocument {
@@ -279,27 +308,32 @@ impl Workspace {
         if let Some(absolute) = uri_to_path(uri) {
             if self.is_schema_path(&absolute) {
                 let sdl = text.unwrap_or_else(|| fs::read_to_string(&absolute).unwrap_or_default());
+                self.disk_schema_sdl = sdl.clone();
+                if matches!(self.schema_overlay, SchemaOverlay::Open { .. }) {
+                    self.schema_overlay = SchemaOverlay::Open { text: sdl.clone() };
+                }
                 self.set_schema(&absolute, &sdl);
                 return self.recompute_diagnostics();
+            }
+            let relative = relative_to_project(&self.config.project_dir, &absolute);
+            if !is_included(&self.config, &relative) {
+                return Vec::new();
             }
             if let Some(saved_text) = text {
                 let key = to_posix(&absolute);
                 if let Some(doc) = self.open_files.get_mut(&key) {
                     doc.text = saved_text.clone();
                 }
-                let relative = relative_to_project(&self.config.project_dir, &absolute);
-                if is_included(&self.config, &relative) {
-                    self.disk_files.insert(
-                        relative.clone(),
-                        SourceFile {
-                            relative,
-                            absolute,
-                            text: saved_text,
-                            size: 0,
-                            mtime_ms: 0.0,
-                        },
-                    );
-                }
+                self.disk_files.insert(
+                    relative.clone(),
+                    SourceFile {
+                        relative,
+                        absolute,
+                        text: saved_text,
+                        size: 0,
+                        mtime_ms: 0.0,
+                    },
+                );
             }
         }
         self.recompute_diagnostics()
@@ -307,6 +341,16 @@ impl Workspace {
 
     /// Removes a document from the open overlay and restores its disk contents if present.
     pub fn did_close(&mut self, uri: &str) -> Vec<PublishDiagnosticsParams> {
+        if let Some(absolute) = uri_to_path(uri) {
+            if self.is_schema_path(&absolute) {
+                self.schema_overlay = SchemaOverlay::Disk;
+                let restored =
+                    fs::read_to_string(&absolute).unwrap_or_else(|_| self.disk_schema_sdl.clone());
+                self.disk_schema_sdl = restored.clone();
+                self.set_schema(&absolute, &restored);
+                return self.recompute_diagnostics();
+            }
+        }
         let key = uri_to_path(uri)
             .map(|p| to_posix(&p))
             .unwrap_or_else(|| uri.to_string());
@@ -333,7 +377,7 @@ impl Workspace {
         self.recompute_diagnostics()
     }
 
-    /// Handles watched file system changes by refreshing disk files and schema.
+    /// Handles watched file system changes by refreshing disk files and non-open schema.
     pub fn did_change_watched_files(&mut self, uris: &[String]) -> Vec<PublishDiagnosticsParams> {
         let mut reload_schema = false;
         for uri in uris {
@@ -345,8 +389,11 @@ impl Workspace {
         }
         if reload_schema {
             if let Ok(sdl) = fs::read_to_string(&self.schema_file) {
-                let file = self.schema_file.clone();
-                self.set_schema(&file, &sdl);
+                self.disk_schema_sdl = sdl.clone();
+                if matches!(self.schema_overlay, SchemaOverlay::Disk) {
+                    let file = self.schema_file.clone();
+                    self.set_schema(&file, &sdl);
+                }
             }
         }
         self.reload_disk_files();
@@ -539,12 +586,17 @@ impl Workspace {
             schema_uri: self.schema_uri.as_deref(),
             fragments: &self.fragments,
             lists: &self.lists,
+            snippet_support: self.snippet_support,
         })
     }
 
     /// Resolves the current text and GraphQL blocks for `uri` (preferring open overlays).
     fn document_and_blocks(&self, uri: &str) -> Option<(SourceFile, Vec<GraphQLBlock>)> {
         let absolute = uri_to_path(uri)?;
+        let relative = relative_to_project(&self.config.project_dir, &absolute);
+        if !is_included(&self.config, &relative) {
+            return None;
+        }
         let key = to_posix(&absolute);
         let source_file = if let Some(open) = self.open_files.get(&key) {
             SourceFile {
@@ -554,20 +606,17 @@ impl Workspace {
                 size: open.text.len() as u64,
                 mtime_ms: 0.0,
             }
+        } else if let Some(disk) = self.disk_files.get(&relative) {
+            disk.clone()
         } else {
-            let relative = relative_to_project(&self.config.project_dir, &absolute);
-            if let Some(disk) = self.disk_files.get(&relative) {
-                disk.clone()
-            } else {
-                let text = fs::read_to_string(&absolute).ok()?;
-                let size = text.len() as u64;
-                SourceFile {
-                    relative,
-                    absolute,
-                    text,
-                    size,
-                    mtime_ms: 0.0,
-                }
+            let text = fs::read_to_string(&absolute).ok()?;
+            let size = text.len() as u64;
+            SourceFile {
+                relative,
+                absolute,
+                text,
+                size,
+                mtime_ms: 0.0,
             }
         };
         let blocks = extract_graphql_blocks(&self.config, &source_file);
@@ -578,21 +627,19 @@ impl Workspace {
     fn merged_files(&self) -> Vec<SourceFile> {
         let mut by_relative: BTreeMap<String, SourceFile> = self.disk_files.clone();
         for open in self.open_files.values() {
-            if self.is_schema_path(&open.absolute) {
+            if self.is_schema_path(&open.absolute) || !is_included(&self.config, &open.relative) {
                 continue;
             }
-            if is_supported_source_file(&self.config, &open.relative) {
-                by_relative.insert(
-                    open.relative.clone(),
-                    SourceFile {
-                        relative: open.relative.clone(),
-                        absolute: open.absolute.clone(),
-                        text: open.text.clone(),
-                        size: open.text.len() as u64,
-                        mtime_ms: 0.0,
-                    },
-                );
-            }
+            by_relative.insert(
+                open.relative.clone(),
+                SourceFile {
+                    relative: open.relative.clone(),
+                    absolute: open.absolute.clone(),
+                    text: open.text.clone(),
+                    size: open.text.len() as u64,
+                    mtime_ms: 0.0,
+                },
+            );
         }
         by_relative.into_values().collect()
     }
@@ -724,17 +771,6 @@ fn default_exclude(runtime_dir_name: &str) -> Vec<String> {
         "**/dist/**".to_string(),
         format!("{runtime_dir_name}/**"),
     ]
-}
-
-/// True when `relative` has an extension the Flamme compiler scans.
-fn is_supported_source_file(config: &RustConfig, relative: &str) -> bool {
-    let lower = relative.to_ascii_lowercase();
-    config.routing.has_document_extension(&lower)
-        || lower.ends_with(".vue")
-        || lower.ends_with(".ts")
-        || lower.ends_with(".tsx")
-        || lower.ends_with(".js")
-        || lower.ends_with(".jsx")
 }
 
 /// Discovers a fallback [`RustConfig`] and optional `schemaPath` from project files.

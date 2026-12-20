@@ -4716,9 +4716,12 @@ The PoC ships two Vite configs (`vite.config.ts` with `vize()`, `vite.plain.conf
 An explicit `--config` accepts JSON as well as a module. For a clean local SDL project using an explicit declarative JSON config with no `src/pages` directory or diagnostics, `flamme generate` compiles directly through the prebuilt native addon (`flamme.<triplet>.node`) and publishes the generated tree by renaming a staging directory; existing trees, unsupported options, diagnostics, and projects with `src/pages` run through the full `generate` driver. The default config search is unchanged.
 
 ```
-flamme generate [--config <path>] [--watch] [--force] [--silent]
-flamme check    [--config <path>]           # validate + report, writes nothing
-flamme init     [--dry-run]                 # create config, tsconfig extends, .gitignore entry
+flamme generate [--config <path>] [--client <name>] [--watch] [--force] [--silent] [--persisted]
+flamme check    [--config <path>] [--client <name>] [--json] [--persisted]  # validate + report, writes nothing
+flamme explain  <Document> [--config <path>] [--client <name>] [--json]
+flamme refs     <Fragment> [--config <path>] [--client <name>] [--json]
+flamme init     [--dry-run]                                                 # create config, tsconfig extends, .gitignore entry
+flamme lsp      [--config <path>] [--client <name>] [--stdio]               # GraphQL Language Server over stdio
 ```
 
 | Command | Behaviour | Exit codes |
@@ -4726,6 +4729,7 @@ flamme init     [--dry-run]                 # create config, tsconfig extends, .
 | `generate` | load config → load schema → `compileProject` → emit the whole tree; `--force` rewrites unchanged files too; `--watch` re-runs incrementally on changes (the same debounce/lock as the Vite plugin) | `0` success · `1` compile error diagnostics · `2` config/usage error (FLM2001) · `3` schema load failure (FLM2002) · `4` internal error (stack printed) |
 | `check` | the same pipeline without writing; prints diagnostics in `file:line:col  FLMxxxx  message` form, sorted | `0` no errors (warnings allowed) · `1` errors · `2`/`3` as above |
 | `init` | writes `flamme.config.ts`, adds the `extends` line to the app tsconfig, adds `.flamme/` to `.gitignore`; idempotent; `--dry-run` prints the diff | `0` · `2` |
+| `lsp` | resolves project config and schema (or discovers a root schema when no config file exists) and runs `flamme-lsp` over stdio for schema/directive completion, hover, go-to-definition, and live `FLM` diagnostics | `0` clean LSP `shutdown` + `exit` · `1` unclean `exit` or missing native module (`FLM2010`) · `2` config/usage error · `3` schema load failure |
 
 `generate` in CI is the same code path as the plugin's `buildStart`, which is the property that makes
 "artifacts identical between dev and CI" testable (REQ-6.3): a golden test compares the tree produced by both

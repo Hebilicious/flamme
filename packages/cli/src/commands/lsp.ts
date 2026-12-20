@@ -11,8 +11,8 @@ import type { Readable, Writable } from 'node:stream';
 
 import {
   CompileError,
-  ConfigError,
   createDiagnostic,
+  findConfigFile,
   loadNativeModule,
   missingCompilerMessage,
   readSchemaSourceForCompiler,
@@ -71,15 +71,10 @@ function serializeNativeConfig(config: ResolvedConfig): Record<string, unknown> 
 
 /** Builds the optional `WorkspacePreset` JSON when a project config is present. */
 async function buildWorkspacePreset(context: LspContext): Promise<string> {
-  let project: ResolvedConfig;
-  try {
-    project = await loadProjectConfig(context.io, context.configFile);
-  } catch (error) {
-    if (context.configFile === undefined && error instanceof ConfigError) {
-      return '{}';
-    }
-    throw error;
+  if (context.configFile === undefined && findConfigFile(context.io.cwd) === undefined) {
+    return '{}';
   }
+  const project = await loadProjectConfig(context.io, context.configFile);
   const scope = clientScopeOf(project, context.client);
   const schema = await readSchemaSourceForCompiler(scope);
   return JSON.stringify({
@@ -161,24 +156,34 @@ export async function runLsp(context: LspContext): Promise<ExitCode> {
 
   try {
     const exitCode = await new Promise<ExitCode>((resolve, reject) => {
+      type TransportState = 'active' | 'closed';
+      let state: TransportState = 'active';
       let buffer: Buffer = Buffer.alloc(0);
-      let settled = false;
+
+      const dispose = (): void => {
+        input.off('data', onData);
+        input.off('end', onEnd);
+        input.off('error', onError);
+        output.off('error', onError);
+        input.pause();
+        context.signal?.removeEventListener('abort', onAbort);
+      };
 
       const finish = (code: ExitCode): void => {
-        if (settled) {
+        if (state === 'closed') {
           return;
         }
-        settled = true;
-        cleanup();
+        state = 'closed';
+        dispose();
         resolve(code);
       };
 
       const fail = (error: unknown): void => {
-        if (settled) {
+        if (state === 'closed') {
           return;
         }
-        settled = true;
-        cleanup();
+        state = 'closed';
+        dispose();
         reject(error);
       };
 
@@ -187,7 +192,7 @@ export async function runLsp(context: LspContext): Promise<ExitCode> {
       };
 
       const onData = (chunk: Buffer | string): void => {
-        if (settled) {
+        if (state === 'closed') {
           return;
         }
         const incoming = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk;
@@ -234,13 +239,6 @@ export async function runLsp(context: LspContext): Promise<ExitCode> {
         fail(error);
       };
 
-      const cleanup = (): void => {
-        input.off('data', onData);
-        input.off('end', onEnd);
-        input.off('error', onError);
-        context.signal?.removeEventListener('abort', onAbort);
-      };
-
       if (context.signal?.aborted === true) {
         finish(EXIT_CODES.success);
         return;
@@ -249,6 +247,7 @@ export async function runLsp(context: LspContext): Promise<ExitCode> {
       input.on('data', onData);
       input.on('end', onEnd);
       input.on('error', onError);
+      output.on('error', onError);
     });
     return exitCode;
   } finally {

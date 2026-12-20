@@ -111,8 +111,12 @@ impl LspServer {
                         ServerState::Uninitialized { preset } => preset,
                         _ => None,
                     };
-                    let workspace =
-                        Workspace::load(preset, root_dir, params.initialization_options.as_ref());
+                    let workspace = Workspace::load(
+                        preset,
+                        root_dir,
+                        params.initialization_options.as_ref(),
+                        params.supports_snippets(),
+                    );
                     self.state = ServerState::Running(Box::new(workspace));
                     return vec![serialize_response(ResponseMessage::ok(
                         id,

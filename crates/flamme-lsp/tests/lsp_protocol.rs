@@ -7,8 +7,9 @@
 use std::fs;
 use std::io::{BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use flamme_lsp::LspServer;
 use flamme_lsp::protocol::{read_message, write_message};
@@ -684,6 +685,238 @@ fn directive_argument_and_enum_completion_works() {
 }
 
 #[test]
+fn excluded_files_are_ignored_in_overlays_and_requests() {
+    let ws = TempWorkspace::new("excluded");
+    let valid_uri = ws.write(
+        "src/Info.gql",
+        "query Info($id: Int! = 1) {\n  species(id: $id) {\n    id\n    ...Ex\n  }\n}\n",
+    );
+    let excluded_uri = ws.write(
+        "other/External.gql",
+        "fragment ExternalFrag on Species {\n  nonExistentField\n}\n",
+    );
+
+    let mut server = init_server(&ws);
+
+    let open_notifs = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": {
+                    "uri": excluded_uri,
+                    "languageId": "graphql",
+                    "version": 1,
+                    "text": "fragment ExternalFrag on Species {\n  nonExistentField\n}\n"
+                }
+            }
+        }),
+    );
+    assert!(open_notifs.is_empty());
+
+    let excluded_comp = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 40,
+            "method": "textDocument/completion",
+            "params": {
+                "textDocument": { "uri": excluded_uri },
+                "position": { "line": 1, "character": 2 }
+            }
+        }),
+    );
+    assert_eq!(excluded_comp[0]["result"], Value::Null);
+
+    let valid_spread_comp = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 41,
+            "method": "textDocument/completion",
+            "params": {
+                "textDocument": { "uri": valid_uri },
+                "position": { "line": 3, "character": 9 }
+            }
+        }),
+    );
+    assert!(labels_of(&valid_spread_comp[0]).is_empty());
+}
+
+#[test]
+fn discarded_schema_edits_restore_disk_schema_on_close() {
+    let ws = TempWorkspace::new("schema-close");
+    let query_uri = ws.write(
+        "src/Info.gql",
+        "query Info($id: Int! = 1) {\n  species(id: $id) {\n    id\n    na\n  }\n}\n",
+    );
+    let schema_uri = path_to_uri(&ws.path().join("schema.graphql").to_string_lossy());
+    let mut server = init_server(&ws);
+
+    let broken_notifs = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": {
+                    "uri": schema_uri,
+                    "languageId": "graphql",
+                    "version": 1,
+                    "text": "type Query { broken"
+                }
+            }
+        }),
+    );
+    assert!(broken_notifs.iter().any(|n| {
+        n["params"]["diagnostics"]
+            .as_array()
+            .is_some_and(|d| d.iter().any(|item| item["code"] == "FLM2002"))
+    }));
+
+    let comp_while_broken = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 50,
+            "method": "textDocument/completion",
+            "params": {
+                "textDocument": { "uri": query_uri },
+                "position": { "line": 3, "character": 6 }
+            }
+        }),
+    );
+    assert_eq!(comp_while_broken[0]["result"], Value::Null);
+
+    let _ = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didClose",
+            "params": { "textDocument": { "uri": schema_uri } }
+        }),
+    );
+
+    let comp_after_close = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 51,
+            "method": "textDocument/completion",
+            "params": {
+                "textDocument": { "uri": query_uri },
+                "position": { "line": 3, "character": 6 }
+            }
+        }),
+    );
+    assert_eq!(labels_of(&comp_after_close[0]), vec!["name"]);
+}
+
+#[test]
+fn input_object_arguments_preserve_nested_field_completion() {
+    let ws = TempWorkspace::new("input-object");
+    let query_uri = ws.write(
+        "src/Info.gql",
+        "query Info {\n  species(filter: { active: true }) {\n    fl\n  }\n}\n",
+    );
+    let mut server = init_server(&ws);
+
+    let comp = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 60,
+            "method": "textDocument/completion",
+            "params": {
+                "textDocument": { "uri": query_uri },
+                "position": { "line": 2, "character": 6 }
+            }
+        }),
+    );
+    assert_eq!(labels_of(&comp[0]), vec!["flavor_text"]);
+}
+
+#[test]
+fn directive_snippets_respect_client_snippet_support_capability() {
+    let ws = TempWorkspace::new("snippets");
+    let query_uri = ws.write(
+        "src/Info.gql",
+        "query Info($id: Int! = 1) {\n  species(id: $id) {\n    moves(first: 1) @pag\n  }\n}\n",
+    );
+
+    let mut plain_server = init_server(&ws);
+    let plain_comp = send(
+        &mut plain_server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 70,
+            "method": "textDocument/completion",
+            "params": {
+                "textDocument": { "uri": query_uri },
+                "position": { "line": 2, "character": 24 }
+            }
+        }),
+    );
+    let plain_item = &plain_comp[0]["result"]["items"][0];
+    assert_eq!(plain_item["label"], "@paginate");
+    assert_eq!(plain_item["insertText"], "paginate");
+    assert_eq!(plain_item["insertTextFormat"], 1);
+    assert_eq!(plain_item["textEdit"]["newText"], "@paginate");
+
+    let mut snippet_server = LspServer::new();
+    let _ = send(
+        &mut snippet_server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "rootUri": ws.root_uri(),
+                "capabilities": {
+                    "textDocument": {
+                        "completion": {
+                            "completionItem": { "snippetSupport": true }
+                        }
+                    }
+                }
+            }
+        }),
+    );
+    let snippet_comp = send(
+        &mut snippet_server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 71,
+            "method": "textDocument/completion",
+            "params": {
+                "textDocument": { "uri": query_uri },
+                "position": { "line": 2, "character": 24 }
+            }
+        }),
+    );
+    let snippet_item = &snippet_comp[0]["result"]["items"][0];
+    assert_eq!(snippet_item["label"], "@paginate");
+    assert_eq!(snippet_item["insertTextFormat"], 2);
+    assert!(
+        snippet_item["textEdit"]["newText"]
+            .as_str()
+            .unwrap_or("")
+            .contains("${1|")
+    );
+}
+
+/// Ensures the spawned `flamme-lsp` child process is always reaped on drop.
+struct ChildGuard(Child);
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
 fn stdio_binary_handles_framed_lsp_session_end_to_end() {
     let ws = TempWorkspace::new("stdio");
     let query_uri = ws.write(
@@ -692,16 +925,33 @@ fn stdio_binary_handles_framed_lsp_session_end_to_end() {
     );
 
     let bin = env!("CARGO_BIN_EXE_flamme-lsp");
-    let mut child = Command::new(bin)
+    let child = Command::new(bin)
         .arg("--stdio")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn flamme-lsp binary");
+    let mut guard = ChildGuard(child);
 
-    let mut stdin = child.stdin.take().expect("child stdin");
-    let mut stdout = BufReader::new(child.stdout.take().expect("child stdout"));
+    let mut stdin = guard.0.stdin.take().expect("child stdin");
+    let stdout = guard.0.stdout.take().expect("child stdout");
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(stdout);
+        while let Ok(Some(msg)) = read_message(&mut reader) {
+            if tx.send(msg).is_err() {
+                break;
+            }
+        }
+    });
+
+    let read_next = || -> Value {
+        let raw = rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("timed out waiting for flamme-lsp response");
+        serde_json::from_str(&raw).expect("parse JSON-RPC message")
+    };
 
     let send_frame = |writer: &mut dyn Write, value: Value| {
         write_message(writer, &value.to_string()).expect("write framed LSP message");
@@ -716,10 +966,7 @@ fn stdio_binary_handles_framed_lsp_session_end_to_end() {
             "params": { "rootUri": ws.root_uri() }
         }),
     );
-    let init_raw = read_message(&mut stdout)
-        .expect("read init")
-        .expect("init body");
-    let init_msg: Value = serde_json::from_str(&init_raw).expect("parse init");
+    let init_msg = read_next();
     assert_eq!(init_msg["id"], 1);
     assert_eq!(init_msg["result"]["serverInfo"]["name"], "flamme-lsp");
 
@@ -727,10 +974,7 @@ fn stdio_binary_handles_framed_lsp_session_end_to_end() {
         &mut stdin,
         json!({ "jsonrpc": "2.0", "method": "initialized", "params": {} }),
     );
-    let diag_raw = read_message(&mut stdout)
-        .expect("read diag")
-        .expect("diag body");
-    let diag_msg: Value = serde_json::from_str(&diag_raw).expect("parse diag");
+    let diag_msg = read_next();
     assert_eq!(diag_msg["method"], "textDocument/publishDiagnostics");
 
     send_frame(
@@ -745,26 +989,30 @@ fn stdio_binary_handles_framed_lsp_session_end_to_end() {
             }
         }),
     );
-    let comp_raw = read_message(&mut stdout)
-        .expect("read completion")
-        .expect("completion body");
-    let comp_msg: Value = serde_json::from_str(&comp_raw).expect("parse completion");
+    let comp_msg = read_next();
     assert_eq!(labels_of(&comp_msg), vec!["name"]);
 
     send_frame(
         &mut stdin,
         json!({ "jsonrpc": "2.0", "id": 3, "method": "shutdown" }),
     );
-    let shut_raw = read_message(&mut stdout)
-        .expect("read shutdown")
-        .expect("shutdown body");
-    let shut_msg: Value = serde_json::from_str(&shut_raw).expect("parse shutdown");
+    let shut_msg = read_next();
     assert_eq!(shut_msg["id"], 3);
     assert_eq!(shut_msg["result"], Value::Null);
 
     send_frame(&mut stdin, json!({ "jsonrpc": "2.0", "method": "exit" }));
     drop(stdin);
 
-    let status = child.wait().expect("wait for flamme-lsp exit");
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let status = loop {
+        if let Some(status) = guard.0.try_wait().expect("poll flamme-lsp exit") {
+            break status;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "timed out waiting for flamme-lsp process exit"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    };
     assert!(status.success(), "expected exit 0, got {status:?}");
 }

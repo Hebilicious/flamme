@@ -56,6 +56,8 @@ pub struct AnalysisContext<'a> {
     pub fragments: &'a HashMap<String, FragmentIndexEntry>,
     /// Workspace `@list` registrations.
     pub lists: &'a [ListIndexEntry],
+    /// True when the editor advertised LSP completion snippet support.
+    pub snippet_support: bool,
 }
 
 /// Converts a zero-based LSP UTF-16 `Position` to a UTF-16 offset in `text`.
@@ -376,7 +378,7 @@ fn compute_state(
     while i < limit {
         let token = &tokens[i];
         match token.kind {
-            TokenKind::LBrace => {
+            TokenKind::LBrace if paren_stack.is_empty() => {
                 let next_type = match &pending {
                     PendingHeader::Operation { root_type, kind } => {
                         in_mutation = *kind == DirectiveLocation::Mutation;
@@ -413,7 +415,7 @@ fn compute_state(
                 });
                 pending = PendingHeader::None;
             }
-            TokenKind::RBrace => {
+            TokenKind::RBrace if paren_stack.is_empty() => {
                 brace_stack.pop();
                 in_mutation = brace_stack.last().is_some_and(|frame| frame.is_mutation);
                 pending = PendingHeader::None;
@@ -820,7 +822,13 @@ fn complete_directives(
         if !matches_prefix(entry.name, prefix) {
             continue;
         }
-        let format = if entry.is_snippet {
+        let use_snippet = ctx.snippet_support && entry.is_snippet;
+        let insert_body = if use_snippet {
+            entry.snippet
+        } else {
+            entry.name
+        };
+        let format = if use_snippet {
             INSERT_TEXT_FORMAT_SNIPPET
         } else {
             INSERT_TEXT_FORMAT_PLAIN
@@ -831,11 +839,11 @@ fn complete_directives(
             detail: Some(entry.detail.to_string()),
             documentation: Some(MarkupContent::markdown(entry.markdown())),
             deprecated: None,
-            insert_text: Some(entry.snippet.to_string()),
+            insert_text: Some(insert_body.to_string()),
             insert_text_format: Some(format),
             text_edit: Some(TextEdit {
                 range: replace_range,
-                new_text: format!("@{}", entry.snippet),
+                new_text: format!("@{insert_body}"),
             }),
             sort_text: Some(format!("0_{}", entry.name)),
         });
