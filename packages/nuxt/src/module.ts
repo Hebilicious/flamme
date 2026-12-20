@@ -89,6 +89,11 @@ export interface ModuleOptions {
    * decides when a link prefetches (on visibility by default, on interaction when configured).
    */
   readonly prefetchLinks?: boolean;
+  /**
+   * Registers the Flamme GraphQL inspector inside Vue DevTools and Nuxt DevTools in development
+   * builds. Default `true`; always tree-shaken (0 bytes) in production builds.
+   */
+  readonly devtools?: boolean;
 }
 
 /** The composables the module auto-imports, and the package each comes from. */
@@ -114,6 +119,7 @@ export default defineNuxtModule<ModuleOptions>({
     endpoint: '/graphql',
     forwardHeaders: ['cookie', 'authorization'],
     prefetchLinks: true,
+    devtools: true,
   },
   async setup(options, nuxt) {
     const logger = useLogger('flamme');
@@ -147,6 +153,10 @@ export default defineNuxtModule<ModuleOptions>({
 
     const clients =
       config.clients === undefined ? undefined : clientsOf(config).map((client) => client.name);
+    const nuxtDevtools = nuxt.options.devtools;
+    const devtoolsEnabled =
+      options.devtools !== false &&
+      (typeof nuxtDevtools === 'boolean' ? nuxtDevtools : nuxtDevtools.enabled);
     addTemplate({
       filename: 'flamme.mjs',
       getContents: () =>
@@ -155,6 +165,7 @@ export default defineNuxtModule<ModuleOptions>({
           forwardHeaders: options.forwardHeaders ?? ['cookie', 'authorization'],
           forwardHeadersTo: options.forwardHeadersTo ?? [],
           prefetchLinks: options.prefetchLinks ?? true,
+          devtools: devtoolsEnabled,
         }),
     });
     addPlugin({ src: resolver.resolve('./runtime/plugin'), mode: 'all' });

@@ -179,6 +179,12 @@ Failed reads write nothing to the serialized cache, so the browser automatically
 - **`NuxtLink` prefetching:** When `NuxtLink` prefetches a route (controlled by `NuxtLink`'s `prefetchOn`), Flamme also runs `prefetchRoute` to warm its GraphQL data. Set `prefetchLinks: false` in `nuxt.config.ts` to disable data prefetching on links.
 - **Background navigation:** Setting `routing.loaders: 'background'` in `flamme.config.ts` commits client navigations immediately without blocking on data (SSR still awaits loaders).
 
+## DevTools
+
+In development (`nuxi dev`), `@flamme-graphql/nuxt` enables Flamme's Vue DevTools integration on the client automatically and keeps it off during SSR. Open Nuxt DevTools and navigate to the embedded Vue DevTools **Inspectors** (**Flamme GraphQL**) and **Timeline** (**Flamme Operations**) panels to inspect normalized records, Base/Optimistic/Local cache layers, active queries/fragments/subscriptions, recent operations, and outbox state.
+
+Flamme respects Nuxt's top-level `devtools` config (`devtools: { enabled: false }`) and also accepts `flamme: { devtools: false }` to disable it independently. Production builds (`nuxi build`) tree-shake all DevTools code to 0 bytes. See [DevTools](/devtools) for full details.
+
 ## Module options and auto-imports
 
 | Option             | Default                       | Description                                                                                                              |
@@ -188,6 +194,7 @@ Failed reads write nothing to the serialized cache, so the browser automatically
 | `forwardHeaders`   | `['cookie', 'authorization']` | Incoming request headers forwarded during SSR to same-origin endpoints.                                                  |
 | `forwardHeadersTo` | `[]`                          | Additional trusted origins allowed to receive forwarded headers (e.g. `['https://api.example.com']`).                    |
 | `prefetchLinks`    | `true`                        | Warm target route queries when `NuxtLink` prefetches a link.                                                             |
+| `devtools`         | `true`                        | Register the Flamme GraphQL inspector in Vue/Nuxt DevTools during development (tree-shaken in production).               |
 | `configFile`       | `'flamme.config.ts'`          | Path to your Flamme config file relative to the Nuxt root.                                                               |
 
 ### Auto-imported APIs
@@ -204,5 +211,5 @@ The module also wires the `$flamme` alias, adds `.flamme/**/*.ts` to Nuxt's gene
 
 - **Vue pages only for colocated loaders:** Page queries must live beside `.vue` pages (inline queries inside components trigger `FLM1027`; colocating queries with `.tsx`, `.ts`, `.jsx`, or `.js` pages fails with `FLM3017`).
 - **No built-in `@flamme-graphql/local` wiring:** Persistence must run only in the browser and is not enabled automatically by the Nuxt module.
-- **No Nuxt DevTools tab or Nitro server helper yet.**
+- **No Nitro server helper yet.**
 - **`@defer` during SSR:** Route loaders still settle on the first payload (see [Server rendering](/ssr#defer-during-ssr)).

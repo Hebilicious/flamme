@@ -104,6 +104,7 @@ export type { LoadedBranchOf, LoadingType } from './loading.js';
 
 export {
   Client,
+  attachObserverPlugin,
   clientRequests,
   createClient,
   createClientResolver,
@@ -233,6 +234,7 @@ export type {
   ReadOptions,
   ReadResult,
   StorageSnapshot,
+  SubscriptionEntrySnapshot,
   SubscriptionSpec,
   WriteOptions,
   WriteResult,

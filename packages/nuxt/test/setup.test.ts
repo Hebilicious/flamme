@@ -339,4 +339,74 @@ describe('the runtime config the module wrote', () => {
       endpoints: { shop: '/shop' },
     });
   });
+
+  it('never registers Vue DevTools on SSR and respects the devtools option on the client', () => {
+    const events: string[] = [];
+    const carrier = globalThis as Record<string, unknown>;
+    const previousHook = carrier['__VUE_DEVTOOLS_GLOBAL_HOOK__'];
+    const previousWindow = carrier['window'];
+    carrier['__VUE_DEVTOOLS_GLOBAL_HOOK__'] = {
+      emit(event: string) {
+        events.push(event);
+      },
+    };
+    carrier['window'] = {};
+    try {
+      const serverApp = nuxtApp();
+      const serverRouter = createRouter({ history: createMemoryHistory(), routes: [] });
+      const serverFlamme = installFlamme(serverApp, {
+        server: true,
+        clients: [{ name: undefined, keys: {}, defaultKeys: ['id'] }],
+        payloadKey: 'flamme',
+        config: { endpoint: '/graphql' },
+        headers: {},
+        fetch: rawFetch().fetch,
+        router: serverRouter,
+        devtools: true,
+      });
+      expect(events).toEqual([]);
+      serverFlamme.dispose();
+
+      const disabledApp = nuxtApp();
+      const disabledRouter = createRouter({ history: createMemoryHistory(), routes: [] });
+      const disabledFlamme = installFlamme(disabledApp, {
+        server: false,
+        clients: [{ name: undefined, keys: {}, defaultKeys: ['id'] }],
+        payloadKey: 'flamme',
+        config: { endpoint: '/graphql' },
+        headers: {},
+        fetch: rawFetch().fetch,
+        router: disabledRouter,
+        devtools: false,
+      });
+      expect(events).toEqual([]);
+      disabledFlamme.dispose();
+
+      const clientApp = nuxtApp();
+      const clientRouter = createRouter({ history: createMemoryHistory(), routes: [] });
+      const clientFlamme = installFlamme(clientApp, {
+        server: false,
+        clients: [{ name: undefined, keys: {}, defaultKeys: ['id'] }],
+        payloadKey: 'flamme',
+        config: { endpoint: '/graphql' },
+        headers: {},
+        fetch: rawFetch().fetch,
+        router: clientRouter,
+        devtools: true,
+      });
+      expect(events).toEqual(['devtools-plugin:setup']);
+      clientFlamme.dispose();
+    } finally {
+      if (previousHook === undefined) {
+        delete carrier['__VUE_DEVTOOLS_GLOBAL_HOOK__'];
+      } else {
+        carrier['__VUE_DEVTOOLS_GLOBAL_HOOK__'] = previousHook;
+      }
+      if (previousWindow === undefined) {
+        delete carrier['window'];
+      } else {
+        carrier['window'] = previousWindow;
+      }
+    }
+  });
 });

@@ -24,6 +24,7 @@ import type {
   Artifact,
   ArtifactData,
   ArtifactInput,
+  Client,
   GraphQLResponseError,
   SubscribeFn,
   TransportRequest,
@@ -33,6 +34,37 @@ import type {
 import { useClientFor } from './client.js';
 import { warnOnce } from './dev.js';
 import { asVariables } from './keys.js';
+
+/** Live GraphQL subscription record tracked in dev builds for DevTools inspection. */
+export interface LiveSubscriptionRecord {
+  readonly id: number;
+  readonly name: string;
+  readonly variables: () => Variables;
+  readonly connected: () => boolean;
+  readonly hasData: () => boolean;
+  readonly errorCount: () => number;
+}
+
+const liveSubscriptions = new WeakMap<Client, Set<LiveSubscriptionRecord>>();
+let nextLiveSubscriptionId = 1;
+
+/** Returns every live `useSubscription` handle currently open on `client`. */
+export function liveSubscriptionsOf(client: Client): readonly LiveSubscriptionRecord[] {
+  const bucket = liveSubscriptions.get(client);
+  return bucket === undefined ? [] : [...bucket];
+}
+
+function registerLiveSubscription(client: Client, record: LiveSubscriptionRecord): () => void {
+  let bucket = liveSubscriptions.get(client);
+  if (bucket === undefined) {
+    bucket = new Set();
+    liveSubscriptions.set(client, bucket);
+  }
+  bucket.add(record);
+  return () => {
+    bucket.delete(record);
+  };
+}
 
 /** The reactive subscription handle of §8.6. */
 export interface SubscriptionHandle<TData> {
@@ -152,7 +184,21 @@ export function useSubscription<A extends Artifact<'subscription'>>(
     errors.value = null;
   });
 
+  let unregisterLive: (() => void) | null = null;
+  if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
+    unregisterLive = registerLiveSubscription(client, {
+      id: nextLiveSubscriptionId++,
+      name: document.name,
+      variables: () => asVariables(toValue(variables)),
+      connected: () => connected.value,
+      hasData: () => data.value !== null,
+      errorCount: () => errors.value?.length ?? 0,
+    });
+  }
+
   function dispose(): void {
+    unregisterLive?.();
+    unregisterLive = null;
     stopVariables();
     stopRestart();
     close();

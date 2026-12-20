@@ -2221,6 +2221,7 @@ class LocalFirstStore implements LocalFirst {
     this.#queueRevision += 1;
     if (entry.optimistic !== undefined) {
       const layer = client.cache.createLayer(true);
+      markLocalLayer(layer, entry);
       this.#layers.set(entry.id, layer);
       this.#writeEntry(entry, layer);
       client.cache.flush();
@@ -2615,6 +2616,7 @@ class LocalFirstStore implements LocalFirst {
         continue;
       }
       const layer = client.cache.createLayer(true);
+      markLocalLayer(layer, entry);
       this.#layers.set(entry.id, layer);
       this.#writeEntry(entry, layer);
     }
@@ -2991,6 +2993,17 @@ function normalizePositiveFinite(value: number | undefined): number | undefined 
     return undefined;
   }
   return value;
+}
+
+const LOCAL_LAYER_KEY: unique symbol = Symbol.for('flamme.localLayer');
+
+function markLocalLayer(layer: CacheLayer, entry: StoredMutation): void {
+  Object.defineProperty(layer, LOCAL_LAYER_KEY, {
+    value: { mutationId: entry.id, operationName: entry.artifact.name },
+    enumerable: false,
+    writable: false,
+    configurable: false,
+  });
 }
 
 /**

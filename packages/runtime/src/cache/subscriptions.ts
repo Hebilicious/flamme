@@ -19,6 +19,15 @@ export interface SnapshotRead {
   readonly refs: readonly FieldRef[];
 }
 
+/** Read-only summary of one live subscription key, used by inspection tooling. */
+export interface SubscriptionEntrySnapshot {
+  readonly key: FragmentKey;
+  readonly rootType: string;
+  readonly parentID: RecordId;
+  readonly listeners: number;
+  readonly fields: readonly (readonly [RecordId, string])[];
+}
+
 /** The read and the link lookup the registry needs from the cache that owns it. */
 export interface CacheSubscriptionsOptions {
   /** Reads a key's selection; called with the key's last snapshot as `previous`. */
@@ -250,6 +259,21 @@ export class CacheSubscriptions {
       }
     }
     return records;
+  }
+
+  /** Read-only summaries of every live subscription key for inspection tooling. */
+  entries(): readonly SubscriptionEntrySnapshot[] {
+    const result: SubscriptionEntrySnapshot[] = [];
+    for (const entry of this.#entries.values()) {
+      result.push({
+        key: entry.spec.key,
+        rootType: entry.spec.rootType,
+        parentID: entry.spec.parentID,
+        listeners: entry.listeners.size,
+        fields: entry.refs.map(([recordId, field]) => [recordId, field] as const),
+      });
+    }
+    return result;
   }
 
   /** The field index a fresh key starts from: a walk of its selection, following known links. */

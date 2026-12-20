@@ -24,6 +24,7 @@ import {
 } from '#app';
 import {
   clients,
+  devtools,
   forwardHeaders,
   forwardHeadersTo,
   payloadKey,
@@ -53,6 +54,7 @@ export default defineNuxtPlugin({
       clients,
       payloadKey,
       prefetchLinks,
+      devtools,
       config: useRuntimeConfig().public['flamme'],
       headers: import.meta.server ? useRequestHeaders([...forwardHeaders]) : {},
       requestOrigin: import.meta.server ? useRequestURL().origin : undefined,

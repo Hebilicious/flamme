@@ -23,6 +23,10 @@ export interface StoreEntry<TData> {
   readonly store: DocumentStore<TData>;
   /** The registry key (`artifact.hash` plus the stable variables). */
   readonly key: string;
+  /** The compiled operation name of the artifact backing this store. */
+  readonly artifactName: string;
+  /** The GraphQL kind of the artifact backing this store. */
+  readonly artifactKind: ArtifactKind;
   /** Live composables holding this entry. */
   refs: number;
   /** `true` once the initial `send` has been issued, so two mounts make one request. */
@@ -79,9 +83,22 @@ export function acquireStore<TData>(
     refetchOnFocus: false,
     refetchOnReconnect: false,
   });
-  const entry: StoreEntry<TData> = { store, key, refs: 1, started: false };
+  const entry: StoreEntry<TData> = {
+    store,
+    key,
+    artifactName: artifact.name,
+    artifactKind: artifact.kind,
+    refs: 1,
+    started: false,
+  };
   registry.set(key, entry);
   return entry;
+}
+
+/** Read-only snapshot of every active store held by `client`, used by DevTools inspection. */
+export function activeStoresOf(client: Client): readonly StoreEntry<unknown>[] {
+  const registry = registries.get(client);
+  return registry === undefined ? [] : [...registry.values()];
 }
 
 /** Drops one reference; the last one cleans the store up and forgets the entry (§8.10). */

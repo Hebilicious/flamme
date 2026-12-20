@@ -53,6 +53,7 @@ import type {
 } from '@flamme-graphql/runtime';
 
 import { warnOnce } from './dev.js';
+import { setupFlammeDevtools, type DevtoolsHandle } from './devtools.js';
 
 /** Injection key for the per-app (per-request on the server) client. */
 export const FLAMME_KEY: InjectionKey<Client> = Symbol.for('flamme');
@@ -223,6 +224,11 @@ export interface FlammeOptions<N extends string = string> {
   readonly clients?: Readonly<Record<N, FlammeClientOptions>>;
   /** The client a name-less lookup returns; the first declared one by default. */
   readonly defaultClient?: string;
+  /**
+   * Registers the Vue DevTools inspector and operations timeline in development builds.
+   * Defaults to `true` in dev and is statically tree-shaken (0 bytes) in production builds.
+   */
+  readonly devtools?: boolean;
 }
 
 /** The handle the plugin installs and the app disposes. */
@@ -258,13 +264,29 @@ export interface FlammeApp {
 export interface FlammePluginOptions {
   /** The client this app provides. */
   readonly client: Client;
+  /** Registers Vue DevTools in development builds. Defaults to `true`; tree-shaken in production. */
+  readonly devtools?: boolean;
 }
 
 /** Installs an existing client: `app.use(FlammePlugin, { client })`. */
 export const FlammePlugin: { install(app: App, options: FlammePluginOptions): void } = {
   install(app: App, options: FlammePluginOptions): void {
     reportServerReuse(options.client);
-    installClient(app, options.client);
+    let devtools: DevtoolsHandle | undefined;
+    if (
+      (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV &&
+      options.devtools !== false &&
+      typeof window !== 'undefined'
+    ) {
+      devtools = setupFlammeDevtools(app, [
+        { name: 'default', client: options.client, local: null },
+      ]);
+    }
+    installClient(
+      app,
+      options.client,
+      devtools === undefined ? undefined : () => devtools.dispose(),
+    );
   },
 };
 
@@ -454,6 +476,7 @@ function buildClient(
 export function createFlamme<N extends string = string>(options: FlammeOptions<N>): FlammeApp {
   const scope = effectScope(true);
   const build = options.createClient ?? createClient;
+  const devtoolsEnabled = options.devtools !== false;
   const built = clientOptionsOf(options).map((entry) => buildClient(scope, build, entry));
   const primary = built[0];
   if (primary === undefined) {
@@ -486,6 +509,7 @@ export function createFlamme<N extends string = string>(options: FlammeOptions<N
   const ready = Promise.all(built.map((entry) => entry.ready)).then(() => undefined);
 
   let disposed = false;
+  let devtoolsHandle: DevtoolsHandle | null = null;
   const flamme: FlammeApp = {
     client: defaultClient,
     clients,
@@ -499,6 +523,8 @@ export function createFlamme<N extends string = string>(options: FlammeOptions<N
         return;
       }
       disposed = true;
+      devtoolsHandle?.dispose();
+      devtoolsHandle = null;
       for (const entry of built) {
         entry.local?.dispose();
       }
@@ -527,6 +553,19 @@ export function createFlamme<N extends string = string>(options: FlammeOptions<N
           } else {
             app.provide(localFirstKey(entry.name), entry.local);
           }
+        }
+        if (
+          (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV &&
+          devtoolsEnabled &&
+          typeof window !== 'undefined'
+        ) {
+          devtoolsHandle?.dispose();
+          const targets = built.map((entry) => ({
+            name: entry.name ?? 'default',
+            client: entry.client,
+            local: entry.local,
+          }));
+          devtoolsHandle = setupFlammeDevtools(app, targets);
         }
       },
     },
