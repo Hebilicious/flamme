@@ -50,6 +50,7 @@ export function queryPlugin(): ClientPlugin {
             state.resetPartialRecovery();
           }
           if (
+            !ctx.setup &&
             read.hasData &&
             read.partial &&
             !partialAllowed &&

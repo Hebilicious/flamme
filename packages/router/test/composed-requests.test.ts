@@ -33,7 +33,13 @@ import {
   type IrDocument,
   type RawDocument,
 } from '@flamme-graphql/core';
-import type { Artifact, Client, IncrementalPatch, TransportFn } from '@flamme-graphql/runtime';
+import type {
+  Artifact,
+  Client,
+  FieldSpec,
+  IncrementalPatch,
+  TransportFn,
+} from '@flamme-graphql/runtime';
 import { createFlamme } from '@flamme-graphql/vue';
 import { DataLoaderPlugin } from '@flamme-graphql/router';
 import { parse } from 'graphql';
@@ -45,6 +51,7 @@ import { createFlammeRouter, usePageQuery } from '../src/auto.js';
 import type { RouteQueryHandle } from '../src/query.js';
 import { composedRecordsOf, planComposition } from '../src/compose-documents.js';
 import {
+  composedRequestInFlight,
   createComposedPageLoader,
   createPageLoader,
   type FlammeLoaderDefinition,
@@ -378,6 +385,12 @@ async function waitForRequests(transport: Counting, count: number): Promise<void
 
 /** The `species.name` one handle's data carries, or `undefined` for any other shape. */
 function speciesNameOf(data: unknown): string | undefined {
+  const name = speciesFieldOf(data, 'name');
+  return typeof name === 'string' ? name : undefined;
+}
+
+/** One field from `data.species`, or `undefined` when absent. */
+function speciesFieldOf(data: unknown, field: string): unknown {
   if (typeof data !== 'object' || data === null) {
     return undefined;
   }
@@ -385,8 +398,12 @@ function speciesNameOf(data: unknown): string | undefined {
   if (typeof species !== 'object' || species === null) {
     return undefined;
   }
-  const name: unknown = Reflect.get(species, 'name');
-  return typeof name === 'string' ? name : undefined;
+  return Reflect.get(species, field);
+}
+
+/** Builds a visible non-null scalar `FieldSpec` for hand-authored test artifacts. */
+function scalarField(type: string, keyRaw: string): FieldSpec {
+  return { type, modifiers: `${type}!`, keyRaw, visible: true };
 }
 
 /** The materialised `meta.pageLoaders` of one route record, as `defineFlammeRoutes` builds them. */
@@ -616,6 +633,307 @@ describe('a composed navigation whose response is still streaming', () => {
     const page = app.reads.handles.find((entry) => entry.record === '[id].(body).panel')?.handle;
     expect(speciesNameOf(page?.data.value)).toBe('Bulbasaur');
     expect(calls).toHaveLength(1);
+
+    app.dispose();
+  });
+
+  it('keeps composedRequestInFlight active across @defer patches so usePageQuery sends no participant request', async () => {
+    const speciesField: FieldSpec = {
+      type: 'Species',
+      modifiers: 'Species',
+      keyRaw: 'species(id: $id)',
+      visible: true,
+      selection: {
+        fields: {
+          __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+          id: scalarField('Int', 'id'),
+          name: scalarField('String', 'name'),
+          height: scalarField('Int', 'height'),
+          weight: scalarField('Int', 'weight'),
+        },
+      },
+    };
+    const deferredSpecs = [
+      { kind: 'fragment' as const, label: 'a', path: ['species'] },
+      { kind: 'fragment' as const, label: 'b', path: ['species'] },
+    ];
+    const idInput = { fields: { id: 'Int' }, types: {}, defaults: { id: 1 }, runtimeScalars: {} };
+    const deferredComposed: Artifact<'query', Record<string, unknown>> = {
+      name: 'RouteDeferredStats',
+      kind: 'query',
+      hash: 'route-deferred-stats-hash',
+      raw: 'query RouteDeferredStats($id: Int!) { site { name } species(id: $id) { id name ... @defer(label: "a") { height } ... @defer(label: "b") { weight } } }',
+      rootType: 'Query',
+      selection: {
+        fields: {
+          site: {
+            type: 'Site',
+            modifiers: 'Site',
+            keyRaw: 'site',
+            visible: true,
+            selection: { fields: { name: scalarField('String', 'name') } },
+          },
+          species: speciesField,
+        },
+      },
+      deferred: deferredSpecs,
+      stripVariables: [],
+      pluginData: {},
+      input: idInput,
+    };
+    const deferredParticipant: Artifact<'query', Record<string, unknown>> = {
+      name: 'SpeciesDeferredStats',
+      kind: 'query',
+      hash: 'species-deferred-stats-hash',
+      raw: 'query SpeciesDeferredStats($id: Int!) { species(id: $id) { id name ... @defer(label: "a") { height } ... @defer(label: "b") { weight } } }',
+      rootType: 'Query',
+      selection: { fields: { species: speciesField } },
+      deferred: deferredSpecs,
+      stripVariables: [],
+      pluginData: {},
+      input: idInput,
+    };
+
+    const calls: WireCall[] = [];
+    let releaseInitial: (() => void) | undefined;
+    let releasePatch1: (() => void) | undefined;
+    let releasePatch2: (() => void) | undefined;
+    const transport: TransportFn = async (request) => {
+      calls.push({ name: request.operationName, variables: request.variables });
+      await new Promise<void>((resolve) => {
+        releaseInitial = resolve;
+      });
+      return {
+        data: {
+          site: { name: 'Flamme' },
+          species: { __typename: 'Species', id: request.variables['id'], name: 'Bulbasaur' },
+        },
+        hasNext: true,
+        patches: (async function* patches(): AsyncGenerator<IncrementalPatch> {
+          await new Promise<void>((resolve) => {
+            releasePatch1 = resolve;
+          });
+          yield { path: ['species'], label: 'a', data: { height: 7 }, hasNext: true };
+          await new Promise<void>((resolve) => {
+            releasePatch2 = resolve;
+          });
+          yield { path: ['species'], label: 'b', data: { weight: 69 }, hasNext: false };
+        })(),
+      };
+    };
+
+    const idParam = [{ variable: 'id', param: 'id', coercion: 'int' as const }];
+    const deferredRoutes: readonly FlammeRoute[] = [
+      {
+        name: '+layout',
+        path: '/',
+        component: defineComponent({ name: 'Layout', render: () => h(RouterView) }),
+        params: [],
+        meta: { flamme: 'layout' },
+        loaders: [
+          {
+            load: (c: Client) =>
+              createComposedPageLoader(c, deferredComposed, [], ['Layout'], true),
+          },
+        ],
+        composedChain: ['Layout'],
+      },
+      {
+        name: 'stats.[id]',
+        path: '/stats/:id',
+        parent: '+layout',
+        segment: 'stats/:id',
+        component: defineComponent({ name: 'Stats', render: () => h(RouterView) }),
+        params: ['id'],
+        meta: { flamme: 'page' },
+        loaders: [
+          {
+            load: (c: Client) =>
+              createComposedPageLoader(
+                c,
+                deferredComposed,
+                idParam,
+                ['Layout', 'SpeciesDeferredStats'],
+                true,
+              ),
+          },
+        ],
+        unattachedLoaders: [
+          {
+            load: (c: Client) => createPageLoader(c, deferredParticipant, idParam, undefined, true),
+          },
+        ],
+        composedChain: ['Layout', 'SpeciesDeferredStats'],
+      },
+    ];
+
+    const counting: Counting = {
+      fetch: transport,
+      calls,
+      inFlight: () => 0,
+      release: () => Promise.resolve(),
+      count: (name) => calls.filter((call) => call.name === name).length,
+    };
+    const app = await mount(counting, deferredRoutes, '/stats/1');
+    await app.navigation;
+    await app.router.isReady();
+    await waitFor(() => calls.length === 1);
+    expect(composedRequestInFlight(app.router.currentRoute.value)).toBe(true);
+    expect(calls.map((c) => c.name)).toEqual(['RouteDeferredStats']);
+
+    releaseInitial?.();
+    const page = app.reads.handles.find((entry) => entry.record === 'stats.[id]')?.handle;
+    await waitFor(() => speciesNameOf(page?.data.value) === 'Bulbasaur');
+    await nextTick();
+    expect(composedRequestInFlight(app.router.currentRoute.value)).toBe(true);
+    expect(calls.map((c) => c.name)).toEqual(['RouteDeferredStats']);
+
+    releasePatch1?.();
+    await waitFor(() => speciesFieldOf(page?.data.value, 'height') === 7);
+    await nextTick();
+    expect(composedRequestInFlight(app.router.currentRoute.value)).toBe(true);
+    expect(calls.map((c) => c.name)).toEqual(['RouteDeferredStats']);
+
+    releasePatch2?.();
+    await waitFor(() => speciesFieldOf(page?.data.value, 'weight') === 69);
+    await waitFor(() => !composedRequestInFlight(app.router.currentRoute.value));
+    expect(calls.map((c) => c.name)).toEqual(['RouteDeferredStats']);
+
+    app.dispose();
+  });
+
+  it('clears composedRequestInFlight when a deferred stream fails or is cancelled', async () => {
+    const speciesField: FieldSpec = {
+      type: 'Species',
+      modifiers: 'Species',
+      keyRaw: 'species(id: $id)',
+      visible: true,
+      selection: {
+        fields: {
+          __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+          id: scalarField('Int', 'id'),
+          name: scalarField('String', 'name'),
+          height: scalarField('Int', 'height'),
+        },
+      },
+    };
+    const deferredComposed: Artifact<'query', Record<string, unknown>> = {
+      name: 'RouteDeferredCleanup',
+      kind: 'query',
+      hash: 'route-deferred-cleanup-hash',
+      raw: 'query RouteDeferredCleanup($id: Int!) { species(id: $id) { id name ... @defer(label: "a") { height } } }',
+      rootType: 'Query',
+      selection: { fields: { species: speciesField } },
+      deferred: [{ kind: 'fragment', label: 'a', path: ['species'] }],
+      stripVariables: [],
+      pluginData: {},
+      input: { fields: { id: 'Int' }, types: {}, defaults: { id: 1 }, runtimeScalars: {} },
+    };
+
+    const participantCleanup: Artifact<'query', Record<string, unknown>> = {
+      ...deferredComposed,
+      name: 'ParticipantDeferredCleanup',
+      hash: 'participant-deferred-cleanup-hash',
+    };
+
+    let failPatch: ((err: Error) => void) | undefined;
+    let firstAborted = false;
+    let callIndex = 0;
+    const calls: WireCall[] = [];
+    const transport: TransportFn = (request, signal) => {
+      callIndex += 1;
+      const currentCall = callIndex;
+      calls.push({ name: request.operationName, variables: request.variables });
+      if (currentCall === 1) {
+        return Promise.resolve({
+          data: {
+            species: { __typename: 'Species', id: request.variables['id'], name: 'Bulbasaur' },
+          },
+          hasNext: true,
+          patches: (async function* patches(): AsyncGenerator<IncrementalPatch> {
+            await new Promise<void>((_, reject) => {
+              if (signal.aborted) {
+                firstAborted = true;
+                reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+                return;
+              }
+              signal.addEventListener('abort', () => {
+                firstAborted = true;
+                reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+              });
+            });
+            yield { path: ['species'], label: 'a', data: { height: 7 }, hasNext: false };
+          })(),
+        });
+      }
+      return Promise.resolve({
+        data: { species: { __typename: 'Species', id: request.variables['id'], name: 'Ivysaur' } },
+        hasNext: true,
+        patches: (async function* patches(): AsyncGenerator<IncrementalPatch> {
+          await new Promise<void>((_, reject) => {
+            failPatch = reject;
+          });
+          yield { path: ['species'], label: 'a', data: { height: 10 }, hasNext: false };
+        })(),
+      });
+    };
+
+    const idParam = [{ variable: 'id', param: 'id', coercion: 'int' as const }];
+    const routes: readonly FlammeRoute[] = [
+      {
+        name: 'stats.[id]',
+        path: '/stats/:id',
+        component: defineComponent({ name: 'Stats', render: () => h(RouterView) }),
+        params: ['id'],
+        meta: { flamme: 'page' },
+        loaders: [
+          {
+            load: (c: Client) =>
+              createComposedPageLoader(c, deferredComposed, idParam, [
+                'ParticipantDeferredCleanup',
+              ]),
+          },
+        ],
+        unattachedLoaders: [
+          { load: (c: Client) => createPageLoader(c, participantCleanup, idParam) },
+        ],
+        composedChain: ['ParticipantDeferredCleanup'],
+      },
+    ];
+    const counting: Counting = {
+      fetch: transport,
+      calls,
+      inFlight: () => 0,
+      release: () => Promise.resolve(),
+      count: (name) => calls.filter((call) => call.name === name).length,
+    };
+
+    const app = await mount(counting, routes, '/stats/1');
+    await app.navigation;
+    await app.router.isReady();
+    const firstRoute = app.router.currentRoute.value;
+    expect(composedRequestInFlight(firstRoute)).toBe(true);
+    expect(calls.map((call) => call.name)).toEqual(['RouteDeferredCleanup']);
+
+    const secondNav = app.router.push('/stats/2');
+    await waitFor(() => firstAborted);
+    await waitFor(() => !composedRequestInFlight(firstRoute));
+    await secondNav;
+    const secondRoute = app.router.currentRoute.value;
+    expect(composedRequestInFlight(secondRoute)).toBe(true);
+    expect(calls.map((call) => call.name)).toEqual([
+      'RouteDeferredCleanup',
+      'RouteDeferredCleanup',
+    ]);
+
+    failPatch?.(new Error('stream interrupted'));
+    await waitFor(() => !composedRequestInFlight(secondRoute));
+    await nextTick();
+    expect(composedRequestInFlight(secondRoute)).toBe(false);
+    expect(calls.map((call) => call.name)).toEqual([
+      'RouteDeferredCleanup',
+      'RouteDeferredCleanup',
+    ]);
 
     app.dispose();
   });

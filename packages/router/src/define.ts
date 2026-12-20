@@ -93,7 +93,6 @@ export interface FlammeRoute {
   readonly params?: readonly string[] | undefined;
   /** The record's kind and its loader factories. */
   readonly meta: {
-    /** `'page'` or `'layout'`. */
     readonly flamme: 'page' | 'layout';
   };
   /**
@@ -189,11 +188,6 @@ export function createComposedPageLoader<A extends Artifact<'query'>>(
   background?: boolean,
 ): RouteQueryLoader<ArtifactData<A>> {
   const slot = artifact.client ?? '';
-  /**
-   * The route each client's arbitration last claimed on, so its request marks the same navigation.
-   * Keyed by the client the loader reads through: an injected loader serves one client per request,
-   * and two requests rendering at once each mark their own navigation.
-   */
   const claimed = new WeakMap<Client, RouteLocation>();
   const track = (target: Client): Client => {
     const tracked: Client = new Proxy(target, {
@@ -207,9 +201,22 @@ export function createComposedPageLoader<A extends Artifact<'query'>>(
         ): Promise<QueryResult> => {
           const meta = claimed.get(tracked)?.meta;
           markComposed(meta, slot, chain, 1);
-          return proxied.query(requestArtifact, options).finally(() => {
-            markComposed(meta, slot, chain, -1);
-          });
+          return proxied.query(requestArtifact, options).then(
+            (result) => {
+              markComposed(
+                meta,
+                slot,
+                chain,
+                -1,
+                result.errors !== null && result.errors.length > 0,
+              );
+              return result;
+            },
+            (error: unknown) => {
+              markComposed(meta, slot, chain, -1, true);
+              throw error;
+            },
+          );
         };
       },
     });
@@ -241,8 +248,12 @@ const COMPOSED_CLAIM: unique symbol = Symbol.for('flamme.composedClaim');
 /** What one navigation's arbitration holds for one client: the winning chain and its open requests. */
 interface ComposedClaim {
   readonly chain: readonly string[];
+  /** `true` while longest-chain arbitration is settling, before the winning query begins. */
+  readonly arbitrating: Ref<boolean>;
   /** `ref`, so a reader that suppresses its own request re-evaluates when the request settles. */
   readonly pending: Ref<number>;
+  /** `true` once the composed request ended by error or abort, so participant reads do not duplicate it. */
+  readonly failed: Ref<boolean>;
 }
 
 /** Every client's claim on one navigation. The key is the generated client name, `''` for one schema. */
@@ -262,6 +273,11 @@ function claimOf(meta: unknown, slot: string): ComposedClaim | undefined {
   return claimsOf(meta)?.get(slot);
 }
 
+/** `true` while a claim is either settling arbitration or streaming its composed request. */
+function isClaimActive(claim: ComposedClaim | undefined): boolean {
+  return claim !== undefined && (claim.arbitrating.value || claim.pending.value > 0);
+}
+
 /**
  * `true` while a navigation's composed request for `slot` is still open.
  *
@@ -279,10 +295,31 @@ export function composedRequestInFlight(route: RouteLocation, slot?: string): bo
     return false;
   }
   if (slot !== undefined) {
-    return (claims.get(slot)?.pending.value ?? 0) > 0;
+    return isClaimActive(claims.get(slot));
   }
   for (const claim of claims.values()) {
-    if (claim.pending.value > 0) {
+    if (isClaimActive(claim)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * `true` while a participant read should not issue its own request for `route`: either the
+ * composed request is still in flight or it ended by cancellation/error.
+ */
+export function composedRequestBlocksParticipant(route: RouteLocation, slot?: string): boolean {
+  const claims = claimsOf(route.meta);
+  if (claims === undefined) {
+    return false;
+  }
+  if (slot !== undefined) {
+    const claim = claims.get(slot);
+    return isClaimActive(claim) || claim?.failed.value === true;
+  }
+  for (const claim of claims.values()) {
+    if (isClaimActive(claim) || claim.failed.value) {
       return true;
     }
   }
@@ -290,10 +327,22 @@ export function composedRequestInFlight(route: RouteLocation, slot?: string): bo
 }
 
 /** Adds `delta` to the open-request count of one client's claim on one navigation. */
-function markComposed(meta: unknown, slot: string, chain: readonly string[], delta: number): void {
+function markComposed(
+  meta: unknown,
+  slot: string,
+  chain: readonly string[],
+  delta: number,
+  failed?: boolean,
+): void {
   const claim = claimOf(meta, slot);
   if (claim === undefined || claim.chain !== chain) {
     return;
+  }
+  if (delta > 0) {
+    claim.arbitrating.value = false;
+    claim.failed.value = false;
+  } else if (failed === true) {
+    claim.failed.value = true;
   }
   claim.pending.value = Math.max(0, claim.pending.value + delta);
 }
@@ -331,10 +380,28 @@ function claimLongest(
     }
     const existing = claims.get(slot);
     if (existing === undefined || chain.length >= existing.chain.length) {
-      claims.set(slot, { chain, pending: ref(0) } satisfies ComposedClaim);
+      claims.set(slot, {
+        chain,
+        arbitrating: ref(true),
+        pending: ref(0),
+        failed: ref(false),
+      } satisfies ComposedClaim);
     }
   }
-  return Promise.resolve().then(() => claimOf(meta, slot)?.chain === chain);
+  return Promise.resolve().then(() => {
+    const current = claimOf(meta, slot);
+    if (current === undefined || current.chain !== chain) {
+      return false;
+    }
+    queueMicrotask(() => {
+      queueMicrotask(() => {
+        if (claimOf(meta, slot)?.chain === chain && current.arbitrating.value) {
+          current.arbitrating.value = false;
+        }
+      });
+    });
+    return true;
+  });
 }
 
 /**
