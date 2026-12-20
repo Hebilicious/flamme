@@ -87,7 +87,9 @@ export function readDocument<TData>(
   return {
     ...stored,
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the merge preserves the read's shape
-    data: mergeLoadingView(stored.data, frame.data) as TData | null,
+    data: (stored.data === null
+      ? frame.data
+      : mergeLoadingView(stored.data, frame.data)) as TData | null,
   };
 }
 
@@ -101,8 +103,11 @@ export function readDocument<TData>(
  * answers "is this level loading?" at the level being rendered.
  */
 function mergeLoadingView(stored: unknown, frame: unknown): unknown {
-  if (stored === undefined || stored === null) {
+  if (stored === undefined) {
     return frame;
+  }
+  if (stored === null) {
+    return null;
   }
   if (frame === undefined || frame === null) {
     return stored;
