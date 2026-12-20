@@ -5,7 +5,7 @@
  */
 
 /** Commands the CLI accepts. */
-export type CommandName = 'generate' | 'check' | 'explain' | 'refs' | 'init';
+export type CommandName = 'generate' | 'check' | 'explain' | 'refs' | 'init' | 'lsp';
 
 /** Parsed `flamme generate` invocation. */
 export interface GenerateArgs {
@@ -77,8 +77,20 @@ export interface InitArgs {
   readonly dryRun: boolean;
 }
 
+/** Parsed `flamme lsp` invocation. */
+export interface LspArgs {
+  /** Discriminant. */
+  readonly command: 'lsp';
+  /** Explicit config file from `--config`, or `undefined` to search the project. */
+  readonly configFile: string | undefined;
+  /** `--client <name>`: scope the language server to one client of a multi-client project. */
+  readonly client: string | undefined;
+  /** `--stdio`: use stdio transport (always active, accepted for editor compatibility). */
+  readonly stdio: boolean;
+}
+
 /** Any parsed command line. */
-export type ParsedArgs = GenerateArgs | CheckArgs | ExplainArgs | RefsArgs | InitArgs;
+export type ParsedArgs = GenerateArgs | CheckArgs | ExplainArgs | RefsArgs | InitArgs | LspArgs;
 
 /** What {@link parseArgs} decided. */
 export type ParseResult =
@@ -110,6 +122,7 @@ const COMMAND_FLAGS: Readonly<Record<CommandName, readonly string[]>> = {
   explain: ['--json'],
   refs: ['--json'],
   init: ['--dry-run'],
+  lsp: ['--stdio'],
 };
 
 /** Usage line and one-line summary per command, for the help text. */
@@ -133,6 +146,7 @@ const COMMAND_USAGE: readonly { readonly command: CommandName; readonly usage: s
     usage: 'refs <Fragment> [--config <path>] [--client <name>] [--json]',
   },
   { command: 'init', usage: 'init [--dry-run]' },
+  { command: 'lsp', usage: 'lsp [--config <path>] [--client <name>] [--stdio]' },
 ];
 
 /** One option line of the help text, with the commands that accept it. */
@@ -150,12 +164,12 @@ const OPTION_LINES: readonly OptionLine[] = [
   {
     flag: '--config <path>',
     description: 'use an explicit config file instead of searching',
-    commands: ['generate', 'check', 'explain', 'refs'],
+    commands: ['generate', 'check', 'explain', 'refs', 'lsp'],
   },
   {
     flag: '--client <name>',
     description: 'one client of a multi-client project; generate still writes the whole tree',
-    commands: ['generate', 'check', 'explain', 'refs'],
+    commands: ['generate', 'check', 'explain', 'refs', 'lsp'],
   },
   { flag: '--watch', description: 'rebuild on every change', commands: ['generate'] },
   { flag: '--force', description: 'rewrite unchanged files too', commands: ['generate'] },
@@ -176,6 +190,11 @@ const OPTION_LINES: readonly OptionLine[] = [
     commands: ['explain'],
   },
   { flag: '--dry-run', description: 'print the diff and write nothing', commands: ['init'] },
+  {
+    flag: '--stdio',
+    description: 'communicate with the editor over stdin/stdout (default)',
+    commands: ['lsp'],
+  },
   { flag: '-h, --help', description: 'show this help', commands: [] },
   { flag: '-v, --version', description: 'print the CLI version', commands: [] },
 ];
@@ -310,6 +329,24 @@ function buildArgs(command: CommandName, collected: Collected): ParseResult {
       },
     };
   }
+  if (command === 'lsp') {
+    if (positionals.length > 0) {
+      return usageError(
+        command,
+        `unknown option "${positionals[0] ?? ''}" for "flamme lsp".`,
+        json,
+      );
+    }
+    return {
+      kind: 'command',
+      args: {
+        command,
+        configFile,
+        client,
+        stdio: true,
+      },
+    };
+  }
   if (positionals.length > 0) {
     return usageError(command, `unknown option "${positionals[0] ?? ''}" for "flamme init".`, json);
   }
@@ -380,7 +417,10 @@ function parseCommand(command: CommandName, flags: readonly string[]): ParseResu
 export function parseArgs(argv: readonly string[]): ParseResult {
   const first = argv[0];
   if (first === undefined) {
-    return usageError(undefined, 'expected a command: generate, check, explain, refs or init.');
+    return usageError(
+      undefined,
+      'expected a command: generate, check, explain, refs, init or lsp.',
+    );
   }
   if (first === '--help' || first === '-h') {
     return { kind: 'help', command: undefined };

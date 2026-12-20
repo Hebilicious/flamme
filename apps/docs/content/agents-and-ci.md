@@ -33,6 +33,7 @@ scriptable-surfaces
 | `flamme explain <Document> [--json]`  | Prints compiled metadata for a query, mutation, or subscription: root type, hash, variables, cache keys, selection tree, and generated type names. Pass `--fragment <Name>` to inspect a fragment. |
 | `flamme refs <Fragment> [--json]`     | Lists every operation and fragment that spreads the named fragment.                                                                                                                                |
 | `flamme generate [--persisted]`       | Compiles documents and writes the `.flamme/` directory. Pass `--persisted` to also write `.flamme/persisted.json`.                                                                                 |
+| `flamme lsp [--stdio]`                | Runs the Rust-backed GraphQL Language Server (`flamme-lsp`) over stdio for editor completion, hover, definition, and live `FLM` diagnostics ([Editor setup and LSP](/editor-setup)).               |
 
 ## Validating in CI with `flamme check`
 

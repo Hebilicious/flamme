@@ -15,7 +15,35 @@
 //! JavaScript-facing types to keep in sync, and the TypeScript side owns
 //! serialization.
 
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
 use napi_derive::napi;
+use serde::Serialize;
+
+/// Session table backing active `flamme lsp` language-server instances.
+struct LspRegistry {
+    next_id: u32,
+    sessions: HashMap<u32, flamme_lsp::LspServer>,
+}
+
+fn lsp_registry() -> &'static Mutex<LspRegistry> {
+    static REGISTRY: OnceLock<Mutex<LspRegistry>> = OnceLock::new();
+    REGISTRY.get_or_init(|| {
+        Mutex::new(LspRegistry {
+            next_id: 1,
+            sessions: HashMap::new(),
+        })
+    })
+}
+
+/// JSON payload returned by [`lsp_handle_message`].
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LspHandleResponse {
+    messages: Vec<String>,
+    exit_code: Option<i32>,
+}
 
 /// The crate version, reported by `flamme --version` diagnostics and by tests.
 #[napi]
@@ -50,13 +78,85 @@ pub fn compile_project(request_json: String) -> napi::Result<String> {
     guarded(&request_json, flamme_core::compile_project)
 }
 
-/// One entry point's body, wrapped in the panic guard and the JSON codec.
-fn guarded(
-    request_json: &str,
-    run: fn(&flamme_core::request::CompileRequest) -> flamme_core::request::CompileResponse,
-) -> napi::Result<String> {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| compile_inner(request_json, run)))
-    {
+/// Creates a new in-process [`flamme_lsp::LspServer`] session from an optional
+/// [`flamme_lsp::WorkspacePreset`] JSON string and returns its numeric session id.
+#[napi]
+pub fn lsp_create_session(preset_json: String) -> napi::Result<u32> {
+    guarded_call(|| {
+        let server = if preset_json.trim().is_empty() || preset_json.trim() == "{}" {
+            flamme_lsp::LspServer::new()
+        } else {
+            let preset: flamme_lsp::WorkspacePreset =
+                serde_json::from_str(&preset_json).map_err(|error| {
+                    napi::Error::new(
+                        napi::Status::InvalidArg,
+                        format!("flamme: invalid LSP preset: {error}"),
+                    )
+                })?;
+            flamme_lsp::LspServer::with_preset(preset)
+        };
+        let mut guard = lsp_registry().lock().map_err(|_| {
+            napi::Error::new(
+                napi::Status::GenericFailure,
+                "flamme: LSP session lock poisoned",
+            )
+        })?;
+        let id = guard.next_id;
+        guard.next_id = guard.next_id.wrapping_add(1).max(1);
+        guard.sessions.insert(id, server);
+        Ok(id)
+    })
+}
+
+/// Processes one JSON-RPC message for `session_id` and returns `{ messages, exitCode }` JSON.
+#[napi]
+pub fn lsp_handle_message(session_id: u32, message_json: String) -> napi::Result<String> {
+    guarded_call(|| {
+        let mut guard = lsp_registry().lock().map_err(|_| {
+            napi::Error::new(
+                napi::Status::GenericFailure,
+                "flamme: LSP session lock poisoned",
+            )
+        })?;
+        let server = guard.sessions.get_mut(&session_id).ok_or_else(|| {
+            napi::Error::new(
+                napi::Status::InvalidArg,
+                format!("flamme: unknown LSP session id {session_id}"),
+            )
+        })?;
+        let messages = server.handle_message(&message_json);
+        let exit_code = server.exit_code();
+        serde_json::to_string(&LspHandleResponse {
+            messages,
+            exit_code,
+        })
+        .map_err(|error| {
+            napi::Error::new(
+                napi::Status::GenericFailure,
+                format!("flamme: cannot serialize LSP response: {error}"),
+            )
+        })
+    })
+}
+
+/// Closes and drops an in-process LSP session.
+#[napi]
+pub fn lsp_close_session(session_id: u32) -> napi::Result<()> {
+    guarded_call(|| {
+        let mut guard = lsp_registry().lock().map_err(|_| {
+            napi::Error::new(
+                napi::Status::GenericFailure,
+                "flamme: LSP session lock poisoned",
+            )
+        })?;
+        guard.sessions.remove(&session_id);
+        Ok(())
+    })
+}
+
+/// Wraps any fallible Rust call in `catch_unwind`.
+fn guarded_call<T>(run: impl FnOnce() -> napi::Result<T>) -> napi::Result<T> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)) {
         Ok(result) => result,
         Err(payload) => {
             let detail = payload
@@ -72,13 +172,21 @@ fn guarded(
     }
 }
 
+/// One entry point's body, wrapped in the panic guard and the JSON codec.
+fn guarded(
+    request_json: &str,
+    run: fn(&flamme_core::request::CompileRequest) -> flamme_core::request::CompileResponse,
+) -> napi::Result<String> {
+    guarded_call(|| compile_inner(request_json, run))
+}
+
 /// The compiling half of an entry point, separated so the panic guard wraps all of it.
 fn compile_inner(
     request_json: &str,
     run: fn(&flamme_core::request::CompileRequest) -> flamme_core::request::CompileResponse,
 ) -> napi::Result<String> {
-    let request: flamme_core::request::CompileRequest =
-        serde_json::from_str(request_json).map_err(|error| {
+    let request: flamme_core::request::CompileRequest = serde_json::from_str(request_json)
+        .map_err(|error| {
             napi::Error::new(
                 napi::Status::InvalidArg,
                 format!("flamme: invalid compile request: {error}"),

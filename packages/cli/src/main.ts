@@ -4,16 +4,22 @@
  * (an internal error) is allowed to print a stack trace.
  */
 
+import type { Readable, Writable } from 'node:stream';
+
 import { parseArgs, usageLines, type CommandName, type ParsedArgs } from './args.js';
 import { errorText, jsonFailure } from './errors.js';
 import { EXIT_CODES, type ExitCode } from './exit-codes.js';
 import { resolveIo, type CliIo, type ResolvedIo } from './io.js';
 import { cliVersion } from './version.js';
 
-/** Optional behaviour of a run; currently only the `--watch` abort seam. */
+/** Optional behaviour of a run; supports `--watch`/`lsp` cancellation and LSP stdio streams. */
 export interface RunOptions {
-  /** Aborts a `--watch` session, which then settles with the last exit code. */
+  /** Aborts a `--watch` or `lsp` session, which then settles cleanly. */
   readonly signal?: AbortSignal | undefined;
+  /** Input stream for `flamme lsp` (defaults to `process.stdin`). */
+  readonly input?: Readable | undefined;
+  /** Output stream for `flamme lsp` (defaults to `process.stdout`). */
+  readonly output?: Writable | undefined;
 }
 
 /** Prints the `--help`/usage text for a command (or for the whole CLI). */
@@ -120,6 +126,17 @@ async function dispatch(args: ParsedArgs, io: ResolvedIo, options: RunOptions): 
         fragment: args.fragment,
         json: args.json,
         client: args.client,
+      });
+    }
+    if (args.command === 'lsp') {
+      const { runLsp } = await import('./commands/lsp.js');
+      return await runLsp({
+        io,
+        configFile: args.configFile,
+        client: args.client,
+        signal: options.signal,
+        input: options.input,
+        output: options.output,
       });
     }
     const { runInit } = await import('./commands/init.js');

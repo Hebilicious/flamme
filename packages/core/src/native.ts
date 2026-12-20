@@ -102,6 +102,12 @@ export interface NativeModule {
   compile(requestJson: string): string;
   /** Compiles one project by walking `projectDir` itself. */
   compileProject(requestJson: string): string;
+  /** Creates an in-process GraphQL Language Server session and returns its numeric handle. */
+  lspCreateSession?(presetJson: string): number;
+  /** Processes one JSON-RPC message on an LSP session and returns `{ messages, exitCode }` JSON. */
+  lspHandleMessage?(sessionId: number, messageJson: string): string;
+  /** Closes and drops an in-process LSP session. */
+  lspCloseSession?(sessionId: number): void;
 }
 
 /** Why the native module could not be loaded. */
