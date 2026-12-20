@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::analysis::{
-    AnalysisContext, FragmentIndexEntry, ListIndexEntry, apply_text_change, complete, definition,
-    hover, offsets_to_range, scan_block_fragments, schema_file_uri,
+    AnalysisContext, FragmentIndexEntry, apply_text_change, complete, definition, hover,
+    offsets_to_range, scan_block_fragments, schema_file_uri,
 };
 use crate::docs::SchemaMeta;
 use crate::protocol::{
@@ -42,9 +42,6 @@ pub struct WorkspacePreset {
     /// Path or label identifying the schema source.
     #[serde(default)]
     pub schema_file: Option<String>,
-    /// Optional explicit schema path relative to project root.
-    #[serde(default)]
-    pub schema_path: Option<String>,
 }
 
 /// One editor-open document buffer overriding disk contents.
@@ -58,12 +55,12 @@ struct OpenDocument {
 }
 
 /// Explicit ownership state for the active schema source.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SchemaOverlay {
     /// Active schema matches the disk or preset SDL.
     Disk,
     /// An editor buffer currently owns unsaved edits to the schema file.
-    Open { text: String },
+    Open,
 }
 
 /// Live workspace backing an initialized LSP session.
@@ -83,7 +80,6 @@ pub struct Workspace {
     disk_files: BTreeMap<String, SourceFile>,
     open_files: HashMap<String, OpenDocument>,
     fragments: HashMap<String, FragmentIndexEntry>,
-    lists: Vec<ListIndexEntry>,
     published_uris: HashSet<String>,
 }
 
@@ -125,9 +121,9 @@ impl Workspace {
                 if cfg.exclude.is_empty() {
                     cfg.exclude = default_exclude(&cfg.runtime_dir_name());
                 }
-                (cfg, merged.schema_path.clone())
+                (cfg, None)
             }
-            None => discover_config(&project_dir, merged.schema_path.as_deref()),
+            None => discover_config(&project_dir),
         };
 
         let (schema_file, schema_sdl) = if let Some(sdl) = merged.schema_sdl {
@@ -160,7 +156,6 @@ impl Workspace {
             disk_files: BTreeMap::new(),
             open_files: HashMap::new(),
             fragments: HashMap::new(),
-            lists: Vec::new(),
             published_uris: HashSet::new(),
         };
 
@@ -228,7 +223,7 @@ impl Workspace {
             return Vec::new();
         };
         if self.is_editable_schema_path(&absolute) {
-            self.schema_overlay = SchemaOverlay::Open { text: text.clone() };
+            self.schema_overlay = SchemaOverlay::Open;
             self.set_schema(&absolute, &text);
             return self.recompute_diagnostics();
         }
@@ -260,16 +255,11 @@ impl Workspace {
             return Vec::new();
         };
         if self.is_editable_schema_path(&absolute) {
-            let mut updated = match &self.schema_overlay {
-                SchemaOverlay::Open { text } => text.clone(),
-                SchemaOverlay::Disk => self.schema_sdl.clone(),
-            };
+            let mut updated = self.schema_sdl.clone();
             for change in changes {
                 updated = apply_text_change(&updated, change.range, &change.text);
             }
-            self.schema_overlay = SchemaOverlay::Open {
-                text: updated.clone(),
-            };
+            self.schema_overlay = SchemaOverlay::Open;
             self.set_schema(&absolute, &updated);
             return self.recompute_diagnostics();
         }
@@ -307,9 +297,6 @@ impl Workspace {
             if self.is_editable_schema_path(&absolute) {
                 let sdl = text.unwrap_or_else(|| fs::read_to_string(&absolute).unwrap_or_default());
                 self.disk_schema_sdl = sdl.clone();
-                if matches!(self.schema_overlay, SchemaOverlay::Open { .. }) {
-                    self.schema_overlay = SchemaOverlay::Open { text: sdl.clone() };
-                }
                 self.set_schema(&absolute, &sdl);
                 return self.recompute_diagnostics();
             }
@@ -412,7 +399,7 @@ impl Workspace {
     pub fn definition(&self, uri: &str, position: Position) -> Option<Location> {
         let (source_file, blocks) = self.document_and_blocks(uri)?;
         let ctx = self.analysis_context()?;
-        definition(uri, &source_file.text, &blocks, position, &ctx)
+        definition(&source_file.text, &blocks, position, &ctx)
     }
 
     /// Re-extracts and validates the entire workspace (with open overlays), returning
@@ -424,7 +411,6 @@ impl Workspace {
         all_diagnostics.extend(extracted.diagnostics.iter().cloned());
 
         self.fragments.clear();
-        self.lists.clear();
 
         for doc in &extracted.documents {
             let uri = path_to_uri(&doc.file);
@@ -471,13 +457,6 @@ impl Workspace {
             all_diagnostics.extend(schema.diagnostics.iter().cloned());
             let prepared = prepare_project(&self.config, schema, &extracted.documents);
             all_diagnostics.extend(prepared.diagnostics.iter().cloned());
-
-            for (name, registration) in prepared.index.lists.iter() {
-                self.lists.push(ListIndexEntry {
-                    name: name.to_string(),
-                    element_type: registration.type_name.clone(),
-                });
-            }
 
             let validation = validate_project(&ValidateOptions {
                 schema,
@@ -582,7 +561,6 @@ impl Workspace {
             schema_lines: &self.schema_lines,
             schema_uri: self.schema_uri.as_deref(),
             fragments: &self.fragments,
-            lists: &self.lists,
             snippet_support: self.snippet_support,
         })
     }
@@ -621,11 +599,6 @@ impl Workspace {
     fn merged_files(&self) -> Vec<SourceFile> {
         let mut by_relative: BTreeMap<String, SourceFile> = self.disk_files.clone();
         for open in self.open_files.values() {
-            if self.is_schema_path(&open.absolute)
-                || self.included_relative_path(&open.absolute).is_none()
-            {
-                continue;
-            }
             by_relative.insert(
                 open.relative.clone(),
                 SourceFile {
@@ -767,9 +740,6 @@ fn merge_presets(
             if b.schema_file.is_some() {
                 a.schema_file = b.schema_file;
             }
-            if b.schema_path.is_some() {
-                a.schema_path = b.schema_path;
-            }
             a
         }
         (Some(a), None) => a,
@@ -795,10 +765,7 @@ fn default_exclude(runtime_dir_name: &str) -> Vec<String> {
 }
 
 /// Discovers a fallback [`RustConfig`] and optional `schemaPath` from project files.
-fn discover_config(
-    project_dir: &str,
-    explicit_schema: Option<&str>,
-) -> (RustConfig, Option<String>) {
+fn discover_config(project_dir: &str) -> (RustConfig, Option<String>) {
     let mut config = RustConfig {
         project_dir: project_dir.to_string(),
         runtime_dir: join_project_path(project_dir, ".flamme"),
@@ -806,7 +773,7 @@ fn discover_config(
         exclude: default_exclude(".flamme"),
         ..RustConfig::default()
     };
-    let mut schema_path = explicit_schema.map(|s| s.to_string());
+    let mut schema_path: Option<String> = None;
 
     let json_config = join_project_path(project_dir, "flamme.config.json");
     if let Ok(raw) = fs::read_to_string(&json_config) {

@@ -16,6 +16,7 @@ import {
   loadNativeModule,
   missingCompilerMessage,
   readSchemaSourceForCompiler,
+  type NativeModule,
   type ResolvedConfig,
 } from '@flamme-graphql/core';
 
@@ -131,15 +132,27 @@ function findHeaderBoundary(
   return undefined;
 }
 
+/** Native module narrowed to one exporting all three LSP entry points. */
+type NativeLspModule = NativeModule & {
+  readonly lspCreateSession: (presetJson: string) => number;
+  readonly lspHandleMessage: (sessionId: number, messageJson: string) => string;
+  readonly lspCloseSession: (sessionId: number) => void;
+};
+
+/** True when `native` exports the LSP session functions. */
+function hasLspBindings(native: NativeModule | undefined): native is NativeLspModule {
+  return (
+    native !== undefined &&
+    typeof native.lspCreateSession === 'function' &&
+    typeof native.lspHandleMessage === 'function' &&
+    typeof native.lspCloseSession === 'function'
+  );
+}
+
 /** Runs `flamme lsp` over stdio and returns its exit code. */
 export async function runLsp(context: LspContext): Promise<ExitCode> {
   const native = loadNativeModule();
-  if (
-    native === undefined ||
-    native.lspCreateSession === undefined ||
-    native.lspHandleMessage === undefined ||
-    native.lspCloseSession === undefined
-  ) {
+  if (!hasLspBindings(native)) {
     throw new CompileError([
       createDiagnostic({
         code: 'FLM2010',
@@ -153,9 +166,9 @@ export async function runLsp(context: LspContext): Promise<ExitCode> {
   const presetJson = await buildWorkspacePreset(context);
   const sessionId = native.lspCreateSession(presetJson);
   const handleMessage = (id: number, message: string): string =>
-    native.lspHandleMessage?.(id, message) ?? '{"messages":[],"exitCode":null}';
+    native.lspHandleMessage(id, message);
   const closeSession = (id: number): void => {
-    native.lspCloseSession?.(id);
+    native.lspCloseSession(id);
   };
 
   const input = context.input ?? process.stdin;

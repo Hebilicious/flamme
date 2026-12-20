@@ -3,11 +3,11 @@
 use serde_json::{Value, json};
 
 use crate::protocol::{
-    CompletionParams, DidChangeTextDocumentParams, DidChangeWatchedFilesParams,
-    DidCloseTextDocumentParams, DidOpenTextDocumentParams, DidSaveTextDocumentParams,
-    ERROR_INVALID_PARAMS, ERROR_INVALID_REQUEST, ERROR_METHOD_NOT_FOUND, ERROR_PARSE_ERROR,
-    ERROR_SERVER_NOT_INITIALIZED, IncomingMessage, InitializeParams, NotificationMessage,
-    PublishDiagnosticsParams, ResponseMessage, TextDocumentPositionParams,
+    DidChangeTextDocumentParams, DidChangeWatchedFilesParams, DidCloseTextDocumentParams,
+    DidOpenTextDocumentParams, DidSaveTextDocumentParams, ERROR_INVALID_PARAMS,
+    ERROR_INVALID_REQUEST, ERROR_METHOD_NOT_FOUND, ERROR_PARSE_ERROR, ERROR_SERVER_NOT_INITIALIZED,
+    IncomingMessage, InitializeParams, NotificationMessage, PublishDiagnosticsParams,
+    ResponseMessage, TextDocumentPositionParams,
 };
 use crate::uri::uri_to_path;
 use crate::workspace::{Workspace, WorkspacePreset};
@@ -214,7 +214,7 @@ impl LspServer {
                     let Some(id) = message.id else {
                         return Vec::new();
                     };
-                    let params = match parse_params::<CompletionParams>(message.params) {
+                    let params = match parse_params::<TextDocumentPositionParams>(message.params) {
                         Ok(parsed) => parsed,
                         Err(error) => {
                             return vec![serialize_response(ResponseMessage::err(

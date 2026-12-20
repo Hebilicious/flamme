@@ -11,10 +11,10 @@ Flamme ships a GraphQL Language Server (`flamme-lsp`) backed directly by the Rus
 
 ## What the language server provides
 
-- **Schema-aware completion:** Field names, field arguments, enum values, input types, and inline fragment type conditions inside `.gql`/`.graphql` files and `graphql(\`...\`)`blocks in`.vue`, `.ts`, and `.tsx` files.
-- **Flamme directive completion:** Location-aware completions with argument snippets for `@list`, `@paginate`, `@as`, `@required`, `@loading`, `@defer`, `@stream`, `@cache`, `@dedupe`, `@mask_enable`, `@mask_disable`, `@prepend`, `@append`, `@listTarget`, `@allLists`, `@when`, `@when_not`, `@listID`, `@includeListID`, `@optimisticKey`, `@include`, and `@skip`, plus any custom directives in your schema.
+- **Schema-aware completion:** Schema fields, nested object/interface fields, and compatible workspace fragment spreads inside `.gql`/`.graphql` files and ``graphql(`...`)`` blocks in `.vue`, `.ts`, and `.tsx` files.
+- **Flamme directive completion:** Location-aware completions with enum value suggestions and argument snippets (when the client advertises snippet support) for `@list`, `@paginate`, `@as`, `@required`, `@loading`, `@defer`, `@stream`, `@cache`, `@dedupe`, `@mask_enable`, `@mask_disable`, `@prepend`, `@append`, `@listTarget`, `@allLists`, `@when`, `@when_not`, `@listID`, `@includeListID`, `@optimisticKey`, `@include`, and `@skip`.
 - **Hover documentation:** Field signatures, SDL descriptions, deprecation reasons, cache key badges, directive signatures, and fragment definition previews.
-- **Go-to-definition:** Jump from a fragment spread (`...SpriteInfo`) to its definition across `.vue`, `.ts`, and `.gql` files, from a type or field name to its declaration in `schema.graphql`, and from `$variable` references to their variable definitions.
+- **Go-to-definition:** Jump from a fragment spread (`...SpriteInfo`) to its definition across `.vue`, `.ts`, and `.gql` files, or from a fragment type condition (`on Species`) to its declaration in `schema.graphql`.
 - **Real-time `FLM` diagnostics:** Live squiggles with diagnostic codes (`FLM1xxx` / `FLM2xxx`), links to `/errors/<CODE>`, and related locations as you type, including cross-file fragment validation inside Vue SFCs.
 
 ## Running the language server

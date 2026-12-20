@@ -80,27 +80,6 @@ function completionLabels(message: Record<string, unknown> | undefined): string[
     .filter((label): label is string => typeof label === 'string');
 }
 
-/** Extracts diagnostic arrays published for `uri`. */
-function diagnosticsForUri(
-  frames: readonly Record<string, unknown>[],
-  uri: string,
-): Record<string, unknown>[][] {
-  const out: Record<string, unknown>[][] = [];
-  for (const frame of frames) {
-    if (frame['method'] !== 'textDocument/publishDiagnostics') {
-      continue;
-    }
-    const params = frame['params'];
-    if (!isRecord(params) || params['uri'] !== uri || !Array.isArray(params['diagnostics'])) {
-      continue;
-    }
-    out.push(
-      params['diagnostics'].filter((entry): entry is Record<string, unknown> => isRecord(entry)),
-    );
-  }
-  return out;
-}
-
 describe('flamme lsp', () => {
   const tempDirs: string[] = [];
 
@@ -134,26 +113,20 @@ describe('flamme lsp', () => {
     });
   });
 
-  it('serves completion, hover, definition, and live diagnostics over stdio via flamme.config.ts', async () => {
+  it('bridges flamme.config.ts and stdio LSP frames through the native module', async () => {
     const root = mkdtempSync(join(tmpdir(), 'flamme-cli-lsp-'));
     tempDirs.push(root);
-    mkdirSync(join(root, 'src/components'), { recursive: true });
+    mkdirSync(join(root, 'src'), { recursive: true });
     writeFileSync(join(root, 'schema.graphql'), SCHEMA, 'utf8');
     writeFileSync(
       join(root, 'flamme.config.ts'),
       `export default { schemaPath: './schema.graphql', include: ['src/**/*.{vue,ts,gql}'] };\n`,
       'utf8',
     );
-    const spritePath = join(root, 'src/components/SpriteInfo.vue');
-    writeFileSync(
-      spritePath,
-      `<script setup lang="ts">\nimport { graphql } from '$flamme';\n\nexport const SpriteInfo = graphql(\`\n  fragment SpriteInfo on Species {\n    id\n    sprites {\n      fr\n    }\n  }\n\`);\n</script>\n`,
-      'utf8',
-    );
     const queryPath = join(root, 'src/Info.gql');
     writeFileSync(
       queryPath,
-      `query Info($id: Int! = 1) {\n  species(id: $id) {\n    id\n    ...SpriteInfo @\n  }\n}\n`,
+      `query Info($id: Int! = 1) {\n  species(id: $id) {\n    id\n    na\n  }\n}\n`,
       'utf8',
     );
 
@@ -171,113 +144,28 @@ describe('flamme lsp', () => {
       { input, output },
     );
 
-    const rootUri = pathToFileURL(root).href;
-    const spriteUri = pathToFileURL(spritePath).href;
-    const queryUri = pathToFileURL(queryPath).href;
-
     sendLsp(input, {
       jsonrpc: '2.0',
       id: 1,
       method: 'initialize',
-      params: { rootUri },
+      params: { rootUri: pathToFileURL(root).href },
     });
-    sendLsp(input, { jsonrpc: '2.0', method: 'initialized', params: {} });
     sendLsp(input, {
       jsonrpc: '2.0',
       id: 2,
       method: 'textDocument/completion',
-      params: { textDocument: { uri: spriteUri }, position: { line: 7, character: 8 } },
-    });
-    sendLsp(input, {
-      jsonrpc: '2.0',
-      id: 3,
-      method: 'textDocument/completion',
-      params: { textDocument: { uri: queryUri }, position: { line: 3, character: 19 } },
-    });
-    sendLsp(input, {
-      jsonrpc: '2.0',
-      id: 4,
-      method: 'textDocument/definition',
-      params: { textDocument: { uri: queryUri }, position: { line: 3, character: 10 } },
-    });
-    sendLsp(input, {
-      jsonrpc: '2.0',
-      id: 5,
-      method: 'textDocument/hover',
-      params: { textDocument: { uri: queryUri }, position: { line: 1, character: 4 } },
-    });
-    sendLsp(input, {
-      jsonrpc: '2.0',
-      method: 'textDocument/didOpen',
       params: {
-        textDocument: {
-          uri: spriteUri,
-          languageId: 'vue',
-          version: 1,
-          text: `<script setup lang="ts">\nimport { graphql } from '$flamme';\n\nexport const SpriteInfo = graphql(\`\n  fragment SpriteInfo on Species {\n    id\n    sprites {\n      front\n    }\n  }\n\`);\n</script>\n`,
-        },
+        textDocument: { uri: pathToFileURL(queryPath).href },
+        position: { line: 3, character: 6 },
       },
     });
-    sendLsp(input, {
-      jsonrpc: '2.0',
-      method: 'textDocument/didOpen',
-      params: {
-        textDocument: {
-          uri: queryUri,
-          languageId: 'graphql',
-          version: 1,
-          text: 'query Info($id: Int! = 1) {\n  species(id: $id) {\n    id\n    badField\n  }\n}\n',
-        },
-      },
-    });
-    sendLsp(input, {
-      jsonrpc: '2.0',
-      method: 'textDocument/didChange',
-      params: {
-        textDocument: { uri: queryUri, version: 2 },
-        contentChanges: [
-          {
-            text: 'query Info($id: Int! = 1) {\n  species(id: $id) {\n    id\n    name\n    ...SpriteInfo\n  }\n}\n',
-          },
-        ],
-      },
-    });
-    sendLsp(input, { jsonrpc: '2.0', id: 6, method: 'shutdown' });
+    sendLsp(input, { jsonrpc: '2.0', id: 3, method: 'shutdown' });
     sendLsp(input, { jsonrpc: '2.0', method: 'exit' });
 
-    const code = await runPromise;
+    expect(await runPromise).toBe(EXIT_CODES.success);
     expect(stderr).toEqual([]);
-    expect(code).toBe(EXIT_CODES.success);
-
     const frames = parseFrames(chunks);
-    const initResp = frames.find((msg) => msg['id'] === 1);
-    expect(initResp).toBeDefined();
-
-    expect(completionLabels(frames.find((msg) => msg['id'] === 2))).toEqual(['front']);
-
-    const dirLabels = completionLabels(frames.find((msg) => msg['id'] === 3));
-    expect(dirLabels).toContain('@as');
-    expect(dirLabels).toContain('@defer');
-    expect(dirLabels).toContain('@loading');
-
-    const defResult = frames.find((msg) => msg['id'] === 4)?.['result'];
-    expect(isRecord(defResult) ? defResult['uri'] : undefined).toBe(spriteUri);
-    const defRange =
-      isRecord(defResult) && isRecord(defResult['range']) ? defResult['range'] : undefined;
-    const defStart =
-      defRange !== undefined && isRecord(defRange['start']) ? defRange['start'] : undefined;
-    expect(defStart?.['line']).toBe(4);
-
-    const hoverResult = frames.find((msg) => msg['id'] === 5)?.['result'];
-    const hoverContents =
-      isRecord(hoverResult) && isRecord(hoverResult['contents'])
-        ? hoverResult['contents']
-        : undefined;
-    expect(hoverContents?.['value']).toContain('Query.species(id: Int!): Species');
-
-    const queryDiagLists = diagnosticsForUri(frames, queryUri);
-    expect(queryDiagLists.some((entries) => entries.length > 0)).toBe(true);
-    expect(queryDiagLists.at(-1)).toEqual([]);
+    expect(completionLabels(frames.find((msg) => msg['id'] === 2))).toEqual(['name']);
   });
 
   it('fails with configError instead of silently falling back when flamme.config.ts is invalid', async () => {

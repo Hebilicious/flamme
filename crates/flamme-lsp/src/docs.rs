@@ -3,10 +3,9 @@
 use std::collections::HashMap;
 
 use flamme_core::graphql::ast::{
-    Directive, DirectiveDefinition, FieldDefinition, InputValueDefinition, Loc, TypeDefinition,
-    TypeSystemDefinition, Value,
+    Directive, FieldDefinition, Loc, TypeDefinition, TypeSystemDefinition, Value,
 };
-use flamme_core::schema::{SchemaIndex, type_ref_string};
+use flamme_core::schema::SchemaIndex;
 
 /// Executable GraphQL locations where a directive may appear.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -519,45 +518,22 @@ pub struct SchemaFieldMeta {
     pub description: Option<String>,
     /// Deprecation reason when `@deprecated` is attached.
     pub deprecation_reason: Option<String>,
-    /// Location of the field name in the schema SDL.
-    pub name_loc: Option<Loc>,
-    /// Argument descriptions keyed by argument name.
-    pub arg_descriptions: HashMap<String, String>,
 }
 
 /// Extracted metadata for one schema type from the SDL AST.
 #[derive(Clone, Debug, Default)]
 pub struct SchemaTypeMeta {
-    /// SDL description text.
-    pub description: Option<String>,
     /// Location of the type name in the schema SDL.
     pub name_loc: Option<Loc>,
     /// Field metadata keyed by field name.
     pub fields: HashMap<String, SchemaFieldMeta>,
-    /// Enum value descriptions keyed by value name.
-    pub enum_descriptions: HashMap<String, String>,
 }
 
-/// Custom directive declared in the user's schema SDL.
-#[derive(Clone, Debug)]
-pub struct CustomDirectiveMeta {
-    /// Directive name without `@`.
-    pub name: String,
-    /// SDL description text.
-    pub description: Option<String>,
-    /// Valid executable locations.
-    pub locations: Vec<DirectiveLocation>,
-    /// Argument name, type string, and optional description.
-    pub arguments: Vec<(String, String, Option<String>)>,
-}
-
-/// Descriptions, deprecation reasons, SDL locations, and custom directives parsed from `SchemaIndex`.
+/// Descriptions, deprecation reasons, SDL locations, and root types parsed from `SchemaIndex`.
 #[derive(Clone, Debug, Default)]
 pub struct SchemaMeta {
     /// Type metadata keyed by type name.
     pub types: HashMap<String, SchemaTypeMeta>,
-    /// Custom directives declared in the user's schema beyond [`DIRECTIVE_CATALOG`].
-    pub custom_directives: Vec<CustomDirectiveMeta>,
     pub query_type: String,
     pub mutation_type: Option<String>,
     pub subscription_type: Option<String>,
@@ -568,7 +544,6 @@ impl SchemaMeta {
     pub fn from_schema(schema: &SchemaIndex) -> Self {
         let mut meta = Self {
             types: HashMap::new(),
-            custom_directives: Vec::new(),
             query_type: "Query".to_string(),
             mutation_type: schema
                 .named_type("Mutation")
@@ -598,11 +573,7 @@ impl SchemaMeta {
                 TypeSystemDefinition::Type(type_def) => {
                     record_type_meta(&mut meta.types, type_def);
                 }
-                TypeSystemDefinition::Directive(dir_def) => {
-                    if lookup_directive(&dir_def.name.value).is_none() {
-                        record_custom_directive(&mut meta.custom_directives, dir_def);
-                    }
-                }
+                TypeSystemDefinition::Directive(_) => {}
             }
         }
 
@@ -610,136 +581,42 @@ impl SchemaMeta {
     }
 }
 
-/// Records description and locations for one type definition or extension.
+/// Records base location and object/interface fields for one type definition or extension.
 fn record_type_meta(types: &mut HashMap<String, SchemaTypeMeta>, type_def: &TypeDefinition) {
     let entry = types.entry(type_def.name().to_string()).or_default();
-    match type_def {
-        TypeDefinition::Object(node) => {
-            if !node.is_extension {
-                entry.name_loc = node.name.loc.or(node.loc);
+    let (is_extension, name_loc, fields): (bool, Option<Loc>, Option<&[FieldDefinition]>) =
+        match type_def {
+            TypeDefinition::Object(node) => (
+                node.is_extension,
+                node.name.loc.or(node.loc),
+                Some(&node.fields),
+            ),
+            TypeDefinition::Interface(node) => (
+                node.is_extension,
+                node.name.loc.or(node.loc),
+                Some(&node.fields),
+            ),
+            TypeDefinition::Union(node) => (node.is_extension, node.name.loc.or(node.loc), None),
+            TypeDefinition::Enum(node) => (node.is_extension, node.name.loc.or(node.loc), None),
+            TypeDefinition::InputObject(node) => {
+                (node.is_extension, node.name.loc.or(node.loc), None)
             }
-            if entry.description.is_none() {
-                entry.description = node.description.as_deref().map(unquote_description);
-            }
-            record_fields(&mut entry.fields, &node.fields);
-        }
-        TypeDefinition::Interface(node) => {
-            if !node.is_extension {
-                entry.name_loc = node.name.loc.or(node.loc);
-            }
-            if entry.description.is_none() {
-                entry.description = node.description.as_deref().map(unquote_description);
-            }
-            record_fields(&mut entry.fields, &node.fields);
-        }
-        TypeDefinition::Union(node) => {
-            if !node.is_extension {
-                entry.name_loc = node.name.loc.or(node.loc);
-            }
-            if entry.description.is_none() {
-                entry.description = node.description.as_deref().map(unquote_description);
-            }
-        }
-        TypeDefinition::Enum(node) => {
-            if !node.is_extension {
-                entry.name_loc = node.name.loc.or(node.loc);
-            }
-            if entry.description.is_none() {
-                entry.description = node.description.as_deref().map(unquote_description);
-            }
-            for value in &node.values {
-                if let Some(description) = &value.description {
-                    entry
-                        .enum_descriptions
-                        .insert(value.name.value.clone(), unquote_description(description));
-                }
-            }
-        }
-        TypeDefinition::InputObject(node) => {
-            if !node.is_extension {
-                entry.name_loc = node.name.loc.or(node.loc);
-            }
-            if entry.description.is_none() {
-                entry.description = node.description.as_deref().map(unquote_description);
-            }
-            record_input_fields(&mut entry.fields, &node.fields);
-        }
-        TypeDefinition::Scalar(node) => {
-            if !node.is_extension {
-                entry.name_loc = node.name.loc.or(node.loc);
-            }
-            if entry.description.is_none() {
-                entry.description = node.description.as_deref().map(unquote_description);
-            }
+            TypeDefinition::Scalar(node) => (node.is_extension, node.name.loc.or(node.loc), None),
+        };
+    if !is_extension {
+        entry.name_loc = name_loc;
+    }
+    if let Some(fields) = fields {
+        for field in fields {
+            entry.fields.insert(
+                field.name.value.clone(),
+                SchemaFieldMeta {
+                    description: field.description.clone(),
+                    deprecation_reason: deprecation_reason(&field.directives),
+                },
+            );
         }
     }
-}
-
-/// Records object or interface field metadata.
-fn record_fields(target: &mut HashMap<String, SchemaFieldMeta>, fields: &[FieldDefinition]) {
-    for field in fields {
-        let mut arg_descriptions = HashMap::new();
-        for arg in &field.arguments {
-            if let Some(description) = &arg.description {
-                arg_descriptions.insert(arg.name.value.clone(), unquote_description(description));
-            }
-        }
-        target.insert(
-            field.name.value.clone(),
-            SchemaFieldMeta {
-                description: field.description.as_deref().map(unquote_description),
-                deprecation_reason: deprecation_reason(&field.directives),
-                name_loc: field.name.loc.or(field.loc),
-                arg_descriptions,
-            },
-        );
-    }
-}
-
-/// Records input object field metadata.
-fn record_input_fields(
-    target: &mut HashMap<String, SchemaFieldMeta>,
-    fields: &[InputValueDefinition],
-) {
-    for field in fields {
-        target.insert(
-            field.name.value.clone(),
-            SchemaFieldMeta {
-                description: field.description.as_deref().map(unquote_description),
-                deprecation_reason: deprecation_reason(&field.directives),
-                name_loc: field.name.loc.or(field.loc),
-                arg_descriptions: HashMap::new(),
-            },
-        );
-    }
-}
-
-fn record_custom_directive(target: &mut Vec<CustomDirectiveMeta>, directive: &DirectiveDefinition) {
-    let locations: Vec<DirectiveLocation> = directive
-        .locations
-        .iter()
-        .filter_map(|loc| DirectiveLocation::from_sdl(&loc.value))
-        .collect();
-    if locations.is_empty() {
-        return;
-    }
-    let arguments = directive
-        .arguments
-        .iter()
-        .map(|arg| {
-            (
-                arg.name.value.clone(),
-                type_ref_string(&arg.type_node),
-                arg.description.as_deref().map(unquote_description),
-            )
-        })
-        .collect();
-    target.push(CustomDirectiveMeta {
-        name: directive.name.value.clone(),
-        description: directive.description.as_deref().map(unquote_description),
-        locations,
-        arguments,
-    });
 }
 
 /// Extracts the `@deprecated(reason: ...)` message when present.
@@ -753,19 +630,4 @@ fn deprecation_reason(directives: &[Directive]) -> Option<String> {
         }
     }
     Some("No longer supported".to_string())
-}
-
-/// Removes outer quotes from a GraphQL AST description literal (`"..."` or `"""..."""`).
-fn unquote_description(raw: &str) -> String {
-    let trimmed = raw.trim();
-    if let Some(inner) = trimmed
-        .strip_prefix("\"\"\"")
-        .and_then(|s| s.strip_suffix("\"\"\""))
-    {
-        return inner.trim().to_string();
-    }
-    if let Some(inner) = trimmed.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
-        return inner.replace("\\\"", "\"").replace("\\n", "\n");
-    }
-    trimmed.to_string()
 }

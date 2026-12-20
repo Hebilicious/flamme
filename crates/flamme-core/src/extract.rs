@@ -3008,8 +3008,6 @@ pub fn resolve_page_module(
 pub struct GraphQLBlock {
     /// The cooked GraphQL text.
     pub text: String,
-    /// Absolute UTF-16 offset of the block's first character in the file.
-    pub offset: Offset,
     /// Absolute UTF-16 offset of the block's start in the file.
     pub start: Offset,
     /// Absolute UTF-16 offset just past the block's last character in the file.
@@ -3017,22 +3015,14 @@ pub struct GraphQLBlock {
     /// `source_offsets[i]` is the absolute UTF-16 offset of `text`'s `i`-th UTF-16 code unit;
     /// the last entry is `end`.
     pub source_offsets: Vec<Offset>,
-    pub surface: DocumentSurface,
 }
 
 impl GraphQLBlock {
-    fn from_candidate(candidate: Candidate, surface: DocumentSurface) -> Self {
+    fn from_candidate(candidate: Candidate) -> Self {
         let text_len = SourceText::new(&candidate.text).utf16_len() as usize;
         let start = candidate.source_offsets.first().copied().unwrap_or(candidate.offset);
-        let end = candidate.source_offsets.get(text_len).copied().unwrap_or(candidate.offset);
-        Self {
-            text: candidate.text,
-            offset: candidate.offset,
-            start,
-            end,
-            source_offsets: candidate.source_offsets,
-            surface,
-        }
+        let end = candidate.source_offsets.get(text_len).copied().unwrap_or(start);
+        Self { text: candidate.text, start, end, source_offsets: candidate.source_offsets }
     }
 }
 
@@ -3043,10 +3033,7 @@ pub fn extract_graphql_blocks(config: &RustConfig, entry: &SourceFile) -> Vec<Gr
     let extension = extname(&entry.relative).to_lowercase();
 
     if config.routing.has_document_extension(&extension) {
-        return vec![GraphQLBlock::from_candidate(
-            plain_candidate(&entry.text, 0),
-            DocumentSurface::File,
-        )];
+        return vec![GraphQLBlock::from_candidate(plain_candidate(&entry.text, 0))];
     }
 
     let mut blocks = Vec::new();
@@ -3068,7 +3055,7 @@ pub fn extract_graphql_blocks(config: &RustConfig, entry: &SourceFile) -> Vec<Gr
                 &config.routing.document_extensions(),
             );
             for candidate in scanned.candidates {
-                blocks.push(GraphQLBlock::from_candidate(candidate, DocumentSurface::Script));
+                blocks.push(GraphQLBlock::from_candidate(candidate));
             }
         }
         return blocks;
@@ -3090,7 +3077,7 @@ pub fn extract_graphql_blocks(config: &RustConfig, entry: &SourceFile) -> Vec<Gr
             &config.routing.document_extensions(),
         );
         for candidate in scanned.candidates {
-            blocks.push(GraphQLBlock::from_candidate(candidate, DocumentSurface::Tag));
+            blocks.push(GraphQLBlock::from_candidate(candidate));
         }
     }
 

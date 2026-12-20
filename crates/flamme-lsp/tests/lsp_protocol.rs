@@ -757,7 +757,6 @@ fn excluded_files_are_ignored_in_overlays_and_requests() {
         }),
         schema_sdl: Some(TEST_SCHEMA.to_string()),
         schema_file: Some(ws.path().join("schema.json").to_string_lossy().into_owned()),
-        schema_path: None,
     });
     let _ = send(
         &mut broad_server,

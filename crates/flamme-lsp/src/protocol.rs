@@ -21,23 +21,11 @@ pub const DIAGNOSTIC_SEVERITY_WARNING: u32 = 2;
 pub const DIAGNOSTIC_SEVERITY_INFO: u32 = 3;
 
 pub const COMPLETION_KIND_FIELD: u32 = 5;
-/// LSP completion item kind: variable / argument.
-pub const COMPLETION_KIND_VARIABLE: u32 = 6;
-/// LSP completion item kind: class / object type.
-pub const COMPLETION_KIND_CLASS: u32 = 7;
-pub const COMPLETION_KIND_INTERFACE: u32 = 8;
-/// LSP completion item kind: property / directive argument.
-pub const COMPLETION_KIND_PROPERTY: u32 = 10;
-pub const COMPLETION_KIND_ENUM: u32 = 13;
 /// LSP completion item kind: keyword / directive.
 pub const COMPLETION_KIND_KEYWORD: u32 = 14;
 /// LSP completion item kind: reference / fragment spread.
 pub const COMPLETION_KIND_REFERENCE: u32 = 18;
 pub const COMPLETION_KIND_ENUM_MEMBER: u32 = 20;
-/// LSP completion item kind: struct / input object.
-pub const COMPLETION_KIND_STRUCT: u32 = 22;
-/// LSP completion item kind: type parameter / scalar.
-pub const COMPLETION_KIND_TYPE_PARAMETER: u32 = 25;
 
 pub const INSERT_TEXT_FORMAT_PLAIN: u32 = 1;
 pub const INSERT_TEXT_FORMAT_SNIPPET: u32 = 2;
@@ -162,8 +150,6 @@ pub struct VersionedTextDocumentIdentifier {
 #[serde(rename_all = "camelCase")]
 pub struct TextDocumentItem {
     pub uri: String,
-    #[serde(default)]
-    pub language_id: String,
     /// Initial document version.
     pub version: i64,
     pub text: String,
@@ -214,8 +200,6 @@ pub struct DidCloseTextDocumentParams {
 #[derive(Clone, Debug, Deserialize)]
 pub struct WorkspaceFolder {
     pub uri: String,
-    #[serde(default)]
-    pub name: String,
 }
 
 /// Parameters for `initialize`.
@@ -250,9 +234,6 @@ impl InitializeParams {
 #[derive(Clone, Debug, Deserialize)]
 pub struct FileEvent {
     pub uri: String,
-    /// Change type (`1` created, `2` changed, `3` deleted).
-    #[serde(rename = "type")]
-    pub change_type: u32,
 }
 
 /// Parameters for `workspace/didChangeWatchedFiles`.
@@ -261,33 +242,12 @@ pub struct DidChangeWatchedFilesParams {
     pub changes: Vec<FileEvent>,
 }
 
-/// Parameters for position-based requests (`hover`, `definition`).
+/// Parameters for position-based requests (`completion`, `hover`, `definition`).
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TextDocumentPositionParams {
     pub text_document: TextDocumentIdentifier,
     pub position: Position,
-}
-
-/// Extra context for `textDocument/completion`.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CompletionContext {
-    /// Trigger kind (`1` invoked, `2` trigger character, `3` incomplete).
-    #[serde(default)]
-    pub trigger_kind: u32,
-    #[serde(default)]
-    pub trigger_character: Option<String>,
-}
-
-/// Parameters for `textDocument/completion`.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CompletionParams {
-    pub text_document: TextDocumentIdentifier,
-    pub position: Position,
-    #[serde(default)]
-    pub context: Option<CompletionContext>,
 }
 
 /// Markdown or plain-text markup block.
@@ -317,7 +277,7 @@ pub struct TextEdit {
 }
 
 /// One LSP completion suggestion.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CompletionItem {
     pub label: String,
@@ -343,6 +303,21 @@ pub struct CompletionItem {
     pub text_edit: Option<TextEdit>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sort_text: Option<String>,
+}
+
+impl CompletionItem {
+    /// Creates a plain-text completion item whose insert text matches `label`.
+    pub fn plain(label: impl Into<String>, kind: u32, detail: impl Into<String>) -> Self {
+        let label = label.into();
+        Self {
+            insert_text: Some(label.clone()),
+            insert_text_format: Some(INSERT_TEXT_FORMAT_PLAIN),
+            label,
+            kind: Some(kind),
+            detail: Some(detail.into()),
+            ..Self::default()
+        }
+    }
 }
 
 /// A list of completion items returned by `textDocument/completion`.
