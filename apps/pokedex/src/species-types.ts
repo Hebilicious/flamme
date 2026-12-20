@@ -20,13 +20,8 @@ export type InfoSpecies = NonNullable<LoadedBranchOf<Info$result['species']>>;
 export type EvolutionForm = NonNullable<InfoSpecies['evolution_chain']>[number];
 
 /**
- * One loaded move node, as the `MoveDisplay` fragment selects it.
- *
- * `SpeciesMove` is an **embedded** type (no key field: the example's
- * `types: { SpeciesMove: { keys: ['name'] } }` is a verified no-op because the type has no `name`
- * field), so the compiler cannot emit a ` $fragments` reference for it and `useFragment` cannot be
- * used on this node. `Info` therefore selects the move fields itself alongside the `...MoveDisplay`
- * spread, and this alias names that shape. See `research/slice7-report.md`.
+ * One loaded move node, carrying its generation filter key and the `MoveDisplay` fragment reference
+ * (`SpeciesMove` is keyed in `flamme.config.ts`).
  */
 export type MoveEntry = NonNullable<InfoSpecies['moves']['edges'][number]['node']>;
 

@@ -11,6 +11,7 @@ import type { Artifact, Variables } from '@flamme-graphql/runtime';
 import {
   Chrome,
   DocPage,
+  ErrorCodePage,
   Home,
   LinkedFrom,
   ProofDefer,
@@ -21,6 +22,7 @@ import {
 } from '$flamme';
 import DocRoute_layout_oy84b0 from '$flamme/artifacts/Route_layout_oy84b0';
 import DocRoute_slug__zcbseo from '$flamme/artifacts/Route_slug__zcbseo';
+import DocRouteerrors__code__j3w15z from '$flamme/artifacts/Routeerrors__code__j3w15z';
 import DocRouteindex_1pcgrc from '$flamme/artifacts/Routeindex_1pcgrc';
 
 import { createDocsSource, createLocalTransport } from './transport.js';
@@ -28,6 +30,7 @@ import { createDocsSource, createLocalTransport } from './transport.js';
 const OPERATIONS: ReadonlyMap<string, Artifact> = new Map<string, Artifact>([
   ['Chrome', Chrome],
   ['DocPage', DocPage],
+  ['ErrorCodePage', ErrorCodePage],
   ['Home', Home],
   ['LinkedFrom', LinkedFrom],
   ['ProofDefer', ProofDefer],
@@ -37,6 +40,7 @@ const OPERATIONS: ReadonlyMap<string, Artifact> = new Map<string, Artifact>([
   ['RecordProofWrite', RecordProofWrite],
   ['Route_layout_oy84b0', DocRoute_layout_oy84b0],
   ['Route_slug__zcbseo', DocRoute_slug__zcbseo],
+  ['Routeerrors__code__j3w15z', DocRouteerrors__code__j3w15z],
   ['Routeindex_1pcgrc', DocRouteindex_1pcgrc],
 ]);
 

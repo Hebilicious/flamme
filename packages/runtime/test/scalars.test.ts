@@ -7,6 +7,12 @@ import {
   type ScalarCodecs,
   type TransportRequest,
 } from '../src/index.js';
+import {
+  marshalScalarValue,
+  marshalVariableValue,
+  mergeScalars,
+  unmarshalScalarValue,
+} from '../src/scalars.js';
 
 interface EventItem {
   readonly id: string;
@@ -535,5 +541,103 @@ describe('custom scalar marshalling and unmarshalling (FLM-72)', () => {
 
     off();
     client.dispose();
+  });
+
+  it('covers mergeScalars and low-level codec helpers for lists, nulls, partial codecs, and structural wire reuse', () => {
+    expect(mergeScalars(undefined, undefined)).toBeUndefined();
+    expect(mergeScalars({}, {})).toBeUndefined();
+    const base: ScalarCodecs = {
+      DateTime: { marshal: (v: Date) => v.toISOString() },
+    };
+    const override: ScalarCodecs = {
+      DateTime: { unmarshal: (v: string) => new Date(v) },
+      BigInt: { unmarshal: (v: string) => BigInt(v) },
+    };
+    expect(mergeScalars(base, undefined)).toBe(base);
+    expect(mergeScalars(undefined, override)).toBe(override);
+    const merged = mergeScalars(base, override);
+    expect(merged?.DateTime?.marshal).toBe(base.DateTime?.marshal);
+    expect(merged?.DateTime?.unmarshal).toBe(override.DateTime?.unmarshal);
+    expect(merged?.BigInt?.unmarshal).toBe(override.BigInt?.unmarshal);
+
+    const d = new Date('2026-10-01T00:00:00.000Z');
+    expect(marshalVariableValue(d, '[DateTime!]!', {}, SCALARS)).toBe('2026-10-01T00:00:00.000Z');
+    const unchangedInput = { known: 'plain', extra: 123 };
+    expect(
+      marshalVariableValue(unchangedInput, 'Filter', { Filter: { known: 'String' } }, SCALARS),
+    ).toBe(unchangedInput);
+    expect(marshalVariableValue(d, 'Filter', { Filter: { known: 'String' } }, SCALARS)).toBe(d);
+    expect(marshalVariableValue(['plain'], '[String!]', {}, SCALARS)).toEqual(['plain']);
+    expect(marshalVariableValue(d, 'DateTime', {}, override)).toBe(d);
+
+    expect(marshalScalarValue(null, 'DateTime', 'DateTime', SCALARS)).toBeNull();
+    expect(marshalScalarValue(d, 'Unknown', 'Unknown', SCALARS)).toBe(d);
+    expect(marshalScalarValue([d, null], 'DateTime', '[DateTime]!', SCALARS)).toEqual([
+      '2026-10-01T00:00:00.000Z',
+      null,
+    ]);
+    expect(marshalScalarValue(d, 'DateTime', '[DateTime!]!', SCALARS)).toBe(
+      '2026-10-01T00:00:00.000Z',
+    );
+
+    const jsonCodec: ScalarCodecs = {
+      JSON: {
+        unmarshal: (value: unknown) => ({ wrapped: value }),
+      },
+    };
+    expect(unmarshalScalarValue(undefined, 'JSON', 'JSON', jsonCodec)).toBeUndefined();
+    expect(unmarshalScalarValue('x', 'Unknown', 'Unknown', jsonCodec)).toBe('x');
+    expect(unmarshalScalarValue('x', 'DateTime', 'DateTime', base)).toBe('x');
+
+    const wireObj = { a: [1, 2], b: { c: 3 } };
+    const firstObj = unmarshalScalarValue(wireObj, 'JSON', 'JSON', jsonCodec);
+    const sameObj = unmarshalScalarValue(
+      { a: [1, 2], b: { c: 3 } },
+      'JSON',
+      'JSON',
+      jsonCodec,
+      firstObj,
+    );
+    const diffObj = unmarshalScalarValue(
+      { a: [1, 3], b: { c: 3 } },
+      'JSON',
+      'JSON',
+      jsonCodec,
+      firstObj,
+    );
+    const diffKeysObj = unmarshalScalarValue({ a: [1, 2] }, 'JSON', 'JSON', jsonCodec, firstObj);
+    expect(sameObj).toBe(firstObj);
+    expect(diffObj).not.toBe(firstObj);
+    expect(diffKeysObj).not.toBe(firstObj);
+
+    const firstList = unmarshalScalarValue(
+      ['2026-10-01T00:00:00.000Z', null],
+      'DateTime',
+      '[DateTime]!',
+      SCALARS,
+    );
+    const sameList = unmarshalScalarValue(
+      ['2026-10-01T00:00:00.000Z', null],
+      'DateTime',
+      '[DateTime]!',
+      SCALARS,
+      firstList,
+    );
+    const changedList = unmarshalScalarValue(
+      ['2026-10-02T00:00:00.000Z', null],
+      'DateTime',
+      '[DateTime]!',
+      SCALARS,
+      firstList,
+    );
+    expect(sameList).toBe(firstList);
+    expect(changedList).not.toBe(firstList);
+    const singleCoerced = unmarshalScalarValue(
+      '2026-10-01T00:00:00.000Z',
+      'DateTime',
+      '[DateTime!]!',
+      SCALARS,
+    );
+    expect(singleCoerced).toBeInstanceOf(Date);
   });
 });

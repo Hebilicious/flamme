@@ -14,12 +14,32 @@
 
 import type { SerializedCache } from '@flamme-graphql/runtime';
 
-/** The global the prerendered page carries. No underscores: the repository's linter bans them. */
+/** The globals the prerendered page carries. No underscores: the repository's linter bans them. */
 declare global {
   var flammeHydrate: SerializedCache | undefined;
+  var flammeHydrateRoute: string | undefined;
 }
 
-/** The prerendered cache payload, or `undefined` on a page that has none (a dev server render). */
-export function readHydratePayload(): SerializedCache | undefined {
-  return globalThis.flammeHydrate;
+function normaliseRoutePath(pathname: string): string {
+  const trimmed = pathname.replace(/\/+$/u, '');
+  return trimmed === '' ? '/' : trimmed;
+}
+
+/**
+ * The prerendered cache payload when it matches the active URL, or `undefined` when absent or
+ * belonging to a fallback shell for another route (such as an offline reload or case-variant URL).
+ */
+export function readHydratePayload(
+  currentPathname: string = typeof location === 'undefined' ? '/' : location.pathname,
+): SerializedCache | undefined {
+  const payload = globalThis.flammeHydrate;
+  if (payload === undefined) return undefined;
+  const renderedRoute = globalThis.flammeHydrateRoute;
+  if (
+    renderedRoute !== undefined &&
+    normaliseRoutePath(renderedRoute) !== normaliseRoutePath(currentPathname)
+  ) {
+    return undefined;
+  }
+  return payload;
 }

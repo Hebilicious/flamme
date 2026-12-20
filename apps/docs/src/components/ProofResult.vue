@@ -201,7 +201,7 @@ function bytes(body: string) {
   line-height: 1.6;
 }
 .result[data-ok='true'] {
-  --tone: var(--accent);
+  --tone: var(--ok);
 }
 .result[data-skipped='true'] {
   --tone: var(--metal);
@@ -266,6 +266,10 @@ function bytes(body: string) {
   color: var(--accent);
   background: var(--wash);
   border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+}
+.status {
+  color: var(--ok);
+  background: var(--ok-soft);
 }
 .harness {
   color: var(--violet);
@@ -459,11 +463,11 @@ li span {
   top: 0.1rem;
   width: 1.33rem;
   height: 1.33rem;
-  background: var(--wash);
+  background: var(--ok-soft);
   border: 1px solid currentColor;
   border-radius: 50%;
   font: 0.82rem var(--mono);
-  color: var(--accent);
+  color: var(--ok);
 }
 li .failed {
   background: var(--danger-soft);

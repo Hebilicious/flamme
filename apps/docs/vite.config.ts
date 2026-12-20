@@ -28,7 +28,7 @@ export default defineConfig({
           groups: [
             {
               debugName: 'docs-sections',
-              name: (id) => /[\\/]\.content[\\/](section-[a-z-]+)\.ts$/.exec(id)?.[1],
+              name: (id) => /[\\/]\.content[\\/](section-[a-z-]+|error-codes)\.ts$/.exec(id)?.[1],
             },
           ],
         },

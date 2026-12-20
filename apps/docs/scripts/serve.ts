@@ -38,6 +38,7 @@ const CONTENT_TYPES = new Map<string, string>([
   ['.webp', 'image/webp'],
   ['.woff2', 'font/woff2'],
   ['.txt', 'text/plain; charset=utf-8'],
+  ['.md', 'text/markdown; charset=utf-8'],
   ['.map', 'application/json; charset=utf-8'],
 ]);
 

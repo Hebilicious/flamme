@@ -26,6 +26,8 @@ export default defineConfig({
     NavSection: { keys: ['slug'] },
     NavItem: { keys: ['slug'] },
     DocPage: { keys: ['slug'] },
+    ErrorCode: { keys: ['code'] },
+    ErrorCodeNav: { keys: ['code'] },
     Heading: { keys: ['id'] },
     Proof: { keys: ['id'] },
     ProofWrite: { keys: ['id'] },

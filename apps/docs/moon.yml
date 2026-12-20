@@ -48,6 +48,7 @@ tasks:
       - '.content/**'
       - 'public/search-index.json'
       - 'public/llms.txt'
+      - 'public/errors/**'
       - 'public/favicon.*'
       - 'public/favicon-*.png'
       - 'public/apple-touch-icon.png'

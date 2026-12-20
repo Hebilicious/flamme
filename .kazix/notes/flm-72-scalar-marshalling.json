@@ -1,0 +1,10 @@
+{
+  "summary": "Add runtime custom scalar marshalling and unmarshalling codecs (marshal/unmarshal) wired from flamme.config.ts into generated artifacts, variable marshalling, optimistic writes, and JSON-safe cache reads.",
+  "kind": "feature",
+  "changes": {
+    "core": "minor",
+    "runtime": "minor",
+    "vue": "minor",
+    "tooling": "patch"
+  }
+}
