@@ -166,7 +166,7 @@ export async function composeClientRoutes(
   config: ResolvedConfig,
   extractions: Readonly<Record<string, ExtractResult>>,
 ): Promise<RouteComposition> {
-  return composeClientDocuments(
+  return composeRoutes(
     config,
     clientDocuments(config, extractions),
     clientsOf(config).map((client) => ({
@@ -174,30 +174,6 @@ export async function composeClientRoutes(
       documents: extractions[client.name]?.documents ?? [],
     })),
   );
-}
-
-/** Route composition for a multi-client project from already-extracted client documents. */
-async function composeClientDocuments(
-  config: ResolvedConfig,
-  documents: readonly RawDocument[],
-  clients: readonly { readonly name: string; readonly documents: readonly RawDocument[] }[],
-): Promise<RouteComposition> {
-  if (routingComposeMode(config) === 'document') {
-    return { documents: [], byRecord: new Map(), warnings: [], errors: [] };
-  }
-  const plan = planRoutes({
-    config,
-    projectDir: config.projectDir,
-    runtimeDir: config.runtimeDir,
-    files: await pageFileSources(config),
-    documents,
-  });
-  return planComposition({
-    plan,
-    documents,
-    config,
-    clients,
-  });
 }
 
 /** The configured `routing.compose` mode, or `undefined` when left at the default. */
@@ -283,10 +259,7 @@ export async function runCodegen(options: CodegenOptions): Promise<CodegenRun> {
   const routeComposerPlugin: CompilerPlugin = {
     name: 'flamme:vite-route-compose',
     routeDocuments: async (input) => {
-      const composition =
-        input.clients !== undefined
-          ? await composeClientDocuments(input.config, input.documents, input.clients)
-          : await composeRoutes(input.config, input.documents);
+      const composition = await composeRoutes(input.config, input.documents, input.clients);
       plannedComposition = composition;
       return {
         documents: composition.errors.length > 0 ? [] : composition.documents,
@@ -316,31 +289,23 @@ export async function runCodegen(options: CodegenOptions): Promise<CodegenRun> {
   const composition =
     plannedComposition ??
     (composes
-      ? config.clients !== undefined
-        ? await composeClientDocuments(
-            config,
-            documents,
-            clientsOf(config).map((client) => ({
-              name: client.name,
-              documents: documents.filter((document) => document.client === client.name),
-            })),
-          )
-        : await composeRoutes(config, documents)
+      ? await composeRoutes(
+          config,
+          documents,
+          config.clients === undefined
+            ? undefined
+            : clientsOf(config).map((client) => ({
+                name: client.name,
+                documents: documents.filter((document) => document.client === client.name),
+              })),
+        )
       : { documents: [], byRecord: new Map(), warnings: [], errors: [] });
-  if (composition.errors.length > 0) {
-    throw new CompileError(composition.errors);
-  }
   const routes = await generateRoutes({
     config,
     documents,
     artifacts: result.artifacts.map((artifact) => artifact.name),
     composition,
   });
-  if (options.cache !== undefined) {
-    options.cache.routeDocuments = documents;
-    delete options.cache.extraction;
-    delete options.cache.clientExtractions;
-  }
   return {
     result,
     index: indexFromCodegen(result),
@@ -358,11 +323,9 @@ export async function runCodegen(options: CodegenOptions): Promise<CodegenRun> {
 export async function composeRoutes(
   config: ResolvedConfig,
   documents: readonly Parameters<typeof planRoutes>[0]['documents'][number][],
+  clients?: readonly { readonly name: string; readonly documents: readonly RawDocument[] }[],
 ): Promise<RouteComposition> {
-  const routing = config.routing;
-  const compose =
-    typeof routing === 'object' && routing !== null ? Reflect.get(routing, 'compose') : undefined;
-  if (compose === 'document') {
+  if (routingComposeMode(config) === 'document') {
     return { documents: [], byRecord: new Map(), warnings: [], errors: [] };
   }
   const files = await pageFileSources(config);
@@ -373,7 +336,12 @@ export async function composeRoutes(
     files,
     documents,
   });
-  return planComposition({ plan, documents, config });
+  return planComposition({
+    plan,
+    documents,
+    config,
+    ...(clients === undefined ? {} : { clients }),
+  });
 }
 
 /** The pages tree, as absolute posix path -> source; the planner reads it for the record set. */

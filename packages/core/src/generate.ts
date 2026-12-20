@@ -1543,7 +1543,7 @@ async function runClientPasses(
       routeDocuments: clientComposed,
       previousCache,
       changeSet: [],
-      discovered: entry.run.discovered,
+      discovered: baseRun.discovered,
     });
     const configFingerprint = entry.reused
       ? entry.cached.configFingerprint
