@@ -209,7 +209,7 @@ export async function runLsp(context: LspContext): Promise<ExitCode> {
           return;
         }
         state = 'closed';
-        if (keepOutputErrorListener) {
+        if (keepOutputErrorListener || pendingWrites > 0) {
           detachInput();
         } else {
           close();
@@ -254,6 +254,10 @@ export async function runLsp(context: LspContext): Promise<ExitCode> {
                 pendingWrites -= 1;
                 if (writeError !== undefined && writeError !== null) {
                   fail(writeError, true);
+                  return;
+                }
+                if (state === 'closed' && pendingWrites === 0) {
+                  output.off('error', onOutputError);
                   return;
                 }
                 settleIfDrained();
