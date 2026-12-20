@@ -118,7 +118,7 @@ export async function buildApp(): Promise<void> {
   const index = buildSearchIndex(content);
   await writeSearchIndex(index);
   await writeLlmsTxt(buildLlmsTxt(content));
-  await writeLlmsFullTxt(buildLlmsFullTxt(content, pageMarkdowns));
+  await writeLlmsFullTxt(buildLlmsFullTxt(content, pageMarkdowns, errorMarkdowns));
   await writeCrawlerFiles(buildRobotsTxt(), buildSitemapXml(content));
   await stageBrandAssets();
   console.log(
