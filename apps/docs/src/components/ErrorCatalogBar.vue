@@ -13,7 +13,6 @@ interface CatalogEntry {
   readonly list: HTMLElement;
   readonly code: string;
   readonly codeLower: string;
-  readonly digits: string;
   readonly family: string;
   readonly channel: string;
   readonly text: string;
@@ -41,6 +40,8 @@ const total = ref(0);
 const count = ref(0);
 const announcement = ref('');
 
+let lifecycle: 'idle' | 'active' | 'disposed' = 'idle';
+let articleEl: HTMLElement | null = null;
 let bodyEl: HTMLElement | null = null;
 let entries: CatalogEntry[] = [];
 let lists: HTMLElement[] = [];
@@ -83,8 +84,9 @@ function applyFilters(): void {
     const channelOk = !channel.value || entry.channel === channel.value;
     const textOk =
       terms.length === 0 ||
-      (exactCode !== null && entry.codeLower === exactCode) ||
-      terms.every((term) => entry.text.includes(term));
+      (exactCode !== null
+        ? entry.codeLower === exactCode
+        : terms.every((term) => entry.text.includes(term)));
     const visible = familyOk && channelOk && textOk;
     entry.node.hidden = !visible;
     entry.node.classList.remove('ec-first');
@@ -205,7 +207,8 @@ function handleHashChange(): void {
   revealHash(window.location.hash, false);
 }
 
-function copyLink(button: HTMLButtonElement): void {
+async function copyLink(button: HTMLButtonElement): Promise<void> {
+  if (lifecycle !== 'active') return;
   const entry = button.closest<HTMLElement>('.ec-entry');
   const code = entry?.id;
   if (!code) return;
@@ -213,6 +216,7 @@ function copyLink(button: HTMLButtonElement): void {
   url.hash = code;
 
   const markCopied = (message: string): void => {
+    if (lifecycle !== 'active') return;
     button.dataset['copied'] = '';
     announcement.value = message;
     const previous = copyTimers.get(button);
@@ -220,20 +224,22 @@ function copyLink(button: HTMLButtonElement): void {
       window.clearTimeout(previous);
     }
     const timer = window.setTimeout(() => {
-      delete button.dataset['copied'];
       copyTimers.delete(button);
+      if (lifecycle !== 'active') return;
+      delete button.dataset['copied'];
     }, 1800);
     copyTimers.set(button, timer);
   };
 
   if (navigator.clipboard?.writeText !== undefined) {
-    void navigator.clipboard.writeText(url.href).then(
-      () => markCopied(`Link copied for ${code}`),
-      () => {
-        window.history.replaceState(null, '', `#${code}`);
-        markCopied(`Updated address bar for ${code}`);
-      },
-    );
+    try {
+      await navigator.clipboard.writeText(url.href);
+      markCopied(`Link copied for ${code}`);
+    } catch {
+      if (lifecycle !== 'active') return;
+      window.history.replaceState(null, '', `#${code}`);
+      markCopied(`Updated address bar for ${code}`);
+    }
     return;
   }
   window.history.replaceState(null, '', `#${code}`);
@@ -245,9 +251,11 @@ function handleArticleClick(event: MouseEvent): void {
   if (!(target instanceof Element)) return;
   const copyButton = target.closest<HTMLButtonElement>('.ec-copy');
   if (copyButton !== null) {
-    copyLink(copyButton);
+    void copyLink(copyButton);
     return;
   }
+  if (event.defaultPrevented || event.button !== 0) return;
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   const anchor = target.closest<HTMLAnchorElement>('a[href^="#"]');
   if (anchor === null) return;
   const href = anchor.getAttribute('href');
@@ -277,9 +285,10 @@ function handleAfterPrint(): void {
 watch([query, family, channel], applyFilters);
 
 onMounted(() => {
-  const article = host.value?.closest<HTMLElement>('.error-article') ?? null;
-  bodyEl = article?.querySelector<HTMLElement>('[data-testid="page-body"]') ?? null;
-  if (article === null || bodyEl === null) return;
+  articleEl = host.value?.closest<HTMLElement>('.error-article') ?? null;
+  bodyEl = articleEl?.querySelector<HTMLElement>('[data-testid="page-body"]') ?? null;
+  if (articleEl === null || bodyEl === null) return;
+  lifecycle = 'active';
 
   lists = [...bodyEl.querySelectorAll<HTMLElement>('.ec-list')];
   entries = [];
@@ -299,7 +308,6 @@ onMounted(() => {
         list,
         code,
         codeLower: code.toLowerCase(),
-        digits: code.replace(/^FLM/u, ''),
         family: node.dataset['family'] ?? '',
         channel: node.dataset['channel'] ?? '',
         text: fullText,
@@ -317,7 +325,7 @@ onMounted(() => {
   count.value = entries.length;
   ready.value = entries.length > 0;
 
-  article.addEventListener('click', handleArticleClick);
+  articleEl.addEventListener('click', handleArticleClick);
   window.addEventListener('hashchange', handleHashChange);
   window.addEventListener('beforeprint', handleBeforePrint);
   window.addEventListener('afterprint', handleAfterPrint);
@@ -328,8 +336,9 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  const article = host.value?.closest<HTMLElement>('.error-article') ?? null;
-  article?.removeEventListener('click', handleArticleClick);
+  lifecycle = 'disposed';
+  articleEl?.removeEventListener('click', handleArticleClick);
+  articleEl = null;
   window.removeEventListener('hashchange', handleHashChange);
   window.removeEventListener('beforeprint', handleBeforePrint);
   window.removeEventListener('afterprint', handleAfterPrint);

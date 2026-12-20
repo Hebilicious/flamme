@@ -78,7 +78,9 @@ function track() {
   }
   current.value = active;
 }
-function onOutlineClick(id: string): void {
+function onOutlineClick(event: MouseEvent, id: string): void {
+  if (event.defaultPrevented || event.button !== 0) return;
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   if (!expanded.value) return;
   expanded.value = false;
   void nextTick(() => {
@@ -121,7 +123,7 @@ onBeforeUnmount(() => window.removeEventListener('scroll', track));
               class="facet"
               :aria-current="current === heading.id ? 'location' : undefined"
               :href="`#${heading.id}`"
-              @click="onOutlineClick(heading.id)"
+              @click="onOutlineClick($event, heading.id)"
               >{{ heading.label }}</a
             >
           </li>

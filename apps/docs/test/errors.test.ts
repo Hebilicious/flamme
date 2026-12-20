@@ -237,21 +237,25 @@ describe('FLM diagnostic and runtime error code registry', () => {
     expect(mixedSeverity).toEqual([]);
   });
 
-  it('renders every documented FLM code as a deep-linkable catalog entry with zero raw tables', () => {
+  it('renders every documented FLM code as a deep-linkable anchor with zero raw tables', () => {
     const errorsPage = docs.pages.find((page) => page.slug === 'errors');
     expect(errorsPage).toBeDefined();
     const html = errorsPage?.html ?? '';
     expect(html).not.toContain('<table');
 
-    const renderedIds = [...html.matchAll(/<li id="(FLM[0-9]{4})" class="ec-entry"/gu)]
+    const renderedIds = [...html.matchAll(/\bid="(FLM[0-9]{4})"/gu)]
       .map((match) => match[1])
       .filter((code): code is string => code !== undefined);
     const documented = extractDocumentedCodes();
     expect(renderedIds).toEqual(documented);
     expect(new Set(renderedIds).size).toBe(documented.length);
 
-    expect(html).toContain('class="ec-definitions"');
-    expect(html).toContain('class="ec-range"');
+    const anchorTargets = new Set(
+      [...html.matchAll(/\bhref="#(FLM[0-9]{4})"/gu)]
+        .map((match) => match[1])
+        .filter((code): code is string => code !== undefined),
+    );
+    expect(documented.filter((code) => !anchorTargets.has(code))).toEqual([]);
     expect(html).toContain('$&lt;variable&gt;');
   });
 

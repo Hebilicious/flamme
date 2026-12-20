@@ -1651,8 +1651,11 @@ html[data-theme='light'] .error-article {
   overflow-wrap: anywhere;
 }
 
-.error-article .body .ec-entry {
+.ec-entry {
   --ec-tone: var(--metal);
+}
+
+.error-article .body .ec-entry {
   position: relative;
   display: grid;
   grid-template-columns: var(--ec-indent) minmax(0, 1fr) 2.75rem;

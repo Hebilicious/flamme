@@ -560,6 +560,24 @@ function classifyErrorRow(
   };
 }
 
+/** Renders the collapsible message-template disclosure shared by compiler and route diagnostics. */
+function renderMessageDisclosure(
+  messageCell: Tokens.TableCell | undefined,
+  fallbackHtml: string,
+  renderInline: (slice: readonly Token[]) => string,
+): string {
+  const variants =
+    messageCell === undefined
+      ? [fallbackHtml]
+      : splitMessageVariants(messageCell.tokens, renderInline);
+  const summary =
+    variants.length > 1 ? `Message templates · ${variants.length}` : 'Message template';
+  const variantsHtml = variants
+    .map((variant) => `<div class="ec-variant">${variant}</div>`)
+    .join('');
+  return `<details class="ec-details"><summary>${summary}</summary><div class="ec-message">${variantsHtml}</div></details>`;
+}
+
 /** Renders one `Code`-keyed table in `errors.md` as a structured semantic error reference list. */
 function renderErrorCatalog(
   token: Tokens.Table,
@@ -577,22 +595,12 @@ function renderErrorCatalog(
     let mainHtml = '';
     if (secondHeader === 'Severity') {
       const raisedWhen = renderedCells[3] ?? '';
-      const messageCell = row[2];
-      const variants =
-        messageCell === undefined
-          ? [renderedCells[2] ?? '']
-          : splitMessageVariants(messageCell.tokens, renderInline);
-      const summary =
-        variants.length > 1 ? `Message templates · ${variants.length}` : 'Message template';
       const qualifierHtml =
         meta.qualifier.length > 0 ? `<p class="ec-qualifier">${meta.qualifier}</p>` : '';
-      const variantsHtml = variants
-        .map((variant) => `<div class="ec-variant">${variant}</div>`)
-        .join('');
       mainHtml =
         `<p class="ec-when">${raisedWhen}</p>` +
         qualifierHtml +
-        `<details class="ec-details"><summary>${summary}</summary><div class="ec-message">${variantsHtml}</div></details>`;
+        renderMessageDisclosure(row[2], renderedCells[2] ?? '', renderInline);
     } else if (secondHeader === 'Class') {
       const classHtml = renderedCells[1] ?? '';
       const fieldsHtml = renderedCells[2] ?? '';
@@ -615,19 +623,9 @@ function renderErrorCatalog(
       mainHtml = `<div class="ec-name">${sourceHtml}</div><p class="ec-when">${whenHtml}</p>`;
     } else {
       const raisedWhen = renderedCells[2] ?? '';
-      const messageCell = row[1];
-      const variants =
-        messageCell === undefined
-          ? [renderedCells[1] ?? '']
-          : splitMessageVariants(messageCell.tokens, renderInline);
-      const summary =
-        variants.length > 1 ? `Message templates · ${variants.length}` : 'Message template';
-      const variantsHtml = variants
-        .map((variant) => `<div class="ec-variant">${variant}</div>`)
-        .join('');
       mainHtml =
         `<p class="ec-when">${raisedWhen}</p>` +
-        `<details class="ec-details"><summary>${summary}</summary><div class="ec-message">${variantsHtml}</div></details>`;
+        renderMessageDisclosure(row[1], renderedCells[1] ?? '', renderInline);
     }
 
     return (
