@@ -342,8 +342,8 @@ interface ClientRead<TData> {
   settleFirstPayload: (() => void) | null;
   /** The request's first-payload result, once it has one (the leader's, when this read joined). */
   firstPayload: QueryResult<TData> | null;
-  /** Abort controller for this loader's in-flight request, so a newer navigation cancels an open stream. */
-  activeController: AbortController | null;
+  /** Abort controller for an open background `@defer` patch stream so a newer navigation cancels it. */
+  streamingController: AbortController | null;
 }
 
 /** Resolves when the current request's first payload has reached the cache. */
@@ -384,7 +384,7 @@ export function buildQueryLoader<A extends Artifact<'query'>>(
       reloadOnClear: null,
       settleFirstPayload: null,
       firstPayload: null,
-      activeController: null,
+      streamingController: null,
     };
     reads.set(raw, created);
     return created;
@@ -451,9 +451,9 @@ export function buildQueryLoader<A extends Artifact<'query'>>(
         return read.view.value;
       }
       const signal = context.signal;
-      read.activeController?.abort(new DOMException('Superseded by navigation', 'AbortError'));
+      read.streamingController?.abort(new DOMException('Superseded by navigation', 'AbortError'));
+      read.streamingController = null;
       const controller = new AbortController();
-      read.activeController = controller;
       const forwardAbort = (): void => {
         controller.abort(signal?.reason);
       };
@@ -465,6 +465,7 @@ export function buildQueryLoader<A extends Artifact<'query'>>(
       const pending = nextPayload(read);
       const unmark = options.background === true ? markBackgroundPending(loader) : null;
       try {
+        let requestSettled = false;
         const request = read.client
           .query<ArtifactData<A>>(
             query,
@@ -476,9 +477,10 @@ export function buildQueryLoader<A extends Artifact<'query'>>(
             ),
           )
           .finally(() => {
+            requestSettled = true;
             signal?.removeEventListener('abort', forwardAbort);
-            if (read.activeController === controller) {
-              read.activeController = null;
+            if (read.streamingController === controller) {
+              read.streamingController = null;
             }
           });
         const settled: QueryResult<ArtifactData<A>> | null = await Promise.race([
@@ -486,6 +488,9 @@ export function buildQueryLoader<A extends Artifact<'query'>>(
           request,
         ]);
         if (settled === null) {
+          if (!requestSettled) {
+            read.streamingController = controller;
+          }
           void request.catch(() => undefined);
           const first = read.firstPayload;
           const failures = first === null ? [] : failuresOf(first, query.partial === true);
