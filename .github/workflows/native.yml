@@ -10,6 +10,7 @@ on:
       - 'rust-toolchain.toml'
       - 'packages/core/src/native.ts'
       - 'packages/core/npm/**'
+      - 'packages/core/test/native-wasi-parity.test.ts'
       - 'scripts/smoke-native.ts'
       - '.github/workflows/native.yml'
       - '.github/actions/setup-ci/**'
@@ -21,6 +22,7 @@ on:
       - 'rust-toolchain.toml'
       - 'packages/core/src/native.ts'
       - 'packages/core/npm/**'
+      - 'packages/core/test/native-wasi-parity.test.ts'
       - 'scripts/smoke-native.ts'
       - '.github/workflows/native.yml'
       - '.github/actions/setup-ci/**'
@@ -156,5 +158,43 @@ jobs:
         with:
           name: flamme-native-${{ matrix.triplet }}
           path: packages/core/npm/${{ matrix.triplet }}/flamme.${{ matrix.triplet }}.node
+          if-no-files-found: error
+          retention-days: 1
+
+  build-wasi:
+    name: Build flamme-napi (wasm32-wasip1)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - uses: ./.github/actions/setup-ci
+        with:
+          install-deps: 'true'
+          rust: 'true'
+          rust-target: wasm32-wasip1-threads
+          rust-shared-key: native-wasm32-wasi
+
+      - name: Build and stage WASI fallback module
+        shell: bash
+        run: node crates/flamme-napi/install-native.ts --wasi
+
+      - name: Smoke test WASI module without any .node binary
+        shell: bash
+        run: node scripts/smoke-native.ts --wasi
+
+      - name: Verify byte-for-byte WASI vs native compiler parity
+        shell: bash
+        env:
+          FLAMME_REQUIRE_WASI_PARITY: '1'
+        run: |
+          node crates/flamme-napi/install-native.ts
+          pnpm exec vitest run packages/core/test/native-wasi-parity.test.ts
+
+      - name: Upload staged WASI module
+        if: ${{ inputs.upload-artifacts }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: flamme-native-wasm32-wasi
+          path: packages/core/npm/wasm32-wasi/flamme.wasm32-wasi.wasm
           if-no-files-found: error
           retention-days: 1
