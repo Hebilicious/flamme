@@ -244,6 +244,28 @@ function serializeScalars(
   return out;
 }
 
+function serializeTypes(types: ResolvedConfig['types']): Record<string, Record<string, unknown>> {
+  const out: Record<string, Record<string, unknown>> = {};
+  for (const [name, entry] of Object.entries(types)) {
+    const rq = entry.resolveQuery;
+    const resolveQuery =
+      rq === undefined
+        ? undefined
+        : typeof rq === 'string'
+          ? { field: rq }
+          : {
+              field: rq.field,
+              ...(rq.arg === undefined ? {} : { arg: rq.arg }),
+              ...(rq.key === undefined ? {} : { key: rq.key }),
+            };
+    out[name] = {
+      ...(entry.keys === undefined ? {} : { keys: entry.keys }),
+      ...(resolveQuery === undefined ? {} : { resolveQuery }),
+    };
+  }
+  return out;
+}
+
 /** The config subset the native compiler reads, in its own field names. */
 function nativeConfig(config: ResolvedConfig): Record<string, unknown> {
   return {
@@ -252,7 +274,7 @@ function nativeConfig(config: ResolvedConfig): Record<string, unknown> {
     include: config.include,
     exclude: config.exclude,
     scalars: serializeScalars(config.scalars),
-    types: config.types,
+    types: serializeTypes(config.types),
     defaultKeys: config.defaultKeys,
     defaultCachePolicy: config.defaultCachePolicy,
     defaultPartial: config.defaultPartial,

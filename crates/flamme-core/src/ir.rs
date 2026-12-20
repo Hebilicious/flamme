@@ -564,6 +564,15 @@ fn build_input(
                 defaults.insert(name.to_string(), json_from_graphql_value(value));
             }
         }
+    } else if let Definition::Fragment(fragment) = definition {
+        for variable in &fragment.variable_definitions {
+            let name = variable.variable.name.value.clone();
+            fields.insert(name.clone(), print_type_node(&variable.type_node));
+            if let Some(default) = &variable.default_value {
+                defaults.insert(name.clone(), value_from_ast(default));
+            }
+            collect_input_types(&variable.type_node, schema, &mut types);
+        }
     }
     let mut derived: JsObject<String> = JsObject::new();
     for synthesis in synthesized {

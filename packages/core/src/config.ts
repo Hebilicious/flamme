@@ -46,10 +46,28 @@ export interface ScalarConfig {
   readonly unmarshal?: ScalarCodecFn;
 }
 
-/** Per-type cache-key configuration. */
+/**
+ * Per-type root query resolution for `@paginate`, `@refetchable`, missing-field recovery, and
+ * client-mode `@defer` on schemas without Relay's `Query.node(id: ID!)`.
+ */
+export interface ResolveQueryConfig {
+  /** Root `Query` field name that resolves one record of this type (e.g. `'user'` or `'product'`). */
+  readonly field: string;
+  /** Argument name on that root `Query` field. Defaults to `key` or the type's configured key field. */
+  readonly arg?: string;
+  /** Key field on the type read from cache. Defaults to the type's first configured key field (`'id'`). */
+  readonly key?: string;
+}
+
+/** Per-type cache-key and entity-resolution configuration. */
 export interface TypeConfig {
   /** Fields that make up the record id, in order. */
   readonly keys?: readonly string[];
+  /**
+   * Root `Query` field that resolves one record of this type on schemas without `Query.node(id: ID!)`.
+   * Accepts a root field name (`'user'`) or `{ field, arg?, key? }`.
+   */
+  readonly resolveQuery?: string | ResolveQueryConfig;
 }
 
 /**
@@ -397,6 +415,12 @@ export function hasDocumentExtension(path: string, extensions: readonly string[]
   return extensions.some((extension) => lower.endsWith(extension));
 }
 
+function assertNonEmptyString(value: unknown, option: string): void {
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    throw new ConfigError('FLM2001', `"${option}" must be a non-empty string.`);
+  }
+}
+
 function assertStringArray(value: unknown, option: string): void {
   if (!Array.isArray(value) || value.some((entry) => typeof entry !== 'string')) {
     throw new ConfigError('FLM2001', `"${option}" must be an array of strings.`);
@@ -476,6 +500,24 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
       }
       if (type.keys !== undefined) {
         assertStringArray(type.keys, `types.${name}.keys`);
+      }
+      if (type.resolveQuery !== undefined) {
+        if (typeof type.resolveQuery === 'string') {
+          assertNonEmptyString(type.resolveQuery, `types.${name}.resolveQuery`);
+        } else if (typeof type.resolveQuery === 'object' && type.resolveQuery !== null) {
+          assertNonEmptyString(type.resolveQuery.field, `types.${name}.resolveQuery.field`);
+          if (type.resolveQuery.arg !== undefined) {
+            assertNonEmptyString(type.resolveQuery.arg, `types.${name}.resolveQuery.arg`);
+          }
+          if (type.resolveQuery.key !== undefined) {
+            assertNonEmptyString(type.resolveQuery.key, `types.${name}.resolveQuery.key`);
+          }
+        } else {
+          throw new ConfigError(
+            'FLM2001',
+            `"types.${name}.resolveQuery" must be a Query field name string or { field, arg?, key? }.`,
+          );
+        }
       }
     }
   }

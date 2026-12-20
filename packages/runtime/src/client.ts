@@ -568,9 +568,13 @@ export class Client {
       return;
     }
 
+    const entity =
+      companion.refetchTarget !== undefined
+        ? entityVariablesForTarget(this, reference, companion.refetchTarget)
+        : entityVariables(this, reference, refetch.targetType);
     const variables = deriveVariables(companion.input, {
       ...companion.input?.defaults,
-      ...entityVariables(this, reference, refetch.targetType),
+      ...entity,
       ...reference.variables,
       ...pageVariables,
     });

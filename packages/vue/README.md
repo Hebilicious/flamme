@@ -37,7 +37,7 @@ const { data, fetching, errors } = useQuery(SpeciesList);
 ## Exports
 
 - App setup: `createFlamme` (accepting `gc`, `staleTime`, `refetchOnFocus`, `refetchOnReconnect`, `persistedQueries`, `scalars`, `fetchMissing`, and `local` options), `FlammePlugin`, `useFlamme`, `useClientFor`, `bindClient`.
-- Composables: `useQuery` (supporting `pollInterval` with visibility pause/resume, `refetchOnFocus`, and `refetchOnReconnect`), `useAwaitedQuery`, `useFragment` (supporting `fetchMissing` and `<Suspense>`), `usePaginatedFragment`, `useMutation` (rejects with the full structured `GraphQLResponseError[]` consistently with `client.mutate`), `useSubscription`, `useDeferred`, `useSyncStatus`.
+- Composables: `useQuery` (supporting `pollInterval` with visibility pause/resume, `refetchOnFocus`, and `refetchOnReconnect`), `useAwaitedQuery`, `useFragment` (supporting `fetchMissing` and `<Suspense>`), `useRefetchableFragment`, `usePaginatedFragment`, `useMutation` (rejects with the full structured `GraphQLResponseError[]` consistently with `client.mutate`), `useSubscription`, `useDeferred`, `useSyncStatus`.
 - Components & helpers: `Deferred`, `Pending`, `PendingValue`, `isLoaded`, `isPending`, `fragmentKey`, `isFragmentRef`.
 
 ## License

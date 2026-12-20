@@ -1055,8 +1055,13 @@ pub fn emit_artifact(
     } else {
         String::new()
     };
+    let has_fragment_input = is_fragment && !document.input.fields.is_empty();
     let handle_block = if is_fragment {
-        format!("export type {name} = Artifact<'fragment', {name}$data, never, {name}$key>")
+        if has_fragment_input {
+            format!("export type {name} = Artifact<'fragment', {name}$data, {name}$input, {name}$key>")
+        } else {
+            format!("export type {name} = Artifact<'fragment', {name}$data, never, {name}$key>")
+        }
     } else {
         format!(
             "export type {name} = Artifact<'{}', {name}$result, {name}$input, never>",
@@ -1068,7 +1073,7 @@ pub fn emit_artifact(
     } else {
         format!("export type {name}$result = {};", result_type(document, &type_context))
     };
-    let input_block = if is_fragment {
+    let input_block = if is_fragment && !has_fragment_input {
         String::new()
     } else {
         format!("export type {name}$input = {};", input_type(&document.input, &type_context))
@@ -1179,6 +1184,10 @@ pub fn emit_artifact(
         lines.push(String::new());
         lines.push(data_block);
         lines.push(String::new());
+        if !input_block.is_empty() {
+            lines.push(input_block);
+            lines.push(String::new());
+        }
         lines.push(handle_block);
         lines.push(String::new());
         lines.push(format!("const document: {name} = artifact as unknown as {name}"));
@@ -2450,7 +2459,12 @@ pub fn emit_index(documents: &[IrDocument]) -> String {
         let name = &document.name;
         lines.push(format!("export {{ default as {name} }} from './artifacts/{name}'"));
         let types: Vec<String> = if document.kind == ArtifactKind::Fragment {
-            vec![format!("{name}$data"), format!("{name}$key"), format!("{name}$artifact")]
+            let mut list = vec![format!("{name}$data"), format!("{name}$key")];
+            if !document.input.fields.is_empty() {
+                list.push(format!("{name}$input"));
+            }
+            list.push(format!("{name}$artifact"));
+            list
         } else {
             vec![
                 format!("{name}$result"),
