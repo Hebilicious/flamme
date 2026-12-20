@@ -24,15 +24,7 @@ import { renderServiceWorker } from './service-worker.ts';
 export const MANIFEST_FILE = 'precache-manifest.json';
 /** The worker itself; never precached, because it is what does the precaching. */
 export const SERVICE_WORKER_FILE = 'sw.js';
-/**
- * The version is a hash of every precached file, and every HTML file carries the version (the
- * `flamme-build` meta tag, whose placeholder is `BUILD_PLACEHOLDER` in `src/sw-protocol.ts`), so the
- * hash cannot be taken over the bytes as written: it would depend on itself. The build tag is
- * normalised back to its placeholder before hashing instead, which keeps the version a function of
- * everything else in the tree and makes the calculation idempotent: hashing a finished tree gives the
- * version it names.
- */
-/** The tag that carries it. One per document, and `replace` is enough for a non-global pattern. */
+/** The `flamme-build` meta tag that carries the cache version; normalised to `BUILD_PLACEHOLDER` before hashing so the build version stays idempotent. */
 const BUILD_TAG = /<meta name="flamme-build" content="[^"]*" \/>/;
 /** What the build tag is replaced with while the version is computed. */
 const BUILD_TAG_NORMALISED = `<meta name="flamme-build" content="${BUILD_PLACEHOLDER}" />`;

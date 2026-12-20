@@ -460,7 +460,7 @@ function rewriteHref(href: string, linkFor: (slug: string) => string | null): st
   return hash === '' ? path : `${path}#${hash}`;
 }
 
-/** Renders the compact Option A `/errors` subsystem index and registers its section headings. */
+/** Renders the `/errors` subsystem index and registers its section headings. */
 function renderErrorIndex(page: PageRender, errorCodes: readonly ErrorCodeContent[]): string {
   const byGroup = new Map<string, ErrorCodeContent[]>();
   for (const group of ERROR_GROUP_ORDER) {

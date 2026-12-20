@@ -581,7 +581,6 @@ describe('the offline guarantee', () => {
 });
 
 describe('the search index', () => {
-  /** The index as the app fetches it, and the same index rebuilt from the content it came from. */
   const shipped = readShippedIndex();
   const rebuilt = buildSearchIndex(docs);
 
