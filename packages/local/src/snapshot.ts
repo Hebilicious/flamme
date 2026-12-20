@@ -6,13 +6,21 @@
  * version, and the queue entries, which have to be trustworthy enough to write into the cache. An
  * entry that fails validation is dropped rather than replayed, and the caller reports it.
  */
-import type { Artifact, GraphQLResponseError, SerializedCache } from '@flamme-graphql/runtime';
+import type {
+  Artifact,
+  GraphQLResponseError,
+  PageKey,
+  RecordId,
+  SerializedCache,
+} from '@flamme-graphql/runtime';
 import { isRecord } from './internal.js';
 import type {
   ConfirmedMutation,
   LocalError,
   LocalErrorKind,
   LocalSnapshot,
+  LocalSnapshotMeta,
+  StoredDocumentMeta,
   StoredMutation,
 } from './types.js';
 
@@ -88,6 +96,7 @@ export function decodeSnapshot(raw: string): DecodeResult {
   const lastSyncedAt = parsed['lastSyncedAt'];
   const confirmed = readConfirmed(parsed['confirmed']);
   const scope = typeof parsed['scope'] === 'string' ? parsed['scope'] : undefined;
+  const meta = previous ? undefined : readMeta(parsed['meta']);
   return {
     ok: true,
     snapshot: {
@@ -98,6 +107,7 @@ export function decodeSnapshot(raw: string): DecodeResult {
       lastSyncedAt:
         typeof lastSyncedAt === 'number' && Number.isFinite(lastSyncedAt) ? lastSyncedAt : null,
       ...(confirmed.length === 0 ? {} : { confirmed }),
+      ...(meta === undefined ? {} : { meta }),
     },
     dropped: entries.length - queue.length,
     ...(previous
@@ -205,6 +215,56 @@ function emptyCache(stored: SerializedCache): SerializedCache {
     pages: {},
     fetchedAt: stored.fetchedAt,
   };
+}
+
+/** The readable entries of a stored `meta` member, or `undefined` when absent or empty. */
+function readMeta(value: unknown): LocalSnapshotMeta | undefined {
+  if (!isRecord(value) || !Array.isArray(value['documents'])) {
+    return undefined;
+  }
+  const documents: StoredDocumentMeta[] = [];
+  for (const entry of value['documents']) {
+    if (!isRecord(entry)) {
+      continue;
+    }
+    const key = entry['key'];
+    const fetchedAt = entry['fetchedAt'];
+    const lastUsedAt = entry['lastUsedAt'];
+    const expiresAt = entry['expiresAt'];
+    const rawFields = entry['fields'];
+    if (
+      typeof key !== 'string' ||
+      typeof fetchedAt !== 'number' ||
+      !Number.isFinite(fetchedAt) ||
+      typeof lastUsedAt !== 'number' ||
+      !Number.isFinite(lastUsedAt) ||
+      !isRecord(rawFields)
+    ) {
+      continue;
+    }
+    const fields: Record<RecordId, readonly string[]> = {};
+    for (const [recordId, keys] of Object.entries(rawFields)) {
+      if (Array.isArray(keys)) {
+        const validKeys = keys.filter((item): item is string => typeof item === 'string');
+        if (validKeys.length > 0) {
+          fields[recordId] = validKeys;
+        }
+      }
+    }
+    const rawPages = entry['pages'];
+    const pages: PageKey[] = Array.isArray(rawPages)
+      ? rawPages.filter((item): item is PageKey => typeof item === 'string')
+      : [];
+    documents.push({
+      key,
+      fetchedAt,
+      lastUsedAt,
+      ...(typeof expiresAt === 'number' && Number.isFinite(expiresAt) ? { expiresAt } : {}),
+      fields,
+      ...(pages.length === 0 ? {} : { pages }),
+    });
+  }
+  return documents.length === 0 ? undefined : { documents };
 }
 
 /** The readable entries of a stored `confirmed` member; anything else is skipped. */

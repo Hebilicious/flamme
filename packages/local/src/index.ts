@@ -100,16 +100,22 @@ export type {
   LocalMutateOptions,
   /** How a burst of cache writes is coalesced into one adapter write. */
   LocalPersistOptions,
+  /** Per-query `maxAge` overrides by operation name or resolver function. */
+  LocalQueryMaxAge,
   /** The backoff of a retryable transport failure. */
   LocalRetryOptions,
   /** Schedules one delayed callback and returns its canceller; tests inject a fake timer. */
   LocalScheduler,
   /** The persisted envelope: the confirmed cache plus the pending queue. */
   LocalSnapshot,
+  /** Optional per-document persistence metadata for `maxAge` and `maxBytes`. */
+  LocalSnapshotMeta,
   /** The sync state a UI renders: online, pending, syncing, lastSyncedAt and error. */
   LocalStatus,
   /** What {@link LocalFirstOptions.online} overrides. */
   OnlineSource,
+  /** Per-document persistence lifetime metadata recorded in {@link LocalSnapshotMeta}. */
+  StoredDocumentMeta,
   /** One queued mutation, as persisted. */
   StoredMutation,
 } from './types.js';

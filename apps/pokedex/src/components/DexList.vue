@@ -61,6 +61,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 
+import { usePendingNavigation } from '@flamme-graphql/router';
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
 
 import {
@@ -166,46 +167,21 @@ const generations = computed(() =>
   [...generationCounts.value.keys()].toSorted((left, right) => left - right),
 );
 
-/**
- * The reader's filter: the route's query, read through the write that is still in flight.
- *
- * It is a `computed`, not a mutable object: the URL is the state, so a filter change is a navigation
- * (`writeFilter`) and this is what the navigation produces. A type the API does not offer, or a
- * generation the loaded dex does not cover, is **no choice** — a pasted URL with a stale or invented
- * value lands on the whole dex rather than on an empty list, and nothing writes the URL back (the
- * reader's URL is left exactly as it was).
- *
- * The one qualification is a write the router has not committed yet ({@link pendingFilter}), which is
- * an acknowledgement rather than a second source of truth. vue-router exposes no in-flight target, and
- * the navigation that carries a keystroke settles a task or two after the keystroke; without the
- * overlay two things go visibly wrong in that window — a re-render patches the box back to the
- * previous query (a dropped character), and a second press merges against the *old* query (Clear
- * followed by a chip resurrects the search Clear removed). The overlay is dropped the instant the URL
- * spells it, and it never outlives the component.
- */
-const routedFilter = computed<DexFilter>(() =>
-  dexFilterFromQuery(route.query, { types: props.types, generations: generations.value }),
+const pendingNavigation = usePendingNavigation();
+
+const effectiveQuery = computed(() => {
+  const pending = pendingNavigation.value;
+  return pending !== null && pending.path === route.path ? pending.query : route.query;
+});
+
+const filter = computed<DexFilter>(() =>
+  dexFilterFromQuery(effectiveQuery.value, { types: props.types, generations: generations.value }),
 );
-
-/** The filter the reader has asked for and the router has not committed yet, if any. */
-const pendingFilter = shallowRef<DexFilter | null>(null);
-
-const filter = computed<DexFilter>(() => pendingFilter.value ?? routedFilter.value);
 
 /** The query a filter spells, as this component writes it. */
 function queryOf(next: DexFilter): LocationQueryRaw {
-  return dexQueryFromFilter(route.query, next);
+  return dexQueryFromFilter(effectiveQuery.value, next);
 }
-
-watch(
-  () => route.query,
-  () => {
-    const pending = pendingFilter.value;
-    if (pending !== null && sameQuery(route.query, queryOf(pending))) {
-      pendingFilter.value = null;
-    }
-  },
-);
 
 /** The generation a species link from this list carries: the reader's choice, or nothing. */
 const chosenGeneration = computed(() => filter.value.generation);
@@ -332,9 +308,8 @@ const filtered = computed(
  * with a value the first write had already removed.
  */
 function writeFilter(next: DexFilter, mode: 'replace' | 'push'): void {
-  pendingFilter.value = next;
   const query = queryOf(next);
-  if (sameQuery(route.query, query)) {
+  if (sameQuery(effectiveQuery.value, query)) {
     return;
   }
   void (mode === 'replace' ? router.replace({ query }) : router.push({ query }));

@@ -26,6 +26,8 @@ export interface SerializedList {
   readonly type: string;
   readonly connection: boolean;
   readonly ids: readonly RecordId[];
+  /** Live parent records holding this `@list` field, sorted; omitted when no parent was recorded. */
+  readonly parents?: readonly RecordId[];
 }
 
 /** One record's field entry: scalars and inlined embedded objects, keys sorted. */

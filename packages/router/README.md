@@ -196,6 +196,10 @@ The generator writes the option into the composed loader and into every per-docu
 record's own read agrees with the composed one. `routing.loaders: 'await'` (the default) reproduces
 the previous behavior exactly.
 
+## Query-only `router.replace` & `usePendingNavigation()`
+
+When `router.replace()` stays on the same matched route record chain with unchanged `path` and `params` (such as syncing filter query params `/dex?q=a` -> `/dex?q=ab`), Flamme skips re-running Flamme query loaders whose resolved `variables` and `enabled(route)` state did not change. Navigation guards still run once, non-Flamme loaders are untouched, and `usePendingNavigation()` (installed automatically by `createFlammeRouter`, or manually via `installFlammeNavigation(router)`) exposes the in-flight target `RouteLocation | null` synchronously so URL-driven inputs never need a transient shadow ref.
+
 ## Route params to variables
 
 One function of the route is the whole mapping:

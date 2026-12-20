@@ -86,18 +86,7 @@ jobs:
           path: .tmp/native-artifacts
 
       - name: Stage all platform native modules
-        run: |
-          set -euo pipefail
-          for triplet in darwin-arm64 darwin-x64 linux-arm64-gnu linux-arm64-musl linux-x64-gnu linux-x64-musl win32-x64-msvc; do
-            node crates/flamme-napi/install-native.ts \
-              --stage \
-              --target "$triplet" \
-              --binary ".tmp/native-artifacts/flamme.${triplet}.node"
-          done
-          node crates/flamme-napi/install-native.ts \
-            --stage \
-            --target wasm32-wasi \
-            --binary .tmp/native-artifacts/flamme.wasm32-wasi.wasm
+        run: node crates/flamme-napi/install-native.ts --stage-dir .tmp/native-artifacts
 
       - name: Build packages and verify packed tarballs
         run: moon run root:npm-install-staged

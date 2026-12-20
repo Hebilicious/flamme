@@ -25,7 +25,7 @@ Notes:
 - Deep imports outside these documented entry points are internal; see
   [Limitations](/limitations) for details.
 
-Export counts: `@flamme-graphql/core` 162, `@flamme-graphql/runtime` 221, `@flamme-graphql/vue` 60, `@flamme-graphql/vite` 75, `@flamme-graphql/cli` 38, `@flamme-graphql/router` 23, `@flamme-graphql/effect` 41, `@flamme-graphql/local` 43, `@flamme-graphql/nuxt` 3, `@flamme-graphql/core/sfc` 7, `@flamme-graphql/router/auto` 35, `@flamme-graphql/router/codegen` 58, `@flamme-graphql/effect/vue` 20, `@flamme-graphql/local/vue` 7, `@flamme-graphql/local/server` 17, `@flamme-graphql/local/envelop` 3. Total 813.
+Export counts: `@flamme-graphql/core` 162, `@flamme-graphql/runtime` 223, `@flamme-graphql/vue` 60, `@flamme-graphql/vite` 75, `@flamme-graphql/cli` 38, `@flamme-graphql/router` 25, `@flamme-graphql/effect` 41, `@flamme-graphql/local` 46, `@flamme-graphql/nuxt` 3, `@flamme-graphql/core/sfc` 7, `@flamme-graphql/router/auto` 37, `@flamme-graphql/router/codegen` 58, `@flamme-graphql/effect/vue` 20, `@flamme-graphql/local/vue` 7, `@flamme-graphql/local/server` 17, `@flamme-graphql/local/envelop` 3. Total 822.
 
 ## `@flamme-graphql/core`
 
@@ -396,9 +396,11 @@ The client, document store, plugin pipeline and normalized cache. Framework-agno
 | `keyFieldsForType`             | function  | `function keyFieldsForType(config: CacheConfig, type: string)`                                                                                                | src/cache/keys.ts           |
 | `opaqueListID`                 | function  | `function opaqueListID(parentId: RecordId, name: string)`                                                                                                     | src/cache/lists.ts          |
 | `CacheConfig`                  | interface | `interface CacheConfig { readonly keys?: Readonly<Record<string, readonly string[]>>; readonly defaultKeys?: readonly string[]; readonly scalars?:…`          | src/cache.ts                |
+| `CacheGcConfig`                | interface | `interface CacheGcConfig { readonly maxRecords?: number; readonly onEvict?: (recordIds: readonly RecordId[]) => void; }`                                      | src/cache.ts                |
 | `CacheLayer`                   | interface | `interface CacheLayer { readonly id: number; readonly optimistic: boolean; readonly fields: Map<string, Map<string, unknown>>; readonly links:…`              | src/cache.ts                |
 | `CacheMessage`                 | type      | `type CacheMessage = \| { readonly kind: 'update'; readonly data: unknown } \| { readonly kind: 'refetch'; readonly session?: unknown };`                     | src/cache.ts                |
 | `ConnectionSnapshot`           | interface | `interface ConnectionSnapshot { readonly path: readonly string[]; readonly ids: readonly RecordId[]; readonly edges: readonly { readonly cursor:…`            | src/cache.ts                |
+| `GarbageCollectorOptions`      | interface | `interface GarbageCollectorOptions { readonly maxRecords?: number; readonly records?: () => Iterable<RecordId>; readonly pins?: () =>…`                       | src/cache/gc.ts             |
 | `ListHandle`                   | interface | `interface ListHandle { readonly name: string; readonly type: string; readonly connection: boolean; insert(recordId: RecordId, position: 'first' \|…`         | src/cache.ts                |
 | `ListMutationOptions`          | interface | `interface ListMutationOptions { readonly layer?: CacheLayer; readonly insert?: ListInsertMode; }`                                                            | src/cache.ts                |
 | `ListSnapshot`                 | interface | `interface ListSnapshot { readonly name: string; readonly type: string; readonly connection: boolean; readonly ids: readonly RecordId[]; }`                   | src/cache.ts                |
@@ -418,7 +420,7 @@ The client, document store, plugin pipeline and normalized cache. Framework-agno
 | `PageKey`                      | type      | `type PageKey = string;`                                                                                                                                      | src/serialize.ts            |
 | `SerializedCache`              | interface | `interface SerializedCache { readonly v: 2; readonly compiler: string; readonly scope?: string; readonly records: Readonly<Record<RecordId,…`                 | src/serialize.ts            |
 | `SerializedChanges`            | type      | `type SerializedChanges = \| { readonly full: true; readonly snapshot: SerializedCache; } \| { readonly full: false; readonly v: 2; readonly compiler:…`      | src/serialize.ts            |
-| `SerializedList`               | interface | `interface SerializedList { readonly type: string; readonly connection: boolean; readonly ids: readonly RecordId[]; }`                                        | src/serialize.ts            |
+| `SerializedList`               | interface | `interface SerializedList { readonly type: string; readonly connection: boolean; readonly ids: readonly RecordId[]; readonly parents?: readonly…`             | src/serialize.ts            |
 | `SerializedPage`               | interface | `interface SerializedPage { readonly path: readonly string[]; readonly ids: readonly RecordId[]; readonly edges: readonly { readonly cursor: string \|…`      | src/serialize.ts            |
 | `SerializedRecordFields`       | type      | `type SerializedRecordFields = Readonly<Record<string, unknown>>;`                                                                                            | src/serialize.ts            |
 | `SerializedRecordLinks`        | type      | `type SerializedRecordLinks = Readonly<Record<string, string \| readonly string[] \| null>>;`                                                                 | src/serialize.ts            |
@@ -631,6 +633,8 @@ The vue-router data-loader adapter and the loader-backed query handle.
 | `useRouteQuery`           | function  | `function useRouteQuery<TData>(loader: RouteQueryLoader<TData>, options: UseRouteQueryOptions = {})`                                                     | src/query.ts            |
 | `RouteQueryHandle`        | interface | `interface RouteQueryHandle<TData> extends Omit<QueryHandle<TData>, 'errors'> { readonly errors: ComputedRef<readonly GraphQLResponseError[] \| null>;…` | src/query.ts            |
 | `UseRouteQueryOptions`    | interface | `interface UseRouteQueryOptions { readonly fetchOnMount?: boolean; readonly keepPreviousData?: boolean; readonly enabled?: () => boolean; }`             | src/query.ts            |
+| `installFlammeNavigation` | function  | `function installFlammeNavigation(router: Router)`                                                                                                       | src/navigation.ts       |
+| `usePendingNavigation`    | function  | `function usePendingNavigation(router?: Router)`                                                                                                         | src/navigation.ts       |
 
 ## `@flamme-graphql/effect`
 
@@ -724,11 +728,14 @@ The local-first store: a durable normalized cache, queued local mutations with r
 | `LocalMutationOutcome`       | type      | `type LocalMutationOutcome<TData = unknown> = \| { readonly status: 'confirmed'; readonly id: string; readonly data: TData } \| { readonly status:…`      | src/types.ts    |
 | `LocalMutateOptions`         | interface | `interface LocalMutateOptions { readonly variables: Variables; readonly optimistic?: Variables; }`                                                        | src/types.ts    |
 | `LocalPersistOptions`        | interface | `interface LocalPersistOptions { readonly delayMs?: number; readonly maxDelayMs?: number; readonly schedule?: LocalScheduler; }`                          | src/types.ts    |
+| `LocalQueryMaxAge`           | type      | `type LocalQueryMaxAge = \| Readonly<Record<string, number>> \| ((artifact: Artifact, variables: Variables) => number \| undefined);`                     | src/types.ts    |
 | `LocalRetryOptions`          | interface | `interface LocalRetryOptions { readonly initialDelayMs?: number; readonly maxDelayMs?: number; readonly factor?: number; }`                               | src/types.ts    |
 | `LocalScheduler`             | type      | `type LocalScheduler = (run: () => void, delayMs: number) => () => void;`                                                                                 | src/types.ts    |
 | `LocalSnapshot`              | interface | `interface LocalSnapshot { readonly v: 2; readonly scope?: string; readonly cache: SerializedCache; readonly queue: readonly StoredMutation[];…`          | src/types.ts    |
+| `LocalSnapshotMeta`          | interface | `interface LocalSnapshotMeta { readonly documents: readonly StoredDocumentMeta[]; }`                                                                      | src/types.ts    |
 | `LocalStatus`                | interface | `interface LocalStatus { readonly online: boolean; readonly pending: number; readonly syncing: boolean; readonly lastSyncedAt: number \| null; readonly…` | src/types.ts    |
 | `OnlineSource`               | type      | `type OnlineSource = () => boolean;`                                                                                                                      | src/types.ts    |
+| `StoredDocumentMeta`         | interface | `interface StoredDocumentMeta { readonly key: string; readonly fetchedAt: number; readonly lastUsedAt: number; readonly expiresAt?: number; readonly…`    | src/types.ts    |
 | `StoredMutation`             | interface | `interface StoredMutation { readonly id: string; readonly artifact: Artifact<'mutation'>; readonly variables: Variables; readonly optimistic?:…`          | src/types.ts    |
 
 Re-exported from `@flamme-graphql/runtime`, documented in that section: `SerializedCache`.
@@ -767,7 +774,7 @@ Re-exported from `@flamme-graphql/runtime`, documented in that section: `Seriali
 | `PageData`                 | type      | `type PageData<A extends Artifact<'query'>> = ArtifactData<A>;`                                                                                           | src/auto.ts         |
 | `usePageQuery`             | function  | `function usePageQuery<TData extends GeneratedData = GeneratedData>(options?: UseRouteQueryOptions): RouteQueryHandle<TData>;`                            | src/auto.ts         |
 | `FlammeRouterOptions`      | interface | `interface FlammeRouterOptions { readonly client?: Client; readonly clients?: Readonly<Record<string, Client>>; readonly defaultClient?: string;…`        | src/auto.ts         |
-| `FlammeRouter`             | interface | `interface FlammeRouter { readonly router: Router; readonly routes: readonly FlammeRoute[]; readonly dataLoader: () => { readonly router: Router;…`       | src/auto.ts         |
+| `FlammeRouter`             | interface | `interface FlammeRouter { readonly router: Router; readonly pendingNavigation: ComputedRef<RouteLocation \| null>; readonly routes: readonly…`            | src/auto.ts         |
 | `createFlammeRouter`       | function  | `async function createFlammeRouter(options: FlammeRouterOptions)`                                                                                         | src/auto.ts         |
 | `setGeneratedRoutes`       | function  | `function setGeneratedRoutes(routes: readonly FlammeRoute[])`                                                                                             | src/auto.ts         |
 | `createComposedPageLoader` | function  | `function createComposedPageLoader<A extends Artifact<'query'>>(client: LoaderClient, artifact: A, params: readonly RouteParamSource[], chain:…`          | src/define.ts       |
@@ -788,7 +795,7 @@ Re-exported from `@flamme-graphql/runtime`, documented in that section: `Seriali
 | `createRouter`             | external  | `re-exported from vue-router, whose source is outside this repository`                                                                                    | vue-router          |
 | `createWebHistory`         | external  | `re-exported from vue-router, whose source is outside this repository`                                                                                    | vue-router          |
 
-Documented in the `@flamme-graphql/router` section: `DataLoaderPlugin`, `QueryLoaderError`, `reroute`, `RouteQueryDefinition`, `RouteQueryLoader`, `prefetchOnNavigate`, `prefetchRoute`, `PrefetchRouteOptions`, `RouteQueryHandle`, `UseRouteQueryOptions`.
+Documented in the `@flamme-graphql/router` section: `DataLoaderPlugin`, `QueryLoaderError`, `reroute`, `RouteQueryDefinition`, `RouteQueryLoader`, `installFlammeNavigation`, `usePendingNavigation`, `prefetchOnNavigate`, `prefetchRoute`, `PrefetchRouteOptions`, `RouteQueryHandle`, `UseRouteQueryOptions`.
 
 Documented in the `@flamme-graphql/router/codegen` section: `PAGE_META_KEY`.
 
