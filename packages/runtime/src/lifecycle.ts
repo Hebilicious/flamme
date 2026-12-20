@@ -487,6 +487,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       pageRequest: init.send.cacheParams?.disableSubscriptions === true,
       pageUpdates: init.send.cacheParams?.applyUpdates ?? [],
       ...(init.send.optimistic === undefined ? {} : { optimistic: init.send.optimistic }),
+      ...(init.send.persistMaxAge === undefined ? {} : { persistMaxAge: init.send.persistMaxAge }),
       ...(init.options.fetch === undefined ? {} : { fetcher: init.options.fetch }),
       ...(this.#reference === null ? {} : { reference: this.#reference }),
       commit: (patch) => {

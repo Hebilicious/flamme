@@ -258,14 +258,47 @@ Flamme resolves conflicts with **last-write-wins per field**:
 
 If preserving remote edits matters, reject stale versions on the server: the write parks, keeps the user's local draft visible, and lets your UI prompt them to resolve or discard it.
 
-## Persistence lifecycle
+## Persistence lifecycle, `maxAge`, and `maxBytes`
 
 Calling `local.persist()` stores one combined envelope containing:
 
 1. The confirmed cache snapshot (`client.serialize()`: records, links, lists, page cache, and `fetchedAt`).
 2. The pending mutation queue.
+3. Optional per-document persistence metadata (`meta.documents`) when `maxAge`, `queryMaxAge`, `persistMaxAge`, or `maxBytes` is active.
 
 Flamme persists automatically on every queue change, after every confirmation, after every query response (when `local.plugin` is installed), and on `pagehide`, `freeze`, and tab-hide events. Call `local.persist()` manually if you want a query result saved immediately without waiting for those hooks.
+
+### Expiring stored data with `maxAge`
+
+Bound how long persisted query data stays reusable across reloads with `maxAge` (global default in milliseconds) and `queryMaxAge` / `persistMaxAge` (per-query overrides):
+
+```ts:src/main.ts
+const flamme = createFlamme({
+  fetch,
+  keys,
+  local: {
+    maxAge: 24 * 60 * 60 * 1000,
+    queryMaxAge: {
+      Info: 60 * 60 * 1000,
+    },
+    maxBytes: 2 * 1024 * 1024,
+  },
+});
+```
+
+- **Measured from fetch, not last read.** Cache hits update LRU recency (`lastUsedAt`), never the fetch timestamp or expiry.
+- **Per-query overrides.** Configure `queryMaxAge` as a `{ [operationName]: ms }` map or `(artifact, variables) => ms | undefined` callback on `local`, or pass `persistMaxAge` to `useQuery(Artifact, variables, { persistMaxAge })`.
+- **Per-field longest-lived expiry.** When two queries select the same record with different `maxAge` values, each field expires under the longest-lived query that fetched it.
+- **Never paint expired data.** `restore()` prunes expired fields and records before hydrating the client cache.
+
+### Bounding storage size with `maxBytes`
+
+Set `maxBytes` (in UTF-8 bytes) to keep the persisted snapshot within a deterministic storage budget:
+
+- **Eviction order:** Expired data drops first, followed by least-recently-used documents. Any record or field still referenced by a kept document stays intact.
+- **Pending mutations are never evicted.** Eviction only trims persisted query cache data; pending mutations always survive.
+- **Pre-optimistic guard on `mutate()`.** If a new pending mutation cannot fit within `maxBytes` even with an empty cache, `mutate()` rejects **before** applying its optimistic layer or adding to the queue.
+- **Oversized single responses stay in memory.** If one newly fetched query response is larger than `maxBytes` on its own, Flamme skips persisting that response without evicting other stored documents, while keeping it usable in memory for the current session.
 
 ## Users
 
@@ -339,7 +372,7 @@ If the storage adapter fails to read or times out after 10 seconds, Flamme refus
 
 ## Limitations
 
-- **One store per client.** `connect()` rejects a second client. The queue is shared per browser profile across tabs, not isolated per tab.
+- **One store per client instance (switch accounts via `setUser()`).** `connect()` binds one `LocalFirst` store to one `Client` instance; to switch accounts at runtime without reloading or building a second client, pass `local: { user }` and call `local.setUser(nextUserId)` (which saves the outgoing user's queue, clears in-memory records, and restores the next user's namespace).
 - **Queued mutations keep their original artifact.** A schema change to a mutation's selection does not rewrite already-queued artifacts. Inspect `local.queue` and `discard()` stale entries after breaking migrations.
 - **String-serialized storage.** Each persist serializes the snapshot to JSON. Prefer IndexedDB (`browserAdapter()` default) over `localStorage`, which hits a ~5 MB ceiling quickly on large caches.
 - **No Background Sync API.** Queued mutations replay only while a tab is open.

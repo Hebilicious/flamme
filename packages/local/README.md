@@ -21,10 +21,23 @@ pnpm add @flamme-graphql/local @flamme-graphql/runtime
 import { createLocalFirst, browserAdapter } from "@flamme-graphql/local";
 import { localFirstPlugin } from "@flamme-graphql/local/vue";
 
-const local = createLocalFirst({ client, adapter: browserAdapter() });
+const local = createLocalFirst({
+  client,
+  adapter: browserAdapter(),
+  user: session.userId,
+  maxAge: 24 * 60 * 60 * 1000,
+  queryMaxAge: { Info: 60 * 60 * 1000 },
+  maxBytes: 2 * 1024 * 1024,
+});
 await local.restore();
 app.use(localFirstPlugin(local));
 ```
+
+## Persistence budgets & account switching
+
+- **`maxAge` / `queryMaxAge`**: expire persisted documents by time since fetch (not last read), keeping each normalized field alive under its longest-lived document. Override per call via `sendOptions.persistMaxAge`.
+- **`maxBytes`**: bound the persisted UTF-8 envelope by dropping expired documents first, skipping oversized single responses without evicting smaller entries, and then evicting least-recently-used documents while preserving pending mutations (and rejecting `mutate()` before optimistic writes if a new mutation cannot fit).
+- **`user` / `setUser(id | null)`**: isolate snapshots, queues, locks, and BroadcastChannels per user and clear in-memory data across account switches.
 
 ## License
 
