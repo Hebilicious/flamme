@@ -1,8 +1,9 @@
+import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -292,5 +293,57 @@ describe('flamme lsp', () => {
     );
     expect(code).toBe(EXIT_CODES.configError);
     expect(stderr.join('\n')).toContain('FLM2001');
+  });
+
+  it('exits the spawned Node CLI process on exit even when stdin remains open', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'flamme-cli-lsp-proc-'));
+    tempDirs.push(root);
+    writeFileSync(join(root, 'schema.graphql'), SCHEMA, 'utf8');
+    writeFileSync(
+      join(root, 'flamme.config.ts'),
+      `export default { schemaPath: './schema.graphql', include: ['src/**/*.{vue,ts,gql}'] };\n`,
+      'utf8',
+    );
+    const binPath = fileURLToPath(new URL('../dist/bin/bin.js', import.meta.url));
+    const child = spawn(process.execPath, [binPath, 'lsp', '--stdio'], {
+      cwd: root,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    const sendToChild = (payload: unknown): void => {
+      const body = Buffer.from(JSON.stringify(payload), 'utf8');
+      child.stdin.write(`Content-Length: ${body.byteLength}\r\n\r\n`);
+      child.stdin.write(body);
+    };
+
+    try {
+      const exitPromise = new Promise<number | null>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          child.kill('SIGKILL');
+          reject(new Error('timed out waiting for flamme lsp process to exit with open stdin'));
+        }, 5000);
+        child.once('exit', (code) => {
+          clearTimeout(timer);
+          resolve(code);
+        });
+        child.once('error', (error) => {
+          clearTimeout(timer);
+          reject(error);
+        });
+      });
+
+      sendToChild({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { rootUri: pathToFileURL(root).href },
+      });
+      sendToChild({ jsonrpc: '2.0', id: 2, method: 'shutdown' });
+      sendToChild({ jsonrpc: '2.0', method: 'exit' });
+
+      const exitCode = await exitPromise;
+      expect(exitCode).toBe(0);
+    } finally {
+      child.kill();
+    }
   });
 });

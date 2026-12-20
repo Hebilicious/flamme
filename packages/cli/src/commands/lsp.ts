@@ -85,10 +85,17 @@ async function buildWorkspacePreset(context: LspContext): Promise<string> {
 }
 
 /** Writes one `Content-Length`-framed LSP JSON-RPC payload to `output`. */
-function writeFramedMessage(output: Writable, payload: string): void {
+function writeFramedMessage(
+  output: Writable,
+  payload: string,
+  onComplete: (error?: Error | null) => void,
+): void {
   const bytes = Buffer.from(payload, 'utf8');
-  output.write(`Content-Length: ${bytes.byteLength}\r\n\r\n`);
-  output.write(bytes);
+  const frame = Buffer.concat([
+    Buffer.from(`Content-Length: ${bytes.byteLength}\r\n\r\n`, 'ascii'),
+    bytes,
+  ]);
+  output.write(frame, onComplete);
 }
 
 /** Extracts the `Content-Length` byte count from a raw LSP header block. */
@@ -156,26 +163,45 @@ export async function runLsp(context: LspContext): Promise<ExitCode> {
 
   try {
     const exitCode = await new Promise<ExitCode>((resolve, reject) => {
-      type TransportState = 'active' | 'closed';
+      type TransportState = 'active' | 'draining' | 'closed';
       let state: TransportState = 'active';
+      let pendingWrites = 0;
+      let pendingExit: ExitCode = EXIT_CODES.success;
       let buffer: Buffer = Buffer.alloc(0);
 
-      const dispose = (): void => {
+      const detachInput = (): void => {
         input.off('data', onData);
         input.off('end', onEnd);
         input.off('error', onError);
-        output.off('error', onError);
         input.pause();
+        const unrefable: unknown = Reflect.get(input, 'unref');
+        if (typeof unrefable === 'function') {
+          Reflect.apply(unrefable, input, []);
+        }
         context.signal?.removeEventListener('abort', onAbort);
       };
 
+      const close = (): void => {
+        detachInput();
+        output.off('error', onError);
+      };
+
+      const settleIfDrained = (): void => {
+        if (state === 'draining' && pendingWrites === 0) {
+          state = 'closed';
+          close();
+          resolve(pendingExit);
+        }
+      };
+
       const finish = (code: ExitCode): void => {
-        if (state === 'closed') {
+        if (state !== 'active') {
           return;
         }
-        state = 'closed';
-        dispose();
-        resolve(code);
+        state = 'draining';
+        pendingExit = code;
+        detachInput();
+        settleIfDrained();
       };
 
       const fail = (error: unknown): void => {
@@ -183,7 +209,7 @@ export async function runLsp(context: LspContext): Promise<ExitCode> {
           return;
         }
         state = 'closed';
-        dispose();
+        close();
         reject(error);
       };
 
@@ -192,7 +218,7 @@ export async function runLsp(context: LspContext): Promise<ExitCode> {
       };
 
       const onData = (chunk: Buffer | string): void => {
-        if (state === 'closed') {
+        if (state !== 'active') {
           return;
         }
         const incoming = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk;
@@ -219,7 +245,15 @@ export async function runLsp(context: LspContext): Promise<ExitCode> {
 
             const parsed: NativeLspResponse = JSON.parse(handleMessage(sessionId, body));
             for (const outgoing of parsed.messages) {
-              writeFramedMessage(output, outgoing);
+              pendingWrites += 1;
+              writeFramedMessage(output, outgoing, (writeError) => {
+                pendingWrites -= 1;
+                if (writeError !== undefined && writeError !== null) {
+                  fail(writeError);
+                  return;
+                }
+                settleIfDrained();
+              });
             }
             if (parsed.exitCode !== null) {
               finish(parsed.exitCode === 0 ? EXIT_CODES.success : EXIT_CODES.compileError);

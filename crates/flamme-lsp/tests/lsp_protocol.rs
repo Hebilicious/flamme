@@ -742,6 +742,87 @@ fn excluded_files_are_ignored_in_overlays_and_requests() {
         }),
     );
     assert!(labels_of(&valid_spread_comp[0]).is_empty());
+
+    let outside_dir =
+        std::env::temp_dir().join(format!("flamme-lsp-outside-{}", std::process::id()));
+    let _ = fs::create_dir_all(&outside_dir);
+    let outside_file = outside_dir.join("Outside.gql");
+    fs::write(&outside_file, "fragment OutsideFrag on Species { id }\n").expect("write outside");
+    let outside_uri = path_to_uri(&outside_file.to_string_lossy());
+    let mut broad_server = LspServer::with_preset(flamme_lsp::WorkspacePreset {
+        config: Some(flamme_core::RustConfig {
+            project_dir: ws.path().to_string_lossy().into_owned(),
+            include: vec!["**/*.gql".to_string()],
+            ..flamme_core::RustConfig::default()
+        }),
+        schema_sdl: Some(TEST_SCHEMA.to_string()),
+        schema_file: Some(ws.path().join("schema.json").to_string_lossy().into_owned()),
+        schema_path: None,
+    });
+    let _ = send(
+        &mut broad_server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": { "rootUri": ws.root_uri() }
+        }),
+    );
+    let outside_open = send(
+        &mut broad_server,
+        json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": {
+                    "uri": outside_uri,
+                    "languageId": "graphql",
+                    "version": 1,
+                    "text": "fragment OutsideFrag on Species { id }\n"
+                }
+            }
+        }),
+    );
+    assert!(outside_open.is_empty());
+    let outside_comp = send(
+        &mut broad_server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 42,
+            "method": "textDocument/completion",
+            "params": {
+                "textDocument": { "uri": outside_uri },
+                "position": { "line": 0, "character": 34 }
+            }
+        }),
+    );
+    assert_eq!(outside_comp[0]["result"], Value::Null);
+
+    let json_schema_path = ws.path().join("schema.json");
+    fs::write(&json_schema_path, r#"{"__schema":{}}"#).expect("write schema.json");
+    let json_schema_uri = path_to_uri(&json_schema_path.to_string_lossy());
+    let _ = send(
+        &mut broad_server,
+        json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didClose",
+            "params": { "textDocument": { "uri": json_schema_uri } }
+        }),
+    );
+    let valid_comp = send(
+        &mut broad_server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 43,
+            "method": "textDocument/completion",
+            "params": {
+                "textDocument": { "uri": valid_uri },
+                "position": { "line": 2, "character": 4 }
+            }
+        }),
+    );
+    assert!(labels_of(&valid_comp[0]).contains(&"name".to_string()));
+    let _ = fs::remove_dir_all(&outside_dir);
 }
 
 #[test]

@@ -42,23 +42,32 @@ Wire `flamme lsp --stdio` through `vscode-languageclient` in a VS Code extension
 ```ts:extension.ts
 import { LanguageClient, TransportKind } from 'vscode-languageclient/node';
 
-export const client = new LanguageClient(
-  'flamme',
-  'Flamme GraphQL Language Server',
-  {
-    command: 'pnpm',
-    args: ['exec', 'flamme', 'lsp', '--stdio'],
-    transport: TransportKind.stdio,
-  },
-  {
-    documentSelector: [
-      { scheme: 'file', language: 'graphql' },
-      { scheme: 'file', language: 'vue' },
-      { scheme: 'file', language: 'typescript' },
-      { scheme: 'file', language: 'typescriptreact' },
-    ],
-  },
-);
+let client: LanguageClient | undefined;
+
+export function activate(): void {
+  client = new LanguageClient(
+    'flamme',
+    'Flamme GraphQL Language Server',
+    {
+      command: 'pnpm',
+      args: ['exec', 'flamme', 'lsp', '--stdio'],
+      transport: TransportKind.stdio,
+    },
+    {
+      documentSelector: [
+        { scheme: 'file', language: 'graphql' },
+        { scheme: 'file', language: 'vue' },
+        { scheme: 'file', language: 'typescript' },
+        { scheme: 'file', language: 'typescriptreact' },
+      ],
+    },
+  );
+  void client.start();
+}
+
+export function deactivate(): Thenable<void> | undefined {
+  return client?.stop();
+}
 ```
 
 Pair this with the official **Vue (Official)** extension (`Vue.volar`) for `<script setup>` and template type checking against `.flamme/tsconfig.json`.

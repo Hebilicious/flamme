@@ -227,15 +227,14 @@ impl Workspace {
         let Some(absolute) = uri_to_path(&uri) else {
             return Vec::new();
         };
-        if self.is_schema_path(&absolute) {
+        if self.is_editable_schema_path(&absolute) {
             self.schema_overlay = SchemaOverlay::Open { text: text.clone() };
             self.set_schema(&absolute, &text);
             return self.recompute_diagnostics();
         }
-        let relative = relative_to_project(&self.config.project_dir, &absolute);
-        if !is_included(&self.config, &relative) {
+        let Some(relative) = self.included_relative_path(&absolute) else {
             return Vec::new();
-        }
+        };
         let key = to_posix(&absolute);
         self.open_files.insert(
             key,
@@ -260,7 +259,7 @@ impl Workspace {
         let Some(absolute) = uri_to_path(uri) else {
             return Vec::new();
         };
-        if self.is_schema_path(&absolute) {
+        if self.is_editable_schema_path(&absolute) {
             let mut updated = match &self.schema_overlay {
                 SchemaOverlay::Open { text } => text.clone(),
                 SchemaOverlay::Disk => self.schema_sdl.clone(),
@@ -274,10 +273,9 @@ impl Workspace {
             self.set_schema(&absolute, &updated);
             return self.recompute_diagnostics();
         }
-        let relative = relative_to_project(&self.config.project_dir, &absolute);
-        if !is_included(&self.config, &relative) {
+        let Some(relative) = self.included_relative_path(&absolute) else {
             return Vec::new();
-        }
+        };
         let key = to_posix(&absolute);
         if let Some(doc) = self.open_files.get_mut(&key) {
             for change in changes {
@@ -306,7 +304,7 @@ impl Workspace {
     /// Handles `didSave`, refreshing the overlay or disk snapshot and recomputing diagnostics.
     pub fn did_save(&mut self, uri: &str, text: Option<String>) -> Vec<PublishDiagnosticsParams> {
         if let Some(absolute) = uri_to_path(uri) {
-            if self.is_schema_path(&absolute) {
+            if self.is_editable_schema_path(&absolute) {
                 let sdl = text.unwrap_or_else(|| fs::read_to_string(&absolute).unwrap_or_default());
                 self.disk_schema_sdl = sdl.clone();
                 if matches!(self.schema_overlay, SchemaOverlay::Open { .. }) {
@@ -315,10 +313,9 @@ impl Workspace {
                 self.set_schema(&absolute, &sdl);
                 return self.recompute_diagnostics();
             }
-            let relative = relative_to_project(&self.config.project_dir, &absolute);
-            if !is_included(&self.config, &relative) {
+            let Some(relative) = self.included_relative_path(&absolute) else {
                 return Vec::new();
-            }
+            };
             if let Some(saved_text) = text {
                 let key = to_posix(&absolute);
                 if let Some(doc) = self.open_files.get_mut(&key) {
@@ -342,7 +339,7 @@ impl Workspace {
     /// Removes a document from the open overlay and restores its disk contents if present.
     pub fn did_close(&mut self, uri: &str) -> Vec<PublishDiagnosticsParams> {
         if let Some(absolute) = uri_to_path(uri) {
-            if self.is_schema_path(&absolute) {
+            if self.is_editable_schema_path(&absolute) {
                 self.schema_overlay = SchemaOverlay::Disk;
                 let restored =
                     fs::read_to_string(&absolute).unwrap_or_else(|_| self.disk_schema_sdl.clone());
@@ -355,7 +352,7 @@ impl Workspace {
             .map(|p| to_posix(&p))
             .unwrap_or_else(|| uri.to_string());
         if let Some(removed) = self.open_files.remove(&key) {
-            if is_included(&self.config, &removed.relative) {
+            if self.included_relative_path(&removed.absolute).is_some() {
                 if let Ok(bytes) = fs::read(&removed.absolute) {
                     let text = String::from_utf8_lossy(&bytes).into_owned();
                     let size = bytes.len() as u64;
@@ -382,7 +379,7 @@ impl Workspace {
         let mut reload_schema = false;
         for uri in uris {
             if let Some(absolute) = uri_to_path(uri) {
-                if self.is_schema_path(&absolute) {
+                if self.is_editable_schema_path(&absolute) {
                     reload_schema = true;
                 }
             }
@@ -593,10 +590,7 @@ impl Workspace {
     /// Resolves the current text and GraphQL blocks for `uri` (preferring open overlays).
     fn document_and_blocks(&self, uri: &str) -> Option<(SourceFile, Vec<GraphQLBlock>)> {
         let absolute = uri_to_path(uri)?;
-        let relative = relative_to_project(&self.config.project_dir, &absolute);
-        if !is_included(&self.config, &relative) {
-            return None;
-        }
+        let relative = self.included_relative_path(&absolute)?;
         let key = to_posix(&absolute);
         let source_file = if let Some(open) = self.open_files.get(&key) {
             SourceFile {
@@ -627,7 +621,9 @@ impl Workspace {
     fn merged_files(&self) -> Vec<SourceFile> {
         let mut by_relative: BTreeMap<String, SourceFile> = self.disk_files.clone();
         for open in self.open_files.values() {
-            if self.is_schema_path(&open.absolute) || !is_included(&self.config, &open.relative) {
+            if self.is_schema_path(&open.absolute)
+                || self.included_relative_path(&open.absolute).is_none()
+            {
                 continue;
             }
             by_relative.insert(
@@ -644,12 +640,37 @@ impl Workspace {
         by_relative.into_values().collect()
     }
 
+    /// Returns the project-relative posix path when `absolute` lies strictly inside
+    /// `project_dir` and matches `config.include` / `exclude`.
+    fn included_relative_path(&self, absolute: &str) -> Option<String> {
+        let root = to_posix(&self.config.project_dir)
+            .trim_end_matches('/')
+            .to_string();
+        let target = to_posix(absolute);
+        let relative = target.strip_prefix(&format!("{root}/"))?;
+        if relative.is_empty()
+            || relative.starts_with('/')
+            || relative.split('/').any(|segment| segment == "..")
+        {
+            return None;
+        }
+        if !is_included(&self.config, relative) {
+            return None;
+        }
+        Some(relative.to_string())
+    }
+
     /// True when `absolute` points to the workspace's active schema file.
     fn is_schema_path(&self, absolute: &str) -> bool {
         if self.schema_file.is_empty() || self.schema_file.starts_with('<') {
             return false;
         }
         to_posix(&self.schema_file) == to_posix(absolute)
+    }
+
+    /// True when `absolute` points to a raw SDL schema file (not a converted introspection JSON file).
+    fn is_editable_schema_path(&self, absolute: &str) -> bool {
+        self.is_schema_path(absolute) && !self.schema_file.to_ascii_lowercase().ends_with(".json")
     }
 
     /// Converts a diagnostic's relative or absolute file path into a `file://` URI,
