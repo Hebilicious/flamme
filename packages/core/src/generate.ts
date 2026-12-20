@@ -14,7 +14,7 @@
 
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 
 import {
   clientConfig,
@@ -1096,7 +1096,7 @@ function clientConfigFingerprint(client: ResolvedConfig, persisted: boolean): st
     defaultFragmentMasking: client.defaultFragmentMasking,
     inlineLeafFragments: client.inlineLeafFragments,
     logLevel: client.logLevel,
-    routing: client.routing ?? {},
+    routing: client.routing,
     clientName: client.clientName,
     schemaPath: client.schemaPath,
     schema: client.schema,
@@ -1123,7 +1123,7 @@ function schemaFilePathOf(client: ResolvedConfig): string | undefined {
   if (raw === undefined) {
     return undefined;
   }
-  return isAbsolute(raw) ? raw : resolve(client.projectDir, raw);
+  return resolve(client.projectDir, raw);
 }
 
 /** Content hash of a local schema file, or `undefined` when absent or unreadable. */
@@ -1195,18 +1195,14 @@ async function expectedFilesExist(files: readonly string[]): Promise<boolean> {
 /** The files that must remain on disk for a cached client run to be safely skipped. */
 function expectedDiskFilesOf(client: ResolvedConfig, run: RustRun): readonly string[] {
   const files = new Set<string>();
-  let hasBarrel = false;
   for (const file of run.response.files) {
     if (rootOwnedPath(file.path)) {
       continue;
     }
     if (file.path === 'index.ts') {
-      hasBarrel = true;
+      files.add(join(client.runtimeDir, 'bindings.ts'));
     }
     files.add(join(client.runtimeDir, file.path));
-  }
-  if (hasBarrel) {
-    files.add(join(client.runtimeDir, 'bindings.ts'));
   }
   for (const artifact of run.response.artifacts) {
     files.add(join(client.runtimeDir, artifact.artifactFile));
@@ -1216,13 +1212,14 @@ function expectedDiskFilesOf(client: ResolvedConfig, run: RustRun): readonly str
 
 /** Constructs a reused client run and replays its cached diagnostics into `diagnostics`. */
 function reusedClientRun(
+  name: string,
   client: ResolvedConfig,
   cached: CachedClientRun,
   diagnostics: Diagnostic[],
 ): ReusedClientCodegenRun {
   diagnostics.push(...cached.run.response.diagnostics);
   return {
-    name: client.clientName ?? '',
+    name,
     config: client,
     run: {
       ...cached.run,
@@ -1240,6 +1237,7 @@ function reusedClientRun(
 
 /** Constructs a freshly compiled client run. */
 function freshClientRun(
+  name: string,
   client: ResolvedConfig,
   run: RustRun,
   configFingerprint: string,
@@ -1247,7 +1245,7 @@ function freshClientRun(
   schemaFingerprint: string | undefined,
 ): FreshClientCodegenRun {
   return {
-    name: client.clientName ?? '',
+    name,
     config: client,
     run,
     emitArtifacts: undefined,
@@ -1294,6 +1292,7 @@ function flushFirstPassDiagnostics(
 
 /** Returns the cached client run when `client` is provably unaffected by this incremental pass. */
 async function reusableClientRun(
+  name: string,
   client: ResolvedConfig,
   options: GenerateOptions,
   plugins: readonly CompilerPlugin[],
@@ -1305,7 +1304,6 @@ async function reusableClientRun(
   if (options.files === undefined || options.persisted === true || client.url !== undefined) {
     return undefined;
   }
-  const name = client.clientName ?? '';
   const cached = options.cache?.clientRuns?.[name];
   if (cached === undefined || !cached.run.prepared) {
     return undefined;
@@ -1451,6 +1449,7 @@ async function runClientPasses(
     const schemaFingerprint = await schemaFileFingerprint(client);
     // oxlint-disable-next-line eslint/no-await-in-loop -- one reuse check per client
     const cached = await reusableClientRun(
+      name,
       client,
       options,
       plugins,
@@ -1518,13 +1517,14 @@ async function runClientPasses(
     const clientComposed = composed.filter((document) => document.client === name);
     const composedFingerprint = composedFingerprintOf(clientComposed);
     if (entry.reused && entry.cached.composedFingerprint === composedFingerprint) {
-      runs.push(reusedClientRun(entry.config, entry.cached, diagnostics));
+      runs.push(reusedClientRun(name, entry.config, entry.cached, diagnostics));
       continue;
     }
     if (!entry.reused && clientComposed.length === 0) {
       diagnostics.push(...entry.diagnostics);
       runs.push(
         freshClientRun(
+          name,
           entry.config,
           entry.run,
           entry.configFingerprint,
@@ -1553,6 +1553,7 @@ async function runClientPasses(
       : entry.schemaFingerprint;
     runs.push(
       freshClientRun(
+        name,
         entry.config,
         entry.reused ? run : afterEarlierPass(entry.run, run),
         configFingerprint,
@@ -1584,6 +1585,7 @@ async function runClientPassesFor(
     const schemaFingerprint = await schemaFileFingerprint(client);
     // oxlint-disable-next-line eslint/no-await-in-loop -- one reuse check per client
     const cached = await reusableClientRun(
+      name,
       client,
       options,
       plugins,
@@ -1593,7 +1595,7 @@ async function runClientPassesFor(
       composedFingerprint,
     );
     if (cached !== undefined) {
-      runs.push(reusedClientRun(client, cached, diagnostics));
+      runs.push(reusedClientRun(name, client, cached, diagnostics));
       continue;
     }
     const previousCache = previousNativeCacheOf(options, name, configFingerprint);
@@ -1605,7 +1607,7 @@ async function runClientPassesFor(
       routeDocuments: clientComposed,
     });
     runs.push(
-      freshClientRun(client, run, configFingerprint, composedFingerprint, schemaFingerprint),
+      freshClientRun(name, client, run, configFingerprint, composedFingerprint, schemaFingerprint),
     );
   }
   return runs;

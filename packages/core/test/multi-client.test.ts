@@ -540,6 +540,17 @@ query WrongProduct {
       await rm(sharedConfig.runtimeDir, { recursive: true, force: true });
       await generate(sharedConfig);
       expect(recoveredTree).toEqual(await readTree(sharedConfig.runtimeDir));
+
+      nativeCalls = 0;
+      await generate(sharedConfig, { cache, files: ['flamme.config.ts'], onPhase });
+      expect(nativeCalls).toBe(2);
+
+      const inspected = await compileDocuments(sharedConfig, {
+        cache,
+        files: ['src/shop/Product.gql'],
+      });
+      expect(inspected.clients?.map((entry) => entry.name)).toEqual(['shop', 'cms']);
+      expect(inspected.documents.length).toBeGreaterThanOrEqual(2);
     } finally {
       await project.dispose();
     }
@@ -594,6 +605,20 @@ query WrongProduct {
       expect(cold.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
       expect(cold.diagnostics.filter((entry) => entry.code === 'FLM1072')).toHaveLength(1);
       expect(cold.artifacts.some((artifact) => artifact.name === 'RouteCmsPage')).toBe(true);
+
+      nativeCalls = 0;
+      const unchangedComposed = await generate(config, {
+        cache,
+        files: ['src/shop/Product.gql'],
+        onPhase,
+      });
+      expect(unchangedComposed.diagnostics.filter((entry) => entry.severity === 'error')).toEqual(
+        [],
+      );
+      expect(
+        unchangedComposed.diagnostics.filter((entry) => entry.code === 'FLM1072'),
+      ).toHaveLength(1);
+      expect(nativeCalls).toBe(1);
 
       cmsSelection = 'slug title';
       nativeCalls = 0;
