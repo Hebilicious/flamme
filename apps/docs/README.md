@@ -58,7 +58,7 @@ when commits land on `main` and publishes branch previews at
 - `cloudflare.config.ts` defines the `flamme` Worker (`src/worker.ts`) with an `ASSETS` binding
   (`htmlHandling: 'drop-trailing-slash'`, `notFoundHandling: 'none'`, and `runWorkerFirst`
   excluding static assets, `/llms.txt`, `/llms-full.txt`, `/robots.txt`, `/sitemap.xml`, `/*.md`,
-  and `/errors/*.md`). Static files and direct `.md` endpoints are served from Cloudflare edge
+  `/errors/*.md`, and `/api-reference/*.md`). Static files and direct `.md` endpoints are served from Cloudflare edge
   assets; `/api/graphql` and `/api/graphql/sse` invoke `handleGraphqlRequest`; documentation routes
   negotiate `Accept: text/markdown` via `src/markdown-negotiation.ts` (returning `Vary: Accept`);
   and unknown paths return real HTTP 404 responses instead of soft-200 homepage HTML.
@@ -67,7 +67,7 @@ when commits land on `main` and publishes branch previews at
   `cf previews deploy --prebuilt`.
 - `public/_headers` caches content-hashed `/assets/*` files for one year (`immutable`), marks
   `/sw.js` and `/precache-manifest.json` as `no-cache, no-store, must-revalidate`, and sets UTF-8
-  `Content-Type` headers for `/*.md` (which also covers `/errors/*.md`), `/llms.txt`, `/llms-full.txt`, `/robots.txt`,
+  `Content-Type` headers for `/*.md`, `/errors/*.md`, `/api-reference/*.md`, `/llms.txt`, `/llms-full.txt`, `/robots.txt`,
   and `/sitemap.xml`.
 - `scripts/cloudflare.sh` is the Workers Builds entrypoint run from the repository root (`build` and
   `deploy` on `main`; `preview-build` and `preview` on non-main branches). It installs `proto`,
@@ -101,7 +101,7 @@ when commits land on `main` and publishes branch previews at
 | `src/sw.ts`                                         | Registration and the update path.                                                                                                                                                                                                               |
 | `scripts/service-worker.ts`                         | The worker itself, as a template the build renders.                                                                                                                                                                                             |
 | `scripts/sw-policy.ts`                              | The worker's policy: the content-hash pattern and the generation constants the template interpolates.                                                                                                                                           |
-| `scripts/build-content.ts`                          | The markdown pipeline, search index, `/llms.txt`, `/llms-full.txt`, `/<slug>.md`, `/errors/<CODE>.md`, `/robots.txt`, and `/sitemap.xml`.                                                                                                       |
+| `scripts/build-content.ts`                          | The markdown pipeline, search index, `/llms.txt`, `/llms-full.txt`, `/<slug>.md`, `/errors/<CODE>.md`, `/api-reference/<pkg>.md`, `/robots.txt`, and `/sitemap.xml`.                                                                            |
 | `scripts/figures.mjs`                               | The hand-written inline SVG sources a `::: diagram` block names.                                                                                                                                                                                |
 | `scripts/api-rows.ts`                               | Generates `content/api-reference.md` and `content/api-reference/*.md` from the packages' export maps, and fails when any page is stale.                                                                                                         |
 | `scripts/errors-sync.ts`                            | Extracts emitted `FLMxxxx` codes, channels, and message templates from `crates/flamme-core` and `packages/**`, and fails when `content/errors/FLM*.md` drifts.                                                                                  |
