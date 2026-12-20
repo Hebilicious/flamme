@@ -28,6 +28,7 @@ import { createApp, createSSRApp, h } from 'vue';
 import { RouterView, createWebHistory } from 'vue-router';
 
 import { createDocsClient } from './client.js';
+import { applyDocumentHead } from './head.js';
 import { createDocsBrowserTransport } from './http-transport.js';
 import { readHydratePayload } from './hydrate.js';
 import { installClientNavigation } from './navigation.js';
@@ -53,7 +54,13 @@ async function start(): Promise<void> {
   app.use(router);
   await router.isReady();
   app.mount('#app');
-  installClientNavigation(router, { afterNavigate: checkForUpdate });
+  applyDocumentHead(router.currentRoute.value.path);
+  installClientNavigation(router, {
+    afterNavigate: () => {
+      applyDocumentHead(router.currentRoute.value.path);
+      checkForUpdate();
+    },
+  });
   installStyleSwitch();
   if (import.meta.env.PROD) {
     registerServiceWorker();

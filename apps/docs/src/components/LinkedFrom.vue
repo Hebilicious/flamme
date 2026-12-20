@@ -11,13 +11,12 @@
  * `/routing` is where the shape is documented, and the proof below it is the check that this region
  * really does cost its own request rather than riding the page's.
  *
- * The query is **enabled on mount**, which is what makes the first paint deterministic and the second
- * visit free. A render on the server, and the first render after hydration, shows the same "looking"
- * line, so hydration has nothing to reconcile and the server starts no request of its own. The
- * request then belongs to the region: the default cache-first policy means the first visit to a page
- * sends one `LinkedFrom` request, and a client navigation back to a page already answered paints the
- * list straight from the cache and sends nothing at all. A navigation to another page re-points the
- * query by itself, because the `slug` getter is reactive and the handle switches with it.
+ * The query is **enabled on mount**, which keeps SSR output clean without a loading placeholder and
+ * makes the second visit free. On the server and on the first client render before `onMounted`,
+ * `mounted` is `false`, so the body stays empty and hydration has nothing to reconcile. Once mounted,
+ * the default cache-first policy sends one `LinkedFrom` request on the first visit and paints straight
+ * from the cache on return visits. A navigation to another page re-points the query automatically
+ * because the `slug` getter is reactive.
  */
 import { useQuery } from '@flamme-graphql/vue';
 import { computed, onMounted, ref } from 'vue';
@@ -51,7 +50,7 @@ onMounted(() => {
   <section class="linked-from" aria-label="Linked from" data-testid="linked-from">
     <h2 class="linked-from-title">Linked from</h2>
     <div class="linked-from-body">
-      <p v-if="!answered" class="note" data-testid="linked-from-loading">
+      <p v-if="mounted && !answered" class="note" data-testid="linked-from-loading">
         Looking for pages that link here…
       </p>
       <ul v-else-if="links.length > 0" class="linked-from-list" data-testid="linked-from-list">
@@ -62,7 +61,9 @@ onMounted(() => {
       <p v-else-if="errors !== null" class="note failed" data-testid="linked-from-failed">
         The backlinks could not be read.
       </p>
-      <p v-else class="note" data-testid="linked-from-empty">No page's prose links here.</p>
+      <p v-else-if="mounted" class="note" data-testid="linked-from-empty">
+        No page's prose links here.
+      </p>
     </div>
   </section>
 </template>

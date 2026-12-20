@@ -22,6 +22,23 @@ pnpm add -D @flamme-graphql/vite @flamme-graphql/cli @flamme-graphql/core
 For a compiler-only setup without Vite or route loaders, install `@flamme-graphql/vue`, `@flamme-graphql/runtime`, and `graphql`, plus `@flamme-graphql/cli` and `@flamme-graphql/core` as dev dependencies. Optional packages add local-first persistence (`@flamme-graphql/local`), Effect bindings (`@flamme-graphql/effect`), and Nuxt integration (`@flamme-graphql/nuxt`).
 :::
 
+`@flamme-graphql/router` intentionally targets `vue-router` `^5.4.0` because its route loaders build directly on Vue Router 5's `DataLoaderPlugin` primitives. Apps on `vue-router` 4 can use `@flamme-graphql/vue` (`useQuery` and `useAwaitedQuery`) without installing `@flamme-graphql/router`.
+
+### Native compiler targets
+
+`@flamme-graphql/core` installs a prebuilt native Rust compiler binary automatically via optional platform packages and falls back to WASI when no native binary matches:
+
+| Target             | Optional package                        | Notes                              |
+| ------------------ | --------------------------------------- | ---------------------------------- |
+| `linux-x64-gnu`    | `@flamme-graphql/core-linux-x64-gnu`    | Linux x86_64 (glibc)               |
+| `linux-arm64-gnu`  | `@flamme-graphql/core-linux-arm64-gnu`  | Linux ARM64 (glibc)                |
+| `linux-x64-musl`   | `@flamme-graphql/core-linux-x64-musl`   | Linux x86_64 (musl / Alpine)       |
+| `linux-arm64-musl` | `@flamme-graphql/core-linux-arm64-musl` | Linux ARM64 (musl / Alpine)        |
+| `darwin-arm64`     | `@flamme-graphql/core-darwin-arm64`     | macOS Apple Silicon                |
+| `darwin-x64`       | `@flamme-graphql/core-darwin-x64`       | macOS Intel                        |
+| `win32-x64-msvc`   | `@flamme-graphql/core-win32-x64-msvc`   | Windows x64 (MSVC)                 |
+| `wasm32-wasi`      | `@flamme-graphql/core-wasm32-wasi`      | Portable WebAssembly WASI fallback |
+
 ## 2. Configure your schema
 
 Create `flamme.config.ts` at the root of your project and point it at your GraphQL schema:

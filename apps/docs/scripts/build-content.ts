@@ -26,7 +26,7 @@
  * VitePress site was deleted at the cutover, so there is no second page table to agree with.
  */
 
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -74,6 +74,13 @@ export const searchIndexPublicPath = resolve(appDir, 'public/search-index.json')
 export const llmsTxtPath = resolve(appDir, '.content/llms.txt');
 /** Vite's `public/`, so dev and production builds serve `/llms.txt`. Gitignored. */
 export const llmsTxtPublicPath = resolve(appDir, 'public/llms.txt');
+/** Vite's `public/`, so dev and production builds serve `/llms-full.txt`. Gitignored. */
+export const llmsFullTxtPublicPath = resolve(appDir, 'public/llms-full.txt');
+/** Vite's `public/`, so dev and production builds serve `/robots.txt`. Gitignored. */
+export const robotsTxtPublicPath = resolve(appDir, 'public/robots.txt');
+/** Vite's `public/`, so dev and production builds serve `/sitemap.xml`. Gitignored. */
+export const sitemapXmlPublicPath = resolve(appDir, 'public/sitemap.xml');
+const publicDir = resolve(appDir, 'public');
 const errorMarkdownPublicDir = resolve(appDir, 'public/errors');
 const apiMarkdownPublicDir = resolve(appDir, 'public/api-reference');
 /** Canonical production URL of the documentation site used in `llms.txt`. */
@@ -622,9 +629,10 @@ function calloutExtension(
   };
 }
 
-/** The front matter of a content page (`content/*.md`): four flat keys. */
+/** The front matter of a content page (`content/*.md`): four required keys plus optional `description`. */
 interface AppPageMeta {
   readonly title: string;
+  readonly description: string;
   readonly group: string;
   readonly order: number;
   readonly slug: string;
@@ -655,6 +663,7 @@ function parseFrontMatter(source: string, file: string): { meta: AppPageMeta; bo
   return {
     meta: {
       title: fields.get('title') ?? slug,
+      description: (fields.get('description') ?? '').trim(),
       group: fields.get('group') ?? 'Docs app',
       order: Number.isFinite(order) ? order : 99,
       slug,
@@ -667,6 +676,7 @@ function parseFrontMatter(source: string, file: string): { meta: AppPageMeta; bo
 interface SourcePage {
   readonly slug: string;
   readonly title: string;
+  readonly description: string;
   readonly group: string;
   readonly order: number;
   readonly file: string;
@@ -766,6 +776,7 @@ async function readSourcePages(): Promise<SourcePage[]> {
       return {
         slug: meta.slug,
         title: meta.title,
+        description: meta.description,
         group: meta.group,
         order: meta.order,
         file: `apps/docs/content/${file}`,
@@ -776,7 +787,6 @@ async function readSourcePages(): Promise<SourcePage[]> {
 }
 
 async function readDirMarkdown(dir: string): Promise<string[]> {
-  const { readdir } = await import('node:fs/promises');
   try {
     const entries = await readdir(dir, { withFileTypes: true });
     return entries
@@ -785,6 +795,12 @@ async function readDirMarkdown(dir: string): Promise<string[]> {
   } catch {
     return [];
   }
+}
+
+/** One generated plain-Markdown file served at `/<slug>.md` for agents. */
+export interface PageMarkdownAsset {
+  readonly slug: string;
+  readonly body: string;
 }
 
 /** One raw per-code markdown file under `content/errors/FLM*.md`. */
@@ -948,12 +964,162 @@ function buildApiMarkdown(source: SourceApiPackage): string {
   );
 }
 
+/** Renders the grouped Markdown index for `::: error-index` inside `/errors.md`. */
+function renderErrorIndexMarkdown(errorCodes: readonly ErrorCodeContent[], base: string): string {
+  const byGroup = new Map<string, ErrorCodeContent[]>();
+  for (const group of ERROR_GROUP_ORDER) {
+    byGroup.set(group, []);
+  }
+  for (const entry of errorCodes) {
+    byGroup.get(entry.group)?.push(entry);
+  }
+  const sections: string[] = [];
+  for (const group of ERROR_GROUP_ORDER) {
+    const entries = byGroup.get(group) ?? [];
+    if (entries.length === 0) continue;
+    const rows = entries.map(
+      (entry) => `- [${entry.code}](${base}/errors/${entry.code}.md): ${entry.title}`,
+    );
+    sections.push(`## ${group}\n\n${rows.join('\n')}`);
+  }
+  return sections.join('\n\n');
+}
+
+/** Renders the per-package Markdown index for `::: api-index` inside `/api-reference.md`. */
+function renderApiIndexMarkdown(apiPackages: readonly ApiPackageContent[], base: string): string {
+  const rows = apiPackages.map(
+    (entry) =>
+      `- [${entry.packageName}](${base}/api-reference/${entry.slug}.md) (${entry.exports} exports): ${entry.summary}`,
+  );
+  return rows.join('\n');
+}
+
+/** Formats a proof fence body as a plain Markdown blockquote for agent consumption. */
+function renderProofMarkdown(body: string): string {
+  const fields = new Map<string, string>();
+  for (const line of body.split('\n')) {
+    const match = /^([a-z]+):\s*(.*)$/.exec(line.trim());
+    if (match !== null) {
+      fields.set(match[1] ?? '', (match[2] ?? '').trim());
+    }
+  }
+  const id = fields.get('id') ?? '';
+  const claim = fields.get('claim') ?? '';
+  const expected = fields.get('expected') ?? '';
+  return `> **Verified check (\`${id}\`):** ${claim} Expected: ${expected}`;
+}
+
+/**
+ * Converts a source documentation page into clean UTF-8 CommonMark/GFM for `/<slug>.md` and
+ * `/llms-full.txt`, expanding site-specific `:::` containers, `proof` blocks, and `{style=...}`
+ * code fences into standard Markdown without HTML or hydration bloat.
+ */
+function buildPageMarkdown(
+  source: SourcePage,
+  errorCodes: readonly ErrorCodeContent[],
+  apiPackages: readonly ApiPackageContent[],
+): string {
+  const base = SITE_ORIGIN.replace(/\/$/, '');
+  const canonicalUrl = source.slug === 'index' ? `${base}/` : `${base}/${source.slug}`;
+  const lines = source.markdown.replace(/\r\n/g, '\n').split('\n');
+  const out: string[] = [];
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i] ?? '';
+
+    const fenceMatch = /^(`{3,})([^\n]*)$/.exec(line);
+    if (fenceMatch !== null) {
+      const marker = fenceMatch[1] ?? '```';
+      const info = (fenceMatch[2] ?? '').trim();
+      const bodyLines: string[] = [];
+      let j = i + 1;
+      while (j < lines.length && !(lines[j] ?? '').startsWith(marker)) {
+        bodyLines.push(lines[j] ?? '');
+        j += 1;
+      }
+      if (isProofFence(info)) {
+        out.push(renderProofMarkdown(bodyLines.join('\n')));
+      } else {
+        const cleanedInfo = info.replace(STYLE_TAG, '').trim();
+        const colon = cleanedInfo.indexOf(':');
+        const lang = (colon === -1 ? cleanedInfo : cleanedInfo.slice(0, colon)).trim();
+        const caption = colon === -1 ? '' : cleanedInfo.slice(colon + 1).trim();
+        if (caption !== '') {
+          out.push(`\`${caption}\``, '');
+        }
+        out.push(`${marker}${lang}`, ...bodyLines, marker);
+      }
+      i = j;
+      continue;
+    }
+
+    if (/^:::[ \t]*error-index[ \t]*$/.test(line)) {
+      out.push(renderErrorIndexMarkdown(errorCodes, base));
+      continue;
+    }
+
+    if (/^:::[ \t]*api-index[ \t]*$/.test(line)) {
+      out.push(renderApiIndexMarkdown(apiPackages, base));
+      continue;
+    }
+
+    const containerMatch = /^:::[ \t]*([a-zA-Z]+)[ \t]*(.*)$/.exec(line);
+    if (containerMatch !== null) {
+      const kind = (containerMatch[1] ?? '').toLowerCase();
+      const title = (containerMatch[2] ?? '').trim();
+      const bodyLines: string[] = [];
+      let j = i + 1;
+      while (j < lines.length && !/^:::[ \t]*$/.test(lines[j] ?? '')) {
+        bodyLines.push(lines[j] ?? '');
+        j += 1;
+      }
+      if (kind === 'diagram' || kind === 'figure') {
+        if (title !== '') {
+          out.push(`_[Diagram: ${title}]_`);
+        }
+      } else {
+        const label = kind.charAt(0).toUpperCase() + kind.slice(1);
+        const heading = title === '' ? `**${label}**` : `**${label}: ${title}**`;
+        out.push(`> ${heading}`);
+        const trimmedBody = bodyLines.join('\n').trim();
+        if (trimmedBody !== '') {
+          out.push('>');
+          for (const bodyLine of trimmedBody.split('\n')) {
+            out.push(bodyLine === '' ? '>' : `> ${bodyLine}`);
+          }
+        }
+      }
+      i = j;
+      continue;
+    }
+
+    out.push(line);
+  }
+
+  const normalizedBody = out
+    .join('\n')
+    .trim()
+    .replaceAll(/\n{3,}/g, '\n\n');
+  const metaLine = `> ${source.group} · ${canonicalUrl}`;
+  if (normalizedBody.startsWith('# ')) {
+    const firstBreak = normalizedBody.indexOf('\n');
+    if (firstBreak === -1) {
+      return `${normalizedBody}\n\n${metaLine}\n`;
+    }
+    const heading = normalizedBody.slice(0, firstBreak);
+    const rest = normalizedBody.slice(firstBreak + 1).trimStart();
+    return `${heading}\n\n${metaLine}\n\n${rest}\n`;
+  }
+  return `# ${source.title}\n\n${metaLine}\n\n${normalizedBody}\n`;
+}
+
 /**
  * Builds the content module. Pure with respect to the repository: it reads the markdown and returns
  * the value, so `test/content.test.ts` can assert over the same thing the build ships.
  */
 export async function buildContent(): Promise<{
   content: ContentModule;
+  pageMarkdowns: readonly PageMarkdownAsset[];
   errorMarkdowns: readonly ErrorMarkdownAsset[];
   apiMarkdowns: readonly ApiMarkdownAsset[];
   warnings: readonly string[];
@@ -1049,10 +1215,12 @@ export async function buildContent(): Promise<{
         ...(page.slug === 'api-reference' ? { apiPackages } : {}),
       });
       warnings.push(...result.warnings);
+      const description = page.description || pageSummaryOf(result.html);
       return {
         __typename: 'DocPage',
         slug: page.slug,
         title: page.title,
+        description,
         group: page.group,
         order: page.order,
         html: result.html,
@@ -1074,6 +1242,14 @@ export async function buildContent(): Promise<{
     }),
   );
 
+  const sourceBySlug = new Map(sourcePages.map((page) => [page.slug, page]));
+  const pageMarkdowns: PageMarkdownAsset[] = pages.flatMap((page) => {
+    const source = sourceBySlug.get(page.slug);
+    return source === undefined
+      ? []
+      : [{ slug: page.slug, body: buildPageMarkdown(source, errorCodes, apiPackages) }];
+  });
+
   const site: SiteContent = {
     __typename: 'Site',
     name: SITE.name,
@@ -1085,6 +1261,7 @@ export async function buildContent(): Promise<{
 
   return {
     content: { site, pages, errorCodes, apiPackages },
+    pageMarkdowns,
     errorMarkdowns,
     apiMarkdowns,
     warnings,
@@ -1261,6 +1438,16 @@ export const pages = content.pages;
   );
 }
 
+/** Writes clean per-page Markdown files to `public/<slug>.md` for dev and production builds. */
+export async function writePageMarkdownFiles(assets: readonly PageMarkdownAsset[]): Promise<void> {
+  await mkdir(publicDir, { recursive: true });
+  const existing = await readDirMarkdown(publicDir);
+  await Promise.all(existing.map((file) => rm(resolve(publicDir, file), { force: true })));
+  await Promise.all(
+    assets.map((asset) => writeFile(resolve(publicDir, `${asset.slug}.md`), asset.body, 'utf8')),
+  );
+}
+
 /** Writes clean per-code Markdown files to `public/errors/<CODE>.md` for dev and production builds. */
 export async function writeErrorMarkdownFiles(
   assets: readonly ErrorMarkdownAsset[],
@@ -1298,7 +1485,6 @@ const BRAND_FILES = [
 /** Copies canonical brand favicons, marks, and LivingPlate hero assets from `brand/` into `public/`. */
 export async function stageBrandAssets(): Promise<void> {
   const brandDir = resolve(repoRoot, 'brand');
-  const publicDir = resolve(appDir, 'public');
   await mkdir(publicDir, { recursive: true });
   await Promise.all([
     ...BRAND_FILES.map((file) => cp(resolve(brandDir, file), resolve(publicDir, file))),
@@ -1306,26 +1492,31 @@ export async function stageBrandAssets(): Promise<void> {
   ]);
 }
 
-/** Extracts a concise one-line summary from a page's first non-empty prose paragraph. */
+/** Extracts a concise, complete one-line summary from a page's first standalone prose paragraph. */
 function pageSummaryOf(html: string): string {
   const withoutCallouts = html.replaceAll(/<aside\b[^>]*>[\s\S]*?<\/aside>/g, ' ');
   const paragraphs = withoutCallouts.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/g);
+  let fallback = '';
   for (const match of paragraphs) {
-    const text = searchTextOf(match[1] ?? '')
-      .replaceAll(/\s+([,.;:!?)\]])/g, '$1')
-      .replaceAll(/([([]+)\s+/g, '$1');
-    if (text.length > 0) {
+    const text = plainText(match[1] ?? '')
+      .replaceAll(/\s+/g, ' ')
+      .trim();
+    if (text.length === 0) continue;
+    if (fallback === '') {
+      fallback = text;
+    }
+    if (!text.endsWith(':')) {
       return text;
     }
   }
-  return '';
+  return fallback;
 }
 
 /**
  * Generates an `llms.txt` index (https://llmstxt.org/) from the rendered documentation pages.
  *
  * Groups every page by its navigation section in reading order, linking each page to its canonical
- * route with a one-line summary extracted from its opening paragraph.
+ * route with a complete one-line summary.
  */
 export function buildLlmsTxt(content: ContentModule, origin: string = SITE_ORIGIN): string {
   const base = origin.replace(/\/$/, '');
@@ -1336,17 +1527,27 @@ export function buildLlmsTxt(content: ContentModule, origin: string = SITE_ORIGI
     `> ${content.site.description}`,
     '',
     `Source repository: ${content.site.repo}`,
+    `Full documentation bundle: ${base}/llms-full.txt`,
+    `Markdown endpoints: append \`.md\` to any page (for example \`${base}/getting-started.md\` or \`${base}/index.md\`), or send \`Accept: text/markdown\` to any documentation route.`,
   ];
   for (const section of content.site.nav) {
     lines.push('', `## ${section.title}`, '');
     for (const item of section.items) {
       const page = bySlug.get(item.slug);
       const url = item.path === '/' ? `${base}/` : `${base}${item.path}`;
-      const summary = page === undefined ? '' : pageSummaryOf(page.html);
+      const summary = page === undefined ? '' : page.description || pageSummaryOf(page.html);
       lines.push(
         summary.length > 0 ? `- [${item.title}](${url}): ${summary}` : `- [${item.title}](${url})`,
       );
     }
+  }
+  if (content.apiPackages.length > 0) {
+    lines.push(
+      '',
+      '## API reference',
+      '',
+      `Each of the ${content.apiPackages.length} packages has a dedicated Markdown page at \`${base}/api-reference/<package>.md\` (for example \`${base}/api-reference/runtime.md\`) and HTML reference at \`${base}/api-reference/<package>\`.`,
+    );
   }
   if (content.errorCodes.length > 0) {
     lines.push(
@@ -1357,6 +1558,54 @@ export function buildLlmsTxt(content: ContentModule, origin: string = SITE_ORIGI
     );
   }
   return `${lines.join('\n')}\n`;
+}
+
+/** Generates the full concatenated Markdown corpus (pages, API packages, and error references) served at `/llms-full.txt`. */
+export function buildLlmsFullTxt(
+  content: ContentModule,
+  pageMarkdowns: readonly PageMarkdownAsset[],
+  errorMarkdowns: readonly ErrorMarkdownAsset[] = [],
+  apiMarkdowns: readonly ApiMarkdownAsset[] = [],
+  origin: string = SITE_ORIGIN,
+): string {
+  const base = origin.replace(/\/$/, '');
+  const header = [
+    `# ${content.site.name} — Full Documentation`,
+    '',
+    `> ${content.site.description}`,
+    '',
+    `Source repository: ${content.site.repo}`,
+    `Index: ${base}/llms.txt`,
+  ].join('\n');
+  const sections = [
+    ...pageMarkdowns.map((asset) => asset.body.trim()),
+    ...apiMarkdowns.map((asset) => asset.body.trim()),
+    ...errorMarkdowns.map((asset) => asset.body.trim()),
+  ];
+  return `${header}\n\n---\n\n${sections.join('\n\n---\n\n')}\n`;
+}
+
+/** Generates `/robots.txt` pointing crawlers to `/sitemap.xml`. */
+export function buildRobotsTxt(origin: string = SITE_ORIGIN): string {
+  const base = origin.replace(/\/$/, '');
+  return `User-agent: *\nAllow: /\n\nSitemap: ${base}/sitemap.xml\n`;
+}
+
+/** Generates `/sitemap.xml` listing every canonical documentation, API-package, and error-code route. */
+export function buildSitemapXml(content: ContentModule, origin: string = SITE_ORIGIN): string {
+  const base = origin.replace(/\/$/, '');
+  const urls = [
+    ...content.pages.map((page) => (page.slug === 'index' ? `${base}/` : `${base}/${page.slug}`)),
+    ...content.apiPackages.map((entry) => `${base}/api-reference/${entry.slug}`),
+    ...content.errorCodes.map((entry) => `${base}/errors/${entry.code}`),
+  ];
+  const entries = urls.map((url) => `  <url><loc>${escapeHtml(url)}</loc></url>`).join('\n');
+  return (
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+    `${entries}\n` +
+    '</urlset>\n'
+  );
 }
 
 /** Writes `.content/llms.txt` and `public/llms.txt` so dev and production serve `/llms.txt`. */
@@ -1371,16 +1620,46 @@ export async function writeLlmsTxt(body: string): Promise<void> {
   ]);
 }
 
+/** Writes `public/llms-full.txt` so dev and production serve `/llms-full.txt`. */
+export async function writeLlmsFullTxt(body: string): Promise<void> {
+  await mkdir(dirname(llmsFullTxtPublicPath), { recursive: true });
+  await writeFile(llmsFullTxtPublicPath, body, 'utf8');
+}
+
+/** Writes `public/robots.txt` and `public/sitemap.xml` for crawlers. */
+export async function writeCrawlerFiles(robots: string, sitemap: string): Promise<void> {
+  await mkdir(dirname(robotsTxtPublicPath), { recursive: true });
+  await Promise.all([
+    writeFile(robotsTxtPublicPath, robots, 'utf8'),
+    writeFile(sitemapXmlPublicPath, sitemap, 'utf8'),
+  ]);
+}
+
+/** Builds and writes every generated content module, search index, Markdown, and crawler asset. */
+export async function emitContent(): Promise<{
+  content: ContentModule;
+  index: SearchIndex;
+  warnings: readonly string[];
+}> {
+  const { content, pageMarkdowns, errorMarkdowns, apiMarkdowns, warnings } = await buildContent();
+  const index = buildSearchIndex(content);
+  await Promise.all([
+    writeContentModule(content),
+    writePageMarkdownFiles(pageMarkdowns),
+    writeErrorMarkdownFiles(errorMarkdowns),
+    writeApiMarkdownFiles(apiMarkdowns),
+    writeSearchIndex(index),
+    writeLlmsTxt(buildLlmsTxt(content)),
+    writeLlmsFullTxt(buildLlmsFullTxt(content, pageMarkdowns, errorMarkdowns, apiMarkdowns)),
+    writeCrawlerFiles(buildRobotsTxt(), buildSitemapXml(content)),
+    stageBrandAssets(),
+  ]);
+  return { content, index, warnings };
+}
+
 /** The CLI the `content` moon task runs. */
 async function main(): Promise<void> {
-  const { content, errorMarkdowns, apiMarkdowns, warnings } = await buildContent();
-  await writeContentModule(content);
-  await writeErrorMarkdownFiles(errorMarkdowns);
-  await writeApiMarkdownFiles(apiMarkdowns);
-  const index = buildSearchIndex(content);
-  await writeSearchIndex(index);
-  await writeLlmsTxt(buildLlmsTxt(content));
-  await stageBrandAssets();
+  const { content, index, warnings } = await emitContent();
   const pages = content.pages.length;
   const proofs = content.pages.reduce((total, page) => total + page.proofs.length, 0);
   const headings = content.pages.reduce((total, page) => total + page.headings.length, 0);

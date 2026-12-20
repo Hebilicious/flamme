@@ -368,9 +368,17 @@ const chart = [
 ].join('\n');
 
 const generated = [
+  [
+    '::: note Methodology and scope caveats',
+    '- **Node-only execution:** Every timing below runs in Node with an in-process GraphQL server and Hono routes, excluding browser network latency and Vue, React, or Svelte DOM rendering.',
+    '- **Scalar-only fast path:** The card workload selects unconditional scalar fields (`id`, `title`), where Flamme uses its compiled `scalarKeys` fast path; nested selections, aliases, and field arguments fall back to general traversal.',
+    '- **Transport harness difference:** Apollo Client and Fate run through Fetch adapters, while Flamme, Relay, Houdini, and urql invoke the in-process GraphQL service directly.',
+    '- **Bundle size trade-off:** Runtime speed and built-in features (normalized cache, runtime masking, incremental delivery, transports) carry larger browser weight than minimal document-cache clients (`49.6 KB` gzip for Flamme `runtime`, `57.3 KB` with Vue, `66.0 KB` with router vs `19.3 KB` gzip for `urql + Graphcache` and `53.9 KB` for `Apollo Client`; see [Measured client bundle sizes](/parity#measured-client-bundle-sizes)).',
+    ':::',
+  ].join('\n'),
   chart,
   `[Measured client harness ↗](https://github.com/Hebilicious/flamme/blob/${run.revision}/benchmarks/clients/direct.ts) · [HTTP harness ↗](https://github.com/Hebilicious/flamme/blob/${run.revision}/benchmarks/clients/replay.ts) · [Reproduction steps](#reproduce-the-comparison)`,
-  `Tables show **medians**. Hover, tap or focus an underlined value for its minimum and maximum. Client, HTTP and build timings use ${run.order.length} rotated batches. Operation times are batch averages. Overlapping ranges make close rankings unreliable.`,
+  `Tables show **medians**. Hover, tap or focus an underlined value for its minimum and maximum. Client, HTTP and build timings use ${run.order.length} rotated batches at Flamme commit \`${run.revision}\` (matching the SSR and reactive lifecycle measurements below). Operation times are batch averages. Overlapping ranges make close rankings unreliable.`,
   '### Direct client operations',
   `Each batch records a real GraphQL exchange, then replays the responses with ${collection.journeys} fresh clients. Each client loads ${collection.cards} cards and makes ${collection.updates.length} edits. The harness verifies every request, checks each edit and times the final sweep of ${collection.cards} cached cards. No cache read can issue a request.`,
   'The clocks include client adapters and their transport wrappers. They exclude client construction, response cloning, Hono, GraphQL server execution and correctness checks. Each stack uses its own generated documents or views.',
@@ -484,7 +492,7 @@ const generated = [
     ]),
   ),
   '### Coding-agent results',
-  'These archived runs gave each agent one attempt per stack. Input and cache reads follow each provider’s accounting. Compare stacks within a cohort. A single attempt cannot establish which stack consistently uses fewer tokens.',
+  `These archived runs were captured in an earlier coding-agent cohort (Flamme \`107a7d1\`) against the same competitor package versions and gave each agent one attempt per stack. Input and cache reads follow each provider’s accounting. Compare stacks within a cohort. A single attempt cannot establish which stack consistently uses fewer tokens.`,
   ...cohort('DeepSeek Harness', agentSource, 'opencode-go/deepseek-v4.1-flash'),
   ...cohort('Muse Code', museSource, 'muse-spark-1.3'),
   '#### Flamme runtime guide',

@@ -147,7 +147,8 @@ async function cachedNavigation(cache, url) {
  *
  * \`cache: 'no-cache'\` is the revalidation: the browser asks the server whether the file it already
  * holds is still current, so a deploy is visible on the next navigation instead of behind a copy.
- * A navigation the server answers with a 404 still gets the shell, which the router resolves.
+ * An online 404 response is preserved as-is; the shell fallback runs only when the network fails
+ * (offline) or cannot answer.
  */
 async function answer(request, url) {
   let response = null;
@@ -157,7 +158,7 @@ async function answer(request, url) {
     // Offline, or a request the platform will not re-issue: either way the copy is the answer.
     response = null;
   }
-  if (response !== null && response.ok) return response;
+  if (response !== null && (response.ok || response.status === 404)) return response;
   const cache = await caches.open(CACHE);
   if (request.mode === 'navigate') {
     const hit = await cachedNavigation(cache, url);

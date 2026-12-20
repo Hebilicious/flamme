@@ -58,6 +58,17 @@ function decodeEntities(text: string): string {
     .replaceAll('&amp;', '&');
 }
 
+/** Every element `id="..."` attribute present in a rendered HTML fragment. */
+function elementIdsOf(html: string): Set<string> {
+  const ids = new Set<string>();
+  for (const match of html.matchAll(/\bid="([^"]+)"/gu)) {
+    if (match[1] !== undefined) {
+      ids.add(match[1]);
+    }
+  }
+  return ids;
+}
+
 /**
  * One page's text as a reader reads it as prose.
  *
@@ -491,6 +502,55 @@ describe('the prose a reader reads', () => {
       }
     }
     expect(found).toEqual([]);
+  });
+
+  it('resolves every internal #fragment link across content/**/*.md to a real target anchor', () => {
+    const anchorsBySlug = new Map<string, Set<string>>();
+    for (const page of docs.pages) {
+      anchorsBySlug.set(page.slug, elementIdsOf(page.html));
+    }
+    for (const entry of docs.errorCodes) {
+      anchorsBySlug.set(`errors/${entry.code}`, elementIdsOf(entry.html));
+    }
+    for (const homeId of ['app', 'fragments', 'routes', 'cache', 'lab']) {
+      anchorsBySlug.get('index')?.add(homeId);
+    }
+
+    const broken: string[] = [];
+    const checkLinks = (sourceSlug: string, html: string): void => {
+      for (const match of html.matchAll(/href="([^"]*#[^"]+)"/gu)) {
+        const href = match[1];
+        if (href === undefined || /^[a-z][a-z0-9+.-]*:/iu.test(href) || href.startsWith('//')) {
+          continue;
+        }
+        const [pathPart = '', hash = ''] = href.split('#');
+        if (hash === '') continue;
+        const targetSlug =
+          pathPart === ''
+            ? sourceSlug
+            : pathPart === '/'
+              ? 'index'
+              : pathPart.replace(/^\/+|\/+$/gu, '');
+        const targetIds = anchorsBySlug.get(targetSlug);
+        if (targetIds === undefined) {
+          broken.push(`${sourceSlug} -> ${href} (unknown target page ${targetSlug})`);
+        } else if (!targetIds.has(hash)) {
+          broken.push(`${sourceSlug} -> ${href} (missing #${hash} on ${targetSlug})`);
+        }
+      }
+    };
+
+    for (const page of docs.pages) {
+      checkLinks(page.slug, page.html);
+    }
+    for (const entry of docs.errorCodes) {
+      checkLinks(`errors/${entry.code}`, entry.html);
+    }
+
+    expect(broken).toEqual([]);
+    const localFirst = docs.pages.find((page) => page.slug === 'local-first');
+    expect(localFirst?.html).toContain('href="/offline#multi-tab-coordination"');
+    expect(localFirst?.html).toContain('href="/offline#expired-credentials-and-auth-holds"');
   });
 });
 

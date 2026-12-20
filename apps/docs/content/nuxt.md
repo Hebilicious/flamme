@@ -156,17 +156,34 @@ The module's runtime plugin implements all [Server rendering](/ssr) safeguards a
 
 ### Setting HTTP status codes on failed reads
 
-When `errors: [QueryLoaderError]` is enabled, set the HTTP response status yourself inside the page so missing entities return 404 instead of 200:
+When `errors: [QueryLoaderError]` is enabled, set the HTTP response status inside the page by distinguishing missing entities (`404`) from authentication (`401`/`403`) and upstream transport or server failures (`502`/`5xx`):
 
 ```vue:app/pages/species/[id].vue
 <script setup lang="ts">
+import { HttpError } from '@flamme-graphql/runtime';
 import type { Species$result } from '$flamme';
 
-const { data, errors } = usePageQuery<Species$result>();
+const { data, errors, loaderError } = usePageQuery<Species$result>();
 const event = useRequestEvent();
 
-if (event !== undefined && (errors.value !== null || (data.value?.species ?? null) === null)) {
-  setResponseStatus(event, 404);
+if (event !== undefined) {
+  const cause = loaderError.value?.cause;
+  if (cause instanceof HttpError) {
+    setResponseStatus(event, cause.status === 401 || cause.status === 403 ? cause.status : 502);
+  } else if (errors.value !== null) {
+    const codes = new Set(errors.value.map((error) => error.extensions?.code));
+    if (codes.has('UNAUTHENTICATED')) {
+      setResponseStatus(event, 401);
+    } else if (codes.has('FORBIDDEN')) {
+      setResponseStatus(event, 403);
+    } else if (codes.has('NOT_FOUND')) {
+      setResponseStatus(event, 404);
+    } else {
+      setResponseStatus(event, 502);
+    }
+  } else if ((data.value?.species ?? null) === null) {
+    setResponseStatus(event, 404);
+  }
 }
 </script>
 ```

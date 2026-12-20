@@ -8,10 +8,26 @@
  * the failures (an unknown fence language, a malformed proof block) that must not ship quietly.
  */
 
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { backlinksFor, docs } from '../src/content.js';
-import { buildLlmsTxt, renderMarkdown, SITE_ORIGIN } from '../scripts/build-content.ts';
+import { render as renderServerRoute } from '../src/entry-server.js';
+import { headFor } from '../src/head.js';
+import {
+  appDir,
+  buildLlmsTxt,
+  buildRobotsTxt,
+  buildSitemapXml,
+  llmsFullTxtPublicPath,
+  llmsTxtPublicPath,
+  renderMarkdown,
+  robotsTxtPublicPath,
+  SITE_ORIGIN,
+  sitemapXmlPublicPath,
+} from '../scripts/build-content.ts';
 import { labeled } from './labeled.js';
 
 describe('the generated content module', () => {
@@ -99,11 +115,13 @@ describe('the generated content module', () => {
     expect(backlinksFor('no-such-page')).toEqual([]);
   });
 
-  it('generates llms.txt covering every navigation section and page with summaries', () => {
+  it('generates llms.txt covering every navigation section and page with complete summaries', () => {
     const llms = buildLlmsTxt(docs);
     expect(llms).toContain(`# ${docs.site.name}`);
     expect(llms).toContain(`> ${docs.site.description}`);
     expect(llms).toContain(`Source repository: ${docs.site.repo}`);
+    expect(llms).toContain(`${SITE_ORIGIN}/llms-full.txt`);
+    expect(llms).toContain('Accept: text/markdown');
     for (const section of docs.site.nav) {
       expect(llms).toContain(`## ${section.title}`);
       for (const item of section.items) {
@@ -111,9 +129,71 @@ describe('the generated content module', () => {
         const prefix = `- [${item.title}](${expectedUrl}): `;
         const line = llms.split('\n').find((candidate) => candidate.startsWith(prefix));
         expect(line, `missing summary line for ${item.slug}`).toBeDefined();
-        expect((line ?? '').slice(prefix.length).trim().length).toBeGreaterThan(20);
+        const summary = (line ?? '').slice(prefix.length).trim();
+        expect(summary.length, `summary too short for ${item.slug}`).toBeGreaterThan(20);
+        expect(
+          summary.endsWith(':'),
+          `summary truncated at colon for ${item.slug}: ${summary}`,
+        ).toBe(false);
+        expect(summary, `spacing glitch before possessive in ${item.slug}`).not.toMatch(/\s's\b/);
+        expect(summary, `missing space before dot-path in ${item.slug}`).not.toContain('under.');
       }
     }
+    expect(readFileSync(llmsTxtPublicPath, 'utf8')).toBe(llms);
+  });
+
+  it('writes clean UTF-8 per-page Markdown files, llms-full.txt, robots.txt, and sitemap.xml', () => {
+    for (const page of docs.pages) {
+      const mdPath = resolve(appDir, 'public', `${page.slug}.md`);
+      expect(existsSync(mdPath), `missing public/${page.slug}.md`).toBe(true);
+      const md = readFileSync(mdPath, 'utf8');
+      expect(md.startsWith('# ')).toBe(true);
+      expect(md).not.toContain('globalThis.flammeHydrateRoute');
+      expect(md).not.toContain('class="highlights');
+      expect(md).not.toContain('::: error-index');
+    }
+
+    const errorsMd = readFileSync(resolve(appDir, 'public/errors.md'), 'utf8');
+    expect(errorsMd).toContain('/errors/FLM1062.md');
+
+    const llmsFull = readFileSync(llmsFullTxtPublicPath, 'utf8');
+    expect(llmsFull.startsWith(`# ${docs.site.name}`)).toBe(true);
+    expect(llmsFull).toContain(`${SITE_ORIGIN}/getting-started`);
+    expect(llmsFull).toContain(`${SITE_ORIGIN}/errors/FLM1062.md`);
+    const sampleError = docs.errorCodes.find((entry) => entry.code === 'FLM1062');
+    expect(sampleError).toBeDefined();
+    expect(llmsFull).toContain(`# FLM1062: ${sampleError?.title ?? ''}`);
+    expect(llmsFull).not.toContain('globalThis.flammeHydrateRoute');
+    expect(llmsFull).not.toContain('class="highlights');
+
+    const robots = readFileSync(robotsTxtPublicPath, 'utf8');
+    expect(robots).toBe(buildRobotsTxt());
+    expect(robots).toContain(`Sitemap: ${SITE_ORIGIN}/sitemap.xml`);
+
+    const sitemap = readFileSync(sitemapXmlPublicPath, 'utf8');
+    expect(sitemap).toBe(buildSitemapXml(docs));
+    expect(sitemap).toContain(`<loc>${SITE_ORIGIN}/</loc>`);
+    expect(sitemap).toContain(`<loc>${SITE_ORIGIN}/getting-started</loc>`);
+    expect(sitemap).toContain(`<loc>${SITE_ORIGIN}/errors/FLM1062</loc>`);
+  });
+
+  it('produces per-page meta descriptions and canonical URLs and omits the backlinks loading placeholder during SSR', async () => {
+    const homeHead = headFor('/');
+    const gsHead = headFor('/getting-started');
+    const errorHead = headFor('/errors/FLM1062');
+
+    expect(homeHead.canonical).toBe(`${SITE_ORIGIN}/`);
+    expect(gsHead.canonical).toBe(`${SITE_ORIGIN}/getting-started`);
+    expect(errorHead.canonical).toBe(`${SITE_ORIGIN}/errors/FLM1062`);
+    expect(gsHead.description).not.toBe(
+      `${docs.pages.find((p) => p.slug === 'getting-started')?.title} - ${docs.site.name} documentation`,
+    );
+    expect(gsHead.description.length).toBeGreaterThan(20);
+
+    const rendered = await renderServerRoute('/getting-started');
+    expect(rendered.canonical).toBe(`${SITE_ORIGIN}/getting-started`);
+    expect(rendered.description).toBe(gsHead.description);
+    expect(rendered.html).not.toContain('Looking for pages that link here');
   });
 });
 
