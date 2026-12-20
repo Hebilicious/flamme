@@ -59,7 +59,7 @@ pub struct CompileRequest {
     pub schema: SchemaInput,
     /// The discovered files with their text, for `flamme_core::compile`. The
     /// `compile_project` entry point walks the project instead and requires the
-    /// field to be absent: a request that carries it is rejected with `FLM2002`
+    /// field to be absent: a request that carries it is rejected with `FLM2011`
     /// rather than silently walked. This is the one place the contract is stated;
     /// the two entry points and the napi binding point here.
     #[serde(default)]

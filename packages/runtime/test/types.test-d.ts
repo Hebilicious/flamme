@@ -34,7 +34,6 @@ import {
   type FragmentReference,
   type FragmentSpec,
   type FrameKey,
-  type FrozenSnapshotError,
   type GarbageCollector,
   type GraphQLHttpError,
   type GraphQLResponseError,
@@ -52,7 +51,6 @@ import {
   type LoadedBranchOf,
   type LoadingSpec,
   type LoadingType,
-  type MaskedFieldReadError,
   type MissingFragmentSpreadError,
   type MissingRecordError,
   type MutationOptions,
@@ -552,8 +550,6 @@ test('every runtime error carries its FLM code as a literal type', () => {
   expectTypeOf<UnknownPaginationError['code']>().toEqualTypeOf<'FLM4004'>();
   expectTypeOf<SnapshotVersionMismatchError['code']>().toEqualTypeOf<'FLM4005'>();
   expectTypeOf<ClientDisposedError['code']>().toEqualTypeOf<'FLM4006'>();
-  expectTypeOf<MaskedFieldReadError['code']>().toEqualTypeOf<'FLM4007'>();
-  expectTypeOf<FrozenSnapshotError['code']>().toEqualTypeOf<'FLM4008'>();
   expectTypeOf<FlammeRuntimeError['code']>().toEqualTypeOf<`FLM${number}`>();
   expectTypeOf<NetworkError>().toExtend<FlammeRuntimeError>();
   expectTypeOf<HttpError>().toExtend<FlammeRuntimeError>();
@@ -565,9 +561,6 @@ test('the error fields have the declared types', () => {
   expectTypeOf<GraphQLHttpError['status']>().toEqualTypeOf<number>();
   expectTypeOf<MissingRecordError['type']>().toEqualTypeOf<string>();
   expectTypeOf<MissingFragmentSpreadError['parent']>().toEqualTypeOf<RecordId>();
-  expectTypeOf<MaskedFieldReadError['field']>().toEqualTypeOf<string>();
-  expectTypeOf<MaskedFieldReadError['recordId']>().toEqualTypeOf<RecordId>();
-  expectTypeOf<FrozenSnapshotError['recordId']>().toEqualTypeOf<RecordId>();
   expectTypeOf<SnapshotVersionMismatchError['found']>().toEqualTypeOf<number>();
   expectTypeOf<SnapshotVersionMismatchError['expected']>().toEqualTypeOf<2>();
   expectTypeOf<NonNullable<FlammeRuntimeError['hint']>>().toEqualTypeOf<string>();
@@ -591,14 +584,6 @@ test('the error constructors take the message first, the code fields, then optio
   >();
   expectTypeOf<ConstructorParameters<typeof ClientDisposedError>>().toEqualTypeOf<
     [message: string, options?: FlammeRuntimeErrorOptions | undefined]
-  >();
-  expectTypeOf<ConstructorParameters<typeof MaskedFieldReadError>>().toEqualTypeOf<
-    [
-      message: string,
-      field: string,
-      recordId: RecordId,
-      options?: FlammeRuntimeErrorOptions | undefined,
-    ]
   >();
 });
 

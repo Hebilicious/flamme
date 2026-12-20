@@ -1102,7 +1102,7 @@ fn validate_document(
         }
         if name == "cache" && document.kind != ArtifactKind::Query {
             diagnostics.push(DiagnosticInput::warning(
-                "FLM1011",
+                "FLM1071",
                 format!(
                     "@cache on a {} has no effect; the policy applies to queries only.",
                     document.kind.as_str()
@@ -2814,7 +2814,7 @@ fn walk_field(
         {
             diagnostics.push(
                 DiagnosticInput::warning(
-                    "FLM1011",
+                    "FLM1072",
                     format!(
                         "@required has no effect on \"{response_key}\": {}.{} is already non-null.",
                         parent_type.unwrap_or("?"),
@@ -2860,7 +2860,7 @@ fn walk_field(
             let has_count = directive_has_argument(Some(directive), "count");
             if has_count && count.is_none() {
                 diagnostics.push(DiagnosticInput::error(
-                    "FLM1011",
+                    "FLM1073",
                     format!("{}: @loading(count:) requires an integer literal.", ctx.document.relative_path),
                     ctx.at(directive.loc),
                 ).build());
@@ -2932,7 +2932,7 @@ fn walk_field(
             let is_list = element.1 || has_list(&field_type);
             if !is_list {
                 diagnostics.push(DiagnosticInput::error(
-                    "FLM1007",
+                    "FLM1062",
                     format!(
                         "@list is only supported on list and connection fields; \"{response_key}\" is {named}."
                     ),
@@ -2970,7 +2970,7 @@ fn walk_field(
             if !connection && !has_list(&field_type) {
                 diagnostics.push(
                     DiagnosticInput::error(
-                        "FLM1007",
+                        "FLM1063",
                         format!(
                             "@paginate requires a connection field; \"{response_key}\" is {named} and has no \"pageInfo\" field."
                         ),
@@ -3125,7 +3125,7 @@ fn walk_spread(
         if let Some(list_target) = find_directive(&spread.directives, "listTarget") {
             match directive_string_argument(Some(list_target), "name") {
                 None => diagnostics.push(DiagnosticInput::error(
-                    "FLM1011",
+                    "FLM1074",
                     format!(
                         "@listTarget requires a string literal naming a list: @listTarget(name: \"{action}\")."
                     ),

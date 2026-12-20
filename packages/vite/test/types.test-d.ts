@@ -44,5 +44,5 @@ test('the hook bodies take narrow contexts and return mapped results', () => {
     readonly map: RawSourceMapLike | null;
   } | null>();
   expectTypeOf<RewriteOptions['index']>().toEqualTypeOf<ArtifactIndex>();
-  expectTypeOf<VizeSeamError['code']>().toEqualTypeOf<'FLM2004'>();
+  expectTypeOf<VizeSeamError['code']>().toEqualTypeOf<'FLM2012'>();
 });

@@ -39,7 +39,7 @@ const DOCUMENTS: Readonly<Record<string, string>> = {
 /** The `only operations and fragments` diagnostic, at the top of `file`. */
 function notAnArtifact(file: string): Diagnostic {
   return {
-    code: 'FLM1011',
+    code: 'FLM1065',
     severity: 'error',
     message: `${file}:1:1 only operations and fragments can be compiled into artifacts.`,
     location: { file, line: 1, column: 1, length: 1 },
@@ -48,7 +48,7 @@ function notAnArtifact(file: string): Diagnostic {
 
 /** The `exactly one operation or fragment` diagnostic, at the top of `Mixed.gql`. */
 const MIXED: Diagnostic = {
-  code: 'FLM1011',
+  code: 'FLM1064',
   severity: 'error',
   message: 'src/Mixed.gql:1:1 a document must contain exactly one operation or fragment, found 2.',
   location: { file: 'src/Mixed.gql', line: 1, column: 1, length: 1 },

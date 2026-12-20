@@ -449,7 +449,7 @@ describe('404.vue and [...notFound].vue in one directory', () => {
     });
 
     expect(record(planned, 'admin.not-found').component).toBe('/app/src/pages/admin/404.vue');
-    const warning = planned.warnings.find((entry) => entry.code === 'FLM3001');
+    const warning = planned.warnings.find((entry) => entry.code === 'FLM3020');
     expect(warning?.file).toBe('src/pages/admin/[...notFound].vue');
     expect(warning?.message).toContain('"src/pages/admin/404.vue" wins');
 

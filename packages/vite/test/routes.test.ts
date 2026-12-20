@@ -347,7 +347,7 @@ describe('the generated route table', () => {
       },
     ]);
 
-    const warning = run.warnings.find((entry) => entry.code === 'FLM3003');
+    const warning = run.warnings.find((entry) => entry.code === 'FLM3022');
     expect(warning?.file).toBe('src/pages/needs.vue');
     expect(warning?.message).toContain('$missing');
   });

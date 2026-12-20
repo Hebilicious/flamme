@@ -28,8 +28,8 @@ import type { ResolvedIo } from '../io.js';
  * resolved beside it. `io.cwd` only decides how a relative `--config` is found.
  *
  * Every config-file failure is reported as `FLM2001`: `spec/spec.md` §10.5 makes
- * exit code 2 a config/usage error and names `FLM2001` for it, while core's
- * internal `FLM2004` covers the Vize seam (§10.3). A schema failure (`FLM2002`,
+ * exit code 2 a config/usage error and names `FLM2001` for it, while Vite's
+ * `VizeSeamError` uses `FLM2012` (§10.3). A schema failure (`FLM2002`,
  * exit 3) passes through untouched.
  *
  * A `config` plugin hook that throws is not a config-file failure: the file
@@ -44,7 +44,7 @@ export async function loadProjectConfig(
   try {
     return await loadConfigFor(io, configFile);
   } catch (error) {
-    if (error instanceof ConfigError && error.code !== 'FLM2002') {
+    if (error instanceof ConfigError) {
       throw new ConfigError('FLM2001', error.message);
     }
     throw error;

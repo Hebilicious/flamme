@@ -48,12 +48,12 @@ describe('extraction edge branches', () => {
     const outside = await extract({
       'src/Block.vue': `<script setup src="../../escape.ts"></script>\n<template><div /></template>\n`,
     });
-    expect(outside.codes.filter((code) => code === 'FLM1011').length).toBeGreaterThanOrEqual(1);
+    expect(outside.codes.filter((code) => code === 'FLM1070').length).toBeGreaterThanOrEqual(1);
 
     const missing = await extract({
       'src/Block.vue': `<script setup src="./missing.ts"></script>\n<template><div /></template>\n`,
     });
-    expect(missing.codes.filter((code) => code === 'FLM1011').length).toBeGreaterThanOrEqual(1);
+    expect(missing.codes.filter((code) => code === 'FLM1070').length).toBeGreaterThanOrEqual(1);
     const inside = await extract({
       'src/Block.vue': `<script setup src="./real.ts"></script>\n<template><div /></template>\n`,
       'src/real.ts':
@@ -90,7 +90,7 @@ export const f = graphql('query Unbound { favorites { id } }')
 `,
     });
     expect(result.names).toEqual(['Kept']);
-    expect(result.codes).toContain('FLM1011');
+    expect(result.codes).toContain('FLM1068');
   });
 
   it('keeps an empty standalone file and a type-system-only document out of the artifact set', async () => {
@@ -99,7 +99,7 @@ export const f = graphql('query Unbound { favorites { id } }')
       'src/type.gql': 'type Nope { a: Int }',
     });
     expect(result.names).toEqual([]);
-    expect(result.codes).toEqual(['FLM1011']);
+    expect(result.codes).toEqual(['FLM1065']);
   });
 
   it('filters extraction by file list and by include globs', async () => {

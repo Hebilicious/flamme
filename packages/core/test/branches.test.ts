@@ -146,7 +146,7 @@ fragment Four on Species { id }\`
 <template><div /></template>
 `,
     });
-    expect(codes(result.diagnostics)).toContain('FLM1011');
+    expect(codes(result.diagnostics)).toContain('FLM1064');
     expect(result.artifacts.some((artifact) => artifact.name === 'Three')).toBe(false);
   });
 
@@ -161,9 +161,9 @@ export const c = graphql(variable)
       'src/Two.gql': 'query C { favorites { id } }\nquery D { favorites { id } }',
       'src/Empty.vue': '<template><div /></template>\n',
     });
-    expect(
-      codes(result.diagnostics).filter((code) => code === 'FLM1011').length,
-    ).toBeGreaterThanOrEqual(3);
+    expect(codes(result.diagnostics)).toContain('FLM1064');
+    expect(codes(result.diagnostics)).toContain('FLM1066');
+    expect(codes(result.diagnostics)).toContain('FLM1067');
   });
 
   it('handles escaping, aliases, @include/@skip, inline fragments and interfaces', async () => {
@@ -188,9 +188,8 @@ export const c = graphql(variable)
       'src/Broken.ts': 'import { graphql } from "$flamme"\nexport const x = graphql`query X {`\n',
       'src/Invalid.vue': '<script setup>\n',
     });
-    expect(codes(result.diagnostics).filter((code) => code === 'FLM1011').length).toBeGreaterThan(
-      0,
-    );
+    expect(codes(result.diagnostics)).toContain('FLM1011');
+    expect(codes(result.diagnostics)).toContain('FLM1069');
   });
 
   it('walks an AST structurally', () => {
@@ -250,8 +249,9 @@ describe('validation branches', () => {
 }`,
       'src/B.gql': 'query B { species(id: 1) { name @loading(count: nope) } }',
     });
-    expect(codes(result.diagnostics)).toContain('FLM1007');
-    expect(codes(result.diagnostics)).toContain('FLM1011');
+    expect(codes(result.diagnostics)).toContain('FLM1062');
+    expect(codes(result.diagnostics)).toContain('FLM1063');
+    expect(codes(result.diagnostics)).toContain('FLM1073');
   });
 
   it('reports @cache misuse, reserved directives on spreads and duplicate operations', async () => {

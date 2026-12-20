@@ -320,7 +320,7 @@ export async function runNative(
   if (native === undefined) {
     diagnostics.push(
       createDiagnostic({
-        code: 'FLM2002',
+        code: 'FLM2010',
         severity: 'error',
         message: missingCompilerMessage(),
         location: { file: 'flamme.config.ts', line: 1, column: 1, length: 1 },

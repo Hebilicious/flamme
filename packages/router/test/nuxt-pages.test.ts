@@ -180,9 +180,9 @@ describe('planning a Nuxt pages tree', () => {
       ['Home', 'Species', 'SpeciesAgain', 'Chrome', 'Settings'],
     );
     expect(plan.warnings.map((warning) => [warning.code, warning.file])).toEqual([
-      ['FLM3003', 'app/pages/(admin)/settings.gql'],
-      ['FLM3002', 'app/pages/generation/[gen].gql'],
-      ['FLM3004', 'app/pages/species/[id].gql'],
+      ['FLM3022', 'app/pages/(admin)/settings.gql'],
+      ['FLM3021', 'app/pages/generation/[gen].gql'],
+      ['FLM3023', 'app/pages/species/[id].gql'],
     ]);
     expect(plan.routes.find((route) => route.name === '[...slug].vue')?.loaders).toEqual([]);
     expect(plan.routes.find((route) => route.name === 'generation/[gen].vue')?.loaders).toEqual([]);

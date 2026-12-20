@@ -501,7 +501,7 @@ describe('the CLI driver (flammeRoutesPlugin)', () => {
 });
 
 describe('a composed name that collides with a document', () => {
-  it('fails the run with FLM1032 and writes no route table', async () => {
+  it('fails the run with FLM3018 and writes no route table', async () => {
     const project = await createTempProject([
       ...FILES.filter((file) => file.path !== 'src/pages/+layout.gql'),
       { path: 'src/pages/+layout.gql', content: LAYOUT_QUERY },
@@ -513,7 +513,7 @@ describe('a composed name that collides with a document', () => {
     projects.push(project);
     const config = await loadConfig(project.dir);
     await expect(runCodegen({ config })).rejects.toMatchObject({ name: 'CompileError' });
-    await expect(runCodegen({ config })).rejects.toThrow(/FLM1032/u);
+    await expect(runCodegen({ config })).rejects.toThrow(/FLM3018/u);
   });
 });
 

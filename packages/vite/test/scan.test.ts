@@ -71,13 +71,13 @@ describe('scanBlock range recovery', () => {
     expect(result.ranges).toEqual([]);
   });
 
-  it('reports interpolation as FLM1011 and yields no range', () => {
+  it('reports interpolation as FLM1067 and yields no range', () => {
     const code =
       "import { graphql } from '$flamme'\nconst a = graphql(`query Info { ${field} }`)\n";
     const result = scan(code);
 
     expect(result.ranges).toEqual([]);
-    expect(result.diagnostics.map((diagnostic) => diagnostic.code)).toContain('FLM1011');
+    expect(result.diagnostics.map((diagnostic) => diagnostic.code)).toContain('FLM1067');
   });
 
   it('collects .gql import specifier ranges for both quote styles', () => {

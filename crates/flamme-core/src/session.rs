@@ -635,10 +635,10 @@ fn schema_diagnostic(message: &str) -> Diagnostic {
     })
 }
 
-/// The `FLM1011` diagnostic a file this run could not read reports.
+/// The `FLM1070` diagnostic a file this run could not read reports.
 fn read_error(relative: &str, message: &str) -> Diagnostic {
     create_diagnostic(DiagnosticInput::error(
-        "FLM1011",
+        "FLM1070",
         format!("{relative}: cannot read the file: {message}"),
         SourceLocation {
             file: relative.to_string(),

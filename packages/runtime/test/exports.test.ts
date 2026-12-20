@@ -28,8 +28,8 @@ const VALUE_EXPORTS: readonly (readonly [name: string, value: unknown])[] = [
   ['UnknownPaginationError', runtime.UnknownPaginationError],
   ['SnapshotVersionMismatchError', runtime.SnapshotVersionMismatchError],
   ['ClientDisposedError', runtime.ClientDisposedError],
-  ['MaskedFieldReadError', runtime.MaskedFieldReadError],
-  ['FrozenSnapshotError', runtime.FrozenSnapshotError],
+  ['SnapshotScopeMismatchError', runtime.SnapshotScopeMismatchError],
+  ['SnapshotLimitExceededError', runtime.SnapshotLimitExceededError],
   ['REQUIRED_MISSING_TYPENAME', runtime.REQUIRED_MISSING_TYPENAME],
 ];
 

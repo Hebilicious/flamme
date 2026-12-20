@@ -49,7 +49,7 @@ describe('the oxc semantic pass', () => {
       }),
     );
     expect(reported(compiled)).toEqual([
-      'FLM1011 src/A.ts:1:1 src/A.ts: cannot parse the script block: Identifier `a` has already been declared (2:7)',
+      'FLM1069 src/A.ts:1:1 src/A.ts: cannot parse the script block: Identifier `a` has already been declared (2:7)',
     ]);
     expect(compiled.artifacts.map((artifact) => artifact.name)).toEqual([]);
     await compiled.dispose();
@@ -62,7 +62,7 @@ describe('the oxc semantic pass', () => {
       }),
     );
     expect(reported(compiled)).toEqual([
-      'FLM1011 src/A.ts:1:1 src/A.ts: cannot parse the script block: Illegal break statement (2:1)',
+      'FLM1069 src/A.ts:1:1 src/A.ts: cannot parse the script block: Illegal break statement (2:1)',
     ]);
     await compiled.dispose();
   });
@@ -74,7 +74,7 @@ describe('the oxc semantic pass', () => {
       }),
     );
     expect(reported(compiled)).toEqual([
-      'FLM1011 src/Comp.vue:1:25 src/Comp.vue: cannot parse the script block: Identifier `a` has already been declared (3:7)',
+      'FLM1069 src/Comp.vue:1:25 src/Comp.vue: cannot parse the script block: Identifier `a` has already been declared (3:7)',
     ]);
     await compiled.dispose();
   });
@@ -86,7 +86,7 @@ describe('the oxc semantic pass', () => {
       }),
     );
     expect(reported(compiled)).toEqual([
-      'FLM1011 src/A.ts:1:1 src/A.ts: cannot parse the script block: Identifier `a` has already been declared (2:7)',
+      'FLM1069 src/A.ts:1:1 src/A.ts: cannot parse the script block: Identifier `a` has already been declared (2:7)',
     ]);
     await compiled.dispose();
   });
@@ -130,7 +130,7 @@ describe('a <script src="…"> target the walk did not discover', () => {
           '<script lang="ts" src="./Nope.ts"></script>\n<template><div /></template>\n',
       }),
     );
-    const diagnostic = compiled.diagnostics.find((entry) => entry.code === 'FLM1011');
+    const diagnostic = compiled.diagnostics.find((entry) => entry.code === 'FLM1070');
     expect(diagnostic?.message).toMatch(
       /^src\/Comp\.vue: cannot read <script src="\.\/Nope\.ts">: ENOENT: no such file or directory, open '.*\/src\/Nope\.ts'$/,
     );
@@ -149,7 +149,7 @@ describe('a CDATA section in a single file component', () => {
       project({ 'src/Comp.vue': '<template>\n  <![CDATA[ x ]]>\n</template>\n' }),
     );
     expect(reported(compiled)).toEqual([
-      'FLM1011 src/Comp.vue:2:3 src/Comp.vue: cannot parse the single file component: CDATA section is allowed only in XML context.',
+      'FLM1069 src/Comp.vue:2:3 src/Comp.vue: cannot parse the single file component: CDATA section is allowed only in XML context.',
     ]);
     await compiled.dispose();
   });
@@ -159,7 +159,7 @@ describe('a CDATA section in a single file component', () => {
       project({ 'src/Comp.vue': '<script setup lang="ts"></script>\n<![CDATA[ y ]]>\n' }),
     );
     expect(reported(compiled)).toEqual([
-      'FLM1011 src/Comp.vue:2:1 src/Comp.vue: cannot parse the single file component: CDATA section is allowed only in XML context.',
+      'FLM1069 src/Comp.vue:2:1 src/Comp.vue: cannot parse the single file component: CDATA section is allowed only in XML context.',
     ]);
     await compiled.dispose();
   });

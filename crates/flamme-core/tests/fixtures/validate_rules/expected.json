@@ -176,7 +176,7 @@
   }
  },
  {
-  "code": "FLM1011",
+  "code": "FLM1073",
   "severity": "error",
   "message": "src/broken/BadInt.gql: @loading(count:) requires an integer literal.",
   "location": {
@@ -231,7 +231,7 @@
   }
  },
  {
-  "code": "FLM1011",
+  "code": "FLM1071",
   "severity": "warning",
   "message": "@cache on a fragment has no effect; the policy applies to queries only.",
   "location": {
@@ -242,7 +242,7 @@
   }
  },
  {
-  "code": "FLM1011",
+  "code": "FLM1071",
   "severity": "warning",
   "message": "@cache on a mutation has no effect; the policy applies to queries only.",
   "location": {
@@ -485,7 +485,7 @@
   }
  },
  {
-  "code": "FLM1007",
+  "code": "FLM1062",
   "severity": "error",
   "message": "@list is only supported on list and connection fields; \"name\" is String.",
   "location": {
@@ -738,7 +738,7 @@
   }
  },
  {
-  "code": "FLM1011",
+  "code": "FLM1072",
   "severity": "warning",
   "message": "@required has no effect on \"id\": User.id is already non-null.",
   "location": {
