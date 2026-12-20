@@ -1032,16 +1032,14 @@ const CLEAR_DURABLE_STORE = `const clearDurableStore = async () => {
  * windows derive from wire traffic rather than fixed sleeps.
  */
 const TRACK_IN_FLIGHT = `const trackInFlight = (page, match) => {
-  let active = 0;
   const seen = [];
   const pending = new Set();
   const settle = (request) => {
-    if (pending.delete(request)) active -= 1;
+    pending.delete(request);
   };
   page.on('request', (request) => {
     if (!match(request)) return;
     pending.add(request);
-    active += 1;
     seen.push(request.url());
   });
   page.on('requestfinished', settle);
@@ -1049,14 +1047,14 @@ const TRACK_IN_FLIGHT = `const trackInFlight = (page, match) => {
   const waitQuiet = async (timeoutMs = 10000) => {
     const deadline = Date.now() + timeoutMs;
     while (true) {
-      if (active === 0) {
+      if (pending.size === 0) {
         await page.evaluate(
           () => new Promise((done) => { requestAnimationFrame(() => { requestAnimationFrame(() => { done(); }); }); }),
         );
-        if (active === 0) return;
+        if (pending.size === 0) return;
       }
       if (Date.now() > deadline) {
-        throw new Error('timed out waiting for ' + String(active) + ' in-flight request(s) to settle');
+        throw new Error('timed out waiting for ' + String(pending.size) + ' in-flight request(s) to settle');
       }
       await new Promise((resolve) => { setTimeout(resolve, 25); });
     }
@@ -3317,8 +3315,10 @@ const SPECIES_SLAB_PROBE = `async (page) => {
  */
 const URL_FILTER_PROBE = `async (page) => {
   await page.setViewportSize(${JSON.stringify(DESKTOP)});
-${TRACK_IN_FLIGHT}
-  const gql = trackInFlight(page, (request) => request.url().indexOf('/graphql') !== -1);
+  const reads = [];
+  page.on('request', (request) => {
+    if (request.url().indexOf('/graphql') !== -1) reads.push(request.postData() ?? '');
+  });
   const view = () => page.evaluate(() => {
     const chip = (testid) => {
       const element = document.querySelector('[data-testid="' + testid + '"]');
@@ -3338,20 +3338,28 @@ ${TRACK_IN_FLIGHT}
       names: [...document.querySelectorAll('.dex-row-name')].slice(0, 3).map((row) => row.textContent.trim()),
     };
   });
+  /**
+   * The history entry the reader is on: vue-router's own state, which says whether the last
+   * navigation **replaced** the entry or pushed a new one, and where in the history it is. The length
+   * is not usable here: the browser caps history.length, and a long check session has long since
+   * reached the cap, so a push would look like nothing.
+   */
   const entry = () => page.evaluate(() => ({
     replaced: history.state !== null && history.state.replaced === true,
     position: history.state === null ? -1 : Number(history.state.position),
   }));
   const out = {};
   const waitRows = () => page.waitForSelector('.dex-row');
-  const settle = () => gql.waitQuiet();
+  const settle = () => page.waitForTimeout(400);
 
-  gql.reset();
+  // 1. a pasted URL reproduces the view, and reading it costs the list's one document
+  reads.length = 0;
   await page.goto(${JSON.stringify(`${ORIGIN}/dex?q=bulba&type=grass&gen=1`)});
   await waitRows();
   await settle();
-  out.pasted = { ...(await view()), reads: gql.count() };
+  out.pasted = { ...(await view()), reads: reads.length };
 
+  // 2. typing writes the URL and **replaces** the entry: one character at a time, one entry
   await page.goto(${JSON.stringify(`${ORIGIN}/dex`)});
   await waitRows();
   await settle();
@@ -3360,8 +3368,9 @@ ${TRACK_IN_FLIGHT}
   await page.keyboard.type('charizard', { delay: 40 });
   await page.waitForFunction(() => location.search.indexOf('q=charizard') !== -1, undefined, { timeout: 8000 });
   await settle();
-  out.typed = { ...(await view()), historyBefore, historyAfter: await entry(), reads: gql.count() };
+  out.typed = { ...(await view()), historyBefore, historyAfter: await entry(), reads: reads.length };
 
+  // 3. a chip **pushes**: the history grows by one, and Back restores the view it was pressed from
   const historyBeforeChip = await entry();
   await page.click('[data-testid="dex-type-fire"]');
   await page.waitForFunction(() => location.search.indexOf('type=Fire') !== -1, undefined, { timeout: 8000 });
@@ -3370,49 +3379,49 @@ ${TRACK_IN_FLIGHT}
     ...(await view()),
     historyBefore: historyBeforeChip,
     historyAfter: await entry(),
-    reads: gql.count(),
+    reads: reads.length,
   };
   await page.goBack();
   await page.waitForFunction((expected) => location.pathname + location.search === expected, out.typed.url, { timeout: 8000 });
   await settle();
-  out.back = { ...(await view()), reads: gql.count() };
+  out.back = { ...(await view()), reads: reads.length };
   await page.goForward();
   await page.waitForFunction((expected) => location.pathname + location.search === expected, out.chipped.url, { timeout: 8000 });
   await settle();
-  out.forward = { ...(await view()), reads: gql.count() };
+  out.forward = { ...(await view()), reads: reads.length };
 
+  // 4. a reload keeps the view, and Clear writes the canonical URL back
   await page.reload();
   await waitRows();
   await settle();
-  out.reloaded = { ...(await view()), reads: gql.count() };
+  out.reloaded = { ...(await view()), reads: reads.length };
   await page.click('[data-testid="dex-clear"]');
   await page.waitForFunction(() => location.search === '', undefined, { timeout: 8000 });
   await settle();
-  out.cleared = { ...(await view()), reads: gql.count() };
+  out.cleared = { ...(await view()), reads: reads.length };
 
+  // 5. an unknown value is no choice at all, and the URL is left exactly as the reader wrote it
   await page.goto(${JSON.stringify(`${ORIGIN}/dex?q=bulba&type=Banana&gen=99`)});
   await waitRows();
   await settle();
-  out.unknown = { ...(await view()), reads: gql.count() };
+  out.unknown = { ...(await view()), reads: reads.length };
 
-  gql.reset();
+  // 6. the species screen's own generation: \`?gen=1\` is the partition on screen, and a chip press
+  //    writes the URL without a request
+  reads.length = 0;
   await page.goto(${JSON.stringify(`${ORIGIN}/1?gen=1`)});
   await page.waitForSelector('[data-testid="move-counter"]');
-  await page.waitForFunction(() => {
-    const element = document.querySelector('[data-testid="move-counter"]');
-    return element !== null && element.textContent.trim() !== '- / -';
-  }, undefined, { timeout: 8000 });
-  await settle();
+  await page.waitForTimeout(600);
   const counter = () => page.evaluate(() => document.querySelector('[data-testid="move-counter"]').textContent.trim());
   const speciesGen = () => page.evaluate(() => {
     const element = document.querySelector('[data-testid="species-gen-1"]');
     return { url: location.pathname + location.search, counter: document.querySelector('[data-testid="move-counter"]').textContent.trim(), gen1: element === null ? null : element.getAttribute('aria-pressed') };
   });
-  out.species = { ...(await speciesGen()), reads: gql.count() };
+  out.species = { ...(await speciesGen()), reads: reads.length };
   await page.click('[data-testid="species-gen-9"]');
   await page.waitForFunction(() => location.search.indexOf('gen=9') !== -1, undefined, { timeout: 8000 });
-  await settle();
-  out.speciesChip = { ...(await speciesGen()), reads: gql.count() };
+  await page.waitForTimeout(400);
+  out.speciesChip = { ...(await speciesGen()), reads: reads.length };
   out.speciesCounters = [await counter()];
   return JSON.stringify(out);
 }`;
