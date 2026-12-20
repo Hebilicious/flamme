@@ -222,6 +222,22 @@ export class Cache {
     return readSelection(this.#readContext(), options) as ReadResult<TData>;
   }
 
+  /**
+   * Resolves every `(recordId, fieldKey)` pair referenced by reading a selection against the
+   * current cache. Used by persistence layers to track per-field lifetimes and eviction ownership.
+   */
+  fieldRefs(options: {
+    readonly selection: SubscriptionSelection;
+    readonly parent?: RecordId;
+    readonly variables?: Variables;
+  }): readonly (readonly [RecordId, string])[] {
+    return readForSubscription(this.#readContext(), {
+      selection: options.selection,
+      parent: options.parent ?? '_ROOT_',
+      variables: options.variables ?? {},
+    }).refs;
+  }
+
   /** Writes a payload into a layer, then marks the exact keys whose fields changed dirty. */
   write(options: WriteOptions): WriteResult {
     const outcome = writeSelection(this.#writeContext(), options);

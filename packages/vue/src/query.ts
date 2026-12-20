@@ -146,6 +146,8 @@ export interface UseQueryOptions {
   readonly refetchOnFocus?: MaybeRefOrGetter<boolean | undefined>;
   /** Refetch when the browser reconnects (`online` event). Defaults to `client.config.refetchOnReconnect`. */
   readonly refetchOnReconnect?: MaybeRefOrGetter<boolean | undefined>;
+  /** Per-query persistence TTL in milliseconds for `@flamme-graphql/local`. */
+  readonly persistMaxAge?: number;
 }
 
 /** Reads the resolved variables of a `MaybeRefOrGetter`, or `null` when none were given. */
@@ -233,6 +235,7 @@ export function useQuery<A extends Artifact<'query'>>(
     const request = target.store.send({
       variables: variablesRef.value ?? {},
       ...(policy === undefined ? {} : { policy }),
+      ...(options?.persistMaxAge === undefined ? {} : { persistMaxAge: options.persistMaxAge }),
     });
     const settled = request.then(
       () => undefined,
@@ -419,7 +422,11 @@ export function useQuery<A extends Artifact<'query'>>(
     async refetch(): Promise<void> {
       hasFetched = true;
       entry.started = true;
-      await entry.store.send({ variables: variablesRef.value ?? {}, policy: 'NetworkOnly' });
+      await entry.store.send({
+        variables: variablesRef.value ?? {},
+        policy: 'NetworkOnly',
+        ...(options?.persistMaxAge === undefined ? {} : { persistMaxAge: options.persistMaxAge }),
+      });
     },
     get store(): DocumentStore<TData> {
       return entry.store;

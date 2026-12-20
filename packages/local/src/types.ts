@@ -10,6 +10,8 @@ import type {
   Client,
   ClientPlugin,
   GraphQLResponseError,
+  PageKey,
+  RecordId,
   SerializedCache,
   Variables,
 } from '@flamme-graphql/runtime';
@@ -172,6 +174,33 @@ export interface ConfirmedMutation {
   readonly at: number;
 }
 
+/** Per-document persistence lifetime metadata recorded for `maxAge` and `maxBytes` eviction. */
+export interface StoredDocumentMeta {
+  /** Stable document key (`${artifact.hash}::${stableStringify(variables)}`). */
+  readonly key: string;
+  /** Clock reading when this document was last fetched from the network. */
+  readonly fetchedAt: number;
+  /** Clock reading when this document was last fetched or read (for LRU eviction). */
+  readonly lastUsedAt: number;
+  /** Absolute expiry timestamp (`fetchedAt + maxAge`), omitted when the document does not expire. */
+  readonly expiresAt?: number;
+  /** Map of `recordId -> field keys` referenced by this document. */
+  readonly fields: Readonly<Record<RecordId, readonly string[]>>;
+  /** Page keys referenced by this document, when paginated. */
+  readonly pages?: readonly PageKey[];
+}
+
+/** Optional persistence bookkeeping stored alongside the cache for `maxAge` and `maxBytes`. */
+export interface LocalSnapshotMeta {
+  /** Tracked documents with fetch/read timestamps, expiry, and field ownership. */
+  readonly documents: readonly StoredDocumentMeta[];
+}
+
+/** Per-query `maxAge` override by operation name or resolver function (milliseconds). */
+export type LocalQueryMaxAge =
+  | Readonly<Record<string, number>>
+  | ((artifact: Artifact, variables: Variables) => number | undefined);
+
 /**
  * The persisted envelope: the **confirmed** cache plus the **pending** queue.
  *
@@ -195,6 +224,8 @@ export interface LocalSnapshot {
    * empty, so a single-tab snapshot is byte-identical to one written before this member existed.
    */
   readonly confirmed?: readonly ConfirmedMutation[];
+  /** Optional per-document persistence metadata for `maxAge` expiry and `maxBytes` eviction. */
+  readonly meta?: LocalSnapshotMeta;
 }
 
 /**
@@ -372,6 +403,26 @@ export interface LocalFirstOptions {
    * under `key`.
    */
   readonly user?: string | null;
+  /**
+   * Default time-to-live for persisted query data in milliseconds, measured from the fetch (not
+   * from the last read). Expired fields are dropped on `restore()` and never painted. When two
+   * queries select the same record with different `maxAge`, each field expires under the longest
+   * of the queries that fetched it.
+   */
+  readonly maxAge?: number;
+  /**
+   * Per-query `maxAge` overrides (in milliseconds), keyed by operation name or resolved via a
+   * callback `(artifact, variables) => number | undefined`.
+   */
+  readonly queryMaxAge?: LocalQueryMaxAge;
+  /**
+   * Maximum persisted snapshot size in UTF-8 bytes. When exceeded, expired data is dropped first,
+   * then least-recently-used documents while preserving records still referenced by kept documents
+   * and never evicting pending mutations. A single response too large to store stays in memory
+   * without evicting other documents; a mutation that cannot fit rejects before its optimistic
+   * write.
+   */
+  readonly maxBytes?: number;
 }
 
 /**

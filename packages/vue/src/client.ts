@@ -30,6 +30,7 @@ import type {
   LocalEventTarget,
   LocalFirst,
   LocalLockManager,
+  LocalQueryMaxAge,
   LocalRetryOptions,
   LocalScheduler,
   OnlineSource,
@@ -101,6 +102,12 @@ export interface FlammeLocalOptions {
    * under their own key, and `setUser()` switches without a reload.
    */
   readonly user?: string | null;
+  /** Default time-to-live for persisted query data in milliseconds, measured from the fetch. */
+  readonly maxAge?: number;
+  /** Per-query `maxAge` overrides (milliseconds) by operation name or resolver callback. */
+  readonly queryMaxAge?: LocalQueryMaxAge;
+  /** Maximum persisted snapshot size in UTF-8 bytes; drops expired then LRU, never pending mutations. */
+  readonly maxBytes?: number;
 }
 
 /** Everything one client of a multi-client app needs (`spec/spec.md` §4.10). */
@@ -317,6 +324,9 @@ function localStoreOf(local: FlammeOptions['local'], name?: string): LocalFirst 
     ...(configured.locks === undefined ? {} : { locks: configured.locks }),
     ...(configured.channel === undefined ? {} : { channel: configured.channel }),
     ...(configured.user === undefined ? {} : { user: configured.user }),
+    ...(configured.maxAge === undefined ? {} : { maxAge: configured.maxAge }),
+    ...(configured.queryMaxAge === undefined ? {} : { queryMaxAge: configured.queryMaxAge }),
+    ...(configured.maxBytes === undefined ? {} : { maxBytes: configured.maxBytes }),
   });
 }
 
