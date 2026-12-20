@@ -67,12 +67,7 @@ export const FLAMME_KEY: InjectionKey<Client> = Symbol.for('flamme');
  */
 export const FLAMME_CLIENTS_KEY: InjectionKey<ClientResolver> = Symbol.for('flamme.clients');
 
-/**
- * How many apps each client has been installed into, so a module-scope client reused across SSR
- * requests is reported. One client per app (per request on the server) is the whole lifecycle
- * contract (§8.1, D6); a shared one leaks the first request's records into the next request's
- * `serialize()` with no other symptom (`review-slice34-adversarial.md` M15).
- */
+/** Tracks how many apps each client is installed into to detect cross-request SSR sharing. */
 const installations = new WeakMap<Client, number>();
 
 /**
@@ -504,7 +499,6 @@ export function createFlamme<N extends string = string>(options: FlammeOptions<N
     );
   }
   const resolver = createClientResolver(clients, defaultName, primary.client);
-  /** The client a name-less lookup returns: the default, or the single client. */
   const defaultClient = named ? (resolver.default ?? primary.client) : primary.client;
   const ready = Promise.all(built.map((entry) => entry.ready)).then(() => undefined);
 

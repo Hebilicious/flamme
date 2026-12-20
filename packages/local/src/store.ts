@@ -160,12 +160,6 @@ interface CryptoCarrier {
 }
 
 /**
- * A random token for an entry id.
- *
- * The id is the idempotency key the server keeps receipts under, so it has to be unique across tabs
- * and page loads, not just within one queue: a clock reading and a counter collide between two tabs.
- */
-/**
  * The variables a queued write is sent and written with: the caller's variables, which the queue
  * stores as they were passed, marshalled the way the client's own `mutate` marshals them (defaults,
  * the synthesized variables of fragment defaults, and only the variables the operation declares).

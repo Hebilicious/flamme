@@ -102,7 +102,6 @@ export function useSubscription<A extends Artifact<'subscription'>>(
   const connected = shallowRef(false);
   let closeTransport: (() => void) | null = null;
 
-  /** The masked read of what this subscription has written so far (§6.4). */
   function readBack(vars: Variables): void {
     const read = client.cache.read<TData>({
       selection: document.selection,
