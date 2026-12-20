@@ -41,6 +41,16 @@ function stagePlatformBinary(triplet: string, binaryPath: string): string {
 }
 
 const argv = process.argv.slice(2);
+const stageDir = flagValue(argv, '--stage-dir');
+if (stageDir !== undefined) {
+  const sourceDir = resolve(stageDir);
+  for (const target of NATIVE_TARGETS) {
+    const staged = stagePlatformBinary(target.triplet, join(sourceDir, target.binaryName));
+    process.stdout.write(`flamme: staged native module at ${staged}\n`);
+  }
+  process.exit(0);
+}
+
 if (argv.includes('--stage')) {
   const target = flagValue(argv, '--target');
   const binary = flagValue(argv, '--binary');

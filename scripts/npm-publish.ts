@@ -1,6 +1,6 @@
 /**
  * Publishes all `@flamme-graphql/*` packages to npm idempotently via npm Trusted
- * Publishing (OIDC + SLSA provenance), publishing the 6 platform native packages
+ * Publishing (OIDC + SLSA provenance), publishing the platform native packages
  * before `@flamme-graphql/core` and remaining packages in topological order.
  *
  * Usage: `node --experimental-strip-types scripts/npm-publish.ts [--check | --dry-run]`
