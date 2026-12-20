@@ -110,18 +110,18 @@ expected: One POST carries the document with `accept: text/event-stream`; stream
 
 All measured figures below were bundled at commit `c020e317` with `esbuild --bundle --minify --format=esm --target=es2022 --define:process.env.NODE_ENV='"production"' --define:import.meta.env.DEV=false` (marking framework packages external) and compressed with `gzip -9` (decimal KB, 1 KB = 1,000 B). Flamme's runtime trades larger bundle weight than minimal document-cache or core-only clients (such as `urql` or `villus`) for a built-in normalized cache, runtime fragment masking, incremental `@defer`/`@stream` parsing, and zero-dependency WebSocket/SSE transports:
 
-| Client / entry                                            | Gzipped                   | Notes                                                                                                           |
-| --------------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| **Flamme** (`runtime`)                                    | **49.6 KB** (49,620 B)    | 165.1 KB minified; compiler is Node-only and ships 0 B to the browser.                                          |
-| **Flamme** (`runtime` + `vue`)                            | **57.3 KB** (57,260 B)    | `vue` external, without `@flamme-graphql/local` (**71.7 KB** / 71,681 B with `@flamme-graphql/local` included). |
-| **Flamme** (`runtime` + `vue` + `router` + `router/auto`) | **66.0 KB** (66,040 B)    | `vue`, `vue-router`, and `$flamme/*` external (**80.5 KB** / 80,451 B with `@flamme-graphql/local` included).   |
-| **Apollo Client** (`@apollo/client` 4.3.9)                | **53.9 KB** (53,935 B)    | `ApolloClient` + `InMemoryCache` + `HttpLink` (`rxjs` + `graphql` bundled; framework bindings external).        |
-| **Relay** (`relay-runtime` 21.0.1)                        | **56.1 KB** (56,114 B)    | `react` external (`react-relay` adds React bindings on top).                                                    |
-| **urql** (`@urql/core` 6.0.4 / `+ graphcache` 9.0.3)      | **11.1 KB** / **19.3 KB** | 11,058 B / 19,303 B gzip; framework bindings external; document cache vs normalized graphcache.                 |
-| **gql.tada** (`1.11.6`, `initGraphQLTada` + masking)      | **2.8 KB** (2,780 B)      | Includes `@0no-co/graphql.web`; no client or cache (add `@tanstack/vue-query` or `urql` for transport).         |
-| **Villus** / **TanStack Vue Query**                       | Not locally re-measured   | Document/query-key caches without a normalized entity store; smaller than normalized GraphQL runtimes.          |
-| **Houdini**                                               | Unverified                | Main package mixes build-time code; no isolated runtime gzip figure published.                                  |
-| **Codegen client preset**                                 | Build-time only           | `@graphql-codegen/cli` never ships to the browser; runtime weight comes from your chosen client adapter.        |
+| Client / entry                                            | Gzipped                   | Notes                                                                                                                          |
+| --------------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| **Flamme** (`runtime`)                                    | **49.6 KB** (49,620 B)    | 165.1 KB minified; compiler is Node-only and ships 0 B to the browser.                                                         |
+| **Flamme** (`runtime` + `vue`)                            | **57.3 KB** (57,260 B)    | `vue` external, without `@flamme-graphql/local` (**71.7 KB** / 71,681 B with `@flamme-graphql/local` included).                |
+| **Flamme** (`runtime` + `vue` + `router` + `router/auto`) | **66.0 KB** (66,040 B)    | `vue`, `vue-router`, and `$flamme/*` external (**80.5 KB** / 80,451 B with `@flamme-graphql/local` included).                  |
+| **Apollo Client** (`@apollo/client` 4.3.9)                | **53.9 KB** (53,935 B)    | `ApolloClient` + `InMemoryCache` + `HttpLink` (`rxjs` + `graphql` bundled; framework bindings external).                       |
+| **Relay** (`relay-runtime` 21.0.1)                        | **56.1 KB** (56,114 B)    | `react` external (`react-relay` adds React bindings on top).                                                                   |
+| **urql** (`@urql/core` 6.0.4 / `+ graphcache` 9.0.3)      | **11.1 KB** / **19.3 KB** | 11,058 B / 19,303 B gzip; framework bindings external; document cache vs normalized graphcache.                                |
+| **gql.tada** (`1.11.6`, `initGraphQLTada` + masking)      | **2.8 KB** (2,780 B)      | Includes `@0no-co/graphql.web`; no client or cache (add `@tanstack/vue-query` or `urql` for transport).                        |
+| **Villus** / **TanStack Vue Query**                       | Not locally re-measured   | Document/query-key caches without a normalized entity store; final weight depends on the chosen transport and codegen pairing. |
+| **Houdini**                                               | Unverified                | Main package mixes build-time code; no isolated runtime gzip figure published.                                                 |
+| **Codegen client preset**                                 | Build-time only           | `@graphql-codegen/cli` never ships to the browser; runtime weight comes from your chosen client adapter.                       |
 
 ## Why Flamme does not wrap codegen or gql.tada
 
@@ -153,4 +153,4 @@ External package versions below are aligned with the benchmark harness ([Client 
 - **Relay:** `relay-compiler` 21.0.1, `relay-runtime` 21.0.1, `react-relay` 21.0.1 (`eslint-plugin-relay` 2.1.0)
 - **Houdini:** `houdini` 2.0.13 (benchmarked), `houdini-svelte` 3.0.6, `houdini-react` 2.3.1, `houdini-lsp` 2.0.5
 
-To reproduce any measured bundle size, re-export the listed runtime symbols from an entry file, bundle with `esbuild <entry> --bundle --minify --format=esm --target=es2022 --define:process.env.NODE_ENV='"production"'` (passing `--external:` for framework packages and `$flamme/*`), pipe through `gzip -9`, and check the byte count.
+To reproduce any measured bundle size, re-export the listed runtime symbols from an entry file, bundle with `esbuild <entry> --bundle --minify --format=esm --target=es2022 --define:process.env.NODE_ENV='"production"' --define:import.meta.env.DEV=false --tsconfig-raw='{}'` (passing `--external:` for framework packages and `$flamme/*`), pipe through `gzip -9`, and check the byte count.
