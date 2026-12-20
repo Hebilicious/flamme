@@ -1,0 +1,9 @@
+{
+  "summary": "Add visibility-aware query polling, focus/reconnect refetching with listener cleanup, HTTP GET/APQ transport mode, and GraphQL multipart file uploads.",
+  "kind": "feature",
+  "changes": {
+    "runtime": "minor",
+    "vue": "minor",
+    "tooling": "patch"
+  }
+}

@@ -91,8 +91,12 @@ function isResponseError(value: unknown): value is GraphQLResponseError {
   return isRecord(value) && typeof value['message'] === 'string';
 }
 
-/** The GraphQL errors a rejection carries, when it carries any (the client may attach its result). */
+/** The GraphQL errors a rejection carries, whether thrown directly as an array or attached to an object. */
 function errorsOf(error: unknown): readonly GraphQLResponseError[] | null {
+  if (Array.isArray(error)) {
+    const found = error.filter(isResponseError);
+    return found.length === 0 ? null : found;
+  }
   if (!isRecord(error)) {
     return null;
   }
@@ -151,10 +155,11 @@ export function useMutation<A extends Artifact<'mutation'>>(
       data.value = null;
       return null;
     }
-    errors.value = result.error.errors ?? [{ message: result.error.message }];
+    const reported = result.error.errors ?? [{ message: result.error.message }];
+    errors.value = reported;
     data.value = null;
     if (options.throwOnError === true) {
-      throw new Error(result.error.message);
+      throw result.error.errors ?? new Error(result.error.message);
     }
     return null;
   }
@@ -175,7 +180,8 @@ export function useMutation<A extends Artifact<'mutation'>>(
         result.errors !== null &&
         result.errors.length > 0
       ) {
-        throw new Error(result.errors[0]?.message ?? 'the mutation failed');
+        const failure = result.errors.find((entry) => entry instanceof Error);
+        throw failure ?? result.errors;
       }
       return result.data;
     } catch (error) {
