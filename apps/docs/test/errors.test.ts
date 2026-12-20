@@ -260,135 +260,28 @@ describe('FLM diagnostic and runtime error code registry', () => {
           '',
         ].join('\n'),
       );
-      writeFileSync(
-        join(fakeRoot, 'apps/docs/content/errors/FLM1099.md'),
-        [
-          '---',
-          'code: "FLM1099"',
-          'title: "Demo"',
-          'group: "Compiler"',
-          'channel: "error"',
-          'label: "Error"',
-          '---',
-          '',
-          '## Message template',
-          '',
-          '```text',
-          'Stale message for "<name>".',
-          '```',
-          '',
-        ].join('\n'),
-      );
-      writeFileSync(
-        join(fakeRoot, 'apps/docs/content/errors/FLM1097.md'),
-        [
-          '---',
-          'code: "FLM1097"',
-          'title: "JsInterp"',
-          'group: "Compiler"',
-          'channel: "error"',
-          'label: "Error"',
-          '---',
-          '',
-          '## Message template',
-          '',
-          '```text',
-          'Unknown item "${name}".',
-          '```',
-          '',
-        ].join('\n'),
-      );
-      writeFileSync(
-        join(fakeRoot, 'apps/docs/content/errors/FLM1096.md'),
-        [
-          '---',
-          'code: "FLM1096"',
-          'title: "BareWildcard"',
-          'group: "Compiler"',
-          'channel: "error"',
-          'label: "Error"',
-          '---',
-          '',
-          '## Message template',
-          '',
-          '```text',
-          '<message>',
-          '```',
-          '',
-        ].join('\n'),
-      );
-      writeFileSync(
-        join(fakeRoot, 'apps/docs/content/errors/FLM1095.md'),
-        [
-          '---',
-          'code: "FLM1095"',
-          'title: "NoSection"',
-          'group: "Compiler"',
-          'channel: "error"',
-          'label: "Error"',
-          '---',
-          '',
-          'No message template heading here.',
-          '',
-        ].join('\n'),
-      );
-      writeFileSync(
-        join(fakeRoot, 'apps/docs/content/errors/FLM1094.md'),
-        [
-          '---',
-          'code: "FLM1094"',
-          'title: "ChangedSeparator"',
-          'group: "Compiler"',
-          'channel: "error"',
-          'label: "Error"',
-          '---',
-          '',
-          '## Message template',
-          '',
-          '```text',
-          '<type>:<field> has a bad argument.',
-          '```',
-          '',
-        ].join('\n'),
-      );
-      writeFileSync(
-        join(fakeRoot, 'apps/docs/content/errors/FLM3001.md'),
-        [
-          '---',
-          'code: "FLM3001"',
-          'title: "NetworkError"',
-          'group: "Runtime"',
-          'channel: "class"',
-          'label: "Runtime class"',
-          '---',
-          '',
-          '## Message template',
-          '',
-          '```text',
-          'The transport rejected before <message>.',
-          '```',
-          '',
-        ].join('\n'),
-      );
-      writeFileSync(
-        join(fakeRoot, 'apps/docs/content/errors/FLM4007.md'),
-        [
-          '---',
-          'code: "FLM4007"',
-          'title: "Rollback"',
-          'group: "Runtime"',
-          'channel: "logs"',
-          'label: "Dev warning"',
-          '---',
-          '',
-          '## Message template',
-          '',
-          '```text',
-          'Different warning wording (FLM4007).',
-          '```',
-          '',
-        ].join('\n'),
-      );
+      const writeErrorDoc = (
+        code: string,
+        channel: string,
+        template: string | null,
+        group = 'Compiler',
+      ): void => {
+        const body =
+          template === null
+            ? 'No message template heading here.'
+            : `## Message template\n\n\`\`\`text\n${template}\n\`\`\``;
+        writeFileSync(
+          join(fakeRoot, `apps/docs/content/errors/${code}.md`),
+          `---\ncode: "${code}"\ntitle: "${code}"\ngroup: "${group}"\nchannel: "${channel}"\nlabel: "${channel}"\n---\n\n${body}\n`,
+        );
+      };
+      writeErrorDoc('FLM1099', 'error', 'Stale message for "<name>".');
+      writeErrorDoc('FLM1097', 'error', 'Unknown item "${name}".');
+      writeErrorDoc('FLM1096', 'error', '<message>');
+      writeErrorDoc('FLM1095', 'error', null);
+      writeErrorDoc('FLM1094', 'error', '<type>:<field> has a bad argument.');
+      writeErrorDoc('FLM3001', 'class', 'The transport rejected before <message>.', 'Runtime');
+      writeErrorDoc('FLM4007', 'logs', 'Different warning wording (FLM4007).', 'Runtime');
 
       const sync = checkErrorsSync({ repoRoot: fakeRoot });
       expect(sync.current).toBe(false);

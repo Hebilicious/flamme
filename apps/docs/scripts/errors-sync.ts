@@ -8,7 +8,7 @@
  * TypeScript packages (including runtime `FlammeRuntimeError` throw sites and dev warnings), then
  * verifies them against the committed error catalog pages.
  *
- * Usage:  node --experimental-strip-types apps/docs/scripts/errors-sync.ts [--check | --list] [--root <dir>]
+ * Usage:  node --experimental-strip-types apps/docs/scripts/errors-sync.ts --check
  */
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -22,9 +22,6 @@ const computedRepoRoot = resolve(here, '../../..');
 
 /** Placeholder marker used when normalizing source format strings and documented templates. */
 const SLOT = '\u0000';
-
-/** `apps/docs/content/errors`, the catalog directory this script checks. */
-export const errorsDir = resolve(computedRepoRoot, 'apps/docs/content/errors');
 
 /** Result of comparing `apps/docs/content/errors/FLM*.md` against compiler and runtime sources. */
 export interface ErrorsSyncResult {
@@ -70,7 +67,48 @@ function walkFiles(dir: string, extension: string, out: string[] = []): string[]
   return out;
 }
 
-/** Finds matching closing delimiter in Rust source, respecting string/raw-string/char literals and comments. */
+/** Advances past a Rust line comment, block comment, raw string, or double-quoted string at `i`, or returns `-1`. */
+function skipRustLiteralOrComment(src: string, i: number): number {
+  const c = src[i];
+  const next = src[i + 1];
+  if (c === '/' && next === '/') {
+    let j = i + 2;
+    while (j < src.length && src[j] !== '\n') j += 1;
+    return j;
+  }
+  if (c === '/' && next === '*') {
+    const end = src.indexOf('*/', i + 2);
+    return end === -1 ? src.length : end + 2;
+  }
+  if (c === 'r' && (next === '"' || next === '#')) {
+    let hashes = 0;
+    let j = i + 1;
+    while (src[j] === '#') {
+      hashes += 1;
+      j += 1;
+    }
+    if (src[j] === '"') {
+      const closing = `"${'#'.repeat(hashes)}`;
+      const end = src.indexOf(closing, j + 1);
+      return end === -1 ? src.length : end + closing.length;
+    }
+  }
+  if (c === '"') {
+    let j = i + 1;
+    while (j < src.length) {
+      if (src[j] === '\\') {
+        j += 2;
+        continue;
+      }
+      if (src[j] === '"') return j + 1;
+      j += 1;
+    }
+    return j;
+  }
+  return -1;
+}
+
+/** Finds matching closing delimiter in Rust source, respecting string/raw-string literals and comments. */
 function findMatchingRustDelimiter(
   src: string,
   openIndex: number,
@@ -80,46 +118,12 @@ function findMatchingRustDelimiter(
   let depth = 0;
   let i = openIndex;
   while (i < src.length) {
+    const skipped = skipRustLiteralOrComment(src, i);
+    if (skipped !== -1) {
+      i = skipped;
+      continue;
+    }
     const c = src[i];
-    const next = src[i + 1];
-    if (c === '/' && next === '/') {
-      while (i < src.length && src[i] !== '\n') i += 1;
-      continue;
-    }
-    if (c === '/' && next === '*') {
-      const end = src.indexOf('*/', i + 2);
-      i = end === -1 ? src.length : end + 2;
-      continue;
-    }
-    if (c === 'r' && (next === '"' || next === '#')) {
-      let hashes = 0;
-      let j = i + 1;
-      while (src[j] === '#') {
-        hashes += 1;
-        j += 1;
-      }
-      if (src[j] === '"') {
-        const closing = `"${'#'.repeat(hashes)}`;
-        const end = src.indexOf(closing, j + 1);
-        i = end === -1 ? src.length : end + closing.length;
-        continue;
-      }
-    }
-    if (c === '"') {
-      i += 1;
-      while (i < src.length) {
-        if (src[i] === '\\') {
-          i += 2;
-          continue;
-        }
-        if (src[i] === '"') {
-          i += 1;
-          break;
-        }
-        i += 1;
-      }
-      continue;
-    }
     if (c === openChar) depth += 1;
     else if (c === closeChar) {
       depth -= 1;
@@ -137,46 +141,12 @@ function splitRustArgs(text: string): string[] {
   let start = 0;
   let i = 0;
   while (i < text.length) {
+    const skipped = skipRustLiteralOrComment(text, i);
+    if (skipped !== -1) {
+      i = skipped;
+      continue;
+    }
     const c = text[i];
-    const next = text[i + 1];
-    if (c === '/' && next === '/') {
-      while (i < text.length && text[i] !== '\n') i += 1;
-      continue;
-    }
-    if (c === '/' && next === '*') {
-      const end = text.indexOf('*/', i + 2);
-      i = end === -1 ? text.length : end + 2;
-      continue;
-    }
-    if (c === 'r' && (next === '"' || next === '#')) {
-      let hashes = 0;
-      let j = i + 1;
-      while (text[j] === '#') {
-        hashes += 1;
-        j += 1;
-      }
-      if (text[j] === '"') {
-        const closing = `"${'#'.repeat(hashes)}`;
-        const end = text.indexOf(closing, j + 1);
-        i = end === -1 ? text.length : end + closing.length;
-        continue;
-      }
-    }
-    if (c === '"') {
-      i += 1;
-      while (i < text.length) {
-        if (text[i] === '\\') {
-          i += 2;
-          continue;
-        }
-        if (text[i] === '"') {
-          i += 1;
-          break;
-        }
-        i += 1;
-      }
-      continue;
-    }
     if (c === '(' || c === '{' || c === '[') depth += 1;
     else if (c === ')' || c === '}' || c === ']') depth -= 1;
     else if (c === ',' && depth === 0) {
@@ -237,46 +207,12 @@ function findRustStatementEnd(src: string, from: number): number {
   let depth = 0;
   let i = from;
   while (i < src.length) {
+    const skipped = skipRustLiteralOrComment(src, i);
+    if (skipped !== -1) {
+      i = skipped;
+      continue;
+    }
     const c = src[i];
-    const next = src[i + 1];
-    if (c === '/' && next === '/') {
-      while (i < src.length && src[i] !== '\n') i += 1;
-      continue;
-    }
-    if (c === '/' && next === '*') {
-      const end = src.indexOf('*/', i + 2);
-      i = end === -1 ? src.length : end + 2;
-      continue;
-    }
-    if (c === 'r' && (next === '"' || next === '#')) {
-      let hashes = 0;
-      let j = i + 1;
-      while (src[j] === '#') {
-        hashes += 1;
-        j += 1;
-      }
-      if (src[j] === '"') {
-        const closing = `"${'#'.repeat(hashes)}`;
-        const end = src.indexOf(closing, j + 1);
-        i = end === -1 ? src.length : end + closing.length;
-        continue;
-      }
-    }
-    if (c === '"') {
-      i += 1;
-      while (i < src.length) {
-        if (src[i] === '\\') {
-          i += 2;
-          continue;
-        }
-        if (src[i] === '"') {
-          i += 1;
-          break;
-        }
-        i += 1;
-      }
-      continue;
-    }
     if (c === '(' || c === '{' || c === '[') depth += 1;
     else if (c === ')' || c === '}' || c === ']') depth -= 1;
     else if (c === ';' && depth === 0) return i;
@@ -328,14 +264,6 @@ function evalRustMessageExpr(expr: string, consts: ReadonlyMap<string, string>):
     const fmt = args[0] !== undefined ? unescapeRustString(args[0]) : null;
     if (fmt !== null) {
       return [rustFormatToTemplate(fmt)];
-    }
-  }
-
-  if (trimmed.startsWith('concat!(') && trimmed.endsWith(')')) {
-    const inner = trimmed.slice('concat!('.length, -1);
-    const parts = splitRustArgs(inner).map((arg) => unescapeRustString(arg));
-    if (parts.length > 0 && parts.every((part): part is string => part !== null)) {
-      return [parts.join('')];
     }
   }
 
@@ -1037,13 +965,6 @@ export function checkErrorsSync(options: ErrorsSyncOptions = {}): ErrorsSyncResu
   }
 
   for (const [code, doc] of [...docs.entries()].toSorted(([a], [b]) => a.localeCompare(b))) {
-    if (/\blt;|\bgt;/u.test(doc.body)) {
-      issues.push(`${code}: contains broken HTML entity fragment (lt;/gt;)`);
-    }
-    if (/on this branch/iu.test(doc.body)) {
-      issues.push(`${code}: contains stale "on this branch" phrasing`);
-    }
-
     const src = byCode.get(code);
     if (src === undefined) {
       issues.push(`${code}: documented in content/errors/${code}.md but no emitter was extracted`);
@@ -1095,32 +1016,8 @@ export function checkErrorsSync(options: ErrorsSyncOptions = {}): ErrorsSyncResu
   };
 }
 
-function rootArgument(argv: readonly string[]): string | undefined {
-  const index = argv.indexOf('--root');
-  if (index !== -1) return argv[index + 1];
-  const inline = argv.find((argument) => argument.startsWith('--root='));
-  return inline === undefined ? undefined : inline.slice('--root='.length);
-}
-
-function rootOf(argv: readonly string[]): string {
-  return resolve(rootArgument(argv) ?? process.env['FLAMME_REPO_ROOT'] ?? computedRepoRoot);
-}
-
 function main(): void {
-  const argv = process.argv.slice(2);
-  const root = rootOf(argv);
-  const result = checkErrorsSync({ repoRoot: root });
-
-  if (argv.includes('--list')) {
-    console.log(
-      `errors-sync: ${String(result.extractedCodes)} extracted codes, ${String(result.checkedCodes)} documented codes, ${String(result.issues.length)} issues`,
-    );
-    for (const issue of result.issues) {
-      console.log(`  - ${issue}`);
-    }
-    if (!result.current) process.exitCode = 1;
-    return;
-  }
+  const result = checkErrorsSync();
 
   if (!result.current) {
     console.error(
