@@ -79,7 +79,9 @@ function smokeWasiFallback(): void {
     );
   }
   if (!nativeModuleBuilt() || !nativeModulePath().includes('wasm32-wasi')) {
-    throw new Error(`Expected nativeModulePath() to resolve WASI fallback, got ${nativeModulePath()}`);
+    throw new Error(
+      `Expected nativeModulePath() to resolve WASI fallback, got ${nativeModulePath()}`,
+    );
   }
 
   const resolved = resolveNativeModule({ env: {} });

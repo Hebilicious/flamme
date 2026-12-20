@@ -89,7 +89,7 @@ if (argv.includes('--wasi')) {
   const tsc = createRequire(join(REPO, 'package.json')).resolve('typescript/bin/tsc');
   execFileSync(
     process.execPath,
-    [tsc, '-p', join(REPO, 'packages/core/npm/wasm32-wasi/tsconfig.build.json')],
+    [tsc, '--build', join(REPO, 'packages/core/npm/wasm32-wasi/tsconfig.json')],
     {
       cwd: REPO,
       stdio: 'inherit',

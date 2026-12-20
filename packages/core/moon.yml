@@ -23,28 +23,17 @@ tasks:
         '--coverage.reportsDirectory=coverage/core',
       ]
   build:
-    command: 'node'
-    args: ['build.ts']
     deps:
       - '^:build'
     inputs:
-      - 'build.ts'
       - 'npm/wasm32-wasi/src/**/*'
-      - 'npm/wasm32-wasi/tsconfig*.json'
+      - 'npm/wasm32-wasi/tsconfig.json'
     outputs:
       - 'dist'
       - 'npm/wasm32-wasi/dist'
-    options:
-      mergeArgs: 'replace'
   lint:
     inputs:
-      - 'build.ts'
       - 'npm/wasm32-wasi/src/**/*'
-  typecheck:
-    inputs:
-      - 'build.ts'
-      - 'npm/wasm32-wasi/src/**/*'
-      - 'npm/wasm32-wasi/tsconfig.json'
 
   native:
     command: 'node'
