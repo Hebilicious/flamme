@@ -1611,6 +1611,12 @@ html[data-theme='light'] .wordmark {
   color: var(--accent-strong);
 }
 
+.error-action[data-copied] {
+  border-color: color-mix(in srgb, var(--ok) 40%, transparent);
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
 .error-meta {
   display: flex;
   align-items: center;

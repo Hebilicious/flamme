@@ -136,6 +136,7 @@ onBeforeUnmount(() => {
             <button
               type="button"
               class="error-action"
+              :data-copied="copied ? '' : undefined"
               :aria-label="`Copy error code ${entry.code}`"
               @click="void copyCode()"
             >
