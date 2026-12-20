@@ -517,4 +517,45 @@ describe('@listID', () => {
     expect(restored.list(LIST).ids()).not.toContain('Friend:15');
     expect(warnings.join('\n')).toContain('FLM4003');
   });
+
+  it('evicting a parent record marks its list dirty in serializeChanges so parents omits it', () => {
+    const cache = new Cache({ ...CONFIG, gc: { maxRecords: 5 } });
+    cache.write({
+      selection: listsSelection,
+      data: {
+        user: {
+          __typename: 'User',
+          id: '1',
+          friends: [{ __typename: 'Friend', id: '1' }],
+          posts: [],
+        },
+      },
+      variables: { id: '1' },
+    });
+    expect(cache.storage.knownRecords().has(USER_1)).toBe(true);
+    cache.serializeChanges();
+
+    const plainUserSelection: SubscriptionSelection = {
+      fields: {
+        user: {
+          type: 'User',
+          modifiers: 'User',
+          keyRaw: 'user(id: $id)',
+          nullable: true,
+          visible: true,
+          selection: { fields: { __typename: TYPENAME, id: idField() } },
+        },
+      },
+    };
+    cache.write({
+      selection: plainUserSelection,
+      data: { user: { __typename: 'User', id: '2' } },
+      variables: { id: '2' },
+    });
+    expect(cache.storage.knownRecords().has(USER_1)).toBe(false);
+
+    const delta = cache.serializeChanges();
+    expect(delta.full).toBe(false);
+    expect(delta.full ? undefined : delta.lists.get(LIST)?.parents).toEqual([]);
+  });
 });
