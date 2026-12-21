@@ -29,6 +29,7 @@ const PUBLISHED_PACKAGES = [
   { name: '@flamme-graphql/router', dir: 'packages/router' },
   { name: '@flamme-graphql/vite', dir: 'packages/vite' },
   { name: '@flamme-graphql/cli', dir: 'packages/cli' },
+  { name: '@flamme-graphql/content-mapper', dir: 'packages/content-mapper' },
   { name: '@flamme-graphql/nuxt', dir: 'packages/nuxt' },
   { name: '@flamme-graphql/effect', dir: 'packages/effect' },
 ] as const;
