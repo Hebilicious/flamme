@@ -1,5 +1,5 @@
 /**
- * Pure (runtime-agnostic) schema builder for the Pokédex fixture API.
+ * Pure (runtime-agnostic) schema builder for the Pokédex Edge GraphQL API.
  *
  * Kept free of `node:fs` so Cloudflare Workers can bundle the SDL via Vite's `?raw` import while
  * Node hosts (`server/schema.ts`) continue loading `server/schema.graphql` from disk.
@@ -46,15 +46,51 @@ function applyResolvers(schema: GraphQLSchema, context: PokedexContext): void {
   attach(schema, 'Query', 'speciesCount', resolvers.Query.speciesCount);
   attach(schema, 'Query', 'pokemon', resolvers.Query.pokemon);
   attach(schema, 'Query', 'favorites', resolvers.Query.favorites);
+  attach(schema, 'Query', 'ability', resolvers.Query.ability);
+  attach(schema, 'Query', 'abilities', resolvers.Query.abilities);
+  attach(schema, 'Query', 'move', resolvers.Query.move);
+  attach(schema, 'Query', 'moves', resolvers.Query.moves);
+  attach(schema, 'Query', 'typeChart', resolvers.Query.typeChart);
+  attach(schema, 'Query', 'party', resolvers.Query.party);
+  attach(schema, 'Query', 'compareSpecies', resolvers.Query.compareSpecies);
+
   attach(schema, 'Mutation', 'toggleFavorite', resolvers.Mutation.toggleFavorite);
   attach(schema, 'Mutation', 'setFavorite', resolvers.Mutation.setFavorite);
+  attach(schema, 'Mutation', 'setParty', resolvers.Mutation.setParty);
+  attach(schema, 'Mutation', 'setNote', resolvers.Mutation.setNote);
+
   attach(schema, 'Species', 'pokedexNumber', resolvers.Species.pokedexNumber);
   attach(schema, 'Species', 'name', resolvers.Species.name);
   attach(schema, 'Species', 'types', resolvers.Species.types);
   attach(schema, 'Species', 'favorite', resolvers.Species.favorite);
   attach(schema, 'Species', 'evolution_chain', resolvers.Species.evolution_chain);
   attach(schema, 'Species', 'moves', resolvers.Species.moves);
+  attach(schema, 'Species', 'baseStatTotal', resolvers.Species.baseStatTotal);
+  attach(schema, 'Species', 'statRank', resolvers.Species.statRank);
+  attach(schema, 'Species', 'statPercentile', resolvers.Species.statPercentile);
+  attach(schema, 'Species', 'classification', resolvers.Species.classification);
+  attach(schema, 'Species', 'abilities', resolvers.Species.abilities);
+  attach(schema, 'Species', 'training', resolvers.Species.training);
+  attach(schema, 'Species', 'breeding', resolvers.Species.breeding);
+  attach(schema, 'Species', 'typeDefenses', resolvers.Species.typeDefenses);
+  attach(schema, 'Species', 'flavorEntries', resolvers.Species.flavorEntries);
+  attach(schema, 'Species', 'evolutionEdges', resolvers.Species.evolutionEdges);
+  attach(schema, 'Species', 'media', resolvers.Species.media);
+  attach(schema, 'Species', 'inParty', resolvers.Species.inParty);
+  attach(schema, 'Species', 'note', resolvers.Species.note);
+
+  attach(schema, 'Move', 'slug', resolvers.Move.slug);
   attach(schema, 'Move', 'type', resolvers.Move.type);
+  attach(schema, 'Move', 'damageClass', resolvers.Move.damageClass);
+  attach(schema, 'Move', 'priority', resolvers.Move.priority);
+  attach(schema, 'Move', 'effectChance', resolvers.Move.effectChance);
+  attach(schema, 'Move', 'shortEffect', resolvers.Move.shortEffect);
+  attach(schema, 'Move', 'target', resolvers.Move.target);
+  attach(schema, 'Move', 'learnerCount', resolvers.Move.learnerCount);
+  attach(schema, 'Move', 'learners', resolvers.Move.learners);
+
+  attach(schema, 'Ability', 'speciesCount', resolvers.Ability.speciesCount);
+  attach(schema, 'Ability', 'species', resolvers.Ability.species);
 }
 
 /**
