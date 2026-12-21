@@ -34,6 +34,7 @@ const { values } = parseArgs({
   },
 });
 const page = join(here, '../../apps/docs/content/client-benchmarks.md');
+const chartDataPath = join(here, '../../apps/docs/src/benchmarks-data.json');
 const lifePath = join(here, 'results/lifecycle.json');
 const lifeSource = read(values.lifecycle ?? lifePath);
 const life: LifecycleRun = JSON.parse(lifeSource);
@@ -132,7 +133,10 @@ function table(
     if (!stack) return [name, ...cells];
     const version = versionFor(stack.id);
     assert(version, 'Missing version for ' + name);
-    return [`<span data-stack="${stack.id}">${name}<small>${version}</small></span>`, ...cells];
+    return [
+      `<span data-stack="${stack.id}"><img class="stack-icon" src="/icons/stacks/${stack.id}.svg" alt="" width="18" height="18" loading="lazy" /><span class="stack-text">${name}<small>${version}</small></span></span>`,
+      ...cells,
+    ];
   });
   const lines = [headings, headings.map(() => '---'), ...labelled].map(
     (row) => '| ' + row.join(' | ') + ' |',
@@ -259,39 +263,133 @@ const trials = guides.map((key, index) => {
 const versions = run.packages;
 type Sample = (typeof stacks)[number]['samples'][number];
 
-type Metric = {
+type MetricGroup = 'Client' | 'HTTP' | 'SSR & Reactive' | 'Build & Size';
+
+type ChartRow = {
+  id: string;
+  median: number;
+  low: number;
+  high: number;
+  detail?: string;
+};
+
+type ChartWorkload = {
+  id: string;
   label: string;
+  group: MetricGroup;
+  description: string;
+  unit: string;
+  digits: number;
+  hasRange: boolean;
+  rows: ChartRow[];
+};
+
+type Metric = {
+  id: string;
+  label: string;
+  group: MetricGroup;
   description: string;
   select: (sample: Sample) => number;
   digits?: number;
   unit?: string;
 };
 
-function plot({ label, description, select, unit = 'ms', digits = 2 }: Metric, index: number) {
+type LifeSample = (typeof lifecycle)[number]['samples'][number];
+
+type LifeMetric = {
+  id: string;
+  label: string;
+  group: MetricGroup;
+  description: string;
+  select: (sample: LifeSample) => number;
+  digits?: number;
+  unit?: string;
+};
+
+function stackShortName(id: string): string {
+  switch (id) {
+    case 'flamme':
+      return 'Flamme';
+    case 'relay':
+      return 'Relay';
+    case 'houdini':
+      return 'Houdini';
+    case 'fate':
+      return 'Fate';
+    case 'apollo':
+      return 'Apollo Client';
+    case 'tada':
+      return 'gql.tada + urql';
+    default:
+      throw new Error('Unknown stack ' + id);
+  }
+}
+
+function stackPackages(id: string): { name: string; version: string }[] {
+  const pkg = (name: string) => {
+    const value = versions[name];
+    assert(value, 'Missing benchmark version for ' + name);
+    return { name, version: value };
+  };
+  switch (id) {
+    case 'flamme':
+      return [
+        { name: '@flamme-graphql/runtime', version: `commit ${run.revision}` },
+        { name: '@flamme-graphql/core', version: `commit ${run.revision}` },
+        pkg('typescript'),
+      ];
+    case 'relay':
+      return [pkg('relay-compiler'), pkg('relay-runtime'), pkg('@types/relay-runtime')];
+    case 'houdini':
+      return [pkg('houdini')];
+    case 'fate':
+      return [pkg('@nkzw/fate'), pkg('graphql-sock'), pkg('graphql')];
+    case 'apollo':
+      return [
+        pkg('@apollo/client'),
+        pkg('@graphql-codegen/cli'),
+        pkg('@graphql-codegen/client-preset'),
+        pkg('rxjs'),
+      ];
+    case 'tada':
+      return [pkg('gql.tada'), pkg('@urql/core'), pkg('@urql/exchange-graphcache'), pkg('wonka')];
+    default:
+      throw new Error('Unknown stack ' + id);
+  }
+}
+
+function buildWorkload({
+  id,
+  label,
+  group,
+  description,
+  select,
+  unit = 'ms',
+  digits = 2,
+}: Metric): ChartWorkload {
   const rows = stacks
-    .map(({ id, name, samples }) => ({ id, name, ...stats(samples, select) }))
+    .map(({ id: stackId, samples }) => ({ id: stackId, ...stats(samples, select) }))
     .toSorted((a, b) => a.median - b.median);
-  const max = Math.max(...rows.map((row) => row.high)) || 1;
-  const percent = (value: number) => ((value / max) * 100).toFixed(3) + '%';
-  return [
-    `<label><input type="radio" name="workload"${index === 0 ? ' checked' : ''}>${label}</label>`,
-    `<div class="bench-plot" role="group" aria-label="${label}">`,
-    `<div class="bench-description">${description}</div>`,
-    ...rows.map(({ id, name, low, high, median }) =>
-      [
-        `<div class="bench-row" data-stack="${id}">`,
-        `<span class="bench-label">${name}</span>`,
-        '<span class="bench-track" aria-hidden="true">',
-        `<span class="bench-bar" style="width:${percent(median)}"></span>`,
-        `<span class="bench-range" style="left:${percent(low)};width:${percent(high - low)}"></span>`,
-        '</span>',
-        `<span class="bench-value"><b>${median.toFixed(digits)} ${unit}</b>`,
-        `<small>${low.toFixed(digits)}–${high.toFixed(digits)}</small></span>`,
-        '</div>',
-      ].join(''),
-    ),
-    '</div>',
-  ].join('\n');
+  return { id, label, group, description, unit, digits, hasRange: true, rows };
+}
+
+function buildLifeWorkload({
+  id,
+  label,
+  group,
+  description,
+  select,
+  unit = 'ms',
+  digits = 2,
+}: LifeMetric): ChartWorkload {
+  const rows = stacks
+    .map(({ id: stackId }, idx) => {
+      const entry = lifecycle[idx]!;
+      return { id: stackId, ...stats(entry.samples, select) };
+    })
+    .toSorted((a, b) => a.median - b.median);
+  const hasRange = rows.some((row) => row.low !== row.high);
+  return { id, label, group, description, unit, digits, hasRange, rows };
 }
 
 const largeJourney = (sample: Sample) => sample.large.msPerJourney;
@@ -299,73 +397,195 @@ const load = (s: Sample) => (1000 * s.direct.loadMs) / (collection.cards * s.dir
 const rename = (s: Sample) =>
   (1000 * s.direct.renameMs) / (collection.updates.length * s.direct.journeys);
 const readCache = (s: Sample) => (1000 * s.direct.readMs) / (collection.cards * s.direct.journeys);
-const metrics: Metric[] = [
+const clientMetrics: Metric[] = [
   {
+    id: 'client-load',
     label: 'Client load',
+    group: 'Client',
     description:
       'Mean time to load one card from a recorded GraphQL response into the client cache.',
     select: load,
     unit: 'µs',
   },
   {
+    id: 'client-rename',
     label: 'Client rename',
+    group: 'Client',
     description: 'Mean time to apply one mutation and update the cache using a recorded response.',
     select: rename,
     unit: 'µs',
   },
   {
+    id: 'cache-read',
     label: 'Cache read',
+    group: 'Client',
     description: 'Mean time to read the ID and title of one cached card after all edits.',
     select: readCache,
     unit: 'µs',
   },
+];
+const httpMetrics: Metric[] = [
   {
-    label: 'HTTP · ' + count(large.cards) + ' cards',
+    id: 'http-large',
+    label: count(large.cards) + ' cards',
+    group: 'HTTP',
     description: `Load ${count(large.cards)} cards, make ${large.updates.length} edits and reread every card on a warm server.`,
     select: largeJourney,
   },
   {
-    label: 'HTTP · Two cards',
+    id: 'http-two',
+    label: 'Two cards',
+    group: 'HTTP',
     description: 'Load two cards, rename one and reread both from cache.',
     select: (s) => s.detail.msPerJourney,
   },
   {
-    label: 'HTTP · Repeated edits',
+    id: 'http-repeated',
+    label: 'Repeated edits',
+    group: 'HTTP',
     description: 'Load 32 cards, rename four twice each and verify every cached title.',
     select: (s) => s.collection.msPerJourney,
   },
   {
+    id: 'sustained-get',
     label: 'Sustained GET',
+    group: 'HTTP',
     description: `Time per cached HTTP read across ${hot.sweeps} sweeps of ${count(hot.cards)} cards.`,
     select: (s) => s.hot.msPerCachedRoute * 1000,
     unit: 'µs',
     digits: 1,
   },
+];
+const lifeMetrics: LifeMetric[] = [
   {
+    id: 'ssr-render',
+    label: 'SSR render',
+    group: 'SSR & Reactive',
+    description: 'Read 128 cached cards, render HTML, and serialize the hydration payload.',
+    select: (s) => s.renderMs,
+    unit: 'ms',
+    digits: 2,
+  },
+  {
+    id: 'ssr-state',
+    label: 'SSR state',
+    group: 'SSR & Reactive',
+    description: 'Serialized hydration state size embedded in SSR HTML for 128 cards.',
+    select: (s) => s.bytes / 1024,
+    unit: 'kB',
+    digits: 1,
+  },
+  {
+    id: 'ssr-restore',
+    label: 'SSR restore',
+    group: 'SSR & Reactive',
+    description:
+      'Hydrate a fresh client from embedded JSON and restore all 128 cards with zero network requests.',
+    select: (s) => s.hydrationMs,
+    unit: 'ms',
+    digits: 2,
+  },
+  {
+    id: 'reactive-fanout',
+    label: 'Fan-out',
+    group: 'SSR & Reactive',
+    description: 'Notify 32 affected subscribers out of 159 mounted watchers on one card mutation.',
+    select: (s) => s.fanoutMs * 1000,
+    unit: 'µs',
+    digits: 0,
+  },
+  {
+    id: 'optimistic-rollback',
+    label: 'Rollback',
+    group: 'SSR & Reactive',
+    description:
+      'Apply an optimistic edit, receive a server error, and roll back all 128 cards cleanly.',
+    select: (s) => s.rollbackMs * 1000,
+    unit: 'µs',
+    digits: 0,
+  },
+];
+const buildMetrics: Metric[] = [
+  {
+    id: 'generate',
     label: 'Generate',
+    group: 'Build & Size',
     description: 'Generate client artifacts in a clean copy of each application.',
     select: (s) => s.generateMs,
     digits: 0,
   },
   {
+    id: 'client-tsc',
     label: 'Client tsc',
+    group: 'Build & Size',
     description: 'Strict TypeScript check of the client adapter without Hono.',
     select: (s) => s.clientTypecheckMs,
     digits: 0,
   },
   {
+    id: 'app-tsc',
     label: 'App tsc',
+    group: 'Build & Size',
     description: 'Run strict TypeScript checks on each generated application.',
     select: (s) => s.typecheckMs,
     digits: 0,
   },
 ];
-const chart = [
-  '<div class="bench-chart" role="group" aria-label="Compare timings by workload">',
-  ...metrics.map(plot),
-  '<div class="bench-key"><span>Median</span><span>Min–max</span><b>Lower is better ↓</b></div>',
-  '</div>',
-].join('\n');
+const bundleRows = stacks.map(({ id, name }) => {
+  const bundle = run.bundles[id];
+  assert(
+    bundle &&
+      Number.isInteger(bundle.minifiedBytes) &&
+      bundle.minifiedBytes > 0 &&
+      Number.isInteger(bundle.gzipBytes) &&
+      bundle.gzipBytes > 0,
+    'Missing bundle size for ' + id,
+  );
+  return { id, name, ...bundle };
+});
+const bundleWorkload: ChartWorkload = {
+  id: 'bundle-gz',
+  label: 'Bundle (gz)',
+  group: 'Build & Size',
+  description: 'Tree-shaken, minified browser ESM bundle of each client adapter (level-9 gzip).',
+  unit: 'kB',
+  digits: 1,
+  hasRange: false,
+  rows: [...bundleRows]
+    .toSorted((a, b) => a.gzipBytes - b.gzipBytes)
+    .map(({ id, minifiedBytes, gzipBytes }) => ({
+      id,
+      median: Number((gzipBytes / 1024).toFixed(2)),
+      low: Number((gzipBytes / 1024).toFixed(2)),
+      high: Number((gzipBytes / 1024).toFixed(2)),
+      detail: `${(minifiedBytes / 1024).toFixed(1)} kB min`,
+    })),
+};
+const chartData = {
+  revision: run.revision,
+  node: run.node,
+  cpu: run.cpu,
+  batches: run.order.length,
+  lifecyclePasses: life.order.length,
+  typescript: versions.typescript,
+  hono: versions.hono,
+  stacks: stacks.map(({ id, name }) => ({
+    id,
+    name,
+    shortName: stackShortName(id),
+    icon: `/icons/stacks/${id}.svg`,
+    summaryVersion: stackVersion(id, run),
+    packages: stackPackages(id),
+  })),
+  workloads: [
+    ...clientMetrics.map(buildWorkload),
+    ...httpMetrics.map(buildWorkload),
+    ...lifeMetrics.map(buildLifeWorkload),
+    ...buildMetrics.map(buildWorkload),
+    bundleWorkload,
+  ],
+};
+const chartDataSource = JSON.stringify(chartData, null, 2) + '\n';
 
 const generated = [
   [
@@ -373,10 +593,9 @@ const generated = [
     '- **Node-only execution:** Every timing below runs in Node with an in-process GraphQL server and Hono routes, excluding browser network latency and Vue, React, or Svelte DOM rendering.',
     '- **Scalar-only fast path:** The card workload selects unconditional scalar fields (`id`, `title`), where Flamme uses its compiled `scalarKeys` fast path; nested selections, aliases, and field arguments fall back to general traversal.',
     '- **Transport harness difference:** Apollo Client and Fate run through Fetch adapters, while Flamme, Relay, Houdini, and urql invoke the in-process GraphQL service directly.',
-    '- **Bundle size trade-off:** Runtime speed and built-in features (normalized cache, runtime masking, incremental delivery, transports) carry larger browser weight than minimal document-cache clients (`49.6 KB` gzip for Flamme `runtime`, `57.3 KB` with Vue, `66.0 KB` with router vs `19.3 KB` gzip for `urql + Graphcache` and `53.9 KB` for `Apollo Client`; see [Measured client bundle sizes](/parity#measured-client-bundle-sizes)).',
+    '- **Bundle scope:** Flamme uses `@flamme-graphql/runtime/core`. The [measured adapter](#client-bundle-size) includes normalized caching, masking, fragment subscriptions, optimistic updates and SSR snapshots. The full runtime adds stores, plugins, named lists, pagination and incremental delivery.',
     ':::',
   ].join('\n'),
-  chart,
   `[Measured client harness ↗](https://github.com/Hebilicious/flamme/blob/${run.revision}/benchmarks/clients/direct.ts) · [HTTP harness ↗](https://github.com/Hebilicious/flamme/blob/${run.revision}/benchmarks/clients/replay.ts) · [Reproduction steps](#reproduce-the-comparison)`,
   `Tables show **medians**. Hover, tap or focus an underlined value for its minimum and maximum. Client, HTTP and build timings use ${run.order.length} rotated batches at Flamme commit \`${run.revision}\` (matching the SSR and reactive lifecycle measurements below). Operation times are batch averages. Overlapping ranges make close rankings unreliable.`,
   '### Direct client operations',
@@ -438,7 +657,7 @@ const generated = [
   ),
   '### Server rendering and hydration',
   'After fetching 128 cards, the server reads them from cache, renders an HTML list and embeds the serialized state. Restore includes creating a fresh client from the embedded JSON and loading every card again. All six clients made zero transport requests during restore. These measurements exclude prefetch and browser DOM work.',
-  'Flamme shares repeated field names across records with `serializeJSON` and expands the rows with `hydrateJSON`. Restored loads go through `client.query` with the same cache policy as initial loads. Each stack uses its own snapshot format and query API.',
+  'Flamme shares repeated field names across records with `serializeJSON` and restores them with `createSSRClient`. Restored loads go through `client.query` with the same cache policy as initial loads. Each stack uses its own snapshot format and query API.',
   table(
     'SSR and hydration',
     ['Stack', 'Render (ms)', 'State (bytes)', 'Restore (ms)'],
@@ -491,6 +710,21 @@ const generated = [
       range(samples, (s) => s.typecheckMs, 0),
     ]),
   ),
+  '### Client bundle size',
+  'Each stack’s `adapter.ts` (including its generated documents, normalized cache, subscriptions, optimistic rollback, and SSR snapshot helpers, with Hono and the GraphQL server excluded) is bundled for the browser (`es2022`, `NODE_ENV=production`, tree-shaken and minified via Vite/Rolldown) and compressed with level-9 gzip.',
+  table(
+    'Client bundle size',
+    ['Stack', 'Minified (kB)', 'Gzip (kB)', 'Minified (bytes)', 'Gzip (bytes)'],
+    [...bundleRows]
+      .toSorted((a, b) => a.gzipBytes - b.gzipBytes)
+      .map(({ name, minifiedBytes, gzipBytes }) => [
+        name,
+        (minifiedBytes / 1024).toFixed(1),
+        (gzipBytes / 1024).toFixed(1),
+        count(minifiedBytes),
+        count(gzipBytes),
+      ]),
+  ),
   '### Coding-agent results',
   `These archived runs were captured in an earlier coding-agent cohort (Flamme \`107a7d1\`) against the same competitor package versions and gave each agent one attempt per stack. Input and cache reads follow each provider’s accounting. Compare stacks within a cohort. A single attempt cannot establish which stack consistently uses fewer tokens.`,
   ...cohort('DeepSeek Harness', agentSource, 'opencode-go/deepseek-v4.1-flash'),
@@ -531,7 +765,7 @@ const details = after[1]!.replaceAll(
 const updated = before[0] + start + generated + end + details;
 if (values.check) {
   assert(
-    source === updated,
+    source === updated && read(chartDataPath) === chartDataSource,
     'Run pnpm exec moon run client-benchmark:report to refresh the results page',
   );
 } else {
@@ -541,4 +775,5 @@ if (values.check) {
   if (values.muse) writeFileSync(musePath, museSource);
   if (values.agents) writeFileSync(agentPath, agentSource);
   writeFileSync(page, updated);
+  writeFileSync(chartDataPath, chartDataSource);
 }

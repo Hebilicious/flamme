@@ -1,0 +1,7 @@
+{
+  "summary": "Add build-time Twoslash hover type popovers and // ^? inline query annotations powered by @pierre/highlights codeToTokens across TypeScript, Vue, and GraphQL code blocks in the docs app.",
+  "kind": "feature",
+  "changes": {
+    "tooling": "patch"
+  }
+}

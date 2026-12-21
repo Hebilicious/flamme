@@ -16,6 +16,7 @@ import { usePageQuery } from '@flamme-graphql/router/auto';
 import { computed } from 'vue';
 import DocPage from './+page.gql';
 
+import BenchmarksChart from '../../components/BenchmarksChart.vue';
 import LinkedFrom from '../../components/LinkedFrom/LinkedFrom.vue';
 import PageArticle from '../../components/PageArticle/PageArticle.vue';
 import ProofLab from '../../components/ProofLab.vue';
@@ -24,20 +25,18 @@ import ProofCard from '../../components/ProofCard/ProofCard.vue';
 const { data } = usePageQuery(DocPage);
 
 const page = computed(() => data.value?.page ?? null);
-const fullWidth = computed(
-  () => page.value?.slug === 'proofs' || page.value?.slug === 'client-benchmarks',
-);
+const hideOutline = computed(() => page.value?.slug === 'proofs');
 
 /** The proofs, or `[]`. The document declares no `@loading`, so a list is a list. */
 const proofs = computed(() => page.value?.proofs ?? []);
 </script>
 
 <template>
-  <div class="page" :class="{ wide: fullWidth }">
+  <div class="page" :class="{ wide: hideOutline }">
     <template v-if="page">
       <PageArticle
         :page="page"
-        :outline="!fullWidth"
+        :outline="!hideOutline"
         :key="page.slug"
         :class="{ 'benchmark-article': page.slug === 'client-benchmarks' }"
       >
@@ -53,8 +52,9 @@ const proofs = computed(() => page.value?.proofs ?? []);
           }}</span
           ><i aria-hidden="true" />
         </div>
-        <template v-if="page.slug === 'proofs'" #afterTitle>
-          <ProofLab class="page-lab" />
+        <template v-if="hideOutline || page.slug === 'client-benchmarks'" #afterTitle>
+          <BenchmarksChart v-if="page.slug === 'client-benchmarks'" class="page-benchmarks" />
+          <ProofLab v-else class="page-lab" />
         </template>
       </PageArticle>
       <section
@@ -92,6 +92,7 @@ const proofs = computed(() => page.value?.proofs ?? []);
 </template>
 
 <style scoped>
+.page-benchmarks,
 .page-lab {
   margin: 1.8rem 0 2rem;
 }
@@ -127,6 +128,7 @@ const proofs = computed(() => page.value?.proofs ?? []);
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.benchmark-article,
 .wide {
   --prose-measure: 48rem;
 }

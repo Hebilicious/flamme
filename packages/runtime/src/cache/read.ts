@@ -100,6 +100,22 @@ export function readSelection(context: ReadContext, options: ReadOptions): ReadR
   };
 }
 
+/** One-shot reads need neither a dependency index nor a loading frame. */
+export function readData<T>(
+  context: ReadContext,
+  options: ReadOptions,
+): Pick<ReadResult<T>, 'data' | 'partial' | 'stale'> {
+  const state = createState(context, options, () => {});
+  const { value } = readRecord(
+    state,
+    options.selection,
+    options.parent ?? '_ROOT_',
+    options.previous,
+  );
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- T is the generated result of this selection
+  return { data: value as T | null, partial: state.partial, stale: state.stale };
+}
+
 /** The subscription registry's reader: the same walk, with the field pairs the index needs. */
 export function readForSubscription(
   context: ReadContext,

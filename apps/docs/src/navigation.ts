@@ -35,18 +35,16 @@ export const destinations = [
 ] as const;
 
 export function hasSidebar(path: string) {
+  const normalized = path.replace(/\/$/, '') || '/';
   return (
-    path !== '/' &&
+    normalized !== '/' &&
     !destinations.some(
       ([label, target]) =>
-        label !== 'Docs' && label !== 'Guides' && target === path.replace(/\/$/, ''),
+        label !== 'Docs' &&
+        label !== 'Guides' &&
+        (normalized === target || normalized.startsWith(`${target}/`)),
     )
   );
-}
-
-/** `true` when the reader has asked the system for less motion. Read at every navigation. */
-function reducedMotion(): boolean {
-  return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 /** The links whose route modules are already imported, so a prefetch happens once. */
@@ -119,19 +117,12 @@ function scrollToTarget(): void {
   window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
 }
 
-/** Resolve the destination and its fragment together before capturing the new view. */
+/** Resolve the destination and its fragment together without triggering a full-shell flash. */
 export async function navigateTo(router: Router, to: string): Promise<void> {
-  const update = async () => {
-    const failure = await router.push(to);
-    if (failure) return;
-    await nextTick();
-    scrollToTarget();
-  };
-  if (reducedMotion() || typeof document.startViewTransition !== 'function') {
-    await update();
-    return;
-  }
-  await document.startViewTransition(update).updateCallbackDone;
+  const failure = await router.push(to);
+  if (failure) return;
+  await nextTick();
+  scrollToTarget();
 }
 
 /** Prefetches the route one anchor points at, when the anchor is a same-origin link. */

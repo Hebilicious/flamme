@@ -1,8 +1,8 @@
 ---
 slug: "runtime"
 package: "@flamme-graphql/runtime"
-subpaths: ""
-exports: 183
+subpaths: "@flamme-graphql/runtime/core"
+exports: 189
 summary: "The client, document store, plugin pipeline, and normalized cache. Framework-agnostic and free of workspace dependencies."
 ---
 
@@ -886,7 +886,7 @@ class Client {
 function attachObserverPlugin(client: Client, plugin: ClientPlugin): () => void;
 ```
 
-### `createClient`
+### `createClient (@flamme-graphql/runtime)`
 
 `function` · `src/client.ts`
 
@@ -2435,4 +2435,90 @@ interface FlammeRuntimeErrorOptions {
   readonly hint?: string;
   readonly cause?: unknown;
 }
+```
+
+## `@flamme-graphql/runtime/core`
+
+One-shot queries and mutations with masked fragment reads, cache subscriptions and optional SSR snapshots.
+
+### `CoreConfig`
+
+`interface` · `src/core.ts`
+
+```ts
+interface CoreConfig extends Omit<CacheConfig, "gc"> {
+  readonly fetch: TransportFn;
+}
+```
+
+### `CoreResult`
+
+`interface` · `src/core.ts`
+
+```ts
+interface CoreResult<T> {
+  readonly data: T | null;
+  readonly partial: boolean;
+  readonly stale: boolean;
+  readonly errors: readonly GraphQLResponseError[] | null;
+}
+```
+
+### `CoreClient`
+
+`interface` · `src/core.ts`
+
+```ts
+interface CoreClient {
+  query<T>(
+    artifact: Artifact<"query", T>,
+    options?: {
+      variables?: Variables;
+      policy?: "CacheOrNetwork" | "NetworkOnly" | "CacheOnly";
+    },
+  ): Promise<CoreResult<T>>;
+  mutate<T>(
+    artifact: Artifact<"mutation", T>,
+    options: {
+      variables: Variables;
+      optimistic?: Readonly<Record<string, unknown>>;
+    },
+  ): Promise<CoreResult<T>>;
+  readFragment<T>(
+    artifact: Artifact<"fragment", T>,
+    reference: FragmentReference | null | undefined,
+  ): CoreResult<T>;
+  subscribeFragment(
+    artifact: Artifact<"fragment">,
+    reference: FragmentReference,
+    listener: (message: CacheMessage) => void,
+  ): () => void;
+}
+```
+
+### `SSRClient`
+
+`interface` · `src/core.ts`
+
+```ts
+interface SSRClient extends CoreClient {
+  serialize(): SerializedCache;
+  serializeJSON(): string;
+}
+```
+
+### `createClient (@flamme-graphql/runtime/core)`
+
+`function` · `src/core.ts`
+
+```ts
+function createClient(config: CoreConfig): CoreClient;
+```
+
+### `createSSRClient`
+
+`function` · `src/core.ts`
+
+```ts
+function createSSRClient(config: CoreConfig, snapshot?: string): SSRClient;
 ```

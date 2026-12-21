@@ -1,0 +1,897 @@
+{
+  "revision": "e0093e80",
+  "node": "v22.23.2",
+  "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+  "batches": 6,
+  "lifecyclePasses": 42,
+  "typescript": "7.1.2",
+  "hono": "4.13.23",
+  "stacks": [
+    {
+      "id": "flamme",
+      "name": "Flamme",
+      "shortName": "Flamme",
+      "icon": "/icons/stacks/flamme.svg",
+      "summaryVersion": "e0093e80",
+      "packages": [
+        {
+          "name": "@flamme-graphql/runtime",
+          "version": "commit e0093e80"
+        },
+        {
+          "name": "@flamme-graphql/core",
+          "version": "commit e0093e80"
+        },
+        {
+          "name": "typescript",
+          "version": "7.1.2"
+        }
+      ]
+    },
+    {
+      "id": "relay",
+      "name": "Relay Compiler + Relay Runtime",
+      "shortName": "Relay",
+      "icon": "/icons/stacks/relay.svg",
+      "summaryVersion": "Compiler 21.0.1 · Runtime 21.0.1",
+      "packages": [
+        {
+          "name": "relay-compiler",
+          "version": "21.0.1"
+        },
+        {
+          "name": "relay-runtime",
+          "version": "21.0.1"
+        },
+        {
+          "name": "@types/relay-runtime",
+          "version": "20.1.1"
+        }
+      ]
+    },
+    {
+      "id": "houdini",
+      "name": "Houdini",
+      "shortName": "Houdini",
+      "icon": "/icons/stacks/houdini.svg",
+      "summaryVersion": "2.0.13",
+      "packages": [
+        {
+          "name": "houdini",
+          "version": "2.0.13"
+        }
+      ]
+    },
+    {
+      "id": "fate",
+      "name": "Fate + GraphQL transport",
+      "shortName": "Fate",
+      "icon": "/icons/stacks/fate.svg",
+      "summaryVersion": "2.3.1",
+      "packages": [
+        {
+          "name": "@nkzw/fate",
+          "version": "2.3.1"
+        },
+        {
+          "name": "graphql-sock",
+          "version": "1.0.1"
+        },
+        {
+          "name": "graphql",
+          "version": "16.15.0"
+        }
+      ]
+    },
+    {
+      "id": "apollo",
+      "name": "GraphQL Code Generator + Apollo Client",
+      "shortName": "Apollo Client",
+      "icon": "/icons/stacks/apollo.svg",
+      "summaryVersion": "CLI 8.0.0 · Preset 7.0.1 · Apollo 4.3.9",
+      "packages": [
+        {
+          "name": "@apollo/client",
+          "version": "4.3.9"
+        },
+        {
+          "name": "@graphql-codegen/cli",
+          "version": "8.0.0"
+        },
+        {
+          "name": "@graphql-codegen/client-preset",
+          "version": "7.0.1"
+        },
+        {
+          "name": "rxjs",
+          "version": "7.8.2"
+        }
+      ]
+    },
+    {
+      "id": "tada",
+      "name": "gql.tada + urql + Graphcache",
+      "shortName": "gql.tada + urql",
+      "icon": "/icons/stacks/tada.svg",
+      "summaryVersion": "tada 1.11.6 · urql 6.0.4 · Graphcache 9.0.3",
+      "packages": [
+        {
+          "name": "gql.tada",
+          "version": "1.11.6"
+        },
+        {
+          "name": "@urql/core",
+          "version": "6.0.4"
+        },
+        {
+          "name": "@urql/exchange-graphcache",
+          "version": "9.0.3"
+        },
+        {
+          "name": "wonka",
+          "version": "6.3.6"
+        }
+      ]
+    }
+  ],
+  "workloads": [
+    {
+      "id": "client-load",
+      "label": "Client load",
+      "group": "Client",
+      "description": "Mean time to load one card from a recorded GraphQL response into the client cache.",
+      "unit": "µs",
+      "digits": 2,
+      "hasRange": true,
+      "rows": [
+        {
+          "id": "flamme",
+          "median": 17.443634374999917,
+          "low": 14.305899999999918,
+          "high": 20.363893750000273
+        },
+        {
+          "id": "relay",
+          "median": 62.967256249999885,
+          "low": 57.506231250000006,
+          "high": 72.88961250000003
+        },
+        {
+          "id": "tada",
+          "median": 80.17401562499992,
+          "low": 76.58143124999981,
+          "high": 109.91661250000018
+        },
+        {
+          "id": "houdini",
+          "median": 150.64460000000003,
+          "low": 138.85265624999994,
+          "high": 168.07740624999994
+        },
+        {
+          "id": "fate",
+          "median": 189.01681250000007,
+          "low": 185.751475,
+          "high": 212.23611875000046
+        },
+        {
+          "id": "apollo",
+          "median": 374.8625812500006,
+          "low": 359.4078374999995,
+          "high": 406.4879999999999
+        }
+      ]
+    },
+    {
+      "id": "client-rename",
+      "label": "Client rename",
+      "group": "Client",
+      "description": "Mean time to apply one mutation and update the cache using a recorded response.",
+      "unit": "µs",
+      "digits": 2,
+      "hasRange": true,
+      "rows": [
+        {
+          "id": "flamme",
+          "median": 15.849874999998192,
+          "low": 15.472950000000907,
+          "high": 18.148849999998617
+        },
+        {
+          "id": "relay",
+          "median": 46.563349999999915,
+          "low": 42.52464999999788,
+          "high": 91.23270000000119
+        },
+        {
+          "id": "tada",
+          "median": 72.15742500000069,
+          "low": 71.03115000000386,
+          "high": 107.07874999999873
+        },
+        {
+          "id": "houdini",
+          "median": 160.35820000000172,
+          "low": 146.95787499999895,
+          "high": 213.34854999999848
+        },
+        {
+          "id": "fate",
+          "median": 207.75309999999507,
+          "low": 199.11582499999838,
+          "high": 255.66979999999973
+        },
+        {
+          "id": "apollo",
+          "median": 406.0311375000026,
+          "low": 369.8371499999993,
+          "high": 435.31682500000096
+        }
+      ]
+    },
+    {
+      "id": "cache-read",
+      "label": "Cache read",
+      "group": "Client",
+      "description": "Mean time to read the ID and title of one cached card after all edits.",
+      "unit": "µs",
+      "digits": 2,
+      "hasRange": true,
+      "rows": [
+        {
+          "id": "flamme",
+          "median": 1.538818750000015,
+          "low": 1.4835374999998763,
+          "high": 1.7997250000002296
+        },
+        {
+          "id": "fate",
+          "median": 3.4457499999998475,
+          "low": 3.1329937499993576,
+          "high": 4.173556250000132
+        },
+        {
+          "id": "houdini",
+          "median": 3.843271874999843,
+          "low": 3.3851625000000496,
+          "high": 8.32675624999979
+        },
+        {
+          "id": "apollo",
+          "median": 4.270212499999992,
+          "low": 3.9964062500001063,
+          "high": 12.284981250000016
+        },
+        {
+          "id": "relay",
+          "median": 5.093549999999869,
+          "low": 4.959418749999855,
+          "high": 5.36238124999997
+        },
+        {
+          "id": "tada",
+          "median": 29.8890781249999,
+          "low": 27.21212500000014,
+          "high": 36.02880000000006
+        }
+      ]
+    },
+    {
+      "id": "http-large",
+      "label": "1,000 cards",
+      "group": "HTTP",
+      "description": "Load 1,000 cards, make 8 edits and reread every card on a warm server.",
+      "unit": "ms",
+      "digits": 2,
+      "hasRange": true,
+      "rows": [
+        {
+          "id": "flamme",
+          "median": 34.99473099999997,
+          "low": 34.524951499999986,
+          "high": 37.51829849999996
+        },
+        {
+          "id": "tada",
+          "median": 92.2369955,
+          "low": 89.41318949999999,
+          "high": 93.35933449999999
+        },
+        {
+          "id": "fate",
+          "median": 125.03583299999997,
+          "low": 115.84390050000002,
+          "high": 154.04639350000002
+        },
+        {
+          "id": "houdini",
+          "median": 152.98635675,
+          "low": 147.64542300000005,
+          "high": 176.35315949999995
+        },
+        {
+          "id": "relay",
+          "median": 187.97560225,
+          "low": 182.5291965,
+          "high": 213.71716699999996
+        },
+        {
+          "id": "apollo",
+          "median": 496.54807250000005,
+          "low": 483.5894974999999,
+          "high": 526.038769
+        }
+      ]
+    },
+    {
+      "id": "http-two",
+      "label": "Two cards",
+      "group": "HTTP",
+      "description": "Load two cards, rename one and reread both from cache.",
+      "unit": "ms",
+      "digits": 2,
+      "hasRange": true,
+      "rows": [
+        {
+          "id": "flamme",
+          "median": 0.9779612900000001,
+          "low": 0.95497611,
+          "high": 1.1565299299999998
+        },
+        {
+          "id": "relay",
+          "median": 1.4454317749999999,
+          "low": 1.4036373999999998,
+          "high": 1.4814254299999998
+        },
+        {
+          "id": "tada",
+          "median": 1.513087175,
+          "low": 1.48644722,
+          "high": 1.5485263299999996
+        },
+        {
+          "id": "fate",
+          "median": 1.67716726,
+          "low": 1.6485960599999998,
+          "high": 1.6964724100000002
+        },
+        {
+          "id": "houdini",
+          "median": 1.7522045199999998,
+          "low": 1.7174851300000002,
+          "high": 1.7977114799999998
+        },
+        {
+          "id": "apollo",
+          "median": 2.8269843750000003,
+          "low": 2.7431309600000002,
+          "high": 2.9030025999999998
+        }
+      ]
+    },
+    {
+      "id": "http-repeated",
+      "label": "Repeated edits",
+      "group": "HTTP",
+      "description": "Load 32 cards, rename four twice each and verify every cached title.",
+      "unit": "ms",
+      "digits": 2,
+      "hasRange": true,
+      "rows": [
+        {
+          "id": "flamme",
+          "median": 12.117241100000001,
+          "low": 11.644021200000008,
+          "high": 12.460229399999992
+        },
+        {
+          "id": "relay",
+          "median": 16.088318799999996,
+          "low": 15.8009322,
+          "high": 17.548981199999993
+        },
+        {
+          "id": "tada",
+          "median": 17.0179344,
+          "low": 16.544873800000005,
+          "high": 18.199514
+        },
+        {
+          "id": "fate",
+          "median": 18.759869099999985,
+          "low": 18.058616400000005,
+          "high": 22.4521832
+        },
+        {
+          "id": "houdini",
+          "median": 19.391430100000008,
+          "low": 19.1621624,
+          "high": 20.690685400000007
+        },
+        {
+          "id": "apollo",
+          "median": 28.89616289999999,
+          "low": 28.184213200000023,
+          "high": 29.07341419999998
+        }
+      ]
+    },
+    {
+      "id": "sustained-get",
+      "label": "Sustained GET",
+      "group": "HTTP",
+      "description": "Time per cached HTTP read across 12 sweeps of 1,000 cards.",
+      "unit": "µs",
+      "digits": 1,
+      "hasRange": true,
+      "rows": [
+        {
+          "id": "flamme",
+          "median": 9.02772006162514,
+          "low": 8.463080196535712,
+          "high": 9.665744337108617
+        },
+        {
+          "id": "fate",
+          "median": 10.729084068953817,
+          "low": 10.46336892071972,
+          "high": 11.575377248499803
+        },
+        {
+          "id": "relay",
+          "median": 12.132446410726189,
+          "low": 11.595444287141767,
+          "high": 13.562804963357562
+        },
+        {
+          "id": "houdini",
+          "median": 13.564112508328032,
+          "low": 13.172090356427432,
+          "high": 14.855692538307776
+        },
+        {
+          "id": "apollo",
+          "median": 16.29767954696804,
+          "low": 15.231731345768544,
+          "high": 17.0403453530992
+        },
+        {
+          "id": "tada",
+          "median": 26.279302256827705,
+          "low": 25.878309460359368,
+          "high": 26.826801882078534
+        }
+      ]
+    },
+    {
+      "id": "ssr-render",
+      "label": "SSR render",
+      "group": "SSR & Reactive",
+      "description": "Read 128 cached cards, render HTML, and serialize the hydration payload.",
+      "unit": "ms",
+      "digits": 2,
+      "hasRange": true,
+      "rows": [
+        {
+          "id": "flamme",
+          "median": 0.22706700000026103,
+          "low": 0.17148600000109582,
+          "high": 0.3540029999999206
+        },
+        {
+          "id": "relay",
+          "median": 0.33349550000002637,
+          "low": 0.3057260000005044,
+          "high": 1.5787130000007892
+        },
+        {
+          "id": "houdini",
+          "median": 0.3791769999997996,
+          "low": 0.3244570000006206,
+          "high": 1.4832699999997203
+        },
+        {
+          "id": "fate",
+          "median": 0.8496869999999035,
+          "low": 0.591139000000112,
+          "high": 1.8810909999992873
+        },
+        {
+          "id": "tada",
+          "median": 1.4642420000004677,
+          "low": 1.3354660000004515,
+          "high": 3.0400470000004134
+        },
+        {
+          "id": "apollo",
+          "median": 1.7714730000006966,
+          "low": 1.496769000000313,
+          "high": 3.122371999999814
+        }
+      ]
+    },
+    {
+      "id": "ssr-state",
+      "label": "SSR state",
+      "group": "SSR & Reactive",
+      "description": "Serialized hydration state size embedded in SSR HTML for 128 cards.",
+      "unit": "kB",
+      "digits": 1,
+      "hasRange": false,
+      "rows": [
+        {
+          "id": "flamme",
+          "median": 8.1259765625,
+          "low": 8.1259765625,
+          "high": 8.1259765625
+        },
+        {
+          "id": "houdini",
+          "median": 11.263671875,
+          "low": 11.263671875,
+          "high": 11.263671875
+        },
+        {
+          "id": "relay",
+          "median": 12.67578125,
+          "low": 12.67578125,
+          "high": 12.67578125
+        },
+        {
+          "id": "apollo",
+          "median": 13.1337890625,
+          "low": 13.1337890625,
+          "high": 13.1337890625
+        },
+        {
+          "id": "tada",
+          "median": 14.2900390625,
+          "low": 14.2900390625,
+          "high": 14.2900390625
+        },
+        {
+          "id": "fate",
+          "median": 42.86328125,
+          "low": 42.86328125,
+          "high": 42.86328125
+        }
+      ]
+    },
+    {
+      "id": "ssr-restore",
+      "label": "SSR restore",
+      "group": "SSR & Reactive",
+      "description": "Hydrate a fresh client from embedded JSON and restore all 128 cards with zero network requests.",
+      "unit": "ms",
+      "digits": 2,
+      "hasRange": true,
+      "rows": [
+        {
+          "id": "flamme",
+          "median": 0.5328019999997196,
+          "low": 0.42851799999880313,
+          "high": 1.2986449999998513
+        },
+        {
+          "id": "relay",
+          "median": 0.8766074999998636,
+          "low": 0.7601620000004914,
+          "high": 2.335642000000007
+        },
+        {
+          "id": "fate",
+          "median": 2.134194999999636,
+          "low": 1.7053840000007767,
+          "high": 5.337588999998843
+        },
+        {
+          "id": "tada",
+          "median": 3.213832999999795,
+          "low": 2.896832999998878,
+          "high": 8.659419999999955
+        },
+        {
+          "id": "apollo",
+          "median": 4.392531999998937,
+          "low": 3.894043000000238,
+          "high": 7.201113000000078
+        },
+        {
+          "id": "houdini",
+          "median": 7.639679500000057,
+          "low": 6.471816999999646,
+          "high": 9.530956000000515
+        }
+      ]
+    },
+    {
+      "id": "reactive-fanout",
+      "label": "Fan-out",
+      "group": "SSR & Reactive",
+      "description": "Notify 32 affected subscribers out of 159 mounted watchers on one card mutation.",
+      "unit": "µs",
+      "digits": 0,
+      "hasRange": true,
+      "rows": [
+        {
+          "id": "flamme",
+          "median": 218.93950000003315,
+          "low": 176.05400000138616,
+          "high": 325.08299999972223
+        },
+        {
+          "id": "relay",
+          "median": 325.2149999998437,
+          "low": 279.3760000004113,
+          "high": 2688.931999999113
+        },
+        {
+          "id": "tada",
+          "median": 415.28400000061083,
+          "low": 335.6130000011035,
+          "high": 1537.2569999999541
+        },
+        {
+          "id": "fate",
+          "median": 448.04949999979726,
+          "low": 367.53999999928055,
+          "high": 1214.153000000806
+        },
+        {
+          "id": "houdini",
+          "median": 504.28000000033535,
+          "low": 401.5739999995276,
+          "high": 750.8969999998953
+        },
+        {
+          "id": "apollo",
+          "median": 1667.8580000002512,
+          "low": 1336.3030000000435,
+          "high": 3236.7919999996957
+        }
+      ]
+    },
+    {
+      "id": "optimistic-rollback",
+      "label": "Rollback",
+      "group": "SSR & Reactive",
+      "description": "Apply an optimistic edit, receive a server error, and roll back all 128 cards cleanly.",
+      "unit": "µs",
+      "digits": 0,
+      "hasRange": true,
+      "rows": [
+        {
+          "id": "flamme",
+          "median": 309.8814999998467,
+          "low": 264.65900000039255,
+          "high": 1681.3069999989239
+        },
+        {
+          "id": "relay",
+          "median": 457.35899999999674,
+          "low": 401.4069999993808,
+          "high": 2642.19200000025
+        },
+        {
+          "id": "fate",
+          "median": 521.3654999997743,
+          "low": 444.3149999997331,
+          "high": 1285.9770000013668
+        },
+        {
+          "id": "tada",
+          "median": 568.0129999996097,
+          "low": 456.68300000033923,
+          "high": 1341.4379999994708
+        },
+        {
+          "id": "houdini",
+          "median": 592.7099999994425,
+          "low": 502.7140000001964,
+          "high": 843.7649999996211
+        },
+        {
+          "id": "apollo",
+          "median": 1896.7594999999164,
+          "low": 1535.3100000011182,
+          "high": 3436.725999999908
+        }
+      ]
+    },
+    {
+      "id": "generate",
+      "label": "Generate",
+      "group": "Build & Size",
+      "description": "Generate client artifacts in a clean copy of each application.",
+      "unit": "ms",
+      "digits": 0,
+      "hasRange": true,
+      "rows": [
+        {
+          "id": "flamme",
+          "median": 41.171793999998044,
+          "low": 38.9907119999998,
+          "high": 74.98842599999625
+        },
+        {
+          "id": "relay",
+          "median": 44.10633250000501,
+          "low": 42.695982000001095,
+          "high": 52.612034999998286
+        },
+        {
+          "id": "tada",
+          "median": 118.7232929999991,
+          "low": 107.58895900000061,
+          "high": 127.5960550000018
+        },
+        {
+          "id": "fate",
+          "median": 254.40472000000227,
+          "low": 229.8145319999967,
+          "high": 280.223576999997
+        },
+        {
+          "id": "houdini",
+          "median": 402.3950850000019,
+          "low": 388.42626900000323,
+          "high": 485.6696329999977
+        },
+        {
+          "id": "apollo",
+          "median": 476.7994324999963,
+          "low": 452.7317880000046,
+          "high": 512.5072189999992
+        }
+      ]
+    },
+    {
+      "id": "client-tsc",
+      "label": "Client tsc",
+      "group": "Build & Size",
+      "description": "Strict TypeScript check of the client adapter without Hono.",
+      "unit": "ms",
+      "digits": 0,
+      "hasRange": true,
+      "rows": [
+        {
+          "id": "flamme",
+          "median": 85.97543099999893,
+          "low": 78.50181100000009,
+          "high": 91.61138200000278
+        },
+        {
+          "id": "relay",
+          "median": 92.11781599999995,
+          "low": 81.98881900000015,
+          "high": 102.33814100000018
+        },
+        {
+          "id": "fate",
+          "median": 95.66104399999676,
+          "low": 93.15780399999494,
+          "high": 110.51660899999843
+        },
+        {
+          "id": "apollo",
+          "median": 97.14785349999875,
+          "low": 90.05606699999771,
+          "high": 100.87997900000482
+        },
+        {
+          "id": "tada",
+          "median": 102.96010300000125,
+          "low": 98.80553499999951,
+          "high": 111.2599140000093
+        },
+        {
+          "id": "houdini",
+          "median": 108.20620800001052,
+          "low": 96.71131000000605,
+          "high": 145.53624300000956
+        }
+      ]
+    },
+    {
+      "id": "app-tsc",
+      "label": "App tsc",
+      "group": "Build & Size",
+      "description": "Run strict TypeScript checks on each generated application.",
+      "unit": "ms",
+      "digits": 0,
+      "hasRange": true,
+      "rows": [
+        {
+          "id": "flamme",
+          "median": 93.34726149999551,
+          "low": 83.33793699999933,
+          "high": 110.33958500000881
+        },
+        {
+          "id": "fate",
+          "median": 99.85443200000009,
+          "low": 96.07831199999782,
+          "high": 109.1775970000017
+        },
+        {
+          "id": "relay",
+          "median": 100.61366999999882,
+          "low": 85.56157899999926,
+          "high": 109.6425209999943
+        },
+        {
+          "id": "apollo",
+          "median": 103.25214800000504,
+          "low": 94.98473099999683,
+          "high": 112.53250000000116
+        },
+        {
+          "id": "tada",
+          "median": 105.48328250000122,
+          "low": 100.54819799999677,
+          "high": 121.00507499999367
+        },
+        {
+          "id": "houdini",
+          "median": 113.45538000000488,
+          "low": 103.147019,
+          "high": 122.1364889999968
+        }
+      ]
+    },
+    {
+      "id": "bundle-gz",
+      "label": "Bundle (gz)",
+      "group": "Build & Size",
+      "description": "Tree-shaken, minified browser ESM bundle of each client adapter (level-9 gzip).",
+      "unit": "kB",
+      "digits": 1,
+      "hasRange": false,
+      "rows": [
+        {
+          "id": "flamme",
+          "median": 17.97,
+          "low": 17.97,
+          "high": 17.97,
+          "detail": "68.9 kB min"
+        },
+        {
+          "id": "tada",
+          "median": 21.88,
+          "low": 21.88,
+          "high": 21.88,
+          "detail": "78.6 kB min"
+        },
+        {
+          "id": "houdini",
+          "median": 23.64,
+          "low": 23.64,
+          "high": 23.64,
+          "detail": "89.5 kB min"
+        },
+        {
+          "id": "relay",
+          "median": 55.72,
+          "low": 55.72,
+          "high": 55.72,
+          "detail": "243.1 kB min"
+        },
+        {
+          "id": "apollo",
+          "median": 60.2,
+          "low": 60.2,
+          "high": 60.2,
+          "detail": "250.0 kB min"
+        },
+        {
+          "id": "fate",
+          "median": 74.7,
+          "low": 74.7,
+          "high": 74.7,
+          "detail": "284.6 kB min"
+        }
+      ]
+    }
+  ]
+}

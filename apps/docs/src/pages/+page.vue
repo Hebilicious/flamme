@@ -3,50 +3,19 @@ import { usePageQuery } from '@flamme-graphql/router/auto';
 import { computed, ref } from 'vue';
 import Home from './+page.gql';
 import SolarScene from '../components/SolarScene.vue';
+import ValueGrid from '../components/ValueGrid.vue';
 import NativeTypesStudio from '../components/NativeTypesStudio.vue';
 import FragmentStudio from '../components/FragmentStudio.vue';
 import RouteStudio from '../components/RouteStudio.vue';
 import CacheStudio from '../components/CacheStudio.vue';
-import BenchmarkSummary from '../components/BenchmarkSummary.vue';
+import AgentCiStudio from '../components/AgentCiStudio.vue';
+import CompilerPipelineStudio from '../components/CompilerPipelineStudio.vue';
 import ProofLab from '../components/ProofLab.vue';
 import { CLAIMS, claimHref } from '../landing.js';
 
 const { data } = usePageQuery(Home);
 const site = computed(() => data.value?.site ?? null);
 const lab = ref<{ readonly verify?: (name: string) => Promise<void> }[]>([]);
-
-const pillars = [
-  {
-    title: 'Colocated, masked fragments',
-    body: 'Every component declares the exact fields it renders in a sibling .gql file. Parents pass opaque fragment keys and cannot leak or break child data.',
-    href: '/fragments',
-  },
-  {
-    title: 'One request per route',
-    body: 'Layouts and pages compose at compile time into a single route loader that fetches before mount. No component-by-component request waterfalls.',
-    href: '/routing',
-  },
-  {
-    title: 'Normalized cache and offline queue',
-    body: 'One cache keeps every view in sync. Mutations apply optimistically, survive a reload on disk, and replay in order when the network returns.',
-    href: '/local-first',
-  },
-  {
-    title: 'Native Vue and TypeScript',
-    body: 'Edit GraphQL and TypeScript checks every Vue component on save. No codegen watcher, no generated barrel imports, and no stale build folder.',
-    href: '/types',
-  },
-  {
-    title: 'Rust compiler, zero browser parser',
-    body: 'Queries compile ahead of time into flat selection trees. No GraphQL parser ships to the browser, with faster cache reads than Relay or Apollo.',
-    href: '/client-benchmarks',
-  },
-  {
-    title: 'Built for CI and coding agents',
-    body: 'Deterministic single-command checks, JSON diagnostics with stable FLM codes, flamme explain, and flamme refs make fixes mechanical.',
-    href: '/agents-and-ci',
-  },
-] as const;
 
 const lessons = [
   {
@@ -78,16 +47,25 @@ const lessons = [
     claim: CLAIMS[1],
   },
   {
-    id: 'benchmarks',
-    title: 'Benchmarks',
-    caption: 'Compare stacks',
+    id: 'agents',
+    title: 'CI & agents',
+    caption: 'Machine-readable',
+    href: '/agents-and-ci',
+    linkLabel: 'CLI checks, explain, and refs',
+  },
+  {
+    id: 'compiler',
+    title: 'Rust AOT',
+    caption: 'Zero browser parser',
     href: '/client-benchmarks',
-    linkLabel: 'Full benchmark methodology',
+    linkLabel: 'Measured client benchmarks',
   },
   {
     id: 'lab',
     title: 'Live proofs',
     caption: 'Run the suite',
+    href: '/proofs',
+    linkLabel: 'Open dedicated live proofs page',
   },
 ];
 
@@ -123,12 +101,7 @@ function verify(name: string) {
       </div>
     </section>
 
-    <section class="pillars" aria-label="Why Flamme">
-      <a v-for="pillar in pillars" :key="pillar.title" :href="pillar.href" class="pillar">
-        <h3>{{ pillar.title }}</h3>
-        <p>{{ pillar.body }}</p>
-      </a>
-    </section>
+    <ValueGrid class="value-band" />
 
     <nav class="directory" aria-label="Interactive walkthrough">
       <a v-for="(lesson, i) in lessons" :key="lesson.id" :href="'#' + lesson.id">
@@ -144,9 +117,10 @@ function verify(name: string) {
         <template v-if="lesson.id === 'types'">
           <h2>Write GraphQL. <em>Skip codegen.</em></h2>
           <p class="intro">
-            Import a fragment or route query straight into Vue. TypeScript validates every prop and
-            field immediately, with no background watcher and no generated files to keep in sync.
-            Toggle a masked read below to see the exact compiler error.
+            Declare a fragment inside <code>&lt;fragment lang="graphql"&gt;</code> or a sibling
+            <code>.gql</code> file. TypeScript 7.1 checks every prop and field immediately, with no
+            background watcher and no generated barrel. Hover any highlighted token to inspect its
+            type.
           </p>
           <NativeTypesStudio />
         </template>
@@ -176,14 +150,23 @@ function verify(name: string) {
           </p>
           <CacheStudio />
         </template>
-        <template v-else-if="lesson.id === 'benchmarks'">
-          <h2>Faster at build time <em>and runtime.</em></h2>
+        <template v-else-if="lesson.id === 'agents'">
+          <h2>Deterministic checks <em>for CI and agents.</em></h2>
           <p class="intro">
-            Compiling documents in Rust removes GraphQL parsing from the browser and lets the cache
-            follow prebuilt selection trees. Compare measured numbers against Relay, Apollo Client,
-            urql + Graphcache, and Houdini on the same workload.
+            One command validates every route, fragment owner, and schema field with stable
+            <code>FLM</code> diagnostic codes and structured JSON output. Inspect any compiled
+            operation or fragment reference without guessing.
           </p>
-          <BenchmarkSummary />
+          <AgentCiStudio />
+        </template>
+        <template v-else-if="lesson.id === 'compiler'">
+          <h2>Compiled in Rust. <em>Zero browser parser.</em></h2>
+          <p class="intro">
+            Flamme moves parsing, validation, and fragment composition to build time. Your browser
+            bundle receives flat selection trees and Vue 3.6 Vapor cache subscriptions instead of a
+            GraphQL parser.
+          </p>
+          <CompilerPipelineStudio />
         </template>
         <template v-else>
           <h2>Verify every claim <em>in your browser.</em></h2>
@@ -210,11 +193,14 @@ function verify(name: string) {
   overflow: clip;
 }
 .hero,
-.pillars,
+.value-band,
 .gallery,
 .directory {
   width: min(88%, 83rem);
   margin: auto;
+}
+.value-band {
+  margin-bottom: clamp(2rem, 4vw, 3.25rem);
 }
 .hero {
   position: relative;
@@ -279,56 +265,38 @@ em {
   font-size: 1.25em;
   line-height: 1;
 }
-.actions svg {
-  color: var(--accent);
-}
-.pillars {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  border-top: 1px solid var(--border);
-}
-.pillar {
-  display: block;
-  padding: 1.65rem 1.5rem 1.75rem 0;
+.actions .action {
+  padding: 0.9rem 1.4rem;
+  gap: 0.7rem;
+  background: var(--plate);
+  box-shadow: var(--shadow);
   text-decoration: none;
-  border-bottom: 1px solid var(--border);
-  transition: color 0.15s;
 }
-.pillar:not(:nth-child(3n + 1)) {
-  padding-left: 1.5rem;
-  border-left: 1px solid var(--border);
-}
-.pillar h3 {
-  margin: 0 0 0.5rem;
-  font-size: 1rem;
-  font-weight: 650;
-  letter-spacing: -0.02em;
-  color: var(--text-strong);
-}
-.pillar p {
-  margin: 0;
-  font-size: 0.9rem;
-  line-height: 1.6;
-  color: var(--text-soft);
-  text-wrap: pretty;
-}
-.pillar:hover h3 {
-  color: var(--accent);
+.actions .primary {
+  background: var(--alloy);
+  color: var(--accent-on);
+  border-color: transparent;
+  font-weight: 700;
+  box-shadow:
+    inset 0 1px rgba(255, 255, 255, 0.55),
+    0 12px 32px color-mix(in srgb, var(--accent) 26%, transparent);
 }
 .directory {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
   background: linear-gradient(90deg, transparent, var(--wash), transparent);
 }
 .directory a {
   display: flex;
   align-items: center;
-  gap: 0.85rem;
-  padding: 1.35rem clamp(0.65rem, 1.4vw, 1.25rem);
+  gap: 0.6rem;
+  padding: 1.2rem clamp(0.5rem, 1.1vw, 0.95rem);
   color: var(--text-strong);
   text-decoration: none;
   position: relative;
+  min-width: 0;
 }
 .directory a + a::before {
   content: '';
@@ -339,20 +307,23 @@ em {
   background: var(--border);
 }
 .directory .index {
-  font: 600 0.78rem/1 var(--mono);
+  font: 600 0.74rem/1 var(--mono);
   color: var(--metal);
 }
 .directory b,
 .directory small {
   display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .directory b {
-  font-size: 0.92rem;
+  font-size: 0.86rem;
   letter-spacing: -0.02em;
 }
 .directory small {
   color: var(--text-faint);
-  font-size: 0.76rem;
+  font-size: 0.72rem;
 }
 .directory a:hover {
   background: var(--wash);
@@ -362,6 +333,7 @@ em {
   margin-left: auto;
   color: var(--metal);
   transition: transform 0.2s;
+  flex: none;
 }
 a:hover .arrow {
   transform: translate(3px, 3px);
@@ -384,6 +356,10 @@ h2 {
   line-height: 1.65;
   margin: -0.7rem 0 2.4rem;
   text-wrap: pretty;
+}
+.intro code {
+  font: 500 0.92em/1.4 var(--mono);
+  color: var(--text-strong);
 }
 .connections {
   display: flex;
@@ -409,21 +385,23 @@ h2 {
 .connections :is(button, a):hover {
   text-decoration: underline;
 }
+@media (max-width: 76rem) {
+  .directory {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .directory a:nth-child(5)::before {
+    display: none;
+  }
+  .directory a:nth-child(n + 5) {
+    border-top: 1px solid var(--border);
+  }
+}
 @media (max-width: 68rem) {
   .hero,
-  .pillars,
+  .value-band,
   .gallery,
   .directory {
     width: 91%;
-  }
-  .directory {
-    grid-template-columns: repeat(3, 1fr);
-  }
-  .directory a:nth-child(4)::before {
-    display: none;
-  }
-  .directory a:nth-child(n + 4) {
-    border-top: 1px solid var(--border);
   }
   .copy {
     width: 53%;
@@ -470,14 +448,6 @@ h2 {
   .actions .action {
     font-size: 0.9rem;
     gap: 0.6rem;
-  }
-  .pillars {
-    grid-template-columns: 1fr;
-  }
-  .pillar,
-  .pillar:not(:nth-child(3n + 1)) {
-    padding: 1.25rem 0;
-    border-left: 0;
   }
   .directory {
     grid-template-columns: 1fr 1fr;

@@ -165,6 +165,14 @@ export const SECTIONS: readonly SectionDefinition[] = [
       'free of workspace dependencies.',
   },
   {
+    key: 'runtime/core',
+    pkg: 'runtime',
+    title: '@flamme-graphql/runtime/core',
+    entry: 'packages/runtime/src/core.ts',
+    blurb:
+      'One-shot queries and mutations with masked fragment reads, cache subscriptions and optional SSR snapshots.',
+  },
+  {
     key: 'vue',
     pkg: 'vue',
     title: '@flamme-graphql/vue',

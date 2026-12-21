@@ -1,0 +1,7 @@
+{
+  "summary": "Redesign the docs homepage value grid with bespoke SVG architecture motifs, add Agent/CI and Rust AOT compiler studios, embed GraphQL syntax highlighting inside <fragment> SFC blocks, enable Twoslash hover popovers in homepage studios, add SFC/.gql toggles in Sections 01 and 02, and replace native <select> with BespokeSelect.",
+  "kind": "improvement",
+  "changes": {
+    "tooling": "patch"
+  }
+}
