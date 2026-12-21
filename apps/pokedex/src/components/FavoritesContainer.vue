@@ -30,7 +30,7 @@ import { useQuery } from '@flamme-graphql/vue';
 import FavoritesQuery from '../documents/Favorites.gql';
 import { inFavorites, reconcileFavorites } from '../favorite-machine.js';
 import { useFavoriteWrite } from '../favorite-write.js';
-import FavoritePreview from './FavoritePreview.vue';
+import FavoritePreview from './FavoritePreview/FavoritePreview.vue';
 import Shimmer from './Shimmer.vue';
 
 const { data, fetching, source } = useQuery(FavoritesQuery);

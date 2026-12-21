@@ -12,7 +12,7 @@
 import { isPending, useFragment } from '@flamme-graphql/vue';
 import { computed, ref, onMounted, onBeforeUnmount, useSlots } from 'vue';
 import ArticleBody, { type ArticleBody$key } from './ArticleBody.gql';
-import { applyStyle, currentStyle } from '../style-switch.js';
+import { applyStyle, currentStyle } from '../../style-switch.js';
 
 const props = withDefaults(
   defineProps<{

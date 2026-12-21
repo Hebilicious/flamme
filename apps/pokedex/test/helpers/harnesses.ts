@@ -14,13 +14,12 @@ import { Favorites, Info } from '$flamme';
 
 import { newestGeneration } from '../../shared/learnset.js';
 import EvolutionChain from '../../src/components/EvolutionChain.vue';
-import FavoritePreview from '../../src/components/FavoritePreview.vue';
+import FavoritePreview from '../../src/components/FavoritePreview/FavoritePreview.vue';
 import MoveBrowser from '../../src/components/MoveBrowser.vue';
-import MoveDisplay from '../../src/components/MoveDisplay.vue';
+import MoveDisplay from '../../src/components/MoveDisplay/MoveDisplay.vue';
 import SpeciesPanel from '../../src/components/SpeciesPanel.vue';
-import SpeciesPreview from '../../src/components/SpeciesPreview.vue';
-import Sprite from '../../src/components/Sprite.vue';
-import type { Info$result } from '$flamme';
+import SpeciesPreview from '../../src/components/SpeciesPreview/SpeciesPreview.vue';
+import Sprite from '../../src/components/Sprite/Sprite.vue';
 
 import type { EvolutionForm, InfoSpecies, MoveEntry } from '../../src/species-types.js';
 
@@ -181,7 +180,7 @@ export const RouteQueryHarness = defineComponent({
   name: 'RouteQueryHarness',
   props: { fetchOnMount: { type: Boolean, default: true } },
   setup(props) {
-    const handle = usePageQuery<Info$result>({ fetchOnMount: props.fetchOnMount });
+    const handle = usePageQuery(Info, { fetchOnMount: props.fetchOnMount });
     const messages = computed(() => (handle.errors.value ?? []).map((error) => error.message));
     /** The loaded name, or `none`: a loading frame is not a name. */
     const name = computed(() => {

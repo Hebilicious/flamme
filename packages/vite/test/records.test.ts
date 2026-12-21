@@ -94,6 +94,7 @@ function page(template: string): string {
 /** Runs the plugin's config hooks for a temp project and returns its state. */
 async function stateFor(dir: string): Promise<ReturnType<typeof createPluginState>> {
   const state = createPluginState({
+    virtual: false,
     config: { schema: './schema.graphql', include: ['src/**/*'] },
   });
   await runConfig(state, { root: dir });
@@ -120,7 +121,7 @@ describe('the generated record modules', () => {
       await expect(project.exists('.flamme/records/_layout.ts')).resolves.toBe(false);
 
       const home = await project.read('.flamme/records/index.ts');
-      expect(home).toContain("import type DocHome from '../artifacts/Home'");
+      expect(home).toContain("import DocHome from '../artifacts/Home'");
       expect(home).toContain('export type PageQueryData = PageData<typeof DocHome>');
       expect(home).not.toContain('as unknown');
       expect(home).not.toContain('as any');

@@ -75,7 +75,10 @@ function resolvedConfig(root: string, plugins: readonly string[]) {
 /** Creates a state and runs the codegen plugin's prepare hooks. */
 async function prepare(
   project: TempProject,
-  options: FlammePluginOptions = { config: { schema: './schema.graphql' } },
+  options: FlammePluginOptions = {
+    virtual: false,
+    config: { schema: './schema.graphql', include: ['src/**/*.{vue,ts,gql}'] },
+  },
 ): Promise<{ readonly state: PluginState; readonly ctx: ReturnType<typeof context> }> {
   const state = createPluginState(options);
   const ctx = context();
@@ -172,7 +175,7 @@ describe('the config hook', () => {
   it('injects aliases, ignores the generated directory and writes the tsconfig', async () => {
     const project = await createTempProject([{ path: 'src/main.ts', content: 'export {}\n' }]);
     try {
-      const state = createPluginState({ config: { schema: './schema.graphql' } });
+      const state = createPluginState({ virtual: false, config: { schema: './schema.graphql' } });
 
       const result = await runConfig(state, { root: project.dir });
 
@@ -194,7 +197,7 @@ describe('configResolved', () => {
   it('resolves a config passed through plugin options without a config file', async () => {
     const project = await createTempProject([{ path: 'src/main.ts', content: 'export {}\n' }]);
     try {
-      const state = createPluginState({ config: { schema: './schema.graphql' } });
+      const state = createPluginState({ virtual: false, config: { schema: './schema.graphql' } });
       const config = resolvedConfig(project.dir, [CODEGEN_PLUGIN_NAME]);
 
       await runConfig(state, { root: project.dir });
@@ -226,7 +229,7 @@ describe('configResolved', () => {
   it('picks the Vize analyzer when vize() is in the plugin list', async () => {
     const project = await createTempProject([{ path: 'src/main.ts', content: 'export {}\n' }]);
     try {
-      const state = createPluginState({ config: { schema: './schema.graphql' } });
+      const state = createPluginState({ virtual: false, config: { schema: './schema.graphql' } });
       const config = resolvedConfig(project.dir, [CODEGEN_PLUGIN_NAME, 'vize']);
 
       await runConfig(state, { root: project.dir });

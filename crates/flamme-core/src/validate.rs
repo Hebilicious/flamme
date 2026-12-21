@@ -318,6 +318,7 @@ pub fn validate_project(options: &ValidateOptions<'_>) -> Vec<Diagnostic> {
         );
     }
     validate_reachability(index, documents, &mut diagnostics);
+    validate_fragment_ownership(options.config, index, documents, &mut diagnostics);
     diagnostics
 }
 
@@ -1287,6 +1288,112 @@ fn validate_reachability(
             );
         }
         diagnostics.push(input.build());
+    }
+}
+
+/// Returns `true` when `dir` contains at least one `.vue` file anywhere under `src/` or `app/`
+/// (or directly in `project_dir`), skipping build/vendor directories.
+fn project_has_vue_files(project_dir: &str) -> bool {
+    if project_dir.is_empty() {
+        return false;
+    }
+    let root = std::path::Path::new(project_dir);
+    if !root.is_dir() {
+        return false;
+    }
+    let mut stack: Vec<std::path::PathBuf> = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            if name.starts_with('.') || name == "node_modules" || name == "dist" || name == "target" {
+                continue;
+            }
+            if path.is_dir() {
+                stack.push(path);
+            } else if name.ends_with(".vue") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Resolves whether a fragment `.gql` file has an owning `.vue` component in its directory.
+fn has_owning_vue_component(fragment_file: &str) -> bool {
+    let path = std::path::Path::new(fragment_file);
+    let Some(parent) = path.parent() else {
+        return false;
+    };
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return false;
+    };
+    let mut vue_files: Vec<String> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().to_str()?.to_string();
+            name.ends_with(".vue").then_some(name)
+        })
+        .collect();
+    vue_files.sort();
+    if vue_files.len() == 1 {
+        return true;
+    }
+    if vue_files.len() > 1 {
+        if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+            let expected = format!("{stem}.vue");
+            return vue_files.iter().any(|candidate| candidate == &expected);
+        }
+    }
+    false
+}
+
+/// `FLM1075`: every fragment `.gql` file in a Vue project must sit beside its owning `.vue`
+/// component (either inside a single-component subfolder or sharing a stem with a sibling `.vue`).
+fn validate_fragment_ownership(
+    config: &RustConfig,
+    index: &DocumentIndex,
+    documents: &[RawDocument],
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    if config.fragment_ownership == "off" {
+        return;
+    }
+    if config.fragment_ownership != "component" && !project_has_vue_files(&config.project_dir) {
+        return;
+    }
+    let mut names: Vec<&String> = index.fragments.keys().collect();
+    names.sort_by_key(|name| index.fragments[*name].document);
+    for name in names {
+        let fragment = &index.fragments[name];
+        let document = &documents[fragment.document];
+        if document.surface != DocumentSurface::File {
+            continue;
+        }
+        if has_owning_vue_component(&document.file) {
+            continue;
+        }
+        let stem = std::path::Path::new(&document.file)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(&fragment.name);
+        let where_ = document_location(document, definition_loc(document, fragment.definition));
+        diagnostics.push(
+            DiagnosticInput::error(
+                "FLM1075",
+                format!(
+                    "Fragment \"{}\" in \"{}\" has no owning Vue component. Place it in a single-component subfolder or beside a matching \"{stem}.vue\" file.",
+                    fragment.name, document.relative_path
+                ),
+                where_,
+            )
+            .build(),
+        );
     }
 }
 

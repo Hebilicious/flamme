@@ -32,7 +32,8 @@ export interface FlammePluginOptions {
   readonly skipCodegen?: boolean;
   /**
    * Serve compiled `.gql`/`.graphql` artifacts, companion operations, `virtual:flamme/runtime`, and
-   * `virtual:flamme/routes` directly from memory without writing `.flamme/` to disk.
+   * `virtual:flamme/routes` directly from memory without writing `.flamme/` to disk. Default `true`.
+   * Pass `virtual: false` only when you need Vite to materialize `.flamme/` on disk.
    */
   readonly virtual?: boolean;
   /**

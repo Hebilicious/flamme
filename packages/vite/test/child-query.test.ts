@@ -56,6 +56,7 @@ const FILES = [
 /** Runs the plugin's config hooks for a temp project and returns its state. */
 async function stateFor(dir: string): Promise<ReturnType<typeof createPluginState>> {
   const state = createPluginState({
+    virtual: false,
     config: { schema: './schema.graphql', include: ['src/**/*'] },
   });
   await runConfig(state, { root: dir });

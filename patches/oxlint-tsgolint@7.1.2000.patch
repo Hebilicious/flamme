@@ -1,13 +1,15 @@
 diff --git a/bin/tsgolint.js b/bin/tsgolint.js
-index 0b92ca67..8e3cb243 100755
+index 0b92ca6777cb538169579f725e1db98c0d50a571..9241e67d7be0fe2ee55c4e9492f7fa02ed2caebc 100755
 --- a/bin/tsgolint.js
 +++ b/bin/tsgolint.js
-@@ -2,19 +2,172 @@
+@@ -2,19 +2,226 @@
  
  const process = require('node:process');
  const child_process = require('node:child_process');
 +const fs = require('node:fs');
++const moduleApi = require('node:module');
 +const path = require('node:path');
++const { pathToFileURL } = require('node:url');
  
  const exePath = require.resolve(
    `@oxlint-tsgolint/${process.platform}-${process.arch}/tsgolint${process.platform === 'win32' ? '.exe' : ''}`,
@@ -59,12 +61,46 @@ index 0b92ca67..8e3cb243 100755
 +  return out.replace(/,(\s*[}\]])/g, '$1');
 +}
 +
-+function collectTsconfigOverrides(filePaths) {
++function hasFlammeMapper(mappers) {
++  if (!Array.isArray(mappers)) {
++    return false;
++  }
++  return mappers.some(
++    (entry) =>
++      entry &&
++      typeof entry === 'object' &&
++      typeof entry.package === 'string' &&
++      entry.package.includes('flamme-graphql/content-mapper'),
++  );
++}
++
++async function renderFlammeOverrides(configPath) {
++  const dir = path.dirname(configPath);
++  const req = moduleApi.createRequire(configPath);
++  let coreEntry;
++  try {
++    coreEntry = req.resolve('@flamme-graphql/core');
++  } catch {
++    return null;
++  }
++  try {
++    const core = await import(pathToFileURL(coreEntry).href);
++    if (typeof core.loadConfig !== 'function' || typeof core.renderDeclarations !== 'function') {
++      return null;
++    }
++    const config = await core.loadConfig(dir);
++    return await core.renderDeclarations(config);
++  } catch {
++    return null;
++  }
++}
++
++async function collectTsconfigOverrides(filePaths) {
 +  const overrides = {};
 +  const visitedConfigs = new Set();
 +  const checkedDirs = new Set();
 +
-+  function inspectConfig(configPath) {
++  async function inspectConfig(configPath) {
 +    const abs = path.resolve(configPath);
 +    if (visitedConfigs.has(abs)) return;
 +    visitedConfigs.add(abs);
@@ -87,26 +123,43 @@ index 0b92ca67..8e3cb243 100755
 +        if (ref && typeof ref.path === 'string') {
 +          const target = path.resolve(dir, ref.path);
 +          const candidate = target.endsWith('.json') ? target : path.join(target, 'tsconfig.json');
-+          inspectConfig(candidate);
++          await inspectConfig(candidate);
 +        }
 +      }
 +    }
 +    if (typeof parsed.extends === 'string') {
 +      if (parsed.extends.startsWith('.')) {
 +        const target = path.resolve(dir, parsed.extends);
-+        inspectConfig(target.endsWith('.json') ? target : `${target}.json`);
++        await inspectConfig(target.endsWith('.json') ? target : `${target}.json`);
 +      }
 +    } else if (Array.isArray(parsed.extends)) {
 +      for (const ext of parsed.extends) {
 +        if (typeof ext === 'string' && ext.startsWith('.')) {
 +          const target = path.resolve(dir, ext);
-+          inspectConfig(target.endsWith('.json') ? target : `${target}.json`);
++          await inspectConfig(target.endsWith('.json') ? target : `${target}.json`);
 +        }
 +      }
 +    }
 +    if ('contentMappers' in parsed) {
 +      const cleaned = { ...parsed };
++      const usesFlamme = hasFlammeMapper(parsed.contentMappers);
 +      delete cleaned.contentMappers;
++      if (usesFlamme) {
++        const rendered = await renderFlammeOverrides(abs);
++        if (rendered && rendered.size > 0) {
++          cleaned.compilerOptions = {
++            ...(cleaned.compilerOptions ?? {}),
++            allowArbitraryExtensions: true,
++          };
++          const virtualFiles = [];
++          for (const [sidecarPath, content] of rendered) {
++            overrides[sidecarPath] = content;
++            virtualFiles.push(sidecarPath);
++          }
++          const existingFiles = Array.isArray(cleaned.files) ? cleaned.files : [];
++          cleaned.files = [...existingFiles, ...virtualFiles];
++        }
++      }
 +      overrides[abs] = JSON.stringify(cleaned, null, 2);
 +    }
 +  }
@@ -117,7 +170,7 @@ index 0b92ca67..8e3cb243 100755
 +      checkedDirs.add(dir);
 +      const candidate = path.join(dir, 'tsconfig.json');
 +      if (fs.existsSync(candidate)) {
-+        inspectConfig(candidate);
++        await inspectConfig(candidate);
 +      }
 +      const parent = path.dirname(dir);
 +      if (parent === dir) break;
@@ -132,38 +185,39 @@ index 0b92ca67..8e3cb243 100755
 +  const chunks = [];
 +  process.stdin.on('data', (chunk) => chunks.push(chunk));
 +  process.stdin.on('end', () => {
-+    let input = Buffer.concat(chunks);
-+    try {
-+      const payload = JSON.parse(input.toString('utf8'));
-+      const filePaths = [];
-+      if (Array.isArray(payload.configs)) {
-+        for (const cfg of payload.configs) {
-+          if (Array.isArray(cfg.file_paths)) {
-+            filePaths.push(...cfg.file_paths);
++    void (async () => {
++      let input = Buffer.concat(chunks);
++      try {
++        const payload = JSON.parse(input.toString('utf8'));
++        const filePaths = [];
++        if (Array.isArray(payload.configs)) {
++          for (const cfg of payload.configs) {
++            if (Array.isArray(cfg.file_paths)) {
++              filePaths.push(...cfg.file_paths);
++            }
 +          }
 +        }
++        const overrides = await collectTsconfigOverrides(filePaths);
++        if (Object.keys(overrides).length > 0) {
++          payload.source_overrides = { ...(payload.source_overrides ?? {}), ...overrides };
++          input = Buffer.from(JSON.stringify(payload), 'utf8');
++        }
++      } catch {
 +      }
-+      const overrides = collectTsconfigOverrides(filePaths);
-+      if (Object.keys(overrides).length > 0) {
-+        payload.source_overrides = { ...(payload.source_overrides ?? {}), ...overrides };
-+        input = Buffer.from(JSON.stringify(payload), 'utf8');
++      const result = child_process.spawnSync(exePath, args, {
++        input,
++        stdio: ['pipe', 'inherit', 'inherit'],
++        maxBuffer: 256 * 1024 * 1024,
++      });
++      if (result.error) {
++        throw result.error;
 +      }
-+    } catch {
-+      // Pass through unmodified if stdin is not JSON.
-+    }
-+    const result = child_process.spawnSync(exePath, args, {
-+      input,
-+      stdio: ['pipe', 'inherit', 'inherit'],
-+      maxBuffer: 256 * 1024 * 1024,
-+    });
-+    if (result.error) {
-+      throw result.error;
-+    }
-+    if (typeof result.status === 'number') {
-+      process.exitCode = result.status;
-+    } else if (result.signal) {
-+      process.kill(process.pid, result.signal);
-+    }
++      if (typeof result.status === 'number') {
++        process.exitCode = result.status;
++      } else if (result.signal) {
++        process.kill(process.pid, result.signal);
++      }
++    })();
    });
 -} catch (e) {
 -  if (e.status) {

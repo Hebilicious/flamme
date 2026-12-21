@@ -236,11 +236,12 @@ function createFavoritesBar(probe: DemoProbe): ReturnType<typeof defineComponent
 
 /** The page: `usePageQuery()` with no argument, and `useLocalFirst()` for the star. */
 function createSpeciesPage(probe: DemoProbe): ReturnType<typeof defineComponent> {
+  const info = infoArtifact();
   const toggle = toggleFavoriteArtifact();
   return defineComponent({
     name: 'DemoSpeciesPage',
     setup() {
-      const query = usePageQuery();
+      const query = usePageQuery(info);
       const local = useLocalFirst();
       probe.toggle = async (): Promise<LocalMutationOutcome> => {
         const current = probe.favorite ?? false;

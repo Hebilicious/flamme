@@ -8,7 +8,7 @@ import { nextTick } from 'vue';
 import { describe, expect, it } from 'vitest';
 
 import FavoritesContainer from '../src/components/FavoritesContainer.vue';
-import MoveDisplay from '../src/components/MoveDisplay.vue';
+import MoveDisplay from '../src/components/MoveDisplay/MoveDisplay.vue';
 import { mountApp, mountWithClient, waitFor } from './helpers/app.js';
 import {
   EvolutionChainHarness,

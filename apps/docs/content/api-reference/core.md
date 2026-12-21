@@ -2,7 +2,7 @@
 slug: "core"
 package: "@flamme-graphql/core"
 subpaths: "@flamme-graphql/core/sfc"
-exports: 132
+exports: 137
 summary: "The framework-agnostic GraphQL compiler: config, schema, extraction, validation, IR, inspection, and the generated tree. Node only."
 ---
 
@@ -23,7 +23,7 @@ const DEFAULT_DOCUMENT_EXTENSIONS = [".gql", ".graphql"] as const;
 `const` · `src/config.ts`
 
 ```ts
-const DEFAULT_INCLUDE = ["src/**/*.{vue,ts,tsx,gql,graphql}"] as const;
+const DEFAULT_INCLUDE = ["src/**/*.{gql,graphql}"] as const;
 ```
 
 ### `DEFAULT_RUNTIME_DIR`
@@ -175,6 +175,7 @@ interface FlammeConfig {
   readonly defaultListPosition?: "first" | "last";
   readonly defaultListTarget?: "all" | "single";
   readonly defaultFragmentMasking?: "enable" | "disable";
+  readonly fragmentOwnership?: FragmentOwnershipMode;
   readonly inlineLeafFragments?: boolean;
   readonly defer?: "server" | "client";
   readonly routing?: RoutingConfig;
@@ -230,6 +231,7 @@ interface ResolvedConfig extends FlammeConfig {
   readonly defaultListPosition: "first" | "last";
   readonly defaultListTarget: "all" | "single";
   readonly defaultFragmentMasking: "enable" | "disable";
+  readonly fragmentOwnership: FragmentOwnershipMode;
   readonly inlineLeafFragments: boolean;
   readonly defer: "server" | "client";
   readonly scalars: Readonly<Record<string, ScalarConfig>>;
@@ -895,6 +897,14 @@ async function emitDeclarations(config: ResolvedConfig): Promise<DeclarationsRes
 function emitProjectDeclaration(config: ResolvedConfig): string;
 ```
 
+### `renderDeclarations`
+
+`function` · `src/declarations.ts`
+
+```ts
+async function renderDeclarations(config: ResolvedConfig): Promise<ReadonlyMap<string, string>>;
+```
+
 ### `DeclarationsResult`
 
 `interface` · `src/declarations.ts`
@@ -1182,6 +1192,47 @@ interface FragmentSpreadSite {
 interface ReferencesResult extends FragmentReferences {
   readonly diagnostics: readonly Diagnostic[];
 }
+```
+
+### `fragmentImportViolation`
+
+`function` · `src/fragment-ownership.ts`
+
+```ts
+function fragmentImportViolation(options: {
+  readonly projectDir: string;
+  readonly fragmentName: string;
+  readonly fragmentFile: string;
+  readonly importer: string;
+  readonly mode: FragmentOwnershipMode;
+}): string | undefined;
+```
+
+### `resolveFragmentOwner`
+
+`function` · `src/fragment-ownership.ts`
+
+```ts
+function resolveFragmentOwner(
+  fragmentFile: string,
+  siblingVueFiles: readonly string[],
+): string | undefined;
+```
+
+### `resolveFragmentOwnerFromDisk`
+
+`function` · `src/fragment-ownership.ts`
+
+```ts
+function resolveFragmentOwnerFromDisk(fragmentFile: string): string | undefined;
+```
+
+### `FragmentOwnershipMode`
+
+`type` · `src/fragment-ownership.ts`
+
+```ts
+type FragmentOwnershipMode = "auto" | "component" | "off";
 ```
 
 ### `base36`

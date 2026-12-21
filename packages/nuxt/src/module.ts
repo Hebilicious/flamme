@@ -98,6 +98,7 @@ export interface ModuleOptions {
 
 /** The composables the module auto-imports, and the package each comes from. */
 const IMPORTS: readonly { readonly name: string; readonly from: string }[] = [
+  { name: 'fragmentProp', from: '@flamme-graphql/vue' },
   { name: 'useQuery', from: '@flamme-graphql/vue' },
   { name: 'useFragment', from: '@flamme-graphql/vue' },
   { name: 'usePaginatedFragment', from: '@flamme-graphql/vue' },
@@ -186,6 +187,21 @@ export default defineNuxtModule<ModuleOptions>({
       const generated = toPosix(relative(nuxt.options.buildDir, runtimeDir));
       tsConfig.include ??= [];
       tsConfig.include.push(`${generated}/**/*.ts`);
+      const mappers = Reflect.get(tsConfig, 'contentMappers');
+      const existing: unknown[] = Array.isArray(mappers) ? mappers : [];
+      const hasFlamme = existing.some(
+        (entry) =>
+          entry === '@flamme-graphql/content-mapper' ||
+          (typeof entry === 'object' &&
+            entry !== null &&
+            Reflect.get(entry, 'package') === '@flamme-graphql/content-mapper'),
+      );
+      if (!hasFlamme) {
+        Reflect.set(tsConfig, 'contentMappers', [
+          ...existing,
+          { package: '@flamme-graphql/content-mapper', extensions: ['.gql', '.graphql'] },
+        ]);
+      }
     });
 
     const preparing: unknown = Reflect.get(nuxt.options, '_prepare');

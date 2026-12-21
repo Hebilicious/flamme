@@ -12,7 +12,12 @@
  */
 import { isPending, useFlamme } from '@flamme-graphql/vue';
 import type { FragmentReference } from '@flamme-graphql/runtime';
-import { SpriteInfo } from '$flamme';
+import SpriteInfo from './SpriteInfo.gql';
+
+/** The normalized cache record id for a species sprite entry. */
+export function spriteRecordId(id: number): string {
+  return `${SpriteInfo.rootType}:${String(id)}`;
+}
 
 /**
  * Returns the reader. A fragment reference that is missing, still loading, or whose leaf is a

@@ -44,7 +44,15 @@ export async function buildProject(
     root: project.dir,
     configFile: false,
     logLevel: 'silent',
-    plugins: [flamme(options.pluginOptions ?? { config: { schema: './schema.graphql' } }), vue()],
+    plugins: [
+      flamme(
+        options.pluginOptions ?? {
+          virtual: false,
+          config: { schema: './schema.graphql', include: ['src/**/*.{vue,ts,gql}'] },
+        },
+      ),
+      vue(),
+    ],
     resolve: { alias: { vue: vueDirectory() } },
     build: {
       outDir: 'dist',

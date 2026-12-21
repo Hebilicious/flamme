@@ -130,5 +130,6 @@ type Species {
  */
 export const FIXTURE_CONFIG = `export default {
   schema: './schema.graphql',
+  include: ['src/**/*.{vue,ts,gql}'],
 }
 `;

@@ -36,7 +36,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import { isLoaded } from '@flamme-graphql/vue';
 import { useRoute, useRouter } from 'vue-router';
-import { SpriteInfo, type Info$result } from '$flamme';
+import Info from './+page.gql';
 
 import { DEX_SIZE } from '../../../shared/dex-search.js';
 import { provideScreenGate, useScreenQuery } from '../../screen-gate.js';
@@ -63,14 +63,14 @@ import {
 import { useFavoriteWrite } from '../../favorite-write.js';
 import { useSpeciesWarm } from '../../prefetch.js';
 import { decodeSprite, decodedSprite, preloadSprite } from '../../sprite-preload.js';
-import { useSpriteUrl } from '../../sprite-url.js';
+import { spriteRecordId, useSpriteUrl } from '../../components/Sprite/sprite-url.js';
 import { useSwipeNavigation } from '../../use-swipe.js';
 import type { MoveEntry } from '../../species-types.js';
 import ErrorPanel from '../../components/ErrorPanel.vue';
 import EvolutionChain from '../../components/EvolutionChain.vue';
 import MoveBrowser from '../../components/MoveBrowser.vue';
 import SpeciesPanel from '../../components/SpeciesPanel.vue';
-import SpeciesTypes from '../../components/SpeciesTypes.vue';
+import SpeciesTypes from '../../components/SpeciesTypes/SpeciesTypes.vue';
 
 /**
  * The route id, for the child that renders the move page. It comes from the route itself, not from
@@ -129,7 +129,7 @@ function selectGeneration(pressed: number): void {
  * `errors` is already the page's whole error surface: the loader's failure and this read's own
  * errors, merged and deduplicated by the composable.
  */
-const query = useScreenQuery<Info$result>();
+const query = useScreenQuery(Info);
 const { data, errors, fetching, refetch } = query;
 
 /**
@@ -365,7 +365,7 @@ watch(
  * (`paintedBitmaps` below), which is what lets the whole screen, chain included, paint in one frame.
  */
 watch(
-  () => (species.value === null ? null : `${SpriteInfo.rootType}:${String(species.value.id)}`),
+  () => (species.value === null ? null : spriteRecordId(species.value.id)),
   (parent) => {
     if (parent !== null) {
       preloadSprite(spriteUrl({ parent, variables: {} }));
@@ -394,7 +394,7 @@ const paintedBitmaps = computed<readonly string[]>(() => {
     return [];
   }
   const urls: string[] = [];
-  const hero = spriteUrl({ parent: `${SpriteInfo.rootType}:${String(current.id)}`, variables: {} });
+  const hero = spriteUrl({ parent: spriteRecordId(current.id), variables: {} });
   if (hero !== null) {
     urls.push(hero);
   }

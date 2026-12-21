@@ -335,12 +335,22 @@ function lazyPage(exports: Record<string, unknown>, held = false): LazyPage {
 type Reads = Map<string, RouteQueryHandle<unknown>>;
 
 /** A page component that reads its own query the way a Nuxt page does. */
-function pageComponent(name: string, reads: Reads, errors: unknown[]): Component {
+function pageComponent(name: string, page: FlammePage, reads: Reads, errors: unknown[]): Component {
   return defineComponent({
     name,
     setup() {
       try {
-        reads.set(name, usePageQuery());
+        const artifact = page.read?.artifact ?? {
+          name: 'Carrier',
+          kind: 'query' as const,
+          hash: 'carrier',
+          raw: 'query Carrier { __typename }',
+          rootType: 'Query',
+          selection: {},
+          stripVariables: [],
+          pluginData: {},
+        };
+        reads.set(name, usePageQuery(artifact));
       } catch (error) {
         errors.push(error);
       }
@@ -383,7 +393,7 @@ async function mount(
   const basicCalls: number[] = [];
   const exported = (page: FlammePage, name: string, extra: Record<string, unknown> = {}) =>
     lazyPage({
-      default: pageComponent(name, reads, errors),
+      default: pageComponent(name, page, reads, errors),
       useFlammePage: page.guards[0],
       ...extra,
     });
@@ -522,7 +532,10 @@ describe('page loaders exported from the page component', () => {
     const transport = countingTransport();
     const reads: Reads = new Map();
     const held = lazyPage(
-      { default: pageComponent('species', reads, []), useFlammePage: fixture.species.guards[0] },
+      {
+        default: pageComponent('species', fixture.species, reads, []),
+        useFlammePage: fixture.species.guards[0],
+      },
       true,
     );
     registerFlammePages([fixture.species]);
@@ -658,7 +671,7 @@ describe('a page rendered on the server', () => {
             component: lazyPage({
               default: defineComponent({
                 setup() {
-                  const handle = usePageQuery();
+                  const handle = usePageQuery(page.read!.artifact);
                   reads.set('species', handle);
                   return () =>
                     h(

@@ -7,9 +7,9 @@
  */
 import { usePageQuery } from '@flamme-graphql/router/auto';
 import { computed, ref, watch } from 'vue';
-import type { ApiPackagePage$result } from '$flamme';
+import ApiPackagePage from './+page.gql';
 
-const { data } = usePageQuery<ApiPackagePage$result>();
+const { data } = usePageQuery(ApiPackagePage);
 const entry = computed(() => data.value?.apiPackage ?? null);
 const railExpanded = ref(false);
 

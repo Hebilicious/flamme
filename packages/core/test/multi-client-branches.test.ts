@@ -279,10 +279,13 @@ describe('the ownership check', () => {
       'outside/Orphan.gql': SHOP_QUERY,
     });
     try {
-      const config = configOf(root.root);
+      const config = configOf(root.root, {
+        shop: { schemaPath: './schema/shop.graphql', include: ['src/shop/**/*'] },
+        cms: { schemaPath: './schema/cms.graphql', include: ['src/cms/**/*'] },
+      });
       const candidates = await documentCandidatesOf(config, ['outside/Orphan.gql']);
       const byPath = new Map(candidates.map((candidate) => [candidate.relativePath, candidate]));
-      expect(byPath.get('src/shop/util.ts')?.document).toBe(false);
+      expect(byPath.get('src/shop/util.ts')).toBeUndefined();
       expect(byPath.get('outside/Orphan.gql')?.document).toBe(true);
     } finally {
       await root.dispose();

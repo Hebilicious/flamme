@@ -35,7 +35,7 @@ import { speciesLocation } from '../species-path.js';
 import type { MoveEntry } from '../species-types.js';
 import DownButton from './DownButton.vue';
 import GenerationChips from './GenerationChips.vue';
-import MoveDisplay from './MoveDisplay.vue';
+import MoveDisplay from './MoveDisplay/MoveDisplay.vue';
 import NavLink from './NavLink.vue';
 import Panel from './Panel.vue';
 import UpButton from './UpButton.vue';

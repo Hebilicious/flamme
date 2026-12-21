@@ -128,7 +128,9 @@ export interface FlammeGeneratedRoutes {}
  * leaves the registry empty, so this is `never`: `usePageQuery()` has nothing to return there, which
  * is exactly what the runtime reports (`FLM4010`).
  */
-type GeneratedData = FlammeGeneratedRoutes[keyof FlammeGeneratedRoutes];
+/**
+ * Reads the active page record's compiled query artifact.
+ */
 
 /**
  * The data type one page's query produces. The generated module types each entry of its page
@@ -167,25 +169,20 @@ export type PageData<A extends Artifact<'query'>> = ArtifactData<A>;
  * `useQuery(Document, variables)` from `@flamme-graphql/vue`. This call takes no argument and never names a
  * document.
  */
-export function usePageQuery<TData extends GeneratedData = GeneratedData>(
-  options?: UseRouteQueryOptions,
-): RouteQueryHandle<TData>;
 export function usePageQuery<A extends Artifact<'query'>>(
   artifact: A,
   options?: UseRouteQueryOptions,
-): RouteQueryHandle<ArtifactData<A>>;
-export function usePageQuery(
-  artifactOrOptions?: Artifact<'query'> | UseRouteQueryOptions,
-  maybeOptions?: UseRouteQueryOptions,
-): RouteQueryHandle<unknown> {
-  const isArtifact = isQueryArtifact(artifactOrOptions);
-  const artifact = isArtifact ? artifactOrOptions : undefined;
-  const options = isArtifact ? maybeOptions : artifactOrOptions;
+): RouteQueryHandle<ArtifactData<A>> {
+  if (!isQueryArtifact(artifact)) {
+    throw new Error(
+      'usePageQuery(Doc) requires the colocated page query artifact (FLM4010). ' +
+        "Import your route's `.gql` file (e.g. `import Page from './+page.gql'`) and pass it to `usePageQuery(Page)`.",
+    );
+  }
   const resolved = pageLoader(options);
   if (
-    artifact !== undefined &&
-    (resolved.loader.artifact.name !== artifact.name ||
-      resolved.loader.artifact.hash !== artifact.hash)
+    resolved.loader.artifact.name !== artifact.name ||
+    resolved.loader.artifact.hash !== artifact.hash
   ) {
     throw new Error(
       `usePageQuery(${artifact.name}) does not match the active page loader ` +
@@ -195,7 +192,8 @@ export function usePageQuery(
   }
   const route = useRoute();
   const handle = useRouteQuery(
-    resolved.loader,
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- artifact name and hash verified against the active loader above
+    resolved.loader as RouteQueryLoader<ArtifactData<A>>,
     resolved.composed === undefined
       ? (options ?? {})
       : {

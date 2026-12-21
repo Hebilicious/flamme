@@ -300,7 +300,7 @@ describe('the mobile breakpoint contract', () => {
   });
 
   it('sizes the touch targets for a thumb', () => {
-    const row = read('../src/components/DexRow.vue');
+    const row = read('../src/components/DexRow/DexRow.vue');
     const tabBar = read('../src/components/MobileTabBar.vue');
     expect(row).toContain('min-height: 2.75rem');
     expect(tabBar).toContain('min-height: 3.25rem');

@@ -231,7 +231,7 @@ describe('.graphql documents', () => {
       { path: 'src/pages/extra/+page.graphql', content: 'query Extra { favorites { id } }\n' },
     ]);
     const narrowedConfig = await loadConfig(narrowed);
-    expect(narrowedConfig.include[0]).toBe('src/**/*.{vue,ts,tsx,gql}');
+    expect(narrowedConfig.include[0]).toBe('src/**/*.gql');
     const narrowedResult = await generate(narrowedConfig);
     expect(narrowedResult.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
     const narrowedAmbient = await readFile(join(narrowed, '.flamme/ambient.d.ts'), 'utf8');
@@ -261,7 +261,7 @@ describe('.graphql documents', () => {
       },
     ]);
     const customConfig = await loadConfig(custom);
-    expect(customConfig.include[0]).toBe('src/**/*.{vue,ts,tsx,graphqls}');
+    expect(customConfig.include[0]).toBe('src/**/*.graphqls');
     const customResult = await generate(customConfig);
     expect(customResult.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
     const customAmbient = await readFile(join(custom, '.flamme/ambient.d.ts'), 'utf8');

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { usePageQuery } from '@flamme-graphql/router/auto';
 import { computed, ref } from 'vue';
-import type { Home$result } from '$flamme';
+import Home from './+page.gql';
 import SolarScene from '../components/SolarScene.vue';
 import FragmentStudio from '../components/FragmentStudio.vue';
 import RouteStudio from '../components/RouteStudio.vue';
@@ -9,7 +9,7 @@ import CacheStudio from '../components/CacheStudio.vue';
 import ProofLab from '../components/ProofLab.vue';
 import { CLAIMS, claimHref } from '../landing.js';
 
-const { data } = usePageQuery<Home$result>();
+const { data } = usePageQuery(Home);
 const site = computed(() => data.value?.site ?? null);
 const lab = ref<InstanceType<typeof ProofLab>[]>([]);
 const lessons = [

@@ -32,9 +32,9 @@ import { computed, shallowRef, watch } from 'vue';
 import { isPending } from '@flamme-graphql/vue';
 
 import { decodedSprite, decodeSprite } from '../sprite-preload.js';
-import { useSpriteUrl } from '../sprite-url.js';
+import { useSpriteUrl } from './Sprite/sprite-url.js';
 import { EVOLUTION_SLOTS, type EvolutionForm, type InfoSpecies } from '../species-types.js';
-import SpeciesPreview from './SpeciesPreview.vue';
+import SpeciesPreview from './SpeciesPreview/SpeciesPreview.vue';
 import SpeciesPreviewPlaceholder from './SpeciesPreviewPlaceholder.vue';
 
 const props = defineProps<{

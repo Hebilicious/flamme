@@ -209,7 +209,10 @@ describe('the compiled-module rewrite seam', () => {
   it('rewrites the graphql() tags that survive in the compiled module', async () => {
     const project = await prepareDocumentProject();
     try {
-      const state = createPluginState({ config: { schema: './schema.graphql' } });
+      const state = createPluginState({
+        virtual: false,
+        config: { schema: './schema.graphql', include: ['src/**/*.{vue,ts,gql}'] },
+      });
       await runConfig(state, { root: project.dir });
       await runConfigResolved(state, {
         root: project.dir,
@@ -244,7 +247,10 @@ describe('the compiled-module rewrite seam', () => {
   it('fails loudly when a tag survives with no compiled artifact', async () => {
     const project = await prepareDocumentProject();
     try {
-      const state = createPluginState({ config: { schema: './schema.graphql' } });
+      const state = createPluginState({
+        virtual: false,
+        config: { schema: './schema.graphql', include: ['src/**/*.{vue,ts,gql}'] },
+      });
       await runConfig(state, { root: project.dir });
       await runConfigResolved(state, {
         root: project.dir,

@@ -127,7 +127,7 @@ function textOf(value: unknown): string {
 const Page = defineComponent({
   name: 'GroupPage',
   setup() {
-    const { data } = usePageQuery();
+    const { data } = usePageQuery(SPECIES);
     return () =>
       h('div', { 'data-testid': 'page-root' }, [
         h('span', { 'data-testid': 'page' }, textOf(data.value)),
@@ -319,12 +319,14 @@ describe('the retired document option', () => {
   it('throws a message that points at fragments and component-owned queries', async () => {
     const mounted = await mountGroup(barrierTransport(DOCUMENTS).fetch);
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an absent option is the case under test
-    const retired = { document: 'types' } as unknown as Parameters<typeof usePageQuery>[0];
+    const retired = { document: 'types' } as unknown as Parameters<typeof usePageQuery>[1];
 
-    expect(() => mounted.run(() => usePageQuery(retired))).toThrowError(/useFragment/u);
+    expect(() => mounted.run(() => usePageQuery(TYPES, retired))).toThrowError(/useFragment/u);
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the indexed spelling is gone too
-    const indexed = { document: 0 } as unknown as Parameters<typeof usePageQuery>[0];
-    expect(() => mounted.run(() => usePageQuery(indexed))).toThrowError(/useQuery\(Document/u);
+    const indexed = { document: 0 } as unknown as Parameters<typeof usePageQuery>[1];
+    expect(() => mounted.run(() => usePageQuery(TYPES, indexed))).toThrowError(
+      /useQuery\(Document/u,
+    );
 
     mounted.dispose();
   });
@@ -335,7 +337,7 @@ describe('the retired document option', () => {
     mounted.run(() => {
       try {
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an absent option is the case under test
-        usePageQuery({ document: 'types' } as unknown as Parameters<typeof usePageQuery>[0]);
+        usePageQuery(TYPES, { document: 'types' } as unknown as Parameters<typeof usePageQuery>[1]);
       } catch (error) {
         message = String(error);
       }

@@ -124,6 +124,7 @@ describe('the flamme() plugin host', () => {
     ]);
     try {
       const state = createPluginState({
+        virtual: false,
         plugins: [
           {
             name: 'contributing-host-plugin',
@@ -264,6 +265,7 @@ describe('flammeRoutesPlugin', () => {
     ]);
     try {
       const state = createPluginState({
+        virtual: false,
         plugins: [{ name: 'routes', compiler: flammeRoutesPlugin() }],
       });
       await runConfig(state, { root: project.dir });

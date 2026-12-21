@@ -10,7 +10,7 @@ import { fragmentProp, isPending, useFragment } from '@flamme-graphql/vue';
 import { computed } from 'vue';
 
 import SiteFooter from './SiteFooter.gql';
-import SyncBadge from './SyncBadge.vue';
+import SyncBadge from '../SyncBadge.vue';
 
 const props = defineProps({
   site: fragmentProp(SiteFooter),

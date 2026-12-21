@@ -13,7 +13,7 @@
  */
 import { isPending } from '@flamme-graphql/vue';
 
-import type { SpeciesList$result } from '$flamme';
+import type { SpeciesList$result } from './pages/dex/+page.gql';
 
 /** One element of the raw `speciesList` array: a loaded row, or a loading frame. */
 export type SpeciesListEntry = SpeciesList$result['speciesList'][number];

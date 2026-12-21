@@ -461,7 +461,20 @@ async function mount(
         name: `Record_${route.name}`,
         setup() {
           try {
-            const handle = route.meta.flamme === 'page' ? usePageQuery() : undefined;
+            const pageLoaderDef = (route.unattachedLoaders ?? route.loaders ?? [])[0];
+            const loaded = pageLoaderDef?.load(flamme.client);
+            const firstLoader = Array.isArray(loaded) ? loaded[0] : loaded;
+            const ownArtifact = firstLoader?.artifact ?? {
+              name: 'Carrier',
+              kind: 'query' as const,
+              hash: 'carrier',
+              raw: 'query Carrier { __typename }',
+              rootType: 'Query',
+              selection: {},
+              stripVariables: [],
+              pluginData: {},
+            };
+            const handle = route.meta.flamme === 'page' ? usePageQuery(ownArtifact) : undefined;
             if (handle !== undefined) {
               reads.handles.push({ record: route.name, handle });
               reads.count += 1;

@@ -18,7 +18,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import NavLink from '../src/components/NavLink.vue';
-import Sprite from '../src/components/Sprite.vue';
+import Sprite from '../src/components/Sprite/Sprite.vue';
 import {
   fetchedSpriteCount,
   inFlightSpriteCount,

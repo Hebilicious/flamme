@@ -64,7 +64,7 @@ function speciesNameOf(data: unknown): string {
 const Page = defineComponent({
   name: 'ChildQueryPage',
   setup() {
-    const own = usePageQuery();
+    const own = usePageQuery(ROUTE);
     const child = useQuery(CHILD, () => ({ id: 1 }));
     return () =>
       h('div', [

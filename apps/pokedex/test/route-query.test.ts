@@ -18,9 +18,9 @@ import { defineFlammeRoutes } from '@flamme-graphql/router/auto';
 import { memoryAdapter } from '@flamme-graphql/local';
 import type { Client, TransportFn } from '@flamme-graphql/runtime';
 
-import FavoritePreview from '../src/components/FavoritePreview.vue';
+import FavoritePreview from '../src/components/FavoritePreview/FavoritePreview.vue';
 import SpeciesPage from '../src/pages/[[id]]/+page.vue';
-import SpeciesPreview from '../src/components/SpeciesPreview.vue';
+import SpeciesPreview from '../src/components/SpeciesPreview/SpeciesPreview.vue';
 import { createAppClient } from '../src/client.js';
 import FavoritesQuery from '../src/documents/Favorites.gql';
 import type { FlammeRoute } from '../src/routes.js';

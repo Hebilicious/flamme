@@ -137,7 +137,7 @@ describe('UpButton and DownButton', () => {
 
 describe('MoveDisplay', () => {
   it('aligns the five rows on one grid, so every value starts at the same x', () => {
-    const source = read('../src/components/MoveDisplay.vue');
+    const source = read('../src/components/MoveDisplay/MoveDisplay.vue');
     expect(source).toMatch(
       /\.stat \{[^}]*grid-template-columns: var\(--stat-label, [^)]*\) minmax\(0, 1fr\)/s,
     );

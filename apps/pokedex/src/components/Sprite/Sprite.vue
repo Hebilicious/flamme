@@ -45,8 +45,8 @@ import { isPending, useFragment } from '@flamme-graphql/vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import SpriteInfo, { type SpriteInfo$key } from './SpriteInfo.gql';
-import { decodeSprite } from '../sprite-preload.js';
-import Shimmer from './Shimmer.vue';
+import { decodeSprite } from '../../sprite-preload.js';
+import Shimmer from '../Shimmer.vue';
 
 const props = defineProps<{
   readonly species: SpriteInfo$key | null;

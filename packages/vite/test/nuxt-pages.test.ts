@@ -234,7 +234,7 @@ describe('the plugin over a Nuxt pages tree', () => {
       'app/pages/species/[id].gql': 'query Species($id: Int!) { species(id: $id) { id name } }\n',
       'app/components/Card.vue': page,
     });
-    const state = createPluginState({});
+    const state = createPluginState({ virtual: false });
     await runConfig(state, { root: dir });
     await runConfigResolved(state, {
       root: dir,
@@ -272,7 +272,7 @@ describe('a page document edited under the dev server', () => {
       'app/pages/species/[id].vue': '<template><p /></template>\n',
       'app/pages/species/[id].gql': 'query Species($id: Int!) { species(id: $id) { id } }\n',
     });
-    const state = createPluginState({});
+    const state = createPluginState({ virtual: false });
     await runConfig(state, { root: dir });
     await runConfigResolved(state, {
       root: dir,

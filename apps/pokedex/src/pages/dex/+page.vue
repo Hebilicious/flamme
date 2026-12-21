@@ -15,7 +15,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
 import { usePageQuery } from '@flamme-graphql/router/auto';
-import { type SpeciesList$result } from '$flamme';
+import SpeciesList from './+page.gql';
 import { useRoute } from 'vue-router';
 
 import DexList from '../../components/DexList.vue';
@@ -30,7 +30,7 @@ import { useFavoriteWrite } from '../../favorite-write.js';
  * The route's read, sourced from the generated loader and therefore from the cache. `usePageQuery()`
  * takes no argument: the document is the record's own.
  */
-const { data, errors, fetching, refetch } = usePageQuery<SpeciesList$result>();
+const { data, errors, fetching, refetch } = usePageQuery(SpeciesList);
 
 const route = useRoute();
 const navigation = useDexNavigation();

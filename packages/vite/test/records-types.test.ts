@@ -101,19 +101,19 @@ async function writeApp(dir: string): Promise<void> {
   await write(
     dir,
     'src/pages/+layout.vue',
-    page('@flamme-graphql/router/auto', 'const { data } = usePageQuery()\nvoid data'),
+    '<script setup lang="ts">\n</script>\n<template><slot /></template>\n',
   );
   await write(dir, 'src/pages/+layout.gql', 'query Chrome { message(id: 3) }\n');
   await write(
     dir,
     'src/pages/index.vue',
-    page('@flamme-graphql/router/auto', 'const { data } = usePageQuery()\nvoid data'),
+    page('$flamme/records/index', 'const { data } = usePageQuery()\nvoid data'),
   );
   await write(dir, 'src/pages/index/+page.gql', 'query Home { message(id: 1) }\n');
   await write(
     dir,
     'src/pages/(types)/panel.vue',
-    page('@flamme-graphql/router/auto', 'const { data } = usePageQuery()\nvoid data'),
+    page('$flamme/records/_types__panel', 'const { data } = usePageQuery()\nvoid data'),
   );
   await write(dir, 'src/pages/(types)/panel/+page.gql', 'query Types { message(id: 2) }\n');
 
@@ -330,7 +330,7 @@ describe('the record modules a deleted route leaves behind', () => {
     await codegen(dir);
 
     await expect(readFile(join(dir, '.flamme/records/other.ts'), 'utf8')).resolves.toContain(
-      "import type DocOther from '../artifacts/Other'",
+      "import DocOther from '../artifacts/Other'",
     );
     const before = await typecheck(dir);
     expect(before.output).not.toMatch(/error TS/u);

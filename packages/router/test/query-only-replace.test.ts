@@ -86,7 +86,18 @@ const SearchArtifact: Artifact<'query', DexData, { readonly q: string }> = {
 
 const DexPage = defineComponent({
   setup() {
-    const query = usePageQuery();
+    const query = usePageQuery(DexArtifact);
+    const pending = usePendingNavigation();
+    return { query, pending };
+  },
+  render() {
+    return h('div', { 'data-pending': this.pending?.fullPath ?? '' });
+  },
+});
+
+const SearchPage = defineComponent({
+  setup() {
+    const query = usePageQuery(SearchArtifact);
     const pending = usePendingNavigation();
     return { query, pending };
   },
@@ -226,7 +237,7 @@ describe('FLM-3: query-only router.replace skips loaders and exposes in-flight n
       {
         name: 'search',
         path: '/search',
-        component: DexPage,
+        component: SearchPage,
         meta: { flamme: 'page' },
         loaders: [
           {

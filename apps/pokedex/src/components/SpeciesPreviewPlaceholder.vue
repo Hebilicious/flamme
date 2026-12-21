@@ -17,11 +17,11 @@
  */
 import { computed } from 'vue';
 
-import type { SpriteInfo$key } from '$flamme';
-
 import Display from './Display.vue';
 import Shimmer from './Shimmer.vue';
-import Sprite from './Sprite.vue';
+import Sprite from './Sprite/Sprite.vue';
+
+type SpriteKeyProp = InstanceType<typeof Sprite>['$props']['species'];
 
 const props = withDefaults(
   defineProps<{
@@ -32,7 +32,7 @@ const props = withDefaults(
      * species' form at this index, or `null` for a slot that has nothing to show (a cold load, or a
      * chain shorter than three forms).
      */
-    readonly sprite?: SpriteInfo$key | null | undefined;
+    readonly sprite?: SpriteKeyProp | undefined;
   }>(),
   {
     loading: false,

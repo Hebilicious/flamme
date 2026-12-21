@@ -7,11 +7,11 @@
  */
 import { usePageQuery } from '@flamme-graphql/router/auto';
 import { computed, onBeforeUnmount, ref, watch, watchPostEffect } from 'vue';
-import type { ErrorCodePage$result } from '$flamme';
+import ErrorCodePage from './+page.gql';
 
 import { errorGroupByTitle } from '../../../content.js';
 
-const { data } = usePageQuery<ErrorCodePage$result>();
+const { data } = usePageQuery(ErrorCodePage);
 const entry = computed(() => data.value?.errorCode ?? null);
 const siblings = computed(() =>
   entry.value === null ? [] : (errorGroupByTitle(entry.value.group)?.items ?? []),

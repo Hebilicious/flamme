@@ -121,7 +121,7 @@ const speciesLoader = {
 const PageMarkup = defineComponent({
   name: 'PageMarkup',
   setup() {
-    const { data } = usePageQuery();
+    const { data } = usePageQuery(SPECIES);
     return () => {
       const record = loadedSpecies(data.value);
       return h('div', { 'data-testid': 'page' }, [
@@ -245,7 +245,7 @@ async function mountAt(transport: Counting, path: string, extra?: () => void): P
     name: 'PageComponent',
     setup() {
       setups += 1;
-      const handle = usePageQuery();
+      const handle = usePageQuery(SPECIES);
       expect(handle).toBeDefined();
       extra?.();
       return undefined;
@@ -475,7 +475,7 @@ describe('a route with no page record', () => {
       name: 'OnlyLayout',
       setup() {
         try {
-          usePageQuery();
+          usePageQuery(SPECIES);
         } catch (error) {
           captured.push(error);
         }
@@ -518,7 +518,7 @@ describe('a page record the generator left without a loader', () => {
       name: 'PlainPage',
       setup() {
         try {
-          usePageQuery();
+          usePageQuery(SPECIES);
         } catch (error) {
           captured.push(error);
         }

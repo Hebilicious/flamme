@@ -14,12 +14,12 @@
 import { useQuery } from '@flamme-graphql/vue';
 import { computed } from 'vue';
 import { RouterView, useRoute } from 'vue-router';
-import { Chrome } from '$flamme';
+import Chrome from './+layout.gql';
 
-import SiteFooter from '../components/SiteFooter.vue';
-import SiteHeader from '../components/SiteHeader.vue';
+import SiteFooter from '../components/SiteFooter/SiteFooter.vue';
+import SiteHeader from '../components/SiteHeader/SiteHeader.vue';
 import { hasSidebar } from '../navigation.js';
-import SiteNav from '../components/SiteNav.vue';
+import SiteNav from '../components/SiteNav/SiteNav.vue';
 
 /**
  * The layout's own read of its document.
