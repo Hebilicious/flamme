@@ -5,11 +5,19 @@ order: 1
 slug: "index"
 ---
 
-Flamme compiles your GraphQL documents at build time into typed modules, pairs every route with a data loader, and backs every component with a single normalized cache. This documentation site runs on Flamme itself, and you can run the live checks linked below directly against the running client.
+Flamme connects `.vue` (Vue 3.6 Vapor), `.gql`, and TypeScript 7.1 through native content mappers: no codegen step before `vite dev`, no `$flamme` barrel imports, and no `vue-tsc`. Each component owns a `.gql` fragment in its folder, each route composes its layout and page queries into one request, and a single normalized cache keeps every component in sync online and offline. This documentation site runs on Flamme and pure Vue Vapor itself, and every live proof linked below executes directly against the running client.
+
+## Native `.vue` + `.gql` + TypeScript 7.1 content mappers
+
+Register `@vue/content-mapper` and `@flamme-graphql/content-mapper` in `tsconfig.json`, and TypeScript 7.1 (`tsc --runExternalCode`) types your Vue Vapor components and `.gql` files directly in memory from the Rust compiler:
+
+- **Direct `.gql` imports:** Import queries, mutations, subscriptions, and fragments straight from their `.gql` files (`import SpriteInfo from './SpriteInfo.gql'`). Vite serves compiled artifacts in memory (`virtual: true` by default).
+- **Enforced 1:1 fragment ownership:** A fragment belongs to one component (`FLM1075` / `FLM1076`), never a shared bag of GraphQL text. Co-locate each component and its fragment in a component subfolder (`src/components/Sprite/Sprite.vue` + `SpriteInfo.gql`), or as flat matching siblings (`Sprite.vue` + `Sprite.gql`).
+- **Built for Vue 3.6 Vapor:** Composables use pure Composition API (`fragmentProp`, `useFragment`, `useQuery`, `usePageQuery`), running with `createVaporApp` and `vue-router/experimental/vapor` without `vaporInteropPlugin`.
 
 ## One request per navigation, no waterfalls
 
-When you navigate to a route, Flamme combines the layout query and the page query into a single GraphQL operation. The deepest matched route fetches both selections before the page mounts, and every child component reads its fragment straight from the cache with zero extra requests.
+When you navigate to a route, Flamme merges the layout query (`+layout.gql`) and the page query (`+page.gql`) into a single GraphQL operation. The deepest matched route fetches both selections before the page mounts, and every child component reads its fragment straight from the cache with zero extra requests.
 
 [Run the navigation check](/routing#proof-one-composed-request-per-navigation) to inspect the exact operation sent during navigation and see a repeat visit resolve from cache.
 
@@ -31,8 +39,8 @@ Read [Local-first](/local-first) for setup and conflict rules, and [Cache](/cach
 Flamme checks your data flow from the URL bar down to the leaf component:
 
 - **Typed route params:** URL parameters coerce automatically from your GraphQL variable types. A `$id: Int!` variable turns `/pokemon/1` into the number `1` before the query runs.
-- **Per-document types:** Every query, mutation, and fragment compiles into its own TypeScript module with `$result`, `$input`, and `$key` types.
-- **Enforced fragment masking:** Child components declare the exact fields they need in a fragment and accept a `$key` prop. Reading a field outside that fragment fails `vue-tsc` at build time and returns `undefined` at runtime.
+- **Per-document types:** Every `.gql` file exports its typed artifact handle alongside `$result`, `$input`, `$unmasked`, `$data`, and `$key` types directly via `@flamme-graphql/content-mapper`.
+- **Enforced fragment masking:** Child components declare the exact fields they need in their `.gql` fragment and accept `fragmentProp(SpriteInfo)`. Reading a field outside that fragment fails `tsc --runExternalCode` at build time and returns `undefined` at runtime.
 - **Live cache reads:** Every query and fragment subscribes to the normalized cache, so a mutation updates every affected component without manual refetching or type casts.
 
-Continue to [Getting started](/getting-started) to build your first query, or explore [Types](/types), [Fragments](/fragments), and the [masked-read compile check](/types#proof-vue-tsc-rejects-masked-field).
+Continue to [Getting started](/getting-started) to set up your first app, or explore [Types](/types), [Fragments](/fragments), and the [masked-read compile check](/types#proof-vue-tsc-rejects-masked-field).

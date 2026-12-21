@@ -34,29 +34,19 @@ Two built-in checks keep your document graph clean:
 
 ### Where to place each document
 
-| Document type            | Where it lives                                                                    | Notes                                                                                                    |
-| ------------------------ | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Page query               | `+page.gql` (or `+page.graphql`) next to the page, or `+page.ts` exporting `Page` | Discovered automatically by the route generator.                                                         |
-| Layout query             | `+layout.gql` next to `+layout.vue`, or `+layout.ts`                              | Loads alongside nested pages during navigation.                                                          |
-| Component fragment       | Inline `graphql()` call inside `<script setup>`                                   | Required location for fragments; keeps data dependencies beside the template.                            |
-| Standalone query         | `.gql`/`.graphql` file or `graphql()` in a `.ts` module                           | Use for non-route UI like modals or search popovers. Inline queries in `.vue` files fail with `FLM1027`. |
-| Mutation or subscription | `.gql` file, `.ts` module, or inline `graphql()` in `<script setup>`              | Allowed anywhere since routes do not own mutations or subscriptions.                                     |
+| Document type            | Where it lives                                                                                                                                                            | Notes                                                                                                                  |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Page query               | `+page.gql` (or `+page.graphql`) next to `+page.vue`                                                                                                                      | Discovered automatically by the route generator; imported directly into `+page.vue` and passed to `usePageQuery(Doc)`. |
+| Layout query             | `+layout.gql` next to `+layout.vue`                                                                                                                                       | Composes with nested pages into one request during navigation.                                                         |
+| Component fragment       | Co-located `.gql` file in the component subfolder (`components/Sprite/SpriteInfo.gql` beside `Sprite.vue`), or a matching flat sibling (`Sprite.gql` beside `Sprite.vue`) | 1:1 ownership enforced by `FLM1075` (every fragment needs an owning `.vue`) and `FLM1076` (only the owner imports it). |
+| Standalone query         | `.gql` / `.graphql` file (e.g., `components/LinkedFrom/LinkedFrom.gql` or `src/documents/Search.gql`)                                                                     | Use for non-route UI like modals, search boxes, or on-mount backlinks (`useQuery(Doc, variables)`).                    |
+| Mutation or subscription | `.gql` / `.graphql` file                                                                                                                                                  | Imported directly via TypeScript 7.1 content mappers and Vite's in-memory `.gql` loader.                               |
 
-Multiple pages can share one query by re-exporting it from `+page.ts`:
-
-```ts:src/pages/species/[id]/+page.ts
-export { Species as Page } from '../../documents/species.js';
-```
-
-Three rules apply to `graphql()` calls everywhere:
-
-1. `graphql` must be imported from `$flamme`. Any other `graphql` binding emits warning `FLM1068` and throws at runtime because the compiler leaves it untouched.
-2. Document strings must be static literals. Template interpolation (`${...}`) fails with `FLM1067`.
-3. `GraphQL<...>` type-argument syntax is not supported (`FLM1022`).
+Every `.gql` and `.graphql` file is typed directly by `@flamme-graphql/content-mapper` inside TypeScript 7.1 (`tsc --runExternalCode`) and compiled in memory by `@flamme-graphql/vite` (`virtual: true` by default). You do not need inline `graphql()` tags or a manual codegen step before `vite dev`.
 
 ## Artifact and compiled selection
 
-For every document, the compiler validates the selection against your schema and emits one TypeScript module under `.flamme/artifacts/`. Whether you wrote a `.gql` file or a `graphql()` tag, the generated artifact and hash are identical.
+For every `.gql` document, the compiler validates the selection against your schema and emits one typed artifact module (served in memory by `@flamme-graphql/vite` and mapped directly in TypeScript 7.1 by `@flamme-graphql/content-mapper`, or materialized under `.flamme/artifacts/` when you run `flamme generate`).
 
 Every generated TypeScript file begins with `/** This file is automatically generated by Flamme. Do not edit. */`. Treat `.flamme/` as build output: read it whenever you want to inspect what Flamme generated, never edit it by hand, and keep it gitignored.
 
@@ -131,13 +121,13 @@ Fields selected directly by `UserPage` (like `id`) have `visible: true`. Fields 
 
 When `UserPage` reads from the cache, Flamme projects only fields where `visible: true`, plus a ` $fragments` reference object for each spread fragment.
 
-That means `data.user.avatarUrl` is a `vue-tsc` error at build time and `undefined` at runtime inside `UserPage`, even though the `User:1` record in the cache holds both `avatarUrl` and `initials`. Masking is a read-time projection, not a storage filter: when `UserPage` passes `data.user` to `<UserAvatar>`, the child calls `useFragment` and reads its own fields straight from `User:1`. See [Fragments](/fragments) for prop types, runtime validators, and opting out with `@mask_disable`.
+That means `data.user.avatarUrl` is a `tsc --runExternalCode` error at build time and `undefined` at runtime inside `UserPage`, even though the `User:1` record in the cache holds both `avatarUrl` and `initials`. Masking is a read-time projection, not a storage filter: when `UserPage` passes `data.user` to `<UserAvatar>`, the child calls `useFragment` and reads its own fields straight from `User:1`. See [Fragments](/fragments) for `fragmentProp()`, component subfolders, and opting out with `@mask_disable`.
 
 ## Page query
 
-A **page query** is the GraphQL query associated with a route directory. Put `+page.gql` (or `+page.ts` exporting `Page`) next to your page component and Flamme wires it into a route loader automatically:
+A **page query** is the GraphQL query associated with a route directory. Put `+page.gql` next to `+page.vue` and Flamme wires it into a route loader automatically:
 
-```gql:src/pages/species/[id]/+page.gql {style=gql}
+```graphql:src/pages/species/[id]/+page.gql
 query Species($id: Int!) {
   species(id: $id) {
     id
@@ -147,34 +137,21 @@ query Species($id: Int!) {
 }
 ```
 
-```ts:src/pages/species/[id]/+page.ts {style=ts}
-import { graphql } from '$flamme';
-
-export const Page = graphql(`
-  query Species($id: Int!) {
-    species(id: $id) {
-      id
-      name
-      ...SpriteInfo
-    }
-  }
-`);
-```
-
-Inside the page component, call `usePageQuery()` with no arguments:
+Import it directly in `+page.vue` and pass it to `usePageQuery(Species)`:
 
 ```vue:src/pages/species/[id]/+page.vue
-<script setup lang="ts">
+<script setup vapor lang="ts">
 import { usePageQuery } from '@flamme-graphql/router/auto';
+import Species from './+page.gql';
 
-const { data, errors, fetching, refetch } = usePageQuery();
+const { data, errors, fetching, refetch } = usePageQuery(Species);
 </script>
 ```
 
-`usePageQuery()` walks `route.matched` from the deepest route outward, picks the first record marked `meta.flamme === 'page'` (intentionally skipping layout records), and returns reactive refs for `data`, `errors`, `fetching`, `partial`, `stale`, `source`, `variables`, pagination helpers (`pageInfo`, `hasNextPage`, `hasPreviousPage`, `loadingNextPage`, `loadingPreviousPage`, `loadNextPage`, `loadPreviousPage`), `refetch`, and `loaderError`.
+`usePageQuery(Species)` walks `route.matched` from the deepest route outward, picks the first record marked `meta.flamme === 'page'` (intentionally skipping layout records), verifies at runtime that the active loader matches `Species` (`FLM4010`), and returns reactive refs for `data`, `errors`, `fetching`, `partial`, `stale`, `source`, `variables`, pagination helpers (`pageInfo`, `hasNextPage`, `hasPreviousPage`, `loadingNextPage`, `loadingPreviousPage`, `loadNextPage`, `loadPreviousPage`), `refetch`, and `loaderError`.
 
-- Calling `usePageQuery()` on a page without a query throws `FLM4010`. Pages without queries simply skip the call.
-- Each page supports one primary query. Declaring both `+page.gql` and `+page.ts` in the same directory fails with `FLM1030`, and multiple queries on one surface emit `FLM3023`.
+- Calling `usePageQuery(Doc)` on a page without a matching loader throws `FLM4010`. Pages without queries simply skip the call.
+- Each page supports one primary query in `+page.gql` (or `+page.ts` for programmatic query builders). Declaring both fails with `FLM1030`, and multiple queries on one surface emit `FLM3023`.
 
 ## Route loader
 
@@ -211,7 +188,7 @@ export const records: readonly FlammeRoute[] = [
 route-loading
 :::
 
-`createFlammeRouter()` binds each factory to your client, installs `meta.loaders`, and augments `FlammeGeneratedRoutes` so `usePageQuery()` is fully typed without passing an artifact.
+`createFlammeRouter()` binds each factory to your client and installs `meta.loaders` / `meta.pageLoaders`, while `usePageQuery(Doc)` infers its exact masked result type directly from the imported `.gql` module through `@flamme-graphql/content-mapper`.
 
 ::: tip The cache is the source of truth, not the loader
 A route loader works like a `prefetch`: it populates the normalized cache and reads from it via a cache subscription. That is why mounting the page costs zero extra requests, back/forward navigation is instant, and mutations update the page automatically.
@@ -223,8 +200,8 @@ See [Routing and route loaders](/routing) for route conventions and [Router inte
 
 Choose the right GraphQL primitive based on who owns the data:
 
-- **UI components use fragments (`useFragment`).** Declare the component's fields inline with `graphql()` and spread the fragment into the page or layout query. All component data arrives in the route's single request, with zero child waterfalls.
-- **Persistent chrome uses layouts (`+layout.vue` + `+layout.gql`).** A layout wraps child pages through `<RouterView>` and stays mounted across sibling navigations. Give it a `+layout.gql` so its query composes with the page query during navigation. Because `usePageQuery()` targets page records, read layout queries with `useQuery` and pass fragments down to layout children. Pathless folders like `(auth)/+layout.vue` share layouts without adding URL segments.
+- **UI components use fragments (`useFragment`).** Place each component and its `.gql` fragment in a component subfolder (`src/components/Sprite/Sprite.vue` + `SpriteInfo.gql`), declare the prop with `fragmentProp(SpriteInfo)`, and spread `...SpriteInfo` into the page or layout query. The compiler enforces 1:1 fragment ownership (`FLM1075`/`FLM1076`), and all component data arrives in the route's single request with zero child waterfalls.
+- **Persistent chrome uses layouts (`+layout.vue` + `+layout.gql`).** A layout wraps child pages through `<RouterView>` and stays mounted across sibling navigations. Give it a `+layout.gql` so its query composes with the page query during navigation. Because `usePageQuery(Doc)` targets page records, read layout queries with `useQuery(Chrome)` and pass fragments down to layout children. Pathless folders like `(auth)/+layout.vue` share layouts without adding URL segments.
 - **Independent UI regions use `useQuery`.** Use a standalone query file for data that does not belong to the route (for example, a live search dropdown, tooltip, or modal):
 
 ```ts:src/components/LinkedFrom.vue (excerpt)

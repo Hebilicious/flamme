@@ -50,8 +50,9 @@ function verify(name: string) {
         <span class="wordmark" role="img" :aria-label="site?.name ?? 'Flamme'" />
         <h1>GraphQL client <br />for <em>Vue.</em></h1>
         <p>
-          Write a fragment beside each component. Flamme compiles them into one typed route request
-          and keeps your data available offline.
+          Write GraphQL in <code>.gql</code> files beside each Vue Vapor component. TypeScript 7.1
+          content mappers type <code>.vue</code> and <code>.gql</code> natively with no codegen
+          step. Flamme composes them into one route request and keeps your data offline.
         </p>
         <div class="actions">
           <a class="action primary" href="/getting-started"
@@ -99,10 +100,11 @@ function verify(name: string) {
       <section v-for="(lesson, i) in lessons" :id="lesson.id" :key="lesson.id" class="lesson">
         <p class="eyebrow">0{{ i + 1 }} &nbsp; / &nbsp; {{ lesson.title }}</p>
         <template v-if="lesson.id === 'fragments'">
-          <h2>Three fragments. <em>One request.</em></h2>
+          <h2>Three <code>.gql</code> fragments. <em>One request.</em></h2>
           <p class="intro">
-            Pick a component to see which fields it reads. Edit the profile, star a repository or
-            load another page without refetching the route.
+            Each Vue Vapor component owns its own <code>.gql</code> fragment in its folder, typed
+            directly by TypeScript 7.1 content mappers. Pick a component to inspect its fields, edit
+            the profile, or star a repository without refetching the route.
           </p>
           <FragmentStudio />
         </template>

@@ -7,7 +7,7 @@ slug: "routing"
 
 # Routing and route loaders
 
-With Flamme's file-based routing, `src/pages/**` defines your route table and every route loads its own GraphQL query before the page renders. Place a `+page.gql` next to a `+page.vue`, and the compiler generates the route record, variable coercion, and `vue-router` data loader for you. Inside the page, call `usePageQuery()` with zero arguments.
+With Flamme's file-based routing, `src/pages/**` defines your route table and every route loads its own GraphQL query before the page renders. Place a `+page.gql` next to a `+page.vue`, import it directly via TypeScript 7.1 content mappers, and pass it to `usePageQuery(PageDoc)`.
 
 Every piece of data in a route fits into one of three tiers:
 
@@ -141,16 +141,17 @@ export default defineConfig({
 
 With `'background'`, navigation commits as soon as the request starts:
 
-- `usePageQuery()` immediately reports `fetching: true` and `data: null`, then updates in place when the response lands.
+- `usePageQuery(Doc)` immediately reports `fetching: true` and `data: null`, then updates in place when the response lands.
 - Errors surface through `errors` (since navigation has already committed).
 - Request count stays identical, and `prefetchRoute` on link hover still warms or joins the same in-flight request.
 - During SSR, `'background'` is ignored automatically so the server waits for data before rendering HTML.
 
 ```vue:src/pages/[slug]/+page.vue
-<script setup lang="ts">
+<script setup vapor lang="ts">
 import { usePageQuery } from '@flamme-graphql/router/auto';
+import DocPage from './+page.gql';
 
-const { data, errors, fetching } = usePageQuery();
+const { data, errors, fetching } = usePageQuery(DocPage);
 </script>
 
 <template>
@@ -162,56 +163,52 @@ const { data, errors, fetching } = usePageQuery();
 
 Keep the default `'await'` mode when loader responses control navigation outcomes (such as redirecting on missing records or auth checks).
 
-## Reading route data with `usePageQuery()`
+## Reading route data with `usePageQuery(Doc)`
 
-Call `usePageQuery()` in your page component without passing a document, client, or variables:
+Import the colocated `+page.gql` directly and pass it to `usePageQuery(Doc)`:
 
 ```vue:src/pages/[slug]/+page.vue
-<script setup lang="ts">
+<script setup vapor lang="ts">
 import { usePageQuery } from '@flamme-graphql/router/auto';
+import DocPage from './+page.gql';
 
-const { data, errors, fetching, hasNextPage, loadNextPage } = usePageQuery();
+const { data, errors, fetching, hasNextPage, loadNextPage } = usePageQuery(DocPage);
 </script>
 ```
 
-Flamme resolves the loader from the Vue Router record that rendered the calling `<RouterView />` component (or falls back to the deepest matched page record outside a `<RouterView />`). While `meta.loaders` runs the composed request in the navigation guard, `usePageQuery()` reads `meta.pageLoaders` (the page's own document). That guarantees strict fragment masking: a page only sees the fields its own `+page.gql` selected, never fields leaked in from a parent layout.
-
-By default, `usePageQuery()` is typed as the union of your app's generated page queries. To narrow to one specific page's result type (checked against your app's actual pages), pass a type argument:
-
-```ts
-import { usePageQuery, type PageData } from "@flamme-graphql/router/auto";
-import { DocPage } from "$flamme";
-
-const { data } = usePageQuery<PageData<typeof DocPage>>();
-```
+Flamme resolves the loader from the Vue Router record that rendered the calling `<RouterView />` component, verifies at runtime that the active loader matches `DocPage` (`FLM4010`), and infers the exact masked result type directly from `DocPage` via `@flamme-graphql/content-mapper`, with zero type arguments or `$flamme` imports. While `meta.loaders` runs the composed request in the navigation guard, `usePageQuery(DocPage)` reads `meta.pageLoaders` (the page's own document), guaranteeing strict masking so a page never sees fields leaked in from a parent layout.
 
 ## Sharing route data with fragments
 
-Instead of splitting a page into multiple queries, colocate a fragment beside each child component and spread it inside `+page.gql`:
+Instead of splitting a page into multiple queries, place each child component and its `.gql` fragment in a component subfolder and spread the fragment inside `+page.gql`:
 
-```ts:src/components/PageArticle.vue (excerpt)
-import { useFragment } from '@flamme-graphql/vue';
-import { graphql, type ArticleBody$key } from '$flamme';
-
-const props = defineProps<{ readonly page: ArticleBody$key }>();
-
-const articleBody = graphql(`
-  fragment ArticleBody on DocPage {
-    slug
-    title
-    html
-    headings {
-      id
-      text
-      depth
-    }
+```graphql:src/components/PageArticle/ArticleBody.gql
+fragment ArticleBody on DocPage {
+  slug
+  title
+  html
+  headings {
+    id
+    text
+    depth
   }
-`);
-
-const { data } = useFragment(() => props.page, articleBody);
+}
 ```
 
-```gql:src/pages/[slug]/+page.gql
+```vue:src/components/PageArticle/PageArticle.vue
+<script setup vapor lang="ts">
+import { fragmentProp, useFragment } from '@flamme-graphql/vue';
+import ArticleBody from './ArticleBody.gql';
+
+const props = defineProps({
+  page: fragmentProp(ArticleBody),
+});
+
+const { data } = useFragment(() => props.page, ArticleBody);
+</script>
+```
+
+```graphql:src/pages/[slug]/+page.gql
 query DocPage($slug: String!) {
   page(slug: $slug) {
     slug
@@ -227,13 +224,13 @@ query DocPage($slug: String!) {
 }
 ```
 
-Everything loads in one request with no nested waterfalls, `ArticleBody$key` enforces the data boundary at compile time and runtime, and every component reads from the same normalized cache records.
+Everything loads in one request with no nested waterfalls, `fragmentProp(ArticleBody)` enforces the data boundary at compile time and runtime, and `FLM1075`/`FLM1076` ensure only `PageArticle.vue` imports `ArticleBody.gql`.
 
 ## Component-owned queries (`useQuery`)
 
-When a widget genuinely needs its own request lifecycle, independent variables, or deferred timing (such as search-as-you-type, filter panels, or on-mount backlinks), place a `.gql` file next to the component and call `useQuery()`:
+When a widget genuinely needs its own request lifecycle, independent variables, or deferred timing (such as search-as-you-type, filter panels, or on-mount backlinks), place a `.gql` file in the component's folder and call `useQuery()`:
 
-```gql:src/components/LinkedFrom.gql
+```graphql:src/components/LinkedFrom/LinkedFrom.gql
 query LinkedFrom($slug: String!) {
   backlinks(slug: $slug) {
     title
@@ -243,8 +240,8 @@ query LinkedFrom($slug: String!) {
 }
 ```
 
-```vue:src/components/LinkedFrom.vue (excerpt)
-<script setup lang="ts">
+```vue:src/components/LinkedFrom/LinkedFrom.vue (excerpt)
+<script setup vapor lang="ts">
 import { useQuery } from '@flamme-graphql/vue';
 import { computed, onMounted, ref } from 'vue';
 
@@ -301,12 +298,12 @@ A parenthesized directory cannot hold a page directly (`+page.vue`, `+page.gql`,
 
 ## Layout documents and prefetching
 
-To fetch persistent chrome (header, sidebar, navigation) in the same request as the page, add a `+layout.gql` beside `+layout.vue` and read it with `useQuery()` (layout records are not page records, so `usePageQuery()` is reserved for pages):
+To fetch persistent chrome (header, sidebar, navigation) in the same request as the page, add a `+layout.gql` beside `+layout.vue` and read it with `useQuery(Chrome)` (layout records are not page records, so `usePageQuery(Doc)` is reserved for pages):
 
 ```vue:src/pages/+layout.vue
-<script setup lang="ts">
+<script setup vapor lang="ts">
 import { useQuery } from '@flamme-graphql/vue';
-import { Chrome } from '$flamme';
+import Chrome from './+layout.gql';
 
 const { data } = useQuery(Chrome);
 </script>
@@ -314,12 +311,13 @@ const { data } = useQuery(Chrome);
 
 Pass fragments from `data` to layout child components just like in a page:
 
-```vue:src/components/SiteBrand.vue
-<script setup lang="ts">
-import { useFragment } from '@flamme-graphql/vue';
+```vue:src/components/SiteBrand/SiteBrand.vue
+<script setup vapor lang="ts">
+import { fragmentProp, useFragment } from '@flamme-graphql/vue';
+import SiteBrand from './SiteBrand.gql';
 
-const props = defineProps<{ site: SiteChrome }>();
-const { data } = useFragment(() => props.site, siteBrand);
+const props = defineProps({ site: fragmentProp(SiteBrand) });
+const { data } = useFragment(() => props.site, SiteBrand);
 </script>
 ```
 
@@ -340,7 +338,7 @@ Three files wire up an entire file-based Flamme app:
 ```ts:src/main.ts
 import { DataLoaderPlugin } from '@flamme-graphql/router';
 import { createFlammeRouter } from '@flamme-graphql/router/auto';
-import { createApp } from 'vue';
+import { createVaporApp } from 'vue';
 import { createWebHistory } from 'vue-router';
 
 import App from './pages/+layout.vue';
@@ -353,7 +351,7 @@ async function start(): Promise<void> {
     history: createWebHistory(),
   });
 
-  const app = createApp(App);
+  const app = createVaporApp(App);
   app.use(flamme.plugin);
   app.use(DataLoaderPlugin, dataLoader()); // register before router
   app.use(router);
@@ -363,7 +361,7 @@ async function start(): Promise<void> {
 void start();
 ```
 
-```gql:src/pages/[id]/+page.gql
+```graphql:src/pages/[id]/+page.gql
 query Info($id: Int!) {
   species(id: $id) {
     id
@@ -373,20 +371,21 @@ query Info($id: Int!) {
 ```
 
 ```vue:src/pages/[id]/+page.vue
-<script setup lang="ts">
+<script setup vapor lang="ts">
 import { usePageQuery } from '@flamme-graphql/router/auto';
+import Info from './+page.gql';
 
-const { data, fetching, errors } = usePageQuery();
+const { data, fetching, errors } = usePageQuery(Info);
 </script>
 
 <template>
   <p v-if="fetching">Loading...</p>
   <p v-else-if="errors">{{ errors[0]?.message }}</p>
-  <h1 v-else>{{ data.species?.name }}</h1>
+  <h1 v-else>{{ data?.species?.name }}</h1>
 </template>
 ```
 
-`createFlammeRouter` is async because it imports the generated `$flamme/auto-routes` shim on demand when no explicit `routes` array is passed.
+`createFlammeRouter` is async because it imports the virtual `virtual:flamme/auto-routes` module (served in memory by `@flamme-graphql/vite`) on demand when no explicit `routes` array is passed.
 
 ## Scoped catch-all (404) routes
 

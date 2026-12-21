@@ -58,13 +58,12 @@ import { flammeRoutesPlugin } from '@flamme-graphql/vite';
 
 export default defineConfig({
   schemaPath: './schema.graphql',
-  include: ['src/**/*.{vue,ts,gql}'],
-  runtimeDir: '.flamme',
+  include: ['src/**/*.{gql,graphql}'],
   plugins: [flammeRoutesPlugin()],
 });
 ```
 
-`include` covers `.vue` components, `.ts` modules with `graphql()` tags, and standalone `.gql` files. With `flammeRoutesPlugin()` in `plugins`, running `flamme generate` writes `.flamme/routes.ts` before `vue-tsc` type-checks your app.
+`include` covers standalone `.gql`/`.graphql` documents colocated with routes and components. With `@flamme-graphql/content-mapper` and `@vue/content-mapper` configured in `tsconfig.json`, `tsc --runExternalCode` type-checks `.vue` and `.gql` files directly in memory while `@flamme-graphql/vite` serves compiled runtime modules (`virtual:flamme/runtime`, `virtual:flamme/routes`, and every `.gql` import) with zero generated files on disk.
 
 ## 3. Creating the client
 
@@ -73,7 +72,7 @@ Wrap `createFlamme()` in a factory function inside `src/client.ts` instead of cr
 ```ts:src/client.ts (excerpt)
 import { browserAdapter, type LocalAdapter, type LocalFirst } from '@flamme-graphql/local';
 import { createFlamme } from '@flamme-graphql/vue';
-import { cacheKeys, defaultKeys } from '$flamme';
+import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';
 
 export function createAppClient(options: AppClientOptions = {}): AppClient {
   const flamme = createFlamme({
@@ -95,19 +94,20 @@ export function createAppClient(options: AppClientOptions = {}): AppClient {
 }
 ```
 
-Passing `keys: cacheKeys` and `defaultKeys` from `$flamme` ensures the normalized cache computes record IDs using your schema's configured keys. Setting `local` enables durable persistence and an offline mutation queue on the same client, using `browserAdapter()` (IndexedDB with automatic fallbacks).
+Passing `keys: cacheKeys` and `defaultKeys` from `virtual:flamme/runtime` ensures the normalized cache computes record IDs using your schema's configured keys. Setting `local` enables durable persistence and an offline mutation queue on the same client, using `browserAdapter()` (IndexedDB with automatic fallbacks).
 
 The `transport` function POSTs `{ query, variables, operationName }` to `/graphql`, adds `Accept: multipart/mixed; deferSpec=20220824, application/json` (`INCREMENTAL_ACCEPT`) only for documents that use `@defer` or `@stream`, and streams multipart patches when the server responds with them.
 
 ## 4. Wiring the app entry
 
-In `src/main.ts`, await `flamme.ready` before creating the router so restored local-first data is already in the cache when the first route loader runs:
+In `src/main.ts`, await `flamme.ready` before creating the router so restored local-first data is already in the cache when the first route loader runs, then mount the app with `createVaporApp`:
 
 ```ts:src/main.ts (excerpt)
 import { DataLoaderPlugin } from '@flamme-graphql/router';
-import { createApp, h } from 'vue';
-import { createWebHistory, RouterView } from 'vue-router';
+import { createVaporApp } from 'vue';
+import { createWebHistory } from 'vue-router';
 
+import App from './App.vue';
 import { createAppClient } from './client.js';
 import { createAppRouter } from './routes.js';
 
@@ -120,7 +120,7 @@ async function start(): Promise<void> {
     history: createWebHistory(),
   });
 
-  const app = createApp({ render: () => h(RouterView) });
+  const app = createVaporApp(App);
   app.use(flamme.plugin);
   app.use(DataLoaderPlugin, dataLoader()); // must be registered before router
   app.use(router);
@@ -138,7 +138,7 @@ On a warm reload, the species, flavor text, and favorite star paint immediately 
 
 ```ts:src/routes.ts (excerpt)
 import { createFlammeRouter, type FlammeRoute } from '@flamme-graphql/router/auto';
-import { records } from '$flamme/routes';
+import { records } from 'virtual:flamme/routes';
 
 export const handwrittenRoutes: readonly FlammeRoute[] = [
   {
@@ -254,15 +254,16 @@ Here is what each directive does:
 - `@paginate(mode: SinglePage)` adds cursor paging helpers to the handle and caches each move page independently.
 - `...SpriteInfo` and `...SpeciesTypes` pull child component requirements into the single route request.
 
-Read the route's data in `src/pages/[[id]]/+page.vue` with `usePageQuery()` (no document or variables needed):
+Read the route's data in `src/pages/[[id]]/+page.vue` by importing `./+page.gql` and passing it to `usePageQuery(Info)`:
 
-```ts:src/pages/[[id]]/+page.vue (excerpt)
+```vue:src/pages/[[id]]/+page.vue (excerpt)
+<script setup vapor lang="ts">
 import { usePageQuery } from '@flamme-graphql/router/auto';
 import { isLoaded } from '@flamme-graphql/vue';
-import type { Info$result } from '$flamme';
 import { computed } from 'vue';
+import Info from './+page.gql';
 
-const query = usePageQuery<Info$result>();
+const query = usePageQuery(Info);
 const { data, errors, fetching, refetch, hasNextPage, loadNextPage } = query;
 
 const species = computed(() => {
@@ -275,39 +276,42 @@ const failed = computed(
 );
 
 const loading = computed(() => species.value === null && !failed.value);
+</script>
 ```
 
 Because `dataLoader()` registers `QueryLoaderError` as an expected error, navigating to an invalid ID like `/152` still renders the page so you can show the GraphQL error message (`No Pokémon found with id 152`) with a **Retry** button wired to `refetch()`.
 
 ## 8. Colocating fragments with components
 
-Each UI section declares the exact fields it needs in a fragment next to its component, and the page query spreads them all in one request.
+Each UI section lives in its own component subfolder alongside its `.gql` fragment, and the page query spreads them all in one request. Flamme enforces that each fragment belongs to exactly one component (`FLM1075`/`FLM1076`).
 
-| Fragment                 | Type          | Declared in           | Spread by                   |
-| ------------------------ | ------------- | --------------------- | --------------------------- |
-| `SpriteInfo`             | `Species`     | `Sprite.vue`          | `Info`, `SpeciesPreview`    |
-| `SpeciesTypes`           | `Species`     | `SpeciesTypes.vue`    | `Info`                      |
-| `SpeciesPreview`         | `Species`     | `SpeciesPreview.vue`  | `Info` (`evolution_chain`)  |
-| `MoveDisplay`            | `SpeciesMove` | `MoveDisplay.vue`     | `Info` (`moves.edges.node`) |
-| `FavoritePreview`        | `Species`     | `FavoritePreview.vue` | `Favorites`                 |
-| `FavoriteSpecies_toggle` | `Species`     | Generated by `@list`  | `ToggleFavorite`            |
+| Fragment                 | Type          | Owned by                                                  | Spread by                   |
+| ------------------------ | ------------- | --------------------------------------------------------- | --------------------------- |
+| `SpriteInfo`             | `Species`     | `components/Sprite/Sprite.vue` + `SpriteInfo.gql`         | `Info`, `SpeciesPreview`    |
+| `SpeciesTypes`           | `Species`     | `components/SpeciesTypes/SpeciesTypes.vue` + `.gql`       | `Info`                      |
+| `SpeciesPreview`         | `Species`     | `components/SpeciesPreview/SpeciesPreview.vue` + `.gql`   | `Info` (`evolution_chain`)  |
+| `MoveDisplay`            | `SpeciesMove` | `components/MoveDisplay/MoveDisplay.vue` + `.gql`         | `Info` (`moves.edges.node`) |
+| `FavoritePreview`        | `Species`     | `components/FavoritePreview/FavoritePreview.vue` + `.gql` | `Favorites`                 |
+| `FavoriteSpecies_toggle` | `Species`     | Generated by `@list`                                      | `ToggleFavorite`            |
 
-For example, `SpeciesTypes.vue` declares its fragment and reads it via `useFragment()`:
+For example, `SpeciesTypes` puts its fragment in `SpeciesTypes.gql` and reads it via `fragmentProp()` and `useFragment()`:
 
-```ts:src/components/SpeciesTypes.vue (excerpt)
-import { useFragment } from '@flamme-graphql/vue';
-import { graphql, type SpeciesTypes$key } from '$flamme';
+```graphql:src/components/SpeciesTypes/SpeciesTypes.gql
+fragment SpeciesTypes on Species @loading {
+  id
+  types
+}
+```
 
-const props = defineProps<{ readonly species: SpeciesTypes$key }>();
+```vue:src/components/SpeciesTypes/SpeciesTypes.vue (excerpt)
+<script setup vapor lang="ts">
+import { fragmentProp, useFragment } from '@flamme-graphql/vue';
+import SpeciesTypes from './SpeciesTypes.gql';
 
-const document = graphql(`
-  fragment SpeciesTypes on Species @loading {
-    id
-    types
-  }
-`);
+const props = defineProps({ species: fragmentProp(SpeciesTypes) });
 
-const { data, pending } = useFragment(() => props.species, document);
+const { data, pending } = useFragment(() => props.species, SpeciesTypes);
+</script>
 ```
 
 The page passes the masked species object straight into the slot:
@@ -322,22 +326,25 @@ The page passes the masked species object straight into the slot:
 
 When a fragment uses `@loading`, its leaf fields can be `LoadingType | T`. Narrow them with `isPending()` inside a `computed`, as in `Sprite.vue`:
 
-```ts:src/components/Sprite.vue (excerpt)
-import { isPending, useFragment } from '@flamme-graphql/vue';
-import { graphql, type SpriteInfo$key } from '$flamme';
-import { computed } from 'vue';
-
-const document = graphql(`
-  fragment SpriteInfo on Species @loading {
-    name
-    sprites {
-      front
-    }
+```graphql:src/components/Sprite/SpriteInfo.gql
+fragment SpriteInfo on Species @loading {
+  name
+  sprites {
+    front
   }
-`);
+}
+```
 
-const props = defineProps<{ readonly species: SpriteInfo$key | null }>();
-const { data, pending } = useFragment(() => props.species, document);
+```vue:src/components/Sprite/Sprite.vue (excerpt)
+<script setup vapor lang="ts">
+import { fragmentProp, isPending, useFragment } from '@flamme-graphql/vue';
+import { computed } from 'vue';
+import SpriteInfo from './SpriteInfo.gql';
+
+const props = defineProps({
+  species: fragmentProp(SpriteInfo, { nullable: true }),
+});
+const { data, pending } = useFragment(() => props.species, SpriteInfo);
 
 const info = computed(() => {
   const value = data.value;
@@ -346,6 +353,7 @@ const info = computed(() => {
     ? null
     : { name: value.name, front: value.sprites.front };
 });
+</script>
 ```
 
 Masking guarantees `SpeciesPanel` cannot accidentally read `props.species.sprites.front`: only `Sprite.vue` unmasks those fields.
@@ -381,7 +389,7 @@ const firstMove = computed(() => props.species?.moves.edges[0]?.node ?? null);
 </template>
 ```
 
-Wire `@next="loadNextPage()"` and `@previous="loadPreviousPage()"` to your `usePageQuery()` handle:
+Wire `@next="loadNextPage()"` and `@previous="loadPreviousPage()"` to your `usePageQuery(Info)` handle:
 
 - Page fetches run on a dedicated store, so paging updates `loadingNextPage` / `loadingPreviousPage` without toggling the main query's `fetching` flag.
 - Stepping backward to a cached page resolves immediately with zero network requests.
@@ -391,21 +399,21 @@ Wire `@next="loadNextPage()"` and `@previous="loadPreviousPage()"` to your `useP
 
 The star button updates both the current species' `favorite` boolean and the layout's `FavoriteSpecies` list in one mutation, with zero manual cache code:
 
-```ts:src/pages/[[id]]/+page.vue (excerpt)
-import { useMutation, useSyncStatus } from '@flamme-graphql/vue';
-import { graphql } from '$flamme';
-
-const toggleFavoriteDocument = graphql(`
-  mutation ToggleFavorite($id: Int!) {
-    toggleFavorite(id: $id) {
-      species {
-        id
-        favorite
-        ...FavoriteSpecies_toggle
-      }
+```graphql:src/documents/ToggleFavorite.gql
+mutation ToggleFavorite($id: Int!) {
+  toggleFavorite(id: $id) {
+    species {
+      id
+      favorite
+      ...FavoriteSpecies_toggle
     }
   }
-`);
+}
+```
+
+```ts:src/pages/[[id]]/+page.vue (excerpt)
+import { useMutation, useSyncStatus } from '@flamme-graphql/vue';
+import ToggleFavorite from '../../documents/ToggleFavorite.gql';
 
 const { online, pending: queuedChanges } = useSyncStatus();
 const { mutate, pending: favoritePending, errors: mutationErrors } = useMutation(toggleFavoriteDocument);

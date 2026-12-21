@@ -14,11 +14,11 @@ Flamme pairs two complementary editor integrations backed by the same native Rus
 
 ## What the language server provides
 
-- **Schema-aware completion:** Schema fields, nested object/interface fields, and compatible workspace fragment spreads inside `.gql`/`.graphql` files and ``graphql(`...`)`` blocks in `.vue`, `.ts`, and `.tsx` files.
+- **Schema-aware completion:** Schema fields, nested object/interface fields, and compatible workspace fragment spreads inside `.gql` and `.graphql` files.
 - **Flamme directive completion:** Location-aware completions with enum value suggestions and argument snippets (when the client advertises snippet support) for `@list`, `@paginate`, `@as`, `@required`, `@loading`, `@defer`, `@stream`, `@cache`, `@dedupe`, `@mask_enable`, `@mask_disable`, `@prepend`, `@append`, `@listTarget`, `@allLists`, `@when`, `@when_not`, `@listID`, `@includeListID`, `@optimisticKey`, `@include`, and `@skip`.
 - **Hover documentation:** Field signatures, SDL descriptions, deprecation reasons, cache key badges, directive signatures, and fragment definition previews.
-- **Go-to-definition:** Jump from a fragment spread (`...SpriteInfo`) to its definition across `.vue`, `.ts`, and `.gql` files, or from a fragment type condition (`on Species`) to its declaration in `schema.graphql`.
-- **Real-time `FLM` diagnostics:** Live squiggles with diagnostic codes (`FLM1xxx` / `FLM2xxx`), links to `/errors/<CODE>`, and related locations as you type, including cross-file fragment validation inside Vue SFCs.
+- **Go-to-definition:** Jump from a fragment spread (`...SpriteInfo`) to its `.gql` file, or from a fragment type condition (`on Species`) to its declaration in `schema.graphql`.
+- **Real-time `FLM` diagnostics:** Live squiggles with diagnostic codes (`FLM1xxx` / `FLM2xxx`), links to `/errors/<CODE>`, and related locations as you type.
 
 ## Running the language server
 
@@ -73,7 +73,7 @@ export function deactivate(): Thenable<void> | undefined {
 }
 ```
 
-Pair this with the official **Vue (Official)** extension (`Vue.volar`) for `<script setup>` and template type checking against `.flamme/tsconfig.json`.
+Pair this with VS Code's **TypeScript Native Preview** (`TypeScriptTeam.native-preview`) so TypeScript 7.1 runs `@vue/content-mapper` and `@flamme-graphql/content-mapper` live against your `.vue` and `.gql` files with zero manual codegen.
 
 ### Neovim
 

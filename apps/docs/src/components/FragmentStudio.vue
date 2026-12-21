@@ -106,22 +106,26 @@ function checkLogin() {
 }
 
 const fragments = computed(() => ({
-  UserHeader: `fragment UserHeader on User {
+  UserHeader: `# components/UserHeader/UserHeader.gql
+fragment UserHeader on User {
   ${header.value.join(' ')}
 }`,
-  RepoList: `fragment RepoList${paging.value ? '' : '($first: Int!)'} on User {
+  RepoList: `# components/RepoList/RepoList.gql
+fragment RepoList${paging.value ? '' : '($first: Int!)'} on User {
   repositories(first: ${paging.value ? size.value : '$first'})${paging.value ? ' @paginate(mode: Infinite)' : ''} {
     edges { node { name language ...StarButton } }
   }
 }`,
-  StarButton: `fragment StarButton on Repository {
+  StarButton: `# components/StarButton/StarButton.gql
+fragment StarButton on Repository {
   id
   stargazerCount
   viewerHasStarred
 }`,
 }));
 const route = computed(
-  () => `query RoutePage${paging.value ? '' : '($first: Int! = ' + size.value + ')'} {
+  () => `# pages/+page.gql
+query RoutePage${paging.value ? '' : '($first: Int! = ' + size.value + ')'} {
   viewer {
     login
     ...UserHeader
@@ -199,7 +203,7 @@ const showPage = computed(() => paging.value && active.value === 'RepoList');
           >
             <path d="M9 3H3v6m0 6v6h6m6 0h6v-6m0-6V3h-6M8 8l4 11 2-5 5-2Z" />
           </svg>
-          Fragment inspector <small>Simulated request</small>
+          Fragment inspector <small>.gql + TS 7.1 content mapper</small>
         </div>
         <div class="editor">
           <div class="tabs" role="group" aria-label="Inspect component">

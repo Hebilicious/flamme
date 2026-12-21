@@ -39,7 +39,7 @@ app.use(router);
 app.mount('#app');
 ```
 
-Awaiting `flamme.ready` restores the cached snapshot and rebuilds any queued optimistic layers before the first navigation runs. That ensures route loaders and `usePageQuery()` see restored data immediately on the first paint.
+Awaiting `flamme.ready` restores the cached snapshot and rebuilds any queued optimistic layers before the first navigation runs. That ensures route loaders and `usePageQuery(Doc)` see restored data immediately on the first paint.
 
 With `local: true`, Flamme uses browser defaults:
 

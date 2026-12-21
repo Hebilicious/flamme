@@ -37,11 +37,11 @@ Everything lives in `.flamme/` (gitignored and regenerated on every build):
 | `artifacts/<Name>.ts` (fragment)  | `<Name>` handle, `<Name>$data`, `<Name>$key`, `<Name>$artifact`.                                                                                                                        |
 | `graphql/enums.ts`                | `<Enum>$options` string-literal union for every GraphQL enum.                                                                                                                           |
 | `graphql/inputs.ts`               | Readonly TypeScript interface for every GraphQL input object (`?` on nullable fields).                                                                                                  |
-| `index.ts`                        | The `$flamme` barrel: re-exports every document value, `$result`, `$input`, `$unmasked`, `$data`, `$key`, `$artifact`, `DocumentMap`, and typed `graphql()` overloads.                  |
-| `ambient.d.ts`                    | `declare module` entries for configured document extensions (`.gql` and `.graphql` by default) so direct imports are typed.                                                             |
-| `props.ts`                        | `<Name>Prop` and `is<Name>Key` runtime prop helpers imported from `$flamme/props`.                                                                                                      |
-| `runtime/index.ts`                | Re-exports `@flamme-graphql/runtime` alongside your generated `cacheKeys`, `defaultKeys`, and `scalars` (when custom scalar hooks are configured).                                      |
-| `tsconfig.json`                   | Defines `$flamme` path aliases, strict compiler flags, and `include` paths.                                                                                                             |
+| `index.ts`                        | Optional `$flamme` barrel when materialized via `flamme generate`: re-exports document values, `$result`, `$input`, `$unmasked`, `$data`, `$key`, `$artifact`, and `DocumentMap`.       |
+| `ambient.d.ts`                    | `declare module` entries for configured document extensions (`.gql` and `.graphql` by default) when using materialized mode instead of content mappers.                                 |
+| `props.ts`                        | `<Name>Prop` and `is<Name>Key` runtime prop helpers (in content-mapper mode, prefer `fragmentProp(Doc)` from `@flamme-graphql/vue`).                                                    |
+| `runtime/index.ts`                | Re-exports `@flamme-graphql/runtime` alongside your generated `cacheKeys`, `defaultKeys`, and `scalars` (virtualized as `virtual:flamme/runtime` in Vite).                              |
+| `tsconfig.json`                   | Optional path aliases and `include` paths when materializing `.flamme/`.                                                                                                                |
 
 Because each document gets its own file instead of one giant `graphql.ts`, editing a query only invalidates the TypeScript module for that document.
 
@@ -137,18 +137,19 @@ export type SpriteInfo = Artifact<'fragment', SpriteInfo$data, never, SpriteInfo
 
 - **`<Name>$key`** is deliberately emitted as a plain object shape rather than a conditional or mapped type so Vue's `defineProps<{ readonly species: SpriteInfo$key }>()` resolves it cleanly without falling back to `Object` errors. Because `' $fragments'` is required, `{}` and plain lookalike objects fail type checking.
 - **`<Name>$data`** lists only the fields the fragment selected (plus `LoadingType` unions when `@loading` is enabled).
-- **`<Name>Prop` and `is<Name>Key`** (in `$flamme/props`) add a runtime Vue prop `validator` backed by `hasFragment`.
+- **`fragmentProp(SpriteInfo)`** (from `@flamme-graphql/vue`) builds a Vue runtime prop descriptor with `type: Object` and a `validator` backed by `hasFragment`, and works identically in `<script setup vapor>` with `@vue/compiler-sfc` and TS 7.1 content mappers. Pass `{ nullable: true }` when the parent field is nullable.
 - **`ArtifactData<A>`, `ArtifactInput<A>`, and `ArtifactKey<A>`** extract those types generically from any artifact type `A`.
 
 ## Quick import cheat sheet
 
-| What you need                         | Import                                                                | From                       |
-| ------------------------------------- | --------------------------------------------------------------------- | -------------------------- |
-| Document value or common types        | `Info`, `Info$result`, `Info$input`, `Info$unmasked`, `Info$artifact` | `$flamme`                  |
-| Fragment value, data, or prop key     | `SpriteInfo`, `SpriteInfo$data`, `SpriteInfo$key`                     | `$flamme`                  |
-| Mutation optimistic payload type      | `<Name>$optimistic`                                                   | `$flamme/artifacts/<Name>` |
-| `@defer` / `@stream` type guards      | `is<Label>Ready`, `has<Label>`                                        | `$flamme/artifacts/<Name>` |
-| Runtime Vue prop descriptor and guard | `<Name>Prop`, `is<Name>Key`                                           | `$flamme/props`            |
+| What you need                        | Import                                                                | From                     |
+| ------------------------------------ | --------------------------------------------------------------------- | ------------------------ |
+| Operation artifact or types          | `Info`, `Info$result`, `Info$input`, `Info$unmasked`, `Info$artifact` | `./+page.gql`            |
+| Fragment artifact, data, or prop key | `SpriteInfo`, `SpriteInfo$data`, `SpriteInfo$key`                     | `./SpriteInfo.gql`       |
+| Schema enum or input object          | `Type$options`, `MoveFilter`                                          | `./schema.graphql`       |
+| `@defer` / `@stream` type guards     | `is<Label>Ready`, `has<Label>`                                        | `./MyQuery.gql`          |
+| Runtime Vue prop descriptor          | `fragmentProp(SpriteInfo)`                                            | `@flamme-graphql/vue`    |
+| Runtime cache keys and scalar codecs | `cacheKeys`, `defaultKeys`, `scalars`                                 | `virtual:flamme/runtime` |
 
 ## Nullability and directive modifiers
 
@@ -205,32 +206,33 @@ export default defineConfig({
 - **Optimistic payloads:** Passing runtime values (such as a `Date` or `bigint`) in `optimistic` mutation payloads marshals them into the optimistic layer and unmarshals them back on read.
 - **Runtime overrides:** Pass `scalars` to `createFlamme({ scalars })` or `createClient({ scalars })` to register or override codecs at runtime.
 
-## How `vue-tsc` wires it all together
+## How TypeScript 7.1 wires `.vue` and `.gql` together
 
-Extending `./.flamme/tsconfig.json` in your `tsconfig.json` handles every import path with no IDE plugin needed:
+With `@vue/content-mapper` and `@flamme-graphql/content-mapper` listed in `tsconfig.json`'s `contentMappers`, TypeScript 7.1 (`tsc --runExternalCode`) projects both `.vue` SFCs and `.gql`/`.graphql` documents into virtual TypeScript in memory:
 
-- **`graphql(\`...\`)`calls** resolve through`DocumentMap`in`.flamme/index.ts`, keyed by the exact document text. An uncompiled string resolves to `never`instead of`any`.
-- **`.gql` / `.graphql` imports** resolve through per-file `declare module` declarations in `.flamme/ambient.d.ts`.
-- **`$flamme` imports** resolve through the generated barrel in `.flamme/index.ts`.
+- **Direct `.gql` imports** resolve straight through `@flamme-graphql/content-mapper` with full UTF-16 span maps for Go-to-Definition, Find References, and Rename.
+- **Cross-file fragment spreads** link through global `FlammeFragmentRegistry` augmentations emitted by each fragment `.gql` file, including transitive `$fragments` propagation for nested component trees.
+- **Schema types** resolve directly from `schema.graphql` (`import type { ElementType } from './schema.graphql'`).
+- **External tools** that cannot yet invoke TS 7.1 content mappers can consume `flamme generate --declarations` (`*.d.gql.ts` sidecars) or `flamme generate` (`.flamme/`).
 
 ::: note Shared runtime types
-Core generic types (`Artifact`, `ArtifactData`, `ArtifactInput`, `ArtifactKey`, `FragmentRef`, `Incremental`, `LoadingType`, `QueryResult`) live in `@flamme-graphql/runtime`. Generated artifacts import them directly instead of duplicating them.
+Core generic types (`Artifact`, `ArtifactData`, `ArtifactInput`, `ArtifactKey`, `FragmentRef`, `Incremental`, `LoadingType`, `QueryResult`) live in `@flamme-graphql/runtime`. Mapped modules import them directly instead of duplicating them.
 :::
 
 ## Masked reads fail the build
 
-Reading a field that a fragment did not select fails `vue-tsc` before your code ever ships. To access a field, add it to the fragment that needs it rather than casting around the mask ([Fragments](/fragments)).
+Reading a field that a fragment did not select fails `tsc --runExternalCode` before your code ever ships. To access a field, add it to the component's `.gql` fragment rather than casting around the mask ([Fragments](/fragments)).
 
 ```proof
 id: vue-tsc-rejects-masked-field
 claim: Reading a field outside a fragment's selection is a compile-time type error.
 check: masked-read-is-compile-error
-expected: The compiled selections expose only the fragment's own fields, and reading a parent-only field fails type checking under `vue-tsc`.
+expected: The compiled selections expose only the fragment's own fields, and reading a parent-only field fails type checking under TypeScript.
 ```
 
 ## Next steps
 
-- [Fragments](/fragments) for masking, fragment props, and fragment arguments.
+- [Fragments](/fragments) for masking, `fragmentProp()`, component subfolders, and fragment arguments.
 - [Core concepts](/concepts) for how artifacts and compiled selections work.
 - [Errors](/errors) for every `FLMxxxx` diagnostic code and runtime error class.
-- [For agents and CI](/agents-and-ci) for running `flamme check` and `vue-tsc` headlessly.
+- [For agents and CI](/agents-and-ci) for running `flamme check` and `tsc --runExternalCode` headlessly.

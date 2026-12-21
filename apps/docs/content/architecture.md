@@ -13,22 +13,22 @@ Flamme splits GraphQL work cleanly across build time and runtime: a native Rust 
 
 Most GraphQL pain in Vue apps comes from the same root cause: queries live far away from the components that render their fields.
 
-| Common problem                  | Why it happens                                                                                     | How Flamme solves it                                                                                                          |
-| ------------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Over-fetching                   | Parent queries accumulate fields for every child component and rarely shrink when a child changes. | Each component declares its own fragment. The compiler merges spread fragments into the parent operation automatically.       |
-| Prop drilling                   | Intermediate components forward fields they never use just to reach a deeply nested child.         | Parents receive an opaque fragment reference (`$key`) and pass it down. Parents cannot read a child's masked fields.          |
-| Stale UI after mutations        | Components hold local copies of query responses that drift out of sync after a mutation.           | Every query and fragment subscribes directly to a single normalized cache. Writes update every affected reader automatically. |
-| Request waterfalls              | Components fetch on mount, so pages wait for a layout, then a view, then a sidebar in sequence.    | Route loaders fetch composed page and layout queries before mount. Fragment children never issue network requests.            |
-| Drift between queries and types | Query strings live separately from TypeScript types or rely on unchecked casts.                    | Every document compiles to a typed artifact module checked directly by `vue-tsc`.                                             |
+| Common problem                  | Why it happens                                                                                     | How Flamme solves it                                                                                                                                  |
+| ------------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Over-fetching                   | Parent queries accumulate fields for every child component and rarely shrink when a child changes. | Each component declares its own fragment. The compiler merges spread fragments into the parent operation automatically.                               |
+| Prop drilling                   | Intermediate components forward fields they never use just to reach a deeply nested child.         | Parents receive an opaque fragment reference (`$key`) and pass it down. Parents cannot read a child's masked fields.                                  |
+| Stale UI after mutations        | Components hold local copies of query responses that drift out of sync after a mutation.           | Every query and fragment subscribes directly to a single normalized cache. Writes update every affected reader automatically.                         |
+| Request waterfalls              | Components fetch on mount, so pages wait for a layout, then a view, then a sidebar in sequence.    | Route loaders fetch composed page and layout queries before mount. Fragment children never issue network requests.                                    |
+| Drift between queries and types | Query strings live separately from TypeScript types or rely on unchecked casts.                    | `@flamme-graphql/content-mapper` maps every `.gql` file directly to TypeScript inside `tsc --runExternalCode` and your editor with zero codegen step. |
 
 ## How the pieces fit together
 
 Four core ideas connect the whole stack:
 
-1. **Documents live where they are used.** Page queries live beside their pages (`+page.gql` or `+page.ts`), and fragments live inline in the component's `<script setup>` via `graphql()`.
-2. **The compiler emits plain artifacts.** Each document becomes a TypeScript module under `.flamme/artifacts/` containing its printed GraphQL text, SHA-256 hash, compiled selection tree, directive metadata, and TypeScript types.
+1. **Documents live where they are used.** Page queries live beside their pages (`+page.gql` or `+page.ts`), and each component's fragment lives beside its `.vue` file in its component subfolder (`Sprite/Sprite.vue` + `SpriteInfo.gql`), enforced 1:1 by the compiler (`FLM1075`/`FLM1076`).
+2. **In-memory TypeScript 7.1 content mappers + virtual Vite modules.** `@flamme-graphql/content-mapper` projects `.gql` and `.graphql` files directly into TypeScript types inside `tsc` and your editor, while `@flamme-graphql/vite` serves compiled runtime artifact modules (printed GraphQL text, SHA-256 hash, selection tree, directive metadata) straight from memory.
 3. **The cache is normalized and artifact-driven.** Network responses are split into records keyed by `Type:key`. Reads walk the artifact's selection tree over those records.
-4. **Fragments are data dependencies, not requests.** Parents spread fragments by name; the compiler bundles them into one wire operation, and children read their slice from the cache through a masked reference.
+4. **Fragments are data dependencies, not requests.** Parents spread fragments by name; the compiler bundles them into one wire operation, and children read their slice from the cache through a masked reference (`fragmentProp` + `useFragment`).
 
 ::: diagram The compile pipeline
 compile-pipeline
@@ -65,7 +65,7 @@ Observer hooks (`config`, `configResolved`, `beforeExtract`) and emit hooks (`be
 
 Running `generate()` (through the CLI or Vite plugin) executes four stages in sequence:
 
-1. **Extract:** Discovers documents from `.gql`/`.graphql` files, `+page`/`+layout` files, and `graphql()` tags. Syntax errors or invalid surfaces emit diagnostics rather than silently dropping documents.
+1. **Extract:** Discovers documents from `.gql`/`.graphql` files and `+page`/`+layout` modules. Syntax errors, misplaced fragments (`FLM1075`), or invalid surfaces emit diagnostics rather than silently dropping documents.
 2. **Validate:** Runs GraphQL schema validation alongside Flamme's rules, catching unreachable fragments (`FLM1002`), unknown spreads (`FLM1001`), reserved directives (`FLM1008`), and invalid pagination arguments (`FLM1036`).
 3. **Build IR:** Resolves spreads, computes field visibility for masking, and attaches metadata for `@list`, `@paginate`, `@loading`, `@defer`, and `@stream`.
 4. **Emit:** Generates the `.flamme/` tree in sorted path order so output is deterministic across machines:
@@ -156,7 +156,8 @@ Flamme keeps package dependencies strictly acyclic so browser bundles stay small
 - **`@flamme-graphql/core`** is Node-only and wraps the native Rust compiler. Your app source never imports it at runtime.
 - **`@flamme-graphql/vue`** and **`@flamme-graphql/router`** bind `@flamme-graphql/runtime` to Vue reactivity and `vue-router`.
 - Feature packages like **`@flamme-graphql/local`** attach cleanly as a `ClientPlugin` passed to `createFlamme({ plugins })` rather than reaching into internal client state.
-- Generated files in `.flamme/` import helpers directly from `@flamme-graphql/runtime`, and your app imports compiled documents through `$flamme`.
+- **`@flamme-graphql/content-mapper`** bridges TypeScript 7.1 and `@flamme-graphql/core` so `.gql` and `.graphql` imports are typed in memory with full UTF-16 span maps.
+- `@flamme-graphql/vite` serves compiled artifact modules and `virtual:flamme/*` shims straight from memory (with `flamme generate` available whenever you want materialized files or persisted query manifests).
 
 ## Where to go next
 
