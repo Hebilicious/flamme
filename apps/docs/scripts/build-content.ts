@@ -44,6 +44,7 @@ import { codeToHtml, pierreDark, pierreLight } from '@pierre/highlights';
 
 import { SITE } from '../content-source/site.mjs';
 import { renderFigure } from './figures.mjs';
+import { isTwoslashLang, renderTwoslashHtml } from './twoslash.ts';
 import type {
   ApiPackageContent,
   ApiPackageNavContent,
@@ -246,13 +247,15 @@ function highlight(page: PageRender, code: string, spec: FenceSpec): string {
   if (cached !== undefined) {
     return cached;
   }
-  const html = utf8Decoder.decode(
-    codeToHtml(code, {
-      lang,
-      themes: { light: pierreLight, dark: pierreDark },
-      defaultColor: false,
-    }),
-  );
+  const html = isTwoslashLang(spec.lang)
+    ? renderTwoslashHtml(code, spec.lang)
+    : utf8Decoder.decode(
+        codeToHtml(code, {
+          lang,
+          themes: { light: pierreLight, dark: pierreDark },
+          defaultColor: false,
+        }),
+      );
   page.highlighted.set(key, html);
   return html;
 }
