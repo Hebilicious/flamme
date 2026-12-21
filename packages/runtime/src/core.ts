@@ -112,7 +112,11 @@ export function createClient(config: CoreConfig): CoreClient {
   return client(config, records(config));
 }
 
-/** Restores a plain or compact snapshot before the first read. Omit it to start empty. */
+/**
+ * Restores a plain or compact base-record snapshot before the first read (snapshots containing
+ * `@list` or `@paginate` metadata require the full `@flamme-graphql/runtime` client). Omit
+ * `snapshot` to start empty.
+ */
 export function createSSRClient(config: CoreConfig, snapshot?: string): SSRClient {
   const cache = records(config);
   const { storage, stale } = cache;

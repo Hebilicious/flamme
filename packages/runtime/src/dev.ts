@@ -1,7 +1,8 @@
 /**
  * Developer-facing diagnostics (§12.1, §12.2).
  *
- * Bundlers can remove the warning sites. Direct Node imports also respect changes to NODE_ENV.
+ * `DEV` is evaluated once at module load so production bundlers can eliminate warning sites;
+ * `isProduction()` additionally re-checks `process.env.NODE_ENV` on each call.
  */
 declare const process: { readonly env: { readonly NODE_ENV?: string } };
 

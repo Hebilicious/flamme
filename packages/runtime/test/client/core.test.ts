@@ -131,3 +131,13 @@ it('rejects unsupported list metadata before dispatch or a speculative cache wri
   ).rejects.toThrow('@flamme-graphql/runtime');
   expect(mock.requests).toEqual([]);
 });
+
+it('rejects snapshots carrying @list metadata on hydration', () => {
+  const mock = createMockTransport();
+  const base = createSSRClient({ fetch: mock.fetch }).serialize();
+  const withList = JSON.stringify({
+    ...base,
+    lists: { 'Favorites|{}': ['Species:1'] },
+  });
+  expect(() => createSSRClient({ fetch: mock.fetch }, withList)).toThrow(/list/i);
+});
