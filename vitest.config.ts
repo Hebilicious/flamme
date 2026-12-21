@@ -104,7 +104,6 @@ export default defineConfig({
   test: {
     passWithNoTests: false,
     maxWorkers: 2,
-    minWorkers: 1,
     projects: [
       project('content-mapper', 'packages/content-mapper', 'node'),
       project('core', 'packages/core', 'node'),
