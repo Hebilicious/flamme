@@ -1,0 +1,298 @@
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import { build } from 'vite';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import {
+  createPluginState,
+  runConfig,
+  runConfigResolved,
+  runConfigureServer,
+  runHotUpdate,
+  runLoad,
+  runResolveId,
+} from '../src/actions.js';
+import { flamme } from '../src/plugin.js';
+
+const tempDirs: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+});
+
+async function writeFiles(root: string, files: Readonly<Record<string, string>>): Promise<void> {
+  await Promise.all(
+    Object.entries(files).map(async ([rel, text]) => {
+      const target = join(root, rel);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, text, 'utf8');
+    }),
+  );
+}
+
+describe('@flamme-graphql/vite virtual in-memory .gql loader', () => {
+  it('bundles .gql operations, fragments, @defer helpers, @paginate companions, and virtual:flamme/runtime with zero .flamme/ files on disk', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'flamme-vite-virtual-'));
+    tempDirs.push(dir);
+
+    await writeFiles(dir, {
+      'package.json': '{"type":"module"}\n',
+      'schema.graphql': `
+        type Query {
+          viewer: User
+          posts(first: Int, after: String): PostConnection!
+        }
+        type User {
+          id: ID!
+          name: String!
+          bio: String
+        }
+        type PostConnection {
+          edges: [PostEdge!]!
+          pageInfo: PageInfo!
+        }
+        type PostEdge {
+          cursor: String!
+          node: Post!
+        }
+        type PageInfo {
+          hasNextPage: Boolean!
+          endCursor: String
+        }
+        type Post {
+          id: ID!
+          title: String!
+        }
+      `,
+      'flamme.config.ts': `export default {
+        schemaPath: './schema.graphql',
+        include: ['src/**/*.gql'],
+      };\n`,
+      'src/UserCard.gql': `
+        fragment UserCard on User {
+          id
+          name
+        }
+      `,
+      'src/Home.gql': `
+        query Home @loading {
+          viewer {
+            id
+            ...UserCard
+            ... @defer(label: "bio") {
+              bio
+            }
+          }
+          posts(first: 5) @paginate(name: "Posts") {
+            edges {
+              cursor
+              node {
+                id
+                title
+              }
+            }
+            pageInfo {
+              hasNextPage
+              endCursor
+            }
+          }
+        }
+      `,
+      'src/entry.ts': `
+        import HomeDefault, { Home, isBioReady, hasBio } from './Home.gql';
+        import UserCardDefault, { UserCard } from './UserCard.gql';
+        import { cacheKeys } from 'virtual:flamme/runtime';
+        import '../schema.graphql';
+
+        export { HomeDefault, Home, isBioReady, hasBio, UserCardDefault, UserCard, cacheKeys };
+      `,
+    });
+
+    await build({
+      root: dir,
+      logLevel: 'silent',
+      plugins: [flamme({ virtual: true })],
+      build: {
+        outDir: join(dir, 'dist'),
+        lib: {
+          entry: join(dir, 'src/entry.ts'),
+          formats: ['es'],
+          fileName: 'entry',
+        },
+        rollupOptions: {
+          external: ['@flamme-graphql/runtime', '@flamme-graphql/vue', 'vue'],
+        },
+      },
+    });
+
+    expect(existsSync(join(dir, '.flamme'))).toBe(false);
+
+    const bundled: unknown = await import(pathToFileURL(join(dir, 'dist/entry.js')).href);
+    const home = Reflect.get(Object(bundled), 'Home');
+    const userCard = Reflect.get(Object(bundled), 'UserCard');
+    expect(Reflect.get(Object(bundled), 'HomeDefault')).toBe(home);
+    expect(Reflect.get(Object(bundled), 'UserCardDefault')).toBe(userCard);
+    expect(typeof Reflect.get(Object(bundled), 'isBioReady')).toBe('function');
+    expect(typeof Reflect.get(Object(bundled), 'hasBio')).toBe('function');
+    expect(Reflect.get(Object(bundled), 'cacheKeys')).toBeDefined();
+    expect(Reflect.get(Object(home), 'name')).toBe('Home');
+    expect(Reflect.get(Object(home), 'enableLoadingState')).toBe('global');
+  }, 30_000);
+
+  it('invalidates HMR on @loading metadata edits even when the wire hash stays identical', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'flamme-vite-hmr-loading-'));
+    tempDirs.push(dir);
+
+    const queryFile = join(dir, 'src/Ping.gql');
+    await writeFiles(dir, {
+      'schema.graphql': 'type Query { ping: String! }\n',
+      'flamme.config.ts': `export default {
+        schemaPath: './schema.graphql',
+        include: ['src/**/*.gql'],
+      };\n`,
+      'src/Ping.gql': 'query Ping { ping }\n',
+    });
+
+    const state = createPluginState({ virtual: true });
+    await runConfig(state, { root: dir });
+    await runConfigResolved(state, {
+      root: dir,
+      command: 'serve',
+      isProduction: false,
+      plugins: [],
+      logger: { warn: () => {}, info: () => {} },
+    });
+
+    const invalidated: string[] = [];
+    const sent: unknown[] = [];
+    const server = {
+      watcher: { on: () => {} },
+      moduleGraph: {
+        invalidateModule: (mod: unknown) => {
+          invalidated.push(String(mod));
+        },
+        getModulesByFile: (file: string) => new Set([`file:${file}`]),
+        getModuleById: (id: string) => `id:${id}`,
+      },
+      ws: {
+        send: (payload: unknown) => {
+          sent.push(payload);
+        },
+      },
+    };
+    const ctx = {
+      warn: () => {},
+      error: (msg: string): never => {
+        throw new Error(msg);
+      },
+      addWatchFile: () => {},
+    };
+
+    await runConfigureServer(state, server, ctx);
+    expect(existsSync(join(dir, '.flamme'))).toBe(false);
+
+    const beforeHash = state.hashes.get(':Ping');
+    const beforeContentHash = state.contentHashes.get(':Ping');
+    expect(beforeHash).toBeDefined();
+    expect(beforeContentHash).toBeDefined();
+
+    await writeFile(queryFile, 'query Ping @loading { ping }\n', 'utf8');
+    await runHotUpdate(state, {
+      type: 'update',
+      file: queryFile,
+      timestamp: Date.now(),
+      read: () => 'query Ping @loading { ping }\n',
+    });
+    await state.runner?.flush();
+
+    expect(state.hashes.get(':Ping')).toBe(beforeHash);
+    expect(state.contentHashes.get(':Ping')).not.toBe(beforeContentHash);
+    expect(invalidated.some((entry) => entry.includes(queryFile))).toBe(true);
+    expect(invalidated.some((entry) => entry.includes('id:\0flamme:mem:artifacts/Ping.ts'))).toBe(
+      true,
+    );
+    expect(sent.length).toBeGreaterThan(0);
+
+    const loaded = await runLoad(state, ctx, queryFile);
+    expect(loaded).toContain("export { default as Ping } from '\0flamme:mem:artifacts/Ping.ts';");
+    expect(loaded).toContain("export { default } from '\0flamme:mem:artifacts/Ping.ts';");
+
+    const resolvedRuntime = runResolveId(state, 'virtual:flamme/runtime');
+    expect(resolvedRuntime).toBe('\0flamme:runtime.ts');
+    const runtimeCode = await runLoad(state, ctx, resolvedRuntime ?? '');
+    expect(runtimeCode).toContain('cacheKeys');
+
+    const resolvedRoutes = runResolveId(state, 'virtual:flamme/routes');
+    expect(resolvedRoutes).toBe('\0flamme:routes.ts');
+    expect(await runLoad(state, ctx, resolvedRoutes ?? '')).toContain('routes');
+
+    const resolvedAutoRoutes = runResolveId(state, '$flamme/auto-routes');
+    expect(await runLoad(state, ctx, resolvedAutoRoutes ?? '')).toBeTruthy();
+
+    const resolvedManifest = runResolveId(state, 'virtual:flamme/manifest');
+    expect(await runLoad(state, ctx, resolvedManifest ?? '')).toContain('export default');
+
+    await rm(queryFile, { force: true });
+    await runHotUpdate(state, {
+      type: 'delete',
+      file: queryFile,
+      timestamp: Date.now(),
+      read: () => '',
+    });
+    await state.runner?.flush();
+    expect(state.emittedFiles.has('artifacts/Ping.ts')).toBe(false);
+    expect(state.documentFiles.has(queryFile)).toBe(false);
+  });
+
+  it('isolates same-named documents across multiple clients in virtual mode', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'flamme-vite-multi-virtual-'));
+    tempDirs.push(dir);
+
+    await writeFiles(dir, {
+      'package.json': '{"type":"module"}\n',
+      'shop.graphql': 'type Query { sku: String! }\n',
+      'cms.graphql': 'type Query { headline: String! }\n',
+      'flamme.config.ts': `export default {
+        clients: {
+          shop: { schemaPath: './shop.graphql', include: ['src/shop/**/*.gql'] },
+          cms: { schemaPath: './cms.graphql', include: ['src/cms/**/*.gql'] },
+        },
+      };\n`,
+      'src/shop/Info.gql': 'query Info { sku }\n',
+      'src/cms/Info.gql': 'query Info { headline }\n',
+      'src/entry.ts': `
+        import ShopInfo from './shop/Info.gql';
+        import CmsInfo from './cms/Info.gql';
+        export { ShopInfo, CmsInfo };
+      `,
+    });
+
+    await build({
+      root: dir,
+      logLevel: 'silent',
+      plugins: [flamme({ virtual: true })],
+      build: {
+        outDir: join(dir, 'dist'),
+        lib: {
+          entry: join(dir, 'src/entry.ts'),
+          formats: ['es'],
+          fileName: 'entry',
+        },
+        rollupOptions: {
+          external: ['@flamme-graphql/runtime', 'vue'],
+        },
+      },
+    });
+
+    expect(existsSync(join(dir, '.flamme'))).toBe(false);
+    const mod: unknown = await import(pathToFileURL(join(dir, 'dist/entry.js')).href);
+    const shopInfo = Reflect.get(Object(mod), 'ShopInfo');
+    const cmsInfo = Reflect.get(Object(mod), 'CmsInfo');
+    expect(String(Reflect.get(Object(shopInfo), 'raw'))).toContain('sku');
+    expect(String(Reflect.get(Object(cmsInfo), 'raw'))).toContain('headline');
+  }, 30_000);
+});

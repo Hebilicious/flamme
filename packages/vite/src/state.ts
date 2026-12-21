@@ -53,8 +53,14 @@ export interface PluginState {
    * file and per document). One dev server, one project, one cache.
    */
   cache: GenerateCache;
-  /** Hash per document name, for changed-artifact detection. */
+  /** Hash per document key (`<client>:<name>`), for changed-artifact detection. */
   hashes: Map<string, string>;
+  /** Emitted module content SHA-256 per document key (`<client>:<name>`), catching metadata edits such as `@loading`. */
+  contentHashes: Map<string, string>;
+  /** In-memory emitted files keyed by `runtimeDir`-relative posix path (`artifacts/Info.ts`, `runtime.ts`, `routes.ts`). */
+  emittedFiles: Map<string, string>;
+  /** Local schema file paths configured by the project or its clients. */
+  schemaFiles: Set<string>;
   /** Document names per source file, for the HMR ownership rule. */
   documentFiles: Map<string, Set<string>>;
   /**
@@ -89,6 +95,9 @@ export function createPluginState(options: FlammePluginOptions = {}): PluginStat
     index: createArtifactIndex([]),
     cache: {},
     hashes: new Map(),
+    contentHashes: new Map(),
+    emittedFiles: new Map(),
+    schemaFiles: new Set(),
     documentFiles: new Map(),
     recordModules: new Map(),
     ownWrites: new Map(),

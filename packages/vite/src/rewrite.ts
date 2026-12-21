@@ -76,6 +76,11 @@ export interface RewriteOptions {
    * same re-export appended.
    */
   readonly pageExports?: { readonly specifier: string; readonly names: readonly string[] };
+  /**
+   * When `true`, keep `.gql`/`.graphql` import specifiers intact so Vite's `load()` hook serves
+   * the document module directly (preserving named exports, multi-definition files, and helpers).
+   */
+  readonly preserveDocumentImports?: boolean;
 }
 
 /**
@@ -365,14 +370,16 @@ export function rewriteFile(source: string, options: RewriteOptions): RewriteRes
       documents.push({ name, local: name, surface: isVue ? 'script' : 'tag' });
       needed.push({ name, specifier: artifactSpecifier(record) });
     }
-    for (const entry of block.scan.imports) {
-      const record =
-        entry.resolved === undefined ? undefined : options.index.byFile(entry.resolved);
-      if (record === undefined) {
-        continue;
+    if (options.preserveDocumentImports !== true) {
+      for (const entry of block.scan.imports) {
+        const record =
+          entry.resolved === undefined ? undefined : options.index.byFile(entry.resolved);
+        if (record === undefined) {
+          continue;
+        }
+        magenta.update(entry.start, entry.end, artifactSpecifier(record));
+        documents.push({ name: record.name, local: record.name, surface: 'file' });
       }
-      magenta.update(entry.start, entry.end, artifactSpecifier(record));
-      documents.push({ name: record.name, local: record.name, surface: 'file' });
     }
   }
 

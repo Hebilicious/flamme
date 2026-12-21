@@ -412,7 +412,8 @@ export async function runNative(
     failure = errorMessage(error);
   }
   options.onPhase?.({ phase: 'inputs', ms: performance.now() - inputsStarted });
-  const check = options.check === true || options.update === false;
+  const check =
+    options.memory === true ? false : options.check === true || options.update === false;
   const persisted = options.persisted === true;
   const persistedPath = toPosix(
     relative(config.projectDir, join(config.runtimeDir, 'persisted.json')),

@@ -48,10 +48,16 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    }
+    },
+    "./node-loader": {
+      "types": "./dist/node-loader.d.ts",
+      "import": "./dist/node-loader.js"
+    },
+    "./register": "./register.mjs"
   },
   "files": [
-    "dist"
+    "dist",
+    "register.mjs"
   ],
   "dependencies": {
     "@flamme-graphql/core": "workspace:*"

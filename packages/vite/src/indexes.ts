@@ -13,6 +13,8 @@ import type { CodegenResult } from '@flamme-graphql/core';
 export interface ArtifactRecord {
   /** Document name, which is also the artifact's default export binding. */
   readonly name: string;
+  /** Document kind (`query`, `mutation`, `subscription`, or `fragment`). */
+  readonly kind?: 'query' | 'mutation' | 'subscription' | 'fragment';
   /** Path relative to the runtime dir, `artifacts/<Name>.ts`. */
   readonly artifactFile: string;
   /**
@@ -35,27 +37,40 @@ export interface ArtifactIndex {
   readonly records: readonly ArtifactRecord[];
   /** Finds the artifact a document name compiles to. */
   byName(name: string): ArtifactRecord | undefined;
-  /** Finds the artifact a `.gql`/`.graphql` source file compiles to. */
+  /** Finds the artifact for a `(client, name)` pair without cross-client collisions. */
+  byClientAndName(client: string | undefined, name: string): ArtifactRecord | undefined;
+  /** Finds the first artifact a `.gql`/`.graphql` source file compiles to. */
   byFile(absolute: string): ArtifactRecord | undefined;
+  /** Finds every artifact a `.gql`/`.graphql` source file compiles to, in declaration order. */
+  allByFile(absolute: string): readonly ArtifactRecord[];
 }
 
 /** Builds an index from records. Later records with the same key are ignored. */
 export function createArtifactIndex(records: readonly ArtifactRecord[]): ArtifactIndex {
   const names = new Map<string, ArtifactRecord>();
-  const files = new Map<string, ArtifactRecord>();
+  const scoped = new Map<string, ArtifactRecord>();
+  const files = new Map<string, ArtifactRecord[]>();
   for (const entry of records) {
     if (!names.has(entry.name)) {
       names.set(entry.name, entry);
     }
-    if (entry.file !== undefined && !files.has(entry.file)) {
-      files.set(entry.file, entry);
+    const scopeKey = `${entry.client ?? ''}:${entry.name}`;
+    if (!scoped.has(scopeKey)) {
+      scoped.set(scopeKey, entry);
+    }
+    if (entry.file !== undefined) {
+      const list = files.get(entry.file) ?? [];
+      list.push(entry);
+      files.set(entry.file, list);
     }
   }
   return {
     size: names.size,
     records,
     byName: (name) => names.get(name),
-    byFile: (absolute) => files.get(absolute),
+    byClientAndName: (client, name) => scoped.get(`${client ?? ''}:${name}`),
+    byFile: (absolute) => files.get(absolute)?.[0],
+    allByFile: (absolute) => files.get(absolute) ?? [],
   };
 }
 
@@ -64,6 +79,7 @@ export function indexFromCodegen(result: CodegenResult): ArtifactIndex {
   return createArtifactIndex(
     result.artifacts.map((artifact) => ({
       name: artifact.name,
+      kind: artifact.kind,
       artifactFile: artifact.artifactFile,
       ...(artifact.client === undefined ? {} : { client: artifact.client }),
       file: artifact.file,
@@ -75,22 +91,36 @@ export function indexFromCodegen(result: CodegenResult): ArtifactIndex {
 /** The shape of the generated `manifest.json` the index reads. */
 interface ManifestDocument {
   readonly name?: unknown;
+  readonly kind?: unknown;
   readonly file?: unknown;
   readonly sources?: unknown;
   readonly client?: unknown;
 }
 
-/** Copies the three manifest fields out of one unknown entry. */
+/** Copies the manifest fields out of one unknown entry. */
 function toManifestDocument(entry: unknown): ManifestDocument {
   if (typeof entry !== 'object' || entry === null) {
     return {};
   }
   return {
     name: Reflect.get(entry, 'name'),
+    kind: Reflect.get(entry, 'kind'),
     file: Reflect.get(entry, 'file'),
     sources: Reflect.get(entry, 'sources'),
     client: Reflect.get(entry, 'client'),
   };
+}
+
+function manifestKind(value: unknown): ArtifactRecord['kind'] {
+  if (
+    value === 'query' ||
+    value === 'mutation' ||
+    value === 'subscription' ||
+    value === 'fragment'
+  ) {
+    return value;
+  }
+  return undefined;
 }
 
 /**
@@ -118,8 +148,10 @@ export async function indexFromManifest(
     const client = typeof document.client === 'string' ? document.client : undefined;
     const artifactFile =
       client === undefined || !file.startsWith(`${client}/`) ? file : file.slice(client.length + 1);
+    const kind = manifestKind(document.kind);
     records.push({
       name,
+      ...(kind === undefined ? {} : { kind }),
       artifactFile,
       ...(client === undefined ? {} : { client }),
       ...(source === undefined

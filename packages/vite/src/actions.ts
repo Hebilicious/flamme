@@ -4,11 +4,13 @@
  * a fake context and no Vite server. `plugin.ts` only wires them up.
  */
 
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 
 import {
   CompileError,
+  clientsOf,
   documentExtensionsOf,
   emitTsconfig,
   formatDiagnostic,
@@ -36,7 +38,12 @@ import type {
 import { VizeSeamError } from './errors.js';
 import { createHmrRunner, type ChangedArtifact } from './hmr.js';
 import { CODEGEN_PLUGIN_NAME } from './names.js';
-import { artifactSpecifier, documentNameOf, indexFromManifest } from './indexes.js';
+import {
+  artifactSpecifier,
+  documentNameOf,
+  indexFromManifest,
+  type ArtifactRecord,
+} from './indexes.js';
 import {
   defaultRuntimeDir,
   fallbackConfig,
@@ -57,9 +64,17 @@ import {
 import {
   MANIFEST_RESOLVED_ID,
   MANIFEST_VIRTUAL_ID,
+  MEMORY_PREFIX,
+  PUBLIC_ROUTES_RESOLVED_ID,
+  PUBLIC_ROUTES_VIRTUAL_ID,
   ROUTES_RESOLVED_ID,
   ROUTES_VIRTUAL_ID,
+  RUNTIME_RESOLVED_ID,
+  RUNTIME_VIRTUAL_ID,
+  fromMemoryId,
+  resolveMemorySpecifier,
   splitId,
+  toMemoryId,
   vizeCompiledFile,
 } from './virtual.js';
 
@@ -108,6 +123,63 @@ async function writeTsconfig(runtimeDir: string): Promise<boolean> {
   return true;
 }
 
+/** Collects local schema file paths configured on `config` or its clients. */
+function collectSchemaFiles(config: ResolvedConfig): Set<string> {
+  const files = new Set<string>();
+  const addPath = (raw: string | undefined): void => {
+    if (raw === undefined) {
+      return;
+    }
+    if (/^\s*(schema|type|interface|union|enum|input|scalar|directive|extend)\b/mu.test(raw)) {
+      return;
+    }
+    files.add(resolve(config.projectDir, raw));
+  };
+  addPath(config.schemaPath);
+  if (typeof config.schema === 'string') {
+    addPath(config.schema);
+  }
+  for (const client of clientsOf(config)) {
+    addPath(client.schemaPath);
+    if (typeof client.schema === 'string') {
+      addPath(client.schema);
+    }
+  }
+  return files;
+}
+
+/** Stable key for one artifact across single- and multi-client projects. */
+function artifactKey(client: string | undefined, name: string): string {
+  return `${client ?? ''}:${name}`;
+}
+
+/** Relative path under `runtimeDir` for an artifact (`artifacts/Info.ts` or `<client>/artifacts/Info.ts`). */
+function emittedArtifactPath(client: string | undefined, artifactFile: string): string {
+  return client === undefined ? artifactFile : `${client}/${artifactFile}`;
+}
+
+/** Content hash for HMR comparison (catches metadata-only edits such as `@loading`). */
+function hashText(text: string): string {
+  return createHash('sha256').update(text).digest('hex');
+}
+
+/** Extracts `@defer`/`@stream` readiness helper exports (`is<Label>Ready`, `has<Label>`) from an artifact module. */
+function readinessHelpersOf(moduleText: string | undefined): readonly string[] {
+  if (moduleText === undefined) {
+    return [];
+  }
+  const names: string[] = [];
+  for (const match of moduleText.matchAll(
+    /^export\s+function\s+((?:is[A-Z]\w*Ready|has[A-Z]\w*))\s*\(/gmu,
+  )) {
+    const name = match[1];
+    if (name !== undefined && !names.includes(name)) {
+      names.push(name);
+    }
+  }
+  return names;
+}
+
 /** The `config` hook: aliases, watcher ignores and the generated tsconfig. */
 export async function runConfig(
   state: PluginState,
@@ -121,8 +193,11 @@ export async function runConfig(
     state.configError = error;
     state.config = fallbackConfig(state.root, state.options);
   }
+  state.schemaFiles = collectSchemaFiles(state.config);
   const runtimeDir = state.config.runtimeDir;
-  await writeTsconfig(runtimeDir);
+  if (state.options.virtual !== true) {
+    await writeTsconfig(runtimeDir);
+  }
   return {
     resolve: { alias: injectAliases(userConfig, runtimeDir) },
     server: { watch: { ignored: ignoredGlobs(userConfig) } },
@@ -189,9 +264,16 @@ async function ensureRoutes(state: PluginState): Promise<void> {
   if (config === undefined || state.options.skipCodegen || skipGenerateEnv()) {
     return;
   }
+  state.schemaFiles = collectSchemaFiles(config);
   try {
     const run = await planRoutesFor(config);
-    await writeRoutes(run, config.runtimeDir);
+    if (state.options.virtual === true) {
+      for (const [file, content] of run.files) {
+        state.emittedFiles.set(file, content);
+      }
+    } else {
+      await writeRoutes(run, config.runtimeDir);
+    }
     state.recordModules = run.records;
     reportRouteWarnings(state, { routes: run });
   } catch (error) {
@@ -210,6 +292,9 @@ async function writeRouteFiles(
   run: CodegenRun,
   config: ResolvedConfig,
 ): Promise<void> {
+  if (state.options.virtual === true) {
+    return;
+  }
   const written = await writeRoutes(run.routes, config.runtimeDir);
   const stamp = Date.now();
   for (const file of written) {
@@ -220,13 +305,40 @@ async function writeRouteFiles(
 /** Applies one codegen run to the shared state. */
 function applyRun(state: PluginState, run: CodegenRun, config: ResolvedConfig): void {
   state.index = run.index;
-  state.hashes = new Map(run.result.artifacts.map((artifact) => [artifact.name, artifact.hash]));
+  state.schemaFiles = collectSchemaFiles(config);
+  if (run.result.files !== undefined) {
+    for (const [file, content] of run.result.files) {
+      state.emittedFiles.set(file, content);
+    }
+  }
+  for (const [file, content] of run.routes.files) {
+    state.emittedFiles.set(file, content);
+  }
+  const nextHashes = new Map<string, string>();
+  const nextContentHashes = new Map<string, string>();
+  const liveArtifactPaths = new Set<string>();
   const documentFiles = new Map<string, Set<string>>();
   for (const artifact of run.result.artifacts) {
+    const key = artifactKey(artifact.client, artifact.name);
+    const rel = emittedArtifactPath(artifact.client, artifact.artifactFile);
+    liveArtifactPaths.add(rel);
+    nextHashes.set(key, artifact.hash);
+    const moduleText = state.emittedFiles.get(rel);
+    nextContentHashes.set(key, moduleText === undefined ? artifact.hash : hashText(moduleText));
     const names = documentFiles.get(artifact.file) ?? new Set<string>();
     names.add(artifact.name);
     documentFiles.set(artifact.file, names);
   }
+  for (const existing of state.emittedFiles.keys()) {
+    const isArtifactPath =
+      (existing.startsWith('artifacts/') || existing.includes('/artifacts/')) &&
+      existing.endsWith('.ts');
+    if (isArtifactPath && !liveArtifactPaths.has(existing)) {
+      state.emittedFiles.delete(existing);
+    }
+  }
+  state.hashes = nextHashes;
+  state.contentHashes = nextContentHashes;
   state.documentFiles = documentFiles;
   state.recordModules = run.routes.records;
   const stamp = Date.now();
@@ -305,7 +417,11 @@ async function prepare(state: PluginState): Promise<void> {
     await loadIndexFromManifest(state);
     return;
   }
-  const run = await runCodegen({ config, cache: state.cache });
+  const run = await runCodegen({
+    config,
+    cache: state.cache,
+    ...(state.options.virtual === true ? { memory: true } : {}),
+  });
   reportWarnings(state, run.result.diagnostics);
   await writeRouteFiles(state, run, config);
   reportRouteWarnings(state, run, run.result.diagnostics);
@@ -359,7 +475,11 @@ export async function generateProject(
     throw missingConfigError(root, new Error('the config did not resolve'));
   }
   await writeTsconfig(config.runtimeDir);
-  const run = await runCodegen({ config, cache: state.cache });
+  const run = await runCodegen({
+    config,
+    cache: state.cache,
+    ...(state.options.virtual === true ? { memory: true } : {}),
+  });
   await writeRoutes(run.routes, config.runtimeDir);
   return run;
 }
@@ -411,9 +531,25 @@ export async function runConfigureServer(
       const runtimeDir = state.config?.runtimeDir;
       await Promise.all(
         files.map(async (file) => {
-          const record = state.index.byFile(file);
-          if (record !== undefined && runtimeDir !== undefined) {
-            await rm(join(runtimeDir, record.artifactFile), { force: true }).catch(() => undefined);
+          const records = state.index.allByFile(file);
+          const removals: Promise<unknown>[] = [];
+          for (const record of records) {
+            const rel = emittedArtifactPath(record.client, record.artifactFile);
+            state.emittedFiles.delete(rel);
+            const virtualNode = server.moduleGraph.getModuleById?.(toMemoryId(rel));
+            if (virtualNode !== undefined && virtualNode !== null) {
+              server.moduleGraph.invalidateModule(virtualNode);
+            }
+            if (state.options.virtual !== true && runtimeDir !== undefined) {
+              removals.push(rm(join(runtimeDir, rel), { force: true }).catch(() => undefined));
+            }
+          }
+          await Promise.all(removals);
+          const sourceModules = server.moduleGraph.getModulesByFile(file);
+          if (sourceModules !== undefined) {
+            for (const module of sourceModules) {
+              server.moduleGraph.invalidateModule(module);
+            }
           }
           state.documentFiles.delete(file);
         }),
@@ -445,6 +581,7 @@ async function regenerate(
       config,
       files: files.map((file) => toPosix(relative(config.projectDir, file))),
       cache: state.cache,
+      ...(state.options.virtual === true ? { memory: true } : {}),
     });
   } catch (error) {
     if (!(error instanceof CompileError)) {
@@ -458,28 +595,49 @@ async function regenerate(
   reportRouteWarnings(state, run, run.result.diagnostics);
   const changed: ChangedArtifact[] = [];
   for (const artifact of run.result.artifacts) {
-    if (state.hashes.get(artifact.name) === artifact.hash) {
+    const key = artifactKey(artifact.client, artifact.name);
+    const rel = emittedArtifactPath(artifact.client, artifact.artifactFile);
+    const freshText = run.result.files?.get(rel) ?? state.emittedFiles.get(rel);
+    const nextContentHash = freshText === undefined ? artifact.hash : hashText(freshText);
+    const prevContentHash = state.contentHashes.get(key);
+    const prevWireHash = state.hashes.get(key);
+    if (prevContentHash === nextContentHash && prevWireHash === artifact.hash) {
       continue;
     }
     changed.push({
-      path: join(config.runtimeDir, artifact.artifactFile),
+      path: join(config.runtimeDir, rel),
       name: artifact.name,
       hash: artifact.hash,
+      sourceFile: artifact.file,
+      virtualId: toMemoryId(rel),
     });
   }
   applyRun(state, run, config);
   return changed;
 }
 
-/** Invalidates the module-graph nodes of the changed artifacts. */
+/** Invalidates the module-graph nodes of the changed artifacts and their `.gql` sources. */
 function invalidateArtifacts(server: DevServerLike, artifacts: readonly ChangedArtifact[]): void {
   for (const artifact of artifacts) {
     const modules = server.moduleGraph.getModulesByFile(artifact.path);
-    if (modules === undefined) {
-      continue;
+    if (modules !== undefined) {
+      for (const module of modules) {
+        server.moduleGraph.invalidateModule(module);
+      }
     }
-    for (const module of modules) {
-      server.moduleGraph.invalidateModule(module);
+    if (artifact.sourceFile !== undefined) {
+      const sourceModules = server.moduleGraph.getModulesByFile(artifact.sourceFile);
+      if (sourceModules !== undefined) {
+        for (const module of sourceModules) {
+          server.moduleGraph.invalidateModule(module);
+        }
+      }
+    }
+    if (artifact.virtualId !== undefined) {
+      const virtualModule = server.moduleGraph.getModuleById?.(artifact.virtualId);
+      if (virtualModule !== undefined && virtualModule !== null) {
+        server.moduleGraph.invalidateModule(virtualModule);
+      }
     }
   }
 }
@@ -511,18 +669,52 @@ function watchArtifacts(
   }
 }
 
+/** Builds the JS module for a `.gql`/`.graphql` file matching `@flamme-graphql/content-mapper`'s export surface. */
+function buildDocumentModule(state: PluginState, records: readonly ArtifactRecord[]): string {
+  const lines: string[] = [];
+  const specOf = (record: ArtifactRecord): string => {
+    const rel = emittedArtifactPath(record.client, record.artifactFile);
+    return state.options.virtual === true && state.emittedFiles.has(rel)
+      ? toMemoryId(rel)
+      : artifactSpecifier(record);
+  };
+  for (const record of records) {
+    const spec = specOf(record);
+    lines.push(`export { default as ${record.name} } from '${spec}';`);
+    const rel = emittedArtifactPath(record.client, record.artifactFile);
+    const helpers = readinessHelpersOf(state.emittedFiles.get(rel));
+    if (helpers.length > 0) {
+      lines.push(`export { ${helpers.join(', ')} } from '${spec}';`);
+    }
+  }
+  const operations = records.filter((record) => record.kind !== 'fragment');
+  const fragments = records.filter((record) => record.kind === 'fragment');
+  if (operations.length === 1 && operations[0] !== undefined) {
+    lines.push(`export { default } from '${specOf(operations[0])}';`);
+  } else if (operations.length === 0 && fragments.length === 1 && fragments[0] !== undefined) {
+    lines.push(`export { default } from '${specOf(fragments[0])}';`);
+  }
+  return `${lines.join('\n')}\n`;
+}
+
 /** Serves a document file that reached the bundler as a module. */
 function serveDocumentFile(
   state: PluginState,
   context: TransformContextLike,
   file: string,
 ): TransformOutput {
-  const record = state.index.byFile(file);
-  if (record === undefined) {
-    return null;
+  const records = state.index.allByFile(file);
+  if (records.length === 0) {
+    return state.schemaFiles.has(file) ? { code: 'export {};\n', map: null } : null;
   }
-  watchArtifacts(state, context, [record.name]);
-  return { code: `export { default } from '${artifactSpecifier(record)}'`, map: null };
+  if (state.options.virtual !== true) {
+    watchArtifacts(
+      state,
+      context,
+      records.map((record) => record.name),
+    );
+  }
+  return { code: buildDocumentModule(state, records), map: null };
 }
 
 /**
@@ -580,6 +772,7 @@ async function secondaryTransform(
     relativePath,
     index: state.index,
     documentExtensions: documentExtensionsOf(config.routing),
+    preserveDocumentImports: state.options.virtual === true,
     ...recordOptions(record),
   });
   const documents = rewritten.documents.map((document) => document.name);
@@ -631,6 +824,7 @@ export async function runTransform(
       relativePath,
       index: state.index,
       documentExtensions: documentExtensionsOf(state.config.routing),
+      preserveDocumentImports: state.options.virtual === true,
       ...recordOptions(record),
       analyze: (source, filename) => state.analyzer.analyze(source, filename),
     });
@@ -685,13 +879,31 @@ function viteMap(
   };
 }
 
-/** The `resolveId` hook: the generated routes and the manifest module. */
-export function runResolveId(_state: PluginState, id: string): string | null {
+/** The `resolveId` hook: virtual modules, in-memory artifacts, and routes. */
+export function runResolveId(state: PluginState, id: string, importer?: string): string | null {
   if (id === MANIFEST_VIRTUAL_ID) {
     return MANIFEST_RESOLVED_ID;
   }
   if (id === ROUTES_VIRTUAL_ID) {
     return ROUTES_RESOLVED_ID;
+  }
+  if (id === RUNTIME_VIRTUAL_ID) {
+    return RUNTIME_RESOLVED_ID;
+  }
+  if (id === PUBLIC_ROUTES_VIRTUAL_ID) {
+    return PUBLIC_ROUTES_RESOLVED_ID;
+  }
+  if (id.startsWith(MEMORY_PREFIX)) {
+    return id;
+  }
+  if (
+    state.options.virtual === true ||
+    importer === RUNTIME_RESOLVED_ID ||
+    importer === PUBLIC_ROUTES_RESOLVED_ID ||
+    importer === ROUTES_RESOLVED_ID ||
+    (importer !== undefined && importer.startsWith(MEMORY_PREFIX))
+  ) {
+    return resolveMemorySpecifier(id, importer, state.config?.runtimeDir, state.emittedFiles);
   }
   return null;
 }
@@ -704,6 +916,10 @@ function runRoutesFile(state: PluginState): string | undefined {
 
 /** The inlined `manifest.json` module (dev only, §10.2 `load`). */
 async function manifestModule(state: PluginState): Promise<string | null> {
+  if (state.options.virtual === true) {
+    const inMemory = state.emittedFiles.get('manifest.json');
+    return inMemory === undefined ? 'export default null' : `export default ${inMemory}`;
+  }
   const config = state.config;
   if (config === undefined) {
     return null;
@@ -714,7 +930,20 @@ async function manifestModule(state: PluginState): Promise<string | null> {
   return text === undefined ? 'export default null' : `export default ${text}`;
 }
 
-/** The `load` hook: the `.gql` artifact re-exports and the manifest module. */
+/** Loads a generated file from memory first, falling back to `runtimeDir` on disk. */
+async function loadGeneratedModule(state: PluginState, relPath: string): Promise<string | null> {
+  const inMemory = state.emittedFiles.get(relPath);
+  if (inMemory !== undefined) {
+    return inMemory;
+  }
+  const config = state.config;
+  if (config === undefined) {
+    return null;
+  }
+  return readFile(join(config.runtimeDir, relPath), 'utf8').catch(() => null);
+}
+
+/** The `load` hook: virtual modules, `.gql` document re-exports, and the manifest module. */
 export async function runLoad(
   state: PluginState,
   context: TransformContextLike,
@@ -723,9 +952,22 @@ export async function runLoad(
   if (id === MANIFEST_RESOLVED_ID) {
     return manifestModule(state);
   }
+  if (id === RUNTIME_RESOLVED_ID) {
+    return loadGeneratedModule(state, 'runtime/index.ts');
+  }
+  if (id === PUBLIC_ROUTES_RESOLVED_ID) {
+    return loadGeneratedModule(state, 'routes.ts');
+  }
   if (id === ROUTES_RESOLVED_ID) {
+    if (state.options.virtual === true) {
+      return state.emittedFiles.get(ROUTES_SHIM_FILE) ?? null;
+    }
     const file = runRoutesFile(state);
     return file === undefined ? null : readFile(file, 'utf8').catch(() => null);
+  }
+  const memoryRel = fromMemoryId(id);
+  if (memoryRel !== undefined) {
+    return state.emittedFiles.get(memoryRel) ?? null;
   }
   const { file, query } = splitId(id);
   if (
@@ -733,10 +975,19 @@ export async function runLoad(
     state.config !== undefined &&
     hasDocumentExtension(file, documentExtensionsOf(state.config.routing))
   ) {
-    const record = state.index.byFile(file);
-    if (record !== undefined) {
-      watchArtifacts(state, context, [record.name]);
-      return `export { default } from '${artifactSpecifier(record)}'`;
+    const records = state.index.allByFile(file);
+    if (records.length > 0) {
+      if (state.options.virtual !== true) {
+        watchArtifacts(
+          state,
+          context,
+          records.map((record) => record.name),
+        );
+      }
+      return buildDocumentModule(state, records);
+    }
+    if (state.schemaFiles.has(file)) {
+      return 'export {};\n';
     }
   }
   return null;

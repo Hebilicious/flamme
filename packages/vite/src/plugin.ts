@@ -63,8 +63,8 @@ export function flamme(options: FlammePluginOptions = {}): Plugin[] {
     async configureServer(server) {
       await runConfigureServer(state, server, this);
     },
-    resolveId(id) {
-      return runResolveId(state, id);
+    resolveId(id, importer) {
+      return runResolveId(state, id, importer);
     },
     async load(id) {
       return runLoad(state, this, id);
