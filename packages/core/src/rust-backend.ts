@@ -535,7 +535,7 @@ function emptyExtraction(): ExtractResult {
 
 /** The surface spelling the extraction reports, as the TypeScript union. */
 function surfaceOf(value: string): DocumentSurface {
-  if (value === 'tag' || value === 'script' || value === 'composed') {
+  if (value === 'tag' || value === 'script' || value === 'sfc-fragment' || value === 'composed') {
     return value;
   }
   return 'file';

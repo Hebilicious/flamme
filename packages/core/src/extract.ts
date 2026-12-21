@@ -41,7 +41,7 @@ import {
 import { analyzeVueSfc, SfcParseError, type SfcScriptBlock } from './sfc.js';
 
 /** Which surface a document was extracted from (`spec/spec.md` §4.2). */
-export type DocumentSurface = 'file' | 'tag' | 'script' | 'composed';
+export type DocumentSurface = 'file' | 'tag' | 'script' | 'sfc-fragment' | 'composed';
 
 /** One extracted document surface, after parsing and naming (§4.1.1). */
 export interface RawDocument {

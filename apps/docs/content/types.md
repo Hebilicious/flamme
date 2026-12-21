@@ -16,7 +16,18 @@ Register `@flamme-graphql/content-mapper` alongside `@vue/content-mapper` in `ts
 ```json:tsconfig.json
 {
   "contentMappers": [
-    { "package": "@vue/content-mapper", "extensions": [".vue"] },
+    {
+      "package": "@vue/content-mapper",
+      "extensions": [".vue"],
+      "options": {
+        "plugins": [
+          {
+            "name": "@flamme-graphql/content-mapper/vue-plugin",
+            "schema": "./schema.graphql"
+          }
+        ]
+      }
+    },
     { "package": "@flamme-graphql/content-mapper", "extensions": [".gql", ".graphql"] }
   ],
   "include": ["schema.graphql", "src/**/*.gql", "src/**/*.ts", "src/**/*.vue"]
@@ -24,6 +35,7 @@ Register `@flamme-graphql/content-mapper` alongside `@vue/content-mapper` in `ts
 ```
 
 - Direct `.gql` imports (`import SpriteInfo, { type SpriteInfo$key } from './SpriteInfo.gql'`) and schema enum/input imports (`import type { ElementType } from './schema.graphql'`) resolve in memory with full UTF-16 span maps for Go-to-Definition, Find References, and Rename.
+- `<fragment lang="graphql">` (or `lang="gql"`) blocks inside `.vue` files are typed natively by `@flamme-graphql/content-mapper/vue-plugin`: a pure `@vue/content-mapper` codegen plugin that projects fragment selections directly against `__FlammeSchema` from `schema.graphql` with zero filesystem reads, declares `<Name>`, `<Name>$data`, and `<Name>$key` in component scope, and registers the fragment in `FlammeFragmentRegistry` so parent `.gql` spreads stay strictly checked.
 - For Vue `defineProps`, use `fragmentProp(SpriteInfo)` or `fragmentProp(SpriteInfo, { nullable: true })` from `@flamme-graphql/vue` so `@vue/compiler-sfc` preserves runtime `Object` validation without reading external `.d.gql.ts` files.
 - For tooling that cannot run TS 7.1 content mappers yet, run `flamme generate --declarations` to emit `*.d.gql.ts` / `*.d.graphql.ts` (`allowArbitraryExtensions`) sidecars from the same Rust emitter, or `flamme generate` to materialize `.flamme/`.
 

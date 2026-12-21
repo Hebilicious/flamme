@@ -359,6 +359,24 @@ export function rewriteFile(source: string, options: RewriteOptions): RewriteRes
   const magenta = new MagicString(source);
   const documents: RewriteDocument[] = [];
   const needed: { name: string; specifier: string }[] = [];
+  const directImports: { local: string; specifier: string }[] = [];
+  const directNames = new Set<string>();
+
+  if (isVue && analysis?.fragments !== undefined) {
+    for (const fragment of analysis.fragments) {
+      magenta.remove(fragment.tagStart, fragment.tagEnd);
+      const name = documentNameOf(fragment.content);
+      const record = name === undefined ? undefined : options.index.byName(name);
+      if (name === undefined || record === undefined) {
+        continue;
+      }
+      documents.push({ name, local: name, surface: 'sfc-fragment' });
+      if (!bindings.has(name) && !directNames.has(name)) {
+        directNames.add(name);
+        directImports.push({ local: name, specifier: artifactSpecifier(record) });
+      }
+    }
+  }
 
   for (const block of blocks) {
     for (const range of block.scan.ranges) {
@@ -404,8 +422,9 @@ export function rewriteFile(source: string, options: RewriteOptions): RewriteRes
     magenta.update(entry.start, entry.end, entry.replacement);
   }
 
-  if (plan.imports.length > 0) {
-    const statements = plan.imports
+  const allImports = [...directImports, ...plan.imports];
+  if (allImports.length > 0) {
+    const statements = allImports
       .map((entry) => `import ${entry.local} from '${entry.specifier.replaceAll("'", "\\'")}';`)
       .join('');
     const target = blocks[0];

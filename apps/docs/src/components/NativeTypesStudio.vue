@@ -2,9 +2,9 @@
 import { computed, ref } from 'vue';
 import SourceCode from './SourceCode.vue';
 
-type GraphqlFile = 'fragment' | 'page';
+type GraphqlFile = 'sfc' | 'fragment' | 'page';
 
-const activeFile = ref<GraphqlFile>('fragment');
+const activeFile = ref<GraphqlFile>('sfc');
 const breakMask = ref(false);
 
 const fragmentSource = `fragment SpriteInfo on Species {
@@ -23,9 +23,43 @@ const pageSource = `query Info($id: Int! = 1) {
 }`;
 
 const closeScript = ['</', 'script>'].join('');
+const closeFragment = ['</', 'fragment>'].join('');
 
-const componentSource = computed(() =>
-  breakMask.value
+const componentSource = computed(() => {
+  if (activeFile.value === 'sfc') {
+    return breakMask.value
+      ? `<fragment lang="graphql">
+${fragmentSource}
+${closeFragment}
+
+<script setup vapor lang="ts">
+import { fragmentProp, useFragment } from '@flamme-graphql/vue';
+
+const props = defineProps({
+  species: fragmentProp(SpriteInfo),
+});
+const { data } = useFragment(() => props.species, SpriteInfo);
+
+const number = props.species.pokedexNumber;
+${closeScript}`
+      : `<fragment lang="graphql">
+${fragmentSource}
+${closeFragment}
+
+<script setup vapor lang="ts">
+import { fragmentProp, useFragment } from '@flamme-graphql/vue';
+
+const props = defineProps({
+  species: fragmentProp(SpriteInfo),
+});
+const { data } = useFragment(() => props.species, SpriteInfo);
+${closeScript}
+
+<template>
+  <img :src="data?.sprites.front" :alt="data?.name" />
+</template>`;
+  }
+  return breakMask.value
     ? `<script setup vapor lang="ts">
 import { fragmentProp, useFragment } from '@flamme-graphql/vue';
 import SpriteInfo from './SpriteInfo.gql';
@@ -49,8 +83,8 @@ ${closeScript}
 
 <template>
   <img :src="data?.sprites.front" :alt="data?.name" />
-</template>`,
-);
+</template>`;
+});
 
 const leftSource = computed(() => (activeFile.value === 'fragment' ? fragmentSource : pageSource));
 const leftPath = computed(() =>
@@ -58,12 +92,23 @@ const leftPath = computed(() =>
     ? 'src/components/Sprite/SpriteInfo.gql'
     : 'src/pages/[id]/+page.gql',
 );
+const rightPath = computed(() =>
+  activeFile.value === 'sfc' ? 'src/components/Sprite.vue' : 'src/components/Sprite/Sprite.vue',
+);
 </script>
 
 <template>
   <div class="instrument studio types-studio">
     <div class="toolbar">
       <div class="tabs" role="group" aria-label="GraphQL source file">
+        <button
+          type="button"
+          class="facet"
+          :aria-pressed="activeFile === 'sfc'"
+          @click="activeFile = 'sfc'"
+        >
+          &lt;fragment&gt; SFC block
+        </button>
         <button
           type="button"
           class="facet"
@@ -109,7 +154,7 @@ const leftPath = computed(() =>
 
       <div class="pane">
         <div class="pane-head">
-          <span class="file">src/components/Sprite/Sprite.vue</span>
+          <span class="file">{{ rightPath }}</span>
           <span class="tag">Vue + TypeScript</span>
         </div>
         <div class="pane-code">
@@ -121,12 +166,13 @@ const leftPath = computed(() =>
     <div class="diagnostic" :class="{ error: breakMask }" role="status" aria-live="polite">
       <span class="badge">{{ breakMask ? 'Type error' : '0 errors' }}</span>
       <code v-if="breakMask">
-        Sprite.vue(11,30): error TS2339: Property 'pokedexNumber' does not exist on type
-        'SpriteInfo$key'.
+        Sprite.vue: error TS2339: Property 'pokedexNumber' does not exist on type 'SpriteInfo$key'.
       </code>
       <span v-else class="ok-copy">
         <code>SpriteInfo</code>, <code>SpriteInfo$key</code>, and <code>data.value</code> stay typed
-        directly from <code>./SpriteInfo.gql</code>. No codegen watcher, no generated barrel.
+        natively in TypeScript 7.1, whether written inside
+        <code>&lt;fragment lang="graphql"&gt;</code> or in a colocated <code>.gql</code> file. No
+        codegen watcher, no generated barrel.
       </span>
     </div>
   </div>

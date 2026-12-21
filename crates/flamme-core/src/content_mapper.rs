@@ -156,7 +156,7 @@ impl ContentMapperProject {
             .iter()
             .find(|c| c.schema_path.as_deref() == Some(abs_file.as_str()))
         {
-            return emit_schema_module(client, &request.content);
+            return emit_schema_module(self, client, &abs_file, &request.content);
         }
 
         let Some(client) = self.client_for_file(&abs_file) else {
@@ -390,9 +390,54 @@ impl MappedWriter {
     }
 }
 
-/// Emits virtual TypeScript declarations for a local `schema.graphql` file (enums + input objects).
-fn emit_schema_module(client: &CompiledClient, content: &str) -> ContentMapperTransformResult {
+/// Emits virtual TypeScript declarations for a local `schema.graphql` file (enums, input objects,
+/// and the `__FlammeSchema` / `__FlammeUnions` output-type maps consumed by `@vue/content-mapper`).
+fn emit_schema_module(
+    project: &ContentMapperProject,
+    client: &CompiledClient,
+    abs_file: &str,
+    content: &str,
+) -> ContentMapperTransformResult {
     let mut writer = MappedWriter::new(content);
+    let mut scalar_modules: BTreeMap<String, Vec<(String, bool)>> = BTreeMap::new();
+    for cfg in client.config.scalars.values() {
+        if let (Some(type_name), Some(module_spec)) = (&cfg.type_name, &cfg.module) {
+            let resolved_spec = if module_spec.starts_with('.') {
+                let target = normalize_abs(&format!("{}/{}", project.project_dir, module_spec));
+                relative_module_path(abs_file, &target)
+            } else {
+                module_spec.clone()
+            };
+            scalar_modules
+                .entry(resolved_spec)
+                .or_default()
+                .push((type_name.clone(), cfg.default == Some(true)));
+        }
+    }
+    for (spec, items) in scalar_modules {
+        let mut defaults: Vec<String> = Vec::new();
+        let mut named: Vec<String> = Vec::new();
+        for (ty, is_default) in items {
+            if is_default {
+                if !defaults.contains(&ty) {
+                    defaults.push(ty);
+                }
+            } else if !named.contains(&ty) {
+                named.push(ty);
+            }
+        }
+        for def_ty in defaults {
+            writer.push_line(&format!("import type {def_ty} from {};", json_string(&spec)));
+        }
+        if !named.is_empty() {
+            named.sort();
+            writer.push_line(&format!(
+                "import type {{ {} }} from {};",
+                named.join(", "),
+                json_string(&spec)
+            ));
+        }
+    }
     let parsed: Option<SchemaDocument> = parse_type_system_document(content).ok();
     let mut def_locs: BTreeMap<String, Loc> = BTreeMap::new();
     let mut input_field_locs: BTreeMap<(String, String), Loc> = BTreeMap::new();
@@ -423,7 +468,6 @@ fn emit_schema_module(client: &CompiledClient, content: &str) -> ContentMapperTr
         }
     }
 
-    let mut emitted_any = false;
     let mut enum_names: Vec<&str> = client.schema.enums.keys();
     enum_names.sort_by(|a, b| compare_names(a, b));
     for name in enum_names {
@@ -433,7 +477,6 @@ fn emit_schema_module(client: &CompiledClient, content: &str) -> ContentMapperTr
         if name == "PaginateMode" || name == "CachePolicy" || name == "DedupeMatchMode" {
             continue;
         }
-        emitted_any = true;
         let union = values
             .iter()
             .map(|v| json_string(v))
@@ -453,7 +496,6 @@ fn emit_schema_module(client: &CompiledClient, content: &str) -> ContentMapperTr
         let Some(fields) = client.schema.input_types.get(name) else {
             continue;
         };
-        emitted_any = true;
         writer.push("export interface ");
         writer.push_mapped_verbatim(name, def_locs.get(name).copied(), GRAPHQL_SPAN_FEATURES);
         writer.push_line(" {");
@@ -482,10 +524,106 @@ fn emit_schema_module(client: &CompiledClient, content: &str) -> ContentMapperTr
         writer.push_line("}");
     }
 
-    if !emitted_any {
-        writer.push_line("export {};");
+    let mut composite_types: Vec<&crate::schema::SchemaType> = client
+        .schema
+        .types
+        .iter()
+        .filter(|ty| {
+            matches!(
+                ty.kind,
+                SchemaTypeKind::Object | SchemaTypeKind::Interface | SchemaTypeKind::Union
+            )
+        })
+        .collect();
+    composite_types.sort_by(|a, b| compare_names(&a.name, &b.name));
+    writer.push_line("export interface __FlammeSchema {");
+    for ty in &composite_types {
+        if ty.kind == SchemaTypeKind::Union {
+            let members = ty
+                .union_types
+                .iter()
+                .map(|m| format!("__FlammeSchema[{}]", json_string(m)))
+                .collect::<Vec<_>>()
+                .join(" | ");
+            writer.push("\treadonly ");
+            writer.push(&ty.name);
+            writer.push(": ");
+            writer.push(if members.is_empty() { "never" } else { &members });
+            writer.push_line(";");
+            continue;
+        }
+        writer.push("\treadonly ");
+        writer.push(&ty.name);
+        writer.push_line(": {");
+        writer.push("\t\treadonly __typename: ");
+        writer.push(&json_string(&ty.name));
+        writer.push_line(";");
+        for field in &ty.fields {
+            writer.push("\t\treadonly ");
+            if is_identifier(&field.name) {
+                writer.push(&field.name);
+            } else {
+                writer.push(&json_string(&field.name));
+            }
+            writer.push(": ");
+            writer.push(&schema_field_ts_type(&field.type_node, &client.schema, &client.config));
+            writer.push_line(";");
+        }
+        writer.push_line("\t};");
     }
+    writer.push_line("}");
     writer.finish(Vec::new())
+}
+
+/// Emits the TypeScript type of a schema output field for `__FlammeSchema`, indexing composite
+/// types back into `__FlammeSchema` / `__FlammeUnions` so pure Vue plugins can project selections.
+fn schema_field_ts_type(
+    type_node: &TypeNode,
+    schema: &SchemaIndex,
+    config: &RustConfig,
+) -> String {
+    match type_node {
+        TypeNode::NonNull(node) => schema_field_ts_type_non_null(&node.type_node, schema, config),
+        other => format!("{} | null", schema_field_ts_type_non_null(other, schema, config)),
+    }
+}
+
+fn schema_field_ts_type_non_null(
+    type_node: &TypeNode,
+    schema: &SchemaIndex,
+    config: &RustConfig,
+) -> String {
+    match type_node {
+        TypeNode::NonNull(node) => schema_field_ts_type_non_null(&node.type_node, schema, config),
+        TypeNode::List(node) => {
+            format!("readonly ({})[]", schema_field_ts_type(&node.type_node, schema, config))
+        }
+        TypeNode::Named(node) => {
+            let n = node.name.value.as_str();
+            if let Some(ty) = schema.named_type(n) {
+                match ty.kind {
+                    SchemaTypeKind::Object | SchemaTypeKind::Interface | SchemaTypeKind::Union => {
+                        return format!("__FlammeSchema[{}]", json_string(n));
+                    }
+                    SchemaTypeKind::Enum => {
+                        return n.to_string();
+                    }
+                    SchemaTypeKind::Scalar | SchemaTypeKind::InputObject => {}
+                }
+            }
+            if let Some(scalar) = config.scalars.get(n)
+                && let Some(type_name) = &scalar.type_name
+            {
+                return type_name.clone();
+            }
+            match n {
+                "ID" | "String" => "string".to_string(),
+                "Int" | "Float" => "number".to_string(),
+                "Boolean" => "boolean".to_string(),
+                _ => "unknown".to_string(),
+            }
+        }
+    }
 }
 
 /// Collected cross-file metadata discovered while emitting definitions in one `.gql` file.
@@ -1846,8 +1984,24 @@ mod tests {
         assert!(res.diagnostics.is_empty());
         assert!(res.text.contains("export type Status = \"OPEN\" | \"CLOSED\";"));
         assert!(res.text.contains("export interface Filter {"));
+        assert!(res.text.contains("export interface __FlammeSchema {"));
+        assert!(res.text.contains("readonly ok: boolean;"));
         assert!(!res.mappings.is_empty());
         assert_valid_mappings(&res.text, sdl, &res.mappings);
+    }
+
+    #[test]
+    fn emits_schema_output_and_union_maps_for_vue_fragment_blocks() {
+        let sdl = "type Query { search: [SearchResult!]! }\nunion SearchResult = Species | Move\ntype Species { id: ID! name: String! sprites: Sprites }\ntype Sprites { front: String }\ntype Move { id: ID! power: Int }\n";
+        let proj = test_project(sdl);
+        let res = proj.transform(&ContentMapperTransformRequest {
+            file_name: "/proj/schema.graphql".into(),
+            content: sdl.into(),
+        });
+        assert!(res.diagnostics.is_empty());
+        assert!(res.text.contains("export interface __FlammeSchema {"));
+        assert!(res.text.contains("readonly sprites: __FlammeSchema[\"Sprites\"] | null;"));
+        assert!(res.text.contains("readonly SearchResult: __FlammeSchema[\"Species\"] | __FlammeSchema[\"Move\"];"));
     }
 
     #[test]

@@ -24,7 +24,15 @@
   "contentMappers": [
     {
       "package": "@vue/content-mapper",
-      "extensions": [".vue"]
+      "extensions": [".vue"],
+      "options": {
+        "plugins": [
+          {
+            "name": "@flamme-graphql/content-mapper/vue-plugin",
+            "schema": "./server/schema.graphql"
+          }
+        ]
+      }
     },
     {
       "package": "@flamme-graphql/content-mapper",

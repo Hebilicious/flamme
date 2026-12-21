@@ -9,12 +9,12 @@ slug: "editor-setup"
 
 Flamme pairs two complementary editor integrations backed by the same native Rust compiler:
 
-1. **`@flamme-graphql/content-mapper` (TypeScript 7.1):** maps `.gql` and `.graphql` files directly inside TypeScript 7.1 (`tsc --runExternalCode` and VS Code's `TypeScriptTeam.native-preview`) for instant typed imports, cross-language Go-to-Definition, Find References, and Rename without running manual codegen. Syntax errors (`FLM1011`) surface immediately as mapper diagnostics.
-2. **`flamme-lsp` (GraphQL Language Server):** provides schema-aware completions, directive snippets, hover docs, and live cross-file `FLM1xxx`/`FLM2xxx` validation matching `flamme check` without drift.
+1. **`@flamme-graphql/content-mapper` (TypeScript 7.1):** maps `.gql` and `.graphql` files directly inside TypeScript 7.1 (`tsc --runExternalCode` and VS Code's `TypeScriptTeam.native-preview`) and pairs with `@flamme-graphql/content-mapper/vue-plugin` under `@vue/content-mapper` to type `<fragment lang="graphql">` / `<fragment lang="gql">` SFC blocks with zero manual codegen. Syntax errors (`FLM1011`) surface immediately as mapper diagnostics.
+2. **`flamme-lsp` (GraphQL Language Server):** provides schema-aware completions, directive snippets, hover docs, and live cross-file `FLM1xxx`/`FLM2xxx` validation across `.gql`/`.graphql` files and `<fragment>` blocks in `.vue` files, matching `flamme check` without drift.
 
 ## What the language server provides
 
-- **Schema-aware completion:** Schema fields, nested object/interface fields, and compatible workspace fragment spreads inside `.gql` and `.graphql` files.
+- **Schema-aware completion:** Schema fields, nested object/interface fields, and compatible workspace fragment spreads inside `.gql`, `.graphql`, and `.vue` `<fragment>` blocks.
 - **Flamme directive completion:** Location-aware completions with enum value suggestions and argument snippets (when the client advertises snippet support) for `@list`, `@paginate`, `@as`, `@required`, `@loading`, `@defer`, `@stream`, `@cache`, `@dedupe`, `@mask_enable`, `@mask_disable`, `@prepend`, `@append`, `@listTarget`, `@allLists`, `@when`, `@when_not`, `@listID`, `@includeListID`, `@optimisticKey`, `@include`, and `@skip`.
 - **Hover documentation:** Field signatures, SDL descriptions, deprecation reasons, cache key badges, directive signatures, and fragment definition previews.
 - **Go-to-definition:** Jump from a fragment spread (`...SpriteInfo`) to its `.gql` file, or from a fragment type condition (`on Species`) to its declaration in `schema.graphql`.

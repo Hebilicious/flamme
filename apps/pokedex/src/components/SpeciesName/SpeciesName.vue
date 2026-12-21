@@ -1,3 +1,9 @@
+<fragment lang="graphql">
+fragment SpeciesName($format: NameFormat! = Display) on Species {
+  name(format: $format)
+}
+</fragment>
+
 <script setup vapor lang="ts">
 /**
  * The nameplate's name: the display name (`Mr. Mime`) as the LCD readout, with the API slug
@@ -18,7 +24,6 @@
 import { isPending, useFragment } from '@flamme-graphql/vue';
 import { computed } from 'vue';
 
-import SpeciesName, { type SpeciesName$key } from './SpeciesName.gql';
 import Display from '../Display.vue';
 
 const props = defineProps<{

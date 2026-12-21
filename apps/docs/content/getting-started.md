@@ -72,7 +72,18 @@ Register both content mappers in `tsconfig.json` so TypeScript 7.1 understands `
     "noEmit": true
   },
   "contentMappers": [
-    { "package": "@vue/content-mapper", "extensions": [".vue"] },
+    {
+      "package": "@vue/content-mapper",
+      "extensions": [".vue"],
+      "options": {
+        "plugins": [
+          {
+            "name": "@flamme-graphql/content-mapper/vue-plugin",
+            "schema": "./schema.graphql"
+          }
+        ]
+      }
+    },
     { "package": "@flamme-graphql/content-mapper", "extensions": [".gql", ".graphql"] }
   ],
   "include": ["schema.graphql", "src/**/*.gql", "src/**/*.ts", "src/**/*.vue"]
@@ -103,7 +114,7 @@ Flamme resolves your schema in this priority order:
 | `schema`                 | `string \| Readonly<Record<string, unknown>>` | `undefined`                                              | Introspection JSON path, introspection object, or inline SDL string.                                                                                           |
 | `url`                    | `string`                                      | `undefined`                                              | GraphQL endpoint to introspect when no local schema is configured.                                                                                             |
 | `headers`                | `Readonly<Record<string, string>>`            | `undefined`                                              | HTTP headers sent during schema introspection.                                                                                                                 |
-| `include`                | `readonly string[]`                           | `['src/**/*.{gql,graphql}']`                             | Globs scanned for GraphQL documents.                                                                                                                           |
+| `include`                | `readonly string[]`                           | `['src/**/*.{gql,graphql,vue}']`                         | Globs scanned for GraphQL documents and `<fragment>` SFC blocks.                                                                                               |
 | `exclude`                | `readonly string[]`                           | `['**/*.d.ts', '**/node_modules/**', '<runtimeDir>/**']` | Globs skipped during document discovery.                                                                                                                       |
 | `fragmentOwnership`      | `'auto' \| 'component' \| 'off'`              | `'auto'`                                                 | Enforces 1:1 fragment-to-component ownership (`FLM1075` / `FLM1076`). `'auto'` enforces in Vue apps; `'component'` enforces everywhere.                        |
 | `clients`                | `Readonly<Record<string, ClientConfig>>`      | `undefined`                                              | Named multi-endpoint configuration (mutually exclusive with top-level schema/include options).                                                                 |

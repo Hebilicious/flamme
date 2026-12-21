@@ -333,7 +333,7 @@ export const DEFAULT_DOCUMENT_EXTENSIONS = ['.gql', '.graphql'] as const;
  * constant is what a caller with no resolved config falls back to (the Vite plugin's HMR ownership
  * rule, a package that has not loaded a config file).
  */
-export const DEFAULT_INCLUDE = ['src/**/*.{gql,graphql}'] as const;
+export const DEFAULT_INCLUDE = ['src/**/*.{gql,graphql,vue}'] as const;
 
 /** Default excludes; `<runtimeDir>` is substituted with the resolved directory name. */
 export const DEFAULT_EXCLUDE = ['**/*.d.ts', '**/node_modules/**', '<runtimeDir>/**'] as const;
@@ -998,10 +998,9 @@ function resolveRouting(routing: RoutingConfig | undefined): RoutingConfig {
 
 /** The default discovery globs for a project that configured none, from its document extensions. */
 export function defaultInclude(extensions: readonly string[]): readonly string[] {
-  const documents = [...extensions].map((extension) => extension.slice(1)).toSorted();
-  if (documents.length === 1) {
-    return [`src/**/*.${documents[0]}`];
-  }
+  const documents = [
+    ...new Set([...extensions.map((extension) => extension.slice(1)), 'vue']),
+  ].toSorted();
   return [`src/**/*.{${documents.join(',')}}`];
 }
 

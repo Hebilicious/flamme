@@ -1,8 +1,8 @@
 ---
 slug: "content-mapper"
 package: "@flamme-graphql/content-mapper"
-subpaths: "@flamme-graphql/content-mapper/node-loader, @flamme-graphql/content-mapper/register"
-exports: 31
+subpaths: "@flamme-graphql/content-mapper/node-loader, @flamme-graphql/content-mapper/register, @flamme-graphql/content-mapper/vue-plugin"
+exports: 37
 summary: "**Node only.** TypeScript 7.1 Content Mapper and Node ESM loader for `.gql` and `.graphql` documents and schemas."
 ---
 
@@ -348,4 +348,81 @@ async function registerFlammeNodeLoader(options?: NodeLoaderOptions): Promise<Fl
 
 ```ts
 const flammeNodeLoader: FlammeNodeLoader;
+```
+
+## `@flamme-graphql/content-mapper/vue-plugin`
+
+**Node only.** Pure `@vue/content-mapper` codegen plugin that types `<fragment lang="graphql">` and `<fragment lang="gql">` Vue SFC blocks directly from `schema.graphql`.
+
+### `VueCustomBlockLike`
+
+`interface` · `src/vue-plugin.ts`
+
+```ts
+interface VueCustomBlockLike {
+  readonly type: string;
+  readonly lang: string;
+  readonly content: string;
+  readonly offset: number;
+}
+```
+
+### `VueCodegenFileLike`
+
+`interface` · `src/vue-plugin.ts`
+
+```ts
+interface VueCodegenFileLike {
+  readonly fileName: string;
+  readonly ir: {
+    readonly customBlocks: readonly VueCustomBlockLike[];
+  };
+}
+```
+
+### `VueCodegenContextLike`
+
+`interface` · `src/vue-plugin.ts`
+
+```ts
+interface VueCodegenContextLike {
+  readonly projectDirectory: string;
+  readonly config: Readonly<Record<string, unknown>>;
+}
+```
+
+### `VueDeclarationPiece`
+
+`type` · `src/vue-plugin.ts`
+
+```ts
+type VueDeclarationPiece =
+  | string
+  | {
+      readonly source: VueCustomBlockLike;
+      readonly start: number;
+      readonly end: number;
+      readonly data: {
+        readonly features: number;
+      };
+      readonly text?: string;
+    };
+```
+
+### `VueCodegenResultLike`
+
+`interface` · `src/vue-plugin.ts`
+
+```ts
+interface VueCodegenResultLike {
+  readonly declarations?: () => readonly (readonly VueDeclarationPiece[])[];
+}
+```
+
+### `codegen`
+
+`function` · `src/vue-plugin.ts`
+
+```ts
+function codegen(file: VueCodegenFileLike, ctx: VueCodegenContextLike): VueCodegenResultLike;
 ```

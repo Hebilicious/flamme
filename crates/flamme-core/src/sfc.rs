@@ -29,11 +29,24 @@ pub struct SfcScriptBlock {
     pub src: Option<String>,
 }
 
+/// One `<fragment>` custom block of an SFC (`<fragment lang="graphql">`, `<fragment lang="gql">`, or `<fragment>`).
+#[derive(Clone, Debug)]
+pub struct SfcFragmentBlock {
+    /// The block's inner GraphQL text.
+    pub content: String,
+    /// Absolute UTF-16 offset of the block's content in the SFC source.
+    pub offset: u32,
+    /// The `lang` attribute, when present.
+    pub lang: Option<String>,
+}
+
 /// What scanning an SFC produced.
 #[derive(Clone, Debug, Default)]
 pub struct SfcAnalysis {
     /// Every script block, in source order.
     pub scripts: Vec<SfcScriptBlock>,
+    /// Every `<fragment>` GraphQL custom block, in source order.
+    pub fragments: Vec<SfcFragmentBlock>,
 }
 
 /// The parse failure of an SFC with no usable script block.
@@ -569,6 +582,7 @@ pub fn analyze_vue_sfc(source: &str, filename: &str) -> Result<SfcAnalysis, SfcP
     let mut has_template = false;
     let mut script: Option<&Element> = None;
     let mut script_setup: Option<&Element> = None;
+    let mut fragment_elements: Vec<&Element> = Vec::new();
     let mut descriptor_error: Option<SfcParseError> = None;
     for element in &elements {
         if element.tag != "template" && element.is_empty(source) && !element.has_src() {
@@ -608,6 +622,15 @@ pub fn analyze_vue_sfc(source: &str, filename: &str) -> Result<SfcAnalysis, SfcP
                         "<style vars> has been replaced by a new proposal: https://github.com/vuejs/rfcs/pull/231",
                         0,
                     ));
+                }
+            }
+            "fragment" => {
+                let lang = element
+                    .attr("lang")
+                    .and_then(|attr| attr.value.as_deref())
+                    .map(str::to_ascii_lowercase);
+                if matches!(lang.as_deref(), None | Some("graphql") | Some("gql")) {
+                    fragment_elements.push(element);
                 }
             }
             _ => {}
@@ -665,7 +688,20 @@ pub fn analyze_vue_sfc(source: &str, filename: &str) -> Result<SfcAnalysis, SfcP
                 .map(|value| value.to_string()),
         });
     }
-    Ok(SfcAnalysis { scripts })
+    let mut fragments = Vec::new();
+    for element in fragment_elements {
+        let start = scanner.utf16(element.content_start);
+        let end = scanner.utf16(element.content_end);
+        fragments.push(SfcFragmentBlock {
+            content: scanner.map.slice(source, start, end),
+            offset: start,
+            lang: element
+                .attr("lang")
+                .and_then(|attr| attr.value.as_ref())
+                .map(|value| value.to_string()),
+        });
+    }
+    Ok(SfcAnalysis { scripts, fragments })
 }
 
 #[cfg(test)]
@@ -782,5 +818,22 @@ mod tests {
             )
             .is_ok()
         );
+    }
+
+    #[test]
+    fn collects_graphql_fragment_custom_blocks() {
+        let source = concat!(
+            "<fragment lang=\"graphql\">\nfragment A on Species { id }\n</fragment>\n",
+            "<fragment lang=\"gql\">\nfragment B on Species { name }\n</fragment>\n",
+            "<fragment>\nfragment C on Species { weight }\n</fragment>\n",
+            "<fragment lang=\"json\">{\"ignored\":true}</fragment>\n",
+            "<script setup lang=\"ts\">const x = 1;</script>\n",
+        );
+        let analysis = analyze_vue_sfc(source, "src/Species.vue").expect("valid sfc");
+        assert_eq!(analysis.fragments.len(), 3);
+        assert_eq!(analysis.fragments[0].lang.as_deref(), Some("graphql"));
+        assert!(analysis.fragments[0].content.contains("fragment A on Species"));
+        assert_eq!(analysis.fragments[1].lang.as_deref(), Some("gql"));
+        assert_eq!(analysis.fragments[2].lang, None);
     }
 }

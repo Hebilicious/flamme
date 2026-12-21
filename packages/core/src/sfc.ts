@@ -64,10 +64,26 @@ export interface SfcScriptBlock {
   readonly src?: string;
 }
 
+/** One `<fragment>` custom block carrying GraphQL fragment source. */
+export interface SfcFragmentBlock {
+  /** The GraphQL fragment source inside the block. */
+  readonly content: string;
+  /** Absolute offset of `content[0]` in the `.vue` file. */
+  readonly offset: number;
+  /** Absolute start offset of the opening `<fragment ...>` tag in the `.vue` file. */
+  readonly tagStart: number;
+  /** Absolute end offset past the closing `</fragment>` tag in the `.vue` file. */
+  readonly tagEnd: number;
+  /** The block's `lang` attribute, when present (`graphql` or `gql`). */
+  readonly lang?: string;
+}
+
 /** Everything the scanner needs from one `.vue` file. */
 export interface SfcAnalysis {
   /** Every script block that carries content, `<script setup>` first. */
   readonly scripts: readonly SfcScriptBlock[];
+  /** Every `<fragment>` block with omitted, `graphql`, or `gql` language. */
+  readonly fragments?: readonly SfcFragmentBlock[];
 }
 
 /** Which SFC analysis backend produced an `SfcAnalysis`. */
@@ -99,15 +115,27 @@ function blockLang(attrs: Readonly<Record<string, string | true>>): 'js' | 'jsx'
   return 'js';
 }
 
+/** Locates the enclosing `<fragment ...>...</fragment>` tag bounds around a custom block's content. */
+function fragmentTagRange(
+  source: string,
+  contentStart: number,
+  contentEnd: number,
+): { readonly tagStart: number; readonly tagEnd: number } {
+  const openIdx = source.lastIndexOf('<fragment', contentStart);
+  const tagStart = openIdx === -1 ? contentStart : openIdx;
+  const closeIdx = source.indexOf('</fragment>', contentEnd);
+  const tagEnd = closeIdx === -1 ? contentEnd : closeIdx + '</fragment>'.length;
+  return { tagStart, tagEnd };
+}
+
 /**
  * Analyzes one SFC with `@vue/compiler-sfc`. `parse()` is called without the
  * `pad` option on purpose: with padding enabled `content` no longer starts at
  * `loc.start.offset` and every offset in this compiler would silently break
  * (`research/extraction-and-vite.md` A.2).
  *
- * Custom blocks are not a document surface (`spec/spec.md` §4.3): a `<gql>`
- * block is parsed by `@vue/compiler-sfc` into `descriptor.customBlocks` and
- * ignored, so `SfcAnalysis` carries script blocks only.
+ * Collects `<script>`/`<script setup>` blocks and GraphQL `<fragment>` custom
+ * blocks (`lang="graphql"`, `lang="gql"`, or omitted `lang`).
  */
 export function analyzeVueSfc(source: string, filename: string): SfcAnalysis {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Node require has no module-specific return type
@@ -137,7 +165,31 @@ export function analyzeVueSfc(source: string, filename: string): SfcAnalysis {
     });
   }
 
-  return { scripts };
+  const fragments: SfcFragmentBlock[] = [];
+  for (const custom of descriptor.customBlocks) {
+    if (custom.type !== 'fragment') {
+      continue;
+    }
+    const rawLang = custom.attrs['lang'];
+    const lang = typeof rawLang === 'string' ? rawLang.trim().toLowerCase() : undefined;
+    if (lang !== undefined && lang.length > 0 && lang !== 'graphql' && lang !== 'gql') {
+      continue;
+    }
+    const { tagStart, tagEnd } = fragmentTagRange(
+      source,
+      custom.loc.start.offset,
+      custom.loc.end.offset,
+    );
+    fragments.push({
+      content: custom.content,
+      offset: custom.loc.start.offset,
+      tagStart,
+      tagEnd,
+      ...(lang !== undefined && lang.length > 0 ? { lang } : {}),
+    });
+  }
+
+  return fragments.length > 0 ? { scripts, fragments } : { scripts };
 }
 
 /** The `@vue/compiler-sfc` backend of the `SfcAnalyzer` seam. */
