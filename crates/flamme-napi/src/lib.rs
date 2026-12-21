@@ -16,7 +16,7 @@
 //! serialization.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use napi_derive::napi;
 use serde::Serialize;
@@ -30,7 +30,7 @@ struct LspRegistry {
 /// Session table backing active TypeScript 7.1 content-mapper project instances.
 struct ContentMapperRegistry {
     next_id: u32,
-    projects: HashMap<u32, flamme_core::content_mapper::ContentMapperProject>,
+    projects: HashMap<u32, Arc<flamme_core::content_mapper::ContentMapperProject>>,
 }
 
 fn content_mapper_registry() -> &'static Mutex<ContentMapperRegistry> {
@@ -184,15 +184,12 @@ pub fn content_mapper_open_project(request_json: String) -> napi::Result<u32> {
         let project = flamme_core::content_mapper::ContentMapperProject::open(request).map_err(
             |error| napi::Error::new(napi::Status::InvalidArg, error),
         )?;
-        let mut guard = content_mapper_registry().lock().map_err(|_| {
-            napi::Error::new(
-                napi::Status::GenericFailure,
-                "flamme: content-mapper registry lock poisoned",
-            )
-        })?;
+        let mut guard = content_mapper_registry()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let id = guard.next_id;
         guard.next_id = guard.next_id.wrapping_add(1).max(1);
-        guard.projects.insert(id, project);
+        guard.projects.insert(id, Arc::new(project));
         Ok(id)
     })
 }
@@ -208,18 +205,17 @@ pub fn content_mapper_transform(project_id: u32, request_json: String) -> napi::
                     format!("flamme: invalid content-mapper transform request: {error}"),
                 )
             })?;
-        let guard = content_mapper_registry().lock().map_err(|_| {
-            napi::Error::new(
-                napi::Status::GenericFailure,
-                "flamme: content-mapper registry lock poisoned",
-            )
-        })?;
-        let project = guard.projects.get(&project_id).ok_or_else(|| {
-            napi::Error::new(
-                napi::Status::InvalidArg,
-                format!("flamme: unknown content-mapper project id {project_id}"),
-            )
-        })?;
+        let project = {
+            let guard = content_mapper_registry()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard.projects.get(&project_id).cloned().ok_or_else(|| {
+                napi::Error::new(
+                    napi::Status::InvalidArg,
+                    format!("flamme: unknown content-mapper project id {project_id}"),
+                )
+            })?
+        };
         let result = project.transform(&request);
         serde_json::to_string(&result).map_err(|error| {
             napi::Error::new(
@@ -234,12 +230,9 @@ pub fn content_mapper_transform(project_id: u32, request_json: String) -> napi::
 #[napi]
 pub fn content_mapper_close_project(project_id: u32) -> napi::Result<()> {
     guarded_call(|| {
-        let mut guard = content_mapper_registry().lock().map_err(|_| {
-            napi::Error::new(
-                napi::Status::GenericFailure,
-                "flamme: content-mapper registry lock poisoned",
-            )
-        })?;
+        let mut guard = content_mapper_registry()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         guard.projects.remove(&project_id);
         Ok(())
     })
