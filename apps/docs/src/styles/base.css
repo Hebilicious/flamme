@@ -1,0 +1,393 @@
+html {
+  scrollbar-color: var(--border-strong) var(--bg);
+  font-variant-numeric: tabular-nums;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: progress;
+}
+svg {
+  vertical-align: middle;
+}
+h1,
+h2,
+h3 {
+  color: var(--text-strong);
+  text-wrap: balance;
+}
+.eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  margin: 0;
+  color: var(--metal);
+  font: 600 0.7rem/1.5 var(--mono);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+.eyebrow::before {
+  content: '';
+  width: 1.9rem;
+  height: 1px;
+  background: linear-gradient(90deg, var(--accent-bright), var(--metal));
+}
+.instrument {
+  border: 1px solid var(--border);
+  background: var(--plate);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.action {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.85rem;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  padding: 0.76rem 1.45rem;
+  line-height: 1.45;
+  text-decoration: none;
+  font-size: 0.96rem;
+  font-weight: 750;
+  color: var(--text-strong);
+  background:
+    linear-gradient(180deg, var(--bg-sunken), var(--bg-raised)) padding-box,
+    var(--alloy) border-box;
+  box-shadow:
+    inset 0 1px #ffffff30,
+    0 2px 0 #8a623e80,
+    0 6px 18px #0002;
+  transition:
+    transform 0.24s,
+    box-shadow 0.24s;
+}
+.action.primary {
+  color: #241301;
+  background:
+    linear-gradient(174deg, #fff2bc -12%, #ffca61 40%, #ffac2b 78%, #ffd678) padding-box,
+    var(--alloy) border-box;
+  box-shadow:
+    inset 0 2px 1px #fff8cda1,
+    0 2px 0 #9e5819,
+    0 6px 30px #ff98002b;
+}
+.action::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 35%, #fff7, transparent 65%);
+  transform: translateX(-100%);
+  pointer-events: none;
+}
+.action:is(:hover, :focus-visible) {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 22px #ffb30044;
+}
+.action:is(:hover, :focus-visible)::after {
+  animation: specular 0.8s both;
+}
+.action:active {
+  transform: translateY(1px);
+}
+@keyframes specular {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes ignite {
+  0%,
+  100% {
+    opacity: 0.65;
+  }
+  50% {
+    opacity: 1;
+    filter: drop-shadow(0 0 5px #ffab34);
+  }
+}
+
+a {
+  color: var(--accent);
+  text-decoration-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  text-underline-offset: 3px;
+}
+a:hover {
+  text-decoration-color: currentcolor;
+}
+::selection {
+  background: var(--accent-soft);
+  color: var(--text-strong);
+}
+:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+code,
+kbd,
+pre {
+  font-family: var(--mono);
+  font-size: 0.9em;
+}
+:not(pre) > code {
+  padding: 0.12em 0.36em;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-sunken);
+  color: var(--text-strong);
+}
+
+.studio,
+.lab,
+.proof {
+  scrollbar-color: var(--border-strong) transparent;
+}
+.studio,
+.lab {
+  border-color: transparent;
+  background:
+    var(--plate) padding-box,
+    var(--edge) border-box;
+  box-shadow: var(--shadow), var(--glint);
+}
+.studio {
+  padding: clamp(1rem, 2.4vw, 2.2rem);
+}
+.switches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  width: fit-content;
+  padding: 0.23rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+.switches button {
+  border: 0;
+  background: none;
+  border-radius: 6px;
+  color: var(--text-soft);
+  padding: 0.45rem 0.85rem;
+  font-weight: 650;
+  font-size: 0.85rem;
+}
+.switches button:hover {
+  color: var(--text-strong);
+}
+.switches button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+@media (max-width: 35rem) {
+  .switches button {
+    font-size: 0.79rem;
+    padding: 0.5rem 0.65rem;
+  }
+}
+
+.wordmark {
+  display: block;
+  aspect-ratio: 5;
+  background: url('/wordmark.svg') center / contain no-repeat;
+}
+html[data-theme='light'] .wordmark {
+  background: linear-gradient(175deg, #3d210e, #95561f 40%, #49260e 64%, #ad6a27);
+  mask: url('/wordmark.svg') center / contain no-repeat;
+}
+@media (forced-colors: none) {
+  .landing :is(h1, h2),
+  .body h1,
+  .body h2:not(:target),
+  .proofs-title {
+    background: var(--spectral) 0% 50% / 175% 100%;
+    background-clip: text;
+    color: transparent;
+    animation: refracted-light 15s ease-in-out alternate infinite;
+  }
+  .landing :is(h1, h2) em {
+    background: var(--gilt);
+    background-clip: text;
+    color: transparent;
+    padding-inline-end: 0.075em;
+  }
+}
+@keyframes refracted-light {
+  to {
+    background-position: 100% 50%;
+  }
+}
+
+.facet,
+.switches button,
+.style-switch-tab {
+  position: relative;
+  overflow: hidden;
+  transition:
+    color 0.24s,
+    box-shadow 0.24s;
+}
+:is(.facet, .switches button, .style-switch-tab):is(
+  :hover,
+  [aria-current],
+  [aria-pressed='true'],
+  [aria-selected='true']
+) {
+  background: var(--facet);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--metal) 25%, transparent),
+    inset 0 1px 0 #fff2,
+    inset 0 -1px 0 color-mix(in srgb, var(--sky) 18%, transparent);
+  color: var(--text-strong);
+}
+:is(.facet, .switches button, .style-switch-tab)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    107deg,
+    transparent 27%,
+    color-mix(in srgb, var(--sky) 11%, transparent),
+    #fff2 48%,
+    color-mix(in srgb, var(--violet) 9%, transparent),
+    transparent 72%
+  );
+}
+:is(.facet, .switches button, .style-switch-tab):hover::before {
+  animation: specular 0.85s both;
+}
+
+.beacon {
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  background: currentColor;
+  border-radius: 50%;
+  box-shadow: 0 0 0.7rem color-mix(in srgb, currentColor 65%, transparent);
+}
+.beacon.pulse {
+  animation: signal 0.65s infinite alternate;
+}
+@keyframes signal {
+  from {
+    opacity: 0.35;
+    transform: scale(0.72);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.3);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+  .brand {
+    view-transition-name: brand;
+  }
+  .header-links [aria-current]::after {
+    view-transition-name: active-section;
+  }
+  .header {
+    view-transition-name: chrome;
+  }
+  ::view-transition-group(chrome) {
+    z-index: 2;
+  }
+  ::view-transition-group(brand),
+  ::view-transition-group(active-section) {
+    z-index: 3;
+  }
+  ::view-transition-group(*) {
+    animation-duration: 0.32s;
+    animation-timing-function: cubic-bezier(0.18, 0.72, 0.22, 1);
+  }
+  ::view-transition {
+    background: var(--bg);
+  }
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    mix-blend-mode: normal;
+    animation: none;
+  }
+  ::view-transition-new(root) {
+    animation: enter-route 0.24s cubic-bezier(0.22, 0.72, 0.25, 1) both;
+  }
+  @keyframes enter-route {
+    from {
+      opacity: 0;
+      transform: translateY(5px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  .directory a:hover svg {
+    transform: scale(1.1);
+    color: var(--accent);
+  }
+  .directory svg {
+    transition:
+      transform 0.4s,
+      color 0.4s;
+  }
+  .directory a:last-child circle {
+    transform-origin: center;
+    animation: spin 28s linear infinite;
+  }
+  .directory a:hover svg path {
+    stroke-dasharray: 130;
+    animation: draw-path 1.15s ease-out;
+  }
+  @keyframes draw-path {
+    from {
+      stroke-dashoffset: 130;
+    }
+  }
+  @supports (animation-timeline: view()) {
+    .lesson > :is(.eyebrow, .intro, .studio, .lab),
+    .directory,
+    .diagram {
+      animation: rising linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 25%;
+    }
+    @keyframes rising {
+      from {
+        opacity: 0.6;
+        translate: 0 12px;
+      }
+      to {
+        opacity: 1;
+        translate: 0 0;
+      }
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

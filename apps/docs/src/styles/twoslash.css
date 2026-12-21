@@ -1,0 +1,93 @@
+.twoslash-hover {
+  cursor: help;
+  border-bottom: 1px dotted color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 2px;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease;
+}
+.twoslash-hover:hover,
+.twoslash-hover:focus-visible {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-bottom-color: var(--accent);
+  outline: none;
+}
+
+.twoslash-floating-popup {
+  position: fixed;
+  z-index: 90;
+  max-width: min(36rem, calc(100vw - 20px));
+  padding: 0.55rem 0.78rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34);
+  font-family: var(--sans);
+  line-height: 1.45;
+  pointer-events: auto;
+}
+html[data-theme='light'] .twoslash-floating-popup {
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.14);
+}
+.twoslash-popup-type {
+  display: block;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--text-strong);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: transparent;
+  padding: 0;
+  border: none;
+}
+.twoslash-popup-docs {
+  margin: 0.42rem 0 0;
+  padding-top: 0.42rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.78rem;
+  color: var(--text-soft);
+}
+
+.twoslash-query-line {
+  display: block;
+  margin: 0.2rem 0 0.35rem;
+  white-space: pre;
+}
+.twoslash-query-pad {
+  user-select: none;
+}
+.twoslash-query-box {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  max-width: min(38rem, 92%);
+  padding: 0.35rem 0.65rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 9%, var(--bg-raised));
+  white-space: pre-wrap;
+  vertical-align: top;
+}
+.twoslash-query-arrow {
+  position: absolute;
+  top: -5px;
+  left: 0.55rem;
+  width: 8px;
+  height: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  border-left: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 9%, var(--bg-raised));
+  transform: rotate(45deg);
+}
+.twoslash-query-type {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--text-strong);
+}
+.twoslash-query-docs {
+  font-family: var(--sans);
+  font-size: 0.74rem;
+  color: var(--text-soft);
+}
