@@ -27,13 +27,14 @@ scriptable-surfaces
 
 ## Command overview
 
-| Command                               | Purpose                                                                                                                                                                                            |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `flamme check [--json] [--persisted]` | Runs the full compiler pipeline in read-only mode without writing files.                                                                                                                           |
-| `flamme explain <Document> [--json]`  | Prints compiled metadata for a query, mutation, or subscription: root type, hash, variables, cache keys, selection tree, and generated type names. Pass `--fragment <Name>` to inspect a fragment. |
-| `flamme refs <Fragment> [--json]`     | Lists every operation and fragment that spreads the named fragment.                                                                                                                                |
-| `flamme generate [--persisted]`       | Compiles documents and writes the `.flamme/` directory. Pass `--persisted` to also write `.flamme/persisted.json`.                                                                                 |
-| `flamme lsp [--stdio]`                | Runs the Rust-backed GraphQL Language Server (`flamme-lsp`) over stdio for editor completion, hover, definition, and live `FLM` diagnostics ([Editor setup and LSP](/editor-setup)).               |
+| Command                                          | Purpose                                                                                                                                                                                            |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `flamme check [--json] [--persisted]`            | Runs the full compiler pipeline in read-only mode without writing files.                                                                                                                           |
+| `flamme explain <Document> [--json]`             | Prints compiled metadata for a query, mutation, or subscription: root type, hash, variables, cache keys, selection tree, and generated type names. Pass `--fragment <Name>` to inspect a fragment. |
+| `flamme refs <Fragment> [--json]`                | Lists every operation and fragment that spreads the named fragment.                                                                                                                                |
+| `flamme generate [--declarations] [--persisted]` | Compiles documents and writes `.flamme/` (or `*.d.gql.ts` sidecars with `--declarations`, `.flamme/persisted.json` with `--persisted`).                                                            |
+| `flamme lsp [--stdio]`                           | Runs the Rust-backed GraphQL Language Server (`flamme-lsp`) over stdio for editor completion, hover, definition, and live `FLM` diagnostics ([Editor setup and LSP](/editor-setup)).               |
+| `tsc --runExternalCode --noEmit`                 | Type-checks `.vue`, `.gql`, and `.ts` files natively in TypeScript 7.1 via `@vue/content-mapper` and `@flamme-graphql/content-mapper`.                                                             |
 
 ## Validating in CI with `flamme check`
 
@@ -113,7 +114,7 @@ flamme explain --fragment SpriteInfo
 ```text
 rootType    Species
 hash        24dc349133e0fb906ce51acf439d49b0ef3eeb6b984df4a3422fd8b2fd810e2c
-source      src/components/Sprite.vue
+source      src/components/Sprite/SpriteInfo.gql
 types       SpriteInfo$data, SpriteInfo$key, SpriteInfo$artifact
 variables   (none)
 keys        (root)  Species  id [injected]
@@ -131,9 +132,9 @@ flamme refs SpriteInfo
 ```
 
 ```text
-definition  src/components/Sprite.vue:25:2
+definition  src/components/Sprite/SpriteInfo.gql:1:1
 spreads     2
-  SpeciesPreview            src/components/SpeciesPreview.vue:30:3  fragment
+  SpeciesPreview            src/components/SpeciesPreview/SpeciesPreview.gql:4:3  fragment
   Info                      src/pages/[[id]]/+page.gql:8:4  query
 ```
 
@@ -214,19 +215,17 @@ Always filter scripts by `code` (for example `jq '.[] | select(.code == "FLM1031
 
 ## Headless verification loop
 
-On a clean checkout (where `.flamme/` is gitignored), generate artifacts before running `vue-tsc`. When `.flamme/` is already up to date, `flamme check --json` validates documents without writing files:
+Because `@flamme-graphql/content-mapper` and `@vue/content-mapper` map `.gql` and `.vue` files in memory inside TypeScript 7.1, you do **not** need to run `flamme generate` before typechecking on a clean checkout:
 
 ```bash
-flamme generate
 flamme check --json
-vue-tsc --noEmit --pretty false
+tsc --runExternalCode --noEmit --pretty false
 ```
 
 Run them in that order:
 
-1. `flamme generate` writes `.flamme/` (including `.flamme/tsconfig.json`, artifacts, and generated types) so `vue-tsc` can resolve `$flamme` on a clean CI checkout.
-2. `flamme check --json` emits machine-readable diagnostics (`[]` on a clean project) and exits `1` on any compile error. If it fails, stop before `vue-tsc`.
-3. `vue-tsc --noEmit --pretty false` type-checks all Vue components and TypeScript files against the generated `$result`, `$input`, `$data`, and `$key` types.
+1. `flamme check --json` validates every GraphQL document, checks 1:1 fragment ownership (`FLM1075`/`FLM1076`), emits machine-readable diagnostics (`[]` on a clean project), and exits `1` on any compile error. If it fails, stop before running `tsc`.
+2. `tsc --runExternalCode --noEmit --pretty false` runs `@vue/content-mapper` and `@flamme-graphql/content-mapper` directly over your `.vue` and `.gql` files, type-checking `$result`, `$input`, `$data`, `$key`, and `fragmentProp(...)` with zero generated files on disk.
 
 Passing `--pretty false` disables ANSI color codes and formats every TypeScript error onto a single parseable line:
 
@@ -236,23 +235,24 @@ Passing `--pretty false` disables ANSI color codes and formats every TypeScript 
 
 ### Example: catching an unmasked field read
 
-Suppose a component reads a field (`pokedexNumber`) that its fragment (`SpriteInfo`) did not select:
+Suppose a component reads a field (`pokedexNumber`) that its colocated fragment (`SpriteInfo.gql`) did not select:
 
-```vue:src/components/Sprite.vue
-<script setup lang="ts">
-import type { SpriteInfo$key } from '$flamme';
+```vue:src/components/Sprite/Sprite.vue
+<script setup vapor lang="ts">
+import { fragmentProp } from '@flamme-graphql/vue';
+import SpriteInfo from './SpriteInfo.gql';
 
-const props = defineProps<{ readonly species: SpriteInfo$key }>();
+const props = defineProps({ species: fragmentProp(SpriteInfo) });
 export const label = props.species.pokedexNumber;
 </script>
 ```
 
-1. `flamme check --json` exits `0` because the GraphQL documents themselves are valid.
-2. `vue-tsc --noEmit --pretty false` exits `2` with a clear error:
+1. `flamme check --json` exits `0` because the GraphQL documents themselves are valid and `SpriteInfo.gql` is owned by `Sprite.vue`.
+2. `tsc --runExternalCode --noEmit --pretty false` exits `2` with a clear error:
 
 ```console
-$ vue-tsc --noEmit --pretty false
-src/components/Sprite.vue(5,36): error TS2339: Property 'pokedexNumber' does not exist on type 'SpriteInfo$key'.
+$ tsc --runExternalCode --noEmit --pretty false
+src/components/Sprite/Sprite.vue(6,36): error TS2339: Property 'pokedexNumber' does not exist on type 'SpriteInfo$key'.
 ```
 
-3. Adding `pokedexNumber` to `SpriteInfo` (and regenerating) or reading it from the parent query resolves the error on the next pass.
+3. Adding `pokedexNumber` to `src/components/Sprite/SpriteInfo.gql` or reading it from the parent query resolves the error immediately on the next pass, with no regeneration step required.

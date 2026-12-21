@@ -8,21 +8,21 @@ slug: "router"
 
 # Router integration (explicit API)
 
-Most Flamme apps use the file-based convention in `src/pages/**` with `usePageQuery()`, covered in [Routing and route loaders](/routing). Reach for the explicit API on this page when you:
+Most Flamme apps use the file-based convention in `src/pages/**` with `usePageQuery(Doc)`, covered in [Routing and route loaders](/routing). Reach for the explicit API on this page when you:
 
 - Build your own Vue Router route table outside `src/pages/**`.
 - Mix hand-written routes (such as redirects or custom paths) into a generated route table.
 - Trigger route, query, or fragment prefetching manually on hover or intersection.
 
-Both layers share the exact same runtime: route loaders seed the normalized cache during navigation, and `usePageQuery()` is simply `useRouteQuery(loader)` with the loader resolved automatically from the matched route record.
+Both layers share the exact same runtime: route loaders seed the normalized cache during navigation, and `usePageQuery(Doc)` is simply `useRouteQuery(loader)` with the loader resolved automatically from the matched route record and checked against `Doc` (`FLM4010`).
 
 ## Choosing the right API
 
 | Need                                                      | Recommended API                                                          |
 | --------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Standard page under `src/pages/` with `+page.gql`         | File convention + `usePageQuery()` ([Routing](/routing))                 |
+| Standard page under `src/pages/` with `+page.gql`         | File convention + `usePageQuery(Doc)` ([Routing](/routing))              |
 | Persistent layout chrome loaded with the route            | `+layout.gql` + `useQuery(Chrome)` ([Routing](/routing))                 |
-| Child component reading data already fetched by the route | Colocated fragment + `useFragment()`                                     |
+| Child component reading data already fetched by the route | Colocated `.gql` fragment + `fragmentProp()` + `useFragment()`           |
 | Independent widget with its own variables/lifecycle       | Standalone `.gql` + `useQuery(Artifact, variables)`                      |
 | Prefetching a link on hover or visibility                 | `prefetchRoute()` (this page)                                            |
 | Warming a specific query or fragment directly             | `prefetch()` or `prefetchFragment()` (this page)                         |
@@ -42,7 +42,7 @@ import {
   type RouteQueryLoader,
 } from '@flamme-graphql/router';
 import type { Client } from '@flamme-graphql/runtime';
-import { Info, type Info$result } from '$flamme';
+import Info, { type Info$result } from './pages/[[id]]/+page.gql';
 import { speciesIdOf } from './species-id.js';
 
 export interface AppLoaders extends RouteLoaders {
@@ -240,6 +240,6 @@ export function warmCard(client: Client, species: SpeciesCard$key): Promise<unkn
 
 ## Related pages
 
-- [Routing and route loaders](/routing): file-based route conventions, request composition, and `usePageQuery()`.
+- [Routing and route loaders](/routing): file-based route conventions, request composition, and `usePageQuery(Doc)`.
 - [Server rendering](/ssr): running loaders on the server and hydrating snapshots.
 - [Errors](/errors): `QueryLoaderError`, `FLM4015` (the removed `usePageQuery({ document })` option), and `FLM4016` through `FLM4020`.

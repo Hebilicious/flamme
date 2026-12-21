@@ -7,65 +7,67 @@ slug: "fragments"
 
 # Fragments
 
-A fragment declares the exact GraphQL fields a Vue component needs right inside that component's `<script setup>`. Parents spread the fragment by name and pass down an opaque reference (`$key`) without gaining access to the child's fields.
+A fragment declares the exact GraphQL fields one Vue component needs in a `.gql` file owned by that component. Parents spread the fragment by name in their own `.gql` file and pass down an opaque reference (`$key`) without gaining access to the child's fields.
 
-When you add or remove a field in a component, you edit one file. On the next compile, every query that spreads that fragment updates automatically.
+When you add or remove a field in a component's `.gql` file, `@flamme-graphql/content-mapper` updates the component's types immediately in TypeScript 7.1, and every query that spreads that fragment updates automatically on compile.
 
-## Declare a fragment next to its component
+## Co-locate each fragment with its component
 
-Write fragments inline using `graphql()` from `$flamme` and read them with `useFragment`:
+Flamme enforces Houdini's core rule: **a fragment is a component's data contract, never a unit of GraphQL text reuse.**
 
-```vue:src/components/Sprite.vue
-<script setup lang="ts">
-import { useFragment } from '@flamme-graphql/vue';
-import { graphql } from '$flamme';
-import type { SpriteInfo$key } from '$flamme';
+Put each component and its fragment together in a **component subfolder** (the recommended default for both humans and coding agents):
 
-const SpriteInfo = graphql(`
-  fragment SpriteInfo on Species {
-    name
-    sprites {
-      front
-    }
-  }
-`);
-
-const props = defineProps<{ readonly species: SpriteInfo$key }>();
-const { data } = useFragment(() => props.species, SpriteInfo);
-</script>
+```text
+src/components/
+  Sprite/
+    Sprite.vue
+    SpriteInfo.gql
+    sprite-url.ts        # optional component-internal helper
 ```
 
-Keep these rules in mind:
+Flat sibling pairs with matching basenames (`src/components/Sprite.vue` + `src/components/Sprite.gql`) are equally accepted; choose whichever layout fits your codebase. The compiler enforces 1:1 ownership either way:
 
-- **Fragments live inline in components.** Declare them with `graphql()` in `<script setup>`, not in standalone `.gql` files.
-- **Reuse components, not fragments.** If another component needs the same fields, give it its own fragment with its own name; the compiler merges overlapping fields into one request automatically.
-- **Queries stay outside `.vue` files.** Declaring a `query` inline in a `.vue` file fails with `FLM1027` because routes own queries ([Page query](/concepts#page-query)). Inline mutations and subscriptions are allowed.
-- **Spreads are strictly checked.** Spreading an unknown fragment fails with `FLM1001`, and defining a fragment that no operation reaches fails with `FLM1002`.
+- **Every fragment needs an owning `.vue` component (`FLM1075`):** A standalone fragment in `src/fragments/` or a folder with multiple unrelated `.vue` files fails validation unless `fragmentOwnership: 'off'` is set explicitly.
+- **Only the owner can import its fragment (`FLM1076`):** Importing `./Sprite/SpriteInfo.gql` from another component or page fails the Vite build. Parents spread `...SpriteInfo` in GraphQL; they never import the child's `.gql` file. (Co-located `.ts` helpers inside a single-component subfolder and test files are allowed.)
+- **Reuse components, not fragments:** If another component needs the same fields, give it its own fragment with its own name; the compiler merges overlapping fields into one request automatically.
+- **Spreads are strictly checked:** Spreading an unknown fragment fails with `FLM1001`, and defining a fragment that no operation reaches fails with `FLM1002`.
+
+```graphql:src/components/Sprite/SpriteInfo.gql
+fragment SpriteInfo on Species {
+  name
+  sprites {
+    front
+  }
+}
+```
+
+```vue:src/components/Sprite/Sprite.vue
+<script setup vapor lang="ts">
+import { fragmentProp, useFragment } from '@flamme-graphql/vue';
+import SpriteInfo from './SpriteInfo.gql';
+
+const props = defineProps({
+  species: fragmentProp(SpriteInfo),
+});
+const { data } = useFragment(() => props.species, SpriteInfo);
+</script>
+
+<template>
+  <img v-if="data" :src="data.sprites.front" :alt="data.name" />
+</template>
+```
 
 ## Spread the fragment in a parent query
 
-Parents spread fragments by name with no imports:
+Parents spread fragments by name in their own `.gql` file with no imports:
 
-```gql:src/pages/species/[id]/+page.gql {style=gql}
+```graphql:src/pages/species/[id]/+page.gql
 query Info($id: Int!) {
   species(id: $id) {
     id
     ...SpriteInfo
   }
 }
-```
-
-```ts:src/pages/species/[id]/+page.ts {style=ts}
-import { graphql } from '$flamme';
-
-export const Page = graphql(`
-  query Info($id: Int!) {
-    species(id: $id) {
-      id
-      ...SpriteInfo
-    }
-  }
-`);
 ```
 
 At build time, the compiler merges `SpriteInfo`'s fields into `Info`'s compiled selection (marked hidden from `Info`) and appends the fragment definition to `Info`'s wire query. At runtime, `Info` receives only its own fields plus a ` $fragments` reference:
@@ -116,16 +118,17 @@ fragment-masking
 
 In practice, that gives you strict component isolation:
 
-- **Parents cannot accidentally depend on child fields:** Accessing `data.species.sprites` in the parent fails `vue-tsc` (the property does not exist on `Info$result`) and evaluates to `undefined` at runtime.
+- **Parents cannot accidentally depend on child fields:** Accessing `data.species.sprites` in the parent fails `tsc --runExternalCode` (the property does not exist on `Info$result`) and evaluates to `undefined` at runtime.
 - **Parents can pass the object straight down:** `data.species` satisfies `SpriteInfo$key`, so `<Sprite :species="data.species" />` compiles cleanly.
 - **The cache still stores all fields:** Masking only filters what each reader sees.
 
 ```vue:src/pages/species/[id]/+page.vue
-<script setup lang="ts">
+<script setup vapor lang="ts">
 import { usePageQuery } from '@flamme-graphql/router/auto';
-import Sprite from '../../../components/Sprite.vue';
+import Sprite from '../../../components/Sprite/Sprite.vue';
+import Info from './+page.gql';
 
-const { data } = usePageQuery();
+const { data } = usePageQuery(Info);
 
 // Type error: `sprites` is masked inside SpriteInfo
 // data.value?.species?.sprites
@@ -172,28 +175,29 @@ Key behaviors:
 
 ## Pagination
 
-A component can own pagination for a connection inside its own fragment using `@paginate` and `usePaginatedFragment`:
+A component can own pagination for a connection inside its own `.gql` fragment using `@paginate` and `usePaginatedFragment`:
 
-```vue:src/components/Friends.vue
-<script setup lang="ts">
-import { usePaginatedFragment } from '@flamme-graphql/vue';
-import { graphql } from '$flamme';
-import type { UserFriends$key } from '$flamme';
-
-const UserFriends = graphql(`
-  fragment UserFriends on User {
-    friends(first: 10) @paginate(name: "User_Friends") {
-      edges {
-        node {
-          id
-          name
-        }
+```graphql:src/components/Friends/UserFriends.gql
+fragment UserFriends on User {
+  friends(first: 10) @paginate(name: "User_Friends") {
+    edges {
+      node {
+        id
+        name
       }
     }
   }
-`);
+}
+```
 
-const props = defineProps<{ readonly user: UserFriends$key }>();
+```vue:src/components/Friends/Friends.vue
+<script setup vapor lang="ts">
+import { fragmentProp, usePaginatedFragment } from '@flamme-graphql/vue';
+import UserFriends from './UserFriends.gql';
+
+const props = defineProps({
+  user: fragmentProp(UserFriends),
+});
 const { data, pageInfo, hasNextPage, loadNextPage, loadingNextPage, partial } =
   usePaginatedFragment(() => props.user, UserFriends);
 </script>
@@ -242,12 +246,14 @@ fragment UserPosts($filter: PostFilter = ALL) on User
 }
 ```
 
-```vue:UserPosts.vue
-<script setup lang="ts">
-import { useRefetchableFragment } from '@flamme-graphql/vue';
-import UserPosts, { type UserPosts$key } from './UserPosts.gql';
+```vue:src/components/UserPosts/UserPosts.vue
+<script setup vapor lang="ts">
+import { fragmentProp, useRefetchableFragment } from '@flamme-graphql/vue';
+import UserPosts from './UserPosts.gql';
 
-const props = defineProps<{ readonly user: UserPosts$key }>();
+const props = defineProps({
+  user: fragmentProp(UserPosts),
+});
 const { data, pending, refetching, errors, refetch } = useRefetchableFragment(
   () => props.user,
   UserPosts,
@@ -288,37 +294,30 @@ export default defineConfig({
 
 With `resolveQuery` configured, `@paginate`, `@refetchable`, `fetchMissing`, and client-mode `@defer` all generate companions rooted at that field (`product(handle: $handle)` instead of `node(id: $id)`), with `arg` defaulting to `key` and `key` defaulting to the type's configured key field.
 
-## Fragment props: type-only vs runtime validation
+## Fragment props: `fragmentProp()` and runtime validation
 
-`defineProps<{ readonly species: SpriteInfo$key }>()` gives you full compile-time safety under `vue-tsc`. Because Vue's SFC compiler erases TypeScript types at runtime, it generates `{ type: Object }` as the runtime prop check.
+Use `fragmentProp(FragmentDoc)` from `@flamme-graphql/vue` in `defineProps(...)` to combine compile-time `$key` typing with runtime `Object` + `hasFragment` prop validation, keeping `@vue/compiler-sfc` happy without needing generated `.d.gql.ts` sidecars:
 
-If you also want a **runtime Vue prop validator** (helpful at boundaries with untyped parents or JS callers), import `<Name>Prop` or `is<Name>Key` from `$flamme/props`:
+```vue:src/components/MoveDisplay/MoveDisplay.vue
+<script setup vapor lang="ts">
+import { fragmentProp, useFragment } from '@flamme-graphql/vue';
+import MoveDisplay from './MoveDisplay.gql';
 
-```ts:.flamme/props.ts (excerpt)
-/** This file is automatically generated by Flamme. Do not edit. */
-export function isSpriteInfoKey(value: unknown): value is SpriteInfo$key {
-  return hasFragment(value, 'SpriteInfo');
-}
-
-export const SpriteInfoProp = {
-  species: {
-    type: Object as PropType<SpriteInfo$key>,
-    required: true,
-    validator: isSpriteInfoKey,
-  },
-} as const;
+const props = defineProps({
+  move: fragmentProp(MoveDisplay, { nullable: true }),
+});
+const { data } = useFragment(() => props.move, MoveDisplay);
+</script>
 ```
 
-`$flamme/props` is intentionally separate from `$flamme` so apps that do not use runtime prop descriptors avoid pulling Vue types into generated code.
+| Goal                                      | What to write                                                             |
+| ----------------------------------------- | ------------------------------------------------------------------------- |
+| Required fragment prop (recommended)      | `defineProps({ species: fragmentProp(SpriteInfo) })`                      |
+| Nullable fragment prop                    | `defineProps({ move: fragmentProp(MoveDisplay, { nullable: true }) })`    |
+| Optional fragment prop                    | `defineProps({ species: fragmentProp(SpriteInfo, { required: false }) })` |
+| Type-only prop (with `.d.gql.ts` sidecar) | `defineProps<{ readonly species: SpriteInfo$key }>()`                     |
 
-| Goal                                                                  | What to write                                                 |
-| --------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Compile-time check (including nullable props)                         | `defineProps<{ readonly species: SpriteInfo$key \| null }>()` |
-| Compile-time + runtime check (prop named after lower-camel root type) | `defineProps(SpriteInfoProp)`                                 |
-| Runtime check with a custom prop name                                 | `defineProps({ sprite: SpriteInfoProp.species })`             |
-| Manual type guard in TypeScript                                       | `if (isSpriteInfoKey(value)) { ... }`                         |
-
-Every generated validator delegates to `hasFragment(value, name)` from `@flamme-graphql/runtime`, verifying that `value` is a non-null object whose ` $fragments[name]` entry is a valid `{ parent, variables }` reference. Loading frames and `@when`/`@when_not` spreads pass validation; plain lookalike objects, `null`, arrays, markers for other fragments, and `@mask_disable` spreads are rejected.
+Every `fragmentProp()` descriptor delegates its runtime validator to `hasFragment(value, name)` from `@flamme-graphql/runtime`, verifying that `value` is a non-null object whose ` $fragments[name]` entry is a valid `{ parent, variables }` reference (or `null` when `{ nullable: true }`). Loading frames and `@when`/`@when_not` spreads pass validation; plain lookalike objects, arrays, markers for other fragments, and `@mask_disable` spreads are rejected.
 
 ::: warning When `$key` props do not apply
 `@mask_disable` spreads and fragments on unkeyed embedded types (`FLM1023`) do not emit a ` $fragments` marker. Pass the parent's field type (`$unmasked` or `$data`) instead of a `$key` prop.

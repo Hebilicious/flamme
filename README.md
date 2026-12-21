@@ -10,18 +10,18 @@
 
 </div>
 
-Flamme is a compiler-first, fragment-first GraphQL client for Vue, modeled on [Houdini](https://houdini.dev). GraphQL documents live next to the routes and components that read them, and a native Rust compiler turns those documents into typed artifact modules at build time. Components read masked fragments from a normalized cache, routes preload their queries before mounting, and optional packages add local-first persistence, Effect bindings, and Nuxt integration.
+Flamme is a compiler-first, fragment-first GraphQL client for **Vue 3.6 Vapor**, modeled on [Houdini](https://houdini.dev) and powered by **TypeScript 7.1 content mappers**. Write GraphQL in `.gql` files beside each route and component: `@flamme-graphql/content-mapper` and `@vue/content-mapper` type `.gql` and `.vue` natively in `tsc --runExternalCode`, `@flamme-graphql/vite` serves compiled artifacts from memory (`virtual: true` by default), and the Rust compiler enforces 1:1 fragment-component ownership (`FLM1075`/`FLM1076`). Components read masked fragments from a normalized cache, routes preload and compose their queries before mounting, and optional packages add local-first persistence, Effect bindings, and Nuxt 5 integration.
 
 ## Quick start
 
-Install the runtime packages alongside `vue`, `vue-router`, and `graphql`, and add the Vite plugin, CLI, and TypeScript 7.1 content mapper as development dependencies:
+Install the runtime packages alongside `vue@rc` (3.6 Vapor), `vue-router` (5.7+), and `graphql`, and add the Vite plugin, CLI, and TypeScript 7.1 content mappers as development dependencies:
 
 ```sh
-pnpm add @flamme-graphql/vue @flamme-graphql/runtime @flamme-graphql/router vue vue-router graphql
-pnpm add -D @flamme-graphql/vite @flamme-graphql/cli @flamme-graphql/core @flamme-graphql/content-mapper @vue/content-mapper
+pnpm add @flamme-graphql/vue @flamme-graphql/runtime @flamme-graphql/router vue@rc vue-router graphql
+pnpm add -D @flamme-graphql/vite @flamme-graphql/cli @flamme-graphql/core @flamme-graphql/content-mapper @vue/content-mapper typescript
 ```
 
-Point the compiler at your GraphQL schema and wire the Vite plugin before `@vitejs/plugin-vue`:
+Point the compiler at your GraphQL schema and wire `flamme()` before `@vitejs/plugin-vue`:
 
 ```ts
 // flamme.config.ts
@@ -29,7 +29,6 @@ import { defineConfig } from "@flamme-graphql/core";
 
 export default defineConfig({
   schemaPath: "./schema.graphql",
-  include: ["src/**/*.{gql,graphql}"],
 });
 ```
 
@@ -40,7 +39,7 @@ import { defineConfig } from "vite";
 import { flamme } from "@flamme-graphql/vite";
 
 export default defineConfig({
-  plugins: [flamme({ virtual: true }), vue()],
+  plugins: [flamme(), vue()],
 });
 ```
 
@@ -55,18 +54,18 @@ Register both content mappers in `tsconfig.json` and typecheck directly with Typ
 }
 ```
 
-Place a route query next to its page (`src/pages/species/[id]/+page.gql`) and import colocated fragments directly from `.gql` files with `fragmentProp()` and `usePageQuery(PageQuery)`. For tools that cannot run TS 7.1 content mappers, `flamme generate --declarations` emits `*.d.gql.ts` sidecars and `flamme generate` materializes `.flamme/` on disk.
+Place each component and its fragment in a component subfolder (`src/components/Sprite/Sprite.vue` + `SpriteInfo.gql`), place route queries next to their pages (`src/pages/species/[id]/+page.gql`), and import `.gql` files directly with `fragmentProp()` and `usePageQuery(PageQuery)`. For tools that cannot run TS 7.1 content mappers yet, `flamme generate --declarations` emits `*.d.gql.ts` sidecars and `flamme generate` materializes `.flamme/` on disk.
 
-Create the client and router in `src/main.ts`, installing `DataLoaderPlugin` before the router:
+Create the Vapor app, client, and router in `src/main.ts`, installing `DataLoaderPlugin` before the router:
 
 ```ts
-import { createApp } from "vue";
+import { createVaporApp } from "vue";
 import { createWebHistory } from "vue-router";
 import { createFetchTransport } from "@flamme-graphql/runtime";
 import { createFlamme } from "@flamme-graphql/vue";
 import { DataLoaderPlugin } from "@flamme-graphql/router";
 import { createFlammeRouter } from "@flamme-graphql/router/auto";
-import { cacheKeys, defaultKeys } from "$flamme/runtime";
+import { cacheKeys, defaultKeys } from "virtual:flamme/runtime";
 import App from "./App.vue";
 
 const flamme = createFlamme({
@@ -82,16 +81,21 @@ const { router, dataLoader } = await createFlammeRouter({
   history: createWebHistory(),
 });
 
-createApp(App).use(flamme.plugin).use(DataLoaderPlugin, dataLoader()).use(router).mount("#app");
+createVaporApp(App)
+  .use(flamme.plugin)
+  .use(DataLoaderPlugin, dataLoader())
+  .use(router)
+  .mount("#app");
 ```
 
 Read the preloaded, typed data in `src/pages/species/[id]/+page.vue`:
 
 ```vue
-<script setup lang="ts">
+<script setup vapor lang="ts">
 import { usePageQuery } from "@flamme-graphql/router/auto";
+import Species from "./+page.gql";
 
-const { data, fetching, errors } = usePageQuery();
+const { data, fetching, errors } = usePageQuery(Species);
 </script>
 
 <template>

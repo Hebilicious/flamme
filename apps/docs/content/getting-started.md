@@ -7,22 +7,22 @@ slug: "getting-started"
 
 # Getting started
 
-Set up Flamme in a Vue + Vite app and run your first compiled query in a few minutes.
+Set up Flamme with Vue 3.6 Vapor, Vite, and TypeScript 7.1 content mappers and run your first compiled query in a few minutes, with no manual codegen step required before `vite dev`.
 
 ## 1. Install the packages
 
-Install the runtime packages alongside `vue`, `vue-router`, and `graphql`, and add the Vite plugin and CLI as dev dependencies:
+Install the runtime packages alongside `vue` (`^3.6.0-rc.20`), `vue-router` (`^5.7.0`), and `graphql`, plus the Vite plugin, CLI, and TypeScript 7.1 content mappers as dev dependencies:
 
 ```bash
-pnpm add @flamme-graphql/vue @flamme-graphql/runtime @flamme-graphql/router vue vue-router graphql
-pnpm add -D @flamme-graphql/vite @flamme-graphql/cli @flamme-graphql/core
+pnpm add @flamme-graphql/vue @flamme-graphql/runtime @flamme-graphql/router vue@rc vue-router graphql
+pnpm add -D @flamme-graphql/vite @flamme-graphql/content-mapper @flamme-graphql/cli @flamme-graphql/core @vue/content-mapper typescript
 ```
 
-::: tip Using the CLI without Vite
-For a compiler-only setup without Vite or route loaders, install `@flamme-graphql/vue`, `@flamme-graphql/runtime`, and `graphql`, plus `@flamme-graphql/cli` and `@flamme-graphql/core` as dev dependencies. Optional packages add local-first persistence (`@flamme-graphql/local`), Effect bindings (`@flamme-graphql/effect`), and Nuxt integration (`@flamme-graphql/nuxt`).
+::: tip Optional packages
+Add `@flamme-graphql/local` for local-first persistence and offline queues, `@flamme-graphql/effect` for Effect bindings, or `@flamme-graphql/nuxt` for Nuxt 5 integration.
 :::
 
-`@flamme-graphql/router` intentionally targets `vue-router` `^5.4.0` because its route loaders build directly on Vue Router 5's `DataLoaderPlugin` primitives. Apps on `vue-router` 4 can use `@flamme-graphql/vue` (`useQuery` and `useAwaitedQuery`) without installing `@flamme-graphql/router`.
+`@flamme-graphql/router` targets `vue-router` `^5.7.0`, building on Vue Router 5's `DataLoaderPlugin` and `vue-router/experimental/vapor` (`RouterLink`, `RouterView`) for pure Vapor apps without `vaporInteropPlugin`.
 
 ### Native compiler targets
 
@@ -39,7 +39,7 @@ For a compiler-only setup without Vite or route loaders, install `@flamme-graphq
 | `win32-x64-msvc`   | `@flamme-graphql/core-win32-x64-msvc`   | Windows x64 (MSVC)                 |
 | `wasm32-wasi`      | `@flamme-graphql/core-wasm32-wasi`      | Portable WebAssembly WASI fallback |
 
-## 2. Configure your schema
+## 2. Configure your schema and TypeScript 7.1 content mappers
 
 Create `flamme.config.ts` at the root of your project and point it at your GraphQL schema:
 
@@ -48,7 +48,6 @@ import { defineConfig } from '@flamme-graphql/core';
 
 export default defineConfig({
   schemaPath: './schema.graphql',
-  include: ['src/**/*.{vue,ts,tsx,graphql,gql}'],
 });
 ```
 
@@ -63,7 +62,30 @@ type Species {
 }
 ```
 
-Node 22.18 and newer strip TypeScript types natively when loading `flamme.config.ts` (on Node 22.12 through 22.17, pass `--experimental-strip-types`). Flamme checks for `flamme.config.ts` and `graphql.config.ts` in that order, or you can point to a custom file with `--config <path>` in the CLI or `configFile` in the Vite plugin.
+Register both content mappers in `tsconfig.json` so TypeScript 7.1 understands `.vue` and `.gql`/`.graphql` files natively without generating files on disk:
+
+```json:tsconfig.json
+{
+  "compilerOptions": {
+    "strict": true,
+    "moduleResolution": "bundler",
+    "noEmit": true
+  },
+  "contentMappers": [
+    { "package": "@vue/content-mapper", "extensions": [".vue"] },
+    { "package": "@flamme-graphql/content-mapper", "extensions": [".gql", ".graphql"] }
+  ],
+  "include": ["schema.graphql", "src/**/*.gql", "src/**/*.ts", "src/**/*.vue"]
+}
+```
+
+Run type checking with TypeScript 7.1 directly:
+
+```bash
+pnpm exec tsc --runExternalCode --noEmit
+```
+
+Node 22.18+ strips TypeScript types natively when loading `flamme.config.ts`. Flamme checks for `flamme.config.ts` and `graphql.config.ts` in that order, or you can point to a custom file with `--config <path>` in the CLI or `configFile` in the Vite plugin.
 
 Flamme resolves your schema in this priority order:
 
@@ -81,11 +103,12 @@ Flamme resolves your schema in this priority order:
 | `schema`                 | `string \| Readonly<Record<string, unknown>>` | `undefined`                                              | Introspection JSON path, introspection object, or inline SDL string.                                                                                           |
 | `url`                    | `string`                                      | `undefined`                                              | GraphQL endpoint to introspect when no local schema is configured.                                                                                             |
 | `headers`                | `Readonly<Record<string, string>>`            | `undefined`                                              | HTTP headers sent during schema introspection.                                                                                                                 |
-| `include`                | `readonly string[]`                           | `['src/**/*.{vue,ts,tsx,gql,graphql}']`                  | Globs scanned for GraphQL documents.                                                                                                                           |
+| `include`                | `readonly string[]`                           | `['src/**/*.{gql,graphql}']`                             | Globs scanned for GraphQL documents.                                                                                                                           |
 | `exclude`                | `readonly string[]`                           | `['**/*.d.ts', '**/node_modules/**', '<runtimeDir>/**']` | Globs skipped during document discovery.                                                                                                                       |
+| `fragmentOwnership`      | `'auto' \| 'component' \| 'off'`              | `'auto'`                                                 | Enforces 1:1 fragment-to-component ownership (`FLM1075` / `FLM1076`). `'auto'` enforces in Vue apps; `'component'` enforces everywhere.                        |
 | `clients`                | `Readonly<Record<string, ClientConfig>>`      | `undefined`                                              | Named multi-endpoint configuration (mutually exclusive with top-level schema/include options).                                                                 |
 | `projectDir`             | `string`                                      | Config file directory                                    | Root directory of your application.                                                                                                                            |
-| `runtimeDir`             | `string`                                      | `'.flamme'`                                              | Output directory for generated artifacts and types.                                                                                                            |
+| `runtimeDir`             | `string`                                      | `'.flamme'`                                              | Output directory when materializing artifacts with `flamme generate`.                                                                                          |
 | `scalars`                | `Readonly<Record<string, ScalarConfig>>`      | `{}`                                                     | Custom scalar mappings (`{ type, module?, default?, marshal?, unmarshal? }`).                                                                                  |
 | `defer`                  | `'server' \| 'client'`                        | `'server'`                                               | `@defer` execution mode: `'server'` uses incremental delivery; `'client'` strips `@defer` spreads from the wire query and fetches them via refetch companions. |
 | `types`                  | `Readonly<Record<string, TypeConfig>>`        | `{}`                                                     | Per-type cache key overrides (`{ keys?: readonly string[] }`).                                                                                                 |
@@ -103,96 +126,9 @@ Flamme resolves your schema in this priority order:
 
 Two config mistakes fail immediately at load time: `runtimeDir` cannot sit inside your `include` globs (`FLM2001`), and the default export cannot be a Promise (`FLM2004`).
 
-## 3. Write your first query
+## 3. Add the Vite plugin
 
-Place a query next to the page that needs it:
-
-```graphql:src/pages/species/[id]/+page.gql
-query Species($id: Int!) {
-  species(id: $id) {
-    id
-    name
-  }
-}
-```
-
-A `+page.gql` (or `+page.graphql`) file defines the query for the page in the same directory. If you prefer TypeScript or want several pages to share one document, export `Page` from `+page.ts` instead. Both compile to the exact same artifact and hash.
-
-## 4. Run codegen and wire TypeScript
-
-Generate the `.flamme/` directory:
-
-```bash
-pnpm exec flamme generate
-```
-
-::: diagram From source files to the Vue runtime
-compile-pipeline
-:::
-
-Flamme writes all generated artifacts, types, and route tables into `.flamme/`:
-
-```text
-.flamme/
-  artifacts/
-    Species.ts
-  graphql/
-    enums.ts
-    inputs.ts
-  runtime/
-    index.ts
-  ambient.d.ts
-  auto-routes.ts
-  index.ts
-  manifest.json
-  props.ts
-  routes.ts
-  schema.graphql
-  tsconfig.json
-```
-
-| File                  | Purpose                                                                                                                                                                         |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `artifacts/<Name>.ts` | One compiled module per document containing the runtime artifact and generated types (`$result`, `$input`, `$unmasked`, `$optimistic`, `$data`, `$key`, `$artifact`).           |
-| `index.ts`            | The `$flamme` barrel re-exporting documents, common types, `DocumentMap`, and `graphql()` overloads.                                                                            |
-| `runtime/index.ts`    | Re-exports `@flamme-graphql/runtime` alongside your generated `cacheKeys` and `defaultKeys`.                                                                                    |
-| `routes.ts`           | Generated route records, loaders, `pages`, `pageQueries`, and `FlammeGeneratedRoutes` type augmentation (emitted when `src/pages/` exists).                                     |
-| `auto-routes.ts`      | Fallback shim imported by `createFlammeRouter()` before custom route tables are installed.                                                                                      |
-| `props.ts`            | Runtime Vue prop descriptors (`<Name>Prop`) and validators (`is<Name>Key`) imported from `$flamme/props`. Kept out of `index.ts` so non-Vue consumers do not pull in Vue types. |
-| `graphql/enums.ts`    | String-literal union types (`<Enum>$options`) for every schema enum.                                                                                                            |
-| `graphql/inputs.ts`   | Readonly TypeScript interfaces for every input object type.                                                                                                                     |
-| `ambient.d.ts`        | `declare module` declarations for configured document extensions (`.gql` and `.graphql` by default).                                                                            |
-| `schema.graphql`      | Your schema SDL plus Flamme's built-in directive and enum definitions.                                                                                                          |
-| `manifest.json`       | Machine-readable index of documents, fragments, lists, pagination specs, and schema hash.                                                                                       |
-| `tsconfig.json`       | Generated TypeScript config defining the `$flamme` path aliases and includes.                                                                                                   |
-
-Every generated TypeScript file starts with the same header comment so you can tell immediately in your editor that it is derived output:
-
-```ts:.flamme/artifacts/Info.ts (excerpt)
-/** This file is automatically generated by Flamme. Do not edit. */
-export type Info$result = {
-  readonly species: {
-    readonly id: number;
-    readonly name: string;
-  } | null;
-};
-```
-
-JSON files (`manifest.json`, `tsconfig.json`, `persisted.json`) and `schema.graphql` omit the banner because JSON does not allow comments and `schema.graphql` preserves your SDL.
-
-Add `.flamme/` to `.gitignore` and extend `.flamme/tsconfig.json` from your project's `tsconfig.json` (or run `pnpm exec flamme init` to automate both):
-
-```json:tsconfig.json
-{
-  "extends": ["./.flamme/tsconfig.json"]
-}
-```
-
-With that one line, `tsc` and `vue-tsc` resolve `$flamme`, `$flamme/props`, `$flamme/runtime`, and `$flamme/artifacts/*` with zero extra path configuration.
-
-## 5. Add the Vite plugin
-
-Register `flamme()` in `vite.config.ts` **before** the Vue plugin:
+Register `flamme()` in `vite.config.ts` **before** `vue()`:
 
 ```ts:vite.config.ts
 import vue from '@vitejs/plugin-vue';
@@ -204,22 +140,36 @@ export default defineConfig({
 });
 ```
 
-`flamme()` installs two internal plugins: a `pre` transform that rewrites GraphQL tags before Vue compiles your SFCs, and a codegen/HMR plugin that runs generation, configures `$flamme` aliases, and ignores `.flamme/` in Vite's file watcher. Putting `vue()` first causes the transform to see compiled JavaScript instead of raw SFC source, so Flamme warns you if the order is reversed.
+By default (`virtual: true`), `flamme()` compiles your `.gql` files in memory and serves compiled artifacts, `virtual:flamme/runtime`, `virtual:flamme/routes`, and `virtual:flamme/manifest` straight to Vite, so no `.flamme/` directory needs to exist before `vite dev` or `vite build`. Pass `flamme({ virtual: false })` only if you want Vite to write `.flamme/` to disk.
 
-Set `FLAMME_SKIP_GENERATE=1` (or `true`) if you want Vite to read an existing `.flamme/manifest.json` without running codegen.
+::: diagram From source files to the Vue runtime
+compile-pipeline
+:::
 
-## 6. Create the client and router
+## 4. Create the Vapor app, client, and router
 
-Create your Flamme client with `createFlamme` and pass in the generated `cacheKeys` and `defaultKeys` from `$flamme/runtime`:
+Create a 6-line Vapor root component (`src/App.vue`) using `RouterView` from `vue-router/experimental/vapor`:
+
+```vue:src/App.vue
+<script setup vapor lang="ts">
+import { RouterView } from 'vue-router/experimental/vapor';
+</script>
+
+<template>
+  <RouterView />
+</template>
+```
+
+Mount it with `createVaporApp(App)` and pass the compiled `cacheKeys` and `defaultKeys` from `virtual:flamme/runtime`:
 
 ```ts:src/main.ts
-import { createApp } from 'vue';
+import { createVaporApp } from 'vue';
 import { createFetchTransport } from '@flamme-graphql/runtime';
 import { createFlamme } from '@flamme-graphql/vue';
 import { DataLoaderPlugin } from '@flamme-graphql/router';
 import { createFlammeRouter } from '@flamme-graphql/router/auto';
 import { createWebHistory } from 'vue-router';
-import { cacheKeys, defaultKeys } from '$flamme/runtime';
+import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';
 import App from './App.vue';
 
 const flamme = createFlamme({
@@ -235,7 +185,7 @@ const { router, dataLoader } = await createFlammeRouter({
   history: createWebHistory(),
 });
 
-const app = createApp(App);
+const app = createVaporApp(App);
 app.use(flamme.plugin);
 app.use(DataLoaderPlugin, dataLoader());
 app.use(router);
@@ -245,73 +195,96 @@ app.mount('#app');
 Install the plugins in that exact order: `flamme.plugin`, then `DataLoaderPlugin`, then `router`. Always `await flamme.ready` before mounting. For a standard client it resolves immediately; in local-first mode it restores your durable cache before the first route renders.
 
 ::: warning Always pass `cacheKeys` and `defaultKeys`
-If you omit `keys: cacheKeys` and `defaultKeys`, the runtime falls back to keying every type by `id` alone. Passing the generated values from `$flamme/runtime` keeps your runtime cache aligned with your schema `@key` directives and `flamme.config.ts`.
+If you omit `keys: cacheKeys` and `defaultKeys`, the runtime falls back to keying every type by `id` alone. Passing the compiled values from `virtual:flamme/runtime` keeps your runtime cache aligned with your schema `@key` directives and `flamme.config.ts`.
 :::
 
 With `createFlammeRouter()`, files under `src/pages/` define your routes automatically:
 
 - `+page.vue` maps to its directory (`src/pages/+page.vue` is `/`), `about.vue` is `/about`, `[id].vue` is `/:id`, `[[id]].vue` is `/:id?`, `+layout.vue` wraps sibling and nested routes, and `404.vue` handles unmatched paths.
-- `+page.gql` (or `+page.ts` exporting `Page`) becomes the route's data loader automatically.
+- `+page.gql` becomes the route's data loader automatically.
 - Route params map to GraphQL variables by name and coerce to the variable's GraphQL type (`$id: Int!` turns `"152"` into `152`).
 
 If you prefer managing `vue-router` routes manually instead of using filesystem routing, use `useRouteQuery` with explicit loaders (see [Router integration](/router)).
 
-## 7. Read data in your page
+## 5. Write your first page query and component fragment
 
-Call `usePageQuery()` inside your page component with no arguments. Flamme binds it to the route's generated loader and infers the exact result type from `+page.gql`:
+Place a query next to the page that needs it:
+
+```graphql:src/pages/species/[id]/+page.gql
+query Species($id: Int!) {
+  species(id: $id) {
+    id
+    ...SpeciesCard
+  }
+}
+```
+
+Import the `.gql` file directly in `+page.vue` and pass it to `usePageQuery(Species)`:
 
 ```vue:src/pages/species/[id]/+page.vue
-<script setup lang="ts">
+<script setup vapor lang="ts">
 import { usePageQuery } from '@flamme-graphql/router/auto';
+import SpeciesCard from '../../../components/SpeciesCard/SpeciesCard.vue';
+import Species from './+page.gql';
 
-const { data, fetching, errors } = usePageQuery();
+const { data, fetching, errors } = usePageQuery(Species);
 </script>
 
 <template>
   <p v-if="fetching && !data">Loading...</p>
   <p v-else-if="errors">{{ errors[0]?.message }}</p>
-  <p v-else-if="data">{{ data.species?.name }}</p>
+  <SpeciesCard v-else-if="data?.species" :species="data.species" />
 </template>
 ```
 
-Because the route loader populates the normalized cache before the page mounts, the initial render is a cache hit and navigating back to a visited page sends zero requests.
+Keep each component and its fragment together in a component subfolder (the recommended layout for humans and coding agents alike):
 
-For non-page components that need their own independent query (like a search popover or modal), define the query in a `.gql` file or `.ts` module and call `useQuery(document, variables)`:
-
-```ts:src/documents/species.ts
-import { graphql } from '$flamme';
-
-export const SpeciesDoc = graphql(`
-  query Species($id: Int!) {
-    species(id: $id) {
-      id
-      name
-    }
-  }
-`);
+```graphql:src/components/SpeciesCard/SpeciesCard.gql
+fragment SpeciesCard on Species {
+  name
+}
 ```
 
-Queries cannot be declared inline inside `.vue` components (`FLM1027`) because route loaders need to discover them statically. Fragments, mutations, and subscriptions can be declared inline inside `<script setup>` using `graphql()` imported from `$flamme`.
+```vue:src/components/SpeciesCard/SpeciesCard.vue
+<script setup vapor lang="ts">
+import { fragmentProp, useFragment } from '@flamme-graphql/vue';
+import SpeciesCard from './SpeciesCard.gql';
 
-## 8. CLI workflow and CI checks
+const props = defineProps({
+  species: fragmentProp(SpeciesCard),
+});
+const { data } = useFragment(() => props.species, SpeciesCard);
+</script>
 
-Use the `flamme` CLI for codegen, watch mode, CI validation, and inspecting compiled documents:
+<template>
+  <h1 v-if="data">{{ data.name }}</h1>
+</template>
+```
+
+Because TypeScript 7.1 runs `@flamme-graphql/content-mapper` and `@vue/content-mapper` together, `data.name` is typed immediately as you edit `SpeciesCard.gql`, and the compiler verifies that `SpeciesCard.gql` belongs exclusively to `SpeciesCard.vue` (`FLM1075` / `FLM1076`).
+
+For non-page components that own an independent query (such as a search popover or on-mount backlinks), place the query in a `.gql` file and pass it to `useQuery(Document, variables)`.
+
+## 6. CLI workflow and CI checks
+
+Use the `flamme` CLI for CI validation, persisted query manifests, sidecar declarations, and inspecting compiled documents:
 
 ```text
-flamme generate [--config <path>] [--watch] [--force] [--silent] [--persisted]
 flamme check    [--config <path>] [--json] [--persisted]
+flamme generate [--config <path>] [--declarations] [--persisted] [--watch] [--force] [--silent]
 flamme explain  <Document> [--config <path>] | explain --fragment <Name>
 flamme refs     <Fragment> [--config <path>]
 flamme init     [--dry-run]
 ```
 
-| Command    | What it does                                                                                                                                                                                                     |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `generate` | Compiles your project and writes `.flamme/` atomically. Skips unchanged files unless `--force` is passed. Add `--persisted` to emit `.flamme/persisted.json`.                                                    |
-| `check`    | Runs full validation without writing files. Exits `1` on any error diagnostic (warnings still exit `0`). Supports `--json` for CI tools and `--persisted` to verify your persisted query manifest is up to date. |
-| `explain`  | Prints an artifact's source path, hash, variables, cache keys, loading/pagination metadata, and printed GraphQL text. Use `--fragment <Name>` for fragments.                                                     |
-| `refs`     | Lists a fragment's definition and every file, line, and column that spreads it.                                                                                                                                  |
-| `init`     | Scaffolds `flamme.config.ts`, wires `./.flamme/tsconfig.json` into `tsconfig.json`, and adds `.flamme/` to `.gitignore`. Pass `--dry-run` to preview changes.                                                    |
+| Command                   | What it does                                                                                                                                                                                                     |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check`                   | Runs full validation without writing files. Exits `1` on any error diagnostic (warnings still exit `0`). Supports `--json` for CI tools and `--persisted` to verify your persisted query manifest is up to date. |
+| `generate --declarations` | Emits `*.d.gql.ts` / `*.d.graphql.ts` (`allowArbitraryExtensions`) sidecars from the same Rust emitter for external tools that do not run TS 7.1 content mappers yet.                                            |
+| `generate`                | Materializes `.flamme/` on disk (and `.flamme/persisted.json` with `--persisted`) for inspection, persisted manifests, or non-Vite pipelines.                                                                    |
+| `explain`                 | Prints an artifact's source path, hash, variables, cache keys, loading/pagination metadata, and printed GraphQL text. Use `--fragment <Name>` for fragments.                                                     |
+| `refs`                    | Lists a fragment's definition and every file, line, and column that spreads it.                                                                                                                                  |
+| `init`                    | Scaffolds `flamme.config.ts` and updates `.gitignore`. Pass `--dry-run` to preview changes.                                                                                                                      |
 
 Exit codes are predictable for scripts and CI pipelines: `0` for success, `1` for compile errors, `2` for config or usage errors, `3` for schema load failures, and `4` for internal errors.
 
@@ -324,14 +297,14 @@ expected: The broken project exits 1 with its `FLM` diagnostic on stdout and a s
 
 ### Fast clean builds with JSON config
 
-If your project uses a local SDL schema and standalone `.graphql`/`.gql` files without plugins or custom config hooks, you can pass a declarative JSON config to `pnpm exec flamme generate --config flamme.config.json`:
+If your project uses a local SDL schema and `.graphql`/`.gql` files without plugins or custom config hooks, use a declarative `flamme.config.json`:
 
 ```json:flamme.config.json
 {
   "schemaPath": "./schema.graphql",
-  "include": ["src/queries/**/*.graphql"],
+  "include": ["src/**/*.gql"],
   "inlineLeafFragments": true
 }
 ```
 
-Clean builds with a JSON config run directly through the prebuilt Rust compiler addon on Linux, macOS, and Windows and publish `.flamme/` in a single atomic rename. Incremental rebuilds, apps with `src/pages/`, and runs with diagnostics automatically route through the full pipeline under the same command. Keep `flamme.config.ts` whenever you use plugins or TypeScript config logic.
+Both `@flamme-graphql/content-mapper` and `flamme generate --config flamme.config.json` read JSON configs directly in the native Rust engine without spawning a Node worker. Keep `flamme.config.ts` whenever you use plugins or TypeScript config logic.

@@ -7,7 +7,7 @@ slug: "nuxt"
 
 # Nuxt
 
-`@flamme-graphql/nuxt` integrates Flamme with Nuxt 4+: it compiles your GraphQL documents, creates an isolated client per SSR request, serializes the normalized cache into Nuxt's payload, auto-imports composables and documents, and wires `vue-router` data loaders onto your Nuxt pages.
+`@flamme-graphql/nuxt` integrates Flamme with **Nuxt 5 + Nitro 3 + Vue 3.6 Vapor**: it compiles your `.gql` documents, registers `@flamme-graphql/content-mapper` in Nuxt's generated `tsconfig.json`, creates an isolated client per SSR request, serializes the normalized cache into Nuxt's payload, auto-imports composables, and wires `vue-router` data loaders onto your Nuxt pages.
 
 Nuxt keeps ownership of `app/pages/` and your app installs `DataLoaderPlugin` in a Nuxt plugin, following Vue Router's [Nuxt data loaders guide](https://router.vuejs.org/data-loaders/nuxt.html).
 
@@ -16,18 +16,22 @@ Nuxt keeps ownership of `app/pages/` and your app installs `DataLoaderPlugin` in
 ### 1. Install packages
 
 ```bash
-pnpm add @flamme-graphql/nuxt nuxt vue-router
+pnpm add @flamme-graphql/nuxt nuxt@5x nitro vue@rc vue-router
+pnpm add -D @flamme-graphql/content-mapper @vue/content-mapper typescript
 ```
 
-Ensure only a single copy of `vue-router` (`^5.4.0`) is installed in your lockfile (`pnpm why vue-router`). Duplicate copies create separate `DataLoaderPlugin` instances that cannot see each other's loaders.
+Ensure only a single copy of `vue-router` (`^5.7.0`) is installed in your lockfile (`pnpm why vue-router`). Duplicate copies create separate `DataLoaderPlugin` instances that cannot see each other's loaders.
 
 ### 2. Configure Nuxt and Flamme
 
-Add `@flamme-graphql/nuxt` to `nuxt.config.ts` and keep your compiler configuration in `flamme.config.ts`:
+Add `@flamme-graphql/nuxt` and enable Vue Vapor (`vue: { vapor: true }`) in `nuxt.config.ts`, keeping your compiler configuration in `flamme.config.ts`:
 
 ```ts:nuxt.config.ts
 export default defineNuxtConfig({
   modules: ['@flamme-graphql/nuxt'],
+  vue: {
+    vapor: true,
+  },
   flamme: {
     endpoint: '/graphql',
   },
@@ -42,11 +46,11 @@ import { defineConfig } from '@flamme-graphql/core';
 
 export default defineConfig({
   schemaPath: './server/schema.graphql',
-  include: ['app/**/*.{vue,ts,gql}'],
+  include: ['app/**/*.{gql,graphql}'],
 });
 ```
 
-`flamme.config.ts` remains the single source of truth for your schema and compiler options. The Nuxt module automatically sets `routing.pagesDir` to Nuxt's pages directory and `routing.convention` to `'nuxt'`, while preserving your `routing.loaders`, `routing.compose`, and `routing.params` settings.
+`flamme.config.ts` remains the single source of truth for your schema and compiler options. The Nuxt module automatically registers `@flamme-graphql/content-mapper` in Nuxt's generated `tsconfig.json`, sets `routing.pagesDir` to Nuxt's pages directory, and sets `routing.convention` to `'nuxt'`, while preserving your `routing.loaders`, `routing.compose`, and `routing.params` settings.
 
 ### 3. Register `DataLoaderPlugin`
 
@@ -70,7 +74,7 @@ export default defineNuxtPlugin({
 ```
 
 - `isSSR: import.meta.server`: runs loaders during SSR so server HTML includes fetched data.
-- `errors: [QueryLoaderError]`: lets failed page queries render your page's error state via `usePageQuery().errors` instead of aborting navigation.
+- `errors: [QueryLoaderError]`: lets failed page queries render your page's error state via `usePageQuery(Doc).errors` instead of aborting navigation.
 
 Omitting this plugin throws `"DataLoaderPlugin is not installed on this app"` when a page loads.
 
@@ -87,13 +91,13 @@ Place a `.gql` (or `.graphql`) file beside any Nuxt page with the same basename:
 
 Route parameters automatically map to matching GraphQL variables and coerce by GraphQL type (for example, `$id: Int!` parses `params.id` as an integer). Use `routing.params` in `flamme.config.ts` to remap mismatched names (`'/species/:id': { id: 'speciesId' }`). Multiple subdirectories can each contain `[id].gql` without triggering duplicate-name errors (`FLM1010` skips the pages directory).
 
-Read the page's data using the auto-imported `usePageQuery()`:
+Import the colocated `.gql` file directly and pass it to the auto-imported `usePageQuery(Doc)`:
 
 ```vue:app/pages/species/[id].vue
-<script setup lang="ts">
-import type { Species$result } from '$flamme';
+<script setup vapor lang="ts">
+import Species from './[id].gql';
 
-const { data, errors } = usePageQuery<Species$result>();
+const { data, errors } = usePageQuery(Species);
 </script>
 
 <template>
@@ -101,7 +105,7 @@ const { data, errors } = usePageQuery<Species$result>();
 </template>
 ```
 
-You can also import a page-specific typed `usePageQuery` directly from its generated module (`$flamme/pages/species__id_`).
+TypeScript 7.1 (`tsc --runExternalCode --noEmit -b`) types `Species` directly via `@flamme-graphql/content-mapper`.
 
 ### How loaders attach to pages
 
@@ -123,10 +127,10 @@ import { useTrainerNote } from '~/loaders/trainer';
 export { useTrainerNote };
 </script>
 
-<script setup lang="ts">
-import type { MixedSpecies$result } from '$flamme';
+<script setup vapor lang="ts">
+import MixedSpecies from './[id].gql';
 
-const { data } = usePageQuery<MixedSpecies$result>();
+const { data } = usePageQuery(MixedSpecies);
 const { data: note } = useTrainerNote();
 </script>
 ```
@@ -159,11 +163,11 @@ The module's runtime plugin implements all [Server rendering](/ssr) safeguards a
 When `errors: [QueryLoaderError]` is enabled, set the HTTP response status inside the page by distinguishing missing entities (`404`) from authentication (`401`/`403`) and upstream transport or server failures (`502`/`5xx`):
 
 ```vue:app/pages/species/[id].vue
-<script setup lang="ts">
+<script setup vapor lang="ts">
 import { HttpError } from '@flamme-graphql/runtime';
-import type { Species$result } from '$flamme';
+import Species from './[id].gql';
 
-const { data, errors, loaderError } = usePageQuery<Species$result>();
+const { data, errors, loaderError } = usePageQuery(Species);
 const event = useRequestEvent();
 
 if (event !== undefined) {
@@ -218,11 +222,8 @@ Flamme respects Nuxt's top-level `devtools` config (`devtools: { enabled: false 
 
 The module auto-imports:
 
-- **Composables:** `useQuery`, `useFragment`, `usePaginatedFragment`, `useMutation`, `useSubscription`, `useAwaitedQuery`, `useFlamme`, `usePageQuery`, and `useRouteQuery`.
-- **Compiled documents:** Every operation and fragment exported from `$flamme` (or `$flamme/<client>`). Note that Nuxt collects auto-imports at startup, so adding a brand-new document during `nuxi dev` requires a dev server restart for auto-import pickup.
-- **Explicit import required for `graphql()`:** Import `graphql` from `$flamme` explicitly in components that declare inline fragments, because the compiler resolves `graphql()` tags via their `$flamme` import binding.
-
-The module also wires the `$flamme` alias, adds `.flamme/**/*.ts` to Nuxt's generated `tsconfig.json`, and runs codegen automatically during `nuxi prepare` (and `nuxi typecheck`).
+- **Composables:** `fragmentProp`, `useQuery`, `useFragment`, `usePaginatedFragment`, `useMutation`, `useSubscription`, `useAwaitedQuery`, `useFlamme`, `usePageQuery`, and `useRouteQuery`.
+- **Direct `.gql` imports:** Import queries and fragments directly from their colocated `.gql` files (`import Species from './[id].gql'`); `@flamme-graphql/nuxt` automatically registers `@flamme-graphql/content-mapper` in Nuxt's generated `tsconfig.json`.
 
 ## Current limitations
 

@@ -66,13 +66,14 @@ await router.isReady(); // every matched route loader has now populated the cach
 const html = await renderToString(app);
 ```
 
-Because route loaders fill the normalized cache during navigation, `usePageQuery()`, `useQuery()`, and `useFragment()` read populated data synchronously during `setup()` with no SSR-specific code in your components:
+Because route loaders fill the normalized cache during navigation, `usePageQuery(Doc)`, `useQuery()`, and `useFragment()` read populated data synchronously during `setup()` with no SSR-specific code in your components:
 
 ```vue:src/pages/[[id]]/+page.vue
-<script setup lang="ts">
+<script setup vapor lang="ts">
 import { usePageQuery } from '@flamme-graphql/router/auto';
+import Info from './+page.gql';
 
-const { data, errors, fetching, refetch } = usePageQuery();
+const { data, errors, fetching, refetch } = usePageQuery(Info);
 </script>
 ```
 
@@ -82,12 +83,12 @@ On the client, the same route loaders run during initial navigation, hit the hyd
 
 Plain `useQuery()` starts fetching in `setup()`, but Vue's `renderToString` does not await non-async setup calls. For queries outside a route loader (such as a layout widget or a standalone component), either `prefetch` them before rendering or use `useAwaitedQuery()` inside a `<Suspense>` boundary:
 
-```vue:src/components/SpeciesCard.vue
-<script setup lang="ts">
+```vue:src/components/SpeciesCard/SpeciesCard.vue
+<script setup vapor lang="ts">
 import { useAwaitedQuery } from '@flamme-graphql/vue';
-import { SpeciesCard as document } from '$flamme';
+import SpeciesCard from './SpeciesCard.gql';
 
-const { data } = await useAwaitedQuery(document, () => ({ id: props.id }));
+const { data } = await useAwaitedQuery(SpeciesCard, () => ({ id: props.id }));
 </script>
 ```
 

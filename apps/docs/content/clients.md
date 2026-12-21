@@ -53,17 +53,17 @@ Flamme emits one complete tree per client plus a shared root index and route tab
 ```text
 .flamme/
   clients.ts   exports `clients` array and `ClientName` union type
-  index.ts     re-exports client names only (no documents or `graphql()`)
+  index.ts     re-exports client names only (no documents)
   routes.ts    unified route table (`$flamme/routes`)
   shop/        complete generated tree for `shop` (`$flamme/shop`)
   cms/         complete generated tree for `cms` (`$flamme/cms`)
 ```
 
-Import each client's documents, `graphql()` tag, and cache keys from its own barrel (`$flamme/shop`, `$flamme/cms`):
+Import each client's `.gql` documents directly (typed by `@flamme-graphql/content-mapper`), or import cache keys from `virtual:flamme/runtime` or `$flamme/<client>`:
 
 ```ts
-import { Product, graphql } from "$flamme/shop";
-import { SiteNav } from "$flamme/cms";
+import Product from "./pages/products/[id]/+page.gql";
+import SiteNav from "./pages/+layout.gql";
 ```
 
 Every compiled artifact carries `client: '<name>'`. Each client barrel also exports pre-bound composables (`useQuery`, `useFragment`, `usePaginatedFragment`, `useMutation`, `useSubscription`) created via `bindClient('<name>')`; passing a `cms` document to a `shop`-bound composable throws immediately rather than reading the wrong cache.
@@ -122,7 +122,7 @@ const { router, dataLoader } = await createFlammeRouter({
 });
 ```
 
-When a route chain touches two clients (for example, a `cms` `+layout.gql` wrapping a `shop` `+page.gql`), navigation issues **one composed request per client in parallel** rather than trying to merge different schemas. Routes touching only one client still send a single request. `usePageQuery()` requires no client argument because each generated loader is already bound to its document's client.
+When a route chain touches two clients (for example, a `cms` `+layout.gql` wrapping a `shop` `+page.gql`), navigation issues **one composed request per client in parallel** rather than trying to merge different schemas. Routes touching only one client still send a single request. `usePageQuery(Doc)` requires no client argument because both the document and the generated loader carry the document's client.
 
 ## Persisted queries and CLI commands
 
