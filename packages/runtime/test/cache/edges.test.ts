@@ -1751,3 +1751,77 @@ it('writes compiled scalar records both directly and through an embedded parent'
   expect(cache.storage.get('Species:1', 'name')).toBe('direct');
   expect(cache.storage.get('Species:2', 'name')).toBe('embedded');
 });
+
+it('returns deduplicated readFields for scalar, missing, and loading reads', () => {
+  const cache = new Cache(CONFIG);
+  const scalarSelection = {
+    fields: {
+      id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+      name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+    },
+    scalarKeys: ['id', 'name'],
+  };
+
+  const missing = cache.read({
+    selection: scalarSelection,
+    parent: SPECIES,
+    variables: {},
+  });
+  expect(missing.readFields).toEqual(['id', 'name']);
+
+  cache.write({
+    selection: scalarSelection,
+    data: { id: 1, name: 'Bulbasaur' },
+    parent: SPECIES,
+    variables: {},
+  });
+  const present = cache.read({
+    selection: scalarSelection,
+    parent: SPECIES,
+    variables: {},
+  });
+  expect(present.readFields).toEqual(['id', 'name']);
+
+  const loadingSelection = {
+    fields: {
+      id: {
+        type: 'ID',
+        modifiers: 'ID!',
+        keyRaw: 'id',
+        visible: true,
+        loading: { kind: 'value' as const },
+      },
+      name: {
+        type: 'String',
+        modifiers: 'String!',
+        keyRaw: 'name',
+        visible: true,
+        loading: { kind: 'value' as const },
+      },
+    },
+    scalarKeys: ['id', 'name'],
+    fragments: {
+      Extra: {
+        arguments: {},
+        selection: {
+          fields: {
+            id: {
+              type: 'ID',
+              modifiers: 'ID!',
+              keyRaw: 'id',
+              visible: true,
+              loading: { kind: 'value' as const },
+            },
+          },
+        },
+      },
+    },
+  };
+  const loading = cache.read({
+    selection: loadingSelection,
+    parent: SPECIES,
+    variables: {},
+    loading: true,
+  });
+  expect(loading.readFields).toEqual([...new Set(loading.readFields)]);
+});

@@ -71,8 +71,8 @@ const CASCADED: FieldValue = { missing: false, value: null, cascaded: true };
 /** Walks a selection against the storage and returns the masked value plus the resolved fields. */
 export function readSelection(context: ReadContext, options: ReadOptions): ReadResult<unknown> {
   const parent = options.parent ?? '_ROOT_';
-  const fields: Set<string> | string[] =
-    options.selection.scalarKeys === undefined ? new Set<string>() : [];
+  const flatScalar = options.loading !== true && options.selection.scalarKeys !== undefined;
+  const fields: Set<string> | string[] = flatScalar ? [] : new Set<string>();
   const state = createState(
     context,
     options,
