@@ -6,35 +6,19 @@
  * list itself. The current page is marked from the router, not from the content: which page the
  * reader is on is a fact about the URL, and the content does not need to know it.
  */
-import { isPending, useFragment } from '@flamme-graphql/vue';
+import { fragmentProp, isPending, useFragment } from '@flamme-graphql/vue';
 import { computed, onMounted, ref, watchPostEffect } from 'vue';
 import { useRoute } from 'vue-router';
-import { graphql } from '$flamme';
-import type { SiteNav$key } from '$flamme';
 
+import SiteNav from './SiteNav.gql';
 import { apiPackages, errorCodeByCode, errorGroups } from '../content.js';
 import { hasSidebar } from '../navigation.js';
 
-const props = defineProps<{
-  readonly site: SiteNav$key;
-}>();
+const props = defineProps({
+  site: fragmentProp(SiteNav),
+});
 
-const siteNav = graphql(`
-  fragment SiteNav on Site {
-    nav {
-      title
-      slug
-      items {
-        title
-        slug
-        path
-        group
-      }
-    }
-  }
-`);
-
-const { data } = useFragment(() => props.site, siteNav);
+const { data } = useFragment(() => props.site, SiteNav);
 const route = useRoute();
 const expanded = ref(false);
 const sidebar = ref<HTMLElement>();

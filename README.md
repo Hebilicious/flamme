@@ -14,11 +14,11 @@ Flamme is a compiler-first, fragment-first GraphQL client for Vue, modeled on [H
 
 ## Quick start
 
-Install the runtime packages alongside `vue`, `vue-router`, and `graphql`, and add the Vite plugin and CLI as development dependencies:
+Install the runtime packages alongside `vue`, `vue-router`, and `graphql`, and add the Vite plugin, CLI, and TypeScript 7.1 content mapper as development dependencies:
 
 ```sh
 pnpm add @flamme-graphql/vue @flamme-graphql/runtime @flamme-graphql/router vue vue-router graphql
-pnpm add -D @flamme-graphql/vite @flamme-graphql/cli @flamme-graphql/core
+pnpm add -D @flamme-graphql/vite @flamme-graphql/cli @flamme-graphql/core @flamme-graphql/content-mapper @vue/content-mapper
 ```
 
 Point the compiler at your GraphQL schema and wire the Vite plugin before `@vitejs/plugin-vue`:
@@ -29,7 +29,7 @@ import { defineConfig } from "@flamme-graphql/core";
 
 export default defineConfig({
   schemaPath: "./schema.graphql",
-  include: ["src/**/*.{vue,ts,tsx,graphql,gql}"],
+  include: ["src/**/*.{gql,graphql}"],
 });
 ```
 
@@ -40,15 +40,22 @@ import { defineConfig } from "vite";
 import { flamme } from "@flamme-graphql/vite";
 
 export default defineConfig({
-  plugins: [flamme(), vue()],
+  plugins: [flamme({ virtual: true }), vue()],
 });
 ```
 
-Place a route query next to its page (`src/pages/species/[id]/+page.gql`), run codegen, and extend the generated TypeScript config (`./.flamme/tsconfig.json`):
+Register both content mappers in `tsconfig.json` and typecheck directly with TypeScript 7.1 (`tsc --runExternalCode --noEmit`):
 
-```sh
-pnpm exec flamme generate
+```json
+{
+  "contentMappers": [
+    { "package": "@vue/content-mapper", "extensions": [".vue"] },
+    { "package": "@flamme-graphql/content-mapper", "extensions": [".gql", ".graphql"] }
+  ]
+}
 ```
+
+Place a route query next to its page (`src/pages/species/[id]/+page.gql`) and import colocated fragments directly from `.gql` files with `fragmentProp()` and `usePageQuery(PageQuery)`. For tools that cannot run TS 7.1 content mappers, `flamme generate --declarations` emits `*.d.gql.ts` sidecars and `flamme generate` materializes `.flamme/` on disk.
 
 Create the client and router in `src/main.ts`, installing `DataLoaderPlugin` before the router:
 
@@ -96,17 +103,18 @@ const { data, fetching, errors } = usePageQuery();
 
 ## Packages
 
-| Package                   | Path               | Role                                                                                      |
-| ------------------------- | ------------------ | ----------------------------------------------------------------------------------------- |
-| `@flamme-graphql/core`    | `packages/core`    | Framework-agnostic compiler, IR, and artifact pipeline backed by the native Rust compiler |
-| `@flamme-graphql/runtime` | `packages/runtime` | Network transports (HTTP, SSE, WebSocket), normalized cache, and reactive stores          |
-| `@flamme-graphql/vue`     | `packages/vue`     | Vue composables (`useQuery`, `useFragment`, `useMutation`, `useSubscription`) and plugin  |
-| `@flamme-graphql/router`  | `packages/router`  | `vue-router` data-loader adapter, filesystem route tables, and `usePageQuery`             |
-| `@flamme-graphql/vite`    | `packages/vite`    | Vite transform plugin, `$flamme` aliases, and dev-server codegen integration              |
-| `@flamme-graphql/cli`     | `packages/cli`     | CLI (`flamme generate`, `check`, `explain`, `refs`, `init`, `lsp`)                        |
-| `@flamme-graphql/local`   | `packages/local`   | Local-first durable cache, offline mutation queue, replay, and sync status                |
-| `@flamme-graphql/effect`  | `packages/effect`  | Effect-native bindings: queries, mutations, and subscriptions as Effects and atoms        |
-| `@flamme-graphql/nuxt`    | `packages/nuxt`    | Nuxt module: Flamme build integration, per-request SSR client, payload, and page loaders  |
+| Package                          | Path                      | Role                                                                                      |
+| -------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------- |
+| `@flamme-graphql/content-mapper` | `packages/content-mapper` | TypeScript 7.1 content mapper and Node ESM loader for `.gql`/`.graphql` files             |
+| `@flamme-graphql/core`           | `packages/core`           | Framework-agnostic compiler, IR, and artifact pipeline backed by the native Rust compiler |
+| `@flamme-graphql/runtime`        | `packages/runtime`        | Network transports (HTTP, SSE, WebSocket), normalized cache, and reactive stores          |
+| `@flamme-graphql/vue`            | `packages/vue`            | Vue composables (`useQuery`, `useFragment`, `useMutation`, `useSubscription`) and plugin  |
+| `@flamme-graphql/router`         | `packages/router`         | `vue-router` data-loader adapter, filesystem route tables, and `usePageQuery`             |
+| `@flamme-graphql/vite`           | `packages/vite`           | Vite transform plugin, `$flamme` aliases, and dev-server codegen integration              |
+| `@flamme-graphql/cli`            | `packages/cli`            | CLI (`flamme generate`, `check`, `explain`, `refs`, `init`, `lsp`)                        |
+| `@flamme-graphql/local`          | `packages/local`          | Local-first durable cache, offline mutation queue, replay, and sync status                |
+| `@flamme-graphql/effect`         | `packages/effect`         | Effect-native bindings: queries, mutations, and subscriptions as Effects and atoms        |
+| `@flamme-graphql/nuxt`           | `packages/nuxt`           | Nuxt module: Flamme build integration, per-request SSR client, payload, and page loaders  |
 
 ## Documentation and benchmarks
 

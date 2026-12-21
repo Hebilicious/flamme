@@ -18,7 +18,8 @@
 import { computed, watch } from 'vue';
 
 import { isPending, useFragment } from '@flamme-graphql/vue';
-import { graphql, type DexRow$key } from '$flamme';
+
+import DexRow, { type DexRow$key } from './DexRow.gql';
 
 import { formatDexNumber } from '../../shared/dex-search.js';
 import { FAVORITE_POP_CLASS } from '../favorite-feedback.js';
@@ -69,18 +70,7 @@ const emit = defineEmits<{
   readonly remove: [id: number];
 }>();
 
-const document = graphql(`
-  fragment DexRow on Species @loading {
-    id
-    pokedexNumber
-    name
-    types
-    favorite
-    ...SpriteInfo
-  }
-`);
-
-const { data, pending } = useFragment(() => props.species, document);
+const { data, pending } = useFragment(() => props.species, DexRow);
 
 /** Hovering a row warms its page, exactly like the evolution-chain links do. */
 const prefetchSpecies = useSpeciesPrefetch();

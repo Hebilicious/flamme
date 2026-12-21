@@ -1,0 +1,11 @@
+fragment SiteBrand on Site {
+  name
+  tagline
+  nav {
+    title
+    items {
+      path
+    }
+  }
+  repo
+}

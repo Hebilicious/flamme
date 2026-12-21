@@ -308,10 +308,38 @@ export const SECTIONS: readonly SectionDefinition[] = [
       "The POST transport over Nuxt's `$fetch.raw` supporting relative Nitro endpoints and " +
       'incremental `multipart/mixed` responses.',
   },
+  {
+    key: 'content-mapper',
+    pkg: 'content-mapper',
+    title: '@flamme-graphql/content-mapper',
+    entry: 'packages/content-mapper/src/index.ts',
+    blurb:
+      '**Node only.** TypeScript 7.1 Content Mapper and Node ESM loader for `.gql` and `.graphql` ' +
+      'documents and schemas.',
+  },
+  {
+    key: 'content-mapper/node-loader',
+    pkg: 'content-mapper',
+    title: '@flamme-graphql/content-mapper/node-loader',
+    entry: 'packages/content-mapper/src/node-loader.ts',
+    blurb:
+      '**Node only.** Synchronous `module.registerHooks` loader for importing `.gql` and `.graphql` ' +
+      'files directly in Node without writing `.flamme/` to disk.',
+  },
+  {
+    key: 'content-mapper/register',
+    pkg: 'content-mapper',
+    title: '@flamme-graphql/content-mapper/register',
+    entry: 'packages/content-mapper/register.d.ts',
+    blurb:
+      '**Node only.** CLI preload entry point (`node --import @flamme-graphql/content-mapper/register`) ' +
+      'that compiles the project in memory and installs the `.gql`/`.graphql` ESM hooks.',
+  },
 ];
 
 const PACKAGE_ORDER = [
   'core',
+  'content-mapper',
   'runtime',
   'vue',
   'vite',

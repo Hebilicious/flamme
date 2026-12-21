@@ -661,9 +661,8 @@ fn emit_document_module(
     writer.push_line("\tinterface FlammeFragmentRegistry {}");
     writer.push_line("\tinterface FlammeListRegistry {}");
     writer.push_line("}");
-    writer.push_line("type __FlammeClientRegistry<C extends string> = C extends keyof FlammeFragmentRegistry ? FlammeFragmentRegistry[C] : {};");
-    writer.push_line("type __FlammeFragmentUnmasked<C extends string, F extends string> = F extends keyof __FlammeClientRegistry<C> ? (__FlammeClientRegistry<C>[F] extends { readonly unmasked: infer U } ? U : {}) : {};");
-    writer.push_line("type __FlammeFragmentOwner<C extends string, F extends string> = F extends keyof __FlammeClientRegistry<C> ? (__FlammeClientRegistry<C>[F] extends { readonly owner: infer O } ? O : never) : never;");
+    writer.push_line("type __FlammeFragmentUnmasked<C extends string, F extends string> = `${C}:${F}` extends keyof FlammeFragmentRegistry ? (FlammeFragmentRegistry[`${C}:${F}`] extends { readonly unmasked: infer U } ? U : {}) : {};");
+    writer.push_line("type __FlammeFragmentOwner<C extends string, F extends string> = `${C}:${F}` extends keyof FlammeFragmentRegistry ? (FlammeFragmentRegistry[`${C}:${F}`] extends { readonly owner: infer O } ? O : never) : never;");
     writer.push_line("");
 
     let client_key = json_string(&client.name);
@@ -878,28 +877,24 @@ fn emit_document_module(
         writer.push_line("declare global {");
         if !exported_fragments.is_empty() {
             writer.push_line("\tinterface FlammeFragmentRegistry {");
-            writer.push_line(&format!("\t\treadonly {client_key}: {{"));
             for (frag_name, owner) in &exported_fragments {
+                let entry_key = json_string(&format!("{}:{frag_name}", client.name));
                 writer.push_line(&format!(
-                    "\t\t\treadonly {}: {{ readonly owner: {}; readonly key: {frag_name}$key; readonly unmasked: {frag_name}$unmasked; }};",
-                    quote_key(frag_name),
+                    "\t\treadonly {entry_key}: {{ readonly owner: {}; readonly key: {frag_name}$key; readonly unmasked: {frag_name}$unmasked; }};",
                     json_string(owner),
                 ));
             }
-            writer.push_line("\t\t};");
             writer.push_line("\t}");
         }
         if !collect.list_defs.is_empty() {
             writer.push_line("\tinterface FlammeListRegistry {");
-            writer.push_line(&format!("\t\treadonly {client_key}: {{"));
             for (list_name, elem_type) in &collect.list_defs {
+                let entry_key = json_string(&format!("{}:{list_name}", client.name));
                 writer.push_line(&format!(
-                    "\t\t\treadonly {}: {};",
-                    quote_key(list_name),
+                    "\t\treadonly {entry_key}: {};",
                     json_string(elem_type)
                 ));
             }
-            writer.push_line("\t\t};");
             writer.push_line("\t}");
         }
         writer.push_line("}");
@@ -1566,6 +1561,7 @@ fn emit_object_selection(
         }
 
         if is_leaf {
+            let depth_lists = list_depth(ft);
             let base = ts_type_for_type_node(ft, schema, config, true);
             let adjusted = if is_required {
                 base.strip_suffix(" | null").unwrap_or(&base).to_string()
@@ -1576,10 +1572,34 @@ fn emit_object_selection(
                 EmitMode::LoadingFrame { cascading }
                     if cascading || field_loading.is_some() =>
                 {
-                    writer.push("LoadingType");
+                    if depth_lists > 0 {
+                        for _ in 0..depth_lists {
+                            writer.push("ReadonlyArray<");
+                        }
+                        writer.push("LoadingType");
+                        for _ in 0..depth_lists {
+                            writer.push(">");
+                        }
+                    } else {
+                        writer.push("LoadingType");
+                    }
                 }
                 EmitMode::FragmentData { loading } if loading || field_loading.is_some() => {
-                    writer.push(&format!("LoadingType | {adjusted}"));
+                    if depth_lists > 0 {
+                        let leaf_ty = ts_type_for_leaf(named, schema, config, true);
+                        for _ in 0..depth_lists {
+                            writer.push("ReadonlyArray<");
+                        }
+                        writer.push(&format!("LoadingType | {leaf_ty}"));
+                        for _ in 0..depth_lists {
+                            writer.push(">");
+                        }
+                        if !non_null_outer {
+                            writer.push(" | null");
+                        }
+                    } else {
+                        writer.push(&format!("LoadingType | {adjusted}"));
+                    }
                 }
                 _ => writer.push(&adjusted),
             }

@@ -240,6 +240,9 @@ importers:
 
   .:
     devDependencies:
+      '@flamme-graphql/content-mapper':
+        specifier: workspace:*
+        version: link:packages/content-mapper
       '@types/node':
         specifier: 22.20.2
         version: 22.20.2

@@ -8,27 +8,14 @@
  */
 import { useSubscription } from '@flamme-graphql/vue';
 import { watch } from 'vue';
-import { graphql } from '$flamme';
+import ProofFrames from './ProofFrames.gql';
 
 const props = defineProps<{
   readonly sequence: number;
   readonly record: (values: readonly string[]) => void;
 }>();
 
-/**
- * The subscription the probe opens. It is declared inline, in the component that reads it, and it is
- * the app's only subscription: the check is the only thing that ever mounts this probe.
- */
-const framesDocument = graphql(`
-  subscription ProofFrames($sequence: Int!) {
-    proofFrame(sequence: $sequence) {
-      sequence
-      title
-    }
-  }
-`);
-
-const frames = useSubscription(framesDocument, () => ({ sequence: props.sequence }));
+const frames = useSubscription(ProofFrames, () => ({ sequence: props.sequence }));
 
 watch(
   [() => frames.connected.value, () => frames.data.value, () => frames.errors.value],

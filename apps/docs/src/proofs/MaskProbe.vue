@@ -9,21 +9,14 @@
  */
 import { useFragment } from '@flamme-graphql/vue';
 import { watchEffect } from 'vue';
-import { graphql } from '$flamme';
-import type { ProofMaskChild$key } from '$flamme';
+import ProofMaskChild, { type ProofMaskChild$key } from './ProofMaskChild.gql';
 
 const props = defineProps<{
   readonly value: ProofMaskChild$key;
   readonly record: (keys: readonly string[]) => void;
 }>();
 
-const maskChild = graphql(`
-  fragment ProofMaskChild on DocPage {
-    slug
-  }
-`);
-
-const { data } = useFragment(() => props.value, maskChild);
+const { data } = useFragment(() => props.value, ProofMaskChild);
 
 watchEffect(() => {
   const current = data.value;

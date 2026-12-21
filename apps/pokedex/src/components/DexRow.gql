@@ -1,0 +1,8 @@
+fragment DexRow on Species @loading {
+  id
+  pokedexNumber
+  name
+  types
+  favorite
+  ...SpriteInfo
+}

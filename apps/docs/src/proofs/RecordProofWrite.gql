@@ -1,0 +1,7 @@
+mutation RecordProofWrite($id: String!, $note: String!) {
+  recordProofWrite(id: $id, note: $note) {
+    id
+    note
+    at
+  }
+}

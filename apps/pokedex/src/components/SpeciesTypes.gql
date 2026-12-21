@@ -1,0 +1,4 @@
+fragment SpeciesTypes on Species @loading {
+  id
+  types
+}

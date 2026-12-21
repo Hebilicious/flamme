@@ -1,0 +1,10 @@
+fragment ArticleBody on DocPage {
+  slug
+  title
+  html
+  headings {
+    id
+    text
+    depth
+  }
+}

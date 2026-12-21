@@ -11,26 +11,14 @@
  */
 import { useFragment } from '@flamme-graphql/vue';
 import { watch } from 'vue';
-import { graphql } from '$flamme';
-import type { ProofChildCache$key } from '$flamme';
+import ProofChildCache, { type ProofChildCache$key } from './ProofChildCache.gql';
 
 const props = defineProps<{
   readonly value: ProofChildCache$key;
   readonly record: (values: readonly string[]) => void;
 }>();
 
-/**
- * The fragment the probe reads. It is declared inline, in the component that reads it, so the document
- * belongs to the operation that spreads it (`DocPage`, the parent the check reads) and nothing here
- * depends on a file of its own.
- */
-const childCache = graphql(`
-  fragment ProofChildCache on DocPage {
-    title
-  }
-`);
-
-const { data } = useFragment(() => props.value, childCache);
+const { data } = useFragment(() => props.value, ProofChildCache);
 
 watch(
   () => data.value,

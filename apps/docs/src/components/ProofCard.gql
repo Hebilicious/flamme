@@ -1,0 +1,6 @@
+fragment ProofCard on Proof {
+  id
+  claim
+  check
+  expected
+}

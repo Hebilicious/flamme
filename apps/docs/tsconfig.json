@@ -24,6 +24,10 @@
     {
       "package": "@vue/content-mapper",
       "extensions": [".vue"]
+    },
+    {
+      "package": "@flamme-graphql/content-mapper",
+      "extensions": [".gql", ".graphql"]
     }
   ],
   "include": [
@@ -34,6 +38,8 @@
     ".flamme/routes.ts",
     ".flamme/graphql/**/*.ts",
     ".content/**/*.ts",
+    "schema.graphql",
+    "src/**/*.gql",
     "src/**/*.ts",
     "src/**/*.vue",
     "../../brand/hero/src/**/*.ts",

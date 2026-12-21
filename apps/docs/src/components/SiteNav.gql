@@ -1,0 +1,12 @@
+fragment SiteNav on Site {
+  nav {
+    title
+    slug
+    items {
+      title
+      slug
+      path
+      group
+    }
+  }
+}

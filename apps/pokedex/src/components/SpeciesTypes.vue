@@ -24,32 +24,16 @@
  * The chips are drawn from the same global `[data-type]` palette `TypeBadge` uses, so a species'
  * types read identically wherever they appear.
  */
-import { isPending, useFragment } from '@flamme-graphql/vue';
-import { graphql } from '$flamme';
-import type { SpeciesTypes$key } from '$flamme';
+import { fragmentProp, isPending, useFragment } from '@flamme-graphql/vue';
 import { computed } from 'vue';
 
-const props = defineProps<{
-  /**
-   * The species the page paints, or `null` while the screen is pending. It is the page's own masked
-   * `Info.species`, which carries this fragment's reference because the page spread it.
-   */
-  readonly species: SpeciesTypes$key | null;
-}>();
+import SpeciesTypes from './SpeciesTypes.gql';
 
-/**
- * The document, colocated with the component that renders it. `id` is the record's key and `types`
- * is the whole of what this row paints; nothing else on the species screen reads `types`, so the
- * page's own document selects it through this spread and nowhere else.
- */
-const document = graphql(`
-  fragment SpeciesTypes on Species @loading {
-    id
-    types
-  }
-`);
+const props = defineProps({
+  species: fragmentProp(SpeciesTypes, { nullable: true }),
+});
 
-const { data, pending } = useFragment(() => props.species, document);
+const { data, pending } = useFragment(() => props.species, SpeciesTypes);
 
 /**
  * The types to render, or `[]` while the species is absent or the fragment is still a loading frame.

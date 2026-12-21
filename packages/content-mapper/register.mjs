@@ -10,7 +10,7 @@ import { registerFlammeNodeLoader } from './dist/node-loader.js';
 const projectDir = process.env['FLAMME_PROJECT_DIR'];
 const configFile = process.env['FLAMME_CONFIG_FILE'];
 
-await registerFlammeNodeLoader({
+export const flammeNodeLoader = await registerFlammeNodeLoader({
   ...(projectDir === undefined ? {} : { projectDir }),
   ...(configFile === undefined ? {} : { configFile }),
 });

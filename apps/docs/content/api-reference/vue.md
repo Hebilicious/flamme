@@ -2,7 +2,7 @@
 slug: "vue"
 package: "@flamme-graphql/vue"
 subpaths: "@flamme-graphql/vue/devtools"
-exports: 96
+exports: 99
 summary: "The app plugin and the composables, plus the runtime bindings a template needs."
 ---
 
@@ -296,6 +296,64 @@ async function useAwaitedQuery<A extends Artifact<"query">>(
   variables?: MaybeRefOrGetter<ArtifactInput<A>>,
   options?: UseQueryOptions,
 ): Promise<QueryHandle<ArtifactData<A>>>;
+```
+
+### `fragmentProp`
+
+`function` · `src/fragment-prop.ts`
+
+```ts
+function fragmentProp<A extends Artifact<"fragment">>(
+  artifact: A,
+  options?: {
+    readonly nullable?: false;
+    readonly required?: true;
+  },
+): FragmentPropDescriptor<ArtifactKey<A>, true>;
+function fragmentProp<A extends Artifact<"fragment">>(
+  artifact: A,
+  options: {
+    readonly nullable: true;
+    readonly required?: true;
+  },
+): FragmentPropDescriptor<ArtifactKey<A> | null, true>;
+function fragmentProp<A extends Artifact<"fragment">>(
+  artifact: A,
+  options: {
+    readonly nullable?: false;
+    readonly required: false;
+  },
+): FragmentPropDescriptor<ArtifactKey<A> | undefined, false>;
+function fragmentProp<A extends Artifact<"fragment">>(
+  artifact: A,
+  options: {
+    readonly nullable: true;
+    readonly required: false;
+  },
+): FragmentPropDescriptor<ArtifactKey<A> | null | undefined, false>;
+```
+
+### `FragmentPropDescriptor`
+
+`interface` · `src/fragment-prop.ts`
+
+```ts
+interface FragmentPropDescriptor<TProp, TRequired extends boolean> {
+  readonly type: PropType<TProp>;
+  readonly required: TRequired;
+  readonly validator: (value: unknown) => boolean;
+}
+```
+
+### `FragmentPropOptions`
+
+`interface` · `src/fragment-prop.ts`
+
+```ts
+interface FragmentPropOptions {
+  readonly nullable?: boolean;
+  readonly required?: boolean;
+}
 ```
 
 ### `useFragment`

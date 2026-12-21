@@ -1,0 +1,6 @@
+subscription ProofFrames($sequence: Int!) {
+  proofFrame(sequence: $sequence) {
+    sequence
+    title
+  }
+}

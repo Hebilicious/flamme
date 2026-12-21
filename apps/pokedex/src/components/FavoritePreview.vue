@@ -12,17 +12,18 @@
  * elements are this fragment's masked keys (`@flamme` fragment masking), so the container that owns
  * the mutation never looks inside one.
  */
-import { isPending, useFragment } from '@flamme-graphql/vue';
-import { graphql } from '$flamme';
-import type { FavoritePreview$key } from '$flamme';
+import { fragmentProp, isPending, useFragment } from '@flamme-graphql/vue';
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
 
+import FavoritePreview from './FavoritePreview.gql';
 import { generationFromQuery, GENERATION_QUERY_KEY } from '../generation-filter.js';
 import { speciesLocation } from '../species-path.js';
 import NavLink from './NavLink.vue';
 
-const props = defineProps<{ readonly species: FavoritePreview$key }>();
+const props = defineProps({
+  species: fragmentProp(FavoritePreview),
+});
 
 const emit = defineEmits<{ readonly remove: [id: number] }>();
 
@@ -34,18 +35,7 @@ const emit = defineEmits<{ readonly remove: [id: number] }>();
 const route = useRoute();
 const chosenGeneration = computed(() => generationFromQuery(route.query[GENERATION_QUERY_KEY]));
 
-const document = graphql(`
-  fragment FavoritePreview on Species @loading {
-    id
-    pokedexNumber
-    name
-    sprites {
-      front
-    }
-  }
-`);
-
-const { data, pending } = useFragment(() => props.species, document);
+const { data, pending } = useFragment(() => props.species, FavoritePreview);
 
 /** The loaded leaves, or `null` while the entry is a placeholder. */
 const preview = computed(() => {

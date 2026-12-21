@@ -25,6 +25,10 @@
     {
       "package": "@vue/content-mapper",
       "extensions": [".vue"]
+    },
+    {
+      "package": "@flamme-graphql/content-mapper",
+      "extensions": [".gql", ".graphql"]
     }
   ],
   "include": [
@@ -33,6 +37,8 @@
     ".flamme/runtime/index.ts",
     ".flamme/artifacts/**/*.ts",
     ".flamme/graphql/**/*.ts",
+    "server/schema.graphql",
+    "src/**/*.gql",
     "src/**/*.ts",
     "src/**/*.vue",
     "test/**/*.ts",

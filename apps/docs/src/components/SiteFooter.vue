@@ -6,26 +6,17 @@
  * (`useSyncStatus` from `@flamme-graphql/vue`), so a queued write or a lost connection is visible without the
  * reader opening a developer tool.
  */
-import { isPending, useFragment } from '@flamme-graphql/vue';
+import { fragmentProp, isPending, useFragment } from '@flamme-graphql/vue';
 import { computed } from 'vue';
-import { graphql } from '$flamme';
-import type { SiteFooter$key } from '$flamme';
 
+import SiteFooter from './SiteFooter.gql';
 import SyncBadge from './SyncBadge.vue';
 
-const props = defineProps<{
-  readonly site: SiteFooter$key;
-}>();
+const props = defineProps({
+  site: fragmentProp(SiteFooter),
+});
 
-const siteFooter = graphql(`
-  fragment SiteFooter on Site {
-    name
-    description
-    repo
-  }
-`);
-
-const { data } = useFragment(() => props.site, siteFooter);
+const { data } = useFragment(() => props.site, SiteFooter);
 
 const footer = computed(() => {
   const value = data.value;

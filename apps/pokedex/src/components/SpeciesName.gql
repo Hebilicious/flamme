@@ -1,0 +1,3 @@
+fragment SpeciesName($format: NameFormat! = Display) on Species {
+  name(format: $format)
+}

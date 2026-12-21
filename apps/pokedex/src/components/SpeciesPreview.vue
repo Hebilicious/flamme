@@ -9,10 +9,10 @@
  * so the slot reads `I`, `II`, `III` exactly as the reference does.
  */
 import { isPending, useFragment } from '@flamme-graphql/vue';
-import { graphql } from '$flamme';
-import type { SpeciesPreview$key } from '$flamme';
 import { computed, watch } from 'vue';
 import { useRoute } from 'vue-router';
+
+import SpeciesPreview, { type SpeciesPreview$key } from './SpeciesPreview.gql';
 
 import { generationFromQuery, GENERATION_QUERY_KEY } from '../generation-filter.js';
 import { useSpeciesWarm } from '../prefetch.js';
@@ -29,16 +29,7 @@ const props = defineProps<{
   readonly number: number;
 }>();
 
-const document = graphql(`
-  fragment SpeciesPreview on Species @loading {
-    name
-    id
-    pokedexNumber
-    ...SpriteInfo
-  }
-`);
-
-const { data, pending } = useFragment(() => props.species, document);
+const { data, pending } = useFragment(() => props.species, SpeciesPreview);
 
 /**
  * Hovering this entry warms that form's page **and its sprite**.

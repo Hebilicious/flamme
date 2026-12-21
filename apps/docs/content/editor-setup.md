@@ -7,7 +7,10 @@ slug: "editor-setup"
 
 # Editor setup and LSP
 
-Flamme ships a GraphQL Language Server (`flamme-lsp`) backed directly by the Rust compiler. Because editor diagnostics run the exact same extraction and validation pipeline as `flamme check`, squiggles in your editor match CI without drift.
+Flamme pairs two complementary editor integrations backed by the same native Rust compiler:
+
+1. **`@flamme-graphql/content-mapper` (TypeScript 7.1):** maps `.gql` and `.graphql` files directly inside TypeScript 7.1 (`tsc --runExternalCode` and VS Code's `TypeScriptTeam.native-preview`) for instant typed imports, cross-language Go-to-Definition, Find References, and Rename without running manual codegen. Syntax errors (`FLM1011`) surface immediately as mapper diagnostics.
+2. **`flamme-lsp` (GraphQL Language Server):** provides schema-aware completions, directive snippets, hover docs, and live cross-file `FLM1xxx`/`FLM2xxx` validation matching `flamme check` without drift.
 
 ## What the language server provides
 
