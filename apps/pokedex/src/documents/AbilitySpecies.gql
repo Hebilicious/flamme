@@ -7,10 +7,7 @@ query AbilitySpecies($slug: String!) {
     speciesCount
     species {
       id
-      pokedexNumber
       name
-      types
-      baseStatTotal
       sprites {
         front
       }

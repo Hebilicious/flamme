@@ -1,5 +1,4 @@
 query MovesIndex {
-  types
   moves {
     slug
     name

@@ -122,16 +122,6 @@ export function togglePartyMember(id: number): boolean {
   return true;
 }
 
-/** Removes one species from the Battle Party. */
-export function removePartyMember(id: number): void {
-  setPartyIds(partyIds.value.filter((entry) => entry !== id));
-}
-
-/** Clears all slots in the Battle Party. */
-export function clearParty(): void {
-  setPartyIds([]);
-}
-
 /** Reads the Trainer Field Note for one species. */
 export function trainerNoteOf(id: number): string {
   return notesById.value[id] ?? '';
@@ -176,9 +166,6 @@ export function usePartyStore() {
     inParty: (id: number): boolean => partyIds.value.includes(id),
     setParty: setPartyIds,
     toggleMember: togglePartyMember,
-    removeMember: removePartyMember,
-    clearParty,
-    noteOf: trainerNoteOf,
     saveNote: saveTrainerNote,
   };
 }

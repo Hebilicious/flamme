@@ -14,10 +14,7 @@ query MoveLearners($slug: String!, $limit: Int = 24, $offset: Int = 0) {
     learnerCount
     learners(limit: $limit, offset: $offset) {
       id
-      pokedexNumber
       name
-      types
-      baseStatTotal
       sprites {
         front
       }

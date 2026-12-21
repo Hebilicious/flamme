@@ -31,14 +31,6 @@ export function setHardwareTheme(theme: HardwareTheme): void {
   }
 }
 
-/** Cycles through the three hardware skins (`crimson` -> `obsidian` -> `olive`). */
-export function cycleHardwareTheme(): HardwareTheme {
-  const order: readonly HardwareTheme[] = ['crimson', 'obsidian', 'olive'];
-  const next = order[(order.indexOf(currentTheme.value) + 1) % order.length] ?? 'crimson';
-  setHardwareTheme(next);
-  return next;
-}
-
 /** Applies the initial theme attribute to `<html>` on boot. */
 export function initHardwareTheme(): void {
   if (typeof document !== 'undefined') {
@@ -56,7 +48,6 @@ export function useHardwareTheme() {
   return {
     theme: currentTheme,
     setTheme: setHardwareTheme,
-    cycleTheme: cycleHardwareTheme,
   };
 }
 

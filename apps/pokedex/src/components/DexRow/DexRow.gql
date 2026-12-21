@@ -8,13 +8,6 @@ fragment DexRow on Species @loading {
   base_stats
   classification {
     genus
-    japaneseName
-    isStarter
-    isLegendary
-    isMythical
-    isBaby
-    isUltraBeast
-    isParadox
   }
   media {
     has3d

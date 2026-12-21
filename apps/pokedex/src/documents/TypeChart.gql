@@ -1,5 +1,4 @@
 query TypeChart {
-  types
   typeChart {
     attack
     defense

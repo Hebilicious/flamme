@@ -588,13 +588,17 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
       setNote(_source, { id, note }, executionContext) {
         const mutationContext = pickContext(executionContext);
         mutationContext.writes += 1;
+        const species = speciesAt(id);
+        if (species === undefined) {
+          return { species: undefined, note: '' };
+        }
         const trimmed = note.slice(0, MAX_NOTE_LENGTH);
         if (trimmed.trim().length === 0) {
           mutationContext.notes.delete(id);
         } else {
           mutationContext.notes.set(id, trimmed);
         }
-        return { species: speciesAt(id), note: trimmed };
+        return { species, note: trimmed };
       },
     },
 

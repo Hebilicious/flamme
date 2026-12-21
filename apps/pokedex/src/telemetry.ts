@@ -4,7 +4,7 @@
  * Wraps the app's GraphQL transport to record wire requests, response sizes, incremental `@defer`
  * streams, and latency without perturbing transport semantics or adding overhead to cache hits.
  */
-import { computed, ref, shallowRef } from 'vue';
+import { ref, shallowRef } from 'vue';
 import type { LocalEvent } from '@flamme-graphql/local';
 
 import type { ClientPlugin, TransportFn } from '@flamme-graphql/runtime';
@@ -131,16 +131,6 @@ export function instrumentTransport(base: TransportFn, prefetch = false): Transp
 
 /** Reactive telemetry snapshot for the Flamme OS HUD. */
 export function useFlammeTelemetry() {
-  const lastEvent = computed(() => events.value[0] ?? null);
-  const averageLatencyMs = computed(() => {
-    const list = events.value;
-    if (list.length === 0) {
-      return 0;
-    }
-    const sum = list.reduce((acc, item) => acc + item.durationMs, 0);
-    return Math.round((sum / list.length) * 10) / 10;
-  });
-
   return {
     events,
     activeRequests,
@@ -150,8 +140,6 @@ export function useFlammeTelemetry() {
     totalBytes,
     localCacheReads,
     cacheHits,
-    lastEvent,
-    averageLatencyMs,
     activeType,
     activeSecondaryType,
   };

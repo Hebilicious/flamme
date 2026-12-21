@@ -1,21 +1,13 @@
 query CompareSpecies($ids: [Int!]!) {
   compareSpecies(ids: $ids) {
     id
-    pokedexNumber
     name
     types
     height
     weight
     base_stats
     baseStatTotal
-    statRank
-    statPercentile
-    classification {
-      genus
-      japaneseName
-    }
     abilities {
-      slot
       isHidden
       ability {
         slug
@@ -23,16 +15,8 @@ query CompareSpecies($ids: [Int!]!) {
         shortEffect
       }
     }
-    typeDefenses {
-      type
-      multiplier
-      bucket
-    }
     sprites {
       front
-    }
-    media {
-      artwork
     }
   }
 }

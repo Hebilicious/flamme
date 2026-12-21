@@ -1,3 +1,7 @@
+/**
+ * Vite middleware and asset plugin serving the Pokédex fixture GraphQL API at `/graphql` and
+ * Three.js's pinned Draco decoder files at `/draco/` in both dev and preview servers.
+ */
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import type { Connect, Plugin } from 'vite';

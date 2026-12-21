@@ -167,7 +167,6 @@ async function close() {
   preview.value = '';
   await router.replace({ query: withoutQueryKeys(route.query, [props.kind]) });
   await focus(position);
-  preview.value = '';
 }
 function navigate(event: KeyboardEvent, index: number) {
   const steps: Record<string, number> = {
