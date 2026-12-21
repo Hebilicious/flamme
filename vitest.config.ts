@@ -103,7 +103,6 @@ export default defineConfig({
   test: {
     passWithNoTests: false,
     maxWorkers: 2,
-    minWorkers: 1,
     projects: [
       project('core', 'packages/core', 'node'),
       project('runtime', 'packages/runtime', 'node'),
