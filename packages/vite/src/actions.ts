@@ -484,7 +484,7 @@ export async function generateProject(
   const run = await runCodegen({
     config,
     cache: state.cache,
-    ...(isVirtualMode(state) ? { memory: true } : {}),
+    ...(options.virtual === true ? { memory: true } : {}),
   });
   await writeRoutes(run.routes, config.runtimeDir);
   return run;
