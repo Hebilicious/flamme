@@ -1,14 +1,3 @@
-<script lang="ts">
-declare module 'vue' {
-  interface ButtonHTMLAttributes {
-    popovertarget?: string;
-  }
-  interface HTMLAttributes {
-    popover?: 'auto' | 'manual' | 'hint' | '';
-  }
-}
-</script>
-
 <script setup vapor lang="ts">
 import { computed, shallowRef, useId } from 'vue';
 import run from '../benchmarks-data.json';
@@ -22,8 +11,9 @@ const workload = shallowRef(run.workloads[0]!);
 const group = computed(() => groups.find(({ name }) => name === workload.value.group)!);
 const results = computed(() => {
   const { rows, digits, hasRange } = workload.value;
-  const scale = Math.max(...rows.map((row) => row.high));
-  const fastest = rows[0]!.median;
+  if (rows.length === 0) return [];
+  const scale = Math.max(...rows.map((row) => row.high)) || 1;
+  const fastest = rows[0]!.median || 1;
   return rows.map((row) => ({
     stack: run.stacks.find((stack) => stack.id === row.id)!,
     median: row.median.toFixed(digits),
@@ -51,6 +41,20 @@ function navigate(event: KeyboardEvent) {
   next.click();
 }
 
+function positionFallback(button: HTMLButtonElement, tooltip: HTMLElement) {
+  if (typeof CSS !== 'undefined' && CSS.supports('position-anchor: auto')) return;
+  const rect = button.getBoundingClientRect();
+  const margin = 12;
+  const top = Math.min(window.innerHeight - tooltip.offsetHeight - margin, rect.bottom + 8);
+  const left = Math.min(
+    window.innerWidth - tooltip.offsetWidth - margin,
+    Math.max(margin, rect.left),
+  );
+  tooltip.style.margin = '0';
+  tooltip.style.top = `${Math.max(margin, top)}px`;
+  tooltip.style.left = `${left}px`;
+}
+
 function showVersions(event: PointerEvent | FocusEvent) {
   const button = event.currentTarget;
   if (!(button instanceof HTMLButtonElement)) return;
@@ -58,7 +62,25 @@ function showVersions(event: PointerEvent | FocusEvent) {
     if (event.pointerType === 'touch') return;
   } else if (!button.matches(':focus-visible') && matchMedia('(hover: none)').matches) return;
   const tooltip = button.popoverTargetElement;
-  if (tooltip instanceof HTMLElement) tooltip.showPopover({ source: button });
+  if (tooltip instanceof HTMLElement) {
+    tooltip.showPopover({ source: button });
+    positionFallback(button, tooltip);
+  }
+}
+
+function onComboClick(event: MouseEvent) {
+  const button = event.currentTarget;
+  if (!(button instanceof HTMLButtonElement)) return;
+  const tooltip = button.popoverTargetElement;
+  if (!(tooltip instanceof HTMLElement)) return;
+  if (!matchMedia('(hover: none)').matches && event.detail > 0) {
+    tooltip.showPopover({ source: button });
+    positionFallback(button, tooltip);
+    return;
+  }
+  if (tooltip.matches(':popover-open')) {
+    positionFallback(button, tooltip);
+  }
 }
 
 function hideVersions(event: PointerEvent | FocusEvent) {
@@ -107,6 +129,7 @@ function hideVersions(event: PointerEvent | FocusEvent) {
             :aria-describedby="`${id}-${row.stack.id}`"
             @pointerenter="showVersions"
             @focus="showVersions"
+            @click="onComboClick"
           >
             <span class="tile"><img :src="row.stack.icon" alt="" width="20" height="20" /></span>
             {{ row.stack.shortName }}
