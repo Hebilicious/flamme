@@ -86,15 +86,12 @@ const debug = argv.includes('--debug');
 const profile = debug ? 'debug' : 'release';
 
 if (argv.includes('--wasi')) {
-  const tsc = createRequire(join(REPO, 'package.json')).resolve('typescript/bin/tsc');
-  execFileSync(
-    process.execPath,
-    [tsc, '--build', join(REPO, 'packages/core/npm/wasm32-wasi/tsconfig.json')],
-    {
-      cwd: REPO,
-      stdio: 'inherit',
-    },
-  );
+  const tsc = join(REPO, 'node_modules', '.bin', process.platform === 'win32' ? 'tsc.cmd' : 'tsc');
+  execFileSync(tsc, ['--build', join(REPO, 'packages/core/npm/wasm32-wasi/tsconfig.json')], {
+    cwd: REPO,
+    stdio: 'inherit',
+    shell: process.platform === 'win32',
+  });
   const emnapiLinkDir = resolveEmnapiLinkDir();
   execFileSync(
     'cargo',
