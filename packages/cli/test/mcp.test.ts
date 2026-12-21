@@ -223,14 +223,22 @@ describe('flamme mcp', () => {
   it('honors an independently supplied input stream when output is omitted', async () => {
     const project = await fixture();
     const input = new PassThrough();
-    const captured: string[] = [];
+    let buffer = '';
     const originalWrite = process.stdout.write.bind(process.stdout);
-    const received = new Promise<void>((resolve) => {
+    const responsePromise = new Promise<JsonRpcResponse>((resolve) => {
       process.stdout.write = (chunk: string | Uint8Array): boolean => {
-        const text = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
-        captured.push(text);
-        if (captured.join('').includes('"id":1')) {
-          resolve();
+        buffer += typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (trimmed.length === 0) {
+            continue;
+          }
+          const message: JsonRpcResponse = JSON.parse(trimmed);
+          if (message.id === 1) {
+            resolve(message);
+          }
         }
         return true;
       };
@@ -254,10 +262,13 @@ describe('flamme mcp', () => {
           },
         })}\n`,
       );
-      await received;
+      const response = await responsePromise;
       input.end();
       expect(await pending).toBe(0);
-      expect(captured.join('')).toContain('"serverInfo":{"name":"flamme"');
+      expect(response).toMatchObject({
+        id: 1,
+        result: { serverInfo: { name: 'flamme' } },
+      });
     } finally {
       process.stdout.write = originalWrite;
     }
