@@ -116,7 +116,7 @@ describe('the landing page', () => {
         container.querySelector('[aria-label="Site"] [aria-current]')?.getAttribute('href'),
       ).toBe(path);
       expect(!!container.querySelector('[aria-label="On this page"]')).toBe(
-        path === '/api-reference',
+        path === '/api-reference' || path === '/client-benchmarks',
       );
     },
   );
