@@ -1,0 +1,7 @@
+{
+  "summary": "Wire apps/pokedex to Cloudflare Workers Builds and automatic PR deploy previews using the cf CLI (flamme-pokedex.hebilicious.workers.dev), with a Worker-compatible Web Fetch GraphQL handler supporting @defer streaming and idempotency receipts.",
+  "kind": "feature",
+  "changes": {
+    "tooling": "patch"
+  }
+}
