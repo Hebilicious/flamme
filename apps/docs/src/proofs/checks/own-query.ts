@@ -104,7 +104,7 @@ export const componentQueryOwnsItsRequest: ProofCheck = async (host): Promise<Pr
   });
   let unmount: (() => void) | undefined;
   try {
-    const mounted = await mountVaporProbe(LinkedFrom, { slug: SLUG }, (app) => {
+    const mounted = mountVaporProbe(LinkedFrom, { slug: SLUG }, (app) => {
       app.provide(FLAMME_KEY, client.client);
     });
     unmount = mounted.unmount;

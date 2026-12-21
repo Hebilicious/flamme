@@ -8,7 +8,14 @@
  */
 
 import { FLAMME_KEY } from '@flamme-graphql/vue';
-import { nextTick, type App, type VaporComponent } from 'vue';
+import {
+  createComponent,
+  createVaporApp,
+  defineVaporComponent,
+  nextTick,
+  type App,
+  type VaporComponent,
+} from 'vue';
 import type { Client } from '@flamme-graphql/runtime';
 
 /** What a probe reported: every value the component handed to `record`, oldest first. */
@@ -19,15 +26,16 @@ export interface ProbeLog {
 }
 
 /**
- * Mounts a Vapor component with raw props in the browser/jsdom without statically importing
- * browser-only Vapor helpers into the Node SSR prerender bundle.
+ * Mounts a Vapor component with props in the browser or jsdom.
+ *
+ * Vue Vapor's `createVaporApp` takes a root component without a separate `rootProps` object, so
+ * this wraps `component` in a one-line Vapor host that forwards `props` as reactive getters.
  */
-export async function mountVaporProbe(
-  component: unknown,
+export function mountVaporProbe(
+  component: VaporComponent,
   props: Readonly<Record<string, unknown>>,
   configure?: (app: App) => void,
-): Promise<{ readonly app: App; readonly host: HTMLElement; readonly unmount: () => void }> {
-  const { createComponent, createVaporApp, defineVaporComponent } = await import('vue');
+): { readonly app: App; readonly host: HTMLElement; readonly unmount: () => void } {
   const host = document.createElement('div');
   const root = defineVaporComponent({
     name: 'ProofProbeHost',
@@ -36,8 +44,7 @@ export async function mountVaporProbe(
       for (const [key, value] of Object.entries(props)) {
         rawProps[key] = () => value;
       }
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- probe SFCs compile in Vapor mode
-      return createComponent(component as VaporComponent, rawProps);
+      return createComponent(component, rawProps);
     },
   });
   const app = createVaporApp(root);
@@ -62,11 +69,11 @@ export async function mountVaporProbe(
  */
 export async function mountProbe(
   client: Client,
-  component: unknown,
+  component: VaporComponent,
   props: Readonly<Record<string, unknown>>,
 ): Promise<{ readonly log: ProbeLog; unmount(): void }> {
   const values: string[] = [];
-  const mounted = await mountVaporProbe(
+  const mounted = mountVaporProbe(
     component,
     { ...props, record: (next: readonly string[]) => values.push(...next) },
     (app) => {
