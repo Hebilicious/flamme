@@ -556,7 +556,21 @@ fn emit_schema_module(
         writer.push(&ty.name);
         writer.push_line(": {");
         writer.push("\t\treadonly __typename: ");
-        writer.push(&json_string(&ty.name));
+        if ty.kind == SchemaTypeKind::Interface {
+            let possible = client.schema.possible_types_of(&ty.name);
+            if possible.is_empty() {
+                writer.push("string");
+            } else {
+                let union = possible
+                    .iter()
+                    .map(|m| json_string(m))
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                writer.push(&union);
+            }
+        } else {
+            writer.push(&json_string(&ty.name));
+        }
         writer.push_line(";");
         for field in &ty.fields {
             writer.push("\t\treadonly ");
@@ -1992,7 +2006,7 @@ mod tests {
 
     #[test]
     fn emits_schema_output_and_union_maps_for_vue_fragment_blocks() {
-        let sdl = "type Query { search: [SearchResult!]! }\nunion SearchResult = Species | Move\ntype Species { id: ID! name: String! sprites: Sprites }\ntype Sprites { front: String }\ntype Move { id: ID! power: Int }\n";
+        let sdl = "type Query { search: [SearchResult!]! node: Node }\ninterface Node { id: ID! }\nunion SearchResult = Species | Move\ntype Species implements Node { id: ID! name: String! sprites: Sprites }\ntype Sprites { front: String }\ntype Move implements Node { id: ID! power: Int }\n";
         let proj = test_project(sdl);
         let res = proj.transform(&ContentMapperTransformRequest {
             file_name: "/proj/schema.graphql".into(),
@@ -2002,6 +2016,7 @@ mod tests {
         assert!(res.text.contains("export interface __FlammeSchema {"));
         assert!(res.text.contains("readonly sprites: __FlammeSchema[\"Sprites\"] | null;"));
         assert!(res.text.contains("readonly SearchResult: __FlammeSchema[\"Species\"] | __FlammeSchema[\"Move\"];"));
+        assert!(res.text.contains("readonly Node: {\n\t\treadonly __typename: \"Species\" | \"Move\";"));
     }
 
     #[test]
