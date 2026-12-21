@@ -1,3 +1,4 @@
+import cssforge from '@hebilicious/cssforge-unplugin/vite';
 import vue from '@vitejs/plugin-vue';
 import { defineConfig, type Plugin } from 'vite';
 
@@ -48,7 +49,13 @@ function docsRouterView(): Plugin {
  * separate step. The moon `codegen` task runs the same pass through the CLI.
  */
 export default defineConfig({
-  plugins: [docsContent(), docsRouterView(), flamme(), vue()],
+  plugins: [
+    cssforge({ config: './cssforge.config.ts' }),
+    docsContent(),
+    docsRouterView(),
+    flamme(),
+    vue(),
+  ],
   build: {
     outDir: 'dist',
     sourcemap: true,

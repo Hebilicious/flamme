@@ -1,0 +1,392 @@
+.body {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  line-height: 1.8;
+}
+.body h1 {
+  margin: 0 0 1rem;
+  font-size: clamp(2.15rem, 3.55vw, 3.6rem);
+  line-height: 1.15;
+  letter-spacing: -0.05em;
+  color: var(--text-strong);
+}
+.body h1 + p {
+  font-size: 1.12rem;
+  line-height: 1.7;
+  color: var(--text-soft);
+}
+.body h2 {
+  margin: 3rem 0 0.9rem;
+  padding-top: 1.35rem;
+  border-top: 1px solid var(--border);
+  font-size: clamp(1.4rem, 2vw, 1.9rem);
+  line-height: 1.3;
+  letter-spacing: -0.035em;
+  color: var(--text-strong);
+}
+.body h3 {
+  margin: 2.1rem 0 0.6rem;
+  font-size: 1.08rem;
+  line-height: 1.4;
+  color: var(--text-strong);
+}
+.body h2:first-child,
+.body h3:first-child {
+  margin-top: 0;
+}
+.body h2:target,
+.body h3:target {
+  color: var(--accent);
+}
+.body p,
+.body li {
+  max-width: var(--prose-measure, 60rem);
+}
+.body p {
+  margin: 0 0 1.1rem;
+}
+.body ul,
+.body ol {
+  margin: 0 0 1.1rem;
+  padding-left: 1.25rem;
+}
+.body li + li {
+  margin-top: 0.3rem;
+}
+.body li > p {
+  margin-bottom: 0.5rem;
+}
+.body a {
+  font-weight: 650;
+}
+.body li::marker {
+  color: var(--metal);
+}
+.body table {
+  width: 100%;
+  margin: 1.4rem 0;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+.body th,
+.body td {
+  padding: 0.6rem 0.8rem;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border);
+}
+.body thead th {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  border-bottom: 1px solid var(--border-strong);
+}
+.body tbody tr:hover {
+  background: var(--bg-raised);
+}
+.body table:not(.benchmark-table table) {
+  display: block;
+  overflow: auto;
+}
+.body table:not(.benchmark-table table) :is(th, td) {
+  min-width: 8rem;
+}
+.body table:not(.benchmark-table table) td:last-child:not(:first-child) {
+  min-width: 13rem;
+}
+.body blockquote {
+  margin: 1.4rem 0;
+  padding: 0.1rem 0 0.1rem 1.1rem;
+  border-left: 2px solid var(--border-strong);
+  color: var(--text-soft);
+}
+.body hr {
+  margin: 2.5rem 0;
+  border: none;
+  border-top: 1px solid var(--border);
+}
+.body img {
+  max-width: 100%;
+  height: auto;
+}
+
+.doc-anchor {
+  display: inline-block;
+  margin-left: 0.4rem;
+  color: var(--text-faint);
+  text-decoration: none;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.doc-anchor::after {
+  content: '';
+  display: inline-block;
+  width: 0.58em;
+  height: 0.68em;
+  transform: skewX(-12deg);
+  --line: linear-gradient(currentColor, currentColor);
+  background:
+    var(--line) 26% 0 / 0.06em 100% no-repeat,
+    var(--line) 74% 0 / 0.06em 100% no-repeat,
+    var(--line) 0 33% / 100% 0.06em no-repeat,
+    var(--line) 0 67% / 100% 0.06em no-repeat;
+}
+.body h1:hover .doc-anchor,
+.body h2:hover .doc-anchor,
+.body h3:hover .doc-anchor,
+.doc-anchor:focus-visible {
+  opacity: 1;
+}
+
+.code-block,
+.diagram-body,
+.style-switch {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  background: linear-gradient(155deg, var(--wash), transparent 38%), var(--code-bg);
+}
+.code-block {
+  position: relative;
+  margin: 1.4rem 0;
+  overflow: hidden;
+}
+.code-block::before,
+.diagram-body::before {
+  content: '';
+  position: absolute;
+  inset: 0 35% auto 0;
+  height: 1px;
+  background: var(--beam);
+  opacity: 0.75;
+}
+.code-lang,
+.code-caption {
+  display: inline-block;
+  padding: 0.4rem 0.85rem;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+}
+.code-lang {
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  background: var(--wash);
+}
+.code-caption {
+  border-right: none;
+  letter-spacing: 0.02em;
+  color: var(--text-soft);
+}
+.code-block pre {
+  margin: 0;
+  padding: 1.15rem 1.35rem;
+  overflow-x: auto;
+}
+.code-block pre code {
+  font-size: 0.87rem;
+  line-height: 1.65;
+}
+.highlights {
+  background: transparent;
+  font-variant-ligatures: none;
+}
+.highlights,
+.highlights span {
+  color: color-mix(in srgb, var(--hls-dark, var(--text-strong)) 81%, white);
+}
+html[data-theme='light'] :is(.highlights, .highlights span) {
+  color: color-mix(in srgb, var(--hls-light, var(--text-strong)) 78%, black);
+}
+
+.callout {
+  --tone: var(--accent);
+  margin: 1.4rem 0;
+  padding: 1.1rem 1.4rem;
+  border: 1px solid color-mix(in srgb, var(--tone) 30%, transparent);
+  border-left: 3px solid var(--tone);
+  border-radius: var(--radius-sm);
+  background:
+    linear-gradient(105deg, color-mix(in srgb, var(--tone) 9%, transparent), transparent),
+    var(--bg-raised);
+  font-size: 0.95rem;
+}
+.callout-tip {
+  --tone: var(--ok);
+}
+.callout-warning {
+  --tone: var(--warning);
+}
+.callout-danger {
+  --tone: var(--danger);
+}
+.body .callout-title {
+  display: flex;
+  gap: 0.6rem;
+  align-items: baseline;
+  margin: 0 0 0.45rem;
+  font-weight: 750;
+  color: var(--tone);
+}
+.callout-title::before {
+  content: '◆';
+  font-size: 0.75em;
+}
+.callout > :last-child {
+  margin-bottom: 0;
+}
+
+.diagram {
+  margin: 1.8rem 0;
+}
+.diagram-body {
+  position: relative;
+  container-type: inline-size;
+  padding: clamp(0.5rem, 1.35vw, 1.25rem);
+  background:
+    radial-gradient(var(--border) 0.65px, transparent 0.85px) 0 0 / 14px 14px,
+    var(--bg-raised);
+  overflow-x: auto;
+}
+.diagram figcaption {
+  margin-top: 0.5rem;
+  font-size: 0.82rem;
+  color: var(--text-faint);
+}
+.figure-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 48rem;
+  margin: auto;
+}
+.figure-svg[data-figure='nested-fragments'] {
+  max-width: 32rem;
+}
+.fig-compact {
+  display: none;
+}
+@container (max-width: 34rem) {
+  .fig-wide {
+    display: none;
+  }
+  .fig-compact {
+    display: block;
+  }
+}
+.fig-node {
+  color: var(--metal);
+}
+.fig-node:nth-of-type(3n) {
+  color: var(--sky);
+}
+.fig-node:nth-of-type(3n + 1) {
+  color: var(--violet);
+}
+.fig-node:last-child {
+  color: var(--ok);
+}
+.fig-box {
+  fill: color-mix(in srgb, currentColor 6%, var(--code-bg));
+  stroke: color-mix(in srgb, currentColor 40%, var(--bg));
+  stroke-width: 1.3;
+}
+.fig-shadow {
+  fill: var(--bg);
+  stroke: var(--border);
+}
+.fig-rim {
+  stroke: currentColor;
+  opacity: 0.7;
+}
+.fig-title {
+  font-weight: 750;
+  fill: var(--text-strong);
+}
+.fig-detail {
+  font-family: var(--mono);
+  fill: currentColor;
+}
+.fig-light {
+  fill: currentColor;
+  filter: drop-shadow(0 0 5px currentColor);
+}
+.fig-wire {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.fig-link {
+  opacity: 0.55;
+}
+.fig-pulse {
+  stroke: var(--accent-strong);
+  stroke-width: 3.5;
+  stroke-dasharray: 12 108;
+  filter: drop-shadow(0 0 4px var(--accent-bright));
+  animation: transmit 2.3s linear infinite;
+}
+@keyframes transmit {
+  from {
+    stroke-dashoffset: 12;
+  }
+  to {
+    stroke-dashoffset: -108;
+  }
+}
+
+.style-switch {
+  margin: 1.4rem 0;
+  overflow: hidden;
+}
+.style-switch-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--plate);
+}
+.style-switch-tab {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0.4rem 0.85rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+.style-switch-tab:hover {
+  color: var(--text-strong);
+}
+.style-switch-tab[aria-pressed='true'] {
+  border-color: var(--border-strong);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.style-switch-panel {
+  padding: 0;
+}
+.style-switch-panel .code-block {
+  margin: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+html[data-flamme-style='ts'] .style-switch-panel[data-style='gql'],
+html[data-flamme-style='gql'] .style-switch-panel[data-style='ts'] {
+  display: none;
+}
+.proof-anchor {
+  display: block;
+  height: 0;
+}

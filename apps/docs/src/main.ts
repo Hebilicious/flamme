@@ -39,7 +39,17 @@ import { installStyleSwitch } from './style-switch.js';
 import { registerServiceWorker, checkForUpdate } from './sw.js';
 
 // oxlint-disable-next-line import/no-unassigned-import
-import './styles.css';
+import 'virtual:cssforge.css';
+// oxlint-disable-next-line import/no-unassigned-import
+import './styles/base.css';
+// oxlint-disable-next-line import/no-unassigned-import
+import './styles/prose.css';
+// oxlint-disable-next-line import/no-unassigned-import
+import './styles/twoslash.css';
+// oxlint-disable-next-line import/no-unassigned-import
+import './styles/benchmarks.css';
+// oxlint-disable-next-line import/no-unassigned-import
+import './styles/indexes.css';
 
 async function start(): Promise<void> {
   const hydrate = readHydratePayload();
