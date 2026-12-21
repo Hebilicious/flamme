@@ -7,8 +7,8 @@ import { promisify } from 'node:util';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { runBin } from '../src/bin-main.js';
 import { tryFastGenerate } from '../src/fast-generate.js';
+import { main } from '../src/index.js';
 import { createFixture, type CliFixture } from './fixture.js';
 
 const execFileAsync = promisify(execFile);
@@ -60,22 +60,6 @@ describe('bin', () => {
       ).rejects.toMatchObject({ code: 2 });
     },
   );
-});
-
-describe('runBin', () => {
-  it('returns exit 2 for unknown commands with error message on stderr', async () => {
-    const project = await fixture();
-    expect(await runBin(['frobnicate'], project.io)).toBe(2);
-    expect(project.out).toEqual([]);
-    expect(project.err.join('\n')).toContain('frobnicate');
-  });
-
-  it('prints version on success', async () => {
-    const project = await fixture();
-    expect(await runBin(['--version'], project.io)).toBe(0);
-    expect(project.out).toHaveLength(1);
-    expect(project.err).toEqual([]);
-  });
 });
 
 describe('thin JSON generate path', () => {
@@ -142,11 +126,11 @@ describe('thin JSON generate path', () => {
       }),
     ).toBeUndefined();
     expect(
-      await runBin(['generate', '--config', 'overlap-include.json'], invalidConfigFixture.io),
+      await main(['generate', '--config', 'overlap-include.json'], invalidConfigFixture.io),
     ).toBe(1);
-    expect(
-      await runBin(['generate', '--config', 'null-inline.json'], invalidConfigFixture.io),
-    ).toBe(1);
+    expect(await main(['generate', '--config', 'null-inline.json'], invalidConfigFixture.io)).toBe(
+      1,
+    );
 
     const fallbackCases = await fixture();
     await fallbackCases.write('bad.json', '{');
@@ -212,7 +196,7 @@ describe('thin JSON generate path', () => {
         [distBin, 'generate', '--config', 'flamme.config.json'],
         { cwd: project.root },
       );
-      expect(await runBin(['generate', '--config', 'flamme.config.json'], reference.io)).toBe(0);
+      expect(await main(['generate', '--config', 'flamme.config.json'], reference.io)).toBe(0);
 
       expect(await project.snapshot('.flamme')).toEqual(await reference.snapshot('.flamme'));
       expect(JSON.parse(fastRun.stdout.trim())).toEqual(JSON.parse(reference.out.join('\n')));
@@ -266,10 +250,10 @@ describe('thin JSON generate path', () => {
       );
       const probe = `
         import { createRequire } from 'node:module';
-        import { runBin } from ${JSON.stringify(new URL('../dist/bin-main.js', import.meta.url).href)};
+        import { main } from ${JSON.stringify(new URL('../dist/index.js', import.meta.url).href)};
         const req = createRequire(import.meta.url);
-        const code = await runBin(['generate', '--config', 'flamme.config.json']);
-        const checkCode = await runBin(['check', '--config', 'flamme.config.json']);
+        const code = await main(['generate', '--config', 'flamme.config.json']);
+        const checkCode = await main(['check', '--config', 'flamme.config.json']);
         const loaded = Object.keys(req.cache);
         const heavy = loaded.filter((id) =>
           id.includes('/graphql/') || id.includes('/oxc-parser/') || id.includes('/@vue/compiler-sfc/'),

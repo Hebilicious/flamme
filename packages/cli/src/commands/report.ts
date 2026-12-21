@@ -5,46 +5,15 @@
 import {
   isMultiClient,
   sortDiagnostics,
-  type CodegenResult,
-  type Diagnostic,
+  type Diagnostic as CoreDiagnostic,
   type ResolvedConfig,
 } from '@flamme-graphql/core';
 
-import { attributeClient, type ClientDiagnostic } from '../client-scope.js';
-
-/** One diagnostic in the machine-readable JSON shape; `hint` is `null` when absent. */
-export interface JsonDiagnostic {
-  readonly code: string;
-  readonly severity: 'error' | 'warning' | 'info';
-  readonly message: string;
-  readonly file: string;
-  readonly line: number;
-  readonly column: number;
-  readonly hint: string | null;
-  readonly client?: string | null;
-}
-
-/** True when the diagnostics carry the schema load failure `FLM2002`. */
-export function hasSchemaFailure(diagnostics: readonly Diagnostic[]): boolean {
-  return diagnostics.some((diagnostic) => diagnostic.code === 'FLM2002');
-}
-
-/** A run's diagnostics, and the client each one was reported for. */
-export interface RunDiagnostics {
-  readonly diagnostics: readonly Diagnostic[];
-  readonly rows: readonly ClientDiagnostic[] | undefined;
-}
-
-/** The run's diagnostics, tagged per client when the project declares clients. */
-export function runDiagnosticsOf(result: CodegenResult, config: ResolvedConfig): RunDiagnostics {
-  return {
-    diagnostics: result.diagnostics,
-    rows: isMultiClient(config) ? attributeClient(config, result.diagnostics) : undefined,
-  };
-}
+import type { Diagnostic as CatalogDiagnostic } from '../acidcatgen/catalog.js';
+import { attributeClient } from '../client-scope.js';
 
 /** One JSON record for a single-schema run. */
-function jsonDiagnosticRecord(diagnostic: Diagnostic): JsonDiagnostic {
+function jsonDiagnosticRecord(diagnostic: CoreDiagnostic): CatalogDiagnostic {
   return {
     code: diagnostic.code,
     severity: diagnostic.severity,
@@ -58,14 +27,18 @@ function jsonDiagnosticRecord(diagnostic: Diagnostic): JsonDiagnostic {
 
 /** Maps the diagnostics of one run to the sorted machine-readable shape. */
 export function jsonDiagnostics(
-  diagnostics: readonly Diagnostic[],
-  rows?: readonly ClientDiagnostic[],
-): JsonDiagnostic[] {
+  diagnostics: readonly CoreDiagnostic[],
+  config?: ResolvedConfig,
+): CatalogDiagnostic[] {
   const sorted = sortDiagnostics(diagnostics);
-  if (rows === undefined) {
+  if (config === undefined || !isMultiClient(config)) {
     return sorted.map((diagnostic) => jsonDiagnosticRecord(diagnostic));
   }
-  const owners = new Map(rows.map((row) => [row.diagnostic, row.client ?? null] as const));
+  const owners = new Map(
+    attributeClient(config, diagnostics).map(
+      (row) => [row.diagnostic, row.client ?? null] as const,
+    ),
+  );
   return sorted.map((diagnostic) =>
     Object.assign(jsonDiagnosticRecord(diagnostic), {
       client: owners.get(diagnostic) ?? null,

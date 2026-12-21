@@ -21,63 +21,30 @@ import type {
   FailureSchemaError,
 } from '../acidcatgen/catalog.js';
 import { clientScopeOf } from '../client-scope.js';
-import { mapCoreError, schemaFailureMessage } from '../errors.js';
+import { mapCoreError, schemaFailureOf } from '../errors.js';
 import { loadProjectConfig } from './project.js';
-import { hasSchemaFailure, jsonDiagnostics } from './report.js';
+import { jsonDiagnostics } from './report.js';
 
-/** Converts a core selection row into a mutable catalog selection object. */
+/** Converts a core selection row into the AcidCat `ExplainSelection` shape. */
 function toSelection(row: CoreExplainSelection): ExplainSelection {
+  const { arguments: args, loading, list, pagination, fields, ...rest } = row;
   return {
-    key: row.key,
-    kind: row.kind,
-    type: row.type,
-    modifiers: row.modifiers,
-    visible: row.visible,
-    nullable: row.nullable,
-    ...(row.isKey === undefined ? {} : { isKey: row.isKey }),
-    ...(row.fragment === undefined ? {} : { fragment: row.fragment }),
-    ...(row.inlined === undefined ? {} : { inlined: row.inlined }),
-    ...(row.arguments === undefined ? {} : { arguments: { ...row.arguments } }),
-    ...(row.loading === undefined ? {} : { loading: { ...row.loading } }),
-    ...(row.list === undefined ? {} : { list: { ...row.list } }),
-    ...(row.pagination === undefined ? {} : { pagination: { ...row.pagination } }),
-    ...(row.updates === undefined ? {} : { updates: [...row.updates] }),
-    ...(row.fields === undefined ? {} : { fields: row.fields.map(toSelection) }),
+    ...rest,
+    ...(args === undefined ? {} : { arguments: { ...args } }),
+    ...(loading === undefined ? {} : { loading: { ...loading } }),
+    ...(list === undefined ? {} : { list: { ...list } }),
+    ...(pagination === undefined ? {} : { pagination: { ...pagination } }),
+    ...(fields === undefined ? {} : { fields: fields.map(toSelection) }),
   };
 }
 
 /** Converts a core explanation into the AcidCat `DocumentExplanation` shape. */
 function toExplanation(explanation: CoreDocumentExplanation): DocumentExplanation {
+  const { selection, refetch, ...rest } = explanation;
   return {
-    name: explanation.name,
-    kind: explanation.kind,
-    rootType: explanation.rootType,
-    hash: explanation.hash,
-    source: explanation.source,
-    raw: explanation.raw,
-    selection: explanation.selection.map(toSelection),
-    keys: explanation.keys.map((entry) => ({
-      path: [...entry.path],
-      type: entry.type,
-      fields: [...entry.fields],
-      injected: entry.injected,
-    })),
-    ...(explanation.loading === undefined ? {} : { loading: explanation.loading }),
-    ...(explanation.policy === undefined ? {} : { policy: explanation.policy }),
-    ...(explanation.partial === undefined ? {} : { partial: explanation.partial }),
-    lists: explanation.lists.map((entry) => ({
-      name: entry.name,
-      type: entry.type,
-      connection: entry.connection,
-    })),
-    paginated: explanation.paginated.map((path) => [...path]),
-    ...(explanation.refetch === undefined ? {} : { refetch: { ...explanation.refetch } }),
-    variables: explanation.variables.map((entry) => ({
-      name: entry.name,
-      type: entry.type,
-      hasDefault: entry.hasDefault,
-    })),
-    types: [...explanation.types],
+    ...rest,
+    selection: selection.map(toSelection),
+    ...(refetch === undefined ? {} : { refetch: { ...refetch } }),
   };
 }
 
@@ -97,12 +64,9 @@ export async function executeExplain(
     const isFragment = input.fragment === true;
     const result = await explainDocumentOf(scope, input.name, { fragment: isFragment });
     const diagnostics = jsonDiagnostics(result.diagnostics);
-    if (hasSchemaFailure(result.diagnostics)) {
-      return fail({
-        _tag: 'SchemaError',
-        code: 'FLM2002',
-        message: schemaFailureMessage(result.diagnostics),
-      });
+    const schemaFailure = schemaFailureOf(result.diagnostics);
+    if (schemaFailure !== undefined) {
+      return fail(schemaFailure);
     }
     const errors = result.diagnostics.filter((diagnostic) => diagnostic.severity === 'error');
     if (errors.length > 0) {

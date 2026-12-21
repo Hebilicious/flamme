@@ -27,9 +27,9 @@ import type {
   ProjectGenerateOutput,
 } from '../acidcatgen/catalog.js';
 import { assertClientName } from '../client-scope.js';
-import { errorText, mapCoreError, schemaFailureMessage } from '../errors.js';
+import { errorText, mapCoreError, schemaFailureOf } from '../errors.js';
 import { loadProjectConfig } from './project.js';
-import { hasSchemaFailure, jsonDiagnostics, runDiagnosticsOf } from './report.js';
+import { jsonDiagnostics } from './report.js';
 
 /** True when a diagnostic reports a failure to write the generated tree (`FLM2003`). */
 function isWriteFailure(diagnostic: Diagnostic): boolean {
@@ -81,14 +81,10 @@ export async function executeGenerate(
       });
     }
     const result = await generate(config, { update: true, persisted: input.persisted === true });
-    const run = runDiagnosticsOf(result, config);
-    const diagnostics = jsonDiagnostics(result.diagnostics, run.rows);
-    if (hasSchemaFailure(result.diagnostics)) {
-      return fail({
-        _tag: 'SchemaError',
-        code: 'FLM2002',
-        message: schemaFailureMessage(result.diagnostics),
-      });
+    const diagnostics = jsonDiagnostics(result.diagnostics, config);
+    const schemaFailure = schemaFailureOf(result.diagnostics);
+    if (schemaFailure !== undefined) {
+      return fail(schemaFailure);
     }
     const errors = result.diagnostics.filter((diagnostic) => diagnostic.severity === 'error');
     if (errors.length > 0) {

@@ -23,8 +23,14 @@ import {
   projectGenerate,
   projectInit,
 } from './app.js';
-import { formatDiagnosticRecord } from './diagnostics-output.js';
 import { formatExplanation, formatReferences } from './inspect-output.js';
+
+/** Renders one JSON diagnostic record in `file:line:col  FLMxxxx  message` form. */
+function formatDiagnosticRecord(diagnostic: Diagnostic): string {
+  const owner =
+    diagnostic.client === undefined || diagnostic.client === null ? '' : `${diagnostic.client}  `;
+  return `${diagnostic.file}:${diagnostic.line}:${diagnostic.column}  ${diagnostic.code}  ${owner}${diagnostic.message}`;
+}
 
 /** Renders a list of diagnostics as lines. */
 function formatDiagnosticLines(diagnostics: readonly Diagnostic[]): string[] {

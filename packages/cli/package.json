@@ -38,8 +38,7 @@
     }
   },
   "files": [
-    "dist",
-    "src/acidcatgen/flamme.acidcat.json"
+    "dist"
   ],
   "dependencies": {
     "@acid-cat/core-ts": "0.54.0",

@@ -16,7 +16,7 @@ import type {
 import { clientScopeOf } from '../client-scope.js';
 import { mapConfigOrSchemaError } from '../errors.js';
 import { loadProjectConfig } from './project.js';
-import { jsonDiagnostics, runDiagnosticsOf } from './report.js';
+import { jsonDiagnostics } from './report.js';
 
 /** Runs `project.check` and returns its AcidCat outcome. */
 export async function executeCheck(
@@ -27,8 +27,7 @@ export async function executeCheck(
     const project = await loadProjectConfig(cwd, input.config);
     const scope = clientScopeOf(project, input.client);
     const result = await generate(scope, { check: true, persisted: input.persisted === true });
-    const run = runDiagnosticsOf(result, project);
-    const diagnostics = jsonDiagnostics(result.diagnostics, run.rows);
+    const diagnostics = jsonDiagnostics(result.diagnostics, project);
     const hasError = result.diagnostics.some((diagnostic) => diagnostic.severity === 'error');
     const report: ProjectCheckOutput = {
       ok: !hasError,

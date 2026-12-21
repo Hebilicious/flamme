@@ -8,8 +8,6 @@ import { cliMain } from '@acid-cat/core-ts';
 
 import { flamme } from './app.js';
 import { flammeCliOutput } from './human.js';
-import type { CliIo } from './io.js';
-import { main, type RunOptions } from './main.js';
 import { cliVersion } from './version.js';
 
 /** Runs the CLI as the live process entry point (with `SIGINT` handling and TTY pretty JSON). */
@@ -24,13 +22,4 @@ export function runProcess(argv: readonly string[]): void {
     },
     argv,
   );
-}
-
-/** Runs the CLI in-process and returns its exit code. */
-export async function runBin(
-  argv: readonly string[],
-  io: CliIo = {},
-  options: RunOptions = {},
-): Promise<number> {
-  return await main(argv, io, options);
 }

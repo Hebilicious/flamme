@@ -87,9 +87,6 @@ export const mcpServe = capability({
   ...catalog.mcpServe,
   finishAfterCancel: true,
   run: async (_input, { application, context, signal }) => {
-    if (signal.aborted) {
-      return callFailure('cancelled', 'The call was cancelled.');
-    }
     const stdinStream = context.input ?? process.stdin;
     const stdoutStream = context.output ?? process.stdout;
     const onAbort = (): void => {
