@@ -246,12 +246,18 @@ html[data-theme='light'] .wordmark {
     color 0.24s,
     box-shadow 0.24s;
 }
-:is(.facet, .switches button, .style-switch-tab, .pm-switch-tab):is(
+:is(.facet, .switches button, .style-switch-tab):is(
   :hover,
   [aria-current],
   [aria-pressed='true'],
   [aria-selected='true']
-) {
+),
+.pm-switch-tab:hover,
+html:not([data-pm]) .pm-switch-tab[data-pm='pnpm'],
+html[data-pm='pnpm'] .pm-switch-tab[data-pm='pnpm'],
+html[data-pm='npm'] .pm-switch-tab[data-pm='npm'],
+html[data-pm='yarn'] .pm-switch-tab[data-pm='yarn'],
+html[data-pm='bun'] .pm-switch-tab[data-pm='bun'] {
   background: var(--facet);
   box-shadow:
     inset 0 0 0 1px color-mix(in srgb, var(--metal) 25%, transparent),

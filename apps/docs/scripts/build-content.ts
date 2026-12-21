@@ -207,40 +207,33 @@ function extractErrorSummary(markdown: string): string {
   return `${lastSpace > 120 ? cut.slice(0, lastSpace) : cut}…`;
 }
 
+const PM_TRANSLATIONS: readonly {
+  readonly pattern: RegExp;
+  readonly npm: string;
+  readonly yarn: string;
+  readonly bun: string;
+}[] = [
+  {
+    pattern: /^pnpm\s+add\s+-D\s+/,
+    npm: 'npm install -D ',
+    yarn: 'yarn add -D ',
+    bun: 'bun add -d ',
+  },
+  { pattern: /^pnpm\s+add\s+/, npm: 'npm install ', yarn: 'yarn add ', bun: 'bun add ' },
+  { pattern: /^pnpm\s+exec\s+/, npm: 'npx ', yarn: 'yarn ', bun: 'bunx ' },
+  { pattern: /^pnpm\s+dlx\s+/, npm: 'npx ', yarn: 'yarn dlx ', bun: 'bunx ' },
+  { pattern: /^pnpm\s+create\s+/, npm: 'npm create ', yarn: 'yarn create ', bun: 'bun create ' },
+];
+
 /** Translates a single shell line from pnpm syntax into the target package manager. */
 function translatePmLine(line: string, pm: PmName): string {
   if (pm === 'pnpm') return line;
   const trimmed = line.trimStart();
   const indent = line.slice(0, line.length - trimmed.length);
-  if (/^pnpm\s+add\s+-D\s+/.test(trimmed)) {
-    const rest = trimmed.replace(/^pnpm\s+add\s+-D\s+/, '');
-    if (pm === 'npm') return `${indent}npm install -D ${rest}`;
-    if (pm === 'yarn') return `${indent}yarn add -D ${rest}`;
-    return `${indent}bun add -d ${rest}`;
-  }
-  if (/^pnpm\s+add\s+/.test(trimmed)) {
-    const rest = trimmed.replace(/^pnpm\s+add\s+/, '');
-    if (pm === 'npm') return `${indent}npm install ${rest}`;
-    if (pm === 'yarn') return `${indent}yarn add ${rest}`;
-    return `${indent}bun add ${rest}`;
-  }
-  if (/^pnpm\s+exec\s+/.test(trimmed)) {
-    const rest = trimmed.replace(/^pnpm\s+exec\s+/, '');
-    if (pm === 'npm') return `${indent}npx ${rest}`;
-    if (pm === 'yarn') return `${indent}yarn ${rest}`;
-    return `${indent}bunx ${rest}`;
-  }
-  if (/^pnpm\s+dlx\s+/.test(trimmed)) {
-    const rest = trimmed.replace(/^pnpm\s+dlx\s+/, '');
-    if (pm === 'npm') return `${indent}npx ${rest}`;
-    if (pm === 'yarn') return `${indent}yarn dlx ${rest}`;
-    return `${indent}bunx ${rest}`;
-  }
-  if (/^pnpm\s+create\s+/.test(trimmed)) {
-    const rest = trimmed.replace(/^pnpm\s+create\s+/, '');
-    if (pm === 'npm') return `${indent}npm create ${rest}`;
-    if (pm === 'yarn') return `${indent}yarn create ${rest}`;
-    return `${indent}bun create ${rest}`;
+  for (const rule of PM_TRANSLATIONS) {
+    if (rule.pattern.test(trimmed)) {
+      return `${indent}${rule[pm]}${trimmed.replace(rule.pattern, '')}`;
+    }
   }
   return line;
 }
