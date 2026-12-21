@@ -93,6 +93,7 @@ async function dispatch(args: ParsedArgs, io: ResolvedIo, options: RunOptions): 
         force: args.force,
         silent: args.silent,
         persisted: args.persisted,
+        declarations: args.declarations,
         client: args.client,
         signal: options.signal,
       });

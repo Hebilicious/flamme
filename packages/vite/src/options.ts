@@ -31,6 +31,11 @@ export interface FlammePluginOptions {
   /** Skip codegen entirely (CI already ran the CLI). */
   readonly skipCodegen?: boolean;
   /**
+   * Serve compiled `.gql`/`.graphql` artifacts, companion operations, `virtual:flamme/runtime`, and
+   * `virtual:flamme/routes` directly from memory without writing `.flamme/` to disk.
+   */
+  readonly virtual?: boolean;
+  /**
    * Plugins of the host itself: each may contribute a compiler plugin, a Vite
    * plugin, or both. See `./plugins.ts`.
    */

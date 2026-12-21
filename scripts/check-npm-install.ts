@@ -408,12 +408,15 @@ try {
     }
   }
 
-  const NUXT_VIRTUAL_SPECIFIERS = new Set(['@flamme-graphql/nuxt/runtime/plugin']);
+  const CONTEXT_DEPENDENT_SPECIFIERS = new Set([
+    '@flamme-graphql/nuxt/runtime/plugin',
+    '@flamme-graphql/content-mapper/register',
+  ]);
   const specifiers = packed.flatMap((pkg) => {
     const exportsMap = pkg.manifest.exports ?? {};
     return Object.keys(exportsMap)
       .map((subpath) => (subpath === '.' ? pkg.name : `${pkg.name}${subpath.slice(1)}`))
-      .filter((specifier) => !NUXT_VIRTUAL_SPECIFIERS.has(specifier));
+      .filter((specifier) => !CONTEXT_DEPENDENT_SPECIFIERS.has(specifier));
   });
   const runtimeExports = collectRuntimeExportNames(specifiers, consumerDir);
   for (const specifier of specifiers) {

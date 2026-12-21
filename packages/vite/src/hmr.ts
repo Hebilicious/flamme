@@ -35,6 +35,10 @@ export interface ChangedArtifact {
   readonly name: string;
   /** Content hash, pushed to the client with the custom event. */
   readonly hash: string;
+  /** Source `.gql`/`.graphql` file to invalidate alongside the artifact module. */
+  readonly sourceFile?: string;
+  /** In-memory virtual module id (`\0flamme:mem:...`) to invalidate alongside `path`. */
+  readonly virtualId?: string;
 }
 
 /** Ownership verdicts: `generated` is suppressed, `owned` is ours, `other` is ignored. */

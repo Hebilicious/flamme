@@ -75,6 +75,8 @@ export interface CodegenOptions {
    * what to re-emit but nothing can be reused.
    */
   readonly cache?: GenerateCache;
+  /** Compile and emit into `result.files` in memory without writing `.flamme/` to disk. */
+  readonly memory?: boolean;
 }
 
 /**
@@ -279,6 +281,7 @@ export async function runCodegen(options: CodegenOptions): Promise<CodegenRun> {
   const result = await generate(effectiveConfig, {
     ...(options.files === undefined ? {} : { files: options.files }),
     ...(options.cache === undefined ? {} : { cache: options.cache }),
+    ...(options.memory === true ? { memory: true } : {}),
   });
   if (hasErrors(result.diagnostics)) {
     throw new CompileError(result.diagnostics);

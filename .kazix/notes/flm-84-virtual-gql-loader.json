@@ -1,0 +1,11 @@
+{
+  "summary": "Add virtual: true in-memory .gql/.graphql serving and content-hashed HMR in @flamme-graphql/vite, Node ESM loader (@flamme-graphql/content-mapper/register), and flamme generate --declarations.",
+  "kind": "feature",
+  "changes": {
+    "cli": "minor",
+    "content-mapper": "minor",
+    "core": "minor",
+    "vite": "minor",
+    "tooling": "patch"
+  }
+}

@@ -27,6 +27,7 @@ describe('parseArgs', () => {
         force: false,
         silent: false,
         persisted: false,
+        declarations: false,
         client: undefined,
       },
     });
@@ -44,6 +45,7 @@ describe('parseArgs', () => {
       force: true,
       silent: true,
       persisted: false,
+      declarations: false,
       client: undefined,
     });
     expect(parsedCommand(parseArgs(['generate', '--config=other.ts']))?.configFile).toBe(
@@ -72,7 +74,7 @@ describe('parseArgs', () => {
         client: undefined,
       },
     });
-    expect(parseArgs(['generate', '--persisted'])).toEqual({
+    expect(parseArgs(['generate', '--persisted', '--declarations'])).toEqual({
       kind: 'command',
       args: {
         command: 'generate',
@@ -81,6 +83,7 @@ describe('parseArgs', () => {
         force: false,
         silent: false,
         persisted: true,
+        declarations: true,
         client: undefined,
       },
     });

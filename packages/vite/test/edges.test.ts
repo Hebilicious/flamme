@@ -309,7 +309,9 @@ describe('transform edges', () => {
         join(project.dir, 'src/Info.gql'),
       );
 
-      expect(result?.code).toBe("export { default } from '$flamme/artifacts/Info'");
+      expect(result?.code).toBe(
+        "export { default as Info } from '$flamme/artifacts/Info';\nexport { default } from '$flamme/artifacts/Info';\n",
+      );
       expect(ctx.watched).toContain(join(project.dir, '.flamme/artifacts/Info.ts'));
     } finally {
       await project.cleanup();
@@ -395,7 +397,9 @@ describe('virtual module edges', () => {
       const ctx = context();
 
       const loaded = await runLoad(state, ctx, join(project.dir, 'src/Info.gql'));
-      expect(loaded).toBe("export { default } from '$flamme/artifacts/Info'");
+      expect(loaded).toBe(
+        "export { default as Info } from '$flamme/artifacts/Info';\nexport { default } from '$flamme/artifacts/Info';\n",
+      );
 
       await rm(join(project.dir, '.flamme/manifest.json'));
       expect(await runLoad(state, ctx, MANIFEST_RESOLVED_ID)).toBe('export default null');

@@ -61,6 +61,7 @@ export interface DevServerLike {
   readonly moduleGraph: {
     invalidateModule(module: unknown): void;
     getModulesByFile(file: string): ReadonlySet<unknown> | undefined;
+    getModuleById?(id: string): unknown;
   };
   /** Pushes HMR payloads to the browser. */
   readonly ws: { send(payload: unknown): void };

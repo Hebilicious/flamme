@@ -93,8 +93,14 @@ export interface CompiledArtifact {
 export interface CodegenResult {
   readonly artifacts: readonly CompiledArtifact[];
   readonly diagnostics: readonly Diagnostic[];
-  /** Files written by this run, relative to `runtimeDir`; empty in check mode. */
+  /** Files written by this run, relative to `runtimeDir`; empty in check or memory mode. */
   readonly written: readonly string[];
+  /**
+   * Emitted module texts keyed by path relative to `runtimeDir` (`artifacts/Info.ts`,
+   * `runtime.ts`, `<client>/artifacts/Info.ts`). Populated in both disk and `memory` modes so
+   * Vite, Node loaders, and HMR can serve or hash modules without reading `.flamme/` from disk.
+   */
+  readonly files?: ReadonlyMap<string, string>;
   /**
    * The documents this run rebuilt, by their **compiler** names: the names the
    * extraction found, before any `transformDocument` hook renamed them, plus every
@@ -136,6 +142,11 @@ export interface GenerateOptions {
   readonly update?: boolean;
   /** Alias for `update: false`. */
   readonly check?: boolean;
+  /**
+   * Compile and emit every module into `CodegenResult.files` in memory without writing `.flamme/`
+   * to disk, while still updating `options.cache` for fast incremental HMR passes.
+   */
+  readonly memory?: boolean;
   /**
    * Persisted queries (`research/answers-report.md` Q4): write
    * `<runtimeDir>/persisted.json` and register it in `manifest.json`. In check
@@ -647,13 +658,16 @@ async function generateWithRust(
   }
   const documentNames = artifacts.map((artifact) => artifact.name);
   const compiledArtifacts = new Set(compiled);
-  const emitArtifacts = await emitSet({
-    config,
-    documentNames,
-    emittable: true,
-    compiled,
-    compiledArtifacts,
-  });
+  const emitArtifacts = await emitSet(
+    {
+      config,
+      documentNames,
+      emittable: true,
+      compiled,
+      compiledArtifacts,
+    },
+    options.memory === true,
+  );
   const { host } = await prepareNativeTree(nativeRun, config.plugins, emitArtifacts);
   const result: RunResult = {
     config,
@@ -671,12 +685,22 @@ async function generateWithRust(
     host,
   };
   const check = options.check === true || options.update === false;
-  if (hasErrors(diagnostics) || check) {
+  const memory = options.memory === true;
+  if (hasErrors(diagnostics) || check || memory) {
     await host.beforeEmit();
+    if (
+      !hasErrors(diagnostics) &&
+      memory &&
+      options.cache !== undefined &&
+      result.cacheState?.native !== undefined
+    ) {
+      options.cache.native = result.cacheState.native;
+    }
     return {
       artifacts,
       diagnostics,
       written: [],
+      files: new Map(host.emit.entries()),
       compiled,
       extraction: nativeRun.extraction,
     };
@@ -698,6 +722,7 @@ async function generateWithRust(
         }),
       ],
       written: [],
+      files: new Map(host.emit.entries()),
       compiled,
       extraction: nativeRun.extraction,
     };
@@ -706,6 +731,7 @@ async function generateWithRust(
     artifacts,
     diagnostics,
     written,
+    files: new Map(host.emit.entries()),
     compiled,
     extraction: nativeRun.extraction,
   };
@@ -923,11 +949,17 @@ interface EmitSetInput {
   readonly compiledArtifacts: ReadonlySet<string>;
 }
 
-async function emitSet(input: EmitSetInput): Promise<ReadonlySet<string> | undefined> {
+async function emitSet(
+  input: EmitSetInput,
+  skipDiskProbe = false,
+): Promise<ReadonlySet<string> | undefined> {
   if (!input.emittable || input.compiled.length === input.documentNames.length) {
     return undefined;
   }
   const emit = new Set(input.compiledArtifacts);
+  if (skipDiskProbe) {
+    return emit;
+  }
   const missing = await Promise.all(
     input.documentNames
       .filter((name) => !emit.has(name))
@@ -1781,13 +1813,16 @@ async function generateClients(
     const clientArtifacts = entry.run.response.artifacts;
     const clientCompiled = entry.run.response.compiled;
     // oxlint-disable-next-line eslint/no-await-in-loop -- one probe per client
-    const emitted = await emitSet({
-      config: entry.config,
-      documentNames: clientArtifacts.map((artifact) => artifact.name),
-      emittable: true,
-      compiled: clientCompiled,
-      compiledArtifacts: new Set(clientCompiled),
-    });
+    const emitted = await emitSet(
+      {
+        config: entry.config,
+        documentNames: clientArtifacts.map((artifact) => artifact.name),
+        emittable: true,
+        compiled: clientCompiled,
+        compiledArtifacts: new Set(clientCompiled),
+      },
+      options.memory === true,
+    );
     entry.emitArtifacts = emitted;
     clientArtifacts
       .filter((artifact) => emitted === undefined || emitted.has(artifact.name))
@@ -1821,9 +1856,25 @@ async function generateClients(
   const documentNames = runs.flatMap((entry) =>
     entry.run.response.artifacts.map((artifact) => `${entry.name}/${artifact.artifactFile}`),
   );
+  const memory = options.memory === true;
   await host.beforeEmit(new Set(compiled));
-  if (hasErrors(diagnostics) || check) {
-    return { artifacts, diagnostics, written: [], compiled, extraction };
+  if (hasErrors(diagnostics) || check || memory) {
+    if (
+      !hasErrors(diagnostics) &&
+      memory &&
+      options.cache !== undefined &&
+      Object.keys(cacheState).length > 0
+    ) {
+      options.cache.clients = cacheState;
+    }
+    return {
+      artifacts,
+      diagnostics,
+      written: [],
+      files: new Map(host.emit.entries()),
+      compiled,
+      extraction,
+    };
   }
   try {
     const written = await landTree({
@@ -1861,7 +1912,14 @@ async function generateClients(
       delete options.cache.schemaHash;
       delete options.cache.lists;
     }
-    return { artifacts, diagnostics, written, compiled, extraction };
+    return {
+      artifacts,
+      diagnostics,
+      written,
+      files: new Map(host.emit.entries()),
+      compiled,
+      extraction,
+    };
   } catch (error) {
     const code = error instanceof EmitError ? error.code : 'FLM2003';
     return {

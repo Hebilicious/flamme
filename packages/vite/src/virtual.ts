@@ -4,11 +4,115 @@
  * from plugin-vue's `?vue&type=…` requests and from Vize's ids.
  */
 
+import { dirname, posix, resolve } from 'node:path';
+
 /** The dev-only manifest module the client can import. */
 export const MANIFEST_VIRTUAL_ID = 'virtual:flamme/manifest';
 
 /** The resolved id of {@link MANIFEST_VIRTUAL_ID}. */
 export const MANIFEST_RESOLVED_ID = '\0flamme:manifest';
+
+/** Virtual runtime metadata module (`cacheKeys`, `defaultKeys`, `scalars`, `snapshotScope`). */
+export const RUNTIME_VIRTUAL_ID = 'virtual:flamme/runtime';
+
+/** The resolved id of {@link RUNTIME_VIRTUAL_ID} (`.ts` suffix lets Vite strip TS syntax). */
+export const RUNTIME_RESOLVED_ID = '\0flamme:runtime.ts';
+
+/** Public virtual routes table (`routes`, `pages`, `createFlammeRouter`). */
+export const PUBLIC_ROUTES_VIRTUAL_ID = 'virtual:flamme/routes';
+
+/** The resolved id of {@link PUBLIC_ROUTES_VIRTUAL_ID}. */
+export const PUBLIC_ROUTES_RESOLVED_ID = '\0flamme:routes.ts';
+
+/** Prefix for every in-memory generated module served directly from `PluginState.emittedFiles`. */
+export const MEMORY_PREFIX = '\0flamme:mem:';
+
+/** Builds the virtual module id for a path relative to `runtimeDir` (e.g. `artifacts/Info.ts`). */
+export function toMemoryId(relativePath: string): string {
+  return `${MEMORY_PREFIX}${relativePath}`;
+}
+
+/** Extracts the `runtimeDir`-relative path from a virtual memory id, or `undefined`. */
+export function fromMemoryId(id: string): string | undefined {
+  return id.startsWith(MEMORY_PREFIX) ? id.slice(MEMORY_PREFIX.length) : undefined;
+}
+
+/** Looks up a candidate specifier against an in-memory emitted file table. */
+function matchEmittedPath(
+  candidate: string,
+  emittedFiles: ReadonlyMap<string, string>,
+): string | undefined {
+  const normalized = candidate.replace(/^\/+/, '');
+  if (emittedFiles.has(normalized)) {
+    return normalized;
+  }
+  const withoutJs = normalized.endsWith('.js')
+    ? `${normalized.slice(0, -3)}.ts`
+    : normalized.endsWith('.mjs')
+      ? `${normalized.slice(0, -4)}.ts`
+      : undefined;
+  if (withoutJs !== undefined && emittedFiles.has(withoutJs)) {
+    return withoutJs;
+  }
+  if (emittedFiles.has(`${normalized}.ts`)) {
+    return `${normalized}.ts`;
+  }
+  if (emittedFiles.has(`${normalized}/index.ts`)) {
+    return `${normalized}/index.ts`;
+  }
+  return undefined;
+}
+
+/**
+ * Resolves `$flamme/...` and relative imports originating from an in-memory virtual module.
+ *
+ * Relative imports that stay inside the virtual tree resolve to `\0flamme:mem:...`; relative
+ * imports that escape the virtual tree (such as `../src/pages/index.vue` inside `routes.ts`)
+ * resolve to their real filesystem path against `runtimeDir`.
+ */
+export function resolveMemorySpecifier(
+  specifier: string,
+  importer: string | undefined,
+  runtimeDir: string | undefined,
+  emittedFiles: ReadonlyMap<string, string>,
+): string | null {
+  if (specifier === '$flamme' || specifier === '$flamme/') {
+    const found = matchEmittedPath('index.ts', emittedFiles);
+    return found === undefined ? null : toMemoryId(found);
+  }
+  if (specifier.startsWith('$flamme/')) {
+    const rest = specifier.slice('$flamme/'.length);
+    const found = matchEmittedPath(rest, emittedFiles);
+    return found === undefined ? null : toMemoryId(found);
+  }
+  if (importer === undefined || !specifier.startsWith('.')) {
+    return null;
+  }
+  const importerRel =
+    importer === RUNTIME_RESOLVED_ID
+      ? 'runtime/index.ts'
+      : importer === PUBLIC_ROUTES_RESOLVED_ID
+        ? 'routes.ts'
+        : importer === ROUTES_RESOLVED_ID
+          ? 'auto-routes.ts'
+          : fromMemoryId(importer);
+  if (importerRel === undefined) {
+    return null;
+  }
+  const baseDir = posix.dirname(importerRel);
+  const joined = posix.normalize(baseDir === '.' ? specifier : `${baseDir}/${specifier}`);
+  if (!joined.startsWith('..')) {
+    const found = matchEmittedPath(joined, emittedFiles);
+    if (found !== undefined) {
+      return toMemoryId(found);
+    }
+  }
+  if (runtimeDir !== undefined) {
+    const importerAbsDir = dirname(resolve(runtimeDir, importerRel));
+    return resolve(importerAbsDir, specifier);
+  }
+  return null;
+}
 
 /**
  * The virtual module `@flamme-graphql/router/auto` imports to install the generated route table.

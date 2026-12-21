@@ -26,6 +26,11 @@ export {
   type TransformParams,
   type TransformResult,
 } from './protocol.js';
+export {
+  registerFlammeNodeLoader,
+  type FlammeNodeLoader,
+  type NodeLoaderOptions,
+} from './node-loader.js';
 export type {
   ConfigWorkerInput,
   ConfigWorkerOutput,

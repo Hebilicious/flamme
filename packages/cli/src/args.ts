@@ -21,6 +21,8 @@ export interface GenerateArgs {
   readonly silent: boolean;
   /** `--persisted`: also write and register `persisted.json`. */
   readonly persisted: boolean;
+  /** `--declarations`: emit `*.d.gql.ts` / `*.d.graphql.ts` sidecars and `.flamme/project.d.ts`. */
+  readonly declarations: boolean;
   /** `--client <name>`: report one client of a multi-client project only. */
   readonly client: string | undefined;
 }
@@ -117,7 +119,7 @@ const CLIENT_PREFIX = '--client=';
 
 /** Flags each command accepts, beyond the value flags and the global `--help`/`--version`. */
 const COMMAND_FLAGS: Readonly<Record<CommandName, readonly string[]>> = {
-  generate: ['--watch', '--force', '--silent', '--persisted'],
+  generate: ['--watch', '--force', '--silent', '--persisted', '--declarations'],
   check: ['--json', '--persisted'],
   explain: ['--json'],
   refs: ['--json'],
@@ -130,7 +132,7 @@ const COMMAND_USAGE: readonly { readonly command: CommandName; readonly usage: s
   {
     command: 'generate',
     usage:
-      'generate [--config <path>] [--client <name>] [--watch] [--force] [--silent] [--persisted]',
+      'generate [--config <path>] [--client <name>] [--watch] [--force] [--silent] [--persisted] [--declarations]',
   },
   {
     command: 'check',
@@ -178,6 +180,11 @@ const OPTION_LINES: readonly OptionLine[] = [
     flag: '--persisted',
     description: 'write persisted.json, or fail check when it is stale',
     commands: ['generate', 'check'],
+  },
+  {
+    flag: '--declarations',
+    description: 'emit *.d.gql.ts / *.d.graphql.ts sidecars and .flamme/project.d.ts',
+    commands: ['generate'],
   },
   {
     flag: '--json',
@@ -253,6 +260,7 @@ function buildArgs(command: CommandName, collected: Collected): ParseResult {
         force: seen.has('--force'),
         silent: seen.has('--silent'),
         persisted: seen.has('--persisted'),
+        declarations: seen.has('--declarations'),
         client,
       },
     };

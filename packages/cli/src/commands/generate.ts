@@ -10,6 +10,7 @@ import {
   CompileError,
   ConfigError,
   createDiagnostic,
+  emitDeclarations,
   generate,
   toPosix,
   type ResolvedConfig,
@@ -37,6 +38,8 @@ export interface GenerateContext {
   readonly silent: boolean;
   /** `--persisted`: also write `<runtimeDir>/<client>/persisted.json`. */
   readonly persisted: boolean;
+  /** `--declarations`: emit `*.d.gql.ts` / `*.d.graphql.ts` sidecars and `.flamme/project.d.ts`. */
+  readonly declarations?: boolean;
   /**
    * `--client <name>`: report one client of a multi-client project only.
    *
@@ -90,6 +93,13 @@ async function compileOnce(config: ResolvedConfig, context: GenerateContext): Pr
     await clearRuntimeDir(config);
   }
   assertClientName(config, context.client);
+  if (context.declarations === true) {
+    const decls = await emitDeclarations(config);
+    if (!context.silent) {
+      context.io.stdout(`flamme: emitted ${decls.written.length} declaration file(s).`);
+    }
+    return 0;
+  }
   const result = await generate(config, { update: true, persisted: context.persisted });
   const run = runDiagnosticsOf(result, config);
   return reportResult(result, config, context.io, 'generate', context.silent, context.client, run);
