@@ -28,15 +28,20 @@ type CropBox = {
 };
 const uncropped: CropBox = { aspect: 1, maskSize: 'contain', maskPosition: 'center' };
 const cropCache = new Map<string, CropBox>();
-const crop = shallowRef<CropBox>(uncropped);
-const unit = computed(
-  () =>
-    'min(' +
-    100 / Math.max(17, props.species.height) +
-    'cqh,' +
-    55 / Math.max(1, props.species.height * crop.value.aspect) +
-    'cqw)',
-);
+const crop = shallowRef<CropBox | null>(null);
+const ruler = computed(() => {
+  if (!crop.value) return null;
+  const height = Math.max(20, props.species.height);
+  const step = 5 * Math.ceil(height / 30);
+  const ticks = Array.from({ length: Math.ceil(height / step) }, (_, i) => (i + 1) * step);
+  const span = ticks.length * step;
+  const width = props.species.height * crop.value.aspect;
+  return {
+    crop: crop.value,
+    ticks,
+    unit: 'min(' + 94 / span + 'cqh,' + 49 / Math.max(1, width) + 'cqw)',
+  };
+});
 
 watch(
   sprite,
@@ -50,8 +55,11 @@ watch(
       crop.value = cached;
       return;
     }
-    crop.value = uncropped;
-    if (typeof CanvasRenderingContext2D === 'undefined') return;
+    if (typeof CanvasRenderingContext2D === 'undefined') {
+      crop.value = uncropped;
+      return;
+    }
+    crop.value = null;
     let active = true;
     let idleHandle: number | null = null;
     onCleanup(() => {
@@ -70,7 +78,10 @@ watch(
         const width = (canvas.width = image.naturalWidth);
         const height = (canvas.height = image.naturalHeight);
         const pen = canvas.getContext('2d');
-        if (!pen) return;
+        if (!pen) {
+          crop.value = uncropped;
+          return;
+        }
         pen.drawImage(image, 0, 0);
         const pixels = pen.getImageData(0, 0, width, height).data;
         let top = height,
@@ -126,25 +137,57 @@ const weight = computed(() => formatWeight(props.species.weight));
   <section class="chapter dimensions">
     <header class="chapter-head">
       <h2>Size comparison</h2>
-      <small>Trainer · 1.7 m</small>
+      <small>Trainer · 1.7 m / {{ formatHeight(17).imperial }}</small>
     </header>
-    <div class="silhouettes" aria-hidden="true" :style="{ '--unit': unit }">
-      <svg viewBox="0 0 36 100" style="height: calc(17 * var(--unit))" fill="currentColor">
-        <ellipse cx="18" cy="8" rx="6.5" ry="8" />
-        <path
-          d="M13 15h10l9 5 4 29-4 4-6-23 1 27-3 36 5 5v2H18V59h-1l-3 41H3v-3l5-4-1-36 2-27-6 23-3-4 4-29Z"
-        />
-      </svg>
-      <div
-        v-if="sprite"
-        :style="{
-          height: 'calc(' + species.height + ' * var(--unit))',
-          aspectRatio: crop.aspect,
-          maskSize: crop.maskSize,
-          maskPosition: crop.maskPosition,
-          maskImage: 'url(' + sprite + ')',
-        }"
-      ></div>
+    <div class="silhouettes" aria-hidden="true" :style="{ '--unit': ruler?.unit }">
+      <template v-if="ruler">
+        <span
+          v-for="tick in ruler.ticks"
+          :key="tick"
+          class="tick"
+          :style="{ bottom: 'calc(' + tick + ' * var(--unit))' }"
+        >
+          {{ (tick / 10).toFixed(1) }} m
+        </span>
+        <svg class="trainer" viewBox="0 0 86 200" fill="currentColor" fill-rule="evenodd">
+          <path d="M28 14Q27 2 41 1Q51-1 57 9L70 13Q72 15 67 16L53 14Q39 12 28 17Z" />
+          <path
+            d="M30 18Q39 14 56 16L55 21L58 25L55 26L54 31L49 32L48 38L34 38L35 30L26 33L29 28L23 28L28 23L25 21Z"
+          />
+          <path
+            d="M26 43Q16 40 12 51L7 72Q5 84 12 87L19 87L20 70L26 54ZM11 71L13 64L19 65L19 67L14 66L13 72Z"
+          />
+          <path
+            d="M29 43L25 34L37 35L45 40L54 35L56 43L62 50L65 67L60 70L55 60L55 74L59 86L55 90L29 90L21 86L25 77L22 69L26 53ZM31 44Q41 42 44 51L46 63L43 64L41 52Q40 47 31 47ZM45 43L48 45L51 78L48 79ZM27 83L54 81L55 84L26 86Z"
+          />
+          <path d="M59 69L64 66L70 80L67 91L68 96L63 102L59 100L58 94L61 87L62 81Z" />
+          <path
+            d="M25 87L54 86L60 115L63 131L46 134L40 108L33 132L15 128L19 109ZM21 106L33 108L32 111L20 109ZM45 95L53 91L54 94L46 98Z"
+          />
+          <path
+            d="M16 128L31 131L26 150L21 173L11 171L13 148ZM48 132L61 130L62 147L68 172L57 174L50 150Z"
+          />
+          <path
+            d="M10 170L23 172L19 185L22 190L28 193L27 197L4 197L5 188L9 183ZM56 173L69 170L72 185L80 191L85 193L84 197L57 197L56 192L58 184Z"
+          />
+          <path d="M3 198H28V200H3ZM56 198H85V200H56Z" />
+          <path
+            d="M29 52Q34 47 39 54L41 67L38 76L33 89L34 97L30 102L25 101L23 96L26 87L29 72L28 66Z"
+            stroke="var(--panel)"
+            stroke-width="1.8"
+          />
+        </svg>
+        <div
+          v-if="sprite"
+          :style="{
+            height: 'calc(' + species.height + ' * var(--unit))',
+            aspectRatio: ruler.crop.aspect,
+            maskSize: ruler.crop.maskSize,
+            maskPosition: ruler.crop.maskPosition,
+            maskImage: 'url(' + sprite + ')',
+          }"
+        ></div>
+      </template>
     </div>
     <dl>
       <div>
@@ -169,7 +212,7 @@ const weight = computed(() => formatWeight(props.species.weight));
           {{ slot.ability.name }} <span>{{ slot.isHidden ? 'Hidden' : 'Slot ' + slot.slot }}</span>
         </summary>
         <NavLink :to="{ path: '/abilities', query: { ability: slot.ability.slug } }"
-          >{{ slot.ability.speciesCount }} species with {{ slot.ability.name }} ↗</NavLink
+          >{{ slot.ability.name }} · {{ slot.ability.speciesCount }} species ↗</NavLink
         >
         <p>{{ slot.ability.shortEffect || 'Effect unknown' }}</p>
       </details>
@@ -203,10 +246,7 @@ const weight = computed(() => formatWeight(props.species.weight));
               :stroke-dasharray="training.catchProbability + ' 100'"
             />
           </svg>
-          <small
-            >≈ {{ training.catchProbability }}% at full HP with a Poké Ball and no status
-            condition</small
-          >
+          <small>≈ {{ training.catchProbability }}% · Poké Ball · Full HP · No status</small>
         </div>
         <div>
           <dt>Base happiness</dt>
@@ -260,19 +300,50 @@ const weight = computed(() => formatWeight(props.species.weight));
   grid-column: 1/-1;
 }
 .silhouettes {
+  position: relative;
   container-type: size;
-  height: 192px;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  gap: 10%;
-  color: var(--muted);
+  height: 220px;
+  color: var(--ink);
   border-bottom: 2px solid var(--rule);
-  background: repeating-linear-gradient(0deg, transparent 0 23px, var(--divider) 23px 24px);
+  background:
+    linear-gradient(90deg, transparent 97%, var(--divider) 97%) 0 0 / 24px 100%,
+    radial-gradient(
+      ellipse 55% 85% at 75% 90%,
+      color-mix(in srgb, var(--type-color) 28%, transparent),
+      transparent
+    );
+}
+.tick {
+  position: absolute;
+  inset-inline: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transform: translateY(50%);
+  color: var(--muted);
+  font: 500 0.6875rem var(--digits);
+}
+.tick::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(to right, var(--rule) 9px, var(--divider) 9px);
+}
+.trainer,
+.silhouettes div {
+  position: absolute;
+  bottom: 0;
+  transform: translateX(-50%);
+}
+.trainer {
+  left: 30%;
+  height: calc(17 * var(--unit));
+  color: var(--ink);
 }
 .silhouettes div {
+  left: 74%;
   mask-repeat: no-repeat;
-  background: var(--key);
+  background: var(--type-fg);
 }
 dl > div,
 .ratio {

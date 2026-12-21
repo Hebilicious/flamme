@@ -125,7 +125,7 @@ defineExpose({ show });
     <p v-else-if="!matches.length">No matching favorites</p>
     <div v-for="item in matches" :key="item.id" class="favorite-row">
       <NavLink
-        :to="speciesLocation(item.id, generationFromQuery(route.query['gen']))"
+        :to="speciesLocation(item.id, generationFromQuery(route.query['gen']), route.query)"
         @click="open = false"
       >
         <img v-if="item.src" :src="item.src" alt="" width="44" height="44" />

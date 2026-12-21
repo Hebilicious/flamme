@@ -14,6 +14,8 @@ const props = defineProps<{
   /** The move on display, or `null` while the screen's documents are in flight. */
   readonly move: MoveEntry | null;
   readonly moves?: readonly MoveEntry[];
+  readonly games?: readonly (readonly [string, string])[];
+  readonly game?: string;
   readonly types?: readonly string[];
   /** The 1-based position of {@link move} in the species' learnset, for the counter. */
   readonly position: number;
@@ -35,6 +37,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
+  readonly selectGame: [code: string];
   readonly next: [];
   readonly previous: [];
   /** A generation chip was pressed: the page writes it to the URL. */
@@ -52,8 +55,8 @@ const nextDisabled = computed(() => props.loading || props.position >= props.tot
 <template>
   <section class="chapter browser" id="moves">
     <header class="chapter-head">
-      <h2>Learnset</h2>
-      <small>Current move data · learn methods by generation</small>
+      <h2>Moves terminal</h2>
+      <span class="eyebrow">Learnset</span>
     </header>
     <p
       v-if="
@@ -70,6 +73,18 @@ const nextDisabled = computed(() => props.loading || props.position >= props.tot
       @select="(generation) => emit('selectGeneration', generation)"
     />
 
+    <div v-if="games?.length" class="games segments" role="group" aria-label="Game">
+      <button type="button" :aria-pressed="!game" @click="emit('selectGame', '')">All</button>
+      <button
+        v-for="[code, label] in games"
+        :key="code"
+        type="button"
+        :aria-pressed="game === code"
+        @click="emit('selectGame', code)"
+      >
+        {{ label }}
+      </button>
+    </div>
     <div class="move-summary">
       <MoveDisplay :move="props.move" />
       <span id="move-controls" class="move-controls">
@@ -82,6 +97,8 @@ const nextDisabled = computed(() => props.loading || props.position >= props.tot
     <LearnsetTable
       v-if="props.moves"
       :moves="props.moves"
+      :game="props.game ?? ''"
+      @reset="emit('selectGame', '')"
       :types="props.types ?? []"
       :generation="props.generation ?? null"
       :id="props.id"
@@ -91,12 +108,43 @@ const nextDisabled = computed(() => props.loading || props.position >= props.tot
 </template>
 
 <style scoped>
+.games.segments {
+  margin: 0 0 12px;
+  background: transparent;
+  gap: 6px;
+  padding: 0;
+}
+.games.segments button {
+  border-radius: var(--radius);
+  border: 1px solid var(--rule);
+  background: var(--panel);
+  flex: 0 1 auto;
+  padding-inline: 14px;
+}
+.games.segments button[aria-pressed='true'] {
+  border-color: transparent;
+}
+@media (max-width: 48rem) {
+  .games.segments button {
+    flex: 1 1 auto;
+    padding-inline: 8px;
+    white-space: normal;
+    font-size: 0.75rem;
+  }
+}
 .move-summary {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
-  background: var(--inset);
+  background:
+    linear-gradient(
+      105deg,
+      color-mix(in srgb, var(--type-color) 20%, transparent),
+      transparent 60%
+    ),
+    var(--inset);
+  box-shadow: inset 3px 0 var(--type-fg);
   border-radius: var(--radius);
   padding: 8px 12px;
   margin-bottom: 16px;
@@ -133,7 +181,12 @@ const nextDisabled = computed(() => props.loading || props.position >= props.tot
     font-size: 0.75rem;
   }
 }
-.browser :deep(.species-nav a:hover) {
-  color: var(--key);
+@media (hover: hover) and (pointer: fine) {
+  .games.segments button:hover:not(:disabled) {
+    border-color: var(--key);
+  }
+  .browser :deep(.species-nav a:hover) {
+    color: var(--key);
+  }
 }
 </style>

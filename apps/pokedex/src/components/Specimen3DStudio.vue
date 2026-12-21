@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import type { InfoSpecies } from '../species-types.js';
 import type { LightPreset, loadStudio, ViewCommand } from '../three-studio.js';
+import DexSelect from './DexSelect.vue';
 import InstrumentIcon from './InstrumentIcon.vue';
 import InstrumentSheet from './InstrumentSheet.vue';
 
@@ -25,6 +26,8 @@ const controls = ref(false);
 const lighting = ref<LightPreset>('Daylight');
 const wireframe = ref(false);
 const speed = ref(1);
+const lights = ['Daylight', 'Lab', 'Hologram'] as const;
+const rates = [0.5, 1, 1.5];
 const commands = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '+', '-', 'Home'] as const;
 const labels: Record<ViewCommand, string> = {
   ArrowLeft: 'Left',
@@ -35,24 +38,30 @@ const labels: Record<ViewCommand, string> = {
   '-': 'Zoom −',
   Home: 'Reset',
 };
-const groups = computed(() => {
-  const forms = new Map<string, Model[]>();
-  for (const model of props.models) {
-    const key = ['mega', 'megaShiny', 'x', 'y'].includes(model.form)
+const forms = computed(() => {
+  return props.models.map(({ form: variant, label, url }) => ({
+    value: url,
+    label,
+    meta: ['mega', 'megaShiny', 'x', 'y'].includes(variant)
       ? 'Mega'
-      : ['alolan', 'galar', 'hisuian'].includes(model.form)
+      : ['alolan', 'galar', 'hisuian'].includes(variant)
         ? 'Regional'
-        : model.form === 'gmax'
-          ? 'Gigantamax'
-          : ['regular', 'shiny'].includes(model.form)
+        : variant === 'gmax'
+          ? 'G-Max'
+          : ['regular', 'shiny'].includes(variant)
             ? 'Standard'
-            : 'Other';
-    const members = forms.get(key) ?? [];
-    members.push(model);
-    forms.set(key, members);
-  }
-  return [...forms];
+            : 'Other',
+  }));
 });
+const clips = computed(
+  () =>
+    stage.value?.clips.map(({ label }, value) => {
+      const separator = label.indexOf('_');
+      if (separator < 0) return { label, value };
+      const action = label.slice(separator + 1).replaceAll('_', ' ');
+      return { label: action.charAt(0).toUpperCase() + action.slice(1), value };
+    }) ?? [],
+);
 function keydown(event: KeyboardEvent) {
   const command = commands.find((key) => key === event.key);
   if (command) {
@@ -165,21 +174,19 @@ onBeforeUnmount(() => {
   <div v-else-if="!stage" class="media-message" role="status">Loading model…</div>
   <div v-else class="base-note">Base species stats</div>
   <div class="media-keys" @keydown.stop>
-    <select v-model="form" aria-label="Form">
-      <optgroup v-for="[group, modelsInGroup] in groups" :key="group" :label="group">
-        <option v-for="model in modelsInGroup" :key="model.url" :value="model.url">
-          {{ model.label }}
-        </option>
-      </optgroup>
-    </select>
-    <select
-      v-if="stage?.clips.length"
+    <DexSelect
+      aria-label="Form"
+      :options="forms"
+      :model-value="form"
+      @update:model-value="form = String($event)"
+    />
+    <DexSelect
+      v-if="clips.length"
       aria-label="Animation clip"
-      :value="clip"
-      @change="stage?.select(Number(($event.target as HTMLSelectElement).value), !reduced)"
-    >
-      <option v-for="(item, i) in stage.clips" :key="i" :value="i">{{ item.label }}</option>
-    </select>
+      :options="clips"
+      :model-value="clip"
+      @update:model-value="stage?.select(Number($event), !reduced)"
+    />
     <span v-else-if="stage" class="legend">Pose only</span>
     <button v-if="stage?.clips.length" type="button" @click="stage.toggle()">
       {{ held ? 'Replay' : playing ? 'Pause' : 'Play' }}
@@ -197,19 +204,31 @@ onBeforeUnmount(() => {
   </div>
   <InstrumentSheet v-if="controls" title="Studio controls" @close="controls = false">
     <div class="tuning">
-      <label
-        >Lighting<select v-model="lighting">
-          <option>Daylight</option>
-          <option>Lab</option>
-          <option>Hologram</option>
-        </select></label
-      >
+      <h3>Lighting</h3>
+      <div class="segments" role="group" aria-label="Lighting">
+        <button
+          v-for="light in lights"
+          :key="light"
+          type="button"
+          :aria-pressed="lighting === light"
+          @click="lighting = light"
+        >
+          {{ light }}
+        </button>
+      </div>
       <label>Wireframe<input type="checkbox" v-model="wireframe" /></label>
-      <label
-        >Playback<select v-model.number="speed">
-          <option v-for="rate in [0.5, 1, 1.5]" :key="rate" :value="rate">{{ rate }}×</option>
-        </select></label
-      >
+      <h3>Playback</h3>
+      <div class="segments" role="group" aria-label="Playback">
+        <button
+          v-for="rate in rates"
+          :key="rate"
+          type="button"
+          :aria-pressed="speed === rate"
+          @click="speed = rate"
+        >
+          {{ rate }}×
+        </button>
+      </div>
       <div class="views">
         <button
           class="key"
@@ -221,14 +240,12 @@ onBeforeUnmount(() => {
           {{ labels[command] }}
         </button>
       </div>
-      <p>
-        Arrow keys rotate. Use + and − or Shift + wheel to zoom. Home resets the view. Forms only
-        affect the model.
-      </p>
+      <small>Arrows · Rotate　+/− · Zoom　Home · Reset</small>
       <button type="button" class="key primary" @click="enlarge">Full stage</button>
     </div>
   </InstrumentSheet>
   <dialog
+    class="fullscreen"
     ref="fullscreen"
     aria-label="Full stage"
     @close="restore"
@@ -252,7 +269,7 @@ onBeforeUnmount(() => {
   pointer-events: auto;
 }
 .studio :deep(canvas),
-dialog :deep(canvas) {
+.fullscreen :deep(canvas) {
   width: 100%;
   height: 100%;
   display: block;
@@ -277,8 +294,20 @@ dialog :deep(canvas) {
   color: var(--rail-muted);
   pointer-events: none;
 }
-.media-keys select {
-  max-width: 32%;
+.media-keys :deep(.dex-select) {
+  flex: 1;
+  max-width: 12rem;
+}
+.media-keys :deep(.trigger) {
+  min-width: 0;
+  padding-inline: 6px;
+  background: #ffffff0f;
+  border: 1px solid #ffffff36;
+  color: var(--on-rail);
+  font-size: 0.8125rem;
+}
+.media-keys > button:not(.icon-key) {
+  min-width: 7ch;
 }
 .tuning {
   display: grid;
@@ -295,7 +324,7 @@ label {
   gap: 6px;
   flex-wrap: wrap;
 }
-dialog {
+.fullscreen {
   width: 96vw;
   height: 90dvh;
   max-width: none;
@@ -304,10 +333,10 @@ dialog {
   background: var(--rail);
   padding: 0;
 }
-dialog::backdrop {
+.fullscreen::backdrop {
   background: var(--scrim);
 }
-dialog button {
+.fullscreen button {
   position: absolute;
   top: 10px;
   right: 10px;

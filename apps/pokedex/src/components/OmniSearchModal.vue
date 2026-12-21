@@ -52,7 +52,7 @@ function speciesChoice(id: number, name?: string): Choice {
     label: name ?? 'Open species',
     group: 'Species',
     id,
-    to: speciesLocation(id, generation),
+    to: speciesLocation(id, generation, route.query),
   };
 }
 
@@ -79,7 +79,11 @@ const choices = computed(() => {
   }
   const destinations = [
     { name: 'National Dex', icon: 'dex', to: props.dexTarget },
-    { name: 'Species', icon: 'species', to: speciesLocation(lastSpeciesId.value, generation) },
+    {
+      name: 'Species',
+      icon: 'species',
+      to: speciesLocation(lastSpeciesId.value, generation, route.query),
+    },
     ...props.tools,
     { name: 'Stats', icon: 'table', to: statsLocation(lastSpeciesId.value, generation) },
   ] as const;

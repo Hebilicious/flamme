@@ -250,6 +250,22 @@ describe('installHistoryTransitions', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('settles an immediate Back without starting a second snapshot during a push', async () => {
+    const calls = installViewTransitions();
+    const settled = vi.fn<() => void>();
+    const uninstall = installHistoryTransitions({
+      afterEach(listener) {
+        listener();
+        return settled;
+      },
+    });
+    await runViewTransition(() => window.dispatchEvent(new Event('popstate')));
+    uninstall();
+    expect(calls).toHaveLength(1);
+    expect(settled).toHaveBeenCalledOnce();
+    expect(document.documentElement.getAttribute(TRANSITION_DIRECTION_ATTRIBUTE)).toBe('back');
+  });
+
   it('gives up on a popstate that navigates nowhere, so the transition cannot hang', async () => {
     const calls = installViewTransitions();
     const uninstall = installHistoryTransitions(

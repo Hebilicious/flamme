@@ -45,7 +45,7 @@ const chart = computed(() => ({
   <section class="chapter">
     <header class="chapter-head">
       <h2>Type defenses</h2>
-      <small>Current type chart · before abilities and items</small>
+      <small>Before abilities and items</small>
     </header>
     <div class="matrix">
       <button
@@ -89,7 +89,7 @@ button {
   gap: 2px 5px;
   border: 1px solid var(--divider);
   border-radius: var(--radius);
-  background: var(--inset);
+  background-color: var(--inset);
   min-height: 64px;
   padding-block: 5px;
   font: 600 0.8125rem var(--body);
@@ -106,16 +106,30 @@ button svg {
   color: var(--type-fg);
 }
 button[data-bucket$='weak'] {
-  background: color-mix(in srgb, var(--stat-low) 24%, var(--panel));
+  background-color: color-mix(in srgb, var(--stat-low) 24%, var(--panel));
 }
 button[data-bucket$='resist'] {
-  background: color-mix(in srgb, var(--stat-good) 23%, var(--panel));
+  background-color: color-mix(in srgb, var(--stat-good) 23%, var(--panel));
 }
 button[data-bucket='immune'] {
-  background: color-mix(in srgb, var(--stat-elite) 24%, var(--panel));
+  background-color: color-mix(in srgb, var(--stat-elite) 24%, var(--panel));
 }
-button:hover {
-  border-color: var(--rule);
+.matrix button {
+  background-image: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--type-color) 26%, transparent),
+    transparent 57%
+  );
+  box-shadow:
+    inset 0 3px var(--type-color),
+    var(--seam);
+}
+@media (hover: hover) and (pointer: fine) {
+  button:hover {
+    border-color: var(--type-fg);
+    color: var(--type-fg);
+    background-color: var(--panel);
+  }
 }
 button[aria-pressed='true'] {
   outline: 2px solid var(--key);

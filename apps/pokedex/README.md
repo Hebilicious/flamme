@@ -25,28 +25,36 @@ real data (including `multipart/mixed; deferSpec=20220824` controlled by `POKEDE
 
 ## Species dossier
 
-Open `/6` to inspect Charizard. The local sprite stays in the same square while the official art
-decodes. Choose **Sprite** to flip between front and back, or **HD** to see shiny artwork. The
-optional media come from the PokeAPI artwork and cry repositories and the Pokémon 3D API assets
-repository. Unavailable media leave the local sprite and species data usable.
+Open `/6` to inspect Charizard. Choose **Art**, **Sprite**, **3D** or **Card**. The URL keeps your
+choice as you browse, including when you follow an evolution. Try
+`/6?view=sprite&shiny=1&facing=back` for Charizard’s shiny back sprite. The default view is Art,
+with Shiny off and the sprite facing forward. The URL omits these defaults.
 
-- **3D Studio** loads Three.js and the chosen model on demand. The Vite plugin serves the decoder
+- **Art** shows the official artwork. **Sprite** switches between front and back. Both have a
+  **Shiny** switch. If an image fails to load, the local front sprite appears with a retry button.
+- **3D** loads Three.js and the chosen model on demand. The Vite plugin serves the decoder
   files from the installed Three.js package at `/draco/` and includes them in the production assets.
-  Drag to orbit, use the arrow keys to rotate, press + or − to zoom and Home to reset. The selectors
-  show forms in the asset manifest and clips embedded in the model. Stats describe the base species.
-- **Holo Card** uses HTML and CSS, with HTML-in-Canvas where supported. Export creates a
+  Drag to orbit, use the arrow keys to rotate, press + or − to zoom and Home to reset. Choose a
+  form and animation, then open Studio controls to change lighting and speed. Stats describe the
+  base species. If a species has no model, 3D stays selected until you choose another view.
+- **Card** uses HTML and CSS, with HTML-in-Canvas where supported. Export creates a
   1080 × 1512 PNG. If the browser cannot read the artwork, choose **Use local sprite**.
 - **Cry** starts playback on demand. The oscilloscope shows the sound's time-domain samples.
   Browsers without Web Audio use native controls.
-- **Overview** includes versioned descriptions, abilities, training, breeding and a stat calculator.
-  Select a stat to adjust IVs, EVs and nature at level 50 or 100. **Defense** shows incoming damage
-  before abilities and items. **Evolution** follows the recorded edges, including alternate triggers.
-- **Moves** reads generations I–IX together. Search, filter, sort and page the selected generation
-  locally. Use `?gen=1` to link to the first generation. A species without that learnset shows its
-  newest one. STAB marks damaging moves matching either species type.
-- **Notes** saves each draft on the device as you type. **Save** sends up to 1,000 UTF-16 code units
-  to the shared demo server through the local write queue. Confirming **Clear** sends an empty note.
-  Other users can see saved notes on the same server instance, and the server forgets them on restart.
+
+Artwork, shiny sprites and cries come from PokeAPI. Models come from the Pokémon 3D API assets
+repository. Use the game buttons to switch Pokédex entries. Scroll past the name to pin the
+species, types, previous and next controls, star, party toggle and chapter buttons.
+
+- **Overview** compares size with a 1.7 m trainer and shows abilities, training and breeding.
+  Select a stat to adjust IVs, EVs and nature at level 50 or 100.
+- **Defense** shows incoming damage before abilities and items.
+- **Evolution** follows the recorded edges, including alternate triggers.
+- **Moves** reads generations I–IX together. Use `?gen=1` to link to the first generation.
+  A species without that learnset shows its newest one. Pick a game, then filter by method, type,
+  damage class or name. Method counts update with the filters. Each row identifies the games
+  that teach the move. STAB marks damaging moves matching either species type. Expand a row
+  for its effect and the link to the move index.
 
 ## Power Tools
 
@@ -155,13 +163,13 @@ the reader activated, or the hero they are leaving, and the destination species 
 `.species-sprite-frame` in `SpecimenStage.vue`).
 
 The browser interpolates the two named squares. Only the activated row and the species poster
-participate. The WebGL surface and the foil card have no transition name. A pending route can use
-the previously decoded bitmap while its own local sprite loads.
+participate. The WebGL surface and the foil card have no transition name.
 
-- **The sprite is opaque on every frame.** The old snapshot is hidden, the new one fills the group,
-  and neither animates its own opacity: a fade was tried and rejected, because a translucent sprite
-  lets the panel behind it show through (the probe computes that share on every frame and requires
-  zero). A species → species move is the same slot on both sides, so it swaps in place at scale 1.
+- **The slot snapshot stays opaque.** The browser hides the old snapshot and fills the group
+  with the new one. Inside the slot, Art holds the last artwork until the next image decodes,
+  then crossfades the two. The local sprite stays hidden unless the artwork fails to load.
+  Neighbouring species preload their regular artwork and, when selected, their shiny artwork.
+
 - **`root` does not animate.** It used to cross-fade (the old snapshot out over 130ms, the new one in
   over 170ms) and mid-animation both were partly transparent, so the page's own background showed
   through the device: measured, 33% of the composite inside the LCD. Both snapshots are painted opaque
@@ -545,7 +553,8 @@ screen paints (species, flavour, sprite, evolution chain, the whole learnset, an
 the `SpeciesTypes` fragment the chips row declares) with no `delay` and no `@defer`, and the page
 renders its pending state until that read has settled and its bitmaps are decoded
 (`src/screen-gate.ts`). The screen therefore cannot assemble itself in stages in front of the reader:
-name, flavour, moves, chain, types and sprite land in one frame. The trade is that a cold load waits
+name, flavour, moves, chain, types and local sprites land in one frame. Optional artwork decodes
+separately in the reserved viewer. The trade is that a cold load waits
 for its own sprites before painting text, which on a warm move costs nothing because `useSpeciesWarm`
 has already decoded them.
 

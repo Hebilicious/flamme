@@ -7,6 +7,7 @@
   --brief-width: 320px;
   padding: 12px 0 var(--s8);
   min-width: 0;
+  font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
 .dossier :is(h1, h2, h3, p, dl, dd) {
@@ -25,10 +26,22 @@
   color: var(--muted);
   font: 0.8125rem/1.45 var(--body);
 }
+.dossier :is(button, a, summary) {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.dossier summary {
+  touch-action: manipulation;
+  transition: transform 120ms var(--snap);
+}
+.dossier summary:active {
+  transform: scale(0.97);
+}
 .dossier button:disabled {
   opacity: 0.55;
 }
-.dossier :is(select, input, textarea) {
+.dossier :is(input, textarea):not(.field input) {
   min-width: 0;
   border: 1px solid var(--rule);
   border-radius: var(--radius);
@@ -36,10 +49,6 @@
   color: var(--ink);
   min-height: 44px;
   padding: 6px 8px;
-}
-.dossier select {
-  max-width: 100%;
-  text-overflow: ellipsis;
 }
 .dossier .chapter {
   min-width: 0;
@@ -79,8 +88,23 @@
   font: 600 0.8125rem var(--body);
   white-space: nowrap;
 }
-.dossier .segments button:hover:not(:disabled) {
-  background: var(--panel);
+@media (hover: hover) and (pointer: fine) {
+  .dossier .segments button:hover:not(:disabled) {
+    background: var(--panel);
+    box-shadow: inset 0 0 0 1px var(--rule);
+  }
+  .dossier
+    :is(.media-keys > button, .media-keys .trigger, .media-message button, .cry button):hover:not(
+      :disabled
+    ) {
+    background: #ffffff19;
+    color: var(--contact);
+  }
+  .dossier :is(th button, .guide summary, .guide a, .effect a):hover {
+    color: var(--accent-ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
 }
 .dossier .segments button[aria-pressed='true']:not(:disabled) {
   color: var(--on-key);
@@ -120,7 +144,7 @@
   z-index: 3;
   padding-inline: 6px;
 }
-.dossier .media-keys :is(button, select) {
+.dossier .media-keys > button {
   font: 600 0.8125rem var(--body);
   display: inline-flex;
   align-items: center;
@@ -134,21 +158,7 @@
   border-radius: 5px;
   white-space: nowrap;
 }
-.dossier .media-keys :is(button:hover, select:hover, select:focus) {
-  background: #ffffff19;
-}
-.dossier .media-keys select {
-  background: var(--rail);
-  border: 1px solid #ffffff42;
-  min-width: 0;
-  flex-shrink: 1;
-}
-.dossier .media-keys option,
-.dossier .media-keys optgroup {
-  color: var(--ink);
-  background: var(--panel);
-}
-.dossier .media-keys button[aria-pressed='true'] {
+.dossier .media-keys > button[aria-pressed='true'] {
   color: var(--contact);
   background: color-mix(in srgb, var(--contact) 12%, transparent);
 }
@@ -195,6 +205,11 @@
     --well-height: 360px;
   }
 }
+@media (max-width: 56rem) {
+  .dossier .chapter {
+    scroll-margin-top: 116px;
+  }
+}
 @media (max-width: 48rem) {
   .dossier {
     --section-gap: 12px;
@@ -205,12 +220,9 @@
   .dossier .media-keys {
     gap: 4px;
   }
-  .dossier .media-keys :is(button, select) {
+  .dossier .media-keys > button {
     padding-inline: 6px;
     font-size: 0.75rem;
-  }
-  .dossier .chapter {
-    scroll-margin-top: 52px;
   }
 }
 @media (max-width: 22.49rem) {

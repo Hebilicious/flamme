@@ -173,7 +173,11 @@ onBeforeUnmount(() => close());
       :aria-activedescendant="searchable ? undefined : activeId"
       @click="open ? close() : show()"
     >
-      <i v-if="selected?.swatch" :style="{ background: selected.swatch }"></i>
+      <i
+        v-if="selected?.swatch"
+        :data-type="selected.value"
+        :style="{ background: selected.swatch }"
+      ></i>
       <InstrumentIcon v-if="selected?.icon" :name="selected.icon" :size="18" />
       <span>{{ selected?.label ?? placeholder ?? 'Choose' }}</span>
       <InstrumentIcon class="chevron" name="chevron-down" :size="16" />
@@ -208,7 +212,11 @@ onBeforeUnmount(() => close());
           @mousedown.prevent
           @click="choose(option)"
         >
-          <i v-if="option.swatch" :style="{ background: option.swatch }"></i>
+          <i
+            v-if="option.swatch"
+            :data-type="option.value"
+            :style="{ background: option.swatch }"
+          ></i>
           <InstrumentIcon v-if="option.icon" :name="option.icon" :size="18" />
           <span>{{ option.label }}</span>
           <small v-if="option.meta">{{ option.meta }}</small>

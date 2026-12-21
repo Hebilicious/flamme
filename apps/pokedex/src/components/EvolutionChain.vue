@@ -235,12 +235,29 @@ const path = computed(() => {
   align-items: center;
   gap: 0;
   justify-content: center;
-  background: var(--deck);
+  background:
+    radial-gradient(
+      ellipse at 50% 41%,
+      color-mix(in srgb, var(--type-color) 36%, transparent),
+      transparent 74%
+    ),
+    linear-gradient(135deg, var(--panel), var(--deck));
+  box-shadow: var(--seam);
   border: 1px solid var(--divider);
   border-radius: 8px;
 }
-.branch :deep(.preview:hover) {
-  border-color: var(--key);
+.branch.current :deep(.preview) {
+  background-color: color-mix(in srgb, var(--type-color) 28%, var(--panel));
+  border-color: var(--type-fg);
+}
+@media (hover: hover) and (pointer: fine) {
+  .branch :deep(.preview:hover),
+  .condition:hover span {
+    border-color: var(--type-fg);
+    box-shadow:
+      var(--lift),
+      inset 0 0 0 1px var(--type-fg);
+  }
 }
 .branch :deep(.preview-sprite),
 .family :deep(.preview-slot) {
@@ -285,7 +302,7 @@ const path = computed(() => {
   color: var(--key);
 }
 .pulse {
-  animation: travel 360ms var(--snap) both;
+  animation: travel 220ms var(--snap) both;
 }
 @keyframes travel {
   0% {
@@ -321,7 +338,7 @@ const path = computed(() => {
   .condition {
     position: absolute;
     top: 50%;
-    transform: translateY(-50%);
+    translate: 0 -50%;
     left: -190px;
     max-width: none;
   }

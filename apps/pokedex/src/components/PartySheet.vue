@@ -36,7 +36,7 @@ const options = computed(() => {
       <div v-for="(id, slot) in slots" :key="slot" class="member">
         <template v-if="id">
           <NavLink
-            :to="speciesLocation(id, generationFromQuery(route.query['gen']))"
+            :to="speciesLocation(id, generationFromQuery(route.query['gen']), route.query)"
             :title="nameFor(id)"
             @click="emit('close')"
           >
@@ -60,7 +60,7 @@ const options = computed(() => {
         v-for="id in partyIds"
         :key="id"
         class="option"
-        :to="speciesLocation(id, generationFromQuery(route.query['gen']))"
+        :to="speciesLocation(id, generationFromQuery(route.query['gen']), route.query)"
         @click="emit('close')"
       >
         <small>{{ formatDexNumber(id) }}</small>

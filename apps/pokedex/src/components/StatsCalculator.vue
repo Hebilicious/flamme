@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { calculateStat, statBoundsAtLevel } from '../../shared/type-chart.js';
 import { statTier, statValue } from '../dex-index.js';
 import { statColumns } from '../dex-query.js';
+import DexSelect from './DexSelect.vue';
 import StatRadar from './StatRadar.vue';
 
 const props = defineProps<{
@@ -14,12 +15,38 @@ const props = defineProps<{
 const level = ref(50);
 const active = ref('hp');
 const expanded = ref('');
-const training = ref(statColumns.map(() => ({ iv: 31, ev: 0, nature: 1 })));
+const training = ref(statColumns.map(() => ({ iv: 31, ev: 0 })));
+const natureStats = statColumns.filter(({ field }) => field !== 'hp');
+const natures = [
+  ['Hardy', 'Lonely', 'Adamant', 'Naughty', 'Brave'],
+  ['Bold', 'Docile', 'Impish', 'Lax', 'Relaxed'],
+  ['Modest', 'Mild', 'Bashful', 'Rash', 'Quiet'],
+  ['Calm', 'Gentle', 'Careful', 'Quirky', 'Sassy'],
+  ['Timid', 'Hasty', 'Jolly', 'Naive', 'Serious'],
+]
+  .flatMap((names, up) =>
+    names.map((label, down) => {
+      const boost = natureStats[up]!;
+      const cut = natureStats[down]!;
+      return {
+        label,
+        value: label,
+        boost: boost.field,
+        cut: cut.field,
+        meta: up === down ? 'Neutral' : '+' + boost.label + ' / −' + cut.label,
+      };
+    }),
+  )
+  .toSorted((a, b) => a.label.localeCompare(b.label));
+const chosen = ref('Hardy');
+const nature = computed(() => natures.find(({ value }) => value === chosen.value)!);
+
 const rows = computed(() =>
   statColumns.map(({ field, label }, i) => {
     const base = statValue(props.stats, field) ?? 0;
     const settings = training.value[i]!;
-    const nature = settings.nature === 1.1 || settings.nature === 0.9 ? settings.nature : 1;
+    const { boost, cut } = nature.value;
+    const multiplier = boost === cut ? 1 : field === boost ? 1.1 : field === cut ? 0.9 : 1;
     const { min, max } = statBoundsAtLevel(field, base, level.value);
     return {
       field,
@@ -28,7 +55,7 @@ const rows = computed(() =>
       settings,
       min,
       max,
-      result: calculateStat(field, base, level.value, settings.iv, settings.ev, nature),
+      result: calculateStat(field, base, level.value, settings.iv, settings.ev, multiplier),
     };
   }),
 );
@@ -136,16 +163,17 @@ function toggle(field: string) {
                     :value="row.settings.ev"
                     @input="update($event, row.settings, 'ev')"
                 /></label>
-                <label
-                  >Nature<select
-                    v-model.number="row.settings.nature"
+                <div class="nature">
+                  Nature
+                  <DexSelect
+                    aria-label="Nature"
+                    :model-value="chosen"
+                    :options="natures"
+                    searchable
                     :disabled="row.field === 'hp'"
-                  >
-                    <option :value="0.9">−10%</option>
-                    <option :value="1">Neutral</option>
-                    <option :value="1.1">+10%</option>
-                  </select></label
-                >
+                    @update:model-value="chosen = String($event)"
+                  />
+                </div>
                 <output>{{ row.label }} {{ row.result }}</output>
               </div>
             </td>
@@ -157,10 +185,7 @@ function toggle(field: string) {
       <strong>BST {{ bst }}</strong><span v-if="props.rank">National rank #{{ props.rank }}</span
       ><span v-if="props.percentile !== undefined">Percentile {{ props.percentile }}</span>
     </footer>
-    <p class="hint">
-      Modern rules · Select a stat to adjust IVs, EVs and nature. The six maxima cannot be trained
-      together.
-    </p>
+    <p class="hint">Modern rules · Individual stat limits</p>
   </section>
 </template>
 
@@ -196,7 +221,7 @@ footer strong {
   gap: 12px;
   margin-top: 10px;
 }
-@container calc-stats (min-width: 34rem) {
+@container calc-stats (min-width: 30rem) {
   .calculation {
     grid-template-columns: minmax(180px, 38%) minmax(0, 1fr);
   }
@@ -276,12 +301,16 @@ tbody.selected {
   padding: 10px 0;
   color: var(--ink);
 }
-label {
+label,
+.nature {
   font: 600 0.75rem var(--body);
-  flex: 1;
+  flex: 1 0 58px;
 }
-input,
-select {
+.nature {
+  flex: 2 1 118px;
+  min-width: 110px;
+}
+input {
   display: block;
   min-height: 44px;
   width: 100%;
@@ -291,12 +320,10 @@ select {
   border-radius: 4px;
   padding: 4px;
 }
-select {
-  min-width: 94px;
-}
 output {
   color: var(--key);
   font-size: 1rem;
+  min-width: 8ch;
   padding-bottom: 10px;
 }
 </style>

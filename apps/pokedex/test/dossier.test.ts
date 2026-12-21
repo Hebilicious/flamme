@@ -103,12 +103,15 @@ describe('Biometrics', () => {
     await view.find('[aria-label="Calculate speed"]').trigger('click');
     await view.find('[max="31"]').setValue('-1');
     await view.find('[max="252"]').setValue('999');
-    await view.find('select').setValue('1.1');
+    await view.find('button[aria-label="Nature"]').trigger('click');
+    await view.find('input[aria-label="Nature"]').setValue('jolly');
+    expect(view.find('[role="option"]').text()).toContain('+Spe / −SpA');
+    await view.find('[role="option"]').trigger('click');
     expect(view.find('output').text()).toBe('Spe 272');
     await view.find('[max="31"]').setValue('31');
     expect(view.find('output').text()).toBe('Spe 306');
     await view.find('[aria-label="Calculate hp"]').trigger('click');
-    expect(view.find('select').attributes('disabled')).toBeDefined();
+    expect(view.find('button[aria-label="Nature"]').attributes('disabled')).toBeDefined();
     expect(view.find('footer').text()).toContain('BST 320');
     expect(view.find('footer').text()).toContain('#550');
     expect(view.find('footer').text()).toContain('Percentile 46');
@@ -137,6 +140,21 @@ describe('Species dossier with the fixture schema', () => {
     const view = app.wrapper;
     await waitFor(() => view.findAll('.matrix button').length === 18, app.client);
     expect(view.find('.stage').attributes('data-type')).toBe('fire');
+    expect(view.find('.dossier select').exists()).toBe(false);
+    expect(view.find('.dossier .notes').exists()).toBe(false);
+    expect(view.find('.dossier a[href^="/stats/"]').exists()).toBe(false);
+    expect(view.findAll('.jump button').map((node) => node.text())).toEqual([
+      'Overview',
+      'Defense',
+      'Evolution',
+      'Moves',
+    ]);
+    expect(view.findAll('.mode button').map((node) => node.text())).toEqual([
+      'Art',
+      'Sprite',
+      '3D',
+      'Card',
+    ]);
     expect(view.find('.brief .total').text()).toContain('534');
     expect(view.find('.matrix [data-type="rock"]').text()).toContain('4×');
     expect(view.find('#defense footer').text()).toMatch(
@@ -152,11 +170,175 @@ describe('Species dossier with the fixture schema', () => {
     expect(view.find('.guide a').attributes('href')).toContain('/abilities?ability=blaze');
     expect(view.find('.guide .ratio').text()).toContain('87.5%');
     expect(view.find('.dimensions dl').text()).toContain('90.5 kg');
-    await view.find('[aria-label="Pokédex entry version"]').setValue('0');
+    const version = button(view, 'Scarlet', '[aria-label="Pokédex entry version"]');
+    await version.trigger('click');
+    expect(version.attributes('aria-pressed')).toBe('true');
+    expect(view.find('[data-testid="flavor-text"]').text()).toContain('light blue shade');
+    await button(view, 'Violet', '[aria-label="Pokédex entry version"]').trigger('click');
+    expect(version.attributes('aria-pressed')).toBe('false');
+    expect(view.find('[data-testid="flavor-text"]').text()).toContain('fly sky-high');
     await button(view, 'Read entry ↗').trigger('click');
     expect(view.find('.sheet-content').text()).toBe(
       view.find('[data-testid="flavor-text"]').text(),
     );
+  });
+
+  it('carries sprite settings through species links, gestures, keys and mode changes', async ({
+    onTestFinished,
+  }) => {
+    const app = await mountApp({ transport: api().transport, path: '/6?gen=1' });
+    onTestFinished(() => app.dispose());
+    const view = app.wrapper;
+    await waitFor(() => view.find('.family a').exists(), app.client);
+    await button(view, 'Sprite', '.mode').trigger('click');
+    await waitFor(() => app.router.currentRoute.value.query['view'] === 'sprite', app.client);
+    await button(view, 'Shiny', '.media-keys').trigger('click');
+    await waitFor(() => app.router.currentRoute.value.query['shiny'] === '1', app.client);
+    await button(view, 'Back', '.media-keys').trigger('click');
+    const query = '?gen=1&view=sprite&shiny=1&facing=back';
+    await waitFor(() => app.router.currentRoute.value.fullPath === '/6' + query, app.client);
+    expect(view.find('.family a').attributes('href')).toBe('/4' + query);
+    expect(view.find('.paddles a').attributes('href')).toBe('/5' + query);
+    await view.find('.family a').trigger('click');
+    await waitFor(() => app.router.currentRoute.value.path === '/4', app.client);
+    expect(app.router.currentRoute.value.fullPath).toBe('/4' + query);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    await waitFor(() => app.router.currentRoute.value.path === '/5', app.client);
+    expect(app.router.currentRoute.value.fullPath).toBe('/5' + query);
+    await view
+      .find('#move-panel')
+      .trigger('touchstart', { touches: [{ clientX: 160, clientY: 80 }] });
+    await view
+      .find('#move-panel')
+      .trigger('touchend', { changedTouches: [{ clientX: 40, clientY: 80 }] });
+    await waitFor(() => app.router.currentRoute.value.path === '/6', app.client);
+    expect(app.router.currentRoute.value.fullPath).toBe('/6' + query);
+    expect(view.find('.mode [aria-selected="true"]').text()).toBe('Sprite');
+    await button(view, 'Front', '.media-keys').trigger('click');
+    await waitFor(() => !app.router.currentRoute.value.query['facing'], app.client);
+    await button(view, 'Shiny', '.media-keys').trigger('click');
+    await waitFor(() => !app.router.currentRoute.value.query['shiny'], app.client);
+    await button(view, 'Art', '.mode').trigger('click');
+    await waitFor(() => app.router.currentRoute.value.fullPath === '/6?gen=1', app.client);
+  });
+
+  it('keeps pixels out of Art until an error and recovers the chosen shiny image on retry', async ({
+    onTestFinished,
+  }) => {
+    const app = await mountApp({ transport: api().transport, path: '/6?shiny=1' });
+    onTestFinished(() => app.dispose());
+    const view = app.wrapper;
+    await waitFor(() => view.find('.stage .art').exists(), app.client);
+    expect(view.find('.stage .art').attributes('src')).toContain('/official-artwork/shiny/6.png');
+    expect(view.find('#species-sprite').attributes('aria-hidden')).toBe('true');
+    await view.find('.stage .art').trigger('error');
+    expect(view.find('.stage .media-message').text()).toContain('Local sprite');
+    expect(view.find('#species-sprite').attributes('aria-hidden')).toBe('false');
+    expect(view.find('#species-sprite img').attributes('src')).toBe('/sprites/6.png');
+    await button(view, 'Retry', '.media-message').trigger('click');
+    expect(view.find('.stage .art').attributes('src')).toContain('/official-artwork/shiny/6.png');
+    await button(view, 'Sprite', '.mode').trigger('click');
+    await waitFor(() => view.find('.stage .art.pixel').exists(), app.client);
+    expect(view.find('.stage .art.pixel').attributes('src')).toContain('/pokemon/shiny/6.png');
+    await button(view, 'Back', '.media-keys').trigger('click');
+    await waitFor(() => app.router.currentRoute.value.query['facing'] === 'back', app.client);
+    const back = view.find('.stage .art.pixel:not(.retiring)');
+    expect(back.attributes('src')).toContain('/pokemon/back/shiny/6.png');
+    await back.trigger('error');
+    expect(view.find('#species-sprite').attributes('aria-hidden')).toBe('false');
+    expect(app.router.currentRoute.value.fullPath).toBe('/6?view=sprite&shiny=1&facing=back');
+  });
+
+  it('retains a requested 3D view across missing models and a card across navigation', async ({
+    onTestFinished,
+  }) => {
+    const app = await mountApp({ transport: api().transport, path: '/520?view=3d' });
+    onTestFinished(() => app.dispose());
+    const view = app.wrapper;
+    await waitFor(() => view.find('.nameplate .display').exists(), app.client);
+    await view.find('.paddles [title="Next species"]').trigger('click');
+    await waitFor(() => view.find('.stage').text().includes('No 3D model'), app.client);
+    expect(app.router.currentRoute.value.fullPath).toBe('/521?view=3d');
+    expect(view.find('.mode [aria-selected="true"]').text()).toBe('3D');
+    await button(view, 'Show Art').trigger('click');
+    await waitFor(() => app.router.currentRoute.value.fullPath === '/521', app.client);
+    await app.router.push('/6?view=card');
+    await waitFor(() => view.find('.gallery').exists(), app.client);
+    await view.find('.paddles [title="Next species"]').trigger('click');
+    await waitFor(() => view.find('.gallery').text().includes('Squirtle'), app.client);
+    expect(app.router.currentRoute.value.fullPath).toBe('/7?view=card');
+    await button(view, 'Sprite', '.mode').trigger('click');
+    await waitFor(() => app.router.currentRoute.value.fullPath === '/7?view=sprite', app.client);
+    expect(document.activeElement).toBe(view.find('#specimen-well').element);
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }),
+    );
+    await waitFor(() => app.router.currentRoute.value.path === '/6', app.client);
+    expect(app.router.currentRoute.value.fullPath).toBe('/6?view=sprite');
+  });
+
+  it('shows the active specimen and quick actions when the nameplate scrolls out', async ({
+    onTestFinished,
+  }) => {
+    const app = await mountApp({ transport: api().transport, path: '/6?view=card' });
+    onTestFinished(() => app.dispose());
+    const view = app.wrapper;
+    await waitFor(() => view.find('.nameplate .display').exists(), app.client);
+    const screen = view.find('#screen');
+    const plate = view.find('.nameplate').element;
+    vi.spyOn(plate, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -70, 200, 60));
+    Object.defineProperties(screen.element, {
+      clientHeight: { value: 600 },
+      scrollHeight: { value: 2800 },
+    });
+    for (const [i, name] of ['overview', 'defense', 'evolution', 'moves'].entries()) {
+      vi.spyOn(view.find('#' + name).element, 'getBoundingClientRect').mockImplementation(
+        () => new DOMRect(0, 200 + i * 600 - screen.element.scrollTop, 800, 600),
+      );
+    }
+    screen.element.scrollTop = 200;
+    await screen.trigger('scroll');
+    const bar = view.find('.specimen-bar');
+    expect(bar.text()).toContain('#0006');
+    expect(bar.text()).toContain('Charizard');
+    expect(bar.find('[title="Previous species"]').attributes('href')).toBe('/5?view=card');
+    await bar.find('[aria-label="Add favorite"]').trigger('click');
+    await waitFor(() => view.find('#favorite').attributes('aria-pressed') === 'true', app.client);
+    await bar.find('[aria-label="Add to team"]').trigger('click');
+    expect(view.find('.actions .party').attributes('aria-pressed')).toBe('true');
+    expect(bar.find('[aria-current="location"]').text()).toBe('Overview');
+    screen.element.scrollTop = 850;
+    await screen.trigger('scroll');
+    expect(bar.find('[aria-current="location"]').text()).toBe('Defense');
+    screen.element.scrollTop = 2200;
+    await screen.trigger('scroll');
+    expect(bar.find('[aria-current="location"]').text()).toBe('Moves');
+    screen.element.scrollTop = 0;
+    await screen.trigger('scroll');
+    expect(view.find('.specimen-bar').exists()).toBe(false);
+  });
+
+  it('limits Gen 1 Fly to Yellow and recomputes method counts as filters change', async ({
+    onTestFinished,
+  }) => {
+    const app = await mountApp({ transport: api().transport, path: '/6?gen=1' });
+    onTestFinished(() => app.dispose());
+    const view = app.wrapper;
+    await waitFor(() => view.find('.learnset tbody').exists(), app.client);
+    await view.find('[aria-label="Search learnset"]').setValue('Fly');
+    const tm = view.find('.methods button[aria-label="TM"]');
+    expect(tm.text()).toContain('1');
+    expect(view.find('.learnset tbody .codes').text()).toBe('Y');
+    await button(view, 'Red / Blue', '.games').trigger('click');
+    expect(view.find('.learnset tbody').exists()).toBe(false);
+    expect(tm.attributes('disabled')).toBeDefined();
+    await button(view, 'Yellow', '.games').trigger('click');
+    expect(view.find('.learnset tbody').text()).toContain('Fly');
+    expect(tm.attributes('disabled')).toBeUndefined();
+    await view.find('[data-testid="species-gen-4"]').trigger('click');
+    await waitFor(() => view.find('.games').text().includes('Platinum'), app.client);
+    expect(view.find('.games').text()).not.toContain('Yellow');
+    expect(view.find('.games [aria-pressed="true"]').text()).toBe('All');
   });
 
   it('keeps eight sibling branches under Eevee and lights only the path in focus', async ({
@@ -233,8 +415,9 @@ describe('Species dossier with the fixture schema', () => {
     expect(known).toEqual(known.toSorted((a, b) => b - a));
     expect(power.at(-1)).toBe('—');
     await button(view, 'Special', '.filters').trigger('click');
-    await button(view, 'TM/Machine', '.methods').trigger('click');
-    await view.find('[aria-label="Move type"]').setValue('fire');
+    await view.find('.methods button[aria-label="TM"]').trigger('click');
+    await view.find('button[aria-label="Move type"]').trigger('click');
+    await button(view, 'Fire', '[role="listbox"][aria-label="Move type"]').trigger('click');
     await view.find('[aria-label="Search learnset"]').setValue('FIRE BLAST');
     expect(rows()).toHaveLength(1);
     expect(rows()[0]!.find('.stab').text()).toContain('STAB');
@@ -352,8 +535,27 @@ describe('Trainer field notes', () => {
     const { context, transport } = api();
     const adapter = memoryAdapter();
     let online = true;
-    const open = () =>
-      mountApp({ transport, adapter, restore: true, online: () => online, path: '/25' });
+    const open = async () => {
+      const app = await mountApp({
+        transport,
+        adapter,
+        restore: true,
+        online: () => online,
+        path: '/25',
+      });
+      const wrapper = mountVapor(TrainerNotes, {
+        props: { id: 25, note: '' },
+        global: { plugins: app.fragmentPlugins },
+      });
+      return {
+        ...app,
+        wrapper,
+        dispose() {
+          wrapper.unmount();
+          app.dispose();
+        },
+      };
+    };
     const first = await open();
     await waitFor(() => first.wrapper.find('.notes textarea').exists(), first.client);
     online = false;
@@ -479,7 +681,10 @@ describe('Media fallbacks', () => {
     onTestFinished(() => view.unmount());
     await flushPromises();
     expect(view.find('[role="alert"]').text()).toContain('WebGL 2 unavailable');
-    expect(view.findAll('option').map((option) => option.text())).toEqual(['Regular', 'Mega X']);
+    await view.find('button[aria-label="Form"]').trigger('click');
+    expect(
+      view.findAll('[aria-label="Form"] [role="option"] span').map((option) => option.text()),
+    ).toEqual(['Regular', 'Mega X']);
     await button(view, 'Retry').trigger('click');
     expect(view.find('canvas').exists()).toBe(false);
     expect(fetch).not.toHaveBeenCalled();

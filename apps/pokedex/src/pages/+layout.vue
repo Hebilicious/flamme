@@ -22,7 +22,7 @@ import { generationFromQuery, withGeneration } from '../generation-filter.js';
 import { lastSpeciesId } from '../last-species.js';
 import { MAX_PARTY_SLOTS, usePartyStore } from '../party-store.js';
 import { canWarmSpecies, useSpeciesWarm } from '../prefetch.js';
-import { speciesLocation, statsLocation } from '../species-path.js';
+import { speciesLocation } from '../species-path.js';
 import { useFlammeTelemetry } from '../telemetry.js';
 
 const route = useRoute();
@@ -66,7 +66,9 @@ const dexTarget = computed(() => ({
   query:
     section.value === 'species' ? withGeneration(lastDex.value, generation.value) : lastDex.value,
 }));
-const speciesTarget = computed(() => speciesLocation(lastSpeciesId.value, generation.value));
+const speciesTarget = computed(() =>
+  speciesLocation(lastSpeciesId.value, generation.value, route.query),
+);
 const slots = computed(() => Array.from({ length: MAX_PARTY_SLOTS }, (_, i) => partyIds.value[i]));
 const syncNote = computed(() => {
   if (!online.value) return pending.value ? `Offline · ${pending.value} queued` : 'Offline';
@@ -275,7 +277,7 @@ onBeforeUnmount(() => {
               <NavLink
                 v-if="id"
                 class="socket occupied"
-                :to="speciesLocation(id, generation)"
+                :to="speciesLocation(id, generation, route.query)"
                 :title="formatDexNumber(id)"
               >
                 <img
@@ -376,9 +378,6 @@ onBeforeUnmount(() => {
         >
           <InstrumentIcon :name="tool.icon" />{{ tool.name }}
         </NavLink>
-        <NavLink :to="statsLocation(lastSpeciesId, generation)" class="key" @click="panel = null"
-          ><InstrumentIcon name="table" />Stats</NavLink
-        >
         <button type="button" class="key" @click="panel = 'telemetry'">
           <InstrumentIcon name="telemetry" />Telemetry
         </button>

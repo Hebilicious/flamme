@@ -118,6 +118,15 @@ function highlight(field: string) {
   overflow: visible;
   height: auto;
 }
+.stat-radar:not(:has(.second)) {
+  color: var(--type-fg);
+  background: radial-gradient(
+    circle closest-side,
+    color-mix(in srgb, var(--type-color) 32%, transparent),
+    color-mix(in srgb, var(--type-color) 12%, transparent) 62%,
+    transparent 84%
+  );
+}
 .grid {
   stroke: var(--rule);
   fill: none;
@@ -128,7 +137,7 @@ function highlight(field: string) {
 }
 .profile {
   fill: currentColor;
-  fill-opacity: 0.12;
+  fill-opacity: 0.2;
   stroke: currentColor;
   stroke-width: 2;
   stroke-linejoin: round;
@@ -168,5 +177,11 @@ tspan {
 }
 g[role='button'] {
   cursor: pointer;
+  transform-origin: center;
+  transform-box: fill-box;
+  transition: transform 120ms var(--snap);
+}
+g[role='button']:active {
+  transform: scale(0.97);
 }
 </style>

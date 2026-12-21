@@ -1,5 +1,5 @@
 <script setup vapor lang="ts">
-import { generationLabel, generationRegion } from '../../shared/dex-search.js';
+import { generationRegion } from '../../shared/dex-search.js';
 const props = defineProps<{
   readonly generations: readonly number[];
   readonly active: number | null;
@@ -24,10 +24,10 @@ const emit = defineEmits<{ select: [generation: number] }>();
         :data-testid="'species-gen-' + generation"
         @click="emit('select', generation)"
       >
-        {{ generationLabel(generation) }}
+        Gen {{ generation }}
       </button>
       <button v-else type="button" disabled :title="generationRegion(generation) + ' unavailable'">
-        {{ generationLabel(generation) }}
+        Gen {{ generation }}
       </button>
     </template>
   </div>
@@ -38,9 +38,15 @@ const emit = defineEmits<{ select: [generation: number] }>();
   grid-template-columns: repeat(9, minmax(44px, 1fr));
   margin-bottom: 12px;
 }
-@media (max-width: 32rem) {
+.move-generations.segments button {
+  padding-inline: 2px;
+}
+@media (max-width: 40rem) {
   .move-generations.segments {
     grid-template-columns: repeat(5, minmax(44px, 1fr));
+  }
+  .move-generations.segments button {
+    font-size: 0.75rem;
   }
 }
 </style>

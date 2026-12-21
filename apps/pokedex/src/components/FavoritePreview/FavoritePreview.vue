@@ -71,7 +71,7 @@ function onContextMenu(event: MouseEvent): void {
   <span v-if="preview" class="favorite-entry" @contextmenu="onContextMenu">
     <NavLink
       class="favorite-preview"
-      :to="speciesLocation(preview.pokedexNumber, chosenGeneration)"
+      :to="speciesLocation(preview.pokedexNumber, chosenGeneration, route.query)"
     >
       <img
         class="favorite-sprite"

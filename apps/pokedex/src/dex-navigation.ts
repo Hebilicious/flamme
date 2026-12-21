@@ -62,10 +62,8 @@ export function useDexNavigation(): DexNavigation {
     async openSpecies(id: number, direction: TransitionDirection = 'forward'): Promise<void> {
       prepareSpriteMorph(id);
       await nextTick();
-      await open(
-        speciesLocation(id, generationFromQuery(router.currentRoute.value.query['gen'])),
-        direction,
-      );
+      const { query } = router.currentRoute.value;
+      await open(speciesLocation(id, generationFromQuery(query['gen']), query), direction);
     },
   };
 }
