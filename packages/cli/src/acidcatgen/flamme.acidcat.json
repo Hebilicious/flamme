@@ -723,6 +723,9 @@
         "type": "object"
       },
       "failures": {
+        "CompileFailed": {
+          "$ref": "#/$defs/CompileFailed"
+        },
         "ConfigError": {
           "$ref": "#/$defs/ConfigError"
         },

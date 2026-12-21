@@ -190,7 +190,7 @@ describe('flamme mcp', () => {
     });
   });
 
-  it('stops cleanly when aborted via AbortSignal while serving', async () => {
+  it('returns exit 130 when aborted via AbortSignal while serving', async () => {
     const project = await fixture();
     const controller = new AbortController();
     const input = new PassThrough();
@@ -217,6 +217,49 @@ describe('flamme mcp', () => {
     );
     await ready;
     controller.abort();
-    expect(await pending).toBe(0);
+    expect(await pending).toBe(130);
+  });
+
+  it('honors an independently supplied input stream when output is omitted', async () => {
+    const project = await fixture();
+    const input = new PassThrough();
+    const captured: string[] = [];
+    const originalWrite = process.stdout.write.bind(process.stdout);
+    const received = new Promise<void>((resolve) => {
+      process.stdout.write = (chunk: string | Uint8Array): boolean => {
+        const text = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+        captured.push(text);
+        if (captured.join('').includes('"id":1')) {
+          resolve();
+        }
+        return true;
+      };
+    });
+
+    try {
+      const pending = run(
+        ['mcp'],
+        { cwd: project.root, stdout: () => {}, stderr: () => {} },
+        { input },
+      );
+      input.write(
+        `${JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-11-25',
+            capabilities: {},
+            clientInfo: { name: 'test', version: '1.0.0' },
+          },
+        })}\n`,
+      );
+      await received;
+      input.end();
+      expect(await pending).toBe(0);
+      expect(captured.join('')).toContain('"serverInfo":{"name":"flamme"');
+    } finally {
+      process.stdout.write = originalWrite;
+    }
   });
 });

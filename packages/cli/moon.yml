@@ -26,6 +26,7 @@ tasks:
     inputs: ['build.ts', 'catalog.ts']
   test:
     deps: ['~:build']
+    inputs: ['catalog.ts']
     args:
       [
         '--project',

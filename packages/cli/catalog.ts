@@ -470,6 +470,7 @@ export function buildFlammeCatalog(): Catalog {
     failures: {
       ConfigError: configError,
       SchemaError: schemaError,
+      CompileFailed: compileFailed,
       NativeUnavailable: nativeUnavailable,
     },
   });

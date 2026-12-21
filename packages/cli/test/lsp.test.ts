@@ -275,6 +275,68 @@ describe('flamme lsp', () => {
     expect(await pending).toBe(0);
   });
 
+  it('maps a failing plugin config hook to CompileFailed (exit 1)', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'flamme-cli-lsp-plugin-'));
+    tempDirs.push(root);
+    writeFileSync(join(root, 'schema.graphql'), SCHEMA, 'utf8');
+    writeFileSync(
+      join(root, 'flamme.config.ts'),
+      `export default {
+  schemaPath: './schema.graphql',
+  include: ['src/**/*.{vue,ts,gql}'],
+  plugins: [{ name: 'boom', config() { throw new Error('plugin config blew up'); } }],
+};
+`,
+      'utf8',
+    );
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const code = await run(
+      ['lsp', '--stdio'],
+      { cwd: root, stdout: (line) => stdout.push(line), stderr: (line) => stderr.push(line) },
+      { input: new PassThrough(), output: new PassThrough() },
+    );
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout.join('\n'))).toMatchObject({
+      _tag: 'CompileFailed',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('boom') })],
+    });
+  });
+
+  it('returns exit 130 when aborted while serving and exit 0 on EOF', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'flamme-cli-lsp-abort-'));
+    tempDirs.push(root);
+    const controller = new AbortController();
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const ready = new Promise<void>((resolve) => {
+      output.once('data', () => resolve());
+    });
+    const pendingAbort = run(
+      ['lsp', '--stdio'],
+      { cwd: root, stdout: () => {}, stderr: () => {} },
+      { input, output, signal: controller.signal },
+    );
+    sendLsp(input, {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { rootUri: pathToFileURL(root).href },
+    });
+    await ready;
+    controller.abort();
+    expect(await pendingAbort).toBe(130);
+
+    const eofInput = new PassThrough();
+    const pendingEof = run(
+      ['lsp', '--stdio'],
+      { cwd: root, stdout: () => {}, stderr: () => {} },
+      { input: eofInput, output: new PassThrough() },
+    );
+    eofInput.end();
+    expect(await pendingEof).toBe(0);
+  });
+
   it('fails with exit 5 on a missing Content-Length header', async () => {
     const root = mkdtempSync(join(tmpdir(), 'flamme-cli-lsp-badhdr-'));
     tempDirs.push(root);

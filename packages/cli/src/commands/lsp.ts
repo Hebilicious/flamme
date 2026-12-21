@@ -5,7 +5,7 @@
 
 import type { Readable, Writable } from 'node:stream';
 
-import { fail, ok, type Result } from '@acid-cat/core-ts';
+import { callFailure, fail, ok, type Outcome } from '@acid-cat/core-ts';
 import {
   findConfigFile,
   loadNativeModule,
@@ -16,13 +16,14 @@ import {
 } from '@flamme-graphql/core';
 
 import type {
+  FailureCompileFailed,
   FailureConfigError,
   FailureNativeUnavailable,
   FailureSchemaError,
   LspServeInput,
 } from '../acidcatgen/catalog.js';
 import { clientScopeOf } from '../client-scope.js';
-import { mapConfigOrSchemaError } from '../errors.js';
+import { mapCoreError } from '../errors.js';
 import { loadProjectConfig } from './project.js';
 
 /** Runtime streams and cancellation for {@link executeLsp}. */
@@ -145,7 +146,12 @@ function hasLspBindings(native: NativeModule | undefined): native is NativeLspMo
 export async function executeLsp(
   runtime: LspRuntime,
   input: LspServeInput,
-): Promise<Result<null, FailureConfigError | FailureSchemaError | FailureNativeUnavailable>> {
+): Promise<
+  Outcome<
+    null,
+    FailureConfigError | FailureSchemaError | FailureCompileFailed | FailureNativeUnavailable
+  >
+> {
   const native = loadNativeModule();
   if (!hasLspBindings(native)) {
     return fail({
@@ -159,7 +165,7 @@ export async function executeLsp(
   try {
     presetJson = await buildWorkspacePreset(runtime.cwd, input);
   } catch (error) {
-    return fail(mapConfigOrSchemaError(error));
+    return fail(mapCoreError(error));
   }
 
   const sessionId = native.lspCreateSession(presetJson);
@@ -173,11 +179,12 @@ export async function executeLsp(
   const outputStream = runtime.output ?? process.stdout;
 
   try {
-    const cleanExit = await new Promise<boolean>((resolve, reject) => {
+    type LspExitReason = 'ok' | 'negative' | 'cancelled';
+    const exitReason = await new Promise<LspExitReason>((resolve, reject) => {
       type TransportState = 'active' | 'draining' | 'closed';
       let state: TransportState = 'active';
       let pendingWrites = 0;
-      let pendingClean = true;
+      let pendingReason: LspExitReason = 'ok';
       let buffer: Buffer = Buffer.alloc(0);
 
       const detachInput = (): void => {
@@ -201,16 +208,16 @@ export async function executeLsp(
         if (state === 'draining' && pendingWrites === 0) {
           state = 'closed';
           close();
-          resolve(pendingClean);
+          resolve(pendingReason);
         }
       };
 
-      const finish = (clean: boolean): void => {
+      const finish = (reason: LspExitReason): void => {
         if (state !== 'active') {
           return;
         }
         state = 'draining';
-        pendingClean = clean;
+        pendingReason = reason;
         detachInput();
         settleIfDrained();
       };
@@ -229,7 +236,7 @@ export async function executeLsp(
       };
 
       const onAbort = (): void => {
-        finish(true);
+        finish('cancelled');
       };
 
       const onData = (chunk: Buffer | string): void => {
@@ -275,7 +282,7 @@ export async function executeLsp(
               });
             }
             if (parsed.exitCode !== null) {
-              finish(parsed.exitCode === 0);
+              finish(parsed.exitCode === 0 ? 'ok' : 'negative');
               return;
             }
           }
@@ -285,7 +292,7 @@ export async function executeLsp(
       };
 
       const onEnd = (): void => {
-        finish(true);
+        finish('ok');
       };
 
       const onError = (error: Error): void => {
@@ -301,7 +308,7 @@ export async function executeLsp(
       };
 
       if (runtime.signal?.aborted === true) {
-        finish(true);
+        finish('cancelled');
         return;
       }
       runtime.signal?.addEventListener('abort', onAbort, { once: true });
@@ -310,7 +317,10 @@ export async function executeLsp(
       inputStream.on('error', onError);
       outputStream.on('error', onOutputError);
     });
-    return cleanExit ? ok(null) : ok(null, { verdict: 'negative' });
+    if (exitReason === 'cancelled') {
+      return callFailure('cancelled', 'The call was cancelled.');
+    }
+    return exitReason === 'ok' ? ok(null) : ok(null, { verdict: 'negative' });
   } finally {
     closeSession(sessionId);
   }

@@ -68,10 +68,10 @@ export async function executeGenerate(
 > {
   try {
     const config = await loadProjectConfig(cwd, input.config);
+    assertClientName(config, input.client);
     if (input.force === true) {
       await clearRuntimeDir(config);
     }
-    assertClientName(config, input.client);
     if (input.declarations === true) {
       const decls = await emitDeclarations(config);
       return ok({

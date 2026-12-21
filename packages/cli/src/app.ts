@@ -6,6 +6,7 @@
 import type { Readable, Writable } from 'node:stream';
 
 import {
+  callFailure,
   capabilitiesFor,
   defineApp,
   ok,
@@ -86,21 +87,21 @@ export const mcpServe = capability({
   ...catalog.mcpServe,
   finishAfterCancel: true,
   run: async (_input, { application, context, signal }) => {
-    const { input, output } = context;
-    const stdinStream = input ?? process.stdin;
+    if (signal.aborted) {
+      return callFailure('cancelled', 'The call was cancelled.');
+    }
+    const stdinStream = context.input ?? process.stdin;
+    const stdoutStream = context.output ?? process.stdout;
     const onAbort = (): void => {
       stdinStream.destroy();
     };
     signal.addEventListener('abort', onAbort, { once: true });
-    const mcpIo: McpStdioIo | undefined =
-      input !== undefined && output !== undefined
-        ? {
-            input,
-            write: (text: string) => {
-              output.write(text);
-            },
-          }
-        : undefined;
+    const mcpIo: McpStdioIo = {
+      input: stdinStream,
+      write: (text: string) => {
+        stdoutStream.write(text);
+      },
+    };
     try {
       await runMcpStdio(
         application,
@@ -116,6 +117,9 @@ export const mcpServe = capability({
       }
     } finally {
       signal.removeEventListener('abort', onAbort);
+    }
+    if (signal.aborted) {
+      return callFailure('cancelled', 'The call was cancelled.');
     }
     return ok(null);
   },

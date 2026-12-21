@@ -1711,7 +1711,7 @@ export const lspServe = {
   "description": "Run the Flamme GraphQL Language Server over stdio.",
   "audience": ["cli"],
   input: LspServeInput,
-  failures: { "ConfigError": FailureConfigError, "NativeUnavailable": FailureNativeUnavailable, "SchemaError": FailureSchemaError },
+  failures: { "CompileFailed": FailureCompileFailed, "ConfigError": FailureConfigError, "NativeUnavailable": FailureNativeUnavailable, "SchemaError": FailureSchemaError },
 } as const;
 
 export const mcpServe = {
