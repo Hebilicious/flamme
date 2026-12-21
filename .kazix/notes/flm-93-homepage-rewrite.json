@@ -1,0 +1,7 @@
+{
+  "summary": "Redesign the docs homepage with human, outcome-driven copy, a 6-pillar value grid above the walkthrough, an interactive native-types/masking studio, and an interactive benchmark comparison summary.",
+  "kind": "improvement",
+  "changes": {
+    "tooling": "patch"
+  }
+}

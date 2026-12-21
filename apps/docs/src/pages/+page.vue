@@ -3,39 +3,94 @@ import { usePageQuery } from '@flamme-graphql/router/auto';
 import { computed, ref } from 'vue';
 import Home from './+page.gql';
 import SolarScene from '../components/SolarScene.vue';
+import NativeTypesStudio from '../components/NativeTypesStudio.vue';
 import FragmentStudio from '../components/FragmentStudio.vue';
 import RouteStudio from '../components/RouteStudio.vue';
 import CacheStudio from '../components/CacheStudio.vue';
+import BenchmarkSummary from '../components/BenchmarkSummary.vue';
 import ProofLab from '../components/ProofLab.vue';
 import { CLAIMS, claimHref } from '../landing.js';
 
 const { data } = usePageQuery(Home);
 const site = computed(() => data.value?.site ?? null);
 const lab = ref<{ readonly verify?: (name: string) => Promise<void> }[]>([]);
+
+const pillars = [
+  {
+    title: 'Colocated, masked fragments',
+    body: 'Every component declares the exact fields it renders in a sibling .gql file. Parents pass opaque fragment keys and cannot leak or break child data.',
+    href: '/fragments',
+  },
+  {
+    title: 'One request per route',
+    body: 'Layouts and pages compose at compile time into a single route loader that fetches before mount. No component-by-component request waterfalls.',
+    href: '/routing',
+  },
+  {
+    title: 'Normalized cache and offline queue',
+    body: 'One cache keeps every view in sync. Mutations apply optimistically, survive a reload on disk, and replay in order when the network returns.',
+    href: '/local-first',
+  },
+  {
+    title: 'Native Vue and TypeScript',
+    body: 'Edit GraphQL and TypeScript checks every Vue component on save. No codegen watcher, no generated barrel imports, and no stale build folder.',
+    href: '/types',
+  },
+  {
+    title: 'Rust compiler, zero browser parser',
+    body: 'Queries compile ahead of time into flat selection trees. No GraphQL parser ships to the browser, with faster cache reads than Relay or Apollo.',
+    href: '/client-benchmarks',
+  },
+  {
+    title: 'Built for CI and coding agents',
+    body: 'Deterministic single-command checks, JSON diagnostics with stable FLM codes, flamme explain, and flamme refs make fixes mechanical.',
+    href: '/agents-and-ci',
+  },
+] as const;
+
 const lessons = [
   {
-    id: 'fragments',
-    title: 'Fragments',
-    caption: 'Compose a query',
+    id: 'types',
+    title: 'Native types',
+    caption: 'Skip codegen',
     proof: 'masked-read-is-compile-error',
     claim: CLAIMS[2],
   },
   {
+    id: 'fragments',
+    title: 'Fragments',
+    caption: 'Colocate fields',
+    href: '/fragments',
+    linkLabel: 'Fragment masking and ownership',
+  },
+  {
     id: 'routes',
     title: 'Route loaders',
-    caption: 'Compare requests',
+    caption: 'Kill waterfalls',
     proof: 'composition-one-request',
     claim: CLAIMS[0],
   },
   {
     id: 'cache',
     title: 'Local cache',
-    caption: 'Send offline',
+    caption: 'Work offline',
     proof: 'offline-write-replays-once',
     claim: CLAIMS[1],
   },
-  { id: 'lab', title: 'Live proofs', caption: 'Run the checks' },
+  {
+    id: 'benchmarks',
+    title: 'Benchmarks',
+    caption: 'Compare stacks',
+    href: '/client-benchmarks',
+    linkLabel: 'Full benchmark methodology',
+  },
+  {
+    id: 'lab',
+    title: 'Live proofs',
+    caption: 'Run the suite',
+  },
 ];
+
 function verify(name: string) {
   document.getElementById('lab')?.scrollIntoView();
   void lab.value[0]?.verify?.(name);
@@ -50,9 +105,9 @@ function verify(name: string) {
         <span class="wordmark" role="img" :aria-label="site?.name ?? 'Flamme'" />
         <h1>GraphQL client <br />for <em>Vue.</em></h1>
         <p>
-          Write GraphQL in <code>.gql</code> files beside each Vue Vapor component. TypeScript 7.1
-          content mappers type <code>.vue</code> and <code>.gql</code> natively with no codegen
-          step. Flamme composes them into one route request and keeps your data offline.
+          Components declare the fields they render. Routes load in one request before mount.
+          TypeScript reads your GraphQL files directly, with no codegen watcher, no browser parser,
+          and a normalized cache that keeps working offline.
         </p>
         <div class="actions">
           <a class="action primary" href="/getting-started"
@@ -62,79 +117,88 @@ function verify(name: string) {
             <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
               <path d="M3 1 15 8 3 15Z" />
             </svg>
-            Try live proofs
+            Run live proofs
           </a>
         </div>
       </div>
     </section>
-    <nav class="directory" aria-label="Interactive lessons">
+
+    <section class="pillars" aria-label="Why Flamme">
+      <a v-for="pillar in pillars" :key="pillar.title" :href="pillar.href" class="pillar">
+        <h3>{{ pillar.title }}</h3>
+        <p>{{ pillar.body }}</p>
+      </a>
+    </section>
+
+    <nav class="directory" aria-label="Interactive walkthrough">
       <a v-for="(lesson, i) in lessons" :key="lesson.id" :href="'#' + lesson.id">
-        <svg
-          viewBox="0 0 44 44"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.4"
-          aria-hidden="true"
-        >
-          <g v-if="i === 0">
-            <path d="M4 10h10q8 0 8 12T14 34H4m18-12h17" />
-            <circle cx="7" cy="10" r="4" />
-            <circle cx="7" cy="34" r="4" />
-            <rect x="32" y="17" width="9" height="10" />
-          </g>
-          <g v-else-if="i === 1">
-            <path d="M3 8h15m-5 8h15m-5 8h15M3 36h35" />
-            <path d="M32 31l6 5-6 5" />
-          </g>
-          <path v-else-if="i === 2" d="M3 14 22 4l19 10-19 10zM3 22l19 10 19-10M3 30l19 10 19-10" />
-          <g v-else>
-            <circle cx="22" cy="22" r="18" stroke-dasharray="2 3" />
-            <path d="M1 22h12l4-9 6 18 5-13 3 4h12" stroke-width="2" />
-          </g>
-        </svg>
+        <span class="index" aria-hidden="true">0{{ i + 1 }}</span>
         <span><b>{{ lesson.title }}</b><small>{{ lesson.caption }}</small></span>
         <span class="arrow" aria-hidden="true">↘</span>
       </a>
     </nav>
+
     <div class="gallery">
       <section v-for="(lesson, i) in lessons" :id="lesson.id" :key="lesson.id" class="lesson">
         <p class="eyebrow">0{{ i + 1 }} &nbsp; / &nbsp; {{ lesson.title }}</p>
-        <template v-if="lesson.id === 'fragments'">
-          <h2>Three <code>.gql</code> fragments. <em>One request.</em></h2>
+        <template v-if="lesson.id === 'types'">
+          <h2>Write GraphQL. <em>Skip codegen.</em></h2>
           <p class="intro">
-            Each Vue Vapor component owns its own <code>.gql</code> fragment in its folder, typed
-            directly by TypeScript 7.1 content mappers. Pick a component to inspect its fields, edit
-            the profile, or star a repository without refetching the route.
+            Import a fragment or route query straight into Vue. TypeScript validates every prop and
+            field immediately, with no background watcher and no generated files to keep in sync.
+            Toggle a masked read below to see the exact compiler error.
+          </p>
+          <NativeTypesStudio />
+        </template>
+        <template v-else-if="lesson.id === 'fragments'">
+          <h2>Components own <em>their fields.</em></h2>
+          <p class="intro">
+            Stop maintaining giant page queries by hand. Each component declares its own fragment,
+            the compiler bundles every spread into one request, and mutations update every mounted
+            view in place.
           </p>
           <FragmentStudio />
         </template>
         <template v-else-if="lesson.id === 'routes'">
-          <h2>Load the route <em>before render.</em></h2>
+          <h2>One request <em>per navigation.</em></h2>
           <p class="intro">
-            When each component fetches on mount, children wait on their parents. Flamme combines
-            compatible layout and page queries before the first component mounts.
+            Components that fetch inside setup turn every page load into a waterfall. Flamme
+            composes layout and page queries ahead of time and loads them before the route renders.
           </p>
           <RouteStudio />
         </template>
         <template v-else-if="lesson.id === 'cache'">
-          <h2>What if you <em>lose signal?</em></h2>
+          <h2>Keep working <em>offline.</em></h2>
           <p class="intro">
-            Go offline and send messages in different conversations. Reload the page, then reconnect
-            to watch the outbox send them in order.
+            Every query and fragment reads from one normalized cache persisted on disk. Go offline,
+            send edits across conversations, reload, and reconnect to watch the outbox replay them
+            in order.
           </p>
           <CacheStudio />
         </template>
-        <template v-else>
-          <h2>Live verification <em>lab.</em></h2>
+        <template v-else-if="lesson.id === 'benchmarks'">
+          <h2>Faster at build time <em>and runtime.</em></h2>
           <p class="intro">
-            Choose a proof to inspect the GraphQL operations, measured results and verification
-            steps.
+            Compiling documents in Rust removes GraphQL parsing from the browser and lets the cache
+            follow prebuilt selection trees. Compare measured numbers against Relay, Apollo Client,
+            urql + Graphcache, and Houdini on the same workload.
+          </p>
+          <BenchmarkSummary />
+        </template>
+        <template v-else>
+          <h2>Verify every claim <em>in your browser.</em></h2>
+          <p class="intro">
+            Every guarantee on this page runs against Flamme's real client, cache, and GraphQL
+            endpoint right here. Pick any check to inspect the wire operations and measured steps.
           </p>
           <ProofLab ref="lab" />
         </template>
         <div v-if="lesson.proof && lesson.claim" class="connections">
           <button type="button" @click="verify(lesson.proof)">▶ &nbsp; Verify in the lab</button>
           <a data-claim :href="claimHref(lesson.claim)">{{ lesson.claim.title }} &nbsp; ↗</a>
+        </div>
+        <div v-else-if="lesson.href && lesson.linkLabel" class="connections">
+          <a :href="lesson.href">{{ lesson.linkLabel }} &nbsp; ↗</a>
         </div>
       </section>
     </div>
@@ -146,6 +210,7 @@ function verify(name: string) {
   overflow: clip;
 }
 .hero,
+.pillars,
 .gallery,
 .directory {
   width: min(88%, 83rem);
@@ -196,7 +261,7 @@ em {
   font-size: 1.12em;
 }
 .copy p {
-  max-width: min(90%, 28em);
+  max-width: min(90%, 30em);
   margin: 0;
   line-height: 1.7;
   font-size: clamp(1rem, 1.34vw, 1.25rem);
@@ -217,17 +282,50 @@ em {
 .actions svg {
   color: var(--accent);
 }
+.pillars {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--border);
+}
+.pillar {
+  display: block;
+  padding: 1.65rem 1.5rem 1.75rem 0;
+  text-decoration: none;
+  border-bottom: 1px solid var(--border);
+  transition: color 0.15s;
+}
+.pillar:not(:nth-child(3n + 1)) {
+  padding-left: 1.5rem;
+  border-left: 1px solid var(--border);
+}
+.pillar h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--text-strong);
+}
+.pillar p {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.6;
+  color: var(--text-soft);
+  text-wrap: pretty;
+}
+.pillar:hover h3 {
+  color: var(--accent);
+}
 .directory {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  border-block: 1px solid var(--border);
+  grid-template-columns: repeat(6, 1fr);
+  border-bottom: 1px solid var(--border);
   background: linear-gradient(90deg, transparent, var(--wash), transparent);
 }
 .directory a {
   display: flex;
   align-items: center;
-  gap: 1.25rem;
-  padding: 1.7rem clamp(0.9rem, 2vw, 2rem);
+  gap: 0.85rem;
+  padding: 1.35rem clamp(0.65rem, 1.4vw, 1.25rem);
   color: var(--text-strong);
   text-decoration: none;
   position: relative;
@@ -240,21 +338,21 @@ em {
   width: 1px;
   background: var(--border);
 }
-.directory svg {
+.directory .index {
+  font: 600 0.78rem/1 var(--mono);
   color: var(--metal);
-  width: 2.3rem;
 }
 .directory b,
 .directory small {
   display: block;
 }
 .directory b {
-  font-size: 1rem;
+  font-size: 0.92rem;
   letter-spacing: -0.02em;
 }
 .directory small {
   color: var(--text-faint);
-  font-size: 0.81rem;
+  font-size: 0.76rem;
 }
 .directory a:hover {
   background: var(--wash);
@@ -303,6 +401,7 @@ h2 {
   background: none;
   border: 0;
   padding: 0;
+  cursor: pointer;
 }
 .connections a {
   color: var(--text-soft);
@@ -312,12 +411,19 @@ h2 {
 }
 @media (max-width: 68rem) {
   .hero,
+  .pillars,
   .gallery,
   .directory {
     width: 91%;
   }
-  .directory a {
-    gap: 0.8rem;
+  .directory {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .directory a:nth-child(4)::before {
+    display: none;
+  }
+  .directory a:nth-child(n + 4) {
+    border-top: 1px solid var(--border);
   }
   .copy {
     width: 53%;
@@ -365,14 +471,25 @@ h2 {
     font-size: 0.9rem;
     gap: 0.6rem;
   }
+  .pillars {
+    grid-template-columns: 1fr;
+  }
+  .pillar,
+  .pillar:not(:nth-child(3n + 1)) {
+    padding: 1.25rem 0;
+    border-left: 0;
+  }
   .directory {
     grid-template-columns: 1fr 1fr;
   }
   .directory a {
-    padding: 1.15rem 0.85rem;
+    padding: 1.05rem 0.75rem;
   }
-  .directory a:nth-child(3)::before {
+  .directory a::before {
     display: none;
+  }
+  .directory a:nth-child(even)::before {
+    display: block;
   }
   .directory a:nth-child(n + 3) {
     border-top: 1px solid var(--border);
@@ -387,22 +504,14 @@ h2 {
   }
 }
 @media (max-width: 34rem) {
-  .directory svg {
-    width: 1.65rem;
-  }
   .directory .arrow {
     display: none;
   }
   .directory b {
-    font-size: 0.88rem;
+    font-size: 0.86rem;
   }
   .directory small {
     font-size: 0.7rem;
-  }
-  .directory a {
-    padding: 1rem 0.3rem;
-    justify-content: center;
-    gap: 0.55rem;
   }
   .actions .action {
     font-size: 0.84rem;
@@ -418,9 +527,6 @@ h2 {
   }
   .actions {
     gap: 0.45rem;
-  }
-  .directory svg {
-    display: none;
   }
 }
 </style>
