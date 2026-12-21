@@ -1,6 +1,6 @@
 <script setup vapor lang="ts">
 import { usePageQuery } from '@flamme-graphql/router/auto';
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import Home from './+page.gql';
 import SolarScene from '../components/SolarScene.vue';
 import ValueGrid from '../components/ValueGrid.vue';
@@ -10,12 +10,10 @@ import RouteStudio from '../components/RouteStudio.vue';
 import CacheStudio from '../components/CacheStudio.vue';
 import AgentCiStudio from '../components/AgentCiStudio.vue';
 import CompilerPipelineStudio from '../components/CompilerPipelineStudio.vue';
-import ProofLab from '../components/ProofLab.vue';
 import { CLAIMS, claimHref } from '../landing.js';
 
 const { data } = usePageQuery(Home);
 const site = computed(() => data.value?.site ?? null);
-const lab = ref<{ readonly verify?: (name: string) => Promise<void> }[]>([]);
 
 const lessons = [
   {
@@ -60,19 +58,46 @@ const lessons = [
     href: '/client-benchmarks',
     linkLabel: 'Measured client benchmarks',
   },
-  {
-    id: 'lab',
-    title: 'Live proofs',
-    caption: 'Run the suite',
-    href: '/proofs',
-    linkLabel: 'Open dedicated live proofs page',
-  },
 ];
 
-function verify(name: string) {
-  document.getElementById('lab')?.scrollIntoView();
-  void lab.value[0]?.verify?.(name);
-}
+const destinations = [
+  {
+    href: '/getting-started',
+    eyebrow: 'Start',
+    title: 'Get started',
+    summary: 'Install Flamme, wire the Vite and TypeScript plugins, and run your first query.',
+  },
+  {
+    href: '/proofs',
+    eyebrow: 'Verify',
+    title: 'Live proofs',
+    summary: 'Run every browser verification check against the real client, cache, and wire trace.',
+  },
+  {
+    href: '/client-benchmarks',
+    eyebrow: 'Measure',
+    title: 'Client benchmarks',
+    summary: 'Compare runtime speed, bundle size, SSR, and typecheck times across six stacks.',
+  },
+  {
+    href: '/api-reference',
+    eyebrow: 'Reference',
+    title: 'API reference',
+    summary: 'Browse every package export, subpath, composable signature, and runtime helper.',
+  },
+  {
+    href: '/errors',
+    eyebrow: 'Diagnostics',
+    title: 'Error index',
+    summary: 'Look up every FLM compiler, config, route, and runtime diagnostic with fixes.',
+  },
+  {
+    href: '/tutorial-pokedex',
+    eyebrow: 'Walkthrough',
+    title: 'Pokédex tutorial',
+    summary: 'Build an end-to-end app with fragments, pagination, mutations, and offline sync.',
+  },
+] as const;
 </script>
 
 <template>
@@ -91,7 +116,7 @@ function verify(name: string) {
           <a class="action primary" href="/getting-started"
             >Get started <span aria-hidden="true">→</span></a
           >
-          <a class="action" href="#lab">
+          <a class="action" href="/proofs">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
               <path d="M3 1 15 8 3 15Z" />
             </svg>
@@ -118,7 +143,7 @@ function verify(name: string) {
           <h2>Write GraphQL. <em>Skip codegen.</em></h2>
           <p class="intro">
             Declare a fragment inside <code>&lt;fragment lang="graphql"&gt;</code> or a sibling
-            <code>.gql</code> file. TypeScript 7.1 checks every prop and field immediately, with no
+            <code>.gql</code> file. TypeScript checks every prop and field immediately, with no
             background watcher and no generated barrel. Hover any highlighted token to inspect its
             type.
           </p>
@@ -159,25 +184,17 @@ function verify(name: string) {
           </p>
           <AgentCiStudio />
         </template>
-        <template v-else-if="lesson.id === 'compiler'">
+        <template v-else>
           <h2>Compiled in Rust. <em>Zero browser parser.</em></h2>
           <p class="intro">
             Flamme moves parsing, validation, and fragment composition to build time. Your browser
-            bundle receives flat selection trees and Vue 3.6 Vapor cache subscriptions instead of a
+            bundle receives flat selection trees and Vue Vapor cache subscriptions instead of a
             GraphQL parser.
           </p>
           <CompilerPipelineStudio />
         </template>
-        <template v-else>
-          <h2>Verify every claim <em>in your browser.</em></h2>
-          <p class="intro">
-            Every guarantee on this page runs against Flamme's real client, cache, and GraphQL
-            endpoint right here. Pick any check to inspect the wire operations and measured steps.
-          </p>
-          <ProofLab ref="lab" />
-        </template>
         <div v-if="lesson.proof && lesson.claim" class="connections">
-          <button type="button" @click="verify(lesson.proof)">▶ &nbsp; Verify in the lab</button>
+          <a class="proof-link" href="/proofs">▶ &nbsp; Run live proof &nbsp; ↗</a>
           <a data-claim :href="claimHref(lesson.claim)">{{ lesson.claim.title }} &nbsp; ↗</a>
         </div>
         <div v-else-if="lesson.href && lesson.linkLabel" class="connections">
@@ -185,6 +202,22 @@ function verify(name: string) {
         </div>
       </section>
     </div>
+
+    <section class="explore-band" aria-label="Explore Flamme">
+      <div class="explore-head">
+        <p class="eyebrow">Explore further</p>
+        <h2>Ready to go <em>deeper?</em></h2>
+      </div>
+      <div class="explore-grid">
+        <a v-for="item in destinations" :key="item.href" class="explore-card" :href="item.href">
+          <span class="explore-eyebrow">{{ item.eyebrow }}</span>
+          <span class="explore-title"
+            >{{ item.title }} <span class="explore-arrow" aria-hidden="true">↗</span></span
+          >
+          <span class="explore-summary">{{ item.summary }}</span>
+        </a>
+      </div>
+    </section>
   </div>
 </template>
 
@@ -195,7 +228,8 @@ function verify(name: string) {
 .hero,
 .value-band,
 .gallery,
-.directory {
+.directory,
+.explore-band {
   width: min(88%, 83rem);
   margin: auto;
 }
@@ -283,7 +317,7 @@ em {
 }
 .directory {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
   background: linear-gradient(90deg, transparent, var(--wash), transparent);
@@ -370,37 +404,103 @@ h2 {
   padding: 1.2rem 0.2rem 0;
   flex-wrap: wrap;
 }
-.connections button,
-.connections a {
-  color: var(--accent);
-  text-decoration: none;
-  background: none;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-}
 .connections a {
   color: var(--text-soft);
+  text-decoration: none;
 }
-.connections :is(button, a):hover {
+.connections a.proof-link {
+  color: var(--accent);
+}
+.connections a:hover {
   text-decoration: underline;
 }
-@media (max-width: 76rem) {
+.explore-band {
+  padding: clamp(3.5rem, 6vw, 5.5rem) 0 clamp(4rem, 7vw, 6rem);
+  border-top: 1px solid var(--border);
+}
+.explore-head {
+  margin-bottom: clamp(1.75rem, 3vw, 2.5rem);
+}
+.explore-head h2 {
+  font-size: clamp(2rem, 3.4vw, 3.2rem);
+  margin: 0.75rem 0 0;
+}
+.explore-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(0.75rem, 1.2vw, 1.1rem);
+}
+.explore-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 1.35rem 1.45rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: linear-gradient(155deg, var(--bg-raised), var(--code-bg));
+  text-decoration: none;
+  color: var(--text-strong);
+  transition:
+    border-color 160ms ease,
+    transform 160ms ease;
+}
+.explore-card:hover,
+.explore-card:focus-visible {
+  border-color: var(--metal);
+  transform: translateY(-2px);
+}
+.explore-eyebrow {
+  font: 600 0.68rem/1.3 var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--metal);
+}
+.explore-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 1.1rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--text-strong);
+}
+.explore-card:hover .explore-title {
+  color: var(--accent);
+}
+.explore-arrow {
+  color: var(--metal);
+  transition: transform 160ms ease;
+}
+.explore-card:hover .explore-arrow {
+  color: var(--accent);
+  transform: translate(2px, -2px);
+}
+.explore-summary {
+  color: var(--text-soft);
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+@media (max-width: 72rem) {
   .directory {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .directory a:nth-child(5)::before {
+  .directory a:nth-child(4)::before {
     display: none;
   }
-  .directory a:nth-child(n + 5) {
+  .directory a:nth-child(n + 4) {
     border-top: 1px solid var(--border);
+  }
+  .explore-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 68rem) {
   .hero,
   .value-band,
   .gallery,
-  .directory {
+  .directory,
+  .explore-band {
     width: 91%;
   }
   .copy {
@@ -471,6 +571,9 @@ h2 {
   .intro {
     font-size: 1rem;
     margin-bottom: 1.5rem;
+  }
+  .explore-grid {
+    grid-template-columns: 1fr;
   }
 }
 @media (max-width: 34rem) {

@@ -44,7 +44,7 @@ import { codeToHtml, pierreDark, pierreLight } from '@pierre/highlights';
 
 import { SITE } from '../content-source/site.mjs';
 import { renderFigure } from './figures.mjs';
-import { isTwoslashLang, renderTwoslashHtml } from './twoslash.ts';
+import { isTwoslashLang, lookupDirective, renderTwoslashHtml } from './twoslash.ts';
 import type {
   ApiPackageContent,
   ApiPackageNavContent,
@@ -154,6 +154,200 @@ const STYLE_ALIASES = new Map<string, string>([
 ]);
 
 const STYLE_TAG = /\{style=([A-Za-z0-9_-]+)\}/;
+
+/** Supported package managers rendered by the install/CLI switcher. */
+const PM_NAMES = ['pnpm', 'npm', 'yarn', 'bun'] as const;
+
+type PmName = (typeof PM_NAMES)[number];
+
+/** Compact error code metadata used to render interactive links and hover cards. */
+export interface ErrorTooltipMeta {
+  readonly code: string;
+  readonly title: string;
+  readonly group: string;
+  readonly channel: string;
+  readonly label: string;
+  readonly summary: string;
+}
+
+const FILE_CODE_PATTERN =
+  /^(?:\.{0,2}\/)?(?:[\w@[\].+-]+\/)*[\w+[\].-]+\.(?:vue|gql|graphql|ts|tsx|mjs|cjs|json|toml|md|css|html|svg)$|^(?:\.flamme\/|virtual:flamme\/)/;
+
+const DIRECTIVE_CODE_PATTERN = /^@([A-Za-z_][A-Za-z0-9_]*)(?:\([\s\S]*\))?$/;
+
+const ERROR_CODE_PATTERN = /^FLM[0-9]{4}$/;
+
+/** Extracts a concise single-paragraph plain-text summary from an error doc's markdown body. */
+function extractErrorSummary(markdown: string): string {
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  const paragraph: string[] = [];
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (line === '') {
+      if (paragraph.length > 0) break;
+      continue;
+    }
+    if (line.startsWith('#') || line.startsWith('```') || line.startsWith(':::')) {
+      if (paragraph.length > 0) break;
+      continue;
+    }
+    paragraph.push(line);
+  }
+  const clean = paragraph
+    .join(' ')
+    .replaceAll(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replaceAll(/`([^`]+)`/g, '$1')
+    .replaceAll(/\*\*([^*]+)\*\*/g, '$1')
+    .replaceAll(/\*([^*]+)\*/g, '$1')
+    .replaceAll(/\s+/g, ' ')
+    .trim();
+  if (clean.length <= 240) return clean;
+  const cut = clean.slice(0, 237);
+  const lastSpace = cut.lastIndexOf(' ');
+  return `${lastSpace > 120 ? cut.slice(0, lastSpace) : cut}…`;
+}
+
+const PM_TRANSLATIONS: readonly {
+  readonly pattern: RegExp;
+  readonly npm: string;
+  readonly yarn: string;
+  readonly bun: string;
+}[] = [
+  {
+    pattern: /^pnpm\s+add\s+-D\s+/,
+    npm: 'npm install -D ',
+    yarn: 'yarn add -D ',
+    bun: 'bun add -d ',
+  },
+  { pattern: /^pnpm\s+add\s+/, npm: 'npm install ', yarn: 'yarn add ', bun: 'bun add ' },
+  { pattern: /^pnpm\s+exec\s+/, npm: 'npx ', yarn: 'yarn ', bun: 'bunx ' },
+  { pattern: /^pnpm\s+dlx\s+/, npm: 'npx ', yarn: 'yarn dlx ', bun: 'bunx ' },
+  { pattern: /^pnpm\s+create\s+/, npm: 'npm create ', yarn: 'yarn create ', bun: 'bun create ' },
+];
+
+/** Translates a single shell line from pnpm syntax into the target package manager. */
+function translatePmLine(line: string, pm: PmName): string {
+  if (pm === 'pnpm') return line;
+  const trimmed = line.trimStart();
+  const indent = line.slice(0, line.length - trimmed.length);
+  for (const rule of PM_TRANSLATIONS) {
+    if (rule.pattern.test(trimmed)) {
+      return `${indent}${rule[pm]}${trimmed.replace(rule.pattern, '')}`;
+    }
+  }
+  return line;
+}
+
+/** Translates a bash/sh fence with user-facing pnpm commands into all four package managers. */
+function translatePmCommands(code: string): Readonly<Record<PmName, string>> | null {
+  if (/--frozen-lockfile|\bpnpm\s+--filter\b|\bmoon\s+run\b/.test(code)) {
+    return null;
+  }
+  const lines = code.split('\n');
+  const hasPmCommand = lines.some((line) => /^\s*pnpm\s+(?:add|exec|dlx|create)\s+/.test(line));
+  if (!hasPmCommand) {
+    return null;
+  }
+  return {
+    pnpm: lines.map((line) => translatePmLine(line, 'pnpm')).join('\n'),
+    npm: lines.map((line) => translatePmLine(line, 'npm')).join('\n'),
+    yarn: lines.map((line) => translatePmLine(line, 'yarn')).join('\n'),
+    bun: lines.map((line) => translatePmLine(line, 'bun')).join('\n'),
+  };
+}
+
+/** Renders a tabbed `pnpm | npm | yarn | bun` command switcher block. */
+function pmSwitchGroup(
+  page: PageRender,
+  commands: Readonly<Record<PmName, string>>,
+  spec: FenceSpec,
+  plainCodeBlocks: boolean,
+): string {
+  const tabs = PM_NAMES.map(
+    (pm, index) =>
+      `<button class="pm-switch-tab" type="button" data-pm="${pm}" aria-pressed="${index === 0}">${pm}</button>`,
+  ).join('');
+  const panels = PM_NAMES.map((pm) => {
+    const code = commands[pm];
+    const body = plainCodeBlocks
+      ? `<pre><code>${escapeHtml(code)}</code></pre>`
+      : highlight(page, code, spec);
+    return `<div class="pm-switch-panel" data-pm="${pm}">${codeFrame(body, spec)}</div>`;
+  }).join('');
+  return `<div class="pm-switch"><div class="pm-switch-tabs" role="group" aria-label="Package manager">${tabs}</div>${panels}</div>`;
+}
+
+/** Builds the `data-flm-*` attributes for an interactive error-code tooltip anchor. */
+function errorTooltipAttrs(meta: ErrorTooltipMeta): string {
+  return (
+    ` data-flm-code="${escapeAttr(meta.code)}"` +
+    ` data-flm-title="${escapeAttr(meta.title)}"` +
+    ` data-flm-group="${escapeAttr(meta.group)}"` +
+    ` data-flm-channel="${escapeAttr(meta.channel)}"` +
+    ` data-flm-label="${escapeAttr(meta.label)}"` +
+    ` data-flm-summary="${escapeAttr(meta.summary)}"`
+  );
+}
+
+/** Renders an interactive error-code hyperlink carrying tooltip metadata. */
+function renderErrorCodeAnchor(meta: ErrorTooltipMeta, labelHtml?: string): string {
+  return `<a class="flm-code-link" href="/errors/${escapeAttr(meta.code)}"${errorTooltipAttrs(meta)}>${labelHtml ?? escapeHtml(meta.code)}</a>`;
+}
+
+/**
+ * Auto-links bare `FLMxxxx` error codes in prose text nodes while skipping tags and interactive
+ * or code subtrees (`<a>`, `<code>`, `<pre>`, `<h1>`–`<h6>`, `<svg>`, `<script>`, `<style>`).
+ */
+function linkBareErrorCodes(
+  html: string,
+  errorMetaByCode: ReadonlyMap<string, ErrorTooltipMeta>,
+  skipCode?: string,
+): string {
+  if (errorMetaByCode.size === 0 || !html.includes('FLM')) {
+    return html;
+  }
+  const skippedTags = new Set([
+    'a',
+    'code',
+    'pre',
+    'h1',
+    'h2',
+    'h3',
+    'h4',
+    'h5',
+    'h6',
+    'svg',
+    'script',
+    'style',
+  ]);
+  const parts = html.split(/(<[^>]+>)/g);
+  let skipDepth = 0;
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i];
+    if (part === undefined || part === '') continue;
+    if (part.startsWith('<')) {
+      const openMatch = /^<([a-zA-Z0-9]+)(?=[\s/>])/.exec(part);
+      if (openMatch !== null && !part.endsWith('/>')) {
+        const tag = (openMatch[1] ?? '').toLowerCase();
+        if (skippedTags.has(tag)) skipDepth += 1;
+      } else {
+        const closeMatch = /^<\/([a-zA-Z0-9]+)\s*>$/.exec(part);
+        if (closeMatch !== null) {
+          const tag = (closeMatch[1] ?? '').toLowerCase();
+          if (skippedTags.has(tag) && skipDepth > 0) skipDepth -= 1;
+        }
+      }
+      continue;
+    }
+    if (skipDepth > 0 || !part.includes('FLM')) continue;
+    parts[i] = part.replace(/\b(FLM[0-9]{4})\b/g, (full, code: string) => {
+      if (code === skipCode) return full;
+      const meta = errorMetaByCode.get(code);
+      return meta === undefined ? full : renderErrorCodeAnchor(meta);
+    });
+  }
+  return parts.join('');
+}
 
 /** `true` for the ```proof fence, which carries a proof rather than code to highlight. */
 function isProofFence(info: string): boolean {
@@ -368,6 +562,8 @@ export async function renderMarkdown(
     readonly origin: string;
     readonly linkFor: (slug: string) => string | null;
     readonly errorCodes?: readonly ErrorCodeContent[];
+    readonly errorMetaByCode?: ReadonlyMap<string, ErrorTooltipMeta>;
+    readonly skipErrorCode?: string;
     readonly apiPackages?: readonly ApiPackageContent[];
     readonly plainCodeBlocks?: boolean;
   },
@@ -386,6 +582,8 @@ export async function renderMarkdown(
     anchorCounts: new Map(),
     figures: 0,
   };
+  const errorMetaByCode = options.errorMetaByCode ?? new Map<string, ErrorTooltipMeta>();
+  const skipErrorCode = options.skipErrorCode;
 
   const marked = new Marked({
     gfm: true,
@@ -398,9 +596,21 @@ export async function renderMarkdown(
     if (isProofFence(info)) continue;
     const spec = parseInfo(info, page, token.text);
     if (!plainCodeBlocks) {
+      if (spec.lang === 'bash' && spec.style === null) {
+        const pmCommands = translatePmCommands(token.text);
+        if (pmCommands !== null) {
+          for (const pm of PM_NAMES) {
+            highlight(page, pmCommands[pm], spec);
+          }
+          continue;
+        }
+      }
       highlight(page, token.text, spec);
     }
   }
+
+  let insideLink = 0;
+  let insideHeading = 0;
 
   const renderer: Partial<RendererObject> = {
     code(token: Tokens.Code): string {
@@ -409,13 +619,47 @@ export async function renderMarkdown(
         return proofBlock(token.text, page);
       }
       const spec = parseInfo(info, page, token.text);
+      if (spec.lang === 'bash' && spec.style === null) {
+        const pmCommands = translatePmCommands(token.text);
+        if (pmCommands !== null) {
+          return pmSwitchGroup(page, pmCommands, spec, plainCodeBlocks);
+        }
+      }
       if (plainCodeBlocks) {
         return codeFrame(`<pre><code>${escapeHtml(token.text)}</code></pre>`, spec);
       }
       return codeFrame(highlight(page, token.text, spec), spec);
     },
+    codespan(token: Tokens.Codespan): string {
+      const raw = token.text;
+      if (insideHeading === 0 && insideLink === 0 && ERROR_CODE_PATTERN.test(raw)) {
+        if (raw !== skipErrorCode) {
+          const meta = errorMetaByCode.get(raw);
+          if (meta !== undefined) {
+            return renderErrorCodeAnchor(meta);
+          }
+        }
+      }
+      if (insideHeading === 0) {
+        const dirMatch = DIRECTIVE_CODE_PATTERN.exec(raw);
+        if (dirMatch !== null) {
+          const dirName = dirMatch[1] ?? '';
+          const info = lookupDirective(dirName);
+          if (info !== undefined) {
+            const tabAttr = insideLink === 0 ? ' tabindex="0"' : '';
+            return `<code class="inline-directive twoslash-hover"${tabAttr} data-twoslash-type="${escapeAttr(info.sig)}" data-twoslash-docs="${escapeAttr(info.docs)}">${escapeHtml(raw)}</code>`;
+          }
+        }
+        if (FILE_CODE_PATTERN.test(raw)) {
+          return `<code class="inline-file">${escapeHtml(raw)}</code>`;
+        }
+      }
+      return `<code>${escapeHtml(raw)}</code>`;
+    },
     heading(token: Tokens.Heading): string {
+      insideHeading += 1;
       const inline = this.parser.parseInline(token.tokens);
+      insideHeading -= 1;
       const text = plainText(inline);
       const base = anchorId(text);
       const seen = page.anchorCounts.get(base) ?? 0;
@@ -432,7 +676,20 @@ export async function renderMarkdown(
           : ` title="${escapeAttr(token.title)}"`;
       const external = /^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('//');
       const rel = external ? ' target="_blank" rel="noreferrer"' : '';
-      return `<a href="${escapeAttr(href)}"${title}${rel}>${this.parser.parseInline(token.tokens)}</a>`;
+      insideLink += 1;
+      const inner = this.parser.parseInline(token.tokens);
+      insideLink -= 1;
+      const errMatch = /^\/errors\/(FLM[0-9]{4})(?:#[^"]*)?$/.exec(href);
+      if (errMatch !== null && insideHeading === 0) {
+        const code = errMatch[1] ?? '';
+        const meta = code !== skipErrorCode ? errorMetaByCode.get(code) : undefined;
+        if (meta !== undefined) {
+          const innerPlain = plainText(inner);
+          const display = innerPlain === code ? escapeHtml(code) : inner;
+          return `<a class="flm-code-link" href="${escapeAttr(href)}"${title}${rel}${errorTooltipAttrs(meta)}>${display}</a>`;
+        }
+      }
+      return `<a href="${escapeAttr(href)}"${title}${rel}>${inner}</a>`;
     },
   };
   marked.use({ renderer });
@@ -471,6 +728,8 @@ export async function renderMarkdown(
     }
     html += marked.parser([token]);
   }
+
+  html = linkBareErrorCodes(html, errorMetaByCode, skipErrorCode);
 
   return { html, headings: page.headings, proofs: page.proofs, warnings: page.warnings };
 }
@@ -1139,6 +1398,20 @@ export async function buildContent(): Promise<{
     slugs.has(slug) ? (slug === 'index' ? '/' : `/${slug}`) : null;
   const warnings: string[] = [];
 
+  const errorMetaByCode = new Map<string, ErrorTooltipMeta>(
+    sourceErrors.map((entry) => [
+      entry.code,
+      {
+        code: entry.code,
+        title: entry.title,
+        group: entry.group,
+        channel: entry.channel,
+        label: entry.label,
+        summary: extractErrorSummary(entry.markdown),
+      },
+    ]),
+  );
+
   const errorNavItems: ErrorCodeNavContent[] = sourceErrors.map((entry) => ({
     __typename: 'ErrorCodeNav',
     code: entry.code,
@@ -1151,6 +1424,8 @@ export async function buildContent(): Promise<{
       const result = await renderMarkdown(entry.markdown, {
         origin: entry.file,
         linkFor,
+        errorMetaByCode,
+        skipErrorCode: entry.code,
       });
       warnings.push(...result.warnings);
       return {
@@ -1186,6 +1461,7 @@ export async function buildContent(): Promise<{
       const result = await renderMarkdown(entry.markdown, {
         origin: entry.file,
         linkFor,
+        errorMetaByCode,
         plainCodeBlocks: true,
       });
       warnings.push(...result.warnings);
@@ -1215,6 +1491,7 @@ export async function buildContent(): Promise<{
       const result = await renderMarkdown(page.markdown, {
         origin: page.file,
         linkFor,
+        errorMetaByCode,
         ...(page.slug === 'errors' ? { errorCodes } : {}),
         ...(page.slug === 'api-reference' ? { apiPackages } : {}),
       });

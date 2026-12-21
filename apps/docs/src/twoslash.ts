@@ -1,22 +1,54 @@
 /**
- * Lightweight client-side floating tooltip controller for build-time Twoslash
- * hover spans (`<span class="twoslash-hover" data-twoslash-type="...">`).
+ * Lightweight client-side floating tooltip controller for build-time Twoslash hover spans
+ * (`<span class="twoslash-hover" data-twoslash-type="...">`) and interactive Flamme diagnostic
+ * error-code links (`<a class="flm-code-link" data-flm-code="...">`).
  *
- * Mounts one shared popover on `document.body` so hover tooltips are never
- * clipped by `.code-block { overflow: hidden }` or scrollable `<pre>` boxes,
- * stay inside viewport bounds on phone widths, and work with mouse hover,
- * keyboard focus (`Tab`), and touch tap.
+ * Mounts shared popovers on `document.body` so hover tooltips are never clipped by
+ * `.code-block { overflow: hidden }` or scrollable `<pre>` boxes, stay inside viewport bounds on
+ * phone widths, and work with mouse hover, keyboard focus (`Tab`), and touch tap.
  */
 
-/** Locates the closest interactive Twoslash hover span for a DOM event target. */
-function findHover(node: EventTarget | null): HTMLElement | null {
+type HoverTarget =
+  | { readonly kind: 'twoslash'; readonly element: HTMLElement }
+  | { readonly kind: 'error'; readonly element: HTMLElement };
+
+/** Locates the closest interactive Twoslash span or FLM error-code link for a DOM event target. */
+function findTarget(node: EventTarget | null): HoverTarget | null {
   if (!(node instanceof Element)) {
     return null;
   }
-  return node.closest<HTMLElement>('.twoslash-hover[data-twoslash-type]');
+  const errorLink = node.closest<HTMLElement>('.flm-code-link[data-flm-code]');
+  if (errorLink !== null) {
+    return { kind: 'error', element: errorLink };
+  }
+  const twoslash = node.closest<HTMLElement>('.twoslash-hover[data-twoslash-type]');
+  if (twoslash !== null) {
+    return { kind: 'twoslash', element: twoslash };
+  }
+  return null;
 }
 
-/** Installs delegated Twoslash hover listeners and returns a cleanup callback. */
+/** Places a floating popover above or below `anchor`, clamped inside the viewport. */
+function positionFloating(popup: HTMLElement, anchor: HTMLElement, gap: number): void {
+  const rect = anchor.getBoundingClientRect();
+  const popRect = popup.getBoundingClientRect();
+  const margin = 12;
+
+  let top = rect.top - popRect.height - gap;
+  let placement: 'top' | 'bottom' = 'top';
+  if (top < margin) {
+    top = rect.bottom + gap;
+    placement = 'bottom';
+  }
+  const maxLeft = Math.max(margin, window.innerWidth - popRect.width - margin);
+  const left = Math.min(Math.max(margin, rect.left), maxLeft);
+
+  popup.dataset['placement'] = placement;
+  popup.style.top = `${Math.round(top)}px`;
+  popup.style.left = `${Math.round(left)}px`;
+}
+
+/** Installs delegated Twoslash and FLM error-code hover listeners and returns a cleanup callback. */
 export function mountTwoslashPopover(): () => void {
   if (typeof document === 'undefined') {
     return () => {};
@@ -36,7 +68,43 @@ export function mountTwoslashPopover(): () => void {
   docsEl.hidden = true;
   popup.appendChild(docsEl);
 
+  const errorCard = document.createElement('div');
+  errorCard.className = 'flm-floating-card';
+  errorCard.setAttribute('role', 'tooltip');
+  errorCard.hidden = true;
+
+  const cardHead = document.createElement('div');
+  cardHead.className = 'flm-card-head';
+
+  const cardCode = document.createElement('span');
+  cardCode.className = 'flm-card-code';
+  cardHead.appendChild(cardCode);
+
+  const cardChannel = document.createElement('span');
+  cardChannel.className = 'flm-card-channel';
+  cardHead.appendChild(cardChannel);
+
+  const cardGroup = document.createElement('span');
+  cardGroup.className = 'flm-card-group';
+  cardHead.appendChild(cardGroup);
+
+  errorCard.appendChild(cardHead);
+
+  const cardTitle = document.createElement('p');
+  cardTitle.className = 'flm-card-title';
+  errorCard.appendChild(cardTitle);
+
+  const cardSummary = document.createElement('p');
+  cardSummary.className = 'flm-card-summary';
+  errorCard.appendChild(cardSummary);
+
+  const cardFooter = document.createElement('p');
+  cardFooter.className = 'flm-card-footer';
+  cardFooter.textContent = 'Click to open full diagnostic reference →';
+  errorCard.appendChild(cardFooter);
+
   document.body.appendChild(popup);
+  document.body.appendChild(errorCard);
 
   let activeTarget: HTMLElement | null = null;
   let openedAt = 0;
@@ -53,6 +121,7 @@ export function mountTwoslashPopover(): () => void {
     clearHide();
     activeTarget = null;
     popup.hidden = true;
+    errorCard.hidden = true;
   };
 
   const scheduleHide = (): void => {
@@ -60,8 +129,9 @@ export function mountTwoslashPopover(): () => void {
     hideTimer = setTimeout(hide, 120);
   };
 
-  const show = (target: HTMLElement): void => {
+  const showTwoslash = (target: HTMLElement): void => {
     clearHide();
+    errorCard.hidden = true;
     const typeText = target.dataset['twoslashType'];
     if (typeText === undefined || typeText.length === 0) {
       return;
@@ -78,54 +148,80 @@ export function mountTwoslashPopover(): () => void {
       docsEl.hidden = true;
     }
     popup.hidden = false;
+    positionFloating(popup, target, 8);
+  };
 
-    const rect = target.getBoundingClientRect();
-    const popRect = popup.getBoundingClientRect();
-    const margin = 10;
-    const gap = 8;
-
-    let top = rect.top - popRect.height - gap;
-    let placement: 'top' | 'bottom' = 'top';
-    if (top < margin) {
-      top = rect.bottom + gap;
-      placement = 'bottom';
+  const showErrorCard = (target: HTMLElement): void => {
+    clearHide();
+    popup.hidden = true;
+    const code = target.dataset['flmCode'];
+    const title = target.dataset['flmTitle'];
+    if (code === undefined || title === undefined) {
+      return;
     }
-    const maxLeft = Math.max(margin, window.innerWidth - popRect.width - margin);
-    const left = Math.min(Math.max(margin, rect.left), maxLeft);
+    activeTarget = target;
+    openedAt = Date.now();
+    const channel = target.dataset['flmChannel'] ?? 'error';
+    const label = target.dataset['flmLabel'] ?? 'Error';
+    const group = target.dataset['flmGroup'] ?? '';
+    const summary = target.dataset['flmSummary'] ?? '';
 
-    popup.dataset['placement'] = placement;
-    popup.style.top = `${Math.round(top)}px`;
-    popup.style.left = `${Math.round(left)}px`;
+    errorCard.dataset['channel'] = channel;
+    cardCode.textContent = code;
+    cardChannel.dataset['channel'] = channel;
+    cardChannel.textContent = label;
+    cardGroup.textContent = group;
+    cardTitle.textContent = title;
+    if (summary.length > 0) {
+      cardSummary.textContent = summary;
+      cardSummary.hidden = false;
+    } else {
+      cardSummary.textContent = '';
+      cardSummary.hidden = true;
+    }
+    errorCard.hidden = false;
+    positionFloating(errorCard, target, 10);
+  };
+
+  const show = (found: HoverTarget): void => {
+    if (found.kind === 'error') {
+      showErrorCard(found.element);
+    } else {
+      showTwoslash(found.element);
+    }
   };
 
   const onPointerOver = (event: PointerEvent): void => {
     if (event.pointerType === 'touch') {
       return;
     }
-    const hover = findHover(event.target);
-    if (hover !== null) {
-      show(hover);
+    const found = findTarget(event.target);
+    if (found !== null) {
+      show(found);
     }
   };
 
   const onPointerOut = (event: PointerEvent): void => {
     if (event.pointerType === 'touch' || activeTarget === null) return;
     const related = event.relatedTarget;
-    if (related instanceof Node && (popup.contains(related) || activeTarget.contains(related))) {
+    if (
+      related instanceof Node &&
+      (popup.contains(related) || errorCard.contains(related) || activeTarget.contains(related))
+    ) {
       return;
     }
-    const nextHover = findHover(related);
-    if (nextHover !== null) {
-      show(nextHover);
+    const next = findTarget(related);
+    if (next !== null) {
+      show(next);
       return;
     }
     scheduleHide();
   };
 
   const onFocusIn = (event: FocusEvent): void => {
-    const hover = findHover(event.target);
-    if (hover !== null) {
-      show(hover);
+    const found = findTarget(event.target);
+    if (found !== null) {
+      show(found);
     }
   };
 
@@ -134,16 +230,24 @@ export function mountTwoslashPopover(): () => void {
   };
 
   const onClick = (event: MouseEvent): void => {
-    const hover = findHover(event.target);
-    if (hover !== null) {
-      if (activeTarget === hover && !popup.hidden && Date.now() - openedAt > 250) {
+    const found = findTarget(event.target);
+    if (found !== null) {
+      if (found.kind === 'error') {
+        hide();
+        return;
+      }
+      if (activeTarget === found.element && !popup.hidden && Date.now() - openedAt > 250) {
         hide();
       } else {
-        show(hover);
+        show(found);
       }
       return;
     }
-    if (event.target instanceof Node && !popup.contains(event.target)) {
+    if (
+      event.target instanceof Node &&
+      !popup.contains(event.target) &&
+      !errorCard.contains(event.target)
+    ) {
       hide();
     }
   };
@@ -155,13 +259,15 @@ export function mountTwoslashPopover(): () => void {
   };
 
   const onScroll = (): void => {
-    if (activeTarget !== null && !popup.hidden) {
+    if (activeTarget !== null && (!popup.hidden || !errorCard.hidden)) {
       hide();
     }
   };
 
   popup.addEventListener('pointerenter', clearHide);
   popup.addEventListener('pointerleave', scheduleHide);
+  errorCard.addEventListener('pointerenter', clearHide);
+  errorCard.addEventListener('pointerleave', scheduleHide);
   document.addEventListener('pointerover', onPointerOver);
   document.addEventListener('pointerout', onPointerOut);
   document.addEventListener('focusin', onFocusIn);
@@ -174,6 +280,8 @@ export function mountTwoslashPopover(): () => void {
     clearHide();
     popup.removeEventListener('pointerenter', clearHide);
     popup.removeEventListener('pointerleave', scheduleHide);
+    errorCard.removeEventListener('pointerenter', clearHide);
+    errorCard.removeEventListener('pointerleave', scheduleHide);
     document.removeEventListener('pointerover', onPointerOver);
     document.removeEventListener('pointerout', onPointerOut);
     document.removeEventListener('focusin', onFocusIn);
@@ -182,5 +290,6 @@ export function mountTwoslashPopover(): () => void {
     document.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('scroll', onScroll);
     popup.remove();
+    errorCard.remove();
   };
 }

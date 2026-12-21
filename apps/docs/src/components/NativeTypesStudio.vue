@@ -115,7 +115,7 @@ const componentHovers: readonly StudioHover[] = [
   {
     text: 'SpriteInfo',
     type: 'const SpriteInfo: Artifact<"fragment", { readonly name: string; readonly sprites: { readonly front: string } }, never, SpriteInfo$key>',
-    docs: 'Typed directly in TypeScript 7.1 via content mappers. No codegen watcher or barrel import.',
+    docs: 'Typed directly in TypeScript via content mappers. No codegen watcher or barrel import.',
   },
   {
     text: 'data',
@@ -233,7 +233,7 @@ const componentPath = computed(() =>
       </code>
       <span v-else class="ok-copy">
         <code>SpriteInfo</code>, <code>SpriteInfo$key</code>, and <code>data.value</code> stay typed
-        directly in TypeScript 7.1
+        directly in TypeScript
         {{
           fragmentStyle === 'sfc'
             ? 'from the inline <fragment lang="graphql"> block via @vue/content-mapper.'

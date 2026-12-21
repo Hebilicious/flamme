@@ -12,6 +12,7 @@
 import { isPending, useFragment } from '@flamme-graphql/vue';
 import { computed, ref, onMounted, onBeforeUnmount, useSlots } from 'vue';
 import ArticleBody, { type ArticleBody$key } from './ArticleBody.gql';
+import { applyPm, currentPm } from '../../pm-switch.js';
 import { applyStyle, currentStyle } from '../../style-switch.js';
 
 const props = withDefaults(
@@ -56,6 +57,7 @@ function track() {
 }
 onMounted(() => {
   if (body.value?.querySelector('.style-switch')) applyStyle(currentStyle());
+  if (body.value?.querySelector('.pm-switch')) applyPm(currentPm());
   if (!props.outline) return;
   track();
   window.addEventListener('scroll', track, { passive: true });
