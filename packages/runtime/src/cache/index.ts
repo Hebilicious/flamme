@@ -190,17 +190,7 @@ export class Cache {
         this.#dropEdge(info);
       },
     });
-    this.subscriptions = new CacheSubscriptions({
-      read: (spec, previous) =>
-        readForSubscription(this.#readContext(), {
-          selection: spec.selection,
-          parent: spec.parentID,
-          variables: spec.variables(),
-          previous,
-          ...(spec.scalars === undefined ? {} : { scalars: spec.scalars }),
-        }),
-      lookup: (recordId, field) => this.storage.getLink(recordId, field),
-    });
+    this.subscriptions = subscriptionsFor(this.#readContext());
     this.gc = new GarbageCollector({
       maxRecords: config.gc?.maxRecords ?? 10_000,
       records: () => this.storage.knownRecords(),
@@ -404,14 +394,13 @@ export class Cache {
    * optimistic layer is left out, so an unresolved layer can never put a dangling id on the wire.
    */
   serialize(): SerializedCache {
+    return serializeRecords(this.storage, this.#metadata());
+  }
+
+  #metadata(): SnapshotMetadata {
     const base = this.storage.baseLayer();
-    const snapshot = this.storage.serialize(base);
     return {
-      v: SNAPSHOT_VERSION,
-      compiler: COMPILER_VERSION,
       scope: this.scope,
-      records: snapshot.records,
-      links: snapshot.links,
       lists: this.#serializeLists(base),
       pages: this.#serializePages(base),
       fetchedAt: this.stale.fetchedAt(base.id),
@@ -420,106 +409,13 @@ export class Cache {
 
   /** Encodes a base snapshot for SSR, sharing field names across uniform scalar rows. */
   serializeJSON(): string {
-    const base = this.storage.baseLayer();
-    const rows: unknown[][] = [];
-    let columns: string[] | undefined;
-    for (const [id, fields] of base.fields) {
-      columns ??= [...fields.keys()];
-      if (fields.size !== columns.length || base.links.has(id))
-        return JSON.stringify(this.serialize());
-      const row: unknown[] = [id];
-      for (const key of columns) {
-        const value = fields.get(key);
-        if (
-          value !== null &&
-          typeof value !== 'string' &&
-          typeof value !== 'number' &&
-          typeof value !== 'boolean'
-        ) {
-          return JSON.stringify(this.serialize());
-        }
-        row.push(value);
-      }
-      rows.push(row);
-    }
-    if (!columns || rows.length < 2) return JSON.stringify(this.serialize());
-    const links: Record<string, unknown> = Object.create(null);
-    for (const [id, fields] of base.links) links[id] = Object.fromEntries(fields);
-    return JSON.stringify([
-      columns,
-      rows,
-      {
-        v: SNAPSHOT_VERSION,
-        compiler: COMPILER_VERSION,
-        scope: this.scope,
-        links,
-        lists: this.#serializeLists(base),
-        pages: this.#serializePages(base),
-        fetchedAt: this.stale.fetchedAt(base.id),
-      },
-    ]);
+    return encodeRecords(this.storage, this.#metadata());
   }
 
   /** Restores a serializeJSON payload or an ordinary JSON snapshot after full validation. */
   hydrateJSON(text: string, options: HydrateOptions = {}): void {
-    const limits = resolveLimits(options.limits);
-    checkLimit('maxBytes', utf8ByteLength(text), limits.maxBytes);
-    const payload: unknown = JSON.parse(text);
-    const budget: PayloadBudget = { bytes: 0, maxBytes: limits.maxBytes };
-    if (!Array.isArray(payload)) {
-      this.#applyValidated(
-        validateSnapshot(payload, this.scope, this.config.scope !== undefined, limits, budget),
-        options.merge ?? 'preserve',
-      );
-      return;
-    }
-    const [columns, rows, metadata] = payload;
-    if (
-      payload.length !== 3 ||
-      !Array.isArray(columns) ||
-      !columns.every((key): key is string => typeof key === 'string') ||
-      new Set(columns).size !== columns.length ||
-      !Array.isArray(rows) ||
-      !isRecord(metadata) ||
-      Object.hasOwn(metadata, 'records')
-    ) {
-      fail(SNAPSHOT_VERSION, 'invalid snapshot header');
-    }
-    checkLimit('maxRecords', rows.length, limits.maxRecords);
-    checkLimit('maxFieldsPerRecord', columns.length, limits.maxFieldsPerRecord);
-    for (const column of columns) {
-      checkLimit('maxStringLength', column.length, limits.maxStringLength);
-      chargeString(budget, column);
-    }
-    const records: ValidatedSnapshot['storage']['records'] = Object.create(null);
-    for (const row of rows) {
-      if (
-        !Array.isArray(row) ||
-        row.length !== columns.length + 1 ||
-        typeof row[0] !== 'string' ||
-        Object.hasOwn(records, row[0])
-      ) {
-        fail(SNAPSHOT_VERSION, 'invalid snapshot row');
-      }
-      checkLimit('maxStringLength', row[0].length, limits.maxStringLength);
-      chargeString(budget, row[0]);
-      const record: Record<string, unknown> = Object.create(null);
-      for (let i = 0; i < columns.length; i++) {
-        const cell = row[i + 1];
-        validateInlineValue(cell, limits, 0, budget);
-        record[columns[i]!] = cell;
-      }
-      records[row[0]] = record;
-    }
     this.#applyValidated(
-      validateSnapshot(
-        metadata,
-        this.scope,
-        this.config.scope !== undefined,
-        limits,
-        budget,
-        records,
-      ),
+      decodeRecords(text, this.scope, this.config.scope !== undefined, options.limits),
       options.merge ?? 'preserve',
     );
   }
@@ -1385,6 +1281,134 @@ function recordsOf(layer: CacheLayer): RecordId[] {
     records.add(recordId);
   }
   return [...records];
+}
+
+/** A lazy subscription read follows links and tracks the same fields as a direct cache read. */
+export function subscriptionsFor(context: ReadContext): CacheSubscriptions {
+  return new CacheSubscriptions({
+    read: (spec, previous) =>
+      readForSubscription(context, {
+        selection: spec.selection,
+        parent: spec.parentID,
+        variables: spec.variables(),
+        previous,
+        ...(spec.scalars === undefined ? {} : { scalars: spec.scalars }),
+      }),
+    lookup: (recordId, field) => context.storage.getLink(recordId, field),
+  });
+}
+
+type SnapshotMetadata = Required<Pick<SerializedCache, 'scope' | 'lists' | 'pages' | 'fetchedAt'>>;
+
+export function serializeRecords(
+  storage: InMemoryStorage,
+  metadata: SnapshotMetadata,
+): SerializedCache {
+  return {
+    v: SNAPSHOT_VERSION,
+    compiler: COMPILER_VERSION,
+    scope: metadata.scope,
+    ...storage.serialize(storage.baseLayer()),
+    lists: metadata.lists,
+    pages: metadata.pages,
+    fetchedAt: metadata.fetchedAt,
+  };
+}
+
+export function encodeRecords(storage: InMemoryStorage, metadata: SnapshotMetadata): string {
+  const base = storage.baseLayer();
+  const rows: unknown[][] = [];
+  let columns: string[] | undefined;
+  for (const [id, fields] of base.fields) {
+    columns ??= [...fields.keys()];
+    if (fields.size !== columns.length || base.links.has(id))
+      return JSON.stringify(serializeRecords(storage, metadata));
+    const row: unknown[] = [id];
+    for (const key of columns) {
+      const value = fields.get(key);
+      if (
+        value !== null &&
+        typeof value !== 'string' &&
+        typeof value !== 'number' &&
+        typeof value !== 'boolean'
+      ) {
+        return JSON.stringify(serializeRecords(storage, metadata));
+      }
+      row.push(value);
+    }
+    rows.push(row);
+  }
+  if (!columns || rows.length < 2) return JSON.stringify(serializeRecords(storage, metadata));
+  const links: Record<string, unknown> = Object.create(null);
+  for (const [id, fields] of base.links) links[id] = Object.fromEntries(fields);
+
+  return JSON.stringify([
+    columns,
+    rows,
+    {
+      v: SNAPSHOT_VERSION,
+      compiler: COMPILER_VERSION,
+      scope: metadata.scope,
+      links,
+      lists: metadata.lists,
+      pages: metadata.pages,
+      fetchedAt: metadata.fetchedAt,
+    },
+  ]);
+}
+
+export function decodeRecords(
+  text: string,
+  scope: string,
+  requireScope: boolean,
+  options?: SnapshotLimits,
+): ValidatedSnapshot {
+  const limits = resolveLimits(options);
+  checkLimit('maxBytes', utf8ByteLength(text), limits.maxBytes);
+  const payload: unknown = JSON.parse(text);
+  const budget: PayloadBudget = { bytes: 0, maxBytes: limits.maxBytes };
+  if (!Array.isArray(payload))
+    return validateSnapshot(payload, scope, requireScope, limits, budget);
+  const [columns, rows, metadata] = payload;
+  if (
+    payload.length !== 3 ||
+    !Array.isArray(columns) ||
+    !columns.every((key): key is string => typeof key === 'string') ||
+    new Set(columns).size !== columns.length ||
+    !Array.isArray(rows) ||
+    !isRecord(metadata) ||
+    Object.hasOwn(metadata, 'records')
+  ) {
+    fail(SNAPSHOT_VERSION, 'invalid snapshot header');
+  }
+  checkLimit('maxRecords', rows.length, limits.maxRecords);
+  checkLimit('maxFieldsPerRecord', columns.length, limits.maxFieldsPerRecord);
+  for (const column of columns) {
+    checkLimit('maxStringLength', column.length, limits.maxStringLength);
+    chargeString(budget, column);
+  }
+  const records: ValidatedSnapshot['storage']['records'] = Object.create(null);
+  for (const row of rows) {
+    if (
+      !Array.isArray(row) ||
+      row.length !== columns.length + 1 ||
+      typeof row[0] !== 'string' ||
+      Object.hasOwn(records, row[0])
+    ) {
+      fail(SNAPSHOT_VERSION, 'invalid snapshot row');
+    }
+    checkLimit('maxStringLength', row[0].length, limits.maxStringLength);
+    chargeString(budget, row[0]);
+    const record: Record<string, unknown> = Object.create(null);
+    for (let i = 0; i < columns.length; i++) {
+      const cell = row[i + 1];
+      validateInlineValue(cell, limits, 0, budget);
+      record[columns[i]!] = cell;
+    }
+    records[row[0]] = record;
+  }
+
+  return validateSnapshot(metadata, scope, requireScope, limits, budget, records);
 }
 
 /** The validated pieces of a snapshot, ready to be applied. */

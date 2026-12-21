@@ -2218,6 +2218,21 @@ the whole framework-agnostic half of the client, and it is where the artifact *t
 
 ### 5.1 `Client`
 
+The optional `@flamme-graphql/runtime/core` entry exports `createClient(config)` for independent
+one-shot operations and `createSSRClient(config, snapshotText?)` for the same operations with
+`serialize()` and `serializeJSON()`. Both share the selection walkers, key rules, scalar codecs,
+field subscriptions and masking of §6. They retain records for the client's lifetime. The SSR
+factory validates compact or plain JSON before use and requires empty list and page tables.
+
+The core client supports `CacheOrNetwork`, `CacheOnly` and `NetworkOnly` queries. Mutations
+always send. Only an optimistic payload opens an overlay. The overlay is discarded on settlement
+and confirmed data writes directly to the base, so independent mutations can settle in either
+order. A read returns `data`, `partial`, `stale` and `errors`. Transport and GraphQL errors are
+returned to the caller. `subscribeFragment` reports subsequent cache messages until unsubscribed.
+Use the root entry for stores, request deduplication, plugins, GC, GraphQL subscriptions, named
+lists, pagination, loading frames, generated optimistic keys and incremental delivery. The
+`Client` interface below and the lifecycle in §§5.2–5.8 describe the root entry.
+
 ```ts
 export interface TransportRequest {
   /** `artifact.raw` — the operation plus its transitive fragments, already printed. */

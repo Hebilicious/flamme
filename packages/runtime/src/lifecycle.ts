@@ -18,7 +18,7 @@ import type {
   FragmentReference,
   Variables,
 } from './artifact.js';
-import type { Client, QueryOptions, TransportRequest, TransportResponse } from './client.js';
+import type { Client, QueryOptions, TransportResponse } from './client.js';
 import type { ClientPlugin, RequestContext } from './pipeline.js';
 import { cleanupPlugins, createRequestContext, requestStateOf, runPipeline } from './pipeline.js';
 import type { QueryResult } from './result.js';
@@ -34,7 +34,7 @@ import { applyOperations } from './plugins/mutation.js';
 import { recordTransportFailure } from './plugins/fetch.js';
 import { NO_DEFERRED, cacheDeferredState } from './incremental.js';
 import { ROOT_RECORD, readDocument, writeDocument, reportPartial } from './reader.js';
-import { marshalInputs, wireVariablesOf } from './variables.js';
+import { buildRequest, marshalInputs } from './variables.js';
 import {
   isClientDisposed,
   mutationPolicy,
@@ -841,17 +841,4 @@ function resolveInputVariables<TData>(
     scalars,
     keepStripped ? { keepStripped: true } : undefined,
   );
-}
-
-function buildRequest<TData>(
-  artifact: Artifact<ArtifactKind, TData>,
-  variables: Variables,
-): TransportRequest {
-  return {
-    query: artifact.raw,
-    operationName: artifact.name,
-    hash: artifact.hash,
-    variables: wireVariablesOf(artifact, variables),
-    artifact,
-  };
 }

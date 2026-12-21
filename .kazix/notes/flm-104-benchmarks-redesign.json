@@ -1,0 +1,7 @@
+{
+  "kind": "improvement",
+  "summary": "Redesign /client-benchmarks interactive chart UI with two-tier category and workload navigation, official stack SVG icons, precise package-version popover tooltips, and sticky right-side On this page navigation.",
+  "changes": {
+    "tooling": "patch"
+  }
+}
