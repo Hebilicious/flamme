@@ -5,42 +5,35 @@ order: 1
 slug: "index"
 ---
 
-Flamme connects `.vue` (Vue 3.6 Vapor), `.gql`, and TypeScript 7.1 through native content mappers: no codegen step before `vite dev`, no `$flamme` barrel imports, and no `vue-tsc`. Each component owns a `.gql` fragment in its folder, each route composes its layout and page queries into one request, and a single normalized cache keeps every component in sync online and offline. This documentation site runs on Flamme and pure Vue Vapor itself, and every live proof linked below executes directly against the running client.
+Flamme connects Vue, GraphQL, and TypeScript directly through native content mappers and Vite virtual modules. You get strict end-to-end types with no codegen watcher before `vite dev`, no generated barrels, and no browser GraphQL parser.
 
-## Native `.vue` + `.gql` + TypeScript 7.1 content mappers
+Each component declares the fields it renders in a `<fragment lang="graphql">` SFC block or a sibling `.gql` file. Each route merges its layout and page queries into a single HTTP request before mount, and one normalized cache keeps every view in sync online and offline. This documentation site runs on Flamme and Vue Vapor itself, and every live proof executes against the real client.
 
-Register `@vue/content-mapper` and `@flamme-graphql/content-mapper` in `tsconfig.json`, and TypeScript 7.1 (`tsc --runExternalCode`) types your Vue Vapor components and `.gql` files directly in memory from the Rust compiler:
+## Native GraphQL types with zero codegen
 
-- **Direct `.gql` imports:** Import queries, mutations, subscriptions, and fragments straight from their `.gql` files (`import SpriteInfo from './SpriteInfo.gql'`). Vite serves compiled artifacts in memory (`virtual: true` by default).
-- **Enforced 1:1 fragment ownership:** A fragment belongs to one component (`FLM1075` / `FLM1076`), never a shared bag of GraphQL text. Co-locate each component and its fragment in a component subfolder (`src/components/Sprite/Sprite.vue` + `SpriteInfo.gql`), or as flat matching siblings (`Sprite.vue` + `Sprite.gql`).
-- **Built for Vue 3.6 Vapor:** Composables use pure Composition API (`fragmentProp`, `useFragment`, `useQuery`, `usePageQuery`), running with `createVaporApp` and `vue-router/experimental/vapor` without `vaporInteropPlugin`.
+Register `@vue/content-mapper` and `@flamme-graphql/content-mapper` in `tsconfig.json`. TypeScript (`tsc --runExternalCode`) checks `.vue` files, inline `<fragment lang="graphql">` blocks, and `.gql` imports straight from memory through the Rust compiler, while Vite serves compiled runtime artifacts via virtual modules (`virtual: true` by default).
 
-## One request per navigation, no waterfalls
+- **1:1 fragment ownership:** Each fragment belongs to one component (`FLM1075`, `FLM1076`). Put fragments inside `<fragment lang="graphql">` in the `.vue` file or beside it in a component folder (`Sprite/Sprite.vue` + `SpriteInfo.gql`).
+- **Pure Vue Vapor composables:** `fragmentProp`, `useFragment`, `useQuery`, and `usePageQuery` work natively with `createVaporApp` and `vue-router/experimental/vapor`.
 
-When you navigate to a route, Flamme merges the layout query (`+layout.gql`) and the page query (`+page.gql`) into a single GraphQL operation. The deepest matched route fetches both selections before the page mounts, and every child component reads its fragment straight from the cache with zero extra requests.
+## One request per navigation
 
-[Run the navigation check](/routing#proof-one-composed-request-per-navigation) to inspect the exact operation sent during navigation and see a repeat visit resolve from cache.
+During route navigation, Flamme composes the layout query (`+layout.gql`) and page query (`+page.gql`) into one GraphQL operation and fetches both before the page mounts. Child components read their fragments from the cache with zero extra requests.
+
+[Run the navigation check](/routing#proof-one-composed-request-per-navigation) to inspect the wire operation and watch repeat visits resolve straight from cache.
 
 ::: note When queries stay separate
-If a layout and a page select the same response key with conflicting arguments, the compiler warns you and runs separate loaders for each document. See [Routing and route loaders](/routing#what-a-navigation-issues) for every fallback case.
+If a layout and page select the same response key with conflicting arguments, the compiler warns and runs separate loaders. See [Routing and route loaders](/routing#what-a-navigation-issues).
 :::
 
-## Built-in local-first mode
+## Local-first persistence and offline queue
 
-In local-first mode, the normalized cache persists across reloads and queues offline writes automatically. Pass `local` to `createFlamme({ local })` and await `flamme.ready` before mounting Vue:
+Pass `local` to `createFlamme({ local })` and await `flamme.ready` before mounting Vue. Confirmed cache state persists across reloads so returning visitors paint immediately with zero network traffic, while `useMutation` writes optimistic layers locally and replays queued writes in order once reconnected.
 
-- **Instant warm loads:** Returning visitors paint straight from local storage with zero network requests.
-- **Offline mutations:** `useMutation` writes your optimistic update into a cache layer immediately, queues the mutation, and replays it once when the network returns. Your mutation code stays the same whether local-first mode is on or off.
+Read [Local-first](/local-first) and [Cache](/cache), or verify [warm cache rendering](/cache#proof-warm-cache-paints) and [offline replay](/local-first#proof-offline-write-replays-once) live.
 
-Read [Local-first](/local-first) for setup and conflict rules, and [Cache](/cache) for how cache layers work. You can also verify [warm cache rendering](/cache#proof-warm-cache-paints) and [offline replay](/local-first#proof-offline-write-replays-once) live.
+## End-to-end type safety
 
-## End-to-end TypeScript safety
+Route parameters coerce automatically from GraphQL variable types (`$id: Int!` turns `/pokemon/1` into `1`). Every document exports typed `$result`, `$input`, `$unmasked`, `$data`, and `$key` types directly, and fragment masking turns any read of an unselected field into a compile error.
 
-Flamme checks your data flow from the URL bar down to the leaf component:
-
-- **Typed route params:** URL parameters coerce automatically from your GraphQL variable types. A `$id: Int!` variable turns `/pokemon/1` into the number `1` before the query runs.
-- **Per-document types:** Every `.gql` file exports its typed artifact handle alongside `$result`, `$input`, `$unmasked`, `$data`, and `$key` types directly via `@flamme-graphql/content-mapper`.
-- **Enforced fragment masking:** Child components declare the exact fields they need in their `.gql` fragment and accept `fragmentProp(SpriteInfo)`. Reading a field outside that fragment fails `tsc --runExternalCode` at build time and returns `undefined` at runtime.
-- **Live cache reads:** Every query and fragment subscribes to the normalized cache, so a mutation updates every affected component without manual refetching or type casts.
-
-Continue to [Getting started](/getting-started) to set up your first app, or explore [Types](/types), [Fragments](/fragments), and the [masked-read compile check](/types#proof-vue-tsc-rejects-masked-field).
+Continue to [Getting started](/getting-started), or explore [Types](/types), [Fragments](/fragments), and the [masked-read compile check](/types#proof-vue-tsc-rejects-masked-field).
