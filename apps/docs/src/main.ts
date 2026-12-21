@@ -44,12 +44,6 @@ import 'virtual:cssforge.css';
 import './styles/base.css';
 // oxlint-disable-next-line import/no-unassigned-import
 import './styles/prose.css';
-// oxlint-disable-next-line import/no-unassigned-import
-import './styles/twoslash.css';
-// oxlint-disable-next-line import/no-unassigned-import
-import './styles/benchmarks.css';
-// oxlint-disable-next-line import/no-unassigned-import
-import './styles/indexes.css';
 
 async function start(): Promise<void> {
   const hydrate = readHydratePayload();

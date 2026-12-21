@@ -37,6 +37,8 @@ export interface StudioHover {
   readonly type: string;
   /** Optional concise documentation sentence displayed below the signature. */
   readonly docs?: string;
+  /** Optional diagnostic severity; `'error'` renders a red wavy TypeScript error underline. */
+  readonly severity?: 'error';
 }
 
 interface ResolvedHover {
@@ -44,6 +46,7 @@ interface ResolvedHover {
   readonly end: number;
   readonly type: string;
   readonly docs?: string;
+  readonly severity?: 'error';
 }
 
 const STUDIO_DIRECTIVES = new Map<string, { readonly sig: string; readonly docs: string }>([
@@ -197,6 +200,7 @@ function resolveHovers(
           end: item.end,
           type: item.type,
           ...(item.docs === undefined ? {} : { docs: item.docs }),
+          ...(item.severity === undefined ? {} : { severity: item.severity }),
         });
         continue;
       }
@@ -211,6 +215,7 @@ function resolveHovers(
           end: match.index + match[0].length,
           type: item.type,
           ...(item.docs === undefined ? {} : { docs: item.docs }),
+          ...(item.severity === undefined ? {} : { severity: item.severity }),
         });
       }
     }
@@ -299,7 +304,9 @@ export function renderPierreHtml(
           style.length > 0 ? `<span${style}>${escapeHtml(inside)}</span>` : escapeHtml(inside);
         const docsAttr =
           hover.docs === undefined ? '' : ` data-twoslash-docs="${escapeHtml(hover.docs)}"`;
-        lineHtml += `<span class="twoslash-hover" tabindex="0" data-twoslash-type="${escapeHtml(hover.type)}"${docsAttr}>${inner}</span>`;
+        const hoverCls =
+          hover.severity === 'error' ? 'twoslash-hover twoslash-error' : 'twoslash-hover';
+        lineHtml += `<span class="${hoverCls}" tabindex="0" data-twoslash-type="${escapeHtml(hover.type)}"${docsAttr}>${inner}</span>`;
         cursor = sliceEnd;
         if (cursor >= hover.end) {
           scan += 1;

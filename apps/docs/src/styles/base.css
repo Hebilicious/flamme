@@ -213,6 +213,7 @@ html[data-theme='light'] .wordmark {
   .landing :is(h1, h2),
   .body h1,
   .body h2:not(:target),
+  .prismatic-heading,
   .proofs-title {
     background: var(--spectral) 0% 50% / 175% 100%;
     background-clip: text;
@@ -296,50 +297,6 @@ html[data-theme='light'] .wordmark {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  @view-transition {
-    navigation: auto;
-  }
-  .brand {
-    view-transition-name: brand;
-  }
-  .header-links [aria-current]::after {
-    view-transition-name: active-section;
-  }
-  .header {
-    view-transition-name: chrome;
-  }
-  ::view-transition-group(chrome) {
-    z-index: 2;
-  }
-  ::view-transition-group(brand),
-  ::view-transition-group(active-section) {
-    z-index: 3;
-  }
-  ::view-transition-group(*) {
-    animation-duration: 0.32s;
-    animation-timing-function: cubic-bezier(0.18, 0.72, 0.22, 1);
-  }
-  ::view-transition {
-    background: var(--bg);
-  }
-  ::view-transition-old(root),
-  ::view-transition-new(root) {
-    mix-blend-mode: normal;
-    animation: none;
-  }
-  ::view-transition-new(root) {
-    animation: enter-route 0.24s cubic-bezier(0.22, 0.72, 0.25, 1) both;
-  }
-  @keyframes enter-route {
-    from {
-      opacity: 0;
-      transform: translateY(5px);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
-  }
   .directory a:hover svg {
     transform: scale(1.1);
     color: var(--accent);
