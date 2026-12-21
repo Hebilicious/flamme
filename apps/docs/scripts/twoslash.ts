@@ -12,8 +12,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { codeToTokens, pierreDark, pierreLight, type ThemedToken } from '@pierre/highlights';
+import { codeToTokens, pierreDark, pierreLight } from '@pierre/highlights';
 import ts from 'typescript-js';
+
+import { escapeHtml, spliceVueFragmentGraphqlTokens, styleAttr } from '../src/fragment-tokens.ts';
 
 /** A hover annotation anchored to a UTF-16 range `[start, end)` in the rendered code. */
 export interface TwoslashHover {
@@ -743,99 +745,6 @@ function dedupeHovers(hovers: readonly TwoslashHover[]): TwoslashHover[] {
   return out;
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
-
-function styleAttr(htmlStyle: Readonly<Record<string, string>> | undefined): string {
-  if (htmlStyle === undefined) return '';
-  const parts = Object.entries(htmlStyle).map(([k, v]) => `${k}:${v}`);
-  return parts.length === 0 ? '' : ` style="${escapeHtml(parts.join(';'))}"`;
-}
-
-/**
- * Replaces the uncolored tokens inside `<fragment lang="graphql">` / `<fragment lang="gql">`
- * blocks of a Vue SFC with real GraphQL tokens from Pierre's `graphql` grammar.
- */
-function spliceVueFragmentGraphqlTokens(
-  code: string,
-  baseLines: readonly (readonly ThemedToken[])[],
-): readonly (readonly ThemedToken[])[] {
-  const ranges: { readonly start: number; readonly end: number; readonly tokens: ThemedToken[] }[] =
-    [];
-  for (const match of code.matchAll(
-    /<fragment(?:\s+lang=["'](?:graphql|gql)["'])?[^>]*>([\s\S]*?)<\/fragment>/gu,
-  )) {
-    const inner = match[1];
-    if (inner === undefined || match.index === undefined || inner.length === 0) continue;
-    const openEnd = match.index + match[0].indexOf('>') + 1;
-    const gqlRes = codeToTokens(inner, {
-      lang: 'graphql',
-      themes: { light: pierreLight, dark: pierreDark },
-      defaultColor: false,
-    });
-    const flat: ThemedToken[] = [];
-    for (const line of gqlRes.tokens) {
-      for (const tok of line) {
-        flat.push({ ...tok, offset: openEnd + tok.offset });
-      }
-    }
-    ranges.push({ start: openEnd, end: openEnd + inner.length, tokens: flat });
-  }
-  if (ranges.length === 0) {
-    return baseLines;
-  }
-
-  let lineOffset = 0;
-  const lineBounds = code.split('\n').map((line) => {
-    const start = lineOffset;
-    const end = start + line.length;
-    lineOffset = end + 1;
-    return { start, end };
-  });
-
-  return baseLines.map((lineTokens, idx) => {
-    const bounds = lineBounds[idx];
-    if (bounds === undefined) return lineTokens;
-    const overlapping = ranges.find((r) => bounds.end > r.start && bounds.start < r.end);
-    if (overlapping === undefined) return lineTokens;
-
-    const merged: ThemedToken[] = [];
-    for (const tok of lineTokens) {
-      const tokEnd = tok.offset + tok.content.length;
-      if (tokEnd <= overlapping.start || tok.offset >= overlapping.end) {
-        merged.push(tok);
-      } else {
-        if (tok.offset < overlapping.start) {
-          merged.push({
-            ...tok,
-            content: tok.content.slice(0, overlapping.start - tok.offset),
-          });
-        }
-        if (tokEnd > overlapping.end) {
-          merged.push({
-            ...tok,
-            offset: overlapping.end,
-            content: tok.content.slice(overlapping.end - tok.offset),
-          });
-        }
-      }
-    }
-    for (const gqlTok of overlapping.tokens) {
-      const gEnd = gqlTok.offset + gqlTok.content.length;
-      if (gqlTok.offset >= bounds.start && gEnd <= bounds.end) {
-        merged.push(gqlTok);
-      }
-    }
-    return merged.toSorted((a, b) => a.offset - b.offset);
-  });
-}
-
 /**
  * Renders a code block with `@pierre/highlights` (`codeToTokens`) spliced with
  * Twoslash hover annotations and inline `// ^?` query callout boxes.
@@ -849,7 +758,16 @@ export function renderTwoslashHtml(rawCode: string, lang: TwoslashLang): string 
   });
   const tokenLines =
     lang === 'vue' && code.includes('<fragment')
-      ? spliceVueFragmentGraphqlTokens(code, tokenized.tokens)
+      ? spliceVueFragmentGraphqlTokens(
+          code,
+          tokenized.tokens,
+          (inner) =>
+            codeToTokens(inner, {
+              lang: 'graphql',
+              themes: { light: pierreLight, dark: pierreDark },
+              defaultColor: false,
+            }).tokens,
+        )
       : tokenized.tokens;
 
   const queriesByLine = new Map<number, TwoslashQuery[]>();

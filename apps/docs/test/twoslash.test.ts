@@ -5,6 +5,7 @@ import {
   extractTwoslashQueries,
   renderTwoslashHtml,
 } from '../scripts/twoslash.ts';
+import { loadPierreHighlighter, renderPierreHtml } from '../src/pierre.ts';
 
 describe('build-time Twoslash over @pierre/highlights', () => {
   it('extracts // ^? query lines and preserves clean source lines', () => {
@@ -76,5 +77,51 @@ const { data } = useFragment(() => props.species, SpriteInfo);
     expect(html).toContain('directive @listID(value: ID!) on FRAGMENT_SPREAD');
     expect(html).toContain('query Info');
     expect(html).toContain('spread ...SpriteInfo');
+  });
+
+  it('renders interactive studio highlights with safe hover escaping, UTF-16 offsets, inline blocks, and lang filtering', async () => {
+    const highlighter = await loadPierreHighlighter();
+
+    const html = renderPierreHtml(
+      highlighter,
+      [
+        '<fragment lang="graphql">fragment A on Species { id }</fragment><fragment lang="gql">fragment B on Species { name }</fragment>',
+        '<fragment lang="graphql"></fragment>',
+        '<fragment lang="other">fragment Ignored on Species { id }</fragment>',
+        '<script setup vapor lang="ts">',
+        'const label = "Pokédex 🔥";',
+        'const value = useFragment(() => props.species, A);',
+        '</script>',
+      ].join('\n'),
+      'vue',
+      [
+        {
+          text: 'useFragment',
+          type: 'useFragment<T extends Artifact<"fragment">>(src: () => Key & "<x>")',
+          docs: 'Reads "masked" fields & keeps <template> isolated.',
+        },
+      ],
+    );
+
+    expect(html).toContain('fragment A on Species');
+    expect(html).toContain('fragment B on Species');
+    expect(html).not.toContain('fragment Ignored on Species -&gt;');
+    expect(html).not.toContain('fragment Ignored on Species ->');
+    expect(html).toContain(
+      'data-twoslash-type="useFragment&lt;T extends Artifact&lt;&quot;fragment&quot;&gt;&gt;(src: () =&gt; Key &amp; &quot;&lt;x&gt;&quot;)"',
+    );
+    expect(html).toContain(
+      'data-twoslash-docs="Reads &quot;masked&quot; fields &amp; keeps &lt;template&gt; isolated."',
+    );
+    const plainText = html
+      .replaceAll(/<[^>]+>/gu, '')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&amp;', '&');
+    expect(plainText).toContain(
+      '<fragment lang="graphql">fragment A on Species { id }</fragment><fragment lang="gql">fragment B on Species { name }</fragment>',
+    );
+    expect(plainText).toContain('<fragment lang="graphql"></fragment>');
   });
 });

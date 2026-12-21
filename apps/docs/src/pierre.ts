@@ -8,16 +8,19 @@
  * popover UX as build-time documentation pages.
  */
 
-import {
-  createHighlighter,
-  type RegisteredHighlighter,
-  type ThemedToken,
-} from '@pierre/highlights/core';
+import { createHighlighter, type RegisteredHighlighter } from '@pierre/highlights/core';
 import graphqlLang from '@pierre/highlights/langs/graphql';
 import jsonLang from '@pierre/highlights/langs/json';
 import typescriptLang from '@pierre/highlights/langs/typescript';
 import vueLang from '@pierre/highlights/langs/vue';
 import { pierreDark, pierreLight } from '@pierre/highlights/themes';
+
+import {
+  escapeHtml,
+  spliceVueFragmentGraphqlTokens,
+  styleAttr,
+  VUE_FRAGMENT_BLOCK_RE,
+} from './fragment-tokens.ts';
 
 /** Supported studio code languages. */
 export type StudioLang = 'graphql' | 'typescript' | 'vue' | 'json';
@@ -123,21 +126,6 @@ export function pierreHighlighterSync(): RegisteredHighlighter | null {
   return instance;
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
-
-function styleAttr(htmlStyle: Readonly<Record<string, string>> | undefined): string {
-  if (htmlStyle === undefined) return '';
-  const parts = Object.entries(htmlStyle).map(([k, v]) => `${k}:${v}`);
-  return parts.length === 0 ? '' : ` style="${escapeHtml(parts.join(';'))}"`;
-}
-
 /** Extracts automatic GraphQL directive, fragment, spread, and operation hovers for a GraphQL slice. */
 function collectGraphqlHovers(gqlCode: string, baseOffset: number): ResolvedHover[] {
   const out: ResolvedHover[] = [];
@@ -230,7 +218,7 @@ function resolveHovers(
   if (lang === 'graphql') {
     all.push(...collectGraphqlHovers(source, 0));
   } else if (lang === 'vue') {
-    for (const match of source.matchAll(/<fragment\b[^>]*>([\s\S]*?)<\/fragment>/gu)) {
+    for (const match of source.matchAll(VUE_FRAGMENT_BLOCK_RE)) {
       const inner = match[1];
       if (inner === undefined || match.index === undefined) continue;
       const innerStart = match.index + match[0].indexOf('>') + 1;
@@ -246,81 +234,6 @@ function resolveHovers(
     lastEnd = h.end;
   }
   return deduped;
-}
-
-/**
- * Replaces the uncolored tokens inside `<fragment lang="graphql">` / `<fragment lang="gql">`
- * blocks of a Vue SFC with real GraphQL tokens from Pierre's `graphql` grammar.
- */
-function spliceVueFragmentGraphqlTokens(
-  source: string,
-  baseLines: readonly (readonly ThemedToken[])[],
-  tokenizeGraphql: (code: string) => readonly (readonly ThemedToken[])[],
-): readonly (readonly ThemedToken[])[] {
-  const ranges: { readonly start: number; readonly end: number; readonly tokens: ThemedToken[] }[] =
-    [];
-  for (const match of source.matchAll(
-    /<fragment(?:\s+lang=["'](?:graphql|gql)["'])?[^>]*>([\s\S]*?)<\/fragment>/gu,
-  )) {
-    const inner = match[1];
-    if (inner === undefined || match.index === undefined || inner.length === 0) continue;
-    const openEnd = match.index + match[0].indexOf('>') + 1;
-    const gqlLines = tokenizeGraphql(inner);
-    const flat: ThemedToken[] = [];
-    for (const line of gqlLines) {
-      for (const tok of line) {
-        flat.push({ ...tok, offset: openEnd + tok.offset });
-      }
-    }
-    ranges.push({ start: openEnd, end: openEnd + inner.length, tokens: flat });
-  }
-  if (ranges.length === 0) {
-    return baseLines;
-  }
-
-  let lineOffset = 0;
-  const lineBounds = source.split('\n').map((line) => {
-    const start = lineOffset;
-    const end = start + line.length;
-    lineOffset = end + 1;
-    return { start, end };
-  });
-
-  return baseLines.map((lineTokens, idx) => {
-    const bounds = lineBounds[idx];
-    if (bounds === undefined) return lineTokens;
-    const overlapping = ranges.find((r) => bounds.end > r.start && bounds.start < r.end);
-    if (overlapping === undefined) return lineTokens;
-
-    const merged: ThemedToken[] = [];
-    for (const tok of lineTokens) {
-      const tokEnd = tok.offset + tok.content.length;
-      if (tokEnd <= overlapping.start || tok.offset >= overlapping.end) {
-        merged.push(tok);
-      } else {
-        if (tok.offset < overlapping.start) {
-          merged.push({
-            ...tok,
-            content: tok.content.slice(0, overlapping.start - tok.offset),
-          });
-        }
-        if (tokEnd > overlapping.end) {
-          merged.push({
-            ...tok,
-            offset: overlapping.end,
-            content: tok.content.slice(overlapping.end - tok.offset),
-          });
-        }
-      }
-    }
-    for (const gqlTok of overlapping.tokens) {
-      const gEnd = gqlTok.offset + gqlTok.content.length;
-      if (gqlTok.offset >= bounds.start && gEnd <= bounds.end) {
-        merged.push(gqlTok);
-      }
-    }
-    return merged.toSorted((a, b) => a.offset - b.offset);
-  });
 }
 
 /** Highlights one studio snippet with Pierre's dual themes, embedded `<fragment>` GraphQL colors, and Twoslash hovers. */

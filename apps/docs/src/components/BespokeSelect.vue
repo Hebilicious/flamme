@@ -4,7 +4,7 @@
  * interactive docs studios. Supports full keyboard navigation (ArrowUp/Down, Home/End,
  * Enter/Space, Escape) and click-outside dismissal.
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue';
 
 export interface BespokeSelectOption<T extends string | number = string | number> {
   readonly value: T;
@@ -26,7 +26,7 @@ const open = ref(false);
 const activeIndex = ref(0);
 const root = ref<HTMLElement | null>(null);
 const trigger = ref<HTMLButtonElement | null>(null);
-const listId = `bespoke-select-${Math.random().toString(36).slice(2, 9)}`;
+const listId = `bespoke-select-${useId()}`;
 
 const selected = computed(
   () => props.options.find((opt) => opt.value === props.modelValue) ?? props.options[0],
@@ -92,6 +92,10 @@ function onTriggerKeyDown(event: KeyboardEvent): void {
   if (event.key === 'Escape' && open.value) {
     event.preventDefault();
     closeMenu(true);
+    return;
+  }
+  if (event.key === 'Tab' && open.value) {
+    closeMenu();
   }
 }
 
@@ -118,10 +122,10 @@ onBeforeUnmount(() => {
       ref="trigger"
       type="button"
       class="trigger"
-      role="combobox"
       :aria-label="label"
       :aria-expanded="open"
-      :aria-controls="listId"
+      :aria-controls="open ? listId : undefined"
+      :aria-activedescendant="open ? `${listId}-opt-${activeIndex}` : undefined"
       aria-haspopup="listbox"
       @click="toggleMenu"
       @keydown="onTriggerKeyDown"
@@ -149,8 +153,10 @@ onBeforeUnmount(() => {
     <div v-if="open" :id="listId" class="menu" role="listbox" :aria-label="label">
       <button
         v-for="(option, index) in options"
+        :id="`${listId}-opt-${index}`"
         :key="String(option.value)"
         type="button"
+        tabindex="-1"
         class="option"
         role="option"
         :aria-selected="option.value === modelValue"
