@@ -19,7 +19,7 @@ import { isPending, useFragment } from '@flamme-graphql/vue';
 import { computed } from 'vue';
 
 import SpeciesName, { type SpeciesName$key } from './SpeciesName.gql';
-import Display from './Display.vue';
+import Display from '../Display.vue';
 
 const props = defineProps<{
   /** The reference of the display-name spread, or nothing while the species is absent. */

@@ -108,7 +108,7 @@ describe('config', () => {
       root,
     );
     expect(narrowed.include).toEqual([
-      'src/**/*.{vue,ts,tsx,gql}',
+      'src/**/*.gql',
       'src/pages/**/+page.gql',
       'src/pages/**/+layout.gql',
       'src/pages/**/+page.ts',
@@ -123,7 +123,7 @@ describe('config', () => {
       root,
     );
     expect(extended.routing?.documentExtensions).toEqual(['.gql', '.graphql', '.graphqls']);
-    expect(extended.include[0]).toBe('src/**/*.{vue,ts,tsx,gql,graphql,graphqls}');
+    expect(extended.include[0]).toBe('src/**/*.{gql,graphql,graphqls}');
     expect(documentFileNames(extended.routing, 'page')).toEqual([
       '+page.gql',
       '+page.graphql',

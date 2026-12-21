@@ -21,17 +21,17 @@ import { isPending, useFragment } from '@flamme-graphql/vue';
 
 import DexRow, { type DexRow$key } from './DexRow.gql';
 
-import { formatDexNumber } from '../../shared/dex-search.js';
-import { FAVORITE_POP_CLASS } from '../favorite-feedback.js';
-import { favoriteValue, reconcileFavorite } from '../favorite-machine.js';
-import { useSpeciesPrefetch } from '../prefetch.js';
-import { speciesLocation } from '../species-path.js';
-import { prepareSpriteMorph } from '../sprite-slot.js';
-import Icon from './Icon.vue';
-import NavLink from './NavLink.vue';
-import Shimmer from './Shimmer.vue';
-import Sprite from './Sprite.vue';
-import TypeBadge from './TypeBadge.vue';
+import { formatDexNumber } from '../../../shared/dex-search.js';
+import { FAVORITE_POP_CLASS } from '../../favorite-feedback.js';
+import { favoriteValue, reconcileFavorite } from '../../favorite-machine.js';
+import { useSpeciesPrefetch } from '../../prefetch.js';
+import { speciesLocation } from '../../species-path.js';
+import { prepareSpriteMorph } from '../../sprite-slot.js';
+import Icon from '../Icon.vue';
+import NavLink from '../NavLink.vue';
+import Shimmer from '../Shimmer.vue';
+import Sprite from '../Sprite/Sprite.vue';
+import TypeBadge from '../TypeBadge.vue';
 
 const props = defineProps<{
   readonly species: DexRow$key;

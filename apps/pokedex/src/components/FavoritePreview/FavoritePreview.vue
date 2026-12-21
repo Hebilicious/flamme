@@ -17,9 +17,9 @@ import { computed } from 'vue';
 import { useRoute } from 'vue-router';
 
 import FavoritePreview from './FavoritePreview.gql';
-import { generationFromQuery, GENERATION_QUERY_KEY } from '../generation-filter.js';
-import { speciesLocation } from '../species-path.js';
-import NavLink from './NavLink.vue';
+import { generationFromQuery, GENERATION_QUERY_KEY } from '../../generation-filter.js';
+import { speciesLocation } from '../../species-path.js';
+import NavLink from '../NavLink.vue';
 
 const props = defineProps({
   species: fragmentProp(FavoritePreview),

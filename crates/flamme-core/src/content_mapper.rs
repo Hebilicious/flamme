@@ -663,10 +663,11 @@ fn emit_document_module(
     writer.push_line("}");
     writer.push_line("type __FlammeFragmentUnmasked<C extends string, F extends string> = `${C}:${F}` extends keyof FlammeFragmentRegistry ? (FlammeFragmentRegistry[`${C}:${F}`] extends { readonly unmasked: infer U } ? U : {}) : {};");
     writer.push_line("type __FlammeFragmentOwner<C extends string, F extends string> = `${C}:${F}` extends keyof FlammeFragmentRegistry ? (FlammeFragmentRegistry[`${C}:${F}`] extends { readonly owner: infer O } ? O : never) : never;");
+    writer.push_line("type __FlammeFragmentSpreads<C extends string, F extends string> = `${C}:${F}` extends keyof FlammeFragmentRegistry ? (FlammeFragmentRegistry[`${C}:${F}`] extends { readonly spreads: infer S } ? S : {}) : {};");
     writer.push_line("");
 
     let client_key = json_string(&client.name);
-    let mut exported_fragments: Vec<(String, String)> = Vec::new();
+    let mut exported_fragments: Vec<(String, String, Vec<String>)> = Vec::new();
     let mut default_candidate: Option<String> = None;
 
     for frag in fragments {
@@ -674,8 +675,14 @@ fn emit_document_module(
         let owner = &frag.type_condition.name.value;
         let loading = find_directive(&frag.directives, "loading").is_some();
 
+        let mut nested_spreads: Vec<String> = Vec::new();
+        collect_direct_spread_names(&frag.selection_set, &mut nested_spreads);
+        nested_spreads.sort_by(|a, b| compare_names(a, b));
+        nested_spreads.dedup();
+        nested_spreads.retain(|s| s != name && list_fragment_action(s).is_none());
+
         let mut direct_spreads: Vec<String> = vec![name.clone()];
-        collect_direct_spread_names(&frag.selection_set, &mut direct_spreads);
+        direct_spreads.extend(nested_spreads.iter().cloned());
         direct_spreads.sort_by(|a, b| compare_names(a, b));
         direct_spreads.dedup();
 
@@ -747,7 +754,7 @@ fn emit_document_module(
         writer.push_line(&format!(": {name};"));
         writer.push_line("");
 
-        exported_fragments.push((name.clone(), owner.clone()));
+        exported_fragments.push((name.clone(), owner.clone(), nested_spreads));
     }
 
     for op in operations {
@@ -877,10 +884,18 @@ fn emit_document_module(
         writer.push_line("declare global {");
         if !exported_fragments.is_empty() {
             writer.push_line("\tinterface FlammeFragmentRegistry {");
-            for (frag_name, owner) in &exported_fragments {
+            for (frag_name, owner, nested_spreads) in &exported_fragments {
                 let entry_key = json_string(&format!("{}:{frag_name}", client.name));
+                let mut spreads_expr =
+                    format!("{{ readonly {}: FragmentRef }}", quote_key(frag_name));
+                for nested in nested_spreads {
+                    spreads_expr.push_str(&format!(
+                        " & __FlammeFragmentSpreads<{client_key}, {}>",
+                        json_string(nested),
+                    ));
+                }
                 writer.push_line(&format!(
-                    "\t\treadonly {entry_key}: {{ readonly owner: {}; readonly key: {frag_name}$key; readonly unmasked: {frag_name}$unmasked; }};",
+                    "\t\treadonly {entry_key}: {{ readonly owner: {}; readonly key: {frag_name}$key; readonly spreads: {spreads_expr}; readonly unmasked: {frag_name}$unmasked; }};",
                     json_string(owner),
                 ));
             }
@@ -1675,6 +1690,7 @@ fn emit_object_selection(
         if !regular_spreads.is_empty() {
             writer.push_line(&format!("{indent}readonly \" $fragments\": {{"));
             let mut seen_spread: BTreeSet<String> = BTreeSet::new();
+            let mut transitive_terms: Vec<(String, bool)> = Vec::new();
             for (frag_name, loc, cond) in regular_spreads {
                 if !seen_spread.insert(frag_name.clone()) {
                     continue;
@@ -1690,8 +1706,24 @@ fn emit_object_selection(
                 } else {
                     ": FragmentRef;"
                 });
+                if list_fragment_action(&frag_name).is_none() {
+                    transitive_terms.push((frag_name, cond));
+                }
             }
-            writer.push_line(&format!("{indent}}};"));
+            writer.push(&format!("{indent}}}"));
+            for (frag_name, cond) in transitive_terms {
+                let term = format!(
+                    "__FlammeFragmentSpreads<{}, {}>",
+                    json_string(client_name),
+                    json_string(&frag_name),
+                );
+                if cond {
+                    writer.push(&format!(" & Partial<{term}>"));
+                } else {
+                    writer.push(&format!(" & {term}"));
+                }
+            }
+            writer.push_line(";");
         }
     }
 

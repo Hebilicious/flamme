@@ -15,7 +15,7 @@
 import type { TransportFn, TransportRequest, TransportResponse } from '@flamme-graphql/runtime';
 
 import { createDocsSource, createLocalTransport } from '../../transport.js';
-import CacheProbe from '../CacheProbe.vue';
+import CacheProbe from '../CacheProbe/CacheProbe.vue';
 import ProofParent from '../ProofParent.gql';
 import { mountProbe } from '../probe.js';
 import type { ProofCheck, ProofOutcome } from '../types.js';

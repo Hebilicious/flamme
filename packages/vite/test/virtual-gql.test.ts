@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   createPluginState,
+  runBuildStart,
   runConfig,
   runConfigResolved,
   runConfigureServer,
@@ -157,7 +158,7 @@ describe('@flamme-graphql/vite virtual in-memory .gql loader', () => {
       'src/Ping.gql': 'query Ping { ping }\n',
     });
 
-    const state = createPluginState({ virtual: true });
+    const state = createPluginState();
     await runConfig(state, { root: dir });
     await runConfigResolved(state, {
       root: dir,
@@ -295,4 +296,43 @@ describe('@flamme-graphql/vite virtual in-memory .gql loader', () => {
     expect(String(Reflect.get(Object(shopInfo), 'raw'))).toContain('sku');
     expect(String(Reflect.get(Object(cmsInfo), 'raw'))).toContain('headline');
   }, 30_000);
+
+  it('rejects cross-component fragment imports with FLM1076 in resolveId', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'flamme-vite-ownership-'));
+    tempDirs.push(dir);
+
+    await writeFiles(dir, {
+      'package.json': '{"type":"module"}\n',
+      'schema.graphql': 'type Query { item: Item }\ntype Item { id: ID! name: String! }\n',
+      'flamme.config.ts': "export default { schemaPath: './schema.graphql' };\n",
+      'src/pages/+page.gql': 'query Home { item { id ...ItemCard } }\n',
+      'src/components/ItemCard/ItemCard.vue': '<template><div /></template>\n',
+      'src/components/ItemCard/ItemCard.gql': 'fragment ItemCard on Item { name }\n',
+      'src/components/Other.vue': '<template><div /></template>\n',
+    });
+
+    const state = createPluginState();
+    const ctx = {
+      warn: () => undefined,
+      error: (message: string): never => {
+        throw new Error(message);
+      },
+      addWatchFile: () => undefined,
+    };
+
+    await runConfig(state, { root: dir });
+    await runConfigResolved(state, {
+      root: dir,
+      command: 'build',
+      isProduction: true,
+      plugins: [],
+      logger: { info: () => undefined, warn: () => undefined },
+    });
+    await runBuildStart(state, ctx);
+
+    const ownerVue = join(dir, 'src/components/ItemCard/ItemCard.vue');
+    const otherVue = join(dir, 'src/components/Other.vue');
+    expect(() => runResolveId(state, './ItemCard.gql', ownerVue)).not.toThrow();
+    expect(() => runResolveId(state, './ItemCard/ItemCard.gql', otherVue)).toThrow(/FLM1076/u);
+  });
 });

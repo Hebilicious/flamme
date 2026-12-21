@@ -130,7 +130,7 @@ describe('the record module the page imports', () => {
       ['Home', 'Types'].map((name) =>
         writeFile(
           join(dir, 'artifacts', `${name}.ts`),
-          `export { helloArtifact as default } from ${JSON.stringify(fixture)}\n`,
+          `import { helloArtifact } from ${JSON.stringify(fixture)};\nexport default helloArtifact(${JSON.stringify(name)}, ${JSON.stringify(`${name.toLowerCase()}-hash`)});\n`,
           'utf8',
         ),
       ),

@@ -108,7 +108,11 @@ const FILES = [
   { path: 'src/pages/[slug]/+layout.gql', content: PAGE_QUERY },
   { path: 'src/pages/[slug]/(body)/+layout.vue', content: '<template><slot /></template>\n' },
   { path: 'src/pages/[slug]/(body)/+layout.gql', content: GROUP_QUERY },
-  { path: 'src/fragments/SpeciesParts.gql', content: SPECIES_PARTS },
+  {
+    path: 'src/components/SpeciesParts/SpeciesParts.vue',
+    content: '<template><div /></template>\n',
+  },
+  { path: 'src/components/SpeciesParts/SpeciesParts.gql', content: SPECIES_PARTS },
 ];
 
 const projects: TempProject[] = [];
@@ -335,7 +339,7 @@ describe('a shared response key one participant selects conditionally', () => {
         (file) =>
           file.path !== 'src/pages/+layout.gql' &&
           file.path !== 'src/pages/[slug]/+layout.gql' &&
-          file.path !== 'src/fragments/SpeciesParts.gql',
+          file.path !== 'src/components/SpeciesParts/SpeciesParts.gql',
       ),
       {
         path: 'src/pages/+layout.gql',

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /** One generation, nested in `generation.vue`: its own document is the page's read. */
-import type { GenerationPage$result } from '$flamme';
+import GenerationPage from './[gen].gql';
 
-const { data } = usePageQuery<GenerationPage$result>();
+const { data } = usePageQuery(GenerationPage);
 </script>
 
 <template>

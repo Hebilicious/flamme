@@ -14,14 +14,14 @@
  */
 import { usePageQuery } from '@flamme-graphql/router/auto';
 import { computed } from 'vue';
-import type { DocPage$result } from '$flamme';
+import DocPage from './+page.gql';
 
-import LinkedFrom from '../../components/LinkedFrom.vue';
-import PageArticle from '../../components/PageArticle.vue';
+import LinkedFrom from '../../components/LinkedFrom/LinkedFrom.vue';
+import PageArticle from '../../components/PageArticle/PageArticle.vue';
 import ProofLab from '../../components/ProofLab.vue';
-import ProofCard from '../../components/ProofCard.vue';
+import ProofCard from '../../components/ProofCard/ProofCard.vue';
 
-const { data } = usePageQuery<DocPage$result>();
+const { data } = usePageQuery(DocPage);
 
 const page = computed(() => data.value?.page ?? null);
 const fullWidth = computed(

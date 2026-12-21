@@ -17,7 +17,7 @@
 
 import type { SubscribeFn } from '@flamme-graphql/runtime';
 
-import FrameProbe from '../FrameProbe.vue';
+import FrameProbe from '../FrameProbe/FrameProbe.vue';
 import { mountProbe } from '../probe.js';
 import type { ProofCheck, ProofClient, ProofOutcome } from '../types.js';
 

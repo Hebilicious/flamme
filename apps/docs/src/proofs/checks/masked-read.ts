@@ -16,8 +16,8 @@
 import { FLAMME_KEY } from '@flamme-graphql/vue';
 import { createApp, h, nextTick } from 'vue';
 
-import MaskProbe from '../MaskProbe.vue';
-import type { ProofMaskChild$key } from '../ProofMaskChild.gql';
+import MaskProbe from '../MaskProbe/MaskProbe.vue';
+import type { ProofMaskChild$key } from '../MaskProbe/ProofMaskChild.gql';
 import MaskParent from './ProofMaskParent.gql';
 import type { ProofCheck, ProofClient, ProofOutcome } from '../types.js';
 

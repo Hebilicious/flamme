@@ -16,7 +16,7 @@ import { flushPromises } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { computed, defineComponent, h } from 'vue';
 
-import Sprite from '../src/components/Sprite.vue';
+import Sprite from '../src/components/Sprite/Sprite.vue';
 import { useSpecies } from './helpers/harnesses.js';
 import { mountWithClient } from './helpers/app.js';
 import { createMockTransport, FIXTURE_SPECIES } from './helpers/mock-transport.js';

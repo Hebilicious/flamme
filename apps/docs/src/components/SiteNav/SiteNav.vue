@@ -11,8 +11,8 @@ import { computed, onMounted, ref, watchPostEffect } from 'vue';
 import { useRoute } from 'vue-router';
 
 import SiteNav from './SiteNav.gql';
-import { apiPackages, errorCodeByCode, errorGroups } from '../content.js';
-import { hasSidebar } from '../navigation.js';
+import { apiPackages, errorCodeByCode, errorGroups } from '../../content.js';
+import { hasSidebar } from '../../navigation.js';
 
 const props = defineProps({
   site: fragmentProp(SiteNav),

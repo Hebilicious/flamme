@@ -72,10 +72,15 @@ const CONTROLS: readonly Control[] = [
   {
     name: 'row star',
     className: 'dex-row-favorite',
-    file: 'src/components/DexRow.vue',
+    file: 'src/components/DexRow/DexRow.vue',
     press: 'own',
   },
-  { name: 'list row', className: 'dex-row', file: 'src/components/DexRow.vue', press: 'navlink' },
+  {
+    name: 'list row',
+    className: 'dex-row',
+    file: 'src/components/DexRow/DexRow.vue',
+    press: 'navlink',
+  },
   {
     name: 'type/generation chip',
     className: 'dex-chip',
@@ -103,13 +108,13 @@ const CONTROLS: readonly Control[] = [
   {
     name: 'drawer entry',
     className: 'favorite-preview',
-    file: 'src/components/FavoritePreview.vue',
+    file: 'src/components/FavoritePreview/FavoritePreview.vue',
     press: 'navlink',
   },
   {
     name: 'evolution slot',
     className: 'preview',
-    file: 'src/components/SpeciesPreview.vue',
+    file: 'src/components/SpeciesPreview/SpeciesPreview.vue',
     press: 'navlink',
   },
   { name: 'retry', className: 'retry', file: 'src/components/ErrorPanel.vue', press: 'own' },

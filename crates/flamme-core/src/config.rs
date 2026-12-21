@@ -216,6 +216,9 @@ pub struct RustConfig {
     pub default_list_target: String,
     /// Project-wide fragment masking default.
     pub default_fragment_masking: String,
+    /// Fragment-to-component ownership mode: `"auto"` (default), `"component"`, or `"off"`.
+    #[serde(default = "default_fragment_ownership")]
+    pub fragment_ownership: String,
     /// Inline unconditional scalar spreads in the wire operation only.
     #[serde(default)]
     pub inline_leaf_fragments: bool,
@@ -264,6 +267,7 @@ impl Default for RustConfig {
             default_list_position: "last".into(),
             default_list_target: "single".into(),
             default_fragment_masking: "enable".into(),
+            fragment_ownership: default_fragment_ownership(),
             inline_leaf_fragments: false,
             defer: default_defer_mode(),
             log_level: "info".into(),
@@ -275,6 +279,10 @@ impl Default for RustConfig {
 
 fn default_defer_mode() -> String {
     "server".into()
+}
+
+fn default_fragment_ownership() -> String {
+    "auto".into()
 }
 
 /// True when `path` (project-relative posix) is discovered by `config.include` and

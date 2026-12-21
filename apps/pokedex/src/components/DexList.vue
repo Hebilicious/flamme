@@ -77,9 +77,9 @@ import { sameQuery } from '../query-value.js';
 import { useSpeciesPrefetch } from '../prefetch.js';
 import { preloadRest, preloadWindow } from '../sprite-preload.js';
 import { SPRITE_SLOT_NAME, spriteSlotSource, spriteSlotTarget } from '../sprite-slot.js';
-import { useSpriteUrl } from '../sprite-url.js';
+import { useSpriteUrl } from './Sprite/sprite-url.js';
 import { useVirtualWindow } from '../use-virtual-window.js';
-import DexRow from './DexRow.vue';
+import DexRow from './DexRow/DexRow.vue';
 import Shimmer from './Shimmer.vue';
 
 const props = defineProps<{

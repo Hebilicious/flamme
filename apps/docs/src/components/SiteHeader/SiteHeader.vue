@@ -11,8 +11,8 @@ import { computed, onMounted, ref, watch } from 'vue';
 
 import { useRoute } from 'vue-router';
 import SiteBrand from './SiteBrand.gql';
-import { destinations } from '../navigation.js';
-import SiteSearch from './SiteSearch.vue';
+import { destinations } from '../../navigation.js';
+import SiteSearch from '../SiteSearch.vue';
 
 const props = defineProps({
   site: fragmentProp(SiteBrand),

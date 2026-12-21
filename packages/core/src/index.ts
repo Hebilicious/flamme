@@ -91,6 +91,7 @@ export {
   declarationSidecarPath,
   emitDeclarations,
   emitProjectDeclaration,
+  renderDeclarations,
   type DeclarationsResult,
 } from './declarations.js';
 export {
@@ -117,6 +118,12 @@ export {
   type FragmentSpreadSite,
   type ReferencesResult,
 } from './inspect.js';
+export {
+  fragmentImportViolation,
+  resolveFragmentOwner,
+  resolveFragmentOwnerFromDisk,
+  type FragmentOwnershipMode,
+} from './fragment-ownership.js';
 export { base36, fnv1a32 } from './naming.js';
 export { hashDocument } from './hash.js';
 export { toPosix } from './offsets.js';

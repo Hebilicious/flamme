@@ -18,7 +18,7 @@ import { computed } from 'vue';
 import { fragmentProp, useFragment } from '@flamme-graphql/vue';
 
 import MoveDisplay from './MoveDisplay.gql';
-import Shimmer from './Shimmer.vue';
+import Shimmer from '../Shimmer.vue';
 
 const props = defineProps({
   move: fragmentProp(MoveDisplay, { nullable: true }),

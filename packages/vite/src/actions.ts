@@ -14,13 +14,14 @@ import {
   documentExtensionsOf,
   emitTsconfig,
   formatDiagnostic,
+  fragmentImportViolation,
   hasDocumentExtension,
   scanCode,
   toPosix,
   type Diagnostic,
   type ResolvedConfig,
 } from '@flamme-graphql/core';
-import type { UserConfig } from 'vite';
+import { transformWithOxc, type UserConfig } from 'vite';
 
 import { injectAliases } from './aliases.js';
 import { formatCompileError, planRoutesFor, runCodegen, type CodegenRun } from './codegen.js';
@@ -148,6 +149,11 @@ function collectSchemaFiles(config: ResolvedConfig): Set<string> {
   return files;
 }
 
+/** `true` when Vite serves compiled artifacts and routes in memory (the default). */
+function isVirtualMode(state: PluginState): boolean {
+  return state.options.virtual !== false;
+}
+
 /** Stable key for one artifact across single- and multi-client projects. */
 function artifactKey(client: string | undefined, name: string): string {
   return `${client ?? ''}:${name}`;
@@ -195,7 +201,7 @@ export async function runConfig(
   }
   state.schemaFiles = collectSchemaFiles(state.config);
   const runtimeDir = state.config.runtimeDir;
-  if (state.options.virtual !== true) {
+  if (!isVirtualMode(state)) {
     await writeTsconfig(runtimeDir);
   }
   return {
@@ -267,7 +273,7 @@ async function ensureRoutes(state: PluginState): Promise<void> {
   state.schemaFiles = collectSchemaFiles(config);
   try {
     const run = await planRoutesFor(config);
-    if (state.options.virtual === true) {
+    if (isVirtualMode(state)) {
       for (const [file, content] of run.files) {
         state.emittedFiles.set(file, content);
       }
@@ -292,7 +298,7 @@ async function writeRouteFiles(
   run: CodegenRun,
   config: ResolvedConfig,
 ): Promise<void> {
-  if (state.options.virtual === true) {
+  if (isVirtualMode(state)) {
     return;
   }
   const written = await writeRoutes(run.routes, config.runtimeDir);
@@ -420,7 +426,7 @@ async function prepare(state: PluginState): Promise<void> {
   const run = await runCodegen({
     config,
     cache: state.cache,
-    ...(state.options.virtual === true ? { memory: true } : {}),
+    ...(isVirtualMode(state) ? { memory: true } : {}),
   });
   reportWarnings(state, run.result.diagnostics);
   await writeRouteFiles(state, run, config);
@@ -478,7 +484,7 @@ export async function generateProject(
   const run = await runCodegen({
     config,
     cache: state.cache,
-    ...(state.options.virtual === true ? { memory: true } : {}),
+    ...(options.virtual === true ? { memory: true } : {}),
   });
   await writeRoutes(run.routes, config.runtimeDir);
   return run;
@@ -540,7 +546,7 @@ export async function runConfigureServer(
             if (virtualNode !== undefined && virtualNode !== null) {
               server.moduleGraph.invalidateModule(virtualNode);
             }
-            if (state.options.virtual !== true && runtimeDir !== undefined) {
+            if (!isVirtualMode(state) && runtimeDir !== undefined) {
               removals.push(rm(join(runtimeDir, rel), { force: true }).catch(() => undefined));
             }
           }
@@ -581,7 +587,7 @@ async function regenerate(
       config,
       files: files.map((file) => toPosix(relative(config.projectDir, file))),
       cache: state.cache,
-      ...(state.options.virtual === true ? { memory: true } : {}),
+      ...(isVirtualMode(state) ? { memory: true } : {}),
     });
   } catch (error) {
     if (!(error instanceof CompileError)) {
@@ -674,7 +680,7 @@ function buildDocumentModule(state: PluginState, records: readonly ArtifactRecor
   const lines: string[] = [];
   const specOf = (record: ArtifactRecord): string => {
     const rel = emittedArtifactPath(record.client, record.artifactFile);
-    return state.options.virtual === true && state.emittedFiles.has(rel)
+    return isVirtualMode(state) && state.emittedFiles.has(rel)
       ? toMemoryId(rel)
       : artifactSpecifier(record);
   };
@@ -707,7 +713,7 @@ function serveDocumentFile(
   if (records.length === 0) {
     return state.schemaFiles.has(file) ? { code: 'export {};\n', map: null } : null;
   }
-  if (state.options.virtual !== true) {
+  if (!isVirtualMode(state)) {
     watchArtifacts(
       state,
       context,
@@ -772,7 +778,7 @@ async function secondaryTransform(
     relativePath,
     index: state.index,
     documentExtensions: documentExtensionsOf(config.routing),
-    preserveDocumentImports: state.options.virtual === true,
+    preserveDocumentImports: isVirtualMode(state),
     ...recordOptions(record),
   });
   const documents = rewritten.documents.map((document) => document.name);
@@ -824,7 +830,7 @@ export async function runTransform(
       relativePath,
       index: state.index,
       documentExtensions: documentExtensionsOf(state.config.routing),
-      preserveDocumentImports: state.options.virtual === true,
+      preserveDocumentImports: isVirtualMode(state),
       ...recordOptions(record),
       analyze: (source, filename) => state.analyzer.analyze(source, filename),
     });
@@ -879,6 +885,47 @@ function viteMap(
   };
 }
 
+/** Throws `FLM1076` when `importer` imports a fragment `.gql` file owned by another component. */
+export function assertFragmentOwnershipImport(
+  state: PluginState,
+  targetFile: string,
+  importer: string,
+): void {
+  if (state.config === undefined || importer.startsWith('\0')) {
+    return;
+  }
+  const cleanTarget = targetFile.split('?', 1)[0] ?? targetFile;
+  if (!hasDocumentExtension(cleanTarget, documentExtensionsOf(state.config.routing))) {
+    return;
+  }
+  const cleanImporter = importer.split('?', 1)[0] ?? importer;
+  const resolvedTarget = resolve(cleanTarget);
+  for (const record of state.index.allByFile(resolvedTarget)) {
+    if (record.kind !== 'fragment') {
+      continue;
+    }
+    const violation = fragmentImportViolation({
+      projectDir: state.config.projectDir,
+      fragmentName: record.name,
+      fragmentFile: resolvedTarget,
+      importer: cleanImporter,
+      mode: state.config.fragmentOwnership,
+    });
+    if (violation !== undefined) {
+      throw new Error(violation);
+    }
+  }
+}
+
+/** `true` when `id` ends with one of the project's configured GraphQL document extensions. */
+export function isDocumentImportId(state: PluginState, id: string): boolean {
+  if (state.config === undefined) {
+    return false;
+  }
+  const cleanId = id.split('?', 1)[0] ?? id;
+  return hasDocumentExtension(cleanId, documentExtensionsOf(state.config.routing));
+}
+
 /** The `resolveId` hook: virtual modules, in-memory artifacts, and routes. */
 export function runResolveId(state: PluginState, id: string, importer?: string): string | null {
   if (id === MANIFEST_VIRTUAL_ID) {
@@ -897,7 +944,22 @@ export function runResolveId(state: PluginState, id: string, importer?: string):
     return id;
   }
   if (
-    state.options.virtual === true ||
+    importer !== undefined &&
+    !importer.startsWith('\0') &&
+    state.config !== undefined &&
+    (id.startsWith('.') || id.startsWith('/'))
+  ) {
+    const cleanId = id.split('?', 1)[0] ?? id;
+    if (hasDocumentExtension(cleanId, documentExtensionsOf(state.config.routing))) {
+      const cleanImporter = importer.split('?', 1)[0] ?? importer;
+      const targetFile = id.startsWith('/')
+        ? resolve(cleanId)
+        : resolve(dirname(cleanImporter), cleanId);
+      assertFragmentOwnershipImport(state, targetFile, cleanImporter);
+    }
+  }
+  if (
+    isVirtualMode(state) ||
     importer === RUNTIME_RESOLVED_ID ||
     importer === PUBLIC_ROUTES_RESOLVED_ID ||
     importer === ROUTES_RESOLVED_ID ||
@@ -916,7 +978,7 @@ function runRoutesFile(state: PluginState): string | undefined {
 
 /** The inlined `manifest.json` module (dev only, §10.2 `load`). */
 async function manifestModule(state: PluginState): Promise<string | null> {
-  if (state.options.virtual === true) {
+  if (isVirtualMode(state)) {
     const inMemory = state.emittedFiles.get('manifest.json');
     return inMemory === undefined ? 'export default null' : `export default ${inMemory}`;
   }
@@ -943,6 +1005,15 @@ async function loadGeneratedModule(state: PluginState, relPath: string): Promise
   return readFile(join(config.runtimeDir, relPath), 'utf8').catch(() => null);
 }
 
+/** Strips TypeScript syntax from in-memory virtual modules so Vite dev and SSR can execute them directly. */
+async function compileVirtualTs(code: string | null, filename: string): Promise<string | null> {
+  if (code === null || !filename.endsWith('.ts')) {
+    return code;
+  }
+  const transformed = await transformWithOxc(code, filename, { lang: 'ts' });
+  return transformed.code;
+}
+
 /** The `load` hook: virtual modules, `.gql` document re-exports, and the manifest module. */
 export async function runLoad(
   state: PluginState,
@@ -953,21 +1024,26 @@ export async function runLoad(
     return manifestModule(state);
   }
   if (id === RUNTIME_RESOLVED_ID) {
-    return loadGeneratedModule(state, 'runtime/index.ts');
+    return compileVirtualTs(
+      await loadGeneratedModule(state, 'runtime/index.ts'),
+      'runtime/index.ts',
+    );
   }
   if (id === PUBLIC_ROUTES_RESOLVED_ID) {
-    return loadGeneratedModule(state, 'routes.ts');
+    return compileVirtualTs(await loadGeneratedModule(state, 'routes.ts'), 'routes.ts');
   }
   if (id === ROUTES_RESOLVED_ID) {
-    if (state.options.virtual === true) {
-      return state.emittedFiles.get(ROUTES_SHIM_FILE) ?? null;
+    if (isVirtualMode(state)) {
+      return compileVirtualTs(state.emittedFiles.get(ROUTES_SHIM_FILE) ?? null, ROUTES_SHIM_FILE);
     }
     const file = runRoutesFile(state);
-    return file === undefined ? null : readFile(file, 'utf8').catch(() => null);
+    return file === undefined
+      ? null
+      : compileVirtualTs(await readFile(file, 'utf8').catch(() => null), ROUTES_SHIM_FILE);
   }
   const memoryRel = fromMemoryId(id);
   if (memoryRel !== undefined) {
-    return state.emittedFiles.get(memoryRel) ?? null;
+    return compileVirtualTs(state.emittedFiles.get(memoryRel) ?? null, memoryRel);
   }
   const { file, query } = splitId(id);
   if (
@@ -977,7 +1053,7 @@ export async function runLoad(
   ) {
     const records = state.index.allByFile(file);
     if (records.length > 0) {
-      if (state.options.virtual !== true) {
+      if (!isVirtualMode(state)) {
         watchArtifacts(
           state,
           context,

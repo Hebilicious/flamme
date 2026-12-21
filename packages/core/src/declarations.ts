@@ -60,10 +60,13 @@ async function writeIfChanged(filePath: string, content: string): Promise<boolea
 }
 
 /**
- * Emits `*.d.gql.ts` / `*.d.graphql.ts` sidecar declarations for every GraphQL document and local
- * schema in `config`, plus `.flamme/project.d.ts` for multi-client projects.
+ * Renders `*.d.gql.ts` / `*.d.graphql.ts` sidecar declarations for every GraphQL document and
+ * local schema in `config` (plus `.flamme/project.d.ts` for multi-client projects) in memory
+ * without touching the filesystem.
  */
-export async function emitDeclarations(config: ResolvedConfig): Promise<DeclarationsResult> {
+export async function renderDeclarations(
+  config: ResolvedConfig,
+): Promise<ReadonlyMap<string, string>> {
   const native = loadNativeModule();
   if (
     native === undefined ||
@@ -107,7 +110,7 @@ export async function emitDeclarations(config: ResolvedConfig): Promise<Declarat
     }),
   );
 
-  const written: string[] = [];
+  const rendered = new Map<string, string>();
   try {
     const extensions = documentExtensionsOf(config.routing);
     const allTargets = new Set<string>(schemaPaths);
@@ -134,26 +137,36 @@ export async function emitDeclarations(config: ResolvedConfig): Promise<Declarat
         }
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Rust ContentMapperTransformResult JSON
         const parsed = JSON.parse(raw) as { readonly text: string };
-        const sidecar = declarationSidecarPath(absFile);
-        const changed = await writeIfChanged(sidecar, parsed.text);
-        return changed ? sidecar : undefined;
+        return [declarationSidecarPath(absFile), parsed.text] as const;
       }),
     );
-    for (const file of results) {
-      if (file !== undefined) {
-        written.push(file);
+    for (const entry of results) {
+      if (entry !== undefined) {
+        rendered.set(entry[0], entry[1]);
       }
     }
 
     if (clientEntries.length > 0) {
-      const projectDts = join(config.runtimeDir, 'project.d.ts');
-      if (await writeIfChanged(projectDts, emitProjectDeclaration(config))) {
-        written.push(projectDts);
-      }
+      rendered.set(join(config.runtimeDir, 'project.d.ts'), emitProjectDeclaration(config));
     }
   } finally {
     native.contentMapperCloseProject(projectId);
   }
 
+  return rendered;
+}
+
+/**
+ * Emits `*.d.gql.ts` / `*.d.graphql.ts` sidecar declarations for every GraphQL document and local
+ * schema in `config`, plus `.flamme/project.d.ts` for multi-client projects.
+ */
+export async function emitDeclarations(config: ResolvedConfig): Promise<DeclarationsResult> {
+  const rendered = await renderDeclarations(config);
+  const entries = await Promise.all(
+    [...rendered.entries()].map(async ([filePath, text]) =>
+      (await writeIfChanged(filePath, text)) ? filePath : undefined,
+    ),
+  );
+  const written = entries.filter((file): file is string => file !== undefined);
   return { written };
 }

@@ -71,7 +71,10 @@ function fakeServer(modules: Map<string, ReadonlySet<unknown>> = new Map()) {
 /** Creates a state with the config/analyzer hooks already run. */
 async function stateFor(
   root: string,
-  options: Parameters<typeof createPluginState>[0] = { config: { schema: './schema.graphql' } },
+  options: Parameters<typeof createPluginState>[0] = {
+    virtual: false,
+    config: { schema: './schema.graphql' },
+  },
   command: 'build' | 'serve' = 'build',
 ): Promise<PluginState> {
   const state = createPluginState(options);
@@ -97,7 +100,10 @@ describe('config resolution edges', () => {
   it('merges a string and an array server.watch.ignored', async () => {
     const project = await createTempProject([{ path: 'src/main.ts', content: 'export {}\n' }]);
     try {
-      const state = createPluginState({ config: { schema: './schema.graphql' } });
+      const state = createPluginState({
+        virtual: false,
+        config: { schema: './schema.graphql', include: ['src/**/*.{vue,ts,gql}'] },
+      });
 
       const asString = await runConfig(state, {
         root: project.dir,

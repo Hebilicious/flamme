@@ -25,6 +25,7 @@ export { ConfigError };
  */
 export type { CompilerPlugin, DiagnosticSink, EmitContext } from './plugins/host.js';
 import { matchesAny } from './glob.js';
+import { type FragmentOwnershipMode } from './fragment-ownership.js';
 import { toPosix } from './offsets.js';
 
 /** Bivariant scalar codec hook so typed functions like `(value: Date) => string` assign directly. */
@@ -259,6 +260,14 @@ export interface FlammeConfig {
   readonly defaultListTarget?: 'all' | 'single';
   /** Project-wide fragment masking default. */
   readonly defaultFragmentMasking?: 'enable' | 'disable';
+  /**
+   * Enforces 1:1 fragment-to-component ownership (`FLM1075`/`FLM1076`).
+   *
+   * - `'auto'` (default): enforces ownership whenever the project contains `.vue` components.
+   * - `'component'`: always requires every fragment `.gql` file to sit beside its owning `.vue`.
+   * - `'off'`: disables Vue component ownership checks.
+   */
+  readonly fragmentOwnership?: FragmentOwnershipMode;
   /** Print eligible leaf fragment fields directly in operations, preserving the masked selection. */
   readonly inlineLeafFragments?: boolean;
   /**
@@ -292,6 +301,7 @@ export interface ResolvedConfig extends FlammeConfig {
   readonly defaultListPosition: 'first' | 'last';
   readonly defaultListTarget: 'all' | 'single';
   readonly defaultFragmentMasking: 'enable' | 'disable';
+  readonly fragmentOwnership: FragmentOwnershipMode;
   readonly inlineLeafFragments: boolean;
   readonly defer: 'server' | 'client';
   readonly scalars: Readonly<Record<string, ScalarConfig>>;
@@ -323,7 +333,7 @@ export const DEFAULT_DOCUMENT_EXTENSIONS = ['.gql', '.graphql'] as const;
  * constant is what a caller with no resolved config falls back to (the Vite plugin's HMR ownership
  * rule, a package that has not loaded a config file).
  */
-export const DEFAULT_INCLUDE = ['src/**/*.{vue,ts,tsx,gql,graphql}'] as const;
+export const DEFAULT_INCLUDE = ['src/**/*.{gql,graphql}'] as const;
 
 /** Default excludes; `<runtimeDir>` is substituted with the resolved directory name. */
 export const DEFAULT_EXCLUDE = ['**/*.d.ts', '**/node_modules/**', '<runtimeDir>/**'] as const;
@@ -541,6 +551,9 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
   if (config.defaultFragmentMasking !== undefined) {
     assertOneOf(config.defaultFragmentMasking, 'defaultFragmentMasking', ['enable', 'disable']);
   }
+  if (config.fragmentOwnership !== undefined) {
+    assertOneOf(config.fragmentOwnership, 'fragmentOwnership', ['auto', 'component', 'off']);
+  }
   if (config.inlineLeafFragments !== undefined && typeof config.inlineLeafFragments !== 'boolean') {
     throw new ConfigError('FLM2001', '"inlineLeafFragments" must be a boolean.');
   }
@@ -601,6 +614,7 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
       defaultListPosition: config.defaultListPosition ?? 'last',
       defaultListTarget: config.defaultListTarget ?? 'single',
       defaultFragmentMasking: config.defaultFragmentMasking ?? 'enable',
+      fragmentOwnership: config.fragmentOwnership ?? 'auto',
       inlineLeafFragments: config.inlineLeafFragments ?? false,
       defer: config.defer ?? 'server',
       logLevel: config.logLevel ?? 'info',
@@ -648,6 +662,7 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
     defaultListPosition: config.defaultListPosition ?? 'last',
     defaultListTarget: config.defaultListTarget ?? 'single',
     defaultFragmentMasking: config.defaultFragmentMasking ?? 'enable',
+    fragmentOwnership: config.fragmentOwnership ?? 'auto',
     inlineLeafFragments: config.inlineLeafFragments ?? false,
     defer: config.defer ?? 'server',
     logLevel: config.logLevel ?? 'info',
@@ -983,11 +998,11 @@ function resolveRouting(routing: RoutingConfig | undefined): RoutingConfig {
 
 /** The default discovery globs for a project that configured none, from its document extensions. */
 export function defaultInclude(extensions: readonly string[]): readonly string[] {
-  const documents = [...extensions]
-    .map((extension) => extension.slice(1))
-    .toSorted()
-    .join(',');
-  return [`src/**/*.{vue,ts,tsx,${documents}}`];
+  const documents = [...extensions].map((extension) => extension.slice(1)).toSorted();
+  if (documents.length === 1) {
+    return [`src/**/*.${documents[0]}`];
+  }
+  return [`src/**/*.{${documents.join(',')}}`];
 }
 
 /**

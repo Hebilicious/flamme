@@ -164,7 +164,7 @@ interface Mounted {
   readonly router: Router;
   readonly client: Client;
   /** The handle the page component's `usePageQuery()` returned. */
-  handle(): RouteQueryHandle<HelloData>;
+  handle(): RouteQueryHandle<unknown>;
   /** The loader the mounted record carries, for its own refs. */
   loader(): RouteQueryLoader<HelloData>;
   /** The text the page renders: its pending state, its errors, or its data. */
@@ -200,15 +200,16 @@ async function mountHeld(
     readonly background?: boolean;
     readonly isSSR?: boolean;
     readonly table?: readonly FlammeRoute[];
+    readonly artifact?: Artifact<'query'>;
   } = {},
 ): Promise<Mounted> {
   const flamme = createFlamme({ fetch: transport.fetch });
-  let captured: RouteQueryHandle<HelloData> | undefined;
+  let captured: RouteQueryHandle<unknown> | undefined;
+  const pageArtifact = options.artifact ?? HELLO;
   const Page = defineComponent({
     name: 'Page',
     setup() {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the registry type is the app's own generated union, which this hand-built fixture does not declare
-      captured = usePageQuery() as unknown as RouteQueryHandle<HelloData>;
+      captured = usePageQuery(pageArtifact);
       return undefined;
     },
     render: () => null,
@@ -255,7 +256,16 @@ async function mountHeld(
       if (handle.fetching.value) {
         return 'loading';
       }
-      return handle.data.value?.message ?? 'empty';
+      const data = handle.data.value;
+      if (
+        typeof data === 'object' &&
+        data !== null &&
+        'message' in data &&
+        typeof data.message === 'string'
+      ) {
+        return data.message;
+      }
+      return 'empty';
     },
     dispose: () => {
       app.unmount();
@@ -297,7 +307,7 @@ describe('a background route', () => {
     await waitFor(() => app.handle().data.value !== null);
 
     expect(app.handle().fetching.value).toBe(false);
-    expect(app.handle().data.value?.message).toBe('Hello 1');
+    expect(app.handle().data.value).toEqual({ message: 'Hello 1' });
     expect(app.text()).toBe('Hello 1');
     expect(transport.calls).toHaveLength(1);
     expect(transport.held()).toBe(0);
@@ -382,7 +392,7 @@ describe('a background route', () => {
     await app.router.push('/3');
     await settle();
     expect(transport.calls).toHaveLength(2);
-    expect(app.handle().data.value?.message).toBe('Hello 3');
+    expect(app.handle().data.value).toEqual({ message: 'Hello 3' });
   });
 });
 
@@ -457,7 +467,7 @@ describe('a background composed route', () => {
 
   it('reports the composed read as fetching while the page has no store request of its own', async () => {
     const transport = heldTransport();
-    const app = await mountHeld(transport, { table: composedTable(true) });
+    const app = await mountHeld(transport, { table: composedTable(true), artifact: NOTICE });
     await app.router.push('/1');
 
     expect(transport.calls).toEqual([{ name: 'RoutePage', variables: { id: 1 } }]);

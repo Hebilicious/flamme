@@ -14,15 +14,15 @@ import { useRoute } from 'vue-router';
 
 import SpeciesPreview, { type SpeciesPreview$key } from './SpeciesPreview.gql';
 
-import { generationFromQuery, GENERATION_QUERY_KEY } from '../generation-filter.js';
-import { useSpeciesWarm } from '../prefetch.js';
-import { preloadSprite } from '../sprite-preload.js';
-import { speciesLocation } from '../species-path.js';
-import { useSpriteUrl } from '../sprite-url.js';
-import Display from './Display.vue';
-import NavLink from './NavLink.vue';
-import SpeciesPreviewPlaceholder from './SpeciesPreviewPlaceholder.vue';
-import Sprite from './Sprite.vue';
+import { generationFromQuery, GENERATION_QUERY_KEY } from '../../generation-filter.js';
+import { useSpeciesWarm } from '../../prefetch.js';
+import { preloadSprite } from '../../sprite-preload.js';
+import { speciesLocation } from '../../species-path.js';
+import { useSpriteUrl } from '../Sprite/sprite-url.js';
+import Display from '../Display.vue';
+import NavLink from '../NavLink.vue';
+import SpeciesPreviewPlaceholder from '../SpeciesPreviewPlaceholder.vue';
+import Sprite from '../Sprite/Sprite.vue';
 
 const props = defineProps<{
   readonly species: SpeciesPreview$key;

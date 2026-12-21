@@ -52,7 +52,12 @@ async function buildFixtureProject(): Promise<TempProject> {
     },
   ]);
 
-  await buildProject(project);
+  await buildProject(project, {
+    pluginOptions: {
+      virtual: false,
+      config: { schema: './schema.graphql', include: ['src/**/*.{vue,ts,gql}'] },
+    },
+  });
 
   return project;
 }

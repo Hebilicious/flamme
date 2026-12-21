@@ -50,16 +50,9 @@ import {
   type InjectionKey,
 } from 'vue';
 
+import type { Artifact, ArtifactData } from '@flamme-graphql/runtime';
 import { usePageQuery } from '@flamme-graphql/router/auto';
-import type { FlammeGeneratedRoutes, RouteQueryHandle } from '@flamme-graphql/router/auto';
-
-/**
- * The data of one of the app's own generated records, which is the constraint `usePageQuery()` puts
- * on its type argument (`packages/router/src/auto.ts`): a type argument that names one record's data
- * is a compile error otherwise. `FlammeGeneratedRoutes` is the generated app's registry (filled in
- * by `$flamme/routes`'s module augmentation), so the constraint is the same union.
- */
-type GeneratedData = FlammeGeneratedRoutes[keyof FlammeGeneratedRoutes];
+import type { RouteQueryHandle } from '@flamme-graphql/router/auto';
 
 /** The screen's readiness, as the page provides it and the components that paint read it. */
 export interface ScreenGate {
@@ -119,10 +112,10 @@ export function provideScreenGate(): ScreenGate {
  * or a failure the screen reports. `fetching` stays `true` for a background composed read until its
  * payload lands (`packages/router/src/auto.ts`), which is exactly the window the gate holds.
  */
-export function useScreenQuery<
-  TData extends GeneratedData = GeneratedData,
->(): RouteQueryHandle<TData> {
-  const handle = usePageQuery<TData>();
+export function useScreenQuery<A extends Artifact<'query'>>(
+  artifact: A,
+): RouteQueryHandle<ArtifactData<A>> {
+  const handle = usePageQuery(artifact);
   const gate = inject(SCREEN_GATE, null);
   gate?.register(
     () =>

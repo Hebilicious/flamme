@@ -20,11 +20,11 @@
 import { prefetchRoute } from '@flamme-graphql/router';
 import { useFlamme } from '@flamme-graphql/vue';
 import { useRouter } from 'vue-router';
-import { Info, SpriteInfo } from '$flamme';
+import Info from './pages/[[id]]/+page.gql';
 
 import { speciesPath } from './species-path.js';
 import { preloadSprite, preloadSprites } from './sprite-preload.js';
-import { useSpriteUrl } from './sprite-url.js';
+import { spriteRecordId, useSpriteUrl } from './components/Sprite/sprite-url.js';
 
 /**
  * Returns the prefetch this app's components call on hover, on pointer-down, and for the species
@@ -74,7 +74,7 @@ export function useSpeciesWarm(): (id: number) => Promise<void> {
   const client = useFlamme();
   return async (id: number): Promise<void> => {
     await prefetch(id);
-    preloadSprite(spriteUrl({ parent: `${SpriteInfo.rootType}:${String(id)}`, variables: {} }));
+    preloadSprite(spriteUrl({ parent: spriteRecordId(id), variables: {} }));
     preloadSprites(chainSprites(client, id, spriteUrl));
   };
 }
@@ -102,7 +102,7 @@ function chainSprites(
         continue;
       }
       const url = spriteUrl({
-        parent: `${SpriteInfo.rootType}:${String(formId)}`,
+        parent: spriteRecordId(formId),
         variables: {},
       });
       if (url !== null) {

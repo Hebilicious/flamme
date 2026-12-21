@@ -6,9 +6,9 @@
  * A failed or empty read is the page's own error state, and the page decides the status the server
  * answers it with: a species that does not exist (`/species/abc`, `/species/99999`) is a 404.
  */
-import type { Species$result } from '$flamme';
+import Species from './[id].gql';
 
-const { data, errors, fetching } = usePageQuery<Species$result>();
+const { data, errors, fetching } = usePageQuery(Species);
 const event = useRequestEvent();
 if (event !== undefined && (errors.value !== null || (data.value?.species ?? null) === null)) {
   setResponseStatus(event, 404);

@@ -189,7 +189,7 @@ function pageModule(
       '',
       "/** `usePageQuery()` typed to this page's own document. */",
       'export function usePageQuery(options?: UseRouteQueryOptions): RouteQueryHandle<PageQueryData> {',
-      '  return usePagesQuery<PageQueryData>(options)',
+      `  return usePagesQuery(${ownBinding}, options)`,
       '}',
       '',
     );

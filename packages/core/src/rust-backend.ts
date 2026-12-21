@@ -282,6 +282,7 @@ export function nativeConfig(config: ResolvedConfig): Record<string, unknown> {
     defaultListPosition: config.defaultListPosition,
     defaultListTarget: config.defaultListTarget,
     defaultFragmentMasking: config.defaultFragmentMasking,
+    fragmentOwnership: config.fragmentOwnership,
     inlineLeafFragments: config.inlineLeafFragments,
     defer: config.defer,
     logLevel: config.logLevel,

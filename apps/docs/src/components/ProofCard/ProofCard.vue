@@ -10,13 +10,13 @@
  * The result is kept in this component, not in the content, so the prerendered HTML and the first
  * client render are identical: nothing has run until a click happens.
  */
-import ProofText from './ProofText.vue';
-import ProofResult from './ProofResult.vue';
+import ProofText from '../ProofText.vue';
+import ProofResult from '../ProofResult.vue';
 import { computed, inject, ref } from 'vue';
 
 import { FLAMME_KEY, fragmentProp, useFragment } from '@flamme-graphql/vue';
 import ProofCard from './ProofCard.gql';
-import { runProof, type ProofRunResult } from '../proofs/run.js';
+import { runProof, type ProofRunResult } from '../../proofs/run.js';
 
 const props = defineProps({
   proof: fragmentProp(ProofCard),

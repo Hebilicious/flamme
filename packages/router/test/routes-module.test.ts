@@ -388,12 +388,12 @@ describe('the generated record modules', () => {
     const id = emitted.files.get('records/_id_.ts') ?? '';
     expect(id).toContain("// The typed `usePageQuery()` of the route record '[id]'");
     expect(id).toContain("// import { usePageQuery } from '$flamme/records/_id_'");
-    expect(id).toContain("import type DocSpecies from '../artifacts/Species'");
+    expect(id).toContain("import DocSpecies from '../artifacts/Species'");
     expect(id).toContain('export type PageQueryData = PageData<typeof DocSpecies>');
     expect(id).toContain(
       'export function usePageQuery(options?: UseRouteQueryOptions): RouteQueryHandle<PageQueryData> {',
     );
-    expect(id).toContain('  return useRecordPageQuery<PageQueryData>(options)');
+    expect(id).toContain('  return useRecordPageQuery(DocSpecies, options)');
     expect(id).not.toContain('as unknown');
     expect(id).not.toContain('as any');
     expect(emitted.files.has('records/plain.ts')).toBe(false);

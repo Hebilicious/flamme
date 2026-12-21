@@ -29,9 +29,9 @@ import Icon from './Icon.vue';
 import NavLink from './NavLink.vue';
 import Panel from './Panel.vue';
 import Shimmer from './Shimmer.vue';
-import SpeciesName from './SpeciesName.vue';
+import SpeciesName from './SpeciesName/SpeciesName.vue';
 import SpeciesPreviewNumber from './SpeciesPreviewNumber.vue';
-import Sprite from './Sprite.vue';
+import Sprite from './Sprite/Sprite.vue';
 
 const props = defineProps<{
   readonly species: InfoSpecies | null;

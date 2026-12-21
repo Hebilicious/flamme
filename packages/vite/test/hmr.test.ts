@@ -210,7 +210,10 @@ function fakeServer(): {
 
 /** Runs the plugin hooks up to a wired dev server. */
 async function prepareServer(project: TempProject) {
-  const state = createPluginState({ config: { schema: './schema.graphql' } });
+  const state = createPluginState({
+    virtual: false,
+    config: { schema: './schema.graphql', include: ['src/**/*.{vue,ts,gql}'] },
+  });
   const warnings: string[] = [];
   const context: PluginContextLike = {
     warn: (message) => warnings.push(message),

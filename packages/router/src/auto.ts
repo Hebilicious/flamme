@@ -124,16 +124,8 @@ export type { RouteQueryHandle, UseRouteQueryOptions } from './query.js';
 export interface FlammeGeneratedRoutes {}
 
 /**
- * The data type of the records the generated registry declares. An app that never ran the generator
- * leaves the registry empty, so this is `never`: `usePageQuery()` has nothing to return there, which
- * is exactly what the runtime reports (`FLM4010`).
- */
-type GeneratedData = FlammeGeneratedRoutes[keyof FlammeGeneratedRoutes];
-
-/**
  * The data type one page's query produces. The generated module types each entry of its page
- * registry with this, which is what makes `usePageQuery()`'s return type exact without either side
- * naming a document:
+ * registry with this:
  *
  * ```ts
  * export const pageQueries = { '[id]': null as unknown as PageData<typeof Species> } as const
@@ -142,11 +134,14 @@ type GeneratedData = FlammeGeneratedRoutes[keyof FlammeGeneratedRoutes];
 export type PageData<A extends Artifact<'query'>> = ArtifactData<A>;
 
 /**
- * The current page's own query, with no argument (REQ-3).
+ * Reads the current page's own query using the colocated page document (`+page.gql`).
  *
  * ```vue
- * <script setup lang="ts">
- * const { data, fetching, errors, loadNextPage, pageInfo } = usePageQuery()
+ * <script setup vapor lang="ts">
+ * import { usePageQuery } from '@flamme-graphql/router/auto';
+ * import Page from './+page.gql';
+ *
+ * const { data, fetching, errors, loadNextPage, pageInfo } = usePageQuery(Page);
  * </script>
  * ```
  *
@@ -154,38 +149,27 @@ export type PageData<A extends Artifact<'query'>> = ArtifactData<A>;
  * `<RouterView>` provides that record to every component it renders, so a page and a page nested
  * inside a route group each read their own document. A component outside a `<RouterView>` falls back to
  * the deepest matched record whose `meta.flamme` is `'page'`; layout records are skipped
- * deliberately, so a page and its layout may each declare a query and neither call site has to say
- * which one it means. A page whose query the generator never saw throws a message that says so,
- * because there is nothing sensible to return.
- *
- * `TData` is constrained to `FlammeGeneratedRoutes[keyof FlammeGeneratedRoutes]`: the type argument
- * names **one of the app's own generated records**, and an invented type is a compile error rather
- * than a `data.value` that no loader can produce.
+ * deliberately, so a page and its layout may each declare a query cleanly. Passing a document that
+ * does not match the active page loader throws `FLM4010`.
  *
  * A record reads its **own** document: a second selection is a fragment (`useFragment`), and a
  * region that owns its request is a standalone document the component reads with
- * `useQuery(Document, variables)` from `@flamme-graphql/vue`. This call takes no argument and never names a
- * document.
+ * `useQuery(Document, variables)` from `@flamme-graphql/vue`.
  */
-export function usePageQuery<TData extends GeneratedData = GeneratedData>(
-  options?: UseRouteQueryOptions,
-): RouteQueryHandle<TData>;
 export function usePageQuery<A extends Artifact<'query'>>(
   artifact: A,
   options?: UseRouteQueryOptions,
-): RouteQueryHandle<ArtifactData<A>>;
-export function usePageQuery(
-  artifactOrOptions?: Artifact<'query'> | UseRouteQueryOptions,
-  maybeOptions?: UseRouteQueryOptions,
-): RouteQueryHandle<unknown> {
-  const isArtifact = isQueryArtifact(artifactOrOptions);
-  const artifact = isArtifact ? artifactOrOptions : undefined;
-  const options = isArtifact ? maybeOptions : artifactOrOptions;
+): RouteQueryHandle<ArtifactData<A>> {
+  if (!isQueryArtifact(artifact)) {
+    throw new Error(
+      'usePageQuery(Doc) requires the colocated page query artifact (FLM4010). ' +
+        "Import your route's `.gql` file (e.g. `import Page from './+page.gql'`) and pass it to `usePageQuery(Page)`.",
+    );
+  }
   const resolved = pageLoader(options);
   if (
-    artifact !== undefined &&
-    (resolved.loader.artifact.name !== artifact.name ||
-      resolved.loader.artifact.hash !== artifact.hash)
+    resolved.loader.artifact.name !== artifact.name ||
+    resolved.loader.artifact.hash !== artifact.hash
   ) {
     throw new Error(
       `usePageQuery(${artifact.name}) does not match the active page loader ` +
@@ -195,7 +179,8 @@ export function usePageQuery(
   }
   const route = useRoute();
   const handle = useRouteQuery(
-    resolved.loader,
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- artifact name and hash verified against the active loader above
+    resolved.loader as RouteQueryLoader<ArtifactData<A>>,
     resolved.composed === undefined
       ? (options ?? {})
       : {

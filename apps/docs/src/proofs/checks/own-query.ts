@@ -23,7 +23,7 @@ import { createApp, h, nextTick, type App } from 'vue';
 
 import { DocPage } from '$flamme';
 
-import LinkedFrom from '../../components/LinkedFrom.vue';
+import LinkedFrom from '../../components/LinkedFrom/LinkedFrom.vue';
 import { createLocalTransport, type TransportRequestRecord } from '../../transport.js';
 import type { ProofCheck, ProofOutcome } from '../types.js';
 
