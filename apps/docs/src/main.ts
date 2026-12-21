@@ -29,6 +29,7 @@ import { createWebHistory } from 'vue-router';
 
 import App from './App.vue';
 
+import { installCodeCopy } from './code-copy.js';
 import { createDocsClient } from './client.js';
 import { applyDocumentHead } from './head.js';
 import { createDocsBrowserTransport } from './http-transport.js';
@@ -70,6 +71,7 @@ async function start(): Promise<void> {
   });
   installStyleSwitch();
   installPmSwitch();
+  installCodeCopy();
   if (import.meta.env.PROD) {
     registerServiceWorker();
   }

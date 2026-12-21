@@ -17,6 +17,7 @@ import { useRoute } from 'vue-router';
 import { RouterView } from 'virtual:docs-router-view';
 import Chrome from './+layout.gql';
 
+import AmbientBackdrop from '../components/AmbientBackdrop.vue';
 import SiteFooter from '../components/SiteFooter/SiteFooter.vue';
 import SiteHeader from '../components/SiteHeader/SiteHeader.vue';
 import { hasSidebar } from '../navigation.js';
@@ -53,6 +54,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <AmbientBackdrop />
   <div class="shell">
     <a class="skip-link" href="#content">Skip to content</a>
     <SiteHeader v-if="site" :site="site" />
@@ -62,12 +64,14 @@ onBeforeUnmount(() => {
         <RouterView />
       </main>
     </div>
-    <SiteFooter v-if="site && route.path === '/'" :site="site" />
+    <SiteFooter v-if="site" :site="site" />
   </div>
 </template>
 
 <style scoped>
 .shell {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   min-height: 100vh;
@@ -80,7 +84,7 @@ onBeforeUnmount(() => {
 .reading {
   width: min(100%, 100rem);
   margin: 0 auto;
-  padding: clamp(2rem, 4vw, 4rem) 3.5vw 7rem;
+  padding: clamp(2rem, 4vw, 4rem) 3.5vw 3rem;
 }
 .reading:not(.split) {
   width: min(93%, 66rem);
@@ -104,7 +108,7 @@ onBeforeUnmount(() => {
     display: block;
   }
   .reading {
-    padding: 1rem 5vw 4rem;
+    padding: 1rem 5vw 2rem;
   }
 }
 </style>

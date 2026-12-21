@@ -23,7 +23,7 @@ describe('the landing page', () => {
     }
   });
 
-  it('renders six interactive lessons, destination links, and the homepage footer', async () => {
+  it('renders six interactive lessons and three paths to get started, verify and compare', async () => {
     const { html } = await render('/');
     const container = document.createElement('div');
     container.innerHTML = html;
@@ -37,7 +37,8 @@ describe('the landing page', () => {
     expect(container.querySelector('.explore-band [href="/client-benchmarks"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="landing-sections"]')).toBeNull();
     expect(container.querySelector('[data-testid="page-body"]')).toBeNull();
-    expect(container.querySelector('footer [href="/getting-started"]')).not.toBeNull();
+    expect(container.querySelector('.explore-band [href="/getting-started"]')).not.toBeNull();
+    expect(container.querySelectorAll('.explore-band a')).toHaveLength(3);
   });
 
   it('links each lesson to its own documented proof', async () => {
@@ -92,13 +93,18 @@ describe('the landing page', () => {
     );
   });
 
-  it.each(['/cache', '/routing', '/proofs', '/api-reference', '/client-benchmarks'])(
-    'omits the homepage footer on %s',
+  it.each(['/', '/cache', '/routing', '/proofs', '/api-reference', '/client-benchmarks'])(
+    'offers project utilities without duplicating the main navigation on %s',
     async (path) => {
       const { html } = await render(path);
       const container = document.createElement('div');
       container.innerHTML = html;
-      expect(container.querySelector('.shell > footer')).toBeNull();
+      const footer = container.querySelector('.shell > footer');
+      expect(footer?.querySelector('[href="/llms.txt"]')).toBeInstanceOf(HTMLAnchorElement);
+      expect(footer?.querySelector('[data-testid="sync-badge"]')).toBeInstanceOf(HTMLElement);
+      for (const link of container.querySelectorAll<HTMLAnchorElement>('[aria-label="Site"] a')) {
+        expect(footer?.querySelector(`[href="${link.getAttribute('href')}"]`)).toBeNull();
+      }
     },
   );
 

@@ -59,45 +59,6 @@ const lessons = [
     linkLabel: 'Measured client benchmarks',
   },
 ];
-
-const destinations = [
-  {
-    href: '/getting-started',
-    eyebrow: 'Start',
-    title: 'Get started',
-    summary: 'Install Flamme, wire the Vite and TypeScript plugins, and run your first query.',
-  },
-  {
-    href: '/proofs',
-    eyebrow: 'Verify',
-    title: 'Live proofs',
-    summary: 'Run every browser verification check against the real client, cache, and wire trace.',
-  },
-  {
-    href: '/client-benchmarks',
-    eyebrow: 'Measure',
-    title: 'Client benchmarks',
-    summary: 'Compare runtime speed, bundle size, SSR, and typecheck times across six stacks.',
-  },
-  {
-    href: '/api-reference',
-    eyebrow: 'Reference',
-    title: 'API reference',
-    summary: 'Browse every package export, subpath, composable signature, and runtime helper.',
-  },
-  {
-    href: '/errors',
-    eyebrow: 'Diagnostics',
-    title: 'Error index',
-    summary: 'Look up every FLM compiler, config, route, and runtime diagnostic with fixes.',
-  },
-  {
-    href: '/tutorial-pokedex',
-    eyebrow: 'Walkthrough',
-    title: 'Pokédex tutorial',
-    summary: 'Build an end-to-end app with fragments, pagination, mutations, and offline sync.',
-  },
-] as const;
 </script>
 
 <template>
@@ -122,6 +83,14 @@ const destinations = [
             </svg>
             Run live proofs
           </a>
+          <button
+            type="button"
+            class="action code-copy-btn"
+            data-agent-prompt
+            aria-label="Copy agent prompt"
+          >
+            <span role="status">Copy agent prompt</span>
+          </button>
         </div>
       </div>
     </section>
@@ -208,15 +177,7 @@ const destinations = [
         <p class="eyebrow">Explore further</p>
         <h2>Ready to go <em>deeper?</em></h2>
       </div>
-      <div class="explore-grid">
-        <a v-for="item in destinations" :key="item.href" class="explore-card" :href="item.href">
-          <span class="explore-eyebrow">{{ item.eyebrow }}</span>
-          <span class="explore-title"
-            >{{ item.title }} <span class="explore-arrow" aria-hidden="true">↗</span></span
-          >
-          <span class="explore-summary">{{ item.summary }}</span>
-        </a>
-      </div>
+      <ValueGrid explore />
     </section>
   </div>
 </template>
@@ -250,6 +211,7 @@ const destinations = [
   z-index: -1;
 }
 .copy {
+  container-type: inline-size;
   width: 51%;
   padding: 3.5rem 0;
   pointer-events: none;
@@ -290,25 +252,40 @@ em {
 }
 .actions {
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.75rem;
   margin-top: 2.35rem;
   pointer-events: auto;
   width: fit-content;
 }
-.actions span {
+.actions a span {
   font-size: 1.25em;
   line-height: 1;
 }
 .actions .action {
-  padding: 0.9rem 1.4rem;
-  gap: 0.7rem;
+  padding: 0.9rem clamp(0.9rem, 1.35vw, 1.4rem);
+  gap: 0.55rem;
+  white-space: nowrap;
   background: var(--plate);
   box-shadow: var(--shadow);
   text-decoration: none;
 }
+.actions .code-copy-btn {
+  color: var(--metal);
+  border-color: var(--border);
+  background: var(--facet);
+}
+@container (max-width: 35rem) {
+  .actions {
+    display: grid;
+    grid-template-columns: auto auto;
+  }
+  .actions .code-copy-btn {
+    grid-column: 1 / -1;
+  }
+}
 .actions .primary {
   background: var(--alloy);
-  color: var(--accent-on);
   border-color: transparent;
   font-weight: 700;
   box-shadow:
@@ -425,62 +402,6 @@ h2 {
   font-size: clamp(2rem, 3.4vw, 3.2rem);
   margin: 0.75rem 0 0;
 }
-.explore-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: clamp(0.75rem, 1.2vw, 1.1rem);
-}
-.explore-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-  padding: 1.35rem 1.45rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: linear-gradient(155deg, var(--bg-raised), var(--code-bg));
-  text-decoration: none;
-  color: var(--text-strong);
-  transition:
-    border-color 160ms ease,
-    transform 160ms ease;
-}
-.explore-card:hover,
-.explore-card:focus-visible {
-  border-color: var(--metal);
-  transform: translateY(-2px);
-}
-.explore-eyebrow {
-  font: 600 0.68rem/1.3 var(--mono);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--metal);
-}
-.explore-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  font-size: 1.1rem;
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  color: var(--text-strong);
-}
-.explore-card:hover .explore-title {
-  color: var(--accent);
-}
-.explore-arrow {
-  color: var(--metal);
-  transition: transform 160ms ease;
-}
-.explore-card:hover .explore-arrow {
-  color: var(--accent);
-  transform: translate(2px, -2px);
-}
-.explore-summary {
-  color: var(--text-soft);
-  font-size: 0.88rem;
-  line-height: 1.55;
-}
 @media (max-width: 72rem) {
   .directory {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -490,9 +411,6 @@ h2 {
   }
   .directory a:nth-child(n + 4) {
     border-top: 1px solid var(--border);
-  }
-  .explore-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 68rem) {
@@ -542,6 +460,7 @@ h2 {
     text-wrap: balance;
   }
   .actions {
+    justify-content: center;
     margin: 1.6rem auto 0;
     gap: 0.75rem;
   }
@@ -571,9 +490,6 @@ h2 {
   .intro {
     font-size: 1rem;
     margin-bottom: 1.5rem;
-  }
-  .explore-grid {
-    grid-template-columns: 1fr;
   }
 }
 @media (max-width: 34rem) {

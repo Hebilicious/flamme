@@ -256,6 +256,11 @@ function translatePmCommands(code: string): Readonly<Record<PmName, string>> | n
   };
 }
 
+const COPY_CODE =
+  '<button type="button" class="code-copy-btn" aria-label="Copy code"><span role="status">Copy</span></button>';
+const COPY_PROMPT =
+  '<button type="button" class="code-copy-btn" data-agent-prompt aria-label="Copy agent prompt"><span role="status">Copy agent prompt</span></button>';
+
 /** Renders a tabbed `pnpm | npm | yarn | bun` command switcher block. */
 function pmSwitchGroup(
   page: PageRender,
@@ -272,9 +277,10 @@ function pmSwitchGroup(
     const body = plainCodeBlocks
       ? `<pre><code>${escapeHtml(code)}</code></pre>`
       : highlight(page, code, spec);
-    return `<div class="pm-switch-panel" data-pm="${pm}">${codeFrame(body, spec)}</div>`;
+    return `<div class="pm-switch-panel" data-pm="${pm}">${codeFrame(body, spec, '')}</div>`;
   }).join('');
-  return `<div class="pm-switch"><div class="pm-switch-tabs" role="group" aria-label="Package manager">${tabs}</div>${panels}</div>`;
+  const prompt = /^\s*pnpm\s+(?:add|install)\b/m.test(commands.pnpm) ? COPY_PROMPT : '';
+  return `<div class="pm-switch"><div class="pm-switch-tabs" role="group" aria-label="Package manager">${tabs}<span class="pm-actions">${prompt}${COPY_CODE}</span></div>${panels}</div>`;
 }
 
 /** Builds the `data-flm-*` attributes for an interactive error-code tooltip anchor. */
@@ -456,11 +462,11 @@ function highlight(page: PageRender, code: string, spec: FenceSpec): string {
   return html;
 }
 
-function codeFrame(body: string, spec: FenceSpec): string {
+function codeFrame(body: string, spec: FenceSpec, action = COPY_CODE): string {
   const badge = spec.label === '' ? '' : `<span class="code-lang">${escapeHtml(spec.label)}</span>`;
   const caption =
     spec.caption === '' ? '' : `<span class="code-caption">${escapeHtml(spec.caption)}</span>`;
-  return `<div class="code-block" data-lang="${escapeAttr(spec.label)}">${badge}${caption}${body}</div>`;
+  return `<div class="code-block" data-lang="${escapeAttr(spec.label)}">${badge}${caption}${body}${action}</div>`;
 }
 
 /**
@@ -1576,7 +1582,8 @@ export interface SearchIndex {
 
 /** The text a search matches: the page's HTML with tags and entities resolved, whitespace collapsed. */
 export function searchTextOf(html: string): string {
-  return plainText(html.replaceAll(/<[^>]*>/g, ' '))
+  const content = html.replaceAll(COPY_CODE, '').replaceAll(COPY_PROMPT, '');
+  return plainText(content.replaceAll(/<[^>]*>/g, ' '))
     .replaceAll(/\s+/g, ' ')
     .trim();
 }

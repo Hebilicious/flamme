@@ -149,6 +149,8 @@
   background: linear-gradient(155deg, var(--wash), transparent 38%), var(--code-bg);
 }
 .code-block {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   position: relative;
   margin: 1.4rem 0;
   overflow: hidden;
@@ -171,18 +173,31 @@
   border-bottom: 1px solid var(--border);
   border-right: 1px solid var(--border);
 }
+.code-block .code-copy-btn {
+  grid-column: 3;
+  grid-row: 1;
+  align-self: center;
+  margin: 0.25rem 0.5rem;
+}
 .code-lang {
+  grid-column: 1;
   color: var(--accent);
   text-transform: uppercase;
   letter-spacing: 0.1em;
   background: var(--wash);
 }
 .code-caption {
+  grid-column: 2;
+  justify-self: start;
+  overflow-wrap: anywhere;
   border-right: none;
   letter-spacing: 0.02em;
   color: var(--text-soft);
 }
 .code-block pre {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-width: 0;
   margin: 0;
   padding: 1.15rem 1.35rem;
   overflow-x: auto;
@@ -190,6 +205,16 @@
 .code-block pre code {
   font-size: 0.87rem;
   line-height: 1.65;
+}
+@media (max-width: 30rem) {
+  .code-lang,
+  .code-caption {
+    padding-inline: 0.5rem;
+    font-size: 0.68rem;
+  }
+  .code-block .code-copy-btn {
+    margin-inline: 0.15rem;
+  }
 }
 .highlights {
   background: transparent;
@@ -354,6 +379,34 @@ html[data-theme='light'] :is(.highlights, .highlights span) {
   padding: 0.4rem 0.5rem;
   border-bottom: 1px solid var(--border);
   background: var(--plate);
+}
+.pm-switch {
+  container-type: inline-size;
+}
+.pm-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+@container (max-width: 34rem) {
+  .pm-switch-tabs {
+    gap: 0.15rem;
+  }
+  .pm-switch-tabs .pm-switch-tab {
+    flex: 1;
+    padding-inline: 0.35rem;
+  }
+  .pm-actions:has([data-agent-prompt]) {
+    flex-basis: 100%;
+    justify-content: space-between;
+    border-top: 1px solid var(--border);
+    margin-top: 0.25rem;
+    padding-top: 0.4rem;
+  }
+  .code-block pre {
+    padding-inline: 1rem;
+  }
 }
 .style-switch-tab,
 .pm-switch-tab {

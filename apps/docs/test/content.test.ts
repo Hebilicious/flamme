@@ -11,7 +11,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+
+import { installCodeCopy } from '../src/code-copy.js';
+import { installPmSwitch, PM_KEY } from '../src/pm-switch.js';
 
 import { backlinksFor, docs } from '../src/content.js';
 import { render as renderServerRoute } from '../src/entry-server.js';
@@ -25,6 +28,7 @@ import {
   llmsTxtPublicPath,
   renderMarkdown,
   robotsTxtPublicPath,
+  searchTextOf,
   SITE_ORIGIN,
   sitemapXmlPublicPath,
 } from '../scripts/build-content.ts';
@@ -348,5 +352,76 @@ describe('renderMarkdown', () => {
     expect(plain).toContain('bun add -d @flamme-graphql/vite');
     expect(plain).toContain('npx flamme check');
     expect(plain).toContain('bunx flamme check');
+  });
+});
+
+function clipboard(html: string) {
+  const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  const host = document.createElement('div');
+  document.body.append(host);
+  host.innerHTML = html;
+  const stop = installCodeCopy();
+  onTestFinished(() => {
+    stop();
+    host.remove();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+  return { host, writeText };
+}
+
+describe('copying documentation examples', () => {
+  it('copies only the selected package manager’s commands, including line breaks', async () => {
+    const { html } = await renderFixture(
+      '```bash\npnpm add @flamme-graphql/vue\npnpm exec flamme check\n```\n',
+    );
+    expect(searchTextOf(html)).not.toContain('Copy');
+    const { host, writeText } = clipboard(html);
+    const stop = installPmSwitch();
+    onTestFinished(() => {
+      stop();
+      delete document.documentElement.dataset['pm'];
+      localStorage.removeItem(PM_KEY);
+    });
+    host.querySelector<HTMLButtonElement>('.pm-switch-tab[data-pm="npm"]')?.click();
+    host.querySelector<HTMLButtonElement>('.code-copy-btn:not([data-agent-prompt])')?.click();
+    expect(writeText).toHaveBeenCalledWith('npm install @flamme-graphql/vue\nnpx flamme check');
+  });
+
+  it('copies the highlighted source without its filename and reports the clipboard result', async () => {
+    const source = '{\n  "value": "a < b && b > 0"\n}';
+    const { html } = await renderFixture('```json:example.json\n' + source + '\n```\n');
+    const { host, writeText } = clipboard(html);
+    const copy = host.querySelector<HTMLButtonElement>('.code-copy-btn');
+    vi.useFakeTimers();
+    writeText.mockRejectedValueOnce(new Error('Clipboard denied'));
+    copy?.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(copy?.querySelector('[role="status"]')?.textContent).toBe('Failed');
+    expect(copy?.hasAttribute('data-copied')).toBe(false);
+    copy?.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(writeText).toHaveBeenLastCalledWith(source);
+    expect(copy?.querySelector('[role="status"]')?.textContent).toBe('Copied');
+    await vi.advanceTimersByTimeAsync(1800);
+    expect(copy?.textContent).toBe('Copy');
+  });
+
+  it('copies the same setup instructions from the hero and install commands only', async () => {
+    const home = await renderServerRoute('/');
+    const commands = await renderFixture(
+      '```bash\npnpm add @flamme-graphql/vue\n```\n\n```bash\npnpm exec flamme check\n```\n',
+    );
+    const { host, writeText } = clipboard(home.html + commands.html);
+    host.querySelector<HTMLButtonElement>('.hero [data-agent-prompt]')?.click();
+    const prompt = writeText.mock.calls[0]?.[0];
+    expect(prompt).toContain(`${SITE_ORIGIN}/llms.txt`);
+    expect(prompt).toContain(`${SITE_ORIGIN}/getting-started.md`);
+    expect(prompt).toContain('tsc --runExternalCode --noEmit');
+    const [install, check] = host.querySelectorAll('.pm-switch');
+    install?.querySelector<HTMLButtonElement>('[data-agent-prompt]')?.click();
+    expect(writeText.mock.calls[1]?.[0]).toBe(prompt);
+    expect(check?.querySelector('[data-agent-prompt]')).toBeNull();
   });
 });

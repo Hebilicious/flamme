@@ -84,7 +84,7 @@ when commits land on `main` and publishes branch previews at
 | `content-source/site.mjs`                           | The site facts: name, version, tagline, description, repository.                                                                                                                                                                                |
 | `AUTHORING.md`                                      | The brief for a page: front matter, the `proof` fence, the voice, what stays out.                                                                                                                                                               |
 | `src/pages/+layout.vue`, `+layout.gql`              | The chrome (header, search, sidebar, footer) and its `Chrome` document.                                                                                                                                                                         |
-| `src/pages/+page.vue`, `+page.gql`                  | The landing page (`/`): 3D WebGPU Sun hero, interactive fragment/route/cache studios, and live verification lab.                                                                                                                                |
+| `src/pages/+page.vue`, `+page.gql`                  | The homepage shows the 3D Sun, six interactive studios and the Explore further links.                                                                                                                                                           |
 | `src/landing.ts`                                    | The three claims the landing page makes, each with the page and proof id that decide it.                                                                                                                                                        |
 | `src/navigation.ts`                                 | Client navigation: link interception, prefetch on hover and viewport entry, view transitions and scroll.                                                                                                                                        |
 | `src/pages/[slug]/+page.vue`, `[slug]/+page.gql`    | One documentation page and its `DocPage` document (title, group, prev/next, `...ArticleBody`, `...ProofCard`).                                                                                                                                  |
@@ -194,10 +194,10 @@ schema or the emitter.
 
 ## Solar Observatory
 
-The home route pairs a procedural WebGPU Sun (`SolarScene.vue` and `src/sun.ts`) with three
-interactive studios and the live verification lab (`ProofLab.vue`). The server renders a spiral of
-gas around a protostar. The first GPU frame fades in over that SVG. Without either GPU backend the
-SVG stays visible. Reduced motion freezes the animation.
+The homepage pairs a procedural WebGPU Sun (`SolarScene.vue` and `src/sun.ts`) with six interactive
+studios. The server renders a spiral of gas around a protostar. The first GPU frame fades in over
+that SVG. Without either GPU backend the SVG stays visible. Reduced motion freezes the Sun and
+the stars in `AmbientBackdrop.vue` on every route.
 
 - `FragmentStudio.vue` renders a Vue profile. Hover over or select `UserHeader`, `RepoList` or
   `StarButton` to inspect its fragment. Toggle profile fields, change the `first` argument or star a repository to
@@ -247,7 +247,12 @@ imports one chunk per navigation section, so a prose edit can reuse the other se
 
 Docs and Guides each have their own sidebar. Both navigation and the article outline collapse on
 narrow screens. API reference keeps a sticky package outline. Live proofs and Benchmarks use a
-centered 66rem column with prose limited to 48rem. The homepage ends with the live lab and the footer.
+centered 66rem column with prose limited to 48rem. Explore further links to Getting started, Live
+proofs and Client benchmarks. Every page ends with the sync status and project links.
+
+**Copy** copies the current example or the commands for the selected package manager. **Copy agent
+prompt** on the homepage and in install examples copies the same setup instructions from
+`src/agent-prompt.ts`.
 
 `src/navigation.ts` prefetches on hover and viewport entry. Internal links and search results use the
 router. Where view transitions are available, the new page fades in over the previous page. A
