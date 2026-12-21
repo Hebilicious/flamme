@@ -144,11 +144,12 @@ pre {
   font-size: 0.9em;
 }
 :not(pre) > code {
-  padding: 0.12em 0.36em;
-  border: 1px solid var(--border);
+  padding: 0.09em 0.34em;
+  border: 1px solid color-mix(in srgb, var(--border) 78%, transparent);
   border-radius: 5px;
-  background: var(--bg-sunken);
+  background: color-mix(in srgb, var(--bg-sunken) 78%, transparent);
   color: var(--text-strong);
+  font-size: 0.87em;
 }
 
 .studio,
@@ -218,6 +219,8 @@ html[data-theme='light'] .wordmark {
     background: var(--spectral) 0% 50% / 175% 100%;
     background-clip: text;
     color: transparent;
+    padding-bottom: 0.16em;
+    padding-inline-end: 0.04em;
     animation: refracted-light 15s ease-in-out alternate infinite;
   }
   .landing :is(h1, h2) em {
@@ -235,14 +238,15 @@ html[data-theme='light'] .wordmark {
 
 .facet,
 .switches button,
-.style-switch-tab {
+.style-switch-tab,
+.pm-switch-tab {
   position: relative;
   overflow: hidden;
   transition:
     color 0.24s,
     box-shadow 0.24s;
 }
-:is(.facet, .switches button, .style-switch-tab):is(
+:is(.facet, .switches button, .style-switch-tab, .pm-switch-tab):is(
   :hover,
   [aria-current],
   [aria-pressed='true'],
@@ -255,7 +259,7 @@ html[data-theme='light'] .wordmark {
     inset 0 -1px 0 color-mix(in srgb, var(--sky) 18%, transparent);
   color: var(--text-strong);
 }
-:is(.facet, .switches button, .style-switch-tab)::before {
+:is(.facet, .switches button, .style-switch-tab, .pm-switch-tab)::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -270,7 +274,7 @@ html[data-theme='light'] .wordmark {
     transparent 72%
   );
 }
-:is(.facet, .switches button, .style-switch-tab):hover::before {
+:is(.facet, .switches button, .style-switch-tab, .pm-switch-tab):hover::before {
   animation: specular 0.85s both;
 }
 

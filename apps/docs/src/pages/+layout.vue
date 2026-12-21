@@ -62,7 +62,7 @@ onBeforeUnmount(() => {
         <RouterView />
       </main>
     </div>
-    <SiteFooter v-if="site" :site="site" />
+    <SiteFooter v-if="site && route.path === '/'" :site="site" />
   </div>
 </template>
 

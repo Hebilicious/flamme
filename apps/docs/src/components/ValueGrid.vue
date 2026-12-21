@@ -17,12 +17,12 @@ const pillars = [
   {
     id: 'types',
     title: 'Native Vue and TypeScript',
-    body: 'TypeScript 7.1 content mappers check GraphQL imports directly in Vue. No codegen watchers or generated barrels.',
+    body: 'TypeScript content mappers check GraphQL imports directly in Vue. No codegen watchers or generated barrels.',
   },
   {
     id: 'client-benchmarks',
     title: 'Rust compiler, zero browser parser',
-    body: 'Rust compiles queries into flat selection trees ahead of time. Vue 3.6 Vapor reacts to changes in the cache.',
+    body: 'Rust compiles queries into flat selection trees ahead of time. Vue Vapor reacts to changes in the cache.',
   },
   {
     id: 'agents-and-ci',
@@ -123,7 +123,7 @@ const pillars = [
             <rect x="154" y="44" width="56" height="56" rx="10" class="plate" />
             <text x="182" y="80" class="symbol">TS</text>
             <path d="m120 62 10 10-10 10-10-10z" class="lit sun" />
-            <text x="120" y="121">7.1</text>
+            <text x="120" y="121">native</text>
           </g>
           <g v-else-if="pillar.id === 'client-benchmarks'">
             <path d="M29 38h182M29 106h182M54 20v104M185 20v104" class="guides" />

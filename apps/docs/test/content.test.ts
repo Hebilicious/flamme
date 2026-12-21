@@ -265,4 +265,50 @@ describe('renderMarkdown', () => {
       'missing the `check:` line',
     );
   });
+
+  it('auto-links FLM error codes with tooltip metadata and styles directives and files', async () => {
+    const errorMetaByCode = new Map([
+      [
+        'FLM1062',
+        {
+          code: 'FLM1062',
+          title: '@list on a non-list field',
+          group: 'Compiler',
+          channel: 'error',
+          label: 'Error',
+          summary: '@list placed on a field that is neither a list nor a connection.',
+        },
+      ],
+    ]);
+    const { html } = await renderMarkdown(
+      'See `FLM1062`, bare FLM1062, `@list(name: "Feed")`, and `src/pages/+page.gql`.\n',
+      {
+        origin: 'test/fixture.md',
+        linkFor: (slug) => `/${slug}`,
+        errorMetaByCode,
+      },
+    );
+    expect(html.match(/class="flm-code-link"/g)).toHaveLength(2);
+    expect(html).toContain('href="/errors/FLM1062"');
+    expect(html).toContain('data-flm-title="@list on a non-list field"');
+    expect(html).toContain('class="inline-directive twoslash-hover"');
+    expect(html).toContain('class="inline-file"');
+  });
+
+  it('wraps user-facing pnpm install and exec fences in a four-tab package manager switcher', async () => {
+    const { html } = await render(
+      '```bash\npnpm add @flamme-graphql/vue\npnpm add -D @flamme-graphql/vite\npnpm exec flamme check\n```\n',
+    );
+    expect(html).toContain('class="pm-switch"');
+    expect(html).toContain('data-pm="pnpm"');
+    expect(html).toContain('data-pm="npm"');
+    expect(html).toContain('data-pm="yarn"');
+    expect(html).toContain('data-pm="bun"');
+    const plain = html.replaceAll(/<[^>]*>/g, '');
+    expect(plain).toContain('npm install @flamme-graphql/vue');
+    expect(plain).toContain('npm install -D @flamme-graphql/vite');
+    expect(plain).toContain('bun add -d @flamme-graphql/vite');
+    expect(plain).toContain('npx flamme check');
+    expect(plain).toContain('bunx flamme check');
+  });
 });
