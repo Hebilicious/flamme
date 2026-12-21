@@ -203,7 +203,7 @@ const showPage = computed(() => paging.value && active.value === 'RepoList');
           >
             <path d="M9 3H3v6m0 6v6h6m6 0h6v-6m0-6V3h-6M8 8l4 11 2-5 5-2Z" />
           </svg>
-          Fragment inspector <small>.gql + TS 7.1 content mapper</small>
+          Fragment inspector <small>Simulated request</small>
         </div>
         <div class="editor">
           <div class="tabs" role="group" aria-label="Inspect component">
