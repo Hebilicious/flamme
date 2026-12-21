@@ -110,7 +110,7 @@ type SpriteInfoKey = {
 
 test('the marker key is ` $fragments`, with its leading space', () => {
   const key: ' $fragments' = fragmentKey;
-  void key;
+  expectTypeOf(key).toEqualTypeOf<' $fragments'>();
   expectTypeOf<keyof SpriteInfoKey>().toEqualTypeOf<' $fragments'>();
   expectTypeOf<SpriteInfoKey>().not.toHaveProperty(' $loadingFrame');
   expectTypeOf<SpriteInfoKey[' $fragments']>().toEqualTypeOf<{
@@ -462,7 +462,7 @@ test('a malformed artifact is rejected: the required members are not optional', 
   } as const;
   // @ts-expect-error `selection` is required on every artifact (§3.2)
   const incomplete: Artifact<'query', InfoResult, InfoInput, never> = withoutSelection;
-  void incomplete;
+  expectTypeOf(incomplete).toExtend<Artifact<'query', InfoResult, InfoInput, never>>();
 
   expectTypeOf(withoutSelection).not.toExtend<Artifact<'query', InfoResult, InfoInput, never>>();
 
@@ -470,7 +470,7 @@ test('a malformed artifact is rejected: the required members are not optional', 
   // @ts-expect-error `modifiers` carries the full GraphQL type string and is required (§3.2)
   const missingModifiers: FieldSpec = { type: 'Species', keyRaw: 'species(id: $id)' };
   expectTypeOf(field).toExtend<FieldSpec>();
-  void missingModifiers;
+  expectTypeOf(missingModifiers).toExtend<FieldSpec>();
 });
 
 test('the list and mutation-payload metadata are part of the artifact surface', () => {

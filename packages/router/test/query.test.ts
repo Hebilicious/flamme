@@ -174,7 +174,7 @@ describe('useRouteQuery', () => {
 
     await nextTick();
     expect(mounted.requests).toHaveLength(1);
-    void VARIABLES;
+    expect(VARIABLES).toBeDefined();
 
     mounted.dispose();
   });

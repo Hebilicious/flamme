@@ -20,7 +20,7 @@ import { createFixtureProject, type FixtureProject } from './fixtures.js';
 
 const execFileAsync = promisify(execFile);
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
-const VUE_TSC = join(REPO_ROOT, 'node_modules/.bin/vue-tsc');
+const TSC = join(REPO_ROOT, 'node_modules/.bin/tsc');
 
 const SCHEMA = `type Query {
   items(status: String, limit: Int): [Item!]!
@@ -237,14 +237,26 @@ describe('list operation directives', () => {
       join(root, 'node_modules/@flamme-graphql/runtime'),
     );
     await symlink(join(REPO_ROOT, 'node_modules/vue'), join(root, 'node_modules/vue'));
+    await symlink(join(REPO_ROOT, 'node_modules/@vue'), join(root, 'node_modules/@vue'));
+    await symlink(
+      join(REPO_ROOT, 'node_modules/typescript'),
+      join(root, 'node_modules/typescript'),
+    );
     await writeFile(
       join(root, 'tsconfig.json'),
-      JSON.stringify({ extends: './.flamme/tsconfig.json' }, null, 2),
+      JSON.stringify(
+        {
+          extends: './.flamme/tsconfig.json',
+          contentMappers: [{ package: '@vue/content-mapper', extensions: ['.vue'] }],
+        },
+        null,
+        2,
+      ),
       'utf8',
     );
     const { stdout, stderr } = await execFileAsync(
-      VUE_TSC,
-      ['--noEmit', '-p', join(root, 'tsconfig.json')],
+      TSC,
+      ['--runExternalCode', '--noEmit', '-p', join(root, 'tsconfig.json')],
       { cwd: REPO_ROOT, maxBuffer: 16 * 1024 * 1024 },
     );
     expect(`${stdout}${stderr}`).toBe('');

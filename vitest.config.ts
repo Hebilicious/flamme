@@ -75,7 +75,7 @@ const project = (
       enabled: true,
       include: [`${dir}/test/**/*.test-d.ts`],
       tsconfig: `${dir}/tsconfig.json`,
-      checker: name === 'vue' ? 'vue-tsc' : 'tsc',
+      checker: name === 'vue' ? fromRoot('./scripts/tsc-ext') : 'tsc',
     },
   },
 });

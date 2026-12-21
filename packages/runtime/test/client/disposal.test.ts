@@ -390,8 +390,7 @@ describe('the remaining public surface', () => {
 
   it('fetchNextPage warns and resolves for an artifact with no @paginate field (FLM4004)', async () => {
     const { client } = runtime();
-    const { refetch, ...artifact } = infoArtifact();
-    void refetch;
+    const { refetch: _refetch, ...artifact } = infoArtifact();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await expect(client.fetchNextPage(artifact, INFO_VARIABLES)).resolves.toBeUndefined();
     warn.mockRestore();

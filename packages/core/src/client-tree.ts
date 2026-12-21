@@ -86,7 +86,6 @@ export function emitRootTsconfig(config: ResolvedConfig): string {
   return `${JSON.stringify(
     {
       compilerOptions: {
-        baseUrl: '.',
         paths: {
           $flamme: ['./index.ts'],
           '$flamme/*': ['./*'],

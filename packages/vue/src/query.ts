@@ -338,10 +338,14 @@ export function useQuery<A extends Artifact<'query'>>(
   const pages = cursorHandlers(document, client);
   const offsets = offsetHandlers(document, client);
   const connection = computed<ConnectionSnapshot | null>(() => {
-    void data.value;
-    return artifact.refetch === undefined || variablesRef.value === null
-      ? null
-      : client.readConnection<TData>(document, variablesRef.value);
+    const snapshot = data.value;
+    if (artifact.refetch === undefined || variablesRef.value === null) {
+      return null;
+    }
+    if (snapshot === null) {
+      return client.readConnection<TData>(document, variablesRef.value);
+    }
+    return client.readConnection<TData>(document, variablesRef.value);
   });
   const pageInfo = computed<PageInfo | null>(() => {
     const snapshot = connection.value;

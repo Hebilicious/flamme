@@ -23,8 +23,16 @@ catalog:
   'relay-runtime': '21.0.1'
   'rxjs': '7.8.2'
   'tsx': '4.23.15'
-  'typescript': '5.9.3'
+  'typescript': '7.1.2'
   'wonka': '6.3.6'
+packageExtensions:
+  '@vue/compiler-sfc':
+    dependencies:
+      typescript: '6.0.3'
+overrides:
+  'dts-bundle-generator>typescript': '6.0.3'
+patchedDependencies:
+  'oxlint-tsgolint@7.1.2000': 'patches/oxlint-tsgolint@7.1.2000.patch'
 allowBuilds:
   esbuild: true
   houdini-core: true
@@ -32,6 +40,18 @@ allowBuilds:
 minimumReleaseAgeExclude:
   - '@rollup/*'
   - 'rollup'
+  - 'typescript'
+  - '@typescript/*'
+  - '@vue/*'
+  - '@volar/*'
+  - 'vue'
+  - '@vitejs/plugin-vue'
+  - 'vitest'
+  - '@vitest/*'
+  - 'oxlint'
+  - '@oxlint/*'
+  - 'oxlint-tsgolint'
+  - '@oxlint-tsgolint/*'
   - '@vizejs/native-darwin-arm64@0.419.0'
   - '@vizejs/native-darwin-x64@0.419.0'
   - '@vizejs/native-linux-arm64-gnu@0.419.0'

@@ -20,6 +20,12 @@
       "@flamme-graphql/router": ["../../packages/router/dist/index.d.ts"]
     }
   },
+  "contentMappers": [
+    {
+      "package": "@vue/content-mapper",
+      "extensions": [".vue"]
+    }
+  ],
   "include": [
     ".flamme/ambient.d.ts",
     ".flamme/index.ts",

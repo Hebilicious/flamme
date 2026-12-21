@@ -1239,13 +1239,12 @@ function relatedAt(document: RawDocument, node: unknown): SourceLocation {
  * previously working project uncompilable. `flamme check` reports it, so CI can promote it.
  */
 function diag(
-  route: PlannedRoute,
+  _route: PlannedRoute,
   code: `FLM${number}`,
   document: RawDocument,
   node: unknown,
   input: { readonly message: string; readonly related?: SourceLocation | undefined },
 ): Diagnostic {
-  void route;
   return createDiagnostic({
     code,
     severity: 'warning',

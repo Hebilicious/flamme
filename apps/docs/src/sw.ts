@@ -240,7 +240,8 @@ async function checkBuildNow(
   if (workerVersion === null) {
     if (attempt + 1 >= HANDSHAKE_ATTEMPTS) return;
     await new Promise((done) => setTimeout(done, HANDSHAKE_RETRY_MS));
-    return checkBuildNow(worker, attempt + 1, arrivals);
+    await checkBuildNow(worker, attempt + 1, arrivals);
+    return;
   }
   if (workerVersion === documentVersion) return;
   if (arrivals) {

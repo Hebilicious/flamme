@@ -420,7 +420,6 @@ export const okNode: { readonly id: number } = node
         join(runtimeDir, 'tsconfig.check.json'),
         JSON.stringify({
           compilerOptions: {
-            baseUrl: '.',
             paths: { $flamme: ['./index.ts'], '$flamme/*': ['./*'] },
             target: 'ES2023',
             lib: ['ES2023'],

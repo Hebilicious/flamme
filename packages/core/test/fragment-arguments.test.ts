@@ -592,7 +592,6 @@ type Species { id: Int! name(format: NameFormat = Display): String! sprite: Stri
       join(runtimeDir, 'tsconfig.check.json'),
       `${JSON.stringify({
         compilerOptions: {
-          baseUrl: '.',
           paths: { $flamme: ['./index.ts'], '$flamme/*': ['./*'] },
           target: 'ES2023',
           lib: ['ES2023'],

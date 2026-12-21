@@ -181,8 +181,7 @@ describe('offset pagination', () => {
 
   it('throws the pagination error for an artifact with no @paginate field', () => {
     const { client } = runtime();
-    const { refetch, ...rest } = PAGED;
-    void refetch;
+    const { refetch: _refetch, ...rest } = PAGED;
     const pages = offsetHandlers(rest, client);
     expect(() => pages.offset({})).toThrow(/has no @paginate field/);
   });

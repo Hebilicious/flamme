@@ -34,9 +34,12 @@ tasks:
     options:
       cache: false
   typecheck:
-    command: 'nuxi'
+    command: 'tsc'
     args:
-      - 'typecheck'
+      - '--runExternalCode'
+      - '--noEmit'
+      - '-p'
+      - '.nuxt/tsconfig.app.json'
     deps:
       - '~:prepare'
     env:

@@ -327,8 +327,7 @@ describe('dedupe variants (§7.9)', () => {
 describe('the client surface', () => {
   it('readConnection falls back to an empty snapshot for an artifact with no @paginate field', () => {
     const { client } = subject();
-    const { refetch, ...artifact } = infoArtifact();
-    void refetch;
+    const { refetch: _refetch, ...artifact } = infoArtifact();
     const connection = client.readConnection(artifact, INFO_VARIABLES);
     expect(connection).toEqual({
       path: [],
@@ -618,4 +617,4 @@ describe('the Client.subscribe payload channel (§8.6)', () => {
   });
 });
 
-void ({} as Variables);
+export type CheckedVariables = Variables;

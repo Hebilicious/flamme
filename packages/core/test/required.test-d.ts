@@ -36,11 +36,11 @@ test('a @required field is non-null, so a null check can never be true', () => {
   expectTypeOf<Edge['cursor']>().not.toEqualTypeOf<string | null>();
   if (edge.cursor === null) {
     const impossible: never = edge.cursor;
-    void impossible;
+    expectTypeOf(impossible).toBeNever();
   }
   if (edge.node === null) {
     const impossible: never = edge.node;
-    void impossible;
+    expectTypeOf(impossible).toBeNever();
   }
   expectTypeOf(edge.cursor).toEqualTypeOf<string>();
 });
@@ -52,11 +52,11 @@ test('the direct parent of a required field is nullable, because the runtime nul
   }> | null>();
   if (connection.edges === null) {
     const stopped: null = connection.edges;
-    void stopped;
+    expectTypeOf(stopped).toBeNull();
   }
   // @ts-expect-error `edges` includes null, so it is not assignable to the non-null list type
   const list: ReadonlyArray<unknown> = connection.edges;
-  void list;
+  expectTypeOf(list).toEqualTypeOf<ReadonlyArray<unknown>>();
 });
 
 test('a field without @required keeps its schema nullability', () => {

@@ -615,13 +615,8 @@ function objectBlockOf(text: string, marker: string): string {
 
 /** Runs an emitted artifact module and returns its default export's `raw`/`hash`. */
 async function importSource(source: string): Promise<Record<string, unknown>> {
-  const ts = await import('typescript');
-  const js = ts.default.transpileModule(source, {
-    compilerOptions: {
-      module: ts.default.ModuleKind.ESNext,
-      target: ts.default.ScriptTarget.ES2022,
-    },
-  }).outputText;
+  const { stripTypeScriptTypes } = await import('node:module');
+  const js = stripTypeScriptTypes(source);
   const url = `data:text/javascript;base64,${Buffer.from(js, 'utf8').toString('base64')}`;
   const module: unknown = await import(/* @vite-ignore */ url);
   return asRecord(asRecord(module)['default']);
@@ -761,6 +756,5 @@ describe('the cross-package masking contract (A3)', () => {
     expect(reference).toEqual({ parent: expect.any(String), variables: {} });
     const source = result.artifact(artifact.name);
     expect(source).toContain('readonly " $fragments": {');
-    void source;
   });
 });

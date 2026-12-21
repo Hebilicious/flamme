@@ -97,12 +97,12 @@ function failureOf(error: unknown): { readonly code: number; readonly output: st
   };
 }
 
-/** Runs `vue-tsc` over one project and returns its exit code and output. */
+/** Runs `tsc --runExternalCode` over one project and returns its exit code and output. */
 async function typecheck(dir: string): Promise<{ readonly code: number; readonly output: string }> {
   try {
     const result = await run(
-      join(REPO, 'node_modules/.bin/vue-tsc'),
-      ['--noEmit', '-p', join(dir, 'tsconfig.json')],
+      join(REPO, 'node_modules/.bin/tsc'),
+      ['--runExternalCode', '--noEmit', '-p', join(dir, 'tsconfig.json')],
       { cwd: REPO, maxBuffer: 16 * 1024 * 1024 },
     );
     return { code: 0, output: `${result.stdout}${result.stderr}` };
@@ -129,6 +129,7 @@ async function writeTsconfig(dir: string): Promise<void> {
       {
         extends: join(REPO, 'tsconfig.base.json'),
         compilerOptions: { lib: ['ES2023', 'DOM', 'DOM.Iterable'], types: ['node'], paths },
+        contentMappers: [{ package: '@vue/content-mapper', extensions: ['.vue'] }],
         include: ['.flamme/**/*.ts', 'src/**/*.ts', 'src/**/*.vue'],
       },
       null,

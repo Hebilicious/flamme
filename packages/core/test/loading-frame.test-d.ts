@@ -49,7 +49,7 @@ test('a list without @loading(count:) is one Pending, not an array of frames', (
   expectTypeOf<FrameSpecies['evolution_chain']>().not.toEqualTypeOf<ReadonlyArray<LoadingType>>();
   // @ts-expect-error an array of frames is what the runtime does NOT return for a bare list
   const wrong: FrameSpecies['evolution_chain'] = [] as ReadonlyArray<LoadingType>;
-  void wrong;
+  expectTypeOf(wrong).toEqualTypeOf<FrameSpecies['evolution_chain']>();
 });
 
 test('an @loading(count: n) list stays an array of frames', () => {

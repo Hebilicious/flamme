@@ -21,7 +21,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { format, type FormatOptions } from 'oxfmt';
-import ts from 'typescript';
+import ts from 'typescript-js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** `apps/docs`. */

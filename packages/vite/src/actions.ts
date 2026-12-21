@@ -686,8 +686,7 @@ function viteMap(
 }
 
 /** The `resolveId` hook: the generated routes and the manifest module. */
-export function runResolveId(state: PluginState, id: string): string | null {
-  void state;
+export function runResolveId(_state: PluginState, id: string): string | null {
   if (id === MANIFEST_VIRTUAL_ID) {
     return MANIFEST_RESOLVED_ID;
   }

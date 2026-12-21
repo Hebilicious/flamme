@@ -114,9 +114,9 @@ test('masking is enforced: the parent’s own fields are not reachable through t
     expectTypeOf(value.value).toEqualTypeOf<FavouriteBadgeData>();
     expectTypeOf(value.value.favourite).toEqualTypeOf<boolean>();
     // @ts-expect-error `name` belongs to the parent document, not to the fragment
-    void value.value.name;
+    expectTypeOf(value.value.name).toBeUnknown();
     // @ts-expect-error `species` belongs to the parent document, not to the fragment
-    void value.value.species;
+    expectTypeOf(value.value.species).toBeUnknown();
   }
 });
 

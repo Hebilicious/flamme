@@ -330,8 +330,7 @@ class FakeDocumentStore<TData> {
       selection: this.#artifact.selection,
       parentID: '_ROOT_',
       variables: () => variables,
-      onMessage: (message: CacheMessage): void => {
-        void message;
+      onMessage: (_message: CacheMessage): void => {
         const next = this.#client.readArtifact(this.#artifact, variables);
         this.#setState({
           ...this.#state,

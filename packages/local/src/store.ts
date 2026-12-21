@@ -351,8 +351,6 @@ function mergeEntry(own: StoredMutation, stored: StoredMutation): StoredMutation
     return own;
   }
   const { parked: _prevParked, parkRevision: _prevRev, ...base } = own;
-  void _prevParked;
-  void _prevRev;
   return {
     ...base,
     attempts,
@@ -1636,7 +1634,6 @@ class LocalFirstStore implements LocalFirst {
       }
       clearedParked = true;
       const { parked: _parked, ...rest } = entry;
-      void _parked;
       return { ...rest, parkRevision: parkRevisionOf(entry) + 1 };
     });
     if (clearedParked) {
@@ -1685,7 +1682,8 @@ class LocalFirstStore implements LocalFirst {
       return;
     }
     if (this.#locks === null) {
-      return this.#deliverPass();
+      await this.#deliverPass();
+      return;
     }
     const generation = this.#generation;
     this.#flushQueued = true;
@@ -1763,7 +1761,8 @@ class LocalFirstStore implements LocalFirst {
       return;
     }
     if (this.#pending[0]?.id !== entry.id) {
-      return this.#drain(generation);
+      await this.#drain(generation);
+      return;
     }
     const delivery = await this.#deliver(entry, replayOnly);
     if (delivery.kind === 'aborted' || this.#disposed || this.#generation !== generation) {
@@ -1775,11 +1774,13 @@ class LocalFirstStore implements LocalFirst {
     }
     if (delivery.kind === 'confirmed') {
       this.#confirm(entry, delivery.data ?? null, delivery.errors ?? null, true);
-      return this.#drain(generation);
+      await this.#drain(generation);
+      return;
     }
     if (delivery.kind === 'unsent') {
       this.#sentHere.add(entry.id);
-      return this.#drain(generation);
+      await this.#drain(generation);
+      return;
     }
     this.#cancelRetry?.();
     this.#cancelRetry = null;

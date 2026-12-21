@@ -27,6 +27,12 @@
       "@flamme-graphql/router": ["../../packages/router/src/index.ts"]
     }
   },
+  "contentMappers": [
+    {
+      "package": "@vue/content-mapper",
+      "extensions": [".vue"]
+    }
+  ],
   "include": [
     // The generated tree: the client names, the root barrel, the route table and one complete tree
     // per client (`.flamme/<client>/**` holds that client's artifacts, types and runtime keys).

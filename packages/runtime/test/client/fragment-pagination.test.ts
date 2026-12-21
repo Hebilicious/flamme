@@ -334,8 +334,7 @@ describe('fragment pagination', () => {
   it('a companion with no @paginate field warns FLM4004 and sends nothing', async () => {
     const mock = createMockTransport();
     const client = createClient({ fetch: mock.fetch, keys: KEYS, defaultKeys: DEFAULT_KEYS });
-    const { refetch, ...companion } = companionArtifact();
-    void refetch;
+    const { refetch: _refetch, ...companion } = companionArtifact();
 
     const warnings: string[] = [];
     const warn = console.warn;
