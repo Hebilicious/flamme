@@ -45,7 +45,7 @@
   ],
   "dependencies": {
     "@flamme-graphql/runtime": "workspace:*",
-    "@vue/compiler-sfc": "^3.5.0",
+    "@vue/compiler-sfc": "^3.6.0-rc.20",
     "oxc-parser": "^0.149.0"
   },
   "optionalDependencies": {

@@ -31,8 +31,8 @@ import type {
   TransportResponse,
 } from '@flamme-graphql/runtime';
 import { FLAMME_KEY } from '@flamme-graphql/vue';
-import { createApp, h, nextTick, type App } from 'vue';
-import { RouterView, createMemoryHistory, type Router } from 'vue-router';
+import { nextTick, type App } from 'vue';
+import { createMemoryHistory, type Router } from 'vue-router';
 
 import { records } from '$flamme/routes';
 
@@ -113,8 +113,17 @@ function artifactOf(
 }
 
 /** Mounts one component behind the router, with `DataLoaderPlugin` installed ahead of it. */
-function mount(router: Router, provide: (app: App) => void): App {
-  const app = createApp({ render: () => h(RouterView) });
+async function mount(router: Router, provide: (app: App) => void): Promise<App> {
+  const [{ createComponent, createVaporApp, defineVaporComponent }, { RouterView }] =
+    await Promise.all([import('vue'), import('vue-router/experimental/vapor')]);
+  const root = defineVaporComponent({
+    name: 'CompositionProofRoot',
+    setup() {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- vue-router/experimental/vapor RouterView is a VaporComponent at runtime
+      return createComponent(RouterView as unknown as Parameters<typeof createComponent>[0]);
+    },
+  });
+  const app = createVaporApp(root);
   provide(app);
   app.use(DataLoaderPlugin, { router, errors: [] });
   app.use(router);
@@ -136,7 +145,7 @@ export const compositionOneRequest: ProofCheck = async (host): Promise<ProofOutc
       history: createMemoryHistory(),
       routes: records,
     });
-    app = mount(router, (created) => {
+    app = await mount(router, (created) => {
       created.provide(FLAMME_KEY, client.client);
       if (client.local !== null) {
         created.use(localFirstPlugin(client.local));

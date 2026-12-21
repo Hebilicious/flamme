@@ -14,10 +14,8 @@
  */
 import { flushPromises } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { computed, defineComponent, h } from 'vue';
 
-import Sprite from '../src/components/Sprite/Sprite.vue';
-import { useSpecies } from './helpers/harnesses.js';
+import PlateHarness from './helpers/harnesses/PlateHarness.vue';
 import { mountWithClient } from './helpers/app.js';
 import { createMockTransport, FIXTURE_SPECIES } from './helpers/mock-transport.js';
 
@@ -72,27 +70,6 @@ class GatedImage {
     }
   }
 }
-
-/** Mounts one plate with the handed-over bitmap, and the species query that fills it in. */
-const PlateHarness = defineComponent({
-  name: 'PlateHarness',
-  props: {
-    pendingSrc: { type: String, default: '' },
-  },
-  setup(props) {
-    const species = useSpecies(() => 1);
-    const pending = computed(() =>
-      props.pendingSrc === '' ? null : { src: props.pendingSrc, alt: 'the species before' },
-    );
-    return () =>
-      h(Sprite, {
-        id: 'species-sprite',
-        eager: true,
-        species: species.value,
-        pending: pending.value,
-      });
-  },
-});
 
 /** Runs the microtask queue until the registry has asked for `url`. */
 async function untilAsked(url: string): Promise<void> {

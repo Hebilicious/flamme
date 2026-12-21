@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * "Linked from": the pages whose prose links to this one, and this site's own example of a
  * **component-owned query**.

@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { mount } from '@vue/test-utils';
+import { mountVapor as mount } from './helpers/vapor-mount.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createMemoryHistory, createRouter, type Router } from 'vue-router';

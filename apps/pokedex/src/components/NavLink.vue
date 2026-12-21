@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The `<Link>` equivalent (spec §14.1 row 2), and the seam every navigation in this app goes
  * through.

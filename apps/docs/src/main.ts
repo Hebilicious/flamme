@@ -24,8 +24,10 @@
  * completed navigation asks it whether a newer build has been deployed.
  */
 import { DataLoaderPlugin } from '@flamme-graphql/router';
-import { createApp, createSSRApp, h } from 'vue';
-import { RouterView, createWebHistory } from 'vue-router';
+import { createVaporApp, createVaporSSRApp } from 'vue';
+import { createWebHistory } from 'vue-router';
+
+import App from './App.vue';
 
 import { createDocsClient } from './client.js';
 import { applyDocumentHead } from './head.js';
@@ -48,7 +50,7 @@ async function start(): Promise<void> {
     client: flamme.client,
     history: createWebHistory(),
   });
-  const app = (hydrate === undefined ? createApp : createSSRApp)({ render: () => h(RouterView) });
+  const app = (hydrate === undefined ? createVaporApp : createVaporSSRApp)(App);
   app.use(flamme.plugin);
   app.use(DataLoaderPlugin, dataLoader());
   app.use(router);

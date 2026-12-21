@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 import { onBeforeUnmount, ref } from 'vue';
 import { useFlamme } from '@flamme-graphql/vue';
 import { records } from '$flamme/routes';

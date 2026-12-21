@@ -28,7 +28,31 @@ const project = (
   environment: 'node' | 'jsdom',
 ): TestProjectConfiguration => ({
   extends: true,
-  test: { name, environment, include: [include] },
+  ...(environment === 'jsdom'
+    ? {
+        resolve: {
+          alias: [
+            { find: /^vue$/, replacement: 'vue/dist/vue.runtime.esm-bundler.js' },
+            {
+              find: /^@vue\/runtime-core$/,
+              replacement: '@vue/runtime-core/dist/runtime-core.esm-bundler.js',
+            },
+            {
+              find: /^@vue\/runtime-dom$/,
+              replacement: '@vue/runtime-dom/dist/runtime-dom.esm-bundler.js',
+            },
+          ],
+        },
+      }
+    : {}),
+  test: {
+    name,
+    environment,
+    include: [include],
+    ...(environment === 'jsdom'
+      ? { server: { deps: { inline: ['vue', 'vue-router', '@vue/test-utils', /^@vue\//] } } }
+      : {}),
+  },
 });
 
 export default defineConfig({

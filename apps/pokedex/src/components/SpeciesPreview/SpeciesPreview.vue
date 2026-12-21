@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * One evolution-chain entry (`SpeciesPreview.tsx`). It declares its own fragment, which itself
  * spreads `SpriteInfo`, so the nested masking chain `SpeciesPreview → SpriteInfo` is exercised by

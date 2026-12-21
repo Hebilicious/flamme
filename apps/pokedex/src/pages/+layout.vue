@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The layout: the device shell above the routed page (`src/pages/+layout.vue`). The route generator
  * turns it into the layout every page renders, so the favourites drawer, the lid, the status line,
@@ -35,7 +35,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import { useSyncStatus } from '@flamme-graphql/vue';
-import { RouterView, useRoute, useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
+import { RouterView } from 'vue-router/experimental/vapor';
 
 import FavoritesContainer from '../components/FavoritesContainer.vue';
 import MobileTabBar from '../components/MobileTabBar.vue';

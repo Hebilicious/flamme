@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 import { usePageQuery } from '@flamme-graphql/router/auto';
 import { computed, ref } from 'vue';
 import Home from './+page.gql';
@@ -11,7 +11,7 @@ import { CLAIMS, claimHref } from '../landing.js';
 
 const { data } = usePageQuery(Home);
 const site = computed(() => data.value?.site ?? null);
-const lab = ref<InstanceType<typeof ProofLab>[]>([]);
+const lab = ref<{ readonly verify?: (name: string) => Promise<void> }[]>([]);
 const lessons = [
   {
     id: 'fragments',
@@ -38,7 +38,7 @@ const lessons = [
 ];
 function verify(name: string) {
   document.getElementById('lab')?.scrollIntoView();
-  lab.value[0]?.verify(name);
+  void lab.value[0]?.verify?.(name);
 }
 </script>
 

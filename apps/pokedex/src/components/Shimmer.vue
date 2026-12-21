@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The loading placeholder (`Shimmer` in the example). Every pending read renders one of these
  * instead of disappearing, so the layout does not jump (PoC behaviour 6).

@@ -44,6 +44,7 @@ import {
   defineNuxtModule,
   useLogger,
 } from '@nuxt/kit';
+import type { NuxtModule } from '@nuxt/schema';
 
 import { clientsOf, loadConfig, toPosix, type ResolvedConfig } from '@flamme-graphql/core';
 import { flamme, generateProject, type FlammePluginOptions } from '@flamme-graphql/vite';
@@ -110,11 +111,11 @@ const IMPORTS: readonly { readonly name: string; readonly from: string }[] = [
   { name: 'useRouteQuery', from: '@flamme-graphql/router' },
 ];
 
-export default defineNuxtModule<ModuleOptions>({
+const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
   meta: {
     name: '@flamme-graphql/nuxt',
     configKey: 'flamme',
-    compatibility: { nuxt: '>=4.0.0' },
+    compatibility: { nuxt: '>=5.0.0-alpha.0' },
   },
   defaults: {
     endpoint: '/graphql',
@@ -215,3 +216,5 @@ export default defineNuxtModule<ModuleOptions>({
     logger.debug(`Flamme pages: ${pagesDir} (payload key "${PAYLOAD_KEY}").`);
   },
 });
+
+export default module;

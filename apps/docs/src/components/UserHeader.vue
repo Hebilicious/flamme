@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 defineProps<{ fields: string[]; error: string }>();
 </script>
 

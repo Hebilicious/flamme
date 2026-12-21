@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /** The dex: the page's query is `index.gql` beside it, and its loader runs in the navigation. */
 import Dex from './index.gql';
 

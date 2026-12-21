@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The page, `src/pages/[slug]/+page.vue`: the prose, the proofs the page declares, and the pager.
  *

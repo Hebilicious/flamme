@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The moves panel: the move readout with its up/down paging arrows, and the prev/next species
  * navigation (black slabs, the original's `nav`).

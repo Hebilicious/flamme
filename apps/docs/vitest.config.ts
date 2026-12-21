@@ -1,9 +1,27 @@
 import { fileURLToPath } from 'node:url';
 
 import vue from '@vitejs/plugin-vue';
+import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 
 import { flamme } from '@flamme-graphql/vite';
+
+const ROUTER_VIEW_ID = 'virtual:docs-router-view';
+const ROUTER_VIEW_CLIENT = '\0docs-router-view:client';
+
+function docsRouterViewTest(): Plugin {
+  return {
+    name: 'docs:router-view-test',
+    resolveId(id) {
+      return id === ROUTER_VIEW_ID ? ROUTER_VIEW_CLIENT : null;
+    },
+    load(id) {
+      return id === ROUTER_VIEW_CLIENT
+        ? "export { RouterView } from 'vue-router/experimental/vapor';\n"
+        : null;
+    },
+  };
+}
 
 /**
  * The app's vitest entry point, which the moon `test` task runs.
@@ -22,16 +40,29 @@ const fromHere = (path: string): string => fileURLToPath(new URL(path, import.me
 
 export default defineConfig({
   root: fromHere('.'),
-  plugins: [flamme(), vue()],
+  plugins: [docsRouterViewTest(), flamme(), vue()],
   resolve: {
-    alias: {
-      $flamme: fromHere('.flamme'),
-      '$flamme/*': fromHere('.flamme/*'),
-    },
+    alias: [
+      { find: '$flamme', replacement: fromHere('.flamme') },
+      { find: /^vue$/, replacement: 'vue/dist/vue.runtime.esm-bundler.js' },
+      {
+        find: /^@vue\/runtime-core$/,
+        replacement: '@vue/runtime-core/dist/runtime-core.esm-bundler.js',
+      },
+      {
+        find: /^@vue\/runtime-dom$/,
+        replacement: '@vue/runtime-dom/dist/runtime-dom.esm-bundler.js',
+      },
+    ],
   },
   test: {
     name: 'docs-app',
     environment: 'jsdom',
+    server: {
+      deps: {
+        inline: ['vue', 'vue-router', /^@vue\//],
+      },
+    },
     include: ['test/**/*.test.ts'],
     passWithNoTests: false,
     maxWorkers: 2,

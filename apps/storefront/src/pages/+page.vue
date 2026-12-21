@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The index page: the catalogue, at `/`.
  *
@@ -8,7 +8,7 @@
  * navigation's chain. Without a page here the layout is only a component wrapper, and the product
  * page's navigation would compose the shop's document alone.
  */
-import { RouterLink } from 'vue-router';
+import { RouterLink } from 'vue-router/experimental/vapor';
 </script>
 
 <template>

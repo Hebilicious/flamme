@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The single error surface (spec §12.3). It renders the fixture's `errors[].message` verbatim, so
  * `No Pokémon found with id 152` needs no client-side special case.

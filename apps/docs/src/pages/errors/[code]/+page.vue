@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * Dedicated per-code error reference route (`/errors/:code`).
  *

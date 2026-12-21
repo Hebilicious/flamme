@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 defineProps<{ name: string; count: number; starred: boolean }>();
 </script>
 

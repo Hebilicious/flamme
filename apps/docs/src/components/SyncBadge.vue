@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The sync badge: what the local-first store is doing, in one line.
  *

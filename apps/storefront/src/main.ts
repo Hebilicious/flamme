@@ -7,8 +7,10 @@
  * documents, and what runs the generated loaders during a navigation), then the mount.
  */
 import { DataLoaderPlugin } from '@flamme-graphql/router';
-import { createApp, h } from 'vue';
-import { RouterView, createWebHistory } from 'vue-router';
+import { createVaporApp } from 'vue';
+import { createWebHistory } from 'vue-router';
+
+import App from './App.vue';
 
 import { createStorefrontClient } from './client.js';
 import { createStorefrontRouter } from './routes.js';
@@ -20,7 +22,7 @@ async function start(): Promise<void> {
     clients: flamme.clients,
     history: createWebHistory(),
   });
-  const app = createApp({ render: () => h(RouterView) });
+  const app = createVaporApp(App);
   app.use(flamme.plugin);
   app.use(DataLoaderPlugin, dataLoader());
   app.use(router);

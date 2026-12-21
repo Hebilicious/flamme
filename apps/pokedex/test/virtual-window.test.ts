@@ -6,46 +6,32 @@
  * takes a fallback viewport height. The tests set `scrollTop` by hand and assert which rows would be
  * in the DOM, which is the part that has to be right for 1025 rows to stay smooth.
  */
-import { mount } from '@vue/test-utils';
-import { defineComponent, h, nextTick, ref } from 'vue';
+import { nextTick, ref } from 'vue';
 import { describe, expect, it } from 'vitest';
 
-import { useVirtualWindow } from '../src/use-virtual-window.js';
+import type { useVirtualWindow } from '../src/use-virtual-window.js';
+import VirtualWindowHarness from './helpers/harnesses/VirtualWindowHarness.vue';
+import { mountVapor } from './helpers/vapor-mount.js';
 
 const ROW_HEIGHT = 72;
 const FALLBACK = 640;
 
 /** A list of `count` rows rendered through the window. */
 function mountWindow(count: number, overscan = 2) {
-  const container = ref<HTMLElement | null>(null);
   const rows = ref(count);
   let virtual: ReturnType<typeof useVirtualWindow> | null = null;
 
-  const List = defineComponent({
-    setup() {
-      virtual = useVirtualWindow({
-        container,
-        count: rows,
-        rowHeight: ROW_HEIGHT,
-        overscan,
-        fallbackHeight: FALLBACK,
-      });
-      return () =>
-        h(
-          'div',
-          { ref: container, style: 'overflow-y: auto' },
-          h(
-            'ul',
-            { style: `height: ${String(virtual?.totalHeight.value ?? 0)}px` },
-            (virtual?.indexes.value ?? []).map((index) =>
-              h('li', { 'data-index': index }, String(index)),
-            ),
-          ),
-        );
+  const wrapper = mountVapor(VirtualWindowHarness, {
+    props: {
+      count: rows,
+      rowHeight: ROW_HEIGHT,
+      overscan,
+      fallbackHeight: FALLBACK,
+      register: (win: ReturnType<typeof useVirtualWindow>) => {
+        virtual = win;
+      },
     },
   });
-
-  const wrapper = mount(List);
   const root = wrapper.element;
   if (!(root instanceof HTMLElement)) {
     throw new Error('the list did not render an element');

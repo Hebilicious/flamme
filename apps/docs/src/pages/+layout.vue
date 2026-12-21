@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The chrome, as the root layout (`src/pages/+layout.vue`).
  *
@@ -13,7 +13,8 @@
  */
 import { useQuery } from '@flamme-graphql/vue';
 import { computed } from 'vue';
-import { RouterView, useRoute } from 'vue-router';
+import { useRoute } from 'vue-router';
+import { RouterView } from 'virtual:docs-router-view';
 import Chrome from './+layout.gql';
 
 import SiteFooter from '../components/SiteFooter/SiteFooter.vue';

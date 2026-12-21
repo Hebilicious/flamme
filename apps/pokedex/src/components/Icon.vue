@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The star button (the example's `Icon name="star"`). `filled` is the example's
  * `style={{ fill: 'goldenrod' }}` condition, stated as a prop because Vue has no `$`-style prop

@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The header: the site's name, the tagline, the repository link and the theme toggle.
  *

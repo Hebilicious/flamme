@@ -19,12 +19,13 @@
 
 import type { TransportFn, TransportRequest, TransportResponse } from '@flamme-graphql/runtime';
 import { FLAMME_KEY } from '@flamme-graphql/vue';
-import { createApp, h, nextTick, type App } from 'vue';
+import { nextTick } from 'vue';
 
 import { DocPage } from '$flamme';
 
 import LinkedFrom from '../../components/LinkedFrom/LinkedFrom.vue';
 import { createLocalTransport, type TransportRequestRecord } from '../../transport.js';
+import { mountVaporProbe } from '../probe.js';
 import type { ProofCheck, ProofOutcome } from '../types.js';
 
 /** The page the region reads. `/routing` is where the shape is documented. */
@@ -101,12 +102,13 @@ export const componentQueryOwnsItsRequest: ProofCheck = async (host): Promise<Pr
     transport: gated.transport,
     local: false,
   });
-  const root = document.createElement('div');
-  let app: App | undefined;
+  let unmount: (() => void) | undefined;
   try {
-    app = createApp({ render: () => h(LinkedFrom, { slug: SLUG }) });
-    app.provide(FLAMME_KEY, client.client);
-    app.mount(root);
+    const mounted = await mountVaporProbe(LinkedFrom, { slug: SLUG }, (app) => {
+      app.provide(FLAMME_KEY, client.client);
+    });
+    unmount = mounted.unmount;
+    const root = mounted.host;
 
     const started = await until(() => gated.requests().length === 1);
     const during = gated.requests().map((request) => request.operationName);
@@ -167,7 +169,7 @@ export const componentQueryOwnsItsRequest: ProofCheck = async (host): Promise<Pr
       ],
     };
   } finally {
-    app?.unmount();
+    unmount?.();
     client.dispose();
   }
 };

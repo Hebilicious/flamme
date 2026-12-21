@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The sidebar: the sections for the active destination, in the order the content's page table gives them.
  *

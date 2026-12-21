@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The data panel: the favourite star, the nameplate, the sprite as the hero of the screen, the
  * species' types and the flavour text.

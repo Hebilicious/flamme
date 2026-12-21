@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The probe the masked-read proof mounts: a component that reads a fragment from an object its parent
  * document read, and reports the keys it can see.

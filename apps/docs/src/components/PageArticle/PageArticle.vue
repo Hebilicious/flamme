@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * A page's article: the outline and the body the markdown pipeline rendered.
  *

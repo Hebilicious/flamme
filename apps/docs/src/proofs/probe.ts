@@ -8,7 +8,7 @@
  */
 
 import { FLAMME_KEY } from '@flamme-graphql/vue';
-import { createApp, h, nextTick, type Component } from 'vue';
+import { nextTick, type App, type VaporComponent } from 'vue';
 import type { Client } from '@flamme-graphql/runtime';
 
 /** What a probe reported: every value the component handed to `record`, oldest first. */
@@ -16,6 +16,41 @@ export interface ProbeLog {
   readonly values: readonly string[];
   /** A stable, serialisable form of the log, for the observation line. */
   text(): string;
+}
+
+/**
+ * Mounts a Vapor component with raw props in the browser/jsdom without statically importing
+ * browser-only Vapor helpers into the Node SSR prerender bundle.
+ */
+export async function mountVaporProbe(
+  component: unknown,
+  props: Readonly<Record<string, unknown>>,
+  configure?: (app: App) => void,
+): Promise<{ readonly app: App; readonly host: HTMLElement; readonly unmount: () => void }> {
+  const { createComponent, createVaporApp, defineVaporComponent } = await import('vue');
+  const host = document.createElement('div');
+  const root = defineVaporComponent({
+    name: 'ProofProbeHost',
+    setup() {
+      const rawProps: Record<string, () => unknown> = {};
+      for (const [key, value] of Object.entries(props)) {
+        rawProps[key] = () => value;
+      }
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- probe SFCs compile in Vapor mode
+      return createComponent(component as VaporComponent, rawProps);
+    },
+  });
+  const app = createVaporApp(root);
+  configure?.(app);
+  app.mount(host);
+  return {
+    app,
+    host,
+    unmount: () => {
+      app.unmount();
+      host.remove();
+    },
+  };
 }
 
 /**
@@ -27,27 +62,24 @@ export interface ProbeLog {
  */
 export async function mountProbe(
   client: Client,
-  component: Component,
+  component: unknown,
   props: Readonly<Record<string, unknown>>,
 ): Promise<{ readonly log: ProbeLog; unmount(): void }> {
   const values: string[] = [];
-  const host = document.createElement('div');
-  const app = createApp({
-    render: () =>
-      h(component, { ...props, record: (next: readonly string[]) => values.push(...next) }),
-  });
-  app.provide(FLAMME_KEY, client);
-  app.mount(host);
+  const mounted = await mountVaporProbe(
+    component,
+    { ...props, record: (next: readonly string[]) => values.push(...next) },
+    (app) => {
+      app.provide(FLAMME_KEY, client);
+    },
+  );
   await nextTick();
   return {
     log: {
       values,
       text: () => (values.length === 0 ? '[]' : values.join(' -> ')),
     },
-    unmount: () => {
-      app.unmount();
-      host.remove();
-    },
+    unmount: mounted.unmount,
   };
 }
 

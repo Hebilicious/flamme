@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /** One generation, nested in `generation.vue`: its own document is the page's read. */
 import GenerationPage from './[gen].gql';
 

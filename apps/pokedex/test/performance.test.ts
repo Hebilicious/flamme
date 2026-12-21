@@ -14,11 +14,11 @@
  * - the species screen warms the species either side of it *through the route's own composed read*,
  *   which is what makes walking the dex a cache read, settled or still in flight.
  */
-import { flushPromises, mount } from '@vue/test-utils';
+import { flushPromises } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import NavLink from '../src/components/NavLink.vue';
-import Sprite from '../src/components/Sprite/Sprite.vue';
+import { mountVapor as mount } from './helpers/vapor-mount.js';
 import {
   fetchedSpriteCount,
   inFlightSpriteCount,
@@ -542,7 +542,7 @@ describe('the sprite component', () => {
     await waitFor(() => mounted.wrapper.find('img').exists(), mounted.client);
 
     const image = mounted.wrapper.find('img');
-    const sprite = mounted.wrapper.findComponent(Sprite);
+    const sprite = mounted.wrapper.find('.sprite');
     expect(image.attributes('width')).toBe('96');
     expect(image.attributes('height')).toBe('96');
     expect(sprite.attributes('data-ready')).toBe('false');
@@ -562,7 +562,7 @@ describe('the sprite component', () => {
     await waitFor(() => mounted.wrapper.find('img').exists(), mounted.client);
 
     await mounted.wrapper.find('img').trigger('error');
-    const sprite = mounted.wrapper.findComponent(Sprite);
+    const sprite = mounted.wrapper.find('.sprite');
     expect(mounted.wrapper.find('.sprite-placeholder').exists()).toBe(true);
     expect(sprite.attributes('data-ready')).toBe('false');
     expect(mounted.wrapper.find('img').classes()).toContain('is-hidden');

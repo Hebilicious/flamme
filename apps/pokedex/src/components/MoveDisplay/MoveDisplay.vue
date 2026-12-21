@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The move stats readout (`MoveDisplay.tsx` in the example).
  *

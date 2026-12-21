@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The probe the subscription proof mounts: an ordinary `useSubscription` over the app's own frames
  * document, reporting what the handle saw on every change.

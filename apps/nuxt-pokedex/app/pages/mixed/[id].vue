@@ -4,7 +4,7 @@ import { useTrainerNote } from '~/loaders/trainer';
 export { useTrainerNote };
 </script>
 
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * A page with two loaders on one navigation: the Flamme loader generated from `[id].gql` (exported
  * by the build) and the `defineBasicLoader` loader exported above, the way the guide exports one.

@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The species page (`src/routes/[[id]]/+page.tsx` in the example), as `src/pages/[[id]]/+page.vue`.
  *
