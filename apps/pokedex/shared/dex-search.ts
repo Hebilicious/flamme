@@ -41,7 +41,7 @@ export function normalizeSearchText(value: string): string {
 }
 
 /** The digits of a query, so `#25`, `#025` and `25` all prefix-match dex number 25. */
-function queryDigits(query: string): string {
+export function queryDigits(query: string): string {
   const digits = query.replace(/[^0-9]/g, '').replace(/^0+/, '');
   return digits === '0' ? '' : digits;
 }

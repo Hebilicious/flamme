@@ -32,6 +32,11 @@ const SHELL = [
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/sprites/missing.png',
+  '/fonts/space-grotesk-latin.woff2',
+  '/fonts/inter-latin.woff2',
+  '/fonts/inter-latin-600.woff2',
+  '/fonts/ibm-plex-mono-latin.woff2',
+  '/fonts/ibm-plex-mono-latin-600.woff2',
   '/fonts/vt323-latin.woff2',
 ];
 

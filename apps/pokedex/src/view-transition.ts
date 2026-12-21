@@ -21,6 +21,7 @@
  * and never moves: the `root` group is stated as static in the stylesheet.
  */
 import { nextTick } from 'vue';
+import type { RouterHistory } from 'vue-router';
 
 import { clearSpriteMorph, prepareSpriteMorph } from './sprite-slot.js';
 
@@ -37,6 +38,9 @@ export function viewTransitionsSupported(): boolean {
 
 /** `true` when the user asked the platform for less motion. */
 export function prefersReducedMotion(): boolean {
+  if (typeof document !== 'undefined' && document.documentElement.dataset['effects'] === 'off') {
+    return true;
+  }
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
     return false;
   }
@@ -195,55 +199,37 @@ export interface RouteSettleSource {
 }
 
 /**
- * Wraps the browser's **own** back/forward navigation in a transition.
- *
- * A link click goes through {@link runViewTransition} because the app starts that navigation itself.
- * A history entry does not: the router's own `popstate` listener starts the navigation, and the
- * transition has to be started *synchronously* in the same event, before the router touches the DOM,
- * or the old snapshot is already gone. So this listens alongside the router, starts the transition
- * immediately, and lets its callback wait for the navigation to settle.
- *
- * The wait is bounded (`timeoutMs`): a `popstate` that produces no navigation (the same route, an
- * aborted guard) would otherwise leave the transition callback pending forever, and a view transition
- * that never finishes leaves the page in its captured state.
+ * Subscribe before the router installs its history listener so the outgoing sprite still exists
+ * when Back captures it. Start listening for settlement before the browser schedules its snapshot.
  */
 export function installHistoryTransitions(
   source: RouteSettleSource,
-  options: { readonly timeoutMs?: number } = {},
+  options: { readonly timeoutMs?: number; readonly history?: RouterHistory } = {},
 ): () => void {
   const timeoutMs = options.timeoutMs ?? 200;
   const onPopState = (): void => {
     prepareSpriteMorph(null);
-    void runViewTransition(
-      () =>
-        new Promise<void>((resolve) => {
-          let unsubscribe: (() => void) | null = null;
-          let done = false;
-          /**
-           * Settles once, whichever comes first: the navigation, or the bound. A `source` that calls
-           * its listener synchronously must not touch `unsubscribe` before it exists, which is why
-           * the settle path goes through this closure rather than referencing `unsubscribe` inline.
-           */
-          const finish = (): void => {
-            if (done) {
-              return;
-            }
-            done = true;
-            clearTimeout(timer);
-            unsubscribe?.();
-            resolve();
-          };
-          const timer = setTimeout(finish, timeoutMs);
-          unsubscribe = source.afterEach(finish);
-          if (done) {
-            unsubscribe();
-          }
-        }),
-      { direction: 'back' },
-    );
+    const settled = new Promise<void>((resolve) => {
+      let unsubscribe: (() => void) | undefined;
+      let done = false;
+      const finish = (): void => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        unsubscribe?.();
+        resolve();
+      };
+      const timer = setTimeout(finish, timeoutMs);
+      unsubscribe = source.afterEach(finish);
+      if (done) unsubscribe();
+    });
+    void runViewTransition(() => settled, { direction: 'back' });
   };
+  if (options.history) {
+    return options.history.listen((to, from) => {
+      if (to.split('?')[0] !== from.split('?')[0]) onPopState();
+    });
+  }
   window.addEventListener('popstate', onPopState);
-  return () => {
-    window.removeEventListener('popstate', onPopState);
-  };
+  return () => window.removeEventListener('popstate', onPopState);
 }

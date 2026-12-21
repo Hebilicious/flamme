@@ -29,6 +29,7 @@ import {
 } from '@flamme-graphql/runtime';
 import { createFlamme, type FlammeApp } from '@flamme-graphql/vue';
 import { cacheKeys, defaultKeys } from '$flamme';
+import { instrumentTransport } from './telemetry.js';
 
 /** The fixture endpoint `vite.config.ts` mounts from `server/handler.ts`. */
 export const ENDPOINT = '/graphql';
@@ -144,7 +145,7 @@ export interface AppClient extends FlammeApp {
  */
 export function createAppClient(options: AppClientOptions = {}): AppClient {
   const flamme = createFlamme({
-    fetch: options.fetch ?? transport,
+    fetch: instrumentTransport(options.fetch ?? transport),
     keys: cacheKeys,
     defaultKeys,
     local: {

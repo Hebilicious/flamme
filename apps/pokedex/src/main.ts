@@ -29,21 +29,24 @@ import App from './App.vue';
 import { createAppClient } from './client.js';
 import { registerServiceWorker } from './pwa.js';
 import { createAppRouter } from './routes.js';
+import { initHardwareTheme } from './theme-store.js';
 import { installHistoryTransitions } from './view-transition.js';
 
 // oxlint-disable-next-line import/no-unassigned-import
 import './styles.css';
 
 async function start(): Promise<void> {
+  initHardwareTheme();
   const flamme = createAppClient();
   await flamme.ready;
+  const history = createWebHistory();
   const { router, dataLoader } = await createAppRouter({
     client: flamme.client,
-    history: createWebHistory(),
+    history,
   });
   const app = createVaporApp(App);
 
-  installHistoryTransitions(router);
+  installHistoryTransitions(router, { history });
 
   app.use(flamme.plugin);
   app.use(DataLoaderPlugin, dataLoader());

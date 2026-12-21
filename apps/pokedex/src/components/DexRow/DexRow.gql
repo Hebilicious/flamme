@@ -4,5 +4,20 @@ fragment DexRow on Species @loading {
   name
   types
   favorite
+  baseStatTotal
+  base_stats
+  classification {
+    genus
+    japaneseName
+    isStarter
+    isLegendary
+    isMythical
+    isBaby
+    isUltraBeast
+    isParadox
+  }
+  media {
+    has3d
+  }
   ...SpriteInfo
 }
