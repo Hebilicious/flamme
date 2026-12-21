@@ -58,6 +58,9 @@ packages {
   ["cli"] = (module.npmPackage("packages/cli")) {
     dependsOn { "core" }
   }
+  ["content-mapper"] = (module.npmPackage("packages/content-mapper")) {
+    dependsOn { "core" }
+  }
   ["nuxt"] = (module.npmPackage("packages/nuxt")) {
     dependsOn {
       "core"

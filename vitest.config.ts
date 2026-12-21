@@ -84,6 +84,7 @@ export default defineConfig({
   plugins: [vue()],
   resolve: {
     alias: {
+      '@flamme-graphql/content-mapper': fromRoot('./packages/content-mapper/src/index.ts'),
       '@flamme-graphql/core': fromRoot('./packages/core/src/index.ts'),
       '@flamme-graphql/runtime': fromRoot('./packages/runtime/src/index.ts'),
       '@flamme-graphql/vue': fromRoot('./packages/vue/src/index.ts'),
@@ -104,6 +105,7 @@ export default defineConfig({
     passWithNoTests: false,
     maxWorkers: 2,
     projects: [
+      project('content-mapper', 'packages/content-mapper', 'node'),
       project('core', 'packages/core', 'node'),
       project('runtime', 'packages/runtime', 'node'),
       project('vue', 'packages/vue', 'jsdom'),

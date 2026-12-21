@@ -170,8 +170,29 @@ export type PageData<A extends Artifact<'query'>> = ArtifactData<A>;
 export function usePageQuery<TData extends GeneratedData = GeneratedData>(
   options?: UseRouteQueryOptions,
 ): RouteQueryHandle<TData>;
-export function usePageQuery(options?: UseRouteQueryOptions): RouteQueryHandle<unknown> {
+export function usePageQuery<A extends Artifact<'query'>>(
+  artifact: A,
+  options?: UseRouteQueryOptions,
+): RouteQueryHandle<ArtifactData<A>>;
+export function usePageQuery(
+  artifactOrOptions?: Artifact<'query'> | UseRouteQueryOptions,
+  maybeOptions?: UseRouteQueryOptions,
+): RouteQueryHandle<unknown> {
+  const isArtifact = isQueryArtifact(artifactOrOptions);
+  const artifact = isArtifact ? artifactOrOptions : undefined;
+  const options = isArtifact ? maybeOptions : artifactOrOptions;
   const resolved = pageLoader(options);
+  if (
+    artifact !== undefined &&
+    (resolved.loader.artifact.name !== artifact.name ||
+      resolved.loader.artifact.hash !== artifact.hash)
+  ) {
+    throw new Error(
+      `usePageQuery(${artifact.name}) does not match the active page loader ` +
+        `"${resolved.loader.artifact.name}" (FLM4010). Pass the colocated page document for ` +
+        'this route, or use `useQuery(Document, variables)` for a standalone component query.',
+    );
+  }
   const route = useRoute();
   const handle = useRouteQuery(
     resolved.loader,
@@ -185,6 +206,17 @@ export function usePageQuery(options?: UseRouteQueryOptions): RouteQueryHandle<u
         },
   );
   return withComposedFailure(handle, route);
+}
+
+/** `true` when the first `usePageQuery` argument is a compiled query artifact handle. */
+function isQueryArtifact(value: unknown): value is Artifact<'query'> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    Reflect.get(value, 'kind') === 'query' &&
+    typeof Reflect.get(value, 'name') === 'string' &&
+    typeof Reflect.get(value, 'hash') === 'string'
+  );
 }
 
 /**

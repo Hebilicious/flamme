@@ -12,6 +12,7 @@
 
 pub mod companion;
 pub mod config;
+pub mod content_mapper;
 pub mod contract;
 pub mod depth;
 pub mod diagnostics;

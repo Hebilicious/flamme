@@ -1,0 +1,21 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+layer: 'tool'
+language: 'typescript'
+tags: ['typescript', 'tool']
+
+tasks:
+  build:
+    deps: ['core:build']
+  test:
+    deps: ['~:build', 'core:native']
+    args:
+      [
+        '--project',
+        'content-mapper',
+        '--coverage.include=packages/content-mapper/src/**/*.ts',
+        '--coverage.exclude=packages/content-mapper/src/index.ts',
+        '--coverage.exclude=packages/content-mapper/src/server.ts',
+        '--coverage.exclude=packages/content-mapper/src/config-worker.ts',
+        '--coverage.reportsDirectory=coverage/content-mapper',
+      ]

@@ -138,3 +138,4 @@ export {
   nativeModulePath,
   type NativeModule,
 } from './native.js';
+export { nativeConfig } from './rust-backend.js';
