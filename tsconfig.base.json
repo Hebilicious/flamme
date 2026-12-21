@@ -29,6 +29,7 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "paths": {
+      "@flamme-graphql/content-mapper": ["./packages/content-mapper/src/index.ts"],
       "@flamme-graphql/core": ["./packages/core/src/index.ts"],
       "@flamme-graphql/runtime": ["./packages/runtime/src/index.ts"],
       "@flamme-graphql/vue": ["./packages/vue/src/index.ts"],

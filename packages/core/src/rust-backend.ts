@@ -267,7 +267,7 @@ function serializeTypes(types: ResolvedConfig['types']): Record<string, Record<s
 }
 
 /** The config subset the native compiler reads, in its own field names. */
-function nativeConfig(config: ResolvedConfig): Record<string, unknown> {
+export function nativeConfig(config: ResolvedConfig): Record<string, unknown> {
   return {
     projectDir: config.projectDir,
     runtimeDir: config.runtimeDir,

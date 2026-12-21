@@ -108,6 +108,12 @@ export interface NativeModule {
   lspHandleMessage?(sessionId: number, messageJson: string): string;
   /** Closes and drops an in-process LSP session. */
   lspCloseSession?(sessionId: number): void;
+  /** Opens a persistent TypeScript 7.1 content-mapper project session and returns its handle. */
+  contentMapperOpenProject?(requestJson: string): number;
+  /** Transforms one `.gql` / `.graphql` file inside an open content-mapper project session. */
+  contentMapperTransform?(projectId: number, requestJson: string): string;
+  /** Closes and drops an open content-mapper project session. */
+  contentMapperCloseProject?(projectId: number): void;
 }
 
 /** Why the native module could not be loaded. */

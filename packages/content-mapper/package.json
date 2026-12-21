@@ -1,0 +1,65 @@
+{
+  "name": "@flamme-graphql/content-mapper",
+  "version": "0.0.0",
+  "type": "module",
+  "description": "TypeScript 7.1 Content Mapper for Flamme GraphQL documents and schemas.",
+  "license": "MIT",
+  "homepage": "https://github.com/Hebilicious/flamme#readme",
+  "bugs": {
+    "url": "https://github.com/Hebilicious/flamme/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Hebilicious/flamme.git",
+    "directory": "packages/content-mapper"
+  },
+  "keywords": [
+    "flamme",
+    "graphql",
+    "typescript",
+    "content-mapper",
+    "vue"
+  ],
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "typescript": {
+    "contentMapper": {
+      "exec": [
+        "node",
+        "dist/server.js"
+      ],
+      "extensions": [
+        ".gql",
+        ".graphql"
+      ],
+      "dynamicConfig": true,
+      "compilerOptions": [
+        "rootDir"
+      ]
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@flamme-graphql/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "typescript": ">=7.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.2"
+  }
+}

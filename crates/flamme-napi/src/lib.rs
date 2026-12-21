@@ -27,6 +27,22 @@ struct LspRegistry {
     sessions: HashMap<u32, flamme_lsp::LspServer>,
 }
 
+/// Session table backing active TypeScript 7.1 content-mapper project instances.
+struct ContentMapperRegistry {
+    next_id: u32,
+    projects: HashMap<u32, flamme_core::content_mapper::ContentMapperProject>,
+}
+
+fn content_mapper_registry() -> &'static Mutex<ContentMapperRegistry> {
+    static REGISTRY: OnceLock<Mutex<ContentMapperRegistry>> = OnceLock::new();
+    REGISTRY.get_or_init(|| {
+        Mutex::new(ContentMapperRegistry {
+            next_id: 1,
+            projects: HashMap::new(),
+        })
+    })
+}
+
 fn lsp_registry() -> &'static Mutex<LspRegistry> {
     static REGISTRY: OnceLock<Mutex<LspRegistry>> = OnceLock::new();
     REGISTRY.get_or_init(|| {
@@ -150,6 +166,81 @@ pub fn lsp_close_session(session_id: u32) -> napi::Result<()> {
             )
         })?;
         guard.sessions.remove(&session_id);
+        Ok(())
+    })
+}
+
+/// Opens a persistent TypeScript 7.1 content-mapper project session and caches parsed schemas.
+#[napi]
+pub fn content_mapper_open_project(request_json: String) -> napi::Result<u32> {
+    guarded_call(|| {
+        let request: flamme_core::content_mapper::ContentMapperOpenRequest =
+            serde_json::from_str(&request_json).map_err(|error| {
+                napi::Error::new(
+                    napi::Status::InvalidArg,
+                    format!("flamme: invalid content-mapper open request: {error}"),
+                )
+            })?;
+        let project = flamme_core::content_mapper::ContentMapperProject::open(request).map_err(
+            |error| napi::Error::new(napi::Status::InvalidArg, error),
+        )?;
+        let mut guard = content_mapper_registry().lock().map_err(|_| {
+            napi::Error::new(
+                napi::Status::GenericFailure,
+                "flamme: content-mapper registry lock poisoned",
+            )
+        })?;
+        let id = guard.next_id;
+        guard.next_id = guard.next_id.wrapping_add(1).max(1);
+        guard.projects.insert(id, project);
+        Ok(id)
+    })
+}
+
+/// Transforms one `.gql` / `.graphql` file inside an open content-mapper project session.
+#[napi]
+pub fn content_mapper_transform(project_id: u32, request_json: String) -> napi::Result<String> {
+    guarded_call(|| {
+        let request: flamme_core::content_mapper::ContentMapperTransformRequest =
+            serde_json::from_str(&request_json).map_err(|error| {
+                napi::Error::new(
+                    napi::Status::InvalidArg,
+                    format!("flamme: invalid content-mapper transform request: {error}"),
+                )
+            })?;
+        let guard = content_mapper_registry().lock().map_err(|_| {
+            napi::Error::new(
+                napi::Status::GenericFailure,
+                "flamme: content-mapper registry lock poisoned",
+            )
+        })?;
+        let project = guard.projects.get(&project_id).ok_or_else(|| {
+            napi::Error::new(
+                napi::Status::InvalidArg,
+                format!("flamme: unknown content-mapper project id {project_id}"),
+            )
+        })?;
+        let result = project.transform(&request);
+        serde_json::to_string(&result).map_err(|error| {
+            napi::Error::new(
+                napi::Status::GenericFailure,
+                format!("flamme: cannot serialize content-mapper result: {error}"),
+            )
+        })
+    })
+}
+
+/// Closes and drops an open content-mapper project session.
+#[napi]
+pub fn content_mapper_close_project(project_id: u32) -> napi::Result<()> {
+    guarded_call(|| {
+        let mut guard = content_mapper_registry().lock().map_err(|_| {
+            napi::Error::new(
+                napi::Status::GenericFailure,
+                "flamme: content-mapper registry lock poisoned",
+            )
+        })?;
+        guard.projects.remove(&project_id);
         Ok(())
     })
 }
