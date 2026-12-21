@@ -360,9 +360,45 @@ const metrics: Metric[] = [
     digits: 0,
   },
 ];
+const bundleRows = stacks.map(({ id, name }) => {
+  const bundle = run.bundles[id];
+  assert(
+    bundle &&
+      Number.isInteger(bundle.minifiedBytes) &&
+      bundle.minifiedBytes > 0 &&
+      Number.isInteger(bundle.gzipBytes) &&
+      bundle.gzipBytes > 0,
+    'Missing bundle size for ' + id,
+  );
+  return { id, name, ...bundle };
+});
+function bundlePlot(index: number) {
+  const rows = [...bundleRows].toSorted((a, b) => a.gzipBytes - b.gzipBytes);
+  const max = Math.max(...rows.map((row) => row.gzipBytes)) || 1;
+  const percent = (value: number) => ((value / max) * 100).toFixed(3) + '%';
+  return [
+    `<label><input type="radio" name="workload"${index === 0 ? ' checked' : ''}>Bundle (gz)</label>`,
+    '<div class="bench-plot" role="group" aria-label="Client bundle size (gzip)">',
+    '<div class="bench-description">Tree-shaken, minified browser ESM bundle of each client adapter (level-9 gzip).</div>',
+    ...rows.map(({ id, name, minifiedBytes, gzipBytes }) =>
+      [
+        `<div class="bench-row" data-stack="${id}">`,
+        `<span class="bench-label">${name}</span>`,
+        '<span class="bench-track" aria-hidden="true">',
+        `<span class="bench-bar" style="width:${percent(gzipBytes)}"></span>`,
+        '</span>',
+        `<span class="bench-value"><b>${(gzipBytes / 1024).toFixed(1)} kB</b>`,
+        `<small>${(minifiedBytes / 1024).toFixed(1)} kB min</small></span>`,
+        '</div>',
+      ].join(''),
+    ),
+    '</div>',
+  ].join('\n');
+}
 const chart = [
   '<div class="bench-chart" role="group" aria-label="Compare timings by workload">',
   ...metrics.map(plot),
+  bundlePlot(metrics.length),
   '<div class="bench-key"><span>Median</span><span>Min–max</span><b>Lower is better ↓</b></div>',
   '</div>',
 ].join('\n');
@@ -373,7 +409,7 @@ const generated = [
     '- **Node-only execution:** Every timing below runs in Node with an in-process GraphQL server and Hono routes, excluding browser network latency and Vue, React, or Svelte DOM rendering.',
     '- **Scalar-only fast path:** The card workload selects unconditional scalar fields (`id`, `title`), where Flamme uses its compiled `scalarKeys` fast path; nested selections, aliases, and field arguments fall back to general traversal.',
     '- **Transport harness difference:** Apollo Client and Fate run through Fetch adapters, while Flamme, Relay, Houdini, and urql invoke the in-process GraphQL service directly.',
-    '- **Bundle size trade-off:** Runtime speed and built-in features (normalized cache, runtime masking, incremental delivery, transports) carry larger browser weight than minimal document-cache clients (`49.6 KB` gzip for Flamme `runtime`, `57.3 KB` with Vue, `66.0 KB` with router vs `19.3 KB` gzip for `urql + Graphcache` and `53.9 KB` for `Apollo Client`; see [Measured client bundle sizes](/parity#measured-client-bundle-sizes)).',
+    '- **Bundle size trade-off:** Client bundle size is measured directly on the same adapter below ([Client bundle size](#client-bundle-size)). Built-in features (normalized cache, runtime masking, incremental delivery, compact hydration) make Flamme larger than minimal document-cache clients (`urql + Graphcache`, `Houdini`) and smaller than `Relay`, `Apollo Client`, and `Fate`.',
     ':::',
   ].join('\n'),
   chart,
@@ -490,6 +526,21 @@ const generated = [
       range(samples, (s) => s.clientTypecheckMs, 0),
       range(samples, (s) => s.typecheckMs, 0),
     ]),
+  ),
+  '### Client bundle size',
+  'Each stack’s `adapter.ts` (including its generated documents, normalized cache, subscriptions, optimistic rollback, and SSR snapshot helpers, with Hono and the GraphQL server excluded) is bundled for the browser (`es2022`, `NODE_ENV=production`, tree-shaken and minified via Vite/Rolldown) and compressed with level-9 gzip.',
+  table(
+    'Client bundle size',
+    ['Stack', 'Minified (kB)', 'Gzip (kB)', 'Minified (bytes)', 'Gzip (bytes)'],
+    [...bundleRows]
+      .toSorted((a, b) => a.gzipBytes - b.gzipBytes)
+      .map(({ name, minifiedBytes, gzipBytes }) => [
+        name,
+        (minifiedBytes / 1024).toFixed(1),
+        (gzipBytes / 1024).toFixed(1),
+        count(minifiedBytes),
+        count(gzipBytes),
+      ]),
   ),
   '### Coding-agent results',
   `These archived runs were captured in an earlier coding-agent cohort (Flamme \`107a7d1\`) against the same competitor package versions and gave each agent one attempt per stack. Input and cache reads follow each provider’s accounting. Compare stacks within a cohort. A single attempt cannot establish which stack consistently uses fewer tokens.`,
