@@ -251,8 +251,8 @@ centered 66rem column with prose limited to 48rem. Explore further links to Gett
 proofs and Client benchmarks. Every page ends with the sync status and project links.
 
 **Copy** copies the current example or the commands for the selected package manager. **Copy agent
-prompt** on the homepage and in install examples copies the same setup instructions from
-`src/agent-prompt.ts`.
+prompt** on the homepage and in the Getting started agent-prompt banner (`::: agent-prompt`) copies
+the same step-by-step setup prompt from `src/agent-prompt.ts`.
 
 `src/navigation.ts` prefetches on hover and viewport entry. Internal links and search results use the
 router. Where view transitions are available, the new page fades in over the previous page. A

@@ -408,22 +408,26 @@ describe('copying documentation examples', () => {
     expect(copy?.textContent).toBe('Copy');
   });
 
-  it('copies the same setup instructions from the hero and Flamme install commands only', async () => {
+  it('copies the same step-by-step setup prompt from the hero and section-level agent-prompt card, never inside command blocks', async () => {
     const home = await renderServerRoute('/');
-    const commands = await renderFixture(
-      '```bash\npnpm add @flamme-graphql/vue\n```\n\n```bash\npnpm add -D vitest\n```\n\n```bash\npnpm exec flamme check\n```\n',
+    const section = await renderFixture(
+      '::: agent-prompt\n\n```bash\npnpm add @flamme-graphql/vue\n```\n\n```bash\npnpm exec flamme check\n```\n',
     );
-    const { host, writeText } = clipboard(home.html + commands.html);
+    expect(searchTextOf(section.html)).not.toContain('Let your agent set up Flamme');
+    const { host, writeText } = clipboard(home.html + section.html);
     host.querySelector<HTMLButtonElement>('.hero [data-agent-prompt]')?.click();
     const prompt = writeText.mock.calls[0]?.[0];
     expect(prompt).toContain(`${SITE_ORIGIN}/llms.txt`);
     expect(prompt).toContain(`${SITE_ORIGIN}/getting-started.md`);
     expect(prompt).toContain('tsc --runExternalCode --noEmit');
-    const [install, otherInstall, check] = host.querySelectorAll('.pm-switch');
-    install?.querySelector<HTMLButtonElement>('[data-agent-prompt]')?.click();
+    expect(prompt).toContain('https://github.com/Hebilicious/flamme/tree/main/apps/pokedex');
+    expect(host.querySelectorAll('.pm-switch [data-agent-prompt]')).toHaveLength(0);
+    host.querySelector<HTMLButtonElement>('.agent-prompt-card [data-agent-prompt]')?.click();
     expect(writeText.mock.calls[1]?.[0]).toBe(prompt);
-    expect(otherInstall?.querySelector('[data-agent-prompt]')).toBeNull();
-    expect(check?.querySelector('[data-agent-prompt]')).toBeNull();
+    const gsPage = docs.pages.find((page) => page.slug === 'getting-started');
+    expect(gsPage?.html).toContain('class="agent-prompt-card"');
+    const gsMd = readFileSync(resolve(appDir, 'public/getting-started.md'), 'utf8');
+    expect(gsMd).not.toContain('agent-prompt');
   });
 
   it('resets copied state on style switch, superseded copy clicks, and cleanup', async () => {
