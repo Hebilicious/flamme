@@ -1,15 +1,19 @@
 /**
  * Developer-facing diagnostics (§12.1, §12.2).
  *
- * The runtime is framework-agnostic and has no `node` types, so the environment is read through a
- * structural carrier. Warnings are DEV-only: they name the concrete misuse and never throw, because
- * every one of them has a defined degrade path (an unknown list still writes its payload, and so on).
+ * `DEV` is evaluated once at module load so production bundlers can eliminate warning sites;
+ * `isProduction()` additionally re-checks `process.env.NODE_ENV` on each call.
  */
+declare const process: { readonly env: { readonly NODE_ENV?: string } };
 
-/** `true` when the process reports a production build. */
+/** Vite substitutes the build flag. Unbundled modules fall back to the host environment. */
+export const DEV =
+  (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
+  (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
+
+/** True in a production bundle or a process running in production. */
 export function isProduction(): boolean {
-  const carrier: RuntimeEnvCarrier = globalThis;
-  return carrier.process?.env?.['NODE_ENV'] === 'production';
+  return !DEV || (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production');
 }
 
 /** Logs one developer-facing warning outside production; a no-op in a production build. */
@@ -22,13 +26,6 @@ export function devWarn(message: string, hint?: string): void {
     return;
   }
   carrier.console.warn(hint === undefined ? message : `${message} ${hint}`);
-}
-
-/** A structural view of the global object (see `cache/keys.ts` for the same pattern). */
-interface RuntimeEnvCarrier {
-  readonly Object: unknown;
-  readonly console?: { warn(message: string): void };
-  readonly process?: { readonly env?: Readonly<Record<string, string | undefined>> };
 }
 
 interface ConsoleCarrier {

@@ -9,7 +9,7 @@
  * parent reads as instead of being nulled (only one branch declares the required child, so nulling
  * the value would throw away the other branches' data).
  */
-import { devWarn } from './dev.js';
+import { DEV, devWarn } from './dev.js';
 
 /**
  * The `__typename` an abstract parent with `abstractHasRequired` carries when its required child is
@@ -20,6 +20,7 @@ export const REQUIRED_MISSING_TYPENAME = "@required field missing; don't match t
 
 /** The DEV-only warning a null or missing `@required` field produces, once per read. */
 export function warnRequiredMissing(recordId: string, field: string): void {
+  if (!DEV) return;
   devWarn(
     `@required field "${field}" is null or missing on "${recordId}", so the value the type promises is not there; the read reports partial: true.`,
     'select the field without @required, or make the server always return it',

@@ -1,0 +1,7 @@
+{
+  "summary": "Remove the homepage benchmark summary card, add automated browser bundle size measurement (minified + gzip) to the client benchmark suite and report, and optimize the Flamme benchmark app typecheck.",
+  "kind": "improvement",
+  "changes": {
+    "tooling": "patch"
+  }
+}

@@ -1,8 +1,7 @@
-import { createClient, readDocument } from '@flamme-graphql/runtime'
+import { createClient } from '@flamme-graphql/runtime/core'
 import { Hono } from 'hono'
-import { CardDetail, Card_summary, RenameCard } from './.flamme/index.js'
+import { CardDetail, Card_summary, RenameCard, cacheKeys, defaultKeys } from './.flamme/index.js'
 import type { CardDetail$input, Card_summary$key, RenameCard$input } from './.flamme/index.js'
-import { cacheKeys, defaultKeys } from './.flamme/runtime/index.js'
 import type { Transport } from './contract.js'
 
 export function createApp(send: Transport) {
@@ -10,7 +9,6 @@ export function createApp(send: Transport) {
     fetch: ({ query, variables }) => send(query, { ...variables }),
     keys: cacheKeys,
     defaultKeys,
-    throwOnError: false,
   })
 
   function readCard(key: Card_summary$key | undefined) {
@@ -19,16 +17,16 @@ export function createApp(send: Transport) {
   }
 
   return new Hono()
-    .get('/cards/:id', async c => {
+    .on('GET', '/cards/:id', async c => {
       const variables: CardDetail$input = { id: c.req.param('id') }
       const result = await client.query(CardDetail, { variables, policy: 'NetworkOnly' })
       const card = readCard(result.data?.card)
       if (result.errors?.length || !card) {
         return c.json({ error: 'Could not load card' }, 502)
       }
-      return c.json(card)
+      return c.json(card, 200)
     })
-    .patch('/cards/:id', async c => {
+    .on('PATCH', '/cards/:id', async c => {
       const body: unknown = await c.req.json().catch(() => null)
       if (!body || typeof body !== 'object' || !('title' in body) || typeof body.title !== 'string') {
         return c.json({ error: 'Expected a string title' }, 400)
@@ -41,9 +39,9 @@ export function createApp(send: Transport) {
       }
       return c.body(null, 204)
     })
-    .get('/cached/:id', c => {
+    .on('GET', '/cached/:id', c => {
       const id = c.req.param('id')
-      const { data, partial } = readDocument(client.cache, Card_summary, {}, { parent: 'Card:' + id })
-      return data && !partial ? c.json(data) : c.json({ error: 'Card is not cached' }, 404)
+      const { data, partial } = client.readFragment(Card_summary, { parent: 'Card:' + id, variables: {} })
+      return data && !partial ? c.json(data, 200) : c.json({ error: 'Card is not cached' }, 404)
     })
 }

@@ -2,6 +2,29 @@
 
 Flamme stores GraphQL results by entity type and key. Use one client per browser app or server request. Pass the generated `cacheKeys` and `defaultKeys` to `createClient` alongside the transport.
 
+## One-shot requests
+
+For a request-scoped client without stores or plugins, import `createClient` from
+`@flamme-graphql/runtime/core`. It uses the same generated artifacts, normalized records,
+scalar codecs, masking and fragment subscriptions as the full client.
+
+```ts
+import { createClient } from "@flamme-graphql/runtime/core";
+
+const client = createClient({ fetch, keys: cacheKeys, defaultKeys });
+const { data, errors } = await client.query(AuthorDetail, { variables: { id } });
+const author = client.readFragment(AuthorName, data?.author?.[" $fragments"].AuthorName);
+```
+
+Use a Flamme transport for `fetch`. Inspect `errors` for GraphQL and transport failures.
+`subscribeFragment` reports subsequent cache changes and returns an unsubscribe function.
+Use `createSSRClient(config, snapshotText?)` from the same entry to add `serialize()` and
+`serializeJSON()`. Both plain and compact JSON restore before the first read.
+
+Each request runs independently. Records live as long as the client. Use the full runtime
+for garbage collection, request deduplication, live stores, plugins, GraphQL subscriptions,
+named lists, pagination, loading frames, generated optimistic keys or incremental delivery.
+
 ## Editing a feature
 
 Start with the source fragment and its callers. Pass the current entity key as a query variable.

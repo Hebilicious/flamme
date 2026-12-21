@@ -5,24 +5,9 @@
  * They exist so there is exactly one place that knows how an artifact maps onto the cache (a masked
  * read rooted at `_ROOT_`, a write of the artifact's selection) and so the client never re-implements
  * a cache decision: record ids, embedded-vs-link, masking and invalidation all stay inside `cache/**`.
- *
- * `writeDocument` adds one pass on top of `cache.write`: the writer inlines a composite whose type
- * has no configured key *and stops there*, so a keyed record nested inside an embedded payload (the
- * PoC's `toggleFavorite { species { favorite } }`, where `ToggleFavoriteOutput` has no key) would
- * never reach the cache. The pass below re-writes exactly those nested records through
- * `cache.write`, one level of record per call, and never touches a record the main write already
- * walked. Once the cache recurses into embedded composites itself this pass becomes a no-op.
  */
-import type {
-  Artifact,
-  ArtifactKind,
-  RecordId,
-  SubscriptionSelection,
-  Variables,
-} from './artifact.js';
+import type { Artifact, ArtifactKind, RecordId, Variables } from './artifact.js';
 import type { Cache, CacheLayer } from './cache.js';
-import { asRecord, recordIdFor } from './cache/keys.js';
-import { isIncluded } from './directives.js';
 import { markLoadingFrame, Pending } from './loading.js';
 
 /** Root fields live under this fixed record id (§6.1). */
@@ -158,7 +143,7 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Writes one payload through the artifact's selection, then the records the main write inlined. */
+/** Writes a payload and its nested records through the artifact's selection. */
 export function writeDocument(
   cache: Cache,
   artifact: Artifact,
@@ -178,68 +163,6 @@ export function writeDocument(
     ...(options.optimistic === undefined ? {} : { optimistic: options.optimistic }),
     ...(artifact.scalars === undefined ? {} : { scalars: artifact.scalars }),
   });
-
-  if (parent === ROOT_RECORD) {
-    writeNestedRecords(cache, selection, data, variables, options, false, artifact.scalars);
-  }
-}
-
-/**
- * The cache-plugin rule this pass mirrors: a composite is a record exactly when `recordIdFor`
- * returns an id. `inlinedParent` is `true` only below a composite the main write inlined, which is
- * the only case where a keyed child was skipped.
- */
-function writeNestedRecords(
-  cache: Cache,
-  selection: SubscriptionSelection,
-  data: unknown,
-  variables: Variables,
-  options: WriteDocumentOptions,
-  inlinedParent = false,
-  scalars?: Artifact['scalars'],
-): void {
-  const record = asRecord(data);
-  if (record === null) {
-    return;
-  }
-  for (const [name, spec] of Object.entries(selection.fields ?? {})) {
-    if (
-      spec.selection === undefined ||
-      (!inlinedParent && spec.selection.scalarKeys !== undefined) ||
-      !Object.hasOwn(record, name)
-    ) {
-      continue;
-    }
-    if (!isIncluded(spec, variables)) {
-      continue;
-    }
-    const value = record[name];
-    const elements = Array.isArray(value) ? value : [value];
-    for (const element of elements) {
-      const single = asRecord(element);
-      if (single === null) {
-        continue;
-      }
-      const type = typeof single['__typename'] === 'string' ? single['__typename'] : spec.type;
-      const id = recordIdFor(cache.config, type, single);
-      if (id === null) {
-        writeNestedRecords(cache, spec.selection, single, variables, options, true, scalars);
-        continue;
-      }
-      if (inlinedParent) {
-        cache.write({
-          selection: spec.selection,
-          parent: id,
-          data: single,
-          variables,
-          ...(options.layer === undefined ? {} : { layer: options.layer }),
-          ...(options.optimistic === undefined ? {} : { optimistic: options.optimistic }),
-          ...(scalars === undefined ? {} : { scalars }),
-        });
-      }
-      writeNestedRecords(cache, spec.selection, single, variables, options, false, scalars);
-    }
-  }
 }
 
 /** The `partial` flag a store reports: `@cache(partial: true)` declares missing fields acceptable. */

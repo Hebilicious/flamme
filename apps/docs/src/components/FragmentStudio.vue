@@ -4,6 +4,9 @@ import UserHeader from './UserHeader.vue';
 import RepoList from './RepoList.vue';
 import SourceCode from './SourceCode.vue';
 
+const fragmentStyle = ref<'sfc' | 'file'>('sfc');
+const closeFragment = ['</', 'fragment>'].join('');
+
 const header = ref(['name', 'avatarUrl', 'bio']);
 const testing = ref(false);
 const diagnostic = ref('');
@@ -105,24 +108,41 @@ function checkLogin() {
   else testing.value = !testing.value;
 }
 
-const fragments = computed(() => ({
-  UserHeader: `# components/UserHeader/UserHeader.gql
-fragment UserHeader on User {
+const fragments = computed(() => {
+  const raw = {
+    UserHeader: `fragment UserHeader on User {
   ${header.value.join(' ')}
 }`,
-  RepoList: `# components/RepoList/RepoList.gql
-fragment RepoList${paging.value ? '' : '($first: Int!)'} on User {
+    RepoList: `fragment RepoList${paging.value ? '' : '($first: Int!)'} on User {
   repositories(first: ${paging.value ? size.value : '$first'})${paging.value ? ' @paginate(mode: Infinite)' : ''} {
     edges { node { name language ...StarButton } }
   }
 }`,
-  StarButton: `# components/StarButton/StarButton.gql
-fragment StarButton on Repository {
+    StarButton: `fragment StarButton on Repository {
   id
   stargazerCount
   viewerHasStarred
 }`,
-}));
+  };
+  if (fragmentStyle.value === 'file') {
+    return {
+      UserHeader: `# components/UserHeader/UserHeader.gql\n${raw.UserHeader}`,
+      RepoList: `# components/RepoList/RepoList.gql\n${raw.RepoList}`,
+      StarButton: `# components/StarButton/StarButton.gql\n${raw.StarButton}`,
+    };
+  }
+  return {
+    UserHeader: `<fragment lang="graphql">
+${raw.UserHeader}
+${closeFragment}`,
+    RepoList: `<fragment lang="graphql">
+${raw.RepoList}
+${closeFragment}`,
+    StarButton: `<fragment lang="graphql">
+${raw.StarButton}
+${closeFragment}`,
+  };
+});
 const route = computed(
   () => `# pages/+page.gql
 query RoutePage${paging.value ? '' : '($first: Int! = ' + size.value + ')'} {
@@ -203,7 +223,23 @@ const showPage = computed(() => paging.value && active.value === 'RepoList');
           >
             <path d="M9 3H3v6m0 6v6h6m6 0h6v-6m0-6V3h-6M8 8l4 11 2-5 5-2Z" />
           </svg>
-          Fragment inspector <small>Simulated request</small>
+          Fragment inspector
+          <div class="style-toggle" role="group" aria-label="Fragment authoring style">
+            <button
+              type="button"
+              :aria-pressed="fragmentStyle === 'sfc'"
+              @click="fragmentStyle = 'sfc'"
+            >
+              &lt;fragment&gt; SFC
+            </button>
+            <button
+              type="button"
+              :aria-pressed="fragmentStyle === 'file'"
+              @click="fragmentStyle = 'file'"
+            >
+              .gql file
+            </button>
+          </div>
         </div>
         <div class="editor">
           <div class="tabs" role="group" aria-label="Inspect component">
@@ -217,7 +253,12 @@ const showPage = computed(() => paging.value && active.value === 'RepoList');
               {{ name }}
             </button>
           </div>
-          <SourceCode class="snippet" :key="active" :source="fragments[active]" />
+          <SourceCode
+            class="snippet"
+            :key="active + ':' + fragmentStyle"
+            :source="fragments[active]"
+            :lang="fragmentStyle === 'sfc' ? 'vue' : 'graphql'"
+          />
           <div
             v-if="active === 'UserHeader'"
             class="fields"
@@ -319,13 +360,37 @@ const showPage = computed(() => paging.value && active.value === 'RepoList');
 .inspector {
   container-type: inline-size;
   display: grid;
-  height: 33.75rem;
+  min-height: 33.75rem;
   gap: 0.95rem;
   grid-template-rows: 2rem 10rem minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
 }
 .inspector {
   grid-template-rows: 2rem minmax(0, 1fr);
+}
+.style-toggle {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 0.25rem;
+  padding: 0.18rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-raised);
+}
+.style-toggle button {
+  padding: 0.28rem 0.62rem;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-faint);
+  font: 600 0.72rem/1 var(--mono);
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
+}
+.style-toggle button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--text-strong);
 }
 .title,
 .fields,
@@ -391,7 +456,7 @@ const showPage = computed(() => paging.value && active.value === 'RepoList');
 .editor {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: 3.2rem 8.55rem 3.7rem 3.5rem minmax(0, 1fr);
+  grid-template-rows: 3.2rem minmax(8.55rem, auto) 3.7rem 3.5rem minmax(0, 1fr);
 }
 .tabs {
   display: grid;

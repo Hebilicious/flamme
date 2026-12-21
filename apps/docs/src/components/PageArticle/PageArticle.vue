@@ -87,7 +87,7 @@ onBeforeUnmount(() => window.removeEventListener('scroll', track));
             :class="{ nested: heading.depth === 3 }"
           >
             <a
-              class="facet"
+              class="outline-link"
               :aria-current="current === heading.id ? 'location' : undefined"
               :href="`#${heading.id}`"
               @click="expanded = false"
@@ -133,48 +133,95 @@ onBeforeUnmount(() => window.removeEventListener('scroll', track));
   font-size: 0.68rem;
 }
 .outline ul {
+  position: relative;
   list-style: none;
-  padding: 0;
+  padding: 0.25rem 0;
   margin: 0;
   font-size: 0.82rem;
   line-height: 1.45;
 }
-.outline a {
+.outline ul::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: linear-gradient(
+    180deg,
+    transparent,
+    var(--border-strong) 10%,
+    var(--border-strong) 90%,
+    transparent
+  );
+}
+.outline-link {
+  position: relative;
   display: block;
-  border-radius: 0 6px 6px 0;
+  border-radius: 0 8px 8px 0;
   text-decoration: none;
   color: var(--text-soft);
-  padding: 0.38rem 0 0.38rem 1rem;
-  border-left: 1px solid var(--border);
+  padding: 0.4rem 0.55rem 0.4rem 1.05rem;
+  transition:
+    color 150ms ease,
+    background-color 150ms ease;
 }
-.outline .nested a {
+.outline-link::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 0.26rem;
+  bottom: 0.26rem;
+  width: 2.5px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--accent-strong), var(--accent-bright), var(--sky));
+  box-shadow: 0 0 12px color-mix(in srgb, var(--accent-bright) 55%, transparent);
+  opacity: 0;
+  transform: scaleY(0.4);
+  transition:
+    opacity 180ms ease,
+    transform 180ms ease;
+}
+.outline .nested .outline-link {
   padding-left: 1.85rem;
   font-size: 0.78rem;
   color: var(--text-faint);
 }
-.outline a:hover,
-.outline a[aria-current] {
-  color: var(--accent);
-  border-color: var(--accent-bright);
+.outline-link:hover {
+  color: var(--text-strong);
+  background: linear-gradient(90deg, var(--wash), transparent 85%);
+}
+.outline-link[aria-current] {
+  color: var(--accent-strong);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--accent) 13%, transparent),
+    transparent 90%
+  );
+  font-weight: 600;
+}
+.outline-link[aria-current]::before {
+  opacity: 1;
+  transform: scaleY(1);
 }
 .outline-toggle {
   display: none;
 }
 @media (max-width: 74rem) {
-  .columns {
+  .columns:not(.benchmark-article) {
     display: block;
   }
-  .outline {
+  .columns:not(.benchmark-article) .outline {
     position: static;
     max-height: none;
     margin-bottom: 1.5rem;
     border-bottom: 1px solid var(--border);
   }
-  .outline-title,
-  .outline-toggle[aria-expanded='false'] + ul {
+  .columns:not(.benchmark-article) .outline-title,
+  .columns:not(.benchmark-article) .outline-toggle[aria-expanded='false'] + ul {
     display: none;
   }
-  .outline-toggle {
+  .columns:not(.benchmark-article) .outline-toggle {
     display: flex;
     justify-content: space-between;
     width: 100%;
@@ -186,7 +233,37 @@ onBeforeUnmount(() => window.removeEventListener('scroll', track));
     font-size: 0.88rem;
     font-weight: 650;
   }
-  .outline ul {
+  .columns:not(.benchmark-article) .outline ul {
+    padding-bottom: 1rem;
+  }
+}
+@media (max-width: 62rem) {
+  .columns.benchmark-article {
+    display: block;
+  }
+  .columns.benchmark-article .outline {
+    position: static;
+    max-height: none;
+    margin-bottom: 1.5rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .columns.benchmark-article .outline-title,
+  .columns.benchmark-article .outline-toggle[aria-expanded='false'] + ul {
+    display: none;
+  }
+  .columns.benchmark-article .outline-toggle {
+    display: flex;
+    justify-content: space-between;
+    width: 100%;
+    border: none;
+    background: none;
+    padding: 0.65rem 0;
+    text-align: left;
+    color: var(--metal);
+    font-size: 0.88rem;
+    font-weight: 650;
+  }
+  .columns.benchmark-article .outline ul {
     padding-bottom: 1rem;
   }
 }

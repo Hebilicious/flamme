@@ -2,6 +2,18 @@
 import { onBeforeUnmount, ref } from 'vue';
 import { useFlamme } from '@flamme-graphql/vue';
 import { records } from '$flamme/routes';
+import BespokeSelect, { type BespokeSelectOption } from './BespokeSelect.vue';
+
+const latencyOptions: readonly BespokeSelectOption<number>[] = [
+  { value: 120, label: 'Fast', meta: '120 ms' },
+  { value: 420, label: '3G', meta: '420 ms' },
+  { value: 850, label: 'Slow', meta: '850 ms' },
+];
+
+function setLatency(value: string | number): void {
+  trip.value = Number(value);
+  visit(current.value);
+}
 
 const loader = records.find((record) => record.name === '[slug]')?.loaders?.[0]?.load(useFlamme());
 const operation = loader && 'artifact' in loader ? loader.artifact.name : '';
@@ -73,13 +85,13 @@ onBeforeUnmount(() => window.clearInterval(timer));
           }}</small>
         </button>
       </div>
-      <label class="speed">
-        <select v-model="trip" aria-label="Simulated network latency" @change="visit(current)">
-          <option :value="120">Fast · 120 ms</option>
-          <option :value="420">3G · 420 ms</option>
-          <option :value="850">Slow · 850 ms</option>
-        </select>
-      </label>
+      <BespokeSelect
+        class="speed"
+        :model-value="trip"
+        :options="latencyOptions"
+        label="Simulated network latency"
+        @update:model-value="setLatency"
+      />
       <button type="button" class="reset" :disabled="!cached.size" @click="clearCache">
         <svg
           viewBox="0 0 20 20"
@@ -240,8 +252,7 @@ onBeforeUnmount(() => window.clearInterval(timer));
   gap: 0.25rem;
   padding: 0.3rem;
 }
-button,
-select {
+button {
   padding: 0.62rem 0.85rem;
   color: var(--text-soft);
   font: 700 0.86rem/1.5 var(--sans);
@@ -252,9 +263,6 @@ select {
 }
 .speed {
   margin-left: auto;
-}
-select {
-  cursor: pointer;
 }
 .paths button {
   border: none;
@@ -688,8 +696,7 @@ h3 {
   .ticks {
     font-size: 0.655rem;
   }
-  .reset,
-  select {
+  .reset {
     font-size: 0.77rem;
     padding: 0.55rem 0.65rem;
   }

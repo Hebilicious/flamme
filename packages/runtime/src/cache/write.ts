@@ -15,7 +15,7 @@ import type {
   Variables,
 } from '../artifact.js';
 import type { CacheLayer, WriteOptions } from '../cache.js';
-import { devWarn } from '../dev.js';
+import { DEV, devWarn } from '../dev.js';
 import { evaluateValue, isIncluded, whenSatisfied } from '../directives.js';
 import { marshalScalarValue, mergeScalars, type ScalarCodecs } from '../scalars.js';
 import type { FieldRef, WriteContext, WriteOutcome } from './internal.js';
@@ -98,9 +98,16 @@ function writeRecord(
       continue;
     }
     const fragment = state.context.fragments.get(name);
-    if (fragment !== undefined) {
-      writeRecord(spreadState(state, spread), fragment, recordId, record);
-    }
+    if (fragment === undefined) continue;
+    if (
+      selection.scalarKeys !== undefined &&
+      fragment.fragments === undefined &&
+      fragment.scalarKeys?.every(
+        (key) => selection.fields?.[key]?.type === fragment.fields?.[key]?.type,
+      )
+    )
+      continue;
+    writeRecord(spreadState(state, spread), fragment, recordId, record);
   }
 }
 
@@ -906,6 +913,7 @@ function hasSelectionMismatch(
 }
 
 function warnEmbeddedSelectionMismatch(type: string, recordId: RecordId, fieldKey: string): void {
+  if (!DEV) return;
   devWarn(
     `Two selections wrote different fields into the embedded "${type}" value at ${recordId}.${fieldKey}.`,
     `Configure keys for "${type}" in flamme.config.ts (or @key on the schema type) so each instance is normalized as a record.`,
@@ -977,6 +985,6 @@ function sameValue(left: unknown, right: unknown): boolean {
 function touch(state: WriteState, recordId: RecordId): void {
   if (!state.records.has(recordId)) {
     state.records.add(recordId);
-    state.context.gc.touch(recordId);
+    state.context.gc?.touch(recordId);
   }
 }
