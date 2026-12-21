@@ -1,10 +1,6 @@
 /**
- * Text rendering for the agent-facing surfaces (`research/answers-report.md`
- * Q1): `flamme explain` and `flamme refs`.
- *
- * The output is deliberately line-oriented and column-stable: an agent (or a
- * golden test) reads it as text, there is no colour, and every value the
- * compiler knows about the document appears exactly once.
+ * Text rendering for the `--human` inspection surfaces: `flamme explain` and
+ * `flamme refs`.
  */
 
 import type {
@@ -13,6 +9,16 @@ import type {
   ExplainSelection,
   FragmentReferences,
 } from '@flamme-graphql/core';
+
+import type {
+  DocumentExplanation as CatalogDocumentExplanation,
+  ExplainSelection as CatalogExplainSelection,
+} from './acidcatgen/catalog.js';
+
+/** Explanation shape accepted by {@link formatExplanation} (either core or catalog JSON). */
+export type FormattableExplanation = DocumentExplanation | CatalogDocumentExplanation;
+
+type FormattableSelection = ExplainSelection | CatalogExplainSelection;
 
 /** The label column every explanation line pads to. */
 const LABEL = 12;
@@ -30,8 +36,15 @@ function line(label: string, value: string): string {
   return `${label.padEnd(LABEL)}${value}`;
 }
 
+/** Reads one property from an unknown object without a type assertion. */
+function readProp(value: unknown, key: string): unknown {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? Reflect.get(value, key)
+    : undefined;
+}
+
 /** `key = value` for a defaulted variable, `key` alone otherwise. */
-function variableText(entry: DocumentExplanation['variables'][number]): string {
+function variableText(entry: FormattableExplanation['variables'][number]): string {
   return `${entry.name}: ${entry.type}${entry.hasDefault ? ' = <default>' : ''}`;
 }
 
@@ -41,25 +54,28 @@ function listText(entry: ExplainList): string {
 }
 
 /** `path (method, mode, pageSize n)` per `@paginate` field. */
-function paginationText(explanation: DocumentExplanation): string {
+function paginationText(explanation: FormattableExplanation): string {
   return explanation.paginated
     .map((path) => {
       const field = findField(explanation.selection, path);
-      const spec = field?.pagination;
-      return spec === undefined
-        ? path.join('.')
-        : `${path.join('.')} (${spec.method}, ${spec.mode}, pageSize ${spec.pageSize})`;
+      const method = readProp(field?.pagination, 'method');
+      const mode = readProp(field?.pagination, 'mode');
+      const pageSize = readProp(field?.pagination, 'pageSize');
+      if (typeof method !== 'string' || typeof mode !== 'string' || typeof pageSize !== 'number') {
+        return path.join('.');
+      }
+      return `${path.join('.')} (${method}, ${mode}, pageSize ${pageSize})`;
     })
     .join(', ');
 }
 
 /** The selection row at a document-relative field path, if the tree has one. */
 function findField(
-  rows: readonly ExplainSelection[],
+  rows: readonly FormattableSelection[],
   path: readonly string[],
-): ExplainSelection | undefined {
-  let current: readonly ExplainSelection[] | undefined = rows;
-  let found: ExplainSelection | undefined;
+): FormattableSelection | undefined {
+  let current: readonly FormattableSelection[] | undefined = rows;
+  let found: FormattableSelection | undefined;
   for (const key of path) {
     found = (current ?? []).find((row) => row.key === key);
     current = found?.fields;
@@ -68,7 +84,7 @@ function findField(
 }
 
 /** The flags of one tree row, in a fixed order. */
-function flagsOf(row: ExplainSelection): string {
+function flagsOf(row: FormattableSelection): string {
   const flags: string[] = [];
   if (row.isKey === true) {
     flags.push('key');
@@ -82,15 +98,19 @@ function flagsOf(row: ExplainSelection): string {
   if (row.inlined === true) {
     flags.push('inlined');
   }
-  if (row.loading !== undefined) {
-    const count = row.loading.list === undefined ? '' : `, count: ${row.loading.list.count}`;
-    flags.push(`@loading(${row.loading.kind}${count})`);
+  const loadingKind = readProp(row.loading, 'kind');
+  if (typeof loadingKind === 'string') {
+    const countVal = readProp(readProp(row.loading, 'list'), 'count');
+    const count = typeof countVal === 'number' ? `, count: ${countVal}` : '';
+    flags.push(`@loading(${loadingKind}${count})`);
   }
-  if (row.list !== undefined) {
-    flags.push(`@list(${row.list.name})`);
+  const listName = readProp(row.list, 'name');
+  if (typeof listName === 'string') {
+    flags.push(`@list(${listName})`);
   }
-  if (row.pagination !== undefined) {
-    flags.push(`@paginate(${row.pagination.mode})`);
+  const paginationMode = readProp(row.pagination, 'mode');
+  if (typeof paginationMode === 'string') {
+    flags.push(`@paginate(${paginationMode})`);
   }
   if (row.updates !== undefined) {
     flags.push(`@updates(${row.updates.join(',')})`);
@@ -102,7 +122,7 @@ function flagsOf(row: ExplainSelection): string {
 }
 
 /** One tree row: indentation, key, type and flags. */
-function treeLine(row: ExplainSelection, depth: number): string {
+function treeLine(row: FormattableSelection, depth: number): string {
   const indent = '  '.repeat(depth);
   const key = row.key.length >= KEY_COLUMN ? `${row.key} ` : row.key.padEnd(KEY_COLUMN);
   const type = row.kind === 'field' ? row.modifiers : `on ${orNone(row.type)}`;
@@ -110,13 +130,13 @@ function treeLine(row: ExplainSelection, depth: number): string {
 }
 
 /** The whole tree, depth first. */
-function treeLines(rows: readonly ExplainSelection[], depth = 0): readonly string[] {
+function treeLines(rows: readonly FormattableSelection[], depth = 0): readonly string[] {
   return rows.flatMap((row) => [treeLine(row, depth), ...treeLines(row.fields ?? [], depth + 1)]);
 }
 
-/** Every line `flamme explain` prints for one document. */
+/** Every line `flamme explain --human` prints for one document. */
 export function formatExplanation(
-  explanation: DocumentExplanation,
+  explanation: FormattableExplanation,
   client?: string,
 ): readonly string[] {
   const lines = [
@@ -159,7 +179,7 @@ export function formatExplanation(
   return lines;
 }
 
-/** Every line `flamme refs` prints for one fragment. */
+/** Every line `flamme refs --human` prints for one fragment. */
 export function formatReferences(
   references: FragmentReferences,
   client?: string,

@@ -2,10 +2,11 @@
  * Thin fast path for clean `flamme generate --config <file>.json` runs.
  *
  * Compiled to CommonJS under `dist/bin/` alongside `bin.ts` so the CLI avoids
- * Node's ESM loader on the hot path and loads `flamme.<triplet>.node` through
- * `@flamme-graphql/core`'s resolution root. Delegates to the full CLI (`runBin`)
- * for existing trees, `src/pages`, diagnostics, TS configs, plugins,
- * multi-client configs, or any extra flags.
+ * Node's ESM loader and AcidCat startup on the hot path and loads
+ * `flamme.<triplet>.node` through `@flamme-graphql/core`'s resolution root.
+ * Delegates to the full AcidCat CLI (`runProcess`) for existing trees,
+ * `src/pages`, diagnostics, TS configs, plugins, multi-client configs, `--human`,
+ * or any extra flags.
  */
 
 import {
@@ -23,7 +24,6 @@ import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
 interface FastArgs {
   readonly configFile: string;
-  readonly silent: boolean;
 }
 
 interface DeclarativeConfig {
@@ -46,10 +46,11 @@ interface NativeAddon {
   compileProject(requestJson: string): string;
 }
 
-/** Optional working directory and stdout sink for {@link tryFastGenerate}. */
+/** Optional working directory, stdout sink, and JSON pretty flag for {@link tryFastGenerate}. */
 export interface FastGenerateIo {
   readonly cwd?: string;
   readonly writeStdout?: (text: string) => void;
+  readonly pretty?: boolean;
 }
 
 const ALLOWED_KEYS = new Set(['schemaPath', 'include', 'inlineLeafFragments']);
@@ -131,22 +132,21 @@ function loadFastNativeAddon(): NativeAddon | undefined {
 }
 
 function parseFastGenerateArgs(argv: readonly string[]): FastArgs | undefined {
-  if (argv[0] !== 'generate') {
+  const effective = argv[0] === '--' ? argv.slice(1) : argv;
+  if (effective[0] !== 'generate') {
     return undefined;
   }
   let configFile: string | undefined;
-  let silent = false;
-  for (let index = 1; index < argv.length; index += 1) {
-    const token = argv[index];
+  for (let index = 1; index < effective.length; index += 1) {
+    const token = effective[index];
     if (token === undefined) {
       return undefined;
     }
-    if (token === '--silent') {
-      silent = true;
+    if (token === '--json') {
       continue;
     }
     if (token === '--config') {
-      const value = argv[index + 1];
+      const value = effective[index + 1];
       if (value === undefined || value.startsWith('-')) {
         return undefined;
       }
@@ -167,7 +167,7 @@ function parseFastGenerateArgs(argv: readonly string[]): FastArgs | undefined {
   if (configFile === undefined || !configFile.endsWith('.json')) {
     return undefined;
   }
-  return { configFile, silent };
+  return { configFile };
 }
 
 function readDeclarativeConfig(configPath: string): DeclarativeConfig | undefined {
@@ -247,7 +247,7 @@ function publishFiles(files: readonly NativeOutFile[], output: string): boolean 
 
 /**
  * Attempts a fast in-process native generate for a clean declarative JSON config.
- * Returns exit code `0` when handled, or `undefined` to fall through to `runBin`.
+ * Returns exit code `0` when handled, or `undefined` to fall through to AcidCat.
  */
 export function tryFastGenerate(
   argv: readonly string[],
@@ -327,10 +327,10 @@ export function tryFastGenerate(
   if (!publishFiles(response.files, runtimeDir)) {
     return undefined;
   }
-  if (!parsed.silent) {
-    const lines = response.files.map((file) => `.flamme/${file.path}`).toSorted();
-    const write = io.writeStdout ?? ((text: string) => process.stdout.write(text));
-    write(`${lines.join('\n')}\n`);
-  }
+  const written = response.files.map((file) => `.flamme/${file.path}`).toSorted();
+  const payload = { written, diagnostics: [] };
+  const text = io.pretty === true ? JSON.stringify(payload, null, 2) : JSON.stringify(payload);
+  const write = io.writeStdout ?? ((out: string) => process.stdout.write(out));
+  write(`${text}\n`);
   return 0;
 }

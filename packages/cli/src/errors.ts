@@ -1,28 +1,66 @@
 /**
- * Error formatting shared by the commands. `@flamme-graphql/core` keeps its
- * `errorMessage` internal, so the CLI carries its own copy rather than widening
- * core's public surface for one line of text.
+ * Shared error helpers for mapping core exceptions into typed AcidCat failures.
  */
+
+import { CompileError, ConfigError, SchemaError, type Diagnostic } from '@flamme-graphql/core';
+
+import { jsonDiagnostics, type JsonDiagnostic } from './commands/report.js';
+
+/** Typed config failure matching the AcidCat `ConfigError` schema. */
+export interface CliConfigFailure {
+  readonly _tag: 'ConfigError';
+  readonly code: string;
+  readonly message: string;
+}
+
+/** Typed schema failure matching the AcidCat `SchemaError` schema. */
+export interface CliSchemaFailure {
+  readonly _tag: 'SchemaError';
+  readonly code: string;
+  readonly message: string;
+}
+
+/** Typed compile failure matching the AcidCat `CompileFailed` schema. */
+export interface CliCompileFailure {
+  readonly _tag: 'CompileFailed';
+  readonly message: string;
+  readonly diagnostics: JsonDiagnostic[];
+}
 
 /** The message of a thrown value, without claiming it is an `Error`. */
 export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/**
- * The one JSON value a `--json` run prints when it stops before it can report: the command line was
- * unusable, or the config or schema could not be loaded. It is deliberately not a diagnostic record:
- * a usage error has no file or position, and inventing one would break the location contract.
- */
-export interface JsonFailure {
-  readonly error: {
-    readonly code: string;
-    readonly message: string;
-  };
+/** Extracts the human message of the first `FLM2002` diagnostic, if present. */
+export function schemaFailureMessage(diagnostics: readonly Diagnostic[]): string {
+  const first = diagnostics.find((diagnostic) => diagnostic.code === 'FLM2002');
+  return first?.message ?? 'the GraphQL schema could not be loaded (FLM2002).';
 }
 
-/** One JSON payload carrying {@link JsonFailure}, ready for stdout. */
-export function jsonFailure(code: string, message: string): string {
-  const failure: JsonFailure = { error: { code, message } };
-  return JSON.stringify(failure, null, 2);
+/** Maps thrown core config/schema errors into typed AcidCat failures, rethrowing defects. */
+export function mapConfigOrSchemaError(error: unknown): CliConfigFailure | CliSchemaFailure {
+  if (error instanceof ConfigError) {
+    return { _tag: 'ConfigError', code: error.code, message: error.message };
+  }
+  if (error instanceof SchemaError) {
+    return { _tag: 'SchemaError', code: 'FLM2002', message: error.message };
+  }
+  throw error;
+}
+
+/** Maps thrown core config, schema, or compile errors into typed AcidCat failures. */
+export function mapCoreError(
+  error: unknown,
+): CliConfigFailure | CliSchemaFailure | CliCompileFailure {
+  if (error instanceof CompileError) {
+    const diagnostics = jsonDiagnostics(error.diagnostics);
+    const errors = diagnostics.filter((diagnostic) => diagnostic.severity === 'error').length;
+    return {
+      _tag: 'CompileFailed',
+      message: `${errors} error diagnostic(s); nothing was written.`,
+      diagnostics,
+    };
+  }
+  return mapConfigOrSchemaError(error);
 }

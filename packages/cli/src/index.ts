@@ -1,27 +1,9 @@
 /**
- * `@flamme-graphql/cli` — the codegen CLI (`spec/spec.md` §10.5): `generate`,
- * `check` and `init` over `@flamme-graphql/core`.
- *
- * The executable is `dist/bin/bin.js` (see `package.json#bin`); embedders and tests
- * use {@link run}. Every name re-exported here documents itself at its
- * declaration site.
+ * `@flamme-graphql/cli` — AcidCat-powered CLI and MCP stdio server for Flamme
+ * (`generate`, `check`, `explain`, `refs`, `init`, `lsp`, `mcp`).
  */
 
-export { EXIT_CODES, exitMessage, type ExitCode } from './exit-codes.js';
-export {
-  parseArgs,
-  usageLines,
-  type CheckArgs,
-  type CommandName,
-  type ExplainArgs,
-  type GenerateArgs,
-  type InitArgs,
-  type LspArgs,
-  type ParseResult,
-  type ParsedArgs,
-  type RefsArgs,
-} from './args.js';
+export { flamme, type FlammeCliContext } from './app.js';
 export { main, run, type RunOptions } from './main.js';
 export type { CliIo } from './io.js';
-export { jsonDiagnostics, type JsonDiagnostic } from './commands/report.js';
 export { cliVersion } from './version.js';

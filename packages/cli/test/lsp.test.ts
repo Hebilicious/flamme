@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { EXIT_CODES, parseArgs, run } from '../src/index.js';
+import { run } from '../src/index.js';
 
 const SCHEMA = `
 """Root query type."""
@@ -29,7 +29,6 @@ type SpeciesSprites {
 }
 `;
 
-/** Writes a Content-Length framed LSP message to `stream`. */
 function sendLsp(stream: PassThrough, payload: unknown): void {
   const body = JSON.stringify(payload);
   const bytes = Buffer.from(body, 'utf8');
@@ -37,7 +36,6 @@ function sendLsp(stream: PassThrough, payload: unknown): void {
   stream.write(bytes);
 }
 
-/** Parses all Content-Length framed JSON-RPC messages currently buffered in `chunks`. */
 function parseFrames(chunks: readonly Buffer[]): Record<string, unknown>[] {
   let buffer = Buffer.concat(chunks);
   const out: Record<string, unknown>[] = [];
@@ -63,12 +61,10 @@ function parseFrames(chunks: readonly Buffer[]): Record<string, unknown>[] {
   return out;
 }
 
-/** True when `value` is a plain JSON object. */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Extracts completion item labels from a JSON-RPC completion response. */
 function completionLabels(message: Record<string, unknown> | undefined): string[] {
   const result = message?.['result'];
   if (!isRecord(result) || !Array.isArray(result['items'])) {
@@ -92,25 +88,13 @@ describe('flamme lsp', () => {
     }
   });
 
-  it('parses lsp flags in parseArgs', () => {
-    expect(parseArgs(['lsp'])).toEqual({
-      kind: 'command',
-      args: {
-        command: 'lsp',
-        configFile: undefined,
-        client: undefined,
-        stdio: true,
-      },
-    });
-    expect(parseArgs(['lsp', '--stdio', '--config', 'custom.ts', '--client', 'shop'])).toEqual({
-      kind: 'command',
-      args: {
-        command: 'lsp',
-        configFile: 'custom.ts',
-        client: 'shop',
-        stdio: true,
-      },
-    });
+  it('documents lsp flags in --help', async () => {
+    const out: string[] = [];
+    expect(await run(['lsp', '--help'], { stdout: (line) => out.push(line) })).toBe(0);
+    const text = out.join('\n');
+    expect(text).toContain('--stdio');
+    expect(text).toContain('--config');
+    expect(text).toContain('--client');
   });
 
   it('bridges flamme.config.ts and stdio LSP frames through the native module', async () => {
@@ -162,25 +146,26 @@ describe('flamme lsp', () => {
     sendLsp(input, { jsonrpc: '2.0', id: 3, method: 'shutdown' });
     sendLsp(input, { jsonrpc: '2.0', method: 'exit' });
 
-    expect(await runPromise).toBe(EXIT_CODES.success);
+    expect(await runPromise).toBe(0);
     expect(stderr).toEqual([]);
     const frames = parseFrames(chunks);
     expect(completionLabels(frames.find((msg) => msg['id'] === 2))).toEqual(['name']);
   });
 
-  it('fails with configError instead of silently falling back when flamme.config.ts is invalid', async () => {
+  it('fails with ConfigError instead of silently falling back when flamme.config.ts is invalid', async () => {
     const root = mkdtempSync(join(tmpdir(), 'flamme-cli-lsp-badcfg-'));
     tempDirs.push(root);
     writeFileSync(join(root, 'flamme.config.ts'), 'export default { schemaPath: 123 };\n', 'utf8');
 
+    const stdout: string[] = [];
     const stderr: string[] = [];
     const code = await run(
       ['lsp', '--stdio'],
-      { cwd: root, stdout: () => {}, stderr: (line) => stderr.push(line) },
+      { cwd: root, stdout: (line) => stdout.push(line), stderr: (line) => stderr.push(line) },
       { input: new PassThrough(), output: new PassThrough() },
     );
-    expect(code).toBe(EXIT_CODES.configError);
-    expect(stderr.join('\n')).toContain('FLM2001');
+    expect(code).toBe(1);
+    expect(stdout.join('\n')).toContain('FLM2001');
   });
 
   it('exits the spawned Node CLI process on exit even when stdin remains open', async () => {
@@ -235,7 +220,7 @@ describe('flamme lsp', () => {
     }
   });
 
-  it('handles a failing stdout write without throwing an unhandled stream error', async () => {
+  it('handles a failing stdout write as an AcidCat internal error (exit 5)', async () => {
     const root = mkdtempSync(join(tmpdir(), 'flamme-cli-lsp-write-err-'));
     tempDirs.push(root);
     writeFileSync(join(root, 'schema.graphql'), SCHEMA, 'utf8');
@@ -263,7 +248,46 @@ describe('flamme lsp', () => {
       params: { rootUri: pathToFileURL(root).href },
     });
     const code = await runPromise;
-    expect(code).toBe(EXIT_CODES.internalError);
-    expect(stderr.join('\n')).toContain('EPIPE: broken pipe');
+    expect(code).toBe(5);
+    expect(JSON.parse(stderr.join('\n'))).toMatchObject({ kind: 'internal' });
+  });
+
+  it('starts with an empty preset when no config exists and settles cleanly on pre-aborted signal', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'flamme-cli-lsp-nocfg-'));
+    tempDirs.push(root);
+    const controller = new AbortController();
+    controller.abort();
+    const code = await run(
+      ['lsp', '--stdio'],
+      { cwd: root, stdout: () => {}, stderr: () => {} },
+      { input: new PassThrough(), output: new PassThrough(), signal: controller.signal },
+    );
+    expect(code).toBe(130);
+
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const pending = run(
+      ['lsp', '--stdio'],
+      { cwd: root, stdout: () => {}, stderr: () => {} },
+      { input, output },
+    );
+    input.end();
+    expect(await pending).toBe(0);
+  });
+
+  it('fails with exit 5 on a missing Content-Length header', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'flamme-cli-lsp-badhdr-'));
+    tempDirs.push(root);
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const stderr: string[] = [];
+    const pending = run(
+      ['lsp', '--stdio'],
+      { cwd: root, stdout: () => {}, stderr: (line) => stderr.push(line) },
+      { input, output },
+    );
+    input.write('X-Other: 1\n\n{}');
+    expect(await pending).toBe(5);
+    expect(JSON.parse(stderr.join('\n'))).toMatchObject({ kind: 'internal' });
   });
 });

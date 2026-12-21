@@ -1,44 +1,57 @@
 /**
- * `flamme check`: the generate pipeline in check mode, which writes
- * nothing and reports every diagnostic.
- *
- * Three additive modes: `--json` prints the diagnostics as a JSON array instead of
- * the human `file:line:col  FLMxxxx  message` lines (the human format is
- * untouched without the flag), `--persisted` additionally fails when a committed
- * `<runtimeDir>/<client>/persisted.json` is missing or stale, and `--client <name>`
- * checks one client of a multi-client project.
+ * `project.check` (`flamme check`): validate documents and schema without writing
+ * generated files, returning a negative AcidCat verdict when any error diagnostic
+ * is present.
  */
 
-import { generate } from '@flamme-graphql/core';
+import { fail, ok, type Result } from '@acid-cat/core-ts';
+import { clientsOf, CompileError, generate, isMultiClient } from '@flamme-graphql/core';
 
+import type {
+  FailureConfigError,
+  FailureSchemaError,
+  ProjectCheckInput,
+  ProjectCheckOutput,
+} from '../acidcatgen/catalog.js';
 import { clientScopeOf } from '../client-scope.js';
-import type { ExitCode } from '../exit-codes.js';
-import type { ResolvedIo } from '../io.js';
-import { reportJson, reportResult, runDiagnosticsOf } from './report.js';
+import { mapConfigOrSchemaError } from '../errors.js';
 import { loadProjectConfig } from './project.js';
+import { jsonDiagnostics, runDiagnosticsOf } from './report.js';
 
-/** Everything `check` needs from the parsed command line. */
-export interface CheckContext {
-  /** Resolved output sinks and working directory. */
-  readonly io: ResolvedIo;
-  /** Explicit `--config` path, if any. */
-  readonly configFile: string | undefined;
-  /** `--json`: machine-readable diagnostics instead of the human lines. */
-  readonly json: boolean;
-  /** `--persisted`: report `FLM1025` when the committed manifest is stale. */
-  readonly persisted: boolean;
-  /** `--client <name>`: check one client of a multi-client project only. */
-  readonly client: string | undefined;
-}
-
-/** Runs `flamme check` and returns its exit code. */
-export async function runCheck(context: CheckContext): Promise<ExitCode> {
-  const project = await loadProjectConfig(context.io, context.configFile);
-  const scope = clientScopeOf(project, context.client);
-  const result = await generate(scope, { check: true, persisted: context.persisted });
-  const run = runDiagnosticsOf(result, project);
-  if (context.json) {
-    return reportJson(result, context.io, run);
+/** Runs `project.check` and returns its AcidCat outcome. */
+export async function executeCheck(
+  cwd: string,
+  input: ProjectCheckInput,
+): Promise<Result<ProjectCheckOutput, FailureConfigError | FailureSchemaError>> {
+  try {
+    const project = await loadProjectConfig(cwd, input.config);
+    const scope = clientScopeOf(project, input.client);
+    const result = await generate(scope, { check: true, persisted: input.persisted === true });
+    const run = runDiagnosticsOf(result, project);
+    const diagnostics = jsonDiagnostics(result.diagnostics, run.rows);
+    const hasError = result.diagnostics.some((diagnostic) => diagnostic.severity === 'error');
+    const report: ProjectCheckOutput = {
+      ok: !hasError,
+      documents: result.artifacts.length,
+      diagnostics,
+      ...(input.client === undefined ? {} : { client: input.client }),
+      ...(isMultiClient(project) && input.client === undefined
+        ? { clients: clientsOf(project).map((entry) => entry.name) }
+        : {}),
+    };
+    return hasError ? ok(report, { verdict: 'negative' }) : ok(report);
+  } catch (error) {
+    if (error instanceof CompileError) {
+      return ok(
+        {
+          ok: false,
+          documents: 0,
+          diagnostics: jsonDiagnostics(error.diagnostics),
+          ...(input.client === undefined ? {} : { client: input.client }),
+        },
+        { verdict: 'negative' },
+      );
+    }
+    return fail(mapConfigOrSchemaError(error));
   }
-  return reportResult(result, project, context.io, 'check', false, context.client, run);
 }

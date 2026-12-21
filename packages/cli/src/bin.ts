@@ -25,21 +25,24 @@ function writeListing(text: string): void {
   }
 }
 
-async function runCli(): Promise<void> {
+function runCliProcess(): void {
   const argv = process.argv.slice(2);
-  const fastCode = tryFastGenerate(argv, { writeStdout: writeListing });
+  const fastCode = tryFastGenerate(argv, {
+    writeStdout: writeListing,
+    pretty: process.stdout.isTTY,
+  });
   if (fastCode !== undefined) {
     process.exitCode = fastCode;
     return;
   }
   ignoreBrokenPipes();
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Node 22 loads the sibling ESM bin-main module
-  const { runBin } = require('../bin-main.js') as {
-    readonly runBin: (args: readonly string[]) => Promise<number>;
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Node loads the sibling ESM bin-main module
+  const { runProcess } = require('../bin-main.js') as {
+    readonly runProcess: (args: readonly string[]) => void;
   };
-  process.exitCode = await runBin(process.argv.slice(2));
+  runProcess(argv);
 }
 
 if (typeof __filename === 'string' && require.main === module) {
-  void runCli();
+  runCliProcess();
 }

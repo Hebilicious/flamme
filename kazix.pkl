@@ -97,6 +97,7 @@ packages {
     "tsconfig.tools.json"
     "vitest.config.ts"
     ".editorconfig"
+    ".gitattributes"
     ".gitignore"
     ".npmrc"
     ".oxfmtrc.json"

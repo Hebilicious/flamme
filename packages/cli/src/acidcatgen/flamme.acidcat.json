@@ -1,0 +1,928 @@
+{
+  "acidcat": "0.1",
+  "title": "Flamme",
+  "description": "GraphQL compiler, diagnostics, and inspection tools for Vue.",
+  "targets": {
+    "cli": {
+      "surfaces": [
+        "cli"
+      ],
+      "description": "The flamme command line.",
+      "options": {
+        "cli": {
+          "aliases": {
+            "check": {
+              "capability": "project.check"
+            },
+            "explain": {
+              "arguments": [
+                "name"
+              ],
+              "capability": "document.explain"
+            },
+            "generate": {
+              "capability": "project.generate"
+            },
+            "init": {
+              "capability": "project.init"
+            },
+            "lsp": {
+              "capability": "lsp.serve"
+            },
+            "mcp": {
+              "capability": "mcp.serve"
+            },
+            "refs": {
+              "arguments": [
+                "fragment"
+              ],
+              "capability": "fragment.refs"
+            }
+          },
+          "flagCase": "kebab"
+        }
+      }
+    },
+    "mcp": {
+      "surfaces": [
+        "mcp"
+      ],
+      "description": "The MCP server served by flamme mcp for coding agents."
+    }
+  },
+  "$defs": {
+    "ArtifactKind": {
+      "enum": [
+        "query",
+        "mutation",
+        "subscription",
+        "fragment"
+      ]
+    },
+    "CompileFailed": {
+      "additionalProperties": false,
+      "properties": {
+        "_tag": {
+          "const": "CompileFailed"
+        },
+        "diagnostics": {
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          },
+          "type": "array"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "_tag",
+        "message",
+        "diagnostics"
+      ],
+      "type": "object"
+    },
+    "ConfigError": {
+      "additionalProperties": false,
+      "properties": {
+        "_tag": {
+          "const": "ConfigError"
+        },
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "_tag",
+        "code",
+        "message"
+      ],
+      "type": "object"
+    },
+    "Diagnostic": {
+      "additionalProperties": false,
+      "properties": {
+        "client": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "code": {
+          "description": "Flamme diagnostic code.",
+          "type": "string"
+        },
+        "column": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "file": {
+          "type": "string"
+        },
+        "hint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "line": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "message": {
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "error",
+            "warning",
+            "info"
+          ]
+        }
+      },
+      "required": [
+        "code",
+        "severity",
+        "message",
+        "file",
+        "line",
+        "column",
+        "hint"
+      ],
+      "type": "object"
+    },
+    "DocumentExplanation": {
+      "properties": {
+        "hash": {
+          "type": "string"
+        },
+        "keys": {
+          "items": {
+            "$ref": "#/$defs/ExplainKey"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "$ref": "#/$defs/ArtifactKind"
+        },
+        "lists": {
+          "items": {
+            "$ref": "#/$defs/ExplainList"
+          },
+          "type": "array"
+        },
+        "loading": {
+          "enum": [
+            "local",
+            "global"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "paginated": {
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "partial": {
+          "type": "boolean"
+        },
+        "policy": {
+          "enum": [
+            "CacheOrNetwork",
+            "CacheAndNetwork",
+            "NetworkOnly",
+            "CacheOnly"
+          ]
+        },
+        "raw": {
+          "type": "string"
+        },
+        "refetch": {
+          "type": "object"
+        },
+        "rootType": {
+          "type": "string"
+        },
+        "selection": {
+          "items": {
+            "$ref": "#/$defs/ExplainSelection"
+          },
+          "type": "array"
+        },
+        "source": {
+          "type": "string"
+        },
+        "types": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "variables": {
+          "items": {
+            "$ref": "#/$defs/ExplainVariable"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "rootType",
+        "hash",
+        "source",
+        "raw",
+        "selection",
+        "keys",
+        "lists",
+        "paginated",
+        "variables",
+        "types"
+      ],
+      "type": "object"
+    },
+    "ExplainKey": {
+      "additionalProperties": false,
+      "properties": {
+        "fields": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "injected": {
+          "type": "boolean"
+        },
+        "path": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "type",
+        "fields",
+        "injected"
+      ],
+      "type": "object"
+    },
+    "ExplainList": {
+      "additionalProperties": false,
+      "properties": {
+        "connection": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "type",
+        "connection"
+      ],
+      "type": "object"
+    },
+    "ExplainSelection": {
+      "properties": {
+        "arguments": {
+          "type": "object"
+        },
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/ExplainSelection"
+          },
+          "type": "array"
+        },
+        "fragment": {
+          "type": "string"
+        },
+        "inlined": {
+          "type": "boolean"
+        },
+        "isKey": {
+          "type": "boolean"
+        },
+        "key": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "field",
+            "fragment",
+            "inline"
+          ]
+        },
+        "list": {
+          "type": "object"
+        },
+        "loading": {
+          "type": "object"
+        },
+        "modifiers": {
+          "type": "string"
+        },
+        "nullable": {
+          "type": "boolean"
+        },
+        "pagination": {
+          "type": "object"
+        },
+        "type": {
+          "type": "string"
+        },
+        "updates": {
+          "items": {
+            "enum": [
+              "append",
+              "prepend"
+            ]
+          },
+          "type": "array"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "key",
+        "kind",
+        "type",
+        "modifiers",
+        "visible",
+        "nullable"
+      ],
+      "type": "object"
+    },
+    "ExplainVariable": {
+      "additionalProperties": false,
+      "properties": {
+        "hasDefault": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "type",
+        "hasDefault"
+      ],
+      "type": "object"
+    },
+    "FragmentDefinitionSite": {
+      "additionalProperties": false,
+      "properties": {
+        "column": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "onType": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "line",
+        "column",
+        "onType"
+      ],
+      "type": "object"
+    },
+    "FragmentSpreadSite": {
+      "additionalProperties": false,
+      "properties": {
+        "column": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "document": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ArtifactKind"
+        },
+        "line": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "document",
+        "kind",
+        "file",
+        "line",
+        "column"
+      ],
+      "type": "object"
+    },
+    "InitChange": {
+      "additionalProperties": false,
+      "properties": {
+        "diff": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "enum": [
+            "create",
+            "update"
+          ]
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "NativeUnavailable": {
+      "additionalProperties": false,
+      "properties": {
+        "_tag": {
+          "const": "NativeUnavailable"
+        },
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "_tag",
+        "code",
+        "message"
+      ],
+      "type": "object"
+    },
+    "NotFound": {
+      "additionalProperties": false,
+      "properties": {
+        "_tag": {
+          "const": "NotFound"
+        },
+        "available": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "enum": [
+            "document",
+            "fragment"
+          ]
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "_tag",
+        "kind",
+        "name",
+        "available"
+      ],
+      "type": "object"
+    },
+    "SchemaError": {
+      "additionalProperties": false,
+      "properties": {
+        "_tag": {
+          "const": "SchemaError"
+        },
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "_tag",
+        "code",
+        "message"
+      ],
+      "type": "object"
+    }
+  },
+  "capabilities": {
+    "document.explain": {
+      "description": "Inspect a compiled GraphQL operation or fragment, including its hash, keys, types, and wire document.",
+      "audience": [
+        "cli",
+        "mcp"
+      ],
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "description": "Scope the command to one client of a multi-client project.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "config": {
+            "description": "Use an explicit config file instead of searching.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "fragment": {
+            "description": "Inspect a fragment instead of an operation.",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Document or fragment name to inspect.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "type": "string"
+          },
+          "diagnostics": {
+            "items": {
+              "$ref": "#/$defs/Diagnostic"
+            },
+            "type": "array"
+          },
+          "document": {
+            "$ref": "#/$defs/DocumentExplanation"
+          }
+        },
+        "required": [
+          "document",
+          "diagnostics"
+        ],
+        "type": "object"
+      },
+      "failures": {
+        "CompileFailed": {
+          "$ref": "#/$defs/CompileFailed"
+        },
+        "ConfigError": {
+          "$ref": "#/$defs/ConfigError"
+        },
+        "NotFound": {
+          "$ref": "#/$defs/NotFound"
+        },
+        "SchemaError": {
+          "$ref": "#/$defs/SchemaError"
+        }
+      },
+      "readOnly": true,
+      "idempotent": true
+    },
+    "fragment.refs": {
+      "description": "Find the definition and every spread site of a GraphQL fragment.",
+      "audience": [
+        "cli",
+        "mcp"
+      ],
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "description": "Scope the command to one client of a multi-client project.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "config": {
+            "description": "Use an explicit config file instead of searching.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "fragment": {
+            "description": "Fragment name to find spreaders of.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "fragment"
+        ],
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "type": "string"
+          },
+          "definition": {
+            "$ref": "#/$defs/FragmentDefinitionSite"
+          },
+          "diagnostics": {
+            "items": {
+              "$ref": "#/$defs/Diagnostic"
+            },
+            "type": "array"
+          },
+          "fragment": {
+            "type": "string"
+          },
+          "references": {
+            "items": {
+              "$ref": "#/$defs/FragmentSpreadSite"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "fragment",
+          "definition",
+          "references",
+          "diagnostics"
+        ],
+        "type": "object"
+      },
+      "failures": {
+        "CompileFailed": {
+          "$ref": "#/$defs/CompileFailed"
+        },
+        "ConfigError": {
+          "$ref": "#/$defs/ConfigError"
+        },
+        "NotFound": {
+          "$ref": "#/$defs/NotFound"
+        },
+        "SchemaError": {
+          "$ref": "#/$defs/SchemaError"
+        }
+      },
+      "readOnly": true,
+      "idempotent": true
+    },
+    "lsp.serve": {
+      "description": "Run the Flamme GraphQL Language Server over stdio.",
+      "audience": [
+        "cli"
+      ],
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "description": "Scope the command to one client of a multi-client project.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "config": {
+            "description": "Use an explicit config file instead of searching.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "stdio": {
+            "description": "Communicate with the editor over stdin/stdout (default).",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "failures": {
+        "ConfigError": {
+          "$ref": "#/$defs/ConfigError"
+        },
+        "NativeUnavailable": {
+          "$ref": "#/$defs/NativeUnavailable"
+        },
+        "SchemaError": {
+          "$ref": "#/$defs/SchemaError"
+        }
+      }
+    },
+    "mcp.serve": {
+      "description": "Serve Flamme capabilities to an agent over MCP through standard input and output.",
+      "audience": [
+        "cli"
+      ]
+    },
+    "project.check": {
+      "description": "Validate GraphQL documents and schema without writing generated files.",
+      "audience": [
+        "cli",
+        "mcp"
+      ],
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "description": "Scope the command to one client of a multi-client project.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "config": {
+            "description": "Use an explicit config file instead of searching.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "persisted": {
+            "description": "Fail when a committed persisted-query manifest is missing or stale.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "type": "string"
+          },
+          "clients": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "diagnostics": {
+            "items": {
+              "$ref": "#/$defs/Diagnostic"
+            },
+            "type": "array"
+          },
+          "documents": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "documents",
+          "diagnostics"
+        ],
+        "type": "object"
+      },
+      "failures": {
+        "ConfigError": {
+          "$ref": "#/$defs/ConfigError"
+        },
+        "SchemaError": {
+          "$ref": "#/$defs/SchemaError"
+        }
+      },
+      "readOnly": true,
+      "idempotent": true
+    },
+    "project.generate": {
+      "description": "Compile GraphQL documents and write generated artifacts or declarations.",
+      "audience": [
+        "cli",
+        "mcp"
+      ],
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "description": "Report one client of a multi-client project while still writing the full tree.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "config": {
+            "description": "Use an explicit config file instead of searching.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "declarations": {
+            "description": "Emit *.d.gql.ts / *.d.graphql.ts sidecars and .flamme/project.d.ts.",
+            "type": "boolean"
+          },
+          "force": {
+            "description": "Clear the generated directory and rewrite every file.",
+            "type": "boolean"
+          },
+          "persisted": {
+            "description": "Also write and register persisted.json.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "declarations": {
+            "type": "boolean"
+          },
+          "diagnostics": {
+            "items": {
+              "$ref": "#/$defs/Diagnostic"
+            },
+            "type": "array"
+          },
+          "written": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "written",
+          "diagnostics"
+        ],
+        "type": "object"
+      },
+      "failures": {
+        "CompileFailed": {
+          "$ref": "#/$defs/CompileFailed"
+        },
+        "ConfigError": {
+          "$ref": "#/$defs/ConfigError"
+        },
+        "SchemaError": {
+          "$ref": "#/$defs/SchemaError"
+        }
+      },
+      "idempotent": true
+    },
+    "project.init": {
+      "description": "Create flamme.config.ts, extend tsconfig.json, and ignore .flamme/ in .gitignore.",
+      "audience": [
+        "cli",
+        "mcp"
+      ],
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "dryRun": {
+            "description": "Return the planned diff and write nothing.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/$defs/InitChange"
+            },
+            "type": "array"
+          },
+          "dryRun": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "dryRun",
+          "changes"
+        ],
+        "type": "object"
+      },
+      "failures": {
+        "ConfigError": {
+          "$ref": "#/$defs/ConfigError"
+        }
+      },
+      "idempotent": true
+    }
+  }
+}

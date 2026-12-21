@@ -1,0 +1,155 @@
+/**
+ * Optional `--human` output formatters for `@flamme-graphql/cli`.
+ *
+ * The CLI is JSON-first by default (`default: "json"`); `--human` switches to
+ * these line-oriented formatters and `--json` stays accepted as an explicit
+ * JSON selector.
+ */
+
+import { cliFailureFormat, cliFormat, type CliOutput } from '@acid-cat/core-ts';
+
+import {
+  FailureCompileFailed,
+  FailureConfigError,
+  FailureNativeUnavailable,
+  FailureNotFound,
+  FailureSchemaError,
+  type Diagnostic,
+} from './acidcatgen/catalog.js';
+import {
+  documentExplain,
+  fragmentRefs,
+  projectCheck,
+  projectGenerate,
+  projectInit,
+} from './app.js';
+import { formatDiagnosticRecord } from './diagnostics-output.js';
+import { formatExplanation, formatReferences } from './inspect-output.js';
+
+/** Renders a list of diagnostics as lines. */
+function formatDiagnosticLines(diagnostics: readonly Diagnostic[]): string[] {
+  return diagnostics.map(formatDiagnosticRecord);
+}
+
+/** Renders a human summary line for `flamme check --human`. */
+function checkSummaryLine(report: {
+  readonly documents: number;
+  readonly diagnostics: readonly Diagnostic[];
+  readonly client?: string | undefined;
+  readonly clients?: readonly string[] | undefined;
+}): string | undefined {
+  const errors = report.diagnostics.filter((entry) => entry.severity === 'error').length;
+  const warnings = report.diagnostics.length - errors;
+  const counts = `${errors} error(s), ${warnings} warning(s)`;
+  if (report.client !== undefined) {
+    return `flamme: checked ${report.documents} document(s) in client "${report.client}": ${counts}.`;
+  }
+  if (report.clients !== undefined && report.clients.length > 0) {
+    return `flamme: checked ${report.documents} document(s) in clients ${report.clients.join(', ')}: ${counts}.`;
+  }
+  return errors === 0 ? undefined : `flamme: ${errors} error diagnostic(s).`;
+}
+
+/** AcidCat CLI output configuration: JSON-first by default, with `--human` and `--json`. */
+export const flammeCliOutput: CliOutput = {
+  default: 'json',
+  flags: [
+    { names: ['--json'], form: 'json' },
+    { names: ['--human'], form: 'human' },
+  ],
+  formats: [
+    cliFormat(projectCheck, {
+      value: (report) => {
+        const lines = formatDiagnosticLines(report.diagnostics);
+        const summary = checkSummaryLine(report);
+        if (summary !== undefined) {
+          lines.push(summary);
+        }
+        return lines.join('\n');
+      },
+    }),
+    cliFormat(projectGenerate, {
+      value: (report) => {
+        const lines = formatDiagnosticLines(report.diagnostics);
+        if (report.declarations === true) {
+          lines.push(`flamme: emitted ${report.written.length} declaration file(s).`);
+        } else {
+          lines.push(...report.written);
+        }
+        return lines.join('\n');
+      },
+    }),
+    cliFormat(documentExplain, {
+      value: (report) => {
+        const lines = formatDiagnosticLines(report.diagnostics);
+        lines.push(...formatExplanation(report.document, report.client));
+        return lines.join('\n');
+      },
+    }),
+    cliFormat(fragmentRefs, {
+      value: (report) => {
+        const lines = formatDiagnosticLines(report.diagnostics);
+        lines.push(
+          ...formatReferences(
+            {
+              fragment: report.fragment,
+              definition: report.definition,
+              references: report.references,
+            },
+            report.client,
+          ),
+        );
+        return lines.join('\n');
+      },
+    }),
+    cliFormat(projectInit, {
+      value: (report) => {
+        if (report.changes.length === 0) {
+          return 'flamme: already initialized; nothing to write.';
+        }
+        if (report.dryRun) {
+          const lines: string[] = [];
+          for (const change of report.changes) {
+            if (change.diff !== undefined) {
+              lines.push(...change.diff);
+            }
+          }
+          lines.push('flamme: dry run; nothing was written.');
+          return lines.join('\n');
+        }
+        return report.changes
+          .map(
+            (change) =>
+              `flamme: ${change.kind === 'create' ? 'created' : 'updated'} ${change.path}`,
+          )
+          .join('\n');
+      },
+    }),
+    cliFailureFormat(
+      'ConfigError',
+      FailureConfigError,
+      (failure) => `flamme: ${failure.code}: ${failure.message}`,
+    ),
+    cliFailureFormat(
+      'SchemaError',
+      FailureSchemaError,
+      (failure) => `flamme: ${failure.code}: ${failure.message}`,
+    ),
+    cliFailureFormat(
+      'NativeUnavailable',
+      FailureNativeUnavailable,
+      (failure) => `flamme: ${failure.code}: ${failure.message}`,
+    ),
+    cliFailureFormat('CompileFailed', FailureCompileFailed, (failure) =>
+      [...formatDiagnosticLines(failure.diagnostics), `flamme: ${failure.message}`].join('\n'),
+    ),
+    cliFailureFormat('NotFound', FailureNotFound, (failure) => {
+      const lines = [`flamme: no ${failure.kind} named "${failure.name}".`];
+      if (failure.kind === 'document' || failure.available.length > 0) {
+        const list = failure.available.length === 0 ? '(none)' : failure.available.join(', ');
+        lines.push(`flamme: ${failure.kind}s: ${list}`);
+      }
+      return lines.join('\n');
+    }),
+  ],
+};

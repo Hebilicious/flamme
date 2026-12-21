@@ -1,82 +1,80 @@
 /**
- * `flamme refs <Fragment>` (`research/answers-report.md` Q1): the reverse spread
- * index, the "go to references" an agent cannot get from an LSP.
- *
- * Read-only: it compiles the project, writes nothing, and prints every document
- * and position that spreads the fragment, plus where the fragment is defined.
+ * `fragment.refs` (`flamme refs`): reverse spread index for a GraphQL fragment.
  */
 
-import { findReferences, type ReferencesResult } from '@flamme-graphql/core';
+import { fail, ok, type Result } from '@acid-cat/core-ts';
+import { findReferences } from '@flamme-graphql/core';
 
+import type {
+  FailureCompileFailed,
+  FailureConfigError,
+  FailureNotFound,
+  FailureSchemaError,
+  FragmentRefsInput,
+  FragmentRefsOutput,
+} from '../acidcatgen/catalog.js';
 import { clientScopeOf } from '../client-scope.js';
-import { formatCliDiagnostics } from '../diagnostics-output.js';
-import { EXIT_CODES, type ExitCode } from '../exit-codes.js';
-import { formatReferences } from '../inspect-output.js';
-import type { ResolvedIo } from '../io.js';
+import { mapCoreError, schemaFailureMessage } from '../errors.js';
 import { loadProjectConfig } from './project.js';
-import { hasSchemaFailure, jsonReferences, reportSchemaFailure } from './report.js';
+import { hasSchemaFailure, jsonDiagnostics } from './report.js';
 
-/** Everything `refs` needs from the parsed command line. */
-export interface RefsContext {
-  /** Resolved output sinks and working directory. */
-  readonly io: ResolvedIo;
-  /** Explicit `--config` path, if any. */
-  readonly configFile: string | undefined;
-  /** The fragment name to find spreaders of. */
-  readonly fragment: string;
-  /** `--json`: one machine-readable report on stdout instead of the human text. */
-  readonly json: boolean;
-  /** `--client <name>`: find the spread sites among that client's documents only. */
-  readonly client: string | undefined;
-}
-
-/**
- * The exit code both output modes share: a schema failure is `3` (the same code `check` returns for
- * `FLM2002`), any other error diagnostic is `1`, a project that compiled but defines no such
- * fragment is `2`, and a resolved fragment is `0`.
- */
-function refsExitCode(result: ReferencesResult): ExitCode {
-  if (hasSchemaFailure(result.diagnostics)) {
-    return EXIT_CODES.schemaError;
+/** Runs `fragment.refs` and returns its AcidCat outcome. */
+export async function executeRefs(
+  cwd: string,
+  input: FragmentRefsInput,
+): Promise<
+  Result<
+    FragmentRefsOutput,
+    FailureConfigError | FailureSchemaError | FailureCompileFailed | FailureNotFound
+  >
+> {
+  try {
+    const project = await loadProjectConfig(cwd, input.config);
+    const scope = clientScopeOf(project, input.client);
+    const result = await findReferences(scope, input.fragment);
+    const diagnostics = jsonDiagnostics(result.diagnostics);
+    if (hasSchemaFailure(result.diagnostics)) {
+      return fail({
+        _tag: 'SchemaError',
+        code: 'FLM2002',
+        message: schemaFailureMessage(result.diagnostics),
+      });
+    }
+    const errors = result.diagnostics.filter((diagnostic) => diagnostic.severity === 'error');
+    if (errors.length > 0) {
+      return fail({
+        _tag: 'CompileFailed',
+        message: `${errors.length} error diagnostic(s).`,
+        diagnostics,
+      });
+    }
+    if (result.definition === undefined) {
+      return fail({
+        _tag: 'NotFound',
+        kind: 'fragment',
+        name: input.fragment,
+        available: [],
+      });
+    }
+    return ok({
+      fragment: result.fragment,
+      definition: {
+        file: result.definition.file,
+        line: result.definition.line,
+        column: result.definition.column,
+        onType: result.definition.onType,
+      },
+      references: result.references.map((entry) => ({
+        document: entry.document,
+        kind: entry.kind,
+        file: entry.file,
+        line: entry.line,
+        column: entry.column,
+      })),
+      diagnostics,
+      ...(input.client === undefined ? {} : { client: input.client }),
+    });
+  } catch (error) {
+    return fail(mapCoreError(error));
   }
-  if (result.diagnostics.some((diagnostic) => diagnostic.severity === 'error')) {
-    return EXIT_CODES.compileError;
-  }
-  if (result.definition === undefined) {
-    return EXIT_CODES.configError;
-  }
-  return EXIT_CODES.success;
-}
-
-/** Runs `flamme refs` and returns its exit code. */
-export async function runRefs(context: RefsContext): Promise<ExitCode> {
-  const project = await loadProjectConfig(context.io, context.configFile);
-  const config = clientScopeOf(project, context.client);
-  const result = await findReferences(config, context.fragment);
-
-  if (context.json) {
-    context.io.stdout(JSON.stringify(jsonReferences(result, context.client), null, 2));
-    return refsExitCode(result);
-  }
-
-  for (const diagnostic of formatCliDiagnostics(result.diagnostics)) {
-    context.io.stdout(diagnostic);
-  }
-  if (hasSchemaFailure(result.diagnostics)) {
-    return reportSchemaFailure(context.io);
-  }
-  if (result.diagnostics.some((diagnostic) => diagnostic.severity === 'error')) {
-    const errors = result.diagnostics.filter((entry) => entry.severity === 'error').length;
-    context.io.stdout(`flamme: ${errors} error diagnostic(s).`);
-    return EXIT_CODES.compileError;
-  }
-
-  if (result.definition === undefined) {
-    context.io.stderr(`flamme: no fragment named "${context.fragment}".`);
-    return EXIT_CODES.configError;
-  }
-  for (const text of formatReferences(result, context.client)) {
-    context.io.stdout(text);
-  }
-  return EXIT_CODES.success;
 }

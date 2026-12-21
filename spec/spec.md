@@ -94,7 +94,7 @@ backend. Each of these is listed in `apps/docs/content/limitations.md` (§13.8).
 | `@flamme-graphql/runtime` | no | none | **All artifact and runtime types, and §5/§6 are the authoritative lists** (this row is the summary): types `Artifact`, `ArtifactKind`, `ArtifactData`, `ArtifactInput`, `ArtifactKey`, `SubscriptionSelection`, `FieldSpec`, `FragmentSpec`, `DirectiveSpec`, `GraphQLValue`, `LoadingSpec`, `ListSpec`, `ListOperation`, `PaginationSpec`, `RefetchSpec`, `InputObject`, `CachePolicy`, `DataSource`, `QueryResult`, `QueryLifecycle`, `QueryLifecycleOptions`, `DefaultQueryLifecycle`, `SerializedCache`, `StorageSnapshot`, `FragmentReference`, `FragmentRef`, `FrameKey`, `FragmentKey`, `RecordId`, `Variables`, `FragmentMarker`, `CacheConfig`, `CacheLayer`, `ReadOptions`, `ReadResult`, `WriteOptions`, `WriteResult`, `SubscriptionSpec`, `CacheMessage`, `ListHandle`, `ListSnapshot`, `PageInfo`, `ConnectionSnapshot`, `DocumentStoreOptions`, `SendOptions`, `ObserveOptions`, `QueryOptions`, `MutationOptions`, `ClientConfig`, `ResolvedClientConfig`, `TransportRequest`, `TransportResponse`, `GraphQLResponseError`, `TransportFn`, `SubscribeFn`, `PipelineStage`, `RequestContext`, `ClientPlugin`; values `Client`, `createClient`, `createQueryLifecycle`, `DocumentStore`, `Cache`, `GarbageCollector`, `Pending`, `PendingValue`, `LoadingType`, `isPending`, `isLoaded`, `fragmentKey`, `marshalInputs`, `extractPageInfo`, `cursorHandlers`, plugin factories (`cachePlugin`, `queryPlugin`, `fragmentPlugin`, `mutationPlugin`, `subscriptionPlugin`, `fetchPlugin`, `throwOnError`), and the runtime error classes (`NetworkError`, `HttpError`, `GraphQLHttpError`, `SubscriptionTransportError`, `MissingRecordError`, `MissingFragmentSpreadError`, `UnknownListError`, `UnknownPaginationError`, `SnapshotVersionMismatchError`, `ClientDisposedError`, `SnapshotScopeMismatchError`, `SnapshotLimitExceededError`). Cache internals (`InMemoryStorage`, `CacheSubscriptions`, `ListManager`, `StaleManager`, `DisposalStack`, `RequestRegistry`) are internal to `Cache` and `Client` and are not exported from the public barrel. |
 | `@flamme-graphql/vue` | yes | `vue@3.5.42` | `createFlamme`, `FlammePlugin`, `FLAMME_KEY`, `useFlamme`, `useQuery`, `useFragment`, `useMutation`, `useSubscription`, `QueryHandle`, `UseQueryOptions`, `FragmentHandle`, `MutationHandle`, `MutateOptions`, `SubscriptionHandle`, `FlammeOptions`, `FlammePluginOptions`, `FlammeApp`, `DeepPartial`, `ReactiveQueryLifecycle` (re-exports `isPending`, `isLoaded`, `Pending`, `LoadingType` for template use) |
 | `@flamme-graphql/vite` | yes (bundler layer) | `vite@8.3.0` | `flamme(options)`, `FlammePluginOptions`, `runCodegen`, `virtualIds` (`\0flamme:manifest`, `\0flamme:auto-routes`) |
-| `@flamme-graphql/cli` | no | none | `run(argv, io)`, `generate`, `check`, `ExitCode`, `CliIo` (bin: `flamme`) |
+| `@flamme-graphql/cli` | no | `@acid-cat/core-ts`, `@acid-cat/spec-ts` | `flamme` (AcidCat App), `run(argv, io)`, `main`, `cliVersion`, `CliIo`, `RunOptions` (bin: `flamme`) |
 | `@flamme-graphql/router` | yes | `vue-router@5.x` (pinned exact) | `queryLoader`, `prefetch`, `QueryLoaderOptions`, `QueryLoader` |
 
 Example app: `apps/pokedex` (`@flamme/pokedex`, `layer: application`).
@@ -1369,7 +1369,7 @@ build-vs-CI output identical (REQ-2.9, D7).
 ### 4.1 Config: `flamme.config.ts`
 
 One config file per app, at the app root, default-exported through `defineConfig`. TypeScript (`esm`) only:
-the loader imports the `.ts` file directly, which works on the pinned Node 22.23.2 because type stripping is
+the loader imports the `.ts` file directly, which works on the pinned Node 26.15.1 because type stripping is
 enabled by default from Node 22.18. The config file therefore uses type annotations only — no `enum`,
 `namespace` or decorator, because Node strips types without transforming them (`.mjs`/`.js` remain accepted).
 
@@ -4725,20 +4725,26 @@ The PoC ships two Vite configs (`vite.config.ts` with `vize()`, `vite.plain.conf
 An explicit `--config` accepts JSON as well as a module. For a clean local SDL project using an explicit declarative JSON config with no `src/pages` directory or diagnostics, `flamme generate` compiles directly through the prebuilt native addon (`flamme.<triplet>.node`) and publishes the generated tree by renaming a staging directory; existing trees, unsupported options, diagnostics, and projects with `src/pages` run through the full `generate` driver. The default config search is unchanged.
 
 ```
-flamme generate [--config <path>] [--client <name>] [--watch] [--force] [--silent] [--persisted]
-flamme check    [--config <path>] [--client <name>] [--json] [--persisted]  # validate + report, writes nothing
-flamme explain  <Document> [--config <path>] [--client <name>] [--json]
-flamme refs     <Fragment> [--config <path>] [--client <name>] [--json]
-flamme init     [--dry-run]                                                 # create config, tsconfig extends, .gitignore entry
-flamme lsp      [--config <path>] [--client <name>] [--stdio]               # GraphQL Language Server over stdio
+flamme generate [--config <path>] [--client <name>] [--force] [--persisted] [--declarations] [--human]
+flamme check    [--config <path>] [--client <name>] [--persisted] [--human]  # validate + report, writes nothing
+flamme explain  <name> [--fragment] [--config <path>] [--client <name>] [--human]
+flamme refs     <fragment> [--config <path>] [--client <name>] [--human]
+flamme init     [--dry-run] [--human]                                        # create config, tsconfig extends, .gitignore entry
+flamme lsp      [--config <path>] [--client <name>] [--stdio]                # GraphQL Language Server over stdio
+flamme mcp                                                                   # MCP stdio server over the same AcidCat catalog
 ```
 
-| Command | Behaviour | Exit codes |
-|---|---|---|
-| `generate` | load config → load schema → `compileProject` → emit the whole tree; `--force` rewrites unchanged files too; `--watch` re-runs incrementally on changes (the same debounce/lock as the Vite plugin) | `0` success · `1` compile error diagnostics · `2` config/usage error (FLM2001) · `3` schema load failure (FLM2002) · `4` internal error (stack printed) |
-| `check` | the same pipeline without writing; prints diagnostics in `file:line:col  FLMxxxx  message` form, sorted | `0` no errors (warnings allowed) · `1` errors · `2`/`3` as above |
-| `init` | writes `flamme.config.ts`, adds the `extends` line to the app tsconfig, adds `.flamme/` to `.gitignore`; idempotent; `--dry-run` prints the diff | `0` · `2` |
-| `lsp` | resolves project config and schema (or discovers a root schema when no config file exists) and runs `flamme-lsp` over stdio for schema/directive completion, hover, go-to-definition, and live `FLM` diagnostics | `0` clean LSP `shutdown` + `exit` · `1` unclean `exit` or missing native module (`FLM2010`) · `2` config/usage error · `3` schema load failure |
+`@flamme-graphql/cli` is built on AcidCat (`@acid-cat/core-ts`) with JSON-first output by default (`--human` opts into line-oriented terminal formatting; `--json` remains accepted explicitly) and AcidCat exit codes: `0` success, `1` declared failure (`ConfigError`, `SchemaError`, `CompileFailed`, `NotFound`, `NativeUnavailable`) or negative check verdict, `2` unknown command, `3` invalid CLI flags/input, `5` internal error, `130` cancelled.
+
+| Command | Behaviour |
+|---|---|
+| `generate` | load config → load schema → `compileProject` → emit the whole tree (or `*.d.gql.ts` sidecars with `--declarations`); `--force` clears `.flamme/` and rewrites every file |
+| `check` | the same pipeline without writing; emits structured JSON diagnostics (negative verdict → exit `1` on errors, `0` on clean/warnings) |
+| `explain` | inspect one compiled operation or fragment (`--fragment`) with hash, variables, keys, types, and printed wire GraphQL |
+| `refs` | find the definition and every spread site of a fragment |
+| `init` | writes `flamme.config.ts`, adds the `extends` line to the app tsconfig, adds `.flamme/` to `.gitignore`; idempotent; `--dry-run` returns the diff |
+| `lsp` | resolves project config and schema (or discovers a root schema when no config file exists) and runs `flamme-lsp` over stdio for schema/directive completion, hover, go-to-definition, and live `FLM` diagnostics |
+| `mcp` | serves `project_check`, `project_generate`, `document_explain`, `fragment_refs`, and `project_init` to coding agents over MCP stdio |
 
 `generate` in CI is the same code path as the plugin's `buildStart`, which is the property that makes
 "artifacts identical between dev and CI" testable (REQ-6.3): a golden test compares the tree produced by both

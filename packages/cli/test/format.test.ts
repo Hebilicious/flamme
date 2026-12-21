@@ -21,10 +21,13 @@ function diagnostic(
 }
 
 describe('diagnostic formatting', () => {
-  it('renders exactly file:line:col  FLMxxxx  message', () => {
+  it('renders exactly file:line:col  FLMxxxx  message and optional client marker', () => {
     expect(
       formatCliDiagnostic(diagnostic('src/a.graphql', 3, 7, 'FLM1005', 'Type "X" is bad.')),
     ).toBe('src/a.graphql:3:7  FLM1005  Type "X" is bad.');
+    expect(
+      formatCliDiagnostic(diagnostic('src/a.graphql', 3, 7, 'FLM1005', 'Type "X" is bad.'), 'shop'),
+    ).toBe('src/a.graphql:3:7  FLM1005  shop  Type "X" is bad.');
   });
 
   it('sorts by file, line, column and code before rendering', () => {

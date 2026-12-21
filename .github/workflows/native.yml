@@ -148,7 +148,7 @@ jobs:
         if: ${{ matrix.use_zig }}
         shell: bash
         run: >-
-          docker run --rm -v "$PWD:/work" -w /work node:22-alpine
+          docker run --rm -v "$PWD:/work" -w /work node:24-alpine
           node scripts/smoke-native.ts
           --binary "packages/core/npm/${{ matrix.triplet }}/flamme.${{ matrix.triplet }}.node"
 

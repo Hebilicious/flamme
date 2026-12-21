@@ -1,23 +1,20 @@
 /**
- * Diagnostic rendering for the CLI. The line format is the one `spec/spec.md`
- * §10.5 and §12.1 show: `file:line:col  FLMxxxx  message`, with the diagnostics
- * ordered exactly like a `CompileError` orders them.
+ * Diagnostic rendering for the CLI `--human` surface:
+ * `file:line:col  FLMxxxx  message` (with optional client marker).
  */
 
 import { sortDiagnostics, type Diagnostic } from '@flamme-graphql/core';
 
-/**
- * Renders one diagnostic as `file:line:col  FLMxxxx  message`.
- *
- * Core's `formatDiagnostic` adds the severity and a colon
- * (`file:line:col error FLM1005: …`); the CLI deliberately prints the spec's
- * terse form instead, and reports the severity through the exit code.
- *
- * `client` is the owning client of a multi-client project (`spec/spec.md` §4.10). It is inserted
- * between the code and the message rather than at the front of the line, so `file:line:col  FLMxxxx`
- * stays the line's prefix and a reader (or a log scraper) can still split on the first columns. A
- * single-schema run passes nothing and the line is byte-for-byte the one it always was.
- */
+import type { Diagnostic as CatalogDiagnostic } from './acidcatgen/catalog.js';
+
+/** Renders one JSON diagnostic record in `file:line:col  FLMxxxx  message` form. */
+export function formatDiagnosticRecord(diagnostic: CatalogDiagnostic): string {
+  const owner =
+    diagnostic.client === undefined || diagnostic.client === null ? '' : `${diagnostic.client}  `;
+  return `${diagnostic.file}:${diagnostic.line}:${diagnostic.column}  ${diagnostic.code}  ${owner}${diagnostic.message}`;
+}
+
+/** Renders one core diagnostic as `file:line:col  FLMxxxx  message`. */
 export function formatCliDiagnostic(diagnostic: Diagnostic, client?: string): string {
   const { file, line, column } = diagnostic.location;
   const owner = client === undefined ? '' : `${client}  `;

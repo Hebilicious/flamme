@@ -1,92 +1,131 @@
 /**
- * `flamme explain <Document|--fragment Name>` (`research/answers-report.md` Q1):
- * the compiler's own view of one document as text.
- *
- * Read-only, like `check`: it compiles the project, writes nothing, prints the
- * diagnostics it found, and then either the explanation or a "no such document"
- * line naming what does exist.
+ * `document.explain` (`flamme explain`): read-only compiler inspection of one
+ * operation or fragment.
  */
 
-import { explainDocumentOf, type ExplainResult } from '@flamme-graphql/core';
+import { fail, ok, type Result } from '@acid-cat/core-ts';
+import {
+  explainDocumentOf,
+  type DocumentExplanation as CoreDocumentExplanation,
+  type ExplainSelection as CoreExplainSelection,
+} from '@flamme-graphql/core';
 
+import type {
+  DocumentExplainInput,
+  DocumentExplainOutput,
+  DocumentExplanation,
+  ExplainSelection,
+  FailureCompileFailed,
+  FailureConfigError,
+  FailureNotFound,
+  FailureSchemaError,
+} from '../acidcatgen/catalog.js';
 import { clientScopeOf } from '../client-scope.js';
-import { formatCliDiagnostics } from '../diagnostics-output.js';
-import { EXIT_CODES, type ExitCode } from '../exit-codes.js';
-import { formatExplanation } from '../inspect-output.js';
-import type { ResolvedIo } from '../io.js';
+import { mapCoreError, schemaFailureMessage } from '../errors.js';
 import { loadProjectConfig } from './project.js';
-import { hasSchemaFailure, jsonExplanation, reportSchemaFailure } from './report.js';
+import { hasSchemaFailure, jsonDiagnostics } from './report.js';
 
-/** Everything `explain` needs from the parsed command line. */
-export interface ExplainContext {
-  /** Resolved output sinks and working directory. */
-  readonly io: ResolvedIo;
-  /** Explicit `--config` path, if any. */
-  readonly configFile: string | undefined;
-  /** Document name given positionally, or `undefined` with `--fragment`. */
-  readonly document: string | undefined;
-  /** Fragment name given through `--fragment`, or `undefined`. */
-  readonly fragment: string | undefined;
-  /** `--json`: one machine-readable report on stdout instead of the human text. */
-  readonly json: boolean;
-  /** `--client <name>`: explain the document as that client compiled it. */
-  readonly client: string | undefined;
+/** Converts a core selection row into a mutable catalog selection object. */
+function toSelection(row: CoreExplainSelection): ExplainSelection {
+  return {
+    key: row.key,
+    kind: row.kind,
+    type: row.type,
+    modifiers: row.modifiers,
+    visible: row.visible,
+    nullable: row.nullable,
+    ...(row.isKey === undefined ? {} : { isKey: row.isKey }),
+    ...(row.fragment === undefined ? {} : { fragment: row.fragment }),
+    ...(row.inlined === undefined ? {} : { inlined: row.inlined }),
+    ...(row.arguments === undefined ? {} : { arguments: { ...row.arguments } }),
+    ...(row.loading === undefined ? {} : { loading: { ...row.loading } }),
+    ...(row.list === undefined ? {} : { list: { ...row.list } }),
+    ...(row.pagination === undefined ? {} : { pagination: { ...row.pagination } }),
+    ...(row.updates === undefined ? {} : { updates: [...row.updates] }),
+    ...(row.fields === undefined ? {} : { fields: row.fields.map(toSelection) }),
+  };
 }
 
-/**
- * The exit code both output modes share: a schema failure is `3` (the same code `check` returns for
- * `FLM2002`), any other error diagnostic is `1`, a project that compiled but has no such document is
- * `2`, and a reported document is `0`.
- */
-function explainExitCode(result: ExplainResult): ExitCode {
-  if (hasSchemaFailure(result.diagnostics)) {
-    return EXIT_CODES.schemaError;
-  }
-  if (result.diagnostics.some((diagnostic) => diagnostic.severity === 'error')) {
-    return EXIT_CODES.compileError;
-  }
-  if (result.explanation === undefined) {
-    return EXIT_CODES.configError;
-  }
-  return EXIT_CODES.success;
+/** Converts a core explanation into the AcidCat `DocumentExplanation` shape. */
+function toExplanation(explanation: CoreDocumentExplanation): DocumentExplanation {
+  return {
+    name: explanation.name,
+    kind: explanation.kind,
+    rootType: explanation.rootType,
+    hash: explanation.hash,
+    source: explanation.source,
+    raw: explanation.raw,
+    selection: explanation.selection.map(toSelection),
+    keys: explanation.keys.map((entry) => ({
+      path: [...entry.path],
+      type: entry.type,
+      fields: [...entry.fields],
+      injected: entry.injected,
+    })),
+    ...(explanation.loading === undefined ? {} : { loading: explanation.loading }),
+    ...(explanation.policy === undefined ? {} : { policy: explanation.policy }),
+    ...(explanation.partial === undefined ? {} : { partial: explanation.partial }),
+    lists: explanation.lists.map((entry) => ({
+      name: entry.name,
+      type: entry.type,
+      connection: entry.connection,
+    })),
+    paginated: explanation.paginated.map((path) => [...path]),
+    ...(explanation.refetch === undefined ? {} : { refetch: { ...explanation.refetch } }),
+    variables: explanation.variables.map((entry) => ({
+      name: entry.name,
+      type: entry.type,
+      hasDefault: entry.hasDefault,
+    })),
+    types: [...explanation.types],
+  };
 }
 
-/** Runs `flamme explain` and returns its exit code. */
-export async function runExplain(context: ExplainContext): Promise<ExitCode> {
-  const project = await loadProjectConfig(context.io, context.configFile);
-  const config = clientScopeOf(project, context.client);
-  const name = context.fragment ?? context.document ?? '';
-  const result = await explainDocumentOf(config, name, {
-    fragment: context.fragment !== undefined,
-  });
-
-  if (context.json) {
-    context.io.stdout(JSON.stringify(jsonExplanation(result, context.client), null, 2));
-    return explainExitCode(result);
+/** Runs `document.explain` and returns its AcidCat outcome. */
+export async function executeExplain(
+  cwd: string,
+  input: DocumentExplainInput,
+): Promise<
+  Result<
+    DocumentExplainOutput,
+    FailureConfigError | FailureSchemaError | FailureCompileFailed | FailureNotFound
+  >
+> {
+  try {
+    const project = await loadProjectConfig(cwd, input.config);
+    const scope = clientScopeOf(project, input.client);
+    const isFragment = input.fragment === true;
+    const result = await explainDocumentOf(scope, input.name, { fragment: isFragment });
+    const diagnostics = jsonDiagnostics(result.diagnostics);
+    if (hasSchemaFailure(result.diagnostics)) {
+      return fail({
+        _tag: 'SchemaError',
+        code: 'FLM2002',
+        message: schemaFailureMessage(result.diagnostics),
+      });
+    }
+    const errors = result.diagnostics.filter((diagnostic) => diagnostic.severity === 'error');
+    if (errors.length > 0) {
+      return fail({
+        _tag: 'CompileFailed',
+        message: `${errors.length} error diagnostic(s).`,
+        diagnostics,
+      });
+    }
+    if (result.explanation === undefined) {
+      return fail({
+        _tag: 'NotFound',
+        kind: isFragment ? 'fragment' : 'document',
+        name: input.name,
+        available: [...result.names],
+      });
+    }
+    return ok({
+      document: toExplanation(result.explanation),
+      diagnostics,
+      ...(input.client === undefined ? {} : { client: input.client }),
+    });
+  } catch (error) {
+    return fail(mapCoreError(error));
   }
-
-  for (const diagnostic of formatCliDiagnostics(result.diagnostics)) {
-    context.io.stdout(diagnostic);
-  }
-  if (hasSchemaFailure(result.diagnostics)) {
-    return reportSchemaFailure(context.io);
-  }
-  if (result.diagnostics.some((diagnostic) => diagnostic.severity === 'error')) {
-    const errors = result.diagnostics.filter((entry) => entry.severity === 'error').length;
-    context.io.stdout(`flamme: ${errors} error diagnostic(s).`);
-    return EXIT_CODES.compileError;
-  }
-
-  if (result.explanation === undefined) {
-    const what = context.fragment === undefined ? 'document' : 'fragment';
-    context.io.stderr(`flamme: no ${what} named "${name}".`);
-    context.io.stderr(
-      `flamme: ${what}s: ${result.names.length === 0 ? '(none)' : result.names.join(', ')}`,
-    );
-    return EXIT_CODES.configError;
-  }
-  for (const text of formatExplanation(result.explanation, context.client)) {
-    context.io.stdout(text);
-  }
-  return EXIT_CODES.success;
 }
