@@ -295,6 +295,44 @@ describe('renderMarkdown', () => {
     expect(html).toContain('class="inline-file"');
   });
 
+  it('guards FLM error linking inside headings, existing links, skipErrorCode, and linked directives', async () => {
+    const errorMetaByCode = new Map([
+      [
+        'FLM1062',
+        {
+          code: 'FLM1062',
+          title: '@list on a non-list field',
+          group: 'Compiler',
+          channel: 'error',
+          label: 'Error',
+          summary: '@list placed on a field that is neither a list nor a connection.',
+        },
+      ],
+    ]);
+    const { html } = await renderMarkdown(
+      '## Heading FLM1062\n\nLink [`FLM1062`](/errors/FLM1062) and [`@list`](/directives).\n',
+      {
+        origin: 'test/fixture.md',
+        linkFor: (slug) => `/${slug}`,
+        errorMetaByCode,
+      },
+    );
+    expect(html).toMatch(/<h2[^>]*>Heading FLM1062<a class="doc-anchor"/);
+    expect(html.match(/class="flm-code-link"/g)).toHaveLength(1);
+    expect(html).not.toMatch(/<a[^>]*>[^<]*<a /);
+    expect(html).toContain(
+      '<a href="/directives"><code class="inline-directive twoslash-hover" data-twoslash-type=',
+    );
+
+    const selfPage = await renderMarkdown('Self FLM1062 and `FLM1062`.\n', {
+      origin: 'apps/docs/content/errors/FLM1062.md',
+      linkFor: (slug) => `/${slug}`,
+      errorMetaByCode,
+      skipErrorCode: 'FLM1062',
+    });
+    expect(selfPage.html).not.toContain('flm-code-link');
+  });
+
   it('wraps user-facing pnpm install and exec fences in a four-tab package manager switcher', async () => {
     const { html } = await render(
       '```bash\npnpm add @flamme-graphql/vue\npnpm add -D @flamme-graphql/vite\npnpm exec flamme check\n```\n',
