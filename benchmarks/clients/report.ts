@@ -593,7 +593,7 @@ const generated = [
     '- **Node-only execution:** Every timing below runs in Node with an in-process GraphQL server and Hono routes, excluding browser network latency and Vue, React, or Svelte DOM rendering.',
     '- **Scalar-only fast path:** The card workload selects unconditional scalar fields (`id`, `title`), where Flamme uses its compiled `scalarKeys` fast path; nested selections, aliases, and field arguments fall back to general traversal.',
     '- **Transport harness difference:** Apollo Client and Fate run through Fetch adapters, while Flamme, Relay, Houdini, and urql invoke the in-process GraphQL service directly.',
-    '- **Bundle size trade-off:** Client bundle size is measured directly on the same adapter below ([Client bundle size](#client-bundle-size)). Built-in features (normalized cache, runtime masking, incremental delivery, compact hydration) make Flamme larger than minimal document-cache clients (`urql + Graphcache`, `Houdini`) and smaller than `Relay`, `Apollo Client`, and `Fate`.',
+    '- **Bundle scope:** Flamme uses `@flamme-graphql/runtime/core`. The [measured adapter](#client-bundle-size) includes normalized caching, masking, fragment subscriptions, optimistic updates and SSR snapshots. The full runtime adds stores, plugins, named lists, pagination and incremental delivery.',
     ':::',
   ].join('\n'),
   `[Measured client harness ↗](https://github.com/Hebilicious/flamme/blob/${run.revision}/benchmarks/clients/direct.ts) · [HTTP harness ↗](https://github.com/Hebilicious/flamme/blob/${run.revision}/benchmarks/clients/replay.ts) · [Reproduction steps](#reproduce-the-comparison)`,
@@ -657,7 +657,7 @@ const generated = [
   ),
   '### Server rendering and hydration',
   'After fetching 128 cards, the server reads them from cache, renders an HTML list and embeds the serialized state. Restore includes creating a fresh client from the embedded JSON and loading every card again. All six clients made zero transport requests during restore. These measurements exclude prefetch and browser DOM work.',
-  'Flamme shares repeated field names across records with `serializeJSON` and expands the rows with `hydrateJSON`. Restored loads go through `client.query` with the same cache policy as initial loads. Each stack uses its own snapshot format and query API.',
+  'Flamme shares repeated field names across records with `serializeJSON` and restores them with `createSSRClient`. Restored loads go through `client.query` with the same cache policy as initial loads. Each stack uses its own snapshot format and query API.',
   table(
     'SSR and hydration',
     ['Stack', 'Render (ms)', 'State (bytes)', 'Restore (ms)'],

@@ -169,9 +169,8 @@ export class InMemoryStorage {
     if (this.isDetached(layer)) {
       return;
     }
-    const index = this.#topmostIndex(layer, 'roll back');
-    this.layers.splice(index, 1);
-    this.#prune(layer);
+    this.#topmostIndex(layer, 'roll back');
+    discardOverlay(this, layer);
   }
 
   /**
@@ -623,23 +622,19 @@ export class InMemoryStorage {
     const links = this.#base.links.get(recordId);
     return links === undefined ? null : sortedLinks(links);
   }
+}
 
-  /**
-   * Forgets the records a dropped layer introduced: `#known` is the GC's candidate universe, so a
-   * record that no remaining layer holds must not inflate `recordCount` or the eviction order (C5).
-   */
-  #prune(layer: CacheLayer): void {
-    const touched = new Set<RecordId>([
-      ...layer.fields.keys(),
-      ...layer.links.keys(),
-      ...layer.deleted,
-    ]);
-    for (const recordId of touched) {
-      if (!this.hasRecord(recordId)) {
-        this.#known.delete(recordId);
-      }
+/** Drops an independent speculative overlay whose confirmation writes directly to the base. */
+export function discardOverlay(storage: InMemoryStorage, layer: CacheLayer): Set<RecordId> {
+  const touched = new Set([...layer.fields.keys(), ...layer.links.keys(), ...layer.deleted]);
+  const index = storage.layers.indexOf(layer);
+  if (index > 0) {
+    storage.layers.splice(index, 1);
+    for (const id of touched) {
+      if (!storage.hasRecord(id)) storage.forget(id);
     }
   }
+  return touched;
 }
 
 /** A fresh layer with its own tables; `operations` is the mutable array the audit log appends to. */

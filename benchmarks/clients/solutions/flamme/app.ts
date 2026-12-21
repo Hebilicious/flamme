@@ -1,4 +1,4 @@
-import { createClient, readDocument } from '@flamme-graphql/runtime'
+import { createClient } from '@flamme-graphql/runtime/core'
 import { Hono } from 'hono'
 import { CardDetail, Card_summary, RenameCard, cacheKeys, defaultKeys } from './.flamme/index.js'
 import type { CardDetail$input, Card_summary$key, RenameCard$input } from './.flamme/index.js'
@@ -9,7 +9,6 @@ export function createApp(send: Transport) {
     fetch: ({ query, variables }) => send(query, { ...variables }),
     keys: cacheKeys,
     defaultKeys,
-    throwOnError: false,
   })
 
   function readCard(key: Card_summary$key | undefined) {
@@ -42,7 +41,7 @@ export function createApp(send: Transport) {
     })
     .on('GET', '/cached/:id', c => {
       const id = c.req.param('id')
-      const { data, partial } = readDocument(client.cache, Card_summary, {}, { parent: 'Card:' + id })
+      const { data, partial } = client.readFragment(Card_summary, { parent: 'Card:' + id, variables: {} })
       return data && !partial ? c.json(data, 200) : c.json({ error: 'Card is not cached' }, 404)
     })
 }

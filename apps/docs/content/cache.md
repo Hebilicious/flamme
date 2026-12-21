@@ -13,6 +13,23 @@ Every query, fragment, mutation, and subscription in Flamme reads from and write
 runtime-flow
 :::
 
+## One-shot requests
+
+Use `createClient` from `@flamme-graphql/runtime/core` for a short-lived client that sends independent queries and mutations. It reads the same generated fragments and applies the same cache keys and scalar codecs as the full client. A mutation with an `optimistic` payload shows it immediately. The server response supplies the confirmed fields. If the request fails, the speculative values disappear.
+
+```ts
+import { createSSRClient } from "@flamme-graphql/runtime/core";
+
+const client = createSSRClient({ fetch: transport, keys: cacheKeys, defaultKeys }, snapshotText);
+const { data, errors } = await client.query(Info, { variables: { id } });
+const reference = data?.species?.[" $fragments"].SpriteInfo;
+const sprite = client.readFragment(SpriteInfo, reference);
+```
+
+Omit `snapshotText` on the server. Pass the result of `client.serializeJSON()` or `JSON.stringify(client.serialize())` to the browser. Both encodings contain only confirmed records. A client created with `createClient` from this entry omits the snapshot helpers.
+
+Call `subscribeFragment(artifact, reference, listener)` to receive cache changes until you call the returned unsubscribe function. The client keeps records for its lifetime. Choose the full runtime for eviction, live stores, request deduplication, plugins, GraphQL subscriptions, named lists, paginated connections, loading frames, generated optimistic keys or incremental delivery.
+
 ## Records and key fields
 
 Every GraphQL object in the cache is either a **keyed record** (stored once and referenced by ID) or an **embedded value** (stored inline inside its parent record).

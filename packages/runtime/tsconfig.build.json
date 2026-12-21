@@ -9,7 +9,7 @@
     "outDir": "dist",
     "rootDir": "src",
     "tsBuildInfoFile": "dist/.tsbuildinfo",
-    "paths": {}
+    "paths": { "@flamme-graphql/runtime": ["./src/index.ts"] }
   },
   "include": ["src/**/*.ts"],
   // No project references: `runtime` is the root of the dependency graph and imports nothing from
