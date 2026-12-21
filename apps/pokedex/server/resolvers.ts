@@ -14,9 +14,14 @@
  * window, which is what a paging client shows as "N results".
  */
 import { GraphQLError } from 'graphql';
-import { setTimeout as sleep } from 'node:timers/promises';
 
 import { filterDex } from '../shared/dex-search.js';
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
 import { EVERY_GENERATION, newestGeneration } from '../shared/learnset.js';
 import type { MoveRecord, SpeciesMoveRecord, SpeciesRecord } from '../data/dataset.js';
 

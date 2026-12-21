@@ -1,4 +1,5 @@
 .flamme/
+.cloudflare/
 
 data/.cache/
 

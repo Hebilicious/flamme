@@ -11,6 +11,7 @@ fileGroups:
     - 'shared/**/*'
     - 'server/**/*.ts'
     - 'server/schema.graphql'
+    - 'scripts/**/*'
     - 'data/*.ts'
     - 'data/pokeapi.json'
     - 'data/*.md'
@@ -26,6 +27,7 @@ fileGroups:
     - 'vite.config*.ts'
     - 'vitest.config.ts'
     - 'flamme.config.ts'
+    - 'cloudflare.config.ts'
 
 tasks:
   codegen:
@@ -68,10 +70,44 @@ tasks:
       - '-p'
       - 'server/tsconfig.json'
   build:
+    command: 'node'
+    args:
+      - '--experimental-strip-types'
+      - 'scripts/build.ts'
+    options:
+      mergeArgs: 'replace'
     deps:
       - '^:build'
       - '~:codegen'
       - '~:typecheck'
+    inputs:
+      - '$FLAMME_CF_PREVIEW'
+      - 'index.html'
+      - 'vite.config.ts'
+      - 'cloudflare.config.ts'
+      - '@group(sources)'
+    outputs:
+      - 'dist'
+      - '.cloudflare/output'
+  deploy:
+    description: 'Deploy apps/pokedex Cloudflare Build Output (Worker + static assets) to https://flamme-pokedex.hebilicious.workers.dev with cf.'
+    command: 'cf'
+    args:
+      - 'deploy'
+      - '--prebuilt'
+    options:
+      cache: false
+      runInCI: false
+  deploy-preview:
+    description: 'Deploy apps/pokedex Cloudflare Build Output as a Worker Preview named after the CI or Git branch.'
+    command: 'cf'
+    args:
+      - 'previews'
+      - 'deploy'
+      - '--prebuilt'
+    options:
+      cache: false
+      runInCI: false
   build-vize:
     command: 'vite'
     args:

@@ -471,6 +471,9 @@ importers:
       '@vue/test-utils':
         specifier: 2.6.0
         version: 2.6.0(@vue/compiler-dom@3.6.0-rc.20)(@vue/server-renderer@3.5.44)(vue@3.6.0-rc.20(typescript@7.1.2))
+      cf:
+        specifier: 1.2.0
+        version: 1.2.0(@types/node@22.20.2)
       vite:
         specifier: 8.3.4
         version: 8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
@@ -10143,7 +10146,7 @@ snapshots:
   '@types/fs-extra@11.0.4':
     dependencies:
       '@types/jsonfile': 6.1.4
-      '@types/node': 22.20.2
+      '@types/node': 22.20.7
 
   '@types/gensync@1.0.5': {}
 
@@ -10151,7 +10154,7 @@ snapshots:
 
   '@types/jsonfile@6.1.4':
     dependencies:
-      '@types/node': 22.20.2
+      '@types/node': 22.20.7
 
   '@types/node@22.20.2':
     dependencies:

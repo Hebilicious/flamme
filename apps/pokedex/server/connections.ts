@@ -7,8 +7,6 @@
  * is the base64 encoding of `offset:<zero-based index>`, which is opaque to
  * clients and round-trips through `first: 1` paging.
  */
-import { Buffer } from 'node:buffer';
-
 export interface ConnectionArgs {
   after?: string | null;
   before?: string | null;
@@ -34,12 +32,17 @@ export interface Connection<TNode> {
 const CURSOR_PREFIX = 'offset:';
 
 export function encodeCursor(offset: number): string {
-  return Buffer.from(`${CURSOR_PREFIX}${offset}`, 'utf8').toString('base64');
+  return btoa(`${CURSOR_PREFIX}${offset}`);
 }
 
 /** Returns the offset a cursor points at, or `undefined` for a malformed cursor. */
 export function decodeCursor(cursor: string): number | undefined {
-  const decoded = Buffer.from(cursor, 'base64').toString('utf8');
+  let decoded: string;
+  try {
+    decoded = atob(cursor);
+  } catch {
+    return undefined;
+  }
   if (!decoded.startsWith(CURSOR_PREFIX)) {
     return undefined;
   }
