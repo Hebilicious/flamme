@@ -2390,7 +2390,6 @@ pub fn emit_tsconfig() -> String {
         (
             "compilerOptions".into(),
             Json::Obj(vec![
-                ("baseUrl".into(), Json::Str(".".into())),
                 (
                     "paths".into(),
                     Json::Obj(vec![

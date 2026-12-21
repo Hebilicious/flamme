@@ -500,7 +500,6 @@ function withCacheAndMeta(
   meta: LocalSnapshotMeta | undefined,
 ): LocalSnapshot {
   const { meta: _prevMeta, ...rest } = snapshot;
-  void _prevMeta;
   return {
     ...rest,
     cache,

@@ -400,7 +400,6 @@ describe('the generated type surface', () => {
       `${JSON.stringify(
         {
           compilerOptions: {
-            baseUrl: '.',
             paths: { $flamme: ['./index.ts'], '$flamme/*': ['./*'] },
             target: 'ES2023',
             lib: ['ES2023'],

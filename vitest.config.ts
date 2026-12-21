@@ -75,7 +75,7 @@ const project = (
       enabled: true,
       include: [`${dir}/test/**/*.test-d.ts`],
       tsconfig: `${dir}/tsconfig.json`,
-      checker: name === 'vue' ? 'vue-tsc' : 'tsc',
+      checker: fromRoot('./scripts/tsc-ext'),
     },
   },
 });
@@ -103,7 +103,6 @@ export default defineConfig({
   test: {
     passWithNoTests: false,
     maxWorkers: 2,
-    minWorkers: 1,
     projects: [
       project('core', 'packages/core', 'node'),
       project('runtime', 'packages/runtime', 'node'),

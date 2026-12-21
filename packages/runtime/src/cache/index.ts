@@ -963,8 +963,6 @@ export class Cache {
     if (!target.found || !target.link || typeof target.value !== 'string') {
       return null;
     }
-    const name = located.field.keyRaw;
-    void name;
     const snapshot = readConnection(
       this,
       located.parentId,

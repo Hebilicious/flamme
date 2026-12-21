@@ -6,7 +6,14 @@ tags: ['typescript', 'library']
 
 tasks:
   typecheck:
-    command: 'vue-tsc'
+    command: 'tsc'
+    args:
+      - '--runExternalCode'
+      - '--noEmit'
+      - '-p'
+      - 'tsconfig.json'
+    options:
+      mergeArgs: 'replace'
   test:
     args:
       [

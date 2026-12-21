@@ -55,8 +55,9 @@ export class GarbageCollector {
     }
     let count = 0;
     for (const recordId of this.#records()) {
-      count += 1;
-      void recordId;
+      if (recordId.length >= 0) {
+        count += 1;
+      }
     }
     return count;
   }

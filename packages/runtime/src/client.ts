@@ -239,7 +239,6 @@ export class Client {
     this.cache = cache;
     const persisted = resolvePersistedQueries(config.persistedQueries);
     const { persistedQueries: _configured, ...rest } = config;
-    void _configured;
     this.config = {
       ...rest,
       cache,

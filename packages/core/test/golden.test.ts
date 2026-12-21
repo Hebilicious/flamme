@@ -346,7 +346,6 @@ describe('the generated tree', () => {
       `${JSON.stringify(
         {
           compilerOptions: {
-            baseUrl: '.',
             paths: {
               $flamme: ['./index.ts'],
               '$flamme/*': ['./*'],
@@ -434,16 +433,11 @@ describe('the generated tree', () => {
   });
 
   it('F1: every emitted artifact module evaluates to its own raw and hash', async () => {
-    const ts = await import('typescript');
+    const { stripTypeScriptTypes } = await import('node:module');
     const artifacts = [...files].filter(([relative]) => relative.startsWith('artifacts/'));
     const checked = await Promise.all(
       artifacts.map(async ([relative, content]) => {
-        const js = ts.default.transpileModule(content, {
-          compilerOptions: {
-            module: ts.default.ModuleKind.ESNext,
-            target: ts.default.ScriptTarget.ES2022,
-          },
-        }).outputText;
+        const js = stripTypeScriptTypes(content);
         const url = `data:text/javascript;base64,${Buffer.from(js, 'utf8').toString('base64')}`;
         const module: unknown = await import(/* @vite-ignore */ url);
         const artifact = moduleArtifact(module);

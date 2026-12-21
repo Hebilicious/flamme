@@ -28,4 +28,14 @@ export default defineNuxtConfig({
     enabled: false,
   },
   telemetry: false,
+  typescript: {
+    tsConfig: {
+      contentMappers: [
+        {
+          package: '@vue/content-mapper',
+          extensions: ['.vue'],
+        },
+      ],
+    } as Record<string, unknown>,
+  },
 });

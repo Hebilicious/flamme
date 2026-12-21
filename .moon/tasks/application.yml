@@ -4,7 +4,14 @@ inheritedBy:
 
 tasks:
   typecheck:
-    command: 'vue-tsc'
+    command: 'tsc'
+    args:
+      - '--runExternalCode'
+      - '--noEmit'
+      - '-p'
+      - 'tsconfig.json'
+    options:
+      mergeArgs: 'replace'
   build:
     command: 'vite'
     args:

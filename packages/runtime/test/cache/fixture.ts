@@ -339,8 +339,7 @@ export function infoArtifact(): Artifact<'query'> {
 
 /** The same `Info` handle with no `refetch` spec at all. */
 export function infoArtifactWithoutRefetch(): Artifact<'query'> {
-  const { refetch, ...rest } = infoArtifact();
-  void refetch;
+  const { refetch: _refetch, ...rest } = infoArtifact();
   return rest;
 }
 

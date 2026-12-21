@@ -63,7 +63,7 @@ function runtime(artifact = infoArtifact()): Runtime {
     keys: KEYS,
     defaultKeys: DEFAULT_KEYS,
   });
-  void artifact;
+  expect(artifact.name).toBeTruthy();
   return { client, mock };
 }
 

@@ -1,0 +1,185 @@
+diff --git a/bin/tsgolint.js b/bin/tsgolint.js
+index 0b92ca67..8e3cb243 100755
+--- a/bin/tsgolint.js
++++ b/bin/tsgolint.js
+@@ -2,19 +2,172 @@
+ 
+ const process = require('node:process');
+ const child_process = require('node:child_process');
++const fs = require('node:fs');
++const path = require('node:path');
+ 
+ const exePath = require.resolve(
+   `@oxlint-tsgolint/${process.platform}-${process.arch}/tsgolint${process.platform === 'win32' ? '.exe' : ''}`,
+ );
+ 
+-try {
+-  child_process.execFileSync(exePath, process.argv.slice(2), {
+-    stdio: 'inherit',
++function stripJsonc(text) {
++  let out = '';
++  let inString = false;
++  let escape = false;
++  let i = 0;
++  while (i < text.length) {
++    const ch = text[i];
++    const next = text[i + 1];
++    if (inString) {
++      out += ch;
++      if (escape) {
++        escape = false;
++      } else if (ch === '\\') {
++        escape = true;
++      } else if (ch === '"') {
++        inString = false;
++      }
++      i += 1;
++      continue;
++    }
++    if (ch === '"') {
++      inString = true;
++      out += ch;
++      i += 1;
++      continue;
++    }
++    if (ch === '/' && next === '/') {
++      i += 2;
++      while (i < text.length && text[i] !== '\n') i += 1;
++      continue;
++    }
++    if (ch === '/' && next === '*') {
++      i += 2;
++      while (i < text.length && !(text[i] === '*' && text[i + 1] === '/')) i += 1;
++      i += 2;
++      continue;
++    }
++    out += ch;
++    i += 1;
++  }
++  return out.replace(/,(\s*[}\]])/g, '$1');
++}
++
++function collectTsconfigOverrides(filePaths) {
++  const overrides = {};
++  const visitedConfigs = new Set();
++  const checkedDirs = new Set();
++
++  function inspectConfig(configPath) {
++    const abs = path.resolve(configPath);
++    if (visitedConfigs.has(abs)) return;
++    visitedConfigs.add(abs);
++    let raw;
++    try {
++      raw = fs.readFileSync(abs, 'utf8');
++    } catch {
++      return;
++    }
++    let parsed;
++    try {
++      parsed = JSON.parse(stripJsonc(raw));
++    } catch {
++      return;
++    }
++    if (!parsed || typeof parsed !== 'object') return;
++    const dir = path.dirname(abs);
++    if (Array.isArray(parsed.references)) {
++      for (const ref of parsed.references) {
++        if (ref && typeof ref.path === 'string') {
++          const target = path.resolve(dir, ref.path);
++          const candidate = target.endsWith('.json') ? target : path.join(target, 'tsconfig.json');
++          inspectConfig(candidate);
++        }
++      }
++    }
++    if (typeof parsed.extends === 'string') {
++      if (parsed.extends.startsWith('.')) {
++        const target = path.resolve(dir, parsed.extends);
++        inspectConfig(target.endsWith('.json') ? target : `${target}.json`);
++      }
++    } else if (Array.isArray(parsed.extends)) {
++      for (const ext of parsed.extends) {
++        if (typeof ext === 'string' && ext.startsWith('.')) {
++          const target = path.resolve(dir, ext);
++          inspectConfig(target.endsWith('.json') ? target : `${target}.json`);
++        }
++      }
++    }
++    if ('contentMappers' in parsed) {
++      const cleaned = { ...parsed };
++      delete cleaned.contentMappers;
++      overrides[abs] = JSON.stringify(cleaned, null, 2);
++    }
++  }
++
++  for (const file of filePaths) {
++    let dir = path.dirname(path.resolve(file));
++    while (!checkedDirs.has(dir)) {
++      checkedDirs.add(dir);
++      const candidate = path.join(dir, 'tsconfig.json');
++      if (fs.existsSync(candidate)) {
++        inspectConfig(candidate);
++      }
++      const parent = path.dirname(dir);
++      if (parent === dir) break;
++      dir = parent;
++    }
++  }
++  return overrides;
++}
++
++const args = process.argv.slice(2);
++if (args[0] === 'headless') {
++  const chunks = [];
++  process.stdin.on('data', (chunk) => chunks.push(chunk));
++  process.stdin.on('end', () => {
++    let input = Buffer.concat(chunks);
++    try {
++      const payload = JSON.parse(input.toString('utf8'));
++      const filePaths = [];
++      if (Array.isArray(payload.configs)) {
++        for (const cfg of payload.configs) {
++          if (Array.isArray(cfg.file_paths)) {
++            filePaths.push(...cfg.file_paths);
++          }
++        }
++      }
++      const overrides = collectTsconfigOverrides(filePaths);
++      if (Object.keys(overrides).length > 0) {
++        payload.source_overrides = { ...(payload.source_overrides ?? {}), ...overrides };
++        input = Buffer.from(JSON.stringify(payload), 'utf8');
++      }
++    } catch {
++      // Pass through unmodified if stdin is not JSON.
++    }
++    const result = child_process.spawnSync(exePath, args, {
++      input,
++      stdio: ['pipe', 'inherit', 'inherit'],
++      maxBuffer: 256 * 1024 * 1024,
++    });
++    if (result.error) {
++      throw result.error;
++    }
++    if (typeof result.status === 'number') {
++      process.exitCode = result.status;
++    } else if (result.signal) {
++      process.kill(process.pid, result.signal);
++    }
+   });
+-} catch (e) {
+-  if (e.status) {
+-    process.exitCode = e.status;
+-  } else {
+-    throw e;
++} else {
++  try {
++    child_process.execFileSync(exePath, args, {
++      stdio: 'inherit',
++    });
++  } catch (e) {
++    if (e.status) {
++      process.exitCode = e.status;
++    } else {
++      throw e;
++    }
+   }
+ }

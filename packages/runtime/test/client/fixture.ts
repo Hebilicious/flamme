@@ -385,15 +385,13 @@ export function infiniteInfoArtifact(): Artifact<'query', InfoData> {
 
 /** The same document with no baked policy: `config.cachePolicy` decides (§5.5). */
 export function infoArtifactWithoutPolicy(): Artifact<'query', InfoData> {
-  const { policy, ...rest } = infoArtifact();
-  void policy;
+  const { policy: _policy, ...rest } = infoArtifact();
   return rest;
 }
 
 /** The same document with `@loading` stripped: a store that must never show a frame. */
 export function infoArtifactWithoutLoading(): Artifact<'query', InfoData> {
-  const { enableLoadingState, ...rest } = infoArtifact();
-  void enableLoadingState;
+  const { enableLoadingState: _enableLoadingState, ...rest } = infoArtifact();
   return rest;
 }
 
@@ -431,8 +429,7 @@ function toggleSelectionWithoutFieldOperations(): SubscriptionSelection {
   if (payload === undefined || species === undefined) {
     return toggleSelection;
   }
-  const { operations, ...rest } = species;
-  void operations;
+  const { operations: _operations, ...rest } = species;
   const fields: Record<string, FieldSpec> = { ...payload.selection?.fields, species: rest };
   return {
     fields: {

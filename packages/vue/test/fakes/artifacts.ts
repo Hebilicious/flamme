@@ -528,8 +528,7 @@ export function speciesPayload(overrides: Record<string, unknown> = {}): Record<
  * has resolved but one nested field is still a placeholder (§7.1, §8.7 property 1).
  */
 export function speciesWithoutMoves(): Record<string, unknown> {
-  const { moves, ...rest } = speciesPayload();
-  void moves;
+  const { moves: _moves, ...rest } = speciesPayload();
   return rest;
 }
 

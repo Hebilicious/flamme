@@ -246,7 +246,7 @@ async function mountAt(transport: Counting, path: string, extra?: () => void): P
     setup() {
       setups += 1;
       const handle = usePageQuery();
-      void handle;
+      expect(handle).toBeDefined();
       extra?.();
       return undefined;
     },

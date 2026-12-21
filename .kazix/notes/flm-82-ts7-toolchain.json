@@ -1,0 +1,16 @@
+{
+  "summary": "Upgrade workspace toolchain to TypeScript 7.1.2 and @vue/content-mapper, drop removed baseUrl from emitted tsconfigs, and keep all packages compatible with strict TS 7.1 checks.",
+  "kind": "improvement",
+  "changes": {
+    "cli": "patch",
+    "core": "patch",
+    "effect": "patch",
+    "local": "patch",
+    "nuxt": "patch",
+    "router": "patch",
+    "runtime": "patch",
+    "vite": "patch",
+    "vue": "patch",
+    "tooling": "patch"
+  }
+}

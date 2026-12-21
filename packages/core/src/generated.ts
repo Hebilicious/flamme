@@ -40,7 +40,6 @@ export const GENERATED_BANNER =
 export function emitTsconfig(): string {
   const config = {
     compilerOptions: {
-      baseUrl: '.',
       paths: { $flamme: ['./index.ts'], '$flamme/*': ['./*'] },
       rootDirs: ['..', '.'],
       target: 'ES2023',

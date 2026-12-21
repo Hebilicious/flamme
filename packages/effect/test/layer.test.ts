@@ -75,7 +75,7 @@ describe('buildClient', () => {
     const source = createClient({
       fetch: recordingTransport(() => ({ data: speciesPayload() })).transport,
     });
-    void source;
+    expect(source).toBeDefined();
     const { fetch } = fakeFetch();
     const hydrated = createClient({
       fetch: recordingTransport(() => ({ data: speciesPayload() })).transport,

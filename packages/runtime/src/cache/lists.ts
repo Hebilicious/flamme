@@ -590,8 +590,7 @@ export class ListManager {
   }
 
   /** A frozen summary of a list, or `null` when it is not registered. */
-  snapshot(name: string, mask?: boolean): ListSnapshot | null {
-    void mask;
+  snapshot(name: string, _mask?: boolean): ListSnapshot | null {
     const spec = this.#lists.get(name);
     if (spec === undefined) {
       return null;

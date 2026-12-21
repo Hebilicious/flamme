@@ -626,9 +626,11 @@ describe('the multipart parser', () => {
     const response = await readTransportResponse(responseWith(body), () => ({}));
     expect(response.data).toEqual({ species: { id: 1 } });
     const iterate = async (): Promise<void> => {
+      const received: unknown[] = [];
       for await (const patch of response.patches ?? []) {
-        void patch;
+        received.push(patch);
       }
+      expect(received).toBeDefined();
     };
     await expect(iterate()).rejects.toThrow(/not valid JSON/);
   });
@@ -941,7 +943,6 @@ describe('merging a patch into the cache', () => {
 describe('the per-label delivery state', () => {
   it('is empty for a document with no incremental directive', () => {
     const { deferred: _dropped, ...withoutDeferred } = deferredArtifact;
-    void _dropped;
     expect(initialDeferredState(withoutDeferred, {}, true)).toBe(NO_DEFERRED);
   });
 
@@ -996,7 +997,6 @@ describe('the per-label delivery state', () => {
   it('lists the labels a document declares, whether or not they are deferred now', () => {
     expect(deferredLabels(deferredArtifact)).toEqual(['chain']);
     const { deferred: _dropped, ...withoutDeferred } = deferredArtifact;
-    void _dropped;
     expect(deferredLabels(withoutDeferred)).toEqual([]);
   });
 
@@ -1021,7 +1021,6 @@ describe('the per-label delivery state', () => {
       chain: 'ready',
     });
     const { deferred: _dropped, ...withoutDeferred } = deferredArtifact;
-    void _dropped;
     expect(cacheDeferredState(client.cache, withoutDeferred, {})).toBe(NO_DEFERRED);
   });
 

@@ -103,7 +103,7 @@ test('prefetch resolves the artifact data and takes the input', () => {
 
 test('the route query handle has useQuery’s surface', () => {
   const surface: Omit<QueryHandle<HelloData>, 'errors'> = handle;
-  void surface;
+  expectTypeOf(surface).toEqualTypeOf<Omit<QueryHandle<HelloData>, 'errors'>>();
 
   expectTypeOf(handle.errors.value).toEqualTypeOf<readonly GraphQLResponseError[] | null>();
   expectTypeOf(handle.loaderError.value).toEqualTypeOf<QueryLoaderError | null>();

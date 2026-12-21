@@ -20,20 +20,15 @@ declare const page: ParentPage;
 /** The key the parent hands the child component that declares the fragment. */
 declare const key: ProofMaskChild$key;
 
-const parentTitle: string = page.title;
-void parentTitle;
+export const parentTitle: string = page.title;
 
 declare const childData: ProofMaskChild$data;
-const childSlug: string = childData.slug;
-void childSlug;
+export const childSlug: string = childData.slug;
 
 // @ts-expect-error the fragment does not name `title`, so the masked reference has no such field
-const maskedTitle: string = key.title;
-void maskedTitle;
+export const maskedTitle: string = key.title;
 // @ts-expect-error the marker holds fragment references only, not the parent's fields
-const maskedHtml: string = key.html;
-void maskedHtml;
+export const maskedHtml: string = key.html;
 
 // @ts-expect-error a fragment key is not the parent's DocPage
-const asParent: ParentPage = key;
-void asParent;
+export const asParent: ParentPage = key;
