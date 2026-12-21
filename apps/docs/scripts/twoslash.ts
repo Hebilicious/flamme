@@ -15,6 +15,8 @@ import { fileURLToPath } from 'node:url';
 import { codeToTokens, pierreDark, pierreLight } from '@pierre/highlights';
 import ts from 'typescript-js';
 
+import { escapeHtml, spliceVueFragmentGraphqlTokens, styleAttr } from '../src/fragment-tokens.ts';
+
 /** A hover annotation anchored to a UTF-16 range `[start, end)` in the rendered code. */
 export interface TwoslashHover {
   readonly start: number;
@@ -743,21 +745,6 @@ function dedupeHovers(hovers: readonly TwoslashHover[]): TwoslashHover[] {
   return out;
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
-
-function styleAttr(htmlStyle: Readonly<Record<string, string>> | undefined): string {
-  if (htmlStyle === undefined) return '';
-  const parts = Object.entries(htmlStyle).map(([k, v]) => `${k}:${v}`);
-  return parts.length === 0 ? '' : ` style="${escapeHtml(parts.join(';'))}"`;
-}
-
 /**
  * Renders a code block with `@pierre/highlights` (`codeToTokens`) spliced with
  * Twoslash hover annotations and inline `// ^?` query callout boxes.
@@ -769,6 +756,19 @@ export function renderTwoslashHtml(rawCode: string, lang: TwoslashLang): string 
     themes: { light: pierreLight, dark: pierreDark },
     defaultColor: false,
   });
+  const tokenLines =
+    lang === 'vue' && code.includes('<fragment')
+      ? spliceVueFragmentGraphqlTokens(
+          code,
+          tokenized.tokens,
+          (inner) =>
+            codeToTokens(inner, {
+              lang: 'graphql',
+              themes: { light: pierreLight, dark: pierreDark },
+              defaultColor: false,
+            }).tokens,
+        )
+      : tokenized.tokens;
 
   const queriesByLine = new Map<number, TwoslashQuery[]>();
   for (const q of queries) {
@@ -780,8 +780,8 @@ export function renderTwoslashHtml(rawCode: string, lang: TwoslashLang): string 
   let hoverIdx = 0;
   const renderedLines: string[] = [];
 
-  for (let lineIdx = 0; lineIdx < tokenized.tokens.length; lineIdx += 1) {
-    const lineTokens = tokenized.tokens[lineIdx] ?? [];
+  for (let lineIdx = 0; lineIdx < tokenLines.length; lineIdx += 1) {
+    const lineTokens = tokenLines[lineIdx] ?? [];
     let lineHtml = '';
     for (const token of lineTokens) {
       const tokStart = token.offset;
