@@ -13,13 +13,17 @@ import SpeciesList from '../pages/dex/+page.gql';
 import { speciesLocation, statsLocation } from '../species-path.js';
 import { hardwareFinishes, useHardwareTheme, type HardwareTheme } from '../theme-store.js';
 import { recordLocalRead } from '../telemetry.js';
-import InstrumentIcon from './InstrumentIcon.vue';
+import InstrumentIcon, { type InstrumentIconName } from './InstrumentIcon.vue';
 import InstrumentSheet from './InstrumentSheet.vue';
 import TypeEmblem from './TypeEmblem.vue';
 
 const props = defineProps<{
   readonly dexTarget: RouteLocationRaw;
-  readonly tools: readonly { readonly name: string; readonly to: string }[];
+  readonly tools: readonly {
+    readonly name: string;
+    readonly to: string;
+    readonly icon: InstrumentIconName;
+  }[];
 }>();
 const emit = defineEmits<{ readonly close: []; readonly telemetry: [] }>();
 const route = useRoute();
@@ -35,6 +39,7 @@ const listId = 'omni-choices';
 
 interface Choice {
   readonly label: string;
+  readonly icon?: InstrumentIconName;
   readonly group: string;
   readonly to?: RouteLocationRaw;
   readonly id?: number;
@@ -73,14 +78,19 @@ const choices = computed(() => {
       result.push(speciesChoice(entry.node.id, entry.node.name));
   }
   const destinations = [
-    { name: 'National Dex', to: props.dexTarget },
-    { name: 'Species', to: speciesLocation(lastSpeciesId.value, generation) },
+    { name: 'National Dex', icon: 'dex', to: props.dexTarget },
+    { name: 'Species', icon: 'species', to: speciesLocation(lastSpeciesId.value, generation) },
     ...props.tools,
-    { name: 'Stats', to: statsLocation(lastSpeciesId.value, generation) },
-  ];
+    { name: 'Stats', icon: 'table', to: statsLocation(lastSpeciesId.value, generation) },
+  ] as const;
   for (const destination of destinations) {
     if (matches(destination.name))
-      result.push({ label: destination.name, group: 'Destinations', to: destination.to });
+      result.push({
+        label: destination.name,
+        group: 'Screens',
+        icon: destination.icon,
+        to: destination.to,
+      });
   }
   if (input) {
     for (const type of TYPE_NAMES) {
@@ -95,12 +105,14 @@ const choices = computed(() => {
   }
   for (const finish of hardwareFinishes) {
     if (matches(finish.name) || (input && matches('theme')))
-      result.push({ label: finish.name, group: 'Hardware', theme: finish.id });
+      result.push({ label: finish.name, group: 'Hardware', icon: 'hardware', theme: finish.id });
   }
-  if (matches('Telemetry Lens')) result.push({ label: 'Telemetry Lens', group: 'System' });
+  if (matches('Telemetry Lens'))
+    result.push({ label: 'Telemetry Lens', icon: 'telemetry', group: 'System' });
   if (input)
     result.push({
-      label: 'Filter Dex for “' + input + '”',
+      label: 'Filter Dex · “' + input + '”',
+      icon: 'filter',
       group: 'Actions',
       to: { path: '/dex', query: { ...generationLinkQuery(generation), q: input } },
     });
@@ -150,7 +162,7 @@ function onKey(event: KeyboardEvent): void {
           type="search"
           aria-label="Search Pokédex"
           data-testid="omni-search"
-          placeholder="Species, #, types, tools or themes"
+          placeholder="Name, #, type or tool"
           role="combobox"
           autocomplete="off"
           autofocus
@@ -163,7 +175,7 @@ function onKey(event: KeyboardEvent): void {
       </label>
     </template>
     <div :id="listId" role="listbox" aria-label="Search results">
-      <template v-for="(choice, i) in choices" :key="choice.group + choice.label + choice.id">
+      <template v-for="(choice, i) in choices" :key="i + choice.group + choice.label">
         <p v-if="choices[i - 1]?.group !== choice.group" class="legend">{{ choice.group }}</p>
         <button
           :id="'choice-' + i"
@@ -178,15 +190,13 @@ function onKey(event: KeyboardEvent): void {
         >
           <img v-if="choice.id" :src="`/sprites/${choice.id}.png`" width="40" height="40" alt="" />
           <TypeEmblem v-else-if="choice.type" :type="choice.type" :size="22" class="type-label" />
-          <InstrumentIcon v-else :name="choice.theme ? 'hardware' : 'chevron-right'" :size="18" />
+          <InstrumentIcon v-else :name="choice.icon ?? 'chevron-right'" :size="18" />
           <span>{{ choice.label }}</span>
           <small v-if="choice.id">{{ formatDexNumber(choice.id) }}</small>
         </button>
       </template>
     </div>
-    <p v-if="!list" class="offline">
-      Open the National Dex to save its name index. You can jump directly with a number.
-    </p>
+    <p v-if="!list" class="offline">Search by #. Open Dex to load names.</p>
   </InstrumentSheet>
 </template>
 
@@ -195,27 +205,49 @@ function onKey(event: KeyboardEvent): void {
   width: min(40rem, calc(100% - 2rem));
   margin-top: min(12dvh, 6rem);
 }
+.omni[open] {
+  animation: none;
+}
+.omni :deep(.sheet-body) {
+  height: min(37.5rem, 80dvh);
+}
+.omni :deep(.sheet-content) {
+  padding: 0.75rem;
+  scrollbar-gutter: stable;
+}
 .omni-input {
   display: flex;
   align-items: center;
   min-width: 0;
-  gap: 0.75rem;
+  border-radius: var(--radius);
+  box-shadow: inset 0 0 0 1px var(--rail-muted);
+  padding-inline: 0.625rem;
+  min-height: var(--hit);
+  gap: 0.625rem;
+  background: var(--shell-deep);
+  color: var(--rail-muted);
   flex: 1;
 }
 .omni-input input {
   width: 100%;
   min-width: 0;
   background: transparent;
+  color: var(--on-rail);
+  color-scheme: dark;
   border: 0;
   line-height: 2rem;
   outline: none;
   box-shadow: none;
 }
 .omni-input:focus-within {
-  color: var(--focus);
+  color: var(--signal);
+  box-shadow:
+    inset 0 0 0 2px var(--signal),
+    0 0 8px var(--glow);
 }
 .omni-input input::placeholder {
-  color: var(--muted);
+  color: var(--rail-muted);
+  opacity: 1;
 }
 .legend {
   margin: 0.75rem 0.5rem 0.25rem;
@@ -227,11 +259,12 @@ function onKey(event: KeyboardEvent): void {
 .option {
   width: 100%;
   min-height: 3rem;
-  display: flex;
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.5rem;
   text-align: left;
-  padding: 0.5rem 0.75rem;
+  padding: 0.25rem 0.75rem 0.25rem 0.25rem;
   border-radius: var(--radius);
   overflow-wrap: anywhere;
   font-weight: 600;
@@ -239,16 +272,28 @@ function onKey(event: KeyboardEvent): void {
 .option img {
   image-rendering: pixelated;
 }
-.option span {
+.option > :first-child {
+  justify-self: center;
+}
+.option .type-label + span {
   text-transform: capitalize;
 }
 .option small {
-  margin-left: auto;
-  font-family: var(--digits);
+  color: var(--muted);
+  font: 500 0.8125rem var(--digits);
 }
 .option[aria-selected='true'] {
   background: var(--inset);
-  box-shadow: inset 4px 0 var(--key);
+  box-shadow: inset 3px 0 var(--accent-ink);
+}
+@media (hover: hover) and (pointer: fine) {
+  .omni-input:hover {
+    color: var(--signal);
+  }
+  .option:hover {
+    background: color-mix(in srgb, var(--type-color) 12%, var(--panel));
+    box-shadow: inset 0 0 0 1px var(--accent-ink);
+  }
 }
 .offline {
   font-size: 0.875rem;
@@ -258,6 +303,10 @@ function onKey(event: KeyboardEvent): void {
   .omni {
     width: 100%;
     margin-top: auto;
+  }
+  .omni :deep(.sheet-head) {
+    padding-inline: 0.5rem;
+    gap: 0.375rem;
   }
 }
 </style>

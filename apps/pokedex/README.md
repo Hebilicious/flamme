@@ -66,7 +66,7 @@ On the first tool visit, the production app warms the other tool screens, indexe
 comparison for offline use when the service worker is active and Data Saver is off. Detail lists
 are fetched on demand.
 
-Open the **Telemetry Lens** with the blue lens or pulse button. **Wire** counts transport calls,
+Open the **Telemetry Lens** with the blue lens or dock status. **Wire** counts transport calls,
 **Cache hits** counts completed, fresh query reads that Flamme served from cache, and **Local
 lookups** counts searches and filters on loaded data. **JSON KB** estimates parsed response size
 and excludes unmeasured streams. The panel also shows the Vue Vapor runtime, route, sync status
@@ -232,38 +232,29 @@ the layout draws its own cue: a shadow along the LCD's bottom edge, shown while 
 below. `scrollbar-gutter: stable` reserves the scrollbar's width at every size, so crossing the
 threshold cannot shift the readouts sideways.
 
-The type palette is the same kind of rule: `src/styles.css` is the **only** place `--type-color` is
-declared, and a component's default belongs in the `var()` reference (`var(--type-color, #7c8088)`). A
-scoped declaration on the same element as `data-type` is specificity 0,2,0 against the palette's
-0,1,0 and silently wins, which is how every badge and every row stripe rendered one fallback colour.
+### Hardware and navigation
 
-### Looking like a Pokédex
+The blue lens opens telemetry. The three lamps indicate offline or a warning (red), work in
+progress (yellow) and ready (green). Open **Hardware** to choose **Light · Crimson Field** or
+**Dark · Rotom Obsidian** and turn motion effects on or off. The system’s reduced motion
+preference takes priority.
 
-The target is the Houdini Pokédex example (`HoudiniGraphql/example-react-pokedex`, the one the docs
-link to): a red clamshell, a blue lens and three lights on the lid, black-outlined panels, green LCD
-readouts with the games' dot leaders, pixelated sprites on a framed panel, black navigation slabs, and
-VT323 for every readout (shipped from `public/fonts/`, precached by the worker, because the app has to
-render offline). The three lights are wired to the app's own state: red offline, yellow while writes
-wait, green when everything is settled. The lid's two section slabs mark the screen the reader is on:
-the current one is lit with the LCD's own material, carries `aria-current="page"`, and is painted
-differently from the black default, from the hover and from the press (`+layout.vue`; the browser check
-reads all four computed paints). `pokedex.org` is the second reference, and what this app takes
-from it is the _behaviour_ of its list: it never animates a filter, a search or a scroll.
+CSS Forge generates both finishes and the 18 type swatches from `cssforge.config.ts`. The active
+species’ primary and secondary types tint the display. The bezel, focus ring and active section
+pick up the primary colour. `RouteIndicator.vue` measures the selected tab and slides the highlight
+without moving the tabs.
+
+Press **⌘K** or **Ctrl+K** to find a species, type, tool or theme from any screen. In the National
+Dex, **/** focuses the list filter. Choose **Sort** to add and reorder sort keys. In each direction
+picker, use the arrow keys to highlight an option, Enter to select and Escape to cancel.
 
 ### The mobile layout
 
-The breakpoint strategy is **media queries**, because everything that switches is a viewport property:
-the device _is_ the viewport on a phone, and the tab bar owns the safe-area inset. One DOM, so a resize
-cannot leave the app half-switched, and the desktop layout is untouched above 48rem.
-
-- the bottom of the device (`Dex`, `Search`, `Random`) with 52px targets and `padding-bottom: env(safe-area-inset-bottom)`;
-- a compact lid (52px);
-- rows built for one hand: sprite left, name and number stacked, type badges, the star on the right edge;
-- the list's scroll container is bounded by the shell's flex column, which is what keeps its windowed
-  rendering honest (a browser check caught the unbounded version rendering all 1025 rows);
-- swipe left/right on the species page walks the dex (`src/use-swipe.ts`), with the arrow keys as the
-  keyboard equivalent and the existing prev/next links for a pointer;
-- the search box is 16px, so iOS Safari does not zoom the page when it is focused.
+On phones and short landscape screens, the bottom rail has **Dex**, **Species**, **Search**,
+**Random** and **Tools**. The shell reserves the device’s safe areas. The National Dex keeps the
+search field and view controls within reach and opens filters in a sheet. The list renders only
+the rows near the viewport. On the species screen, swipe left or right to move through the Dex,
+or use the arrow keys or previous and next links.
 
 ### Progressive and installable
 

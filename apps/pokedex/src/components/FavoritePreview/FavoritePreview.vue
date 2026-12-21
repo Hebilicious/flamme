@@ -95,6 +95,7 @@ function onContextMenu(event: MouseEvent): void {
   display: flex;
   align-items: center;
   justify-content: center;
+  border-radius: var(--radius);
   width: 100%;
   height: 100%;
 }
@@ -102,18 +103,20 @@ function onContextMenu(event: MouseEvent): void {
   width: 2.75rem;
   height: 2.75rem;
   image-rendering: pixelated;
+  transition: transform 120ms var(--snap);
 }
-.favorite-preview {
-  border-radius: 0.3rem;
-}
-.favorite-preview:hover {
-  background: var(--control-plate-light);
-}
-.favorite-preview:hover .favorite-sprite {
-  transform: scale(1.08);
-}
-.favorite-preview:active .favorite-sprite {
-  transform: scale(0.94);
+@media (hover: hover) and (pointer: fine) {
+  .favorite-entry:hover {
+    background: var(--ink-soft);
+  }
+  .favorite-preview:hover {
+    box-shadow:
+      inset 0 0 0 1px var(--signal),
+      0 0 10px var(--glow);
+  }
+  .favorite-preview:hover .favorite-sprite {
+    transform: translateY(-1px) scale(1.04);
+  }
 }
 @media (max-width: 48rem) {
   .favorite-sprite {

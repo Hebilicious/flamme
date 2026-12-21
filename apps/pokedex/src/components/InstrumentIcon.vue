@@ -1,36 +1,41 @@
 <script setup vapor lang="ts">
+export type InstrumentIconName =
+  | 'dex'
+  | 'species'
+  | 'chevron-down'
+  | 'physical'
+  | 'special'
+  | 'status'
+  | 'reticle'
+  | 'shiny'
+  | 'cube3d'
+  | 'audio'
+  | 'search'
+  | 'grid'
+  | 'table'
+  | 'filter'
+  | 'sort'
+  | 'party'
+  | 'compare'
+  | 'types'
+  | 'moves'
+  | 'abilities'
+  | 'telemetry'
+  | 'hardware'
+  | 'random'
+  | 'star'
+  | 'close'
+  | 'chevron-left'
+  | 'chevron-right'
+  | 'tools'
+  | 'check'
+  | 'plus'
+  | 'arrow-up'
+  | 'arrow-down';
+
 const props = withDefaults(
   defineProps<{
-    readonly name:
-      | 'physical'
-      | 'special'
-      | 'status'
-      | 'reticle'
-      | 'shiny'
-      | 'cube3d'
-      | 'audio'
-      | 'search'
-      | 'grid'
-      | 'table'
-      | 'filter'
-      | 'sort'
-      | 'party'
-      | 'compare'
-      | 'types'
-      | 'moves'
-      | 'abilities'
-      | 'telemetry'
-      | 'hardware'
-      | 'random'
-      | 'star'
-      | 'close'
-      | 'chevron-left'
-      | 'chevron-right'
-      | 'tools'
-      | 'check'
-      | 'plus'
-      | 'arrow-up'
-      | 'arrow-down';
+    readonly name: InstrumentIconName;
     readonly size?: number;
     readonly filled?: boolean;
     readonly amplitude?: number;
@@ -39,6 +44,10 @@ const props = withDefaults(
 );
 
 const lines = {
+  dex: 'M5 3h13l2 2v16H5ZM3 8h4m-4 8h4m3-9h6v5h-6zM10 16h2m3 0h1',
+  species:
+    'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM2 12h6.5m7 0H22M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z',
+  'chevron-down': 'm6 9 6 6 6-6',
   search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6',
   grid: 'M3 3h7v7H3ZM14 3h7v7h-7ZM3 14h7v7H3ZM14 14h7v7h-7Z',
   table: 'M3 4h18v16H3Zm0 5h18M3 15h18M9 4v16',

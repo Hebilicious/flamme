@@ -121,7 +121,7 @@ defineExpose({ show });
         aria-label="Search favorites"
       />
     </label>
-    <p v-if="!count">Use the star on a species to save it here.</p>
+    <p v-if="!count">Star a species to save it here.</p>
     <p v-else-if="!matches.length">No matching favorites</p>
     <div v-for="item in matches" :key="item.id" class="favorite-row">
       <NavLink
@@ -157,6 +157,12 @@ defineExpose({ show });
 .favorites-slot {
   flex: 1;
   min-width: 0;
+  padding-inline: 6px;
+  border-radius: var(--radius);
+  box-shadow:
+    inset 0 2px 3px #0005,
+    0 1px #ffffff26;
+  background: var(--shell-deep);
 }
 .favorites-row,
 .favorites-empty {
@@ -170,13 +176,19 @@ defineExpose({ show });
 .favorites-empty {
   font: 400 0.8125rem/1.125rem var(--body);
   white-space: nowrap;
+  padding-inline-start: 0.375rem;
 }
 .favorites-item {
   width: 44px;
   height: 44px;
 }
 .favorites-count {
-  min-width: 4.25rem;
+  min-width: 4rem;
+  width: 4.5rem;
+  gap: 0.375rem;
+  border: 1px solid transparent;
+  background: linear-gradient(#ffffff08, transparent), var(--ink-soft);
+  box-shadow: var(--seam);
   font: 600 0.875rem/1rem var(--digits);
   color: var(--on-rail);
 }
@@ -203,6 +215,19 @@ defineExpose({ show });
 }
 .favorite-row img {
   image-rendering: pixelated;
+}
+@media (hover: hover) and (pointer: fine) {
+  .favorites-count:hover {
+    border-color: var(--signal);
+    box-shadow:
+      var(--seam),
+      0 0 8px var(--glow);
+  }
+  .favorite-row a:hover {
+    background: var(--inset);
+    border-radius: var(--radius);
+    color: var(--accent-ink);
+  }
 }
 @media (max-width: 79rem) {
   .title {

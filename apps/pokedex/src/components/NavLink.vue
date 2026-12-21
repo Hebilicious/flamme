@@ -199,11 +199,10 @@ function onClick(event: MouseEvent): void {
 <style scoped>
 .nav-link {
   text-decoration: none;
-  color: inherit;
-  transition: transform 60ms ease-out;
+  transition: transform 120ms var(--snap);
 }
 .nav-link:active {
-  transform: translateY(1px);
+  transform: scale(0.97);
 }
 .disabled {
   opacity: 0.4;

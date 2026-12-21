@@ -58,13 +58,17 @@ onBeforeUnmount(() => sheet.value?.close?.());
   width: min(32rem, calc(100% - 2rem));
   max-width: 100%;
   max-height: none;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--rail);
   padding: 0;
-  background: var(--panel);
+  background: linear-gradient(130deg, var(--wash), transparent 42%), var(--panel);
   color: var(--ink);
-  box-shadow: var(--float);
+  box-shadow:
+    0 0 0 1px var(--rule),
+    0 0 0 3px var(--rail),
+    0 -1px 0 3px var(--signal),
+    var(--float);
   border-radius: 0.75rem;
-  --ring: var(--focus);
+  --ring: var(--accent-ink);
   --ring-gap: var(--panel);
 }
 .sheet[open] {
@@ -72,6 +76,17 @@ onBeforeUnmount(() => sheet.value?.close?.());
 }
 .sheet::backdrop {
   background: var(--scrim);
+}
+.sheet:has(input[type='search'])::backdrop,
+.party-sheet::backdrop {
+  background:
+    radial-gradient(ellipse 75% 80% at 0% 0%, var(--glow), transparent 92%),
+    radial-gradient(
+      ellipse 70% 65% at 95% 100%,
+      color-mix(in srgb, var(--secondary) 14%, transparent),
+      transparent
+    ),
+    var(--rail);
 }
 .sheet-body {
   display: flex;
@@ -88,6 +103,13 @@ onBeforeUnmount(() => sheet.value?.close?.());
   flex: none;
   border-bottom: 1px solid var(--divider);
 }
+.sheet-head {
+  --ring: var(--signal);
+  --ring-gap: var(--rail);
+  background: linear-gradient(#ffffff0f, transparent), var(--rail);
+  color: var(--on-rail);
+  box-shadow: inset 0 -2px var(--glow);
+}
 .sheet-head h2 {
   margin: 0;
   font: 700 1.25rem/1.5rem var(--display);
@@ -96,17 +118,19 @@ onBeforeUnmount(() => sheet.value?.close?.());
 .sheet-actions {
   border: 0;
   border-top: 1px solid var(--divider);
+  margin-block-start: auto;
   padding: 0.75rem 1rem;
 }
 .sheet-content {
   padding: 1rem;
   overflow-y: auto;
+  scrollbar-width: thin;
   overscroll-behavior: contain;
 }
 @keyframes open {
   from {
     opacity: 0;
-    transform: translateY(var(--distance, 8px));
+    transform: translateY(var(--distance, 8px)) scale(0.99);
   }
 }
 @media (max-width: 48rem) {
