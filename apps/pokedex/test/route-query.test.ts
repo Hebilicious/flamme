@@ -274,8 +274,12 @@ describe('REQ-4: fragment-aware prefetch', () => {
     const app = await mountRoute({ transport: mock.transport, path: '/1' });
     expect(requestsFor(mock, 1)).toEqual([...PAGE_OPERATIONS]);
 
-    const entries = app.wrapper.find('[data-testid="evolution-chain"]').findAll('a');
-    await entries[1]?.trigger('mouseenter');
+    await waitFor(
+      () => app.wrapper.find('[data-testid="evolution-chain"] a[href="/2"]').exists(),
+      app.client,
+      'the loaded Ivysaur link',
+    );
+    await app.wrapper.find('[data-testid="evolution-chain"] a[href="/2"]').trigger('mouseenter');
     await flushPromises();
     expect(countForId(mock, COMPOSED_PAGE_OPERATION, 2)).toBe(1);
     expect(requestsFor(mock, 1)).toEqual([...PAGE_OPERATIONS]);

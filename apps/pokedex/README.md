@@ -7,9 +7,8 @@ library, and then taken where the 2015 pokedex.org article pointed: the **whole 
 **purpose-built mobile layout**, and a **service worker** so the installed app cold-starts with the
 network gone.
 
-Three routes: `/dex` (the list: search, type and generation filters, windowed rows), `/[[id]]` (the
-species page, the optional id defaulting to `1`), and `/stats/[[id]]` (the secondary biometrics &
-base-stats screen demonstrating reader-visible `@defer`). The original operations (`Info`,
+Start at `/dex` to browse the list, `/[[id]]` to open a species (default `1`), or `/stats/[[id]]`
+to see biometrics and base stats arrive through `@defer`. The original operations (`Info`,
 `Favorites`, and the favourite write, idempotent as `setFavorite` now) are still there, the fragment
 graph is still (`SpriteInfo`, `SpeciesPreview` → `SpriteInfo`, `MoveDisplay`, `FavoritePreview`,
 `FavoriteSpecies_toggle`, `DexRow`), and the bundled fixture GraphQL API under `server/` serves the
@@ -48,6 +47,30 @@ repository. Unavailable media leave the local sprite and species data usable.
 - **Notes** saves each draft on the device as you type. **Save** sends up to 1,000 UTF-16 code units
   to the shared demo server through the local write queue. Confirming **Clear** sends an empty note.
   Other users can see saved notes on the same server instance, and the server forgets them on restart.
+
+## Power Tools
+
+- **Battle Party** at `/party` saves up to six members in order. Preview a replacement, select an
+  incoming type to inspect each member’s damage, or check the team’s estimated same-type attack
+  coverage. Edits update the dock immediately and queue for sync when offline.
+- **Compare** at `/compare?ids=6,9` starts with Charizard and Blastoise. Add up to six species to
+  the roster, choose a pair and compare stats, level ranges, size, abilities and defenses.
+- **Type chart** at `/types?attack=rock&type=fire&type2=flying` shows why Rock deals 4× damage.
+  The built-in chart works offline. The app checks all 324 matchups against the API when available.
+- **Moves** at `/moves?move=thunderbolt` and **Abilities** at `/abilities?ability=lightning-rod`
+  filter their indexes locally. Open an entry for its full effect summary and links to learners
+  or regular and hidden ability holders. Flamme keys both records by slug and caches each page of
+  24 learners separately.
+
+On the first tool visit, the production app warms the other tool screens, indexes and default
+comparison for offline use when the service worker is active and Data Saver is off. Detail lists
+are fetched on demand.
+
+Open the **Telemetry Lens** with the blue lens or pulse button. **Wire** counts transport calls,
+**Cache hits** counts completed, fresh query reads that Flamme served from cache, and **Local
+lookups** counts searches and filters on loaded data. **JSON KB** estimates parsed response size
+and excludes unmeasured streams. The panel also shows the Vue Vapor runtime, route, sync status
+and recent operations. Pausing or clearing the display leaves the cache and sync queue intact.
 
 ## Run it
 

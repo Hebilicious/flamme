@@ -1,0 +1,17 @@
+query MovesIndex {
+  types
+  moves {
+    slug
+    name
+    type
+    damageClass
+    power
+    accuracy
+    pp
+    priority
+    effectChance
+    shortEffect
+    target
+    learnerCount
+  }
+}

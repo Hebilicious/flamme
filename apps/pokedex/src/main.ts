@@ -22,12 +22,14 @@
  */
 import { DataLoaderPlugin } from '@flamme-graphql/router';
 import { createVaporApp } from 'vue';
-import { createWebHistory } from 'vue-router';
+import { createWebHistory, loadRouteLocation } from 'vue-router';
 
 import App from './App.vue';
 
-import { createAppClient } from './client.js';
-import { registerServiceWorker } from './pwa.js';
+import { createAppClient, transport } from './client.js';
+import { canWarmSpecies } from './prefetch.js';
+import { instrumentTransport } from './telemetry.js';
+import { registerServiceWorker, serviceWorkersSupported } from './pwa.js';
 import { createAppRouter } from './routes.js';
 import { initHardwareTheme } from './theme-store.js';
 import { installHistoryTransitions } from './view-transition.js';
@@ -47,6 +49,41 @@ async function start(): Promise<void> {
   const app = createVaporApp(App);
 
   installHistoryTransitions(router, { history });
+
+  if (import.meta.env.PROD && serviceWorkersSupported()) {
+    const tools = ['/party', '/compare', '/types', '/moves', '/abilities'];
+    const stop = router.afterEach((to, _from, failure) => {
+      if (failure || !tools.includes(to.path) || !canWarmSpecies()) return;
+      stop();
+      const warm = async () => {
+        if (!canWarmSpecies()) return;
+        const assets = new Set(['/sprites/6.png', '/sprites/9.png']);
+        for (const { name } of performance.getEntriesByType('resource')) {
+          const url = new URL(name);
+          if (url.origin === location.origin && /^\/assets\/[^/]+\.(css|js)$/.test(url.pathname))
+            assets.add(url.pathname);
+        }
+        const { warmToolIndexes } = await import('./tool-warm.js');
+        await Promise.allSettled([
+          ...Array.from(assets, async (path) => {
+            if (!(await caches.match(path, { ignoreVary: true })))
+              await fetch(path, { cache: 'force-cache' });
+          }),
+          ...tools.map((path) => loadRouteLocation(router.resolve(path))),
+          warmToolIndexes(flamme.client, instrumentTransport(transport, true)),
+        ]);
+      };
+      const schedule = () => {
+        const startWarm = () => {
+          void warm().catch(() => undefined);
+        };
+        if (window.requestIdleCallback) window.requestIdleCallback(startWarm);
+        else startWarm();
+      };
+      if (navigator.serviceWorker.controller) schedule();
+      else navigator.serviceWorker.addEventListener('controllerchange', schedule, { once: true });
+    });
+  }
 
   app.use(flamme.plugin);
   app.use(DataLoaderPlugin, dataLoader());

@@ -51,8 +51,13 @@ describe('a hand-written route beside the generated table', () => {
     expect(app.routes.map((route) => route.name)).toEqual([
       '+layout',
       '[[id]]',
+      'abilities',
+      'compare',
       'dex',
+      'moves',
+      'party',
       'stats.[[id]]',
+      'types',
       'legacy-species',
     ]);
     const legacy = app.routes.find((route) => route.name === 'legacy-species');

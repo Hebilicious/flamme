@@ -1,0 +1,9 @@
+query AbilitiesIndex {
+  abilities {
+    slug
+    name
+    shortEffect
+    generation
+    speciesCount
+  }
+}

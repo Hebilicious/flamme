@@ -1,0 +1,24 @@
+query PartyRoster {
+  party {
+    id
+    pokedexNumber
+    name
+    types
+    base_stats
+    baseStatTotal
+    sprites {
+      front
+    }
+  }
+  speciesList(limit: 1025) {
+    id
+    pokedexNumber
+    name
+    types
+    base_stats
+    baseStatTotal
+    sprites {
+      front
+    }
+  }
+}

@@ -1,0 +1,26 @@
+query AbilitySpecies($slug: String!) {
+  ability(slug: $slug) {
+    slug
+    name
+    shortEffect
+    generation
+    speciesCount
+    species {
+      id
+      pokedexNumber
+      name
+      types
+      baseStatTotal
+      sprites {
+        front
+      }
+      abilities {
+        isHidden
+        slot
+        ability {
+          slug
+        }
+      }
+    }
+  }
+}

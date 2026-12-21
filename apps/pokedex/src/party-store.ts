@@ -5,6 +5,7 @@
  * cleanly with the Pokédex GraphQL API (`setParty` / `setNote`) whenever online.
  */
 import { computed, ref } from 'vue';
+import { DEX_SIZE } from '../shared/dex-search.js';
 
 const PARTY_STORAGE_KEY = 'flamme.pokedex.party.v1';
 const NOTES_STORAGE_KEY = 'flamme.pokedex.notes.v1';
@@ -12,15 +13,15 @@ const NOTES_STORAGE_KEY = 'flamme.pokedex.notes.v1';
 /** Maximum number of Pokémon allowed in an active Battle Party. */
 export const MAX_PARTY_SLOTS = 6;
 
-function readStoredParty(): number[] {
+function readStoredParty(): number[] | null {
   try {
     const raw = globalThis.localStorage?.getItem(PARTY_STORAGE_KEY);
     if (raw === null || raw === undefined) {
-      return [];
+      return null;
     }
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) {
-      return [];
+      return null;
     }
     const unique: number[] = [];
     for (const item of parsed) {
@@ -28,6 +29,7 @@ function readStoredParty(): number[] {
         typeof item === 'number' &&
         Number.isInteger(item) &&
         item >= 1 &&
+        item <= DEX_SIZE &&
         !unique.includes(item) &&
         unique.length < MAX_PARTY_SLOTS
       ) {
@@ -36,7 +38,7 @@ function readStoredParty(): number[] {
     }
     return unique;
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -63,14 +65,18 @@ function readStoredNotes(): Record<number, string> {
   }
 }
 
-const partyIds = ref<readonly number[]>(readStoredParty());
+const restoredParty = readStoredParty();
+let initialized = restoredParty !== null;
+const partySaved = ref(true);
+const partyIds = ref<readonly number[]>(restoredParty ?? []);
 const notesById = ref<Readonly<Record<number, string>>>(readStoredNotes());
 
 function persistParty(next: readonly number[]): void {
   try {
-    globalThis.localStorage?.setItem(PARTY_STORAGE_KEY, JSON.stringify(next));
+    globalThis.localStorage.setItem(PARTY_STORAGE_KEY, JSON.stringify(next));
+    partySaved.value = true;
   } catch {
-    return;
+    partySaved.value = false;
   }
 }
 
@@ -87,10 +93,17 @@ function persistNotes(next: Readonly<Record<number, string>>): boolean {
 export function setPartyIds(ids: readonly number[]): void {
   const next: number[] = [];
   for (const id of ids) {
-    if (Number.isInteger(id) && id >= 1 && !next.includes(id) && next.length < MAX_PARTY_SLOTS) {
+    if (
+      Number.isInteger(id) &&
+      id >= 1 &&
+      id <= DEX_SIZE &&
+      !next.includes(id) &&
+      next.length < MAX_PARTY_SLOTS
+    ) {
       next.push(id);
     }
   }
+  initialized = true;
   partyIds.value = next;
   persistParty(next);
 }
@@ -139,6 +152,7 @@ export function saveTrainerNote(id: number, text: string): boolean {
 
 /** Resets party and notes state (used in tests). */
 export function resetPartyStore(): void {
+  initialized = false;
   partyIds.value = [];
   notesById.value = {};
   persistParty([]);
@@ -152,6 +166,10 @@ export function usePartyStore() {
 
   return {
     partyIds,
+    partySaved,
+    seedParty(ids: readonly number[]) {
+      if (!initialized) setPartyIds(ids);
+    },
     notesById,
     count,
     isFull,

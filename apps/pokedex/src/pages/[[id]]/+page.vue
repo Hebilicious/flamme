@@ -48,7 +48,7 @@ import {
   withGeneration,
 } from '../../generation-filter.js';
 import { rememberSpecies } from '../../last-species.js';
-import { sameQuery } from '../../query-value.js';
+import { queryValue, sameQuery } from '../../query-value.js';
 import { statsLocation } from '../../species-path.js';
 import { useFlammeTelemetry } from '../../telemetry.js';
 import StatsCalculator from '../../components/StatsCalculator.vue';
@@ -240,7 +240,14 @@ const learnset = computed<readonly MoveEntry[]>(() =>
  * itself lives in `src/generation-filter.ts`, next to the key it reads, because the dex list needs the
  * same rule read against its own chips.
  */
-const generation = computed(() => effectiveGeneration(chosenGeneration.value, learnset.value));
+const linkedMove = computed(() => queryValue(route.query['move']));
+const generation = computed(() => {
+  const relevant =
+    linkedMove.value && chosenGeneration.value === null
+      ? learnset.value.filter((entry) => entry.move.slug === linkedMove.value)
+      : [];
+  return effectiveGeneration(chosenGeneration.value, relevant.length ? relevant : learnset.value);
+});
 
 /** The chosen generation's moves: one partition of the learnset, in the server's order. */
 const moves = computed<readonly MoveEntry[]>(() =>
@@ -277,9 +284,16 @@ const currentMove = computed<MoveEntry | null>(() => moves.value[moveIndex.value
 const movePosition = computed(() => Math.min(moveIndex.value + 1, Math.max(1, moveTotal.value)));
 
 /** A different species or generation is a different list: the cursor starts at its first move. */
-watch([id, generation], () => {
-  moveIndex.value = 0;
-});
+watch(
+  [id, generation, linkedMove],
+  () => {
+    moveIndex.value = Math.max(
+      0,
+      moves.value.findIndex((entry) => entry.move.slug === linkedMove.value),
+    );
+  },
+  { immediate: true },
+);
 
 /** A shorter list must not leave the cursor past its end. */
 watch(moveTotal, (total) => {

@@ -1,6 +1,6 @@
 <script setup vapor lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { prepareSpriteMorph } from '../sprite-slot.js';
 import { MOVE_METHODS, TYPE_NAMES } from '../../data/compact.js';
 import { normalizeSearchText } from '../../shared/dex-search.js';
@@ -78,6 +78,7 @@ watch(
   { flush: 'sync' },
 );
 
+const route = useRoute();
 const navigation = useRouter().options.history;
 function rememberPosition() {
   navigation.replace(navigation.location, {
@@ -133,8 +134,20 @@ function rowKey(entry: MoveEntry) {
   return [entry.generation, entry.move.slug, entry.method, entry.learned_at].join('/');
 }
 watch(
-  [() => props.id, () => props.generation],
-  async ([id, generation]) => {
+  [() => props.id, () => props.generation, () => route.query['move']],
+  async ([id, generation, slug]) => {
+    if (typeof slug === 'string' && generation) {
+      const index = matched.value.findIndex((entry) => entry.move.slug === slug);
+      if (index >= 0) {
+        page.value = Math.floor(index / size.value) + 1;
+        expanded.value = rowKey(matched.value[index]!);
+        await nextTick();
+        document
+          .querySelector<HTMLElement>('.learnset .effect')
+          ?.scrollIntoView?.({ block: 'center' });
+        return;
+      }
+    }
     const saved = navigation.state['learnset'];
     if (
       !generation ||
