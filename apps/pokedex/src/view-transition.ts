@@ -134,9 +134,7 @@ export async function runViewTransition(
     return false;
   }
 
-  /** The update's own failure, kept out of the browser's promise chain so it can be re-thrown. */
   let failure: { error: unknown } | null = null;
-  /** Resolves once the update callback has run and Vue has rendered, success or failure. */
   let markUpdated: (() => void) | null = null;
   const updated = new Promise<void>((resolve) => {
     markUpdated = resolve;
@@ -164,7 +162,6 @@ export async function runViewTransition(
     return false;
   }
 
-  /** The animation's own end: the name comes off the shared element on every path. */
   const animationDone = transition.finished
     .catch(() => {})
     .then(() => {

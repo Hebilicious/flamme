@@ -142,13 +142,6 @@ export interface MockTransportOptions {
   readonly delayMs?: number;
   /** Artificial latency for the favourite writes (`SetFavoriteOn`/`Off`), so a write is observable. */
   readonly toggleDelayMs?: number;
-  /**
-   * Ids whose **read** of `species.favorite` answers `false` even while the favourites list holds
-   * them: a stale record, or another tab's write the client has not seen. That divergence is what the
-   * star's old boolean model could not survive, and the machine reconciles it
-   * (`src/favorite-machine.ts`). A favourite **write** always answers the post-write state, so this
-   * only bends the reads.
-   */
   readonly staleFavoriteIds?: readonly number[];
 }
 
@@ -159,13 +152,8 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
   const stale = new Set<number>(options.staleFavoriteIds ?? []);
   const calls: RecordedCall[] = [];
   const inFlight = new Map<string, number>();
-  /** The composed operations, by the generated artifact's own name. */
   const composed = new Set<string>([SpeciesComposed.name]);
 
-  /**
-   * One species payload, with the connection paged exactly like the fixture. `read` distinguishes the
-   * reads from a write's answer: a write answers the state it just reached, a read can be stale.
-   */
   function speciesPayload(species: SpeciesFixture, read = true): Record<string, unknown> {
     const spellings = Object.fromEntries(
       [...NAME_FORMAT_KEYS].map(([key, format]) => [
@@ -272,12 +260,6 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
     };
   }
 
-  /**
-   * The list route's payload: `speciesCount`, the type list and every row. The rows carry the
-   * fields the list document selects itself (`id`, `name`, `types`, `generation`) **and** the
-   * `DexRow` fragment's (`pokedexNumber`, `favorite`, `sprites`), exactly as the fixture's
-   * `speciesList` resolver plus the fragment selection produce them.
-   */
   function listPayload(): Record<string, unknown> {
     return {
       speciesCount: options.species.length,
@@ -286,7 +268,6 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
     };
   }
 
-  /** The evolution chain, as `[Species!]!`. */
   function chainPayload(species: SpeciesFixture): readonly unknown[] {
     return species.evolutionChain.flatMap((id) => {
       const form = byId.get(id);
@@ -294,15 +275,6 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
     });
   }
 
-  /**
-   * The move connection, in full.
-   *
-   * The species page reads the **whole** learnset — every generation of it — in its one read (`moves`
-   * with no window and no `generation`), so that is what the fixture answers: every move, with a
-   * cursor on each edge and its `generation`. The screen filters the partition the chips select; the
-   * version before this one paged `first: 1` per request, which is what made an arrow press a round
-   * trip.
-   */
   function movesPayload(species: SpeciesFixture): Record<string, unknown> {
     const edges = species.moves.map((move, index) => ({
       __typename: 'SpeciesMoveEdge',
@@ -338,7 +310,6 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
     };
   }
 
-  /** Answers one request from the fixture data. */
   function respond(request: TransportRequest): TransportResponse {
     const variables = request.variables;
     if (composed.has(request.operationName)) {

@@ -43,7 +43,6 @@ import {
   type SpeciesFixture,
 } from './helpers/mock-transport.js';
 
-/** The plugin list type test-utils takes, named once for the fragment mounts below. */
 /** A shell that renders only the routed page, so the layout's own query is not part of a count. */
 function pageRoutes(component: Component): readonly FlammeRoute[] {
   const kept = records.filter((route) => route.meta.flamme !== 'layout');

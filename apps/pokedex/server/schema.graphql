@@ -1,10 +1,3 @@
-# Schema shape for the Pokédex Edge GraphQL API.
-#
-# Preserves full interoperability with the Houdini Pokédex fixture shape while
-# extending it additively into a complete PokemonDB-grade GraphQL API covering
-# all 1,025 species (Gen 1..9), abilities, move metadata, branching evolution
-# trees, 18x18 type defenses, verified Pokemon-3D-api GLB forms, Battle Party,
-# and offline-first Trainer Notes.
 scalar Map
 
 type Query {
