@@ -26,7 +26,7 @@ import { createWebHistory, loadRouteLocation } from 'vue-router';
 
 import App from './App.vue';
 
-import { createAppClient, transport } from './client.js';
+import { createAppClient, transport, warmOfflineEngine } from './client.js';
 import { canWarmSpecies } from './prefetch.js';
 import { instrumentTransport } from './telemetry.js';
 import { registerServiceWorker, serviceWorkersSupported } from './pwa.js';
@@ -35,7 +35,14 @@ import { initHardwareTheme } from './theme-store.js';
 import { installHistoryTransitions } from './view-transition.js';
 
 // oxlint-disable-next-line import/no-unassigned-import
+import 'virtual:cssforge.css';
+// oxlint-disable-next-line import/no-unassigned-import
 import './styles.css';
+
+function scheduleIdle(task: () => void): void {
+  if (window.requestIdleCallback) window.requestIdleCallback(task);
+  else setTimeout(task, 250);
+}
 
 async function start(): Promise<void> {
   initHardwareTheme();
@@ -52,6 +59,17 @@ async function start(): Promise<void> {
 
   if (import.meta.env.PROD && serviceWorkersSupported()) {
     const tools = ['/party', '/compare', '/types', '/moves', '/abilities'];
+    let warmedCore = false;
+    const warmCore = () => {
+      if (warmedCore || !canWarmSpecies()) return;
+      warmedCore = true;
+      void warmOfflineEngine();
+    };
+    if (navigator.serviceWorker.controller) scheduleIdle(warmCore);
+    else
+      navigator.serviceWorker.addEventListener('controllerchange', () => scheduleIdle(warmCore), {
+        once: true,
+      });
     const stop = router.afterEach((to, _from, failure) => {
       if (failure || !tools.includes(to.path) || !canWarmSpecies()) return;
       stop();
@@ -74,11 +92,9 @@ async function start(): Promise<void> {
         ]);
       };
       const schedule = () => {
-        const startWarm = () => {
+        scheduleIdle(() => {
           void warm().catch(() => undefined);
-        };
-        if (window.requestIdleCallback) window.requestIdleCallback(startWarm);
-        else startWarm();
+        });
       };
       if (navigator.serviceWorker.controller) schedule();
       else navigator.serviceWorker.addEventListener('controllerchange', schedule, { once: true });

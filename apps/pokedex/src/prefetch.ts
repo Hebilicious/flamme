@@ -57,6 +57,12 @@ export function useSpeciesWarm(): (id: number) => Promise<void> {
     await prefetch(id);
     preloadSprite(spriteUrl({ parent: spriteRecordId(id), variables: {} }));
     preloadSprites(chainSprites(client, id, spriteUrl));
+    try {
+      const artwork = client.readQuery(Info, { id }).data?.species?.media?.artwork;
+      if (typeof artwork === 'string') {
+        preloadSprite(artwork);
+      }
+    } catch {}
   };
 }
 

@@ -96,19 +96,9 @@ function toggleEffects(): void {
   --sample-ink: #15202a;
 }
 [data-finish='obsidian'] {
-  --sample-case: #242a38;
+  --sample-case: #1c2331;
   --sample-deck: #0b1119;
   --sample-ink: #f4f7fc;
-}
-[data-finish='olive'] {
-  --sample-case: #384527;
-  --sample-deck: #cfd59e;
-  --sample-ink: #172312;
-}
-[data-finish='olive'] b {
-  font:
-    400 1rem/1.5rem 'VT323',
-    monospace;
 }
 input {
   width: 1.125rem;

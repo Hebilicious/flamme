@@ -448,10 +448,6 @@ onBeforeUnmount(() => {
     100% 100%
   );
 }
-:global([data-theme='olive']) .lid {
-  background-image: radial-gradient(#10172030 0.6px, transparent 0.8px);
-  background-size: 2px 2px;
-}
 .crown {
   display: grid;
   height: 100%;

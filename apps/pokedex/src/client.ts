@@ -62,27 +62,64 @@ function isTransportResponse(value: unknown): value is TransportResponse {
   return typeof value === 'object' && value !== null;
 }
 
+/** Options for {@link createTransport}. */
+export interface TransportOptions {
+  /**
+   * Fall back to the lazy in-browser GraphQL engine when the browser is offline or `/graphql` is
+   * unreachable over the network. Enabled for the browser app's default {@link transport}.
+   */
+  readonly offlineFallback?: boolean;
+}
+
+/** Preloads the code-split offline GraphQL engine chunk so it is cached before going offline. */
+export async function warmOfflineEngine(): Promise<void> {
+  try {
+    const engine = await import('./offline-graphql.js');
+    engine.initOfflineEngine();
+  } catch {
+    return;
+  }
+}
+
+async function runOfflineFallback(request: Parameters<TransportFn>[0]): Promise<TransportResponse> {
+  const { executeOfflineGraphQL } = await import('./offline-graphql.js');
+  return executeOfflineGraphQL(request);
+}
+
 /**
  * Builds the POST transport for one endpoint. The integration test reuses this exact function with
  * an absolute URL, so the code under test is the app's transport, not a test double.
  */
-export function createTransport(endpoint: string): TransportFn {
+export function createTransport(endpoint: string, options: TransportOptions = {}): TransportFn {
+  const offlineFallback = options.offlineFallback === true;
   return async (request, signal) => {
+    const isMutation = request.artifact.kind === 'mutation';
+    if (offlineFallback && !isMutation && typeof navigator !== 'undefined' && !navigator.onLine) {
+      return runOfflineFallback(request);
+    }
     const incremental =
       request.artifact.deferred !== undefined && request.artifact.deferred.length > 0;
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        ...(incremental ? { accept: INCREMENTAL_ACCEPT } : {}),
-      },
-      body: JSON.stringify({
-        query: request.query,
-        variables: request.variables,
-        operationName: request.operationName,
-      }),
-      signal,
-    });
+    let response: Response;
+    try {
+      response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(incremental ? { accept: INCREMENTAL_ACCEPT } : {}),
+        },
+        body: JSON.stringify({
+          query: request.query,
+          variables: request.variables,
+          operationName: request.operationName,
+        }),
+        signal,
+      });
+    } catch (error) {
+      if (offlineFallback && !isMutation && !signal?.aborted) {
+        return runOfflineFallback(request);
+      }
+      throw error;
+    }
     if (!response.ok) {
       throw new HttpError(
         `the fixture API answered ${response.status} for ${request.operationName}`,
@@ -105,8 +142,8 @@ export function createTransport(endpoint: string): TransportFn {
   };
 }
 
-/** The app's transport: a POST to the fixture API at `/graphql`. */
-export const transport: TransportFn = createTransport(ENDPOINT);
+/** The app's transport: a POST to the fixture API at `/graphql` with automatic offline fallback. */
+export const transport: TransportFn = createTransport(ENDPOINT, { offlineFallback: true });
 
 /** Options for {@link createAppClient}: tests replace the transport and never touch the network. */
 export interface AppClientOptions {

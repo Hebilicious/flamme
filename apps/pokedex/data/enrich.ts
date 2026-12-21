@@ -11,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   DAMAGE_CLASSES,
+  GENERATION_GAMES,
   MODEL_3D_FORMS,
   SPECIES_FLAGS,
   type CompactAbility,
@@ -21,6 +22,113 @@ import {
   type Model3DForm,
 } from './extended.ts';
 import { NATIONAL_DEX_SIZE, loadSnapshot } from './pokeapi.ts';
+
+const VERSION_GROUP_BIT: Readonly<Record<string, { readonly gen: number; readonly bit: number }>> =
+  {
+    'red-blue': { gen: 1, bit: 1 },
+    'red-green-japan': { gen: 1, bit: 1 },
+    'blue-japan': { gen: 1, bit: 1 },
+    yellow: { gen: 1, bit: 2 },
+    'gold-silver': { gen: 2, bit: 1 },
+    crystal: { gen: 2, bit: 2 },
+    'ruby-sapphire': { gen: 3, bit: 1 },
+    colosseum: { gen: 3, bit: 1 },
+    xd: { gen: 3, bit: 1 },
+    emerald: { gen: 3, bit: 2 },
+    'firered-leafgreen': { gen: 3, bit: 4 },
+    'diamond-pearl': { gen: 4, bit: 1 },
+    platinum: { gen: 4, bit: 2 },
+    'heartgold-soulsilver': { gen: 4, bit: 4 },
+    'black-white': { gen: 5, bit: 1 },
+    'black-2-white-2': { gen: 5, bit: 2 },
+    'x-y': { gen: 6, bit: 1 },
+    'omega-ruby-alpha-sapphire': { gen: 6, bit: 2 },
+    'sun-moon': { gen: 7, bit: 1 },
+    'ultra-sun-ultra-moon': { gen: 7, bit: 2 },
+    'lets-go-pikachu-lets-go-eevee': { gen: 7, bit: 4 },
+    'sword-shield': { gen: 8, bit: 1 },
+    'the-isle-of-armor': { gen: 8, bit: 1 },
+    'the-crown-tundra': { gen: 8, bit: 1 },
+    'brilliant-diamond-shining-pearl': { gen: 8, bit: 2 },
+    'legends-arceus': { gen: 8, bit: 4 },
+    'scarlet-violet': { gen: 9, bit: 1 },
+    'the-teal-mask': { gen: 9, bit: 1 },
+    'the-indigo-disk': { gen: 9, bit: 1 },
+    'legends-za': { gen: 9, bit: 2 },
+    'mega-dimension': { gen: 9, bit: 2 },
+  };
+
+function normalizeLearnMethod(name: string): string {
+  if (name === 'level-up' || name === 'machine' || name === 'egg' || name === 'tutor') {
+    return name;
+  }
+  return 'special';
+}
+
+interface RawMoveVersionsChunk {
+  readonly pokemon: readonly {
+    readonly id: number;
+    readonly pokemonmoves: readonly {
+      readonly move: { readonly name: string };
+      readonly movelearnmethod: { readonly name: string };
+      readonly versiongroup: { readonly name: string };
+    }[];
+  }[];
+}
+
+async function fetchMoveGameMasks(
+  base: ReturnType<typeof loadSnapshot>,
+): Promise<Map<number, string>> {
+  const chunkSize = 80;
+  const ranges: { readonly from: number; readonly to: number }[] = [];
+  for (let from = 1; from <= NATIONAL_DEX_SIZE; from += chunkSize) {
+    ranges.push({ from, to: Math.min(NATIONAL_DEX_SIZE, from + chunkSize - 1) });
+  }
+  const bySpecies = new Map<number, Map<string, number>>();
+  const chunks = await Promise.all(
+    ranges.map(({ from, to }) =>
+      queryPokeApi<RawMoveVersionsChunk>(`{
+          pokemon(where: {id: {_gte: ${String(from)}, _lte: ${String(to)}}}, order_by: {id: asc}) {
+            id
+            pokemonmoves {
+              move { name }
+              movelearnmethod { name }
+              versiongroup { name }
+            }
+          }
+        }`),
+    ),
+  );
+  for (const chunk of chunks) {
+    for (const mon of chunk.pokemon) {
+      const map = new Map<string, number>();
+      for (const row of mon.pokemonmoves) {
+        const vg = VERSION_GROUP_BIT[row.versiongroup.name];
+        if (vg === undefined) {
+          continue;
+        }
+        const key = `${row.move.name}|${normalizeLearnMethod(row.movelearnmethod.name)}|${String(vg.gen)}`;
+        map.set(key, (map.get(key) ?? 0) | vg.bit);
+      }
+      bySpecies.set(mon.id, map);
+    }
+  }
+
+  const masksById = new Map<number, string>();
+  for (const mon of base.species) {
+    const lookup = bySpecies.get(mon.id);
+    const chars: string[] = [];
+    for (const entry of mon.moves) {
+      const key = `${entry.name}|${entry.method}|${String(entry.generation)}`;
+      const rawMask = lookup?.get(key) ?? 0;
+      const fallbackBit = GENERATION_GAMES[entry.generation]?.[0]?.bit ?? 1;
+      const mask = rawMask > 0 ? rawMask : fallbackBit;
+      chars.push(mask.toString(16));
+    }
+    masksById.set(mon.id, chars.join(''));
+  }
+  return masksById;
+}
 
 /** Output path for the committed extended snapshot. */
 export const EXTENDED_SNAPSHOT_PATH = fileURLToPath(
@@ -281,8 +389,10 @@ export async function buildExtendedSnapshot(): Promise<CompactExtendedSnapshot> 
   const base = loadSnapshot();
   const baseMoveSlugs = new Set(Object.keys(base.moves));
 
-  console.log('Fetching species, abilities, moves, evolutions, and 3D model manifest...');
-  const [speciesData, metaData, models3dMap] = await Promise.all([
+  console.log(
+    'Fetching species, abilities, moves, evolutions, version-group learnsets, and 3D model manifest...',
+  );
+  const [speciesData, metaData, models3dMap, moveGameMasksMap] = await Promise.all([
     queryPokeApi<RawSpeciesQuery>(`{
       pokemonspecies(where: {id: {_lte: ${String(NATIONAL_DEX_SIZE)}}}, order_by: {id: asc}) {
         id
@@ -366,6 +476,7 @@ export async function buildExtendedSnapshot(): Promise<CompactExtendedSnapshot> 
       }
     }`),
     fetchModel3DManifest(),
+    fetchMoveGameMasks(base),
   ]);
 
   const pokemonById = new Map(speciesData.pokemon.map((entry) => [entry.id, entry]));
@@ -540,6 +651,7 @@ export async function buildExtendedSnapshot(): Promise<CompactExtendedSnapshot> 
       intern(shapes, shapeMap, row.pokemonshape?.name ?? 'upright'),
       flavorEntries,
       modelFormIds,
+      moveGameMasksMap.get(row.id) ?? '',
     ]);
   }
 

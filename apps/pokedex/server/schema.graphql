@@ -69,6 +69,8 @@ type Species {
 type SpeciesSprites {
 	front: String!
 	back: String!
+	frontShiny: String!
+	backShiny: String!
 }
 
 type SpeciesClassification {
@@ -167,6 +169,8 @@ type SpeciesMove {
 	learned_at: Int!
 	method: String!
 	generation: Int!
+	games: [String!]!
+	gameCodes: [String!]!
 	move: Move!
 }
 
