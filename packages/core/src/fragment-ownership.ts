@@ -39,15 +39,22 @@ export function resolveFragmentOwner(
   return undefined;
 }
 
-/** Reads sibling `.vue` files from disk next to `fragmentFile` and resolves its owning component. */
-export function resolveFragmentOwnerFromDisk(fragmentFile: string): string | undefined {
-  const dir = dirname(fragmentFile);
-  let entries: string[];
+/** Sorted `.vue` filenames in `dir`, or `undefined` when `dir` cannot be read. */
+function listSiblingVueFiles(dir: string): string[] | undefined {
   try {
-    entries = readdirSync(dir)
+    return readdirSync(dir)
       .filter((entry) => entry.endsWith('.vue'))
       .toSorted();
   } catch {
+    return undefined;
+  }
+}
+
+/** Reads sibling `.vue` files from disk next to `fragmentFile` and resolves its owning component. */
+export function resolveFragmentOwnerFromDisk(fragmentFile: string): string | undefined {
+  const dir = dirname(fragmentFile);
+  const entries = listSiblingVueFiles(dir);
+  if (entries === undefined) {
     return undefined;
   }
   const owner = resolveFragmentOwner(
@@ -87,12 +94,8 @@ export function fragmentImportViolation(options: {
     return undefined;
   }
   const dir = dirname(options.fragmentFile);
-  let siblingVues: string[];
-  try {
-    siblingVues = readdirSync(dir)
-      .filter((entry) => entry.endsWith('.vue'))
-      .toSorted();
-  } catch {
+  const siblingVues = listSiblingVueFiles(dir);
+  if (siblingVues === undefined) {
     return undefined;
   }
   const owner = resolveFragmentOwner(
