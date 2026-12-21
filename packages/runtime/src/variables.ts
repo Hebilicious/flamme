@@ -8,6 +8,7 @@
  * while AST defaults (already wire JSON) stay untouched.
  */
 import type { Artifact, ArtifactKind, InputObject, Variables } from './artifact.js';
+import type { TransportRequest } from './client.js';
 import { marshalVariableValue, mergeScalars, type ScalarCodecs } from './scalars.js';
 
 /**
@@ -45,24 +46,27 @@ export function marshalInputs<TData>(
   scalars?: ScalarCodecs,
   options?: { readonly keepStripped?: boolean },
 ): Variables {
-  const provided: Record<string, unknown> = {};
-  for (const [name, value] of Object.entries(variables)) {
-    if (value !== undefined) {
-      provided[name] = value;
-    }
-  }
-
   const input = artifact.input;
   const activeScalars = mergeScalars(artifact.scalars, scalars);
-  const providedKeys = new Set<string>(Object.keys(provided));
-  for (const [name, source] of Object.entries(input?.derived ?? {})) {
-    if (providedKeys.has(source)) {
-      providedKeys.add(name);
+  const providedKeys = activeScalars === undefined ? undefined : new Set<string>();
+  const merged: Record<string, unknown> = { ...input?.defaults };
+  for (const name in variables) {
+    if (!Object.hasOwn(variables, name)) continue;
+    const value = variables[name];
+    if (value !== undefined) {
+      merged[name] = value;
+      providedKeys?.add(name);
     }
   }
-
+  if (input?.derived !== undefined) {
+    deriveVariables(input, merged);
+    if (providedKeys !== undefined) {
+      for (const [name, source] of Object.entries(input.derived)) {
+        if (providedKeys.has(source)) providedKeys.add(name);
+      }
+    }
+  }
   const keepStripped = options?.keepStripped === true;
-  const merged = deriveVariables(input, { ...input?.defaults, ...provided });
   for (const name of Object.keys(merged)) {
     const declared =
       input === undefined ||
@@ -73,7 +77,7 @@ export function marshalInputs<TData>(
       delete merged[name];
       continue;
     }
-    if (activeScalars !== undefined && input !== undefined && providedKeys.has(name)) {
+    if (activeScalars !== undefined && input !== undefined && providedKeys?.has(name)) {
       const fieldType = input.fields[name];
       if (fieldType !== undefined) {
         merged[name] = marshalVariableValue(merged[name], fieldType, input.types, activeScalars);
@@ -98,4 +102,17 @@ export function wireVariablesOf<TData>(
     }
   }
   return Object.freeze(filtered);
+}
+
+export function buildRequest<TData>(
+  artifact: Artifact<ArtifactKind, TData>,
+  variables: Variables,
+): TransportRequest {
+  return {
+    query: artifact.raw,
+    operationName: artifact.name,
+    hash: artifact.hash,
+    variables: wireVariablesOf(artifact, variables),
+    artifact,
+  };
 }
