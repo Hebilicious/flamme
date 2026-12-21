@@ -57,6 +57,7 @@ const { data } = useFragment(() => props.species, SpriteInfo);
     expect(html).toContain('fragment SpriteInfo on Species');
     expect(html).toContain('data-twoslash-type=');
     expect(html).toContain('fragmentProp');
+    expect(html).toContain('#ff678d');
   });
 
   it('annotates canonical GraphQL directives safely and ignores prototype property names', () => {
