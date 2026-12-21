@@ -82,6 +82,7 @@ packages {
     "benchmarks/**"
     "brand/**"
     "docs/**"
+    "patches/**"
     "research/**"
     "scripts/**"
     "spec/**"

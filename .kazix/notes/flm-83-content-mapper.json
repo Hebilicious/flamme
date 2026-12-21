@@ -1,0 +1,11 @@
+{
+  "summary": "Add @flamme-graphql/content-mapper for TypeScript 7.1 native .gql/.graphql mapping backed by Rust, fragmentProp() Vue runtime prop helper, and document-checked usePageQuery(Doc).",
+  "kind": "feature",
+  "changes": {
+    "content-mapper": "minor",
+    "core": "minor",
+    "router": "minor",
+    "vue": "minor",
+    "tooling": "patch"
+  }
+}
