@@ -1,26 +1,11 @@
 <script setup vapor lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import type { StudioHover } from '../pierre.js';
 import UserHeader from './UserHeader.vue';
 import RepoList from './RepoList.vue';
 import SourceCode from './SourceCode.vue';
 
 const fragmentStyle = ref<'sfc' | 'file'>('sfc');
-const closeScript = ['</', 'script>'].join('');
 const closeFragment = ['</', 'fragment>'].join('');
-
-const fragmentStudioHovers: readonly StudioHover[] = [
-  {
-    text: 'fragmentProp',
-    type: 'function fragmentProp<A extends Artifact<"fragment">>(artifact: A): FragmentPropDescriptor<ArtifactKey<A>>',
-    docs: 'Runtime Vue prop descriptor typed to the component fragment key.',
-  },
-  {
-    text: 'useFragment',
-    type: 'function useFragment<A extends Artifact<"fragment">>(ref: MaybeRefOrGetter<ArtifactKey<A> | null | undefined>, artifact: A): FragmentHandle<ArtifactData<A>>',
-    docs: 'Reads masked fragment fields reactively from the normalized cache.',
-  },
-];
 
 const header = ref(['name', 'avatarUrl', 'bio']);
 const testing = ref(false);
@@ -149,31 +134,13 @@ const fragments = computed(() => {
   return {
     UserHeader: `<fragment lang="graphql">
 ${raw.UserHeader}
-${closeFragment}
-
-<script setup vapor lang="ts">
-import { fragmentProp, useFragment } from '@flamme-graphql/vue';
-const props = defineProps({ user: fragmentProp(UserHeader) });
-const { data } = useFragment(() => props.user, UserHeader);
-${closeScript}`,
+${closeFragment}`,
     RepoList: `<fragment lang="graphql">
 ${raw.RepoList}
-${closeFragment}
-
-<script setup vapor lang="ts">
-import { fragmentProp, useFragment } from '@flamme-graphql/vue';
-const props = defineProps({ user: fragmentProp(RepoList) });
-const { data } = useFragment(() => props.user, RepoList);
-${closeScript}`,
+${closeFragment}`,
     StarButton: `<fragment lang="graphql">
 ${raw.StarButton}
-${closeFragment}
-
-<script setup vapor lang="ts">
-import { fragmentProp, useFragment } from '@flamme-graphql/vue';
-const props = defineProps({ repo: fragmentProp(StarButton) });
-const { data } = useFragment(() => props.repo, StarButton);
-${closeScript}`,
+${closeFragment}`,
   };
 });
 const route = computed(
@@ -291,7 +258,6 @@ const showPage = computed(() => paging.value && active.value === 'RepoList');
             :key="active + ':' + fragmentStyle"
             :source="fragments[active]"
             :lang="fragmentStyle === 'sfc' ? 'vue' : 'graphql'"
-            :hovers="fragmentStudioHovers"
           />
           <div
             v-if="active === 'UserHeader'"

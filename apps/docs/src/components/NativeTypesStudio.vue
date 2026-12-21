@@ -131,6 +131,7 @@ const componentHovers: readonly StudioHover[] = [
     text: 'pokedexNumber',
     type: 'error TS2339: Property "pokedexNumber" does not exist on type "SpriteInfo$key".',
     docs: 'Even though +page.gql selected pokedexNumber, Sprite.vue cannot read fields outside its own fragment.',
+    severity: 'error',
   },
 ];
 

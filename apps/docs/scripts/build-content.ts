@@ -109,6 +109,8 @@ const HIGHLIGHT_LANGS = [
   'bash',
   'json',
   'html',
+  'toml',
+  'lua',
 ] as const;
 
 /** The supported grammar names, as a set, so a fence's language is checked without an assertion. */

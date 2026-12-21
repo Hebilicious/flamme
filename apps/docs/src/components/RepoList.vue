@@ -204,13 +204,15 @@ watch(
   box-shadow: var(--glint);
 }
 .rows {
+  overflow: clip;
+  margin-right: -0.9rem;
+  padding-right: 0.3rem;
+}
+.rows.dense {
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: thin;
   scrollbar-gutter: stable;
-  margin-right: -0.9rem;
-  padding-right: 0.3rem;
-  overscroll-behavior: contain;
 }
 .row {
   height: calc(100% / 3);

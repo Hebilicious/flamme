@@ -64,6 +64,8 @@ const lessons = [
     id: 'lab',
     title: 'Live proofs',
     caption: 'Run the suite',
+    href: '/proofs',
+    linkLabel: 'Open dedicated live proofs page',
   },
 ];
 
