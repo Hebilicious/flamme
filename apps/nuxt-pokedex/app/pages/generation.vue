@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The parent page of `/generation/:gen`. Its document and its child's compose into one request: the
  * child's composed loader carries both, so the navigation sends one query.

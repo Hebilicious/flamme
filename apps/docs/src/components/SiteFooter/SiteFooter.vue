@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The footer: the site's name, its description and the repository link, from its own fragment.
  *

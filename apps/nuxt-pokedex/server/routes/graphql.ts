@@ -6,6 +6,7 @@
  * a built server needs no source tree to read it from.
  */
 import { GraphQLError, execute, parse, validate } from 'graphql';
+import { defineEventHandler, readBody, setResponseStatus } from 'nitro/h3';
 
 import { createContext } from '../../../pokedex/server/context';
 import { createSchema } from '../../../pokedex/server/schema';

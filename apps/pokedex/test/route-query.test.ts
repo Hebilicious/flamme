@@ -8,9 +8,9 @@
  * test then asserts how many requests that navigation cost, which is what separates "fragments
  * resolve warm" from a waterfall.
  */
-import { flushPromises, mount } from '@vue/test-utils';
-import { defineComponent, h, type Component } from 'vue';
-import { RouterView, createMemoryHistory, createRouter, type Router } from 'vue-router';
+import { flushPromises } from '@vue/test-utils';
+import type { Component } from 'vue';
+import { createMemoryHistory, createRouter, type Router } from 'vue-router';
 import { describe, expect, it } from 'vitest';
 
 import { DataLoaderPlugin, QueryLoaderError } from '@flamme-graphql/router';
@@ -18,6 +18,7 @@ import { defineFlammeRoutes } from '@flamme-graphql/router/auto';
 import { memoryAdapter } from '@flamme-graphql/local';
 import type { Client, TransportFn } from '@flamme-graphql/runtime';
 
+import App from '../src/App.vue';
 import FavoritePreview from '../src/components/FavoritePreview/FavoritePreview.vue';
 import SpeciesPage from '../src/pages/[[id]]/+page.vue';
 import SpeciesPreview from '../src/components/SpeciesPreview/SpeciesPreview.vue';
@@ -28,6 +29,7 @@ import { Info, SpeciesPreview as SpeciesPreviewFragment, type Info$result } from
 import { records } from '$flamme/routes';
 import { RouteQueryHarness } from './helpers/harnesses.js';
 import { mountApp, waitFor, type MountPlugins } from './helpers/app.js';
+import { mountVapor, type VaporWrapper } from './helpers/vapor-mount.js';
 import {
   COMPOSED_PAGE_OPERATION,
   FIXTURE_SPECIES,
@@ -43,24 +45,6 @@ import {
 
 /** The plugin list type test-utils takes, named once for the fragment mounts below. */
 /** A shell that renders only the routed page, so the layout's own query is not part of a count. */
-const PageOnly = defineComponent({
-  name: 'PageOnly',
-  setup() {
-    return () => h(RouterView);
-  },
-});
-
-/**
- * The generated records with the page's component swapped for the one under test, and **no
- * layout**.
- *
- * `$flamme/routes` exports `records`, the flat generated table (`defineFlammeRoutes` is what nests
- * it), so the loader factories stay the generator's and only the component changes. The layout
- * record is dropped and the page is re-rooted, which is what makes a navigation's traffic exactly
- * the page's: the layout's own `Favorites` read would otherwise be part of every count below.
- *
- * The whole app, layout included, is mounted by `mountApp` (and by every other file).
- */
 function pageRoutes(component: Component): readonly FlammeRoute[] {
   const kept = records.filter((route) => route.meta.flamme !== 'layout');
   const names = new Set(kept.map((route) => route.name));
@@ -77,7 +61,7 @@ function mountRouteWith(
   component: Component,
   options: { readonly transport: TransportFn; readonly path: string },
 ): {
-  readonly wrapper: ReturnType<typeof mount>;
+  readonly wrapper: VaporWrapper;
   readonly router: Router;
   readonly client: Client;
   /** The client + router installs a fragment component mounted on its own needs. */
@@ -94,7 +78,7 @@ function mountRouteWith(
     [DataLoaderPlugin, { router, errors: [QueryLoaderError] }],
     router,
   ];
-  const wrapper = mount(PageOnly, { global: { plugins } });
+  const wrapper = mountVapor(App, { global: { plugins } });
   return {
     wrapper,
     router,
@@ -153,7 +137,7 @@ async function mountWholeApp(options: {
 }
 
 /** The dex number the visible page renders. */
-function dexOf(wrapper: ReturnType<typeof mount>): string {
+function dexOf(wrapper: VaporWrapper): string {
   try {
     return wrapper.find('[data-testid="dex-number"]').text();
   } catch {
@@ -175,11 +159,11 @@ function requestsFor(mock: MockTransport, id: number): readonly string[] {
 
 /** Mounts one fragment component on the app's client and router, and nothing else. */
 function mountFragment(
-  component: Parameters<typeof mount>[0],
+  component: unknown,
   props: Readonly<Record<string, unknown>>,
   plugins: MountPlugins,
-): ReturnType<typeof mount> {
-  return mount(component, { props, global: { plugins } });
+): VaporWrapper {
+  return mountVapor(component, { props, global: { plugins } });
 }
 
 describe('REQ-1: one source of truth per route', () => {
@@ -351,14 +335,14 @@ describe('REQ-5: route params to variables', () => {
   it('refetches when the id changes on the same route, without remounting the page', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 5 });
     const app = await mountRoute({ transport: mock.transport, path: '/1' });
-    const page = app.wrapper.findComponent(SpeciesPage);
+    const page = app.wrapper.find('[data-species-id]');
     expect(page.exists()).toBe(true);
-    const uid = page.vm.$.uid;
+    const pageElement = page.element;
 
     await app.router.push('/2');
     await waitFor(() => dexOf(app.wrapper) === '2', app.client, 'dex 2');
 
-    expect(app.wrapper.findComponent(SpeciesPage).vm.$.uid).toBe(uid);
+    expect(app.wrapper.find('[data-species-id]').element).toBe(pageElement);
     expect(
       mock.calls.filter(
         (call) => call.variables['id'] === 2 && call.operationName === COMPOSED_PAGE_OPERATION,

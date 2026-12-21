@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The favourites ribbon (`FavoritesContainer.tsx`). The query lives in the layout, not the page, so
  * the ribbon outlives navigation between species (spec §14.1 row 8). Its `favorites @list(name:

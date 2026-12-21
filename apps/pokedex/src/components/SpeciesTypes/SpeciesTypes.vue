@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The species' **types** row: the chips under the sprite, in `SpeciesPanel`'s `types` slot.
  *

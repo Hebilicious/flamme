@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The dex list: search box, type and generation filters, and a windowed list of 1025 rows.
  *

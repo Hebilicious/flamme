@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import UserHeader from './UserHeader.vue';
 import RepoList from './RepoList.vue';

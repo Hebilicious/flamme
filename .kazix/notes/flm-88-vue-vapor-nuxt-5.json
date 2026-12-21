@@ -1,0 +1,14 @@
+{
+  "summary": "Upgrade workspace to Vue 3.6.0-rc.20 (Vapor), Vue Router 5.7.6, and Nuxt 5.0.0-alpha.0 + Nitro 3. Migrate apps/pokedex, apps/storefront, and apps/docs to pure Vue Vapor without vaporInteropPlugin, and enable Nuxt 5 Vapor mode in apps/nuxt-pokedex.",
+  "kind": "feature",
+  "changes": {
+    "core": "minor",
+    "vue": "minor",
+    "router": "minor",
+    "vite": "minor",
+    "local": "minor",
+    "effect": "minor",
+    "nuxt": "minor",
+    "tooling": "patch"
+  }
+}

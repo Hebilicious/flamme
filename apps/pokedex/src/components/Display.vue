@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * A text row of an LCD readout. The example's `Display` renders `message`; the evolution previews
  * also pass a child (the species name), so both a `message` prop and the default slot are supported.

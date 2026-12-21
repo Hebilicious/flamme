@@ -42,6 +42,7 @@
     "src/**/*.ts",
     "src/**/*.vue",
     "test/**/*.ts",
+    "test/**/*.vue",
     "vite.config.ts",
     "vite.config.vize.ts",
     "vite.fixture-api.ts",

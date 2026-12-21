@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * One type chip. Its colour is the games' own palette, keyed by a `data-type` attribute so the CSS
  * (not a JS map) owns it: a chip renders the same wherever it is used, the palette is written down

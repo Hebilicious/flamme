@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The front sprite, declared next to the component that reads it (`Sprite.tsx` in the example).
  * The fragment is colocated through `graphql()`; the parent passes its own masked object, so this

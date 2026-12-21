@@ -5,7 +5,7 @@
     "types": ["node"],
     "paths": {
       "vite": ["./node_modules/vite/dist/node/index.d.ts"],
-      "#app": ["./node_modules/nuxt/dist/app/index.d.ts"],
+      "#app": ["./node_modules/nuxt/dist/app/index.d.mts"],
       "#build/flamme.mjs": ["./src/runtime/build.d.ts"],
       "@flamme-graphql/core": ["../core/src/index.ts"],
       "@flamme-graphql/runtime": ["../runtime/src/index.ts"],

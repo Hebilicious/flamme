@@ -21,8 +21,10 @@
  * generated loaders, so the page's request is already issued while the navigation resolves (REQ-4).
  */
 import { DataLoaderPlugin } from '@flamme-graphql/router';
-import { createApp, h } from 'vue';
-import { RouterView, createWebHistory } from 'vue-router';
+import { createVaporApp } from 'vue';
+import { createWebHistory } from 'vue-router';
+
+import App from './App.vue';
 
 import { createAppClient } from './client.js';
 import { registerServiceWorker } from './pwa.js';
@@ -39,7 +41,7 @@ async function start(): Promise<void> {
     client: flamme.client,
     history: createWebHistory(),
   });
-  const app = createApp({ render: () => h(RouterView) });
+  const app = createVaporApp(App);
 
   installHistoryTransitions(router);
 

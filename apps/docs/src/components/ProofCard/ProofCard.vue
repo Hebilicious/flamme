@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * One proof, as the reader meets it: the claim, a button, and what the check observed.
  *

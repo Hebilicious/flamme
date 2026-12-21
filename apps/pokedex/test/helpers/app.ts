@@ -13,9 +13,9 @@
  * mounting, so the page's own read is what triggers the request. That is a test-only state; in the
  * app every page that declares a query has a loader.
  */
-import { mount, flushPromises, type VueWrapper } from '@vue/test-utils';
-import { h, nextTick, type App as VueApp } from 'vue';
-import { RouterView, createMemoryHistory, createRouter, type Router } from 'vue-router';
+import { flushPromises } from '@vue/test-utils';
+import { nextTick, type App as VueApp } from 'vue';
+import { createMemoryHistory, createRouter, type Router } from 'vue-router';
 
 import {
   memoryAdapter,
@@ -26,15 +26,15 @@ import {
 import { DataLoaderPlugin } from '@flamme-graphql/router';
 import type { Client, TransportFn } from '@flamme-graphql/runtime';
 
+import App from '../../src/App.vue';
 import { createAppClient } from '../../src/client.js';
 import { resetFavoriteState } from '../../src/favorite-machine.js';
 import { resetLastSpecies } from '../../src/last-species.js';
 import { createAppRouter, type FlammeRoute } from '../../src/routes.js';
+import { mountVapor, type VaporPluginEntry, type VaporWrapper } from './vapor-mount.js';
 
-/** The plugin list test-utils takes, named once so fragment mounts can reuse the app's list. */
-export type MountPlugins = NonNullable<
-  NonNullable<NonNullable<Parameters<typeof mount>[1]>['global']>['plugins']
->;
+/** The plugin list test mounts take, named once so fragment mounts can reuse the app's list. */
+export type MountPlugins = readonly VaporPluginEntry[];
 
 /** The loader refs one generated loader exposes. */
 interface LoaderRefs {
@@ -44,7 +44,7 @@ interface LoaderRefs {
 
 /** A mounted app and its teardown. */
 export interface MountedApp {
-  readonly wrapper: VueWrapper;
+  readonly wrapper: VaporWrapper;
   readonly router: Router;
   /**
    * The composed flat route table the router was built from: the generated records with the app's
@@ -134,18 +134,15 @@ export async function mountApp(options: {
     history: createMemoryHistory(),
     ...(options.loaders === undefined ? {} : { loaders: options.loaders }),
   });
-  const wrapper = mount(
-    { render: () => h(RouterView) },
-    {
-      ...(options.attachTo === undefined ? {} : { attachTo: options.attachTo }),
-      global: {
-        plugins: [flamme.plugin, [DataLoaderPlugin, dataLoader()], router],
-      },
+  const wrapper = mountVapor(App, {
+    ...(options.attachTo === undefined ? {} : { attachTo: options.attachTo }),
+    global: {
+      plugins: [flamme.plugin, [DataLoaderPlugin, dataLoader()], router],
     },
-  );
+  });
   await router.push(options.path ?? '/');
   await router.isReady();
-  const vueApp: VueApp = wrapper.vm.$.appContext.app;
+  const vueApp: VueApp = wrapper.app;
   const loader = pageLoaderOf(router, '[[id]]');
   return {
     wrapper,
@@ -195,17 +192,17 @@ export function testRouter(): Router {
  * should be mounted through {@link mountApp} instead.
  */
 export function mountWithClient(
-  component: Parameters<typeof mount>[0],
+  component: unknown,
   options: {
     readonly transport: TransportFn;
     readonly props?: Readonly<Record<string, unknown>>;
     readonly slots?: Readonly<Record<string, string>>;
   },
-): { readonly wrapper: VueWrapper; readonly client: Client; dispose(): void } {
+): { readonly wrapper: VaporWrapper; readonly client: Client; dispose(): void } {
   resetFavoriteState();
   const flamme = createAppClient({ fetch: options.transport, adapter: memoryAdapter() });
   const router = testRouter();
-  const wrapper = mount(component, {
+  const wrapper = mountVapor(component, {
     ...(options.props === undefined ? {} : { props: options.props }),
     ...(options.slots === undefined ? {} : { slots: options.slots }),
     global: { plugins: [flamme.plugin, router] },

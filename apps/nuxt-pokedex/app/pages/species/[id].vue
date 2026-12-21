@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * One species. `[id].gql` beside the page is its query; the generated loader reads `$id` from the
  * route's `id` param, coerced to the document's `Int!`, and the page renders the loader's read.

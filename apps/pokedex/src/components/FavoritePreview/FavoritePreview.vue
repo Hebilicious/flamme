@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * One element of the favourites drawer (`FavoritePreview.tsx`). Its fragment is spread by the
  * `favorites @list(name: "FavoriteSpecies")` field, and the generated `FavoriteSpecies_insert` /

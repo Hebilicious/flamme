@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The mobile primary navigation: the bottom of the device on a phone, within thumb reach, with
  * safe-area padding. It is drawn as the original's navigation slabs — black, VT323, a bevel on two

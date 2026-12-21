@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 import { Cache } from '@flamme-graphql/runtime';
 import { computed, onMounted, ref, watch } from 'vue';
 

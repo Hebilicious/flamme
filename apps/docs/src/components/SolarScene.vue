@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { mountOptics } from '../observatory.js';
 

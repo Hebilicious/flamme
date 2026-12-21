@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The evolution chain, as the three slots the original's right panel shows: a roman numeral over a
  * framed sprite slot, with the form's name on an LCD strip. A chain shorter than three forms pads

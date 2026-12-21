@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 import { computed, onMounted, shallowRef } from 'vue';
 import type { StudioLang } from '../pierre.js';
 

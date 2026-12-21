@@ -79,7 +79,7 @@ describe('MoveDisplay', () => {
   it('renders the move stats of the first page through its fragment reference', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES });
     const mounted = mountWithClient(MoveDisplayHarness, { transport: mock.transport });
-    await waitFor(() => mounted.wrapper.findComponent(MoveDisplay).exists(), mounted.client);
+    await waitFor(() => mounted.wrapper.find('.move').exists(), mounted.client);
     expect(mounted.wrapper.find('[data-testid="move-name"]').text()).toBe('Tackle');
     expect(mounted.wrapper.find('[data-testid="move-method"]').text()).toBe('level-up at 1');
     expect(mounted.wrapper.find('[data-testid="move-type"]').text()).toBe('Normal');
@@ -96,7 +96,7 @@ describe('MoveDisplay', () => {
       transport: mock.transport,
       props: { move: null },
     });
-    await waitFor(() => loaded.wrapper.findComponent(MoveDisplay).exists(), loaded.client);
+    await waitFor(() => loaded.wrapper.find('.move').exists(), loaded.client);
 
     expect(pending.wrapper.find('.move').attributes('data-loading')).toBe('true');
     expect(pending.wrapper.findAll('.stat')).toHaveLength(loaded.wrapper.findAll('.stat').length);

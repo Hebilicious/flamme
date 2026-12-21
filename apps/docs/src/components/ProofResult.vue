@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 import { computed, ref } from 'vue';
 import SourceCode from './SourceCode.vue';
 import type { ProofRunResult } from '../proofs/run.js';

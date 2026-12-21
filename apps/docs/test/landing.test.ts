@@ -1,6 +1,6 @@
 /** The prerendered lessons must lead to executable checks and the documentation that explains them. */
 
-import { createApp, h, nextTick, ref } from 'vue';
+import { createComponent, createVaporApp, defineVaporComponent, nextTick } from 'vue';
 import ProofResult from '../src/components/ProofResult.vue';
 import ProofLab from '../src/components/ProofLab.vue';
 import { describe, expect, it } from 'vitest';
@@ -123,54 +123,63 @@ describe('the landing page', () => {
 
   it('exposes formatted GraphQL and JSON bodies and distinguishes harness subscriptions in the same trace', async () => {
     const host = document.createElement('div');
-    const app = createApp(ProofResult, {
-      result: {
-        ok: true,
-        skipped: false,
-        durationMs: 1,
-        observed: '',
-        metrics: [],
-        steps: [],
-        transportMode: 'http-server',
-        trace: [
-          {
-            rootType: 'Mutation',
-            operationName: 'Post',
-            variables: { id: '1' },
-            query: 'mutation Post($id: ID!) {\n  post(id: $id) {\n    title\n  }\n}',
-            transport: 'http',
-            endpoint: '/api/graphql?op=Post',
-            status: 200,
-            responseBody: '{"data":{"title":"Crème brûlée"}}',
-          },
-          {
-            rootType: 'Subscription',
-            operationName: 'Inbox',
-            variables: {},
-            transport: 'http',
-            endpoint: '/api/graphql/sse?op=Inbox',
-            query: 'subscription Inbox {\n  message\n}',
-            responseBody:
-              'event: next\ndata: {"data":{"message":"Hi"}}\n\nevent: complete\ndata: \n\n',
-          },
-          {
-            rootType: 'Subscription',
-            operationName: 'Local',
-            variables: {},
-            transport: 'harness',
-            query: 'subscription Local {\n  message\n}',
-          },
-          {
-            rootType: 'Query',
-            operationName: 'Page',
-            variables: {},
-            transport: 'local',
-            extensions: { persistedQuery: { version: 1, sha256Hash: 'abc' } },
-            responseBody: '{"errors":[{"message":"PersistedQueryNotFound"}]}',
-          },
-        ],
-      },
-    });
+    document.body.append(host);
+    const resultProp = {
+      ok: true,
+      skipped: false,
+      durationMs: 1,
+      observed: '',
+      metrics: [],
+      steps: [],
+      transportMode: 'http-server' as const,
+      trace: [
+        {
+          rootType: 'Mutation' as const,
+          operationName: 'Post',
+          variables: { id: '1' },
+          query: 'mutation Post($id: ID!) {\n  post(id: $id) {\n    title\n  }\n}',
+          transport: 'http' as const,
+          endpoint: '/api/graphql?op=Post',
+          status: 200,
+          responseBody: '{"data":{"title":"Crème brûlée"}}',
+        },
+        {
+          rootType: 'Subscription' as const,
+          operationName: 'Inbox',
+          variables: {},
+          transport: 'http' as const,
+          endpoint: '/api/graphql/sse?op=Inbox',
+          query: 'subscription Inbox {\n  message\n}',
+          responseBody:
+            'event: next\ndata: {"data":{"message":"Hi"}}\n\nevent: complete\ndata: \n\n',
+        },
+        {
+          rootType: 'Subscription' as const,
+          operationName: 'Local',
+          variables: {},
+          transport: 'harness' as const,
+          query: 'subscription Local {\n  message\n}',
+        },
+        {
+          rootType: 'Query' as const,
+          operationName: 'Page',
+          variables: {},
+          transport: 'local' as const,
+          extensions: { persistedQuery: { version: 1, sha256Hash: 'abc' } },
+          responseBody: '{"errors":[{"message":"PersistedQueryNotFound"}]}',
+        },
+      ],
+    };
+    const app = createVaporApp(
+      defineVaporComponent({
+        name: 'ProofResultTestHost',
+        setup() {
+          return createComponent(ProofResult, {
+            result: () => resultProp,
+          });
+        },
+      }),
+    );
     app.mount(host);
     try {
       expect(host.textContent).toContain('POST /api/graphql?op=Post');
@@ -209,16 +218,25 @@ describe('the landing page', () => {
       });
     } finally {
       app.unmount();
+      host.remove();
     }
   });
 
   it('keeps each measured result with the proof that produced it', async () => {
     const host = document.createElement('div');
-    const lab = ref<InstanceType<typeof ProofLab>>();
-    const app = createApp({ render: () => h(ProofLab, { ref: lab }) });
-    app.mount(host);
+    document.body.append(host);
+    const app = createVaporApp(ProofLab);
+    const mounted: unknown = app.mount(host);
+    const verifyFn: unknown =
+      typeof mounted === 'object' && mounted !== null ? Reflect.get(mounted, 'verify') : undefined;
+    const verify = async (name: string): Promise<void> => {
+      if (typeof verifyFn !== 'function') {
+        throw new Error('ProofLab did not expose verify()');
+      }
+      await verifyFn.call(mounted, name);
+    };
     try {
-      await lab.value?.verify('masked-read-is-compile-error');
+      await verify('masked-read-is-compile-error');
       await nextTick();
       const readout = () => host.querySelector('[data-testid="live-proof-result"]');
       expect(readout()?.getAttribute('data-ok')).toBe('true');
@@ -233,13 +251,13 @@ describe('the landing page', () => {
         ?.click();
       await nextTick();
       expect(readout()?.textContent).toContain('title');
-      await lab.value?.verify('subscription-runs-over-graphql-sse');
+      await verify('subscription-runs-over-graphql-sse');
       await nextTick();
       const stream = readout()?.querySelector('[aria-label="Local wire trace"]');
       expect(stream?.textContent).toContain('Subscription');
       expect(stream?.textContent).toContain('ProofFrames');
       expect(stream?.textContent).toContain('{"sequence":11}');
-      await lab.value?.verify('warm-cache-paints');
+      await verify('warm-cache-paints');
       await nextTick();
       const cached = readout()?.querySelector('[aria-label="Local wire trace"]');
       expect(cached?.textContent).toContain('DocPage');
@@ -248,6 +266,7 @@ describe('the landing page', () => {
       expect(readout()?.textContent).toContain('0 requests');
     } finally {
       app.unmount();
+      host.remove();
     }
   });
 });

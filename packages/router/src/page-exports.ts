@@ -149,14 +149,17 @@ type PageRecord = Pick<RouteRecordNormalized | RouteLocationMatched, 'meta' | 'm
  * page its `meta` names ({@link PAGE_META_KEY}).
  */
 export function pageOfRecord(record: PageRecord): FlammePage | undefined {
-  for (const module of Object.values(record.mods)) {
-    if (typeof module !== 'object' || module === null) {
-      continue;
-    }
-    for (const value of Object.values(module)) {
-      const page = flammePageOf(value);
-      if (page !== undefined) {
-        return page;
+  const mods: unknown = record.mods;
+  if (typeof mods === 'object' && mods !== null) {
+    for (const module of Object.values(mods)) {
+      if (typeof module !== 'object' || module === null) {
+        continue;
+      }
+      for (const value of Object.values(module)) {
+        const page = flammePageOf(value);
+        if (page !== undefined) {
+          return page;
+        }
       }
     }
   }

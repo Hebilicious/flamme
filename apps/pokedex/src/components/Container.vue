@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The species screen's layout row: the data panel and the moves panel (the example's `Container`).
  * The React version discovers `Panel` children; Vue's slot API makes the arrangement explicit.

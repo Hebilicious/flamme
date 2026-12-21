@@ -13,6 +13,9 @@
 export default defineNuxtConfig({
   compatibilityDate: '2026-10-01',
   modules: ['@flamme-graphql/nuxt'],
+  vue: {
+    vapor: true,
+  },
   flamme: {
     endpoint: '/graphql',
   },

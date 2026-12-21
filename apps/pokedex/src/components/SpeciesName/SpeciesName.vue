@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The nameplate's name: the display name (`Mr. Mime`) as the LCD readout, with the API slug
  * (`mr-mime`) as its tooltip.

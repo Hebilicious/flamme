@@ -14,11 +14,12 @@
  */
 
 import { FLAMME_KEY } from '@flamme-graphql/vue';
-import { createApp, h, nextTick } from 'vue';
+import { nextTick } from 'vue';
 
 import MaskProbe from '../MaskProbe/MaskProbe.vue';
 import type { ProofMaskChild$key } from '../MaskProbe/ProofMaskChild.gql';
 import MaskParent from './ProofMaskParent.gql';
+import { mountVaporProbe } from '../probe.js';
 import type { ProofCheck, ProofClient, ProofOutcome } from '../types.js';
 
 /** Mounts the probe over one value and resolves with the last keys it reported. */
@@ -27,24 +28,23 @@ async function readMaskedKeys(
   value: ProofMaskChild$key,
 ): Promise<readonly string[]> {
   let keys: readonly string[] = [];
-  const host = document.createElement('div');
-  const app = createApp({
-    render: () =>
-      h(MaskProbe, {
-        value,
-        record: (reported: readonly string[]) => {
-          keys = reported;
-        },
-      }),
-  });
-  app.provide(FLAMME_KEY, client.client);
+  const mounted = await mountVaporProbe(
+    MaskProbe,
+    {
+      value,
+      record: (reported: readonly string[]) => {
+        keys = reported;
+      },
+    },
+    (app) => {
+      app.provide(FLAMME_KEY, client.client);
+    },
+  );
   try {
-    app.mount(host);
     await nextTick();
     return keys;
   } finally {
-    app.unmount();
-    host.remove();
+    mounted.unmount();
   }
 }
 

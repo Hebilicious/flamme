@@ -13,8 +13,10 @@
  * request-count assertions are about.
  */
 import { flushPromises } from '@vue/test-utils';
-import { createApp, h } from 'vue';
-import { RouterView, createMemoryHistory, type Router } from 'vue-router';
+import { createVaporApp } from 'vue';
+import { createMemoryHistory, type Router } from 'vue-router';
+
+import App from '../../src/App.vue';
 
 import { DataLoaderPlugin } from '@flamme-graphql/router';
 import type { Client, TransportFn } from '@flamme-graphql/runtime';
@@ -68,7 +70,7 @@ export async function mountStorefront(options: MountStorefrontOptions): Promise<
     clients: flamme.clients,
     history: createMemoryHistory(),
   });
-  const app = createApp({ render: () => h(RouterView) });
+  const app = createVaporApp(App);
   app.use(flamme.plugin);
   app.use(DataLoaderPlugin, dataLoader());
   app.use(router);

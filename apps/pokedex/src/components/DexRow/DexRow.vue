@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * One row of the dex list. It declares its own fragment (`DexRow`), which spreads `SpriteInfo`, so
  * the row renders from a masked object and the page it belongs to never reads the row's fields. The

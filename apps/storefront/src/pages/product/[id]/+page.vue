@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * One product, read from the **shop** client while the page's chrome comes from the CMS.
  *

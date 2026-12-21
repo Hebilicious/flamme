@@ -31,8 +31,7 @@ interface ModuleOptions {
 `default` · `src/module.ts`
 
 ```ts
-declare const _default: ReturnType<typeof defineNuxtModule<ModuleOptions>>;
-export default _default;
+export default module;
 ```
 
 ### `nuxtRoutingPlugin`

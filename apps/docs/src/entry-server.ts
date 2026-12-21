@@ -15,9 +15,11 @@
 import { memoryAdapter } from '@flamme-graphql/local';
 import { DataLoaderPlugin } from '@flamme-graphql/router';
 import type { SerializedCache } from '@flamme-graphql/runtime';
-import { createSSRApp, h } from 'vue';
-import { RouterView, createMemoryHistory } from 'vue-router';
+import { createSSRApp } from 'vue';
+import { createMemoryHistory } from 'vue-router';
 import { renderToString } from 'vue/server-renderer';
+
+import App from './App.vue';
 
 import { createDocsClient } from './client.js';
 import { apiPackages, errorCodes, pages } from './content.js';
@@ -62,14 +64,30 @@ export async function render(url: string): Promise<RenderResult> {
       client: flamme.client,
       history: createMemoryHistory(),
     });
-    const app = createSSRApp({ render: () => h(RouterView) });
+    if (import.meta.env.SSR) {
+      const app = createSSRApp(App);
+      app.use(flamme.plugin);
+      app.use(DataLoaderPlugin, dataLoader());
+      app.use(router);
+      await router.push(url);
+      await router.isReady();
+      const html = await renderToString(app);
+      return { html, cache: flamme.client.serialize(), ...headFor(url) };
+    }
+    const { createVaporApp } = await import('vue');
+    const host = document.createElement('div');
+    const app = createVaporApp(App);
     app.use(flamme.plugin);
     app.use(DataLoaderPlugin, dataLoader());
     app.use(router);
     await router.push(url);
     await router.isReady();
-    const html = await renderToString(app);
-    return { html, cache: flamme.client.serialize(), ...headFor(url) };
+    app.mount(host);
+    const html = host.innerHTML;
+    const cache = flamme.client.serialize();
+    app.unmount();
+    host.remove();
+    return { html, cache, ...headFor(url) };
   } finally {
     flamme.dispose();
   }

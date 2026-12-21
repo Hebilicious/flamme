@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The generation chips, on the **species** screen: the same control the dex list's filter bar has,
  * over the same URL key (`src/generation-filter.ts`).

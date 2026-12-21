@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The root layout: the site chrome the routed page renders inside.
  *
@@ -9,7 +9,7 @@
  * binding: `useQuery` comes from `$flamme/cms` and so does the artifact, so no call site here names a
  * client, a cache or an endpoint.
  */
-import { RouterView } from 'vue-router';
+import { RouterView } from 'vue-router/experimental/vapor';
 
 import { Chrome, useQuery } from '$flamme/cms';
 

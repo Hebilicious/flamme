@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /** The dex number as its own readout (`SpeciesPreviewNumber` in the example). */
 defineProps<{ readonly value: number | string }>();
 </script>

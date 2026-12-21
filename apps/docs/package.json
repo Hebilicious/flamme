@@ -13,8 +13,8 @@
     "@flamme-graphql/runtime": "workspace:*",
     "@flamme-graphql/vue": "workspace:*",
     "@pierre/highlights": "0.7.0",
-    "vue": "3.5.48",
-    "vue-router": "5.4.0"
+    "vue": "3.6.0-rc.20",
+    "vue-router": "5.7.6"
   },
   "devDependencies": {
     "@flamme-graphql/cli": "workspace:*",

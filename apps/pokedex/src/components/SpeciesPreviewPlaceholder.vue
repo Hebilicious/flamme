@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The evolution-chain slot shown when the chain has fewer than three forms, or while the chain is
  * still pending. It is the same box as `SpeciesPreview` — numeral, framed sprite panel, name strip —

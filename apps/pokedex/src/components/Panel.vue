@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * One of the two species-screen panels (`Panel side="left" | "right"` in the example).
  *

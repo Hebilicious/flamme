@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The dex list's page: the route's `SpeciesList` document, one `useMutation` for the stars, and the
  * one local-first status banner.
@@ -59,7 +59,7 @@ const failed = computed(
 );
 
 /** The list, so `/dex?focus=search` can put the cursor in the search box. */
-const dex = ref<InstanceType<typeof DexList> | null>(null);
+const dex = ref<{ readonly focusSearch?: () => void } | null>(null);
 
 /**
  * The star's write, from the shared favourite path: one idempotent `setFavorite` per direction
@@ -97,7 +97,7 @@ function selectSpecies(id: number): void {
 
 onMounted(() => {
   if (route.query['focus'] === 'search') {
-    dex.value?.focusSearch();
+    dex.value?.focusSearch?.();
   }
 });
 

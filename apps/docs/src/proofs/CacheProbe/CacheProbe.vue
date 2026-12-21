@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * The probe the fragment proofs mount: a `useFragment` over a value a **parent document** read, and
  * every value it has reported since the mount.

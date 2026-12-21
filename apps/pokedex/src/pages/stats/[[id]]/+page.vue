@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 /**
  * Secondary species biometrics screen (`/stats/[[id]]`), demonstrating reader-visible `@defer`.
  *
@@ -8,7 +8,7 @@
  */
 import { computed, watch } from 'vue';
 
-import { Deferred, useQuery } from '@flamme-graphql/vue';
+import { useDeferred, useQuery } from '@flamme-graphql/vue';
 import { useRoute } from 'vue-router';
 
 import { BASE_STAT_KEYS } from '../../../../data/compact.js';
@@ -45,6 +45,7 @@ watch(id, rememberSpecies, { immediate: true });
 
 const query = useQuery(SpeciesStatsQuery, () => ({ id: id.value }));
 const { data, errors, fetching, refetch } = query;
+const biometricsBoundary = useDeferred(query, 'biometrics');
 
 const species = computed(() => data.value?.species ?? null);
 
@@ -115,49 +116,55 @@ const failed = computed(
     </Panel>
 
     <Panel side="right" id="biometrics-panel" title="Biometrics">
-      <Deferred :result="query" label="biometrics">
-        <template #default>
-          <div v-if="biometrics !== null" class="biometrics" data-testid="biometrics-ready">
-            <dl class="measures">
-              <div class="measure">
-                <dt>height</dt>
-                <dd data-testid="species-height">{{ biometrics.heightMeters }}</dd>
-              </div>
-              <div class="measure">
-                <dt>weight</dt>
-                <dd data-testid="species-weight">{{ biometrics.weightKilograms }}</dd>
-              </div>
-            </dl>
-            <dl class="base-stats" data-testid="base-stats">
-              <div v-for="stat in biometrics.stats" :key="stat.key" class="stat-row">
-                <dt>{{ stat.label }}</dt>
-                <dd class="stat-bar-cell">
-                  <span class="stat-track" aria-hidden="true">
-                    <span class="stat-fill" :style="{ width: `${String(stat.percent)}%` }"></span>
-                  </span>
-                  <span class="stat-value" :data-testid="`stat-${stat.key}`">{{ stat.value }}</span>
-                </dd>
-              </div>
-            </dl>
+      <div
+        v-if="biometricsBoundary.ready.value && biometrics !== null"
+        class="biometrics"
+        data-testid="biometrics-ready"
+      >
+        <dl class="measures">
+          <div class="measure">
+            <dt>height</dt>
+            <dd data-testid="species-height">{{ biometrics.heightMeters }}</dd>
+          </div>
+          <div class="measure">
+            <dt>weight</dt>
+            <dd data-testid="species-weight">{{ biometrics.weightKilograms }}</dd>
+          </div>
+        </dl>
+        <dl class="base-stats" data-testid="base-stats">
+          <div v-for="stat in biometrics.stats" :key="stat.key" class="stat-row">
+            <dt>{{ stat.label }}</dt>
+            <dd class="stat-bar-cell">
+              <span class="stat-track" aria-hidden="true">
+                <span class="stat-fill" :style="{ width: `${String(stat.percent)}%` }"></span>
+              </span>
+              <span class="stat-value" :data-testid="`stat-${stat.key}`">{{ stat.value }}</span>
+            </dd>
+          </div>
+        </dl>
+      </div>
+      <div
+        v-else-if="!biometricsBoundary.ready.value"
+        class="biometrics-fallback"
+        data-testid="biometrics-pending"
+      >
+        <p
+          v-if="biometricsBoundary.failed.value"
+          class="fallback-note"
+          data-testid="biometrics-failed"
+        >
+          Biometrics patch did not arrive.
+        </p>
+        <template v-else>
+          <div class="measures-skeleton">
+            <div class="measure-skeleton"><Shimmer width="65%" height="1.5rem" /></div>
+            <div class="measure-skeleton"><Shimmer width="65%" height="1.5rem" /></div>
+          </div>
+          <div class="stats-skeleton">
+            <Shimmer v-for="key in BASE_STAT_KEYS" :key="key" width="100%" height="1.25rem" />
           </div>
         </template>
-        <template #fallback="{ failed: patchFailed }">
-          <div class="biometrics-fallback" data-testid="biometrics-pending">
-            <p v-if="patchFailed" class="fallback-note" data-testid="biometrics-failed">
-              Biometrics patch did not arrive.
-            </p>
-            <template v-else>
-              <div class="measures-skeleton">
-                <div class="measure-skeleton"><Shimmer width="65%" height="1.5rem" /></div>
-                <div class="measure-skeleton"><Shimmer width="65%" height="1.5rem" /></div>
-              </div>
-              <div class="stats-skeleton">
-                <Shimmer v-for="key in BASE_STAT_KEYS" :key="key" width="100%" height="1.25rem" />
-              </div>
-            </template>
-          </div>
-        </template>
-      </Deferred>
+      </div>
     </Panel>
   </Container>
 </template>
