@@ -38,6 +38,7 @@ const PUBLISH_TARGETS: readonly PublishTarget[] = [
   { dir: 'packages/router' },
   { dir: 'packages/vite' },
   { dir: 'packages/cli' },
+  { dir: 'packages/content-mapper' },
   { dir: 'packages/nuxt' },
   { dir: 'packages/effect' },
 ];
