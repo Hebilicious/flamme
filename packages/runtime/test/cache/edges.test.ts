@@ -1304,6 +1304,21 @@ describe('stale manager internals (§6.9)', () => {
     expect(stale.fetchedAt()).toBe(20);
   });
 
+  it('drops interleaved writes without losing earlier or later timestamps', () => {
+    let now = 0;
+    const stale = new StaleManager({ clock: () => ++now });
+    for (const layer of [0, 1, 2, 1, 3]) {
+      stale.markFresh(SPECIES, 'name', layer);
+    }
+    stale.dropLayer(1);
+    expect(stale.getFieldTime(SPECIES, 'name')).toBe(5);
+    stale.dropLayer(3);
+    expect(stale.getFieldTime(SPECIES, 'name')).toBe(3);
+    stale.dropLayer(2);
+    expect(stale.getFieldTime(SPECIES, 'name')).toBe(1);
+    expect(stale.fetchedAt()).toBe(1);
+  });
+
   it('dropLayer restores the lower layer’s time and forget removes every trace', () => {
     const stale = new StaleManager({ clock: () => 10 });
     stale.setFieldTime(SPECIES, 'name', 10);
@@ -1735,4 +1750,78 @@ it('writes compiled scalar records both directly and through an embedded parent'
   );
   expect(cache.storage.get('Species:1', 'name')).toBe('direct');
   expect(cache.storage.get('Species:2', 'name')).toBe('embedded');
+});
+
+it('returns deduplicated readFields for scalar, missing, and loading reads', () => {
+  const cache = new Cache(CONFIG);
+  const scalarSelection = {
+    fields: {
+      id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+      name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+    },
+    scalarKeys: ['id', 'name'],
+  };
+
+  const missing = cache.read({
+    selection: scalarSelection,
+    parent: SPECIES,
+    variables: {},
+  });
+  expect(missing.readFields).toEqual(['id', 'name']);
+
+  cache.write({
+    selection: scalarSelection,
+    data: { id: 1, name: 'Bulbasaur' },
+    parent: SPECIES,
+    variables: {},
+  });
+  const present = cache.read({
+    selection: scalarSelection,
+    parent: SPECIES,
+    variables: {},
+  });
+  expect(present.readFields).toEqual(['id', 'name']);
+
+  const loadingSelection = {
+    fields: {
+      id: {
+        type: 'ID',
+        modifiers: 'ID!',
+        keyRaw: 'id',
+        visible: true,
+        loading: { kind: 'value' as const },
+      },
+      name: {
+        type: 'String',
+        modifiers: 'String!',
+        keyRaw: 'name',
+        visible: true,
+        loading: { kind: 'value' as const },
+      },
+    },
+    scalarKeys: ['id', 'name'],
+    fragments: {
+      Extra: {
+        arguments: {},
+        selection: {
+          fields: {
+            id: {
+              type: 'ID',
+              modifiers: 'ID!',
+              keyRaw: 'id',
+              visible: true,
+              loading: { kind: 'value' as const },
+            },
+          },
+        },
+      },
+    },
+  };
+  const loading = cache.read({
+    selection: loadingSelection,
+    parent: SPECIES,
+    variables: {},
+    loading: true,
+  });
+  expect(loading.readFields).toEqual([...new Set(loading.readFields)]);
 });
