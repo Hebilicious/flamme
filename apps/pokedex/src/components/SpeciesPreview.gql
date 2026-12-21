@@ -1,0 +1,6 @@
+fragment SpeciesPreview on Species @loading {
+  name
+  id
+  pokedexNumber
+  ...SpriteInfo
+}

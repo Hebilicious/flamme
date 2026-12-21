@@ -24,8 +24,9 @@
  * an errors ref, and its outcome is behind a shared ref that two calls can overwrite.
  */
 import { useLocalFirst } from '@flamme-graphql/local/vue';
-import { graphql } from '$flamme';
 
+import SetFavoriteOff from './SetFavoriteOff.gql';
+import SetFavoriteOn from './SetFavoriteOn.gql';
 import { clearDeviceMessage, setDeviceMessage } from './device-message.js';
 import { withFavoriteFeedback } from './favorite-feedback.js';
 import {
@@ -36,37 +37,6 @@ import {
   requestFavorite,
   retryFavorite,
 } from './favorite-machine.js';
-
-/**
- * Stars a species: sets `favorite: true` on the server and inserts it into the cached
- * `FavoriteSpecies` list.
- */
-const SetFavoriteOn = graphql(`
-  mutation SetFavoriteOn($id: Int!) {
-    setFavorite(id: $id, favorite: true) {
-      species {
-        id
-        favorite
-        ...FavoriteSpecies_insert
-      }
-    }
-  }
-`);
-
-/**
- * Unstars a species: sets `favorite: false` and removes it from the cached `FavoriteSpecies` list.
- */
-const SetFavoriteOff = graphql(`
-  mutation SetFavoriteOff($id: Int!) {
-    setFavorite(id: $id, favorite: false) {
-      species {
-        id
-        favorite
-        ...FavoriteSpecies_remove
-      }
-    }
-  }
-`);
 
 /** What the caller of {@link useFavoriteWrite} gets. */
 export interface FavoriteWrite {

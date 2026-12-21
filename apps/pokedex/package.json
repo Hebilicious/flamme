@@ -17,6 +17,7 @@
   },
   "devDependencies": {
     "@flamme-graphql/cli": "workspace:*",
+    "@flamme-graphql/content-mapper": "workspace:*",
     "@flamme-graphql/vite": "workspace:*",
     "@types/node": "22.20.2",
     "@vitejs/plugin-vue": "6.1.2",

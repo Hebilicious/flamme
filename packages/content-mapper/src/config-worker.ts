@@ -8,7 +8,7 @@
  */
 import { existsSync } from 'node:fs';
 import { registerHooks } from 'node:module';
-import { normalize, resolve } from 'node:path';
+import { dirname, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parentPort, workerData } from 'node:worker_threads';
 
@@ -123,9 +123,24 @@ function parseWorkerInput(raw: unknown): ConfigWorkerInput {
   };
 }
 
+function findConfigUpwards(startDir: string): string | undefined {
+  let current = normalize(startDir);
+  while (true) {
+    const found = findConfigFile(current);
+    if (found !== undefined) {
+      return found;
+    }
+    const parent = dirname(current);
+    if (parent === current) {
+      return undefined;
+    }
+    current = parent;
+  }
+}
+
 async function run(): Promise<ConfigWorkerOutput> {
   const input = parseWorkerInput(workerData);
-  const projectDir = normalize(input.projectDir);
+  const initialDir = normalize(input.projectDir);
   const watched = new Set<string>();
   const optionDiagnostics: OptionDiagnosticResult[] = [];
 
@@ -140,8 +155,12 @@ async function run(): Promise<ConfigWorkerOutput> {
     let resolved: ResolvedConfig;
     const explicitConfig =
       input.configPath === undefined
-        ? findConfigFile(projectDir)
-        : resolve(projectDir, input.configPath);
+        ? findConfigUpwards(initialDir)
+        : resolve(initialDir, input.configPath);
+    const projectDir =
+      explicitConfig !== undefined && existsSync(explicitConfig)
+        ? normalize(dirname(explicitConfig))
+        : initialDir;
 
     if (explicitConfig !== undefined && existsSync(explicitConfig)) {
       watched.add(normalize(explicitConfig));

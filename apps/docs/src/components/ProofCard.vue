@@ -13,26 +13,16 @@
 import ProofText from './ProofText.vue';
 import ProofResult from './ProofResult.vue';
 import { computed, inject, ref } from 'vue';
-import { graphql } from '$flamme';
-import type { ProofCard$key } from '$flamme';
 
-import { FLAMME_KEY, useFragment } from '@flamme-graphql/vue';
+import { FLAMME_KEY, fragmentProp, useFragment } from '@flamme-graphql/vue';
+import ProofCard from './ProofCard.gql';
 import { runProof, type ProofRunResult } from '../proofs/run.js';
 
-const props = defineProps<{
-  readonly proof: ProofCard$key;
-}>();
+const props = defineProps({
+  proof: fragmentProp(ProofCard),
+});
 
-const proofCard = graphql(`
-  fragment ProofCard on Proof {
-    id
-    claim
-    check
-    expected
-  }
-`);
-
-const { data } = useFragment(() => props.proof, proofCard);
+const { data } = useFragment(() => props.proof, ProofCard);
 
 /** The claim's own fields; the fragment has no loading frame (no `@loading` in the document). */
 const card = computed(() => data.value);

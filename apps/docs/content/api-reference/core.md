@@ -2,7 +2,7 @@
 slug: "core"
 package: "@flamme-graphql/core"
 subpaths: "@flamme-graphql/core/sfc"
-exports: 127
+exports: 132
 summary: "The framework-agnostic GraphQL compiler: config, schema, extraction, validation, IR, inspection, and the generated tree. Node only."
 ---
 
@@ -871,6 +871,40 @@ const version = "0.0.0";
 function emitTsconfig(): string;
 ```
 
+### `declarationSidecarPath`
+
+`function` · `src/declarations.ts`
+
+```ts
+function declarationSidecarPath(sourceFile: string): string;
+```
+
+### `emitDeclarations`
+
+`function` · `src/declarations.ts`
+
+```ts
+async function emitDeclarations(config: ResolvedConfig): Promise<DeclarationsResult>;
+```
+
+### `emitProjectDeclaration`
+
+`function` · `src/declarations.ts`
+
+```ts
+function emitProjectDeclaration(config: ResolvedConfig): string;
+```
+
+### `DeclarationsResult`
+
+`interface` · `src/declarations.ts`
+
+```ts
+interface DeclarationsResult {
+  readonly written: readonly string[];
+}
+```
+
 ### `compileDocuments`
 
 `function` · `src/generate.ts`
@@ -924,6 +958,7 @@ interface CodegenResult {
   readonly artifacts: readonly CompiledArtifact[];
   readonly diagnostics: readonly Diagnostic[];
   readonly written: readonly string[];
+  readonly files?: ReadonlyMap<string, string>;
   readonly compiled: readonly string[];
   readonly extraction: ExtractResult | undefined;
 }
@@ -970,6 +1005,7 @@ interface GenerateOptions {
   readonly files?: readonly string[];
   readonly update?: boolean;
   readonly check?: boolean;
+  readonly memory?: boolean;
   readonly persisted?: boolean;
   readonly onPhase?: PhaseObserver;
   readonly cache?: GenerateCache;
@@ -1246,7 +1282,18 @@ interface NativeModule {
   lspCreateSession?(presetJson: string): number;
   lspHandleMessage?(sessionId: number, messageJson: string): string;
   lspCloseSession?(sessionId: number): void;
+  contentMapperOpenProject?(requestJson: string): number;
+  contentMapperTransform?(projectId: number, requestJson: string): string;
+  contentMapperCloseProject?(projectId: number): void;
 }
+```
+
+### `nativeConfig`
+
+`function` · `src/rust-backend.ts`
+
+```ts
+function nativeConfig(config: ResolvedConfig): Record<string, unknown>;
 ```
 
 Also exported from `@flamme-graphql/core/sfc`: [`analyzeVueSfc`](/api-reference/core#analyzevuesfc), [`createVueAnalyzer`](/api-reference/core#createvueanalyzer), [`SfcAnalysis`](/api-reference/core#sfcanalysis), [`SfcAnalyzer`](/api-reference/core#sfcanalyzer), [`SfcAnalyzerName`](/api-reference/core#sfcanalyzername), [`SfcScriptBlock`](/api-reference/core#sfcscriptblock).

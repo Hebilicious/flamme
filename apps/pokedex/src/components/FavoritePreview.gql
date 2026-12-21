@@ -1,0 +1,8 @@
+fragment FavoritePreview on Species @loading {
+  id
+  pokedexNumber
+  name
+  sprites {
+    front
+  }
+}

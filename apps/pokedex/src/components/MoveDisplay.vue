@@ -1,53 +1,30 @@
-<script lang="ts">
+<script setup lang="ts">
 /**
  * The move stats readout (`MoveDisplay.tsx` in the example).
  *
- * The `MoveDisplay` fragment is declared here, next to the component that renders it, and is spread
- * by the `Info` query as `...MoveDisplay`. `SpeciesMove` is keyed in `flamme.config.ts`, so the
- * compiler emits a ` $fragments` reference for each move node and this component reads its fields
- * through `useFragment`.
- */
-import { graphql } from '$flamme';
-
-export const MoveDisplayFragment = graphql(`
-  fragment MoveDisplay on SpeciesMove {
-    learned_at
-    method
-    move {
-      name
-      accuracy
-      power
-      pp
-      type
-    }
-  }
-`);
-</script>
-
-<script setup lang="ts">
-/**
- * The readout, or its own skeleton.
+ * The `MoveDisplay` fragment lives beside this component in `MoveDisplay.gql` and is spread by the
+ * `Info` query as `...MoveDisplay`. `SpeciesMove` is keyed in `flamme.config.ts`, so the compiler
+ * emits a ` $fragments` reference for each move node and this component reads its fields through
+ * `useFragment`.
  *
  * `move: null` is the pending state, and it renders **the same box**: the name strip, the five stat
  * rows with their labels, and placeholder values inside them. The panel's height is therefore
  * decided by this component's own layout rather than by whether the route's documents have landed,
  * which is what makes the pending screen's geometry identical to the loaded one and a navigation
  * contribute zero layout shift.
- *
- * The rows are a **grid with a fixed label column** (`--stat-label`), so `method`, `type`, `power`,
- * `accuracy` and `pp` all start their values at the same x, with the dot leader filling whatever the
- * label leaves.
  */
 import { computed } from 'vue';
 
-import { useFragment } from '@flamme-graphql/vue';
-import type { MoveDisplay$key } from '$flamme';
+import { fragmentProp, useFragment } from '@flamme-graphql/vue';
 
+import MoveDisplay from './MoveDisplay.gql';
 import Shimmer from './Shimmer.vue';
 
-const props = defineProps<{ readonly move: MoveDisplay$key | null }>();
+const props = defineProps({
+  move: fragmentProp(MoveDisplay, { nullable: true }),
+});
 
-const { data, pending } = useFragment(() => props.move, MoveDisplayFragment);
+const { data, pending } = useFragment(() => props.move, MoveDisplay);
 
 const loaded = computed(() => (pending.value ? null : data.value));
 </script>

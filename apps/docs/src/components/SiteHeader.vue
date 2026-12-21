@@ -6,34 +6,19 @@
  * `Chrome` document is what spreads it. This component therefore cannot read `site.repo` unless the
  * fragment names it, and the compiler says so at build time.
  */
-import { isPending, useFragment } from '@flamme-graphql/vue';
-import { graphql } from '$flamme';
-import type { SiteBrand$key } from '$flamme';
+import { fragmentProp, isPending, useFragment } from '@flamme-graphql/vue';
 import { computed, onMounted, ref, watch } from 'vue';
 
 import { useRoute } from 'vue-router';
+import SiteBrand from './SiteBrand.gql';
 import { destinations } from '../navigation.js';
 import SiteSearch from './SiteSearch.vue';
 
-const props = defineProps<{
-  readonly site: SiteBrand$key;
-}>();
+const props = defineProps({
+  site: fragmentProp(SiteBrand),
+});
 
-const siteBrand = graphql(`
-  fragment SiteBrand on Site {
-    name
-    tagline
-    nav {
-      title
-      items {
-        path
-      }
-    }
-    repo
-  }
-`);
-
-const { data } = useFragment(() => props.site, siteBrand);
+const { data } = useFragment(() => props.site, SiteBrand);
 
 const repository = computed(() => {
   const value = data.value;

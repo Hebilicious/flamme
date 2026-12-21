@@ -8,14 +8,4 @@
  * It is the app's own schema, compiled by the app's own compiler, and the local transport records it in
  * memory only: the harness never writes anywhere a reader can see.
  */
-import { graphql } from '$flamme';
-
-export const RecordProofWrite = graphql(`
-  mutation RecordProofWrite($id: String!, $note: String!) {
-    recordProofWrite(id: $id, note: $note) {
-      id
-      note
-      at
-    }
-  }
-`);
+export { default as RecordProofWrite } from './RecordProofWrite.gql';

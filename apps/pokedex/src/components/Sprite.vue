@@ -42,10 +42,9 @@
  * it moves, and the remainder of the list warmed at idle).
  */
 import { isPending, useFragment } from '@flamme-graphql/vue';
-import { graphql } from '$flamme';
-import type { SpriteInfo$key } from '$flamme';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
+import SpriteInfo, { type SpriteInfo$key } from './SpriteInfo.gql';
 import { decodeSprite } from '../sprite-preload.js';
 import Shimmer from './Shimmer.vue';
 
@@ -93,16 +92,7 @@ const props = defineProps<{
   readonly pending?: { readonly src: string; readonly alt: string } | null | undefined;
 }>();
 
-const document = graphql(`
-  fragment SpriteInfo on Species @loading {
-    name
-    sprites {
-      front
-    }
-  }
-`);
-
-const { data, pending } = useFragment(() => props.species, document);
+const { data, pending } = useFragment(() => props.species, SpriteInfo);
 
 /** The loaded leaves, or `null` while the read is a placeholder. */
 const info = computed(() => {

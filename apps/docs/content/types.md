@@ -7,7 +7,25 @@ slug: "types"
 
 # Types
 
-Every GraphQL document compiles into a plain TypeScript module under `.flamme/`. Flamme resolves selections against your schema once at build time and emits standard TypeScript declarations next to the runtime artifact. TypeScript and `vue-tsc` check those files directly without re-parsing GraphQL inside the type checker.
+Flamme types GraphQL documents directly inside TypeScript 7.1 through `@flamme-graphql/content-mapper` (backed by the native Rust compiler) or through materialized TypeScript modules under `.flamme/`. Every `.gql`/`.graphql` file exports its typed artifact handle, `$result`, `$input`, `$unmasked`, `$optimistic` (mutations), `$data`, `$key` (fragments), and `@defer`/`@stream` readiness helpers directly, with zero manual codegen before normal development.
+
+## TypeScript 7.1 Content Mapper
+
+Register `@flamme-graphql/content-mapper` alongside `@vue/content-mapper` in `tsconfig.json` and run `tsc --runExternalCode --noEmit`:
+
+```json:tsconfig.json
+{
+  "contentMappers": [
+    { "package": "@vue/content-mapper", "extensions": [".vue"] },
+    { "package": "@flamme-graphql/content-mapper", "extensions": [".gql", ".graphql"] }
+  ],
+  "include": ["schema.graphql", "src/**/*.gql", "src/**/*.ts", "src/**/*.vue"]
+}
+```
+
+- Direct `.gql` imports (`import SpriteInfo, { type SpriteInfo$key } from './SpriteInfo.gql'`) and schema enum/input imports (`import type { ElementType } from './schema.graphql'`) resolve in memory with full UTF-16 span maps for Go-to-Definition, Find References, and Rename.
+- For Vue `defineProps`, use `fragmentProp(SpriteInfo)` or `fragmentProp(SpriteInfo, { nullable: true })` from `@flamme-graphql/vue` so `@vue/compiler-sfc` preserves runtime `Object` validation without reading external `.d.gql.ts` files.
+- For tooling that cannot run TS 7.1 content mappers yet, run `flamme generate --declarations` to emit `*.d.gql.ts` / `*.d.graphql.ts` (`allowArbitraryExtensions`) sidecars from the same Rust emitter, or `flamme generate` to materialize `.flamme/`.
 
 ## Generated type files
 

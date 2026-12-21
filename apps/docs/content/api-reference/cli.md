@@ -105,6 +105,7 @@ interface GenerateArgs {
   readonly force: boolean;
   readonly silent: boolean;
   readonly persisted: boolean;
+  readonly declarations: boolean;
   readonly client: string | undefined;
 }
 ```

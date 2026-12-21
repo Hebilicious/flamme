@@ -1,0 +1,6 @@
+fragment SpriteInfo on Species @loading {
+  name
+  sprites {
+    front
+  }
+}

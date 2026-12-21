@@ -28,6 +28,7 @@ interface FlammePluginOptions {
   readonly configFile?: string;
   readonly sfc?: "auto" | "vize" | "vue-compiler";
   readonly skipCodegen?: boolean;
+  readonly virtual?: boolean;
   readonly plugins?: readonly FlammeVitePlugin[];
 }
 ```

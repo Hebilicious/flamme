@@ -16,10 +16,9 @@
  * and the dex filters use it too).
  */
 import { isPending, useFragment } from '@flamme-graphql/vue';
-import { graphql } from '$flamme';
-import type { SpeciesName$key } from '$flamme';
 import { computed } from 'vue';
 
+import SpeciesName, { type SpeciesName$key } from './SpeciesName.gql';
 import Display from './Display.vue';
 
 const props = defineProps<{
@@ -29,14 +28,8 @@ const props = defineProps<{
   readonly slug: SpeciesName$key | null | undefined;
 }>();
 
-const document = graphql(`
-  fragment SpeciesName($format: NameFormat! = Display) on Species {
-    name(format: $format)
-  }
-`);
-
-const display = useFragment(() => props.name, document);
-const spelling = useFragment(() => props.slug, document);
+const display = useFragment(() => props.name, SpeciesName);
+const spelling = useFragment(() => props.slug, SpeciesName);
 
 /** One spelling's text, or `''` while it is not known yet. */
 function textOf(value: unknown): string {

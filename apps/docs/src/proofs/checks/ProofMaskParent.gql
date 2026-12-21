@@ -1,0 +1,7 @@
+query ProofMaskParent($slug: String!) {
+  page(slug: $slug) {
+    slug
+    title
+    ...ProofMaskChild
+  }
+}

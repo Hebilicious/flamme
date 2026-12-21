@@ -35,6 +35,10 @@ export default defineNuxtConfig({
           package: '@vue/content-mapper',
           extensions: ['.vue'],
         },
+        {
+          package: '@flamme-graphql/content-mapper',
+          extensions: ['.gql', '.graphql'],
+        },
       ],
     } as Record<string, unknown>,
   },

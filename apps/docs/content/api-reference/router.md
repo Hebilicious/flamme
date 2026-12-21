@@ -307,6 +307,10 @@ type PageData<A extends Artifact<"query">> = ArtifactData<A>;
 function usePageQuery<TData extends GeneratedData = GeneratedData>(
   options?: UseRouteQueryOptions,
 ): RouteQueryHandle<TData>;
+function usePageQuery<A extends Artifact<"query">>(
+  artifact: A,
+  options?: UseRouteQueryOptions,
+): RouteQueryHandle<ArtifactData<A>>;
 ```
 
 ### `FlammeRouterOptions`

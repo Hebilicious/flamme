@@ -11,9 +11,8 @@
  */
 import { isPending, useFragment } from '@flamme-graphql/vue';
 import { computed, ref, onMounted, onBeforeUnmount, useSlots } from 'vue';
-import { graphql } from '$flamme';
+import ArticleBody, { type ArticleBody$key } from './ArticleBody.gql';
 import { applyStyle, currentStyle } from '../style-switch.js';
-import type { ArticleBody$key } from '$flamme';
 
 const props = withDefaults(
   defineProps<{
@@ -24,20 +23,7 @@ const props = withDefaults(
   { outline: true },
 );
 
-const articleBody = graphql(`
-  fragment ArticleBody on DocPage {
-    slug
-    title
-    html
-    headings {
-      id
-      text
-      depth
-    }
-  }
-`);
-
-const { data } = useFragment(() => props.page, articleBody);
+const { data } = useFragment(() => props.page, ArticleBody);
 
 const slots = useSlots();
 const expanded = ref(false);

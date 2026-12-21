@@ -1,0 +1,9 @@
+mutation SetFavoriteOff($id: Int!) {
+  setFavorite(id: $id, favorite: false) {
+    species {
+      id
+      favorite
+      ...FavoriteSpecies_remove
+    }
+  }
+}

@@ -1,0 +1,9 @@
+mutation SetFavoriteOn($id: Int!) {
+  setFavorite(id: $id, favorite: true) {
+    species {
+      id
+      favorite
+      ...FavoriteSpecies_insert
+    }
+  }
+}

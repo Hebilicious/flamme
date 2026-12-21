@@ -53,11 +53,15 @@
       "types": "./dist/node-loader.d.ts",
       "import": "./dist/node-loader.js"
     },
-    "./register": "./register.mjs"
+    "./register": {
+      "types": "./register.d.ts",
+      "import": "./register.mjs"
+    }
   },
   "files": [
     "dist",
-    "register.mjs"
+    "register.mjs",
+    "register.d.ts"
   ],
   "dependencies": {
     "@flamme-graphql/core": "workspace:*"

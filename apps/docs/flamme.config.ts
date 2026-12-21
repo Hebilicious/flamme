@@ -19,7 +19,7 @@ import { flammeRoutesPlugin } from '@flamme-graphql/vite';
 
 export default defineConfig({
   schemaPath: './schema.graphql',
-  include: ['src/**/*.{vue,ts,gql}'],
+  include: ['src/**/*.{gql,graphql}'],
   runtimeDir: '.flamme',
   types: {
     Site: { keys: ['name'] },
