@@ -75,7 +75,7 @@ const project = (
       enabled: true,
       include: [`${dir}/test/**/*.test-d.ts`],
       tsconfig: `${dir}/tsconfig.json`,
-      checker: name === 'vue' ? fromRoot('./scripts/tsc-ext') : 'tsc',
+      checker: fromRoot('./scripts/tsc-ext'),
     },
   },
 });
@@ -104,7 +104,6 @@ export default defineConfig({
   test: {
     passWithNoTests: false,
     maxWorkers: 2,
-    minWorkers: 1,
     projects: [
       project('content-mapper', 'packages/content-mapper', 'node'),
       project('core', 'packages/core', 'node'),
