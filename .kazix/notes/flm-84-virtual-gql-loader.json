@@ -5,6 +5,7 @@
     "cli": "minor",
     "content-mapper": "minor",
     "core": "minor",
-    "vite": "minor"
+    "vite": "minor",
+    "tooling": "patch"
   }
 }
