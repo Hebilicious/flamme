@@ -321,10 +321,10 @@ type SnapshotLimitKey =
 
 ```ts
 interface Artifact<
-  K extends ArtifactKind = ArtifactKind,
-  TData = unknown,
-  TInput = unknown,
-  TKey = unknown,
+  out K extends ArtifactKind = ArtifactKind,
+  out TData = unknown,
+  out TInput = unknown,
+  out TKey = unknown,
 > {
   readonly name: string;
   readonly kind: K;
