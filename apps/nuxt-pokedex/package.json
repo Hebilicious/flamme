@@ -16,6 +16,7 @@
     "vue-router": "5.4.0"
   },
   "devDependencies": {
+    "@flamme-graphql/content-mapper": "workspace:*",
     "@flamme-graphql/core": "workspace:*",
     "@types/node": "22.20.2",
     "devalue": "6.0.3",

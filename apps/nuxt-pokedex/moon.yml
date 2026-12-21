@@ -41,6 +41,8 @@ tasks:
       - '-p'
       - '.nuxt/tsconfig.app.json'
     deps:
+      - '^:build'
+      - 'core:native'
       - '~:prepare'
     env:
       NUXT_TELEMETRY_DISABLED: '1'
@@ -78,6 +80,8 @@ tasks:
     args:
       - 'dev'
     deps:
+      - '^:build'
+      - 'core:native'
       - '~:prepare'
     env:
       NUXT_TELEMETRY_DISABLED: '1'

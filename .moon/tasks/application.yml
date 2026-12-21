@@ -10,6 +10,9 @@ tasks:
       - '--noEmit'
       - '-p'
       - 'tsconfig.json'
+    deps:
+      - '^:build'
+      - 'core:native'
     options:
       mergeArgs: 'replace'
   build:

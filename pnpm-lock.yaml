@@ -322,6 +322,9 @@ importers:
       '@flamme-graphql/cli':
         specifier: workspace:*
         version: link:../../packages/cli
+      '@flamme-graphql/content-mapper':
+        specifier: workspace:*
+        version: link:../../packages/content-mapper
       '@flamme-graphql/vite':
         specifier: workspace:*
         version: link:../../packages/vite
@@ -389,6 +392,9 @@ importers:
         specifier: 5.4.0
         version: 5.4.0(@vue/compiler-sfc@3.5.44)(esbuild@0.28.2)(rolldown@1.2.14)(rollup@4.64.8)(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))(vue@3.5.48(typescript@7.1.2))
     devDependencies:
+      '@flamme-graphql/content-mapper':
+        specifier: workspace:*
+        version: link:../../packages/content-mapper
       '@flamme-graphql/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -435,6 +441,9 @@ importers:
       '@flamme-graphql/cli':
         specifier: workspace:*
         version: link:../../packages/cli
+      '@flamme-graphql/content-mapper':
+        specifier: workspace:*
+        version: link:../../packages/content-mapper
       '@flamme-graphql/vite':
         specifier: workspace:*
         version: link:../../packages/vite
@@ -493,6 +502,9 @@ importers:
       '@flamme-graphql/cli':
         specifier: workspace:*
         version: link:../../packages/cli
+      '@flamme-graphql/content-mapper':
+        specifier: workspace:*
+        version: link:../../packages/content-mapper
       '@flamme-graphql/vite':
         specifier: workspace:*
         version: link:../../packages/vite
@@ -9779,7 +9791,7 @@ snapshots:
   '@types/fs-extra@11.0.4':
     dependencies:
       '@types/jsonfile': 6.1.4
-      '@types/node': 22.20.7
+      '@types/node': 22.20.2
 
   '@types/gensync@1.0.5': {}
 
@@ -9787,7 +9799,7 @@ snapshots:
 
   '@types/jsonfile@6.1.4':
     dependencies:
-      '@types/node': 22.20.7
+      '@types/node': 22.20.2
 
   '@types/node@22.20.2':
     dependencies:
