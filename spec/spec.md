@@ -1613,12 +1613,12 @@ the output is deterministic `[extraction-and-vite.md Appendix step 1]`. Four sur
 | Surface | Discovery | Offset basis |
 |---|---|---|
 | `.graphql` / `.gql` file | whole file is one document | `0:0` `[extraction-and-vite.md B.1]` |
+| `<fragment lang="graphql">` / `<fragment lang="gql">` SFC block in `.vue` | single GraphQL fragment per block; operations are FLM1027 | custom block inner `loc.start.offset` |
 | `graphql()` tag or call in `.ts`/`.tsx` | Babel scan of the whole file | `0`, file text is the script |
 | `graphql()` tag/call inside `<script setup>` / `<script>` | Oxc scan of the block; a **fragment** only, and queries are FLM1027 | `descriptor.scriptSetup.loc.start.offset` (or `descriptor.script.loc.start.offset`) |
 | the `Page` export of `+page.ts` / `+layout.ts` | resolution over the scanned module (see §4.3) | the module's own offsets |
 
-An SFC **custom block** is not a document surface: a `<gql>` block is parsed into `descriptor.customBlocks`
-and ignored, with no extraction, no rewriting and no diagnostic.
+Other SFC custom blocks (such as `<gql>`, `<docs>`, or `<fragment lang="json">`) are not document surfaces and are ignored with no extraction, no rewriting, and no diagnostic. `<fragment>` blocks with omitted `lang`, `lang="graphql"`, or `lang="gql"` are typed natively in TypeScript 7.1 via `@flamme-graphql/content-mapper/vue-plugin` under `@vue/content-mapper`, stripped and bound to their compiled artifact by `@flamme-graphql/vite`, and served by `flamme-lsp`.
 
 Files whose extension is in `include` but which contain no document are not an error. Files that contain a
 document but are *not* in `include` are reported only when a `.gql` import resolves to them (FLM1017).
@@ -4662,18 +4662,11 @@ virtual modules, so artifacts must be real files on disk `[extraction-and-vite.m
 ### 10.3 The Vize composition protocol
 
 Verified in the Vize research with a working probe, in dev and in build `[vize.md E.2b, F.1]`. Vize offers
-**no compiler seam**: it parses custom blocks and discards them, which is exactly why a custom block is not
-a document surface (§4.2). The integration is one-directional: **we consume Vize, Vize consumes nothing
-from us** `[vize.md F.4]`.
+**no compiler seam**: it parses custom blocks and discards them, so `@flamme-graphql/vite` strips `<fragment>` blocks and injects artifact bindings in `enforce: 'pre'` before the SFC compiler runs, while Vize projects using only `.gql` files work without custom blocks. The integration is one-directional: **we consume Vize, Vize consumes nothing from us** `[vize.md F.4]`.
 
 There is one strategy, and it involves no Vize internals.
 
-**We consume Vize, and Vize consumes nothing from us.** Since the `<gql>` block surface was removed (§4.3),
-Vize has nothing of ours to carry: a `.vue` file's documents are its `<script setup>` fragments, which the
-transform rewrites in place on the SFC (primary path), and Vize's compiled module
-`<abs>.vue.ts?vue&vize` (secondary path), which still carries those script surfaces and is rewritten with
-the same artifact index. Both paths rewrite `graphql()` tags and `.gql` import specifiers only; nothing
-depends on Vize's custom-block parsing, its `?vue&type=…` sub-requests, or its version.
+**We consume Vize, and Vize consumes nothing from us.** A `.vue` file's documents are its `<fragment>` blocks (stripped in `enforce: 'pre'` on the primary SFC path) or colocated `.gql` imports; nothing depends on Vize's custom-block parsing, its `?vue&type=…` sub-requests, or its version.
 
 Protocol, step by step:
 
@@ -4705,7 +4698,7 @@ absent, `createVueAnalyzer()` uses `parse()` from `@vue/compiler-sfc` and the sa
 | Concern | Vize | `@vue/compiler-sfc` |
 |---|---|---|
 | Script offsets | recovered from the source text (Vize's `parseSfc` carries none) | `descriptor.scriptSetup.loc.start.offset` (inner loc, absolute) `[extraction-and-vite.md A.1]` |
-| Custom blocks | not analyzed: a custom block is not a document surface | not analyzed, for the same reason |
+| Custom blocks | `<fragment>` blocks stripped in `enforce: 'pre'` before SFC compile | `<fragment>` blocks extracted with `loc.start.offset` and stripped in `enforce: 'pre'` |
 | Module ids | the `.vue.ts?vue&vize` compiled-module shape is feature-detected by suffix (§10.3 step 3) | never seen; the SFC itself is rewritten |
 | `pad` | n/a | never pass `pad`; it prepends padding without adjusting `loc` `[extraction-and-vite.md A.2]` |
 | `genDefaultAs` | n/a | not reachable through plugin-vue options, which is why we rewrite source text before plugin-vue runs `[extraction-and-vite.md A.3]` |
@@ -5390,7 +5383,7 @@ where Houdini's runtime and type generator disagree.
 | 28 | React-shaped SSR streaming hydration | `createFlamme` per request + `serialize()`/`hydrate()` + a synchronous hydrate before mount | Houdini prescribes no SSR contract for a non-React host `[houdini-architecture.md OPEN QUESTIONS #7]`; D6 fixes ours |
 | 29 | `graphql()` typed by one injected overload per document | a keyed `DocumentMap` lookup | Overload tables do not scale and their own generator warns about signature length `[extraction-and-vite.md F risk 11]` |
 | 30 | A list fragment's entry type is inferred from the list field | same, and `X_toggle`/`X_insert`/`X_remove` are validated against registered lists (FLM1016) | Silent no-op list mutations are the failure mode the PoC's behaviour 5 would mask |
-| 31 | ~~`<gql>`-block documents are typed through Vize's own tooling~~ **the surface was removed**: an SFC custom block is not a document surface at all (§4.2), a `graphql()` query in a component is FLM1027, and a page's query comes from `+page.gql` or the `Page` export of `+page.ts` | custom-block content is invisible to `vue-tsc` and `vize check`, so a block could never carry a typed handle of its own; a page query declared on a real surface is typed like every other document (§9.3) |
+| 31 | `<gql>`-block operations were removed in favor of `+page.gql` for route queries; component fragments are supported in both colocated `.gql` files and `<fragment lang="graphql">` / `<fragment lang="gql">` SFC blocks (operations inside `<fragment>` are FLM1027) | `@vue/content-mapper` supports pure `VueCodegenPlugin` extensions (`@flamme-graphql/content-mapper/vue-plugin`) that type `<fragment>` blocks directly in TypeScript 7.1 against `schema.graphql`, while route queries stay in `+page.gql` (§4.2, §9.3) |
 | 32 | D9 sketches `queryLoader(artifact, vars)` | `queryLoader({ client, artifact, variables, policy })` | A loader runs during navigation, outside any component, so it has no injection context; the client must be passed explicitly, and an options object keeps room for `enabled`/`policy` without a fourth positional argument. **Needs a `decisions.md` D9 amendment** (the required wording is in `research/spec-revision-report.md`); D9 is binding and this row is not an amendment by itself |
 | 33 | `houdini-architecture.md` states the paginated-fragment refetch path keys on a `*$PaginationQuery` fragment name | the suffix is `_Pagination_Query` (`FragmentPaginationQueryName = name + suffix`) | The two research reports contradict each other; the verification pass resolved it in favour of `fragments-first-class.md` and made it binding in D2. Reserving the name now (FLM1008) means enabling fragment pagination later changes no generated path |
 | 34 | The example sets `types: { SpeciesMove: { keys: ['name'] } }` and the pokedex report calls it required for correct move paging | reproduced verbatim in `flamme.config.ts`, documented as a **verified no-op**, and load-bearing nowhere | `SpeciesMove` has no `name` field and no document selects one (`verification-findings.md` §2). Keeping the entry preserves example fidelity; the non-`id`/composite key mechanism it exercises is implemented and unit-tested independently, and pagination correctness rests on the cache-key and page-cache design of §6.8, not on this entry |

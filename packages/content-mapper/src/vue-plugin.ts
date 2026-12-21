@@ -60,7 +60,6 @@ interface NameSpan {
 /** One directive parsed on a fragment or selection. */
 interface ParsedDirective {
   readonly name: string;
-  readonly maskDisabled: boolean;
 }
 
 /** One field selection inside a selection set. */
@@ -196,15 +195,11 @@ class FragmentParser {
       if (name === undefined) {
         break;
       }
-      let rawArgs = '';
       this.skipIgnored();
       if (this.pos < this.text.length && this.text.charCodeAt(this.pos) === 40) {
-        const argStart = this.pos;
         this.skipBalanced(40, 41);
-        rawArgs = this.text.slice(argStart, this.pos);
       }
-      const maskDisabled = name.value === 'mask' && /\bdisable\s*:\s*true\b/u.test(rawArgs);
-      directives.push({ name: name.value, maskDisabled });
+      directives.push({ name: name.value });
       this.skipIgnored();
     }
     return directives;
@@ -390,9 +385,18 @@ function hasLoading(directives: readonly ParsedDirective[]): boolean {
   return directives.some((d) => d.name === 'loading');
 }
 
-/** True when a directive list includes `@mask(disable: true)`. */
-function isUnmasked(directives: readonly ParsedDirective[]): boolean {
-  return directives.some((d) => d.maskDisabled);
+/** Resolves whether a fragment spread is unmasked using `@mask_disable` / `@mask_enable` and the project default. */
+function isSpreadUnmasked(
+  directives: readonly ParsedDirective[],
+  defaultMasking: 'enable' | 'disable',
+): boolean {
+  if (directives.some((d) => d.name === 'mask_disable')) {
+    return true;
+  }
+  if (directives.some((d) => d.name === 'mask_enable')) {
+    return false;
+  }
+  return defaultMasking === 'disable';
 }
 
 /** True when `name` is a synthetic `@list` action fragment (`X_insert`, `X_remove`, `X_toggle`). */
@@ -502,6 +506,7 @@ function emitSelectionSet(
   parentExpr: string,
   options: {
     readonly clientName: string;
+    readonly defaultMasking: 'enable' | 'disable';
     readonly loading: boolean;
     readonly unmasked: boolean;
     readonly mapSpans: boolean;
@@ -520,7 +525,7 @@ function emitSelectionSet(
         continue;
       }
       const conditional = isConditional(sel.directives);
-      if (options.unmasked || isUnmasked(sel.directives)) {
+      if (options.unmasked || isSpreadUnmasked(sel.directives, options.defaultMasking)) {
         unmaskedSpreads.push({ name: sel.name.value, conditional });
       } else {
         maskedSpreads.push({ name: sel.name.value, conditional });
@@ -633,7 +638,7 @@ export function codegen(
       continue;
     }
     const parsed = new FragmentParser(block.content).parseFragments();
-    if (parsed.length > 0) {
+    if (parsed.length === 1) {
       fragmentEntries.push({ block, fragments: parsed });
     }
   }
@@ -643,6 +648,8 @@ export function codegen(
   }
 
   const { schemaSpecifier, clientName } = resolveSchemaConfig(file.fileName, ctx);
+  const defaultMasking: 'enable' | 'disable' =
+    ctx.config['defaultFragmentMasking'] === 'disable' ? 'disable' : 'enable';
 
   return {
     declarations: () => {
@@ -695,6 +702,7 @@ export function codegen(
             `__FlammeSchema[${JSON.stringify(owner)}]`,
             {
               clientName,
+              defaultMasking,
               loading,
               unmasked: false,
               mapSpans: true,
@@ -715,6 +723,7 @@ export function codegen(
             `__FlammeSchema[${JSON.stringify(owner)}]`,
             {
               clientName,
+              defaultMasking,
               loading: false,
               unmasked: true,
               mapSpans: false,
