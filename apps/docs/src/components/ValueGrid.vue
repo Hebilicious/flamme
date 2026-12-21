@@ -1,4 +1,24 @@
 <script setup vapor lang="ts">
+defineProps<{ explore?: boolean }>();
+
+const destinations = [
+  {
+    id: 'getting-started',
+    title: 'Get started',
+    body: 'Install Flamme, set up the Vite plugin and TypeScript content mappers, then run your first query.',
+  },
+  {
+    id: 'proofs',
+    title: 'Live proofs',
+    body: 'Run every check in your browser against Flamme’s client and cache. Inspect the wire trace for each request.',
+  },
+  {
+    id: 'client-benchmarks',
+    title: 'Client benchmarks',
+    body: 'Compare runtime speed, bundle size, SSR, and typecheck times across six stacks.',
+  },
+] as const;
+
 const pillars = [
   {
     id: 'fragments',
@@ -32,8 +52,17 @@ const pillars = [
 </script>
 
 <template>
-  <section class="value-grid" aria-label="Why Flamme">
-    <a v-for="pillar in pillars" :key="pillar.id" :href="'/' + pillar.id" :class="pillar.id">
+  <section
+    class="value-grid"
+    :class="{ explore }"
+    :aria-label="explore ? 'Explore further' : 'Why Flamme'"
+  >
+    <a
+      v-for="pillar in explore ? destinations : pillars"
+      :key="pillar.id"
+      :href="'/' + pillar.id"
+      :class="pillar.id"
+    >
       <svg class="arrow" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
         <path d="M2 14 14 2M3 2h11v11" />
       </svg>
@@ -43,7 +72,55 @@ const pillars = [
             <path d="M0 72h240M120 0v144" stroke-dasharray="1 4" />
             <path d="M13 72h8m-4-4v8m202-4h8m-4-4v8" />
           </g>
-          <g v-if="pillar.id === 'fragments'">
+          <g v-if="pillar.id === 'getting-started'">
+            <path class="guides" d="M17 32h206M17 112h206M40 14v116M151 14v116M190 14v116" />
+            <rect class="metal plate" x="40" y="32" width="111" height="80" rx="8" />
+            <path class="metal" d="M40 50h111M52 41h1m6 0h1m6 0h1" />
+            <path class="lit" stroke-width="2.5" d="m59 68 12 11-12 11m20 0h17" />
+            <path class="metal" d="M112 79h19l15-15h21" stroke-dasharray="2 4" />
+            <path class="plate" d="m167 51 28 14v31l-28 14-28-14V65z" />
+            <path class="glass" d="m139 65 28 14v31l-28-14z" />
+            <path class="sun lit" d="m167 51 28 14-28 14-28-14z" />
+            <path d="M167 20v22m-7-7 7 7 7-7m-18 22 28 14v10" />
+          </g>
+          <g v-else-if="pillar.id === 'proofs'">
+            <g class="guides">
+              <path d="M30 41h180M30 103h180M56 20v104M87 20v104M153 20v104M184 20v104" />
+              <circle cx="120" cy="72" r="58" stroke-width="3" stroke-dasharray=".6 4" />
+              <circle cx="120" cy="72" r="51" />
+            </g>
+            <path class="metal" d="M29 72h182M120 16v8m0 96v8" />
+            <path d="M32 72h18l6-10 9 29 9-45 8 26h76l7-18 9 36 8-28 6 10h20" stroke-width="1.8" />
+            <g class="plate">
+              <circle cx="32" cy="72" r="4" />
+              <circle cx="208" cy="72" r="4" />
+              <circle cx="120" cy="72" r="33" />
+            </g>
+            <circle class="glass" cx="120" cy="72" r="26" />
+            <path class="lit" d="m107 72 9 9 17-19" stroke-width="3" />
+            <circle class="sun lit" cx="74" cy="46" r="3" />
+            <circle class="sun lit" cx="174" cy="90" r="3" />
+          </g>
+          <g v-else-if="explore">
+            <path class="guides" d="M23 100h194M23 36h194M56 18v104m128-104v104" />
+            <path class="metal plate" d="M56 100a64 64 0 1 1 128 0h-14a50 50 0 0 0-100 0z" />
+            <path
+              class="metal"
+              d="M63 100a57 57 0 0 1 114 0"
+              stroke-width="7"
+              stroke-linecap="butt"
+              stroke-dasharray="1.2 4.77"
+            />
+            <path d="M56 100a64 64 0 0 1 109-45" stroke-width="2.5" />
+            <path class="glass" d="M79 100a41 41 0 0 1 70-29l-29 29z" />
+            <path class="lit sun" d="m116 96 45-39-37 47z" />
+            <circle class="plate" cx="120" cy="100" r="10" />
+            <circle class="sun lit" cx="120" cy="100" r="4" />
+            <path class="metal" d="M40 100h8m144 0h8M120 20v8M64 44l5 5m102 0 5-5" />
+            <text x="56" y="118">0</text>
+            <text x="184" y="118">ms</text>
+          </g>
+          <g v-else-if="pillar.id === 'fragments'">
             <g class="guides">
               <circle cx="120" cy="72" r="68" stroke-dasharray=".6 3.85" stroke-width="3" />
               <circle cx="120" cy="72" r="61" />
@@ -346,6 +423,28 @@ a:is(:hover, :focus-visible) h3 {
   }
   .fragments h3 {
     font-size: 1.32rem;
+  }
+}
+.value-grid.explore {
+  width: 100%;
+  margin: 0;
+}
+@media (min-width: 54rem) and (max-width: 68rem) {
+  .value-grid.explore {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 54rem) {
+  .value-grid.explore {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (min-width: 43rem) and (max-width: 54rem) {
+  .explore a {
+    display: grid;
+    grid-template-columns: 34% minmax(0, 1fr);
+    align-items: center;
+    padding-right: 3.5rem;
   }
 }
 @media (max-width: 43rem) {

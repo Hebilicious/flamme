@@ -9,6 +9,8 @@ slug: "getting-started"
 
 Set up Flamme with Vue, Vite, and TypeScript content mappers and run your first compiled query in a few minutes, with no codegen step before `vite dev`.
 
+::: agent-prompt
+
 ## 1. Install the packages
 
 Flamme targets Vue 3.6 (`^3.6.0-rc.20`), Vue Router 5 (`^5.7.0`), TypeScript 7.1 (`^7.1.2`), and Node 22.18+.

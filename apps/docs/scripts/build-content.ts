@@ -43,6 +43,7 @@ import { format, type FormatConfig } from 'oxfmt';
 import { codeToHtml, pierreDark, pierreLight } from '@pierre/highlights';
 
 import { SITE } from '../content-source/site.mjs';
+import { AGENT_PROMPT } from '../src/agent-prompt.ts';
 import { renderFigure } from './figures.mjs';
 import { isTwoslashLang, lookupDirective, renderTwoslashHtml } from './twoslash.ts';
 import type {
@@ -256,6 +257,31 @@ function translatePmCommands(code: string): Readonly<Record<PmName, string>> | n
   };
 }
 
+const COPY_CODE =
+  '<button type="button" class="code-copy-btn" aria-label="Copy code"><span role="status">Copy</span></button>';
+const COPY_PROMPT =
+  '<button type="button" class="code-copy-btn agent-prompt-cta" data-agent-prompt aria-label="Copy agent prompt"><span role="status">Copy agent prompt</span></button>';
+
+/** Renders the section-level coding-agent setup prompt card for `::: agent-prompt`. */
+function renderAgentPromptCard(): string {
+  return (
+    `<section class="agent-prompt-card" aria-label="AI coding agent setup prompt">` +
+    `<div class="agent-prompt-top">` +
+    `<div class="agent-prompt-copy">` +
+    `<p class="agent-prompt-eyebrow">For coding agents</p>` +
+    `<p class="agent-prompt-heading">Let your agent set up Flamme</p>` +
+    `<p class="agent-prompt-desc">Copy a step-by-step setup prompt pointing Claude Code, Codex, Cursor, or Antigravity to Flamme’s Markdown docs and Pokédex reference app.</p>` +
+    `</div>` +
+    `<div class="agent-prompt-actions">${COPY_PROMPT}</div>` +
+    `</div>` +
+    `<details class="agent-prompt-preview">` +
+    `<summary>Preview prompt</summary>` +
+    `<pre><code>${escapeHtml(AGENT_PROMPT)}</code></pre>` +
+    `</details>` +
+    `</section>`
+  );
+}
+
 /** Renders a tabbed `pnpm | npm | yarn | bun` command switcher block. */
 function pmSwitchGroup(
   page: PageRender,
@@ -272,9 +298,9 @@ function pmSwitchGroup(
     const body = plainCodeBlocks
       ? `<pre><code>${escapeHtml(code)}</code></pre>`
       : highlight(page, code, spec);
-    return `<div class="pm-switch-panel" data-pm="${pm}">${codeFrame(body, spec)}</div>`;
+    return `<div class="pm-switch-panel" data-pm="${pm}">${codeFrame(body, spec, '')}</div>`;
   }).join('');
-  return `<div class="pm-switch"><div class="pm-switch-tabs" role="group" aria-label="Package manager">${tabs}</div>${panels}</div>`;
+  return `<div class="pm-switch"><div class="pm-switch-tabs" role="group" aria-label="Package manager">${tabs}<span class="pm-actions">${COPY_CODE}</span></div>${panels}</div>`;
 }
 
 /** Builds the `data-flm-*` attributes for an interactive error-code tooltip anchor. */
@@ -456,11 +482,11 @@ function highlight(page: PageRender, code: string, spec: FenceSpec): string {
   return html;
 }
 
-function codeFrame(body: string, spec: FenceSpec): string {
+function codeFrame(body: string, spec: FenceSpec, action = COPY_CODE): string {
   const badge = spec.label === '' ? '' : `<span class="code-lang">${escapeHtml(spec.label)}</span>`;
   const caption =
     spec.caption === '' ? '' : `<span class="code-caption">${escapeHtml(spec.caption)}</span>`;
-  return `<div class="code-block" data-lang="${escapeAttr(spec.label)}">${badge}${caption}${body}</div>`;
+  return `<div class="code-block" data-lang="${escapeAttr(spec.label)}">${badge}${caption}${body}${action}</div>`;
 }
 
 /**
@@ -838,7 +864,9 @@ function calloutExtension(
       return index === undefined || index < 0 ? undefined : index;
     },
     tokenizer(this: TokenizerThis, source: string): Tokens.Generic | undefined {
-      const indexMatch = /^:::[ \t]*(error-index|api-index)[ \t]*(?:\n|$)/.exec(source);
+      const indexMatch = /^:::[ \t]*(error-index|api-index|agent-prompt)[ \t]*(?:\n|$)/.exec(
+        source,
+      );
       if (indexMatch !== null) {
         return {
           type: 'docsContainer',
@@ -877,6 +905,9 @@ function calloutExtension(
       }
       if (kind === 'api-index') {
         return renderApiIndex(apiPackages);
+      }
+      if (kind === 'agent-prompt') {
+        return renderAgentPromptCard();
       }
       if (kind === 'diagram' || kind === 'figure') {
         page.figures += 1;
@@ -1327,6 +1358,10 @@ function buildPageMarkdown(
       continue;
     }
 
+    if (/^:::[ \t]*agent-prompt[ \t]*$/.test(line)) {
+      continue;
+    }
+
     const containerMatch = /^:::[ \t]*([a-zA-Z]+)[ \t]*(.*)$/.exec(line);
     if (containerMatch !== null) {
       const kind = (containerMatch[1] ?? '').toLowerCase();
@@ -1576,7 +1611,11 @@ export interface SearchIndex {
 
 /** The text a search matches: the page's HTML with tags and entities resolved, whitespace collapsed. */
 export function searchTextOf(html: string): string {
-  return plainText(html.replaceAll(/<[^>]*>/g, ' '))
+  const content = html
+    .replaceAll(/<section class="agent-prompt-card"[\s\S]*?<\/section>/g, ' ')
+    .replaceAll(COPY_CODE, '')
+    .replaceAll(COPY_PROMPT, '');
+  return plainText(content.replaceAll(/<[^>]*>/g, ' '))
     .replaceAll(/\s+/g, ' ')
     .trim();
 }
