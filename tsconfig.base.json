@@ -32,6 +32,7 @@
       "@flamme-graphql/content-mapper": ["./packages/content-mapper/src/index.ts"],
       "@flamme-graphql/core": ["./packages/core/src/index.ts"],
       "@flamme-graphql/runtime": ["./packages/runtime/src/index.ts"],
+      "@flamme-graphql/runtime/core": ["./packages/runtime/src/core.ts"],
       "@flamme-graphql/vue": ["./packages/vue/src/index.ts"],
       "@flamme-graphql/effect/vue": ["./packages/effect/src/vue/index.ts"],
       "@flamme-graphql/effect": ["./packages/effect/src/index.ts"],

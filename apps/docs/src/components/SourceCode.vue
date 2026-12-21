@@ -1,14 +1,22 @@
 <script setup vapor lang="ts">
 import { computed, onMounted, shallowRef } from 'vue';
-import type { StudioLang } from '../pierre.js';
+import type { StudioHover, StudioLang } from '../pierre.js';
 
-const props = withDefaults(defineProps<{ source: string; lang?: StudioLang }>(), {
-  lang: 'graphql',
-});
-const highlight = shallowRef<(source: string, lang: StudioLang) => string>();
+const props = withDefaults(
+  defineProps<{
+    source: string;
+    lang?: StudioLang;
+    hovers?: readonly StudioHover[];
+  }>(),
+  {
+    lang: 'graphql',
+  },
+);
+const highlight =
+  shallowRef<(source: string, lang: StudioLang, hovers?: readonly StudioHover[]) => string>();
 /** A line break displays the escape while the code block retains its parseable JSON text. */
 const html = computed(() => {
-  const rendered = highlight.value?.(props.source, props.lang);
+  const rendered = highlight.value?.(props.source, props.lang, props.hovers);
   if (props.lang !== 'json' || !rendered) return rendered;
   return rendered.replace(/\\\\|\\n/g, (escape) =>
     escape === '\\n' ? '<span hidden>\\n</span><br>' : escape,
@@ -23,7 +31,7 @@ onMounted(async () => {
     const { loadPierreHighlighter, pierreHighlighterSync, renderPierreHtml } =
       await import('../pierre.js');
     const highlighter = pierreHighlighterSync() ?? (await loadPierreHighlighter());
-    highlight.value = (source, lang) => renderPierreHtml(highlighter, source, lang);
+    highlight.value = (source, lang, hovers) => renderPierreHtml(highlighter, source, lang, hovers);
   } catch {
     highlight.value = undefined;
   }

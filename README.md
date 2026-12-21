@@ -118,6 +118,8 @@ const { data, fetching, errors } = usePageQuery(Species);
 
 ## Packages
 
+For one-shot requests outside Vue, [the runtime core entry](packages/runtime/README.md#one-shot-requests) provides a normalized cache with optional SSR snapshots.
+
 | Package                          | Path                      | Role                                                                                      |
 | -------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------- |
 | `@flamme-graphql/content-mapper` | `packages/content-mapper` | TypeScript 7.1 content mapper and Node ESM loader for `.gql`/`.graphql` files             |

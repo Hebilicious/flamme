@@ -27,7 +27,7 @@ export interface ReadContext {
 
 /** Everything the writer needs from the cache. */
 export interface WriteContext extends ReadContext {
-  readonly gc: GarbageCollector;
+  readonly gc?: GarbageCollector;
 }
 
 /** What one reader call produced: the data plus the fields it resolved, for the registry’s index. */

@@ -122,8 +122,10 @@ export class StaleManager {
   }
 
   /** Forgets every time a rolled-back layer recorded, so the lower layer's time is visible again. */
-  dropLayer(layer: number): void {
-    for (const fields of this.#fieldTimes.values()) {
+  dropLayer(layer: number, records: Iterable<RecordId> = this.#fieldTimes.keys()): void {
+    for (const id of records) {
+      const fields = this.#fieldTimes.get(id);
+      if (fields === undefined) continue;
       for (const [field, times] of fields) {
         let write = times.findIndex((entry) => entry.layer === layer);
         if (write < 0) {

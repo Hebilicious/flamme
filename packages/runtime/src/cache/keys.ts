@@ -8,6 +8,7 @@
  */
 import type { GraphQLValue, SubscriptionSelection, Variables } from '../artifact.js';
 import type { CacheConfig } from '../cache.js';
+import { DEV, isProduction } from '../dev.js';
 import { MissingRecordError } from '../errors.js';
 
 /** The fallback key field set when neither `config.keys[type]` nor `config.defaultKeys` is set. */
@@ -94,6 +95,7 @@ export function computeID(config: CacheConfig, type: string, data: unknown): str
       complete = false;
       break;
     }
+    if (fields.length === 1) return scalarText(value);
     values.push(scalarText(value));
   }
 
@@ -101,7 +103,7 @@ export function computeID(config: CacheConfig, type: string, data: unknown): str
     return values.join(KEY_SEPARATOR);
   }
 
-  if (config.keys?.[type] === undefined || isProduction()) {
+  if (config.keys?.[type] === undefined || !DEV || isProduction()) {
     return payloadID(type, record);
   }
 
@@ -136,12 +138,10 @@ export function recordIdFor(config: CacheConfig, type: string, data: unknown): s
   }
   const record = asRecord(data);
   if (
-    record !== null &&
-    fields.every((field) => record[field] !== undefined && record[field] !== null)
+    config.keys?.[type] !== undefined ||
+    (record !== null &&
+      fields.every((field) => record[field] !== undefined && record[field] !== null))
   ) {
-    return `${type}:${computeID(config, type, data)}`;
-  }
-  if (config.keys?.[type] !== undefined) {
     return `${type}:${computeID(config, type, data)}`;
   }
   return null;
@@ -262,23 +262,4 @@ export function canonicalJSON(value: unknown): string {
     .filter((key) => value[key] !== undefined)
     .map((key) => `${JSON.stringify(key)}:${canonicalJSON(value[key])}`)
     .join(',')}}`;
-}
-
-/**
- * `true` when the process reports a production build. Read through a structural carrier because
- * this package has no `node` types; it decides only whether a bad payload throws or degrades.
- */
-function isProduction(): boolean {
-  const carrier: RuntimeEnvCarrier = globalThis;
-  return carrier.process?.env?.['NODE_ENV'] === 'production';
-}
-
-/**
- * A structural view of the global object. `Object` is declared because it is a property every
- * JavaScript global has: without a common member the assignment below would hit TS2559 (a type with
- * only optional members has no overlap with `typeof globalThis`).
- */
-interface RuntimeEnvCarrier {
-  readonly Object: unknown;
-  readonly process?: { readonly env?: Readonly<Record<string, string | undefined>> };
 }
