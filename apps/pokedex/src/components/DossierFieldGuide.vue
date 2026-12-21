@@ -4,6 +4,7 @@ import { formatHeight, formatWeight } from '../../shared/type-chart.js';
 import { statValue } from '../dex-index.js';
 import { statColumns } from '../dex-query.js';
 import type { InfoSpecies } from '../species-types.js';
+import TrainerSilhouette from './TrainerSilhouette.vue';
 import NavLink from './NavLink.vue';
 import { useSpriteUrl } from './Sprite/sprite-url.js';
 
@@ -149,34 +150,7 @@ const weight = computed(() => formatWeight(props.species.weight));
         >
           {{ (tick / 10).toFixed(1) }} m
         </span>
-        <svg class="trainer" viewBox="0 0 86 200" fill="currentColor" fill-rule="evenodd">
-          <path d="M28 14Q27 2 41 1Q51-1 57 9L70 13Q72 15 67 16L53 14Q39 12 28 17Z" />
-          <path
-            d="M30 18Q39 14 56 16L55 21L58 25L55 26L54 31L49 32L48 38L34 38L35 30L26 33L29 28L23 28L28 23L25 21Z"
-          />
-          <path
-            d="M26 43Q16 40 12 51L7 72Q5 84 12 87L19 87L20 70L26 54ZM11 71L13 64L19 65L19 67L14 66L13 72Z"
-          />
-          <path
-            d="M29 43L25 34L37 35L45 40L54 35L56 43L62 50L65 67L60 70L55 60L55 74L59 86L55 90L29 90L21 86L25 77L22 69L26 53ZM31 44Q41 42 44 51L46 63L43 64L41 52Q40 47 31 47ZM45 43L48 45L51 78L48 79ZM27 83L54 81L55 84L26 86Z"
-          />
-          <path d="M59 69L64 66L70 80L67 91L68 96L63 102L59 100L58 94L61 87L62 81Z" />
-          <path
-            d="M25 87L54 86L60 115L63 131L46 134L40 108L33 132L15 128L19 109ZM21 106L33 108L32 111L20 109ZM45 95L53 91L54 94L46 98Z"
-          />
-          <path
-            d="M16 128L31 131L26 150L21 173L11 171L13 148ZM48 132L61 130L62 147L68 172L57 174L50 150Z"
-          />
-          <path
-            d="M10 170L23 172L19 185L22 190L28 193L27 197L4 197L5 188L9 183ZM56 173L69 170L72 185L80 191L85 193L84 197L57 197L56 192L58 184Z"
-          />
-          <path d="M3 198H28V200H3ZM56 198H85V200H56Z" />
-          <path
-            d="M29 52Q34 47 39 54L41 67L38 76L33 89L34 97L30 102L25 101L23 96L26 87L29 72L28 66Z"
-            stroke="var(--panel)"
-            stroke-width="1.8"
-          />
-        </svg>
+        <TrainerSilhouette class="trainer" />
         <div
           v-if="sprite"
           :style="{
@@ -338,6 +312,7 @@ const weight = computed(() => formatWeight(props.species.weight));
 .trainer {
   left: 30%;
   height: calc(17 * var(--unit));
+  width: auto;
   color: var(--ink);
 }
 .silhouettes div {

@@ -30,21 +30,29 @@ choice as you browse, including when you follow an evolution. Try
 `/6?view=sprite&shiny=1&facing=back` for Charizard’s shiny back sprite. The default view is Art,
 with Shiny off and the sprite facing forward. The URL omits these defaults.
 
+All four views share a 52px control strip beneath the image.
+
 - **Art** shows the official artwork. **Sprite** switches between front and back. Both have a
   **Shiny** switch. If an image fails to load, the local front sprite appears with a retry button.
 - **3D** loads Three.js and the chosen model on demand. The Vite plugin serves the decoder
   files from the installed Three.js package at `/draco/` and includes them in the production assets.
   Drag to orbit, use the arrow keys to rotate, press + or − to zoom and Home to reset. Choose a
-  form and animation, then open Studio controls to change lighting and speed. Stats describe the
-  base species. If a species has no model, 3D stays selected until you choose another view.
+  form and animation, pause playback or cycle the lighting in the strip. The viewer starts on
+  **Idle** when available. **Turntable** slowly rotates the model and starts automatically on a
+  static mesh unless motion is reduced. Open **Studio controls** for speed, wireframe and full
+  stage. Stats describe the base species. If a species has no model, 3D stays selected until you choose another view.
 - **Card** uses HTML and CSS, with HTML-in-Canvas where supported. Export creates a
   1080 × 1512 PNG. If the browser cannot read the artwork, choose **Use local sprite**.
 - **Cry** starts playback on demand. The oscilloscope shows the sound's time-domain samples.
   Browsers without Web Audio use native controls.
 
 Artwork, shiny sprites and cries come from PokeAPI. Models come from the Pokémon 3D API assets
-repository. Use the game buttons to switch Pokédex entries. Scroll past the name to pin the
-species, types, previous and next controls, star, party toggle and chapter buttons.
+repository. The Pokédex lists each distinct English entry across game versions. Scroll the game
+buttons or use the arrows to browse them. A +number groups games with the same text. Home and End
+jump to the first and last entries. Choose **Read entry** to see the full text in a dialog.
+
+Scroll past the name to pin the species, types, previous and next controls, star, party toggle
+and chapter buttons.
 
 - **Overview** compares size with a 1.7 m trainer and shows abilities, training and breeding.
   Select a stat to adjust IVs, EVs and nature at level 50 or 100.
@@ -59,13 +67,13 @@ species, types, previous and next controls, star, party toggle and chapter butto
 ## Power Tools
 
 - **Battle Box** at `/party` saves up to 12 teams of six on this device. Create, rename, duplicate
-  or delete teams, and switch teams from the dock. Open **Loadout** to choose an ability, a Tera
+  or delete teams, and switch teams from the dock. **Add a member** shows 40 species at a time.
+  Scroll to load the next 40 or use **Load more** if automatic loading is unavailable. Search
+  and Favorites restart the list at the top. Open **Loadout** to choose an ability, a Tera
   type and up to four moves from the member’s learnset across all generations. **Defense** shows
   each member’s damage from an incoming type. **Offense** uses the types of selected damaging
   moves. For each member without a damaging move, it uses that member’s own types instead.
   Only the active team’s ordered species IDs sync with the server. Offline writes queue for replay.
-- **Compare** at `/compare?ids=6,9` starts with Charizard and Blastoise. Add up to six species to
-  the roster, choose a pair and compare stats, level ranges, size, abilities and defenses.
 - **Type chart** at `/types?attack=rock&type=fire&type2=flying` shows why Rock deals 4× damage.
   The built-in chart works offline. The app checks all 324 matchups against the API when available.
 - **Moves** at `/moves?move=thunderbolt` and **Abilities** at `/abilities?ability=lightning-rod`
@@ -73,8 +81,8 @@ species, types, previous and next controls, star, party toggle and chapter butto
   or regular and hidden ability holders. Flamme keys both records by slug and caches each page of
   24 learners separately.
 
-On the first tool visit, the production app warms the other tool screens, indexes and default
-comparison for offline use when the service worker is active and Data Saver is off. Detail lists
+On the first tool visit, the production app warms the other tool screens and indexes for offline
+use when the service worker is active and Data Saver is off. Detail lists
 are fetched on demand.
 
 Open the **Telemetry Lens** with the blue lens or dock status. **Wire** counts transport calls,
@@ -82,6 +90,11 @@ Open the **Telemetry Lens** with the blue lens or dock status. **Wire** counts t
 lookups** counts searches and filters on loaded data. **JSON KB** estimates parsed response size
 and excludes unmeasured streams. The panel also shows the Vue Vapor runtime, route, sync status
 and recent operations. Pausing or clearing the display leaves the cache and sync queue intact.
+
+**Offline media** counts cached front sprites and official artwork, including shiny artwork.
+Choose **Cache all sprites** to save missing front sprites for all 1,025 species on this device.
+Up to six downloads run at once. Progress continues when the lens closes. **Retry sprites** picks
+up any missing files after an interruption. This feature needs browser Cache Storage.
 
 ## Run it
 
@@ -169,8 +182,8 @@ The browser interpolates the two named squares. Only the activated row and the s
 participate. The WebGL surface and the foil card have no transition name.
 
 - **The slot snapshot stays opaque.** The browser hides the old snapshot and fills the group
-  with the new one. Inside the slot, Art holds the last artwork until the next image decodes,
-  then crossfades the two. The local sprite stays hidden unless the artwork fails to load.
+  with the new one. Changing species clears the previous artwork immediately. A reticle pulses
+  until the new image decodes, then the artwork fades in. The local sprite appears on failure.
   Neighbouring species preload their regular artwork and, when selected, their shiny artwork.
 
 - **`root` does not animate.** It used to cross-fade (the old snapshot out over 130ms, the new one in
@@ -185,7 +198,7 @@ star — every toggle made the page blink. The star's feedback is now its own: t
 keyframe plus a fill transition, applied to that one button by `src/favorite-feedback.ts`
 (`.favorite-pop` in `styles.css`).
 
-A filter or a search change starts **no** transition either, and animates nothing: the rows are simply
+Filtering the list starts **no** transition. The rows are simply
 there, in the new order, at full opacity, while the toolbar stays put. The staggered `row-in` fade that
 used to run here (and on every scroll, because it was attached to every windowed row) is gone, and so
 is the version before it that slid the whole page — header included — in the direction of the dex.
@@ -246,17 +259,18 @@ threshold cannot shift the readouts sideways.
 ### Hardware and navigation
 
 The blue lens opens telemetry. The three lamps indicate offline or a warning (red), work in
-progress (yellow) and ready (green). Open **Hardware** to choose **Light · Crimson Field** or
-**Dark · Rotom Obsidian** and turn motion effects on or off. The system’s reduced motion
-preference takes priority.
+progress (yellow) and ready (green). The sun and moon switch toggles **Light · Crimson Field**
+and **Dark · Rotom Obsidian**. The app remembers the choice on this device and respects the
+system’s reduced motion preference. The dice button rolls as it opens a random species.
 
 CSS Forge generates both finishes and the 18 type swatches from `cssforge.config.ts`. The active
 species’ primary and secondary types tint the display. The bezel, focus ring and active section
 pick up the primary colour. `RouteIndicator.vue` measures the selected tab and slides the highlight
 without moving the tabs.
 
-Press **⌘K** or **Ctrl+K** to find a species, type, tool or theme from any screen. In the National
-Dex, **/** focuses the list filter. Choose **Sort** to add and reorder sort keys. In each direction
+Choose the magnifying glass or press **⌘K** or **Ctrl+K** to find a species, type, tool or theme
+from any screen. The search dialog opens and closes with a View Transition when supported.
+In the National Dex, **/** focuses the list filter. Choose **Sort** to add and reorder sort keys. In each direction
 picker, use the arrow keys to highlight an option, Enter to select and Escape to cancel.
 
 ### The mobile layout
@@ -417,8 +431,8 @@ prints every measurement. What it asserts:
 | the trigger makes no difference                  | a warm and a cold row click, the lid's `species` slab, a next/previous move, an arrow key, a first load and the browser's back button each start exactly one view transition, name the hero at the destination, and run the same `sprite-morph` keyframe (240ms forward, 190ms back); the root snapshots carry no animation, are painted at opacity 1, and the panel behind the sprite never shows through |
 | the sprite grows and moves, on every trigger     | the group's painted box, derived from its computed matrix every 8ms, starts at the source box (a dex row's 52px slot, or the hero), passes through boxes strictly between the two, ends on the hero's box, and stays inside the LCD on every frame                                                                                                                                                         |
 | the frames catch it in flight                    | four triggers photographed with the morph slowed to 4.2s: the sprite's own pixels outside the hero's box appear in more than one frame, grow, move from the row's centre toward the hero's, and are gone once the move is over                                                                                                                                                                             |
-| the whole learnset, paged in memory              | Bulbasaur in Gen 9: `1 / 48` -> `5 / 48` over four presses with **0** GraphQL reads and 36-49ms per press (the fixture's own latency is 500ms); the arrows walk to `48 / 48` and disable there                                                                                                                                                                                                             |
-| one counter box across generations               | the counter holds `1 / 234` (Mew's Gen 9 default), `1 / 246` (Mew's Gen 8, the widest partition in the dex) and `1 / 23` (Bulbasaur in Gen 1) at the same width and the same right edge, selected with the dex list's own generation chip                                                                                                                                                                  |
+| the whole learnset, paged in memory              | Bulbasaur in Gen 9 shows 48 moves across four desktop pages with **0** extra GraphQL reads. Next is disabled on page four.                                                                                                                                                                                                                                                                                 |
+| one counter box across generations               | The same space holds `234 moves` (Mew in Gen 9), `23 moves` (Bulbasaur in Gen 1) and `2 moves` (Cosmog).                                                                                                                                                                                                                                                                                                   |
 | a visible row is never imageless                 | the fast gesture (15 steps of 800px, one frame apart, ~167 rows): 0 visible checkerboards and 0 visible undecoded sprites at every step, in both directions, and 73 sprite requests during the gesture against 167 rows passed (one per URL, six in flight). The checkerboard is now the _failure_ state only: a row whose sprite is on its way shows its framed panel                                     |
 | every control answers                            | a real hover and a real press change a computed style for each of the 13 control classes (a disabled arrow stays inert, by design), and a 22-stop Tab walk shows the app's yellow `:focus-visible` ring on every control it reaches                                                                                                                                                                        |
 
@@ -430,19 +444,11 @@ prints every measurement. What it asserts:
 | `graphql()` tagged template           | `Sprite.vue`, `SpeciesPreview.vue`, `FavoritePreview.vue`, `MoveDisplay.vue`, and the `SetFavoriteOn`/`SetFavoriteOff` documents in `src/favorite-write.ts` |
 | page document (`+page.gql`)           | the `Info` query in `src/pages/[[id]]/+page.gql`, which the generator turns into the route's loader                                                         |
 
-`Info` reads the move connection **whole** (`moves(generation: 0) { edges { node { ... } } }`, with no
-window and no `@paginate`) and the species screen pages that array in memory: the arrows move a local
-index, so a press is arithmetic rather than a request. `generation: 0` is "every generation"
-(`shared/learnset.ts`): a learnset is per game, so the connection is partitioned and one read of every
-partition is what lets the generation chips — the same control on both screens, over one shared
-selection (`src/generation-filter.ts`) — change the learnset with no request at all: the list's chips
-filter the rows, and the species screen's own chips (`GenerationChips.vue`, in the moves panel) select
-the partition the counter and the arrows page. The counter (`1 / 48` for Bulbasaur in Gen 9, `1 / 23`
-for Gen 1) reads the filtered list's own length, not the connection's `totalCount`, which counts every
-generation the species has.
-The document used to write `moves(first: 1) @paginate(mode: SinglePage)` and let the compiler bind the
-cursor arguments, which made every press a round trip and hid every move past the eighth (the dataset
-capped each learnset at eight for exactly that reason).
+`Info` reads the whole move connection with `moves(generation: 0)`. The fixture returns every
+generation in one request. The generation chips on the list filter species. On the species
+screen, the chips select a learnset and write the generation to the URL. `LearnsetTable.vue`
+filters, sorts and pages those rows on the device. The count reflects the current filters.
+Bulbasaur has 48 moves in Gen 9 and 23 in Gen 1.
 
 ## Route loader and the page's query handle (REQ-4.1)
 

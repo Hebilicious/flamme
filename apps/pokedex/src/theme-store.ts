@@ -23,7 +23,10 @@ const currentTheme = ref<HardwareTheme>(readInitialTheme());
 /** Applies `theme` to the document root and persists the preference. */
 export function setHardwareTheme(theme: HardwareTheme): void {
   currentTheme.value = theme;
+  const root = globalThis.document?.documentElement;
+  root?.setAttribute('data-changing-theme', '');
   initHardwareTheme();
+  root?.removeAttribute('data-changing-theme');
   try {
     globalThis.localStorage?.setItem(STORAGE_KEY, theme);
   } catch {

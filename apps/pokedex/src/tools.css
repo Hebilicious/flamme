@@ -44,6 +44,7 @@
   background: var(--panel);
   border: 1px solid var(--divider);
   border-radius: var(--radius);
+  box-shadow: var(--lift);
 }
 .power-tool .tool-meta {
   font: 500 0.8125rem/1.4 var(--digits);

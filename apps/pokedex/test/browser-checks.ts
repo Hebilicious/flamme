@@ -309,7 +309,7 @@ interface SwitcherMeasure {
     readonly glyphs: readonly {
       readonly text: string;
       readonly transform: string;
-      readonly top: number;
+      readonly x: number;
     }[];
     readonly lcd: {
       readonly top: number;
@@ -540,6 +540,7 @@ interface MovesMeasure {
   }[];
   readonly reads: number;
   readonly total: number;
+  readonly rows: number;
   readonly last: { readonly text: string };
   readonly end: { readonly nextDisabled: boolean; readonly previousDisabled: boolean };
   readonly widths: readonly number[];
@@ -1724,53 +1725,46 @@ const LABEL_PROBE = `async (page) => {
   return JSON.stringify(rows);
 }`;
 
-/**
- * The move switcher, measured in the panel it lives in.
- *
- * The claim is geometric: two upright arrows (no `transform` at all) in a column that is flush with
- * the panel's inner right edge, vertically centred on the readout beside them, with 44px targets and
- * five stat rows whose values all start at the same x. The probe also presses the arrows, because a
- * rebuild that looks right and pages nothing is not a fix.
- */
+/** The learnset pager's geometry, alignment and round trip to the second page. */
 const SWITCHER_PROBE = `async (page) => {
   await page.setViewportSize(${JSON.stringify(DESKTOP)});
   await page.goto(${JSON.stringify(`${ORIGIN}/25`)});
-  await page.waitForSelector('[data-testid="move"]');
-  await page.waitForTimeout(600);
+  await page.waitForSelector('.learnset tbody');
+  await page.locator('.learnset .pages').scrollIntoViewIfNeeded();
   const geometry = await page.evaluate(() => {
     const rectOf = (element) => {
       const rect = element.getBoundingClientRect();
       const style = getComputedStyle(element);
       return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, right: rect.right, bottom: rect.bottom, transform: style.transform, opacity: style.opacity };
     };
-    const panel = document.querySelector('#move-panel');
+    const panel = document.querySelector('.learnset');
     const panelRect = panel.getBoundingClientRect();
     const panelStyle = getComputedStyle(panel);
-    const controls = rectOf(document.querySelector('#move-controls'));
-    const summary = rectOf(document.querySelector('.move-summary'));
-    const previous = rectOf(document.querySelector('[data-testid="move-previous"]'));
-    const next = rectOf(document.querySelector('[data-testid="move-next"]'));
-    const glyphs = [...document.querySelectorAll('.page-button .glyph')].map((element) => ({ text: element.textContent, transform: getComputedStyle(element).transform, top: element.getBoundingClientRect().top }));
+    const controls = rectOf(document.querySelector('.learnset .pages'));
+    const summary = rectOf(document.querySelector('.learnset .pages .digits'));
+    const previous = rectOf(document.querySelector('.learnset [aria-label="Previous page"]'));
+    const next = rectOf(document.querySelector('.learnset [aria-label="Next page"]'));
+    const glyphs = [...document.querySelectorAll('.learnset [aria-label="Previous page"], .learnset [aria-label="Next page"]')].map((element) => ({ text: element.textContent.trim(), transform: getComputedStyle(element).transform, x: element.getBoundingClientRect().x }));
     const lcd = document.querySelector('.lcd').getBoundingClientRect();
     return {
       innerRight: panelRect.right - parseFloat(panelStyle.paddingRight),
       innerLeft: panelRect.left + parseFloat(panelStyle.paddingLeft),
       controls, summary, previous, next, glyphs,
       lcd: { top: lcd.top, bottom: lcd.bottom, left: lcd.left, right: lcd.right },
-      valueXs: [...document.querySelectorAll('[data-testid="move"] .stat')].map((element) => Math.round(element.querySelector('dd').getBoundingClientRect().x * 100) / 100),
-      rowHeights: [...document.querySelectorAll('[data-testid="move"] .stat')].map((element) => Math.round(element.getBoundingClientRect().height * 100) / 100),
-      disabledOpacity: getComputedStyle(document.querySelector('[data-testid="move-previous"]')).opacity,
+      valueXs: [...document.querySelectorAll('.learnset tbody .power')].map((element) => Math.round(element.getBoundingClientRect().x * 100) / 100),
+      rowHeights: [...document.querySelectorAll('.learnset tbody .result')].map((element) => Math.round(element.getBoundingClientRect().height * 100) / 100),
+      disabledOpacity: getComputedStyle(document.querySelector('.learnset [aria-label="Previous page"]')).opacity,
     };
   });
-  const name = () => page.evaluate(() => document.querySelector('[data-testid="move-name"]').textContent.trim());
+  const name = () => page.evaluate(() => document.querySelector('.learnset tbody th button span').textContent.trim());
   const before = await name();
-  const previousDisabledBefore = await page.evaluate(() => document.querySelector('[data-testid="move-previous"]').disabled);
-  await page.click('[data-testid="move-next"]');
-  await page.waitForTimeout(1800);
+  const previousDisabledBefore = await page.evaluate(() => document.querySelector('.learnset [aria-label="Previous page"]').disabled);
+  await page.click('.learnset [aria-label="Next page"]');
+  await page.waitForFunction((first) => document.querySelector('.learnset tbody th button span').textContent.trim() !== first, before);
   const afterNext = await name();
-  const previousDisabledAfter = await page.evaluate(() => document.querySelector('[data-testid="move-previous"]').disabled);
-  await page.click('[data-testid="move-previous"]');
-  await page.waitForTimeout(1800);
+  const previousDisabledAfter = await page.evaluate(() => document.querySelector('.learnset [aria-label="Previous page"]').disabled);
+  await page.click('.learnset [aria-label="Previous page"]');
+  await page.waitForFunction((first) => document.querySelector('.learnset tbody th button span').textContent.trim() === first, before);
   const afterPrevious = await name();
   return JSON.stringify({ geometry, moves: { before, afterNext, afterPrevious, previousDisabledBefore, previousDisabledAfter } });
 }`;
@@ -1956,21 +1950,15 @@ const SPRITE_BOUNDS_PROBE = `async (page) => {
 /**
  * The species screen's own generation switcher.
  *
- * The chips were on the dex list only, so the reader had to leave the species screen to choose a
- * learnset, and the counter then followed a selection made somewhere else. The same control now sits
- * in the moves panel over the same shared selection (`src/generation-filter.ts`): this probe opens
- * Bulbasaur, reads the default (the newest generation it appears in, `1 / 48`), presses the Gen 1 chip
- * **on the species screen**, and reads the partition it selects (`1 / 23`). The press must cost no
- * request: the screen's one read carries every generation (`moves(generation: 0)`), so the switcher is
- * a local filter, and the counter's box is reserved at the widest learnset so it does not move when
- * the partition changes.
+ * The first row, count and active generation update together from one local read. The count
+ * keeps the same bounds when Bulbasaur switches from its newest generation to Gen 1.
  */
 const SPECIES_GENERATION_PROBE = `async (page) => {
   await page.setViewportSize(${JSON.stringify(DESKTOP)});
 ${TRACK_IN_FLIGHT}
   const gql = trackInFlight(page, (request) => request.url().indexOf('/graphql') !== -1);
   const read = () => page.evaluate(() => {
-    const counter = document.querySelector('[data-testid="move-counter"]');
+    const counter = document.querySelector('.learnset .results [role="status"]');
     const rect = counter.getBoundingClientRect();
     const chips = [...document.querySelectorAll('[data-testid="species-generations"] .gen-chip')].map((chip) => ({ text: chip.textContent.trim(), pressed: chip.getAttribute('aria-pressed') === 'true' }));
     return {
@@ -1979,14 +1967,13 @@ ${TRACK_IN_FLIGHT}
       right: Math.round(rect.right * 100) / 100,
       chips: chips.map((chip) => chip.text).join(','),
       active: chips.filter((chip) => chip.pressed).map((chip) => chip.text).join(','),
-      move: document.querySelector('[data-testid="move-name"]').textContent.trim(),
+      move: document.querySelector('.learnset tbody th button span').textContent.trim(),
     };
   });
   await page.goto(${JSON.stringify(`${ORIGIN}/1`)});
   await page.waitForSelector('[data-testid="flavor-text"]');
   await page.waitForFunction(() => {
-    const counter = document.querySelector('[data-testid="move-counter"]');
-    return counter !== null && counter.textContent.trim() !== '- / -';
+    return !!document.querySelector('.learnset tbody');
   }, undefined, { timeout: 8000 });
   await gql.waitQuiet();
   const before = await read();
@@ -1994,8 +1981,8 @@ ${TRACK_IN_FLIGHT}
 
   await page.click('[data-testid="species-gen-1"]');
   await page.waitForFunction(() => {
-    const counter = document.querySelector('[data-testid="move-counter"]');
-    return counter !== null && counter.textContent.trim() === '1 / 23';
+    const counter = document.querySelector('.learnset .results [role="status"]');
+    return counter !== null && counter.textContent.trim() === '23 moves';
   }, undefined, { timeout: 8000 });
   await gql.waitQuiet();
   const gen1 = await read();
@@ -2006,10 +1993,8 @@ ${TRACK_IN_FLIGHT}
  * The pending screen against the loaded one, block by block.
  *
  * The route's documents are held back at the network layer, so the two states can be measured
- * separately: every block the pending screen reserves (the nameplate, the sprite plate, the types row,
- * the flavour readout, the evolution slots, the move summary and its five stat rows, the prev/next
- * slabs) has to have the **same rect** in both. That is what "the pending layout is the loaded layout"
- * means, and it is what makes a navigation contribute no layout shift.
+ * separately. The identity, viewer, entry rail, controls and navigation reserve their final
+ * geometry while the species data loads.
  *
  * A pending screen only exists for a species the store cannot answer, so the probe empties the store
  * ({@link CLEAR_DURABLE_STORE}) and reads it back before it loads the list: "a species this run has
@@ -2039,12 +2024,11 @@ ${CLEAR_DURABLE_STORE}
       return [rect.top, rect.bottom, rect.height].map((value) => Math.round(value * 100) / 100).join(':');
     };
     return {
-      leftPanel: of('#species-panel'), rightPanel: of('#move-panel'), nameplate: of('.nameplate'), number: of('[data-testid="dex-number"]'),
-      sprite: of('.species-sprite-frame'), types: of('.species-types'), flavor: of('.flavor-text'), chain: of('.evolution'),
-      summary: of('.move-summary'), move: of('[data-testid="move"]'), name: of('[data-testid="move-name"]'),
-      rows: [...document.querySelectorAll('[data-testid="move"] .stat')].map((element) => Math.round(element.getBoundingClientRect().height * 100) / 100).join(','),
-      controls: of('#move-controls'), nav: of('.species-nav'), lcd: of('.lcd'),
-      loading: document.querySelector('[data-testid="move"]').dataset.loading,
+      hero: of('#species-panel'), stage: of('.stage'), nameplate: of('.nameplate'), number: of('.serial'),
+      sprite: of('.species-sprite-frame'), types: of('.species-types'), flavor: of('.entry-copy'), well: of('#specimen-well'),
+      heading: of('.entry-heading'), entry: of('.entry'), versions: of('.source'),
+      controls: of('.media-keys'), nav: of('.paddles'), lcd: of('.lcd'),
+      loading: String(!document.querySelector('.learnset tbody')),
     };
   });
   // a species this run has not read yet: a cached one would render loaded and there would be no
@@ -2053,14 +2037,13 @@ ${CLEAR_DURABLE_STORE}
   await page.click('.dex-row[data-id="9"] .dex-row-link');
   await page.waitForSelector('.species-sprite-frame');
   await page.waitForFunction(() => {
-    const move = document.querySelector('[data-testid="move"]');
-    return move !== null && move.dataset.loading === 'true';
+    return document.querySelector('.learnset') && !document.querySelector('.learnset tbody');
   }, undefined, { timeout: 10000 });
   await page.waitForTimeout(150);
   const pending = await census();
   release();
+  await page.waitForSelector('.learnset tbody');
   await page.waitForSelector('[data-testid="flavor-text"]');
-  await page.waitForTimeout(1800);
   const loaded = await census();
   await page.unroute('**/graphql');
   const differences = Object.keys(pending).filter((key) => key !== 'loading' && pending[key] !== loaded[key]).map((key) => key + ': ' + pending[key] + ' -> ' + loaded[key]);
@@ -2215,34 +2198,18 @@ const CUE_PROBE = `async (page) => {
   return [short.visible, short.overflows, bottom.visible, tall.visible, tall.overflows].join('|');
 }`;
 
-/**
- * The move list, pressed.
- *
- * The species screen reads the whole learnset once and the arrows move a local index, so the probe
- * derives its settle window from in-flight `/graphql` requests and asserts the deterministic
- * observables:
- *
- * - **requests**: zero `/graphql` requests during the presses (`reads === 0` is the deterministic
- *   separator against a round trip; per-press CDP latencies are recorded only as diagnostic notes,
- *   never asserted as a millisecond budget);
- * - **the counter**: walks to the last move and holds the same box across every value (tabular
- *   figures in a reserved width), so a press cannot move the readout beside it.
- */
+/** Walk every page of Bulbasaur's learnset, measuring row changes, page numbers and network traffic. */
 const MOVES_PROBE = `async (page) => {
   await page.setViewportSize(${JSON.stringify(DESKTOP)});
 ${TRACK_IN_FLIGHT}
   const gql = trackInFlight(page, (request) => request.url().indexOf('/graphql') !== -1);
   await page.goto(${JSON.stringify(`${ORIGIN}/1`)});
-  await page.waitForSelector('[data-testid="move"]');
-  await page.waitForFunction(() => {
-    const counter = document.querySelector('[data-testid="move-counter"]');
-    return counter !== null && counter.textContent.trim() !== '- / -';
-  }, undefined, { timeout: 8000 });
+  await page.waitForSelector('.learnset tbody');
   await gql.waitQuiet();
   gql.reset();
-  const name = () => page.evaluate(() => document.querySelector('[data-testid="move-name"]').textContent.trim());
+  const name = () => page.evaluate(() => document.querySelector('.learnset tbody th button span').textContent.trim());
   const counter = () => page.evaluate(() => {
-    const element = document.querySelector('[data-testid="move-counter"]');
+    const element = document.querySelector('.learnset .pages .digits');
     const rect = element.getBoundingClientRect();
     const style = getComputedStyle(element);
     return { text: element.textContent.trim(), width: Math.round(rect.width * 100) / 100, right: Math.round(rect.right * 100) / 100, tabular: style.fontVariantNumeric, minWidth: style.minWidth };
@@ -2250,33 +2217,23 @@ ${TRACK_IN_FLIGHT}
   const names = [await name()];
   const counters = [await counter()];
   const latencies = [];
-  for (let press = 0; press < 4; press += 1) {
+  const pages = Number(counters[0].text.split('/')[1].trim());
+  const total = await page.evaluate(() => parseInt(document.querySelector('.learnset .results [role="status"]').textContent, 10));
+  let rows = await page.locator('.learnset tbody').count();
+  for (let press = 1; press < pages; press += 1) {
     const started = Date.now();
-    // oxlint-disable-next-line no-await-in-loop -- one press at a time is the measurement
-    await page.click('[data-testid="move-next"]');
-    // oxlint-disable-next-line no-await-in-loop -- waiting for this press's move
-    await page.waitForFunction((previous) => document.querySelector('[data-testid="move-name"]').textContent.trim() !== previous, names[names.length - 1], { timeout: 5000 });
+    await page.click('.learnset [aria-label="Next page"]');
+    await page.waitForFunction((previous) => document.querySelector('.learnset tbody th button span').textContent.trim() !== previous, names[names.length - 1], { timeout: 5000 });
     latencies.push(Date.now() - started);
-    // oxlint-disable-next-line no-await-in-loop -- reading what the press produced
     names.push(await name());
-    // oxlint-disable-next-line no-await-in-loop -- reading what the press produced
     counters.push(await counter());
+    rows += await page.locator('.learnset tbody').count();
   }
-  const total = Number(counters[0].text.split('/')[1].trim());
-  const remaining = Number.isFinite(total) ? total - 1 - 4 : 0;
-  for (let press = 0; press < remaining; press += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- the presses are the measurement
-    await page.click('[data-testid="move-next"]');
-  }
-  await page.waitForFunction((expected) => {
-    const element = document.querySelector('[data-testid="move-counter"]');
-    return element !== null && element.textContent.trim() === expected;
-  }, String(total) + ' / ' + String(total), { timeout: 5000 });
   await gql.waitQuiet();
   const last = await counter();
   const end = await page.evaluate(() => ({
-    nextDisabled: document.querySelector('[data-testid="move-next"]').disabled,
-    previousDisabled: document.querySelector('[data-testid="move-previous"]').disabled,
+    nextDisabled: document.querySelector('.learnset [aria-label="Next page"]').disabled,
+    previousDisabled: document.querySelector('.learnset [aria-label="Previous page"]').disabled,
   }));
   return JSON.stringify({
     names,
@@ -2284,6 +2241,7 @@ ${TRACK_IN_FLIGHT}
     counters,
     reads: gql.count(),
     total,
+    rows,
     last,
     end,
     widths: [...new Set(counters.map((entry) => entry.width))],
@@ -2291,28 +2249,17 @@ ${TRACK_IN_FLIGHT}
   });
 }`;
 
-/**
- * The counter across generations: one box, three learnsets.
- *
- * A learnset is per game, so the species screen shows one **partition** of it and the counter's
- * denominator changes with the generation chips (the same chips that filter the dex list). The box
- * that holds `1 / 2` (Cosmog) also holds `1 / 234` (Mew's newest generation, the largest a chip can
- * reach: 375 is the union of Mew's nine generations, which no single learnset is), and the readout
- * beside it must not move when a chip changes the list under it.
- *
- * The probe drives the same path a reader does — the chip on `/dex`, then the row — because the
- * choice is app state, not a URL: a `goto` would reload the app and drop it.
- */
+/** Compare the result count across Mew, Gen 1 Bulbasaur and Cosmog using the list's generation chips. */
 const LEARNSET_GENERATIONS_PROBE = `async (page) => {
   await page.setViewportSize(${JSON.stringify(DESKTOP)});
   const read = () => page.evaluate(() => {
-    const element = document.querySelector('[data-testid="move-counter"]');
+    const element = document.querySelector('.learnset .results [role="status"]');
     const rect = element.getBoundingClientRect();
     const style = getComputedStyle(element);
     return { text: element.textContent.trim(), width: Math.round(rect.width * 100) / 100, right: Math.round(rect.right * 100) / 100, minWidth: style.minWidth };
   });
   const waitForCounter = (expected) => page.waitForFunction((value) => {
-    const element = document.querySelector('[data-testid="move-counter"]');
+    const element = document.querySelector('.learnset .results [role="status"]');
     return element !== null && element.textContent.trim() === value;
   }, expected, { timeout: 8000 });
   const states = {};
@@ -2324,7 +2271,7 @@ const LEARNSET_GENERATIONS_PROBE = `async (page) => {
   await page.fill('[data-testid="dex-search"]', 'mew');
   await page.waitForTimeout(400);
   await page.click('.dex-row[data-id="151"] .dex-row-link');
-  await waitForCounter('1 / 234');
+  await waitForCounter('234 moves');
   states.newest = await read();
 
   // 2. a chip on the list selects the generation, and the same species then shows that partition:
@@ -2337,7 +2284,7 @@ const LEARNSET_GENERATIONS_PROBE = `async (page) => {
   await page.click('[data-testid="dex-gen-1"]');
   await page.waitForTimeout(300);
   await page.click('.dex-row[data-id="1"] .dex-row-link');
-  await waitForCounter('1 / 23');
+  await waitForCounter('23 moves');
   states.gen1 = await read();
 
   // 3. the narrowest learnset in the dex: Cosmog learns two moves in every generation it is in
@@ -2347,7 +2294,7 @@ const LEARNSET_GENERATIONS_PROBE = `async (page) => {
   await page.fill('[data-testid="dex-search"]', 'cosmog');
   await page.waitForTimeout(400);
   await page.click('.dex-row[data-id="789"] .dex-row-link');
-  await waitForCounter('1 / 2');
+  await waitForCounter('2 moves');
   states.narrowest = await read();
 
   const widths = Object.values(states).map((state) => state.width);
@@ -2537,9 +2484,9 @@ const HOVER_PROBE = `async (page) => {
   await page.waitForTimeout(250);
   controls.push(await measure('.dex-clear'));
   await page.goto(${JSON.stringify(`${ORIGIN}/25`)});
-  await page.waitForSelector('[data-testid="move"]');
+  await page.waitForSelector('.learnset tbody');
   await page.waitForTimeout(900);
-  for (const selector of ['[data-testid="move-previous"]', '[data-testid="move-next"]', '#favorite', '.species-nav a[href="/26"]', '.preview']) {
+  for (const selector of ['.learnset [aria-label="Previous page"]', '.learnset [aria-label="Next page"]', '#favorite', '.species-nav a[href="/26"]', '.preview']) {
     // oxlint-disable-next-line no-await-in-loop -- one control at a time on one pointer
     controls.push(await measure(selector));
   }
@@ -2565,7 +2512,7 @@ const HOVER_PROBE = `async (page) => {
   // the focus ring: tab through the app and read what the browser gave the focused control
   await page.setViewportSize(${JSON.stringify(DESKTOP)});
   await page.goto(${JSON.stringify(`${ORIGIN}/25`)});
-  await page.waitForSelector('[data-testid="move"]');
+  await page.waitForSelector('.learnset tbody');
   await page.waitForTimeout(700);
   await page.evaluate(() => { document.body.focus(); });
   const focus = [];
@@ -3239,8 +3186,8 @@ const RETURN_MORPH_PROBE = `async (page) => {
  * place a cascade mistake (\`body\`, a scoped override, a missing class) would show up.
  */
 const SELECTION_PROBE = `async (page) => {
-  const controls = ['.nav-slab', '.device-title', '.tab', '.dex-chip', '.gen-chip', '.dex-clear', '.favorite-button', '.dex-row', '.preview', '.preview-placeholder', '.species-nav a', '.page-button', '.dpad', '.hinge', '.buttons', '.speaker', '.favorites'];
-  const prose = ['.flavor-text', '.move', '.move-counter', '.dex-count', '.dex-search-input'];
+  const controls = ['.nav-slab', '.device-title', '.tab', '.dex-chip', '.gen-chip', '.dex-clear', '.favorite-button', '.dex-row', '.preview', '.preview-placeholder', '.species-nav a', '.learnset .pages button', '.dpad', '.hinge', '.buttons', '.speaker', '.favorites'];
+  const prose = ['.flavor-text', '.learnset td', '.learnset .pages .digits', '.dex-count', '.dex-search-input'];
   const read = (selectors) => Object.fromEntries(selectors.map((selector) => {
     const element = document.querySelector(selector);
     return [selector, element === null ? 'absent' : getComputedStyle(element).userSelect];
@@ -3410,12 +3357,11 @@ const URL_FILTER_PROBE = `async (page) => {
   //    writes the URL without a request
   reads.length = 0;
   await page.goto(${JSON.stringify(`${ORIGIN}/1?gen=1`)});
-  await page.waitForSelector('[data-testid="move-counter"]');
-  await page.waitForTimeout(600);
-  const counter = () => page.evaluate(() => document.querySelector('[data-testid="move-counter"]').textContent.trim());
+  await page.waitForSelector('.learnset tbody');
+  const counter = () => page.evaluate(() => document.querySelector('.learnset .results [role="status"]').textContent.trim());
   const speciesGen = () => page.evaluate(() => {
     const element = document.querySelector('[data-testid="species-gen-1"]');
-    return { url: location.pathname + location.search, counter: document.querySelector('[data-testid="move-counter"]').textContent.trim(), gen1: element === null ? null : element.getAttribute('aria-pressed') };
+    return { url: location.pathname + location.search, counter: document.querySelector('.learnset .results [role="status"]').textContent.trim(), gen1: element === null ? null : element.getAttribute('aria-pressed') };
   });
   out.species = { ...(await speciesGen()), reads: reads.length };
   await page.click('[data-testid="species-gen-9"]');
@@ -4148,23 +4094,25 @@ async function main(): Promise<void> {
       '44px',
     );
     check(
-      'switcher: the arrows point up and down, in that order',
-      geometry.glyphs[0]?.text === '↑' &&
-        geometry.glyphs[1]?.text === '↓' &&
-        geometry.glyphs[0].top < geometry.glyphs[1].top
-        ? 'up then down'
+      'switcher: the previous and next pages flank the counter',
+      geometry.glyphs[0]?.text === '‹' &&
+        geometry.glyphs[1]?.text === '›' &&
+        geometry.glyphs[0].x < geometry.glyphs[1].x &&
+        geometry.previous.right <= geometry.summary.x &&
+        geometry.next.x >= geometry.summary.right
+        ? 'left then right'
         : geometry.glyphs.map((glyph) => glyph.text).join(''),
-      'up then down',
+      'left then right',
     );
     check(
-      "switcher: the column is flush with the panel's inner right edge",
+      "switcher: the pager is flush with the table's right edge",
       Math.abs(geometry.controls.right - geometry.innerRight) < 1
         ? 'flush'
         : String(geometry.controls.right),
       'flush',
     );
     check(
-      'switcher: the column is centred on the readout',
+      'switcher: the pager is centred on the page number',
       Math.abs(
         geometry.controls.y +
           geometry.controls.height / 2 -
@@ -4185,8 +4133,10 @@ async function main(): Promise<void> {
       'inside',
     );
     check(
-      'switcher: all five values start at the same x',
-      new Set(geometry.valueXs).size === 1 ? 'one column' : geometry.valueXs.join(', '),
+      'switcher: all twelve power cells start at the same x',
+      geometry.valueXs.length === 12 && new Set(geometry.valueXs).size === 1
+        ? 'one column'
+        : geometry.valueXs.join(', '),
       'one column',
     );
     check(
@@ -4195,8 +4145,9 @@ async function main(): Promise<void> {
       'legible',
     );
     check(
-      'switcher: next pages the move, and previous pages back',
-      switcher.moves.afterNext !== switcher.moves.before &&
+      'switcher: next and previous restore the first row',
+      switcher.moves.previousDisabledBefore &&
+        switcher.moves.afterNext !== switcher.moves.before &&
         switcher.moves.afterPrevious === switcher.moves.before &&
         !switcher.moves.previousDisabledAfter
         ? 'pages'
@@ -4205,7 +4156,7 @@ async function main(): Promise<void> {
     );
 
     const learnset: MovesMeasure = JSON.parse(await cli(['run-code', MOVES_PROBE]));
-    note('learnset: the first five', learnset.names.join(', '));
+    note('learnset: first move on each page', learnset.names.join(', '));
     note('learnset: counter', learnset.counters.map((entry) => entry.text).join(' -> '));
     note('learnset: press latencies (ms)', learnset.latencies.join(', '));
     note('learnset: graphql reads caused by the presses', String(learnset.reads));
@@ -4214,19 +4165,17 @@ async function main(): Promise<void> {
       `${learnset.widths.join(', ')} wide, right edge ${learnset.rights.join(', ')} (${learnset.counters[0]?.tabular ?? ''}, min-width ${learnset.counters[0]?.minWidth ?? ''})`,
     );
     check(
-      'learnset: the species has its whole learnset, not a page of eight',
-      learnset.total > 8 ? `${String(learnset.total)} moves` : `${String(learnset.total)} moves`,
-      `${String(learnset.total)} moves`,
+      'learnset: all 48 moves appear across four pages',
+      [learnset.total, learnset.rows, learnset.counters.length].join(', '),
+      '48, 48, 4',
     );
     check('learnset: a press costs no request at all', String(learnset.reads), '0');
     check(
-      'learnset: the arrows walk to the last move and stop there',
-      learnset.last.text === `${String(learnset.total)} / ${String(learnset.total)}` &&
-        learnset.end.nextDisabled &&
-        !learnset.end.previousDisabled
+      'learnset: the arrows walk to the last page and stop there',
+      learnset.last.text === '4 / 4' && learnset.end.nextDisabled && !learnset.end.previousDisabled
         ? `${learnset.last.text}, next disabled`
         : `${learnset.last.text}, next ${String(learnset.end.nextDisabled)}`,
-      `${String(learnset.total)} / ${String(learnset.total)}, next disabled`,
+      '4 / 4, next disabled',
     );
     check(
       'learnset: the counter box is the same for every value',
@@ -4251,17 +4200,17 @@ async function main(): Promise<void> {
     );
     check(
       'learnset: the newest generation is the default',
-      generations.states['newest']?.text === '1 / 234'
-        ? '1 / 234'
+      generations.states['newest']?.text === '234 moves'
+        ? '234 moves'
         : String(generations.states['newest']?.text),
-      '1 / 234',
+      '234 moves',
     );
     check(
       'learnset: a generation chip selects that partition, not the union',
-      generations.states['gen1']?.text === '1 / 23'
-        ? '1 / 23'
+      generations.states['gen1']?.text === '23 moves'
+        ? '23 moves'
         : String(generations.states['gen1']?.text),
-      '1 / 23',
+      '23 moves',
     );
     check(
       'learnset: the counter box holds every learnset it can show',
@@ -4282,25 +4231,26 @@ async function main(): Promise<void> {
     );
     check(
       'species generations: the newest generation is the default',
-      switcherGenerations.before.counter === '1 / 48'
-        ? '1 / 48'
+      switcherGenerations.before.counter === '48 moves'
+        ? '48 moves'
         : String(switcherGenerations.before.counter),
-      '1 / 48',
+      '48 moves',
     );
     check(
       'species generations: the chips are the species’ own generations, with the active one marked',
-      switcherGenerations.before.chips === 'I,II,III,IV,V,VI,VII,VIII,IX' &&
-        switcherGenerations.before.active === 'IX'
-        ? 'the active one is IX'
+      switcherGenerations.before.chips ===
+        'Gen 1,Gen 2,Gen 3,Gen 4,Gen 5,Gen 6,Gen 7,Gen 8,Gen 9' &&
+        switcherGenerations.before.active === 'Gen 9'
+        ? 'the active one is Gen 9'
         : `${String(switcherGenerations.before.chips)} active ${String(switcherGenerations.before.active)}`,
-      'the active one is IX',
+      'the active one is Gen 9',
     );
     check(
       'species generations: a chip on the species screen selects that partition',
-      switcherGenerations.gen1.counter === '1 / 23'
-        ? '1 / 23'
+      switcherGenerations.gen1.counter === '23 moves'
+        ? '23 moves'
         : String(switcherGenerations.gen1.counter),
-      '1 / 23',
+      '23 moves',
     );
     check(
       'species generations: the press costs no request',
@@ -4988,17 +4938,17 @@ async function main(): Promise<void> {
     check(
       'url: the species screen reads ?gen= as its learnset',
       filters.species.url === '/1?gen=1' &&
-        filters.species.counter === '1 / 23' &&
+        filters.species.counter === '23 moves' &&
         filters.species.gen1 === 'true'
-        ? '/1?gen=1, 1 / 23'
+        ? '/1?gen=1, 23 moves'
         : `${filters.species.url} ${filters.species.counter}`,
-      '/1?gen=1, 1 / 23',
+      '/1?gen=1, 23 moves',
     );
     check(
       'url: a species chip press writes the URL and costs no request',
       filters.speciesChip.url === '/1?gen=9' &&
         filters.speciesChip.reads === filters.species.reads &&
-        String(filters.speciesCounters[0]) === '1 / 48'
+        String(filters.speciesCounters[0]) === '48 moves'
         ? 'the newest generation, with no read'
         : `${filters.speciesChip.url} ${String(filters.speciesCounters[0])}, ${String(filters.species.reads)} → ${String(filters.speciesChip.reads)}`,
       'the newest generation, with no read',

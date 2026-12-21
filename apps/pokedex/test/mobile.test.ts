@@ -311,7 +311,8 @@ describe('the mobile breakpoint contract', () => {
     const tabBar = read('../src/components/MobileTabBar.vue');
     expect(layout).toMatch(/\.nav-slab \{[^}]*line-height: 1\.4/s);
     expect(layout).toMatch(/\.nav-slab \{[^}]*padding: 0\.2rem 0\.75rem/s);
-    expect(layout).toMatch(/\.brand-mark \{[^}]*line-height: 1\.35/s);
+    expect(layout).toContain('<FlammeWordmark class="brand-mark" />');
+    expect(layout).toMatch(/\.brand-mark \{[^}]*width: [\d.]+rem;[^}]*height: auto/s);
     expect(layout).toMatch(/\.brand-model \{[^}]*line-height: 1\.35/s);
     expect(layout).toMatch(/\.device-title \{[^}]*line-height: 1\.35/s);
     expect(tabBar).toMatch(/\.tab \{[^}]*line-height: 1\.35/s);

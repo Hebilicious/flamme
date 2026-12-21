@@ -14,7 +14,6 @@ import InstrumentSheet from '../../components/InstrumentSheet.vue';
 import MemberLoadoutSheet from '../../components/MemberLoadoutSheet.vue';
 import MoveChip from '../../components/MoveChip.vue';
 import TeamSwitcher from '../../components/TeamSwitcher.vue';
-import NavLink from '../../components/NavLink.vue';
 import SpeciesPicker from '../../components/SpeciesPicker.vue';
 import TypeBadge from '../../components/TypeBadge.vue';
 import TypeEmblem from '../../components/TypeEmblem.vue';
@@ -227,13 +226,6 @@ async function reorder(from: number | null, to: number) {
         <span class="tool-meta">{{ teams.length }} / {{ MAX_TEAMS }} teams</span>
       </div>
       <div class="tool-row">
-        <NavLink
-          class="key"
-          :disabled="count < 2"
-          :to="{ path: '/compare', query: { ids: partyIds.join(',') } }"
-        >
-          <InstrumentIcon name="compare" :size="18" />Compare
-        </NavLink>
         <button type="button" class="key" :disabled="!count" @click="dialog = 'clear'">
           Clear party
         </button>
@@ -492,7 +484,6 @@ async function reorder(from: number | null, to: number) {
       v-if="typeof dialog === 'number'"
       :index="dialog"
       :ids="partyIds"
-      party
       @select="select"
       @close="dialog = null"
     />

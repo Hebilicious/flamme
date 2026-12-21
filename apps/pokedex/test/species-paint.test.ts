@@ -30,8 +30,7 @@ interface Paint {
   readonly number: string;
   readonly name: string;
   readonly flavor: string;
-  readonly moves: string;
-  readonly counter: string;
+  readonly moves: readonly string[];
   readonly types: number;
   readonly chainLinks: number;
   readonly placeholders: number;
@@ -48,8 +47,7 @@ function paintOf(app: Awaited<ReturnType<typeof mountApp>>): Paint {
     flavor: wrapper.find('[data-testid="flavor-text"]').exists()
       ? wrapper.find('[data-testid="flavor-text"]').text()
       : '',
-    moves: wrapper.find('[data-testid="move-name"]').text(),
-    counter: wrapper.find('[data-testid="move-counter"]').text(),
+    moves: wrapper.findAll('.learnset tbody th button').map((row) => row.find('span').text()),
     types: wrapper.findAll('[data-testid="species-types"] li').length,
     chainLinks: wrapper.find('[data-testid="evolution-chain"]').findAll('a').length,
     placeholders: wrapper.findAll('[data-testid="species-preview-placeholder"]').length,
@@ -62,8 +60,7 @@ function painted(paint: Paint): boolean {
     paint.number === '1' &&
     paint.name === 'Bulbasaur' &&
     paint.flavor.length > 0 &&
-    paint.moves === 'Tackle' &&
-    paint.counter === '1 / 3' &&
+    paint.moves.join(',') === 'Tackle,Vine Whip,Razor Leaf' &&
     paint.types === 2 &&
     paint.chainLinks === 3 &&
     paint.placeholders === 0
@@ -78,7 +75,7 @@ describe('the species screen paints from one read', () => {
     const during = paintOf(app);
     expect(during.number).toBe('-');
     expect(during.name).toBe('');
-    expect(during.counter).toBe('- / -');
+    expect(during.moves).toHaveLength(0);
     expect(during.types).toBe(0);
     expect(during.chainLinks).toBe(0);
     expect(during.placeholders).toBe(3);

@@ -1,5 +1,5 @@
 <script setup vapor lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import { useQuery } from '@flamme-graphql/vue';
 import { formatDexNumber, matchesDexSearch } from '../../shared/dex-search.js';
 import { computePartyTypeCoverage } from '../../shared/type-chart.js';
@@ -14,7 +14,6 @@ import TypeBadge from './TypeBadge.vue';
 const props = defineProps<{
   readonly ids: readonly number[];
   readonly index: number;
-  readonly party?: boolean;
 }>();
 const emit = defineEmits<{ select: [id: number]; close: [] }>();
 const { data, errors, refetch } = useQuery(PartyRoster);
@@ -22,24 +21,44 @@ const favorite = useFavoriteWrite();
 const search = ref('');
 const favorites = ref(false);
 const choice = ref<number | null>(null);
-const page = ref(0);
-const size = 12;
+const batch = 40;
+const limit = ref(batch);
+const toolbar = shallowRef<HTMLElement | null>(null);
+const sentinel = shallowRef<HTMLElement | null>(null);
+const automatic = typeof IntersectionObserver === 'function';
+watch(
+  sentinel,
+  (target, _, onCleanup) => {
+    if (!target || !automatic) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.at(-1)?.isIntersecting) limit.value += batch;
+      },
+      { root: target.closest('.sheet-content'), rootMargin: '0px 0px 320px' },
+    );
+    observer.observe(target);
+    onCleanup(() => observer.disconnect());
+  },
+  { flush: 'post' },
+);
 const replacing = computed(() => props.index < props.ids.length);
 const results = computed(() =>
   (data.value?.speciesList ?? []).filter(
     (s) => (!favorites.value || inFavorites(s.id)) && matchesDexSearch(s, search.value),
   ),
 );
-const visible = computed(() => results.value.slice(page.value * size, (page.value + 1) * size));
+const visible = computed(() => results.value.slice(0, limit.value));
 watch([search, favorites], () => {
-  page.value = 0;
+  limit.value = batch;
+  const viewport = toolbar.value?.closest('.sheet-content');
+  if (viewport) viewport.scrollTop = 0;
   choice.value = null;
   if (data.value?.speciesList) recordLocalRead();
 });
 const selected = computed(() => visible.value.find((s) => s.id === choice.value));
 const preview = computed(() => {
   const candidate = selected.value;
-  if (!candidate || !props.party) return [];
+  if (!candidate) return [];
   const types = props.ids.map(
     (id) => data.value?.speciesList?.find((s) => s.id === id)?.types ?? [],
   );
@@ -59,10 +78,6 @@ const preview = computed(() => {
     ];
   });
 });
-function pick(id: number) {
-  if (props.party) choice.value = id;
-  else emit('select', id);
-}
 </script>
 
 <template>
@@ -71,7 +86,7 @@ function pick(id: number) {
     :title="replacing ? 'Replace a member' : 'Add a member'"
     @close="emit('close')"
   >
-    <div class="picker">
+    <div class="picker" ref="toolbar">
       <label class="field"
         ><InstrumentIcon name="search" :size="18" /><input
           v-model="search"
@@ -83,6 +98,10 @@ function pick(id: number) {
       <button type="button" class="key" :aria-pressed="favorites" @click="favorites = !favorites">
         Favorites
       </button>
+      <span class="tool-meta" role="status">
+        {{ results.length.toLocaleString('en-US') }}
+        {{ search.trim() || favorites ? 'matching' : 'species' }}
+      </span>
     </div>
     <div v-if="!data?.speciesList && errors?.length" class="tool-empty">
       Roster unavailable.<button class="key" type="button" @click="refetch()">Retry</button>
@@ -90,39 +109,22 @@ function pick(id: number) {
     <p v-else-if="!data?.speciesList" class="tool-empty">Loading species…</p>
     <p v-else-if="!results.length" class="tool-empty">No matching species</p>
     <template v-else>
-      <div class="tool-row pages">
-        <button
-          type="button"
-          class="icon-key"
-          aria-label="Previous species"
-          :disabled="!page"
-          @click="page--"
-        >
-          <InstrumentIcon name="chevron-left" />
-        </button>
-        <span class="tool-meta"
-          >{{ page * size + 1 }}–{{ Math.min(results.length, (page + 1) * size) }} of
-          {{ results.length }}</span
-        >
-        <button
-          type="button"
-          class="icon-key"
-          aria-label="Next species"
-          :disabled="(page + 1) * size >= results.length"
-          @click="page++"
-        >
-          <InstrumentIcon name="chevron-right" />
-        </button>
-      </div>
       <div class="option" v-for="s in visible" :key="s.id">
         <button
           type="button"
           :aria-label="'Choose ' + s.name"
           :aria-pressed="choice === s.id"
           :disabled="props.ids.includes(s.id)"
-          @click="pick(s.id)"
+          @click="choice = s.id"
         >
-          <img class="sprite-icon" :src="s.sprites.front" alt="" width="48" height="48" />
+          <img
+            loading="lazy"
+            class="sprite-icon"
+            :src="s.sprites.front"
+            alt=""
+            width="48"
+            height="48"
+          />
           <span
             ><small class="tool-meta">{{ formatDexNumber(s.id) }}</small> {{ s.name }}
             <span class="type-line"
@@ -145,6 +147,10 @@ function pick(id: number) {
           <InstrumentIcon name="star" :filled="inFavorites(s.id)" :size="20" />
         </button>
       </div>
+      <template v-if="limit < results.length">
+        <div v-if="automatic" ref="sentinel" aria-hidden="true" class="sentinel"></div>
+        <button v-else type="button" class="key" @click="limit += batch">Load more</button>
+      </template>
     </template>
     <template #actions>
       <section v-if="selected" class="coverage-preview" aria-live="polite">
@@ -157,11 +163,8 @@ function pick(id: number) {
           >
         </div>
       </section>
-      <p v-else class="tool-note">
-        {{ props.party ? 'Coverage preview' : 'Compare species' }}
-      </p>
+      <p v-else class="tool-note">Coverage preview</p>
       <button
-        v-if="props.party"
         class="key primary confirm"
         type="button"
         :disabled="!selected"
@@ -191,6 +194,12 @@ function pick(id: number) {
   padding-block: 6px;
   background: var(--panel);
   z-index: 1;
+}
+.sentinel {
+  height: 1px;
+}
+.picker .tool-meta {
+  grid-column: 1/-1;
 }
 .option,
 .option > button:first-child {

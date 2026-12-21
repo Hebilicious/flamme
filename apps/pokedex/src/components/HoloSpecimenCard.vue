@@ -5,6 +5,7 @@ import { statValue } from '../dex-index.js';
 import { statColumns } from '../dex-query.js';
 import type { InfoSpecies } from '../species-types.js';
 import { useFlammeTelemetry } from '../telemetry.js';
+import InstrumentIcon from './InstrumentIcon.vue';
 import InstrumentSheet from './InstrumentSheet.vue';
 
 const props = defineProps<{
@@ -347,10 +348,16 @@ onBeforeUnmount(() => {
       {{ substitute ? 'Use local sprite' : 'Retry' }}
     </button>
   </div>
+  <button type="button" class="well-action icon-key" title="Enlarge" @click="enlarge">
+    <InstrumentIcon name="expand" :size="18" /><span class="visually-hidden">Enlarge</span>
+  </button>
   <div class="media-keys">
-    <button type="button" @click="enlarge">Enlarge</button>
-    <button type="button" :aria-pressed="foil" @click="foil = !foil">Foil</button>
-    <button type="button" :disabled="exporting" @click="download()">Export PNG</button>
+    <button type="button" :aria-pressed="foil" @click="foil = !foil">
+      <InstrumentIcon name="shiny" :size="16" />Foil<span class="switch" aria-hidden="true"></span>
+    </button>
+    <button type="button" :disabled="exporting" @click="download()">
+      <InstrumentIcon name="download" :size="16" />Export PNG
+    </button>
   </div>
   <InstrumentSheet v-if="enlarged" title="Holo specimen card" @close="enlarged = false">
     <div

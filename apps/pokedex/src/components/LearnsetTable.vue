@@ -478,6 +478,9 @@ footer {
   justify-content: space-between;
   margin-block: 12px;
 }
+.results .digits {
+  min-width: 10ch;
+}
 .field {
   flex: 1 1 180px;
 }

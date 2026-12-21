@@ -21,6 +21,8 @@ const form = ref(props.models[0]?.url ?? '');
 const failed = ref('');
 const clip = ref(0);
 const playing = ref(false);
+const rotating = ref(false);
+const playback = computed(() => (held.value ? 'Replay' : playing.value ? 'Pause' : 'Play'));
 const held = ref(false);
 const controls = ref(false);
 const lighting = ref<LightPreset>('Daylight');
@@ -67,7 +69,8 @@ function keydown(event: KeyboardEvent) {
   if (command) {
     event.stopPropagation();
     event.preventDefault();
-    stage.value?.view(command);
+    if (command === 'Home') reset();
+    else stage.value?.view(command);
   }
 }
 function zoom(event: WheelEvent) {
@@ -79,10 +82,19 @@ function settings() {
   stage.value?.lighting(lighting.value, wireframe.value);
   stage.value?.speed(speed.value);
 }
+function reset() {
+  rotating.value = false;
+  stage.value?.view('Home');
+}
+function cycleLight() {
+  lighting.value = lights[(lights.indexOf(lighting.value) + 1) % lights.length]!;
+}
 function suspend() {
+  if (props.reduced) rotating.value = false;
   stage.value?.suspend(props.active, props.reduced);
 }
 watch([lighting, speed, wireframe], settings);
+watch(rotating, (enabled) => stage.value?.rotate(enabled));
 watch([() => props.active, () => props.reduced], suspend);
 let canvas: HTMLCanvasElement | undefined;
 function enlarge() {
@@ -105,6 +117,7 @@ watch(
     emit('rendered', false);
     failed.value = '';
     stage.value = null;
+    rotating.value = false;
     if (!target) return;
     if (!url || typeof WebGL2RenderingContext === 'undefined') {
       failed.value = url ? 'WebGL 2 unavailable' : 'No model available';
@@ -148,7 +161,8 @@ watch(
       clip.value = studio.selected;
       settings();
       suspend();
-      studio.select(clip.value, !props.reduced);
+      if (studio.clips.length) studio.select(clip.value, !props.reduced);
+      else rotating.value = !props.reduced;
       emit('rendered', true);
     } catch {
       if (!controller.signal.aborted) {
@@ -171,10 +185,23 @@ onBeforeUnmount(() => {
   <div v-if="failed" class="media-message" role="alert">
     {{ failed }}<button type="button" @click="retry++">Retry</button>
   </div>
-  <div v-else-if="!stage" class="media-message" role="status">Loading model…</div>
-  <div v-else class="base-note">Base species stats</div>
-  <div class="media-keys" @keydown.stop>
+  <div v-else-if="stage" class="base-note">Base species stats</div>
+  <button
+    v-if="stage"
+    type="button"
+    class="well-action icon-key"
+    aria-label="Studio controls"
+    title="Studio controls"
+    @click="controls = true"
+  >
+    <InstrumentIcon name="filter" :size="18" />
+  </button>
+  <div v-if="!stage && !failed" class="media-keys">
+    <span role="status" class="media-status">Loading model…</span>
+  </div>
+  <div v-else class="media-keys studio-keys" @keydown.stop>
     <DexSelect
+      v-if="forms.length > 1"
       aria-label="Form"
       :options="forms"
       :model-value="form"
@@ -187,19 +214,48 @@ onBeforeUnmount(() => {
       :model-value="clip"
       @update:model-value="stage?.select(Number($event), !reduced)"
     />
-    <span v-else-if="stage" class="legend">Pose only</span>
-    <button v-if="stage?.clips.length" type="button" @click="stage.toggle()">
-      {{ held ? 'Replay' : playing ? 'Pause' : 'Play' }}
+    <span v-else-if="stage" class="media-status">Static mesh</span>
+    <span v-else class="media-status">Unavailable</span>
+    <button
+      v-if="clips.length"
+      type="button"
+      :aria-label="playback"
+      :title="playback"
+      @click="stage?.toggle()"
+    >
+      <InstrumentIcon :name="held ? 'reset' : playing ? 'pause' : 'play'" :size="16" />
     </button>
     <button
       type="button"
-      class="icon-key"
       :disabled="!stage"
-      aria-label="Studio controls"
-      title="Controls"
-      @click="controls = true"
+      :aria-pressed="rotating"
+      aria-label="Turntable"
+      title="Turntable"
+      @click="rotating = !rotating"
     >
-      <InstrumentIcon name="hardware" :size="20" />
+      <InstrumentIcon name="turntable" :size="18" />
+    </button>
+    <button
+      type="button"
+      :disabled="!stage"
+      :aria-label="'Light · ' + lighting"
+      :title="'Light · ' + lighting"
+      @click="cycleLight"
+    >
+      <InstrumentIcon
+        :name="lighting === 'Daylight' ? 'sun' : lighting === 'Lab' ? 'reticle' : 'shiny'"
+        :size="18"
+      />
+      <span class="light-label">{{ lighting }}</span>
+    </button>
+    <button
+      type="button"
+      :disabled="!stage"
+      aria-label="Reset view"
+      title="Reset view"
+      @click="reset"
+    >
+      <InstrumentIcon name="reset" :size="17" />
     </button>
   </div>
   <InstrumentSheet v-if="controls" title="Studio controls" @close="controls = false">
@@ -235,7 +291,7 @@ onBeforeUnmount(() => {
           type="button"
           v-for="command in commands"
           :key="command"
-          @click="stage?.view(command)"
+          @click="command === 'Home' ? reset() : stage?.view(command)"
         >
           {{ labels[command] }}
         </button>
@@ -294,20 +350,20 @@ onBeforeUnmount(() => {
   color: var(--rail-muted);
   pointer-events: none;
 }
-.media-keys :deep(.dex-select) {
+.studio-keys :deep(.dex-select) {
   flex: 1;
   max-width: 12rem;
 }
-.media-keys :deep(.trigger) {
-  min-width: 0;
-  padding-inline: 6px;
-  background: #ffffff0f;
-  border: 1px solid #ffffff36;
-  color: var(--on-rail);
-  font-size: 0.8125rem;
+.studio-keys .media-status {
+  margin-right: auto;
 }
-.media-keys > button:not(.icon-key) {
-  min-width: 7ch;
+.light-label {
+  min-width: 5em;
+}
+@container stage (max-width: 32rem) {
+  .light-label {
+    display: none;
+  }
 }
 .tuning {
   display: grid;

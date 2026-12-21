@@ -170,6 +170,9 @@ describe('Species dossier with the fixture schema', () => {
     expect(view.find('.guide a').attributes('href')).toContain('/abilities?ability=blaze');
     expect(view.find('.guide .ratio').text()).toContain('87.5%');
     expect(view.find('.dimensions dl').text()).toContain('90.5 kg');
+    expect(view.findAll('[aria-label="Pokédex entry version"] button')).toHaveLength(19);
+    await view.find('[aria-label="Next entry"]').trigger('click');
+    expect(view.find('.entry').text()).toContain('2 / 19');
     const version = button(view, 'Scarlet', '[aria-label="Pokédex entry version"]');
     await version.trigger('click');
     expect(version.attributes('aria-pressed')).toBe('true');
@@ -220,6 +223,39 @@ describe('Species dossier with the fixture schema', () => {
     await waitFor(() => !app.router.currentRoute.value.query['shiny'], app.client);
     await button(view, 'Art', '.mode').trigger('click');
     await waitFor(() => app.router.currentRoute.value.fullPath === '/6?gen=1', app.client);
+  });
+
+  it('clears the old artwork while the next species decodes and ignores a late result', async ({
+    onTestFinished,
+  }) => {
+    let release!: () => void;
+    const delayed = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.stubGlobal(
+      'Image',
+      class extends EventTarget {
+        src = '';
+        decode() {
+          return this.src.endsWith('/official-artwork/25.png') ? delayed : Promise.resolve();
+        }
+      },
+    );
+    const app = await mountApp({ transport: api().transport, path: '/6' });
+    onTestFinished(() => app.dispose());
+    const view = app.wrapper;
+    await waitFor(() => view.find('.stage .art').exists(), app.client);
+    await app.router.push('/25');
+    await waitFor(() => view.find('.nameplate').text().includes('Pikachu'), app.client);
+    expect(view.find('.stage .art').exists()).toBe(false);
+    expect(view.find('.stage .scan').exists()).toBe(true);
+    await app.router.push('/151');
+    await waitFor(() => view.find('.stage .art').exists(), app.client);
+    release();
+    await flushPromises();
+    expect(view.findAll('.stage .art')).toHaveLength(1);
+    expect(view.find('.stage .art').attributes('src')).toContain('/official-artwork/151.png');
+    expect(view.find('.stage .scan').exists()).toBe(false);
   });
 
   it('keeps pixels out of Art until an error and recovers the chosen shiny image on retry', async ({
@@ -445,7 +481,8 @@ describe('Species dossier with the fixture schema', () => {
     expect(view.find('.learnset .stab').exists()).toBe(false);
     await view.find('[data-testid="species-gen-1"]').trigger('click');
     await waitFor(() => app.router.currentRoute.value.query['gen'] === '1', app.client);
-    expect(view.find('[data-testid="move-counter"]').text()).toMatch(/^1 \/ \d+$/);
+    expect(rows().length).toBeGreaterThan(0);
+    expect(view.find('.learnset .results [role="status"]').text()).toMatch(/^[1-9]\d* moves?$/);
   });
 });
 
@@ -867,6 +904,48 @@ describe('3D studio', () => {
     expect(releaseMaterial).toHaveBeenCalledOnce();
     expect(gpu.dispose).toHaveBeenCalledOnce();
     expect(gpu.forceContextLoss).toHaveBeenCalledOnce();
+  });
+
+  it('prefers Idle over an earlier alias and rotates a static model only while visible', async () => {
+    const animated = await modelFixture(['Wait', 'Attack', 'Idle']);
+    const still = await modelFixture();
+    vi.spyOn(GLTFLoader.prototype, 'parseAsync')
+      .mockResolvedValueOnce(animated.model)
+      .mockResolvedValueOnce(still.model);
+    vi.stubGlobal('fetch', async () => new Response(new ArrayBuffer(1)));
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const clock = frames();
+    const controller = new AbortController();
+    const events = {
+      action: vi.fn<(index: number, playing: boolean, held: boolean) => void>(),
+      slow: vi.fn<() => void>(),
+    };
+    const start = () =>
+      loadStudio(document.createElement('canvas'), '/model.glb', controller.signal, events);
+    expect((await start()).selected).toBe(2);
+    const studio = await start();
+    expect(studio.clips).toEqual([]);
+    studio.suspend(true, false);
+    studio.rotate(true);
+    const rotation = still.model.scene.parent!.parent!.rotation;
+    clock.tick(performance.now() + 50);
+    expect(rotation.y).toBeGreaterThan(0);
+    expect(rotation.y).toBeLessThan(0.03);
+    studio.suspend(false, false);
+    expect(clock.pending.size).toBe(0);
+    studio.suspend(true, false);
+    expect(clock.pending.size).toBe(1);
+    studio.rotate(false);
+    expect(clock.pending.size).toBe(0);
+    studio.view('Home');
+    expect(rotation.y).toBe(0);
+    controller.abort();
   });
 
   it('rejects missing downloads, empty geometry, cancelled loads and stale decoder results', async () => {

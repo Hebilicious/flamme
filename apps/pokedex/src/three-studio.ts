@@ -59,7 +59,9 @@ export async function loadStudio(
   const scene = new T.Scene();
   const model = new T.Group();
   model.add(gltf.scene);
-  scene.add(model);
+  const turntable = new T.Group();
+  turntable.add(model);
+  scene.add(turntable);
   const originals = new Map<Mesh, Material | Material[]>();
   const materials = new Set<Material>();
   let renderer: WebGLRenderer | undefined;
@@ -196,10 +198,12 @@ export async function loadStudio(
     }
 
     const clips = describeClips(gltf.animations.map((clip) => clip.name));
-    const idle = clips.findIndex((clip) => clip.action === 'Idle');
+    const namedIdle = gltf.animations.findIndex((clip) => /^idle$/i.test(clip.name.trim()));
+    const idle = namedIdle >= 0 ? namedIdle : clips.findIndex((clip) => clip.action === 'Idle');
     let selected = Math.max(0, idle);
     let action: AnimationAction | undefined;
     let playing = false;
+    let rotating = false;
     let held = false;
     let reduced = false;
     let active = false;
@@ -251,16 +255,19 @@ export async function loadStudio(
     }
     function schedule() {
       cancelAnimationFrame(frame);
-      if (active && (playing || !reduced)) frame = requestAnimationFrame(advance);
+      if (active && (playing || rotating)) frame = requestAnimationFrame(advance);
     }
     function advance(now: number) {
       if (!active) return;
       const dt = Math.min((now - then) / 1000, 0.08);
-      if (dt >= 1 / 31 && (playing || !reduced)) {
+      if (dt >= 1 / 31 && (playing || rotating)) {
         const start = performance.now();
         then = now;
         if (playing) mixer.update(dt);
-        if (!reduced) stand.rotation.y += dt * 0.28;
+        if (rotating) {
+          turntable.rotation.y += dt * 0.28;
+          stand.rotation.y = turntable.rotation.y;
+        }
         render();
         slow = performance.now() - start > 16.7 ? slow + 1 : 0;
         if (!degraded && slow >= 8) {
@@ -273,7 +280,10 @@ export async function loadStudio(
     }
     function suspend(visible: boolean, motionOff: boolean) {
       active = visible;
-      if (motionOff && !reduced && playing) toggle();
+      if (motionOff && !reduced) {
+        if (playing) toggle();
+        rotating = false;
+      }
       reduced = motionOff;
       then = performance.now();
       render();
@@ -302,7 +312,10 @@ export async function loadStudio(
     }
     function view(command: ViewCommand) {
       const step = Math.PI / 18;
-      if (command === 'Home') orbit.reset();
+      if (command === 'Home') {
+        turntable.rotation.y = stand.rotation.y = 0;
+        orbit.reset();
+      }
       if (command === 'ArrowRight' || command === 'ArrowLeft')
         orbit.rotateLeft(command === 'ArrowLeft' ? step : -step);
       if (command === 'ArrowUp' || command === 'ArrowDown')
@@ -328,6 +341,11 @@ export async function loadStudio(
       view,
       lighting,
       suspend,
+      rotate(enabled: boolean) {
+        rotating = enabled;
+        then = performance.now();
+        schedule();
+      },
       speed(value: number) {
         mixer.timeScale = value;
       },

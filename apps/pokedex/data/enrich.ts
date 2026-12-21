@@ -589,19 +589,28 @@ export async function buildExtendedSnapshot(): Promise<CompactExtendedSnapshot> 
       flags |= SPECIES_FLAGS.paradox;
     }
 
-    const seenTexts = new Set<string>();
-    const flavorEntries: (readonly [number, string])[] = [];
+    const groupedFlavors = new Map<string, string[]>();
     for (const entry of row.pokemonspeciesflavortexts) {
       const cleaned = cleanText(entry.flavor_text);
-      if (cleaned.length === 0 || seenTexts.has(cleaned)) {
+      if (cleaned.length === 0) {
         continue;
       }
-      seenTexts.add(cleaned);
-      const versionId = intern(versions, versionMap, titleCaseSlug(entry.version.name));
-      flavorEntries.push([versionId, cleaned]);
-      if (flavorEntries.length >= 3) {
-        break;
+      const versionLabel = titleCaseSlug(entry.version.name);
+      const list = groupedFlavors.get(cleaned);
+      if (list === undefined) {
+        groupedFlavors.set(cleaned, [versionLabel]);
+      } else if (!list.includes(versionLabel)) {
+        list.push(versionLabel);
       }
+    }
+    const flavorEntries: (readonly [number, string])[] = [];
+    for (const [text, group] of groupedFlavors.entries()) {
+      const label =
+        group.length <= 2
+          ? group.join(' / ')
+          : `${group[0]} / ${group[1]} +${String(group.length - 2)}`;
+      const versionId = intern(versions, versionMap, label);
+      flavorEntries.push([versionId, text]);
     }
 
     if (
