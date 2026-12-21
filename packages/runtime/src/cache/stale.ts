@@ -125,14 +125,19 @@ export class StaleManager {
   dropLayer(layer: number): void {
     for (const fields of this.#fieldTimes.values()) {
       for (const [field, times] of fields) {
-        if (!times.some((entry) => entry.layer === layer)) {
+        let write = times.findIndex((entry) => entry.layer === layer);
+        if (write < 0) {
           continue;
         }
-        const kept = times.filter((entry) => entry.layer !== layer);
-        if (kept.length === 0) {
+        for (let read = write + 1; read < times.length; read += 1) {
+          const entry = times[read]!;
+          if (entry.layer !== layer) {
+            times[write++] = entry;
+          }
+        }
+        times.length = write;
+        if (write === 0) {
           fields.delete(field);
-        } else {
-          fields.set(field, kept);
         }
       }
     }

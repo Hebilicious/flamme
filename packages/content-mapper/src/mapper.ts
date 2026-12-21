@@ -10,6 +10,7 @@ import { Worker } from 'node:worker_threads';
 
 import { loadNativeModule, toPosix, type NativeModule } from '@flamme-graphql/core';
 
+import { findConfigUpwards, loadProjectConfig } from './project-config.js';
 import type { ConfigWorkerInput, ConfigWorkerOutput } from './config-worker.js';
 import type {
   CloseProjectParams,
@@ -90,12 +91,24 @@ function parseMapperOptions(raw: unknown): FlammeContentMapperOptions {
 }
 
 function defaultLoadProjectConfig(input: ConfigWorkerInput): Promise<ConfigWorkerOutput> {
+  const configPath =
+    input.configPath === undefined
+      ? findConfigUpwards(input.projectDir)
+      : resolve(input.projectDir, input.configPath);
+  if (configPath === undefined || !existsSync(configPath)) {
+    const { configPath: _missing, ...fallback } = input;
+    return loadProjectConfig(fallback);
+  }
+  const resolved = { ...input, configPath };
+  if (configPath.endsWith('.json')) {
+    return loadProjectConfig(resolved);
+  }
   const sibling = fileURLToPath(new URL('./config-worker.js', import.meta.url));
   const workerPath = existsSync(sibling)
     ? sibling
     : fileURLToPath(new URL('../dist/config-worker.js', import.meta.url));
   return new Promise<ConfigWorkerOutput>((resolvePromise, rejectPromise) => {
-    const worker = new Worker(workerPath, { workerData: input });
+    const worker = new Worker(workerPath, { workerData: resolved });
     let settled = false;
     worker.once('message', (message: unknown) => {
       settled = true;
@@ -146,7 +159,7 @@ function initializeMapper(params: InitializeParams): InitializeResult {
 /** Creates a TypeScript 7.1 Content Mapper server for Flamme `.gql` and `.graphql` files. */
 export function createContentMapper(deps: ContentMapperDeps = {}): ContentMapperServer {
   const getNative = deps.loadNative ?? loadNativeModule;
-  const loadConfigInWorker = deps.loadProjectConfig ?? defaultLoadProjectConfig;
+  const loadConfig = deps.loadProjectConfig ?? defaultLoadProjectConfig;
   const projects = new Map<string, OpenProjectState>();
 
   function requireNative(): ContentMapperNative {
@@ -177,7 +190,7 @@ export function createContentMapper(deps: ContentMapperDeps = {}): ContentMapper
 
     let loaded: ConfigWorkerOutput;
     try {
-      loaded = await loadConfigInWorker(workerInput);
+      loaded = await loadConfig(workerInput);
     } catch (error) {
       const messageText = error instanceof Error ? error.message : String(error);
       const diagnostic: OptionDiagnosticResult = {

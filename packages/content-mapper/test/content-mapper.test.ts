@@ -214,6 +214,68 @@ describe('createContentMapper unit behavior', () => {
     mapper.dispose();
   });
 
+  it('reloads an explicit JSON config and watches its schema relative to the config', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'flamme-cm-json-'));
+    tempDirs.push(dir);
+    const config = join(dir, 'flamme.config.json');
+    const schema = join(dir, 'schema.graphql');
+    await writeFiles(dir, {
+      'flamme.config.json': JSON.stringify({ schemaPath: './schema.graphql' }),
+      'schema.graphql': 'type Query { ping: String! }',
+    });
+    const mapper = createContentMapper();
+    const project = {
+      configFileName: join(dir, 'src/tsconfig.json'),
+      projectHandle: 'json',
+      compilerOptions: {},
+      options: { config: '../flamme.config.json' },
+    };
+    try {
+      const first = await mapper.openProject(project);
+      expect(first.optionDiagnostics).toBeUndefined();
+      expect(first.watchedFiles).toEqual([config, schema]);
+      await writeFile(
+        config,
+        JSON.stringify({
+          clients: {
+            local: { schema: 'type Query { pong: Int }', include: ['src/local/**'] },
+            remote: { url: 'https://example.org/graphql', include: ['src/remote/**'] },
+          },
+        }),
+      );
+      const second = await mapper.openProject(project);
+      expect(second.configIdentity).not.toBe(first.configIdentity);
+      expect(second.watchedFiles).toEqual([config]);
+      expect(second.optionDiagnostics?.[0]?.messageText).toContain('does not fetch remote schema');
+    } finally {
+      mapper.dispose();
+    }
+  });
+
+  it('supports schema-only projects and reports a missing local schema', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'flamme-cm-schema-'));
+    tempDirs.push(dir);
+    const mapper = createContentMapper();
+    const project = {
+      configFileName: join(dir, 'tsconfig.json'),
+      projectHandle: 'schema',
+      compilerOptions: {},
+    };
+    try {
+      const missing = await mapper.openProject(project);
+      expect(missing.optionDiagnostics?.[0]?.code).toBe(2002);
+      await writeFiles(dir, { 'local.graphql': 'type Query { ping: String! }' });
+      const local = await mapper.openProject({
+        ...project,
+        options: { schema: 'local.graphql', include: ['src/**/*.gql'] },
+      });
+      expect(local.optionDiagnostics).toBeUndefined();
+      expect(local.watchedFiles).toEqual([join(dir, 'local.graphql')]);
+    } finally {
+      mapper.dispose();
+    }
+  });
+
   it('covers worker config loading, re-opening handles, rootDir options, error handling, and dispose', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'flamme-cm-worker-'));
     tempDirs.push(dir);

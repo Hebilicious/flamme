@@ -1304,6 +1304,21 @@ describe('stale manager internals (§6.9)', () => {
     expect(stale.fetchedAt()).toBe(20);
   });
 
+  it('drops interleaved writes without losing earlier or later timestamps', () => {
+    let now = 0;
+    const stale = new StaleManager({ clock: () => ++now });
+    for (const layer of [0, 1, 2, 1, 3]) {
+      stale.markFresh(SPECIES, 'name', layer);
+    }
+    stale.dropLayer(1);
+    expect(stale.getFieldTime(SPECIES, 'name')).toBe(5);
+    stale.dropLayer(3);
+    expect(stale.getFieldTime(SPECIES, 'name')).toBe(3);
+    stale.dropLayer(2);
+    expect(stale.getFieldTime(SPECIES, 'name')).toBe(1);
+    expect(stale.fetchedAt()).toBe(1);
+  });
+
   it('dropLayer restores the lower layer’s time and forget removes every trace', () => {
     const stale = new StaleManager({ clock: () => 10 });
     stale.setFieldTime(SPECIES, 'name', 10);
