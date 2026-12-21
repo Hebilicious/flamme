@@ -24,6 +24,31 @@ real data (including `multipart/mixed; deferSpec=20220824` controlled by `POKEDE
 | The mobile shell                                        | `src/pages/+layout.vue`, `src/components/MobileTabBar.vue`, `src/use-swipe.ts`                      |
 | Installable + cold-start offline                        | `public/manifest.webmanifest`, `public/sw.js`, `src/pwa.ts`                                         |
 
+## Species dossier
+
+Open `/6` to inspect Charizard. The local sprite stays in the same square while the official art
+decodes. Choose **Sprite** to flip between front and back, or **HD** to see shiny artwork. The
+optional media come from the PokeAPI artwork and cry repositories and the Pokémon 3D API assets
+repository. Unavailable media leave the local sprite and species data usable.
+
+- **3D Studio** loads Three.js and the chosen model on demand. The Vite plugin serves the decoder
+  files from the installed Three.js package at `/draco/` and includes them in the production assets.
+  Drag to orbit, use the arrow keys to rotate, press + or − to zoom and Home to reset. The selectors
+  show forms in the asset manifest and clips embedded in the model. Stats describe the base species.
+- **Holo Card** uses HTML and CSS, with HTML-in-Canvas where supported. Export creates a
+  1080 × 1512 PNG. If the browser cannot read the artwork, choose **Use local sprite**.
+- **Cry** starts playback on demand. The oscilloscope shows the sound's time-domain samples.
+  Browsers without Web Audio use native controls.
+- **Overview** includes versioned descriptions, abilities, training, breeding and a stat calculator.
+  Select a stat to adjust IVs, EVs and nature at level 50 or 100. **Defense** shows incoming damage
+  before abilities and items. **Evolution** follows the recorded edges, including alternate triggers.
+- **Moves** reads generations I–IX together. Search, filter, sort and page the selected generation
+  locally. Use `?gen=1` to link to the first generation. A species without that learnset shows its
+  newest one. STAB marks damaging moves matching either species type.
+- **Notes** saves each draft on the device as you type. **Save** sends up to 1,000 UTF-16 code units
+  to the shared demo server through the local write queue. Confirming **Clear** sends an empty note.
+  Other users can see saved notes on the same server instance, and the server forgets them on restart.
+
 ## Run it
 
 ```bash
@@ -104,29 +129,12 @@ the app filters locally because that is what makes search work with the network 
 a browser without the API, and the `prefers-reduced-motion` skip. `src/sprite-slot.ts` owns the app's
 **one** shared element: the sprite slot (`sprite-slot`), which **both ends** of a move wear — the row
 the reader activated, or the hero they are leaving, and the destination species hero (bound on
-`.species-sprite` in `SpeciesPanel.vue`).
+`.species-sprite-frame` in `SpecimenStage.vue`).
 
-- **One element, one movement.** A click on a dex row (warm or cold), a click on the lid's `species`
-  slab (which travels from row 1), the prev/next slabs, the arrow keys, the swipe and the first
-  navigation after a load all reach `runViewTransition`; every one of them measures its source before
-  the browser captures the old screen. The travel is published as `--sprite-travel-x/y/scale` plus
-  `--sprite-end-x/y` on `<html>`, and the `sprite-morph` keyframe runs the group from the row's own
-  52px box to the hero's: **the sprite grows up and moves to its next home in one movement**. A
-  trigger with no visible source (a direct URL, the dex tab, a row the scroll container clipped away)
-  names nothing, measures nothing and shows the sprite at the hero; a cold route's pending hero is the
-  same fixed box as the loaded one, so the morph has a destination to fly into and the payload fills
-  it.
-- **The group is placed by the app.** The browser lays a `::view-transition-group` out at the viewport
-  origin and positions it with its own group animation, so the moment the app states an `animation` on
-  the group it has to carry the position too: `--sprite-end-*` is the destination's own position, and
-  the stylesheet's default is off screen. `browser-checks.ts` derives the painted box from the group's
-  computed matrix on every sampled frame (every 8ms) and asserts it starts at the row's box, passes
-  through boxes strictly between the two, ends on the hero's, and never leaves the LCD — a group left
-  at the origin paints the sprite in the page's top-left corner, over the lid.
-- **The frames show it.** With the morph slowed to 4.2s, the probe photographs four triggers
-  mid-flight: the pixels outside the hero's box that differ from the settled screen are the sprite on
-  its way, and their box has to grow, stay inside the LCD, move from the row's centre to the hero's,
-  and leave nothing behind once the move is over.
+The browser interpolates the two named squares. Only the activated row and the species poster
+participate. The WebGL surface and the foil card have no transition name. A pending route can use
+the previously decoded bitmap while its own local sprite loads.
+
 - **The sprite is opaque on every frame.** The old snapshot is hidden, the new one fills the group,
   and neither animates its own opacity: a fade was tried and rejected, because a translucent sprite
   lets the panel behind it show through (the probe computes that share on every frame and requires
@@ -136,7 +144,7 @@ the reader activated, or the hero they are leaving, and the destination species 
   through the device: measured, 33% of the composite inside the LCD. Both snapshots are painted opaque
   with no animation, and the probe reads both opacities on every frame.
 
-Nothing else animates, and in particular a **favourite toggle starts no transition at all**. It used
+A **favourite toggle starts no view transition**. It used
 to: the write ran inside `document.startViewTransition` under a `favorite-toggle` name, which captured
 `root` as well, so the browser cross-faded a bitmap of the entire page for a change that touches one
 star — every toggle made the page blink. The star's feedback is now its own: the `favorite-pop`
@@ -170,11 +178,8 @@ The device's status strip no longer reads `loading…` for a cold move either. I
 holding the navigation, which is exactly what no longer happens; what says "not yet" is the screen
 itself. The strip still reports what it is for: offline, and writes waiting to sync.
 
-`src/components/Sprite.vue` renders the sprite inside its **slot**, and the slot is the box that does
-not depend on the payload: `.species-sprite` is a fixed 10.5rem square in a fixed panel whether the
-readouts beside it are skeletons or data, and a list row's slot is a fixed 3.25rem. That is what keeps
-a pending screen and a loaded one the same shape (the browser check compares every reserved block's
-rect), which is what makes a navigation contribute no layout shift with a fade running over it.
+`src/components/Sprite/Sprite.vue` draws the local sprite inside the responsive square reserved
+by `SpecimenStage.vue`. Selecting another mode or waiting for artwork preserves its geometry.
 
 Browser back/forward is wrapped too (`installHistoryTransitions`): the router starts that navigation
 from its own `popstate` listener, so the transition starts synchronously in the same event and its

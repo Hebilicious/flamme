@@ -25,7 +25,8 @@
  * types read identically wherever they appear.
  */
 import { fragmentProp, isPending, useFragment } from '@flamme-graphql/vue';
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
+import { setActiveSpecimenTypes } from '../../telemetry.js';
 
 import SpeciesTypes from './SpeciesTypes.gql';
 import TypeBadge from '../TypeBadge.vue';
@@ -48,6 +49,14 @@ const types = computed<readonly string[]>(() => {
   }
   return value.types.flatMap((type) => (isPending(type) ? [] : [type]));
 });
+
+watch(
+  types,
+  ([primary, secondary]) => {
+    if (primary) setActiveSpecimenTypes(primary, secondary ?? null);
+  },
+  { immediate: true, flush: 'sync' },
+);
 </script>
 
 <template>

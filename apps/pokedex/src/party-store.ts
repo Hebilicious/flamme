@@ -53,7 +53,7 @@ function readStoredNotes(): Record<number, string> {
     const result: Record<number, string> = {};
     for (const [key, value] of Object.entries(parsed)) {
       const id = Number(key);
-      if (Number.isInteger(id) && id >= 1 && typeof value === 'string' && value.trim().length > 0) {
+      if (Number.isInteger(id) && id >= 1 && typeof value === 'string') {
         result[id] = value;
       }
     }
@@ -74,11 +74,12 @@ function persistParty(next: readonly number[]): void {
   }
 }
 
-function persistNotes(next: Readonly<Record<number, string>>): void {
+function persistNotes(next: Readonly<Record<number, string>>): boolean {
   try {
-    globalThis.localStorage?.setItem(NOTES_STORAGE_KEY, JSON.stringify(next));
+    globalThis.localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(next));
+    return true;
   } catch {
-    return;
+    return false;
   }
 }
 
@@ -124,16 +125,16 @@ export function trainerNoteOf(id: number): string {
 }
 
 /** Saves or clears a Trainer Field Note for one species. */
-export function saveTrainerNote(id: number, text: string): void {
+export function saveTrainerNote(id: number, text: string): boolean {
   const trimmed = text.slice(0, 1000);
   const next = { ...notesById.value };
   if (trimmed.trim().length === 0) {
-    delete next[id];
+    next[id] = '';
   } else {
     next[id] = trimmed;
   }
   notesById.value = next;
-  persistNotes(next);
+  return persistNotes(next);
 }
 
 /** Resets party and notes state (used in tests). */

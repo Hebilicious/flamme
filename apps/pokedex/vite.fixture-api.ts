@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import type { Connect, Plugin } from 'vite';
 
 import { createGraphqlHandler } from './server/handler.js';
@@ -40,11 +42,32 @@ const mount: Connect.NextHandleFunction = (request, response) => {
   void handler(request, response);
 };
 
+const resolve = createRequire(import.meta.url).resolve;
+const decoders = ['draco_decoder.js', 'draco_decoder.wasm', 'draco_wasm_wrapper.js'].map(
+  (name) => ({
+    fileName: 'draco/' + name,
+    source: readFileSync(resolve('three/addons/libs/draco/gltf/' + name)),
+  }),
+);
+
 /** The plugin both Vite configs list, after the Vue compiler plugin. */
 export function pokedexApi(): Plugin {
   return {
     name: 'pokedex-api',
+    generateBundle() {
+      for (const { fileName, source } of decoders)
+        this.emitFile({ type: 'asset', fileName, source });
+    },
     configureServer(server) {
+      for (const { fileName, source } of decoders) {
+        server.middlewares.use('/' + fileName, (_request, response) => {
+          response.setHeader(
+            'Content-Type',
+            fileName.endsWith('.wasm') ? 'application/wasm' : 'text/javascript',
+          );
+          response.end(source);
+        });
+      }
       server.middlewares.use('/graphql', mount);
     },
     configurePreviewServer(server) {

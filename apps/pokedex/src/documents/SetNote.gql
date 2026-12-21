@@ -1,0 +1,9 @@
+mutation SetNote($id: Int!, $note: String!) {
+  setNote(id: $id, note: $note) {
+    note
+    species {
+      id
+      note
+    }
+  }
+}
