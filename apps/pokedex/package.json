@@ -20,7 +20,7 @@
     "@flamme-graphql/vite": "workspace:*",
     "@types/node": "22.20.2",
     "@vitejs/plugin-vue": "6.1.2",
-    "@vitest/coverage-v8": "5.0.0",
+    "@vitest/coverage-v8": "5.1.2",
     "@vue/test-utils": "2.5.0",
     "@vizejs/native": "0.419.0",
     "@vizejs/vite-plugin": "0.419.0",
