@@ -16,7 +16,7 @@ import { computed, inject, ref } from 'vue';
 
 import { FLAMME_KEY, fragmentProp, useFragment } from '@flamme-graphql/vue';
 import ProofCard from './ProofCard.gql';
-import { runProof, type ProofRunResult } from '../../proofs/run.js';
+import type { ProofRunResult } from '../../proofs/run.js';
 
 const props = defineProps({
   proof: fragmentProp(ProofCard),
@@ -37,6 +37,7 @@ async function run(): Promise<void> {
   result.value = null;
   running.value = true;
   try {
+    const { runProof } = await import('../../proofs/run.js');
     result.value = await runProof(value.check, undefined, appClient ?? undefined);
   } finally {
     running.value = false;

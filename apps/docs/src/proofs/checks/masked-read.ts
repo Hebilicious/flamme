@@ -28,7 +28,7 @@ async function readMaskedKeys(
   value: ProofMaskChild$key,
 ): Promise<readonly string[]> {
   let keys: readonly string[] = [];
-  const mounted = await mountVaporProbe(
+  const mounted = mountVaporProbe(
     MaskProbe,
     {
       value,

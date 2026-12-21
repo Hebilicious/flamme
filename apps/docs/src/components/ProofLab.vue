@@ -10,8 +10,9 @@ import {
 } from 'vue';
 import { FLAMME_KEY } from '@flamme-graphql/vue';
 import { proofs } from '../content.js';
-import { checkNames } from '../proofs/registry.js';
-import { probeGraphqlServer, runProof, type ProofRunResult } from '../proofs/run.js';
+import { probeGraphqlServer } from '../http-transport.js';
+import { CHECK_NAMES } from '../proofs/names.js';
+import type { ProofRunResult } from '../proofs/run.js';
 import PrismConsole from './PrismConsole.vue';
 import ProofText from './ProofText.vue';
 import ProofResult from './ProofResult.vue';
@@ -41,7 +42,7 @@ const names: Record<string, string> = {
   'component-query-owns-its-request': 'Isolate a component query',
   'graphql-document-is-typed': 'Inspect a .graphql document',
 };
-const live = checkNames().filter(
+const live = CHECK_NAMES.filter(
   (name) => !name.startsWith('flamme-check-') && name !== 'every-registered-check-passes',
 );
 const checks = [...new Set([...Object.keys(names).filter((name) => live.includes(name)), ...live])];
@@ -106,6 +107,7 @@ async function verify(name?: string) {
   snapshot.value = results.get(selected.value);
   if (!name) results.clear();
   try {
+    const { runProof } = await import('../proofs/run.js');
     for (const id of batch) {
       if (disposed) return;
       running.value = id;
