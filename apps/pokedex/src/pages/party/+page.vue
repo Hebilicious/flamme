@@ -117,7 +117,7 @@ const slots = computed(() =>
     const ability = member?.ability
       ? (abilityNames.value.get(member.ability) ?? member.ability.replaceAll('-', ' '))
       : null;
-    const tera = typeOptions.find((type) => type.value === member?.teraType);
+    const tera = typeOptions.find((type) => type.value === member?.teraType?.toLowerCase());
     return { id, name, species, multiplier, member, ability, tera };
   }),
 );
