@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { prepareSpriteMorph } from '../sprite-slot.js';
 import { MOVE_METHODS, TYPE_NAMES } from '../../data/compact.js';
 import { normalizeSearchText } from '../../shared/dex-search.js';
+import { moveTypes } from '../move-options.js';
 import type { MoveEntry } from '../species-types.js';
 import DexSelect from './DexSelect.vue';
 import RouteIndicator from './RouteIndicator.vue';
@@ -43,14 +44,6 @@ const columns = [
   ['priority', 'Priority'],
 ] as const;
 type Column = (typeof columns)[number][0];
-const moveTypes = [
-  { label: 'All types', value: '' },
-  ...TYPE_NAMES.toSorted().map((value) => ({
-    value,
-    label: value.charAt(0).toUpperCase() + value.slice(1),
-    swatch: 'var(--type-color)',
-  })),
-];
 const sorts = columns.map(([value, label]) => ({ value, label }));
 const methodRank = new Map<string, number>(MOVE_METHODS.map((method, i) => [method, i]));
 const search = ref('');

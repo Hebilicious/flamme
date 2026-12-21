@@ -66,7 +66,11 @@ function pick(id: number) {
 </script>
 
 <template>
-  <InstrumentSheet :title="replacing ? 'Replace a member' : 'Add a member'" @close="emit('close')">
+  <InstrumentSheet
+    class="species-picker"
+    :title="replacing ? 'Replace a member' : 'Add a member'"
+    @close="emit('close')"
+  >
     <div class="picker">
       <label class="field"
         ><InstrumentIcon name="search" :size="18" /><input
@@ -81,9 +85,7 @@ function pick(id: number) {
       </button>
     </div>
     <div v-if="!data?.speciesList && errors?.length" class="tool-empty">
-      Roster unavailable on this device.<button class="key" type="button" @click="refetch()">
-        Retry
-      </button>
+      Roster unavailable.<button class="key" type="button" @click="refetch()">Retry</button>
     </div>
     <p v-else-if="!data?.speciesList" class="tool-empty">Loading species…</p>
     <p v-else-if="!results.length" class="tool-empty">No matching species</p>
@@ -156,7 +158,7 @@ function pick(id: number) {
         </div>
       </section>
       <p v-else class="tool-note">
-        {{ props.party ? 'Select a species to preview coverage.' : 'Choose a species to compare.' }}
+        {{ props.party ? 'Coverage preview' : 'Compare species' }}
       </p>
       <button
         v-if="props.party"
@@ -171,6 +173,15 @@ function pick(id: number) {
   </InstrumentSheet>
 </template>
 <style scoped>
+.species-picker :deep(.sheet-body) {
+  height: min(37.5rem, 86dvh);
+}
+.species-picker :deep(.sheet-content) {
+  scrollbar-gutter: stable;
+}
+.species-picker :deep(.sheet-actions:has(.confirm)) {
+  height: 6rem;
+}
 .picker {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -201,9 +212,6 @@ function pick(id: number) {
   box-shadow: inset 3px 0 var(--key);
   background: var(--inset);
 }
-.option > button:first-child:enabled:hover {
-  background: var(--inset);
-}
 .option img {
   flex: none;
 }
@@ -218,7 +226,9 @@ function pick(id: number) {
   max-width: 38%;
 }
 .coverage-preview {
-  max-height: 24dvh;
+  max-height: 100%;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
   overflow: auto;
   font-size: 0.8125rem;
 }

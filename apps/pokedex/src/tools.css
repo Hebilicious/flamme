@@ -53,10 +53,71 @@
   font-size: 0.875rem;
   color: var(--muted);
 }
+.power-tool :is(button, a),
+.party-sheet :is(button, a) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.power-tool :is(.tool-meta, .counts, .metric, .reading, .parameters, .record) {
+  font-variant-numeric: tabular-nums;
+}
+.power-tool :is(.slot, .specimen, .fact, .matchup > span, .move-chip, .attack .type-badge) {
+  transition: transform 120ms var(--snap);
+}
+@media (hover: hover) and (pointer: fine) {
+  .power-tool
+    :is(
+      button:enabled,
+      a,
+      .slot,
+      .specimen,
+      .fact,
+      .matchup > span,
+      .move-chip,
+      .attack .type-badge
+    ):hover:not(:focus-visible) {
+    outline: 1px solid var(--type-fg, var(--focus));
+    outline-offset: -1px;
+  }
+  .power-tool
+    :is(button:enabled, a, .fact, .matchup > span, .move-chip, .attack .type-badge):hover {
+    background-image: linear-gradient(#ffffff12, #ffffff08);
+  }
+  .power-tool
+    :is(
+      .stat,
+      .counts,
+      .item,
+      .move-choice,
+      .column-head button,
+      .holders a,
+      .option > button,
+      .abilities a,
+      .fact,
+      .tool-switch button
+    ):hover:not(:disabled, [aria-pressed='true']) {
+    background-color: color-mix(in srgb, var(--type-color) 13%, var(--panel));
+  }
+  .power-tool :is(.slot, .specimen):hover {
+    border-color: var(--type-fg);
+    background-color: color-mix(in srgb, var(--type-color) 8%, var(--panel));
+  }
+  .power-tool .tool-switch button:hover {
+    box-shadow: var(--seam);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .power-tool
+    :is(.fact, .slot, .specimen, .matchup > span, .move-chip, .attack .type-badge):active:not(
+      :has(button:active, a:active, .move-chip:active, span[data-factor]:active)
+    ) {
+    transform: scale(0.97);
+  }
+}
 .power-tool button:disabled {
   opacity: 0.5;
 }
-.power-tool :is(select, input[type='number']) {
+.power-tool input[type='number'] {
   min-width: 0;
   max-width: 100%;
   min-height: 44px;
@@ -79,9 +140,6 @@
   padding: 4px 10px;
   font: 600 0.8125rem/1.3 var(--body);
   border-radius: 4px;
-}
-.power-tool .tool-switch button:hover {
-  background: var(--panel);
 }
 .power-tool .tool-switch button[aria-pressed='true'] {
   background: var(--key);

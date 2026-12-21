@@ -58,9 +58,12 @@ species, types, previous and next controls, star, party toggle and chapter butto
 
 ## Power Tools
 
-- **Battle Party** at `/party` saves up to six members in order. Preview a replacement, select an
-  incoming type to inspect each member’s damage, or check the team’s estimated same-type attack
-  coverage. Edits update the dock immediately and queue for sync when offline.
+- **Battle Box** at `/party` saves up to 12 teams of six on this device. Create, rename, duplicate
+  or delete teams, and switch teams from the dock. Open **Loadout** to choose an ability, a Tera
+  type and up to four moves from the member’s learnset across all generations. **Defense** shows
+  each member’s damage from an incoming type. **Offense** uses the types of selected damaging
+  moves. For each member without a damaging move, it uses that member’s own types instead.
+  Only the active team’s ordered species IDs sync with the server. Offline writes queue for replay.
 - **Compare** at `/compare?ids=6,9` starts with Charizard and Blastoise. Add up to six species to
   the roster, choose a pair and compare stats, level ranges, size, abilities and defenses.
 - **Type chart** at `/types?attack=rock&type=fire&type2=flying` shows why Rock deals 4× damage.

@@ -7,6 +7,7 @@ export interface DexSelectOption {
   readonly label: string;
   readonly meta?: string;
   readonly swatch?: string;
+  readonly swatchType?: string | undefined;
   readonly icon?: InstrumentIconName;
 }
 
@@ -167,6 +168,7 @@ onBeforeUnmount(() => close());
       :disabled="disabled"
       :role="searchable ? undefined : 'combobox'"
       :aria-label="ariaLabel"
+      :title="selected?.label"
       aria-haspopup="listbox"
       :aria-expanded="open"
       :aria-controls="listId"
@@ -175,7 +177,7 @@ onBeforeUnmount(() => close());
     >
       <i
         v-if="selected?.swatch"
-        :data-type="selected.value"
+        :data-type="selected.swatchType ?? selected.value"
         :style="{ background: selected.swatch }"
       ></i>
       <InstrumentIcon v-if="selected?.icon" :name="selected.icon" :size="18" />
@@ -214,7 +216,7 @@ onBeforeUnmount(() => close());
         >
           <i
             v-if="option.swatch"
-            :data-type="option.value"
+            :data-type="option.swatchType ?? option.value"
             :style="{ background: option.swatch }"
           ></i>
           <InstrumentIcon v-if="option.icon" :name="option.icon" :size="18" />
@@ -236,6 +238,9 @@ onBeforeUnmount(() => close());
   width: 100%;
   padding-inline: 0.625rem;
   justify-content: start;
+}
+.trigger > svg {
+  flex: none;
 }
 .trigger span {
   white-space: nowrap;
