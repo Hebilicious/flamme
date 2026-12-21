@@ -82,6 +82,7 @@ export {
   type SfcAnalysis,
   type SfcAnalyzer,
   type SfcAnalyzerName,
+  type SfcFragmentBlock,
   type SfcScriptBlock,
 } from './sfc.js';
 export { LAYOUT_MODULE_FILE, PAGE_MODULE_FILE, resolvePageModule } from './page-module.js';

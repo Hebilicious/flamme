@@ -10,7 +10,7 @@
 
 </div>
 
-Flamme is a compiler-first, fragment-first GraphQL client for **Vue 3.6 Vapor**, modeled on [Houdini](https://houdini.dev) and powered by **TypeScript 7.1 content mappers**. Write GraphQL in `.gql` files beside each route and component: `@flamme-graphql/content-mapper` and `@vue/content-mapper` type `.gql` and `.vue` natively in `tsc --runExternalCode`, `@flamme-graphql/vite` serves compiled artifacts from memory (`virtual: true` by default), and the Rust compiler enforces 1:1 fragment-component ownership (`FLM1075`/`FLM1076`). Components read masked fragments from a normalized cache, routes preload and compose their queries before mounting, and optional packages add local-first persistence, Effect bindings, and Nuxt 5 integration.
+Flamme is a compiler-first, fragment-first GraphQL client for **Vue 3.6 Vapor**, modeled on [Houdini](https://houdini.dev) and powered by **TypeScript 7.1 content mappers**. Write route queries in `.gql` files and component fragments either directly inside `<fragment lang="graphql">` SFC blocks or in colocated `.gql` files: `@flamme-graphql/content-mapper`, `@flamme-graphql/content-mapper/vue-plugin`, and `@vue/content-mapper` type `.gql` and `.vue` natively in `tsc --runExternalCode`, `@flamme-graphql/vite` serves compiled artifacts from memory (`virtual: true` by default), and the Rust compiler enforces 1:1 fragment-component ownership (`FLM1075`/`FLM1076`). Components read masked fragments from a normalized cache, routes preload and compose their queries before mounting, and optional packages add local-first persistence, Effect bindings, and Nuxt 5 integration.
 
 ## Quick start
 
@@ -48,13 +48,24 @@ Register both content mappers in `tsconfig.json` and typecheck directly with Typ
 ```json
 {
   "contentMappers": [
-    { "package": "@vue/content-mapper", "extensions": [".vue"] },
+    {
+      "package": "@vue/content-mapper",
+      "extensions": [".vue"],
+      "options": {
+        "plugins": [
+          {
+            "name": "@flamme-graphql/content-mapper/vue-plugin",
+            "schema": "./schema.graphql"
+          }
+        ]
+      }
+    },
     { "package": "@flamme-graphql/content-mapper", "extensions": [".gql", ".graphql"] }
   ]
 }
 ```
 
-Place each component and its fragment in a component subfolder (`src/components/Sprite/Sprite.vue` + `SpriteInfo.gql`), place route queries next to their pages (`src/pages/species/[id]/+page.gql`), and import `.gql` files directly with `fragmentProp()` and `usePageQuery(PageQuery)`. For tools that cannot run TS 7.1 content mappers yet, `flamme generate --declarations` emits `*.d.gql.ts` sidecars and `flamme generate` materializes `.flamme/` on disk.
+Declare component fragments inside `<fragment lang="graphql">` blocks in `.vue` files (or in colocated `.gql` files beside their owning component), place route queries next to their pages (`src/pages/species/[id]/+page.gql`), and use `fragmentProp()` and `usePageQuery(PageQuery)`. For tools that cannot run TS 7.1 content mappers yet, `flamme generate --declarations` emits `*.d.gql.ts` sidecars and `flamme generate` materializes `.flamme/` on disk.
 
 Create the Vapor app, client, and router in `src/main.ts`, installing `DataLoaderPlugin` before the router:
 

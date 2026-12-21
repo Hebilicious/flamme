@@ -47,6 +47,8 @@ pub enum DocumentSurface {
     Script,
     /// A `+page.ts`/`+layout.ts` module's `Page` export.
     Module,
+    /// A `<fragment lang="graphql">` (or `lang="gql"`) custom block inside a `.vue` SFC.
+    SfcFragment,
     /// A synthetic composed route document: no file on disk, delivered with the request.
     ///
     /// It is a real artifact (validated, IR'd, emitted, manifested) but not app API: the barrel and
@@ -2360,6 +2362,7 @@ fn surface_of(value: &str) -> DocumentSurface {
         "tag" => DocumentSurface::Tag,
         "script" => DocumentSurface::Script,
         "module" => DocumentSurface::Module,
+        "sfc-fragment" => DocumentSurface::SfcFragment,
         "composed" => DocumentSurface::Composed,
         _ => DocumentSurface::File,
     }
@@ -2372,6 +2375,7 @@ fn surface_name(surface: DocumentSurface) -> &'static str {
         DocumentSurface::Tag => "tag",
         DocumentSurface::Script => "script",
         DocumentSurface::Module => "module",
+        DocumentSurface::SfcFragment => "sfc-fragment",
         DocumentSurface::Composed => "composed",
     }
 }
@@ -2649,6 +2653,38 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
             }
         };
         residue.source = Some(source.clone());
+        for frag_block in &analysis.fragments {
+            if frag_block.content.trim().is_empty() {
+                continue;
+            }
+            let document = document_from_candidate(
+                &plain_candidate(&frag_block.content, frag_block.offset),
+                &entry.absolute,
+                &entry.relative,
+                &source,
+                DocumentSurface::SfcFragment,
+                &mut residue.diagnostics,
+            );
+            if let Some(doc) = document {
+                if doc.kind != ArtifactKind::Fragment {
+                    residue.diagnostics.push(create_diagnostic(
+                        DiagnosticInput::error(
+                            "FLM1027",
+                            format!(
+                                "{}: <fragment> blocks in a .vue component may only declare fragments (found {} \"{}\").",
+                                entry.relative,
+                                doc.kind.as_str(),
+                                doc.name
+                            ),
+                            location_at(&source, &entry.relative, doc.offset, 1),
+                        )
+                        .with_hint("move queries, mutations, and subscriptions into a .gql file (such as +page.gql)"),
+                    ));
+                } else {
+                    push_document(&mut residue.documents, Some(doc));
+                }
+            }
+        }
         for block in &analysis.scripts {
             let mut target_file = entry.absolute.clone();
             let mut target_relative = entry.relative.clone();
@@ -3041,6 +3077,12 @@ pub fn extract_graphql_blocks(config: &RustConfig, entry: &SourceFile) -> Vec<Gr
         let Ok(analysis) = analyze_vue_sfc(&entry.text, &entry.absolute) else {
             return blocks;
         };
+        for frag_block in &analysis.fragments {
+            blocks.push(GraphQLBlock::from_candidate(plain_candidate(
+                &frag_block.content,
+                frag_block.offset,
+            )));
+        }
         for block in &analysis.scripts {
             if block.src.is_some() {
                 continue;
@@ -3356,6 +3398,32 @@ mod tests {
         assert_eq!(result.documents.len(), 1);
         assert_eq!(result.documents[0].name, "Index");
         assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn extracts_sfc_fragment_blocks_and_rejects_operations_inside_fragment_tag() {
+        let root = scratch("sfc-fragment");
+        let ok_vue = input(
+            &root,
+            "src/Sprite.vue",
+            "<fragment lang=\"graphql\">\nfragment SpriteInfo on Species { id }\n</fragment>\n<script setup lang=\"ts\">const x = 1;</script>\n",
+        );
+        let bad_vue = input(
+            &root,
+            "src/Bad.vue",
+            "<fragment lang=\"gql\">\nquery NotAFragment { ok }\n</fragment>\n<template><div /></template>\n",
+        );
+        let cfg = config(&root, &["src/**/*.vue"]);
+        let result = extract_project(&cfg, &[ok_vue.clone(), bad_vue]);
+        assert_eq!(result.documents.len(), 1);
+        assert_eq!(result.documents[0].name, "SpriteInfo");
+        assert_eq!(result.documents[0].surface, DocumentSurface::SfcFragment);
+        assert!(result.diagnostics.iter().any(|d| d.code == "FLM1027"), "{:?}", result.diagnostics);
+
+        let blocks = extract_graphql_blocks(&cfg, &ok_vue);
+        assert_eq!(blocks.len(), 1);
+        assert!(blocks[0].text.contains("fragment SpriteInfo on Species"));
         let _ = std::fs::remove_dir_all(&root);
     }
 }

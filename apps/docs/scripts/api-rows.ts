@@ -335,6 +335,15 @@ export const SECTIONS: readonly SectionDefinition[] = [
       '**Node only.** CLI preload entry point (`node --import @flamme-graphql/content-mapper/register`) ' +
       'that compiles the project in memory and installs the `.gql`/`.graphql` ESM hooks.',
   },
+  {
+    key: 'content-mapper/vue-plugin',
+    pkg: 'content-mapper',
+    title: '@flamme-graphql/content-mapper/vue-plugin',
+    entry: 'packages/content-mapper/src/vue-plugin.ts',
+    blurb:
+      '**Node only.** Pure `@vue/content-mapper` codegen plugin that types `<fragment lang="graphql">` ' +
+      'and `<fragment lang="gql">` Vue SFC blocks directly from `schema.graphql`.',
+  },
 ];
 
 const PACKAGE_ORDER = [

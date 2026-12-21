@@ -115,7 +115,13 @@ export function createHmrRunner(options: HmrRunnerOptions): HmrRunner {
       return 'owned';
     }
     const content = await options.readFile(file);
-    return content !== undefined && content.includes('$flamme') ? 'owned' : 'other';
+    if (content === undefined) {
+      return 'other';
+    }
+    if (content.includes('$flamme')) {
+      return 'owned';
+    }
+    return file.endsWith('.vue') && content.includes('<fragment') ? 'owned' : 'other';
   };
 
   const runBatch = async (): Promise<void> => {

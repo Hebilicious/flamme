@@ -724,6 +724,7 @@ fn surface_name(document: &RawDocument) -> String {
         crate::extract::DocumentSurface::Tag => "tag".into(),
         crate::extract::DocumentSurface::Script => "script".into(),
         crate::extract::DocumentSurface::Module => "module".into(),
+        crate::extract::DocumentSurface::SfcFragment => "sfc-fragment".into(),
         crate::extract::DocumentSurface::Composed => "composed".into(),
     }
 }

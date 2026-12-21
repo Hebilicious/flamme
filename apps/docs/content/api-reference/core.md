@@ -2,7 +2,7 @@
 slug: "core"
 package: "@flamme-graphql/core"
 subpaths: "@flamme-graphql/core/sfc"
-exports: 137
+exports: 139
 summary: "The framework-agnostic GraphQL compiler: config, schema, extraction, validation, IR, inspection, and the generated tree. Node only."
 ---
 
@@ -23,7 +23,7 @@ const DEFAULT_DOCUMENT_EXTENSIONS = [".gql", ".graphql"] as const;
 `const` · `src/config.ts`
 
 ```ts
-const DEFAULT_INCLUDE = ["src/**/*.{gql,graphql}"] as const;
+const DEFAULT_INCLUDE = ["src/**/*.{gql,graphql,vue}"] as const;
 ```
 
 ### `DEFAULT_RUNTIME_DIR`
@@ -747,7 +747,7 @@ function scanCode(
 `type` · `src/extract.ts`
 
 ```ts
-type DocumentSurface = "file" | "tag" | "script" | "composed";
+type DocumentSurface = "file" | "tag" | "script" | "sfc-fragment" | "composed";
 ```
 
 ### `ExtractOptions`
@@ -1347,7 +1347,7 @@ interface NativeModule {
 function nativeConfig(config: ResolvedConfig): Record<string, unknown>;
 ```
 
-Also exported from `@flamme-graphql/core/sfc`: [`analyzeVueSfc`](/api-reference/core#analyzevuesfc), [`createVueAnalyzer`](/api-reference/core#createvueanalyzer), [`SfcAnalysis`](/api-reference/core#sfcanalysis), [`SfcAnalyzer`](/api-reference/core#sfcanalyzer), [`SfcAnalyzerName`](/api-reference/core#sfcanalyzername), [`SfcScriptBlock`](/api-reference/core#sfcscriptblock).
+Also exported from `@flamme-graphql/core/sfc`: [`analyzeVueSfc`](/api-reference/core#analyzevuesfc), [`createVueAnalyzer`](/api-reference/core#createvueanalyzer), [`SfcAnalysis`](/api-reference/core#sfcanalysis), [`SfcAnalyzer`](/api-reference/core#sfcanalyzer), [`SfcAnalyzerName`](/api-reference/core#sfcanalyzername), [`SfcFragmentBlock`](/api-reference/core#sfcfragmentblock), [`SfcScriptBlock`](/api-reference/core#sfcscriptblock).
 
 Re-exported from [`@flamme-graphql/runtime`](/api-reference/runtime): [`Artifact`](/api-reference/runtime#artifact), [`ArtifactKind`](/api-reference/runtime#artifactkind), [`CachePolicy`](/api-reference/runtime#cachepolicy), [`DirectiveSpec`](/api-reference/runtime#directivespec), [`FieldSpec`](/api-reference/runtime#fieldspec), [`FragmentSpec`](/api-reference/runtime#fragmentspec), [`GraphQLValue`](/api-reference/runtime#graphqlvalue), [`InputObject`](/api-reference/runtime#inputobject), [`ListOperation`](/api-reference/runtime#listoperation), [`ListSpec`](/api-reference/runtime#listspec), [`LoadingSpec`](/api-reference/runtime#loadingspec), [`PaginationSpec`](/api-reference/runtime#paginationspec), [`RefetchSpec`](/api-reference/runtime#refetchspec), [`SubscriptionSelection`](/api-reference/runtime#subscriptionselection).
 
@@ -1382,6 +1382,20 @@ interface SfcScriptBlock {
 }
 ```
 
+### `SfcFragmentBlock`
+
+`interface` · `src/sfc.ts`
+
+```ts
+interface SfcFragmentBlock {
+  readonly content: string;
+  readonly offset: number;
+  readonly tagStart: number;
+  readonly tagEnd: number;
+  readonly lang?: string;
+}
+```
+
 ### `SfcAnalysis`
 
 `interface` · `src/sfc.ts`
@@ -1389,6 +1403,7 @@ interface SfcScriptBlock {
 ```ts
 interface SfcAnalysis {
   readonly scripts: readonly SfcScriptBlock[];
+  readonly fragments?: readonly SfcFragmentBlock[];
 }
 ```
 

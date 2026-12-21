@@ -53,6 +53,11 @@
       "types": "./dist/node-loader.d.ts",
       "import": "./dist/node-loader.js"
     },
+    "./vue-plugin": {
+      "types": "./dist/vue-plugin.d.ts",
+      "import": "./dist/vue-plugin.js",
+      "default": "./dist/vue-plugin.js"
+    },
     "./register": {
       "types": "./register.d.ts",
       "import": "./register.mjs"

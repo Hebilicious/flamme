@@ -75,7 +75,7 @@ describe('config path helpers', () => {
   });
 
   it('falls back to the default include globs without a config', () => {
-    expect(includeGlobs(createPluginState())).toContain('src/**/*.{gql,graphql}');
+    expect(includeGlobs(createPluginState())).toContain('src/**/*.{gql,graphql,vue}');
   });
 });
 

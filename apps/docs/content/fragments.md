@@ -7,15 +7,49 @@ slug: "fragments"
 
 # Fragments
 
-A fragment declares the exact GraphQL fields one Vue component needs in a `.gql` file owned by that component. Parents spread the fragment by name in their own `.gql` file and pass down an opaque reference (`$key`) without gaining access to the child's fields.
+A fragment declares the exact GraphQL fields one Vue component needs, either directly inside a `<fragment lang="graphql">` block in the `.vue` file or in a colocated `.gql` file owned by that component. Parents spread the fragment by name in their own `.gql` file and pass down an opaque reference (`$key`) without gaining access to the child's fields.
 
-When you add or remove a field in a component's `.gql` file, `@flamme-graphql/content-mapper` updates the component's types immediately in TypeScript 7.1, and every query that spreads that fragment updates automatically on compile.
+When you add or remove a field in a component's fragment, TypeScript 7.1 updates the component's types immediately (through `@flamme-graphql/content-mapper/vue-plugin` for `<fragment>` blocks and `@flamme-graphql/content-mapper` for `.gql` files), and every query that spreads that fragment updates automatically on compile.
 
 ## Co-locate each fragment with its component
 
 Flamme enforces Houdini's core rule: **a fragment is a component's data contract, never a unit of GraphQL text reuse.**
 
-Put each component and its fragment together in a **component subfolder** (the recommended default for both humans and coding agents):
+You can author component fragments in two interchangeable ways, and mix both in the same app:
+
+### Option A: `<fragment lang="graphql">` inside the `.vue` file
+
+Put the fragment right next to `<script setup>` and `<template>` in a single file. Ownership is structural (no extra `.gql` file or import needed), `oxfmt` formats GraphQL inside both `lang="graphql"` and `lang="gql"`, and `flamme-lsp` serves completions and diagnostics directly inside the block:
+
+```vue:src/components/Sprite.vue
+<fragment lang="graphql">
+fragment SpriteInfo on Species {
+  name
+  sprites {
+    front
+  }
+}
+</fragment>
+
+<script setup vapor lang="ts">
+import { fragmentProp, useFragment } from '@flamme-graphql/vue';
+
+const props = defineProps({
+  species: fragmentProp(SpriteInfo),
+});
+const { data } = useFragment(() => props.species, SpriteInfo);
+</script>
+
+<template>
+  <img v-if="data" :src="data.sprites.front" :alt="data.name" />
+</template>
+```
+
+`@flamme-graphql/content-mapper/vue-plugin` declares `SpriteInfo`, `SpriteInfo$data`, and `SpriteInfo$key` in TypeScript 7.1 via `@vue/content-mapper`, and `@flamme-graphql/vite` strips `<fragment>` and injects the compiled artifact binding at build and dev time. Operations (`query`, `mutation`, `subscription`) inside `<fragment>` are rejected with `FLM1027`; keep operations in `.gql` files such as `+page.gql`.
+
+### Option B: Separate colocated `.gql` file
+
+If you prefer separate `.gql` files (for GraphQL-only tooling or teams that keep GraphQL outside `.vue`), put each component and its fragment together in a **component subfolder**:
 
 ```text
 src/components/
@@ -25,7 +59,7 @@ src/components/
     sprite-url.ts        # optional component-internal helper
 ```
 
-Flat sibling pairs with matching basenames (`src/components/Sprite.vue` + `src/components/Sprite.gql`) are equally accepted; choose whichever layout fits your codebase. The compiler enforces 1:1 ownership either way:
+Flat sibling pairs with matching basenames (`src/components/Sprite.vue` + `src/components/Sprite.gql`) are equally accepted; choose whichever layout fits your codebase. For standalone `.gql` fragments, the compiler enforces 1:1 ownership:
 
 - **Every fragment needs an owning `.vue` component (`FLM1075`):** A standalone fragment in `src/fragments/` or a folder with multiple unrelated `.vue` files fails validation unless `fragmentOwnership: 'off'` is set explicitly.
 - **Only the owner can import its fragment (`FLM1076`):** Importing `./Sprite/SpriteInfo.gql` from another component or page fails the Vite build. Parents spread `...SpriteInfo` in GraphQL; they never import the child's `.gql` file. (Co-located `.ts` helpers inside a single-component subfolder and test files are allowed.)
