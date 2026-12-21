@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import type { BundleSize } from './bundle.ts';
+import { measureBundle } from './bundle.ts';
 import type { Direct } from './direct.ts';
 import type { Profiler } from 'node:inspector';
 import type { Batch } from './measure.ts';
@@ -114,9 +116,10 @@ export type Run = {
     }
   >;
   profiles: Record<string, { samples: number; graphqlServerAndClientLibrary: number }>;
+  bundles: Record<string, BundleSize>;
 };
 
-function replay(measure: boolean) {
+async function replay(measure: boolean) {
   mkdirSync(scratch, { recursive: true });
   const work = mkdtempSync(join(scratch, 'card-reference-'));
   const ids = Object.keys(products);
@@ -124,6 +127,7 @@ function replay(measure: boolean) {
     workloads,
     ...benchmarkVersions(),
     profiles: {},
+    bundles: {},
     loadAtEnd: [],
     node: process.version,
     cpu: cpus()[0]!.model,
@@ -217,7 +221,12 @@ function replay(measure: boolean) {
           graphqlServerAndClientLibrary: profile.samples!.filter((node) => graphQLNodes.has(node))
             .length,
         };
+        prepareAdapter(dir, id);
       }
+      const bundleEntries = await Promise.all(
+        ids.map(async (id) => [id, await measureBundle(join(work, 'profile', id))] as const),
+      );
+      results.bundles = Object.fromEntries(bundleEntries);
       results.loadAtEnd = loadavg();
       const output = join(mkdtempSync(join(scratch, 'card-performance-')), 'performance.json');
       save(output, results);
@@ -228,4 +237,4 @@ function replay(measure: boolean) {
   }
 }
 
-if (process.argv[1] === import.meta.filename) replay(process.argv.includes('--measure'));
+if (process.argv[1] === import.meta.filename) await replay(process.argv.includes('--measure'));

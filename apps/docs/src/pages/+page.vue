@@ -7,7 +7,6 @@ import NativeTypesStudio from '../components/NativeTypesStudio.vue';
 import FragmentStudio from '../components/FragmentStudio.vue';
 import RouteStudio from '../components/RouteStudio.vue';
 import CacheStudio from '../components/CacheStudio.vue';
-import BenchmarkSummary from '../components/BenchmarkSummary.vue';
 import ProofLab from '../components/ProofLab.vue';
 import { CLAIMS, claimHref } from '../landing.js';
 
@@ -18,7 +17,7 @@ const lab = ref<{ readonly verify?: (name: string) => Promise<void> }[]>([]);
 const pillars = [
   {
     title: 'Colocated, masked fragments',
-    body: 'Every component declares the exact fields it renders in a sibling .gql file. Parents pass opaque fragment keys and cannot leak or break child data.',
+    body: 'Every component declares the exact fields it renders inside a <fragment lang="graphql"> block or sibling .gql file. Parents pass opaque fragment keys and cannot leak or break child data.',
     href: '/fragments',
   },
   {
@@ -76,13 +75,6 @@ const lessons = [
     caption: 'Work offline',
     proof: 'offline-write-replays-once',
     claim: CLAIMS[1],
-  },
-  {
-    id: 'benchmarks',
-    title: 'Benchmarks',
-    caption: 'Compare stacks',
-    href: '/client-benchmarks',
-    linkLabel: 'Full benchmark methodology',
   },
   {
     id: 'lab',
@@ -175,15 +167,6 @@ function verify(name: string) {
             in order.
           </p>
           <CacheStudio />
-        </template>
-        <template v-else-if="lesson.id === 'benchmarks'">
-          <h2>Faster at build time <em>and runtime.</em></h2>
-          <p class="intro">
-            Compiling documents in Rust removes GraphQL parsing from the browser and lets the cache
-            follow prebuilt selection trees. Compare measured numbers against Relay, Apollo Client,
-            urql + Graphcache, and Houdini on the same workload.
-          </p>
-          <BenchmarkSummary />
         </template>
         <template v-else>
           <h2>Verify every claim <em>in your browser.</em></h2>
