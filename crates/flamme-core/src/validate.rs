@@ -1291,8 +1291,8 @@ fn validate_reachability(
     }
 }
 
-/// Returns `true` when `dir` contains at least one `.vue` file anywhere under `src/` or `app/`
-/// (or directly in `project_dir`), skipping build/vendor directories.
+/// Returns `true` when the project contains at least one `.vue` file under `src/` or `app/`
+/// (falling back to `project_dir` only when neither exists), skipping build/vendor directories.
 fn project_has_vue_files(project_dir: &str) -> bool {
     if project_dir.is_empty() {
         return false;
@@ -1301,7 +1301,14 @@ fn project_has_vue_files(project_dir: &str) -> bool {
     if !root.is_dir() {
         return false;
     }
-    let mut stack: Vec<std::path::PathBuf> = vec![root.to_path_buf()];
+    let mut stack: Vec<std::path::PathBuf> = ["src", "app"]
+        .into_iter()
+        .map(|sub| root.join(sub))
+        .filter(|path| path.is_dir())
+        .collect();
+    if stack.is_empty() {
+        stack.push(root.to_path_buf());
+    }
     while let Some(dir) = stack.pop() {
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
