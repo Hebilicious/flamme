@@ -131,7 +131,7 @@ describe('@flamme-graphql/content-mapper/vue-plugin unit behavior', () => {
             lang: 'gql',
             offset: 20,
             content:
-              'fragment ItemCard on SearchResult {\n  __typename\n  ... on Species {\n    name\n  }\n  ...SharedMeta @mask(disable: true)\n}\n',
+              'fragment ItemCard on SearchResult {\n  __typename\n  ... on Species {\n    name\n  }\n  ...SharedMeta @mask_disable\n}\n',
           },
         ],
       },
@@ -165,6 +165,7 @@ describe('@flamme-graphql/content-mapper/vue-plugin unit behavior', () => {
       'fragment A on Species { ... on Species }',
       'fragment A on Species { ... @include(if: $x) }',
       'fragment A on Species { nested { }',
+      'fragment A on Species { id }\nfragment B on Species { name }',
     ];
     for (const content of malformed) {
       const file: VueCodegenFileLike = {
@@ -197,7 +198,8 @@ fragment Complex($fmt: NameFormat = Display) on Species {
     name
   }
   ...ConditionalFrag @skip(if: $hide)
-  ...UnmaskedConditional @mask(disable: true) @include(if: $show)
+  ...UnmaskedConditional @mask_disable @include(if: $show)
+  ...ExplicitlyMasked @mask_enable
   ...Favorites_insert
   nested {
     ...DeepFrag
