@@ -17,6 +17,8 @@
 import type { Plugin } from 'vite';
 
 import {
+  assertFragmentOwnershipImport,
+  isDocumentImportId,
   runBuildStart,
   runConfig,
   runConfigResolved,
@@ -63,8 +65,25 @@ export function flamme(options: FlammePluginOptions = {}): Plugin[] {
     async configureServer(server) {
       await runConfigureServer(state, server, this);
     },
-    resolveId(id, importer) {
-      return runResolveId(state, id, importer);
+    async resolveId(id, importer) {
+      const direct = runResolveId(state, id, importer);
+      if (direct !== null) {
+        return direct;
+      }
+      if (
+        importer !== undefined &&
+        !importer.startsWith('\0') &&
+        !id.startsWith('.') &&
+        !id.startsWith('/') &&
+        !id.startsWith('\0') &&
+        isDocumentImportId(state, id)
+      ) {
+        const resolved = await this.resolve(id, importer, { skipSelf: true });
+        if (resolved !== null && !resolved.id.startsWith('\0')) {
+          assertFragmentOwnershipImport(state, resolved.id, importer);
+        }
+      }
+      return null;
     },
     async load(id) {
       return runLoad(state, this, id);

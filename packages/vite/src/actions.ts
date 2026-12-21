@@ -885,6 +885,47 @@ function viteMap(
   };
 }
 
+/** Throws `FLM1076` when `importer` imports a fragment `.gql` file owned by another component. */
+export function assertFragmentOwnershipImport(
+  state: PluginState,
+  targetFile: string,
+  importer: string,
+): void {
+  if (state.config === undefined || importer.startsWith('\0')) {
+    return;
+  }
+  const cleanTarget = targetFile.split('?', 1)[0] ?? targetFile;
+  if (!hasDocumentExtension(cleanTarget, documentExtensionsOf(state.config.routing))) {
+    return;
+  }
+  const cleanImporter = importer.split('?', 1)[0] ?? importer;
+  const resolvedTarget = resolve(cleanTarget);
+  for (const record of state.index.allByFile(resolvedTarget)) {
+    if (record.kind !== 'fragment') {
+      continue;
+    }
+    const violation = fragmentImportViolation({
+      projectDir: state.config.projectDir,
+      fragmentName: record.name,
+      fragmentFile: resolvedTarget,
+      importer: cleanImporter,
+      mode: state.config.fragmentOwnership,
+    });
+    if (violation !== undefined) {
+      throw new Error(violation);
+    }
+  }
+}
+
+/** `true` when `id` ends with one of the project's configured GraphQL document extensions. */
+export function isDocumentImportId(state: PluginState, id: string): boolean {
+  if (state.config === undefined) {
+    return false;
+  }
+  const cleanId = id.split('?', 1)[0] ?? id;
+  return hasDocumentExtension(cleanId, documentExtensionsOf(state.config.routing));
+}
+
 /** The `resolveId` hook: virtual modules, in-memory artifacts, and routes. */
 export function runResolveId(state: PluginState, id: string, importer?: string): string | null {
   if (id === MANIFEST_VIRTUAL_ID) {
@@ -914,21 +955,7 @@ export function runResolveId(state: PluginState, id: string, importer?: string):
       const targetFile = id.startsWith('/')
         ? resolve(cleanId)
         : resolve(dirname(cleanImporter), cleanId);
-      for (const record of state.index.allByFile(targetFile)) {
-        if (record.kind !== 'fragment') {
-          continue;
-        }
-        const violation = fragmentImportViolation({
-          projectDir: state.config.projectDir,
-          fragmentName: record.name,
-          fragmentFile: targetFile,
-          importer: cleanImporter,
-          mode: state.config.fragmentOwnership,
-        });
-        if (violation !== undefined) {
-          throw new Error(violation);
-        }
-      }
+      assertFragmentOwnershipImport(state, targetFile, cleanImporter);
     }
   }
   if (
