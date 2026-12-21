@@ -408,10 +408,10 @@ describe('copying documentation examples', () => {
     expect(copy?.textContent).toBe('Copy');
   });
 
-  it('copies the same setup instructions from the hero and install commands only', async () => {
+  it('copies the same setup instructions from the hero and Flamme install commands only', async () => {
     const home = await renderServerRoute('/');
     const commands = await renderFixture(
-      '```bash\npnpm add @flamme-graphql/vue\n```\n\n```bash\npnpm exec flamme check\n```\n',
+      '```bash\npnpm add @flamme-graphql/vue\n```\n\n```bash\npnpm add -D vitest\n```\n\n```bash\npnpm exec flamme check\n```\n',
     );
     const { host, writeText } = clipboard(home.html + commands.html);
     host.querySelector<HTMLButtonElement>('.hero [data-agent-prompt]')?.click();
@@ -419,9 +419,56 @@ describe('copying documentation examples', () => {
     expect(prompt).toContain(`${SITE_ORIGIN}/llms.txt`);
     expect(prompt).toContain(`${SITE_ORIGIN}/getting-started.md`);
     expect(prompt).toContain('tsc --runExternalCode --noEmit');
-    const [install, check] = host.querySelectorAll('.pm-switch');
+    const [install, otherInstall, check] = host.querySelectorAll('.pm-switch');
     install?.querySelector<HTMLButtonElement>('[data-agent-prompt]')?.click();
     expect(writeText.mock.calls[1]?.[0]).toBe(prompt);
+    expect(otherInstall?.querySelector('[data-agent-prompt]')).toBeNull();
     expect(check?.querySelector('[data-agent-prompt]')).toBeNull();
+  });
+
+  it('resets copied state on style switch, superseded copy clicks, and cleanup', async () => {
+    const { html } = await renderFixture(
+      '```graphql:a.gql {style=gql}\nquery A { site { name } }\n```\n\n```ts:a.ts {style=ts}\nconst a = 1;\n```\n',
+    );
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    const host = document.createElement('div');
+    document.body.append(host);
+    host.innerHTML = html;
+    const stop = installCodeCopy();
+    onTestFinished(() => {
+      host.remove();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    });
+
+    vi.useFakeTimers();
+    const [firstBtn, secondBtn] = host.querySelectorAll<HTMLButtonElement>('.code-copy-btn');
+    firstBtn?.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(firstBtn?.hasAttribute('data-copied')).toBe(true);
+
+    host.querySelector<HTMLButtonElement>('.style-switch-tab[data-style="ts"]')?.click();
+    expect(firstBtn?.hasAttribute('data-copied')).toBe(false);
+    expect(firstBtn?.querySelector('[role="status"]')?.textContent).toBe('Copy');
+
+    let resolveFirst!: () => void;
+    writeText.mockImplementationOnce(
+      () =>
+        new Promise<void>((done) => {
+          resolveFirst = done;
+        }),
+    );
+    firstBtn?.click();
+    secondBtn?.click();
+    await vi.advanceTimersByTimeAsync(0);
+    resolveFirst();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(firstBtn?.hasAttribute('data-copied')).toBe(false);
+    expect(secondBtn?.hasAttribute('data-copied')).toBe(true);
+
+    stop();
+    expect(secondBtn?.hasAttribute('data-copied')).toBe(false);
+    expect(secondBtn?.querySelector('[role="status"]')?.textContent).toBe('Copy');
   });
 });

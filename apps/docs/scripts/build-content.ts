@@ -279,7 +279,11 @@ function pmSwitchGroup(
       : highlight(page, code, spec);
     return `<div class="pm-switch-panel" data-pm="${pm}">${codeFrame(body, spec, '')}</div>`;
   }).join('');
-  const prompt = /^\s*pnpm\s+(?:add|install)\b/m.test(commands.pnpm) ? COPY_PROMPT : '';
+  const prompt =
+    /^\s*pnpm\s+(?:add|install)\b/m.test(commands.pnpm) &&
+    commands.pnpm.includes('@flamme-graphql/')
+      ? COPY_PROMPT
+      : '';
   return `<div class="pm-switch"><div class="pm-switch-tabs" role="group" aria-label="Package manager">${tabs}<span class="pm-actions">${prompt}${COPY_CODE}</span></div>${panels}</div>`;
 }
 

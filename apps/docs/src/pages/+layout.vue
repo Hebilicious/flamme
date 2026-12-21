@@ -4,6 +4,8 @@
  *
  * The route generator turns this file into the outermost route record and nests every page under it
  * through `<RouterView>`. The header and footer persist across routes. Docs and Guides each have their own sidebar.
+ * `.shell` creates the stacking context (`position: relative; z-index: 1`) above `<AmbientBackdrop />`
+ * (`z-index: 0`) so `<SiteFooter />`'s upward-bleeding `::before` glow (`z-index: -1`) stays above the backdrop.
  *
  * Its `Chrome` document is the colocated `+layout.gql`, which is the one query in the app that every
  * route needs: the site's name, its tagline, the repository and the navigation sections. The
