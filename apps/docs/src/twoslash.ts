@@ -39,6 +39,7 @@ export function mountTwoslashPopover(): () => void {
   document.body.appendChild(popup);
 
   let activeTarget: HTMLElement | null = null;
+  let openedAt = 0;
   let hideTimer: ReturnType<typeof setTimeout> | undefined;
 
   const clearHide = (): void => {
@@ -66,6 +67,7 @@ export function mountTwoslashPopover(): () => void {
       return;
     }
     activeTarget = target;
+    openedAt = Date.now();
     typeEl.textContent = typeText;
     const docsText = target.dataset['twoslashDocs'];
     if (docsText !== undefined && docsText.length > 0) {
@@ -97,6 +99,9 @@ export function mountTwoslashPopover(): () => void {
   };
 
   const onPointerOver = (event: PointerEvent): void => {
+    if (event.pointerType === 'touch') {
+      return;
+    }
     const hover = findHover(event.target);
     if (hover !== null) {
       show(hover);
@@ -104,7 +109,7 @@ export function mountTwoslashPopover(): () => void {
   };
 
   const onPointerOut = (event: PointerEvent): void => {
-    if (activeTarget === null) return;
+    if (event.pointerType === 'touch' || activeTarget === null) return;
     const related = event.relatedTarget;
     if (related instanceof Node && (popup.contains(related) || activeTarget.contains(related))) {
       return;
@@ -131,7 +136,7 @@ export function mountTwoslashPopover(): () => void {
   const onClick = (event: MouseEvent): void => {
     const hover = findHover(event.target);
     if (hover !== null) {
-      if (activeTarget === hover && !popup.hidden) {
+      if (activeTarget === hover && !popup.hidden && Date.now() - openedAt > 250) {
         hide();
       } else {
         show(hover);

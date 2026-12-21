@@ -9,7 +9,7 @@
  */
 
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { codeToTokens, pierreDark, pierreLight } from '@pierre/highlights';
@@ -37,103 +37,131 @@ export type TwoslashLang = 'typescript' | 'tsx' | 'vue' | 'graphql';
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '../../..');
 
-/** Built-in GraphQL directive documentation for `.gql` and `<fragment>` blocks. */
-const GRAPHQL_DIRECTIVES: Readonly<
-  Record<string, { readonly sig: string; readonly docs: string }>
-> = {
-  list: {
-    sig: 'directive @list(name: String!, connection: Boolean = false) on FIELD',
-    docs: 'Registers a list field so mutations can insert, remove, or toggle items declaratively without manual cache rewrites.',
-  },
-  paginate: {
-    sig: 'directive @paginate(mode: PaginateMode = Infinite) on FIELD',
-    docs: 'Enables cursor or offset pagination on a field and exposes loadNextPage / loadPreviousPage on the composable handle.',
-  },
-  as: {
-    sig: 'directive @as(name: String!) on FRAGMENT_SPREAD',
-    docs: 'Aliases a fragment spread reference under a distinct key so the same fragment can be spread multiple times with different arguments.',
-  },
-  required: {
-    sig: 'directive @required(action: RequiredAction = NONE) on FIELD',
-    docs: 'Tightens a nullable GraphQL field in the generated TypeScript type by bubbling null or throwing when absent.',
-  },
-  loading: {
-    sig: 'directive @loading(count: Int, cascade: Boolean) on QUERY | FRAGMENT_DEFINITION | FIELD | FRAGMENT_SPREAD',
-    docs: 'Synthesizes a typed LoadingType skeleton frame so templates render stable loading layouts without null checks.',
-  },
-  defer: {
-    sig: 'directive @defer(if: Boolean = true, label: String) on FRAGMENT_SPREAD | INLINE_FRAGMENT',
-    docs: 'Streams deferred fragment fields incrementally and generates is<Label>Ready and has<Label> type guards.',
-  },
-  stream: {
-    sig: 'directive @stream(if: Boolean = true, label: String, initialCount: Int = 0) on FIELD',
-    docs: 'Streams list items incrementally after initialCount items arrive.',
-  },
-  cache: {
-    sig: 'directive @cache(policy: CachePolicy, partial: Boolean) on QUERY',
-    docs: 'Sets the cache policy (CacheOrNetwork, CacheAndNetwork, NetworkOnly, CacheOnly) and partial-read behavior on a query.',
-  },
-  dedupe: {
-    sig: 'directive @dedupe(cancelFirst: Boolean, match: DedupeMatchMode) on QUERY | MUTATION',
-    docs: 'Controls in-flight request deduplication and cancellation semantics for concurrent calls.',
-  },
-  mask: {
-    sig: 'directive @mask(disable: Boolean = false) on FRAGMENT_SPREAD',
-    docs: 'Controls fragment masking on a spread; pass disable: true to inline the fragment fields into the parent type.',
-  },
-  mask_enable: {
-    sig: 'directive @mask_enable on FRAGMENT_SPREAD',
-    docs: 'Enables fragment masking on a spread even when defaultFragmentMasking is disabled.',
-  },
-  mask_disable: {
-    sig: 'directive @mask_disable on FRAGMENT_SPREAD',
-    docs: 'Disables fragment masking on a spread so its fields become visible on the parent selection.',
-  },
-  prepend: {
-    sig: 'directive @prepend(parentID: ID) on FRAGMENT_SPREAD',
-    docs: 'Inserts a mutation item at the start of a registered @list.',
-  },
-  append: {
-    sig: 'directive @append(parentID: ID) on FRAGMENT_SPREAD',
-    docs: 'Inserts a mutation item at the end of a registered @list.',
-  },
-  listTarget: {
-    sig: 'directive @listTarget(target: ListTarget!) on FRAGMENT_SPREAD',
-    docs: 'Targets either a single parent record or every matching @list instance during a list mutation.',
-  },
-  allLists: {
-    sig: 'directive @allLists on FRAGMENT_SPREAD',
-    docs: 'Applies a list insert, remove, or toggle operation across every mounted instance of the named @list.',
-  },
-  when: {
-    sig: 'directive @when(argument: String, value: Any) on FRAGMENT_SPREAD',
-    docs: 'Applies a @list mutation only to list instances whose bound arguments match the condition.',
-  },
-  when_not: {
-    sig: 'directive @when_not(argument: String, value: Any) on FRAGMENT_SPREAD',
-    docs: 'Skips a @list mutation on list instances whose bound arguments match the condition.',
-  },
-  listID: {
-    sig: 'directive @listID on FIELD',
-    docs: 'Marks the record ID field used to match items during @list removals and toggles.',
-  },
-  includeListID: {
-    sig: 'directive @includeListID on FIELD',
-    docs: 'Projects the synthetic __id field alongside list items for optimistic list updates.',
-  },
-  optimisticKey: {
-    sig: 'directive @optimisticKey on FIELD',
-    docs: 'Marks a field as a temporary optimistic cache key until the server response supplies the canonical ID.',
-  },
-  include: {
-    sig: 'directive @include(if: Boolean!) on FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT',
-    docs: 'Includes the annotated field or fragment only when $if evaluates to true; makes the TypeScript property optional.',
-  },
-  skip: {
-    sig: 'directive @skip(if: Boolean!) on FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT',
-    docs: 'Skips the annotated field or fragment when $if evaluates to true; makes the TypeScript property optional.',
-  },
-};
+/** Concise prose descriptions for Flamme and standard GraphQL directives. */
+const DIRECTIVE_DOCS = new Map<string, string>([
+  [
+    'list',
+    'Registers a list field so mutations can insert, remove, or toggle items declaratively without manual cache rewrites.',
+  ],
+  [
+    'paginate',
+    'Enables cursor or offset pagination on a field and exposes loadNextPage / loadPreviousPage on the composable handle.',
+  ],
+  [
+    'as',
+    'Aliases a fragment spread reference under a distinct key so the same fragment can be spread multiple times with different arguments.',
+  ],
+  [
+    'required',
+    'Tightens a nullable GraphQL field or spread in the generated TypeScript type when guaranteed present.',
+  ],
+  [
+    'loading',
+    'Synthesizes a typed LoadingType skeleton frame so templates render stable loading layouts without null checks.',
+  ],
+  [
+    'defer',
+    'Streams deferred fragment fields incrementally and generates is<Label>Ready and has<Label> type guards.',
+  ],
+  ['stream', 'Streams list items incrementally after initialCount items arrive.'],
+  [
+    'cache',
+    'Sets the cache policy (CacheOrNetwork, CacheAndNetwork, NetworkOnly, CacheOnly) and partial-read behavior on an operation.',
+  ],
+  [
+    'dedupe',
+    'Controls in-flight request deduplication and cancellation semantics for concurrent calls.',
+  ],
+  ['key', 'Declares cache identity key fields on an Object or Interface type in schema SDL.'],
+  [
+    'mask_enable',
+    'Enables fragment masking on a spread even when defaultFragmentMasking is disabled.',
+  ],
+  [
+    'mask_disable',
+    'Disables fragment masking on a spread so its fields become visible on the parent selection.',
+  ],
+  ['prepend', 'Inserts a mutation item at the start of a registered @list.'],
+  ['append', 'Inserts a mutation item at the end of a registered @list.'],
+  [
+    'listTarget',
+    'Targets a specific named @list when a mutation returns a fragment spread matching multiple lists.',
+  ],
+  [
+    'allLists',
+    'Applies a list insert, remove, or toggle operation across every mounted instance of the named @list.',
+  ],
+  [
+    'when',
+    'Applies a @list mutation only to list instances whose bound arguments match the condition.',
+  ],
+  [
+    'when_not',
+    'Skips a @list mutation on list instances whose bound arguments match the condition.',
+  ],
+  ['listID', 'Targets the specific parent record ID for a @list mutation spread.'],
+  [
+    'includeListID',
+    'Projects the synthetic __id field alongside list items for optimistic list updates.',
+  ],
+  [
+    'optimisticKey',
+    'Marks a field as a temporary optimistic cache key until the server response supplies the canonical ID.',
+  ],
+  [
+    'refetchable',
+    'Generates a refetch query for a fragment so useRefetchableFragment can re-query it independently.',
+  ],
+  [
+    'include',
+    'Includes the annotated field or fragment only when $if evaluates to true; makes the TypeScript property optional.',
+  ],
+  [
+    'skip',
+    'Skips the annotated field or fragment when $if evaluates to true; makes the TypeScript property optional.',
+  ],
+]);
+
+/** Loads canonical directive declarations from `crates/flamme-core/src/schema.rs` plus standard `@include`/`@skip`. */
+function buildDirectiveCatalog(): ReadonlyMap<
+  string,
+  { readonly sig: string; readonly docs: string }
+> {
+  const catalog = new Map<string, { readonly sig: string; readonly docs: string }>([
+    [
+      'include',
+      {
+        sig: 'directive @include(if: Boolean!) on FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT',
+        docs: DIRECTIVE_DOCS.get('include') ?? '',
+      },
+    ],
+    [
+      'skip',
+      {
+        sig: 'directive @skip(if: Boolean!) on FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT',
+        docs: DIRECTIVE_DOCS.get('skip') ?? '',
+      },
+    ],
+  ]);
+
+  const schemaRs = readFileSync(resolve(repoRoot, 'crates/flamme-core/src/schema.rs'), 'utf8');
+  const blockMatch = /const SCHEMA_DIRECTIVE_DEFINITIONS:[\s\S]*?=\s*&\[([\s\S]*?)\];/u.exec(
+    schemaRs,
+  );
+  const block = blockMatch?.[1] ?? '';
+  for (const match of block.matchAll(/"(directive @([A-Za-z_][A-Za-z0-9_]*)[^"]*)"/gu)) {
+    const sig = match[1];
+    const name = match[2];
+    if (sig === undefined || name === undefined) continue;
+    catalog.set(name, {
+      sig,
+      docs: DIRECTIVE_DOCS.get(name) ?? `Flamme schema directive @${name}.`,
+    });
+  }
+  return catalog;
+}
+
+const GRAPHQL_DIRECTIVES = buildDirectiveCatalog();
 
 /** Fallback Flamme symbol signatures indexed once from built package declarations. */
 interface SymbolInfo {
@@ -563,7 +591,7 @@ function analyzeGraphqlSegment(gqlCode: string, baseOffset: number): TwoslashHov
   for (const match of gqlCode.matchAll(directivePattern)) {
     const name = match[1];
     if (name === undefined || match.index === undefined) continue;
-    const entry = GRAPHQL_DIRECTIVES[name];
+    const entry = GRAPHQL_DIRECTIVES.get(name);
     if (entry === undefined) continue;
     hovers.push({
       start: baseOffset + match.index,
@@ -820,9 +848,4 @@ export function renderTwoslashHtml(rawCode: string, lang: TwoslashLang): string 
 /** True when `lang` is supported by the build-time Twoslash engine. */
 export function isTwoslashLang(lang: string | null): lang is TwoslashLang {
   return lang === 'typescript' || lang === 'tsx' || lang === 'vue' || lang === 'graphql';
-}
-
-/** Returns the repo-relative root for diagnostics and tests. */
-export function twoslashWorkspaceRoot(): string {
-  return join(repoRoot, 'apps/docs');
 }

@@ -59,15 +59,20 @@ const { data } = useFragment(() => props.species, SpriteInfo);
     expect(html).toContain('fragmentProp');
   });
 
-  it('annotates GraphQL directives, operations, and fragment spreads', () => {
+  it('annotates canonical GraphQL directives safely and ignores prototype property names', () => {
     const gql = `query Info($id: Int!) @cache(policy: CacheOrNetwork) {
   species(id: $id) {
-    id
-    ...SpriteInfo
+    id @required
+    ...SpriteInfo @prepend @listID(value: "1") @constructor @toString
   }
 }`;
     const html = renderTwoslashHtml(gql, 'graphql');
-    expect(html).toContain('directive @cache');
+    expect(html).toContain(
+      'directive @cache(policy: CachePolicy, partial: Boolean) on QUERY | MUTATION | SUBSCRIPTION',
+    );
+    expect(html).toContain('directive @required on FIELD | FRAGMENT_SPREAD');
+    expect(html).toContain('directive @prepend on FRAGMENT_SPREAD');
+    expect(html).toContain('directive @listID(value: ID!) on FRAGMENT_SPREAD');
     expect(html).toContain('query Info');
     expect(html).toContain('spread ...SpriteInfo');
   });
