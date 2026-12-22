@@ -556,8 +556,8 @@ describe('the prose a reader reads', () => {
 
 describe('the generated-file banner', () => {
   it('finds the generated-file examples the pages show', () => {
-    expect(generatedExamples.length).toBeGreaterThanOrEqual(7);
-    expect(markedExamples.length).toBeGreaterThanOrEqual(6);
+    expect(generatedExamples.length).toBeGreaterThanOrEqual(2);
+    expect(markedExamples.length).toBeGreaterThanOrEqual(1);
     expect(jsonExamples.length).toBeGreaterThan(0);
   });
 

@@ -165,6 +165,13 @@ function buildDirectiveCatalog(): ReadonlyMap<
 
 const GRAPHQL_DIRECTIVES = buildDirectiveCatalog();
 
+/** Looks up a documented Flamme or GraphQL directive by name without the leading `@`. */
+export function lookupDirective(
+  name: string,
+): { readonly sig: string; readonly docs: string } | undefined {
+  return GRAPHQL_DIRECTIVES.get(name);
+}
+
 /** Fallback Flamme symbol signatures indexed once from built package declarations. */
 interface SymbolInfo {
   readonly sig: string;

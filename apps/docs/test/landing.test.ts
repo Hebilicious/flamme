@@ -23,18 +23,22 @@ describe('the landing page', () => {
     }
   });
 
-  it('ends the interactive lessons at the verification lab with documentation in the footer', async () => {
+  it('renders six interactive lessons and three paths to get started, verify and compare', async () => {
     const { html } = await render('/');
     const container = document.createElement('div');
     container.innerHTML = html;
 
     expect(container.querySelectorAll('h1')).toHaveLength(1);
     expect(container.querySelector('h1')?.textContent).toContain('GraphQL client for Vue');
+    expect(container.querySelectorAll('.lesson')).toHaveLength(6);
     expect(container.querySelectorAll('.lesson a[data-claim]')).toHaveLength(CLAIMS.length);
-    expect(container.querySelector('[data-testid="live-proof"] [data-check]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="live-proof"]')).toBeNull();
+    expect(container.querySelector('.explore-band [href="/proofs"]')).not.toBeNull();
+    expect(container.querySelector('.explore-band [href="/client-benchmarks"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="landing-sections"]')).toBeNull();
     expect(container.querySelector('[data-testid="page-body"]')).toBeNull();
-    expect(container.querySelector('footer [href="/getting-started"]')).not.toBeNull();
+    expect(container.querySelector('.explore-band [href="/getting-started"]')).not.toBeNull();
+    expect(container.querySelectorAll('.explore-band a')).toHaveLength(3);
   });
 
   it('links each lesson to its own documented proof', async () => {
@@ -65,11 +69,17 @@ describe('the landing page', () => {
     expect(container.querySelector('.studio pre.highlights span')).toBeNull();
   });
 
-  it('offers every browser check in the lab and resolves each lesson shortcut', async () => {
-    const { html } = await render('/');
-    const container = document.createElement('div');
-    container.innerHTML = html;
-    const checks = [...container.querySelectorAll('[data-proof-name]')].map((button) =>
+  it('offers every browser check on /proofs and resolves each homepage shortcut', async () => {
+    const [homeRender, proofsRender] = await Promise.all([render('/'), render('/proofs')]);
+    const home = document.createElement('div');
+    home.innerHTML = homeRender.html;
+    for (const link of home.querySelectorAll<HTMLAnchorElement>('.directory a')) {
+      expect(home.querySelector(link.hash + ' button')).not.toBeNull();
+    }
+
+    const proofs = document.createElement('div');
+    proofs.innerHTML = proofsRender.html;
+    const checks = [...proofs.querySelectorAll('[data-proof-name]')].map((button) =>
       button.getAttribute('data-proof-name'),
     );
     const cliAndAggregate = new Set([
@@ -81,10 +91,22 @@ describe('the landing page', () => {
     expect(new Set(checks)).toEqual(
       new Set(checkNames().filter((name) => !cliAndAggregate.has(name))),
     );
-    for (const link of container.querySelectorAll<HTMLAnchorElement>('.directory a')) {
-      expect(container.querySelector(link.hash + ' button')).not.toBeNull();
-    }
   });
+
+  it.each(['/', '/cache', '/routing', '/proofs', '/api-reference', '/client-benchmarks'])(
+    'offers project utilities without duplicating the main navigation on %s',
+    async (path) => {
+      const { html } = await render(path);
+      const container = document.createElement('div');
+      container.innerHTML = html;
+      const footer = container.querySelector('.shell > footer');
+      expect(footer?.querySelector('[href="/llms.txt"]')).toBeInstanceOf(HTMLAnchorElement);
+      expect(footer?.querySelector('[data-testid="sync-badge"]')).toBeInstanceOf(HTMLElement);
+      for (const link of container.querySelectorAll<HTMLAnchorElement>('[aria-label="Site"] a')) {
+        expect(footer?.querySelector(`[href="${link.getAttribute('href')}"]`)).toBeNull();
+      }
+    },
+  );
 
   it.each(['/cache', '/routing'])('scopes the sidebar and active tab to %s', async (path) => {
     const { html } = await render(path);

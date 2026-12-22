@@ -2,7 +2,6 @@ query Chrome {
   site {
     name
     tagline
-    description
     repo
     ...SiteBrand
     ...SiteNav

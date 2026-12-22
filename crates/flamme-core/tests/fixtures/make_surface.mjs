@@ -99,7 +99,7 @@ const files = {
     2,
   )}\n`,
   'server/schema.graphql': await readFile(
-    join(REPO, 'apps/pokedex/server/schema.graphql'),
+    join(REPO, 'packages/core/test/golden/schema.graphql'),
     'utf8',
   ),
 

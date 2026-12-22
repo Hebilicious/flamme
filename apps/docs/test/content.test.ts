@@ -11,7 +11,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+
+import { installCodeCopy } from '../src/code-copy.js';
+import { installPmSwitch, PM_KEY } from '../src/pm-switch.js';
 
 import { backlinksFor, docs } from '../src/content.js';
 import { render as renderServerRoute } from '../src/entry-server.js';
@@ -25,6 +28,7 @@ import {
   llmsTxtPublicPath,
   renderMarkdown,
   robotsTxtPublicPath,
+  searchTextOf,
   SITE_ORIGIN,
   sitemapXmlPublicPath,
 } from '../scripts/build-content.ts';
@@ -264,5 +268,211 @@ describe('renderMarkdown', () => {
     await expect(render('```proof\nid: a-proof\nclaim: It holds.\n```\n')).rejects.toThrow(
       'missing the `check:` line',
     );
+  });
+
+  it('auto-links FLM error codes with tooltip metadata and styles directives and files', async () => {
+    const errorMetaByCode = new Map([
+      [
+        'FLM1062',
+        {
+          code: 'FLM1062',
+          title: '@list on a non-list field',
+          group: 'Compiler',
+          channel: 'error',
+          label: 'Error',
+          summary: '@list placed on a field that is neither a list nor a connection.',
+        },
+      ],
+    ]);
+    const { html } = await renderMarkdown(
+      'See `FLM1062`, bare FLM1062, `@list(name: "Feed")`, and `src/pages/+page.gql`.\n',
+      {
+        origin: 'test/fixture.md',
+        linkFor: (slug) => `/${slug}`,
+        errorMetaByCode,
+      },
+    );
+    expect(html.match(/class="flm-code-link"/g)).toHaveLength(2);
+    expect(html).toContain('href="/errors/FLM1062"');
+    expect(html).toContain('data-flm-title="@list on a non-list field"');
+    expect(html).toContain('class="inline-directive twoslash-hover"');
+    expect(html).toContain('class="inline-file"');
+  });
+
+  it('guards FLM error linking inside headings, existing links, skipErrorCode, and linked directives', async () => {
+    const errorMetaByCode = new Map([
+      [
+        'FLM1062',
+        {
+          code: 'FLM1062',
+          title: '@list on a non-list field',
+          group: 'Compiler',
+          channel: 'error',
+          label: 'Error',
+          summary: '@list placed on a field that is neither a list nor a connection.',
+        },
+      ],
+    ]);
+    const { html } = await renderMarkdown(
+      '## Heading FLM1062\n\nLink [`FLM1062`](/errors/FLM1062) and [`@list`](/directives).\n',
+      {
+        origin: 'test/fixture.md',
+        linkFor: (slug) => `/${slug}`,
+        errorMetaByCode,
+      },
+    );
+    expect(html).toMatch(/<h2[^>]*>Heading FLM1062<a class="doc-anchor"/);
+    expect(html.match(/class="flm-code-link"/g)).toHaveLength(1);
+    expect(html).not.toMatch(/<a[^>]*>[^<]*<a /);
+    expect(html).toContain(
+      '<a href="/directives"><code class="inline-directive twoslash-hover" data-twoslash-type=',
+    );
+
+    const selfPage = await renderMarkdown('Self FLM1062 and `FLM1062`.\n', {
+      origin: 'apps/docs/content/errors/FLM1062.md',
+      linkFor: (slug) => `/${slug}`,
+      errorMetaByCode,
+      skipErrorCode: 'FLM1062',
+    });
+    expect(selfPage.html).not.toContain('flm-code-link');
+  });
+
+  it('wraps user-facing pnpm install and exec fences in a four-tab package manager switcher', async () => {
+    const { html } = await render(
+      '```bash\npnpm add @flamme-graphql/vue\npnpm add -D @flamme-graphql/vite\npnpm exec flamme check\n```\n',
+    );
+    expect(html).toContain('class="pm-switch"');
+    expect(html).toContain('data-pm="pnpm"');
+    expect(html).toContain('data-pm="npm"');
+    expect(html).toContain('data-pm="yarn"');
+    expect(html).toContain('data-pm="bun"');
+    const plain = html.replaceAll(/<[^>]*>/g, '');
+    expect(plain).toContain('npm install @flamme-graphql/vue');
+    expect(plain).toContain('npm install -D @flamme-graphql/vite');
+    expect(plain).toContain('bun add -d @flamme-graphql/vite');
+    expect(plain).toContain('npx flamme check');
+    expect(plain).toContain('bunx flamme check');
+  });
+});
+
+function clipboard(html: string) {
+  const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  const host = document.createElement('div');
+  document.body.append(host);
+  host.innerHTML = html;
+  const stop = installCodeCopy();
+  onTestFinished(() => {
+    stop();
+    host.remove();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+  return { host, writeText };
+}
+
+describe('copying documentation examples', () => {
+  it('copies only the selected package manager’s commands, including line breaks', async () => {
+    const { html } = await renderFixture(
+      '```bash\npnpm add @flamme-graphql/vue\npnpm exec flamme check\n```\n',
+    );
+    expect(searchTextOf(html)).not.toContain('Copy');
+    const { host, writeText } = clipboard(html);
+    const stop = installPmSwitch();
+    onTestFinished(() => {
+      stop();
+      delete document.documentElement.dataset['pm'];
+      localStorage.removeItem(PM_KEY);
+    });
+    host.querySelector<HTMLButtonElement>('.pm-switch-tab[data-pm="npm"]')?.click();
+    host.querySelector<HTMLButtonElement>('.code-copy-btn:not([data-agent-prompt])')?.click();
+    expect(writeText).toHaveBeenCalledWith('npm install @flamme-graphql/vue\nnpx flamme check');
+  });
+
+  it('copies the highlighted source without its filename and reports the clipboard result', async () => {
+    const source = '{\n  "value": "a < b && b > 0"\n}';
+    const { html } = await renderFixture('```json:example.json\n' + source + '\n```\n');
+    const { host, writeText } = clipboard(html);
+    const copy = host.querySelector<HTMLButtonElement>('.code-copy-btn');
+    vi.useFakeTimers();
+    writeText.mockRejectedValueOnce(new Error('Clipboard denied'));
+    copy?.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(copy?.querySelector('[role="status"]')?.textContent).toBe('Failed');
+    expect(copy?.hasAttribute('data-copied')).toBe(false);
+    copy?.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(writeText).toHaveBeenLastCalledWith(source);
+    expect(copy?.querySelector('[role="status"]')?.textContent).toBe('Copied');
+    await vi.advanceTimersByTimeAsync(1800);
+    expect(copy?.textContent).toBe('Copy');
+  });
+
+  it('copies the same step-by-step setup prompt from the hero and section-level agent-prompt card, never inside command blocks', async () => {
+    const home = await renderServerRoute('/');
+    const section = await renderFixture(
+      '::: agent-prompt\n\n```bash\npnpm add @flamme-graphql/vue\n```\n\n```bash\npnpm exec flamme check\n```\n',
+    );
+    expect(searchTextOf(section.html)).not.toContain('Let your agent set up Flamme');
+    const { host, writeText } = clipboard(home.html + section.html);
+    host.querySelector<HTMLButtonElement>('.hero [data-agent-prompt]')?.click();
+    const prompt = writeText.mock.calls[0]?.[0];
+    expect(prompt).toContain(`${SITE_ORIGIN}/llms.txt`);
+    expect(prompt).toContain(`${SITE_ORIGIN}/getting-started.md`);
+    expect(prompt).toContain('tsc --runExternalCode --noEmit');
+    expect(prompt).toContain('https://github.com/Hebilicious/flamme/tree/main/apps/pokedex');
+    expect(host.querySelectorAll('.pm-switch [data-agent-prompt]')).toHaveLength(0);
+    host.querySelector<HTMLButtonElement>('.agent-prompt-card [data-agent-prompt]')?.click();
+    expect(writeText.mock.calls[1]?.[0]).toBe(prompt);
+    const gsPage = docs.pages.find((page) => page.slug === 'getting-started');
+    expect(gsPage?.html).toContain('class="agent-prompt-card"');
+    const gsMd = readFileSync(resolve(appDir, 'public/getting-started.md'), 'utf8');
+    expect(gsMd).not.toContain('agent-prompt');
+  });
+
+  it('resets copied state on style switch, superseded copy clicks, and cleanup', async () => {
+    const { html } = await renderFixture(
+      '```graphql:a.gql {style=gql}\nquery A { site { name } }\n```\n\n```ts:a.ts {style=ts}\nconst a = 1;\n```\n',
+    );
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    const host = document.createElement('div');
+    document.body.append(host);
+    host.innerHTML = html;
+    const stop = installCodeCopy();
+    onTestFinished(() => {
+      host.remove();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    });
+
+    vi.useFakeTimers();
+    const [firstBtn, secondBtn] = host.querySelectorAll<HTMLButtonElement>('.code-copy-btn');
+    firstBtn?.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(firstBtn?.hasAttribute('data-copied')).toBe(true);
+
+    host.querySelector<HTMLButtonElement>('.style-switch-tab[data-style="ts"]')?.click();
+    expect(firstBtn?.hasAttribute('data-copied')).toBe(false);
+    expect(firstBtn?.querySelector('[role="status"]')?.textContent).toBe('Copy');
+
+    let resolveFirst!: () => void;
+    writeText.mockImplementationOnce(
+      () =>
+        new Promise<void>((done) => {
+          resolveFirst = done;
+        }),
+    );
+    firstBtn?.click();
+    secondBtn?.click();
+    await vi.advanceTimersByTimeAsync(0);
+    resolveFirst();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(firstBtn?.hasAttribute('data-copied')).toBe(false);
+    expect(secondBtn?.hasAttribute('data-copied')).toBe(true);
+
+    stop();
+    expect(secondBtn?.hasAttribute('data-copied')).toBe(false);
+    expect(secondBtn?.querySelector('[role="status"]')?.textContent).toBe('Copy');
   });
 });
