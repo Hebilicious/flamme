@@ -243,8 +243,7 @@ describe('the mobile breakpoint contract', () => {
 
   it('promotes the one view transition and the star keyframe, with their reduced-motion opt-out', () => {
     const styles = read('../src/styles.css');
-    expect(styles).toContain('::view-transition-old(root)');
-    expect(styles).toContain('::view-transition-new(root)');
+    expect(styles).toMatch(/:root\s*\{\s*view-transition-name: none;\s*\}/);
     expect(styles).not.toContain('@keyframes vt-fade');
     expect(styles).toContain('::view-transition-group(sprite-slot)');
     expect(styles).toMatch(/::view-transition-group\(sprite-slot\)\s*\{[^}]*animation-duration/);
@@ -257,7 +256,7 @@ describe('the mobile breakpoint contract', () => {
     expect(styles).toContain('.favorite-pop {');
     expect(styles).toContain('prefers-reduced-motion: reduce');
     expect(styles).not.toContain('favorite-toggle');
-    expect(styles).not.toMatch(/^\s*view-transition-name:/m);
+    expect(styles.match(/^\s*view-transition-name:.*/gm)).toHaveLength(1);
     expect(styles).not.toContain('translateX');
   });
 

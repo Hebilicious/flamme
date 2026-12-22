@@ -381,6 +381,35 @@ const PROBES: Readonly<Record<string, string>> = {
     await active('Bulbasaur');
     await press('Escape');
     if (!(await page.locator('.party-label').evaluate(el=>document.activeElement===el)))failed.push('focus missed Battle Box');`,
+  'a loadout opens from a press that slides, and right after navigating': `
+    await page.setViewportSize({ width: 934, height: 880 });
+    await page.addInitScript(() => {
+      localStorage.setItem('flamme.pokedex.teams.v2', JSON.stringify({
+        activeTeamId: 'a', teams: [{ id: 'a', name: 'A', members: [{ id: 6 }, { id: 25 }] }],
+      }));
+    });
+    const key = page.locator('[aria-label="Edit Charizard loadout"]');
+    const sheet = page.locator('dialog.loadout');
+    const press = async (slide) => {
+      const box = await key.boundingBox();
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + slide, y, { steps: 4 });
+      await page.mouse.up();
+      await sheet.waitFor();
+      await page.keyboard.press('Escape');
+      await sheet.waitFor({ state: 'detached' });
+    };
+    await species('/6');
+    await page.evaluate(() => document.querySelector('a[href="/party"]').click());
+    await key.waitFor();
+    await press(0);
+    await press(12);
+    const card = (name) => page.locator('[aria-label="Replace ' + name + '"]');
+    await card('Pikachu').dragTo(card('Charizard'));
+    await page.locator('.slot[data-member]').first().locator('[aria-label="Replace Pikachu"]').waitFor();`,
   'an older saved team trains at level 50 with the Champions point budget': `
     await page.setViewportSize({width:934,height:880});
     await page.addInitScript(() => {

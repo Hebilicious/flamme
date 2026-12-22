@@ -176,10 +176,11 @@
   animation: favorite-pop 240ms var(--travel);
 }
 
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation: none;
-  opacity: 1;
+:root {
+  view-transition-name: none;
+}
+::view-transition {
+  pointer-events: none;
 }
 
 ::view-transition-group(omni-search) {

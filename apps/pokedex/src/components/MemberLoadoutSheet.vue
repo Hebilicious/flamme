@@ -28,7 +28,7 @@ const props = defineProps<{ readonly member: TeamMember; readonly name: string }
 const emit = defineEmits<{ close: [] }>();
 const { toggleMemberMove, setMemberAbility, setMemberItem, setMemberAlignment, setMemberPoints } =
   usePartyStore();
-const { data, errors, refetch } = useQuery(MemberLoadout, () => ({ id: props.member.id }));
+const { data, errors, partial, refetch } = useQuery(MemberLoadout, () => ({ id: props.member.id }));
 const { inventory, warning, errors: itemErrors, refetch: retryItems } = useTeamItems(true);
 const training = ref(false);
 const remaining = computed(() => MAX_STAT_POINTS - props.member.points.reduce((a, b) => a + b, 0));
@@ -79,7 +79,8 @@ const alignments = [
 ];
 const search = ref('');
 const type = ref('');
-const species = computed(() => data.value?.species);
+/** The species page caches part of this record, so nothing reads it before the rest arrives. */
+const species = computed(() => (partial.value ? undefined : data.value?.species));
 const learnset = computed(
   () => new Map(species.value?.champions.moves.map((move) => [move.slug, move])),
 );
@@ -216,7 +217,11 @@ async function navigate(event: KeyboardEvent, index: number) {
           aria-label="Learnset"
           :aria-busy="!data && !errors?.length"
         >
-          <div v-if="!species && (data || errors?.length)" class="tool-empty" role="alert">
+          <div
+            v-if="!species && ((data && !partial) || errors?.length)"
+            class="tool-empty"
+            role="alert"
+          >
             Learnset unavailable.
             <button class="key" type="button" @click="refetch()">Retry</button>
           </div>
