@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { writeSync } from 'node:fs';
+import { enableCompileCache } from 'node:module';
 
 import { tryFastGenerate } from './fast-generate.js';
 import { ignoreBrokenPipes, isBrokenPipe } from './pipe.js';
@@ -36,6 +37,7 @@ function runCliProcess(): void {
     return;
   }
   ignoreBrokenPipes();
+  enableCompileCache();
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Node loads the sibling ESM bin-main module
   const { runProcess } = require('../bin-main.js') as {
     readonly runProcess: (args: readonly string[]) => void;
