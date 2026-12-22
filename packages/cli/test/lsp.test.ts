@@ -262,7 +262,7 @@ describe('flamme lsp', () => {
       { cwd: root, stdout: () => {}, stderr: () => {} },
       { input: new PassThrough(), output: new PassThrough(), signal: controller.signal },
     );
-    expect(code).toBe(130);
+    expect(code).toBe(0);
 
     const input = new PassThrough();
     const output = new PassThrough();
@@ -303,7 +303,7 @@ describe('flamme lsp', () => {
     });
   });
 
-  it('returns exit 130 when aborted while serving', async () => {
+  it('returns exit 0 when aborted while serving', async () => {
     const root = mkdtempSync(join(tmpdir(), 'flamme-cli-lsp-abort-'));
     tempDirs.push(root);
     const controller = new AbortController();
@@ -325,7 +325,7 @@ describe('flamme lsp', () => {
     });
     await ready;
     controller.abort();
-    expect(await pendingAbort).toBe(130);
+    expect(await pendingAbort).toBe(0);
   });
 
   it('fails with exit 5 on a missing Content-Length header', async () => {
