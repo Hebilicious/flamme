@@ -1,9 +1,40 @@
+<fragment lang="graphql">
+fragment SpeciesOverview on Species {
+  id
+  pokedexNumber
+  name
+  height
+  weight
+  generation
+  base_stats
+  baseStatTotal
+  statRank
+  ...SpeciesName @as(name: "displayName")
+  ...SpeciesName(format: Slug) @as(name: "slug")
+  ...LatestEntry
+  ...SpecimenMedia
+  classification {
+    genus
+    japaneseName
+    habitat
+  }
+  typeDefenses {
+    type
+    multiplier
+  }
+  media {
+    cryLatest
+    cryLegacy
+  }
+}
+</fragment>
+
 <script setup vapor lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { generationLabel, generationRegion, habitatName } from '../../shared/dex-search.js';
 import { formatHeight, formatWeight, formatMultiplier } from '../../shared/type-chart.js';
 import { FAVORITE_POP_CLASS } from '../favorite-feedback.js';
-import type { InfoSpecies } from '../species-types.js';
+import { useFragment } from '@flamme-graphql/vue';
 import TeamToggle from './TeamToggle.vue';
 import { useFlammeTelemetry } from '../telemetry.js';
 import Icon from './Icon.vue';
@@ -21,7 +52,7 @@ import StatRadar from './StatRadar.vue';
 import CryOscilloscope from './CryOscilloscope.vue';
 
 const props = defineProps<{
-  readonly species: InfoSpecies | null;
+  readonly species: SpeciesOverview$key | null;
   readonly id?: number;
   readonly loading: boolean;
   readonly favorite: boolean;
@@ -31,7 +62,8 @@ const props = defineProps<{
   readonly speciesGeneration?: number | null;
 }>();
 const emit = defineEmits<{ toggle: []; remove: []; retry: []; entries: [smooth: boolean] }>();
-const id = computed(() => props.id ?? props.species?.id ?? 1);
+const { data: species } = useFragment(() => props.species, SpeciesOverview);
+const id = computed(() => props.id ?? species.value?.id ?? 1);
 const { activeType, activeSecondaryType } = useFlammeTelemetry();
 const overloaded = ref(false);
 const hero = shallowRef<HTMLElement | null>(null);
@@ -70,9 +102,9 @@ onBeforeUnmount(() => {
 });
 const cry = shallowRef<{ play: () => void; stop: () => void } | null>(null);
 const cryOpen = ref(false);
-const habitat = computed(() => props.species?.classification.habitat ?? null);
+const habitat = computed(() => species.value?.classification.habitat ?? null);
 const weakness = computed(
-  () => props.species?.typeDefenses.toSorted((a, b) => b.multiplier - a.multiplier)[0],
+  () => species.value?.typeDefenses.toSorted((a, b) => b.multiplier - a.multiplier)[0],
 );
 watch(active, (shown) => {
   if (!shown) {

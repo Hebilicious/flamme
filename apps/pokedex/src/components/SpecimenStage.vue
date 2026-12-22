@@ -1,10 +1,35 @@
+<fragment lang="graphql">
+fragment SpecimenMedia on Species {
+  id
+  name
+  base_stats
+  baseStatTotal
+  ...SpriteInfo
+  sprites {
+    back
+    frontShiny
+    backShiny
+  }
+  media {
+    artwork
+    artworkShiny
+    has3d
+    models3d {
+      form
+      label
+      url
+    }
+  }
+}
+</fragment>
+
 <script setup vapor lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { useFragment } from '@flamme-graphql/vue';
 import { specimenView, withSpecimenView, type SpecimenView } from '../species-path.js';
 import { decodedSprite } from '../sprite-preload.js';
 import { heroPendingSprite, SPRITE_SLOT_NAME } from '../sprite-slot.js';
-import type { InfoSpecies } from '../species-types.js';
 import { useFlammeTelemetry } from '../telemetry.js';
 import { useSpriteUrl } from './Sprite/sprite-url.js';
 import Sprite from './Sprite/Sprite.vue';
@@ -14,11 +39,12 @@ import HoloSpecimenCard from './HoloSpecimenCard.vue';
 import Specimen3DStudio from './Specimen3DStudio.vue';
 
 const props = defineProps<{
-  readonly species: InfoSpecies | null;
+  readonly species: SpecimenMedia$key | null;
   readonly id: number;
   readonly active: boolean;
   readonly reduced: boolean;
 }>();
+const { data: species } = useFragment(() => props.species, SpecimenMedia);
 const emit = defineEmits<{ slow: [value: boolean] }>();
 const { activeType } = useFlammeTelemetry();
 const modes = [
@@ -48,21 +74,19 @@ const retry = ref(0);
 const rendered = ref(false);
 const spriteUrl = useSpriteUrl();
 const local = computed(
-  () => spriteUrl(props.species?.[' $fragments'].SpriteInfo) ?? '/sprites/' + props.id + '.png',
+  () => spriteUrl(species.value?.[' $fragments'].SpriteInfo) ?? '/sprites/' + props.id + '.png',
 );
 const models = computed(() =>
-  props.species?.media.has3d ? props.species.media.models3d.filter((model) => model.url) : [],
+  species.value?.media.has3d ? species.value.media.models3d.filter((model) => model.url) : [],
 );
 const source = computed(() => {
-  const species = props.species;
-  if (!species || species.id !== props.id || (mode.value === '3d' && !models.value.length))
-    return '';
+  const shown = species.value;
+  if (!shown || shown.id !== props.id || (mode.value === '3d' && !models.value.length)) return '';
   if (mode.value === 'sprite') {
-    if (facing.value === 'back')
-      return shiny.value ? species.sprites.backShiny : species.sprites.back;
-    return shiny.value ? species.sprites.frontShiny : local.value;
+    if (facing.value === 'back') return shiny.value ? shown.sprites.backShiny : shown.sprites.back;
+    return shiny.value ? shown.sprites.frontShiny : local.value;
   }
-  return shiny.value ? species.media.artworkShiny : species.media.artwork;
+  return shiny.value ? shown.media.artworkShiny : shown.media.artwork;
 });
 const useLocal = computed(
   () => failed.value || (mode.value === 'sprite' && !shiny.value && facing.value === 'front'),

@@ -23,6 +23,7 @@ query MemberLoadout($id: Int!) {
         power
         accuracy
         pp
+        ...MoveTag
       }
       megaStones {
         slug

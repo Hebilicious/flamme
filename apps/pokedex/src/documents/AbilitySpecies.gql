@@ -8,9 +8,7 @@ query AbilitySpecies($slug: String!) {
     species {
       id
       name
-      sprites {
-        front
-      }
+      ...SpeciesTile
       abilities {
         isHidden
         slot

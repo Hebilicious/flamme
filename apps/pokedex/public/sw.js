@@ -16,7 +16,7 @@
  *
  * Bump `VERSION` to invalidate every cache.
  */
-const VERSION = 'flamme-pokedex-v3';
+const VERSION = 'flamme-pokedex-v4';
 const SHELL_CACHE = `${VERSION}-shell`;
 const ASSET_CACHE = `${VERSION}-assets`;
 const SHELL = [

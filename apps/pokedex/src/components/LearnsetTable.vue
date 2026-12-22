@@ -219,6 +219,8 @@ const rows = computed(() =>
           : entry.method;
     return {
       key: rowKey(entry),
+      slug: move.slug,
+      type: move.type,
       move,
       learned: { level, stab, codes: entry.gameCodes, games: entry.games },
     };

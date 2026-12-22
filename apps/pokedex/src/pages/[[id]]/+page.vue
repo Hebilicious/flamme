@@ -657,9 +657,7 @@ async function jump(to: string, focus = false) {
         id="defense"
         tabindex="-1"
         :key="id"
-        :species-id="id"
-        :types="types"
-        :defenses="shown.typeDefenses"
+        :species="shown"
       />
       <EvolutionChain
         v-show="selected.id === 'evolution' && !loading"

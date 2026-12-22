@@ -8,9 +8,10 @@ query MovesIndex {
     accuracy
     pp
     priority
-    effectChance
     shortEffect
-    target
     learnerCount
+    ...MoveRow
+    ...MoveFacts
+    ...MoveTag
   }
 }

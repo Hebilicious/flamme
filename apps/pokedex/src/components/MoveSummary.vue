@@ -1,14 +1,30 @@
+<fragment lang="graphql">
+fragment MoveFacts on Move {
+  name
+  type
+  damageClass
+  power
+  accuracy
+  pp
+  priority
+  target
+  effectChance
+  shortEffect
+}
+</fragment>
+
 <script setup vapor lang="ts">
-import type { MoveEntry } from '../species-types.js';
+import { useFragment } from '@flamme-graphql/vue';
 import { damageIcons } from '../move-options.js';
 import SegmentMeter from './SegmentMeter.vue';
 import TypeEmblem from './TypeEmblem.vue';
 import InstrumentIcon from './InstrumentIcon.vue';
 
-defineProps<{ readonly move: MoveEntry['move'] }>();
+const props = defineProps<{ readonly move: MoveFacts$key }>();
+const { data: move } = useFragment(() => props.move, MoveFacts);
 </script>
 <template>
-  <div class="move-reading" :data-type="move.type?.toLowerCase()">
+  <div v-if="move" class="move-reading" :data-type="move.type?.toLowerCase()">
     <div class="heading">
       <div class="crest">
         <TypeEmblem v-if="move.type" :type="move.type" :size="68" />

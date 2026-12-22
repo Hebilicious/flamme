@@ -1,0 +1,84 @@
+.face .disc,
+.face .seal {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  background: linear-gradient(#fff3, transparent), var(--type-color);
+  color: var(--chip-ink);
+  box-shadow:
+    var(--seam),
+    inset 0 0 0 1px var(--type-deep);
+}
+.face .seal {
+  background: var(--control-plate);
+  color: var(--accent-ink);
+  box-shadow: none;
+}
+.face .summary {
+  min-width: 0;
+  flex: 1;
+}
+.face .summary strong {
+  display: block;
+  font: 700 1.0625rem/1.12 var(--display);
+}
+.face .line,
+.face .codes,
+.face .codes > span,
+.face .count {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.face .line {
+  color: var(--muted);
+  font: 600 0.75rem/1.3 var(--body);
+  margin-block-start: 4px;
+  text-transform: capitalize;
+}
+.face .codes,
+.face .codes > span {
+  gap: 1px;
+}
+.face .codes {
+  margin-inline-start: auto;
+}
+.face .power,
+.face .count {
+  font: 600 1rem/1.2 var(--digits);
+  text-align: end;
+  min-width: 3ch;
+}
+.face .power small {
+  display: block;
+  text-transform: uppercase;
+  color: var(--muted);
+  font: 500 0.6875rem/1.2 var(--digits);
+}
+.face .stab {
+  color: var(--chip-ink);
+  background: var(--type-color);
+  border-radius: 4px;
+  padding: 1px 4px;
+  font: 600 0.6875rem var(--digits);
+}
+@container records (width < 22rem) {
+  .face .disc,
+  .face .seal {
+    width: 34px;
+    height: 34px;
+  }
+  .face .summary strong {
+    font-size: 0.9375rem;
+  }
+  .face .line {
+    gap: 4px;
+  }
+  .face .codes .game-mark {
+    width: 13px;
+    height: 13px;
+  }
+}

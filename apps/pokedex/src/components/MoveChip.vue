@@ -1,14 +1,21 @@
+<fragment lang="graphql">
+fragment MoveTag on Move {
+  name
+  type
+  damageClass
+}
+</fragment>
+
 <script setup vapor lang="ts">
-import type { MovesIndex$result } from '../documents/MovesIndex.gql';
+import { useFragment } from '@flamme-graphql/vue';
 import { damageIcons } from '../move-options.js';
 import InstrumentIcon from './InstrumentIcon.vue';
 
-defineProps<{
-  readonly move?:
-    | Pick<MovesIndex$result['moves'][number], 'name' | 'type' | 'damageClass'>
-    | undefined;
+const props = defineProps<{
+  readonly move?: MoveTag$key | undefined;
   readonly slug?: string | undefined;
 }>();
+const { data: move } = useFragment(() => props.move, MoveTag);
 </script>
 
 <template>
