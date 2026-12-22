@@ -1,0 +1,7 @@
+{
+  "kind": "improvement",
+  "summary": "Docs visual polish: 3-card ValueGrid Explore band with bespoke SVGs, compact light-scattering footer on all routes, copy-code and Copy agent prompt CTAs, and subtle prismatic ambient backdrop.",
+  "changes": {
+    "tooling": "patch"
+  }
+}

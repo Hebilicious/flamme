@@ -1,0 +1,7 @@
+{
+  "kind": "improvement",
+  "summary": "Docs UX upgrades: H1 descender padding, 6-section homepage with destination cards, homepage-only footer, interactive FLM error-code hover cards, directive pills, and package-manager switcher.",
+  "changes": {
+    "tooling": "patch"
+  }
+}

@@ -218,7 +218,12 @@ function navigate(event: KeyboardEvent, index: number) {
           lang="json"
           :source="JSON.stringify(diagnostic ? [diagnostic] : [], null, 2)"
         />
-        <pre v-else class="output">{{ command === 'explain Info' ? explanation : references }}</pre>
+        <SourceCode
+          v-else
+          class="output"
+          lang="text"
+          :source="command === 'explain Info' ? explanation : references"
+        />
         <template v-if="checking && scenario.value === 'import'">
           <div class="readout vite">
             <span>Vite · import resolution</span>

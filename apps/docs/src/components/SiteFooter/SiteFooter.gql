@@ -1,5 +1,4 @@
 fragment SiteFooter on Site {
   name
-  description
   repo
 }

@@ -7,29 +7,37 @@ slug: "editor-setup"
 
 # Editor setup and LSP
 
-Flamme ships two editor layers backed by the same Rust compiler:
+Flamme provides two editor layers backed by the same native Rust compiler:
 
-| Layer                              | Package                                                  | What it gives you                                                                                                                                                        |
-| ---------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **TypeScript 7.1 content mappers** | `@flamme-graphql/content-mapper` + `@vue/content-mapper` | Native types for `.gql`/`.graphql` imports and `<fragment lang="graphql">` Vue SFC blocks with zero generated files or watchers.                                         |
-| **GraphQL Language Server**        | `@flamme-graphql/cli` (`flamme lsp --stdio`)             | Schema-aware field & directive completion, hover docs, fragment go-to-definition, and live `FLM1xxx`/`FLM2xxx` diagnostics inside `.gql` and `.vue` `<fragment>` blocks. |
+| Layer                  | Package                                                  | Capabilities                                                                      |
+| ---------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| **TypeScript mappers** | `@flamme-graphql/content-mapper` + `@vue/content-mapper` | In-memory types for `.gql` imports and Vue `<fragment lang="graphql">` blocks     |
+| **GraphQL LSP**        | `@flamme-graphql/cli` (`flamme lsp --stdio`)             | Schema-aware completion, hover docs, go-to-definition, and live `FLM` diagnostics |
 
-## 1. TypeScript 7.1 content mappers
+## 1. TypeScript content mappers
 
-Install the published mapper packages:
+Install TypeScript 7.1 alongside the mapper packages:
 
 ```bash
 pnpm add -D typescript@7.1.2 @vue/content-mapper @flamme-graphql/content-mapper @flamme-graphql/cli
 ```
 
-Register both mappers in `tsconfig.json`:
+Register both mappers and Flamme's Vue `<fragment>` plugin in `tsconfig.json`:
 
 ```json:tsconfig.json
 {
   "contentMappers": [
     {
       "package": "@vue/content-mapper",
-      "extensions": [".vue"]
+      "extensions": [".vue"],
+      "options": {
+        "plugins": [
+          {
+            "name": "@flamme-graphql/content-mapper/vue-plugin",
+            "schema": "./schema.graphql"
+          }
+        ]
+      }
     },
     {
       "package": "@flamme-graphql/content-mapper",
@@ -39,11 +47,15 @@ Register both mappers in `tsconfig.json`:
 }
 ```
 
-In VS Code or Cursor, install **TypeScript Native Preview** (`TypeScriptTeam.native-preview`). In CI, run `pnpm exec tsc --runExternalCode --noEmit`.
+In VS Code or Cursor, install **TypeScript Native Preview** (`TypeScriptTeam.native-preview`). In CI, check types with:
+
+```bash
+pnpm exec tsc --runExternalCode --noEmit
+```
 
 ## 2. GraphQL Language Server (`flamme lsp`)
 
-`flamme lsp --stdio` loads your `flamme.config.ts` (including introspection JSON or HTTP schema endpoints) and bridges directly to the native Rust engine:
+`flamme lsp --stdio` reads `flamme.config.ts` (including introspection JSON or HTTP endpoints) and runs completions, hover docs, and diagnostics over `.gql` files and Vue `<fragment>` blocks:
 
 ```bash
 pnpm exec flamme lsp --stdio
@@ -101,7 +113,7 @@ language-servers = ["typescript-language-server", "flamme-lsp"]
 
 ### VS Code and Cursor
 
-For GraphQL hover/completion/diagnostics alongside TypeScript Native Preview, point a workspace extension at `flamme lsp --stdio` via `vscode-languageclient` (a dedicated Marketplace extension package is tracked separately):
+Until the standalone Marketplace extension ships, wire `flamme lsp --stdio` through `vscode-languageclient` in a workspace extension:
 
 ```ts:extension.ts
 import { LanguageClient, TransportKind } from 'vscode-languageclient/node';
