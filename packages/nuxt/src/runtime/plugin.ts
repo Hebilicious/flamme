@@ -22,6 +22,7 @@ import {
   useRouter,
   useRuntimeConfig,
 } from '#app';
+import { $fetch } from '#build/fetch';
 import {
   clients,
   devtools,
@@ -31,19 +32,7 @@ import {
   prefetchLinks,
 } from '#build/flamme.mjs';
 
-import type { RawFetch } from './transport.js';
 import { installFlamme, onResponseEnd } from './setup.js';
-
-/** Nuxt's `$fetch.raw`, which on the server calls the app's own routes in process. */
-function nuxtFetch(): RawFetch {
-  const fetch: unknown = Reflect.get(globalThis, '$fetch');
-  const raw: unknown = typeof fetch === 'function' ? Reflect.get(fetch, 'raw') : undefined;
-  if (typeof raw !== 'function') {
-    throw new TypeError("@flamme-graphql/nuxt needs Nuxt's global `$fetch` to send requests.");
-  }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `$fetch.raw` is ofetch's raw call, whose options and response this transport's type describes
-  return raw as RawFetch;
-}
 
 export default defineNuxtPlugin({
   name: 'flamme',
@@ -59,7 +48,7 @@ export default defineNuxtPlugin({
       headers: import.meta.server ? useRequestHeaders([...forwardHeaders]) : {},
       requestOrigin: import.meta.server ? useRequestURL().origin : undefined,
       forwardHeadersTo,
-      fetch: nuxtFetch(),
+      fetch: $fetch.raw,
       router: useRouter(),
       onRequestEnd: (end) => {
         onResponseEnd(nuxtApp.ssrContext?.event, end);
