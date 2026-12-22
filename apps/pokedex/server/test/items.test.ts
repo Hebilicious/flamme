@@ -45,6 +45,9 @@ describe('items', () => {
     expect(
       await ask('{ items(search: "charizard", group: MegaStones, champions: true) { name } }'),
     ).toEqual({ items: [{ name: 'Charizardite X' }, { name: 'Charizardite Y' }] });
+    expect(await ask('{ items(search: "kings rock") { name } }')).toEqual({
+      items: [{ name: "King's Rock" }],
+    });
     expect(items.filter((item) => item.inChampions)).toHaveLength(178);
   });
 

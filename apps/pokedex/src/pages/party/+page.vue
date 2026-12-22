@@ -813,6 +813,9 @@ async function reorder(from: number | null, to: number) {
 .coverage .tool-switch button {
   border-radius: 9px;
 }
+.coverage .tool-switch button:hover:not([aria-pressed='true']) {
+  background-color: #ffffff13;
+}
 .coverage .tool-switch button[aria-pressed='true'] {
   background: var(--signal);
   color: var(--rail);

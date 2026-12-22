@@ -39,13 +39,6 @@
   color: var(--key);
   flex: none;
 }
-.power-tool .tool-paper {
-  min-width: 0;
-  background: var(--panel);
-  border: 1px solid var(--divider);
-  border-radius: var(--radius);
-  box-shadow: var(--lift);
-}
 .power-tool .tool-meta {
   font: 500 0.8125rem/1.4 var(--digits);
   color: var(--muted);
@@ -62,26 +55,18 @@
 .power-tool :is(.tool-meta, .counts, .metric, .reading, .parameters, .record) {
   font-variant-numeric: tabular-nums;
 }
-.power-tool :is(.slot, .specimen, .fact, .matchup > span, .move-chip, .attack .type-badge) {
+.power-tool :is(.slot, .specimen, .move-chip, .attack .type-badge) {
   transition: transform 120ms var(--snap);
 }
 @media (hover: hover) and (pointer: fine) {
   .power-tool
-    :is(
-      button:enabled,
-      a,
-      .slot,
-      .specimen,
-      .fact,
-      .matchup > span,
-      .move-chip,
-      .attack .type-badge
-    ):hover:not(:focus-visible) {
+    :is(button:enabled, a, .slot, .specimen, .move-chip, .attack .type-badge):hover:not(
+      :focus-visible
+    ) {
     outline: 1px solid var(--type-fg, var(--focus));
     outline-offset: -1px;
   }
-  .power-tool
-    :is(button:enabled, a, .fact, .matchup > span, .move-chip, .attack .type-badge):hover {
+  .power-tool :is(button:enabled, a, .move-chip, .attack .type-badge):hover {
     background-image: linear-gradient(#ffffff12, #ffffff08);
   }
   .power-tool
@@ -90,11 +75,9 @@
       .counts,
       .item,
       .move-choice,
-      .column-head button,
       .holders a,
       .option > button,
       .abilities a,
-      .fact,
       .tool-switch button
     ):hover:not(:disabled, [aria-pressed='true']) {
     background-color: color-mix(in srgb, var(--type-color) 13%, var(--panel));
@@ -109,7 +92,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .power-tool
-    :is(.fact, .slot, .specimen, .matchup > span, .move-chip, .attack .type-badge):active:not(
+    :is(.slot, .specimen, .move-chip, .attack .type-badge):active:not(
       :has(button:active, a:active, .move-chip:active, span[data-factor]:active)
     ) {
     transform: scale(0.97);

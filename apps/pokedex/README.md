@@ -258,8 +258,9 @@ answered, so a transition wrapped around a _cold_ navigation held the browser's 
 screen for the whole round trip (500ms against this app's fixture) and the click felt stuck; the app
 answered with a gate — `src/species-cache.ts` asked "can the cache pay for this move?" and
 `NavLink`/`useDexNavigation` skipped the transition when it could not. The gate is gone, along with
-the module: every move animates now, cold or warm, and what the reader sees arrive is the target
-**screen** with its pending state.
+the module: a move animates cold or warm, and what the reader sees arrive is the target **screen**
+with its pending state. The next and previous species inside one chapter swap without a transition,
+so a second swipe is never lost to the first one's snapshot.
 
 The device's status strip no longer reads `loading…` for a cold move either. It reported the router
 holding the navigation, which is exactly what no longer happens; what says "not yet" is the screen

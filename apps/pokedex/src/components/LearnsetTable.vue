@@ -80,6 +80,9 @@ function reset() {
   expanded.value = '';
 }
 watch(() => props.id, reset);
+watch(preview, () => {
+  if (effect.value) effect.value.scrollTop = 0;
+});
 watch(
   [
     search,

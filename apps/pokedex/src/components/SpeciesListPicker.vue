@@ -317,6 +317,7 @@ function onKey(event: KeyboardEvent) {
     font-size: 0.875rem;
   }
   .option img {
+    width: 100%;
     height: auto;
   }
   .option :deep(.type-badge) {

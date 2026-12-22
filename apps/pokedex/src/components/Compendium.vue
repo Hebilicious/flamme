@@ -191,7 +191,9 @@ const detail = shallowRef<HTMLElement | null>(null);
 const expanded = ref(false);
 const activeFilters = computed(() => keys.filter((key) => key !== 'q' && read(key)).length);
 const preview = ref('');
-const initialDetail = ref(!selected.value && !keys.some((key) => read(key)));
+/** True until the reader opens, closes or filters: the first record then shows whole. */
+const arriving = ref(!selected.value && !keys.some((key) => read(key)));
+const detailed = computed(() => !preview.value && (arriving.value || !!selected.value));
 
 const current = computed(() => {
   const key = preview.value || selected.value;
@@ -211,7 +213,7 @@ watch(selected, () => {
   preview.value = '';
 });
 function filter(query: LocationQueryRaw) {
-  initialDetail.value = false;
+  arriving.value = false;
   preview.value = '';
   void router.replace({ query: { ...query, [props.kind]: undefined } }).then((failure) => {
     if (!failure && props.records) recordLocalRead();
@@ -229,7 +231,7 @@ function order(key: Column) {
 }
 async function open(slug: string) {
   if (selected.value === slug) preview.value = '';
-  initialDetail.value = false;
+  arriving.value = false;
   await router.push({ query: { ...route.query, [props.kind]: slug } });
   await nextTick();
   if (!listVisible()) detail.value?.focus();
@@ -238,7 +240,7 @@ function listVisible() {
   return detail.value?.closest('.compendium')?.querySelector<HTMLElement>('.index')?.offsetWidth;
 }
 async function close() {
-  initialDetail.value = false;
+  arriving.value = false;
   const position = results.value.findIndex((record) => record.slug === selected.value);
   await router.replace({ query: withoutQueryKeys(route.query, [props.kind]) });
   await nextTick();
@@ -378,7 +380,8 @@ function highlight(slug: string) {
               v-else
               :key="current.slug"
               :record="current"
-              :preview="initialDetail && !preview ? false : !selected || current.slug !== selected"
+              :preview="!detailed"
+              @open="open(current.slug)"
             />
           </template>
           <p v-else-if="selected && records">No matching entry.</p>

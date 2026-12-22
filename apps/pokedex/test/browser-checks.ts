@@ -191,6 +191,14 @@ const PROBES: Readonly<Record<string, string>> = {
       await page.waitForURL('**/7#evolution');
       await page.locator('.specimen-bar .identity:has-text("Squirtle")').waitFor();
     }`,
+  'the scrolled overview names the species after an error screen': `
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(ORIGIN + '/1026');
+    await page.locator('.error-list').waitFor();
+    await page.keyboard.press('ArrowLeft');
+    await page.locator('.hero .nameplate:has-text("Pecharunt")').waitFor();
+    await page.evaluate(() => { document.querySelector('#screen').scrollTop = 2000; });
+    await page.locator('.specimen-bar .identity:has-text("Pecharunt")').waitFor();`,
   'direct chapter links paint once, including sparse moves and eight evolutions': `
     for (const [width, height] of [[1440, 900], [390, 844]]) {
       await page.setViewportSize({ width, height });

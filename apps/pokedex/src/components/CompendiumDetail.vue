@@ -21,6 +21,7 @@ const props = defineProps<{
   readonly record: MovesIndex$result['moves'][number] | AbilitiesIndex$result['abilities'][number];
   readonly preview: boolean;
 }>();
+const emit = defineEmits<{ open: [] }>();
 const search = ref('');
 const isMove = computed(() => 'damageClass' in props.record);
 const move = useQuery(
@@ -108,7 +109,9 @@ watch(search, () => {
         />
       </label>
     </div>
-    <p v-if="preview" class="tool-note">Press Enter to see {{ isMove ? 'learners' : 'holders' }}</p>
+    <button v-if="preview" type="button" class="key" @click="emit('open')">
+      Show {{ isMove ? 'learners' : 'species' }}
+    </button>
     <div v-else-if="!groups && detail.errors.value?.length" role="alert">
       Species unavailable.
       <button class="key" type="button" @click="detail.refetch()">Retry</button>

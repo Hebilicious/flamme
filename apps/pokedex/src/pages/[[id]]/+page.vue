@@ -32,7 +32,7 @@
  * connectivity returns, and the page shows one status banner while it waits. The component imports
  * nothing from `@flamme-graphql/local` to get that.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 
 import { isLoaded } from '@flamme-graphql/vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -518,19 +518,23 @@ const selected = computed(
 );
 const overview = computed(() => selected.value.id === 'overview');
 const scrolled = ref(false);
-let observer: IntersectionObserver | undefined;
-onMounted(() => {
-  const name = document.querySelector('.hero .nameplate');
-  if (!name || typeof IntersectionObserver !== 'function') return;
-  observer = new IntersectionObserver(
-    ([entry]) => {
-      scrolled.value = !!entry && !entry.isIntersecting && entry.boundingClientRect.width > 0;
-    },
-    { root: document.getElementById('screen') },
-  );
-  observer.observe(name);
-});
-onBeforeUnmount(() => observer?.disconnect());
+const overviewPanel = shallowRef<HTMLElement | null>(null);
+watch(
+  overviewPanel,
+  (panel, _, onCleanup) => {
+    const name = panel?.querySelector('.hero .nameplate');
+    if (!name || typeof IntersectionObserver !== 'function') return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        scrolled.value = !!entry && !entry.isIntersecting && entry.boundingClientRect.width > 0;
+      },
+      { root: document.getElementById('screen') },
+    );
+    observer.observe(name);
+    onCleanup(() => observer.disconnect());
+  },
+  { flush: 'post' },
+);
 watch(
   [id, selected],
   () => {
@@ -598,7 +602,7 @@ async function jump(to: string, focus = false) {
         <SpeciesNavigation :id="id" :generation="chosenGeneration" />
       </div>
     </header>
-    <div id="overview" v-show="overview" class="overview" tabindex="-1">
+    <div id="overview" ref="overviewPanel" v-show="overview" class="overview" tabindex="-1">
       <SpeciesPanel
         :id="id"
         :species="shown"

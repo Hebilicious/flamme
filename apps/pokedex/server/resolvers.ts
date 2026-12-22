@@ -592,7 +592,9 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
           if (typeof args.champions === 'boolean' && item.inChampions !== args.champions) {
             return false;
           }
-          const text = normalizeSearchText(`${item.name} ${item.effect} ${item.description}`);
+          const text = normalizeSearchText(
+            `${item.name} ${item.slug} ${item.effect} ${item.description}`,
+          );
           return words.every((word) => text.includes(word));
         });
       },
