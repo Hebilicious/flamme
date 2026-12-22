@@ -20,6 +20,7 @@ import TypeProfile from '../../components/TypeProfile.vue';
 import TypeMatchups from '../../components/TypeMatchups.vue';
 import TypeChart from '../../documents/TypeChart.gql';
 import { queryValue } from '../../query-value.js';
+import { useSheets } from '../../sheet.js';
 import { recordLocalRead, setActiveSpecimenTypes } from '../../telemetry.js';
 
 const { data, partial, errors, refetch } = useQuery(TypeChart);
@@ -81,11 +82,11 @@ const coverage = computed(() =>
   })),
 );
 const add = ref(false);
-const pairing = ref(false);
+const sheets = useSheets();
+const pairing = computed(() => sheets.sheet.value === 'pairings');
 function select(type: PokemonTypeName, other: PokemonTypeName | null) {
   add.value = false;
-  pairing.value = false;
-  void commit(attack.value, type, other);
+  void sheets.close().then(() => commit(attack.value, type, other));
 }
 function pick(type: PokemonTypeName) {
   if (add.value) {
@@ -208,7 +209,7 @@ function testAttack(type: PokemonTypeName) {
           :add="add"
           @select="select"
           @pick="pick"
-          @pair="pairing = true"
+          @pair="sheets.open('pairings')"
         >
           <div class="pair rail" :class="{ testing: incoming }">
             <button
@@ -328,7 +329,7 @@ function testAttack(type: PokemonTypeName) {
       v-if="pairing"
       class="pairings"
       :title="'Pair with ' + first[0]!.toUpperCase() + first.slice(1)"
-      @close="pairing = false"
+      @close="sheets.close()"
     >
       <div class="compare"><span>Add type</span><span>Covers</span><span>Weak to</span></div>
       <div class="partners">

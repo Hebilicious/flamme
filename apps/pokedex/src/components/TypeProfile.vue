@@ -13,6 +13,7 @@ import { normalizeTypeName, type PokemonTypeName } from '../../shared/type-chart
 import { loadedSpeciesList } from '../dex-types.js';
 import TypeExamples from '../pages/types/TypeExamples.gql';
 import SpeciesList from '../pages/dex/+page.gql';
+import { useSheets } from '../sheet.js';
 import InstrumentSheet from './InstrumentSheet.vue';
 import InstrumentIcon from './InstrumentIcon.vue';
 import SpeciesListPicker from './SpeciesListPicker.vue';
@@ -29,7 +30,8 @@ const emit = defineEmits<{
   pick: [type: PokemonTypeName];
   select: [primary: PokemonTypeName, secondary: PokemonTypeName | null];
 }>();
-const lookup = ref(false);
+const sheets = useSheets();
+const lookup = computed(() => sheets.sheet.value === 'lookup');
 const { data, partial, errors, refetch } = useQuery(TypeExamples);
 const roster = useQuery(SpeciesList, undefined, { enabled: lookup });
 const species = computed(() =>
@@ -81,7 +83,6 @@ function choose(id: number) {
   if (!type) return;
   const second = normalizeTypeName(node.types[1] ?? '');
   examples.value.set(typing(type, second), id);
-  lookup.value = false;
   if (errors.value?.length) void refetch();
   emit('select', type, second);
 }
@@ -95,7 +96,7 @@ function choose(id: number) {
           type="button"
           aria-label="Look up Pokémon"
           aria-haspopup="dialog"
-          @click="lookup = true"
+          @click="sheets.open('lookup')"
         >
           <span class="scope">
             <svg viewBox="0 0 240 240" fill="none" stroke="currentColor" aria-hidden="true">
@@ -183,7 +184,7 @@ function choose(id: number) {
         </button>
       </div>
     </div>
-    <InstrumentSheet v-if="lookup" class="lookup" title="Look up Pokémon" @close="lookup = false">
+    <InstrumentSheet v-if="lookup" class="lookup" title="Look up Pokémon" @close="sheets.close()">
       <SpeciesListPicker v-if="species" :species="species" :ids="[]" @choose="choose" />
       <div v-else-if="roster.errors.value?.length" class="tool-empty">
         Roster unavailable.<button type="button" class="key" @click="roster.refetch()">

@@ -449,7 +449,7 @@ const PROBES: Readonly<Record<string, string>> = {
       }));
     });
     const dialog = page.locator('dialog[open]');
-    for (const path of ['/party?sheet=loadout-6', '/party?sheet=slot-2', '/moves?sheet=filters', '/6?sheet=generation#moves', '/133?sheet=evolve-134#evolution', '/6?sheet=stat-rules#stats', '/dex?sheet=sort', '/dex?sheet=party', '/dex?sheet=search']) {
+    for (const path of ['/party?sheet=loadout-6', '/party?sheet=slot-2', '/moves?sheet=filters', '/6?sheet=generation#moves', '/133?sheet=evolve-134#evolution', '/6?sheet=stat-rules#stats', '/dex?sheet=sort', '/dex?sheet=party', '/dex?sheet=search', '/types?sheet=lookup', '/types?type=fire&sheet=pairings']) {
       await page.goto(ORIGIN + path);
       await dialog.waitFor().catch(() => failed.push(path + ' opened nothing'));
       await page.keyboard.press('Escape');
@@ -469,6 +469,15 @@ const PROBES: Readonly<Record<string, string>> = {
     await page.goBack();
     await page.waitForURL((url) => url.pathname === '/party');
     if (page.url().includes('sheet')) failed.push('Back reopened a dialog the reader had left');
+    await page.goto(ORIGIN + '/dex');
+    await page.goto(ORIGIN + '/types?type=fire');
+    await page.locator('[aria-label="Compare second types"]').click();
+    await page.waitForURL('**/types?type=fire&sheet=pairings');
+    await page.locator('.partners button[data-type="ground"]').click();
+    await page.waitForURL('**/types?type=fire&type2=ground');
+    await dialog.waitFor({ state: 'detached' });
+    await page.goBack();
+    await page.waitForURL('**/dex');
     await page.goto(ORIGIN + '/6#moves');
     await page.locator('[aria-label="Search learnset"]').fill('fire');
     await page.waitForURL('**/6?q=fire#moves');
