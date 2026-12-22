@@ -1,10 +1,9 @@
 /** TypeScript builds the declarations and project references. Vite bundles the two public ESM entries. */
-import { execFileSync } from 'node:child_process';
+import { execSync } from 'node:child_process';
 
 import { build } from 'vite';
 
-const tsc = process.platform === 'win32' ? 'tsc.cmd' : 'tsc';
-execFileSync(tsc, ['--build', 'tsconfig.build.json'], { stdio: 'inherit' });
+execSync('tsc --build tsconfig.build.json', { stdio: 'inherit' });
 
 await build({
   configFile: false,
@@ -22,7 +21,7 @@ await build({
     },
     rolldownOptions: {
       external: [/^node:/, 'graphql', 'oxc-parser', '@vue/compiler-sfc'],
-      output: { entryFileNames: '[name].js' },
+      output: { entryFileNames: '[name].js', sourcemapExcludeSources: true },
     },
   },
 });
