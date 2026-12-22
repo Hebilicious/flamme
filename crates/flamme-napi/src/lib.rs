@@ -4,6 +4,8 @@
 //! The driver keeps emitted text in a per-response tree until a plugin or
 //! result consumer asks for it.
 
+mod landing;
+
 use flamme_core::request::{CompileRequest, CompileResponse};
 use napi::{Env, bindgen_prelude::ObjectFinalize};
 use std::collections::HashMap;

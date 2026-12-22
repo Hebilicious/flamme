@@ -13,8 +13,9 @@
  */
 
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, join, relative, resolve } from 'node:path';
+import { readFile, readdir, rm, stat } from 'node:fs/promises';
+import { writeOutputs } from './landing.js';
+import { join, relative, resolve } from 'node:path';
 
 import {
   clientConfig,
@@ -59,7 +60,7 @@ import {
 } from './diagnostics.js';
 import { type ExtractResult, type PhaseObserver, type RawDocument } from './extract.js';
 import { type IrDocument } from './ir.js';
-import { artifactModulePath, compareNames } from './naming.js';
+import { artifactModulePath } from './naming.js';
 import { toPosix } from './offsets.js';
 import {
   createCompilerHost,
@@ -871,46 +872,13 @@ export async function landTree(input: LandTreeInput): Promise<readonly string[]>
   await stopIfCancelled(input.signal);
   const directories = input.artifactDirectories ?? ['artifacts'];
   const options = input.onPhase === undefined ? {} : { onPhase: input.onPhase };
-  const entries = [...host.emit.entries()].toSorted((a, b) => compareNames(a[0], b[0]));
   const written: string[] = [];
-  const landed: string[] = [];
-  let counter = 0;
   try {
-    await timed(options.onPhase, 'write', async () => {
-      const outcomes = await Promise.allSettled(
-        entries.map(async ([file, content]): Promise<string | undefined> => {
-          const absolute = join(config.runtimeDir, file);
-          await mkdir(dirname(absolute), { recursive: true });
-          const existing = await readFile(absolute, 'utf8').catch(() => undefined);
-          if (existing === content) {
-            return undefined;
-          }
-          counter += 1;
-          const temporary = `${absolute}.${process.pid}-${counter}.tmp`;
-          try {
-            await writeFile(temporary, content, 'utf8');
-            await rename(temporary, absolute);
-          } catch (error) {
-            await rm(temporary, { force: true }).catch(() => undefined);
-            throw new EmitError(`cannot write ${file}: ${errorMessage(error)}`);
-          }
-          landed.push(file);
-          return file;
-        }),
-      );
-      for (const outcome of outcomes) {
-        if (outcome.status === 'rejected') {
-          throw outcome.reason;
-        }
-      }
-      for (const outcome of outcomes) {
-        if (outcome.status === 'fulfilled' && outcome.value !== undefined) {
-          written.push(outcome.value);
-        }
-      }
-    });
+    await timed(options.onPhase, 'write', () =>
+      writeOutputs(config.runtimeDir, host.emit, written),
+    );
   } catch (error) {
-    await Promise.all(landed.map((file) => rm(join(config.runtimeDir, file), { force: true })));
+    await Promise.all(written.map((file) => rm(join(config.runtimeDir, file), { force: true })));
     throw error instanceof EmitError ? error : new EmitError(errorMessage(error));
   }
   await removeEmitted(config, host.emit.deleted());
