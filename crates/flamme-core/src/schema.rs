@@ -30,7 +30,8 @@ pub const SCHEMA_DIRECTIVE_DEFINITIONS: &[&str] = &[
     "directive @key(fields: [String!]!) on OBJECT | INTERFACE",
     "directive @mask_enable on FRAGMENT_SPREAD",
     "directive @mask_disable on FRAGMENT_SPREAD",
-    "directive @cache(policy: CachePolicy, partial: Boolean) on QUERY | MUTATION | SUBSCRIPTION",
+    "directive @cache(policy: CachePolicy) on QUERY | MUTATION | SUBSCRIPTION",
+    "directive @partial on QUERY | FRAGMENT_DEFINITION",
     "directive @dedupe(cancelFirst: Boolean, match: DedupeMatchMode) on QUERY | MUTATION",
     "directive @prepend on FRAGMENT_SPREAD",
     "directive @append on FRAGMENT_SPREAD",
@@ -1660,10 +1661,10 @@ mod tests {
 
     #[test]
     fn merge_skips_a_schema_that_declares_cache() {
-        let sdl = "directive @cache(policy: CachePolicy, partial: Boolean) on QUERY\n\ntype Query { id: ID! }\n";
+        let sdl = "directive @cache(policy: CachePolicy) on QUERY\n\ntype Query { id: ID! }\n";
         let merged = merge_directive_definitions(sdl);
         assert!(!merged.contains(
-            "directive @cache(policy: CachePolicy, partial: Boolean) on QUERY | MUTATION | SUBSCRIPTION"
+            "directive @cache(policy: CachePolicy) on QUERY | MUTATION | SUBSCRIPTION"
         ));
         assert!(merged
             .contains("enum CachePolicy { CacheOrNetwork NetworkOnly CacheAndNetwork CacheOnly }"));

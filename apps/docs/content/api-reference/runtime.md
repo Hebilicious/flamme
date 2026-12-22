@@ -2,7 +2,7 @@
 slug: "runtime"
 package: "@flamme-graphql/runtime"
 subpaths: "@flamme-graphql/runtime/core"
-exports: 190
+exports: 193
 summary: "The client, document store, plugin pipeline, and normalized cache. Framework-agnostic and free of workspace dependencies."
 ---
 
@@ -42,6 +42,35 @@ class Pending {
 
 ```ts
 const PendingValue: Pending;
+```
+
+### `isComplete`
+
+`function` · `src/complete.ts`
+
+```ts
+function isComplete<T>(data: T): data is CompleteResultOf<T>;
+```
+
+### `CompleteResultOf`
+
+`type` · `src/complete.ts`
+
+```ts
+type CompleteResultOf<T> =
+  NonNullable<T> extends PartialResult<unknown, infer TComplete>
+    ? Extract<TComplete, NonNullable<T>>
+    : NonNullable<T>;
+```
+
+### `PartialResult`
+
+`type` · `src/complete.ts`
+
+```ts
+type PartialResult<TPartial, TComplete> = TPartial & {
+  readonly " $complete"?: TComplete;
+};
 ```
 
 ### `IncrementalPatch`
@@ -947,7 +976,6 @@ interface ClientConfig {
   readonly cache?: Cache;
   readonly plugins?: readonly ClientPlugin[];
   readonly cachePolicy?: CachePolicy;
-  readonly partial?: boolean;
   readonly keys?: Readonly<Record<string, readonly string[]>>;
   readonly defaultKeys?: readonly string[];
   readonly scalars?: ScalarCodecs;
@@ -1095,7 +1123,6 @@ interface ResolvedClientConfig extends ClientConfig {
   readonly cache: Cache;
   readonly plugins: readonly ClientPlugin[];
   readonly cachePolicy: CachePolicy;
-  readonly partial: boolean;
   readonly keys: Readonly<Record<string, readonly string[]>>;
   readonly defaultKeys: readonly string[];
   readonly scalars: ScalarCodecs;
@@ -2200,6 +2227,7 @@ interface ReadOptions {
   readonly mask?: boolean;
   readonly loading?: boolean;
   readonly checkFetch?: boolean;
+  readonly partialDocument?: boolean;
   readonly previous?: unknown;
   readonly layer?: CacheLayer;
   readonly scalars?: ScalarCodecs;

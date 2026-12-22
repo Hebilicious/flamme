@@ -25,7 +25,7 @@ export function queryPlugin(): ClientPlugin {
       }
       const cache = ctx.client.cache;
       const artifact = ctx.artifact;
-      const partialAllowed = artifact.partial ?? ctx.client.config.partial;
+      const partialAllowed = artifact.partial === true;
       if (state.read !== null && state.read.hasData && !state.read.fetchPartial) {
         state.resetPartialRecovery();
       }

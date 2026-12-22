@@ -277,7 +277,6 @@ export function nativeConfig(config: ResolvedConfig): Record<string, unknown> {
     types: serializeTypes(config.types),
     defaultKeys: config.defaultKeys,
     defaultCachePolicy: config.defaultCachePolicy,
-    defaultPartial: config.defaultPartial,
     defaultPaginateMode: config.defaultPaginateMode,
     defaultListPosition: config.defaultListPosition,
     defaultListTarget: config.defaultListTarget,

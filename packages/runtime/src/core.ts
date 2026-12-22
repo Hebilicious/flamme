@@ -19,6 +19,7 @@ import { StaleManager } from './cache/stale.js';
 import { discardOverlay, InMemoryStorage } from './cache/storage.js';
 import type { CacheSubscriptions } from './cache/subscriptions.js';
 import { writeSelection } from './cache/write.js';
+import { markCompleteSnapshot } from './complete.js';
 import { fragmentSubscriptionKey, isFragmentRef } from './mask.js';
 import { detectPayloadOmissions } from './omissions.js';
 import { CACHE_MISS } from './plugins/cache.js';
@@ -160,6 +161,7 @@ function client({ fetch, scalars }: CoreConfig, cache: ReturnType<typeof records
       variables,
       parent,
       checkFetch,
+      ...(artifact.partial === true ? { partialDocument: true } : {}),
       ...(artifact.scalars && { scalars: artifact.scalars }),
     });
     const effectiveErrors =
@@ -172,6 +174,9 @@ function client({ fetch, scalars }: CoreConfig, cache: ReturnType<typeof records
         : result.partial && artifact.partial !== true
           ? null
           : result.data;
+    if (!result.partial && exposedData !== null) {
+      markCompleteSnapshot(exposedData);
+    }
     return {
       data: exposedData,
       partial: result.partial,

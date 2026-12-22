@@ -13,9 +13,11 @@ import type {
 import type { DisposalStack } from '../src/disposal.js';
 import {
   fragmentKey,
+  isComplete,
   isLoaded,
   isPending,
   PendingValue,
+  type PartialResult,
   type Artifact,
   type ArtifactData,
   type ArtifactInput,
@@ -680,4 +682,34 @@ test('every declared contract is importable as a type', () => {
   expectTypeOf<ContractSurface['extractPageInfo']>().returns.toExtend<PageInfo>();
   expectTypeOf<ContractSurface['computeKey']>().returns.toBeString();
   expectTypeOf<ContractSurface['keyFieldsForType']>().returns.toEqualTypeOf<readonly string[]>();
+});
+
+test('isComplete narrows PartialResult to its exact complete type, preserving conditionals, nullables, fragment refs, and custom scalars', () => {
+  type Complete = {
+    readonly species: {
+      readonly id: number;
+      readonly name: string;
+      readonly bio: string | null;
+      readonly seenAt: Date | null;
+      readonly note?: string | null;
+      readonly ' $fragments': { readonly Card: FragmentRef };
+    } | null;
+  };
+  type PartialView = PartialResult<
+    {
+      readonly species?: {
+        readonly id?: number;
+        readonly name?: string;
+        readonly bio?: string | null;
+        readonly seenAt?: Date | null;
+        readonly note?: string | null;
+        readonly ' $fragments': { readonly Card: FragmentRef };
+      } | null;
+    },
+    Complete
+  >;
+  const data = null as PartialView | null;
+  if (isComplete(data)) {
+    expectTypeOf(data).toEqualTypeOf<Complete>();
+  }
 });

@@ -73,7 +73,7 @@ query MoveStats($id: Int!) {
 }
 ```
 
-If `power` or `accuracy` arrives `null`, `move` reads as `null`, the handle sets `partial: true`, and dev mode logs a warning. On union/interface parents, a missing `@required` field reads as `REQUIRED_MISSING_TYPENAME` so exhaustive `switch` checks fall through safely. `[T] @required` tightens the list itself, not its elements. On non-null fields it warns (`FLM1072`); on list spreads (`FLM1008`) or invalid locations (`FLM1007`) it fails.
+If `power` or `accuracy` arrives `null`, `move` reads as `null`, and dev mode logs a warning. On union/interface parents, a missing `@required` field reads as `REQUIRED_MISSING_TYPENAME` so exhaustive `switch` checks fall through safely. `[T] @required` tightens the list itself, not its elements. On non-null fields it warns (`FLM1072`); on list spreads (`FLM1008`) or invalid locations (`FLM1007`) it fails. On `@partial` documents, a missing `@required` field is simply absent while an explicit server `null` still bubbles up.
 
 ## `@include` and `@skip`
 
@@ -137,9 +137,7 @@ expected: A list queried with `items(status: "active")` stays at two items when 
 ## `@cache` and `@dedupe`
 
 ```graphql
-query Search($q: String!)
-@cache(policy: NetworkOnly, partial: true)
-@dedupe(match: all, cancelFirst: true) {
+query Search($q: String!) @cache(policy: NetworkOnly) @dedupe(match: all, cancelFirst: true) {
   search(q: $q) {
     id
     name
@@ -147,7 +145,25 @@ query Search($q: String!)
 }
 ```
 
-`@cache` sets `policy` (`CacheOrNetwork`, `NetworkOnly`, `CacheAndNetwork`, `CacheOnly`) and `partial` on queries (`FLM1008` on fragments; `FLM1071` warning on mutations/subscriptions). `@dedupe` sets `match` (`variables` default or `all`) and `cancelFirst` (aborts the prior in-flight request instead of joining it).
+`@cache` sets `policy` (`CacheOrNetwork`, `NetworkOnly`, `CacheAndNetwork`, `CacheOnly`) on queries (`FLM1008` on fragments; `FLM1071` warning on mutations/subscriptions). `@cache(partial:)` was removed (`FLM1077`); use `@partial` instead. `@dedupe` sets `match` (`variables` default or `all`) and `cancelFirst` (aborts the prior in-flight request instead of joining it).
+
+## `@partial`
+
+By default, Flamme holds back incomplete cached data as `null` until every field the component selected is present. Place `@partial` on a query or fragment definition when a screen should render whatever is already cached (for example, offline):
+
+```graphql
+query SpeciesPage($id: Int!) @partial {
+  species(id: $id) {
+    name
+    types
+    champions {
+      status
+    }
+  }
+}
+```
+
+`@partial` emits deep-optional types (`PartialResult<..., Name$complete>`) so missing fields are represented honestly in TypeScript, keeps whatever is cached if a request fails, and still fetches missing fields from the network. Narrow a verified complete Flamme snapshot back to its exact complete type with `isComplete(data)` from `@flamme-graphql/vue` or `@flamme-graphql/runtime`. Combining `@partial` and `@loading` on the same document is a compile error (`FLM1078`).
 
 ## `@loading`
 

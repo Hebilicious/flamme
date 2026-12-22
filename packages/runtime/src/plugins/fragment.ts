@@ -10,7 +10,7 @@
  */
 import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { requestStateOf } from '../pipeline.js';
-import { readDocument, reportPartial } from '../reader.js';
+import { readDocument, reportPartial, resolveExposedData } from '../reader.js';
 import type { CacheMessage } from '../cache.js';
 import { devWarn } from '../dev.js';
 import { fragmentSubscriptionKey } from '../mask.js';
@@ -34,7 +34,7 @@ export function fragmentPlugin(): ClientPlugin {
       }
       const cache = ctx.client.cache;
       const artifact = ctx.artifact;
-      const partialAllowed = artifact.partial ?? ctx.client.config.partial;
+      const partialAllowed = artifact.partial === true;
 
       const dispose = cache.subscribe({
         key: fragmentSubscriptionKey(reference, artifact.hash),
@@ -49,8 +49,17 @@ export function fragmentPlugin(): ClientPlugin {
             previous: ctx.result.data,
             ...(state.layer === null ? {} : { layer: state.layer }),
           });
+          const exposed = resolveExposedData({
+            read,
+            partialAllowed,
+            allowLoadingFrame: artifact.enableLoadingState !== undefined,
+            retained: state.getRetainedData(),
+            optimistic: cache.storage.layers.length > 1,
+            artifactName: artifact.name,
+          });
+          state.setRetainedData(exposed.nextRetained);
           state.commitBackground({
-            data: read.data,
+            data: exposed.data,
             partial: reportPartial(read.partial, partialAllowed),
             stale: read.stale,
             source: read.partial ? 'partial' : 'cache',

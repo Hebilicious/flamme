@@ -97,6 +97,12 @@ export interface ReadOptions {
    */
   readonly checkFetch?: boolean;
   /**
+   * `true` when reading a `@partial` document: unknown linked list rows read as `undefined`
+   * (distinct from server-returned `null` slots), and missing `@required` fields remain missing
+   * rather than cascading `null`.
+   */
+  readonly partialDocument?: boolean;
+  /**
    * Previous snapshot for structural sharing (§6.5 rule 1). Supplied by the **subscription
    * registry**, which owns one last-snapshot slot per `FragmentKey`; a caller that reads without
    * going through a subscription passes nothing and gets a fresh object graph.

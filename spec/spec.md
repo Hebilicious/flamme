@@ -1398,7 +1398,6 @@ export interface FlammeConfig {
   /** Fallback key fields for every type. Default `['id']`. */
   readonly defaultKeys?: readonly string[]
   readonly defaultCachePolicy?: CachePolicy
-  readonly defaultPartial?: boolean
   readonly defaultPaginateMode?: 'SinglePage' | 'Infinite'
   readonly defaultListPosition?: 'first' | 'last'
   readonly defaultListTarget?: 'all' | 'single'
@@ -1538,7 +1537,6 @@ Defaults (every option that has one):
 | `types` | `{}` | |
 | `defaultKeys` | `['id']` | Houdini's `keyFieldsForType` falls back to `defaultKeys ?? ['id']` `[houdini-architecture.md D]` |
 | `defaultCachePolicy` | `CacheOrNetwork` | D4/D5 |
-| `defaultPartial` | `false` | |
 | `defaultPaginateMode` | `SinglePage` | Matches the PoC; Houdini's default is Infinite, see §14 |
 | `defaultListPosition` | `last` | Houdini's `defaultListPosition` `[houdini-architecture.md F]` |
 | `defaultListTarget` | `single` | Houdini's `defaultListTarget` |
@@ -3522,7 +3520,8 @@ directive @list(name: String!, connection: Boolean) on FIELD
 directive @key(fields: [String!]!) on OBJECT | INTERFACE
 directive @mask_enable on FRAGMENT_SPREAD
 directive @mask_disable on FRAGMENT_SPREAD
-directive @cache(policy: CachePolicy, partial: Boolean) on QUERY | MUTATION | SUBSCRIPTION
+directive @cache(policy: CachePolicy) on QUERY | MUTATION | SUBSCRIPTION
+directive @partial on QUERY | FRAGMENT_DEFINITION
 directive @dedupe(cancelFirst: Boolean, match: DedupeMatchMode) on QUERY | MUTATION
 directive @prepend on FRAGMENT_SPREAD
 directive @append on FRAGMENT_SPREAD

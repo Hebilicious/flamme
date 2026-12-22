@@ -23,7 +23,8 @@ import type { IncrementalPatch } from './incremental.js';
 import { NO_DEFERRED } from './incremental.js';
 import { createQueryLifecycle, sendMutation } from './lifecycle.js';
 import type { QueryLifecycle, QueryLifecycleOptions } from './lifecycle.js';
-import { isPending } from './loading.js';
+import { markCompleteSnapshot } from './complete.js';
+import { isLoadingFrame, isPending } from './loading.js';
 import type { ClientPlugin } from './pipeline.js';
 import type { QueryResult } from './result.js';
 import type { HydrateOptions, SerializedCache, SerializedChanges } from './serialize.js';
@@ -159,7 +160,6 @@ export interface ClientConfig {
   readonly cache?: Cache;
   readonly plugins?: readonly ClientPlugin[];
   readonly cachePolicy?: CachePolicy;
-  readonly partial?: boolean;
   /** Cache-key configuration: type name → key fields. The compiler merges schema `@key` with `config.types`. */
   readonly keys?: Readonly<Record<string, readonly string[]>>;
   readonly defaultKeys?: readonly string[];
@@ -209,7 +209,6 @@ export interface ResolvedClientConfig extends ClientConfig {
   readonly cache: Cache;
   readonly plugins: readonly ClientPlugin[];
   readonly cachePolicy: CachePolicy;
-  readonly partial: boolean;
   readonly keys: Readonly<Record<string, readonly string[]>>;
   readonly defaultKeys: readonly string[];
   readonly scalars: ScalarCodecs;
@@ -226,6 +225,11 @@ export class Client {
   readonly config: ResolvedClientConfig;
 
   constructor(config: ClientConfig) {
+    if (Reflect.get(config, 'partial') !== undefined) {
+      throw new Error(
+        'ClientConfig.partial was removed; mark individual queries or fragments with @partial instead.',
+      );
+    }
     const cache =
       config.cache ??
       new Cache({
@@ -245,7 +249,6 @@ export class Client {
       cache,
       plugins: config.plugins ?? [],
       cachePolicy: config.cachePolicy ?? 'CacheOrNetwork',
-      partial: config.partial ?? false,
       keys: config.keys ?? {},
       defaultKeys: config.defaultKeys ?? ['id'],
       scalars: config.scalars ?? {},
@@ -350,7 +353,7 @@ export class Client {
         await Promise.resolve();
         assertAlive(this, 'query');
         if (this.cache.dataEpoch !== epoch) return emptyResult(variables);
-        return cachedResult(hit, variables, artifact.partial ?? this.config.partial);
+        return cachedResult(hit, variables, artifact.partial === true);
       }
     }
     const lifecycle = lifecycleFor(this, artifact, options.variables);
@@ -468,7 +471,7 @@ export class Client {
     const read = readDocument<TData>(this.cache, artifact, reference.variables, {
       parent: reference.parent,
     });
-    const partialOk = artifact.partial ?? this.config.partial;
+    const partialOk = artifact.partial === true;
     const exposed = resolveExposedData({
       read,
       partialAllowed: partialOk,
@@ -500,7 +503,7 @@ export class Client {
     assertAlive(this, 'subscribeFragment');
     this.cache.registerFragment(artifact.name, artifact.selection);
     let retained: TData | null = null;
-    const partialOk = artifact.partial ?? this.config.partial;
+    const partialOk = artifact.partial === true;
     const emit = (): void => {
       const read = readDocument<TData>(this.cache, artifact, reference.variables, {
         parent: reference.parent,
@@ -577,7 +580,7 @@ export class Client {
     assertAlive(this, 'readQuery');
     const resolved = marshalInputs(artifact, variables, this.config.scalars);
     const read = readDocument<TData>(this.cache, artifact, resolved);
-    const partialOk = artifact.partial ?? this.config.partial;
+    const partialOk = artifact.partial === true;
     const exposed = resolveExposedData({
       read,
       partialAllowed: partialOk,
@@ -1157,6 +1160,9 @@ function cachedResult<TData>(
   resolved: Variables,
   partialAllowed: boolean,
 ): QueryResult<TData> {
+  if (!read.partial && read.data !== null && !isLoadingFrame(read.data)) {
+    markCompleteSnapshot(read.data);
+  }
   return freezeResult<TData>({
     data: read.data,
     errors: null,

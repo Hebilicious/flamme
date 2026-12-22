@@ -102,7 +102,6 @@ Flamme loads `flamme.config.ts` (or `flamme.config.json` / `graphql.config.ts`) 
 | `defer`                  | `'server'`                           | `'server'` incremental delivery or `'client'` refetch                   |
 | `types`, `defaultKeys`   | `{}`, `['id']`                       | Per-type cache key fields and `resolveQuery`                            |
 | `defaultCachePolicy`     | `'CacheOrNetwork'`                   | Default policy baked into query artifacts                               |
-| `defaultPartial`         | `false`                              | Default partial-read behavior for queries                               |
 | `defaultPaginateMode`    | `'Infinite'`                         | `'Infinite'` or `'SinglePage'` for `@paginate`                          |
 | `defaultListPosition`    | `'last'`                             | `'first'` or `'last'` default for `@list` inserts                       |
 | `defaultListTarget`      | `'single'`                           | `'single'` or `'all'` target scope for list mutations                   |

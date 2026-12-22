@@ -206,8 +206,6 @@ pub struct RustConfig {
     pub default_keys: Vec<String>,
     /// Cache policy baked into every query artifact.
     pub default_cache_policy: CachePolicy,
-    /// `partial` baked into every query artifact.
-    pub default_partial: bool,
     /// `mode` for a bare `@paginate` (`Infinite`, Houdini's default).
     pub default_paginate_mode: String,
     /// Position of a generated list insert without `@prepend`/`@append`.
@@ -262,7 +260,6 @@ impl Default for RustConfig {
             types: JsObject::new(),
             default_keys: vec!["id".into()],
             default_cache_policy: CachePolicy::CacheOrNetwork,
-            default_partial: false,
             default_paginate_mode: "Infinite".into(),
             default_list_position: "last".into(),
             default_list_target: "single".into(),

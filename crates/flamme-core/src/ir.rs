@@ -286,7 +286,13 @@ pub fn build_ir(
         plugin_data: build_plugin_data(definition),
         enable_loading_state: loading.map(str::to_string),
         policy: if is_query { Some(policy_of(definition, config)) } else { None },
-        partial: if is_query { Some(partial_of(definition, config)) } else { None },
+        partial: if is_query {
+            Some(partial_of(definition))
+        } else if document.kind == ArtifactKind::Fragment && partial_of(definition) {
+            Some(true)
+        } else {
+            None
+        },
         paginated: paginated_paths,
         lists: state.lists.clone(),
         deferred: if state.deferred.is_empty() { None } else { Some(state.deferred.clone()) },
@@ -452,14 +458,9 @@ fn policy_of(definition: &Definition, config: &RustConfig) -> CachePolicy {
     }
 }
 
-/// The `partial` flag a query artifact carries.
-fn partial_of(definition: &Definition, config: &RustConfig) -> bool {
-    let directive = find_directive(definition_directives(definition), "cache");
-    let value = directive.and_then(|directive| directive.argument("partial")).map(|entry| &entry.value);
-    match value {
-        Some(Value::BooleanValue { value, .. }) => *value,
-        _ => config.default_partial,
-    }
+/// `true` when the query or fragment definition carries `@partial`.
+fn partial_of(definition: &Definition) -> bool {
+    find_directive(definition_directives(definition), "partial").is_some()
 }
 
 /// The plugin data a `@dedupe` definition contributes.
@@ -891,7 +892,8 @@ impl State<'_> {
                             &when,
                             required,
                             defer.clone(),
-                            if alias.is_some() { None } else { conditions.as_ref() },
+                            conditions.as_ref(),
+                            alias.is_some(),
                             if masked { None } else { Some(&mut aliases) },
                         );
                     }
@@ -926,6 +928,7 @@ impl State<'_> {
                             ..context.clone()
                         },
                     );
+                    let inline_conditions = conditions_of(&node.directives, context.bindings.as_deref());
                     let nested = match &inline_defer {
                         None => raw,
                         Some(spec) => mark_deferred_selection(&raw, spec),
@@ -934,14 +937,17 @@ impl State<'_> {
                         if name == TYPENAME {
                             continue;
                         }
-                        let merged = merge_field_spec(fields.get(name), spec);
+                        let contributed = match &inline_conditions {
+                            None => spec.clone(),
+                            Some(conds) => mark_spread(spec, conds, false, None),
+                        };
+                        let merged = merge_field_spec(fields.get(name), &contributed);
                         fields.insert(name.to_string(), merged);
                         if condition.is_none() {
-                            let merged = merge_field_spec(common.get(name), spec);
+                            let merged = merge_field_spec(common.get(name), &contributed);
                             common.insert(name.to_string(), merged);
                         }
                     }
-                    let inline_conditions = conditions_of(&node.directives, context.bindings.as_deref());
                     let conditioned = |directives: &Option<Vec<DirectiveSpec>>| match &inline_conditions {
                         None => directives.clone(),
                         Some(outer) => {
@@ -1579,13 +1585,22 @@ fn inline_fragment(
     required: bool,
     defer: Option<DeferredSpec>,
     conditions: Option<&Vec<DirectiveSpec>>,
+    aliased: bool,
     aliases: Option<&mut JsObject<FragmentAliasSpec>>,
 ) {
     let raw = state.build_selection(&fragment.selection_set, context);
     let raw_aliases = raw.fragment_aliases.clone();
     let built = if masked { hide_selection(&raw) } else { raw };
+    let mut field_conditions: Vec<DirectiveSpec> = when.to_vec();
+    if let Some(conds) = conditions {
+        field_conditions.extend(conds.iter().cloned());
+    }
     for (name, spec) in built.fields.iter() {
-        let contributed = mark_spread(spec, when, required, defer.as_ref());
+        let contributed = if name == TYPENAME {
+            mark_spread(spec, when, required, defer.as_ref())
+        } else {
+            mark_spread(spec, &field_conditions, required, defer.as_ref())
+        };
         if name == TYPENAME {
             if !fields.contains_key(name) {
                 fields.insert(name.to_string(), contributed);
@@ -1597,9 +1612,10 @@ fn inline_fragment(
         let merged = merge_field_spec(common.get(name), &contributed);
         common.insert(name.to_string(), merged);
     }
+    let spread_conds = if aliased { None } else { conditions };
     for (name, spec) in built.fragments.iter() {
         let mut contributed = spec.clone();
-        if let Some(conditions) = conditions {
+        if let Some(conditions) = spread_conds {
             let mut directives = conditions.clone();
             directives.extend(spec.directives.clone().unwrap_or_default());
             contributed.directives = Some(directives);
@@ -1610,7 +1626,7 @@ fn inline_fragment(
     if let Some(aliases) = aliases {
         for (name, spec) in raw_aliases.iter() {
             let mut contributed = spec.clone();
-            if let Some(conditions) = conditions {
+            if let Some(conditions) = spread_conds {
                 let mut directives = conditions.clone();
                 directives.extend(spec.directives.clone().unwrap_or_default());
                 contributed.directives = Some(directives);

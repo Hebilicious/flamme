@@ -32,6 +32,7 @@ pub const SUPPORTED_DIRECTIVES: &[&str] = &[
     "mask_enable",
     "mask_disable",
     "cache",
+    "partial",
     "dedupe",
     "prepend",
     "append",
@@ -1126,6 +1127,18 @@ fn validate_document(
                 ctx.at(directive.loc),
             ).build());
         }
+        if name == "cache" {
+            if let Some(arg) = directive.argument("partial") {
+                diagnostics.push(
+                    DiagnosticInput::error(
+                        "FLM1077",
+                        "@cache(partial:) was removed; place @partial on the query or fragment definition instead.",
+                        ctx.at(arg.loc),
+                    )
+                    .build(),
+                );
+            }
+        }
         if name == "cache" && document.kind != ArtifactKind::Query {
             diagnostics.push(DiagnosticInput::warning(
                 "FLM1071",
@@ -1135,6 +1148,29 @@ fn validate_document(
                 ),
                 ctx.at(directive.loc),
             ).build());
+        }
+        if name == "partial" {
+            if !matches!(document.kind, ArtifactKind::Query | ArtifactKind::Fragment) {
+                diagnostics.push(
+                    DiagnosticInput::error(
+                        "FLM1008",
+                        "Directive \"@partial\" is only supported on query and fragment definitions.",
+                        ctx.at(directive.loc),
+                    )
+                    .build(),
+                );
+            } else if has_document_loading(definition)
+                || has_selection_loading(Some(definition_selection_set(definition)))
+            {
+                diagnostics.push(
+                    DiagnosticInput::error(
+                        "FLM1078",
+                        "A document cannot carry both @partial and @loading; both decide how missing fields are represented.",
+                        ctx.at(directive.loc),
+                    )
+                    .build(),
+                );
+            }
         }
     }
 
@@ -1178,6 +1214,32 @@ fn validate_document(
 /// True when the document or fragment definition carries a document-level `@loading`.
 fn has_document_loading(definition: &Definition) -> bool {
     find_directive(definition_directives(definition), "loading").is_some()
+}
+
+/// True when any field, spread, or inline fragment in `set` carries `@loading`.
+fn has_selection_loading(set: Option<&SelectionSet>) -> bool {
+    let Some(set) = set else {
+        return false;
+    };
+    for selection in &set.selections {
+        let directives = match selection {
+            Selection::Field(node) => &node.directives,
+            Selection::FragmentSpread(node) => &node.directives,
+            Selection::InlineFragment(node) => &node.directives,
+        };
+        if find_directive(directives, "loading").is_some() {
+            return true;
+        }
+        let nested = match selection {
+            Selection::Field(node) => node.selection_set.as_ref(),
+            Selection::InlineFragment(node) => Some(&node.selection_set),
+            Selection::FragmentSpread(_) => None,
+        };
+        if has_selection_loading(nested) {
+            return true;
+        }
+    }
+    false
 }
 
 /// The root type of a fragment's type condition or an operation's operation type.
@@ -2382,10 +2444,11 @@ fn fallback_directives() -> Vec<(&'static str, DirectiveDef)> {
             "cache",
             directive(
                 "cache",
-                vec![arg("policy", "CachePolicy", None), arg("partial", "Boolean", None)],
+                vec![arg("policy", "CachePolicy", None)],
                 &["QUERY", "MUTATION", "SUBSCRIPTION"],
             ),
         ),
+        ("partial", directive("partial", vec![], &["QUERY", "FRAGMENT_DEFINITION"])),
         (
             "dedupe",
             directive(
@@ -5555,6 +5618,9 @@ impl<'a> Validator<'a> {
             return;
         };
         for argument in &node.arguments {
+            if directive_name == "cache" && argument.name.value == "partial" {
+                continue;
+            }
             if known.iter().any(|name| *name == argument.name.value) {
                 continue;
             }

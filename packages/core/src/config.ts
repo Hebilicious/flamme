@@ -250,8 +250,6 @@ export interface FlammeConfig {
   readonly defaultKeys?: readonly string[];
   /** Cache policy baked into every query artifact. */
   readonly defaultCachePolicy?: CachePolicy;
-  /** `partial` baked into every query artifact. */
-  readonly defaultPartial?: boolean;
   /** `mode` for a bare `@paginate`; `Infinite`, matching Houdini. */
   readonly defaultPaginateMode?: 'SinglePage' | 'Infinite';
   /** Position of a generated list insert without `@prepend`/`@append`. */
@@ -296,7 +294,6 @@ export interface ResolvedConfig extends FlammeConfig {
   readonly types: Readonly<Record<string, TypeConfig>>;
   readonly defaultKeys: readonly string[];
   readonly defaultCachePolicy: CachePolicy;
-  readonly defaultPartial: boolean;
   readonly defaultPaginateMode: 'SinglePage' | 'Infinite';
   readonly defaultListPosition: 'first' | 'last';
   readonly defaultListTarget: 'all' | 'single';
@@ -539,6 +536,12 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
       'CacheOnly',
     ]);
   }
+  if (Reflect.get(config, 'defaultPartial') !== undefined) {
+    throw new ConfigError(
+      'FLM2001',
+      '"defaultPartial" was removed from flamme.config; mark individual queries or fragments with @partial instead.',
+    );
+  }
   if (config.defaultPaginateMode !== undefined) {
     assertOneOf(config.defaultPaginateMode, 'defaultPaginateMode', ['SinglePage', 'Infinite']);
   }
@@ -609,7 +612,6 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
       clients,
       defaultKeys: config.defaultKeys ?? ['id'],
       defaultCachePolicy: config.defaultCachePolicy ?? 'CacheOrNetwork',
-      defaultPartial: config.defaultPartial ?? false,
       defaultPaginateMode: config.defaultPaginateMode ?? 'Infinite',
       defaultListPosition: config.defaultListPosition ?? 'last',
       defaultListTarget: config.defaultListTarget ?? 'single',
@@ -657,7 +659,6 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
     types: config.types ?? {},
     defaultKeys: config.defaultKeys ?? ['id'],
     defaultCachePolicy: config.defaultCachePolicy ?? 'CacheOrNetwork',
-    defaultPartial: config.defaultPartial ?? false,
     defaultPaginateMode: config.defaultPaginateMode ?? 'Infinite',
     defaultListPosition: config.defaultListPosition ?? 'last',
     defaultListTarget: config.defaultListTarget ?? 'single',

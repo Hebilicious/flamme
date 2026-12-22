@@ -46,7 +46,7 @@ export function subscriptionPlugin(): ClientPlugin {
         variables: ctx.variables,
         artifact: ctx.artifact,
       };
-      const partialAllowed = ctx.artifact.partial ?? ctx.client.config.partial;
+      const partialAllowed = ctx.artifact.partial === true;
       const cache = ctx.client.cache;
 
       const open = (): (() => void) => {

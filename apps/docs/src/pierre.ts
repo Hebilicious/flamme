@@ -88,8 +88,15 @@ const STUDIO_DIRECTIVES = new Map<string, { readonly sig: string; readonly docs:
   [
     'cache',
     {
-      sig: 'directive @cache(policy: CachePolicy, partial: Boolean) on QUERY | MUTATION | SUBSCRIPTION',
-      docs: 'Sets the cache policy and partial-read behavior on an operation.',
+      sig: 'directive @cache(policy: CachePolicy) on QUERY | MUTATION | SUBSCRIPTION',
+      docs: 'Sets the cache policy on an operation.',
+    },
+  ],
+  [
+    'partial',
+    {
+      sig: 'directive @partial on QUERY | FRAGMENT_DEFINITION',
+      docs: 'Allows a query or fragment to read whatever fields are cached with deep-optional types, narrowed via isComplete(data).',
     },
   ],
   [

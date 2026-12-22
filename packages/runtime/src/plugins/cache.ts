@@ -89,7 +89,7 @@ export function cachePlugin(): ClientPlugin {
       const state = requestStateOf(ctx);
       const client = ctx.client;
       const enabled = client.config.enabled;
-      const partialOk = ctx.artifact.partial ?? client.config.partial;
+      const partialOk = ctx.artifact.partial === true;
       const layer = state.layer ?? undefined;
 
       if (state.pageRequest) {
@@ -288,7 +288,7 @@ export function cachePlugin(): ClientPlugin {
         return;
       }
 
-      const partialOk = ctx.artifact.partial ?? ctx.client.config.partial;
+      const partialOk = ctx.artifact.partial === true;
       const layer = state.layer ?? undefined;
       const omissions =
         ctx.artifact.kind === 'query' && !state.pageRequest
@@ -398,7 +398,7 @@ async function consumeClientDeferred(
 ): Promise<void> {
   const state = requestStateOf(ctx);
   const epoch = ctx.client.cache.dataEpoch;
-  const partialOk = ctx.artifact.partial ?? ctx.client.config.partial;
+  const partialOk = ctx.artifact.partial === true;
   const variables = state.pageRequest ? state.storeVariables : ctx.variables;
   const initialErrors = ctx.result.errors ?? [];
   const collected: GraphQLResponseError[] = [];
@@ -504,7 +504,7 @@ async function consumePatches(
   targets?: IncrementalTargetIndex,
 ): Promise<void> {
   const state = requestStateOf(ctx);
-  const partialOk = ctx.artifact.partial ?? ctx.client.config.partial;
+  const partialOk = ctx.artifact.partial === true;
   const initialErrors = ctx.result.errors ?? [];
   const stream = createIncrementalStreamState(state.deferred);
 

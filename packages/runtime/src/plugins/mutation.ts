@@ -69,7 +69,7 @@ export function mutationPlugin(): ClientPlugin {
       });
       ctx.commit({
         data: read.data,
-        partial: reportPartial(read.partial, ctx.artifact.partial ?? ctx.client.config.partial),
+        partial: reportPartial(read.partial, ctx.artifact.partial === true),
         stale: false,
         source: 'optimistic',
         variables: state.storeVariables,
@@ -84,7 +84,7 @@ export function mutationPlugin(): ClientPlugin {
       }
       const cache = ctx.client.cache;
       const layer = state.layer;
-      const partialAllowed = ctx.artifact.partial ?? ctx.client.config.partial;
+      const partialAllowed = ctx.artifact.partial === true;
 
       if (failed(ctx, state.response)) {
         const rollback = rollbackLayer(cache, layer);
