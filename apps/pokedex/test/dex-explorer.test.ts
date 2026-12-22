@@ -114,8 +114,26 @@ it('uses the first chosen sort key as the primary order in the touch sheet', asy
     await button?.trigger('click');
   }
   await choose('SpA');
+  await flushPromises();
+  expect(app.router.currentRoute.value.query['sort']).toBe('-spa');
+  expect(app.wrapper.find('dialog').text()).not.toContain('Apply');
   await choose('Spe');
-  await choose('Apply sort');
   await flushPromises();
   expect(app.router.currentRoute.value.query['sort']).toBe('-spa,-spe');
+  await app.wrapper.find('dialog [aria-label="Move down"]').trigger('click');
+  await flushPromises();
+  expect(app.router.currentRoute.value.query['sort']).toBe('-spe,-spa');
+  await app.wrapper.find('dialog [aria-label="Direction for spe"]').trigger('click');
+  await app.wrapper.find('dialog [role="option"]').trigger('click');
+  await flushPromises();
+  expect(app.router.currentRoute.value.query['sort']).toBe('spe,-spa');
+  await app.wrapper.find('dialog [aria-label="Remove"]').trigger('click');
+  await flushPromises();
+  expect(app.router.currentRoute.value.query['sort']).toBe('-spa');
+  await choose('Reset');
+  await flushPromises();
+  expect(app.router.currentRoute.value.query['sort']).toBeUndefined();
+  expect(app.wrapper.find('.sheet-actions button').attributes('disabled')).toBeDefined();
+  await choose('Done');
+  expect(app.wrapper.find('dialog').exists()).toBe(false);
 });

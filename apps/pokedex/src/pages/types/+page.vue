@@ -48,22 +48,9 @@ const attack = computed(() => readType('attack'));
 const attacker = computed(() => attack.value ?? 'fire');
 const first = computed(() => readType('type') ?? 'grass');
 const second = computed(() => (readType('type2') === first.value ? null : readType('type2')));
-const defenses = computed(() =>
-  computeTypeDefenses(second.value ? [first.value, second.value] : [first.value]),
-);
+const defending = computed(() => (second.value ? [first.value, second.value] : [first.value]));
+const defenses = computed(() => computeTypeDefenses(defending.value));
 const incoming = computed(() => defenses.value.find((d) => d.type === attacker.value)!);
-const mark = (value: number) =>
-  value === 0
-    ? '⊘'
-    : value === 0.25
-      ? '↓↓'
-      : value === 0.5
-        ? '↓'
-        : value === 2
-          ? '↑'
-          : value === 4
-            ? '↑↑'
-            : '–';
 function factor(a: PokemonTypeName, d: PokemonTypeName) {
   return factors.value.get(a + '/' + d)!;
 }
@@ -213,15 +200,21 @@ async function move(event: KeyboardEvent) {
             v-for="cell in defenses"
             :key="cell.type"
             :data-type="cell.type"
+            :aria-label="
+              cell.type +
+              ' against ' +
+              defending.join(' / ') +
+              ' ' +
+              formatMultiplier(cell.multiplier)
+            "
             :aria-pressed="cell.type === attack"
             type="button"
             @click="pin(cell.type, first)"
           >
             <TypeEmblem :type="cell.type" :size="18" />{{ cell.type }}
-            <b :data-factor="cell.multiplier"
-              ><span aria-hidden="true">{{ mark(cell.multiplier) }}</span>
-              {{ formatMultiplier(cell.multiplier) }}</b
-            >
+            <b v-if="cell.multiplier !== 1" :data-factor="cell.multiplier">{{
+              formatMultiplier(cell.multiplier)
+            }}</b>
           </button>
         </div>
       </aside>
@@ -322,8 +315,7 @@ async function move(event: KeyboardEvent) {
                     @click="pin(a, d)"
                     @keydown.enter.prevent="pin(a, d)"
                   >
-                    <small aria-hidden="true">{{ mark(factor(a, d)) }}</small
-                    >{{ formatMultiplier(factor(a, d)) }}
+                    {{ factor(a, d) === 1 ? '' : formatMultiplier(factor(a, d)) }}
                   </button>
                 </td>
               </tr>
@@ -338,11 +330,12 @@ async function move(event: KeyboardEvent) {
             type="button"
             :data-type="d"
             :data-factor="factor(attacker, d)"
+            :aria-label="attacker + ' against ' + d + ' ' + formatMultiplier(factor(attacker, d))"
             :aria-pressed="d === first && !!attack"
             @click="pin(attacker, d)"
           >
             <span class="type-line"><TypeEmblem :type="d" :size="18" />{{ d }}</span>
-            <b>{{ mark(factor(attacker, d)) }} {{ formatMultiplier(factor(attacker, d)) }}</b>
+            <b v-if="factor(attacker, d) !== 1">{{ formatMultiplier(factor(attacker, d)) }}</b>
           </button>
         </div>
       </section>
@@ -485,9 +478,6 @@ tbody th span {
   align-items: center;
   justify-content: center;
   scroll-margin-top: 48px;
-}
-.cell small {
-  font-size: 0.6875rem;
 }
 .cross .cell {
   box-shadow: inset 0 0 0 1px var(--key);

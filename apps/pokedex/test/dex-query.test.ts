@@ -64,6 +64,30 @@ async function type(app: MountedApp, text: string): Promise<void> {
 }
 
 describe('the dex filters are the URL', () => {
+  it('applies sheet filters on press, keeps a live count and resets only the facets', async ({
+    onTestFinished,
+  }) => {
+    const { app } = await open('/dex?q=Testmon+42&sort=name');
+    onTestFinished(() => app.dispose());
+    const { wrapper } = app;
+    await wrapper.find('[data-testid="dex-filters"]').trigger('click');
+    await wrapper.find('dialog [data-testid="dex-type-grass"]').trigger('click');
+    await flushPromises();
+    expect(app.router.currentRoute.value.query).toMatchObject({ type: 'Grass', sort: 'name' });
+    expect(count(app)).toBe('1 of 300');
+    expect(wrapper.find('.sheet-actions').text()).toContain('Done · 1');
+    expect(wrapper.find('dialog').text()).not.toMatch(/Cancel|Show \d/);
+    await wrapper.find('.sheet-actions button').trigger('click');
+    await flushPromises();
+    expect(fullPath(app)).toBe('/dex?q=Testmon+42&sort=name');
+    expect(wrapper.find('.sheet-actions').text()).toBe('Done · 3');
+    await wrapper.find('dialog [data-testid="dex-type-grass"]').trigger('click');
+    await wrapper.find('.sheet-actions .primary').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('dialog').exists()).toBe(false);
+    expect(count(app)).toBe('1 of 300');
+  });
+
   it('reproduces a pasted URL exactly', async () => {
     const { app, mock } = await open(`/dex?q=Testmon+42&type=grass&gen=1`);
 

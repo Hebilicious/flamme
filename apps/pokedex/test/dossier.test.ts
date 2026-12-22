@@ -78,7 +78,7 @@ describe('Biometrics', () => {
     expect(radar.find('svg').attributes('viewBox')).toBe('0 0 256 256');
     expect(radar.findAll('.grid polygon')).toHaveLength(4);
     expect(radar.findAll('.node')).toHaveLength(6);
-    expect(Number(radar.find('.node').attributes('cy'))).toBeCloseTo(128 - (88 * 35) / 255);
+    expect(Number(radar.find('.node').attributes('cy'))).toBeCloseTo(128 - (88 * 35) / 180);
     radar
       .find('[aria-label="speed 90"]')
       .element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
@@ -145,6 +145,7 @@ describe('Species dossier with the fixture schema', () => {
     expect(view.find('.dossier a[href^="/stats/"]').exists()).toBe(false);
     expect(view.findAll('.jump button').map((node) => node.text())).toEqual([
       'Overview',
+      'Entries',
       'Defense',
       'Evolution',
       'Moves',
@@ -157,6 +158,9 @@ describe('Species dossier with the fixture schema', () => {
     ]);
     expect(view.find('.brief .total').text()).toContain('534');
     expect(view.find('.matrix [data-type="rock"]').text()).toContain('4×');
+    const neutral = view.find('.matrix [data-type="normal"]');
+    expect(neutral.text()).toBe('normal');
+    expect(neutral.attributes('aria-label')).toBe('normal against fire / flying 1×');
     expect(view.find('#defense footer').text()).toMatch(
       /rock against fire 2× · flying 2× · Total 4×/i,
     );
@@ -170,20 +174,48 @@ describe('Species dossier with the fixture schema', () => {
     expect(view.find('.guide a').attributes('href')).toContain('/abilities?ability=blaze');
     expect(view.find('.guide .ratio').text()).toContain('87.5%');
     expect(view.find('.dimensions dl').text()).toContain('90.5 kg');
-    expect(view.findAll('[aria-label="Pokédex entry version"] button')).toHaveLength(19);
-    await view.find('[aria-label="Next entry"]').trigger('click');
-    expect(view.find('.entry').text()).toContain('2 / 19');
-    const version = button(view, 'Scarlet', '[aria-label="Pokédex entry version"]');
-    await version.trigger('click');
-    expect(version.attributes('aria-pressed')).toBe('true');
-    expect(view.find('[data-testid="flavor-text"]').text()).toContain('light blue shade');
-    await button(view, 'Violet', '[aria-label="Pokédex entry version"]').trigger('click');
-    expect(version.attributes('aria-pressed')).toBe('false');
-    expect(view.find('[data-testid="flavor-text"]').text()).toContain('fly sky-high');
-    await button(view, 'Read entry ↗').trigger('click');
-    expect(view.find('.sheet-content').text()).toBe(
-      view.find('[data-testid="flavor-text"]').text(),
+  });
+
+  it('opens all 19 distinct Charizard entries with every game named in full', async ({
+    onTestFinished,
+  }) => {
+    const app = await mountApp({ transport: api().transport, path: '/6' });
+    onTestFinished(() => app.dispose());
+    const view = app.wrapper;
+    await waitFor(() => view.find('[data-testid="flavor-text"]').exists(), app.client);
+    expect(view.find('[data-testid="flavor-text"]').text()).toContain('4,600 feet');
+    expect(view.findAll('.entry .edition').map((badge) => badge.text())).toEqual([
+      'Legends: Z-A',
+      'Shield',
+      'Y',
+    ]);
+    await button(view, 'All 19 entries ↓').trigger('click');
+    expect(document.activeElement?.id).toBe('entries');
+    expect(view.findAll('#entries dd')).toHaveLength(6);
+    await button(view, 'Show all 19 entries').trigger('click');
+    const entries = view.findAll('#entries dd').map((entry) => entry.text());
+    expect(entries).toHaveLength(19);
+    expect(new Set(entries).size).toBe(19);
+    const games = view.findAll('#entries dt').map((group) => group.text());
+    expect(entries[games.indexOf('Scarlet')]).toContain('light blue shade');
+    expect(entries[games.indexOf('Violet')]).toContain('fly sky-high');
+    expect(view.find('#entries').text()).not.toMatch(/\+\d+/);
+    expect(view.findAll('#entries .edition').map((badge) => badge.text())).toEqual(
+      expect.arrayContaining([
+        'Brilliant Diamond',
+        'Shining Pearl',
+        'White 2',
+        'Black 2',
+        'FireRed',
+        'LeafGreen',
+        'HeartGold',
+        'SoulSilver',
+        "Let's Go Eevee",
+        "Let's Go Pikachu",
+      ]),
     );
+    await button(view, 'Show fewer entries').trigger('click');
+    expect(view.findAll('#entries dd')).toHaveLength(6);
   });
 
   it('carries sprite settings through species links, gestures, keys and mode changes', async ({
@@ -325,9 +357,9 @@ describe('Species dossier with the fixture schema', () => {
     vi.spyOn(plate, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -70, 200, 60));
     Object.defineProperties(screen.element, {
       clientHeight: { value: 600 },
-      scrollHeight: { value: 2800 },
+      scrollHeight: { value: 3400 },
     });
-    for (const [i, name] of ['overview', 'defense', 'evolution', 'moves'].entries()) {
+    for (const [i, name] of ['overview', 'entries', 'defense', 'evolution', 'moves'].entries()) {
       vi.spyOn(view.find('#' + name).element, 'getBoundingClientRect').mockImplementation(
         () => new DOMRect(0, 200 + i * 600 - screen.element.scrollTop, 800, 600),
       );
@@ -345,8 +377,11 @@ describe('Species dossier with the fixture schema', () => {
     expect(bar.find('[aria-current="location"]').text()).toBe('Overview');
     screen.element.scrollTop = 850;
     await screen.trigger('scroll');
+    expect(bar.find('[aria-current="location"]').text()).toBe('Entries');
+    screen.element.scrollTop = 1450;
+    await screen.trigger('scroll');
     expect(bar.find('[aria-current="location"]').text()).toBe('Defense');
-    screen.element.scrollTop = 2200;
+    screen.element.scrollTop = 2800;
     await screen.trigger('scroll');
     expect(bar.find('[aria-current="location"]').text()).toBe('Moves');
     screen.element.scrollTop = 0;
@@ -788,6 +823,75 @@ async function modelFixture(clips: readonly string[] = []) {
 }
 
 describe('3D studio', () => {
+  async function mountStudio(
+    clipNames: readonly string[],
+    props: { readonly form: string; readonly reduced: boolean },
+  ) {
+    const { model, mesh } = await modelFixture(clipNames);
+    vi.spyOn(GLTFLoader.prototype, 'parseAsync').mockResolvedValue(model);
+    vi.stubGlobal('WebGL2RenderingContext', vi.fn());
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    vi.stubGlobal('fetch', async () => new Response(new ArrayBuffer(1)));
+    const mounted = mountWithClient(Specimen3DStudio, {
+      transport: api().transport,
+      props: {
+        models: [{ form: props.form, label: 'Model', url: '/6.glb' }],
+        active: true,
+        reduced: props.reduced,
+      },
+    });
+    await waitFor(
+      () => mounted.wrapper.find('.media-keys [aria-label="Animation clip"]').exists(),
+      mounted.client,
+    );
+    return { ...mounted, mesh };
+  }
+
+  it('opens every model calmly: idle plays, any other clip waits on the turntable', async ({
+    onTestFinished,
+  }) => {
+    const idle = await mountStudio(['Dizzy', 'Idle'], { form: 'regular', reduced: false });
+    onTestFinished(() => idle.dispose());
+    expect(idle.wrapper.find('[aria-label="Pause"]').exists()).toBe(true);
+    expect(idle.wrapper.find('[aria-label="Turntable"]').attributes('aria-pressed')).toBe('false');
+    expect(idle.wrapper.text()).not.toContain('Base species stats');
+
+    const dizzy = await mountStudio(['Dizzy'], { form: 'mega', reduced: false });
+    onTestFinished(() => dizzy.dispose());
+    expect(dizzy.wrapper.find('[aria-label="Play"]').exists()).toBe(true);
+    expect(dizzy.wrapper.find('[aria-label="Turntable"]').attributes('aria-pressed')).toBe('true');
+    expect(dizzy.wrapper.text()).toContain('Base species stats');
+  });
+
+  it('controls the loaded model from one strip without a studio settings sheet', async ({
+    onTestFinished,
+  }) => {
+    const mounted = await mountStudio(['Idle', 'Walk'], { form: 'regular', reduced: true });
+    const { wrapper, mesh } = mounted;
+    onTestFinished(() => mounted.dispose());
+    expect(wrapper.find('[aria-label="Studio controls"]').exists()).toBe(false);
+    expect(wrapper.find('.well-action').exists()).toBe(false);
+    const bar = wrapper.find('.media-keys');
+    expect(bar.find('[aria-label="Form"]').exists()).toBe(false);
+    expect(bar.find('[aria-label="Animation clip"]').exists()).toBe(true);
+    await bar.find('[aria-label="Light · Daylight"]').trigger('click');
+    expect(bar.find('[aria-label="Light · Lab"]').exists()).toBe(true);
+    await bar.find('[aria-label="Wireframe"]').trigger('click');
+    expect(mesh.children[0]?.visible).toBe(true);
+    await bar.find('[aria-label="Play"]').trigger('click');
+    expect(bar.find('[aria-label="Pause"]').exists()).toBe(true);
+    await bar.find('[aria-label="Turntable"]').trigger('click');
+    await bar.find('[aria-label="Reset view"]').trigger('click');
+    expect(bar.find('[aria-label="Turntable"]').attributes('aria-pressed')).toBe('false');
+    expect(bar.find('[aria-label="Fullscreen"]').exists()).toBe(true);
+  });
+
   it('retains unknown clips and disambiguates aliases instead of inventing tracks', () => {
     expect(
       describeClips(['Wait', 'Idle1', 'impact', 'dash', 'walk', 'leap', 'KO', 'Squint', '']).map(
@@ -879,9 +983,9 @@ describe('3D studio', () => {
     clock.tick(now + 60);
     clock.tick(now + 120);
     expect(events.action).toHaveBeenLastCalledWith(1, true, false);
-    studio.speed(1.5);
     studio.select(3);
     clock.tick(now + 200);
+    clock.tick(now + 280);
     expect(events.action).toHaveBeenLastCalledWith(3, false, true);
     studio.toggle();
     expect(events.action).toHaveBeenLastCalledWith(3, true, false);
@@ -891,7 +995,7 @@ describe('3D studio', () => {
     studio.select(4, false);
     studio.toggle();
     expect(clock.pending.size).toBe(1);
-    clock.tick(now + 300);
+    clock.tick(now + 360);
     expect(events.action).toHaveBeenLastCalledWith(4, true, false);
     studio.suspend(false, false);
     expect(clock.pending.size).toBe(0);

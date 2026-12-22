@@ -1,10 +1,9 @@
 <script setup vapor lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import type { InfoSpecies } from '../species-types.js';
-import type { LightPreset, loadStudio, ViewCommand } from '../three-studio.js';
+import type { LightPreset, loadStudio } from '../three-studio.js';
 import DexSelect from './DexSelect.vue';
 import InstrumentIcon from './InstrumentIcon.vue';
-import InstrumentSheet from './InstrumentSheet.vue';
 
 type Model = InfoSpecies['media']['models3d'][number];
 const props = defineProps<{
@@ -24,22 +23,10 @@ const playing = ref(false);
 const rotating = ref(false);
 const playback = computed(() => (held.value ? 'Replay' : playing.value ? 'Pause' : 'Play'));
 const held = ref(false);
-const controls = ref(false);
 const lighting = ref<LightPreset>('Daylight');
 const wireframe = ref(false);
-const speed = ref(1);
 const lights = ['Daylight', 'Lab', 'Hologram'] as const;
-const rates = [0.5, 1, 1.5];
 const commands = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '+', '-', 'Home'] as const;
-const labels: Record<ViewCommand, string> = {
-  ArrowLeft: 'Left',
-  ArrowRight: 'Right',
-  ArrowDown: 'Down',
-  ArrowUp: 'Up',
-  '+': 'Zoom +',
-  '-': 'Zoom −',
-  Home: 'Reset',
-};
 const forms = computed(() => {
   return props.models.map(({ form: variant, label, url }) => ({
     value: url,
@@ -54,6 +41,10 @@ const forms = computed(() => {
             ? 'Standard'
             : 'Other',
   }));
+});
+const variant = computed(() => {
+  const current = props.models.find(({ url }) => url === form.value);
+  return current && !['regular', 'shiny'].includes(current.form);
 });
 const clips = computed(
   () =>
@@ -80,7 +71,6 @@ function zoom(event: WheelEvent) {
 }
 function settings() {
   stage.value?.lighting(lighting.value, wireframe.value);
-  stage.value?.speed(speed.value);
 }
 function reset() {
   rotating.value = false;
@@ -93,14 +83,13 @@ function suspend() {
   if (props.reduced) rotating.value = false;
   stage.value?.suspend(props.active, props.reduced);
 }
-watch([lighting, speed, wireframe], settings);
+watch([lighting, wireframe], settings);
 watch(rotating, (enabled) => stage.value?.rotate(enabled));
 watch([() => props.active, () => props.reduced], suspend);
 let canvas: HTMLCanvasElement | undefined;
 function enlarge() {
   const dialog = fullscreen.value;
   if (!dialog || !canvas) return;
-  controls.value = false;
   dialog.prepend(canvas);
   dialog.showModal();
   stage.value?.expand(true);
@@ -161,8 +150,9 @@ watch(
       clip.value = studio.selected;
       settings();
       suspend();
-      if (studio.clips.length) studio.select(clip.value, !props.reduced);
-      else rotating.value = !props.reduced;
+      const idle = studio.clips[clip.value]?.action === 'Idle';
+      studio.select(clip.value, idle && !props.reduced);
+      rotating.value = !idle && !props.reduced;
       emit('rendered', true);
     } catch {
       if (!controller.signal.aborted) {
@@ -185,23 +175,14 @@ onBeforeUnmount(() => {
   <div v-if="failed" class="media-message" role="alert">
     {{ failed }}<button type="button" @click="retry++">Retry</button>
   </div>
-  <div v-else-if="stage" class="base-note">Base species stats</div>
-  <button
-    v-if="stage"
-    type="button"
-    class="well-action icon-key"
-    aria-label="Studio controls"
-    title="Studio controls"
-    @click="controls = true"
-  >
-    <InstrumentIcon name="filter" :size="18" />
-  </button>
+  <div v-else-if="stage && variant" class="base-note">Base species stats</div>
   <div v-if="!stage && !failed" class="media-keys">
     <span role="status" class="media-status">Loading model…</span>
   </div>
   <div v-else class="media-keys studio-keys" @keydown.stop>
     <DexSelect
       v-if="forms.length > 1"
+      class="form"
       aria-label="Form"
       :options="forms"
       :model-value="form"
@@ -209,12 +190,13 @@ onBeforeUnmount(() => {
     />
     <DexSelect
       v-if="clips.length"
+      class="clip"
       aria-label="Animation clip"
       :options="clips"
       :model-value="clip"
       @update:model-value="stage?.select(Number($event), !reduced)"
     />
-    <span v-else-if="stage" class="media-status">Static mesh</span>
+    <span v-else-if="stage" class="media-status">Static</span>
     <span v-else class="media-status">Unavailable</span>
     <button
       v-if="clips.length"
@@ -251,55 +233,32 @@ onBeforeUnmount(() => {
     <button
       type="button"
       :disabled="!stage"
+      aria-label="Wireframe"
+      title="Wireframe"
+      :aria-pressed="wireframe"
+      @click="wireframe = !wireframe"
+    >
+      <InstrumentIcon name="wireframe" :size="18" />
+    </button>
+    <button
+      type="button"
+      :disabled="!stage"
       aria-label="Reset view"
       title="Reset view"
       @click="reset"
     >
       <InstrumentIcon name="reset" :size="17" />
     </button>
+    <button
+      type="button"
+      :disabled="!stage"
+      aria-label="Fullscreen"
+      title="Fullscreen"
+      @click="enlarge"
+    >
+      <InstrumentIcon name="expand" :size="17" />
+    </button>
   </div>
-  <InstrumentSheet v-if="controls" title="Studio controls" @close="controls = false">
-    <div class="tuning">
-      <h3>Lighting</h3>
-      <div class="segments" role="group" aria-label="Lighting">
-        <button
-          v-for="light in lights"
-          :key="light"
-          type="button"
-          :aria-pressed="lighting === light"
-          @click="lighting = light"
-        >
-          {{ light }}
-        </button>
-      </div>
-      <label>Wireframe<input type="checkbox" v-model="wireframe" /></label>
-      <h3>Playback</h3>
-      <div class="segments" role="group" aria-label="Playback">
-        <button
-          v-for="rate in rates"
-          :key="rate"
-          type="button"
-          :aria-pressed="speed === rate"
-          @click="speed = rate"
-        >
-          {{ rate }}×
-        </button>
-      </div>
-      <div class="views">
-        <button
-          class="key"
-          type="button"
-          v-for="command in commands"
-          :key="command"
-          @click="command === 'Home' ? reset() : stage?.view(command)"
-        >
-          {{ labels[command] }}
-        </button>
-      </div>
-      <small>Arrows · Rotate　+/− · Zoom　Home · Reset</small>
-      <button type="button" class="key primary" @click="enlarge">Full stage</button>
-    </div>
-  </InstrumentSheet>
   <dialog
     class="fullscreen"
     ref="fullscreen"
@@ -355,30 +314,15 @@ onBeforeUnmount(() => {
   max-width: 12rem;
 }
 .studio-keys .media-status {
-  margin-right: auto;
+  margin-inline-end: auto;
 }
 .light-label {
   min-width: 5em;
 }
-@container stage (max-width: 32rem) {
+@container stage (max-width: 36rem) {
   .light-label {
     display: none;
   }
-}
-.tuning {
-  display: grid;
-  gap: 12px;
-}
-label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 44px;
-}
-.views {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
 }
 .fullscreen {
   width: 96vw;

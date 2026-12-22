@@ -605,11 +605,7 @@ export async function buildExtendedSnapshot(): Promise<CompactExtendedSnapshot> 
     }
     const flavorEntries: (readonly [number, string])[] = [];
     for (const [text, group] of groupedFlavors.entries()) {
-      const label =
-        group.length <= 2
-          ? group.join(' / ')
-          : `${group[0]} / ${group[1]} +${String(group.length - 2)}`;
-      const versionId = intern(versions, versionMap, label);
+      const versionId = intern(versions, versionMap, group.join(' / '));
       flavorEntries.push([versionId, text]);
     }
 

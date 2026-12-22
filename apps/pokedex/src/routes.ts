@@ -1,14 +1,13 @@
 /**
- * The app's router: `createFlammeRouter` over the generated route table plus the one hand-written
- * route the file tree cannot express.
+ * The app's router: `createFlammeRouter` over the generated route table plus the hand-written
+ * redirects the file tree cannot express.
  *
  * `src/pages/**` is the route table and `flamme()` writes it to `$flamme/routes`, so this module is
  * the one place a caller names the generated module - and it only re-exports the generated-router
  * factory, so `src/main.ts` and the test helpers mount the same wiring.
  *
  * There is no route table to build and no loader list to write: the generator owns both.
- * {@link handwrittenRoutes} is the exception, and it is deliberately one record with no component
- * and no document. `stripLoaders` is the test-only seam that reproduces the page-owned read
+ * {@link handwrittenRoutes} is the exception: redirects only, with no component and no document. `stripLoaders` is the test-only seam that reproduces the page-owned read
  * (behaviour 6's pending first paint); the app never uses it.
  */
 import {
@@ -25,7 +24,8 @@ export { createFlammeRouter };
 export type { FlammeRoute, FlammeRouter };
 
 /**
- * The routes `src/pages/**` cannot express: one record, the app's legacy species URL.
+ * The routes `src/pages/**` cannot express: the app's legacy species URL, and the fallback that
+ * sends a URL no page owns to the National Dex instead of an empty screen.
  *
  * `/pokemon/:id` was this app's URL before the pages tree existed. It is a **redirect** to the
  * generated page: it renders nothing, declares no document and owns no loader, so the generated
@@ -47,6 +47,13 @@ export const handwrittenRoutes: readonly FlammeRoute[] = [
       name: '[[id]]',
       params: { id: String(to.params['id']) },
     }),
+  },
+  {
+    name: 'unknown',
+    path: '/:rest(.*)*',
+    parent: '+layout',
+    meta: { flamme: 'page' },
+    redirect: { name: 'dex' },
   },
 ];
 

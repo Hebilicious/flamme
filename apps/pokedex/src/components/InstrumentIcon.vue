@@ -21,6 +21,7 @@ export type InstrumentIconName =
   | 'play'
   | 'pause'
   | 'turntable'
+  | 'wireframe'
   | 'reset'
   | 'download'
   | 'expand'
@@ -66,6 +67,7 @@ const lines = {
   play: 'M7 4v16l13-8Z',
   pause: 'M8 5v14m8-14v14',
   turntable: 'M7 7C4 8 2 10 2 12c0 3 4.5 5.5 10 5.5S22 15 22 12c0-2-2-4-5-5M9 14l3 3.5L9 21M12 3v7',
+  wireframe: 'M12 2 3 7v10l9 5 9-5V7Zm0 0v10m-9-5 9 5 9-5m-9 5v10m-9-5 9-5 9 5',
   reset: 'M4 11a8 8 0 1 1 2 6M4 5v6h6',
   download: 'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',
   expand: 'M4 10V4h6m4 0h6v6M4 14v6h6m4 0h6v-6',

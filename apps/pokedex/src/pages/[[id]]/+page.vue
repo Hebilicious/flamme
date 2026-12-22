@@ -53,6 +53,8 @@ import { queryValue, sameQuery } from '../../query-value.js';
 import { useFlammeTelemetry } from '../../telemetry.js';
 import StatsCalculator from '../../components/StatsCalculator.vue';
 import DossierFieldGuide from '../../components/DossierFieldGuide.vue';
+import PokedexEntries from '../../components/PokedexEntries.vue';
+import { prefersReducedMotion } from '../../view-transition.js';
 import TypeDefenseMatrix from '../../components/TypeDefenseMatrix.vue';
 import InstrumentIcon from '../../components/InstrumentIcon.vue';
 import RouteIndicator from '../../components/RouteIndicator.vue';
@@ -486,12 +488,15 @@ const { activeType, activeSecondaryType } = useFlammeTelemetry();
 const types = computed(() =>
   activeSecondaryType.value ? [activeType.value, activeSecondaryType.value] : [activeType.value],
 );
-const chapters = ['Overview', 'Defense', 'Evolution', 'Moves'];
+const chapters = ['Overview', 'Entries', 'Defense', 'Evolution', 'Moves'];
 const selected = ref('Overview');
 const pinned = ref(false);
-function jump(to: string) {
+function jump(to: string, smooth = false) {
   const chapter = document.getElementById(to.toLowerCase());
-  chapter?.scrollIntoView?.({ block: 'start' });
+  chapter?.scrollIntoView?.({
+    block: 'start',
+    behavior: smooth && !prefersReducedMotion() ? 'smooth' : 'instant',
+  });
   chapter?.focus({ preventScroll: true });
   selected.value = to;
 }
@@ -558,6 +563,7 @@ onBeforeUnmount(() => {
       @toggle="toggleFavorite"
       @remove="removeFavorite"
       @retry="retryFavorite"
+      @entries="jump('Entries', $event)"
     >
       <template #types><SpeciesTypes :species="shown" /></template>
     </SpeciesPanel>
@@ -620,6 +626,16 @@ onBeforeUnmount(() => {
         <div class="chapter size-placeholder" aria-hidden="true"></div>
         <div class="chapter span guide-placeholder" aria-hidden="true"></div>
       </template>
+      <PokedexEntries
+        v-if="shown"
+        id="entries"
+        tabindex="-1"
+        class="span"
+        :key="id"
+        :entries="shown.flavorEntries"
+        @collapse="jump('Entries')"
+      />
+      <div v-else class="chapter span entries-placeholder" aria-hidden="true"></div>
       <TypeDefenseMatrix
         v-if="shown"
         id="defense"
@@ -747,7 +763,8 @@ onBeforeUnmount(() => {
 .jump {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(max-content, 1fr);
   flex: 1;
   height: 52px;
 }
@@ -785,6 +802,9 @@ onBeforeUnmount(() => {
 }
 .guide-placeholder {
   min-height: 22rem;
+}
+.entries-placeholder {
+  min-height: 35rem;
 }
 .defense-placeholder {
   min-height: 17rem;
@@ -887,6 +907,15 @@ onBeforeUnmount(() => {
   .identity img {
     width: 30px;
     height: 30px;
+  }
+  .identity-text span {
+    font-size: 0.625rem;
+  }
+  .types {
+    gap: 2px;
+  }
+  .types :deep(.type-badge) {
+    padding-inline: 0;
   }
   .identity-text strong {
     font-size: 0.8125rem;

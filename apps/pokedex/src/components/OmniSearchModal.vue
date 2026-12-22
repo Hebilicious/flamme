@@ -10,7 +10,7 @@ import { loadedSpeciesList } from '../dex-types.js';
 import { generationFromQuery, generationLinkQuery } from '../generation-filter.js';
 import { lastSpeciesId } from '../last-species.js';
 import SpeciesList from '../pages/dex/+page.gql';
-import { speciesLocation, statsLocation } from '../species-path.js';
+import { speciesLocation } from '../species-path.js';
 import { hardwareFinishes, useHardwareTheme, type HardwareTheme } from '../theme-store.js';
 import { runViewTransition } from '../view-transition.js';
 import { recordLocalRead } from '../telemetry.js';
@@ -86,7 +86,6 @@ const choices = computed(() => {
       to: speciesLocation(lastSpeciesId.value, generation, route.query),
     },
     ...props.tools,
-    { name: 'Stats', icon: 'table', to: statsLocation(lastSpeciesId.value, generation) },
   ] as const;
   for (const destination of destinations) {
     if (matches(destination.name))

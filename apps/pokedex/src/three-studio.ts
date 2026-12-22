@@ -346,9 +346,6 @@ export async function loadStudio(
         then = performance.now();
         schedule();
       },
-      speed(value: number) {
-        mixer.timeScale = value;
-      },
       expand(open: boolean) {
         orbit.enableZoom = open;
         canvas.style.touchAction = open ? 'none' : 'pan-y pinch-zoom';

@@ -2,14 +2,13 @@
 import { computed, ref, shallowRef, watch } from 'vue';
 import { generationLabel, generationRegion } from '../../shared/dex-search.js';
 import { formatHeight, formatWeight, formatMultiplier } from '../../shared/type-chart.js';
-import { prefersReducedMotion } from '../view-transition.js';
 import { FAVORITE_POP_CLASS } from '../favorite-feedback.js';
 import type { InfoSpecies } from '../species-types.js';
 import TeamToggle from './TeamToggle.vue';
 import { useFlammeTelemetry } from '../telemetry.js';
 import Icon from './Icon.vue';
 import InstrumentIcon from './InstrumentIcon.vue';
-import InstrumentSheet from './InstrumentSheet.vue';
+import GameBadges from './GameBadges.vue';
 import Shimmer from './Shimmer.vue';
 import SpeciesName from './SpeciesName/SpeciesName.vue';
 import SpeciesPreviewNumber from './SpeciesPreviewNumber.vue';
@@ -28,63 +27,16 @@ const props = defineProps<{
   readonly starPopping?: boolean;
   readonly speciesGeneration?: number | null;
 }>();
-const emit = defineEmits<{ toggle: []; remove: []; retry: [] }>();
+const emit = defineEmits<{ toggle: []; remove: []; retry: []; entries: [smooth: boolean] }>();
 const id = computed(() => props.id ?? props.species?.id ?? 1);
 const { activeType } = useFlammeTelemetry();
-const version = ref(0);
-const viewing = ref(false);
-const titles: Readonly<Record<string, string>> = {
-  'Legends Za': 'Legends: Z-A',
-  'Legends Arceus': 'Legends: Arceus',
-  'Lets Go Eevee': 'Let’s Go Eevee',
-  'Lets Go Pikachu': 'Let’s Go Pikachu',
-  Firered: 'FireRed',
-  Leafgreen: 'LeafGreen',
-  Heartgold: 'HeartGold',
-  Soulsilver: 'SoulSilver',
-};
-const strip = shallowRef<HTMLElement | null>(null);
-const entries = computed(() => {
-  const species = props.species;
-  if (!species) return [];
-  const items = species.flavorEntries.length
-    ? species.flavorEntries
-    : [{ version: 'Pokédex', text: species.flavor_text }];
-  return items.map(({ version: group, text }) => {
-    const versions = group
-      .replace(/ \+\d+$/, '')
-      .split(' / ')
-      .map((name) => titles[name] ?? name);
-    const extra = Number(group.match(/ \+(\d+)$/)?.[1] ?? 0);
-    const others = versions.length - 1 + extra;
-    return {
-      text,
-      title: versions.join(' / ') + (extra ? ' +' + extra : ''),
-      label: versions[0] + (others ? ' +' + others : ''),
-    };
-  });
-});
-const entry = computed(() => entries.value[version.value]);
-function selectEntry(index: number, focus = false) {
-  const rail = strip.value;
-  const item = rail?.querySelectorAll('button')[index];
-  if (!rail || !item) return;
-  version.value = index;
-  if (focus) item.focus({ preventScroll: true });
-  rail.scrollTo?.({
-    left: item.offsetLeft - (rail.clientWidth - item.offsetWidth) / 2,
-    behavior: prefersReducedMotion() || focus ? 'instant' : 'smooth',
-  });
-}
+const entry = computed(() => props.species?.flavorEntries[0]);
 const cry = shallowRef<{ play: () => void; stop: () => void } | null>(null);
 const cryOpen = ref(false);
 const weakness = computed(
   () => props.species?.typeDefenses.toSorted((a, b) => b.multiplier - a.multiplier)[0],
 );
 watch(id, () => {
-  version.value = 0;
-  if (strip.value) strip.value.scrollLeft = 0;
-  viewing.value = false;
   cryOpen.value = false;
 });
 function onContextMenu(event: MouseEvent) {
@@ -128,76 +80,22 @@ function toggleCry() {
         <div class="taxonomy">
           <span lang="ja">{{ species?.classification.japaneseName }}</span>
           <b>{{ species?.classification.genus }}</b>
-          <button type="button" :disabled="!species" @click="viewing = true">Read entry ↗</button>
-        </div>
-        <div class="entry-heading">
-          <strong>Pokédex</strong>
-          <span class="entry-count" :class="{ pending: !entries.length }"
-            >{{ version + 1 }} / {{ entries.length }}</span
-          >
           <button
+            v-if="species && species.flavorEntries.length > 1"
             type="button"
-            aria-label="Previous entry"
-            :disabled="!version"
-            @click="selectEntry(version - 1)"
+            aria-controls="entries"
+            @click="emit('entries', $event.detail > 0)"
           >
-            <InstrumentIcon name="chevron-left" :size="17" />
-          </button>
-          <button
-            type="button"
-            aria-label="Next entry"
-            :disabled="version + 1 >= entries.length"
-            @click="selectEntry(version + 1)"
-          >
-            <InstrumentIcon name="chevron-right" :size="17" />
-          </button>
-        </div>
-        <div
-          ref="strip"
-          class="source"
-          role="group"
-          aria-label="Pokédex entry version"
-          @touchstart.stop
-          @touchend.stop
-          @keydown.left.stop.prevent="selectEntry(version - 1, true)"
-          @keydown.right.stop.prevent="selectEntry(version + 1, true)"
-          @keydown.home.stop.prevent="selectEntry(0, true)"
-          @keydown.end.stop.prevent="selectEntry(entries.length - 1, true)"
-        >
-          <button
-            v-for="(item, i) in entries"
-            :key="item.title"
-            type="button"
-            :title="item.title"
-            :aria-label="item.title"
-            :aria-pressed="version === i"
-            :tabindex="version === i ? 0 : -1"
-            @click="selectEntry(i)"
-          >
-            {{ item.label }}
+            All {{ species.flavorEntries.length }} entries ↓
           </button>
         </div>
         <div class="entry-copy" aria-live="polite">
+          <GameBadges :version="entry?.version ?? 'Pokédex'" :class="{ pending: !species }" />
           <Shimmer v-if="loading || !species" width="90%" />
-          <template v-else>
-            <p
-              v-for="(item, i) in entries"
-              :key="item.title"
-              class="flavor-text"
-              :aria-hidden="i !== version"
-              :inert="i !== version"
-              :data-testid="i === version ? 'flavor-text' : undefined"
-            >
-              {{ item.text }}
-            </p>
-          </template>
+          <p v-else class="flavor-text" data-testid="flavor-text">
+            {{ entry?.text ?? species.flavor_text }}
+          </p>
         </div>
-        <InstrumentSheet
-          v-if="viewing"
-          :title="(species?.name ?? '') + ' · ' + (entry?.title ?? 'Pokédex')"
-          @close="viewing = false"
-          >{{ entry?.text ?? species?.flavor_text }}</InstrumentSheet
-        >
       </div>
       <div class="actions">
         <div class="favorites-action">
@@ -351,10 +249,10 @@ function toggleCry() {
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: auto auto;
   align-content: center;
-  padding-bottom: 6px;
+  column-gap: 6px;
+  padding-bottom: 8px;
   border-bottom: 1px solid var(--divider);
-  margin-bottom: 5px;
-  min-height: 52px;
+  min-height: 54px;
 }
 .taxonomy span {
   font: 600 1.0625rem/1.4 var(--jp);
@@ -374,92 +272,38 @@ function toggleCry() {
 }
 .entry {
   min-width: 0;
-}
-.entry-heading,
-.source {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  flex-direction: column;
+  flex: 1;
+  padding-top: var(--s3);
 }
-.entry-heading {
-  height: 36px;
+.entry :deep(.editions) {
+  min-height: 54px;
+  padding-block: 4px;
+  align-content: center;
+  gap: 4px;
 }
-.entry-heading strong {
-  font: 700 1rem var(--display);
-}
-.entry-count {
-  margin-right: auto;
-  width: 7ch;
-  font: 600 0.75rem var(--digits);
-  color: var(--muted);
-}
-.entry-heading button,
-.source button {
-  display: grid;
-  place-items: center;
-  flex: none;
-  height: 32px;
-  min-width: 32px;
-  border-radius: 16px;
-  background: var(--inset);
-  font: 600 0.8125rem var(--body);
-}
-.entry-heading button:disabled {
-  color: var(--muted);
-}
-.source {
-  position: relative;
-  height: 44px;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
-  mask-image: linear-gradient(
-    to right,
-    transparent,
-    #000 10px,
-    #000 calc(100% - 18px),
-    transparent
-  );
-  padding-inline: 10px 18px;
-  --ring-offset: -3px;
-}
-.source button {
-  padding-inline: 12px;
-  white-space: nowrap;
-}
-.source button[aria-pressed='true'] {
-  color: var(--on-key);
-  background: var(--key);
-  box-shadow: var(--seam);
-}
-@media (hover: hover) and (pointer: fine) {
-  .entry-heading button:enabled:hover,
-  .source button:hover {
-    box-shadow: inset 0 0 0 1px var(--key);
-  }
+.entry :deep(.edition) {
+  padding: 3px 6px;
+  font-size: 0.75rem;
+  gap: 5px;
 }
 .entry-copy {
-  position: relative;
-  font: 0.9375rem/1.45 var(--body);
-  min-height: 5lh;
-  margin: 4px 0 8px;
-}
-.flavor-text {
-  position: absolute;
-  inset: 0;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--rule) transparent;
-  transition: opacity 150ms var(--snap);
-}
-.flavor-text[aria-hidden='true'] {
-  opacity: 0;
-  pointer-events: none;
+  flex: 1;
+  font: 0.9375rem/1.5 var(--body);
+  margin-bottom: 5px;
 }
 @media (min-width: 85rem) and (min-height: 50rem), (max-width: 48rem) {
   .entry-copy {
-    min-height: 6lh;
-    font: 1rem/1.5 var(--body);
+    font: 1rem/1.6 var(--body);
+  }
+}
+@media (min-width: 85rem) and (min-height: 50rem) {
+  .entry {
+    padding-top: var(--s6);
+  }
+  .entry :deep(.editions) {
+    min-height: 64px;
   }
 }
 .actions {
@@ -692,6 +536,9 @@ function toggleCry() {
     padding: 14px;
     box-shadow: var(--lift);
   }
+  .entry {
+    min-height: 17rem;
+  }
   .brief {
     order: 5;
     display: grid;
@@ -743,11 +590,17 @@ function toggleCry() {
   }
 }
 @media (max-width: 26rem) {
+  .entry {
+    min-height: 18.5rem;
+  }
   .actions :deep(.instrument) {
     display: none;
   }
 }
 @media (max-width: 21rem) {
+  .entry {
+    min-height: 20.25rem;
+  }
   .actions :deep(.key) {
     font-size: 0.6875rem;
   }

@@ -9,6 +9,7 @@ const props = defineProps<{
   readonly filter: DexView;
   readonly types: readonly string[];
   readonly generations: readonly number[];
+  readonly inSheet?: boolean;
 }>();
 const emit = defineEmits<{ readonly change: [change: Partial<DexView>] }>();
 const selected = computed(() =>
@@ -32,7 +33,7 @@ function selectFlag(flag: Category): void {
 
 <template>
   <div class="facets">
-    <div class="facet-heading">
+    <div v-if="!inSheet" class="facet-heading">
       <strong><InstrumentIcon name="filter" :size="18" /> Filters</strong>
       <button type="button" class="reset" @click="emit('change', emptyFacets)">Reset</button>
     </div>

@@ -1,5 +1,5 @@
 <script setup vapor lang="ts">
-import { computed, shallowRef } from 'vue';
+import { computed } from 'vue';
 import {
   changeOrder,
   defaultOrder,
@@ -17,30 +17,33 @@ const directions = [
   { value: 'asc', label: 'Asc', meta: 'Low → high', icon: 'arrow-up' },
   { value: 'desc', label: 'Desc', meta: 'High → low', icon: 'arrow-down' },
 ] as const;
-const draft = shallowRef(
+const priority = computed(() =>
   props.order.length === 1 && props.order[0]?.key === 'id' && !props.order[0].desc
     ? []
     : props.order,
 );
-const selected = computed(() => draft.value.map(({ key }) => key));
+const selected = computed(() => priority.value.map(({ key }) => key));
 
 function toggleKey(key: SortKey): void {
-  draft.value = selected.value.includes(key)
-    ? draft.value.filter((term) => term.key !== key)
-    : changeOrder(draft.value, key, true);
+  const order = priority.value;
+  const next = selected.value.includes(key)
+    ? order.filter((term) => term.key !== key)
+    : changeOrder(props.order, key, order.length > 0);
+  emit('apply', next.length ? next : defaultOrder);
 }
 
 function setDirection(term: SortTerm, direction: string | number): void {
-  if (term.desc !== (direction === 'desc')) draft.value = changeOrder(draft.value, term.key, true);
+  if (term.desc !== (direction === 'desc'))
+    emit('apply', changeOrder(priority.value, term.key, true));
 }
 
 function move(index: number, delta: number): void {
-  const item = draft.value[index];
+  const item = priority.value[index];
   if (!item) return;
-  const next = draft.value.slice();
+  const next = priority.value.slice();
   next.splice(index, 1);
   next.splice(index + delta, 0, item);
-  draft.value = next;
+  emit('apply', next);
 }
 </script>
 
@@ -58,9 +61,9 @@ function move(index: number, delta: number): void {
         {{ column.label }}
       </button>
     </div>
-    <p class="legend">{{ draft.length ? 'Priority' : 'Default · # ↑' }}</p>
+    <p class="legend">{{ priority.length ? 'Priority' : 'Default · # ↑' }}</p>
     <ol class="priority">
-      <li v-for="(term, index) in draft" :key="term.key">
+      <li v-for="(term, index) in priority" :key="term.key">
         <span>{{ index + 1 }}</span>
         <strong>{{ sortColumns.find((column) => column.key === term.key)?.label }}</strong>
         <DexSelect
@@ -84,7 +87,7 @@ function move(index: number, delta: number): void {
           class="icon-key"
           title="Move down"
           aria-label="Move down"
-          :disabled="index === draft.length - 1"
+          :disabled="index === priority.length - 1"
           @click="move(index, 1)"
         >
           <InstrumentIcon name="arrow-down" :size="18" />
@@ -101,14 +104,15 @@ function move(index: number, delta: number): void {
       </li>
     </ol>
     <template #actions>
-      <button type="button" class="key" @click="draft = []">Reset</button>
       <button
         type="button"
-        class="key primary"
-        @click="emit('apply', draft.length ? draft : defaultOrder)"
+        class="key"
+        :disabled="!priority.length"
+        @click="emit('apply', defaultOrder)"
       >
-        Apply sort
+        Reset
       </button>
+      <button type="button" class="key primary" @click="emit('close')">Done</button>
     </template>
   </InstrumentSheet>
 </template>

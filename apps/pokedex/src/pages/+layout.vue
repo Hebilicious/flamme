@@ -1157,11 +1157,12 @@ onBeforeUnmount(() => {
   .app-nav,
   .sockets,
   .party-prefix,
+  .search-key,
   .dice {
     display: none;
   }
   .crown {
-    grid-template-columns: minmax(0, 1fr) 44px 44px;
+    grid-template-columns: minmax(0, 1fr) 44px;
     padding-bottom: 2px;
   }
   .sensor {
