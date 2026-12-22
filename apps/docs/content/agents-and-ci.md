@@ -17,12 +17,12 @@ scriptable-surfaces
 
 | Code  | Meaning                                                                                                | Action                                        |
 | ----- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
-| `0`   | Clean run (warnings may still appear)                                                                  | Continue pipeline                             |
+| `0`   | Clean run (warnings may still appear) or clean shutdown of `mcp` or `lsp` after `SIGINT`               | Continue pipeline                             |
 | `1`   | Negative check verdict or declared failure (`ConfigError`, `SchemaError`, `CompileFailed`, `NotFound`) | Inspect JSON `_tag` / `diagnostics` on stdout |
 | `2`   | Unknown command                                                                                        | Check `flamme --help`                         |
 | `3`   | Invalid CLI flags or missing required input                                                            | Fix CLI invocation                            |
 | `5`   | Internal error                                                                                         | Report bug                                    |
-| `130` | Cancelled (`SIGINT`)                                                                                   | Re-run when ready                             |
+| `130` | `SIGINT` cancelled a one-shot command or forced a server to exit before shutdown completed             | Re-run when ready                             |
 
 ## Command overview
 

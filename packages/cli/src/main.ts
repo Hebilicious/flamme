@@ -28,6 +28,11 @@ export async function run(
   options: RunOptions = {},
 ): Promise<number> {
   const resolved = resolveIo(io);
+  const [command, id] = argv.filter((arg) => arg !== '--human' && arg !== '--json');
+  const server =
+    command === 'mcp' ||
+    command === 'lsp' ||
+    (command === 'callCapability' && (id === 'mcp.serve' || id === 'lsp.serve'));
   return await runCli(
     flamme,
     {
@@ -35,6 +40,7 @@ export async function run(
       version: cliVersion(),
       context: {
         cwd: resolved.cwd,
+        serverSignal: server ? options.signal : undefined,
         input: options.input,
         output: options.output,
       },
@@ -44,7 +50,7 @@ export async function run(
     {
       stdout: resolved.stdout,
       stderr: resolved.stderr,
-      signal: options.signal,
+      signal: server ? undefined : options.signal,
     },
   );
 }

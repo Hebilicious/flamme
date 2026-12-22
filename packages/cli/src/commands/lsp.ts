@@ -5,7 +5,7 @@
 
 import type { Readable, Writable } from 'node:stream';
 
-import { callFailure, fail, ok, type Outcome } from '@acid-cat/core-ts';
+import { fail, ok, type Outcome } from '@acid-cat/core-ts';
 import {
   findConfigFile,
   loadNativeModule,
@@ -179,7 +179,7 @@ export async function executeLsp(
   const outputStream = runtime.output ?? process.stdout;
 
   try {
-    type LspExitReason = 'ok' | 'negative' | 'cancelled';
+    type LspExitReason = 'ok' | 'negative';
     const exitReason = await new Promise<LspExitReason>((resolve, reject) => {
       type TransportState = 'active' | 'draining' | 'closed';
       let state: TransportState = 'active';
@@ -196,7 +196,7 @@ export async function executeLsp(
         if (typeof unrefable === 'function') {
           Reflect.apply(unrefable, inputStream, []);
         }
-        runtime.signal?.removeEventListener('abort', onAbort);
+        runtime.signal?.removeEventListener('abort', onEnd);
       };
 
       const close = (): void => {
@@ -233,10 +233,6 @@ export async function executeLsp(
           close();
         }
         reject(error);
-      };
-
-      const onAbort = (): void => {
-        finish('cancelled');
       };
 
       const onData = (chunk: Buffer | string): void => {
@@ -308,18 +304,15 @@ export async function executeLsp(
       };
 
       if (runtime.signal?.aborted === true) {
-        finish('cancelled');
+        onEnd();
         return;
       }
-      runtime.signal?.addEventListener('abort', onAbort, { once: true });
+      runtime.signal?.addEventListener('abort', onEnd, { once: true });
       inputStream.on('data', onData);
       inputStream.on('end', onEnd);
       inputStream.on('error', onError);
       outputStream.on('error', onOutputError);
     });
-    if (exitReason === 'cancelled') {
-      return callFailure('cancelled', 'The call was cancelled.');
-    }
     return exitReason === 'ok' ? ok(null) : ok(null, { verdict: 'negative' });
   } finally {
     closeSession(sessionId);
