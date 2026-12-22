@@ -464,8 +464,8 @@ describe('connectCacheStream', () => {
         }[] = [];
         let activeSources = 0;
         let failNextOpen = false;
-        let expectedPrice: number | undefined;
-        let disconnected = false;
+        let modelState: 'active' | 'detached' | 'closed' = 'active';
+        let modelPrice: number | undefined;
         let disposed = false;
 
         const disconnect = connectCacheStream(
@@ -498,13 +498,8 @@ describe('connectCacheStream', () => {
             const latest = handles.at(-1);
             if (latest !== undefined) {
               latest.push({ typename: 'Stock', id: 'STARK', fields: { price: cmd.price } });
-              if (
-                !disconnected &&
-                !disposed &&
-                !latest.closed &&
-                latest.epoch === client.cache.dataEpoch
-              ) {
-                expectedPrice = cmd.price;
+              if (modelState === 'active') {
+                modelPrice = cmd.price;
               }
             }
           } else if (cmd.kind === 'pushStale') {
@@ -517,20 +512,23 @@ describe('connectCacheStream', () => {
               failNextOpen = cmd.failOpen;
               client.cache.clearData();
               failNextOpen = false;
-              expectedPrice = undefined;
+              modelPrice = undefined;
+              if (modelState !== 'closed') {
+                modelState = cmd.failOpen ? 'detached' : 'active';
+              }
             }
           } else if (cmd.kind === 'disconnect') {
             disconnect();
-            disconnected = true;
+            modelState = 'closed';
           } else {
             client.dispose();
             disposed = true;
+            modelState = 'closed';
           }
 
-          expect(activeSources).toBeLessThanOrEqual(1);
-          expect(disconnected || disposed ? activeSources : 0).toBe(0);
-          expect(disposed ? expectedPrice : client.cache.storage.get('Stock:STARK', 'price')).toBe(
-            expectedPrice,
+          expect(activeSources).toBe(modelState === 'active' ? 1 : 0);
+          expect(disposed ? modelPrice : client.cache.storage.get('Stock:STARK', 'price')).toBe(
+            modelPrice,
           );
         }
 

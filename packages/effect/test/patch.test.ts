@@ -191,6 +191,15 @@ describe('patchRecord and patchStream', () => {
     expect(accountStreamClosed).toBe(1);
     expect(client.cache.storage.hasRecord('Species:1')).toBe(false);
 
+    const raceStream = Stream.fromEffect(
+      Effect.sync((): RecordPatch => {
+        client.cache.clearData();
+        return { typename: 'Species', id: '1', fields: { name: 'Stale Same-Tick' } };
+      }),
+    );
+    await Effect.runPromise(patchStream(raceStream).pipe(Effect.provide(clientLayer(client))));
+    expect(client.cache.storage.hasRecord('Species:1')).toBe(false);
+
     await Effect.runPromise(
       Effect.gen(function* () {
         const publicPush = yield* Deferred.make<(patch: RecordPatch) => void>();

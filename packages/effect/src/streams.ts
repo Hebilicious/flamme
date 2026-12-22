@@ -29,7 +29,6 @@ import type {
 
 import { FlammeGraphQLError, toFlammeError } from './errors.js';
 import type { FlammeError } from './errors.js';
-import { patchRecordWith } from './operations.js';
 import type { FlammeQueryOptions } from './operations.js';
 
 /**
@@ -232,9 +231,6 @@ function runPatchStream<E, R>(
   guardEpoch: number | null,
 ): Effect.Effect<void, E | FlammeError, R> {
   return Stream.runForEachArray(stream, (chunk) => {
-    if (guardEpoch !== null && client.cache.dataEpoch !== guardEpoch) {
-      return Effect.void;
-    }
     const batch: RecordPatch[] = [];
     for (const item of chunk) {
       if (isPatchBatch(item)) {
@@ -243,9 +239,18 @@ function runPatchStream<E, R>(
         batch.push(item);
       }
     }
-    return batch.length === 0
-      ? Effect.void
-      : Effect.asVoid(patchRecordWith(client, batch, patchOptions));
+    if (batch.length === 0) {
+      return Effect.void;
+    }
+    return Effect.try({
+      try: () => {
+        if (guardEpoch !== null && client.cache.dataEpoch !== guardEpoch) {
+          return;
+        }
+        client.patchRecord(batch, patchOptions);
+      },
+      catch: (cause) => toFlammeError(cause, { operation: 'patchRecord', variables: {} }),
+    });
   });
 }
 
