@@ -41,13 +41,13 @@
     "dist"
   ],
   "dependencies": {
-    "@acid-cat/core-ts": "0.55.0",
-    "@acid-cat/spec-ts": "0.55.0",
+    "@acid-cat/core-ts": "0.57.0",
+    "@acid-cat/spec-ts": "0.57.0",
     "@flamme-graphql/core": "workspace:*"
   },
   "devDependencies": {
-    "@acid-cat/catalog": "0.55.0",
-    "@acid-cat/cli": "0.55.0",
+    "@acid-cat/catalog": "0.57.0",
+    "@acid-cat/cli": "0.57.0",
     "@types/node": "22.20.2"
   }
 }
