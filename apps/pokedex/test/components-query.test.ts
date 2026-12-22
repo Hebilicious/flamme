@@ -124,7 +124,7 @@ describe('SpeciesPanel', () => {
     expect(mounted.wrapper.text()).toContain('Ivysaur');
     expect(mounted.wrapper.find('[data-testid="dex-number"]').text()).toBe('2');
     expect(mounted.wrapper.find('[data-testid="flavor-text"]').text()).toContain('bulb');
-    expect(mounted.wrapper.find('svg').attributes('fill')).toBe('none');
+    expect(mounted.wrapper.find('[data-testid="favorite"] svg').attributes('fill')).toBe('none');
     expect(mounted.wrapper.find('[data-testid="evolution-chain"]').exists()).toBe(false);
     mounted.dispose();
   });

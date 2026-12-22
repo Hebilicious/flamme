@@ -77,7 +77,7 @@ function highlight(field: string) {
       <circle :cx="axis.x" :cy="axis.y" r="4" class="node" />
       <circle :cx="axis.x" :cy="axis.y" r="11" fill="transparent" />
       <text :x="axis.labelAt.x" :y="axis.labelAt.y - 2" text-anchor="middle">
-        {{ axis.label }}<tspan :x="axis.labelAt.x" dy="14">{{ axis.value }}</tspan>
+        {{ axis.label }}<tspan :x="axis.labelAt.x" dy="1.08em">{{ axis.value }}</tspan>
       </text>
     </g>
   </svg>

@@ -1,23 +1,26 @@
 <script setup vapor lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { specimenView, withSpecimenView, type SpecimenView } from '../species-path.js';
-import { formatDexNumber } from '../../shared/dex-search.js';
 import { decodedSprite } from '../sprite-preload.js';
 import { heroPendingSprite, SPRITE_SLOT_NAME } from '../sprite-slot.js';
 import type { InfoSpecies } from '../species-types.js';
 import { useFlammeTelemetry } from '../telemetry.js';
-import { prefersReducedMotion } from '../view-transition.js';
 import { useSpriteUrl } from './Sprite/sprite-url.js';
 import Sprite from './Sprite/Sprite.vue';
 import RouteIndicator from './RouteIndicator.vue';
 import InstrumentIcon from './InstrumentIcon.vue';
-import AmbientTypeCanvas from './AmbientTypeCanvas.vue';
 import HoloSpecimenCard from './HoloSpecimenCard.vue';
 import Specimen3DStudio from './Specimen3DStudio.vue';
 
-const props = defineProps<{ readonly species: InfoSpecies | null; readonly id: number }>();
-const { activeType, activeSecondaryType } = useFlammeTelemetry();
+const props = defineProps<{
+  readonly species: InfoSpecies | null;
+  readonly id: number;
+  readonly active: boolean;
+  readonly reduced: boolean;
+}>();
+const emit = defineEmits<{ slow: [value: boolean] }>();
+const { activeType } = useFlammeTelemetry();
 const modes = [
   ['art', 'Art', 'reticle'],
   ['sprite', 'Sprite', 'grid'],
@@ -43,41 +46,6 @@ const decoded = ref('');
 const layers = shallowRef<readonly string[]>([]);
 const retry = ref(0);
 const rendered = ref(false);
-const overloaded = ref(false);
-const stage = shallowRef<HTMLElement | null>(null);
-const reduced = ref(prefersReducedMotion());
-const visible = ref(true);
-const hidden = ref(document.hidden);
-const active = computed(() => visible.value && !hidden.value);
-const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-const effects = new MutationObserver(syncEffects);
-let observer: IntersectionObserver | undefined;
-function syncEffects() {
-  reduced.value = prefersReducedMotion();
-}
-function visibility() {
-  hidden.value = document.hidden;
-}
-onMounted(() => {
-  effects.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ['data-effects'],
-  });
-  motion?.addEventListener('change', syncEffects);
-  document.addEventListener('visibilitychange', visibility);
-  if (stage.value && typeof IntersectionObserver === 'function') {
-    observer = new IntersectionObserver((entries) => {
-      visible.value = !!entries.at(-1)?.isIntersecting;
-    });
-    observer.observe(stage.value);
-  }
-});
-onBeforeUnmount(() => {
-  motion?.removeEventListener('change', syncEffects);
-  document.removeEventListener('visibilitychange', visibility);
-  effects.disconnect();
-  observer?.disconnect();
-});
 const spriteUrl = useSpriteUrl();
 const local = computed(
   () => spriteUrl(props.species?.[' $fragments'].SpriteInfo) ?? '/sprites/' + props.id + '.png',
@@ -101,7 +69,7 @@ const useLocal = computed(
 );
 function display(url: string) {
   if (!url) layers.value = [];
-  else if (reduced.value || !decoded.value) layers.value = [url];
+  else if (props.reduced || !decoded.value) layers.value = [url];
   else if (!layers.value.includes(url)) layers.value = [decoded.value, url];
   decoded.value = url;
 }
@@ -120,7 +88,8 @@ watch(
   { flush: 'sync' },
 );
 watch([mode, () => props.id], () => {
-  rendered.value = overloaded.value = false;
+  rendered.value = false;
+  emit('slow', false);
 });
 watch(
   [source, retry, () => mode.value === 'sprite'],
@@ -165,7 +134,7 @@ function turn(key: KeyboardEvent) {
 </script>
 
 <template>
-  <section class="stage rail" ref="stage" aria-label="Specimen viewer" :data-type="activeType">
+  <section class="stage" aria-label="Specimen viewer" :data-type="activeType">
     <div
       class="mode"
       role="tablist"
@@ -189,9 +158,6 @@ function turn(key: KeyboardEvent) {
       </button>
     </div>
     <div class="well" id="specimen-well" role="tabpanel" tabindex="0" :aria-label="mode">
-      <div class="aura" :data-type="activeType"></div>
-      <div class="aura" v-if="activeSecondaryType" :data-type="activeSecondaryType"></div>
-      <span class="watermark" aria-hidden="true">{{ formatDexNumber(id).slice(1) }}</span>
       <svg class="sight" viewBox="0 0 400 400" aria-hidden="true" fill="none" stroke="currentColor">
         <circle cx="200" cy="200" r="164" stroke-dasharray="1 5" />
         <circle
@@ -208,17 +174,31 @@ function turn(key: KeyboardEvent) {
           :transform="'rotate(' + mark * 30 + ' 200 200)'"
           stroke-width="2"
         />
-        <path d="M44 82V52H74M326 52H356V82M44 318V348H74M326 348H356V318" stroke-width="3" />
+        <circle cx="200" cy="200" r="184" stroke-dasharray="1 11.04" stroke-width="5" />
         <path d="M13 200h24m326 0h24M200 9v8m0 366v8" />
       </svg>
-      <AmbientTypeCanvas
-        v-if="species && !reduced && !overloaded && mode !== 'card'"
-        :id="id"
-        :primary="activeType"
-        :secondary="activeSecondaryType"
-        :active="active"
-      />
-      <div class="contact-shadow"></div>
+      <svg
+        v-if="!rendered"
+        class="ground"
+        viewBox="0 0 500 88"
+        aria-hidden="true"
+        fill="none"
+        stroke="currentColor"
+      >
+        <ellipse cx="250" cy="43" rx="239" ry="40" stroke-dasharray="1 6" stroke-width="2" />
+        <ellipse cx="250" cy="43" rx="222" ry="35" />
+        <ellipse
+          cx="250"
+          cy="43"
+          rx="206"
+          ry="32"
+          stroke-width="3"
+          stroke-dasharray="118 30 8 35"
+        />
+        <ellipse cx="250" cy="43" rx="168" ry="25" />
+        <path d="M6 43h50m388 0h50M249 70v17m2-17v17" />
+      </svg>
+      <div v-if="!rendered" class="contact-shadow"></div>
       <div
         class="species-sprite-frame"
         :class="{ covered: mode === 'card' || rendered || (mode === '3d' && !models.length) }"
@@ -318,7 +298,7 @@ function turn(key: KeyboardEvent) {
       :active="active"
       :reduced="reduced"
       @rendered="rendered = $event"
-      @slow="overloaded = true"
+      @slow="emit('slow', true)"
     />
     <HoloSpecimenCard
       v-else-if="mode === 'card' && species"
@@ -348,9 +328,17 @@ function turn(key: KeyboardEvent) {
   position: relative;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  height: var(--stage-rail);
-  padding-inline: 4px;
-  border-bottom: 1px solid #ffffff24;
+  width: min(100%, 424px);
+  height: 46px;
+  margin: 3px auto;
+  padding-inline: 5px;
+  border-radius: 16px;
+  color: var(--on-rail);
+  background: linear-gradient(#ffffff10, transparent), var(--rail);
+  box-shadow: var(--seam), var(--lift);
+}
+.mode :deep(.route-indicator) {
+  border-radius: 12px;
 }
 .mode button {
   position: relative;
@@ -396,6 +384,7 @@ function turn(key: KeyboardEvent) {
   width: min(68%, 19rem);
   padding: 16px;
   background: linear-gradient(135deg, #ffffff12, transparent), var(--rail);
+  color: var(--on-rail);
   border-radius: 12px;
   box-shadow: var(--seam), var(--float);
   border: 1px solid color-mix(in srgb, var(--type-color) 54%, var(--rail));
@@ -403,30 +392,13 @@ function turn(key: KeyboardEvent) {
 .no-model svg {
   color: var(--type-color);
 }
-[data-theme='crimson'] .well .aura {
-  --aura-strength: 72%;
-}
 .well {
   height: var(--well-height);
   display: grid;
   place-items: center;
   position: relative;
   isolation: isolate;
-  overflow: hidden;
   container: well / size;
-  background:
-    linear-gradient(transparent 95%, #90d9fa0c 95%) 0 0/100% 24px,
-    linear-gradient(90deg, transparent 95%, #90d9fa0c 95%) 0 0/24px 100%,
-    linear-gradient(135deg, #0002, #fff1);
-}
-.watermark {
-  position: absolute;
-  top: 5%;
-  left: 50%;
-  transform: translateX(-50%);
-  font: 700 min(34cqw, 42cqh)/1 var(--display);
-  letter-spacing: -0.06em;
-  opacity: 0.08;
 }
 .sight,
 .glints {
@@ -436,21 +408,34 @@ function turn(key: KeyboardEvent) {
   pointer-events: none;
 }
 .sight {
-  color: var(--type-color);
-  opacity: 0.65;
+  color: var(--scene-light);
+  opacity: 0.68;
+}
+.ground {
+  position: absolute;
+  width: min(100%, 110cqh);
+  bottom: 0;
+  height: 19%;
+  color: var(--scene-light);
+  filter: drop-shadow(0 0 5px var(--type-color));
+  background: radial-gradient(ellipse at center, var(--type-color), transparent 65%);
 }
 .contact-shadow {
   position: absolute;
-  bottom: 7%;
-  height: 13%;
-  width: 56%;
-  background: radial-gradient(ellipse, #02050d9c, transparent 69%);
+  bottom: 4%;
+  height: 12%;
+  width: 64%;
+  background: radial-gradient(
+    ellipse,
+    color-mix(in srgb, var(--scene-shadow) 80%, transparent),
+    transparent 68%
+  );
 }
 .species-sprite-frame {
   container-type: size;
   position: relative;
-  width: min(86.5cqh, 85cqw);
-  height: min(86.5cqh, 85cqw);
+  width: min(94cqh, 90cqw);
+  height: min(94cqh, 90cqw);
   display: grid;
   place-items: center;
   pointer-events: none;
@@ -464,6 +449,7 @@ function turn(key: KeyboardEvent) {
   width: 100%;
   height: 100%;
   object-fit: contain;
+  filter: drop-shadow(0 10px 6px color-mix(in srgb, var(--scene-shadow) 28%, transparent));
 }
 .species-sprite-frame :deep(.species-sprite),
 .art.pixel {
@@ -476,18 +462,15 @@ function turn(key: KeyboardEvent) {
 .art {
   transition:
     opacity 180ms var(--snap),
-    transform 180ms var(--snap),
-    filter 180ms var(--snap);
+    transform 180ms var(--snap);
 }
 .art.retiring {
   opacity: 0;
-  filter: blur(2px);
 }
 @starting-style {
   .art {
     opacity: 0;
     transform: scale(0.96);
-    filter: blur(2px);
   }
 }
 .pixel {
@@ -513,7 +496,7 @@ function turn(key: KeyboardEvent) {
 @media (max-width: 48rem) {
   .stage {
     order: 1;
-    border-radius: 8px;
+    margin-inline: 10px;
   }
   .mode button {
     font-size: 0.8125rem;

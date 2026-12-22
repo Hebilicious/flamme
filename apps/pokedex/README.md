@@ -20,7 +20,7 @@ real data (including `multipart/mixed; deferSpec=20220824` controlled by `POKEDE
 | The sprite set, local and offline (1.93 MB, 2051 files) | `public/sprites/**` + `manifest.json`                                                               |
 | The list view, its window and its filters               | `src/pages/dex/`, `src/components/DexList.vue`, `src/components/DexRow.vue`, `shared/dex-search.ts` |
 | View Transitions                                        | `src/view-transition.ts`, `src/sprite-slot.ts`, `src/favorite-feedback.ts`, `src/styles.css`        |
-| The mobile shell                                        | `src/pages/+layout.vue`, `src/components/MobileTabBar.vue`, `src/use-swipe.ts`                      |
+| The device shell                                        | `src/pages/+layout.vue`, `src/components/MobileTabBar.vue`, `src/use-swipe.ts`                      |
 | Installable + cold-start offline                        | `public/manifest.webmanifest`, `public/sw.js`, `src/pwa.ts`                                         |
 
 ## Species dossier
@@ -30,7 +30,17 @@ choice as you browse, including when you follow an evolution. Try
 `/6?view=sprite&shiny=1&facing=back` for Charizard’s shiny back sprite. The default view is Art,
 with Shiny off and the sprite facing forward. The URL omits these defaults.
 
-All four views share a 52px control strip beneath the image.
+All four views share a 52px control strip beneath the image. The scene extends behind the name,
+entry and radar. A dual-type species brings both types’ light and particles into the scene.
+Move the pointer across the display to shift the foreground against the horizon. The terrain
+matches the recorded habitat. Where the dataset has no habitat, the readout says **Region**
+and uses the species’ generation to identify its home region.
+
+In browsers with HTML-in-Canvas, `AmbientTypeCanvas.vue` projects the live Dex number through
+the weather. Fire bends the digits like heated air and water ripples through them. Other browsers
+show the number in HTML. The name, number, stats and entry remain in the document in both cases.
+The scene pauses when the page is hidden or the overview scrolls out of view. On slower devices
+it reduces the particle count and frame rate. Reduced motion keeps the scene still.
 
 - **Art** shows the official artwork. **Sprite** switches between front and back. Both have a
   **Shiny** switch. If an image fails to load, the local front sprite appears with a retry button.
@@ -48,11 +58,14 @@ All four views share a 52px control strip beneath the image.
   Browsers without Web Audio use native controls.
 
 Artwork, shiny sprites and cries come from PokeAPI. Models come from the Pokémon 3D API assets
-repository. The species panel shows the latest English Pokédex entry. Choose **All entries**
-to jump to the archive.
+repository. The species panel starts with the latest English Pokédex entry. Choose **Previous
+entry** or **Next entry**, swipe the entry, or focus it and use the left and right arrow keys.
+The counter shows your position and the game names identify the editions that share the text.
+A single entry has no paging controls. Choose **All entries** to jump to the archive.
 
-Scroll past the name to pin the species, types, previous and next controls, star, party toggle
-and chapter buttons.
+The chapter bar scrolls with the overview until it reaches the top of the display, and stays there.
+Its buttons never move sideways. On desktop the species, types, star, party toggle and previous and
+next controls appear beside them only while the bar is stuck, when the overview no longer shows them.
 
 - **Overview** compares size with a 1.7 m trainer and shows abilities, training and breeding.
   Select a stat to adjust IVs, EVs and nature at level 50 or 100.
@@ -190,6 +203,9 @@ participate. The WebGL surface and the foil card have no transition name.
   with the new one. Changing species clears the previous artwork immediately. A reticle pulses
   until the new image decodes, then the artwork fades in. The local sprite appears on failure.
   Neighbouring species preload their regular artwork and, when selected, their shiny artwork.
+  Stepping through the Dex in Art or Card starts the selected artwork up to two places ahead in
+  the direction of travel, unless offline or using Data Saver. The route still warms one neighbour
+  on either side, after the browser captures the view transition.
 
 - **`root` does not animate.** It used to cross-fade (the old snapshot out over 130ms, the new one in
   over 170ms) and mid-animation both were partly transparent, so the page's own background showed
@@ -240,14 +256,15 @@ cannot leave a transition pending forever.
 
 ### The shell's geometry does not move
 
-Every strip of the device has a **reserved** height, and nothing in the chrome is conditionally
-mounted. The status line, the favourites drawer and the tab bar are always rendered, so a
+The desktop shell reserves a vertical rail at the right edge for six party slots, favourites,
+sync status and the random button. Phones keep the dock and tabs below the display. A
 connectivity change, a queued write or a navigation changes a word, never the layout. A page reports
 what it has to say to the device's status strip (`src/device-message.ts`) instead of inserting a
 paragraph into its own flow: that paragraph moved both panels 67px every time a write was parked, and
 the document never scrolls (the LCD does), so a navigation cannot add or remove a scrollbar either.
 
-**The LCD is the app's one scroll container, at every size.** A panel is exactly as tall as what it
+**The LCD scrolls the page.** On very short desktops the right rail can scroll independently to
+keep all six party slots and the action buttons reachable. A panel is exactly as tall as what it
 holds (`components/Container.vue`: the row grows into the LCD when the content is shorter and never
 shrinks below it), so nothing a panel contains is ever cut off. The version before this one made each
 panel body its own `overflow: auto` scroller, which on a 720px-tall window clipped 339px of species
@@ -265,7 +282,8 @@ threshold cannot shift the readouts sideways.
 
 The blue lens opens telemetry. The three lamps indicate offline or a warning (red), work in
 progress (yellow) and ready (green). The sun and moon switch toggles **Light · Crimson Field**
-and **Dark · Rotom Obsidian**. The app remembers the choice on this device and respects the
+and **Dark · Rotom Obsidian**. The dark finish pairs a deep crimson shell with a graphite display
+tinted by the active species. The app remembers the choice on this device and respects the
 system’s reduced motion preference. The dice button rolls as it opens a random species.
 
 CSS Forge generates both finishes and the 18 type swatches from `cssforge.config.ts`. The active
@@ -285,7 +303,8 @@ On phones and short landscape screens, the bottom rail has **Dex**, **Species**,
 **Random** and **Tools**. The shell reserves the device’s safe areas. The National Dex keeps the
 search field and view controls within reach and opens filters in a sheet. The list renders only
 the rows near the viewport. On the species screen, swipe left or right to move through the Dex,
-or use the arrow keys or previous and next links.
+or use the arrow keys or previous and next links. A swipe inside the entry reader turns the
+entry instead of changing species.
 
 ### Progressive and installable
 
@@ -507,7 +526,7 @@ vitest.config.ts          the app suite (jsdom) + the fixture suite (node)
 src/client.ts             createTransport('/graphql'), createFlamme({ local }), createAppClient()
 src/main.ts               await flamme.ready before the router, app.use(flamme.plugin)
 src/routes.ts             createFlammeRouter over the generated records
-src/pages/+layout.vue     the shell (header, Favorites bar, mobile bottom bar)
+src/pages/+layout.vue     the shell (header, desktop side rail, mobile bottom bar)
 src/pages/dex/+page.vue   the list view: usePageQuery() + useMutation + useSyncStatus
 src/pages/dex/+page.gql   the list's SpeciesList document, and therefore its route loader
 src/pages/[[id]]/+page.vue      the species page: usePageQuery() + useMutation + useSyncStatus,

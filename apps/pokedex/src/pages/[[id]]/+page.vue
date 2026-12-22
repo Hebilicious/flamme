@@ -32,13 +32,13 @@
  * connectivity returns, and the page shows one status banner while it waits. The component imports
  * nothing from `@flamme-graphql/local` to get that.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import { isLoaded } from '@flamme-graphql/vue';
 import { useRoute, useRouter } from 'vue-router';
 import Info from './+page.gql';
 
-import { GENERATION_GAMES } from '../../../data/extended.js';
+import { artworkUrl, GENERATION_GAMES } from '../../../data/extended.js';
 import { DEX_SIZE, formatDexNumber } from '../../../shared/dex-search.js';
 import { provideScreenGate, useScreenQuery } from '../../screen-gate.js';
 import {
@@ -54,7 +54,7 @@ import { useFlammeTelemetry } from '../../telemetry.js';
 import StatsCalculator from '../../components/StatsCalculator.vue';
 import DossierFieldGuide from '../../components/DossierFieldGuide.vue';
 import PokedexEntries from '../../components/PokedexEntries.vue';
-import { prefersReducedMotion } from '../../view-transition.js';
+import { prefersReducedMotion, viewTransitionInFlight } from '../../view-transition.js';
 import TypeDefenseMatrix from '../../components/TypeDefenseMatrix.vue';
 import InstrumentIcon from '../../components/InstrumentIcon.vue';
 import RouteIndicator from '../../components/RouteIndicator.vue';
@@ -72,7 +72,8 @@ import {
   reconcileFavorite,
 } from '../../favorite-machine.js';
 import { useFavoriteWrite } from '../../favorite-write.js';
-import { useSpeciesWarm } from '../../prefetch.js';
+import { canWarmSpecies, useSpeciesWarm } from '../../prefetch.js';
+import { specimenView } from '../../species-path.js';
 import { decodeSprite, decodedSprite, preloadSprite } from '../../sprite-preload.js';
 import { spriteRecordId, useSpriteUrl } from '../../components/Sprite/sprite-url.js';
 import { useSwipeNavigation } from '../../use-swipe.js';
@@ -312,16 +313,30 @@ const spriteUrl = useSpriteUrl();
 /** How many species either side of this one are warmed: the next move, and the last one. */
 const WARM_REACH = 1;
 
+function warmNeighbours(current: number) {
+  for (let step = 1; step <= WARM_REACH; step += 1) {
+    for (const neighbour of [current - step, current + step]) {
+      if (neighbour >= 1 && neighbour <= DEX_SIZE) void warmSpecies(neighbour);
+    }
+  }
+}
+
 watch(
   [id, () => route.query['shiny'], () => route.query['facing'], () => route.query['view']],
-  ([current]) => {
-    for (let step = 1; step <= WARM_REACH; step += 1) {
-      for (const neighbour of [current - step, current + step]) {
-        if (neighbour >= 1 && neighbour <= DEX_SIZE) {
-          void warmSpecies(neighbour);
+  ([current], [previous], onCleanup) => {
+    if (previous !== undefined && Math.abs(current - previous) === 1 && canWarmSpecies()) {
+      const { view, shiny } = specimenView(route.query);
+      if (view === 'art' || view === 'card') {
+        for (const step of [1, 2]) {
+          const ahead = current + step * (current - previous);
+          if (ahead >= 1 && ahead <= DEX_SIZE) preloadSprite(artworkUrl(ahead, shiny));
         }
       }
     }
+    if (previous !== undefined && current !== previous && viewTransitionInFlight()) {
+      const frame = requestAnimationFrame(() => warmNeighbours(current));
+      onCleanup(() => cancelAnimationFrame(frame));
+    } else warmNeighbours(current);
   },
   { immediate: true },
 );
@@ -490,7 +505,7 @@ const types = computed(() =>
 );
 const chapters = ['Overview', 'Entries', 'Defense', 'Evolution', 'Moves'];
 const selected = ref('Overview');
-const pinned = ref(false);
+const stuck = ref(false);
 function jump(to: string, smooth = false) {
   const chapter = document.getElementById(to.toLowerCase());
   chapter?.scrollIntoView?.({
@@ -504,19 +519,14 @@ function trackSection() {
   const viewport = document.getElementById('screen');
   if (!viewport) return;
   const top = viewport.getBoundingClientRect().top;
-  const plate = viewport.querySelector('.nameplate');
-  pinned.value = viewport.scrollTop > 0 && !!plate && plate.getBoundingClientRect().bottom <= top;
-  if (!pinned.value) {
+  const bar = viewport.querySelector('.specimen-bar');
+  stuck.value = !!bar && viewport.scrollTop > 0 && bar.getBoundingClientRect().top <= top + 1;
+  if (!bar || !stuck.value) {
     selected.value = 'Overview';
     return;
   }
   if (viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 1) {
     selected.value = 'Moves';
-    return;
-  }
-  const bar = viewport.querySelector('.specimen-bar');
-  if (!bar) {
-    void nextTick(trackSection);
     return;
   }
   const edge = top + bar.clientHeight + 18;
@@ -528,8 +538,8 @@ function trackSection() {
     ) ?? 'Overview';
 }
 watch(id, () => {
-  pinned.value = false;
   selected.value = 'Overview';
+  stuck.value = false;
 });
 onMounted(() => {
   document.getElementById('screen')?.addEventListener('scroll', trackSection, { passive: true });
@@ -568,47 +578,45 @@ onBeforeUnmount(() => {
       <template #types><SpeciesTypes :species="shown" /></template>
     </SpeciesPanel>
 
-    <div class="bar-anchor" :class="{ pinned }">
-      <div :key="String(pinned)" class="rail chapter-rail" :class="{ 'specimen-bar': pinned }">
-        <template v-if="pinned && shown">
-          <div class="identity">
-            <img :src="'/sprites/' + id + '.png'" alt="" width="48" height="48" />
-            <div class="identity-text">
-              <span>{{ formatDexNumber(id) }}</span>
-              <strong>{{ shown.name }}</strong>
-            </div>
-            <div class="types">
-              <TypeBadge v-for="type in types" :key="type" :type="type" />
-            </div>
+    <div class="bar-anchor rail chapter-rail specimen-bar" :class="{ stuck }">
+      <template v-if="shown">
+        <div class="identity">
+          <img :src="'/sprites/' + id + '.png'" alt="" width="48" height="48" />
+          <div class="identity-text">
+            <span>{{ formatDexNumber(id) }}</span>
+            <strong>{{ shown.name }}</strong>
           </div>
-          <SpeciesNavigation :id="id" :generation="chosenGeneration" />
-          <button
-            type="button"
-            class="icon-key star"
-            :aria-label="favorite ? 'Remove favorite' : 'Add favorite'"
-            :title="favorite ? 'Remove favorite' : 'Add favorite'"
-            :aria-pressed="favorite"
-            :disabled="favoriteIsBusy"
-            @click="toggleFavorite"
-          >
-            <InstrumentIcon name="star" :size="20" :filled="favorite" />
-          </button>
-          <TeamToggle :id="id" compact />
-        </template>
-        <nav class="jump" aria-label="Dossier chapters">
-          <RouteIndicator :section="selected" />
-          <button
-            v-for="chapter in chapters"
-            :key="chapter"
-            type="button"
-            :class="{ 'is-on': selected === chapter }"
-            :aria-current="selected === chapter ? 'location' : undefined"
-            @click="jump(chapter)"
-          >
-            {{ chapter }}
-          </button>
-        </nav>
-      </div>
+          <div class="types">
+            <TypeBadge v-for="type in types" :key="type" :type="type" />
+          </div>
+        </div>
+        <SpeciesNavigation :id="id" :generation="chosenGeneration" />
+        <button
+          type="button"
+          class="icon-key star"
+          :aria-label="favorite ? 'Remove favorite' : 'Add favorite'"
+          :title="favorite ? 'Remove favorite' : 'Add favorite'"
+          :aria-pressed="favorite"
+          :disabled="favoriteIsBusy"
+          @click="toggleFavorite"
+        >
+          <InstrumentIcon name="star" :size="20" :filled="favorite" />
+        </button>
+        <TeamToggle :id="id" compact />
+      </template>
+      <nav class="jump" aria-label="Dossier chapters">
+        <RouteIndicator :section="selected" />
+        <button
+          v-for="chapter in chapters"
+          :key="chapter"
+          type="button"
+          :class="{ 'is-on': selected === chapter }"
+          :aria-current="selected === chapter ? 'location' : undefined"
+          @click="jump(chapter)"
+        >
+          {{ chapter }}
+        </button>
+      </nav>
     </div>
     <div class="chapters">
       <div id="overview" tabindex="-1" class="chapter stats">
@@ -675,44 +683,73 @@ onBeforeUnmount(() => {
   position: relative;
   isolation: isolate;
 }
-.bar-anchor,
-.container:has(.pinned)::before {
-  order: 3;
+.chapter-rail {
   flex: none;
-  height: 52px;
-  margin: 16px 0;
-}
-.container:has(.pinned)::before {
-  content: '';
-}
-.bar-anchor.pinned {
   position: sticky;
   top: 0;
   z-index: 5;
-  height: 0;
-  order: -1;
-  margin: 0;
-}
-.chapter-rail {
-  display: flex;
+  margin: 12px 0;
+  display: grid;
+  grid-template-columns:
+    calc(var(--hit) * 4) minmax(0, 1fr) minmax(24rem, 53%) minmax(0, 1fr)
+    var(--hit) var(--hit) calc(var(--hit) * 2);
   align-items: center;
-  padding: 0 4px;
+  padding: 0 6px;
   min-width: 0;
-  box-shadow: var(--lift), var(--seam);
-  border-radius: 8px;
+  min-height: 52px;
+  border-radius: 12px;
+  background: none;
   --ring-offset: -3px;
 }
-.specimen-bar {
+.chapter-rail::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
   background:
     linear-gradient(
       105deg,
-      color-mix(in srgb, var(--type-color) 21%, transparent),
-      transparent 38%
+      color-mix(in srgb, var(--type-color) 20%, transparent),
+      transparent 36%
     ),
     var(--rail);
-  border-top: 2px solid var(--type-color);
-  box-shadow: var(--float), var(--seam);
-  transition: opacity 140ms var(--snap);
+  box-shadow: var(--lift), var(--seam);
+}
+@media (min-width: 62.01rem) {
+  .chapter-rail::before {
+    transition: clip-path 220ms var(--snap);
+  }
+  .chapter-rail > :not(.jump) {
+    transition:
+      opacity 160ms var(--snap),
+      visibility 160ms;
+  }
+  .chapter-rail:not(.stuck)::before {
+    clip-path: inset(0 23.5% round 12px);
+  }
+  .chapter-rail:not(.stuck) > :not(.jump) {
+    opacity: 0;
+    visibility: hidden;
+  }
+  .jump::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 12px;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--type-color) 38%, transparent);
+    pointer-events: none;
+    transition: opacity 160ms var(--snap);
+  }
+  .stuck .jump::before {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chapter-rail::before,
+  .chapter-rail > :not(.jump) {
+    transition: none;
+  }
 }
 .identity,
 .types,
@@ -722,8 +759,9 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 .identity {
+  grid-area: 1/1/2/3;
   min-width: 0;
-  padding-right: 12px;
+  padding-inline-end: 6px;
 }
 .identity img {
   image-rendering: pixelated;
@@ -733,7 +771,7 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 .identity-text span {
-  color: var(--type-color);
+  color: var(--signal);
   font: 600 0.8125rem var(--digits);
 }
 .identity-text strong {
@@ -741,7 +779,8 @@ onBeforeUnmount(() => {
   letter-spacing: -0.025em;
 }
 .specimen-bar :deep(.species-nav) {
-  order: 1;
+  grid-column: 7;
+  grid-row: 1;
   gap: 0;
 }
 .specimen-bar :deep(.species-nav span:not(.nav-link)) {
@@ -751,8 +790,11 @@ onBeforeUnmount(() => {
   height: 1px;
   overflow: hidden;
 }
-.specimen-bar :deep(.icon-key) {
-  flex: none;
+.specimen-bar .star {
+  grid-area: 1/5;
+}
+.specimen-bar :deep(.party) {
+  grid-area: 1/6;
 }
 .specimen-bar .star[aria-pressed='true'] {
   color: #ffdb43;
@@ -761,6 +803,8 @@ onBeforeUnmount(() => {
   color: var(--signal);
 }
 .jump {
+  grid-column: 3;
+  grid-row: 1;
   position: relative;
   display: grid;
   grid-auto-flow: column;
@@ -783,13 +827,7 @@ onBeforeUnmount(() => {
     background: #ffffff15;
   }
 }
-@starting-style {
-  .specimen-bar {
-    opacity: 0;
-  }
-}
 .chapters {
-  order: 6;
   display: grid;
   grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
   gap: var(--section-gap);
@@ -817,7 +855,7 @@ onBeforeUnmount(() => {
     grid-template-columns: minmax(0, 1fr);
   }
 }
-@media (max-width: 69.99rem) {
+@media (max-width: 82rem) {
   .identity-text {
     flex-direction: column;
     align-items: start;
@@ -834,14 +872,27 @@ onBeforeUnmount(() => {
     padding: 0 3px;
   }
 }
-@media (max-width: 56rem) {
+@media (max-width: 68rem) {
+  .identity-text strong {
+    font-size: 0.9375rem;
+  }
+}
+@media (max-width: 62rem) {
   .specimen-bar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    min-height: 100px;
+    grid-template-rows: 48px 52px;
+    grid-template-columns: minmax(0, 1fr) calc(var(--hit) * 2) var(--hit) var(--hit);
   }
   .identity {
+    grid-column: 1;
     gap: 4px;
     padding-right: 0;
+  }
+  .specimen-bar .star {
+    grid-column: 3;
+  }
+  .specimen-bar :deep(.party) {
+    grid-column: 4;
   }
   .identity-text span {
     font-size: 0.6875rem;
@@ -851,9 +902,10 @@ onBeforeUnmount(() => {
     overflow-wrap: anywhere;
   }
   .specimen-bar :deep(.species-nav) {
-    order: 0;
+    grid-column: 2;
   }
   .specimen-bar .jump {
+    grid-row: 2;
     grid-column: 1 / -1;
   }
   .jump button {
@@ -861,12 +913,8 @@ onBeforeUnmount(() => {
   }
 }
 @media (max-width: 48rem) {
-  .bar-anchor:not(.pinned),
-  .container:has(.pinned)::before {
+  .bar-anchor {
     margin: 10px 0 12px;
-  }
-  .chapters {
-    margin-top: var(--section-gap);
   }
 }
 @media (max-width: 31rem) {
@@ -902,11 +950,11 @@ onBeforeUnmount(() => {
 }
 @media (max-width: 23rem) {
   .identity {
+    grid-template-columns: 0 auto minmax(0, 1fr);
     column-gap: 2px;
   }
   .identity img {
-    width: 30px;
-    height: 30px;
+    display: none;
   }
   .identity-text span {
     font-size: 0.625rem;

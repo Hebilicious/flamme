@@ -137,8 +137,8 @@ function styles(contents: string): string {
 /** Every selector of every rule in one stylesheet. */
 function selectors(css: string): string[] {
   return css
-    .split('}')
-    .map((chunk) => chunk.split('{')[0] ?? '')
+    .split('{')
+    .map((chunk) => chunk.split('}').at(-1) ?? '')
     .flatMap((head) => head.split(','))
     .map((selector) => selector.trim())
     .filter((selector) => selector !== '');

@@ -292,7 +292,7 @@ onBeforeUnmount(() => {
       <span class="lcd-more" :data-visible="String(moreBelow)" aria-hidden="true"></span>
     </main>
 
-    <footer class="dock rail">
+    <aside class="dock rail" aria-label="Party and favorites">
       <div class="strip dock-content">
         <div class="party">
           <button type="button" class="party-label" aria-haspopup="dialog" @click="panel = 'party'">
@@ -342,6 +342,19 @@ onBeforeUnmount(() => {
           <span class="status-readout" role="status" data-testid="device-status">{{
             readout
           }}</span>
+          <span class="status-short" aria-hidden="true">
+            {{
+              !online
+                ? 'Offline'
+                : warning
+                  ? 'Alert'
+                  : pending
+                    ? pending
+                    : syncing || navigating
+                      ? 'Busy'
+                      : 'Synced'
+            }}
+          </span>
           <span
             v-if="syncNote"
             data-testid="sync-status"
@@ -375,7 +388,7 @@ onBeforeUnmount(() => {
         :data-type="activeSecondaryType"
         aria-hidden="true"
       ></span>
-    </footer>
+    </aside>
 
     <MobileTabBar
       :handheld="handheld"
@@ -433,8 +446,8 @@ onBeforeUnmount(() => {
   grid-template-columns: minmax(0, 1fr);
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
     env(safe-area-inset-left);
-  --bezel: 12px;
-  --signal: color-mix(in srgb, var(--type-color) 58%, var(--contact));
+  --bezel: 10px;
+  --signal: color-mix(in srgb, var(--type-color) 76%, var(--on-rail));
   --glow: color-mix(in srgb, var(--signal) 30%, transparent);
   --secondary: var(--secondary-color, var(--type-color));
   --trim: color-mix(in srgb, var(--housing) 70%, black);
@@ -891,10 +904,12 @@ onBeforeUnmount(() => {
 }
 .dock-content {
   display: grid;
-  grid-template-columns: 430px minmax(0, 1fr) 212px 48px;
   align-items: center;
   height: 100%;
   gap: 16px;
+}
+.status-short {
+  display: none;
 }
 .dock-light {
   position: absolute;
@@ -1103,9 +1118,6 @@ onBeforeUnmount(() => {
     padding-inline: 0.5rem;
     gap: 0.375rem;
   }
-  .dock-content {
-    grid-template-columns: 430px minmax(0, 1fr) 176px 48px;
-  }
 }
 @media (max-width: 69.99rem) {
   .crown {
@@ -1119,10 +1131,6 @@ onBeforeUnmount(() => {
   .nav-abilities,
   .nav-party {
     display: none;
-  }
-  .dock-content {
-    grid-template-columns: minmax(0, 1fr) auto 160px 44px;
-    gap: 8px;
   }
   .socket {
     width: 44px;
@@ -1139,6 +1147,121 @@ onBeforeUnmount(() => {
   .nav-slab {
     gap: 4px;
     padding-inline: 0.25rem;
+  }
+}
+@media (width > 48rem) and (height >= 31.25rem), (width > 62rem) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr) 76px;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .lid {
+    grid-column: 1 / -1;
+  }
+  .screen {
+    margin-block-end: 9px;
+    margin-inline-end: 8px;
+  }
+  .dock {
+    display: block;
+    height: auto;
+    min-height: 0;
+    margin: 0 8px 9px 0;
+    border-radius: 16px;
+    box-shadow:
+      inset 0 2px 4px #000a,
+      0 1px 1px #ffffff65,
+      0 -1px 1px #1c0308;
+    background: linear-gradient(90deg, #ffffff0a, transparent 70%, #0002), var(--rail);
+  }
+  .dock-content {
+    width: auto;
+    padding: 12px 6px;
+    gap: 10px;
+    grid-template-rows: auto minmax(60px, 1fr) auto auto;
+    justify-items: center;
+    align-items: stretch;
+  }
+  .dock-light {
+    top: 12px;
+    left: 0;
+    height: 46%;
+    width: 2px;
+    background: linear-gradient(transparent, var(--type-color), transparent);
+  }
+  .dock-light.secondary {
+    top: auto;
+    bottom: 12px;
+    left: 0;
+  }
+  .party,
+  .sockets {
+    flex-direction: column;
+    gap: clamp(5px, 1.2dvh, 12px);
+  }
+  .party-label {
+    justify-items: center;
+    padding: 0;
+    width: 52px;
+  }
+  .party-prefix {
+    display: none;
+  }
+  .status {
+    height: 52px;
+    width: 100%;
+    flex-direction: column;
+    justify-content: center;
+    gap: 6px;
+    padding: 0;
+  }
+  .status-short {
+    display: block;
+    font: 500 0.6875rem/1 var(--digits);
+  }
+  .status-readout {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+  }
+  .dice {
+    height: 52px;
+    width: 100%;
+    border-radius: 12px;
+    color: var(--on-key);
+    background: linear-gradient(#fff2, transparent 50%, #0001), var(--key);
+    box-shadow:
+      inset 0 1px #fff8,
+      inset 0 -3px #0004,
+      0 3px 4px #0006;
+  }
+  .dice::after {
+    right: calc(100% + 8px);
+    bottom: 8px;
+  }
+}
+@media (width > 48rem) and (height < 43rem) {
+  .dock-content {
+    padding-block: 4px;
+    gap: 4px;
+  }
+  .socket {
+    width: 44px;
+    height: 44px;
+  }
+  .sockets,
+  .party {
+    gap: 3px;
+  }
+  .status,
+  .dice {
+    height: 44px;
+  }
+}
+@media (width > 62rem) and (height < 36rem), (width > 48rem) and (31.25rem <= height < 36rem) {
+  .dock {
+    overflow-y: auto;
+    scrollbar-width: thin;
   }
 }
 @media (max-width: 48rem) {
@@ -1251,9 +1374,6 @@ onBeforeUnmount(() => {
   .app-nav {
     height: 44px;
     margin: 0;
-  }
-  .dock {
-    display: none;
   }
 }
 @media (max-width: 62rem) and (max-height: 31.24rem) {
