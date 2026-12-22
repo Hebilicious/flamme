@@ -1310,15 +1310,20 @@ fn project_has_vue_files(project_dir: &str) -> bool {
             continue;
         };
         for entry in entries.flatten() {
-            let path = entry.path();
-            let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+            let name_os = entry.file_name();
+            let Some(name) = name_os.to_str() else {
                 continue;
             };
             if name.starts_with('.') || name == "node_modules" || name == "dist" || name == "target" {
                 continue;
             }
-            if path.is_dir() {
-                stack.push(path);
+            let is_dir = match entry.file_type() {
+                Ok(ft) if ft.is_dir() => true,
+                Ok(ft) if ft.is_file() => false,
+                _ => entry.path().is_dir(),
+            };
+            if is_dir {
+                stack.push(entry.path());
             } else if name.ends_with(".vue") {
                 return true;
             }
