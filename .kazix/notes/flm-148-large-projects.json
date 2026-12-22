@@ -2,6 +2,7 @@
   "summary": "Speed up `flamme generate` on large projects, especially those with chains of fragment spreads, by sharing fragment type information and compiling independent documents in parallel.",
   "kind": "improvement",
   "changes": {
-    "core": "patch"
+    "core": "patch",
+    "core-wasm32-wasi": "patch"
   }
 }
