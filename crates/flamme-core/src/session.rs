@@ -789,7 +789,8 @@ fn artifact_on_disk(config: &RustConfig, name: &str) -> bool {
     std::fs::metadata(path).map(|metadata| metadata.is_file()).unwrap_or(false)
 }
 
-/// Runs independent document work in contiguous chunks and joins in source order.
+/// Runs independent document work in contiguous chunks and joins in source order. The caller runs a
+/// chunk itself when the system refuses its thread.
 pub(crate) fn ordered_map<T: Sync, R: Send>(items: &[T], map: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let workers = std::thread::available_parallelism().map_or(1, usize::from).min(8);
     let chunk_size = items.len().div_ceil(workers).max(1);
@@ -799,16 +800,21 @@ pub(crate) fn ordered_map<T: Sync, R: Send>(items: &[T], map: impl Fn(&T) -> R +
         let first = chunks.next().unwrap_or_default();
         let handles: Vec<_> = chunks
             .map(|chunk| {
-                std::thread::Builder::new()
+                let worker = std::thread::Builder::new()
                     .stack_size(8 * 1024 * 1024)
-                    .spawn_scoped(scope, move || chunk.iter().map(map).collect::<Vec<_>>())
-                    .expect("spawn compiler worker")
+                    .spawn_scoped(scope, move || chunk.iter().map(map).collect::<Vec<_>>());
+                (chunk, worker)
             })
             .collect();
         let mut results = Vec::with_capacity(items.len());
         results.extend(first.iter().map(map));
-        for handle in handles {
-            results.extend(handle.join().unwrap_or_else(|error| std::panic::resume_unwind(error)));
+        for (chunk, worker) in handles {
+            match worker {
+                Ok(handle) => results.extend(
+                    handle.join().unwrap_or_else(|error| std::panic::resume_unwind(error)),
+                ),
+                Err(_) => results.extend(chunk.iter().map(map)),
+            }
         }
         results
     })
