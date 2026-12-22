@@ -39,7 +39,7 @@ pub struct Landing {
     pid: u32,
 }
 
-type HostFs<'a> = Function<'a, FnArgs<(String, String, String)>, Option<String>>;
+type HostFs<'a> = Function<'a, FnArgs<(String, u32, String, String)>, Option<String>>;
 
 #[napi]
 pub fn land(
@@ -92,21 +92,26 @@ impl Landing {
     fn write(&self, host: Option<&HostFs<'_>>) -> Outcome {
         let mut written = Vec::with_capacity(self.entries.len());
         let mut failure = None;
-        let mut counter = 0;
-        for (index, file) in self.entries.iter().enumerate() {
-            let path = &file.path;
-            let contents = self.contents(file).expect("validated file reference");
-            if operate(host, "compare", path, contents).is_ok() {
-                continue;
-            }
-            counter += 1;
+        let changed: Vec<_> = self
+            .entries
+            .iter()
+            .enumerate()
+            .filter_map(|(index, file)| {
+                let contents = self.contents(file).expect("validated file reference");
+                operate(host, index, "compare", &file.path, contents)
+                    .is_err()
+                    .then_some((index, &file.path, contents))
+            })
+            .collect();
+        for (offset, (index, path, contents)) in changed.into_iter().enumerate() {
+            let counter = offset + 1;
             let temporary = format!("{path}.{}-{counter}.tmp", self.pid);
-            let result = operate(host, "open", &temporary, contents)
-                .and_then(|()| operate(host, "rename", &temporary, path));
+            let result = operate(host, index, "open", &temporary, contents)
+                .and_then(|()| operate(host, index, "rename", &temporary, path));
             match result {
                 Ok(()) => written.push(index as u32),
                 Err((syscall, error)) => {
-                    let _ = operate(host, "remove", &temporary, "");
+                    let _ = operate(host, index, "remove", &temporary, "");
                     failure.get_or_insert_with(|| Failure {
                         index: index as u32,
                         temporary,
@@ -123,12 +128,21 @@ impl Landing {
 
 fn operate(
     host: Option<&HostFs<'_>>,
+    index: usize,
     op: &'static str,
     path: &str,
     value: &str,
 ) -> Result<(), (&'static str, io::Error)> {
     if let Some(host) = host {
-        let result = host.call((op.to_owned(), path.to_owned(), value.to_owned()).into());
+        let result = host.call(
+            (
+                op.to_owned(),
+                index as u32,
+                path.to_owned(),
+                value.to_owned(),
+            )
+                .into(),
+        );
         return match result {
             Ok(None) => Ok(()),
             Ok(Some(message)) => Err((op, io::Error::other(message))),

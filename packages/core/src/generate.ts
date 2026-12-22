@@ -41,6 +41,7 @@ import {
 } from './client-tree.js';
 import {
   artifactNameOf,
+  fileOutput,
   needsIr,
   prepareNativeTree,
   rehydrateIrDocuments,
@@ -1667,7 +1668,7 @@ function fillClientTree(
       ) {
         continue;
       }
-      setOutput(host.emit, `${entry.name}/${file.path}`, file.contents);
+      setOutput(host.emit, `${entry.name}/${file.path}`, fileOutput(file));
     }
     const importedFiles = new Set(
       entry.run.extraction.imports
