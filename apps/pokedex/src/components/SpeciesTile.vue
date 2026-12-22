@@ -79,8 +79,6 @@ const { data: species } = useFragment(() => props.species, SpeciesTile);
 }
 @container detail (width < 27rem) {
   .tile {
-  content-visibility: auto;
-  contain-intrinsic-block-size: auto 70px;
     font-size: 0.8125rem;
     padding-inline: 2px;
     gap: 1px;
@@ -92,8 +90,6 @@ const { data: species } = useFragment(() => props.species, SpeciesTile);
 }
 @container detail (width < 19rem) {
   .tile {
-  content-visibility: auto;
-  contain-intrinsic-block-size: auto 70px;
     flex-direction: column;
     padding-block: 6px;
     text-align: center;
