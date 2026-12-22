@@ -174,7 +174,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
     diagnostics.extend(schema.diagnostics.iter().cloned());
 
     let mut extraction_diagnostics: Vec<Diagnostic> = Vec::new();
-    let mut files: Vec<InputFile> = match &request.files {
+    let files: Vec<InputFile> = match &request.files {
         Some(files) => files
             .iter()
             .map(|file| {
@@ -182,22 +182,18 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
                     .read_texts
                     .as_ref()
                     .is_none_or(|read| read.contains(&file.relative));
+                let (size, mtime_ns) = stamp(&file.absolute);
                 InputFile {
                     relative: file.relative.clone(),
                     absolute: file.absolute.clone(),
-                    size: 0,
-                    mtime_ns: 0,
+                    size,
+                    mtime_ns,
                     text: read.then(|| file.text.clone()),
                 }
             })
             .collect(),
         None => walk_project(config, &mut extraction_diagnostics),
     };
-    for file in &mut files {
-        let (size, mtime_ns) = stamp(&file.absolute);
-        file.size = size;
-        file.mtime_ns = mtime_ns;
-    }
     let stamps: HashMap<&str, u64> =
         files.iter().map(|file| (file.relative.as_str(), file.mtime_ns)).collect();
 
@@ -849,33 +845,37 @@ where
     if files.is_empty() {
         return Vec::new();
     }
-    let workers = std::thread::available_parallelism().map(|count| count.get()).unwrap_or(4).min(files.len());
+    let workers = std::thread::available_parallelism()
+        .map(|count| count.get())
+        .unwrap_or(4)
+        .min(8)
+        .min(files.len());
     let next = std::sync::atomic::AtomicUsize::new(0);
     let mut results: Vec<(String, Result<String, String>)> = Vec::with_capacity(files.len());
-    std::thread::scope(|scope| {
-        let mut handles = Vec::with_capacity(workers);
-        for _ in 0..workers {
-            handles.push(scope.spawn(|| {
-                let mut mine: Vec<(String, Result<String, String>)> = Vec::new();
-                loop {
-                    let index = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    let Some(file) = files.get(index) else { break };
-                    let outcome =
-                        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            read(&file.absolute)
-                        })) {
-                            Ok(outcome) => outcome,
-                            Err(payload) => Err(panic_message(payload.as_ref())),
-                        };
-                    mine.push((file.relative.clone(), outcome));
-                }
-                mine
-            }));
+    let drain = || {
+        let mut mine: Vec<(String, Result<String, String>)> = Vec::new();
+        loop {
+            let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let Some(file) = files.get(index) else { break };
+            let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                read(&file.absolute)
+            })) {
+                Ok(outcome) => outcome,
+                Err(payload) => Err(panic_message(payload.as_ref())),
+            };
+            mine.push((file.relative.clone(), outcome));
         }
+        mine
+    };
+    std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(workers.saturating_sub(1));
+        for _ in 1..workers {
+            handles.push(scope.spawn(drain));
+        }
+        results.extend(drain());
         for handle in handles {
-            match handle.join() {
-                Ok(mine) => results.extend(mine),
-                Err(_) => {}
+            if let Ok(mine) = handle.join() {
+                results.extend(mine);
             }
         }
     });
@@ -960,18 +960,38 @@ fn visit(
             return;
         }
     };
-    let mut names: Vec<String> = entries
+    let mut items: Vec<(String, Option<std::fs::FileType>)> = entries
         .filter_map(|entry| entry.ok())
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let file_type = entry.file_type().ok();
+            (name, file_type)
+        })
         .collect();
-    names.sort();
+    items.sort_by(|(a, _), (b, _)| a.cmp(b));
     let mut directories: Vec<std::path::PathBuf> = Vec::new();
-    for name in names {
-        let absolute = directory.join(&name);
-        let Ok(metadata) = std::fs::metadata(&absolute) else { continue };
-        if metadata.is_file() {
+    for (name, file_type) in items {
+        let is_skipped_dir = name == "node_modules" || name.starts_with('.');
+        let (is_file, is_dir, cached_meta) = match file_type {
+            Some(ft) if ft.is_file() => (true, false, None),
+            Some(ft) if ft.is_dir() => (false, true, None),
+            _ => {
+                let absolute = directory.join(&name);
+                let Ok(metadata) = std::fs::metadata(&absolute) else { continue };
+                (metadata.is_file(), metadata.is_dir(), Some(metadata))
+            }
+        };
+        if is_file {
+            let absolute = directory.join(&name);
             let relative = to_posix(&absolute.strip_prefix(root).unwrap_or(&absolute).to_string_lossy());
             if matches(&relative) {
+                let metadata = match cached_meta {
+                    Some(meta) => meta,
+                    None => match std::fs::metadata(&absolute) {
+                        Ok(meta) => meta,
+                        Err(_) => continue,
+                    },
+                };
                 found.push(InputFile {
                     relative,
                     absolute: to_posix(&absolute.to_string_lossy()),
@@ -980,8 +1000,8 @@ fn visit(
                     text: None,
                 });
             }
-        } else if metadata.is_dir() && name != "node_modules" && !name.starts_with('.') {
-            directories.push(absolute);
+        } else if is_dir && !is_skipped_dir {
+            directories.push(directory.join(&name));
         }
     }
     for child in directories {
