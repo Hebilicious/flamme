@@ -17,8 +17,6 @@ import { cliVersion } from './version.js';
 export interface FlammeCliContext {
   /** Working directory for config lookup and relative paths. */
   readonly cwd: string;
-  /** Programmatic stop request delivered to the server even before AcidCat dispatches the call. */
-  readonly serverSignal?: AbortSignal | undefined;
   /** Optional input stream for `flamme lsp` and `flamme mcp` (defaults to `process.stdin`). */
   readonly input?: Readable | undefined;
   /** Optional output stream for `flamme lsp` and `flamme mcp` (defaults to `process.stdout`). */
@@ -26,12 +24,6 @@ export interface FlammeCliContext {
 }
 
 const capability = capabilitiesFor<FlammeCliContext>();
-
-function serverSignal(context: FlammeCliContext, signal: AbortSignal): AbortSignal {
-  return context.serverSignal === undefined
-    ? signal
-    : AbortSignal.any([signal, context.serverSignal]);
-}
 
 /** `project.check` (`flamme check`). */
 export const projectCheck = capability({
@@ -87,7 +79,7 @@ export const lspServe = capability({
     return await executeLsp(
       {
         cwd: context.cwd,
-        signal: serverSignal(context, signal),
+        signal,
         input: context.input,
         output: context.output,
       },
@@ -104,7 +96,7 @@ export const mcpServe = capability({
     const output = context.output ?? process.stdout;
     await runMcpStdio(
       application,
-      { name: 'flamme', version: cliVersion(), signal: serverSignal(context, signal) },
+      { name: 'flamme', version: cliVersion(), signal },
       {
         input: context.input ?? process.stdin,
         write: (text) => {

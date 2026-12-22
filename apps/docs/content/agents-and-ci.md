@@ -22,7 +22,7 @@ scriptable-surfaces
 | `2`   | Unknown command                                                                                        | Check `flamme --help`                         |
 | `3`   | Invalid CLI flags or missing required input                                                            | Fix CLI invocation                            |
 | `5`   | Internal error                                                                                         | Report bug                                    |
-| `130` | `SIGINT` cancelled a one-shot command or forced a server to exit before shutdown completed             | Re-run when ready                             |
+| `130` | Cancellation before startup, an interrupted one-shot command or a forced server exit                   | Re-run when ready                             |
 
 ## Command overview
 

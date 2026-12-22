@@ -1,6 +1,6 @@
 {
   "kind": "improvement",
-  "summary": "Report a clean shutdown of `flamme mcp` or `flamme lsp` after SIGINT or an aborted `RunOptions.signal` with exit code 0 and empty stderr. Interrupted one-shot commands and forced server exits still return 130.",
+  "summary": "A running `flamme mcp` or `flamme lsp` now exits with 0 and empty stderr on a clean stop via SIGINT or `RunOptions.signal`. Cancellation before startup, interrupted one-shot commands and forced server exits still return 130.",
   "changes": {
     "cli": "patch"
   }

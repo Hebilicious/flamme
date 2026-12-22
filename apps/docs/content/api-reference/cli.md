@@ -25,7 +25,6 @@ const flamme: App<FlammeCliContext>;
 ```ts
 interface FlammeCliContext {
   readonly cwd: string;
-  readonly serverSignal?: AbortSignal | undefined;
   readonly input?: Readable | undefined;
   readonly output?: Writable | undefined;
 }
