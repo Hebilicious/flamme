@@ -26,7 +26,9 @@ const weather = computed(() => ({
 }));
 const layers = shallowRef([weather.value]);
 watch(weather, (next, previous) => {
-  if (previous.key !== next.key) layers.value = props.reduced ? [next] : [previous, next];
+  if (previous.key === next.key) return;
+  const under = layers.value.filter((layer) => layer.key !== next.key).slice(-2);
+  layers.value = props.reduced ? [next] : [...under, next];
 });
 
 function settle(layer: string) {
@@ -379,7 +381,13 @@ function print() {
   }
 }
 
-watch([() => props.active, () => props.reduced], schedule);
+watch([() => props.active, () => props.reduced], ([active], [wasActive]) => {
+  if (active && !wasActive && quality !== 1) {
+    quality = 1;
+    measure();
+  }
+  schedule();
+});
 watch([() => props.id, () => props.primary, () => props.secondary], invalidate, { flush: 'post' });
 let hero: HTMLElement | null = null;
 onMounted(() => {
