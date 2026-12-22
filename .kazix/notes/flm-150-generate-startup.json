@@ -1,0 +1,8 @@
+{
+  "summary": "Speed up `flamme generate` by loading fewer core modules at startup and validating independent documents in parallel while preserving diagnostic order.",
+  "kind": "improvement",
+  "changes": {
+    "core": "patch",
+    "tooling": "patch"
+  }
+}
