@@ -149,6 +149,24 @@ describe('fragment field inlining', () => {
     },
   );
 
+  it.each([
+    ['before', '...SpeciesInfo sprites { front }'],
+    ['after', 'sprites { front } ...SpeciesInfo'],
+  ])(
+    'never puts a condition of the fragment on a field the document always selects, with the spread %s it',
+    async (_, selection) => {
+      const result = await compile({
+        'src/Q.gql': `query Q($large: Boolean!) { species(id: 1) { id ${selection} } }`,
+        'src/F.gql':
+          'fragment SpeciesInfo on Species { sprites { front @include(if: $large) back } }',
+      });
+      const sprites = speciesField(queryArtifact(result)).selection?.fields?.['sprites'];
+      expect(sprites?.selection?.fields?.['front']).toMatchObject({ visible: true });
+      expect(sprites?.selection?.fields?.['front']).not.toHaveProperty('directives');
+      expect(result.artifact('Q')).toMatch(/readonly sprites: \{\s*readonly front: string;\s*\};/);
+    },
+  );
+
   it('keeps an @mask_disable spread visible at every depth', async () => {
     const result = await compile({
       'src/Q.gql': `query Q { species(id: 1) { id ...SpeciesInfo @mask_disable } }`,
