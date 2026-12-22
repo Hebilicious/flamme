@@ -88,27 +88,26 @@ impl<V> JsObject<V> {
     /// Every key in JavaScript own-key order: index keys ascending, then the rest
     /// in insertion order.
     pub fn keys(&self) -> Vec<&str> {
-        let mut indices: Vec<&(String, V)> =
-            self.entries.iter().filter(|(key, _)| is_index_key(key)).collect();
-        indices.sort_by(|a, b| {
-            a.0.parse::<u64>().unwrap_or(0).cmp(&b.0.parse::<u64>().unwrap_or(0))
-        });
-        let rest = self.entries.iter().filter(|(key, _)| !is_index_key(key));
-        indices
-            .into_iter()
-            .chain(rest)
-            .map(|(key, _)| key.as_str())
-            .collect()
+        self.iter().map(|(key, _)| key).collect()
     }
 
     /// Every entry in JavaScript own-key order.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &V)> {
-        self.keys().into_iter().map(move |key| (key, self.get(key).expect("key present")))
+        let mut indices: Vec<_> =
+            self.entries.iter().filter(|(key, _)| is_index_key(key)).collect();
+        indices.sort_by_key(|(key, _)| key.parse::<u32>().unwrap_or(0));
+        let rest = self.entries.iter().filter(|(key, _)| !is_index_key(key));
+        indices.into_iter().chain(rest).map(|(key, value)| (key.as_str(), value))
     }
 
     /// Every value in JavaScript own-key order.
     pub fn values(&self) -> impl Iterator<Item = &V> {
         self.iter().map(|(_, value)| value)
+    }
+
+    /// Mutable values in insertion order.
+    pub(crate) fn values_mut(&mut self) -> impl Iterator<Item = &mut V> {
+        self.entries.iter_mut().map(|(_, value)| value)
     }
 
     /// Every entry in insertion order, without reordering.

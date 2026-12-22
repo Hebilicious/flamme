@@ -206,7 +206,7 @@ pub(crate) fn build_ir_with_types(
         },
     );
     if is_fragment {
-        selection = state.inject_keys(&selection, &root_type, &[], loading == Some("global"));
+        selection = state.inject_keys(selection, &root_type, &[], loading == Some("global"));
     }
 
     let mut fragment_selections: Vec<(String, SubscriptionSelection)> = Vec::new();
@@ -767,11 +767,17 @@ impl State<'_> {
         let mut fragments: JsObject<FragmentSpec> = JsObject::new();
         let mut aliases: JsObject<FragmentAliasSpec> = JsObject::new();
         let mut injections: JsObject<FieldSpec> = JsObject::new();
-        let mut common: JsObject<FieldSpec> = JsObject::new();
+        let mut common = selection_set
+            .selections
+            .iter()
+            .any(|node| matches!(node, Selection::InlineFragment(inline) if inline.type_condition.is_some()))
+            .then(JsObject::new);
         let mut branches: JsObject<SubscriptionSelection> = JsObject::new();
         if context.root || !context.path.is_empty() {
             fields.insert(TYPENAME, typename_spec());
-            common.insert(TYPENAME, typename_spec());
+            if let Some(common) = &mut common {
+                common.insert(TYPENAME, typename_spec());
+            }
         }
 
         for selection in &selection_set.selections {
@@ -785,8 +791,10 @@ impl State<'_> {
                     if let Some(spec) = spec {
                         let merged = merge_field_spec(fields.get(&response_key), &spec);
                         fields.insert(response_key.clone(), merged);
-                        let merged = merge_field_spec(common.get(&response_key), &spec);
-                        common.insert(response_key.clone(), merged);
+                        if let Some(common) = &mut common {
+                            let merged = merge_field_spec(common.get(&response_key), &spec);
+                            common.insert(response_key.clone(), merged);
+                        }
                     }
                 }
                 Selection::FragmentSpread(node) => {
@@ -900,7 +908,7 @@ impl State<'_> {
                         inline_fragment(
                             &mut fields,
                             nested_fragments,
-                            &mut common,
+                            common.as_mut(),
                             &fragment,
                             self,
                             &inline_context,
@@ -953,7 +961,7 @@ impl State<'_> {
                         }
                         let merged = merge_field_spec(fields.get(name), spec);
                         fields.insert(name.to_string(), merged);
-                        if condition.is_none() {
+                        if let (None, Some(common)) = (&condition, &mut common) {
                             let merged = merge_field_spec(common.get(name), spec);
                             common.insert(name.to_string(), merged);
                         }
@@ -1045,10 +1053,11 @@ impl State<'_> {
             return result;
         }
 
-        let common_with_injections = with_injections(&common, &injections);
-        let abstract_fields = abstract_fields_of(&common_with_injections, &branches);
+        let abstract_fields = common.and_then(|fields| {
+            abstract_fields_of(&with_injections(fields, &injections), &branches)
+        });
         let mut result =
-            SubscriptionSelection { fields: with_injections(&fields, &injections), ..Default::default() };
+            SubscriptionSelection { fields: with_injections(fields, &injections), ..Default::default() };
         if !fragments.is_empty() {
             result.fragments = fragments;
         }
@@ -1123,10 +1132,8 @@ impl State<'_> {
                 },
             )
         });
-        if let Some(current) = child.as_ref() {
-            if !schema.is_leaf(&named) {
-                child = Some(self.inject_keys(current, &named, &path, cascade));
-            }
+        if !schema.is_leaf(&named) {
+            child = child.map(|current| self.inject_keys(current, &named, &path, cascade));
         }
         if let Some(current) = child.as_ref() {
             if pagination.as_ref().is_some_and(|spec| spec.paginated)
@@ -1398,7 +1405,7 @@ impl State<'_> {
     /// Injects the key field of a composite type right after `__typename` (§3.5).
     fn inject_keys(
         &mut self,
-        selection: &SubscriptionSelection,
+        selection: SubscriptionSelection,
         type_name: &str,
         path: &[String],
         cascade: bool,
@@ -1438,10 +1445,8 @@ impl State<'_> {
             map_set(&mut self.injected_keys, key_of(path, name), type_name.to_string());
         }
         SubscriptionSelection {
-            fields: with_injections(&selection.fields, &injections),
-            fragments: selection.fragments.clone(),
-            abstract_fields: selection.abstract_fields.clone(),
-            fragment_aliases: selection.fragment_aliases.clone(),
+            fields: with_injections(selection.fields, &injections),
+            ..selection
         }
     }
 }
@@ -1486,7 +1491,7 @@ fn injected_edges(
         node_path.push("edges".to_string());
         node_path.push("node".to_string());
         let node_selection = state.inject_keys(
-            &SubscriptionSelection { fields: node_fields, ..Default::default() },
+            SubscriptionSelection { fields: node_fields, ..Default::default() },
             &node_name,
             &node_path,
             cascade,
@@ -1587,7 +1592,7 @@ fn spread_is_masked(node: &FragmentSpread, config: &RustConfig) -> bool {
 fn inline_fragment(
     fields: &mut JsObject<FieldSpec>,
     fragments: &mut JsObject<FragmentSpec>,
-    common: &mut JsObject<FieldSpec>,
+    mut common: Option<&mut JsObject<FieldSpec>>,
     fragment: &FragmentDefinition,
     state: &mut State,
     context: &Context,
@@ -1598,9 +1603,10 @@ fn inline_fragment(
     conditions: Option<&Vec<DirectiveSpec>>,
     aliases: Option<&mut JsObject<FragmentAliasSpec>>,
 ) {
-    let raw = state.build_selection(&fragment.selection_set, context);
-    let raw_aliases = raw.fragment_aliases.clone();
-    let built = if masked { hide_selection(&raw) } else { raw };
+    let mut built = state.build_selection(&fragment.selection_set, context);
+    if masked {
+        hide_selection(&mut built);
+    }
     for (name, spec) in built.fields.iter() {
         let contributed = mark_spread(spec, when, required, defer.as_ref());
         if name == TYPENAME {
@@ -1611,8 +1617,10 @@ fn inline_fragment(
         }
         let merged = merge_field_spec(fields.get(name), &contributed);
         fields.insert(name.to_string(), merged);
-        let merged = merge_field_spec(common.get(name), &contributed);
-        common.insert(name.to_string(), merged);
+        if let Some(common) = common.as_mut() {
+            let merged = merge_field_spec(common.get(name), &contributed);
+            common.insert(name.to_string(), merged);
+        }
     }
     for (name, spec) in built.fragments.iter() {
         let mut contributed = spec.clone();
@@ -1625,7 +1633,7 @@ fn inline_fragment(
         fragments.insert(name.to_string(), merged);
     }
     if let Some(aliases) = aliases {
-        for (name, spec) in raw_aliases.iter() {
+        for (name, spec) in built.fragment_aliases.iter() {
             let mut contributed = spec.clone();
             if let Some(conditions) = conditions {
                 let mut directives = conditions.clone();
@@ -2151,32 +2159,24 @@ fn without_typename(selection: &SubscriptionSelection) -> SubscriptionSelection 
     }
 }
 
-/// A copy of `selection` with every field hidden from the parent's masked read.
-fn hide_selection(selection: &SubscriptionSelection) -> SubscriptionSelection {
-    let mut fields: JsObject<FieldSpec> = JsObject::new();
-    for (name, spec) in selection.fields.iter() {
-        let mut copy = spec.clone();
-        copy.visible = Some(false);
-        if let Some(nested) = &spec.selection {
-            copy.selection = Some(hide_selection(nested));
+/// Hides a spread's fields from the parent's masked read.
+fn hide_selection(selection: &mut SubscriptionSelection) {
+    selection.abstract_fields = JsObject::new();
+    for field in selection.fields.values_mut() {
+        field.visible = Some(false);
+        if let Some(nested) = &mut field.selection {
+            hide_selection(nested);
         }
-        fields.insert(name.to_string(), copy);
-    }
-    SubscriptionSelection {
-        fields,
-        fragments: selection.fragments.clone(),
-        abstract_fields: JsObject::new(),
-        fragment_aliases: selection.fragment_aliases.clone(),
     }
 }
 
 /// Places injections directly after `__typename` in a field record.
 fn with_injections(
-    fields: &JsObject<FieldSpec>,
+    fields: JsObject<FieldSpec>,
     injections: &JsObject<FieldSpec>,
 ) -> JsObject<FieldSpec> {
     if injections.is_empty() {
-        return fields.clone();
+        return fields;
     }
     let mut result: JsObject<FieldSpec> = JsObject::new();
     if let Some(spec) = fields.get(TYPENAME) {
