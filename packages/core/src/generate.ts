@@ -13,8 +13,8 @@
  */
 
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, join, relative, resolve } from 'node:path';
+import { readFile, readdir, rm, stat } from 'node:fs/promises';
+import { join, relative, resolve } from 'node:path';
 
 import {
   clientConfig,
@@ -40,6 +40,7 @@ import {
 } from './client-tree.js';
 import {
   artifactNameOf,
+  fileOutput,
   needsIr,
   prepareNativeTree,
   rehydrateIrDocuments,
@@ -59,10 +60,13 @@ import {
 } from './diagnostics.js';
 import { type ExtractResult, type PhaseObserver, type RawDocument } from './extract.js';
 import { type IrDocument } from './ir.js';
-import { artifactModulePath, compareNames } from './naming.js';
+import { writeOutputs } from './landing.js';
+import { artifactModulePath } from './naming.js';
 import { toPosix } from './offsets.js';
 import {
   createCompilerHost,
+  setOutput,
+  snapshotFiles,
   type CompilerHost,
   type CompilerPlugin,
   type RouteDocument,
@@ -634,15 +638,8 @@ function toCompiledArtifact(artifact: NativeArtifact): CompiledArtifact {
 }
 
 /**
- * The native generate: one compile, the plugin host over the tree it returned, and
- * the ordinary atomic write. Check mode and a failed compile write nothing, exactly
- * like the TypeScript path.
- *
- * The write runs through {@link emitProject}, so the emit set, the plugins'
- * `beforeEmit`, the atomic writer with its rollback and tombstones and the cache
- * commit are the same code the TypeScript backend uses. The native side reports
- * which documents it rebuilt and the state the next run continues from; the tree it
- * returned already carries the artifacts of the documents this run re-serializes.
+ * Runs the plugin host over the compiler's tree. {@link emitProject} writes the
+ * final bag and commits the cache. Check mode and a failed compile write nothing.
  */
 async function generateWithRust(
   config: ResolvedConfig,
@@ -702,11 +699,14 @@ async function generateWithRust(
     ) {
       options.cache.native = result.cacheState.native;
     }
+    const files = snapshotFiles(host.emit);
     return {
       artifacts,
       diagnostics,
       written: [],
-      files: new Map(host.emit.entries()),
+      get files() {
+        return files();
+      },
       compiled,
       extraction: nativeRun.extraction,
     };
@@ -719,6 +719,7 @@ async function generateWithRust(
       throw error;
     }
     const code = error instanceof EmitError ? error.code : 'FLM2003';
+    const files = snapshotFiles(host.emit);
     return {
       artifacts,
       diagnostics: [
@@ -731,16 +732,21 @@ async function generateWithRust(
         }),
       ],
       written: [],
-      files: new Map(host.emit.entries()),
+      get files() {
+        return files();
+      },
       compiled,
       extraction: nativeRun.extraction,
     };
   }
+  const files = snapshotFiles(host.emit);
   return {
     artifacts,
     diagnostics,
     written,
-    files: new Map(host.emit.entries()),
+    get files() {
+      return files();
+    },
     compiled,
     extraction: nativeRun.extraction,
   };
@@ -852,54 +858,20 @@ export interface LandTreeInput {
 
 /**
  * Writes the host's emit bag atomically, removes tombstoned files and stale
- * artifacts and runs `afterEmit`. Shared by the TypeScript pipeline and the native
- * one, so the writer, the rollback and the tombstone semantics are the same code.
+ * artifacts and runs `afterEmit` for both single-schema and multi-client projects.
  */
 export async function landTree(input: LandTreeInput): Promise<readonly string[]> {
   const { config, host, documentNames } = input;
   await stopIfCancelled(input.signal);
   const directories = input.artifactDirectories ?? ['artifacts'];
   const options = input.onPhase === undefined ? {} : { onPhase: input.onPhase };
-  const entries = [...host.emit.entries()].toSorted((a, b) => compareNames(a[0], b[0]));
   const written: string[] = [];
-  const landed: string[] = [];
-  let counter = 0;
   try {
-    await timed(options.onPhase, 'write', async () => {
-      const outcomes = await Promise.allSettled(
-        entries.map(async ([file, content]): Promise<string | undefined> => {
-          const absolute = join(config.runtimeDir, file);
-          await mkdir(dirname(absolute), { recursive: true });
-          const existing = await readFile(absolute, 'utf8').catch(() => undefined);
-          if (existing === content) {
-            return undefined;
-          }
-          counter += 1;
-          const temporary = `${absolute}.${process.pid}-${counter}.tmp`;
-          try {
-            await writeFile(temporary, content, 'utf8');
-            await rename(temporary, absolute);
-          } catch (error) {
-            await rm(temporary, { force: true }).catch(() => undefined);
-            throw new EmitError(`cannot write ${file}: ${errorMessage(error)}`);
-          }
-          landed.push(file);
-          return file;
-        }),
-      );
-      for (const outcome of outcomes) {
-        if (outcome.status === 'rejected') {
-          throw outcome.reason;
-        }
-      }
-      for (const outcome of outcomes) {
-        if (outcome.status === 'fulfilled' && outcome.value !== undefined) {
-          written.push(outcome.value);
-        }
-      }
-    });
+    await timed(options.onPhase, 'write', () =>
+      writeOutputs(config.runtimeDir, host.emit, written),
+    );
   } catch (error) {
-    await Promise.all(landed.map((file) => rm(join(config.runtimeDir, file), { force: true })));
+    await Promise.all(written.map((file) => rm(join(config.runtimeDir, file), { force: true })));
     throw error instanceof EmitError ? error : new EmitError(errorMessage(error));
   }
   await removeEmitted(config, host.emit.deleted());
@@ -1688,7 +1660,7 @@ function fillClientTree(
       ) {
         continue;
       }
-      host.emit.set(`${entry.name}/${file.path}`, file.contents);
+      setOutput(host.emit, `${entry.name}/${file.path}`, fileOutput(file));
     }
     const importedFiles = new Set(
       entry.run.extraction.imports
@@ -1880,11 +1852,14 @@ async function generateClients(
     ) {
       options.cache.clients = cacheState;
     }
+    const files = snapshotFiles(host.emit);
     return {
       artifacts,
       diagnostics,
       written: [],
-      files: new Map(host.emit.entries()),
+      get files() {
+        return files();
+      },
       compiled,
       extraction,
     };
@@ -1926,11 +1901,14 @@ async function generateClients(
       delete options.cache.schemaHash;
       delete options.cache.lists;
     }
+    const files = snapshotFiles(host.emit);
     return {
       artifacts,
       diagnostics,
       written,
-      files: new Map(host.emit.entries()),
+      get files() {
+        return files();
+      },
       compiled,
       extraction,
     };
