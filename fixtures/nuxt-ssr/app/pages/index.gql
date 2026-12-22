@@ -1,0 +1,7 @@
+query Catalog {
+  products(limit: 12) {
+    id
+    name
+    sku
+  }
+}

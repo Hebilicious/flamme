@@ -1,0 +1,7 @@
+query CategoryPage($category: Int!) {
+  productCount(category: $category)
+  products(category: $category, limit: 6) {
+    id
+    name
+  }
+}

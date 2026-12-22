@@ -1,0 +1,8 @@
+query ProductPage($id: Int!) {
+  product(id: $id) {
+    id
+    name
+    sku
+    description
+  }
+}

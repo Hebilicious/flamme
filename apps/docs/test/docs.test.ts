@@ -474,7 +474,7 @@ describe('the prose a reader reads', () => {
       .filter((name) => name.endsWith('.md'))
       .toSorted();
     const monorepoOnly = [
-      /\bapps\/(?:docs|pokedex|nuxt-pokedex|storefront)\b/,
+      /\b(?:apps\/(?:docs|pokedex|storefront)|fixtures\/nuxt-ssr)\b/,
       /\bpackages\/[a-z*-]+\/(?:src|test|bench)\b/,
       /\bcrates\/flamme-/,
       /\bpnpm\s+--filter\b/,

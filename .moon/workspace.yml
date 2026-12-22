@@ -2,6 +2,7 @@ projects:
   globs:
     - 'packages/*'
     - 'apps/*'
+    - 'fixtures/*'
     - 'benchmarks/clients'
   sources:
     root: '.'

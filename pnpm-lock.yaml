@@ -371,55 +371,6 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@22.20.2)(@vitest/coverage-v8@5.1.2)(jsdom@30.0.1)(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))
 
-  apps/nuxt-pokedex:
-    dependencies:
-      '@flamme-graphql/nuxt':
-        specifier: workspace:*
-        version: link:../../packages/nuxt
-      '@flamme-graphql/router':
-        specifier: workspace:*
-        version: link:../../packages/router
-      '@flamme-graphql/runtime':
-        specifier: workspace:*
-        version: link:../../packages/runtime
-      '@flamme-graphql/vue':
-        specifier: workspace:*
-        version: link:../../packages/vue
-      graphql:
-        specifier: 16.14.2
-        version: 16.14.2
-      nitro:
-        specifier: 3.0.261211-rc
-        version: 3.0.261211-rc
-      nuxt:
-        specifier: 5.0.0-alpha.0
-        version: 5.0.0-alpha.0(cedb6b9d1f0bfa9e23e3421b4f86275d)
-      vue:
-        specifier: 3.6.0-rc.20
-        version: 3.6.0-rc.20(typescript@7.1.2)
-      vue-router:
-        specifier: 5.7.6
-        version: 5.7.6(@vue/compiler-sfc@3.5.44)(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.64.8)(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))(vue@3.6.0-rc.20(typescript@7.1.2))
-    devDependencies:
-      '@flamme-graphql/content-mapper':
-        specifier: workspace:*
-        version: link:../../packages/content-mapper
-      '@flamme-graphql/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-      '@types/node':
-        specifier: 22.20.2
-        version: 22.20.2
-      '@vue/content-mapper':
-        specifier: 4.0.0-alpha.15
-        version: 4.0.0-alpha.15(typescript@7.1.2)
-      devalue:
-        specifier: 6.0.3
-        version: 6.0.3
-      vitest:
-        specifier: 5.1.2
-        version: 5.1.2(@types/node@22.20.2)(@vitest/coverage-v8@5.1.2)(jsdom@30.0.1)(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))
-
   apps/pokedex:
     dependencies:
       '@flamme-graphql/core':
@@ -634,6 +585,55 @@ importers:
       wonka:
         specifier: 'catalog:'
         version: 6.3.6
+
+  fixtures/nuxt-ssr:
+    dependencies:
+      '@flamme-graphql/nuxt':
+        specifier: workspace:*
+        version: link:../../packages/nuxt
+      '@flamme-graphql/router':
+        specifier: workspace:*
+        version: link:../../packages/router
+      '@flamme-graphql/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+      '@flamme-graphql/vue':
+        specifier: workspace:*
+        version: link:../../packages/vue
+      graphql:
+        specifier: 16.14.2
+        version: 16.14.2
+      nitro:
+        specifier: 3.0.261211-rc
+        version: 3.0.261211-rc
+      nuxt:
+        specifier: 5.0.0-alpha.0
+        version: 5.0.0-alpha.0(cedb6b9d1f0bfa9e23e3421b4f86275d)
+      vue:
+        specifier: 3.6.0-rc.20
+        version: 3.6.0-rc.20(typescript@7.1.2)
+      vue-router:
+        specifier: 5.7.6
+        version: 5.7.6(@vue/compiler-sfc@3.5.44)(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.64.8)(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))(vue@3.6.0-rc.20(typescript@7.1.2))
+    devDependencies:
+      '@flamme-graphql/content-mapper':
+        specifier: workspace:*
+        version: link:../../packages/content-mapper
+      '@flamme-graphql/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@types/node':
+        specifier: 22.20.2
+        version: 22.20.2
+      '@vue/content-mapper':
+        specifier: 4.0.0-alpha.15
+        version: 4.0.0-alpha.15(typescript@7.1.2)
+      devalue:
+        specifier: 6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@22.20.2)(@vitest/coverage-v8@5.1.2)(jsdom@30.0.1)(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))
 
   packages/cli:
     dependencies:
@@ -10270,7 +10270,7 @@ snapshots:
   '@types/fs-extra@11.0.4':
     dependencies:
       '@types/jsonfile': 6.1.4
-      '@types/node': 22.20.2
+      '@types/node': 22.20.7
 
   '@types/gensync@1.0.5': {}
 
@@ -10278,7 +10278,7 @@ snapshots:
 
   '@types/jsonfile@6.1.4':
     dependencies:
-      '@types/node': 22.20.2
+      '@types/node': 22.20.7
 
   '@types/node@22.20.2':
     dependencies:

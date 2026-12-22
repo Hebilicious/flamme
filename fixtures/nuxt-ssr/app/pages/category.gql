@@ -1,0 +1,7 @@
+query CategoryChrome {
+  categories {
+    id
+    name
+  }
+  catalogSize
+}

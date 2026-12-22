@@ -1,7 +1,0 @@
-query Dex {
-  speciesList(limit: 12) {
-    id
-    name
-    pokedexNumber
-  }
-}
