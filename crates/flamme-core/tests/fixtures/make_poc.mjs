@@ -3,7 +3,7 @@
  *
  * The documents are the ones `packages/core/test/fixtures.ts` defines (they are the
  * PoC example's seven documents, `research/pokedex-example-spec.md` C), and the
- * schema is `apps/pokedex/server/schema.graphql`. The script extracts the literals
+ * schema is `packages/core/test/golden/schema.graphql`. The script extracts the literals
  * from the TypeScript fixture so the two cannot drift: rerun it after a fixture
  * change and the Rust tests compile the same inputs the oracle test does.
  *
@@ -58,7 +58,7 @@ const document = graphql\`${document}\`
 }
 
 const values = extractLiterals(await readFile(SOURCE, 'utf8'));
-const schema = await readFile(join(REPO, 'apps/pokedex/server/schema.graphql'), 'utf8');
+const schema = await readFile(join(REPO, 'packages/core/test/golden/schema.graphql'), 'utf8');
 
 const files = {
   'flamme.config.json': `${JSON.stringify(

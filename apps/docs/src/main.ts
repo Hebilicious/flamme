@@ -29,12 +29,14 @@ import { createWebHistory } from 'vue-router';
 
 import App from './App.vue';
 
+import { installCodeCopy } from './code-copy.js';
 import { createDocsClient } from './client.js';
 import { applyDocumentHead } from './head.js';
 import { createDocsBrowserTransport } from './http-transport.js';
 import { readHydratePayload } from './hydrate.js';
 import { installClientNavigation } from './navigation.js';
 import { createAppRouter } from './routes.js';
+import { installPmSwitch } from './pm-switch.js';
 import { installStyleSwitch } from './style-switch.js';
 import { registerServiceWorker, checkForUpdate } from './sw.js';
 
@@ -68,6 +70,8 @@ async function start(): Promise<void> {
     },
   });
   installStyleSwitch();
+  installPmSwitch();
+  installCodeCopy();
   if (import.meta.env.PROD) {
     registerServiceWorker();
   }
