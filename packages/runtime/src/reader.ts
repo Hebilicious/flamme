@@ -35,6 +35,10 @@ export interface ReadDocumentOptions {
   /** Previous snapshot for structural sharing (§6.5 rule 1). */
   readonly previous?: unknown;
   readonly layer?: CacheLayer;
+  /** Optional deferred request id stamped onto fragment markers for per-occurrence tracking. */
+  readonly deferredRequestId?: number;
+  /** Base response path when reading a nested fragment within a deferred request. */
+  readonly deferredBasePath?: readonly (string | number)[];
 }
 
 export interface WriteDocumentOptions {
@@ -58,6 +62,12 @@ export function readDocument<TData>(
     variables,
     checkFetch: options.loading !== true,
     ...(artifact.partial === true ? { partialDocument: true } : {}),
+    ...(options.deferredRequestId === undefined
+      ? {}
+      : { deferredRequestId: options.deferredRequestId }),
+    ...(options.deferredBasePath === undefined
+      ? {}
+      : { deferredBasePath: options.deferredBasePath }),
     ...(options.loading === undefined ? {} : { loading: options.loading }),
     ...(options.previous === undefined ? {} : { previous: options.previous }),
     ...(options.layer === undefined ? {} : { layer: options.layer }),

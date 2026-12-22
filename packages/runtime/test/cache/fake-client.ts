@@ -107,6 +107,11 @@ export function createFakeClient(cache: Cache): FakeClient {
     subscribeFragment: () => () => {},
     fragmentStatus: () => ({ pending: false, errors: null }),
     subscribeFragmentStatus: () => () => {},
+    fragmentDeferredState: () => ({ deferred: {}, hasNext: false, errors: null }),
+    subscribeFragmentDeferred: () => () => {},
+    fetchFragmentDeferred: async (): Promise<void> => undefined,
+    serializePendingDeferred: () => [],
+    hydratePendingDeferred: (): void => {},
     readQuery: <TData>(
       _artifact: Artifact<'query', TData>,
       _variables: Variables,

@@ -34,6 +34,8 @@ interface ReadState {
   readonly includeFragments: boolean;
   readonly checkFetch: boolean;
   readonly partialDocument: boolean;
+  readonly deferredRequestId: number | undefined;
+  readonly path: (string | number)[];
   readonly variables: Variables;
   readonly top: CacheLayer | undefined;
   readonly scalars: ScalarCodecs | undefined;
@@ -107,7 +109,9 @@ export function readSelection(context: ReadContext, options: ReadOptions): ReadR
   return {
     data: outcome.value,
     partial: state.partial,
-    ...(options.checkFetch === true ? { fetchPartial: state.partial || state.fetchPartial } : {}),
+    ...(options.checkFetch === true || state.fetchPartial
+      ? { fetchPartial: state.partial || state.fetchPartial }
+      : {}),
     stale: state.stale,
     hasData: outcome.value !== null,
     readFields: Array.isArray(fields) ? fields : [...fields],
@@ -137,7 +141,9 @@ export function readData<T>(
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- T is the generated result of this selection
     data: outcome.value as T | null,
     partial: state.partial,
-    ...(options.checkFetch === true ? { fetchPartial: state.partial || state.fetchPartial } : {}),
+    ...(options.checkFetch === true || state.fetchPartial
+      ? { fetchPartial: state.partial || state.fetchPartial }
+      : {}),
     stale: state.stale,
     ...(outcome.requiredNullPath === undefined
       ? {}
@@ -198,7 +204,7 @@ export function hasHiddenOrFragments(selection: SubscriptionSelection): boolean 
         continue;
       }
       const spec = selection.fields[name]!;
-      if (name !== '__typename' && spec.visible !== true) {
+      if ((name !== '__typename' && spec.visible !== true) || spec.defer !== undefined) {
         result = true;
         break;
       }
@@ -817,7 +823,13 @@ function readRecord(
 
       const embeddedCursor = fieldKey === 'cursor' && stepsHere === 1;
       state.stepsFromConnection = nextSteps(stepsHere, spec);
+      if (state.deferredRequestId !== undefined) {
+        state.path.push(name);
+      }
       const result = readField(state, spec, recordId, fieldKey, previousValue(previous, name));
+      if (state.deferredRequestId !== undefined) {
+        state.path.pop();
+      }
       state.stepsFromConnection = stepsHere;
       if (result.missing && embeddedCursor) {
         if (!state.mask) {
@@ -831,9 +843,7 @@ function readRecord(
           spec.defer.kind === 'fragment' &&
           isDeferActive(spec.defer, state.variables)
         ) {
-          if (state.checkFetch) {
-            state.fetchPartial = true;
-          }
+          state.fetchPartial = true;
           continue;
         }
         state.partial = true;
@@ -883,13 +893,21 @@ function readRecord(
     selection.fragments !== undefined &&
     Object.keys(selection.fragments).length > 0
   ) {
+    const occurrence =
+      state.deferredRequestId === undefined
+        ? undefined
+        : freeze({ requestId: state.deferredRequestId, path: freeze([...state.path]) });
     out[fragmentKey] = reuseMarker(
       previousValue(previous, fragmentKey),
-      buildMarker(selection, recordId, state.variables, false),
+      buildMarker(selection, recordId, state.variables, false, occurrence),
     );
     found += 1;
   }
   if (state.mask && selection.fragmentAliases !== undefined) {
+    const occurrence =
+      state.deferredRequestId === undefined
+        ? undefined
+        : freeze({ requestId: state.deferredRequestId, path: freeze([...state.path]) });
     for (const [alias, spec] of Object.entries(selection.fragmentAliases)) {
       out[alias] = aliasReference(
         spec,
@@ -897,6 +915,7 @@ function readRecord(
         state.variables,
         false,
         previousValue(previous, alias),
+        occurrence,
       );
       found += 1;
     }
@@ -1120,10 +1139,16 @@ function readElementArray(
       elements.push(null);
       continue;
     }
+    if (state.deferredRequestId !== undefined) {
+      state.path.push(index);
+    }
     const read =
       typeof entry === 'string'
         ? readRecord(state, selectionFor(state, spec, entry), entry, previousValue(previous, index))
         : readInline(state, spec, entry, previousValue(previous, index));
+    if (state.deferredRequestId !== undefined) {
+      state.path.pop();
+    }
     if (read.cascaded === true) {
       if (spec.abstractHasRequired === true) {
         elements.push(poison());
@@ -1206,12 +1231,18 @@ function readListField(
   let requiredNullPath: readonly (string | number)[] | undefined;
   for (let index = 0; index < ids.length; index += 1) {
     const id = ids[index] ?? '';
+    if (state.deferredRequestId !== undefined) {
+      state.path.push(index);
+    }
     const read = readRecord(
       state,
       selectionFor(state, spec, id),
       id,
       previousValue(previous, index),
     );
+    if (state.deferredRequestId !== undefined) {
+      state.path.pop();
+    }
     if (read.cascaded) {
       if (spec.abstractHasRequired === true) {
         elements.push(poison());
@@ -1337,9 +1368,7 @@ function readInlineObject(
         spec.defer.kind === 'fragment' &&
         isDeferActive(spec.defer, state.variables)
       ) {
-        if (state.checkFetch) {
-          state.fetchPartial = true;
-        }
+        state.fetchPartial = true;
         continue;
       }
       state.partial = true;
@@ -1575,8 +1604,9 @@ function buildMarker(
   recordId: RecordId | null,
   variables: Variables,
   loading: boolean,
+  occurrence?: FragmentReference['deferredOccurrence'],
 ): Record<string, MarkerEntry> {
-  return markerOf(selection.fragments ?? {}, recordId, variables, loading);
+  return markerOf(selection.fragments ?? {}, recordId, variables, loading, occurrence);
 }
 
 /** The marker entries of a `fragments` map (a selection's own, or an alias's). */
@@ -1585,6 +1615,7 @@ function markerOf(
   recordId: RecordId | null,
   variables: Variables,
   loading: boolean,
+  occurrence?: FragmentReference['deferredOccurrence'],
 ): Record<string, MarkerEntry> {
   const refs: Record<string, MarkerEntry> = {};
   for (const [name, spec] of Object.entries(fragments)) {
@@ -1598,6 +1629,7 @@ function markerOf(
       const ref: FragmentReference = {
         parent: recordId,
         variables: evaluateArguments(spec.arguments, variables, spec.defaults),
+        ...(occurrence === undefined ? {} : { deferredOccurrence: occurrence }),
       };
       refs[name] = spec.defer?.client === true ? markClientDeferredReference(ref) : ref;
     } else {
@@ -1620,15 +1652,17 @@ function aliasReference(
   variables: Variables,
   loading: boolean,
   previous: unknown,
+  occurrence?: FragmentReference['deferredOccurrence'],
 ): unknown {
   if ((loading && spec.loading !== true) || !isIncluded(spec, variables)) {
     return undefined;
   }
   const marker: Record<string, MarkerEntry> = {
-    ...markerOf(spec.fragments ?? {}, recordId, variables, false),
+    ...markerOf(spec.fragments ?? {}, recordId, variables, false, occurrence),
     [spec.fragment]: {
       parent: recordId,
       variables: evaluateArguments(spec.arguments, variables, spec.defaults),
+      ...(occurrence === undefined ? {} : { deferredOccurrence: occurrence }),
     },
   };
   if (loading) {
@@ -1683,12 +1717,29 @@ function reuseMarker(
     if (
       left.parent !== right.parent ||
       isClientDeferredReference(left) !== isClientDeferredReference(right) ||
+      !sameOccurrence(left.deferredOccurrence, right.deferredOccurrence) ||
       !sameVariables(left.variables, right.variables)
     ) {
       return freeze(next);
     }
   }
   return previous;
+}
+
+function sameOccurrence(
+  left: FragmentReference['deferredOccurrence'],
+  right: FragmentReference['deferredOccurrence'],
+): boolean {
+  if (left === undefined && right === undefined) {
+    return true;
+  }
+  if (left === undefined || right === undefined || left.requestId !== right.requestId) {
+    return false;
+  }
+  if (left.path.length !== right.path.length) {
+    return false;
+  }
+  return left.path.every((segment, index) => segment === right.path[index]);
 }
 
 /** Shallow `Object.is` over a variables record. */
@@ -1817,6 +1868,8 @@ function createState(
     readonly includeFragments?: boolean;
     readonly checkFetch?: boolean;
     readonly partialDocument?: boolean;
+    readonly deferredRequestId?: number;
+    readonly deferredBasePath?: readonly (string | number)[];
     readonly variables?: Variables;
     readonly layer?: CacheLayer;
     readonly scalars?: ScalarCodecs;
@@ -1834,6 +1887,8 @@ function createState(
     includeFragments: options.includeFragments === true,
     checkFetch,
     partialDocument: options.partialDocument === true,
+    deferredRequestId: options.deferredRequestId,
+    path: options.deferredBasePath === undefined ? [] : [...options.deferredBasePath],
     variables: options.variables ?? {},
     top: options.layer,
     scalars: mergeScalars(options.scalars, context.config.scalars),

@@ -180,11 +180,14 @@ declare function useFragment<A extends Artifact<"fragment">>(
 ): FragmentHandle<ArtifactData<A>>;
 ```
 
-| Property  | Type                         | Description                                                    |
-| --------- | ---------------------------- | -------------------------------------------------------------- |
-| `data`    | `ComputedRef<TData \| null>` | Masked fields, or `null` when nullish or spread is missing     |
-| `pending` | `ComputedRef<boolean>`       | `true` while reading a `@loading` placeholder frame            |
-| `partial` | `ComputedRef<boolean>`       | `true` when fields are missing (such as before `@defer` lands) |
+| Property   | Type                                                   | Description                                                                        |
+| ---------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| `data`     | `ComputedRef<TData \| null>`                           | Masked fields, or `null` when incomplete (without `@partial`) or spread is missing |
+| `pending`  | `ComputedRef<boolean>`                                 | `true` while an active request covers this fragment, recovery runs, or loading     |
+| `partial`  | `ComputedRef<boolean>`                                 | `true` when fields are missing (such as on a `@partial` fragment before arrival)   |
+| `errors`   | `ComputedRef<readonly GraphQLResponseError[] \| null>` | Settled GraphQL, transport, recovery, or deferred occurrence errors                |
+| `deferred` | `ComputedRef<DeferredState>`                           | Per-occurrence `'pending' \| 'ready' \| 'failed'` map for `@defer` inside fragment |
+| `hasNext`  | `ComputedRef<boolean>`                                 | `true` while any `@defer` spread inside this fragment is still streaming/fetching  |
 
 `useFragment` reads synchronously during `setup()` so SSR and hydration finish in one pass. Pass a getter `() => props.species` so prop swaps update subscriptions automatically. Passing `null`/`undefined` returns `{ data: null, pending: false }`; passing an object whose parent forgot to spread the fragment logs `FLM4002` once per fragment name. Outside a component lifecycle, subscriptions stay owned by the client until disposal and log a one-time `detached-use` warning.
 
@@ -345,7 +348,7 @@ query Info($id: Int!) {
 Resolvable fragments (`Node` or `resolveQuery`) receive a compiled `refetchArtifact` companion powering two features:
 
 - **Missing-field recovery (`fetchMissing`):** When a fragment reads `partial: true` (after HMR, eviction, or a partial snapshot), `useFragment(props.user, UserCard, { fetchMissing: true })` batches missing fields for mounted records into one request per tick (`nodes(ids:)` or aliased `node()`). Defaults to `true` in dev, supports `<Suspense>` via `await useFragment(...)`, and stops after one attempt if the server omits a field.
-- **Client-side `@defer` (`defer: 'client'`):** Strips `@defer` spreads from the wire query and fetches them via refetch companions so `<Deferred>`, `useDeferred`, and `useFragment` work against GraphQL servers without incremental delivery.
+- **Client-side `@defer` (`defer: 'client'`):** Strips `@defer` spreads transitively from the wire query (including inside fragments) and fetches them via refetch companions when the owning query or fragment mounts, so `<Deferred>`, `useDeferred`, and `useFragment` work against GraphQL servers without incremental delivery. Inline `@defer` inside a fragment is rejected with `FLM1008` in client mode.
 
 ## Composing nested fragments
 

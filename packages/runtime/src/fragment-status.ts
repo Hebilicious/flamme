@@ -34,19 +34,37 @@ export interface FragmentStatus {
 
 const IDLE_STATUS: FragmentStatus = Object.freeze({ pending: false, errors: null });
 
-interface CoveredTarget {
-  readonly key: string;
-  readonly path: readonly (string | number)[];
-}
+type CoveredTargetsMap = Map<string, (readonly (string | number)[])[]>;
 
 interface ActiveRequest {
   readonly requestId: number;
-  readonly targets: Map<string, readonly (string | number)[]>;
+  readonly targets: CoveredTargetsMap;
 }
 
 interface SettledEntry {
   readonly requestId: number;
   readonly errors: readonly GraphQLResponseError[] | null;
+}
+
+function pathKeyOf(path: readonly (string | number)[]): string {
+  return path.length === 0 ? '' : JSON.stringify(path);
+}
+
+function addTargetPath(
+  out: CoveredTargetsMap,
+  key: string,
+  path: readonly (string | number)[],
+): void {
+  let list = out.get(key);
+  if (list === undefined) {
+    list = [path];
+    out.set(key, list);
+    return;
+  }
+  const pk = pathKeyOf(path);
+  if (!list.some((existing) => pathKeyOf(existing) === pk)) {
+    list.push(path);
+  }
 }
 
 export interface FinishFragmentRequestOutcome {
@@ -69,7 +87,8 @@ export class FragmentStatusTracker {
   #nextId = 0;
   readonly #active = new Map<number, ActiveRequest>();
   readonly #settled = new Map<string, SettledEntry>();
-  readonly #listeners = new Map<string, Set<(status: FragmentStatus) => void>>();
+  readonly #settledByPath = new Map<string, SettledEntry>();
+  readonly #listeners = new Map<string, Set<() => void>>();
 
   /** Starts tracking an in-flight query request across all currently reachable fragment spreads. */
   startRequest(cache: Cache, artifact: Artifact, variables: Variables): number {
@@ -99,37 +118,52 @@ export class FragmentStatusTracker {
       return;
     }
 
-    const postTargets = outcome.hasData
+    const postTargets: CoveredTargetsMap = outcome.hasData
       ? collectCoveredTargets(cache, artifact.selection, ROOT_RECORD, variables)
-      : new Map<string, readonly (string | number)[]>();
-    const allTargets = new Map<string, readonly (string | number)[]>(active.targets);
-    for (const [key, path] of postTargets) {
-      allTargets.set(key, path);
+      : new Map();
+    const allTargets: CoveredTargetsMap = new Map();
+    for (const [key, paths] of active.targets) {
+      for (const path of paths) {
+        addTargetPath(allTargets, key, path);
+      }
+    }
+    for (const [key, paths] of postTargets) {
+      for (const path of paths) {
+        addTargetPath(allTargets, key, path);
+      }
     }
 
     const errors = outcome.errors ?? [];
-    for (const [key, path] of allTargets) {
+    for (const [key, paths] of allTargets) {
       const existing = this.#settled.get(key);
       if (existing !== undefined && requestId < existing.requestId) {
         continue;
       }
-      const attributed = attributeFragmentErrors(errors, path, outcome.hasData);
+      const firstPath = paths[0] ?? [];
+      const fallbackAttributed = attributeFragmentErrors(errors, firstPath, outcome.hasData);
       this.#settled.set(key, {
         requestId,
-        errors: attributed.length === 0 ? null : Object.freeze([...attributed]),
+        errors: fallbackAttributed.length === 0 ? null : Object.freeze([...fallbackAttributed]),
       });
+      for (const path of paths) {
+        const attributed = attributeFragmentErrors(errors, path, outcome.hasData);
+        this.#settledByPath.set(`${key}\0${pathKeyOf(path)}`, {
+          requestId,
+          errors: attributed.length === 0 ? null : Object.freeze([...attributed]),
+        });
+      }
     }
 
     this.#notifyKeys(allTargets.keys());
   }
 
-  /** Reads the current status for one fragment reference. */
   status(fragmentName: string, reference: FragmentReference | null | undefined): FragmentStatus {
     if (reference === null || reference === undefined) {
       return IDLE_STATUS;
     }
     return this.#statusForKey(
       fragmentTargetKey(reference.parent, fragmentName, reference.variables),
+      reference.deferredOccurrence?.path,
     );
   }
 
@@ -140,12 +174,16 @@ export class FragmentStatusTracker {
     listener: (status: FragmentStatus) => void,
   ): () => void {
     const key = fragmentTargetKey(reference.parent, fragmentName, reference.variables);
+    const occurrencePath = reference.deferredOccurrence?.path;
+    const notify = (): void => {
+      listener(this.#statusForKey(key, occurrencePath));
+    };
     let bucket = this.#listeners.get(key);
     if (bucket === undefined) {
       bucket = new Set();
       this.#listeners.set(key, bucket);
     }
-    bucket.add(listener);
+    bucket.add(notify);
     let active = true;
     return () => {
       if (!active) {
@@ -156,7 +194,7 @@ export class FragmentStatusTracker {
       if (current === undefined) {
         return;
       }
-      current.delete(listener);
+      current.delete(notify);
       if (current.size === 0) {
         this.#listeners.delete(key);
       }
@@ -168,10 +206,11 @@ export class FragmentStatusTracker {
     const affected = new Set<string>(this.#listeners.keys());
     this.#active.clear();
     this.#settled.clear();
+    this.#settledByPath.clear();
     this.#notifyKeys(affected);
   }
 
-  #statusForKey(key: string): FragmentStatus {
+  #statusForKey(key: string, occurrencePath?: readonly (string | number)[]): FragmentStatus {
     let pending = false;
     for (const request of this.#active.values()) {
       if (request.targets.has(key)) {
@@ -179,7 +218,12 @@ export class FragmentStatusTracker {
         break;
       }
     }
-    const errors = this.#settled.get(key)?.errors ?? null;
+    const settled =
+      occurrencePath !== undefined
+        ? (this.#settledByPath.get(`${key}\0${pathKeyOf(occurrencePath)}`) ??
+          this.#settled.get(key))
+        : this.#settled.get(key);
+    const errors = settled?.errors ?? null;
     if (!pending && errors === null) {
       return IDLE_STATUS;
     }
@@ -192,9 +236,8 @@ export class FragmentStatusTracker {
       if (bucket === undefined || bucket.size === 0) {
         continue;
       }
-      const next = this.#statusForKey(key);
-      for (const listener of Array.from(bucket)) {
-        listener(next);
+      for (const notify of Array.from(bucket)) {
+        notify();
       }
     }
   }
@@ -205,8 +248,8 @@ function collectCoveredTargets(
   selection: SubscriptionSelection,
   recordId: RecordId,
   variables: Variables,
-): Map<string, readonly (string | number)[]> {
-  const targets = new Map<string, readonly (string | number)[]>();
+): CoveredTargetsMap {
+  const targets: CoveredTargetsMap = new Map();
   const visited = new Set<string>();
   walkCovered(cache, selection, recordId, variables, [], visited, targets);
   return targets;
@@ -219,7 +262,7 @@ function walkCovered(
   variables: Variables,
   path: readonly (string | number)[],
   visited: Set<string>,
-  out: Map<string, readonly (string | number)[]>,
+  out: CoveredTargetsMap,
 ): void {
   if (!cache.storage.hasRecord(recordId)) {
     return;
@@ -242,14 +285,9 @@ function walkCovered(
         continue;
       }
       const boundVars = evaluateSpreadArgs(variables, spread);
-      const target: CoveredTarget = {
-        key: fragmentTargetKey(recordId, name, boundVars),
-        path,
-      };
-      if (!out.has(target.key)) {
-        out.set(target.key, target.path);
-      }
-      const visitKey = `${target.key}\0${JSON.stringify(path)}`;
+      const key = fragmentTargetKey(recordId, name, boundVars);
+      addTargetPath(out, key, path);
+      const visitKey = `${key}\0${JSON.stringify(path)}`;
       if (!visited.has(visitKey)) {
         visited.add(visitKey);
         const fragmentSelection = cache.fragmentSelection(name);
@@ -280,9 +318,7 @@ function walkCovered(
       }
       const boundVars = evaluateSpreadArgs(variables, spec);
       const key = fragmentTargetKey(recordId, spec.fragment, boundVars);
-      if (!out.has(key)) {
-        out.set(key, path);
-      }
+      addTargetPath(out, key, path);
     }
   }
 
@@ -342,7 +378,7 @@ function walkLinked(
   variables: Variables,
   path: readonly (string | number)[],
   visited: Set<string>,
-  out: Map<string, readonly (string | number)[]>,
+  out: CoveredTargetsMap,
 ): void {
   if (spec.abstractFields !== undefined) {
     const typename = cache.storage.get(recordId, '__typename');
@@ -365,7 +401,7 @@ function walkInlineLinks(
   variables: Variables,
   path: readonly (string | number)[],
   visited: Set<string>,
-  out: Map<string, readonly (string | number)[]>,
+  out: CoveredTargetsMap,
 ): void {
   const selection = spec.selection;
   if (selection?.fields === undefined) {

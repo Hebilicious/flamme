@@ -9,15 +9,16 @@
 use crate::config::RustConfig;
 use crate::contract::{
     ArtifactKind, DeferredSpec, DirectiveSpec, FieldSpec, FragmentAliasSpec, FragmentSpec,
-    GraphQLValue, InputObject, IrDocument,
-    SubscriptionSelection,
+    GraphQLValue, InputObject, IrDocument, SubscriptionSelection,
 };
 use crate::graphql::ast::{Name, NamedType, TypeNode};
 use crate::graphql::parse_type;
 use crate::ir::is_injected_typename;
 use crate::js::JsObject;
 use crate::naming::{compare_names, is_identifier, json_string};
-use crate::persisted::{PERSISTED_ID_RULE, PERSISTED_MANIFEST_FILE, emit_persisted_manifest, persisted_id_map};
+use crate::persisted::{
+    PERSISTED_ID_RULE, PERSISTED_MANIFEST_FILE, emit_persisted_manifest, persisted_id_map,
+};
 use crate::props::{EmitPropsOptions, emit_props_module};
 use crate::schema::{SCHEMA_DIRECTIVE_DEFINITIONS, SchemaIndex};
 
@@ -149,11 +150,19 @@ fn arr(items: Vec<Lit>) -> Lit {
 }
 /// An entry.
 fn entry(key: &str, value: Lit) -> LitEntry {
-    LitEntry { key: key.to_string(), value, sep: false }
+    LitEntry {
+        key: key.to_string(),
+        value,
+        sep: false,
+    }
 }
 /// An entry preceded by a blank line.
 fn sep_entry(key: &str, value: Lit) -> LitEntry {
-    LitEntry { key: key.to_string(), value, sep: true }
+    LitEntry {
+        key: key.to_string(),
+        value,
+        sep: true,
+    }
 }
 
 /// The four-space indentation unit of the literal printer.
@@ -170,14 +179,22 @@ fn serialize(lit: &Lit, depth: usize) -> String {
             if items.is_empty() {
                 return "[]".into();
             }
-            if items.iter().all(|item| !matches!(item, Lit::Obj(_) | Lit::Arr(_))) {
-                let parts: Vec<String> =
-                    items.iter().map(|item| serialize(item, depth)).collect();
+            if items
+                .iter()
+                .all(|item| !matches!(item, Lit::Obj(_) | Lit::Arr(_)))
+            {
+                let parts: Vec<String> = items.iter().map(|item| serialize(item, depth)).collect();
                 return format!("[{}]", parts.join(", "));
             }
             let parts: Vec<String> = items
                 .iter()
-                .map(|item| format!("{}{},", INDENT.repeat(depth + 1), serialize(item, depth + 1)))
+                .map(|item| {
+                    format!(
+                        "{}{},",
+                        INDENT.repeat(depth + 1),
+                        serialize(item, depth + 1)
+                    )
+                })
                 .collect();
             format!("[\n{}\n{}]", parts.join("\n"), INDENT.repeat(depth))
         }
@@ -220,7 +237,10 @@ fn js_number(value: f64) -> String {
     let magnitude = value.abs();
     let exponential = format!("{magnitude:e}");
     let (mantissa, exponent) = exponential.split_once('e').expect("exponent form");
-    let digits: String = mantissa.chars().filter(|character| *character != '.').collect();
+    let digits: String = mantissa
+        .chars()
+        .filter(|character| *character != '.')
+        .collect();
     let digits = digits.trim_end_matches('0');
     let digits = if digits.is_empty() { "0" } else { digits };
     let length = digits.len() as i64;
@@ -228,7 +248,11 @@ fn js_number(value: f64) -> String {
     let text = if length <= point && point <= 21 {
         format!("{digits}{}", "0".repeat((point - length) as usize))
     } else if 0 < point && point <= 21 {
-        format!("{}.{}", &digits[..point as usize], &digits[point as usize..])
+        format!(
+            "{}.{}",
+            &digits[..point as usize],
+            &digits[point as usize..]
+        )
     } else if -6 < point && point <= 0 {
         format!("0.{}{}", "0".repeat((-point) as usize), digits)
     } else {
@@ -250,21 +274,24 @@ fn literal_to_text(value: &serde_json::Value, depth: usize) -> Lit {
         serde_json::Value::Number(number) => Lit::Num(number.as_f64().unwrap_or(0.0)),
         serde_json::Value::Bool(value) => bool_lit(*value),
         serde_json::Value::Null => raw("null"),
-        serde_json::Value::Array(items) => {
-            arr(items.iter().map(|item| literal_to_text(item, depth)).collect())
-        }
-        serde_json::Value::Object(fields) => obj(
-            fields
-                .iter()
-                .map(|(key, entry)| entry_of(key, literal_to_text(entry, depth + 1)))
-                .collect(),
-        ),
+        serde_json::Value::Array(items) => arr(items
+            .iter()
+            .map(|item| literal_to_text(item, depth))
+            .collect()),
+        serde_json::Value::Object(fields) => obj(fields
+            .iter()
+            .map(|(key, entry)| entry_of(key, literal_to_text(entry, depth + 1)))
+            .collect()),
     }
 }
 
 /// An entry with a runtime key.
 fn entry_of(key: &str, value: Lit) -> LitEntry {
-    LitEntry { key: key.to_string(), value, sep: false }
+    LitEntry {
+        key: key.to_string(),
+        value,
+        sep: false,
+    }
 }
 
 /// A GraphQL value in the artifact's flat encoding (§3.2).
@@ -281,7 +308,10 @@ fn graphql_value_lit(value: &GraphQLValue) -> Lit {
         GraphQLValue::NullValue => obj(vec![entry("kind", str_lit("NullValue"))]),
         GraphQLValue::ListValue { values } => obj(vec![
             entry("kind", str_lit("ListValue")),
-            entry("values", arr(values.iter().map(graphql_value_lit).collect())),
+            entry(
+                "values",
+                arr(values.iter().map(graphql_value_lit).collect()),
+            ),
         ]),
         GraphQLValue::ObjectValue { fields } => {
             let mut keys: Vec<&str> = fields.keys();
@@ -295,9 +325,7 @@ fn graphql_value_lit(value: &GraphQLValue) -> Lit {
                         .map(|name| {
                             entry_of(
                                 name,
-                                graphql_value_lit(
-                                    fields.get(name).expect("key from keys()"),
-                                ),
+                                graphql_value_lit(fields.get(name).expect("key from keys()")),
                             )
                         })
                         .collect()),
@@ -369,7 +397,8 @@ fn selection_lit(selection: &SubscriptionSelection) -> Lit {
         entries.push(sep_entry("fragments", fragments_lit(&selection.fragments)));
     }
     if !selection.fragment_aliases.is_empty() {
-        let mut aliases: Vec<(&str, &FragmentAliasSpec)> = selection.fragment_aliases.iter().collect();
+        let mut aliases: Vec<(&str, &FragmentAliasSpec)> =
+            selection.fragment_aliases.iter().collect();
         aliases.sort_by(|a, b| compare_names(a.0, b.0));
         entries.push(sep_entry(
             "fragmentAliases",
@@ -403,7 +432,9 @@ fn directives_lit(directives: &[DirectiveSpec]) -> Lit {
                         .map(|name| {
                             entry_of(
                                 name,
-                                graphql_value_lit(directive.arguments.get(name).expect("key from keys()")),
+                                graphql_value_lit(
+                                    directive.arguments.get(name).expect("key from keys()"),
+                                ),
                             )
                         })
                         .collect()),
@@ -437,7 +468,12 @@ fn fragment_alias_lit(spec: &FragmentAliasSpec) -> Lit {
         "arguments",
         obj(keys
             .into_iter()
-            .map(|name| entry_of(name, graphql_value_lit(spec.arguments.get(name).expect("key from keys()"))))
+            .map(|name| {
+                entry_of(
+                    name,
+                    graphql_value_lit(spec.arguments.get(name).expect("key from keys()")),
+                )
+            })
             .collect()),
     ));
     if spec.loading == Some(true) {
@@ -447,7 +483,10 @@ fn fragment_alias_lit(spec: &FragmentAliasSpec) -> Lit {
         entries.push(entry("directives", directives_lit(directives)));
     }
     if let Some(unbound) = &spec.unbound {
-        entries.push(entry("unbound", arr(unbound.iter().map(|name| str_lit(name.clone())).collect())));
+        entries.push(entry(
+            "unbound",
+            arr(unbound.iter().map(|name| str_lit(name.clone())).collect()),
+        ));
     }
     if !spec.fragments.is_empty() {
         entries.push(sep_entry("fragments", fragments_lit(&spec.fragments)));
@@ -464,7 +503,10 @@ fn fragment_lit(spec: &FragmentSpec) -> Lit {
         obj(keys
             .into_iter()
             .map(|name| {
-                entry_of(name, graphql_value_lit(spec.arguments.get(name).expect("key from keys()")))
+                entry_of(
+                    name,
+                    graphql_value_lit(spec.arguments.get(name).expect("key from keys()")),
+                )
             })
             .collect()),
     )];
@@ -491,7 +533,10 @@ fn fragment_lit(spec: &FragmentSpec) -> Lit {
         entries.push(entry("directives", directives_lit(directives)));
     }
     if let Some(unbound) = &spec.unbound {
-        entries.push(entry("unbound", arr(unbound.iter().map(|name| str_lit(name.clone())).collect())));
+        entries.push(entry(
+            "unbound",
+            arr(unbound.iter().map(|name| str_lit(name.clone())).collect()),
+        ));
     }
     if let Some(defer) = &spec.defer {
         entries.push(sep_entry("defer", deferred_lit(defer)));
@@ -531,9 +576,7 @@ fn field_lit(spec: &FieldSpec) -> Lit {
                         .enumerate()
                         .map(|(index, name)| LitEntry {
                             key: name.to_string(),
-                            value: selection_lit(
-                                branches.get(name).expect("key from keys()"),
-                            ),
+                            value: selection_lit(branches.get(name).expect("key from keys()")),
                             sep: index > 0,
                         })
                         .collect()),
@@ -597,7 +640,10 @@ fn field_lit(spec: &FieldSpec) -> Lit {
             obj(keys
                 .into_iter()
                 .map(|name| {
-                    entry_of(name, graphql_value_lit(filters.get(name).expect("key from keys()")))
+                    entry_of(
+                        name,
+                        graphql_value_lit(filters.get(name).expect("key from keys()")),
+                    )
                 })
                 .collect()),
         ));
@@ -609,7 +655,11 @@ fn field_lit(spec: &FieldSpec) -> Lit {
         let mut pagination_entries: Vec<LitEntry> = vec![
             entry(
                 "path",
-                arr(pagination.path.iter().map(|part| str_lit(part.clone())).collect()),
+                arr(pagination
+                    .path
+                    .iter()
+                    .map(|part| str_lit(part.clone()))
+                    .collect()),
             ),
             entry("method", str_lit(pagination.method.clone())),
             entry("mode", str_lit(pagination.mode.clone())),
@@ -629,7 +679,10 @@ fn field_lit(spec: &FieldSpec) -> Lit {
     if let Some(updates) = &spec.updates {
         entries.push(entry(
             "updates",
-            arr(updates.iter().map(|update| str_lit(update.clone())).collect()),
+            arr(updates
+                .iter()
+                .map(|update| str_lit(update.clone()))
+                .collect()),
         ));
     }
     if let Some(directives) = &spec.directives {
@@ -685,8 +738,7 @@ fn field_lit(spec: &FieldSpec) -> Lit {
                                             entry_of(
                                                 name,
                                                 graphql_value_lit(
-                                                    when
-                                                        .must_not
+                                                    when.must_not
                                                         .get(name)
                                                         .expect("key from keys()"),
                                                 ),
@@ -760,10 +812,7 @@ fn input_lit(input: &InputObject) -> Lit {
                 .map(|name| {
                     entry_of(
                         name,
-                        literal_to_text(
-                            input.defaults.get(name).expect("key from keys()"),
-                            3,
-                        ),
+                        literal_to_text(input.defaults.get(name).expect("key from keys()"), 3),
                     )
                 })
                 .collect()),
@@ -799,6 +848,9 @@ fn deferred_lit(spec: &DeferredSpec) -> Lit {
             arr(spec.path.iter().map(|part| str_lit(part.clone())).collect()),
         ),
     ];
+    if let Some(source_label) = &spec.source_label {
+        entries.push(entry("sourceLabel", str_lit(source_label.clone())));
+    }
     if let Some(fragment) = &spec.fragment {
         entries.push(entry("fragment", str_lit(fragment.clone())));
     }
@@ -852,7 +904,12 @@ fn artifact_lit(document: &IrDocument, config: &RustConfig) -> Lit {
             "stripVariables",
             raw(format!(
                 "[{}] as Array<string>",
-                document.strip_variables.iter().map(|name| json_string(name)).collect::<Vec<_>>().join(", ")
+                document
+                    .strip_variables
+                    .iter()
+                    .map(|name| json_string(name))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             )),
         ),
     ];
@@ -872,7 +929,11 @@ fn artifact_lit(document: &IrDocument, config: &RustConfig) -> Lit {
             obj(vec![
                 entry(
                     "path",
-                    arr(refetch.path.iter().map(|part| str_lit(part.clone())).collect()),
+                    arr(refetch
+                        .path
+                        .iter()
+                        .map(|part| str_lit(part.clone()))
+                        .collect()),
                 ),
                 entry("method", str_lit(refetch.method.clone())),
                 entry("mode", str_lit(refetch.mode.clone())),
@@ -900,9 +961,7 @@ fn artifact_lit(document: &IrDocument, config: &RustConfig) -> Lit {
             .client_deferred_companions
             .iter()
             .enumerate()
-            .map(|(index, (fragment, _))| {
-                entry(fragment, raw(format!("clientDeferred_{index}")))
-            })
+            .map(|(index, (fragment, _))| entry(fragment, raw(format!("clientDeferred_{index}"))))
             .collect();
         entries.push(sep_entry("clientDeferredArtifacts", obj(map_entries)));
     }
@@ -919,7 +978,10 @@ fn artifact_lit(document: &IrDocument, config: &RustConfig) -> Lit {
         }
     }
     if let Some(enable_loading_state) = &document.enable_loading_state {
-        entries.push(entry("enableLoadingState", str_lit(enable_loading_state.clone())));
+        entries.push(entry(
+            "enableLoadingState",
+            str_lit(enable_loading_state.clone()),
+        ));
     }
     if is_query {
         entries.push(entry(
@@ -931,7 +993,10 @@ fn artifact_lit(document: &IrDocument, config: &RustConfig) -> Lit {
                     .unwrap_or("CacheOrNetwork"),
             ),
         ));
-        entries.push(entry("partial", bool_lit(document.partial.unwrap_or(false))));
+        entries.push(entry(
+            "partial",
+            bool_lit(document.partial.unwrap_or(false)),
+        ));
     } else if document.partial == Some(true) {
         entries.push(entry("partial", bool_lit(true)));
     }
@@ -943,7 +1008,9 @@ fn artifact_lit(document: &IrDocument, config: &RustConfig) -> Lit {
 /// (or throw `ReferenceError`) when the artifact module is imported, while `hash`
 /// keeps the digest of the real document (F1).
 fn escape_template_literal(text: &str) -> String {
-    text.replace('\\', "\\\\").replace('`', "\\`").replace("${", "\\${")
+    text.replace('\\', "\\\\")
+        .replace('`', "\\`")
+        .replace("${", "\\${")
 }
 
 /// Trims the trailing comma of the last line, if there is one.
@@ -958,19 +1025,33 @@ fn trim_last_comma(lines: &mut [String]) {
 /// The fragments the project uses under a condition somewhere: a spread (or an aliased spread)
 /// whose `@include`/`@skip`, or a conditional inline fragment around it, can exclude it. Only these
 /// fragments' `$key` entries accept `undefined` (§7.6, §9.2); every other `$key` stays strict.
-pub fn conditional_fragments<'a>(documents: impl IntoIterator<Item = &'a IrDocument>) -> std::collections::HashSet<String> {
+pub fn conditional_fragments<'a>(
+    documents: impl IntoIterator<Item = &'a IrDocument>,
+) -> std::collections::HashSet<String> {
     fn walk(selection: &SubscriptionSelection, found: &mut std::collections::HashSet<String>) {
         for (name, spec) in selection.fragments.iter() {
-            if spec.directives.as_ref().is_some_and(|directives| !directives.is_empty()) {
+            if spec
+                .directives
+                .as_ref()
+                .is_some_and(|directives| !directives.is_empty())
+            {
                 found.insert(name.to_string());
             }
         }
         for (_, alias) in selection.fragment_aliases.iter() {
-            if alias.directives.as_ref().is_some_and(|directives| !directives.is_empty()) {
+            if alias
+                .directives
+                .as_ref()
+                .is_some_and(|directives| !directives.is_empty())
+            {
                 found.insert(alias.fragment.clone());
             }
             for (name, spec) in alias.fragments.iter() {
-                if spec.directives.as_ref().is_some_and(|directives| !directives.is_empty()) {
+                if spec
+                    .directives
+                    .as_ref()
+                    .is_some_and(|directives| !directives.is_empty())
+                {
                     found.insert(name.to_string());
                 }
             }
@@ -979,7 +1060,11 @@ pub fn conditional_fragments<'a>(documents: impl IntoIterator<Item = &'a IrDocum
             if let Some(nested) = &field.selection {
                 walk(nested, found);
             }
-            for branch in field.abstract_fields.iter().flat_map(|branches| branches.values()) {
+            for branch in field
+                .abstract_fields
+                .iter()
+                .flat_map(|branches| branches.values())
+            {
                 walk(branch, found);
             }
         }
@@ -1004,7 +1089,11 @@ pub fn emit_artifact(
 ) -> String {
     let name = &document.name;
     let is_fragment = document.kind == ArtifactKind::Fragment;
-    let type_context = TypeContext { schema, config, document };
+    let type_context = TypeContext {
+        schema,
+        config,
+        document,
+    };
 
     let key_block = if is_fragment {
         let mut lines: Vec<String> = vec![
@@ -1102,7 +1191,9 @@ pub fn emit_artifact(
     let has_fragment_input = is_fragment && !document.input.fields.is_empty();
     let handle_block = if is_fragment {
         if has_fragment_input {
-            format!("export type {name} = Artifact<'fragment', {name}$data, {name}$input, {name}$key>")
+            format!(
+                "export type {name} = Artifact<'fragment', {name}$data, {name}$input, {name}$key>"
+            )
         } else {
             format!("export type {name} = Artifact<'fragment', {name}$data, never, {name}$key>")
         }
@@ -1132,12 +1223,18 @@ pub fn emit_artifact(
             )
         )
     } else {
-        format!("export type {name}$result = {};", result_type(document, &type_context))
+        format!(
+            "export type {name}$result = {};",
+            result_type(document, &type_context)
+        )
     };
     let input_block = if is_fragment && !has_fragment_input {
         String::new()
     } else {
-        format!("export type {name}$input = {};", input_type(&document.input, &type_context))
+        format!(
+            "export type {name}$input = {};",
+            input_type(&document.input, &type_context)
+        )
     };
     let unmasked_block = if is_fragment {
         String::new()
@@ -1197,7 +1294,11 @@ pub fn emit_artifact(
     .collect::<Vec<String>>()
     .join("\n\n");
     let input_names: JsObject<String> = JsObject::from_pairs(
-        schema.input_types.keys().into_iter().map(|name| (name.to_string(), String::new())),
+        schema
+            .input_types
+            .keys()
+            .into_iter()
+            .map(|name| (name.to_string(), String::new())),
     );
     let imports = emitted_imports(&body, config, &input_names);
 
@@ -1215,14 +1316,10 @@ pub fn emit_artifact(
         format!("// source: {}", document.source),
     ];
     if let Some(companion) = &document.pagination_companion {
-        lines.push(format!(
-            "import paginationArtifact from './{companion}.js'"
-        ));
+        lines.push(format!("import paginationArtifact from './{companion}.js'"));
     }
     if let Some(companion) = &document.refetch_companion {
-        lines.push(format!(
-            "import refetchArtifact from './{companion}.js'"
-        ));
+        lines.push(format!("import refetchArtifact from './{companion}.js'"));
     }
     for (index, (_, companion)) in document.client_deferred_companions.iter().enumerate() {
         lines.push(format!(
@@ -1254,9 +1351,15 @@ pub fn emit_artifact(
             lines.push(input_block);
             lines.push(String::new());
         }
+        if !deferred_block.is_empty() {
+            lines.push(deferred_block);
+            lines.push(String::new());
+        }
         lines.push(handle_block);
         lines.push(String::new());
-        lines.push(format!("const document: {name} = artifact as unknown as {name}"));
+        lines.push(format!(
+            "const document: {name} = artifact as unknown as {name}"
+        ));
         lines.push(String::new());
         lines.push("export default document".into());
         return format!("{}\n", lines.join("\n"));
@@ -1285,7 +1388,9 @@ pub fn emit_artifact(
         lines.push(deferred_block);
     }
     lines.push(String::new());
-    lines.push(format!("const document: {name} = artifact as unknown as {name}"));
+    lines.push(format!(
+        "const document: {name} = artifact as unknown as {name}"
+    ));
     lines.push(String::new());
     lines.push("export default document".into());
     format!("{}\n", lines.join("\n"))
@@ -1297,15 +1402,27 @@ fn emit_deferred_helpers(document: &IrDocument, name: &str, is_fragment: bool) -
     if deferred.is_empty() {
         return String::new();
     }
-    let base_type = if is_fragment { format!("{name}$data") } else { format!("{name}$unmasked") };
+    let base_type = if is_fragment {
+        format!("{name}$data")
+    } else {
+        format!("{name}$unmasked")
+    };
     let mut used: Vec<String> = Vec::new();
     let mut blocks: Vec<String> = Vec::new();
     for spec in &deferred {
         let helper = deferred_helper_name(&spec.label, &mut used);
         let target = deferred_target(document, spec);
         let path_type = path_object_type(&base_type, &document.selection, &target.object_path);
-        let result_type_name = if is_fragment { format!("{name}$data") } else { format!("{name}$result") };
-        let kind_label = if spec.kind == "list" { "stream" } else { "defer" };
+        let result_type_name = if is_fragment {
+            format!("{name}$data")
+        } else {
+            format!("{name}$result")
+        };
+        let kind_label = if spec.kind == "list" {
+            "stream"
+        } else {
+            "defer"
+        };
         let mut first: Vec<String> = vec![
             "/**".into(),
             format!(
@@ -1315,7 +1432,8 @@ fn emit_deferred_helpers(document: &IrDocument, name: &str, is_fragment: bool) -
         ];
         if spec.kind == "list" {
             first.push(
-                " * this result. Until then the list holds the items the server already sent, and".into(),
+                " * this result. Until then the list holds the items the server already sent, and"
+                    .into(),
             );
             first.push(" * `result.hasNext` says whether more of them are on the way.".into());
         } else {
@@ -1332,7 +1450,10 @@ fn emit_deferred_helpers(document: &IrDocument, name: &str, is_fragment: bool) -
         first.push(format!(
             "export function is{helper}Ready(result: QueryResult<{result_type_name}>): boolean {{"
         ));
-        first.push(format!("\treturn result.deferred[{}] === 'ready';", json_string(&spec.label)));
+        first.push(format!(
+            "\treturn result.deferred[{}] === 'ready';",
+            json_string(&spec.label)
+        ));
         first.push("}".into());
         blocks.push(first.join("\n"));
         if target.keys.is_empty() {
@@ -1366,8 +1487,11 @@ fn emit_deferred_helpers(document: &IrDocument, name: &str, is_fragment: bool) -
             })
             .collect::<Vec<String>>()
             .join(" && ");
-        let object_path =
-            if target.object_path.is_empty() { "<root>".to_string() } else { target.object_path.join(".") };
+        let object_path = if target.object_path.is_empty() {
+            "<root>".to_string()
+        } else {
+            target.object_path.join(".")
+        };
         blocks.push(
             vec![
                 "/**".into(),
@@ -1420,12 +1544,20 @@ fn deferred_target(document: &IrDocument, spec: &DeferredSpec) -> DeferredTarget
     let mut keys: Vec<String> = Vec::new();
     if let Some(selection) = selection {
         for (key, field) in selection.fields.iter() {
-            if field.defer.as_ref().map(|defer| defer.label == spec.label).unwrap_or(false) {
+            if field
+                .defer
+                .as_ref()
+                .map(|defer| defer.label == spec.label)
+                .unwrap_or(false)
+            {
                 keys.push(key.to_string());
             }
         }
     }
-    DeferredTarget { object_path: spec.path.clone(), keys }
+    DeferredTarget {
+        object_path: spec.path.clone(),
+        keys,
+    }
 }
 
 /// The selection a response-key path resolves to, or `None` when it leaves the tree.
@@ -1462,7 +1594,10 @@ fn path_object_type(
         let field = current.and_then(|current| current.fields.get(part));
         let key = json_string(part);
         let access = if is_abstract_selection(current) {
-            format!("Extract<{expression}, {{ readonly {}?: unknown }}>[{key}]", quote_if_needed(part))
+            format!(
+                "Extract<{expression}, {{ readonly {}?: unknown }}>[{key}]",
+                quote_if_needed(part)
+            )
         } else {
             format!("{expression}[{key}]")
         };
@@ -1474,12 +1609,17 @@ fn path_object_type(
         }
         current = field.and_then(|field| field.selection.as_ref());
     }
-    PathType { expression, union: is_abstract_selection(current) }
+    PathType {
+        expression,
+        union: is_abstract_selection(current),
+    }
 }
 
 /// True when a selection renders as a union of concrete branches rather than one object type.
 fn is_abstract_selection(selection: Option<&SubscriptionSelection>) -> bool {
-    selection.map(|selection| !selection.abstract_fields.is_empty()).unwrap_or(false)
+    selection
+        .map(|selection| !selection.abstract_fields.is_empty())
+        .unwrap_or(false)
 }
 
 /// The type one deferred key has on the object at `path_type`, `never` on a branch that lacks it.
@@ -1493,7 +1633,11 @@ fn deferred_key_type(path_type: &PathType, key: &str) -> String {
             json_string(key)
         )
     } else {
-        format!("NonNullable<{}[{}]>", path_type.expression, json_string(key))
+        format!(
+            "NonNullable<{}[{}]>",
+            path_type.expression,
+            json_string(key)
+        )
     }
 }
 
@@ -1545,12 +1689,18 @@ pub fn emitted_imports(
     if contains_word_then(body, "QueryResult", "<") {
         runtime.push("QueryResult");
     }
-    let mut lines = vec![format!("import type {{ {} }} from '@flamme-graphql/runtime'", runtime.join(", "))];
+    let mut lines = vec![format!(
+        "import type {{ {} }} from '@flamme-graphql/runtime'",
+        runtime.join(", ")
+    )];
     let mut enums = collect_enum_unions(body);
     enums.sort_by(|a, b| compare_names(a, b));
     enums.dedup();
     if !enums.is_empty() {
-        let names: Vec<String> = enums.iter().map(|entry| format!("{entry}$options")).collect();
+        let names: Vec<String> = enums
+            .iter()
+            .map(|entry| format!("{entry}$options"))
+            .collect();
         lines.push(format!(
             "import type {{ {} }} from '../graphql/enums'",
             names.join(", ")
@@ -1574,7 +1724,10 @@ pub fn emitted_imports(
         })
         .collect();
     scalars.sort_by(|a, b| {
-        compare_names(a.type_name.as_deref().unwrap_or(""), b.type_name.as_deref().unwrap_or(""))
+        compare_names(
+            a.type_name.as_deref().unwrap_or(""),
+            b.type_name.as_deref().unwrap_or(""),
+        )
     });
     for scalar in scalars {
         let type_name = scalar.type_name.as_deref().unwrap_or("");
@@ -1755,7 +1908,11 @@ fn input_type(input: &InputObject, context: &TypeContext) -> String {
     let lines: Vec<String> = names
         .into_iter()
         .map(|name| {
-            let field_type = input.fields.get(name).cloned().unwrap_or_else(|| "String".into());
+            let field_type = input
+                .fields
+                .get(name)
+                .cloned()
+                .unwrap_or_else(|| "String".into());
             let optional = input.defaults.get(name).is_some() || !field_type.ends_with('!');
             format!(
                 "{}readonly {}{}: {};",
@@ -1771,17 +1928,17 @@ fn input_type(input: &InputObject, context: &TypeContext) -> String {
 
 /// A name as an object key: bare when it is an identifier, quoted otherwise.
 fn quote_if_needed(name: &str) -> String {
-    if is_identifier(name) { name.to_string() } else { json_string(name) }
+    if is_identifier(name) {
+        name.to_string()
+    } else {
+        json_string(name)
+    }
 }
 
 /// The immutable fields of the fragment's `$key` alias: own name plus transitive spreads.
 fn key_refs(document: &IrDocument) -> Vec<String> {
     let mut names: Vec<String> = vec![document.name.clone()];
-    fn walk(
-        document: &IrDocument,
-        selection: &SubscriptionSelection,
-        names: &mut Vec<String>,
-    ) {
+    fn walk(document: &IrDocument, selection: &SubscriptionSelection, names: &mut Vec<String>) {
         for (spread, _) in selection.fragments.iter() {
             if !names.iter().any(|name| name == spread) {
                 names.push(spread.to_string());
@@ -1799,7 +1956,10 @@ fn key_refs(document: &IrDocument) -> Vec<String> {
 /// The named type of a type string, `Unknown` when it does not parse.
 fn safe_parse_type(text: &str) -> TypeNode {
     parse_type(text).unwrap_or_else(|_| {
-        TypeNode::Named(NamedType { name: Name::synthetic("Unknown"), loc: None })
+        TypeNode::Named(NamedType {
+            name: Name::synthetic("Unknown"),
+            loc: None,
+        })
     })
 }
 
@@ -1835,7 +1995,11 @@ fn render_type(
     }
     let mut lines: Vec<String> = Vec::new();
     if let Some(branch) = branch_type {
-        lines.push(format!("{}readonly __typename: {};", tab(depth + 1), json_string(branch)));
+        lines.push(format!(
+            "{}readonly __typename: {};",
+            tab(depth + 1),
+            json_string(branch)
+        ));
     }
     if include_list_id {
         lines.push(format!("{}readonly __id: string;", tab(depth + 1)));
@@ -1895,7 +2059,12 @@ fn render_type(
         if !refs.is_empty() {
             lines.push(format!("{}readonly \" $fragments\": {{", tab(depth + 1)));
             for (reference, presence) in &refs {
-                lines.push(format!("{}{}: {};", tab(depth + 2), reference, presence.reference_type()));
+                lines.push(format!(
+                    "{}{}: {};",
+                    tab(depth + 2),
+                    reference,
+                    presence.reference_type()
+                ));
             }
             lines.push(format!("{}}};", tab(depth + 1)));
         }
@@ -1909,10 +2078,16 @@ fn render_type(
         }
     }
     if root && (mode == Mode::Masked || mode == Mode::Data || mode == Mode::Partial) {
-        lines.push(format!("{}readonly \" $loadingFrame\"?: undefined;", tab(depth + 1)));
+        lines.push(format!(
+            "{}readonly \" $loadingFrame\"?: undefined;",
+            tab(depth + 1)
+        ));
     }
     if frame_object && mode == Mode::Frame {
-        lines.push(format!("{}readonly \" $loadingFrame\": true;", tab(depth + 1)));
+        lines.push(format!(
+            "{}readonly \" $loadingFrame\": true;",
+            tab(depth + 1)
+        ));
     }
     if lines.is_empty() {
         return EMPTY_OBJECT.to_string();
@@ -1954,10 +2129,7 @@ fn injected_key_of<'a>(document: &'a IrDocument, name: &str) -> Option<&'a str> 
 }
 
 /// A spread's fields with the parent's keys kept first (the unmasked merge rule).
-fn inline_selection(
-    selection: &SubscriptionSelection,
-    present: &[&str],
-) -> SubscriptionSelection {
+fn inline_selection(selection: &SubscriptionSelection, present: &[&str]) -> SubscriptionSelection {
     let mut fields: JsObject<FieldSpec> = JsObject::new();
     for (name, field) in selection.fields.iter() {
         if present.contains(&name) {
@@ -1965,15 +2137,16 @@ fn inline_selection(
         }
         fields.insert(name, field.clone());
     }
-    SubscriptionSelection { fields, ..Default::default() }
+    SubscriptionSelection {
+        fields,
+        ..Default::default()
+    }
 }
 
 /// The `__typename` type of a selection on `typeName`: a literal for concrete types (§9.2).
 fn typename_type(type_name: &str, context: &TypeContext) -> String {
     match context.schema.possible_types.get(type_name) {
-        Some(possible) if possible.len() == 1 && possible[0] == type_name => {
-            json_string(type_name)
-        }
+        Some(possible) if possible.len() == 1 && possible[0] == type_name => json_string(type_name),
         _ => "string".to_string(),
     }
 }
@@ -2069,7 +2242,12 @@ fn merge_render_selection(
     for (name, spec) in parent.fragment_aliases.iter() {
         fragment_aliases.insert(name, spec.clone());
     }
-    SubscriptionSelection { fields, fragments, abstract_fields: JsObject::new(), fragment_aliases }
+    SubscriptionSelection {
+        fields,
+        fragments,
+        abstract_fields: JsObject::new(),
+        fragment_aliases,
+    }
 }
 
 /// Whether a reference is there on a read, from the `@include`/`@skip` of its spread (§7.6).
@@ -2132,14 +2310,26 @@ fn alias_type(spec: &FragmentAliasSpec, mode: Mode, depth: usize) -> String {
         }
     }
     entries.sort_by(|a, b| compare_names(&a.0, &b.0));
-    let mut lines = vec!["{".to_string(), format!("{}readonly \" $fragments\": {{", tab(depth + 1))];
+    let mut lines = vec![
+        "{".to_string(),
+        format!("{}readonly \" $fragments\": {{", tab(depth + 1)),
+    ];
     for (name, entry) in &entries {
-        lines.push(format!("{}readonly {}: {};", tab(depth + 2), quote_if_needed(name), entry.reference_type()));
+        lines.push(format!(
+            "{}readonly {}: {};",
+            tab(depth + 2),
+            quote_if_needed(name),
+            entry.reference_type()
+        ));
     }
     lines.push(format!("{}}};", tab(depth + 1)));
     lines.push(format!("{}}}", tab(depth)));
     let object = lines.join("\n");
-    if presence == Presence::Maybe { format!("{object} | undefined") } else { object }
+    if presence == Presence::Maybe {
+        format!("{object} | undefined")
+    } else {
+        object
+    }
 }
 
 /// Fragment references visible on a composite of `typeName` (§9.2, ` $fragments`), with
@@ -2179,15 +2369,32 @@ fn collect_refs(
             }
         }
     }
-    walk(selection, false, type_name, context, &mut found, &mut visited);
+    walk(
+        selection,
+        false,
+        type_name,
+        context,
+        &mut found,
+        &mut visited,
+    );
     found.sort_by(|a, b| compare_names(&a.0, &b.0));
     found
 }
 
 /// True when two type conditions can describe the same runtime object.
 fn intersects(a: &str, b: &str, context: &TypeContext) -> bool {
-    let left = context.schema.possible_types.get(a).cloned().unwrap_or_else(|| vec![a.to_string()]);
-    let right = context.schema.possible_types.get(b).cloned().unwrap_or_else(|| vec![b.to_string()]);
+    let left = context
+        .schema
+        .possible_types
+        .get(a)
+        .cloned()
+        .unwrap_or_else(|| vec![a.to_string()]);
+    let right = context
+        .schema
+        .possible_types
+        .get(b)
+        .cloned()
+        .unwrap_or_else(|| vec![b.to_string()]);
     left.iter().any(|name| right.contains(name))
 }
 
@@ -2208,10 +2415,18 @@ fn render_field(
     if mode == Mode::Frame
         && field.loading.is_some()
         && (field.selection.is_none()
-            || field.loading.as_ref().map(|loading| loading.kind == "value").unwrap_or(false))
+            || field
+                .loading
+                .as_ref()
+                .map(|loading| loading.kind == "value")
+                .unwrap_or(false))
     {
         return if visible || name == "__typename" {
-            Some(format!("{}readonly {}: LoadingType;", tab(depth), quote_if_needed(name)))
+            Some(format!(
+                "{}readonly {}: LoadingType;",
+                tab(depth),
+                quote_if_needed(name)
+            ))
         } else {
             None
         };
@@ -2222,11 +2437,18 @@ fn render_field(
         .as_ref()
         .map(|directives| {
             directives.iter().any(|directive| {
-                matches!(directive.name.as_str(), "include" | "skip" | "when" | "when_not")
+                matches!(
+                    directive.name.as_str(),
+                    "include" | "skip" | "when" | "when_not"
+                )
             })
         })
         .unwrap_or(false);
-    let deferred = field.defer.as_ref().map(|defer| defer.kind == "fragment").unwrap_or(false);
+    let deferred = field
+        .defer
+        .as_ref()
+        .map(|defer| defer.kind == "fragment")
+        .unwrap_or(false);
     let body = render_field_type(field, mode, context, depth, root_field, addressable);
     if mode != Mode::Unmasked && !visible && body == EMPTY_OBJECT {
         return None;
@@ -2298,8 +2520,11 @@ fn render_field_type(
     let object_list_id = include_list_id && !list_type;
     let base = |named: &str| -> String {
         if field.selection.is_some() && context.schema.possible_types.get(named).is_some() {
-            let nested_mode =
-                if mode == Mode::Data && field.loading.is_some() { Mode::Data } else { mode };
+            let nested_mode = if mode == Mode::Data && field.loading.is_some() {
+                Mode::Data
+            } else {
+                mode
+            };
             let frame_object = mode == Mode::Frame
                 && field.visible == Some(true)
                 && field
@@ -2351,7 +2576,11 @@ fn render_field_type(
     apply_wrappers(
         &node,
         &base,
-        if keep_nullable { Mode::Unmasked } else { Mode::Frame },
+        if keep_nullable {
+            Mode::Unmasked
+        } else {
+            Mode::Frame
+        },
         outermost_nullability(field),
         include_list_id && list_type,
         partial_list_elements,
@@ -2363,7 +2592,11 @@ fn outermost_nullability(field: &FieldSpec) -> Outermost {
     if field.required == Some(true) {
         return Outermost::NonNull;
     }
-    if field.nullable == Some(true) { Outermost::Nullable } else { Outermost::Schema }
+    if field.nullable == Some(true) {
+        Outermost::Nullable
+    } else {
+        Outermost::Schema
+    }
 }
 
 /// Applies the type wrappers of `node` to `base`.
@@ -2420,12 +2653,12 @@ fn apply_wrappers(
             } else {
                 list
             };
-            let nullable_here = if depth == 0 && outermost != Outermost::Schema && mode != Mode::Frame
-            {
-                outermost == Outermost::Nullable
-            } else {
-                nullable
-            };
+            let nullable_here =
+                if depth == 0 && outermost != Outermost::Schema && mode != Mode::Frame {
+                    outermost == Outermost::Nullable
+                } else {
+                    nullable
+                };
             return if nullable_here && mode != Mode::Frame {
                 if stamped {
                     format!("({list_type}) | null")
@@ -2443,9 +2676,22 @@ fn apply_wrappers(
         } else {
             nullable
         };
-        if nullable_here && mode != Mode::Frame { format!("{text} | null") } else { text }
+        if nullable_here && mode != Mode::Frame {
+            format!("{text} | null")
+        } else {
+            text
+        }
     }
-    walk(node, true, 0, base, mode, outermost, include_list_id, partial_list_elements)
+    walk(
+        node,
+        true,
+        0,
+        base,
+        mode,
+        outermost,
+        include_list_id,
+        partial_list_elements,
+    )
 }
 
 /// A named type's TypeScript rendering (§9.1).
@@ -2484,12 +2730,20 @@ fn ts_type_of_type_string(text: &str, context: Option<&TypeContext>) -> String {
             None => built_in_scalar(named).unwrap_or("unknown").to_string(),
         }
     };
-    apply_wrappers(&node, &base, Mode::Unmasked, Outermost::Schema, false, false)
+    apply_wrappers(
+        &node,
+        &base,
+        Mode::Unmasked,
+        Outermost::Schema,
+        false,
+        false,
+    )
 }
 
 /// The generated `tsconfig.json`, verbatim from §2.4.
 pub fn emit_tsconfig() -> String {
-    let strings = |items: &[&str]| Json::Arr(items.iter().map(|item| Json::Str((*item).into())).collect());
+    let strings =
+        |items: &[&str]| Json::Arr(items.iter().map(|item| Json::Str((*item).into())).collect());
     let root = Json::Obj(vec![
         (
             "compilerOptions".into(),
@@ -2560,7 +2814,9 @@ pub fn emit_index(documents: &[IrDocument]) -> String {
     let mut keys: Vec<String> = Vec::new();
     for document in &sorted {
         let name = &document.name;
-        lines.push(format!("export {{ default as {name} }} from './artifacts/{name}'"));
+        lines.push(format!(
+            "export {{ default as {name} }} from './artifacts/{name}'"
+        ));
         let types: Vec<String> = if document.kind == ArtifactKind::Fragment {
             let mut list = vec![format!("{name}$data"), format!("{name}$key")];
             if !document.input.fields.is_empty() {
@@ -2576,7 +2832,10 @@ pub fn emit_index(documents: &[IrDocument]) -> String {
                 format!("{name}$artifact"),
             ]
         };
-        lines.push(format!("export type {{ {} }} from './artifacts/{name}'", types.join(", ")));
+        lines.push(format!(
+            "export type {{ {} }} from './artifacts/{name}'",
+            types.join(", ")
+        ));
         keys.push(json_string(&document.document.raw));
     }
     lines.push(String::new());
@@ -2588,18 +2847,33 @@ pub fn emit_index(documents: &[IrDocument]) -> String {
             continue;
         }
         seen.push(key);
-        let name = sorted.get(index).map(|document| document.name.as_str()).unwrap_or("unknown");
-        lines.push(format!("  {key}: typeof import('./artifacts/{name}').default"));
+        let name = sorted
+            .get(index)
+            .map(|document| document.name.as_str())
+            .unwrap_or("unknown");
+        lines.push(format!(
+            "  {key}: typeof import('./artifacts/{name}').default"
+        ));
     }
     lines.push("}".into());
     lines.push(String::new());
     lines.push("/**".into());
-    lines.push(" * The `graphql()` fallback: the template text is not a key in `DocumentMap`.".into());
+    lines.push(
+        " * The `graphql()` fallback: the template text is not a key in `DocumentMap`.".into(),
+    );
     lines.push(" *".into());
-    lines.push(" * This type exists to be *named* in the error. A stale template (the document".into());
-    lines.push(" * was edited without running `flamme generate`) is the cause, so the fallback".into());
-    lines.push(" * type says so; a `never` fallback instead type-checked silently at the call".into());
-    lines.push(" * site and produced a misleading downstream error (\"Property … does not exist".into());
+    lines.push(
+        " * This type exists to be *named* in the error. A stale template (the document".into(),
+    );
+    lines.push(
+        " * was edited without running `flamme generate`) is the cause, so the fallback".into(),
+    );
+    lines.push(
+        " * type says so; a `never` fallback instead type-checked silently at the call".into(),
+    );
+    lines.push(
+        " * site and produced a misleading downstream error (\"Property … does not exist".into(),
+    );
     lines.push(" * on type 'never'\").".into());
     lines.push(" */".into());
     lines.push("export interface FLM_DocumentNotInGeneratedMap {".into());
@@ -2609,10 +2883,14 @@ pub fn emit_index(documents: &[IrDocument]) -> String {
     );
     lines.push("}".into());
     lines.push(String::new());
-    lines.push("export function graphql<T extends keyof DocumentMap>(source: T): DocumentMap[T]".into());
+    lines.push(
+        "export function graphql<T extends keyof DocumentMap>(source: T): DocumentMap[T]".into(),
+    );
     lines.push("export function graphql(source: string): FLM_DocumentNotInGeneratedMap".into());
     lines.push("export function graphql(source: string): never {".into());
-    lines.push("  throw new Error(`graphql() must be compiled away: ${source.slice(0, 40)}`)".into());
+    lines.push(
+        "  throw new Error(`graphql() must be compiled away: ${source.slice(0, 40)}`)".into(),
+    );
     lines.push("}".into());
     format!("{}\n", lines.join("\n"))
 }
@@ -2651,12 +2929,18 @@ fn document_uses_runtime_scalars(document: &IrDocument, config: &RustConfig) -> 
                 }
             }
             if let Some(branches) = &field.abstract_fields {
-                if branches.values().any(|branch| selection_uses(branch, scalars)) {
+                if branches
+                    .values()
+                    .any(|branch| selection_uses(branch, scalars))
+                {
                     return true;
                 }
             }
         }
-        selection.abstract_fields.values().any(|branch| selection_uses(branch, scalars))
+        selection
+            .abstract_fields
+            .values()
+            .any(|branch| selection_uses(branch, scalars))
     }
     if selection_uses(&document.selection, &runtime_scalars) {
         return true;
@@ -2668,14 +2952,19 @@ fn document_uses_runtime_scalars(document: &IrDocument, config: &RustConfig) -> 
     {
         return true;
     }
-    if document.input.fields.values().any(|ty| type_string_uses(ty, &runtime_scalars)) {
+    if document
+        .input
+        .fields
+        .values()
+        .any(|ty| type_string_uses(ty, &runtime_scalars))
+    {
         return true;
     }
-    document
-        .input
-        .types
-        .values()
-        .any(|fields| fields.values().any(|ty| type_string_uses(ty, &runtime_scalars)))
+    document.input.types.values().any(|fields| {
+        fields
+            .values()
+            .any(|ty| type_string_uses(ty, &runtime_scalars))
+    })
 }
 
 /// `runtime/index.ts`: the runtime re-export plus the generated constants (§4.7).
@@ -2728,29 +3017,45 @@ pub fn emit_runtime_index(schema: &SchemaIndex, config: &RustConfig) -> String {
     }
     lines.push("export * from '@flamme-graphql/runtime'".into());
     lines.push(String::new());
-    lines.push(format!("export const COMPILER_VERSION = '{COMPILER_VERSION}'"));
-    lines.push(format!("export const RUNTIME_VERSION = '{RUNTIME_VERSION}'"));
-    lines.push(format!("export const schemaHash = {}", json_string(&schema.hash)));
+    lines.push(format!(
+        "export const COMPILER_VERSION = '{COMPILER_VERSION}'"
+    ));
+    lines.push(format!(
+        "export const RUNTIME_VERSION = '{RUNTIME_VERSION}'"
+    ));
+    lines.push(format!(
+        "export const schemaHash = {}",
+        json_string(&schema.hash)
+    ));
     lines.push(String::new());
     lines.push("/** Key fields per type, as resolved from the schema and the config. */".into());
     lines.push("export const cacheKeys: Readonly<Record<string, readonly string[]>> = {".into());
     for name in keys {
         let fields = schema.key_fields.get(name).cloned().unwrap_or_default();
-        let rendered: Vec<String> =
-            fields.iter().map(|field| json_string(field)).collect();
-        lines.push(format!("  {}: [{}],", json_string(name), rendered.join(", ")));
+        let rendered: Vec<String> = fields.iter().map(|field| json_string(field)).collect();
+        lines.push(format!(
+            "  {}: [{}],",
+            json_string(name),
+            rendered.join(", ")
+        ));
     }
     lines.push("}".into());
     lines.push(String::new());
-    let defaults: Vec<String> =
-        config.default_keys.iter().map(|key| json_string(key)).collect();
+    let defaults: Vec<String> = config
+        .default_keys
+        .iter()
+        .map(|key| json_string(key))
+        .collect();
     lines.push(format!(
         "export const defaultKeys: readonly string[] = [{}]",
         defaults.join(", ")
     ));
     lines.push(String::new());
     lines.push("/** Compatibility scope derived from schemaHash, cacheKeys, defaultKeys, and snapshot version. */".into());
-    lines.push(format!("export const snapshotScope = {}", json_string(&snapshot_scope)));
+    lines.push(format!(
+        "export const snapshotScope = {}",
+        json_string(&snapshot_scope)
+    ));
     if !runtime_scalars.is_empty() {
         lines.push(String::new());
         lines.push("/** Runtime custom scalar codecs from `flamme.config.ts`. */".into());
@@ -2839,7 +3144,11 @@ pub fn emit_schema_file(schema: &SchemaIndex) -> String {
             !has_definition(&base, &name)
         })
         .collect();
-    if missing.is_empty() { base } else { format!("{base}\n{}\n", missing.join("\n")) }
+    if missing.is_empty() {
+        base
+    } else {
+        format!("{base}\n{}\n", missing.join("\n"))
+    }
 }
 
 /// The directive or enum name a compiler directive definition declares.
@@ -2903,7 +3212,11 @@ fn has_definition(sdl: &str, name: &str) -> bool {
         if !anchored {
             continue;
         }
-        let keyword = if sdl[at..].starts_with("directive") { "directive" } else { "enum" };
+        let keyword = if sdl[at..].starts_with("directive") {
+            "directive"
+        } else {
+            "enum"
+        };
         let after_keyword = &sdl[at + keyword.len()..];
         let trimmed = after_keyword.trim_start_matches(is_js_whitespace);
         if trimmed.len() == after_keyword.len() {
@@ -2922,7 +3235,11 @@ fn has_definition(sdl: &str, name: &str) -> bool {
         }
         let end = at + keyword.len() + (after_keyword.len() - candidate.len()) + name.len();
         let bounded = end == sdl.len()
-            || !(sdl[end..].chars().next().expect("char").is_ascii_alphanumeric()
+            || !(sdl[end..]
+                .chars()
+                .next()
+                .expect("char")
+                .is_ascii_alphanumeric()
                 || sdl[end..].starts_with('_'));
         if bounded {
             return true;
@@ -2958,7 +3275,10 @@ pub fn emit_inputs(schema: &SchemaIndex) -> String {
         let mut field_names: Vec<&str> = fields.keys();
         field_names.sort_by(|a, b| compare_names(a, b));
         for field in field_names {
-            let text = fields.get(field).cloned().unwrap_or_else(|| "String".into());
+            let text = fields
+                .get(field)
+                .cloned()
+                .unwrap_or_else(|| "String".into());
             let optional = !text.ends_with('!');
             lines.push(format!(
                 "  readonly {field}{}: {};",
@@ -2984,7 +3304,14 @@ fn ts_input_type(text: &str, schema: &SchemaIndex) -> String {
         }
         built_in_scalar(named).unwrap_or("unknown").to_string()
     };
-    apply_wrappers(&node, &base, Mode::Unmasked, Outermost::Schema, false, false)
+    apply_wrappers(
+        &node,
+        &base,
+        Mode::Unmasked,
+        Outermost::Schema,
+        false,
+        false,
+    )
 }
 
 /// Module declarations for document imports, one per basename per configured extension.
@@ -3202,7 +3529,13 @@ pub fn emit_manifest(
     }
     entries.push((
         "defaultKeys".into(),
-        Json::Arr(config.default_keys.iter().map(|key| Json::Str(key.clone())).collect()),
+        Json::Arr(
+            config
+                .default_keys
+                .iter()
+                .map(|key| Json::Str(key.clone()))
+                .collect(),
+        ),
     ));
     format!("{}\n", json_pretty(&Json::Obj(entries)))
 }
@@ -3276,8 +3609,14 @@ pub fn emit_tree_filtered<F: Fn(&IrDocument) -> bool>(
     files.push(("graphql/enums.ts".into(), emit_enums(schema)));
     files.push(("graphql/inputs.ts".into(), emit_inputs(schema)));
     files.push(("tsconfig.json".into(), emit_tsconfig()));
-    files.push(("runtime/index.ts".into(), emit_runtime_index(schema, config)));
-    files.push(("manifest.json".into(), emit_manifest(documents, schema, config, persisted)));
+    files.push((
+        "runtime/index.ts".into(),
+        emit_runtime_index(schema, config),
+    ));
+    files.push((
+        "manifest.json".into(),
+        emit_manifest(documents, schema, config, persisted),
+    ));
     if persisted {
         files.push((
             PERSISTED_MANIFEST_FILE.into(),

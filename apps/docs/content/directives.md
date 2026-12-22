@@ -203,7 +203,7 @@ query Info($id: Int!) @loading {
 }
 ```
 
-Pass the query handle to `<Deferred :result="query" label="evolutionChain">` to show `#fallback` until `deferred.evolutionChain === 'ready'`. Duplicate labels fail with `FLM1026`; `@defer` inside fragment definitions fails with `FLM1008`.
+Pass a query or fragment handle to `<Deferred :result="handle" label="evolutionChain">` to render `#fallback="{ pending, failed }"` until `deferred.evolutionChain === 'ready'`. `@defer` is also supported inside keyed fragment definitions (`useFragment` exposes `deferred`, `hasNext`, and per-occurrence `errors`); the compiler uniquifies colliding labels across fragments on the wire while keeping your authored label in Vue. Duplicate labels within the same document fail with `FLM1026`; `@defer` on an unkeyed fragment type or inline `@defer` under `defer: 'client'` fails with `FLM1008`.
 
 ```proof
 id: defer-renders-fallback-first

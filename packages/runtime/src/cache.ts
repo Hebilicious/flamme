@@ -103,6 +103,13 @@ export interface ReadOptions {
    */
   readonly partialDocument?: boolean;
   /**
+   * Optional deferred request id stamped onto ` $fragments` markers along with the response path
+   * so sibling components rendering the same entity distinguish their own deferred occurrence.
+   */
+  readonly deferredRequestId?: number;
+  /** Starting response path prepended when propagating `deferredRequestId` through nested fragments. */
+  readonly deferredBasePath?: readonly (string | number)[];
+  /**
    * Previous snapshot for structural sharing (§6.5 rule 1). Supplied by the **subscription
    * registry**, which owns one last-snapshot slot per `FragmentKey`; a caller that reads without
    * going through a subscription passes nothing and gets a fresh object graph.

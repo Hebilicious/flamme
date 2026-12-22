@@ -13,6 +13,7 @@ import { devWarn } from '../dev.js';
 import { FlammeRuntimeError, NetworkError } from '../errors.js';
 import {
   advanceDeferredState,
+  announcedDeferredOccurrences,
   applyIncrementalPatch,
   captureIncrementalTargets,
   createIncrementalStreamState,
@@ -20,6 +21,7 @@ import {
   initialDeferredState,
   matchDeferred,
   receiveIncrementalPatch,
+  targetRecordAtPath,
   type IncrementalPatch,
   type IncrementalTargetIndex,
 } from '../incremental.js';
@@ -29,7 +31,7 @@ import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { isStaleRequest, requestStateOf } from '../pipeline.js';
 import { readDocument, reportPartial, resolveExposedData, writeDocument } from '../reader.js';
 import { requiredNullError } from '../required.js';
-import { clientFragmentStatus } from '../client.js';
+import { clientDeferredTracker, clientFragmentStatus } from '../client.js';
 import type { GraphQLResponseError } from '../client.js';
 import type { DocumentRead } from '../reader.js';
 
@@ -304,10 +306,22 @@ export function cachePlugin(): ClientPlugin {
         ...(state.pageUpdates.length === 0 ? {} : { applyUpdates: state.pageUpdates }),
       });
 
+      const clientDeferred = activeClientDeferredSpecs(ctx.artifact);
+      const incremental = response.hasNext === true || clientDeferred.length > 0;
       const incrementalTargets =
-        response.hasNext === true && response.patches !== undefined
+        incremental && response.data !== undefined && response.data !== null
           ? captureIncrementalTargets(ctx.client.cache, ctx.artifact, ctx.variables, response.data)
           : undefined;
+      const tracker = clientDeferredTracker(ctx.client);
+      const deferredRequestId = incremental ? tracker.allocateRequestId() : undefined;
+      if (deferredRequestId !== undefined) {
+        const announced = announcedDeferredOccurrences(
+          ctx.artifact,
+          ctx.variables,
+          incrementalTargets,
+        );
+        tracker.announce(deferredRequestId, announced);
+      }
 
       if (!state.pageRequest) {
         ctx.client.cache.capturePage(ctx.artifact, ctx.variables);
@@ -320,6 +334,7 @@ export function cachePlugin(): ClientPlugin {
         {
           previous: state.pageRequest ? ctx.result.data : undefined,
           ...(layer === undefined ? {} : { layer }),
+          ...(deferredRequestId === undefined ? {} : { deferredRequestId }),
         },
       );
       state.read = read;
@@ -336,8 +351,6 @@ export function cachePlugin(): ClientPlugin {
         artifactName: ctx.artifact.name,
       });
       state.setRetainedData(exposed.nextRetained);
-      const clientDeferred = activeClientDeferredSpecs(ctx.artifact);
-      const incremental = response.hasNext === true || clientDeferred.length > 0;
       state.deferred = initialDeferredState(ctx.artifact, ctx.variables, incremental);
       ctx.commit({
         data: exposed.data,
@@ -353,14 +366,21 @@ export function cachePlugin(): ClientPlugin {
       });
 
       if (response.hasNext === true && response.patches !== undefined) {
-        await consumePatches(ctx, response.patches, incrementalTargets);
+        const patchErrors = await consumePatches(
+          ctx,
+          response.patches,
+          incrementalTargets,
+          deferredRequestId,
+        );
+        const settledErrors =
+          patchErrors.length === 0 ? effectiveErrors : [...(effectiveErrors ?? []), ...patchErrors];
         finishFragment({
           aborted: ctx.signal.aborted || isStaleRequest(ctx),
-          errors: ctx.result.errors,
+          errors: settledErrors,
           hasData: true,
         });
       } else if (clientDeferred.length > 0) {
-        await consumeClientDeferred(ctx, clientDeferred);
+        await consumeClientDeferred(ctx, clientDeferred, incrementalTargets, deferredRequestId);
         finishFragment({
           aborted: ctx.signal.aborted || isStaleRequest(ctx),
           errors: ctx.result.errors,
@@ -395,8 +415,11 @@ export function cachePlugin(): ClientPlugin {
 async function consumeClientDeferred(
   ctx: RequestContext,
   specs: readonly NonNullable<Artifact['deferred']>[number][],
+  targets?: IncrementalTargetIndex,
+  deferredRequestId?: number,
 ): Promise<void> {
   const state = requestStateOf(ctx);
+  const tracker = clientDeferredTracker(ctx.client);
   const epoch = ctx.client.cache.dataEpoch;
   const partialOk = ctx.artifact.partial === true;
   const variables = state.pageRequest ? state.storeVariables : ctx.variables;
@@ -422,6 +445,14 @@ async function consumeClientDeferred(
         if (outcome.errors.length > 0) {
           collected.push(...outcome.errors);
         }
+        if (deferredRequestId !== undefined) {
+          const recordId = targetRecordAtPath(targets, spec.path);
+          if (outcome.errors.length > 0) {
+            tracker.fail(deferredRequestId, spec.path, recordId, spec.label, outcome.errors);
+          } else {
+            tracker.deliver(deferredRequestId, spec.path, recordId, spec.label);
+          }
+        }
         state.deferred = advanceDeferredState(state.deferred, ctx.artifact, {
           path: spec.path,
           label: spec.label,
@@ -430,6 +461,7 @@ async function consumeClientDeferred(
         const remainingPending = Object.values(state.deferred).includes('pending');
         const read = readDocument<unknown>(ctx.client.cache, ctx.artifact, variables, {
           previous: ctx.result.data,
+          ...(deferredRequestId === undefined ? {} : { deferredRequestId }),
         });
         state.read = read;
         const baseErrors =
@@ -460,6 +492,9 @@ async function consumeClientDeferred(
     );
   } catch (error) {
     if (isAbortError(error, ctx.signal)) {
+      if (deferredRequestId !== undefined) {
+        tracker.cancel(deferredRequestId);
+      }
       ctx.commit({ hasNext: false, fetching: false, deferred: state.deferred });
       return;
     }
@@ -467,6 +502,9 @@ async function consumeClientDeferred(
       error instanceof FlammeRuntimeError
         ? error
         : new NetworkError('Client-side @defer companion request failed.', { cause: error });
+    if (deferredRequestId !== undefined) {
+      tracker.finish(deferredRequestId, [failure]);
+    }
     ctx.commit({
       errors: [...initialErrors, ...collected, failure],
       hasNext: false,
@@ -474,6 +512,13 @@ async function consumeClientDeferred(
       deferred: state.deferred,
     });
     return;
+  }
+  if (deferredRequestId !== undefined) {
+    if (ctx.signal.aborted || isStaleRequest(ctx)) {
+      tracker.cancel(deferredRequestId);
+    } else {
+      tracker.finish(deferredRequestId, collected);
+    }
   }
   ctx.commit({ hasNext: false, fetching: false, deferred: state.deferred });
 }
@@ -502,18 +547,24 @@ async function consumePatches(
   ctx: RequestContext,
   patches: AsyncIterable<IncrementalPatch>,
   targets?: IncrementalTargetIndex,
-): Promise<void> {
+  deferredRequestId?: number,
+): Promise<readonly GraphQLResponseError[]> {
   const state = requestStateOf(ctx);
+  const tracker = clientDeferredTracker(ctx.client);
   const partialOk = ctx.artifact.partial === true;
   const initialErrors = ctx.result.errors ?? [];
   const stream = createIncrementalStreamState(state.deferred);
+  const scopedPatchErrors: GraphQLResponseError[] = [];
 
   const commitPatch = (hasNext: boolean): void => {
     const read = readDocument<unknown>(
       ctx.client.cache,
       ctx.artifact,
       state.pageRequest ? state.storeVariables : ctx.variables,
-      { previous: ctx.result.data },
+      {
+        previous: ctx.result.data,
+        ...(deferredRequestId === undefined ? {} : { deferredRequestId }),
+      },
     );
     state.read = read;
     const baseErrors =
@@ -545,12 +596,18 @@ async function consumePatches(
   try {
     for await (const patch of patches) {
       if (ctx.signal.aborted) {
+        if (deferredRequestId !== undefined) {
+          tracker.cancel(deferredRequestId);
+        }
         ctx.commit({ hasNext: false, fetching: false, deferred: state.deferred });
-        return;
+        return scopedPatchErrors;
       }
       if (isStaleRequest(ctx)) {
+        if (deferredRequestId !== undefined) {
+          tracker.cancel(deferredRequestId);
+        }
         ctx.commit({ hasNext: false, fetching: false, deferred: state.deferred });
-        return;
+        return scopedPatchErrors;
       }
       const outcome = applyIncrementalPatch(
         ctx.client.cache,
@@ -565,6 +622,31 @@ async function consumePatches(
           'the cache no longer holds that path: a reset or an eviction happened while the response was streaming',
         );
       }
+      const normalizedPatchErrors =
+        patch.errors !== undefined && patch.errors.length > 0
+          ? patch.errors.map((err) =>
+              err.path !== undefined || patch.unscopedError === true || patch.path.length === 0
+                ? err
+                : { ...err, path: patch.path },
+            )
+          : undefined;
+      if (normalizedPatchErrors !== undefined) {
+        scopedPatchErrors.push(...normalizedPatchErrors);
+      }
+      if (
+        deferredRequestId !== undefined &&
+        patch.terminal !== true &&
+        patch.unscopedError !== true
+      ) {
+        const matched = matchDeferred(ctx.artifact.deferred ?? [], patch);
+        const wireLabel = patch.label ?? matched?.label;
+        const recordId = targetRecordAtPath(targets, patch.path);
+        if (patch.failed === true) {
+          tracker.fail(deferredRequestId, patch.path, recordId, wireLabel, normalizedPatchErrors);
+        } else if (outcome.applied) {
+          tracker.deliver(deferredRequestId, patch.path, recordId, wireLabel);
+        }
+      }
       receiveIncrementalPatch(stream, ctx.artifact, patch);
       state.deferred = stream.deferred;
       if (patch.terminal !== true && !state.pageRequest) {
@@ -573,8 +655,11 @@ async function consumePatches(
     }
   } catch (error) {
     if (isAbortError(error, ctx.signal)) {
+      if (deferredRequestId !== undefined) {
+        tracker.cancel(deferredRequestId);
+      }
       ctx.commit({ hasNext: false, fetching: false, deferred: state.deferred });
-      return;
+      return scopedPatchErrors;
     }
     const failure =
       error instanceof FlammeRuntimeError
@@ -582,15 +667,22 @@ async function consumePatches(
         : new NetworkError('The incremental response ended before its last patch.', {
             cause: error,
           });
+    if (deferredRequestId !== undefined) {
+      tracker.finish(deferredRequestId, [failure]);
+    }
+    scopedPatchErrors.push(failure);
     ctx.commit({
       errors: [...initialErrors, ...stream.errors, failure],
       hasNext: false,
       fetching: false,
       deferred: state.deferred,
     });
-    return;
+    return scopedPatchErrors;
   }
   finishIncrementalStream(stream);
+  if (deferredRequestId !== undefined) {
+    tracker.finish(deferredRequestId, stream.errors);
+  }
   state.deferred = stream.deferred;
   ctx.commit({
     ...(stream.errors.length === 0 ? {} : { errors: [...initialErrors, ...stream.errors] }),
@@ -598,6 +690,7 @@ async function consumePatches(
     fetching: false,
     deferred: state.deferred,
   });
+  return scopedPatchErrors;
 }
 
 /** The patch that replaces a loading frame with `null` once its request has failed. */

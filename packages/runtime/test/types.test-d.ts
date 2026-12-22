@@ -132,9 +132,9 @@ test('FragmentMarker is the flat runtime shape stored under the marker key', () 
   >();
 });
 
-test('FragmentRef is the { parent, variables } payload, and both fields are required', () => {
+test('FragmentRef is the { parent, variables } payload with optional deferredOccurrence', () => {
   expectTypeOf<FragmentRef>().toEqualTypeOf<FragmentReference>();
-  expectTypeOf<keyof FragmentRef>().toEqualTypeOf<'parent' | 'variables'>();
+  expectTypeOf<keyof FragmentRef>().toEqualTypeOf<'parent' | 'variables' | 'deferredOccurrence'>();
   expectTypeOf<FragmentRef['parent']>().toEqualTypeOf<RecordId>();
   expectTypeOf<FragmentRef['parent']>().toBeString();
   expectTypeOf<FragmentRef['variables']>().toEqualTypeOf<Variables>();

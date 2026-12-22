@@ -297,24 +297,34 @@ export function serializeRouteErrors(client: Client): SerializedRouteErrors | un
   return out;
 }
 
+function isGraphQLErrorLike(value: unknown): value is GraphQLResponseError {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    typeof Reflect.get(value, 'message') === 'string'
+  );
+}
+
 /**
  * Restores SSR-recorded nonfatal route errors onto a browser `client` so hydration preserves
  * `usePageQuery().errors` / `useRouteQuery().errors` on cache hits.
  */
-export function hydrateRouteErrors(
-  client: Client,
-  serialized: SerializedRouteErrors | undefined,
-): void {
-  if (serialized === undefined) {
+export function hydrateRouteErrors(client: Client, serialized: unknown): void {
+  if (typeof serialized !== 'object' || serialized === null || Array.isArray(serialized)) {
     return;
   }
   const map = prefetchMapFor(client);
-  for (const [key, errors] of Object.entries(serialized)) {
-    if (!Array.isArray(errors) || errors.length === 0) {
+  for (const [key, value] of Object.entries(serialized)) {
+    if (!Array.isArray(value)) {
+      continue;
+    }
+    const valid = value.filter(isGraphQLErrorLike);
+    if (valid.length === 0) {
       continue;
     }
     map.set(key, {
-      errors: Object.freeze([...errors]),
+      errors: Object.freeze(valid),
       occurrence: allocateErrorOccurrence(),
     });
   }
