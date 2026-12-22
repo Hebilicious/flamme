@@ -119,7 +119,7 @@ export interface NativeResponse {
    * is not on disk. A document the cache served and whose module is already on
    * disk is not in here, so the writer never re-compares the whole tree.
    */
-  readonly files: readonly { readonly path: string; readonly contents: Output }[];
+  readonly files: readonly { readonly path: string; readonly contents: string }[];
   readonly diagnostics: readonly Diagnostic[];
   /** Every document, in extraction order, whether it was rebuilt or re-used. */
   readonly artifacts: readonly NativeArtifact[];
@@ -505,6 +505,12 @@ export async function runNative(
   };
 }
 
+const references = new WeakMap<object, Output>();
+
+export function fileOutput(file: NativeResponse['files'][number]): Output {
+  return references.get(file) ?? file.contents;
+}
+
 interface TreeBinding {
   compileTree?(request: string, walk: boolean): { metadata: string; tree: GeneratedTree };
 }
@@ -522,7 +528,16 @@ function compileTree(
   const response: NativeResponse = JSON.parse(metadata);
   return {
     ...response,
-    files: response.files.map(({ path }, index) => ({ path, contents: { tree, index } })),
+    files: response.files.map(({ path }, index) => {
+      const file = {
+        path,
+        get contents() {
+          return tree.read(index);
+        },
+      };
+      references.set(file, { tree, index });
+      return file;
+    }),
   };
 }
 
@@ -779,7 +794,7 @@ export async function prepareNativeTree(
     if (artifacts !== undefined && name !== undefined && !artifacts.has(name)) {
       continue;
     }
-    setOutput(host.emit, file.path, file.contents);
+    setOutput(host.emit, file.path, fileOutput(file));
   }
   const documents = needsIr(plugins) ? rehydrateIrDocuments(run.response, run.extraction) : [];
   await host.afterExtract([...run.extraction.documents]);

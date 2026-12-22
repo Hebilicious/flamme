@@ -31,38 +31,44 @@ interface Outcome {
   failure?: Failure;
 }
 
+type HostOperation = (op: string, index: number, path: string, value: string) => string | undefined;
+
 interface Writer {
   hostFilesystem?: boolean;
   land?(
     entries: Entry[],
     trees: GeneratedTree[],
     pid: number,
-    host?: typeof hostOperation,
+    host?: HostOperation,
   ): Promise<Outcome> | Outcome;
 }
 
 /** Windows path conversion, WASI file access and Node's permission model belong to Node. */
-function hostOperation(operation: string, path: string, value: string): string | undefined {
-  try {
-    switch (operation) {
-      case 'compare':
-        return readFileSync(path, 'utf8') === value ? undefined : 'changed';
-      case 'open':
-        writeFileSync(path, value, 'utf8');
-        break;
-      case 'rename':
-        renameSync(path, value);
-        break;
-      case 'remove':
-        rmSync(path, { force: true });
-        break;
-      default:
-        throw new Error(`unknown file operation ${operation}`);
+function hostFilesystem(entries: Entry[]): HostOperation {
+  return (operation, index, path, value) => {
+    const entry = entries[index];
+    if (entry === undefined) throw new Error('invalid output index');
+    try {
+      switch (operation) {
+        case 'compare':
+          return readFileSync(entry.path, 'utf8') === (entry.text ?? value) ? undefined : 'changed';
+        case 'open':
+          writeFileSync(path, entry.text ?? value, 'utf8');
+          break;
+        case 'rename':
+          renameSync(path, entry.path);
+          break;
+        case 'remove':
+          rmSync(path, { force: true });
+          break;
+        default:
+          throw new Error(`unknown file operation ${operation}`);
+      }
+      return undefined;
+    } catch (error) {
+      return errorMessage(error);
     }
-    return undefined;
-  } catch (error) {
-    return errorMessage(error);
-  }
+  };
 }
 
 function describeFailure(failure: Failure, path: string): string {
@@ -119,12 +125,16 @@ export async function writeOutputs(
   const host =
     process.platform === 'win32' ||
     process.permission !== undefined ||
-    writer.hostFilesystem === true;
+    writer.hostFilesystem === true ||
+    ready.some(
+      ({ path, text }) =>
+        path.includes('\0') || (text !== undefined && /[\uD800-\uDFFF]/u.test(text)),
+    );
   const outcome = await writer.land?.(
     ready,
     [...trees.keys()],
     process.pid,
-    host ? hostOperation : undefined,
+    host ? hostFilesystem(ready) : undefined,
   );
   if (outcome === undefined) throw new EmitError('missing native write result');
   for (const index of outcome.written) {
