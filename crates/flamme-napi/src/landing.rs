@@ -173,6 +173,10 @@ impl Landing {
                                 continue;
                             }
                             TmpfileResult::Failed(syscall, error) => {
+                                if compare_native(&file.path, contents).is_ok() {
+                                    cache.mark_present(file_name.to_os_string());
+                                    continue;
+                                }
                                 failure.get_or_insert_with(|| Failure {
                                     index: index as u32,
                                     temporary: file.path.clone(),
