@@ -3,6 +3,9 @@
   "kind": "improvement",
   "changes": {
     "core": "patch",
-    "tooling": "patch"
+    "tooling": "patch",
+    "cli": "patch",
+    "router": "patch",
+    "vite": "patch"
   }
 }

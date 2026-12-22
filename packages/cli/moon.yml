@@ -17,6 +17,7 @@ tasks:
   build:
     command: 'node'
     args: ['build.ts']
+    deps: ['core:build']
     inputs: ['build.ts', 'src/acidcatgen/catalog.ts']
     options:
       mergeArgs: 'replace'
