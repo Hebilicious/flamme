@@ -153,10 +153,10 @@ export function buildFlammeCatalog(): Catalog {
     },
   });
 
-  const graphqlFields = catalog.type('GraphQLFields', {
+  const graphqlFields = {
     type: 'object',
     additionalProperties: { $ref: '#/$defs/GraphQLValue' },
-  });
+  } as const;
 
   catalog.type('GraphQLValue', {
     oneOf: [
@@ -196,7 +196,7 @@ export function buildFlammeCatalog(): Catalog {
         required: ['kind', 'fields'],
         properties: {
           kind: { const: 'ObjectValue' },
-          fields: { $ref: '#/$defs/GraphQLFields' },
+          fields: graphqlFields,
         },
       },
     ],
