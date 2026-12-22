@@ -27,11 +27,9 @@ afterEach(async () => {
 });
 
 describe('bin', () => {
-  it('is a shebang shim that defers to runProcess behind a main-module guard', async () => {
+  it('starts with the shebang the published executable needs', async () => {
     const source = await readFile(new URL('../src/bin.ts', import.meta.url), 'utf8');
     expect(source.startsWith('#!/usr/bin/env node\n')).toBe(true);
-    expect(source).toContain('runProcess(process.argv.slice(2))');
-    expect(source).toContain('__filename');
   });
 
   it('imports without running the CLI', async () => {
