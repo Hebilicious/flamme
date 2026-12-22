@@ -303,7 +303,10 @@
     "ExplainSelection": {
       "properties": {
         "arguments": {
-          "$ref": "#/$defs/GraphQLFields"
+          "additionalProperties": {
+            "$ref": "#/$defs/GraphQLValue"
+          },
+          "type": "object"
         },
         "fields": {
           "items": {
@@ -447,12 +450,6 @@
       ],
       "type": "object"
     },
-    "GraphQLFields": {
-      "additionalProperties": {
-        "$ref": "#/$defs/GraphQLValue"
-      },
-      "type": "object"
-    },
     "GraphQLValue": {
       "oneOf": [
         {
@@ -537,7 +534,10 @@
         {
           "properties": {
             "fields": {
-              "$ref": "#/$defs/GraphQLFields"
+              "additionalProperties": {
+                "$ref": "#/$defs/GraphQLValue"
+              },
+              "type": "object"
             },
             "kind": {
               "const": "ObjectValue"
