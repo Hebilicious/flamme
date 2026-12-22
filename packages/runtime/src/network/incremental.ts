@@ -132,46 +132,45 @@ async function* collectPatches(
 ): AsyncGenerator<IncrementalPatch> {
   for await (const part of parts) {
     const normalized = normalizePart(part, pending);
-    let emitted = false;
-    for (const patch of normalized.patches) {
-      yield patch;
-      emitted = true;
-    }
+    const out: IncrementalPatch[] = [...normalized.patches];
     for (const entry of normalized.completed ?? []) {
       if (entry.errors !== undefined && entry.errors.length > 0) {
-        yield {
+        out.push({
           path: entry.path,
           ...(entry.label === undefined ? {} : { label: entry.label }),
           errors: entry.errors,
           failed: true,
           hasNext: normalized.hasNext,
-        };
-        emitted = true;
+        });
         continue;
       }
       if (entry.deliveredInPart !== true) {
-        yield {
+        out.push({
           path: entry.path,
           ...(entry.label === undefined ? {} : { label: entry.label }),
           completed: true,
           hasNext: normalized.hasNext,
-        };
-        emitted = true;
+        });
       }
     }
     if (normalized.partErrors !== undefined && normalized.partErrors.length > 0) {
-      yield {
+      out.push({
         path: [],
         errors: normalized.partErrors,
         unscopedError: true,
         hasNext: normalized.hasNext,
-      };
-      emitted = true;
+      });
+    }
+    if (!normalized.hasNext && out.length === 0) {
+      yield { path: [], hasNext: false, terminal: true };
+      return;
+    }
+    for (let index = 0; index < out.length; index += 1) {
+      const entry = out[index]!;
+      const isLast = index === out.length - 1;
+      yield !normalized.hasNext && !isLast ? { ...entry, hasNext: true } : entry;
     }
     if (!normalized.hasNext) {
-      if (!emitted) {
-        yield { path: [], hasNext: false, terminal: true };
-      }
       return;
     }
   }

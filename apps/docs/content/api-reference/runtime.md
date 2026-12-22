@@ -55,6 +55,10 @@ interface IncrementalPatch {
   readonly items?: readonly unknown[] | null;
   readonly label?: string;
   readonly errors?: readonly GraphQLResponseError[];
+  readonly completed?: boolean;
+  readonly failed?: boolean;
+  readonly unscopedError?: boolean;
+  readonly terminal?: boolean;
   readonly hasNext: boolean;
 }
 ```

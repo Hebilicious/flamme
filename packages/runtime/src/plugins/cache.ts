@@ -349,7 +349,7 @@ async function consumePatches(
   const initialErrors = ctx.result.errors ?? [];
   const stream = createIncrementalStreamState(state.deferred);
 
-  const commitPatch = (): void => {
+  const commitPatch = (hasNext: boolean): void => {
     const read = readDocument<unknown>(
       ctx.client.cache,
       ctx.artifact,
@@ -363,7 +363,7 @@ async function consumePatches(
       stale: read.stale,
       source: 'network',
       errors: stream.errors.length === 0 ? ctx.result.errors : [...initialErrors, ...stream.errors],
-      hasNext: true,
+      hasNext,
       deferred: state.deferred,
       variables: state.pageRequest ? state.storeVariables : ctx.variables,
     });
@@ -395,7 +395,7 @@ async function consumePatches(
       receiveIncrementalPatch(stream, ctx.artifact, patch);
       state.deferred = stream.deferred;
       if (patch.terminal !== true && !state.pageRequest) {
-        commitPatch();
+        commitPatch(patch.hasNext);
       }
     }
   } catch (error) {
