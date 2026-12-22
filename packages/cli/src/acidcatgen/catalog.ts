@@ -306,7 +306,10 @@ const $def_ExplainList = {
 const $def_ExplainSelection = {
   "properties": {
     "arguments": {
-      "$ref": "#/$defs/GraphQLFields"
+      "additionalProperties": {
+        "$ref": "#/$defs/GraphQLValue"
+      },
+      "type": "object"
     },
     "fields": {
       "items": {
@@ -454,13 +457,6 @@ const $def_FragmentSpreadSite = {
   "type": "object"
 } as const;
 
-const $def_GraphQLFields = {
-  "additionalProperties": {
-    "$ref": "#/$defs/GraphQLValue"
-  },
-  "type": "object"
-} as const;
-
 const $def_GraphQLValue = {
   "oneOf": [
     {
@@ -545,7 +541,10 @@ const $def_GraphQLValue = {
     {
       "properties": {
         "fields": {
-          "$ref": "#/$defs/GraphQLFields"
+          "additionalProperties": {
+            "$ref": "#/$defs/GraphQLValue"
+          },
+          "type": "object"
         },
         "kind": {
           "const": "ObjectValue"
@@ -848,7 +847,6 @@ export const $defs = {
   "ExplainVariable": $def_ExplainVariable,
   "FragmentDefinitionSite": $def_FragmentDefinitionSite,
   "FragmentSpreadSite": $def_FragmentSpreadSite,
-  "GraphQLFields": $def_GraphQLFields,
   "GraphQLValue": $def_GraphQLValue,
   "InitChange": $def_InitChange,
   "ListSpec": $def_ListSpec,
@@ -1112,7 +1110,7 @@ function checkDocumentExplanation(value: unknown, path: Path, issues: Issues): v
   }
   return issues.length === count;
 }
-export const DocumentExplanation = standard(checkDocumentExplanation, { "$ref":"#/$defs/DocumentExplanation", $defs: { "ArtifactKind": $def_ArtifactKind, "DocumentExplanation": $def_DocumentExplanation, "ExplainKey": $def_ExplainKey, "ExplainList": $def_ExplainList, "ExplainSelection": $def_ExplainSelection, "ExplainVariable": $def_ExplainVariable, "GraphQLFields": $def_GraphQLFields, "GraphQLValue": $def_GraphQLValue, "ListSpec": $def_ListSpec, "LoadingSpec": $def_LoadingSpec, "PaginationSpec": $def_PaginationSpec, "RefetchSpec": $def_RefetchSpec } });
+export const DocumentExplanation = standard(checkDocumentExplanation, { "$ref":"#/$defs/DocumentExplanation", $defs: { "ArtifactKind": $def_ArtifactKind, "DocumentExplanation": $def_DocumentExplanation, "ExplainKey": $def_ExplainKey, "ExplainList": $def_ExplainList, "ExplainSelection": $def_ExplainSelection, "ExplainVariable": $def_ExplainVariable, "GraphQLValue": $def_GraphQLValue, "ListSpec": $def_ListSpec, "LoadingSpec": $def_LoadingSpec, "PaginationSpec": $def_PaginationSpec, "RefetchSpec": $def_RefetchSpec } });
 
 export type ExplainKey = { readonly "fields": ReadonlyArray<string>; readonly "injected": boolean; readonly "path": ReadonlyArray<string>; readonly "type": string };
 function checkExplainKey(value: unknown, path: Path, issues: Issues): value is ExplainKey {
@@ -1189,7 +1187,7 @@ function checkExplainList(value: unknown, path: Path, issues: Issues): value is 
 }
 export const ExplainList = standard(checkExplainList, { "$ref":"#/$defs/ExplainList", $defs: { "ExplainList": $def_ExplainList } });
 
-export type ExplainSelection = { readonly "arguments"?: GraphQLFields; readonly "fields"?: ReadonlyArray<ExplainSelection>; readonly "fragment"?: string; readonly "inlined"?: boolean; readonly "isKey"?: boolean; readonly "key": string; readonly "kind": "field" | "fragment" | "inline"; readonly "list"?: ListSpec; readonly "loading"?: LoadingSpec; readonly "modifiers": string; readonly "nullable": boolean; readonly "pagination"?: PaginationSpec; readonly "type": string; readonly "updates"?: ReadonlyArray<"append" | "prepend">; readonly "visible": boolean };
+export type ExplainSelection = { readonly "arguments"?: { readonly [key: string]: GraphQLValue }; readonly "fields"?: ReadonlyArray<ExplainSelection>; readonly "fragment"?: string; readonly "inlined"?: boolean; readonly "isKey"?: boolean; readonly "key": string; readonly "kind": "field" | "fragment" | "inline"; readonly "list"?: ListSpec; readonly "loading"?: LoadingSpec; readonly "modifiers": string; readonly "nullable": boolean; readonly "pagination"?: PaginationSpec; readonly "type": string; readonly "updates"?: ReadonlyArray<"append" | "prepend">; readonly "visible": boolean };
 function checkExplainSelection(value: unknown, path: Path, issues: Issues): value is ExplainSelection {
   const count = issues.length;
   if (!isJsonObject(value)) report(issues, path, "must be an object");
@@ -1202,78 +1200,83 @@ function checkExplainSelection(value: unknown, path: Path, issues: Issues): valu
     if (!Object.hasOwn(value, "nullable")) report(issues, path, "must have the property \"nullable\"");
     if (Object.hasOwn(value, "arguments")) {
       const value1 = value["arguments"];
-      checkGraphQLFields(value1, [...path, "arguments"], issues);
+      if (!isJsonObject(value1)) report(issues, [...path, "arguments"], "must be an object");
+      if (isJsonObject(value1)) {
+        for (const [key2, value3] of Object.entries(value1)) {
+          checkGraphQLValue(value3, [...path, "arguments", key2], issues);
+        }
+      }
     }
     if (Object.hasOwn(value, "fields")) {
-      const value2 = value["fields"];
-      if (!Array.isArray(value2)) report(issues, [...path, "fields"], "must be an array");
-      if (Array.isArray(value2)) {
-        for (const [index3, item4] of value2.entries()) {
-          checkExplainSelection(item4, [...path, "fields", index3], issues);
+      const value4 = value["fields"];
+      if (!Array.isArray(value4)) report(issues, [...path, "fields"], "must be an array");
+      if (Array.isArray(value4)) {
+        for (const [index5, item6] of value4.entries()) {
+          checkExplainSelection(item6, [...path, "fields", index5], issues);
         }
       }
     }
     if (Object.hasOwn(value, "fragment")) {
-      const value5 = value["fragment"];
-      if (!(typeof value5 === "string")) report(issues, [...path, "fragment"], "must be a string");
+      const value7 = value["fragment"];
+      if (!(typeof value7 === "string")) report(issues, [...path, "fragment"], "must be a string");
     }
     if (Object.hasOwn(value, "inlined")) {
-      const value6 = value["inlined"];
-      if (!(typeof value6 === "boolean")) report(issues, [...path, "inlined"], "must be a boolean");
+      const value8 = value["inlined"];
+      if (!(typeof value8 === "boolean")) report(issues, [...path, "inlined"], "must be a boolean");
     }
     if (Object.hasOwn(value, "isKey")) {
-      const value7 = value["isKey"];
-      if (!(typeof value7 === "boolean")) report(issues, [...path, "isKey"], "must be a boolean");
+      const value9 = value["isKey"];
+      if (!(typeof value9 === "boolean")) report(issues, [...path, "isKey"], "must be a boolean");
     }
     if (Object.hasOwn(value, "key")) {
-      const value8 = value["key"];
-      if (!(typeof value8 === "string")) report(issues, [...path, "key"], "must be a string");
+      const value10 = value["key"];
+      if (!(typeof value10 === "string")) report(issues, [...path, "key"], "must be a string");
     }
     if (Object.hasOwn(value, "kind")) {
-      const value9 = value["kind"];
-      if (!(value9 === "field" || value9 === "fragment" || value9 === "inline")) report(issues, [...path, "kind"], "must be one of \"field\", \"fragment\", \"inline\"");
+      const value11 = value["kind"];
+      if (!(value11 === "field" || value11 === "fragment" || value11 === "inline")) report(issues, [...path, "kind"], "must be one of \"field\", \"fragment\", \"inline\"");
     }
     if (Object.hasOwn(value, "list")) {
-      const value10 = value["list"];
-      checkListSpec(value10, [...path, "list"], issues);
+      const value12 = value["list"];
+      checkListSpec(value12, [...path, "list"], issues);
     }
     if (Object.hasOwn(value, "loading")) {
-      const value11 = value["loading"];
-      checkLoadingSpec(value11, [...path, "loading"], issues);
+      const value13 = value["loading"];
+      checkLoadingSpec(value13, [...path, "loading"], issues);
     }
     if (Object.hasOwn(value, "modifiers")) {
-      const value12 = value["modifiers"];
-      if (!(typeof value12 === "string")) report(issues, [...path, "modifiers"], "must be a string");
+      const value14 = value["modifiers"];
+      if (!(typeof value14 === "string")) report(issues, [...path, "modifiers"], "must be a string");
     }
     if (Object.hasOwn(value, "nullable")) {
-      const value13 = value["nullable"];
-      if (!(typeof value13 === "boolean")) report(issues, [...path, "nullable"], "must be a boolean");
+      const value15 = value["nullable"];
+      if (!(typeof value15 === "boolean")) report(issues, [...path, "nullable"], "must be a boolean");
     }
     if (Object.hasOwn(value, "pagination")) {
-      const value14 = value["pagination"];
-      checkPaginationSpec(value14, [...path, "pagination"], issues);
+      const value16 = value["pagination"];
+      checkPaginationSpec(value16, [...path, "pagination"], issues);
     }
     if (Object.hasOwn(value, "type")) {
-      const value15 = value["type"];
-      if (!(typeof value15 === "string")) report(issues, [...path, "type"], "must be a string");
+      const value17 = value["type"];
+      if (!(typeof value17 === "string")) report(issues, [...path, "type"], "must be a string");
     }
     if (Object.hasOwn(value, "updates")) {
-      const value16 = value["updates"];
-      if (!Array.isArray(value16)) report(issues, [...path, "updates"], "must be an array");
-      if (Array.isArray(value16)) {
-        for (const [index17, item18] of value16.entries()) {
-          if (!(item18 === "append" || item18 === "prepend")) report(issues, [...path, "updates", index17], "must be one of \"append\", \"prepend\"");
+      const value18 = value["updates"];
+      if (!Array.isArray(value18)) report(issues, [...path, "updates"], "must be an array");
+      if (Array.isArray(value18)) {
+        for (const [index19, item20] of value18.entries()) {
+          if (!(item20 === "append" || item20 === "prepend")) report(issues, [...path, "updates", index19], "must be one of \"append\", \"prepend\"");
         }
       }
     }
     if (Object.hasOwn(value, "visible")) {
-      const value19 = value["visible"];
-      if (!(typeof value19 === "boolean")) report(issues, [...path, "visible"], "must be a boolean");
+      const value21 = value["visible"];
+      if (!(typeof value21 === "boolean")) report(issues, [...path, "visible"], "must be a boolean");
     }
   }
   return issues.length === count;
 }
-export const ExplainSelection = standard(checkExplainSelection, { "$ref":"#/$defs/ExplainSelection", $defs: { "ExplainSelection": $def_ExplainSelection, "GraphQLFields": $def_GraphQLFields, "GraphQLValue": $def_GraphQLValue, "ListSpec": $def_ListSpec, "LoadingSpec": $def_LoadingSpec, "PaginationSpec": $def_PaginationSpec } });
+export const ExplainSelection = standard(checkExplainSelection, { "$ref":"#/$defs/ExplainSelection", $defs: { "ExplainSelection": $def_ExplainSelection, "GraphQLValue": $def_GraphQLValue, "ListSpec": $def_ListSpec, "LoadingSpec": $def_LoadingSpec, "PaginationSpec": $def_PaginationSpec } });
 
 export type ExplainVariable = { readonly "hasDefault": boolean; readonly "name": string; readonly "type": string };
 function checkExplainVariable(value: unknown, path: Path, issues: Issues): value is ExplainVariable {
@@ -1392,20 +1395,7 @@ function checkFragmentSpreadSite(value: unknown, path: Path, issues: Issues): va
 }
 export const FragmentSpreadSite = standard(checkFragmentSpreadSite, { "$ref":"#/$defs/FragmentSpreadSite", $defs: { "ArtifactKind": $def_ArtifactKind, "FragmentSpreadSite": $def_FragmentSpreadSite } });
 
-export type GraphQLFields = { readonly [key: string]: GraphQLValue };
-function checkGraphQLFields(value: unknown, path: Path, issues: Issues): value is GraphQLFields {
-  const count = issues.length;
-  if (!isJsonObject(value)) report(issues, path, "must be an object");
-  if (isJsonObject(value)) {
-    for (const [key1, value2] of Object.entries(value)) {
-      checkGraphQLValue(value2, [...path, key1], issues);
-    }
-  }
-  return issues.length === count;
-}
-export const GraphQLFields = standard(checkGraphQLFields, { "$ref":"#/$defs/GraphQLFields", $defs: { "GraphQLFields": $def_GraphQLFields, "GraphQLValue": $def_GraphQLValue } });
-
-export type GraphQLValue = { readonly "kind": "Variable"; readonly "name": string } | { readonly "kind": "IntValue" | "FloatValue" | "StringValue" | "EnumValue"; readonly "value": string } | { readonly "kind": "BooleanValue"; readonly "value": boolean } | { readonly "kind": "NullValue" } | { readonly "kind": "ListValue"; readonly "values": ReadonlyArray<GraphQLValue> } | { readonly "fields": GraphQLFields; readonly "kind": "ObjectValue" };
+export type GraphQLValue = { readonly "kind": "Variable"; readonly "name": string } | { readonly "kind": "IntValue" | "FloatValue" | "StringValue" | "EnumValue"; readonly "value": string } | { readonly "kind": "BooleanValue"; readonly "value": boolean } | { readonly "kind": "NullValue" } | { readonly "kind": "ListValue"; readonly "values": ReadonlyArray<GraphQLValue> } | { readonly "fields": { readonly [key: string]: GraphQLValue }; readonly "kind": "ObjectValue" };
 function checkGraphQLValue(value: unknown, path: Path, issues: Issues): value is GraphQLValue {
   const count = issues.length;
   let matched1 = 0;
@@ -1502,11 +1492,16 @@ function checkGraphQLValue(value: unknown, path: Path, issues: Issues): value is
       if (!Object.hasOwn(value, "fields")) valid18 = false;
       if (Object.hasOwn(value, "fields")) {
         const value19 = value["fields"];
-        if (!checkGraphQLFields(value19, [], [])) valid18 = false;
+        if (!isJsonObject(value19)) valid18 = false;
+        if (isJsonObject(value19)) {
+          for (const value21 of Object.values(value19)) {
+            if (!checkGraphQLValue(value21, [], [])) valid18 = false;
+          }
+        }
       }
       if (Object.hasOwn(value, "kind")) {
-        const value20 = value["kind"];
-        if (!equalsOneOf(value20, ["ObjectValue"])) valid18 = false;
+        const value22 = value["kind"];
+        if (!equalsOneOf(value22, ["ObjectValue"])) valid18 = false;
       }
     }
     if (valid18) matched1 += 1;
@@ -1514,7 +1509,7 @@ function checkGraphQLValue(value: unknown, path: Path, issues: Issues): value is
   if (matched1 !== 1) report(issues, path, "must match exactly one schema of oneOf");
   return issues.length === count;
 }
-export const GraphQLValue = standard(checkGraphQLValue, { "$ref":"#/$defs/GraphQLValue", $defs: { "GraphQLFields": $def_GraphQLFields, "GraphQLValue": $def_GraphQLValue } });
+export const GraphQLValue = standard(checkGraphQLValue, { "$ref":"#/$defs/GraphQLValue", $defs: { "GraphQLValue": $def_GraphQLValue } });
 
 export type InitChange = { readonly "diff"?: ReadonlyArray<string>; readonly "kind": "create" | "update"; readonly "path": string };
 function checkInitChange(value: unknown, path: Path, issues: Issues): value is InitChange {
@@ -1914,7 +1909,7 @@ function checkDocumentExplainOutput(value: unknown, path: Path, issues: Issues):
   }
   return issues.length === count;
 }
-export const DocumentExplainOutput = standard(checkDocumentExplainOutput, { "additionalProperties":false,"properties":{"client":{"type":"string"},"diagnostics":{"items":{"$ref":"#/$defs/Diagnostic"},"type":"array"},"document":{"$ref":"#/$defs/DocumentExplanation"}},"required":["document","diagnostics"],"type":"object", $defs: { "ArtifactKind": $def_ArtifactKind, "Diagnostic": $def_Diagnostic, "DocumentExplanation": $def_DocumentExplanation, "ExplainKey": $def_ExplainKey, "ExplainList": $def_ExplainList, "ExplainSelection": $def_ExplainSelection, "ExplainVariable": $def_ExplainVariable, "GraphQLFields": $def_GraphQLFields, "GraphQLValue": $def_GraphQLValue, "ListSpec": $def_ListSpec, "LoadingSpec": $def_LoadingSpec, "PaginationSpec": $def_PaginationSpec, "RefetchSpec": $def_RefetchSpec } });
+export const DocumentExplainOutput = standard(checkDocumentExplainOutput, { "additionalProperties":false,"properties":{"client":{"type":"string"},"diagnostics":{"items":{"$ref":"#/$defs/Diagnostic"},"type":"array"},"document":{"$ref":"#/$defs/DocumentExplanation"}},"required":["document","diagnostics"],"type":"object", $defs: { "ArtifactKind": $def_ArtifactKind, "Diagnostic": $def_Diagnostic, "DocumentExplanation": $def_DocumentExplanation, "ExplainKey": $def_ExplainKey, "ExplainList": $def_ExplainList, "ExplainSelection": $def_ExplainSelection, "ExplainVariable": $def_ExplainVariable, "GraphQLValue": $def_GraphQLValue, "ListSpec": $def_ListSpec, "LoadingSpec": $def_LoadingSpec, "PaginationSpec": $def_PaginationSpec, "RefetchSpec": $def_RefetchSpec } });
 
 export type FailureCompileFailed = CompileFailed;
 function checkFailureCompileFailed(value: unknown, path: Path, issues: Issues): value is FailureCompileFailed {
