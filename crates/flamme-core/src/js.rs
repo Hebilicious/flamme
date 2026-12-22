@@ -198,3 +198,29 @@ where
     let value = Option::<JsObject<V>>::deserialize(deserializer)?;
     Ok(value.unwrap_or_default())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_and_overwrites_every_key_at_every_size() {
+        for size in 0..20 {
+            let mut object = JsObject::new();
+            for number in 0..size {
+                object.insert(format!("key{number}"), number);
+            }
+            for number in 0..size {
+                object.insert(format!("key{number}"), number + 100);
+            }
+            let expected: Vec<_> = (0..size).map(|number| (format!("key{number}"), number + 100)).collect();
+            let copy = object.clone();
+            let entries: Vec<_> = copy.iter().map(|(key, value)| (key.to_string(), *value)).collect();
+            assert_eq!(entries, expected);
+            for (key, value) in &expected {
+                assert_eq!(copy.get(key), Some(value));
+            }
+            assert!(!copy.contains_key("missing"));
+        }
+    }
+}

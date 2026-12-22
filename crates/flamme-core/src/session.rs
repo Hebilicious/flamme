@@ -1169,4 +1169,20 @@ mod tests {
         assert_eq!(results.len(), refs.len(), "every requested file has a result");
         assert_eq!(results[1].1, Err(READER_PANIC.to_string()));
     }
+
+    #[test]
+    fn ordered_map_keeps_source_order_and_the_panic_message() {
+        for size in [0, 1, 2, 7, 8, 9, 500] {
+            let items: Vec<usize> = (0..size).collect();
+            let (doubled, extra) = ordered_map_with(&items, |item| item * 2, || "caller");
+            assert_eq!(doubled, items.iter().map(|item| item * 2).collect::<Vec<_>>());
+            assert_eq!(extra, "caller");
+        }
+        let items: Vec<usize> = (0..500).collect();
+        let panic = std::panic::catch_unwind(|| {
+            ordered_map(&items, |item| assert!(*item != 321, "document {item} failed"))
+        });
+        let message = panic.expect_err("the panic reaches the caller");
+        assert_eq!(message.downcast_ref::<String>().map(String::as_str), Some("document 321 failed"));
+    }
 }
