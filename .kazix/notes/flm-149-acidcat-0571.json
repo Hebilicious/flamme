@@ -2,6 +2,7 @@
   "kind": "internal",
   "summary": "Update AcidCat to 0.57.1.",
   "changes": {
-    "cli": "patch"
+    "cli": "patch",
+    "tooling": "patch"
   }
 }
