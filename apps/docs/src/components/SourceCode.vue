@@ -5,7 +5,7 @@ import type { StudioHover, StudioLang } from '../pierre.js';
 const props = withDefaults(
   defineProps<{
     source: string;
-    lang?: StudioLang;
+    lang?: StudioLang | 'text';
     hovers?: readonly StudioHover[];
   }>(),
   {
@@ -16,6 +16,7 @@ const highlight =
   shallowRef<(source: string, lang: StudioLang, hovers?: readonly StudioHover[]) => string>();
 /** A line break displays the escape while the code block retains its parseable JSON text. */
 const html = computed(() => {
+  if (props.lang === 'text') return undefined;
   const rendered = highlight.value?.(props.source, props.lang, props.hovers);
   if (props.lang !== 'json' || !rendered) return rendered;
   return rendered.replace(/\\\\|\\n/g, (escape) =>
@@ -40,6 +41,9 @@ onMounted(async () => {
 
 <template>
   <div class="source">
+    <button type="button" class="code-copy-btn" aria-label="Copy code" title="Copy code">
+      <span role="status">Copy</span>
+    </button>
     <div v-if="html" v-html="html" />
     <pre
       v-else
@@ -50,10 +54,15 @@ onMounted(async () => {
 
 <style scoped>
 .source {
+  display: flow-root;
   min-width: 0;
   font: 0.865rem/1.57 var(--mono);
   tab-size: 2;
   scrollbar-width: thin;
+}
+.source .code-copy-btn {
+  float: right;
+  margin: 0 0 0.25rem 0.5rem;
 }
 .source :deep(pre),
 .source :deep(code) {
