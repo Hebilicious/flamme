@@ -29,7 +29,7 @@ import {
 } from '@flamme-graphql/runtime';
 import { createFlamme, type FlammeApp } from '@flamme-graphql/vue';
 import { cacheKeys, defaultKeys } from '$flamme';
-import { withDeviceTeams } from './device-teams.js';
+import { RETIRED_MUTATION, withDeviceTeams } from './device-teams.js';
 import Teams from './documents/Teams.gql';
 import { createTelemetryPlugin, instrumentTransport, recordSyncEvent } from './telemetry.js';
 
@@ -175,9 +175,6 @@ export interface AppClient extends FlammeApp {
   /** Resolves once the snapshot is restored and the teams of this device are in the cache. */
   readonly ready: Promise<void>;
 }
-
-/** The operation an earlier version queued for a party the server no longer keeps. */
-const RETIRED_MUTATION = 'SetParty';
 
 /** Restores the snapshot, then puts the stored teams over whatever it remembered of them. */
 async function start({ client, ready }: FlammeApp, local: LocalFirst): Promise<void> {

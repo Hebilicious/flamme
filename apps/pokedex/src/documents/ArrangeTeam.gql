@@ -2,6 +2,7 @@ mutation ArrangeTeam($id: ID!, $species: [Int!]!, $from: [Int!]!) {
   arrangeTeam(id: $id, species: $species, from: $from) {
     id
     saved
+    lost
     teams {
       id
       members {

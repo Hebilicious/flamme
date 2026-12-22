@@ -2,6 +2,7 @@ mutation TrainMember($team: ID!, $species: Int!, $loadout: LoadoutInput!) {
   trainMember(team: $team, species: $species, loadout: $loadout) {
     id
     saved
+    lost
     teams {
       id
       members {

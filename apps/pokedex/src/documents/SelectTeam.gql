@@ -2,6 +2,7 @@ mutation SelectTeam($id: ID!) {
   selectTeam(id: $id) {
     id
     saved
+    lost
     activeTeam {
       id
     }

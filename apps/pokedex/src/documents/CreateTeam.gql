@@ -2,6 +2,7 @@ mutation CreateTeam($id: ID!, $name: String!, $copyOf: ID) {
   createTeam(id: $id, name: $name, copyOf: $copyOf) {
     id
     saved
+    lost
     activeTeam {
       id
       name

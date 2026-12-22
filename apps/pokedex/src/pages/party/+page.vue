@@ -74,7 +74,7 @@ import { setActiveSpecimenTypes } from '../../telemetry.js';
 const {
   box,
   saved,
-  refused,
+  failed,
   partyIds,
   teams,
   activeTeam,
@@ -120,7 +120,7 @@ function show(change: LocationQueryRaw) {
 const squad = shallowRef<HTMLElement | null>(null);
 const dragging = ref<number | null>(null);
 const status = computed(() => {
-  if (refused.value) return 'Save failed';
+  if (failed.value) return 'Save failed';
   if (!saved.value) return 'Session only';
   return 'On device';
 });
@@ -177,9 +177,12 @@ const attacks = computed(() => {
     { label: 'No effect', value: 0, types: groups.noEffect },
   ];
 });
-watch(activeTeamId, () => {
-  if (selected.value) show({ type: undefined });
+/** Another tab can switch the team, and an open dialog would then act on the wrong one. */
+watch(activeTeamId, async (_id, before) => {
   notice.value = '';
+  dialog.value = null;
+  if (before !== '' && choosing.value !== null) await sheets.close();
+  if (selected.value) show({ type: undefined });
 });
 function rename() {
   void renameTeam(activeTeamId.value, teamName.value);
@@ -193,7 +196,7 @@ async function save(ids: readonly number[], message: () => string) {
   dialog.value = null;
   void sheets.close();
   await arrange(ids);
-  notice.value = refused.value ? '' : message();
+  notice.value = failed.value ? '' : message();
 }
 function nameOf(id: number) {
   return slots.value.find((slot) => slot.id === id)?.name ?? formatDexNumber(id);

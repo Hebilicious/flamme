@@ -553,7 +553,11 @@ component ── fragment ──▶ normalized cache ◀── keys ── devic
   `subscription TeamBoxChanged` turns the browser's `storage` event into a payload for the cache. An
   arrangement names the members it started from and is refused if they changed.
 - **A refused write** (storage full or blocked) keeps the change for the session, shows
-  **Session only**, and is stored with the next change that fits.
+  **Session only**, and is stored with the next change that fits. When another tab makes it
+  impossible first, by deleting the team for example, it is given up and the page shows
+  **Save failed**.
+- **What the network sees.** `TeamRecords` asks the public API for the species, moves, abilities and
+  items the teams link to. Team names, who is on which team and how they are trained stay here.
 
 `src/saved-teams.ts` reads saved teams and applies changes without touching storage or cache. The
 Stat Point and alignment rules stay in `shared/champions.ts`. `test/teams.test.ts` proves the above.

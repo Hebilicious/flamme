@@ -13,6 +13,9 @@
  * | --- | --- | --- |
  * | saved (`unsaved` is empty) | read, apply, write | the change joins `unsaved` |
  * | unsaved | read, apply `unsaved` and the change, write them all | the change joins `unsaved` |
+ *
+ * Another tab can make an unsaved change impossible, by deleting its team for example. That change
+ * is given up, and `lost` says so until the next change.
  */
 import { localStorageAdapter, type LocalAdapter } from '@flamme-graphql/local';
 import type {
@@ -37,6 +40,9 @@ export const TEAMS_KEY = 'flamme.pokedex.teams.v2';
 
 /** The single party the first version stored. */
 export const FIRST_PARTY_KEY = 'flamme.pokedex.party.v1';
+
+/** The mutation an earlier version queued for a party the server no longer keeps. */
+export const RETIRED_MUTATION = 'SetParty';
 
 /** The one `TeamBox` a browser has. */
 export const TEAM_BOX_ID = 'device';
@@ -69,7 +75,10 @@ export function loadoutLinks({ moves, ability, item, ...own }: Partial<Loadout>)
   };
 }
 
-function teamBox({ activeTeamId, teams }: SavedTeams, saved: boolean) {
+function teamBox(
+  { activeTeamId, teams }: SavedTeams,
+  state: { readonly saved: boolean; readonly lost: boolean },
+) {
   const boxed = teams.map(({ id, name, members }) => ({
     id,
     name,
@@ -80,7 +89,7 @@ function teamBox({ activeTeamId, teams }: SavedTeams, saved: boolean) {
     })),
   }));
   const activeTeam = boxed.find(({ id }) => id === activeTeamId);
-  return { id: TEAM_BOX_ID, saved, activeTeam, teams: boxed };
+  return { id: TEAM_BOX_ID, ...state, activeTeam, teams: boxed };
 }
 
 /** The change each mutation field stands for; its document names its variables like the arguments. */
@@ -125,28 +134,32 @@ export function withDeviceTeams(
 ): { readonly fetch: TransportFn; readonly subscribe: SubscribeFn } {
   let known = NEW_TEAMS;
   let unsaved: readonly TeamChange[] = [];
+  let lost = false;
   let last: Promise<unknown> = Promise.resolve();
 
   /** The stored teams with what could not be stored on top, and whether the storage answered. */
   async function read(): Promise<{ readonly teams: SavedTeams; readonly readable: boolean }> {
     let readable = true;
     try {
-      const saved = await storage.get(TEAMS_KEY);
-      known = readSavedTeams(saved, saved === null ? await storage.get(FIRST_PARTY_KEY) : null);
+      known = readSavedTeams(await storage.get(TEAMS_KEY), await storage.get(FIRST_PARTY_KEY));
     } catch {
       readable = false;
     }
-    const teams = unsaved.reduce((held, change) => {
+    let teams = known;
+    unsaved = unsaved.filter((change) => {
       try {
-        return changeTeams(held, change);
+        teams = changeTeams(teams, change);
+        return true;
       } catch {
-        return held;
+        lost = true;
+        return false;
       }
-    }, known);
+    });
     return { teams, readable };
   }
 
   async function write(change: TeamChange): Promise<SavedTeams> {
+    lost = false;
     const { teams, readable } = await read();
     const next = changeTeams(teams, change);
     unsaved = [...unsaved, change];
@@ -173,7 +186,7 @@ export function withDeviceTeams(
       const teams = await inTurn(async () =>
         change === undefined ? (await read()).teams : write(change),
       );
-      return { data: { [field]: teamBox(teams, unsaved.length === 0) } };
+      return { data: { [field]: teamBox(teams, { saved: unsaved.length === 0, lost }) } };
     } catch (error) {
       return { errors: [{ message: error instanceof Error ? error.message : String(error) }] };
     }
@@ -181,6 +194,7 @@ export function withDeviceTeams(
 
   return {
     fetch: async (request, signal) => {
+      if (request.artifact.name === RETIRED_MUTATION) return { data: null };
       const field = deviceField(request);
       return field === null ? network(request, signal) : answer(field, request.variables);
     },

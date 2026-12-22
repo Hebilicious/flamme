@@ -2,6 +2,7 @@ subscription TeamBoxChanged {
   teamBoxChanged {
     id
     saved
+    lost
     activeTeam {
       id
     }

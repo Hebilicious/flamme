@@ -88,7 +88,8 @@ function createTeams(client: Client) {
     box,
     /** False while the last changes only last as long as this page. */
     saved: computed(() => box.value?.saved ?? true),
-    refused,
+    /** The last change was refused, or an unsaved one was given up. */
+    failed: computed(() => refused.value || (box.value?.lost ?? false)),
     teams,
     activeTeamId,
     activeTeam,

@@ -339,11 +339,13 @@ type SpeciesFavoriteToggledOutput {
 	species: Species!
 }
 
-"The Pokémon Champions teams one browser keeps. It never leaves the device."
+"The Pokémon Champions teams one browser keeps. The device answers it."
 type TeamBox {
 	id: ID!
 	"False while the browser refuses to store the last changes, which then last as long as the page."
 	saved: Boolean!
+	"True when another tab made a change that was not stored yet impossible, until the next change."
+	lost: Boolean!
 	activeTeam: Team!
 	teams: [Team!]!
 }

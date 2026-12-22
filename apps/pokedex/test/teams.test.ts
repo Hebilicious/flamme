@@ -253,6 +253,52 @@ describe('two tabs', () => {
   });
 });
 
+describe('a team switched in another tab', () => {
+  it.each(['Delete', 'Clear party', 'Rename', 'Replace Charizard'])(
+    'closes an open %s dialog, which would act on the wrong team',
+    async (action) => {
+      storeParty(6);
+      const [left, right] = [await open(), await open()];
+      await teamsOf(right).createTeam();
+      await teamsOf(right).toggleMember(9);
+      await teamsOf(right).selectTeam('team-1');
+      tellOtherTabs();
+      await waitFor(() => left.wrapper.findAll('.team-choice').length === 2, left.client);
+      const press = left.wrapper
+        .findAll('.builder button')
+        .find((key) => (key.attributes('aria-label') ?? key.text()).startsWith(action));
+      await press?.trigger('click');
+      expect(left.wrapper.find('dialog').exists()).toBe(true);
+      const other = teamsOf(right).teams.value[1]?.id ?? '';
+      await teamsOf(right).selectTeam(other);
+      tellOtherTabs();
+      await waitFor(() => teamsOf(left).activeTeamId.value === other, left.client);
+      await waitFor(() => !left.wrapper.find('dialog').exists(), left.client);
+      expect(storedTeams().teams).toHaveLength(2);
+      expect(storedParty()).toEqual([9]);
+    },
+  );
+});
+
+it('says so when another tab makes a change impossible that the storage had refused', async () => {
+  storeParty(6);
+  const app = await open();
+  const quota = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('full', 'QuotaExceededError');
+  });
+  const teams = teamsOf(app);
+  await teams.toggleMember(25);
+  expect(app.wrapper.find('.sync').text()).toContain('Session only');
+  quota.mockRestore();
+  storeParty(6, 9);
+  tellOtherTabs();
+  await waitFor(() => teams.partyIds.value.join() === '6,9', app.client);
+  expect(app.wrapper.find('.sync').text()).toContain('Save failed');
+  await teams.toggleMember(25);
+  expect(app.wrapper.find('.sync').text()).toContain('On device');
+  expect(storedParty()).toEqual([6, 9, 25]);
+});
+
 describe('what a member links to', () => {
   it('arrives for every team in one request, and only while something is missing', async () => {
     const members = [
@@ -279,20 +325,25 @@ describe('what a member links to', () => {
   });
 });
 
-it('drops the shared party an earlier version left in the queue', async () => {
-  const adapter = memoryAdapter();
-  const first = await open({ adapter, online: () => false, path: '/6' });
-  await waitFor(() => first.wrapper.find('#favorite').exists(), first.client);
-  await first.wrapper.find('#favorite').trigger('click');
-  await waitFor(() => first.local.queue.length === 1, first.client);
-  await first.local.persist();
-  first.dispose();
-  apps.length = 0;
-  const snapshot = (await adapter.get(LOCAL_SNAPSHOT_KEY)) ?? '';
-  await adapter.set(LOCAL_SNAPSHOT_KEY, snapshot.replaceAll('SetFavoriteOn', 'SetParty'));
-  const second = await open({ adapter, online: () => false });
-  expect(second.local.queue).toEqual([]);
-});
+it.each([false, true])(
+  'never sends the party an earlier version queued, online: %s',
+  async (online) => {
+    const adapter = memoryAdapter();
+    const first = await open({ adapter, online: () => false, path: '/6' });
+    await waitFor(() => first.wrapper.find('#favorite').exists(), first.client);
+    await first.wrapper.find('#favorite').trigger('click');
+    await waitFor(() => first.local.queue.length === 1, first.client);
+    await first.local.persist();
+    first.dispose();
+    apps.length = 0;
+    const snapshot = (await adapter.get(LOCAL_SNAPSHOT_KEY)) ?? '';
+    await adapter.set(LOCAL_SNAPSHOT_KEY, snapshot.replaceAll('SetFavoriteOn', 'SetParty'));
+    const { transport, asked } = network();
+    const second = await open({ adapter, transport, online: () => online });
+    expect(second.local.queue).toEqual([]);
+    expect(asked('SetParty')).toEqual([]);
+  },
+);
 
 describe('teams an earlier version saved', () => {
   const none = [0, 0, 0, 0, 0, 0];
@@ -361,12 +412,39 @@ describe('teams an earlier version saved', () => {
     expect(storedParty()).toEqual([6, 25, 1, 2, 3, 4]);
   });
 
-  it.each(['{}', 'null', 'invalid', '[]', '{"teams":[7]}'])('start empty from %s', (saved) => {
+  const unusable = ['{}', 'null', 'invalid', '[]', '{"teams":[7]}', '{"teams":[[]]}'];
+
+  it.each(unusable)('start empty from %s', (saved) => {
     expect(readSavedTeams(saved, saved)).toEqual(NEW_TEAMS);
+  });
+
+  it.each(unusable)('fall back to the single party when the later teams read %s', async (saved) => {
+    localStorage.setItem(TEAMS_KEY, saved);
+    localStorage.setItem(FIRST_PARTY_KEY, '[6,25]');
+    expect(teamsOf(await open()).partyIds.value).toEqual([6, 25]);
+  });
+
+  it('never share an id, whichever of them came without one', () => {
+    const teams = [{ id: 'saved-2' }, {}, { id: 'saved-3' }, { id: 'saved-2' }, {}];
+    const ids = readSavedTeams(JSON.stringify({ teams }), null).teams.map(({ id }) => id);
+    expect(new Set(ids).size).toBe(5);
+    expect(ids[0]).toBe('saved-2');
   });
 });
 
-it('keeps every sequence of changes inside the rules', () => {
+/** Whether a change has to succeed, from the rules a player is told. */
+function fits({ teams }: SavedTeams, change: TeamChange): boolean {
+  const target = teams.find(
+    ({ id }) => id === (change.type === 'create' ? change.from : change.id),
+  );
+  if (change.type === 'create')
+    return teams.length < 12 && (change.from === undefined || target !== undefined);
+  if (target === undefined) return false;
+  if (change.type === 'delete') return teams.length > 1;
+  return change.type !== 'train' || target.members.some(({ id }) => id === change.species);
+}
+
+it('makes every change that fits, keeps the rest out and stays inside the rules', () => {
   let seed = 7;
   const pick = (below: number) => {
     seed = (seed * 48271) % 2147483647;
@@ -375,7 +453,8 @@ it('keeps every sequence of changes inside the rules', () => {
   const slugs = Array.from({ length: 8 }, (_, i) => 'slug-' + String(i));
   const any = () => Array.from({ length: pick(9) }, () => pick(12) - 1);
   let saved: SavedTeams = NEW_TEAMS;
-  let refused = 0;
+  const seen = new Set<string>();
+  const growth: Partial<Record<TeamChange['type'], number>> = { create: 1, delete: -1 };
   for (let step = 0; step < 4000; step += 1) {
     const team = saved.teams[pick(saved.teams.length)] ?? NEW_TEAMS.teams[0]!;
     const id = pick(12) === 0 ? 'gone' : team.id;
@@ -395,11 +474,17 @@ it('keeps every sequence of changes inside the rules', () => {
       { type: 'train', id, species: pick(12), loadout },
     ];
     const change = changes[pick(changes.length)]!;
+    const expected = fits(saved, change);
+    const grown = expected ? (growth[change.type] ?? 0) : 0;
+    const size = saved.teams.length + grown;
+    let done = true;
     try {
       saved = changeTeams(saved, change);
     } catch {
-      refused += 1;
+      done = false;
     }
+    expect([done, saved.teams.length]).toEqual([expected, size]);
+    seen.add(done ? change.type : 'refused');
     const { teams, activeTeamId } = saved;
     const legal =
       teams.length >= 1 &&
@@ -425,5 +510,6 @@ it('keeps every sequence of changes inside the rules', () => {
     if (!legal) throw new Error(`step ${String(step)} broke the rules: ${JSON.stringify(change)}`);
     expect(readSavedTeams(JSON.stringify(saved), null)).toEqual(saved);
   }
-  expect(refused).toBeGreaterThan(0);
+  const kinds = ['arrange', 'create', 'delete', 'refused', 'rename', 'select', 'train'];
+  expect([...seen].toSorted()).toEqual(kinds);
 });

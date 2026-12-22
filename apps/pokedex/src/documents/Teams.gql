@@ -2,6 +2,7 @@ query Teams {
   teamBox {
     id
     saved
+    lost
     ...TeamRail
     ...PartyPreview
     ...PartyBoard

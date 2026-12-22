@@ -127,17 +127,19 @@ function parsed(saved: string | null): unknown {
 }
 
 /**
- * Reads the stored teams, or the single party the first version stored. A team without an id of its
- * own gets one from its place, so reading the same text twice names it the same.
+ * Reads the stored teams, or without any the single party the first version stored. A team without
+ * an id of its own gets one from its place, so reading the same text twice names it the same.
  */
 export function readSavedTeams(saved: string | null, firstParty: string | null): SavedTeams {
   const document = parsed(saved);
   const teams: SavedTeam[] = [];
   for (const entry of list(field(document, 'teams'))) {
-    if (typeof entry !== 'object' || entry === null || teams.length === MAX_TEAMS) continue;
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) continue;
+    if (teams.length === MAX_TEAMS) break;
     const place = String(teams.length + 1);
-    const own = text(field(entry, 'id'));
-    const id = own !== null && teams.every((team) => team.id !== own) ? own : 'saved-' + place;
+    const free = (name: string) => teams.every((team) => team.id !== name);
+    let id = text(field(entry, 'id')) ?? 'saved-' + place;
+    for (let next = teams.length + 1; !free(id); next += 1) id = 'saved-' + String(next);
     const members = readMembers(field(entry, 'members'));
     teams.push({ id, name: named(field(entry, 'name'), 'Team ' + place), members });
   }
