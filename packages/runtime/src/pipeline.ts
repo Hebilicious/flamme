@@ -84,8 +84,13 @@ export interface RequestState<TData = unknown> {
   optimisticKeySites: readonly OptimisticKeySite[];
   /** The store's data before this request, so a rollback restores it rather than re-reading. */
   beforeData: TData | null | undefined;
-  /** The last masked cache read, for the loading-frame decision. */
-  read: { readonly partial: boolean; readonly stale: boolean; readonly hasData: boolean } | null;
+  /** The last masked cache read, for the loading-frame and recovery decisions. */
+  read: {
+    readonly partial: boolean;
+    readonly fetchPartial: boolean;
+    readonly stale: boolean;
+    readonly hasData: boolean;
+  } | null;
   /** The incremental-delivery state of every `@defer`/`@stream` target (§7.13). */
   deferred: DeferredState;
   response: TransportResponse | null;

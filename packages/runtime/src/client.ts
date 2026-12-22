@@ -340,7 +340,7 @@ export class Client {
     ) {
       const variables = marshalInputs(artifact, options.variables, this.config.scalars);
       const hit = readDocument<TData>(this.cache, artifact, variables);
-      if (hit.hasData && !hit.partial && !hit.stale) {
+      if (hit.hasData && !hit.fetchPartial && !hit.stale) {
         const epoch = this.cache.dataEpoch;
         await Promise.resolve();
         assertAlive(this, 'query');

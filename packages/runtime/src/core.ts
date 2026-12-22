@@ -20,6 +20,7 @@ import { discardOverlay, InMemoryStorage } from './cache/storage.js';
 import type { CacheSubscriptions } from './cache/subscriptions.js';
 import { writeSelection } from './cache/write.js';
 import { fragmentSubscriptionKey, isFragmentRef } from './mask.js';
+import { detectPayloadOmissions } from './omissions.js';
 import { CACHE_MISS } from './plugins/cache.js';
 import { requiredNullError } from './required.js';
 import { computeSnapshotScope } from './serialize.js';
@@ -152,11 +153,13 @@ function client({ fetch, scalars }: CoreConfig, cache: ReturnType<typeof records
     variables: Variables,
     parent = '_ROOT_',
     errors: CoreResult<T>['errors'] = null,
-  ): CoreResult<T> {
+    checkFetch = false,
+  ): CoreResult<T> & { readonly fetchPartial: boolean } {
     const result = readData<T>(cache, {
       selection: artifact.selection,
       variables,
       parent,
+      checkFetch,
       ...(artifact.scalars && { scalars: artifact.scalars }),
     });
     const effectiveErrors =
@@ -166,6 +169,7 @@ function client({ fetch, scalars }: CoreConfig, cache: ReturnType<typeof records
     return {
       data: result.data,
       partial: result.partial,
+      fetchPartial: result.fetchPartial ?? result.partial,
       stale: result.stale,
       errors: effectiveErrors,
     };
@@ -217,8 +221,19 @@ function client({ fetch, scalars }: CoreConfig, cache: ReturnType<typeof records
       }
       return { data: null, partial: true, stale: true, errors };
     }
+    const omissions =
+      artifact.kind === 'query'
+        ? detectPayloadOmissions(
+            artifact.selection,
+            response.data,
+            variables,
+            errors,
+            cache.fragments,
+          )
+        : [];
+    const mergedErrors = omissions.length === 0 ? errors : [...(errors ?? []), ...omissions];
     write(artifact, variables, response.data);
-    return read(artifact, variables, '_ROOT_', errors);
+    return read(artifact, variables, '_ROOT_', mergedErrors);
   }
 
   return {
@@ -228,13 +243,20 @@ function client({ fetch, scalars }: CoreConfig, cache: ReturnType<typeof records
       const policy = options.policy ?? artifact.policy ?? 'CacheOrNetwork';
       if (policy === 'CacheAndNetwork') unsupported();
       if (policy !== 'NetworkOnly') {
-        const hit = read(artifact, variables);
+        const hit = read(artifact, variables, '_ROOT_', null, true);
         const settledNull = hit.data === null && !hit.partial && hit.errors !== null;
-        if ((hit.data !== null || settledNull) && !hit.partial && !hit.stale) return hit;
+        if ((hit.data !== null || settledNull) && !hit.fetchPartial && !hit.stale) {
+          return {
+            data: hit.data,
+            partial: hit.partial,
+            stale: hit.stale,
+            errors: hit.errors,
+          };
+        }
         if (policy === 'CacheOnly')
           return hit.partial || (hit.data === null && !settledNull)
-            ? { ...hit, partial: true, errors: [CACHE_MISS] }
-            : hit;
+            ? { data: hit.data, partial: true, stale: hit.stale, errors: [CACHE_MISS] }
+            : { data: hit.data, partial: hit.partial, stale: hit.stale, errors: hit.errors };
       }
       return send(artifact, variables);
     },
