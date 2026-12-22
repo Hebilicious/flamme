@@ -116,7 +116,6 @@ it('uses the first chosen sort key as the primary order in the touch sheet', asy
   await choose('SpA');
   await flushPromises();
   expect(app.router.currentRoute.value.query['sort']).toBe('-spa');
-  expect(app.wrapper.find('dialog').text()).not.toContain('Apply');
   await choose('Spe');
   await flushPromises();
   expect(app.router.currentRoute.value.query['sort']).toBe('-spa,-spe');

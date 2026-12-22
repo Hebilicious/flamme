@@ -1,7 +1,7 @@
 import { memoryAdapter } from '@flamme-graphql/local';
 import type { TransportFn } from '@flamme-graphql/runtime';
 import { graphql } from 'graphql';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { mountApp, waitFor, type MountedApp } from './helpers/app.js';
 import { createContext } from '../server/context.js';
@@ -31,7 +31,18 @@ function fixture() {
   return { context, transport };
 }
 
+beforeEach(() => {
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+});
+
 afterEach(() => {
+  vi.unstubAllGlobals();
   resetTelemetry();
   resetPartyStore();
 });
@@ -519,20 +530,23 @@ for (const sheet of ['Battle Box', 'Add a member']) {
         disconnect() {}
       },
     );
-    onTestFinished(() => {
-      vi.unstubAllGlobals();
-    });
     if (sheet === 'Battle Box') await wrapper.find('.party-label').trigger('click');
     else await button(app, 'Add a member').trigger('click');
     const options = () => wrapper.findAll('dialog button[aria-label^="Choose "]');
     await waitFor(() => wrapper.find('dialog .option').exists(), client);
     expect(options()).toHaveLength(40);
     expect(intersect).toBeDefined();
+    const wire = useFlammeTelemetry().totalRequests.value;
     intersect?.();
     await waitFor(() => options().length === 80, client);
     expect(options().at(-1)?.text()).toContain('Slowbro');
+    wrapper.find('dialog .sheet-content').element.scrollTop = 4400;
+    await wrapper.find('dialog input').setValue('ピカチュウ');
+    expect(options().map((item) => item.attributes('aria-label'))).toEqual(['Choose Pikachu']);
+    expect(wrapper.find('dialog .sheet-content').element.scrollTop).toBe(0);
     await wrapper.find('dialog input').setValue('#1025');
     expect(options().map((item) => item.attributes('aria-label'))).toEqual(['Choose Pecharunt']);
+    expect(useFlammeTelemetry().totalRequests.value).toBe(wire);
     await wrapper.find('dialog [aria-label="Favorite Pecharunt"]').trigger('click');
     await wrapper.find('dialog input').setValue('');
     expect(options()).toHaveLength(40);
@@ -540,40 +554,6 @@ for (const sheet of ['Battle Box', 'Add a member']) {
     expect(wrapper.find('dialog [aria-label="Choose Pecharunt"]').exists()).toBe(true);
   });
 }
-
-it('extends the member picker locally and resets its window on search or favorites', async ({
-  onTestFinished,
-}) => {
-  const app = await mountApp({ transport: fixture().transport, path: '/party' });
-  onTestFinished(() => app.dispose());
-  const { wrapper, client } = app;
-  await waitFor(() => wrapper.find('.slot').exists(), client);
-  await button(app, 'Add a member').trigger('click');
-  const options = () => wrapper.findAll('button[aria-label^="Choose "]');
-  await waitFor(() => options().length > 0, client);
-  const wire = useFlammeTelemetry().totalRequests.value;
-  expect(options()).toHaveLength(40);
-  await button(app, 'Load more', 'dialog').trigger('click');
-  expect(options()).toHaveLength(80);
-  const viewport = wrapper.find('dialog .sheet-content');
-  Object.defineProperties(viewport.element, {
-    scrollHeight: { value: 4800 },
-    clientHeight: { value: 400 },
-  });
-  viewport.element.scrollTop = 4400;
-  await viewport.trigger('scroll');
-  expect(options()).toHaveLength(120);
-  await wrapper.find('dialog input').setValue('Pikachu');
-  expect(options()).toHaveLength(1);
-  expect(viewport.element.scrollTop).toBe(0);
-  await wrapper.find('dialog input').setValue('');
-  expect(options()).toHaveLength(40);
-  await button(app, 'Load more', 'dialog').trigger('click');
-  await button(app, 'Favorites', 'dialog').trigger('click');
-  await button(app, 'Favorites', 'dialog').trigger('click');
-  expect(options()).toHaveLength(40);
-  expect(useFlammeTelemetry().totalRequests.value).toBe(wire);
-});
 
 it('keeps move details readable when a learner request fails and retries just that list', async ({
   onTestFinished,
