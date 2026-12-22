@@ -39,7 +39,8 @@ fn is_index_key(key: &str) -> bool {
 #[derive(Clone, Debug)]
 pub struct JsObject<V> {
     entries: Vec<(String, V)>,
-    index: HashMap<String, usize>,
+    /// Wider objects index the entries by name. Small selections need only the entries themselves.
+    index: Option<Box<HashMap<String, usize>>>,
 }
 
 impl<V> Default for JsObject<V> {
@@ -51,7 +52,7 @@ impl<V> Default for JsObject<V> {
 impl<V> JsObject<V> {
     /// An empty map.
     pub fn new() -> Self {
-        Self { entries: Vec::new(), index: HashMap::new() }
+        Self { entries: Vec::new(), index: None }
     }
 
     /// Number of keys.
@@ -64,24 +65,40 @@ impl<V> JsObject<V> {
         self.entries.is_empty()
     }
 
+    fn position(&self, key: &str) -> Option<usize> {
+        match &self.index {
+            Some(index) => index.get(key).copied(),
+            None => self.entries.iter().position(|(name, _)| name == key),
+        }
+    }
+
     /// The stored value for `key`.
     pub fn get(&self, key: &str) -> Option<&V> {
-        self.index.get(key).map(|position| &self.entries[*position].1)
+        self.position(key).map(|position| &self.entries[position].1)
     }
 
     /// True when `key` is present.
     pub fn contains_key(&self, key: &str) -> bool {
-        self.index.contains_key(key)
+        self.position(key).is_some()
     }
 
     /// Assigns `key`, keeping an existing key's position (JavaScript semantics).
     pub fn insert(&mut self, key: impl Into<String>, value: V) {
         let key = key.into();
-        if let Some(position) = self.index.get(&key) {
-            self.entries[*position].1 = value;
+        if let Some(position) = self.position(&key) {
+            self.entries[position].1 = value;
             return;
         }
-        self.index.insert(key.clone(), self.entries.len());
+        if let Some(index) = &mut self.index {
+            index.insert(key.clone(), self.entries.len());
+        } else if self.entries.len() == 8 {
+            let mut index = HashMap::with_capacity(self.entries.len() + 1);
+            for (position, (name, _)) in self.entries.iter().enumerate() {
+                index.insert(name.clone(), position);
+            }
+            index.insert(key.clone(), self.entries.len());
+            self.index = Some(Box::new(index));
+        }
         self.entries.push((key, value));
     }
 
