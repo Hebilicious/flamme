@@ -116,4 +116,18 @@ describe('a cancelled generate', () => {
       expect(await project.snapshot()).toEqual(before);
     },
   );
+
+  it.skipIf(!existsSync(distBin) || process.platform === 'win32')(
+    'finishes the tree when the executable is interrupted once it has started writing',
+    async () => {
+      const project = await fixture(configWith('afterEmit', INTERRUPT));
+
+      const { stdout } = await execFileAsync(process.execPath, [distBin, 'generate'], {
+        cwd: project.root,
+      });
+
+      expect(stdout).toContain('.flamme/artifacts/Info.ts');
+      expect(await project.exists('.flamme/artifacts/Info.ts')).toBe(true);
+    },
+  );
 });
