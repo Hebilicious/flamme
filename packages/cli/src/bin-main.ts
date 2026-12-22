@@ -1,21 +1,25 @@
 /**
- * The body of the `flamme` executable, split out of `bin.ts` so tests can
- * call it in-process: run the CLI and print the exit code's message on failure.
+ * Executable body for the `flamme` binary, split out of `bin.ts` so `bin.ts`
+ * can stay CommonJS for the `tryFastGenerate` hot path and load this ESM entry
+ * on demand.
  */
 
-import { exitMessage, EXIT_CODES } from './exit-codes.js';
-import { resolveIo, type CliIo } from './io.js';
-import { main, type RunOptions } from './main.js';
+import { cliMain } from '@acid-cat/core-ts';
 
-/** Runs the CLI for a real process and returns the process exit code. */
-export async function runBin(
-  argv: readonly string[],
-  io: CliIo = {},
-  options: RunOptions = {},
-): Promise<number> {
-  const code = await main(argv, io, options);
-  if (code !== EXIT_CODES.success) {
-    resolveIo(io).stderr(exitMessage(code));
-  }
-  return code;
+import { flamme } from './app.js';
+import { flammeCliOutput } from './human.js';
+import { cliVersion } from './version.js';
+
+/** Runs the CLI as the live process entry point (with `SIGINT` handling and TTY pretty JSON). */
+export function runProcess(argv: readonly string[]): void {
+  cliMain(
+    flamme,
+    {
+      name: 'flamme',
+      version: cliVersion(),
+      context: { cwd: process.cwd() },
+      output: flammeCliOutput,
+    },
+    argv,
+  );
 }

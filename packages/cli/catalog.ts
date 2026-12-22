@@ -1,0 +1,613 @@
+/**
+ * Authoritative AcidCat catalog definition for `@flamme-graphql/cli`.
+ *
+ * Run with `node --experimental-strip-types catalog.ts` to emit
+ * `src/acidcatgen/flamme.acidcat.json` and regenerate `src/acidcatgen/catalog.ts`.
+ */
+
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { Catalog } from '@acid-cat/catalog';
+
+/** Builds the canonical Flamme CLI/MCP AcidCat catalog. */
+export function buildFlammeCatalog(): Catalog {
+  const catalog = new Catalog({
+    title: 'Flamme',
+    description: 'GraphQL compiler, diagnostics, and inspection tools for Vue.',
+  });
+
+  catalog.target('cli', {
+    surfaces: ['cli'],
+    description: 'The flamme command line.',
+    options: {
+      cli: {
+        flagCase: 'kebab',
+        aliases: {
+          generate: { capability: 'project.generate' },
+          check: { capability: 'project.check' },
+          explain: { capability: 'document.explain', arguments: ['name'] },
+          refs: { capability: 'fragment.refs', arguments: ['fragment'] },
+          init: { capability: 'project.init' },
+          lsp: { capability: 'lsp.serve' },
+          mcp: { capability: 'mcp.serve' },
+        },
+      },
+    },
+  });
+
+  catalog.target('mcp', {
+    surfaces: ['mcp'],
+    description: 'The MCP server served by flamme mcp for coding agents.',
+  });
+
+  const diagnostic = catalog.type('Diagnostic', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['code', 'severity', 'message', 'file', 'line', 'column', 'hint'],
+    properties: {
+      code: { type: 'string', description: 'Flamme diagnostic code.' },
+      severity: { enum: ['error', 'warning', 'info'] },
+      message: { type: 'string' },
+      file: { type: 'string' },
+      line: { type: 'integer', minimum: 1 },
+      column: { type: 'integer', minimum: 1 },
+      hint: { type: ['string', 'null'] },
+      client: { type: ['string', 'null'] },
+    },
+  });
+
+  const artifactKind = catalog.type('ArtifactKind', {
+    enum: ['query', 'mutation', 'subscription', 'fragment'],
+  });
+
+  const explainKey = catalog.type('ExplainKey', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['path', 'type', 'fields', 'injected'],
+    properties: {
+      path: { type: 'array', items: { type: 'string' } },
+      type: { type: 'string' },
+      fields: { type: 'array', items: { type: 'string' } },
+      injected: { type: 'boolean' },
+    },
+  });
+
+  const explainList = catalog.type('ExplainList', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['name', 'type', 'connection'],
+    properties: {
+      name: { type: 'string' },
+      type: { type: 'string' },
+      connection: { type: 'boolean' },
+    },
+  });
+
+  const explainVariable = catalog.type('ExplainVariable', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['name', 'type', 'hasDefault'],
+    properties: {
+      name: { type: 'string' },
+      type: { type: 'string' },
+      hasDefault: { type: 'boolean' },
+    },
+  });
+
+  const loadingSpec = catalog.type('LoadingSpec', {
+    type: 'object',
+    required: ['kind'],
+    properties: {
+      kind: { enum: ['value', 'continue'] },
+      list: {
+        type: 'object',
+        required: ['depth', 'count'],
+        properties: {
+          depth: { type: 'integer', minimum: 0 },
+          count: { type: 'integer' },
+        },
+      },
+    },
+  });
+
+  const listSpec = catalog.type('ListSpec', {
+    type: 'object',
+    required: ['name', 'connection', 'type'],
+    properties: {
+      name: { type: 'string' },
+      connection: { type: 'boolean' },
+      type: { type: 'string' },
+      includeListID: { type: 'boolean' },
+      insert: { enum: ['boundary', 'visible'] },
+    },
+  });
+
+  const refetchProperties = {
+    path: { type: 'array', items: { type: 'string' } },
+    method: { enum: ['cursor', 'offset'] },
+    mode: { enum: ['SinglePage', 'Infinite'] },
+    pageSize: { type: 'integer' },
+    embedded: { type: 'boolean' },
+    targetType: { type: 'string' },
+    paginated: { type: 'boolean' },
+    direction: { enum: ['forward', 'backward', 'both'] },
+  } as const;
+
+  const refetchSpec = catalog.type('RefetchSpec', {
+    type: 'object',
+    required: Object.keys(refetchProperties),
+    properties: refetchProperties,
+  });
+
+  const paginationSpec = catalog.type('PaginationSpec', {
+    type: 'object',
+    required: [...Object.keys(refetchProperties), 'supportsForward', 'supportsBackward'],
+    properties: {
+      ...refetchProperties,
+      supportsForward: { type: 'boolean' },
+      supportsBackward: { type: 'boolean' },
+      cursorType: { type: 'string' },
+    },
+  });
+
+  const graphqlFields = catalog.type('GraphQLFields', {
+    type: 'object',
+    additionalProperties: { $ref: '#/$defs/GraphQLValue' },
+  });
+
+  catalog.type('GraphQLValue', {
+    oneOf: [
+      {
+        type: 'object',
+        required: ['kind', 'name'],
+        properties: { kind: { const: 'Variable' }, name: { type: 'string' } },
+      },
+      {
+        type: 'object',
+        required: ['kind', 'value'],
+        properties: {
+          kind: { enum: ['IntValue', 'FloatValue', 'StringValue', 'EnumValue'] },
+          value: { type: 'string' },
+        },
+      },
+      {
+        type: 'object',
+        required: ['kind', 'value'],
+        properties: { kind: { const: 'BooleanValue' }, value: { type: 'boolean' } },
+      },
+      {
+        type: 'object',
+        required: ['kind'],
+        properties: { kind: { const: 'NullValue' } },
+      },
+      {
+        type: 'object',
+        required: ['kind', 'values'],
+        properties: {
+          kind: { const: 'ListValue' },
+          values: { type: 'array', items: { $ref: '#/$defs/GraphQLValue' } },
+        },
+      },
+      {
+        type: 'object',
+        required: ['kind', 'fields'],
+        properties: {
+          kind: { const: 'ObjectValue' },
+          fields: { $ref: '#/$defs/GraphQLFields' },
+        },
+      },
+    ],
+  });
+
+  const explainSelection = catalog.type('ExplainSelection', {
+    type: 'object',
+    required: ['key', 'kind', 'type', 'modifiers', 'visible', 'nullable'],
+    properties: {
+      key: { type: 'string' },
+      kind: { enum: ['field', 'fragment', 'inline'] },
+      type: { type: 'string' },
+      modifiers: { type: 'string' },
+      visible: { type: 'boolean' },
+      nullable: { type: 'boolean' },
+      isKey: { type: 'boolean' },
+      fragment: { type: 'string' },
+      inlined: { type: 'boolean' },
+      arguments: graphqlFields,
+      loading: loadingSpec,
+      list: listSpec,
+      pagination: paginationSpec,
+      updates: { type: 'array', items: { enum: ['append', 'prepend'] } },
+      fields: { type: 'array', items: { $ref: '#/$defs/ExplainSelection' } },
+    },
+  });
+
+  const documentExplanation = catalog.type('DocumentExplanation', {
+    type: 'object',
+    required: [
+      'name',
+      'kind',
+      'rootType',
+      'hash',
+      'source',
+      'raw',
+      'selection',
+      'keys',
+      'lists',
+      'paginated',
+      'variables',
+      'types',
+    ],
+    properties: {
+      name: { type: 'string' },
+      kind: artifactKind,
+      rootType: { type: 'string' },
+      hash: { type: 'string' },
+      source: { type: 'string' },
+      raw: { type: 'string' },
+      selection: { type: 'array', items: explainSelection },
+      keys: { type: 'array', items: explainKey },
+      loading: { enum: ['local', 'global'] },
+      policy: {
+        enum: ['CacheOrNetwork', 'CacheAndNetwork', 'NetworkOnly', 'CacheOnly'],
+      },
+      partial: { type: 'boolean' },
+      lists: { type: 'array', items: explainList },
+      paginated: { type: 'array', items: { type: 'array', items: { type: 'string' } } },
+      refetch: refetchSpec,
+      variables: { type: 'array', items: explainVariable },
+      types: { type: 'array', items: { type: 'string' } },
+    },
+  });
+
+  const fragmentDefinitionSite = catalog.type('FragmentDefinitionSite', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['file', 'line', 'column', 'onType'],
+    properties: {
+      file: { type: 'string' },
+      line: { type: 'integer', minimum: 1 },
+      column: { type: 'integer', minimum: 1 },
+      onType: { type: 'string' },
+    },
+  });
+
+  const fragmentSpreadSite = catalog.type('FragmentSpreadSite', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['document', 'kind', 'file', 'line', 'column'],
+    properties: {
+      document: { type: 'string' },
+      kind: artifactKind,
+      file: { type: 'string' },
+      line: { type: 'integer', minimum: 1 },
+      column: { type: 'integer', minimum: 1 },
+    },
+  });
+
+  const initChange = catalog.type('InitChange', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['path', 'kind'],
+    properties: {
+      path: { type: 'string' },
+      kind: { enum: ['create', 'update'] },
+      diff: { type: 'array', items: { type: 'string' } },
+    },
+  });
+
+  const configError = catalog.type('ConfigError', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['_tag', 'code', 'message'],
+    properties: {
+      _tag: { const: 'ConfigError' },
+      code: { type: 'string' },
+      message: { type: 'string' },
+    },
+  });
+
+  const schemaError = catalog.type('SchemaError', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['_tag', 'code', 'message'],
+    properties: {
+      _tag: { const: 'SchemaError' },
+      code: { type: 'string' },
+      message: { type: 'string' },
+    },
+  });
+
+  const compileFailed = catalog.type('CompileFailed', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['_tag', 'message', 'diagnostics'],
+    properties: {
+      _tag: { const: 'CompileFailed' },
+      message: { type: 'string' },
+      diagnostics: { type: 'array', items: diagnostic },
+    },
+  });
+
+  const notFound = catalog.type('NotFound', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['_tag', 'kind', 'name', 'available'],
+    properties: {
+      _tag: { const: 'NotFound' },
+      kind: { enum: ['document', 'fragment'] },
+      name: { type: 'string' },
+      available: { type: 'array', items: { type: 'string' } },
+    },
+  });
+
+  const nativeUnavailable = catalog.type('NativeUnavailable', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['_tag', 'code', 'message'],
+    properties: {
+      _tag: { const: 'NativeUnavailable' },
+      code: { type: 'string' },
+      message: { type: 'string' },
+    },
+  });
+
+  const configProp = {
+    type: 'string',
+    minLength: 1,
+    description: 'Use an explicit config file instead of searching.',
+  } as const;
+
+  const clientProp = {
+    type: 'string',
+    minLength: 1,
+    description: 'Scope the command to one client of a multi-client project.',
+  } as const;
+
+  catalog.capability('project.check', {
+    description: 'Validate GraphQL documents and schema without writing generated files.',
+    audience: ['cli', 'mcp'],
+    readOnly: true,
+    idempotent: true,
+    input: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        config: configProp,
+        client: clientProp,
+        persisted: {
+          type: 'boolean',
+          description: 'Fail when a committed persisted-query manifest is missing or stale.',
+        },
+      },
+    },
+    output: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['ok', 'documents', 'diagnostics'],
+      properties: {
+        ok: { type: 'boolean' },
+        documents: { type: 'integer', minimum: 0 },
+        diagnostics: { type: 'array', items: diagnostic },
+        client: { type: 'string' },
+        clients: { type: 'array', items: { type: 'string' } },
+      },
+    },
+    failures: {
+      ConfigError: configError,
+      SchemaError: schemaError,
+    },
+  });
+
+  catalog.capability('project.generate', {
+    description: 'Compile GraphQL documents and write generated artifacts or declarations.',
+    audience: ['cli', 'mcp'],
+    destructive: true,
+    idempotent: true,
+    input: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        config: configProp,
+        client: {
+          type: 'string',
+          minLength: 1,
+          description:
+            'Report one client of a multi-client project while still writing the full tree.',
+        },
+        force: {
+          type: 'boolean',
+          description: 'Clear the generated directory and rewrite every file.',
+        },
+        persisted: {
+          type: 'boolean',
+          description: 'Also write and register persisted.json.',
+        },
+        declarations: {
+          type: 'boolean',
+          description: 'Emit *.d.gql.ts / *.d.graphql.ts sidecars and .flamme/project.d.ts.',
+        },
+      },
+    },
+    output: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['written', 'diagnostics'],
+      properties: {
+        written: { type: 'array', items: { type: 'string' } },
+        declarations: { type: 'boolean' },
+        diagnostics: { type: 'array', items: diagnostic },
+      },
+    },
+    failures: {
+      ConfigError: configError,
+      SchemaError: schemaError,
+      CompileFailed: compileFailed,
+    },
+  });
+
+  catalog.capability('document.explain', {
+    description:
+      'Inspect a compiled GraphQL operation or fragment, including its hash, keys, types, and wire document.',
+    audience: ['cli', 'mcp'],
+    readOnly: true,
+    idempotent: true,
+    input: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['name'],
+      properties: {
+        name: {
+          type: 'string',
+          minLength: 1,
+          description: 'Document or fragment name to inspect.',
+        },
+        fragment: {
+          type: 'boolean',
+          description: 'Inspect a fragment instead of an operation.',
+        },
+        config: configProp,
+        client: clientProp,
+      },
+    },
+    output: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['document', 'diagnostics'],
+      properties: {
+        document: documentExplanation,
+        diagnostics: { type: 'array', items: diagnostic },
+        client: { type: 'string' },
+      },
+    },
+    failures: {
+      ConfigError: configError,
+      SchemaError: schemaError,
+      CompileFailed: compileFailed,
+      NotFound: notFound,
+    },
+  });
+
+  catalog.capability('fragment.refs', {
+    description: 'Find the definition and every spread site of a GraphQL fragment.',
+    audience: ['cli', 'mcp'],
+    readOnly: true,
+    idempotent: true,
+    input: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['fragment'],
+      properties: {
+        fragment: {
+          type: 'string',
+          minLength: 1,
+          description: 'Fragment name to find spreaders of.',
+        },
+        config: configProp,
+        client: clientProp,
+      },
+    },
+    output: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['fragment', 'definition', 'references', 'diagnostics'],
+      properties: {
+        fragment: { type: 'string' },
+        definition: fragmentDefinitionSite,
+        references: { type: 'array', items: fragmentSpreadSite },
+        diagnostics: { type: 'array', items: diagnostic },
+        client: { type: 'string' },
+      },
+    },
+    failures: {
+      ConfigError: configError,
+      SchemaError: schemaError,
+      CompileFailed: compileFailed,
+      NotFound: notFound,
+    },
+  });
+
+  catalog.capability('project.init', {
+    description:
+      'Create flamme.config.ts, extend tsconfig.json, and ignore .flamme/ in .gitignore.',
+    audience: ['cli', 'mcp'],
+    destructive: true,
+    idempotent: true,
+    input: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        dryRun: {
+          type: 'boolean',
+          description: 'Return the planned diff and write nothing.',
+        },
+      },
+    },
+    output: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['dryRun', 'changes'],
+      properties: {
+        dryRun: { type: 'boolean' },
+        changes: { type: 'array', items: initChange },
+      },
+    },
+    failures: {
+      ConfigError: configError,
+    },
+  });
+
+  catalog.capability('lsp.serve', {
+    description: 'Run the Flamme GraphQL Language Server over stdio.',
+    audience: ['cli'],
+    input: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        config: configProp,
+        client: clientProp,
+        stdio: {
+          type: 'boolean',
+          description: 'Communicate with the editor over stdin/stdout (default).',
+        },
+      },
+    },
+    failures: {
+      ConfigError: configError,
+      SchemaError: schemaError,
+      CompileFailed: compileFailed,
+      NativeUnavailable: nativeUnavailable,
+    },
+  });
+
+  catalog.capability('mcp.serve', {
+    description:
+      'Serve Flamme capabilities to an agent over MCP through standard input and output.',
+    audience: ['cli'],
+  });
+
+  return catalog;
+}
+
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const dir = dirname(fileURLToPath(import.meta.url));
+  const outDir = resolve(dir, 'src/acidcatgen');
+  const catalogPath = resolve(outDir, 'flamme.acidcat.json');
+  const bindingsPath = resolve(outDir, 'catalog.ts');
+  const check = process.argv.includes('--check');
+  const acidCatBin = resolve(dir, 'node_modules/.bin/acid-cat');
+
+  if (!check) {
+    mkdirSync(outDir, { recursive: true });
+    writeFileSync(catalogPath, buildFlammeCatalog().render(), 'utf8');
+  }
+
+  execFileSync(acidCatBin, ['check', '--strict', catalogPath], { stdio: 'inherit' });
+  execFileSync(
+    acidCatBin,
+    ['generate', 'ts', catalogPath, '--out', bindingsPath, ...(check ? ['--check'] : [])],
+    { stdio: 'inherit' },
+  );
+}
