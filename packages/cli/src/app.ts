@@ -8,15 +8,7 @@
 
 import type { Readable, Writable } from 'node:stream';
 
-import {
-  callFailure,
-  capabilitiesFor,
-  defineApp,
-  ok,
-  runMcpStdio,
-  type App,
-  type McpStdioIo,
-} from '@acid-cat/core-ts';
+import { capabilitiesFor, defineApp, ok, runMcpStdio, type App } from '@acid-cat/core-ts';
 
 import * as catalog from './acidcatgen/catalog.js';
 import { cliVersion } from './version.js';
@@ -102,37 +94,17 @@ export const mcpServe = capability({
   ...catalog.mcpServe,
   finishAfterCancel: true,
   run: async (_input, { application, context, signal }) => {
-    const stdinStream = context.input ?? process.stdin;
-    const stdoutStream = context.output ?? process.stdout;
-    const onAbort = (): void => {
-      stdinStream.destroy();
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-    const mcpIo: McpStdioIo = {
-      input: stdinStream,
-      write: (text: string) => {
-        stdoutStream.write(text);
-      },
-    };
-    try {
-      await runMcpStdio(
-        application,
-        {
-          name: 'flamme',
-          version: cliVersion(),
+    const output = context.output ?? process.stdout;
+    await runMcpStdio(
+      application,
+      { name: 'flamme', version: cliVersion(), signal },
+      {
+        input: context.input ?? process.stdin,
+        write: (text) => {
+          output.write(text);
         },
-        mcpIo,
-      );
-    } catch (error) {
-      if (!signal.aborted) {
-        throw error;
-      }
-    } finally {
-      signal.removeEventListener('abort', onAbort);
-    }
-    if (signal.aborted) {
-      return callFailure('cancelled', 'The call was cancelled.');
-    }
+      },
+    );
     return ok(null);
   },
 });
