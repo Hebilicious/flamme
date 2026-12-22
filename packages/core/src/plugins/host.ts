@@ -468,12 +468,57 @@ function lookupEmitPath(path: string): string | undefined {
   }
 }
 
-/** A `Map`-backed {@link EmitBag}. */
+export interface GeneratedTree {
+  read(index: number): string;
+}
+
+export type Output = string | { readonly tree: GeneratedTree; readonly index: number };
+
+function textOf(value: Output): string {
+  return typeof value === 'string' ? value : value.tree.read(value.index);
+}
+
+interface EmitStore {
+  readonly files: Map<string, Output>;
+  set(path: string, value: Output): void;
+}
+
+const stores = new WeakMap<EmitBag, EmitStore>();
+
+/** Both compiler passes and plugin writes use the same normalized keys and tombstones. */
+export function setOutput(bag: EmitBag, path: string, value: Output): void {
+  const store = stores.get(bag);
+  if (store === undefined) bag.set(path, textOf(value));
+  else store.set(path, value);
+}
+
+export function outputs(bag: EmitBag): readonly (readonly [string, Output])[] {
+  const store = stores.get(bag);
+  return store === undefined ? bag.entries() : [...store.files];
+}
+
+/** Snapshot before a plugin can mutate its retained bag. Release the references on materialization. */
+export function snapshotFiles(bag: EmitBag): () => ReadonlyMap<string, string> {
+  const snapshot = [...outputs(bag)];
+  let result: Map<string, string> | undefined;
+  return () => {
+    if (result === undefined) {
+      result = new Map(snapshot.map(([path, value]) => [path, textOf(value)]));
+      snapshot.length = 0;
+    }
+    return result;
+  };
+}
+
 function createEmitBag(): EmitBag {
-  const files = new Map<string, string>();
-  /** The paths a plugin removed, in insertion order; a re-add clears the tombstone. */
+  const files = new Map<string, Output>();
   const removed = new Map<string, true>();
-  return {
+  function set(path: string, value: Output): void {
+    const key = assertEmitPath(path);
+    removed.delete(key);
+    files.set(key, value);
+  }
+  const bag: EmitBag = {
     get size(): number {
       return files.size;
     },
@@ -485,14 +530,11 @@ function createEmitBag(): EmitBag {
       removed.delete(key);
       files.set(key, content);
     },
-    set(path, content) {
-      const key = assertEmitPath(path);
-      removed.delete(key);
-      files.set(key, content);
-    },
+    set,
     get(path) {
       const key = lookupEmitPath(path);
-      return key === undefined ? undefined : files.get(key);
+      const value = key === undefined ? undefined : files.get(key);
+      return value === undefined ? undefined : textOf(value);
     },
     has(path) {
       const key = lookupEmitPath(path);
@@ -508,12 +550,14 @@ function createEmitBag(): EmitBag {
       return [...files.keys()];
     },
     entries() {
-      return [...files.entries()];
+      return Array.from(files, ([path, value]) => [path, textOf(value)] as const);
     },
     deleted() {
       return [...removed.keys()];
     },
   };
+  stores.set(bag, { files, set });
+  return bag;
 }
 
 /**

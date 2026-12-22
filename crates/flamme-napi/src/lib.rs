@@ -1,20 +1,11 @@
 //! The napi-rs binding for the Flamme Rust compiler.
 //!
-//! Two JSON-in/JSON-out entry points over one pipeline:
-//!
-//! - `compile(requestJson) -> responseJson` takes the discovered files with their
-//!   text, for a caller that walked and read the project itself;
-//! - `compileProject(requestJson) -> responseJson` takes the resolved config (its
-//!   `projectDir`, `runtimeDir` and include/exclude globs) and walks, stats and reads
-//!   the project itself.
-//!
-//! Both carry the resolved config, the SDL, the run options and the previous run's
-//! cache, and both return the tree the run has to land plus the diagnostics, the
-//! artifact metadata and the cache state the next run continues from. Keeping the
-//! boundary at JSON rather than at napi objects means the native module has no
-//! JavaScript-facing types to keep in sync, and the TypeScript side owns
-//! serialization.
+//! The public JSON calls and the driver compile through the same pipeline.
+//! The driver keeps emitted text in a per-response tree until a plugin or
+//! result consumer asks for it.
 
+use flamme_core::request::{CompileRequest, CompileResponse};
+use napi::{Env, bindgen_prelude::ObjectFinalize};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -256,31 +247,86 @@ fn guarded_call<T>(run: impl FnOnce() -> napi::Result<T>) -> napi::Result<T> {
     }
 }
 
-/// One entry point's body, wrapped in the panic guard and the JSON codec.
-fn guarded(
-    request_json: &str,
-    run: fn(&flamme_core::request::CompileRequest) -> flamme_core::request::CompileResponse,
-) -> napi::Result<String> {
-    guarded_call(|| compile_inner(request_json, run))
+type Compiler = fn(&CompileRequest) -> CompileResponse;
+
+fn guarded(request_json: &str, run: Compiler) -> napi::Result<String> {
+    guarded_call(|| encode(&compile_inner(request_json, run)?))
 }
 
-/// The compiling half of an entry point, separated so the panic guard wraps all of it.
-fn compile_inner(
-    request_json: &str,
-    run: fn(&flamme_core::request::CompileRequest) -> flamme_core::request::CompileResponse,
-) -> napi::Result<String> {
-    let request: flamme_core::request::CompileRequest = serde_json::from_str(request_json)
-        .map_err(|error| {
-            napi::Error::new(
-                napi::Status::InvalidArg,
-                format!("flamme: invalid compile request: {error}"),
-            )
-        })?;
-    let response = run(&request);
-    serde_json::to_string(&response).map_err(|error| {
+fn compile_inner(request_json: &str, run: Compiler) -> napi::Result<CompileResponse> {
+    let request = serde_json::from_str(request_json).map_err(|error| {
+        napi::Error::new(
+            napi::Status::InvalidArg,
+            format!("flamme: invalid compile request: {error}"),
+        )
+    })?;
+    Ok(run(&request))
+}
+
+fn encode(response: &CompileResponse) -> napi::Result<String> {
+    serde_json::to_string(response).map_err(|error| {
         napi::Error::new(
             napi::Status::GenericFailure,
             format!("flamme: cannot serialize the compile response: {error}"),
         )
+    })
+}
+
+/// Immutable output owned by this JavaScript instance, including across later runs.
+#[napi(custom_finalize)]
+pub struct GeneratedTree {
+    files: Arc<Vec<String>>,
+    bytes: i64,
+}
+
+impl ObjectFinalize for GeneratedTree {
+    fn finalize(self, env: Env) -> napi::Result<()> {
+        env.adjust_external_memory(-self.bytes)?;
+        Ok(())
+    }
+}
+
+#[napi]
+impl GeneratedTree {
+    #[napi]
+    pub fn read(&self, index: u32) -> napi::Result<&str> {
+        self.files
+            .get(index as usize)
+            .map(String::as_str)
+            .ok_or_else(|| napi::Error::from_reason("invalid generated file index"))
+    }
+}
+
+#[napi(object, object_from_js = false)]
+pub struct GeneratedProject {
+    pub metadata: String,
+    pub tree: GeneratedTree,
+}
+
+/// Each file in the metadata addresses the same position in the owned tree.
+#[napi]
+pub fn compile_tree(env: Env, request_json: String, walk: bool) -> napi::Result<GeneratedProject> {
+    guarded_call(|| {
+        let run = if walk {
+            flamme_core::compile_project
+        } else {
+            flamme_core::compile
+        };
+        let mut response = compile_inner(&request_json, run)?;
+        let files: Vec<_> = response
+            .files
+            .iter_mut()
+            .map(|file| std::mem::take(&mut file.contents))
+            .collect();
+        let metadata = encode(&response)?;
+        let bytes = files.iter().map(|file| file.capacity() as i64).sum();
+        env.adjust_external_memory(bytes)?;
+        Ok(GeneratedProject {
+            metadata,
+            tree: GeneratedTree {
+                files: Arc::new(files),
+                bytes,
+            },
+        })
     })
 }

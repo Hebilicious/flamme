@@ -140,3 +140,5 @@ export const lspCreateSession: (presetJson: string) => number = bindings.lspCrea
 export const lspHandleMessage: (sessionId: number, messageJson: string) => string =
   bindings.lspHandleMessage;
 export const lspCloseSession: (sessionId: number) => void = bindings.lspCloseSession;
+
+export const compileTree = napiModule.exports['compileTree'];
