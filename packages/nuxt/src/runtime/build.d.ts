@@ -20,3 +20,13 @@ declare module '#build/flamme.mjs' {
     readonly defaultKeys: readonly string[];
   }[];
 }
+
+/** `#build/fetch`, Nuxt's own `$fetch`: on the server it calls the app's routes in process. */
+declare module '#build/fetch' {
+  export const $fetch: {
+    readonly raw: (
+      request: string,
+      options: object,
+    ) => Promise<{ readonly status: number; readonly headers: Headers }>;
+  };
+}
