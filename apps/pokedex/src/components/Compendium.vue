@@ -5,6 +5,8 @@ import { TYPE_NAMES } from '../../data/compact.js';
 import { generationLabel, normalizeSearchText } from '../../shared/dex-search.js';
 import { generationFromQuery } from '../generation-filter.js';
 import { queryValue, withoutQueryKeys } from '../query-value.js';
+import { useRecordSpecies } from '../record-species.js';
+import { useSheets } from '../sheet.js';
 import { typeFromQuery } from '../dex-query.js';
 import { recordLocalRead, setActiveSpecimenTypes } from '../telemetry.js';
 import type { ItemsIndex$result } from '../documents/ItemsIndex.gql';
@@ -189,12 +191,10 @@ const rows = computed(() =>
 );
 const list = shallowRef<{ focus: (index: number) => Promise<void> } | null>(null);
 const detail = shallowRef<HTMLElement | null>(null);
-const expanded = ref(false);
+const sheets = useSheets();
+const expanded = computed(() => sheets.sheet.value === 'filters');
 const activeFilters = computed(() => keys.filter((key) => key !== 'q' && read(key)).length);
 const preview = ref('');
-/** True until the reader opens, closes or filters: the first record then shows whole. */
-const arriving = ref(!selected.value && !keys.some((key) => read(key)));
-const detailed = computed(() => !preview.value && (arriving.value || !!selected.value));
 
 const current = computed(() => {
   const key = preview.value || selected.value;
@@ -214,7 +214,6 @@ watch(selected, () => {
   preview.value = '';
 });
 function filter(query: LocationQueryRaw) {
-  arriving.value = false;
   preview.value = '';
   void router.replace({ query: { ...query, [props.kind]: undefined } }).then((failure) => {
     if (!failure && props.records) recordLocalRead();
@@ -232,7 +231,6 @@ function order(key: Column) {
 }
 async function open(slug: string) {
   if (selected.value === slug) preview.value = '';
-  arriving.value = false;
   await router.push({ query: { ...route.query, [props.kind]: slug } });
   await nextTick();
   if (!listVisible()) detail.value?.focus();
@@ -241,7 +239,6 @@ function listVisible() {
   return detail.value?.closest('.compendium')?.querySelector<HTMLElement>('.index')?.offsetWidth;
 }
 async function close() {
-  arriving.value = false;
   const position = results.value.findIndex((record) => record.slug === selected.value);
   await router.replace({ query: withoutQueryKeys(route.query, [props.kind]) });
   await nextTick();
@@ -249,6 +246,10 @@ async function close() {
 }
 function reset() {
   filter(withoutQueryKeys(route.query, keys));
+}
+const { warm } = useRecordSpecies(moves ? 'move' : 'ability');
+function warmRows(start: number, end: number) {
+  if (!bag) warm(results.value.slice(start, end).map(({ slug }) => slug));
 }
 function highlight(slug: string) {
   preview.value = slug === selected.value ? '' : slug;
@@ -327,7 +328,7 @@ function highlight(slug: string) {
               aria-label="Filters"
               aria-haspopup="dialog"
               :aria-pressed="activeFilters > 0"
-              @click="expanded = true"
+              @click="sheets.open('filters')"
             >
               <InstrumentIcon name="filter" :size="18" />Filters{{
                 activeFilters ? ' · ' + activeFilters : ''
@@ -340,6 +341,7 @@ function highlight(slug: string) {
             :rows="rows"
             :selected="current?.slug ?? ''"
             @preview="highlight"
+            @visible="warmRows"
             @select="open"
           >
             <div v-if="!records && failed" class="tool-empty">
@@ -375,13 +377,7 @@ function highlight(slug: string) {
               :item="current"
               :pocket="pockets[current.group][0]"
             />
-            <CompendiumDetail
-              v-else
-              :key="current.slug"
-              :record="current"
-              :preview="!detailed"
-              @open="open(current.slug)"
-            />
+            <CompendiumDetail v-else :key="current.slug" :record="current" />
           </template>
           <p v-else-if="selected && records">No matching entry.</p>
           <InstrumentIcon
@@ -393,7 +389,7 @@ function highlight(slug: string) {
         </aside>
       </div>
     </ScreenScene>
-    <InstrumentSheet v-if="expanded" title="Filters" class="filters" @close="expanded = false">
+    <InstrumentSheet v-if="expanded" title="Filters" class="filters" @close="sheets.close()">
       <template v-if="moves">
         <h3>Type</h3>
         <div class="types" role="group" aria-label="Move type">
@@ -481,7 +477,7 @@ function highlight(slug: string) {
       </div>
       <template #actions>
         <button class="key" type="button" @click="reset">Reset</button>
-        <button class="key primary" type="button" @click="expanded = false">
+        <button class="key primary" type="button" @click="sheets.close()">
           Show {{ results.length }} {{ title.toLowerCase() }}
         </button>
       </template>

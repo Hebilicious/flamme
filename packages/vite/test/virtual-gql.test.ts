@@ -144,6 +144,50 @@ describe('@flamme-graphql/vite virtual in-memory .gql loader', () => {
     expect(Reflect.get(Object(home), 'enableLoadingState')).toBe('global');
   }, 30_000);
 
+  it('exports the fragment by default when the compiler adds its refetch query to the file', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'flamme-vite-companion-'));
+    tempDirs.push(dir);
+    await writeFiles(dir, {
+      'package.json': '{"type":"module"}\n',
+      'schema.graphql':
+        'type Query { user(id: ID!): User }\ntype User { id: ID! name: String! posts(first: Int): [String!]! }\n',
+      'flamme.config.ts': `export default {
+        schemaPath: './schema.graphql',
+        include: ['src/**/*.gql'],
+        types: { User: { resolveQuery: 'user' } },
+      };\n`,
+      'src/UserName.gql': 'fragment UserName on User { name }\n',
+      'src/UserPosts.gql':
+        'fragment UserPosts($first: Int = 3) on User @refetchable(queryName: "MorePosts") { posts(first: $first) }\n',
+      'src/Home.gql': 'query Home { user(id: 1) { id ...UserName ...UserPosts } }\n',
+      'src/entry.ts': `
+        import Home from './Home.gql';
+        import UserName from './UserName.gql';
+        import UserPosts, { MorePosts } from './UserPosts.gql';
+        export { Home, UserName, UserPosts, MorePosts };
+      `,
+    });
+    await build({
+      root: dir,
+      logLevel: 'silent',
+      plugins: [flamme({ virtual: true })],
+      build: {
+        outDir: join(dir, 'dist'),
+        lib: { entry: join(dir, 'src/entry.ts'), formats: ['es'], fileName: 'entry' },
+        rollupOptions: { external: ['@flamme-graphql/runtime', '@flamme-graphql/vue', 'vue'] },
+      },
+    });
+    const bundled: unknown = await import(pathToFileURL(join(dir, 'dist/entry.js')).href);
+    const named = (key: string) => {
+      const artifact: unknown = Reflect.get(Object(bundled), key);
+      return [Reflect.get(Object(artifact), 'kind'), Reflect.get(Object(artifact), 'name')];
+    };
+    expect(named('Home')).toEqual(['query', 'Home']);
+    expect(named('UserName')).toEqual(['fragment', 'UserName']);
+    expect(named('UserPosts')).toEqual(['fragment', 'UserPosts']);
+    expect(named('MorePosts')).toEqual(['query', 'MorePosts']);
+  });
+
   it('invalidates HMR on @loading metadata edits even when the wire hash stays identical', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'flamme-vite-hmr-loading-'));
     tempDirs.push(dir);

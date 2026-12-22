@@ -1,4 +1,4 @@
-query AbilitiesIndex {
+query AbilitiesIndex($withSpecies: Boolean = false) {
   abilities {
     slug
     name
@@ -6,5 +6,6 @@ query AbilitiesIndex {
     generation
     speciesCount
     ...AbilityRow
+    ...AbilityHolders @include(if: $withSpecies)
   }
 }

@@ -143,7 +143,7 @@ const choices = computed(() => {
 function close(choice?: Choice) {
   void runViewTransition(
     async () => {
-      emit('close');
+      if (!choice?.to) emit('close');
       if (choice) await choose(choice);
     },
     { direction: choice?.to ? 'forward' : 'none' },

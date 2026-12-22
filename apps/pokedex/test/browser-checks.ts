@@ -411,6 +411,74 @@ const PROBES: Readonly<Record<string, string>> = {
     const card = (name) => page.locator('[aria-label="Replace ' + name + '"]');
     await card('Pikachu').dragTo(card('Charizard'));
     await page.locator('.slot[data-member]').first().locator('[aria-label="Replace Pikachu"]').waitFor();`,
+  'a visible move or ability shows its species at once, from one batched read': `
+    await page.setViewportSize({ width: 934, height: 880 });
+    const batches = [];
+    page.on('request', (request) => {
+      if (/_Missing_Query"/.test(request.postData() ?? '')) batches.push(Object.keys(JSON.parse(request.postData()).variables).length);
+    });
+    for (const path of ['/moves', '/abilities']) {
+      batches.length = 0;
+      const warmed = page.waitForResponse((response) => (response.request().postData() ?? '').includes('"slug_5"'));
+      await page.goto(ORIGIN + path);
+      await (await warmed).finished();
+      await settle();
+      const seen = await page.evaluate(async () => {
+        const frame = () => new Promise((done) => requestAnimationFrame(done));
+        const states = [];
+        for (const at of [3, 5, 7]) {
+          const row = document.querySelectorAll('.records .item')[at];
+          const name = row.querySelector('strong').textContent.trim();
+          row.click();
+          do {
+            await frame();
+            if (document.querySelector('.place')) states.push(name + ' waited');
+          } while (document.querySelector('.inspector h2').textContent.trim() !== name);
+          if (!document.querySelector('.inspector .tile')) states.push(name + ' has no species');
+        }
+        return states;
+      });
+      failed.push(...seen.map((state) => path + ': ' + state));
+      if (batches.length > 2 || Math.max(...batches) > 40) failed.push(path + ': read in batches of ' + batches.join(', '));
+    }`,
+  'dialogs open from their URL, and Back closes them': `
+    await page.setViewportSize({ width: 934, height: 880 });
+    await page.addInitScript(() => {
+      localStorage.setItem('flamme.pokedex.teams.v2', JSON.stringify({
+        activeTeamId: 'a', teams: [{ id: 'a', name: 'A', members: [{ id: 6, item: 'leftovers' }] }],
+      }));
+    });
+    const dialog = page.locator('dialog[open]');
+    for (const path of ['/party?sheet=loadout-6', '/party?sheet=slot-2', '/moves?sheet=filters', '/6?sheet=generation#moves', '/133?sheet=evolve-134#evolution', '/6?sheet=stat-rules#stats', '/dex?sheet=sort', '/dex?sheet=party', '/dex?sheet=search']) {
+      await page.goto(ORIGIN + path);
+      await dialog.waitFor().catch(() => failed.push(path + ' opened nothing'));
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'detached' });
+      await page.waitForURL((url) => !url.searchParams.has('sheet'));
+    }
+    await page.goto(ORIGIN + '/party');
+    await page.locator('[aria-label="Edit Charizard loadout"]').click();
+    await dialog.waitFor();
+    await page.waitForURL('**/party?sheet=loadout-6');
+    await page.goBack();
+    await dialog.waitFor({ state: 'detached' });
+    if (!page.url().endsWith('/party')) failed.push('Back left the party: ' + page.url());
+    await page.locator('.party-label').click();
+    await page.locator('dialog a[href^="/6"]').first().click();
+    await page.waitForURL((url) => url.pathname === '/6');
+    await page.goBack();
+    await page.waitForURL((url) => url.pathname === '/party');
+    if (page.url().includes('sheet')) failed.push('Back reopened a dialog the reader had left');
+    await page.goto(ORIGIN + '/6#moves');
+    await page.locator('[aria-label="Search learnset"]').fill('fire');
+    await page.waitForURL('**/6?q=fire#moves');
+    await page.reload();
+    await page.locator('.learnset .result:has-text("Fire")').first().waitFor();
+    if (await page.locator('[aria-label="Search learnset"]').inputValue() !== 'fire') failed.push('a reload lost the filter');
+    await page.goto(ORIGIN + '/party?sheet=loadout-6');
+    await page.locator('dialog button[aria-label="Held item"]').click();
+    const icons = await page.locator('dialog .options .item-icon').evaluateAll((all) => all.map((icon) => icon.offsetWidth));
+    if (!icons.length || icons.some((width) => width !== 32)) failed.push('item icons are ' + [...new Set(icons)].join(', ') + ' px wide');`,
   'an older saved team trains at level 50 with the Champions point budget': `
     await page.setViewportSize({width:934,height:880});
     await page.addInitScript(() => {
@@ -448,7 +516,7 @@ const PROBES: Readonly<Record<string, string>> = {
     if(await shift()>=0.01)failed.push('training shifted');
     if(!(await page.getByRole('button',{name:'Increase Spe'}).isDisabled()))failed.push('exceeded 66');
     await page.reload();
-    await open();
+    await page.locator('[aria-label="Remove Roost"]').waitFor();
     await value('HP',32,185);
     await value('Spe',2,122);`,
   'a scrolled record keeps its mark and name without displacing the page': `

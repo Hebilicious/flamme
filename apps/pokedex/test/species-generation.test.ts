@@ -88,6 +88,7 @@ async function openSpecies(
 
 async function showGenerations(app: MountedApp) {
   await app.wrapper.find('.cartridge').trigger('click');
+  await flushPromises();
 }
 
 function rows(app: MountedApp) {

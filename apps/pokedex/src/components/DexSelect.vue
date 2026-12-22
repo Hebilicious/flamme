@@ -323,7 +323,7 @@ onBeforeUnmount(() => close());
 .options [aria-selected='false'] .mark {
   visibility: hidden;
 }
-.options span {
+.options span:not(.item-icon) {
   flex: 1;
 }
 .options small,

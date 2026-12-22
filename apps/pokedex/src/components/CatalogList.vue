@@ -19,7 +19,12 @@ const props = defineProps<{
   readonly label: string;
   readonly selected: string;
 }>();
-const emit = defineEmits<{ select: [key: string]; preview: [key: string] }>();
+const emit = defineEmits<{
+  select: [key: string];
+  preview: [key: string];
+  /** The rows now on screen, by index. */
+  visible: [start: number, end: number];
+}>();
 const container = shallowRef<HTMLElement | null>(null);
 const rowHeight = 68;
 const virtual = useVirtualWindow({
@@ -28,6 +33,11 @@ const virtual = useVirtualWindow({
   rowHeight,
 });
 const shown = computed(() => props.rows.slice(virtual.start.value, virtual.end.value));
+watch(
+  [() => props.rows, virtual.start, virtual.end],
+  ([, start, end]) => emit('visible', start, end),
+  { immediate: true, flush: 'post' },
+);
 const selectedIndex = computed(() => props.rows.findIndex((row) => row.key === props.selected));
 const tabStop = computed(() =>
   selectedIndex.value >= virtual.start.value && selectedIndex.value < virtual.end.value

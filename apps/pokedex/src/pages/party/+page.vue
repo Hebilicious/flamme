@@ -1,12 +1,14 @@
 <script setup vapor lang="ts">
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
-import { useQuery, useSyncStatus } from '@flamme-graphql/vue';
+import { prefetch } from '@flamme-graphql/router';
+import { useFlamme, useQuery, useSyncStatus } from '@flamme-graphql/vue';
+import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
 import {
   combinedEffectiveness,
   computeOffensiveCoverage,
   computePartyTypeCoverage,
   formatMultiplier,
-  type PokemonTypeName,
+  normalizeTypeName,
 } from '../../../shared/type-chart.js';
 import { formatDexNumber } from '../../../shared/dex-search.js';
 import InstrumentIcon from '../../components/InstrumentIcon.vue';
@@ -17,6 +19,7 @@ import TeamSwitcher from '../../components/TeamSwitcher.vue';
 import SpeciesPicker from '../../components/SpeciesPicker.vue';
 import TypeBadge from '../../components/TypeBadge.vue';
 import TypeEmblem from '../../components/TypeEmblem.vue';
+import MemberLoadout from '../../documents/MemberLoadout.gql';
 import MovesIndex from '../../documents/MovesIndex.gql';
 import AbilitiesIndex from '../../documents/AbilitiesIndex.gql';
 import { useTeamItems } from '../../team-items.js';
@@ -33,7 +36,10 @@ import {
   usePartyStore,
   type TeamMember,
 } from '../../party-store.js';
+import { canWarmSpecies } from '../../prefetch.js';
 import { usePartyWrite } from '../../party-write.js';
+import { queryValue } from '../../query-value.js';
+import { useSheets } from '../../sheet.js';
 import { setActiveSpecimenTypes } from '../../telemetry.js';
 
 const { data, errors, refetch } = useQuery(PartyRoster);
@@ -55,7 +61,16 @@ const {
   deleteTeam,
 } = usePartyStore();
 const { submit, fetching, rejected } = usePartyWrite();
-const editing = ref<number | null>(null);
+const route = useRoute();
+const router = useRouter();
+const sheets = useSheets();
+const client = useFlamme();
+const editing = computed(() => sheets.numbered('loadout'));
+/** The slot being filled or replaced, from 0; the URL counts from 1. */
+const choosing = computed(() => {
+  const slot = sheets.numbered('slot');
+  return slot !== null && slot >= 1 && slot <= MAX_PARTY_SLOTS ? slot - 1 : null;
+});
 const {
   data: moves,
   errors: moveErrors,
@@ -80,16 +95,28 @@ const abilityNames = computed(
   () => new Map(abilities.value?.abilities.map((ability) => [ability.slug, ability.name])),
 );
 const sync = useSyncStatus();
+/** Every member's loadout is ready before its key is pressed. */
+watch(
+  partyIds,
+  (ids) => {
+    if (!canWarmSpecies()) return;
+    for (const id of ids) void prefetch(client, MemberLoadout, { id }).catch(() => undefined);
+  },
+  { immediate: true },
+);
 const writes = computed(() =>
   sync.queue.value.filter((entry) => entry.artifact.name === SetParty.name),
 );
 const parked = computed(() => writes.value.find((entry) => entry.parked));
 const undo = shallowRef<readonly TeamMember[] | null>(null);
 const notice = ref('');
-const dialog = ref<number | 'clear' | 'rename' | 'delete' | null>(null);
+const dialog = ref<'clear' | 'rename' | 'delete' | null>(null);
 const teamName = ref('');
-const selected = ref<PokemonTypeName | null>(null);
-const offense = ref(false);
+const selected = computed(() => normalizeTypeName(queryValue(route.query['type']) ?? ''));
+const offense = computed(() => route.query['view'] === 'offense');
+function show(change: LocationQueryRaw) {
+  void router.replace({ query: { ...route.query, ...change } });
+}
 const squad = shallowRef<HTMLElement | null>(null);
 const dragging = ref<number | null>(null);
 const status = computed(() => {
@@ -164,8 +191,7 @@ const attacks = computed(() => {
   ];
 });
 watch(activeTeamId, () => {
-  selected.value = null;
-  editing.value = null;
+  if (selected.value) show({ type: undefined });
   undo.value = null;
   notice.value = '';
 });
@@ -183,6 +209,7 @@ function removeTeam() {
 }
 function save(ids: readonly number[], message: string) {
   dialog.value = null;
+  void sheets.close();
   undo.value = activeMembers.value;
   setParty(ids);
   notice.value = message;
@@ -203,10 +230,11 @@ function retry() {
   else void submit();
 }
 async function select(id: number) {
-  if (typeof dialog.value !== 'number') return;
+  const slot = choosing.value;
+  if (slot === null) return;
   const next = [...partyIds.value];
-  const adding = dialog.value >= next.length;
-  next.splice(dialog.value, 1, id);
+  const adding = slot >= next.length;
+  next.splice(slot, 1, id);
   save(next, (index.value.get(id)?.name ?? formatDexNumber(id)) + ' joined the party');
   await nextTick();
   const focus =
@@ -231,7 +259,7 @@ function drop(event: DragEvent, slot: number) {
     press &&
     Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) < 24
   )
-    dialog.value = slot;
+    void sheets.open('slot-' + (slot + 1));
   void reorder(dragging.value, slot);
 }
 async function reorder(from: number | null, to: number) {
@@ -326,7 +354,7 @@ async function reorder(from: number | null, to: number) {
                 type="button"
                 class="choose"
                 :aria-label="id ? 'Replace ' + name : 'Add member to slot ' + (i + 1)"
-                @click="dialog = i"
+                @click="sheets.open('slot-' + (i + 1))"
               >
                 <span class="number" :class="{ measured: multiplier !== null && multiplier !== 1 }"
                   >0{{ i + 1 }}</span
@@ -377,7 +405,7 @@ async function reorder(from: number | null, to: number) {
                   class="loadout-key"
                   :aria-label="'Edit ' + name + ' loadout'"
                   aria-haspopup="dialog"
-                  @click="editing = member.id"
+                  @click="sheets.open('loadout-' + member.id)"
                 >
                   <span v-if="member.moves.length" class="move-grid">
                     <MoveChip
@@ -435,8 +463,12 @@ async function reorder(from: number | null, to: number) {
         </section>
         <section class="coverage">
           <div v-if="count" class="tool-switch" role="group" aria-label="Coverage">
-            <button type="button" :aria-pressed="!offense" @click="offense = false">Defense</button>
-            <button type="button" :aria-pressed="offense" @click="offense = true">Offense</button>
+            <button type="button" :aria-pressed="!offense" @click="show({ view: undefined })">
+              Defense
+            </button>
+            <button type="button" :aria-pressed="offense" @click="show({ view: 'offense' })">
+              Offense
+            </button>
           </div>
           <div class="tool-empty" v-if="!data?.speciesList && errors?.length">
             Roster unavailable.<button class="key" type="button" @click="refetch()">Retry</button>
@@ -499,7 +531,7 @@ async function reorder(from: number | null, to: number) {
                 "
                 :aria-pressed="selected === row.attackType"
                 :data-type="row.attackType"
-                @click="selected = selected === row.attackType ? null : row.attackType"
+                @click="show({ type: selected === row.attackType ? undefined : row.attackType })"
               >
                 <TypeEmblem :type="row.attackType" :size="23" />
                 <strong>{{ row.attackType }}</strong>
@@ -521,14 +553,14 @@ async function reorder(from: number | null, to: number) {
       v-if="editor?.member"
       :name="editor.name"
       :member="editor.member"
-      @close="editing = null"
+      @close="sheets.close()"
     />
     <SpeciesPicker
-      v-if="typeof dialog === 'number'"
-      :index="dialog"
+      v-if="choosing !== null"
+      :index="choosing"
       :ids="partyIds"
       @select="select"
-      @close="dialog = null"
+      @close="sheets.close()"
     />
     <InstrumentSheet v-else-if="dialog === 'rename'" title="Rename team" @close="dialog = null">
       <label class="field"

@@ -1,0 +1,15 @@
+fragment AbilityHolders on Ability {
+  slug
+  speciesCount
+  species {
+    id
+    name
+    ...SpeciesTile
+    abilities {
+      isHidden
+      ability {
+        slug
+      }
+    }
+  }
+}

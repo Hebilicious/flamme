@@ -28,6 +28,7 @@ import DexFacets from './DexFacets.vue';
 import DexRow from './DexRow/DexRow.vue';
 import DexSort from './DexSort.vue';
 import InstrumentIcon from './InstrumentIcon.vue';
+import { useSheets } from '../sheet.js';
 import InstrumentSheet from './InstrumentSheet.vue';
 import Shimmer from './Shimmer.vue';
 import { useSpriteUrl } from './Sprite/sprite-url.js';
@@ -52,8 +53,9 @@ const router = useRouter();
 const pending = usePendingNavigation();
 const { partyIds, setParty } = usePartyStore();
 const replacement = ref<number | null>(null);
-const sortOpen = ref(false);
-const filtersOpen = ref(false);
+const sheets = useSheets();
+const sortOpen = computed(() => sheets.sheet.value === 'sort');
+const filtersOpen = computed(() => sheets.sheet.value === 'filters');
 const activeIndex = ref(0);
 const speciesIndex = computed(() => props.nodes.map(indexSpecies));
 const generations = computed(() => [...new Set(props.nodes.map((node) => node.generation))]);
@@ -583,7 +585,7 @@ defineExpose({ focusSearch });
         class="key filter-key"
         :aria-label="`Filters, ${facetCount} active, ${rows.length} results`"
         data-testid="dex-filters"
-        @click="filtersOpen = true"
+        @click="sheets.open('filters')"
       >
         <InstrumentIcon name="filter" :size="20" /><span v-if="facetCount">{{ facetCount }}</span>
       </button>
@@ -593,7 +595,7 @@ defineExpose({ focusSearch });
         data-testid="dex-sort"
         :aria-label="'Sort by ' + summary"
         :title="summary"
-        @click="sortOpen = true"
+        @click="sheets.open('sort')"
       >
         <InstrumentIcon name="sort" :size="18" /><span>{{ summary }}</span>
       </button>
@@ -740,7 +742,7 @@ defineExpose({ focusSearch });
         </table>
       </div>
     </div>
-    <InstrumentSheet v-if="filtersOpen" title="Filters" @close="filtersOpen = false">
+    <InstrumentSheet v-if="filtersOpen" title="Filters" @close="sheets.close()">
       <DexFacets
         in-sheet
         :filter="filter"
@@ -752,7 +754,7 @@ defineExpose({ focusSearch });
         <button v-if="facetCount" class="key" type="button" @click="commit(emptyFacets)">
           Reset
         </button>
-        <button type="button" class="key primary show-results" @click="filtersOpen = false">
+        <button type="button" class="key primary show-results" @click="sheets.close()">
           Done · {{ rows.length }}
         </button>
       </template>
@@ -760,7 +762,7 @@ defineExpose({ focusSearch });
     <DexSort
       v-if="sortOpen"
       :order="filter.sort"
-      @close="sortOpen = false"
+      @close="sheets.close()"
       @apply="commit({ sort: $event })"
     />
     <InstrumentSheet

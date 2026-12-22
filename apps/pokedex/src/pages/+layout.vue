@@ -19,6 +19,7 @@ import TelemetryLens from '../components/TelemetryLens.vue';
 import { deviceMessages } from '../device-message.js';
 import { useDexNavigation } from '../dex-navigation.js';
 import { generationFromQuery, withGeneration } from '../generation-filter.js';
+import { useSheets, withoutSheet } from '../sheet.js';
 import { lastSpeciesId } from '../last-species.js';
 import { MAX_PARTY_SLOTS, usePartyStore } from '../party-store.js';
 import { canWarmSpecies, useSpeciesWarm } from '../prefetch.js';
@@ -54,10 +55,11 @@ function resize(): void {
   handheld.value = media?.matches ?? false;
 }
 
-const panel = ref<'search' | 'telemetry' | 'party' | 'tools' | null>(null);
+const { sheet, open: openSheet, close: closeSheet } = useSheets();
+const telemetry = ref(false);
 const partyDock = shallowRef<HTMLElement | null>(null);
 async function closeBox() {
-  panel.value = null;
+  await closeSheet();
   await nextTick();
   if (document.activeElement === document.body) {
     const dock = partyDock.value;
@@ -72,7 +74,7 @@ const lastDex = shallowRef<LocationQuery>({});
 watch(
   () => route.fullPath,
   () => {
-    if (route.path === '/dex') lastDex.value = route.query;
+    if (route.path === '/dex') lastDex.value = withoutSheet(route.query);
   },
   { immediate: true },
 );
@@ -121,7 +123,6 @@ let endObserver: IntersectionObserver | undefined;
 watch(
   () => route.path,
   () => {
-    if (panel.value !== 'telemetry') panel.value = null;
     if (lcd.value) lcd.value.scrollTop = 0;
   },
 );
@@ -134,12 +135,7 @@ function onKey(event: KeyboardEvent): void {
 }
 
 function openSearch() {
-  void runViewTransition(
-    () => {
-      panel.value = 'search';
-    },
-    { direction: 'none' },
-  );
+  void runViewTransition(() => openSheet('search'), { direction: 'none' });
 }
 
 function openRandom(event: MouseEvent): void {
@@ -204,8 +200,8 @@ onBeforeUnmount(() => {
             data-tip="Telemetry Lens"
             aria-haspopup="dialog"
             :class="{ scanning: activeRequests.length || syncing || navigating }"
-            :aria-expanded="panel === 'telemetry'"
-            @click="panel = 'telemetry'"
+            :aria-expanded="telemetry"
+            @click="telemetry = true"
           >
             <span class="optic"><i></i></span>
           </button>
@@ -253,7 +249,7 @@ onBeforeUnmount(() => {
             :aria-current="tool && !handheld ? 'page' : undefined"
             :class="{ 'is-current': section !== 'dex' && section !== 'species' }"
             aria-haspopup="dialog"
-            @click="panel = 'tools'"
+            @click="openSheet('tools')"
           >
             <InstrumentIcon :name="tool?.icon ?? 'tools'" :size="19" />{{ tool?.name ?? 'Tools' }}
             <InstrumentIcon name="chevron-down" :size="14" />
@@ -310,7 +306,12 @@ onBeforeUnmount(() => {
     <aside class="dock rail" aria-label="Party and favorites">
       <div class="strip dock-content">
         <div ref="partyDock" class="party">
-          <button type="button" class="party-label" aria-haspopup="dialog" @click="panel = 'party'">
+          <button
+            type="button"
+            class="party-label"
+            aria-haspopup="dialog"
+            @click="openSheet('party')"
+          >
             <span><span class="party-prefix">Battle </span>Party</span
             ><b>{{ partyIds.length }} / 6</b>
             <span class="occupancy" aria-hidden="true"
@@ -338,7 +339,7 @@ onBeforeUnmount(() => {
                 class="socket"
                 :aria-label="'Add to party, slot ' + (i + 1)"
                 title="Add to party"
-                @click="panel = 'party'"
+                @click="openSheet('party')"
               >
                 <InstrumentIcon name="plus" :size="16" />
               </button>
@@ -351,7 +352,7 @@ onBeforeUnmount(() => {
           class="status"
           aria-haspopup="dialog"
           :title="readout"
-          @click="panel = 'telemetry'"
+          @click="telemetry = true"
         >
           <i class="light is-lit" :class="`${led}-light`" aria-hidden="true"></i>
           <span class="status-readout" role="status" data-testid="device-status">{{
@@ -413,18 +414,18 @@ onBeforeUnmount(() => {
       :section="section"
       @search="openSearch"
       @random="openRandom"
-      @tools="panel = 'tools'"
+      @tools="openSheet('tools')"
     />
     <OmniSearchModal
-      v-if="panel === 'search'"
+      v-if="sheet === 'search'"
       :tools="tools"
       :dex-target="dexTarget"
-      @close="panel = null"
-      @telemetry="panel = 'telemetry'"
+      @close="closeSheet()"
+      @telemetry="telemetry = true"
     />
-    <TelemetryLens v-if="panel === 'telemetry'" @close="panel = null" />
-    <PartySheet v-if="panel === 'party'" @close="closeBox" />
-    <InstrumentSheet v-if="panel === 'tools'" title="Tools" @close="panel = null">
+    <TelemetryLens v-if="telemetry" @close="telemetry = false" />
+    <PartySheet v-if="sheet === 'party'" @close="closeBox" />
+    <InstrumentSheet v-if="sheet === 'tools'" title="Tools" @close="closeSheet()">
       <nav class="tools-grid" aria-label="Tools">
         <NavLink
           v-for="tool in tools"
@@ -432,21 +433,20 @@ onBeforeUnmount(() => {
           :to="tool.to"
           :current="section === tool.icon"
           class="key"
-          @click="panel = null"
         >
           <InstrumentIcon :name="tool.icon" />{{ tool.name }}
         </NavLink>
-        <button type="button" class="key" @click="panel = 'telemetry'">
-          <InstrumentIcon name="telemetry" />Telemetry
-        </button>
         <button
           type="button"
           class="key"
           @click="
-            panel = null;
-            favorites?.show();
+            closeSheet();
+            telemetry = true;
           "
         >
+          <InstrumentIcon name="telemetry" />Telemetry
+        </button>
+        <button type="button" class="key" @click="favorites?.show()">
           <InstrumentIcon name="star" />Favorites
         </button>
       </nav>

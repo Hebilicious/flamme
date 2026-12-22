@@ -6,6 +6,7 @@ import { formatDexNumber, matchesDexSearch } from '../../shared/dex-search.js';
 import FavoritesQuery from '../documents/Favorites.gql';
 import { inFavorites, reconcileFavorites } from '../favorite-machine.js';
 import { useFavoriteWrite } from '../favorite-write.js';
+import { useSheets } from '../sheet.js';
 import { generationFromQuery } from '../generation-filter.js';
 import { speciesLocation } from '../species-path.js';
 import FavoriteFragment from './FavoritePreview/FavoritePreview.gql';
@@ -28,7 +29,8 @@ const favorites = computed(() => allFavorites.value.filter((entry) => inFavorite
 const count = computed(() => favorites.value.length);
 const tray = shallowRef<HTMLElement | null>(null);
 const capacity = ref(6);
-const open = ref(false);
+const sheets = useSheets();
+const open = computed(() => sheets.sheet.value === 'favorites');
 const search = ref('');
 const entries = computed(() =>
   favorites.value.map((favorite) => {
@@ -61,16 +63,10 @@ onMounted(() => {
   observer.observe(tray.value);
 });
 onBeforeUnmount(() => observer?.disconnect());
-watch(
-  () => route.path,
-  () => {
-    open.value = false;
-  },
-);
 
 function show(): void {
   search.value = '';
-  open.value = true;
+  void sheets.open('favorites');
 }
 defineExpose({ show });
 </script>
@@ -110,7 +106,7 @@ defineExpose({ show });
       <InstrumentIcon name="star" :size="18" :filled="count > 0" />{{ count }}
     </button>
   </section>
-  <InstrumentSheet v-if="open" title="Favorites" @close="open = false">
+  <InstrumentSheet v-if="open" title="Favorites" @close="sheets.close()">
     <label class="field">
       <InstrumentIcon name="search" :size="20" />
       <input
@@ -124,10 +120,7 @@ defineExpose({ show });
     <p v-if="!count">Star a species to save it here.</p>
     <p v-else-if="!matches.length">No matching favorites</p>
     <div v-for="item in matches" :key="item.id" class="favorite-row">
-      <NavLink
-        :to="speciesLocation(item.id, generationFromQuery(route.query['gen']), route.query)"
-        @click="open = false"
-      >
+      <NavLink :to="speciesLocation(item.id, generationFromQuery(route.query['gen']), route.query)">
         <img v-if="item.src" :src="item.src" alt="" width="44" height="44" />
         <small>{{ formatDexNumber(item.id) }}</small> {{ item.name }}
       </NavLink>

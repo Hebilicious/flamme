@@ -20,6 +20,11 @@ import {
   useFlammeTelemetry,
 } from '../src/telemetry.js';
 
+/** How often the wire was asked for one operation. */
+function readsOf(name: string) {
+  return useFlammeTelemetry().events.value.filter((event) => event.operationName === name).length;
+}
+
 function fixture() {
   const context = createContext();
   const schema = createSchema(context);
@@ -145,6 +150,7 @@ it('builds four unique moves from a real learnset and covers attacks per member'
   };
   await waitFor(() => wrapper.find('[aria-label="Replace Charizard"]').exists(), client);
   await button(app, 'Offense').trigger('click');
+  await waitFor(() => app.router.currentRoute.value.query['view'] === 'offense', client);
   expect(wrapper.find('.coverage').text()).toContain('STAB fallback');
   expect(wrapper.find('.attack').text()).toContain('grass');
   await open();
@@ -176,6 +182,7 @@ it('builds four unique moves from a real learnset and covers attacks per member'
   await (await find('Crunch')).trigger('click');
   expect((await find('Flamethrower')).attributes('disabled')).toBeDefined();
   await button(app, 'Done', 'dialog').trigger('click');
+  await waitFor(() => !app.router.currentRoute.value.query['sheet'], client);
   await waitFor(() => wrapper.find('.coverage').text().includes('Moves (3)'), client);
   const effective = wrapper.find('.attack').text();
   expect(effective).toContain('electric');
@@ -207,6 +214,7 @@ it('builds four unique moves from a real learnset and covers attacks per member'
   await wrapper.find('[aria-label="Remove Earthquake"]').trigger('click');
   await pick(app, 'Held item', 'None');
   await button(app, 'Done', 'dialog').trigger('click');
+  await waitFor(() => !app.router.currentRoute.value.query['sheet'], client);
   expect(wrapper.find('.slot[data-member="6"] .badges').text()).not.toContain('Charizardite');
   expect(wrapper.find('.attack').text()).not.toContain('electric');
   await wrapper.find('[aria-label="Switch to Team 1"]').trigger('click');
@@ -237,7 +245,9 @@ it('loads an unvisited learnset and calculates move coverage with the offline en
   await move.trigger('click');
   expect(store.memberOf(448)?.moves).toEqual(['aura-sphere']);
   await button(app, 'Done', 'dialog').trigger('click');
+  await waitFor(() => !app.router.currentRoute.value.query['sheet'], client);
   await button(app, 'Offense').trigger('click');
+  await waitFor(() => app.router.currentRoute.value.query['view'] === 'offense', client);
   await waitFor(() => wrapper.find('.coverage').text().includes('Moves (1)'), client);
   expect(wrapper.find('.coverage').text()).not.toContain('STAB fallback');
   expect(wrapper.find('.attack').text()).toContain('normal');
@@ -256,10 +266,12 @@ it('previews a replacement without writing, preserves order offline and drains o
   await waitFor(() => wrapper.find('.counts[data-type="rock"]').exists(), client);
   expect(wrapper.findAll('button.counts')).toHaveLength(18);
   await wrapper.find('.counts[data-type="rock"]').trigger('click');
+  await waitFor(() => app.router.currentRoute.value.query['type'] === 'rock', client);
   expect(wrapper.find('.slot[data-member="6"] .hit').text()).toBe('4×');
   expect(wrapper.find('.slot[data-member="9"] .hit').exists()).toBe(false);
   expect(wrapper.findAll('.slot[data-affected=true]')).toHaveLength(1);
   await button(app, 'Offense').trigger('click');
+  await waitFor(() => app.router.currentRoute.value.query['view'] === 'offense', client);
   expect(wrapper.find('.attack').text()).toContain('grass');
   await wrapper.find('[aria-label="Replace Charizard"]').trigger('click');
   await waitFor(() => wrapper.find('[aria-label="Choose Blastoise"]').exists(), client);
@@ -490,7 +502,6 @@ it('searches effects and filters power, priority, class and type locally, then s
   const { wrapper, client } = app;
   const hud = useFlammeTelemetry();
   await waitFor(() => wrapper.find('.tally').text() === '797', client);
-  const initial = hud.totalRequests.value;
   async function filter(label: string, key: string, input: string) {
     if (key === 'type' || key === 'class' || key === 'priority') {
       await button(app, input, '[role="group"][aria-label="' + label + '"]').trigger('click');
@@ -500,6 +511,7 @@ it('searches effects and filters power, priority, class and type locally, then s
     await waitFor(() => app.router.currentRoute.value.query[key] === input, client);
   }
   await wrapper.find('.filter-toggle').trigger('click');
+  await waitFor(() => app.router.currentRoute.value.query['sheet'] === 'filters', client);
   await filter('Move type', 'type', 'electric');
   await filter('Damage class', 'class', 'Special');
   await filter('Minimum power', 'min', '90');
@@ -508,11 +520,12 @@ it('searches effects and filters power, priority, class and type locally, then s
   await wrapper.find('[aria-label="Sort by PP"]').trigger('click');
   await waitFor(() => app.router.currentRoute.value.query['sort'] === 'pp', client);
   await wrapper.find('dialog .primary').trigger('click');
+  await waitFor(() => !app.router.currentRoute.value.query['sheet'], client);
   await filter('Search moves', 'q', 'paralyze the target');
   const row = wrapper.find('[data-slug="thunderbolt"]');
   await row.trigger('focus');
   expect(wrapper.find('.inspector').text()).toContain('Has a chance to paralyze the target.');
-  expect(hud.totalRequests.value).toBe(initial);
+  expect(readsOf('MovesIndex')).toBe(1);
   await row.trigger('keydown', { key: 'Enter' });
   await waitFor(() => wrapper.findAll('.holders a').length === 36, client);
   expect(app.router.currentRoute.value.query['move']).toBe('thunderbolt');
@@ -545,12 +558,12 @@ it('groups regular and hidden ability slots, filters holders and sorts the local
   expect(wrapper.find('.tally').text()).toContain('of 284');
   expect(wrapper.find('[aria-label="Regular"] a[href="/104"]').text()).toContain('Cubone');
   expect(wrapper.find('[aria-label="Hidden"] a[href="/25"]').text()).toContain('Pikachu');
-  const initial = useFlammeTelemetry().totalRequests.value;
   await wrapper.find('[aria-label="Search holders"]').setValue('Pika');
   expect(wrapper.findAll('.holders a')).toHaveLength(1);
   await wrapper.find('[aria-label="Close details"]').trigger('click');
   await waitFor(() => !app.router.currentRoute.value.query['ability'], client);
   await wrapper.find('.filter-toggle').trigger('click');
+  await waitFor(() => app.router.currentRoute.value.query['sheet'] === 'filters', client);
   await button(app, 'Reset', 'dialog').trigger('click');
   await waitFor(() => wrapper.find('.tally').text() === '284', client);
   await wrapper.find('[aria-label="Sort by Species"]').trigger('click');
@@ -561,7 +574,7 @@ it('groups regular and hidden ability slots, filters holders and sorts the local
   await button(app, 'Gen IX', 'dialog').trigger('click');
   await waitFor(() => app.router.currentRoute.value.query['gen'] === '9', client);
   expect(wrapper.findAll('.item').every((n) => n.text().includes('IX'))).toBe(true);
-  expect(useFlammeTelemetry().totalRequests.value).toBe(initial);
+  expect(readsOf('AbilitiesIndex')).toBe(1);
 });
 
 it('shows real query completions in the Lens and pauses only its display', async ({
@@ -684,7 +697,7 @@ it('keeps move details readable when a learner request fails and retries just th
   const app = await mountApp({
     path: '/moves?move=thunderbolt&type=electric&class=special&q=thunderbolt',
     transport: (request, signal) =>
-      refused && request.operationName === 'MoveLearners'
+      refused && request.operationName.startsWith('MoveLearners')
         ? Promise.resolve({ data: null, errors: [{ message: 'Unavailable' }] })
         : transport(request, signal),
   });
