@@ -282,6 +282,74 @@ describe('FLM-12: maxAge persistence lifetimes', () => {
     third.local.dispose();
   });
 
+  it('keeps fragment-selected fields owned by a live document when a shorter document expires', async () => {
+    let time = 1_000;
+    const adapter = recordingAdapter();
+    const net = makeSpeciesTransport({ 1: { name: 'Bulbasaur', favorite: true } });
+    const ShortDetail = speciesFavoriteArtifact('ShortDetail');
+    const LongDexWithFragment: Artifact<'query', NameQueryData, { id: number }> = {
+      name: 'LongDexWithFragment',
+      kind: 'query',
+      hash: 'hash-long-dex-with-fragment',
+      raw: 'query LongDexWithFragment($id: Int!) { species(id: $id) { id name ...SpeciesTile } }',
+      rootType: 'Query',
+      selection: {
+        fields: {
+          species: {
+            type: 'Species',
+            modifiers: 'Species',
+            keyRaw: 'species(id: $id)',
+            nullable: true,
+            visible: true,
+            selection: {
+              fields: {
+                __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+                id: ID_FIELD,
+                name: NAME_FIELD,
+                favorite: { ...FAVORITE_FIELD, visible: false },
+              },
+              fragments: {
+                SpeciesTile: { arguments: {} },
+              },
+            },
+          },
+        },
+      },
+      stripVariables: [],
+      pluginData: {},
+      input: { fields: { id: 'Int!' }, types: {}, defaults: {}, runtimeScalars: {} },
+    };
+
+    const first = buildPair({
+      adapter,
+      fetch: net.fetch,
+      now: () => time,
+      maxAge: 10_000,
+      queryMaxAge: { LongDexWithFragment: 60_000 },
+    });
+    await first.local.restore();
+    await first.client.query(LongDexWithFragment, { variables: { id: 1 } });
+    await first.client.query(ShortDetail, { variables: { id: 1 } });
+    await first.local.persist();
+    first.local.dispose();
+
+    time = 25_000;
+    const second = buildPair({
+      adapter,
+      fetch: net.fetch,
+      now: () => time,
+      maxAge: 10_000,
+      queryMaxAge: { LongDexWithFragment: 60_000 },
+    });
+    await second.local.restore();
+
+    expect(second.client.cache.storage.get('Species:1', 'favorite')).toBe(true);
+    expect(second.client.readQuery(LongDexWithFragment, { id: 1 }).data?.species?.name).toBe(
+      'Bulbasaur',
+    );
+    second.local.dispose();
+  });
+
   it('supports per-query persistMaxAge overrides on sendOptions', async () => {
     let time = 1_000;
     const adapter = recordingAdapter();

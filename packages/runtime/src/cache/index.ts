@@ -72,7 +72,7 @@ import {
   rewriteCursorArgs,
   toSerializedPage,
 } from './pages.js';
-import { readForSubscription, readSelection } from './read.js';
+import { collectFieldRefs, readForSubscription, readSelection } from './read.js';
 import { StaleManager } from './stale.js';
 import { InMemoryStorage } from './storage.js';
 import { CacheSubscriptions } from './subscriptions.js';
@@ -215,18 +215,19 @@ export class Cache {
 
   /**
    * Resolves every `(recordId, fieldKey)` pair referenced by reading a selection against the
-   * current cache. Used by persistence layers to track per-field lifetimes and eviction ownership.
+   * current cache, including fields selected through spread fragments. Used by persistence layers
+   * to track per-field lifetimes and eviction ownership.
    */
   fieldRefs(options: {
     readonly selection: SubscriptionSelection;
     readonly parent?: RecordId;
     readonly variables?: Variables;
   }): readonly (readonly [RecordId, string])[] {
-    return readForSubscription(this.#readContext(), {
+    return collectFieldRefs(this.#readContext(), {
       selection: options.selection,
       parent: options.parent ?? '_ROOT_',
       variables: options.variables ?? {},
-    }).refs;
+    });
   }
 
   /** Writes a payload into a layer, then marks the exact keys whose fields changed dirty. */
