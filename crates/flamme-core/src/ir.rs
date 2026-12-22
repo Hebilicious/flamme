@@ -129,6 +129,37 @@ pub fn build_ir(
     schema: &SchemaIndex,
     config: &RustConfig,
 ) -> IrDocument {
+    build_ir_with_types(document, documents, index, schema, config, fragment_types(documents, index))
+}
+
+pub(crate) fn fragment_types(
+    documents: &[RawDocument],
+    index: &DocumentIndex,
+) -> Vec<(String, String)> {
+    let mut fragment_types: Vec<(String, String)> = Vec::new();
+    for entry in documents {
+        if let Some(Definition::Fragment(node)) = entry.ast.definitions.first() {
+            if index.fragments.contains_key(&node.name.value)
+                && !fragment_types.iter().any(|(name, _)| name == &node.name.value)
+            {
+                fragment_types.push((
+                    node.name.value.clone(),
+                    node.type_condition.name.value.clone(),
+                ));
+            }
+        }
+    }
+    fragment_types
+}
+
+pub(crate) fn build_ir_with_types(
+    document: &RawDocument,
+    documents: &[RawDocument],
+    index: &DocumentIndex,
+    schema: &SchemaIndex,
+    config: &RustConfig,
+    fragment_types: Vec<(String, String)>,
+) -> IrDocument {
     let definition = match document.ast.definitions.first() {
         Some(definition) => definition,
         None => panic!("Document \"{}\" has no operation or fragment definition.", document.name),
@@ -257,20 +288,6 @@ pub fn build_ir(
 
     let paginated_paths: Vec<Vec<String>> =
         state.paginated.iter().map(|entry| entry.path.clone()).collect();
-    let mut fragment_types: Vec<(String, String)> = Vec::new();
-    for entry in documents {
-        if let Some(Definition::Fragment(node)) = entry.ast.definitions.first() {
-            if index.fragments.contains_key(&node.name.value)
-                && !fragment_types.iter().any(|(name, _)| name == &node.name.value)
-            {
-                fragment_types.push((
-                    node.name.value.clone(),
-                    node.type_condition.name.value.clone(),
-                ));
-            }
-        }
-    }
-
     let is_query = document.kind == ArtifactKind::Query;
     IrDocument {
         name: document.name.clone(),

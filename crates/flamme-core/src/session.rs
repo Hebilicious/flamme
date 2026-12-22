@@ -27,7 +27,7 @@ use crate::diagnostics::{
 use crate::emit::emit_tree_filtered;
 use crate::extract::{CachedFileResidue, RawDocument, SourceFile, extract_project_cached};
 use crate::graphql::ast::Definition;
-use crate::ir::{build_ir, transitive_spreads};
+use crate::ir::{build_ir_with_types, fragment_types, transitive_spreads};
 use crate::naming::{artifact_module_path, compare_names};
 use crate::offsets::to_posix;
 use crate::persisted::{PERSISTED_MANIFEST_FILE, persisted_manifest_diagnostic};
@@ -420,6 +420,10 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
                 || previous.defer != config.defer
                 || previous.resolve_queries != resolve_queries
         });
+        let types = std::cell::LazyCell::new(|| fragment_types(&extracted.documents, companion_index));
+        let build_ir = |document: &RawDocument, sources: &[RawDocument]| {
+            build_ir_with_types(document, sources, companion_index, &schema, config, types.to_vec())
+        };
         for document in &extracted.documents {
             let cached = match (&previous, rebuild_everything) {
                 (Some(previous), false) => previous.document(&document.name),
@@ -432,24 +436,12 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
                 documents.push(ir);
             } else {
                 compiled.push(document.name.clone());
-                documents.push(build_ir(
-                    document,
-                    &extracted.documents,
-                    companion_index,
-                    &schema,
-                    config,
-                ));
+                documents.push(build_ir(document, &extracted.documents));
             }
         }
         for companion in &companions.companions {
             compiled.push(companion.document.name.clone());
-            let mut ir = build_ir(
-                &companion.document,
-                &all_documents,
-                companion_index,
-                &schema,
-                config,
-            );
+            let mut ir = build_ir(&companion.document, &all_documents);
             let fragment_key = documents
                 .iter()
                 .find(|entry| entry.name == companion.fragment)
@@ -470,13 +462,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
         }
         for companion in &companions.refetch_companions {
             compiled.push(companion.document.name.clone());
-            let mut ir = build_ir(
-                &companion.document,
-                &all_documents,
-                companion_index,
-                &schema,
-                config,
-            );
+            let mut ir = build_ir(&companion.document, &all_documents);
             ir.refetch_target = Some(companion.target.clone());
             if let Some(fragment_doc) =
                 documents.iter().find(|entry| entry.name == companion.fragment)
@@ -875,7 +861,10 @@ fn read_text(absolute: &str) -> Result<String, String> {
 fn walk_project(config: &RustConfig, diagnostics: &mut Vec<Diagnostic>) -> Vec<InputFile> {
     let root = Path::new(&config.project_dir);
     let mut found: Vec<InputFile> = Vec::new();
-    visit(root, root, config, &mut found, diagnostics);
+    let include = crate::glob::compile_patterns(&config.include);
+    let exclude = crate::glob::compile_patterns(&config.exclude);
+    let matches = |path: &str| include(path) && !exclude(path);
+    visit(root, root, &matches, &mut found, diagnostics);
     found.sort_by(|a, b| compare_names(&a.relative, &b.relative));
     found
 }
@@ -884,7 +873,7 @@ fn walk_project(config: &RustConfig, diagnostics: &mut Vec<Diagnostic>) -> Vec<I
 fn visit(
     root: &Path,
     directory: &Path,
-    config: &RustConfig,
+    matches: &impl Fn(&str) -> bool,
     found: &mut Vec<InputFile>,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
@@ -910,9 +899,7 @@ fn visit(
         let Ok(metadata) = std::fs::metadata(&absolute) else { continue };
         if metadata.is_file() {
             let relative = to_posix(&absolute.strip_prefix(root).unwrap_or(&absolute).to_string_lossy());
-            if crate::glob::matches_any(&config.include, &relative)
-                && !crate::glob::matches_any(&config.exclude, &relative)
-            {
+            if matches(&relative) {
                 found.push(InputFile {
                     relative,
                     absolute: to_posix(&absolute.to_string_lossy()),
@@ -926,7 +913,7 @@ fn visit(
         }
     }
     for child in directories {
-        visit(root, &child, config, found, diagnostics);
+        visit(root, &child, matches, found, diagnostics);
     }
 }
 

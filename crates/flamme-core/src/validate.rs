@@ -4523,9 +4523,6 @@ struct Validator<'a> {
     known_operation_names: HashMap<String, NodeSite>,
     operation_count: usize,
     known_fragment_names: HashMap<String, NodeSite>,
-    directive_locations: HashMap<String, Vec<String>>,
-    directive_args: HashMap<String, Vec<String>>,
-    required_directive_args: HashMap<String, Vec<(String, String)>>,
     variable_name_defined: HashSet<String>,
     variable_defs: Vec<(&'a VariableDefinition, usize)>,
     var_def_map: HashMap<String, (&'a VariableDefinition, usize)>,
@@ -4545,27 +4542,6 @@ impl<'a> Validator<'a> {
         definitions: &'a ValidationDocument<'a>,
         mode: Pass,
     ) -> Self {
-        let mut directive_locations: HashMap<String, Vec<String>> = HashMap::new();
-        let mut directive_args: HashMap<String, Vec<String>> = HashMap::new();
-        let mut required_directive_args: HashMap<String, Vec<(String, String)>> = HashMap::new();
-        for (name, directive) in &view.directives {
-            directive_locations.insert(name.clone(), directive.locations.clone());
-            directive_args.insert(
-                name.clone(),
-                directive.args.iter().map(|arg| arg.name.clone()).collect(),
-            );
-            required_directive_args.insert(
-                name.clone(),
-                directive
-                    .args
-                    .iter()
-                    .filter(|arg| {
-                        matches!(arg.type_node, TypeNode::NonNull(_)) && arg.default_value.is_none()
-                    })
-                    .map(|arg| (arg.name.clone(), type_ref_string(&arg.type_node)))
-                    .collect(),
-            );
-        }
         let fragments = definitions.fragments();
         Validator {
             view,
@@ -4579,9 +4555,6 @@ impl<'a> Validator<'a> {
             known_operation_names: HashMap::new(),
             operation_count: 0,
             known_fragment_names: HashMap::new(),
-            directive_locations,
-            directive_args,
-            required_directive_args,
             variable_name_defined: HashSet::new(),
             variable_defs: Vec::new(),
             var_def_map: HashMap::new(),
@@ -5492,13 +5465,13 @@ impl<'a> Validator<'a> {
     /// Rule 18: `KnownDirectives`.
     fn known_directives(&mut self, node: &'a Directive, parent: DirectiveParent) {
         let name = node.name.value.clone();
-        match self.directive_locations.get(&name) {
+        match self.view.directives.get(&name) {
             None => {
                 self.report(format!("Unknown directive \"@{name}\"."), &[node.loc]);
             }
-            Some(locations) => {
+            Some(definition) => {
                 let candidate = parent.location();
-                if !locations.iter().any(|location| location == candidate) {
+                if !definition.locations.iter().any(|location| location == candidate) {
                     self.report(
                         format!("Directive \"@{name}\" may not be used on {candidate}."),
                         &[node.loc],
@@ -5551,13 +5524,14 @@ impl<'a> Validator<'a> {
         if matches!(directive_name.as_str(), "when" | "when_not" | "arguments" | "with") {
             return;
         }
-        let Some(known) = self.directive_args.get(&directive_name).cloned() else {
+        let Some(definition) = self.view.directives.get(&directive_name) else {
             return;
         };
         for argument in &node.arguments {
-            if known.iter().any(|name| *name == argument.name.value) {
+            if definition.args.iter().any(|arg| arg.name == argument.name.value) {
                 continue;
             }
+            let known: Vec<String> = definition.args.iter().map(|arg| arg.name.clone()).collect();
             let suggestions = suggestion_list(&argument.name.value, &known);
             self.report(
                 format!(
@@ -5821,15 +5795,18 @@ impl<'a> Validator<'a> {
         if directive_name == "when" || directive_name == "when_not" {
             return;
         }
-        let Some(required) = self.required_directive_args.get(&directive_name).cloned() else {
+        let Some(definition) = self.view.directives.get(&directive_name) else {
             return;
         };
-        let provided: Vec<String> =
-            node.arguments.iter().map(|argument| argument.name.value.clone()).collect();
-        for (name, type_string) in required {
-            if provided.contains(&name) {
+        for arg in &definition.args {
+            if !matches!(arg.type_node, TypeNode::NonNull(_))
+                || arg.default_value.is_some()
+                || node.arguments.iter().any(|provided| provided.name.value == arg.name)
+            {
                 continue;
             }
+            let name = &arg.name;
+            let type_string = type_ref_string(&arg.type_node);
             self.report(
                 format!(
                     "Directive \"@{directive_name}\" argument \"{name}\" of type \"{type_string}\" is required, but it was not provided."
