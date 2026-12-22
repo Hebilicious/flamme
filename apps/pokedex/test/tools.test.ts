@@ -4,14 +4,15 @@ import { graphql } from 'graphql';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { mountApp, waitFor, type MountedApp } from './helpers/app.js';
+import { storedParty, storedTeams, storeParty, teamsOf } from './helpers/teams.js';
 import { createContext } from '../server/context.js';
 import { createSchema } from '../server/schema.js';
 import { buildFullTypeChart, formatMultiplier } from '../shared/type-chart.js';
 import { createAppClient } from '../src/client.js';
+import MovesIndex from '../src/documents/MovesIndex.gql';
 import TypeChart from '../src/documents/TypeChart.gql';
-import PartyRoster from '../src/documents/PartyRoster.gql';
 import { executeOfflineGraphQL } from '../src/offline-graphql.js';
-import { resetPartyStore, usePartyStore } from '../src/party-store.js';
+import { TEAMS_KEY } from '../src/device-teams.js';
 import { warmToolIndexes } from '../src/tool-warm.js';
 import {
   instrumentTransport,
@@ -26,14 +27,13 @@ function readsOf(name: string) {
 }
 
 function fixture() {
-  const context = createContext();
-  const schema = createSchema(context);
+  const schema = createSchema(createContext());
   const transport: TransportFn = async ({ query, variables }) => {
     const { data, errors } = await graphql({ schema, source: query, variableValues: variables });
     if (errors) throw errors[0];
     return { data: data ?? null };
   };
-  return { context, transport };
+  return { transport };
 }
 
 beforeEach(() => {
@@ -49,7 +49,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   resetTelemetry();
-  resetPartyStore();
+  localStorage.clear();
 });
 
 it('counts fresh cache completions independently of wire calls, setup and local filtering', async ({
@@ -63,7 +63,7 @@ it('counts fresh cache completions independently of wire calls, setup and local 
   expect(hud.totalRequests.value).toBe(1);
   expect(hud.cacheHits.value).toBe(0);
   await app.client.query(TypeChart, { setup: true });
-  await app.client.query(PartyRoster, { policy: 'CacheOnly' });
+  await app.client.query(MovesIndex, { policy: 'CacheOnly' });
   recordLocalRead();
   expect(hud.cacheHits.value).toBe(0);
   await app.client.query(TypeChart);
@@ -88,11 +88,9 @@ async function pick({ wrapper }: MountedApp, label: string, choice: string) {
   await option.trigger('click');
 }
 
-it('manages saved teams, syncs the active roster and switches teams from the dock', async ({
-  onTestFinished,
-}) => {
-  const { context, transport } = fixture();
-  context.party = [6];
+it('manages saved teams and switches them from the dock', async ({ onTestFinished }) => {
+  const { transport } = fixture();
+  storeParty(6);
   const app = await mountApp({ transport, path: '/party' });
   onTestFinished(() => app.dispose());
   const { wrapper, client } = app;
@@ -102,41 +100,44 @@ it('manages saved teams, syncs the active roster and switches teams from the doc
   await wrapper.find('[aria-label="Team name"]').setValue('Sun');
   await button(app, 'Save name', 'dialog').trigger('click');
   await button(app, 'New team').trigger('click');
-  await waitFor(() => !context.party.length && !app.local.status.pending, client);
+  await waitFor(() => !storedParty().length, client);
   expect(wrapper.findAll('.slot[data-member]')).toHaveLength(0);
   await wrapper.find('[aria-label="Switch to Sun"]').trigger('click');
-  await waitFor(() => context.party[0] === 6, client);
+  await waitFor(() => storedParty()[0] === 6, client);
   await button(app, 'Duplicate').trigger('click');
-  expect(wrapper.find('.team-choice[aria-pressed=true]').text()).toContain('Sun Copy');
+  await waitFor(
+    () => wrapper.find('.team-choice[aria-pressed=true]').text().includes('Sun Copy'),
+    client,
+  );
   await wrapper.find('[aria-label="Remove Charizard"]').trigger('click');
-  await waitFor(() => !context.party.length && !app.local.status.pending, client);
+  await waitFor(() => !storedParty().length, client);
   await button(app, 'Delete').trigger('click');
   await button(app, 'Delete team', 'dialog').trigger('click');
-  await waitFor(() => context.party[0] === 6, client);
+  await waitFor(() => storedParty()[0] === 6, client);
   expect(wrapper.findAll('.team-choice')).toHaveLength(2);
   expect(wrapper.find('[aria-label="Replace Charizard"]').exists()).toBe(true);
   await wrapper.find('.party-label').trigger('click');
   await wrapper.find('dialog [aria-label="Switch to Team 2"]').trigger('click');
-  await waitFor(() => !context.party.length && !app.local.status.pending, client);
+  await waitFor(() => !storedParty().length, client);
   expect(wrapper.find('.party-label').text()).toContain('0 / 6');
   await wrapper.find('dialog [aria-label="Switch to Sun"]').trigger('click');
-  await waitFor(() => context.party[0] === 6 && !app.local.status.pending, client);
+  await waitFor(() => storedParty()[0] === 6, client);
   expect(wrapper.find('.party-label').text()).toContain('1 / 6');
   await waitFor(() => wrapper.find('[aria-label="Search species"]').exists(), client);
   await wrapper.find('[aria-label="Search species"]').setValue('Pikachu');
   await wrapper.find('[aria-label="Choose Pikachu"]').trigger('click');
-  await waitFor(() => context.party.length === 2 && !app.local.status.pending, client);
-  expect(context.party).toEqual([6, 25]);
+  await waitFor(() => storedParty().length === 2, client);
+  expect(storedParty()).toEqual([6, 25]);
   await wrapper.find('dialog [aria-label="Remove #0025"]').trigger('click');
-  await waitFor(() => context.party.length === 1 && !app.local.status.pending, client);
-  expect(context.party).toEqual([6]);
+  await waitFor(() => storedParty().length === 1, client);
+  expect(storedParty()).toEqual([6]);
 });
 
 it('builds four unique moves from a real learnset and covers attacks per member', async ({
   onTestFinished,
 }) => {
-  const { context, transport } = fixture();
-  context.party = [6, 9];
+  const { transport } = fixture();
+  storeParty(6, 9);
   const app = await mountApp({ transport, path: '/party' });
   onTestFinished(() => app.dispose());
   const { wrapper, client } = app;
@@ -161,12 +162,23 @@ it('builds four unique moves from a real learnset and covers attacks per member'
   await pick(app, 'Stat alignment', 'Jolly+Spe / −SpA');
   const hp = wrapper.find('input[aria-label="HP Stat Points"]');
   expect(wrapper.find('output[aria-label="HP at level 50"]').text()).toBe('153');
+  const left = (points: number) =>
+    waitFor(
+      () =>
+        wrapper
+          .find('.budget')
+          .text()
+          .includes(points + ' / 66 left'),
+      client,
+    );
   await hp.setValue('32');
+  await left(34);
   await wrapper.find('input[aria-label="Atk Stat Points"]').setValue('32');
+  await left(2);
   await wrapper.find('input[aria-label="Spe Stat Points"]').setValue('32');
+  await left(0);
   expect(wrapper.find('output[aria-label="HP at level 50"]').text()).toBe('185');
   expect(wrapper.find('output[aria-label="Spe at level 50"]').text()).toBe('134');
-  expect(wrapper.find('.budget').text()).toContain('0 / 66 left');
   expect(wrapper.find('[aria-label="Increase Spe"]').attributes('disabled')).toBeDefined();
   expect(wrapper.find('dialog a[href="/items?item=charizardite-y"]').exists()).toBe(true);
   await pick(app, 'Move type', 'Fire');
@@ -192,7 +204,7 @@ it('builds four unique moves from a real learnset and covers attacks per member'
   expect(member.text()).toContain('Earthquake');
   expect(member.text()).toContain('Solar Power');
   expect(member.text()).toContain('Charizardite Y');
-  expect(JSON.parse(localStorage.getItem('flamme.pokedex.teams.v2') ?? '{}')).toMatchObject({
+  expect(JSON.parse(localStorage.getItem(TEAMS_KEY) ?? '{}')).toMatchObject({
     teams: [
       {
         members: [
@@ -218,7 +230,7 @@ it('builds four unique moves from a real learnset and covers attacks per member'
   expect(wrapper.find('.slot[data-member="6"] .badges').text()).not.toContain('Charizardite');
   expect(wrapper.find('.attack').text()).not.toContain('electric');
   await wrapper.find('[aria-label="Switch to Team 1"]').trigger('click');
-  expect(wrapper.find('.attack').text()).toContain('electric');
+  await waitFor(() => wrapper.find('.attack').text().includes('electric'), client);
   expect(wrapper.find('.slot[data-member="6"] .badges').text()).toContain('Charizardite Y');
   await wrapper.find('.party-label').trigger('click');
   expect(wrapper.find('dialog').text()).toContain('Earthquake');
@@ -227,8 +239,7 @@ it('builds four unique moves from a real learnset and covers attacks per member'
 it('loads an unvisited learnset and calculates move coverage with the offline engine', async ({
   onTestFinished,
 }) => {
-  const store = usePartyStore();
-  store.setParty([448]);
+  storeParty(448);
   const app = await mountApp({
     path: '/party',
     online: () => false,
@@ -243,7 +254,8 @@ it('loads an unvisited learnset and calculates move coverage with the offline en
   const move = wrapper.find('dialog .move-choice');
   expect(move.text()).toContain('STAB');
   await move.trigger('click');
-  expect(store.memberOf(448)?.moves).toEqual(['aura-sphere']);
+  await waitFor(() => move.attributes('aria-pressed') === 'true', client);
+  expect(storedTeams().teams[0]?.members[0]?.moves).toEqual(['aura-sphere']);
   await button(app, 'Done', 'dialog').trigger('click');
   await waitFor(() => !app.router.currentRoute.value.query['sheet'], client);
   await button(app, 'Offense').trigger('click');
@@ -254,11 +266,11 @@ it('loads an unvisited learnset and calculates move coverage with the offline en
   expect(wrapper.find('.attack').text()).not.toContain('fairy');
 });
 
-it('previews a replacement without writing, preserves order offline and drains on reconnect', async ({
+it('previews a replacement without writing, and arranges the team offline with nothing to sync', async ({
   onTestFinished,
 }) => {
-  const { context, transport } = fixture();
-  context.party = [6, 9];
+  const { transport } = fixture();
+  storeParty(6, 9);
   let online = true;
   const app = await mountApp({ transport, path: '/party', online: () => online });
   onTestFinished(() => app.dispose());
@@ -280,33 +292,31 @@ it('previews a replacement without writing, preserves order offline and drains o
   const wire = hud.totalRequests.value;
   await wrapper.find('dialog input').setValue('#0025');
   expect(wrapper.find('.coverage-preview').text()).toContain('rock');
-  expect(context.party).toEqual([6, 9]);
+  expect(storedParty()).toEqual([6, 9]);
   expect(hud.totalRequests.value).toBe(wire);
   await wrapper.find('[aria-label="Choose Pikachu"]').trigger('click');
-  await waitFor(() => context.party[0] === 25 && app.local.status.pending === 0, client);
+  await waitFor(() => storedParty()[0] === 25, client);
   online = false;
   window.dispatchEvent(new Event('offline'));
   await wrapper.find('[aria-label="Move down Pikachu"]').trigger('click');
-  await waitFor(() => app.local.status.pending === 1, client);
-  expect(context.party).toEqual([25, 9]);
+  await waitFor(() => wrapper.find('.slot').attributes('data-member') === '9', client);
+  expect(storedParty()).toEqual([9, 25]);
+  expect(app.local.status.pending).toBe(0);
+  expect(wrapper.find('[data-testid="sync-status"]').text()).toBe('Offline');
   expect(wrapper.findAll('.slot[data-member]').map((n) => n.attributes('data-member'))).toEqual([
     '9',
     '25',
   ]);
-  expect(localStorage.getItem('flamme.pokedex.party.v1')).toBe('[9,25]');
+  await waitFor(() => document.activeElement?.tagName === 'BUTTON', client);
   expect(document.activeElement?.getAttribute('aria-label')).toBe('Replace Pikachu');
-  online = true;
-  window.dispatchEvent(new Event('online'));
-  await waitFor(() => app.local.status.pending === 0, client);
-  expect(context.party).toEqual([9, 25]);
   await wrapper.find('[aria-label="Remove Blastoise"]').trigger('click');
-  await waitFor(() => context.party.length === 1, client);
+  await waitFor(() => storedParty().length === 1, client);
   await button(app, 'Clear party').trigger('click');
   await button(app, 'Cancel', 'dialog').trigger('click');
-  expect(context.party).toEqual([25]);
+  expect(storedParty()).toEqual([25]);
   await button(app, 'Clear party').trigger('click');
   await button(app, 'Clear party', 'dialog').trigger('click');
-  await waitFor(() => context.party.length === 0, client);
+  await waitFor(() => storedParty().length === 0, client);
   expect(wrapper.findAll('.slot[data-member]')).toHaveLength(0);
 });
 
@@ -623,42 +633,32 @@ it('shows real query completions in the Lens and pauses only its display', async
   expect(wrapper.find('.telemetry').exists()).toBe(false);
 });
 
-it('adds a member optimistically and permits undo or retry after rejection', async ({
+it('keeps a member the storage refuses for the session, and stores it with the next change', async ({
   onTestFinished,
 }) => {
-  const { context, transport } = fixture();
-  let reject = true;
-  const app = await mountApp({
-    path: '/party',
-    transport: (request, signal) =>
-      reject && request.operationName === 'SetParty'
-        ? Promise.resolve({ data: null, errors: [{ message: 'Refused' }] })
-        : transport(request, signal),
-  });
+  const app = await mountApp({ transport: fixture().transport, path: '/party' });
   onTestFinished(() => app.dispose());
   const { wrapper, client } = app;
   await waitFor(() => wrapper.find('.slot .choose').text().includes('Add a member'), client);
   expect(wrapper.findAll('.slot')).toHaveLength(6);
-  const add = async () => {
-    await wrapper.find('[aria-label="Add member to slot 1"]').trigger('click');
-    await waitFor(() => wrapper.find('[aria-label="Choose Charizard"]').exists(), client);
-    await wrapper.find('[aria-label="Choose Charizard"]').trigger('click');
-    await waitFor(() => wrapper.find('.sync').text().includes('Save failed'), client);
-    expect(wrapper.find('.slot[data-member="6"]').exists()).toBe(true);
-    expect(wrapper.find('.party-label').text()).toContain('1 / 6');
-    expect(context.party).toEqual([]);
-    expect(useFlammeTelemetry().syncEvent.value).toBe('SetParty · parked');
+  const add = async (slot: number, name: string) => {
+    await wrapper.find('[aria-label="Add member to slot ' + slot + '"]').trigger('click');
+    await waitFor(() => wrapper.find('[aria-label="Choose ' + name + '"]').exists(), client);
+    await wrapper.find('[aria-label="Choose ' + name + '"]').trigger('click');
+    await waitFor(() => wrapper.find('[aria-label="Replace ' + name + '"]').exists(), client);
   };
-  await add();
-  await button(app, 'Undo change').trigger('click');
-  await waitFor(() => wrapper.findAll('.slot[data-member]').length === 0, client);
-  expect(app.local.queue).toHaveLength(0);
-  await add();
-  reject = false;
-  await button(app, 'Retry save').trigger('click');
-  await waitFor(() => app.local.queue.length === 0, client);
-  expect(context.party).toEqual([6]);
-  expect(useFlammeTelemetry().syncEvent.value).toBe('SetParty · confirmed');
+  const quota = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('full', 'QuotaExceededError');
+  });
+  onTestFinished(() => quota.mockRestore());
+  await add(1, 'Charizard');
+  expect(wrapper.find('.sync').text()).toContain('Session only');
+  expect(wrapper.find('.party-label').text()).toContain('1 / 6');
+  expect(storedParty()).toEqual([]);
+  quota.mockRestore();
+  await add(2, 'Bulbasaur');
+  expect(wrapper.find('.sync').text()).toContain('On device');
+  expect(storedParty()).toEqual([6, 1]);
 });
 
 for (const sheet of ['Battle Box', 'Add a member']) {
@@ -769,17 +769,10 @@ it('warms missing tool indexes once and leaves secondary data on demand', async 
       .filter((e) => e.prefetch)
       .map((e) => e.operationName)
       .toSorted(),
-  ).toEqual([
-    'AbilitiesIndex',
-    'ChampionsItems',
-    'ItemsIndex',
-    'MovesIndex',
-    'PartyRoster',
-    'SpeciesList',
-  ]);
-  expect(hud.totalRequests.value).toBe(7);
+  ).toEqual(['AbilitiesIndex', 'ChampionsItems', 'ItemsIndex', 'MovesIndex', 'SpeciesList']);
+  expect(hud.totalRequests.value).toBe(6);
   await warmToolIndexes(app.client, prefetch);
-  expect(hud.totalRequests.value).toBe(7);
+  expect(hud.totalRequests.value).toBe(6);
   expect(hud.cacheHits.value).toBe(0);
 });
 
@@ -852,11 +845,11 @@ it('finds Mega Stones, Champions items and linked evolution paths in the Bag wit
 it('limits Mega Stones by species and marks competing items and Mega Evolutions', async ({
   onTestFinished,
 }) => {
-  const team = usePartyStore();
-  team.setParty([6, 9]);
+  storeParty(6, 9);
   const app = await mountApp({ transport: fixture().transport, path: '/party' });
   onTestFinished(() => app.dispose());
   const { wrapper, client } = app;
+  const team = teamsOf(app);
   await waitFor(() => wrapper.find('[aria-label="Edit Charizard loadout"]').exists(), client);
   await wrapper.find('[aria-label="Edit Charizard loadout"]').trigger('click');
   await waitFor(
@@ -866,12 +859,12 @@ it('limits Mega Stones by species and marks competing items and Mega Evolutions'
   const stones = wrapper.find('dialog [aria-label="Held item"].options').text();
   expect(stones).toContain('Charizardite Y');
   expect(stones).not.toContain('Blastoisinite');
-  team.setMemberItem(6, 'charizardite-x');
-  team.setMemberItem(9, 'blastoisinite');
+  await team.train(6, { item: 'charizardite-x' });
+  await team.train(9, { item: 'blastoisinite' });
   await waitFor(() => wrapper.find('dialog .warning').exists(), client);
   expect(wrapper.find('dialog .warning').text()).toContain('One Mega Evolution per battle');
-  team.setMemberItem(6, 'leftovers');
-  team.setMemberItem(9, 'leftovers');
+  await team.train(6, { item: 'leftovers' });
+  await team.train(9, { item: 'leftovers' });
   await waitFor(() => wrapper.findAll('.gear.conflict').length === 2, client);
   expect(wrapper.find('.workbench .warning').text()).toContain('Leftovers');
   expect(wrapper.find('dialog .warning').text()).not.toContain('Mega');

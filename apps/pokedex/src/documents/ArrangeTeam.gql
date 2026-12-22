@@ -1,0 +1,26 @@
+mutation ArrangeTeam($id: ID!, $species: [Int!]!, $from: [Int!]!) {
+  arrangeTeam(id: $id, species: $species, from: $from) {
+    id
+    saved
+    teams {
+      id
+      members {
+        id
+        species {
+          id
+        }
+        moves {
+          slug
+        }
+        ability {
+          slug
+        }
+        item {
+          slug
+        }
+        alignment
+        points
+      }
+    }
+  }
+}

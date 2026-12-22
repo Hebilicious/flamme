@@ -9,12 +9,11 @@ export interface SpeciesFavoriteToggledEvent {
 
 /**
  * Everything the fixture API keeps in memory. One context exists per schema
- * instance, so favourites, battle party, and trainer notes are per server
+ * instance, so favourites and trainer notes are per server
  * instance and never shared between tests or dev servers.
  */
 export interface PokedexContext {
   favorites: Set<number>;
-  party: number[];
   notes: Map<number, string>;
   events: PubSub<SpeciesFavoriteToggledEvent>;
   /**
@@ -27,7 +26,6 @@ export interface PokedexContext {
 export function createContext(): PokedexContext {
   return {
     favorites: new Set<number>(),
-    party: [],
     notes: new Map<number, string>(),
     events: createPubSub<SpeciesFavoriteToggledEvent>(),
     writes: 0,

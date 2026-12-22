@@ -247,30 +247,9 @@ describe('enriched Pokédex Edge GraphQL API', () => {
     expect(data.compareSpecies.map((s) => s.id)).toEqual([6, 9, 3]);
   });
 
-  it('persists battle party (deduped, max 6) and trainer field notes idempotently', async () => {
+  it('persists trainer field notes idempotently', async () => {
     const context = createContext();
     const schema = createSchema(context);
-
-    const setPartyResult = await graphql({
-      schema,
-      contextValue: context,
-      source: `
-        mutation SaveParty {
-          setParty(ids: [6, 25, 6, 94, 149, 150, 248, 384]) {
-            party { id name inParty }
-          }
-        }
-      `,
-    });
-    expect(setPartyResult.errors).toBeUndefined();
-    const party = entries(setPartyResult.data?.['setParty'], 'party').map((member) => {
-      if (!hasId(member) || !('inParty' in member) || typeof member.inParty !== 'boolean') {
-        throw new Error('Invalid party member');
-      }
-      return member;
-    });
-    expect(party.map((p) => p.id)).toEqual([6, 25, 94, 149, 150, 248]);
-    expect(party.every((p) => p.inParty)).toBe(true);
 
     const setNoteResult = await graphql({
       schema,
@@ -308,16 +287,31 @@ describe('enriched Pokédex Edge GraphQL API', () => {
     expect(missingNoteResult.errors).toBeUndefined();
     expect(missingNoteResult.data).toEqual({ setNote: { species: null, note: '' } });
     expect(context.notes.has(99999)).toBe(false);
+  });
 
-    const partyQueryResult = await graphql({
+  it('keeps no teams, and lists only the records a team asks for by key', async () => {
+    const schema = createSchema(createContext());
+    const read = await graphql({
       schema,
-      contextValue: context,
-      source: `{ party { id } }`,
+      source: `{
+        teamBox { id }
+        speciesList(ids: [25, 6, 99999]) { id }
+        moves(slugs: ["roost", "no-such-move"]) { slug }
+        abilities(slugs: []) { slug }
+        items(slugs: ["leftovers"]) { slug }
+      }`,
     });
-    expect(partyQueryResult.errors).toBeUndefined();
-    expect(partyQueryResult.data).toEqual({
-      party: [{ id: 6 }, { id: 25 }, { id: 94 }, { id: 149 }, { id: 150 }, { id: 248 }],
+    expect(read).toEqual({
+      data: {
+        teamBox: null,
+        speciesList: [{ id: 6 }, { id: 25 }],
+        moves: [{ slug: 'roost' }],
+        abilities: [],
+        items: [{ slug: 'leftovers' }],
+      },
     });
+    const source = `mutation { createTeam(id: "a", name: "A") { id } }`;
+    expect(await graphql({ schema, source })).toEqual({ data: { createTeam: null } });
   });
 
   it('handles unknown slugs, move search filters, move metadata fields, and negative limits', async () => {
@@ -347,7 +341,6 @@ describe('enriched Pokédex Edge GraphQL API', () => {
             target
           }
           speciesMoves: species(id: 25) {
-            inParty
             note
             moves(first: 2) {
               edges {

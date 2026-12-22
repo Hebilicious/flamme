@@ -1,0 +1,30 @@
+query TeamRecords(
+  $species: [Int!]!
+  $moves: [String!]!
+  $abilities: [String!]!
+  $items: [String!]!
+) {
+  speciesList(ids: $species) {
+    id
+    name
+    types
+  }
+  moves(slugs: $moves) {
+    slug
+    name
+    type
+    damageClass
+  }
+  abilities(slugs: $abilities) {
+    slug
+    name
+  }
+  items(slugs: $items) {
+    slug
+    name
+    icon
+    megaSpecies {
+      id
+    }
+  }
+}

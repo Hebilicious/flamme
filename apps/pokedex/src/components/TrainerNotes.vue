@@ -2,11 +2,10 @@
 import { computed, ref, watch } from 'vue';
 import { useMutation, useSyncStatus } from '@flamme-graphql/vue';
 import SetNote from '../documents/SetNote.gql';
-import { usePartyStore } from '../party-store.js';
+import { noteDraft, saveNoteDraft } from '../note-drafts.js';
 import InstrumentSheet from './InstrumentSheet.vue';
 
 const props = defineProps<{ readonly id: number; readonly note: string }>();
-const store = usePartyStore();
 const mutation = useMutation(SetNote);
 const sync = useSyncStatus();
 const text = ref('');
@@ -23,7 +22,7 @@ watch(
   () => props.id,
   (id) => {
     revision++;
-    text.value = store.notesById.value[id] ?? props.note;
+    text.value = noteDraft(id) ?? props.note;
     state.value = text.value === props.note ? 'Synced' : 'Draft on device';
     confirming.value = false;
   },
@@ -43,7 +42,7 @@ watch(queued, (now, before) => {
 function edit(value: string) {
   revision++;
   text.value = value.slice(0, 1000);
-  durable.value = store.saveNote(props.id, text.value);
+  durable.value = saveNoteDraft(props.id, text.value);
   state.value = 'Draft on device';
 }
 async function save() {

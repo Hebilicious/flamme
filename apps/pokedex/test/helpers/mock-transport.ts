@@ -211,7 +211,6 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
         has3d: true,
         models3d: [{ __typename: 'Model3DVariant', form: 'regular', label: 'Regular', url: '' }],
       },
-      inParty: false,
       note: '',
       abilities: [
         {

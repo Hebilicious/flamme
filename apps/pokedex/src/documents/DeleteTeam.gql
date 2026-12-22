@@ -1,0 +1,12 @@
+mutation DeleteTeam($id: ID!) {
+  deleteTeam(id: $id) {
+    id
+    saved
+    activeTeam {
+      id
+    }
+    teams {
+      id
+    }
+  }
+}

@@ -17,11 +17,11 @@ import {
 } from '../dex-query.js';
 import { rememberDexPosition, rememberedDexPosition } from '../dex-scroll.js';
 import type { DexNode } from '../dex-types.js';
-import { usePartyStore } from '../party-store.js';
 import { canWarmSpecies, useSpeciesWarm } from '../prefetch.js';
 import { sameQuery } from '../query-value.js';
 import { preloadRest, preloadWindow } from '../sprite-preload.js';
 import { SPRITE_SLOT_NAME, spriteSlotSource, spriteSlotTarget } from '../sprite-slot.js';
+import { useTeams } from '../teams.js';
 import { recordLocalRead, setActiveSpecimenTypes } from '../telemetry.js';
 import { useVirtualWindow } from '../use-virtual-window.js';
 import DexFacets from './DexFacets.vue';
@@ -51,7 +51,7 @@ const SETTLE_MS = 160;
 const route = useRoute();
 const router = useRouter();
 const pending = usePendingNavigation();
-const { partyIds, setParty } = usePartyStore();
+const { partyIds, arrange } = useTeams();
 const replacement = ref<number | null>(null);
 const sheets = useSheets();
 const sortOpen = computed(() => sheets.sheet.value === 'sort');
@@ -111,7 +111,8 @@ function sortBy(key: SortKey, event: MouseEvent): void {
 
 function replaceMember(id: number): void {
   const added = replacement.value;
-  if (added !== null) setParty(partyIds.value.map((member) => (member === id ? added : member)));
+  if (added !== null)
+    void arrange(partyIds.value.map((member) => (member === id ? added : member)));
   replacement.value = null;
 }
 

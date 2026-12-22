@@ -1,22 +1,45 @@
+<fragment lang="graphql">
+fragment MemberTraining on TeamMember {
+  id
+  species {
+    id
+  }
+  moves {
+    slug
+  }
+  ability {
+    slug
+  }
+  item {
+    slug
+    name
+  }
+  alignment
+  points
+}
+</fragment>
+
 <script setup vapor lang="ts">
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
-import { useQuery } from '@flamme-graphql/vue';
+import { fragmentProp, useFragment, useQuery } from '@flamme-graphql/vue';
 import {
   STAT_ALIGNMENTS,
   championsStat,
   MAX_STAT_POINTS,
   MAX_POINTS_PER_STAT,
+  withStatPoints,
   type TrainedStat,
 } from '../../shared/champions.js';
 import { normalizeSearchText } from '../../shared/dex-search.js';
 import { statColumns } from '../dex-query.js';
 import { statValue } from '../dex-index.js';
-import { useTeamItems } from '../team-items.js';
 import SegmentMeter from './SegmentMeter.vue';
 import NavLink from './NavLink.vue';
+import ChampionsItems from '../documents/ChampionsItems.gql';
 import MemberLoadout from '../documents/MemberLoadout.gql';
 import { damageIcons, moveTypes } from '../move-options.js';
-import { MAX_MEMBER_MOVES, usePartyStore, type TeamMember } from '../party-store.js';
+import { MAX_MEMBER_MOVES } from '../saved-teams.js';
+import { useTeams } from '../teams.js';
 import { useVirtualWindow } from '../use-virtual-window.js';
 import DexSelect from './DexSelect.vue';
 import InstrumentIcon from './InstrumentIcon.vue';
@@ -24,18 +47,37 @@ import InstrumentSheet from './InstrumentSheet.vue';
 import MoveChip from './MoveChip.vue';
 import TypeBadge from './TypeBadge.vue';
 
-const props = defineProps<{ readonly member: TeamMember; readonly name: string }>();
+const props = defineProps({
+  member: fragmentProp(MemberTraining),
+  name: { type: String, required: true },
+  /** What the rules say about the items of the whole team, or an empty string. */
+  warning: { type: String, required: true },
+});
 const emit = defineEmits<{ close: [] }>();
-const { toggleMemberMove, setMemberAbility, setMemberItem, setMemberAlignment, setMemberPoints } =
-  usePartyStore();
-const { data, errors, partial, refetch } = useQuery(MemberLoadout, () => ({ id: props.member.id }));
-const { inventory, warning, errors: itemErrors, refetch: retryItems } = useTeamItems(true);
+const { train } = useTeams();
+const { data: trained } = useFragment(() => props.member, MemberTraining);
+const speciesId = computed(() => trained.value?.species.id ?? 0);
+const moves = computed(() => trained.value?.moves.map(({ slug }) => slug) ?? []);
+const ability = computed(() => trained.value?.ability?.slug ?? null);
+const item = computed(() => trained.value?.item ?? null);
+const points = computed(() => trained.value?.points ?? []);
+const { data, errors, partial, refetch } = useQuery(MemberLoadout, () => ({ id: speciesId.value }));
+const { data: bag, errors: itemErrors, refetch: retryItems } = useQuery(ChampionsItems);
 const training = ref(false);
-const remaining = computed(() => MAX_STAT_POINTS - props.member.points.reduce((a, b) => a + b, 0));
-const alignment = computed(() => STAT_ALIGNMENTS.find((a) => a.name === props.member.alignment));
+const remaining = computed(() => MAX_STAT_POINTS - points.value.reduce((a, b) => a + b, 0));
+function toggleMove(slug: string) {
+  const known = moves.value;
+  void train(speciesId.value, {
+    moves: known.includes(slug) ? known.filter((move) => move !== slug) : [...known, slug],
+  });
+}
+function setPoints(field: TrainedStat, value: number) {
+  void train(speciesId.value, { points: withStatPoints(points.value, field, value) });
+}
+const alignment = computed(() => STAT_ALIGNMENTS.find((a) => a.name === trained.value?.alignment));
 const stats = computed(() =>
   statColumns.map(({ field, label }, index) => {
-    const points = props.member.points[index] ?? 0;
+    const spent = points.value[index] ?? 0;
     const base = statValue(species.value?.base_stats, field);
     const chosen = alignment.value;
     const change =
@@ -49,23 +91,24 @@ const stats = computed(() =>
     return {
       field,
       label,
-      points,
+      points: spent,
       change,
-      result: base === null ? '—' : championsStat(field, base, points, props.member.alignment),
+      result:
+        base === null ? '—' : championsStat(field, base, spent, trained.value?.alignment ?? null),
     };
   }),
 );
-function spend(event: Event, field: TrainedStat, points: number) {
+function spend(event: Event, field: TrainedStat, spent: number) {
   const slider = event.currentTarget;
   if (!(slider instanceof HTMLInputElement)) return;
-  const amount = Math.min(points + remaining.value, slider.valueAsNumber);
+  const amount = Math.min(spent + remaining.value, slider.valueAsNumber);
   slider.value = String(amount);
-  setMemberPoints(props.member.id, field, amount);
+  setPoints(field, amount);
 }
 const items = computed(() => [
   { label: 'None', value: '' },
-  ...Array.from(inventory.value.values())
-    .filter(({ megaSpecies }) => !megaSpecies || megaSpecies.id === props.member.id)
+  ...(bag.value?.items ?? [])
+    .filter(({ megaSpecies }) => !megaSpecies || megaSpecies.id === speciesId.value)
     .map(({ name, slug, icon }) => ({ label: name, value: slug, itemIcon: icon })),
 ]);
 const statLabels = new Map<string, string>(statColumns.map(({ field, label }) => [field, label]));
@@ -111,10 +154,10 @@ const matches = computed(() => {
       key.includes(term) && (!type.value || move.type?.toLowerCase() === type.value),
   );
 });
-const full = computed(() => props.member.moves.length >= MAX_MEMBER_MOVES);
+const full = computed(() => moves.value.length >= MAX_MEMBER_MOVES);
 const slots = computed(() =>
   Array.from({ length: MAX_MEMBER_MOVES }, (_, index) => {
-    const slug = props.member.moves[index];
+    const slug = moves.value[index];
     return { slug, move: slug ? learnset.value.get(slug) : undefined };
   }),
 );
@@ -154,7 +197,7 @@ async function navigate(event: KeyboardEvent, index: number) {
     <template #heading>
       <div class="identity">
         <img
-          :src="'/sprites/' + member.id + '.png'"
+          :src="'/sprites/' + speciesId + '.png'"
           width="44"
           height="44"
           alt=""
@@ -185,7 +228,7 @@ async function navigate(event: KeyboardEvent, index: number) {
               :key="i"
               :disabled="!slug"
               :aria-label="slug ? 'Remove ' + (move?.name ?? slug) : 'Empty move slot ' + (i + 1)"
-              @click="slug && toggleMemberMove(member.id, slug)"
+              @click="slug && toggleMove(slug)"
             >
               <MoveChip :move="move" :slug="slug" />
               <InstrumentIcon v-if="slug" name="close" :size="16" />
@@ -244,10 +287,10 @@ async function navigate(event: KeyboardEvent, index: number) {
               :style="{ height: rowHeight + 'px' }"
               :data-type="move.type?.toLowerCase()"
               :data-index="virtual.start.value + i"
-              :aria-pressed="member.moves.includes(move.slug)"
-              :disabled="full && !member.moves.includes(move.slug)"
+              :aria-pressed="moves.includes(move.slug)"
+              :disabled="full && !moves.includes(move.slug)"
               @keydown="navigate($event, i)"
-              @click="toggleMemberMove(member.id, move.slug)"
+              @click="toggleMove(move.slug)"
             >
               <strong>{{ move.name }}</strong>
               <small class="stab" v-if="stab">STAB</small>
@@ -261,7 +304,7 @@ async function navigate(event: KeyboardEvent, index: number) {
               </span>
               <InstrumentIcon
                 class="pick"
-                :name="member.moves.includes(move.slug) ? 'check' : 'plus'"
+                :name="moves.includes(move.slug) ? 'check' : 'plus'"
                 :size="18"
               />
             </button>
@@ -274,21 +317,19 @@ async function navigate(event: KeyboardEvent, index: number) {
             <h3 class="legend">Ability</h3>
             <div class="abilities">
               <button
-                v-for="{ ability, slot, isHidden } in species?.abilities"
+                v-for="{ ability: choice, slot, isHidden } in species?.abilities"
                 :key="slot"
                 type="button"
-                :title="ability.shortEffect"
-                :aria-label="ability.name"
+                :title="choice.shortEffect"
+                :aria-label="choice.name"
                 :aria-describedby="'ability-effect-' + slot"
-                :aria-pressed="member.ability === ability.slug"
-                @click="
-                  setMemberAbility(member.id, member.ability === ability.slug ? null : ability.slug)
-                "
+                :aria-pressed="ability === choice.slug"
+                @click="train(speciesId, { ability: ability === choice.slug ? null : choice.slug })"
               >
-                <span>{{ ability.name }}</span>
+                <span>{{ choice.name }}</span>
                 <small v-if="isHidden">Hidden</small>
                 <span class="visually-hidden" :id="'ability-effect-' + slot"
-                  >{{ isHidden ? 'Hidden. ' : '' }}{{ ability.shortEffect }}</span
+                  >{{ isHidden ? 'Hidden. ' : '' }}{{ choice.shortEffect }}</span
                 >
               </button>
             </div>
@@ -297,11 +338,9 @@ async function navigate(event: KeyboardEvent, index: number) {
             <h3 class="legend">
               Held item
               <NavLink
-                v-if="member.item"
-                :to="{ path: '/items', query: { item: member.item } }"
-                :aria-label="
-                  'View ' + (inventory.get(member.item)?.name ?? member.item) + ' in Bag'
-                "
+                v-if="item"
+                :to="{ path: '/items', query: { item: item.slug } }"
+                :aria-label="'View ' + (item.name ?? item.slug) + ' in Bag'"
                 >Bag ↗</NavLink
               >
             </h3>
@@ -312,9 +351,9 @@ async function navigate(event: KeyboardEvent, index: number) {
               v-else
               aria-label="Held item"
               searchable
-              :model-value="member.item ?? ''"
+              :model-value="item?.slug ?? ''"
               :options="items"
-              @update:model-value="setMemberItem(member.id, String($event) || null)"
+              @update:model-value="train(speciesId, { item: String($event) || null })"
             />
           </section>
           <section>
@@ -322,9 +361,9 @@ async function navigate(event: KeyboardEvent, index: number) {
             <DexSelect
               aria-label="Stat alignment"
               searchable
-              :model-value="member.alignment ?? ''"
+              :model-value="trained?.alignment ?? ''"
               :options="alignments"
-              @update:model-value="setMemberAlignment(member.id, String($event) || null)"
+              @update:model-value="train(speciesId, { alignment: String($event) || null })"
             />
           </section>
         </div>
@@ -343,7 +382,7 @@ async function navigate(event: KeyboardEvent, index: number) {
             class="adjust"
             :disabled="!stat.points"
             :aria-label="'Decrease ' + stat.label"
-            @click="setMemberPoints(member.id, stat.field, stat.points - 1)"
+            @click="setPoints(stat.field, stat.points - 1)"
           >
             −
           </button>
@@ -363,7 +402,7 @@ async function navigate(event: KeyboardEvent, index: number) {
             class="adjust"
             :disabled="!remaining || stat.points === MAX_POINTS_PER_STAT"
             :aria-label="'Increase ' + stat.label"
-            @click="setMemberPoints(member.id, stat.field, stat.points + 1)"
+            @click="setPoints(stat.field, stat.points + 1)"
           >
             +
           </button>
@@ -374,7 +413,7 @@ async function navigate(event: KeyboardEvent, index: number) {
     <template #actions>
       <strong v-if="warning" class="warning" role="alert">{{ warning }}</strong>
       <span v-else class="tool-meta" role="status">
-        {{ member.moves.length }} / {{ MAX_MEMBER_MOVES }} moves
+        {{ moves.length }} / {{ MAX_MEMBER_MOVES }} moves
         <template v-if="!full"> · {{ matches.length }} found</template>
       </span>
       <button type="button" class="key primary" @click="emit('close')">Done</button>

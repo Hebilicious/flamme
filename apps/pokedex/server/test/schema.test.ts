@@ -445,6 +445,7 @@ describe('schema document', () => {
     expect(fieldArgs(query, 'pokemon')).toEqual(['first: Int', 'after: String']);
     expect(fieldArgs(query, 'favorites')).toEqual([]);
     expect(fieldArgs(query, 'speciesList')).toEqual([
+      'ids: [Int!]',
       'search: String',
       'type: Type',
       'generation: Int',

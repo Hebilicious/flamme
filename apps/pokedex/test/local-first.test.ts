@@ -22,6 +22,7 @@ import { memoryAdapter, type LocalAdapter } from '@flamme-graphql/local';
 import { HttpError, type TransportFn } from '@flamme-graphql/runtime';
 
 import { LOCAL_SNAPSHOT_KEY } from '../src/client.js';
+import { useFlammeTelemetry } from '../src/telemetry.js';
 import { mountApp, waitFor, type MountedApp } from './helpers/app.js';
 import {
   COMPOSED_PAGE_OPERATION,
@@ -344,6 +345,7 @@ describe('the sync banner', () => {
     expect(pending(app)).toBe(1);
     expect(banner(app)).toMatchObject({ online: 'true', pending: '1' });
     expect(banner(app)?.text).toContain('1 change waiting to sync');
+    expect(useFlammeTelemetry().syncEvent.value).toBe('SetFavoriteOn · parked');
     app.dispose();
   });
 });
@@ -361,6 +363,7 @@ describe('with the network available', () => {
     expect(network.mock.count('SetFavoriteOn')).toBe(1);
     expect(operations(network)).toEqual([...WHOLE_APP_OPERATIONS, 'SetFavoriteOn']);
     expect(starred(app)).toBe(true);
+    expect(useFlammeTelemetry().syncEvent.value).toBe('SetFavoriteOn · confirmed');
     expect(countForId(network.mock, COMPOSED_PAGE_OPERATION, 1)).toBe(1);
     expect(countForId(network.mock, 'Info', 1)).toBe(0);
     expect(network.mock.count('Favorites')).toBe(1);

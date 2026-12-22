@@ -1,0 +1,33 @@
+query Teams {
+  teamBox {
+    id
+    saved
+    ...TeamRail
+    ...PartyPreview
+    ...PartyBoard
+    activeTeam {
+      id
+    }
+    teams {
+      id
+      name
+      members {
+        id
+        species {
+          id
+        }
+        moves {
+          slug
+        }
+        ability {
+          slug
+        }
+        item {
+          slug
+        }
+        alignment
+        points
+      }
+    }
+  }
+}

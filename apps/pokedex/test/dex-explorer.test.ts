@@ -2,7 +2,6 @@ import { flushPromises } from '@vue/test-utils';
 import { afterEach, expect, it } from 'vitest';
 
 import { resetDexPosition } from '../src/dex-scroll.js';
-import { resetPartyStore } from '../src/party-store.js';
 import { resetTelemetry, useFlammeTelemetry } from '../src/telemetry.js';
 import { mountApp, waitFor, type MountedApp } from './helpers/app.js';
 import { createMockTransport, dexFixture } from './helpers/mock-transport.js';
@@ -11,7 +10,7 @@ let app: MountedApp;
 afterEach(() => {
   app?.dispose();
   resetDexPosition();
-  resetPartyStore();
+  localStorage.clear();
   resetTelemetry();
 });
 

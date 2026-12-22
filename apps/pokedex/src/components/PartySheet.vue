@@ -1,17 +1,47 @@
+<fragment lang="graphql">
+fragment PartyPreview on TeamBox {
+  activeTeam {
+    id
+  }
+  teams {
+    id
+    members {
+      id
+      alignment
+      species {
+        id
+        name
+      }
+      item {
+        slug
+        name
+        icon
+        megaSpecies {
+          id
+        }
+      }
+      moves {
+        slug
+        damageClass
+        ...MoveTag
+      }
+    }
+  }
+}
+</fragment>
+
 <script setup vapor lang="ts">
 import { computed, nextTick, shallowRef } from 'vue';
-import { useQuery } from '@flamme-graphql/vue';
+import { useFragment, useQuery } from '@flamme-graphql/vue';
 import { useRoute } from 'vue-router';
 import { formatDexNumber } from '../../shared/dex-search.js';
 import { loadedSpeciesList } from '../dex-types.js';
 import { generationFromQuery } from '../generation-filter.js';
 import SpeciesList from '../pages/dex/+page.gql';
-import MovesIndex from '../documents/MovesIndex.gql';
-import { useTeamItems } from '../team-items.js';
-import ItemIcon from './ItemIcon.vue';
-import { usePartyWrite } from '../party-write.js';
-import { usePartyStore } from '../party-store.js';
 import { speciesLocation } from '../species-path.js';
+import { heldItemWarning, useTeamRecords } from '../team-records.js';
+import { useTeams } from '../teams.js';
+import ItemIcon from './ItemIcon.vue';
 import InstrumentIcon from './InstrumentIcon.vue';
 import InstrumentSheet from './InstrumentSheet.vue';
 import MoveChip from './MoveChip.vue';
@@ -21,66 +51,53 @@ import NavLink from './NavLink.vue';
 
 const emit = defineEmits<{ readonly close: [] }>();
 const route = useRoute();
-const { partyIds, activeMembers, toggleMember, isFull } = usePartyStore();
-const { submit } = usePartyWrite();
-const { inventory, warning } = useTeamItems();
+const { box, partyIds, toggleMember, isFull } = useTeams();
+const { data: preview, partial } = useFragment(box, PartyPreview);
+useTeamRecords(partial);
+const members = computed(
+  () => preview.value?.teams.find(({ id }) => id === preview.value?.activeTeam.id)?.members ?? [],
+);
+const warning = computed(() => heldItemWarning(members.value.map(({ item }) => item)).warning);
 const tools = shallowRef<HTMLElement | null>(null);
-function toggle(id: number) {
-  toggleMember(id);
-  void submit();
-  if (isFull.value) void nextTick(() => tools.value?.querySelector('a')?.focus());
+async function toggle(id: number) {
+  await toggleMember(id);
+  await nextTick();
+  if (isFull.value) tools.value?.querySelector('a')?.focus();
 }
 const { data, errors, refetch } = useQuery(SpeciesList);
-const { data: moves } = useQuery(
-  MovesIndex,
-  {},
-  {
-    enabled: () => activeMembers.value.some((member) => member.moves.length > 0),
-  },
-);
-const catalog = computed(() => new Map(moves.value?.moves.map((move) => [move.slug, move])));
 const index = computed(() => loadedSpeciesList(data.value)?.speciesList ?? []);
-function nameFor(id: number): string {
-  return index.value.find((node) => node.id === id)?.name ?? formatDexNumber(id);
-}
 </script>
 
 <template>
   <InstrumentSheet title="Battle Box" class="party-sheet" @close="emit('close')">
-    <TeamSwitcher @switch="submit" />
-    <div v-if="activeMembers.length" class="members" :class="{ full: isFull }">
-      <div v-for="member in activeMembers" :key="member.id" class="member">
+    <TeamSwitcher />
+    <div v-if="members.length" class="members" :class="{ full: isFull }">
+      <div v-for="{ id, species, item, moves, alignment } in members" :key="id" class="member">
         <NavLink
-          :to="speciesLocation(member.id, generationFromQuery(route.query['gen']), route.query)"
+          :to="speciesLocation(species.id, generationFromQuery(route.query['gen']), route.query)"
           class="trainer"
         >
-          <img :src="'/sprites/' + member.id + '.png'" alt="" width="52" height="52" />
-          <span>{{ nameFor(member.id) }}<small>{{ member.alignment ?? 'Neutral' }}</small></span>
+          <img :src="'/sprites/' + species.id + '.png'" alt="" width="52" height="52" />
+          <span
+            >{{ species.name ?? formatDexNumber(species.id)
+            }}<small>{{ alignment ?? 'Neutral' }}</small></span
+          >
         </NavLink>
-        <NavLink
-          v-if="member.item"
-          :to="{ path: '/items', query: { item: member.item } }"
-          class="gear"
-        >
-          <ItemIcon v-if="inventory.get(member.item)" :icon="inventory.get(member.item)!.icon" />
-          {{ inventory.get(member.item)?.name ?? member.item.replaceAll('-', ' ') }}
+        <NavLink v-if="item" :to="{ path: '/items', query: { item: item.slug } }" class="gear">
+          <ItemIcon v-if="item.name" :icon="item.icon" />
+          {{ item.name ?? item.slug.replaceAll('-', ' ') }}
         </NavLink>
         <span v-else class="gear">No item</span>
         <button
           type="button"
           class="icon-key"
-          :aria-label="'Remove ' + formatDexNumber(member.id)"
-          @click="toggle(member.id)"
+          :aria-label="'Remove ' + formatDexNumber(species.id)"
+          @click="toggle(species.id)"
         >
           <InstrumentIcon name="close" :size="16" />
         </button>
-        <NavLink v-if="member.moves.length" to="/party" class="preview-moves">
-          <MoveChip
-            v-for="slug in member.moves"
-            :key="slug"
-            :slug="slug"
-            :move="catalog.get(slug)"
-          />
+        <NavLink v-if="moves.length" to="/party" class="preview-moves">
+          <MoveChip v-for="move in moves" :key="move.slug" :slug="move.slug" :move="move" />
         </NavLink>
       </div>
     </div>

@@ -3,21 +3,22 @@ scalar Map
 type Query {
 	pokemon(first: Int, after: String): SpeciesConnection!
 	species(id: Int!, delay: Int): Species
-	speciesList(search: String, type: Type, generation: Int, limit: Int, offset: Int): [Species!]!
+	speciesList(ids: [Int!], search: String, type: Type, generation: Int, limit: Int, offset: Int): [Species!]!
 	speciesListCount(search: String, type: Type, generation: Int): Int!
 	types: [Type!]!
 	speciesCount: Int!
 	favorites: [Species!]!
 	ability(slug: String!): Ability
-	abilities(search: String): [Ability!]!
+	abilities(slugs: [String!], search: String): [Ability!]!
 	move(slug: String!): Move
-	moves(search: String, type: Type, damageClass: DamageClass, limit: Int, offset: Int): [Move!]!
+	moves(slugs: [String!], search: String, type: Type, damageClass: DamageClass, limit: Int, offset: Int): [Move!]!
 	"Items a trainer uses, holds or collects. `champions` keeps those Pokémon Champions allows, or the rest."
-	items(search: String, group: ItemGroup, champions: Boolean): [Item!]!
+	items(slugs: [String!], search: String, group: ItemGroup, champions: Boolean): [Item!]!
 	item(slug: String!): Item
 	typeChart: [TypeMatchup!]!
-	party: [Species!]!
 	compareSpecies(ids: [Int!]!): [Species!]!
+	"The teams saved on this device. The app answers it from the browser's storage; this API keeps no teams and returns null."
+	teamBox: TeamBox
 }
 
 enum NameFormat {
@@ -65,7 +66,6 @@ type Species {
 	flavorEntries: [FlavorEntry!]!
 	evolutionEdges: [EvolutionEdge!]!
 	media: SpeciesMedia!
-	inParty: Boolean!
 	note: String!
 	champions: SpeciesChampions!
 }
@@ -295,8 +295,25 @@ type PageInfo {
 type Mutation {
 	toggleFavorite(id: Int!): ToggleFavoriteOutput
 	setFavorite(id: Int!, favorite: Boolean!): SetFavoriteOutput
-	setParty(ids: [Int!]!): SetPartyOutput!
 	setNote(id: Int!, note: String!): SetNoteOutput!
+	"Adds a team, empty or a copy of another one, and selects it. The app answers this and every mutation that returns a `TeamBox` on the device; this API returns null."
+	createTeam(id: ID!, name: String!, copyOf: ID): TeamBox
+	renameTeam(id: ID!, name: String!): TeamBox
+	"Deletes a team and its loadouts. The last one stays."
+	deleteTeam(id: ID!): TeamBox
+	selectTeam(id: ID!): TeamBox
+	"Sets who is on a team and in which order; those who stay keep their loadout. It is refused when the team is no longer `from`, because another tab changed it."
+	arrangeTeam(id: ID!, species: [Int!]!, from: [Int!]!): TeamBox
+	trainMember(team: ID!, species: Int!, loadout: LoadoutInput!): TeamBox
+}
+
+"The changed parts of a loadout: what is left out stays, and null clears."
+input LoadoutInput {
+	moves: [String!]
+	ability: String
+	item: String
+	alignment: String
+	points: [Int!]
 }
 
 type ToggleFavoriteOutput {
@@ -307,10 +324,6 @@ type SetFavoriteOutput {
 	species: Species
 }
 
-type SetPartyOutput {
-	party: [Species!]!
-}
-
 type SetNoteOutput {
 	species: Species
 	note: String!
@@ -318,8 +331,40 @@ type SetNoteOutput {
 
 type Subscription {
 	speciesFavoriteToggled: SpeciesFavoriteToggledOutput!
+	"The teams after another tab of this browser changed them. Answered on the device; this API never sends one."
+	teamBoxChanged: TeamBox
 }
 
 type SpeciesFavoriteToggledOutput {
 	species: Species!
+}
+
+"The Pokémon Champions teams one browser keeps. It never leaves the device."
+type TeamBox {
+	id: ID!
+	"False while the browser refuses to store the last changes, which then last as long as the page."
+	saved: Boolean!
+	activeTeam: Team!
+	teams: [Team!]!
+}
+
+type Team {
+	id: ID!
+	name: String!
+	"Up to six, each species once."
+	members: [TeamMember!]!
+}
+
+"One species on one team, with its loadout."
+type TeamMember {
+	"Its team and its species, so the same species on another team is another member."
+	id: ID!
+	species: Species!
+	moves: [Move!]!
+	ability: Ability
+	item: Item
+	"The stat alignment's name; null trains without one."
+	alignment: String
+	"Stat Points for HP, Attack, Defense, Special Attack, Special Defense and Speed."
+	points: [Int!]!
 }

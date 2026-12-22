@@ -116,8 +116,8 @@ out of view. The same holds for a move opened from a species.
   or delete teams. The team count and **Clear party** sit alongside the team switcher.
   You can also switch teams from the dock. **Defense** shows the team’s weaknesses and
   resistances. Select an attack type to see which members it affects. **Offense** uses each
-  member’s damaging moves, falling back to its own types if it has none. Only the active team’s
-  ordered species IDs sync with the server. Offline writes queue for replay.
+  member’s damaging moves, falling back to its own types if it has none. Teams
+  never leave the browser, and a second tab shows a change at once.
 - **Add a member** and **Replace a member** share the dock’s picker. Type a name, Japanese name
   or number, or select **Favorites**. Up, Down, Page Up, Page Down, Home and End move the
   highlight through the full roster while typing stays in search. The party page previews how
@@ -481,7 +481,8 @@ survives a reload and replays once (`SetFavoriteOn`).
 | `test/view-transition.test.ts`  | the wrapper itself, including the bounded history-transition wait, and the star's own feedback (the class is dropped and re-applied so the keyframe replays)                                                                               |
 | `test/favorite-removal.test.ts` | a right-click removes one favourite: the drawer entry, the species star and a row star, the same optimistic write each time, the browser's menu suppressed only where the app acts                                                         |
 | `test/mobile.test.ts`           | the bottom bar, the random button's warm and its immediate first paint, the swipe gesture, the arrow keys, the breakpoint, the shell's one-scroll-container model and the touch-target contract                                            |
-| `test/browser-checks.ts`        | the built app in Chromium: fit, layout shift, the chapter bar, the longest entries, the party pickers and offline start (see below)                                                                                                        |
+| `test/browser-checks.ts`        | the built app in Chromium: fit, layout shift, the chapter bar, the longest entries, the party pickers, teams and offline start (see below)                                                                                                 |
+| `test/teams.test.ts`            | teams on the device: offline changes, refused writes, expired snapshots, two tabs, one request for linked records, every earlier format                                                                                                    |
 | `test/pwa.test.ts`              | the manifest, the service worker's strategies, the document head, the registration paths                                                                                                                                                   |
 | `server/test/sprites.test.ts`   | the sprite set on disk matches the dataset and stays under budget                                                                                                                                                                          |
 | `server/test/dataset.test.ts`   | the committed dataset is exactly what the committed extraction derives, all 1025 species, real values                                                                                                                                      |
@@ -511,6 +512,10 @@ The browser check serves `dist/` on a free port and runs each probe in its own
 - Both pickers reach the last species on scroll and find a Japanese name. The keyboard check
   adds and replaces a member, verifies the announced row and checks focus on Escape.
 - Training loads an older team, enforces the 32 and 66 point limits, and persists the results.
+- A loadout edited offline survives a reload with nothing waiting to sync, and the first version's
+  party still loads. Two tabs show and keep each other's changes.
+- The party page stays below 0.01 layout shift at three sizes, on a first and a second visit.
+  Moving, removing and switching teams show in the next frame.
 - The type chart, moves, abilities and Bag stay below 0.01 layout shift on selection and filtering.
   The Bag opens offline on its first visit, including the sprite sheet and Mega Stone owner.
 - A species never visited opens offline after a reload, including its moves and game icons.
@@ -518,6 +523,40 @@ The browser check serves `dist/` on a free port and runs each probe in its own
 - Switching generations, games or filters keeps the list in place and layout shift below 0.01 at
   1440×900, 934×880 and 390×844. The species screens are checked for 1–80 px of overflow
   across eleven viewport sizes.
+
+## Teams: a part of the graph the device owns
+
+Teams are GraphQL types like any other (`TeamBox`, `Team` and `TeamMember` in
+`server/schema.graphql`), but no server stores them. `src/device-teams.ts` stands in front of the
+network transport and answers their operations from `localStorage`; everything else passes on. The
+API knows the types and answers `null`.
+
+```
+component ── fragment ──▶ normalized cache ◀── keys ── device adapter ──▶ localStorage
+                                 ▲
+                                 └── names, types, icons ── one TeamRecords request ── /graphql
+```
+
+- **Links.** The device returns only the keys of a member's species, moves, ability and item. The
+  cache joins them to records the app already holds. When a screen's fragment reads `partial`,
+  `useTeamRecords()` asks for the rest of every team in one request: 3 KB for a full team, where the
+  four index lists it replaced are 488 KB.
+- **Writes.** `useTeams()` sends mutations with an optimistic result through `client.mutate`.
+  `useMutation` would put them in the local-first queue, which waits for a network the device does
+  not need, so a team edited offline never counts as waiting to sync.
+- **Storage.** `flamme.pokedex.teams.v2` keeps the format of earlier versions, so there is nothing to
+  migrate. The first version's `flamme.pokedex.party.v1` still loads. `localStorage` commits before
+  the press handler's task ends, so closing the tab right after a change loses nothing, and it tells
+  the other tabs. The teams are outside the cache snapshot, which expires after 24 hours: the app
+  reads them from the device on every start.
+- **Two tabs.** A change is applied to what the storage holds, not to what the page last showed.
+  `subscription TeamBoxChanged` turns the browser's `storage` event into a payload for the cache. An
+  arrangement names the members it started from and is refused if they changed.
+- **A refused write** (storage full or blocked) keeps the change for the session, shows
+  **Session only**, and is stored with the next change that fits.
+
+`src/saved-teams.ts` reads saved teams and applies changes without touching storage or cache. The
+Stat Point and alignment rules stay in `shared/champions.ts`. `test/teams.test.ts` proves the above.
 
 ## The three document surfaces
 
@@ -582,6 +621,11 @@ vite.config.vize.ts       flamme() + vize() + the fixture API
 vite.fixture-api.ts       the /graphql middleware both configs mount
 vitest.config.ts          the app suite (jsdom) + the fixture suite (node)
 src/client.ts             createTransport('/graphql'), createFlamme({ local }), createAppClient()
+src/device-teams.ts       the device adapter: answers team operations from localStorage
+src/saved-teams.ts        reading saved teams of any version, and what each change does
+src/teams.ts              useTeams(): the Teams query, its mutations and the other tabs
+src/team-records.ts       the records teams link to, in one request
+src/note-drafts.ts        the trainer notes as they are typed
 src/main.ts               await flamme.ready before the router, app.use(flamme.plugin)
 src/routes.ts             createFlammeRouter over the generated records
 src/pages/+layout.vue     the shell (header, desktop side rail, mobile bottom bar)

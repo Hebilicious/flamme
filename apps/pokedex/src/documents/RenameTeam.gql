@@ -1,0 +1,10 @@
+mutation RenameTeam($id: ID!, $name: String!) {
+  renameTeam(id: $id, name: $name) {
+    id
+    saved
+    teams {
+      id
+      name
+    }
+  }
+}

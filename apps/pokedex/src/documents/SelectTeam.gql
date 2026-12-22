@@ -1,0 +1,9 @@
+mutation SelectTeam($id: ID!) {
+  selectTeam(id: $id) {
+    id
+    saved
+    activeTeam {
+      id
+    }
+  }
+}

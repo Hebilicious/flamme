@@ -1,16 +1,32 @@
+<fragment lang="graphql">
+fragment TeamRail on TeamBox {
+  activeTeam {
+    id
+  }
+  teams {
+    id
+    name
+    members {
+      id
+    }
+  }
+}
+</fragment>
+
 <script setup vapor lang="ts">
-import { nextTick, onMounted, shallowRef, watch } from 'vue';
-import { MAX_PARTY_SLOTS, usePartyStore } from '../party-store.js';
+import { computed, nextTick, onMounted, shallowRef, watch } from 'vue';
+import { useFragment } from '@flamme-graphql/vue';
+import { MAX_PARTY_SLOTS } from '../saved-teams.js';
+import { useTeams } from '../teams.js';
 import RouteIndicator from './RouteIndicator.vue';
 
-const emit = defineEmits<{ switch: [] }>();
-const { teams, activeTeamId, selectTeam } = usePartyStore();
+const { box, selectTeam } = useTeams();
+const { data } = useFragment(box, TeamRail);
+const activeTeamId = computed(() => data.value?.activeTeam.id ?? '');
 const rail = shallowRef<HTMLElement | null>(null);
 
 function select(id: string) {
-  if (id === activeTeamId.value) return;
-  selectTeam(id);
-  emit('switch');
+  if (id !== activeTeamId.value) void selectTeam(id);
 }
 
 function reveal() {
@@ -24,7 +40,7 @@ watch(activeTeamId, reveal, { flush: 'post' });
   <div class="team-rail" ref="rail" role="group" aria-label="Saved teams">
     <RouteIndicator :section="activeTeamId" />
     <button
-      v-for="team in teams"
+      v-for="team in data?.teams"
       :key="team.id"
       type="button"
       class="team-choice"
