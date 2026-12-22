@@ -3,22 +3,22 @@
  *
  * What stays here is orchestration: resolve the config (already done by the
  * caller), read the SDL and the committed persisted manifest, hand the native
- * compiler one JSON request, then run the plugin host over the tree it returned and
- * write it with the same atomic writer, rollback and tombstone semantics the
- * TypeScript pipeline uses. The native call itself does discovery, reading, the
+ * compiler one JSON request, then run the plugin host over the returned tree.
+ * The binding owns the generated strings until a plugin or result consumer
+ * reads them. The native call itself does discovery, reading, the
  * incremental cache, schema indexing, extraction, validation, IR and emit, and
  * returns the tree the run has to land plus the state the next run continues from.
  *
  * Two request shapes, one pipeline:
  *
- * - a **full run** (`options.files === undefined`) calls `compileProject`, which
+ * - a **full run** (`options.files === undefined`) uses the native walk, which
  *   walks `projectDir` by the resolved include/exclude globs, stats and reads the
  *   tree in Rust and caches every file;
  * - a **change-set run** (`options.files`) keeps the TypeScript walk, because the
  *   watcher's change set is the caller's own knowledge, and reads only the files it
  *   names; the native side re-uses every other file from the cache, so an edit
  *   compiles the edited document and the documents it reaches, and reads nothing
- *   else. `readSources` is that path; `compileProject` is what replaces it.
+ *   else.
  *
  * A user plugin that needs the compiler's own IR (`transformDocument`, `validate`),
  * that mutates the extracted documents (`afterExtract`) or that reads the schema

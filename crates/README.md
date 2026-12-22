@@ -1,8 +1,8 @@
 # The Rust compiler
 
 The Flamme compiler is this crate. `packages/core` is the TypeScript driver that
-loads it, resolves the config, runs the plugin host and writes the tree; the
-TypeScript compiler it once mirrored no longer exists.
+loads it, resolves the config, runs the plugin host and sends the final tree to
+the native binding for writing.
 
 ## Layout
 
@@ -10,7 +10,7 @@ TypeScript compiler it once mirrored no longer exists.
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `crates/flamme-core` | The compiler: the incremental session (walk, stat, read, cache), schema indexing from SDL, extraction from `.vue`/`.ts`/`.tsx`/`.gql`, validation (`FLM1001`-`FLM1031`), the normalized IR and emit of the generated tree. A library: it reads files when the session asks it to, and never writes one. |
 | `crates/flamme-lsp`  | The GraphQL Language Server (`flamme-lsp`): schema-aware field completion, Flamme directive completion, hover docs, fragment spread go-to-definition, and real-time `FLM` diagnostics for `.gql`/`.graphql` files and `graphql(\`...\`)`blocks in`.vue`/`.ts`. Ships both a library and stdio binary.   |
-| `crates/flamme-napi` | The napi-rs binding. JSON-in/JSON-out entry points for compilation (`compile`, `compileProject`, `version`) and in-process LSP sessions (`lspCreateSession`, `lspHandleMessage`, `lspCloseSession`) used by `flamme lsp`.                                                                               |
+| `crates/flamme-napi` | The napi-rs binding. Exposes JSON compilation (`compile`, `compileProject`), generated trees and atomic writes (`compileTree`, `land`), and in-process LSP sessions for `flamme lsp`.                                                                                                                   |
 
 ## Build
 
@@ -47,21 +47,23 @@ cache. TypeScript keeps orchestration:
   `resolveConfig`, which crosses the boundary as JSON;
 - schema _sourcing_ (an SDL file, an introspection JSON file, a URL), while the
   schema _index_ is built in Rust from the SDL text;
-- the compiler plugin host, the emit-bag semantics, the atomic writer with its
-  rollback and tombstones, and route planning;
+- the compiler plugin host, the emit bag, route planning, directory creation,
+  rollback, tombstones and stale-file removal;
 - the walk of a **change-set run**: `options.files` is the watcher's own list, so
   the TypeScript side walks the project and reads the files it names. The native
   side never reads them twice.
 
-Rust reads files and stats them; it never writes one. The single look it takes at
-the generated tree is a `stat` of an artifact module a re-used document owns, so a
-module a failed run removed is still in the response the writer lands.
+`flamme-core` only reads the filesystem. It checks whether a cached artifact is still
+on disk so it can regenerate missing files. `flamme-napi` owns the generated strings
+for each run. Its writer compares, stages and renames files after the plugins finish.
+On Unix a Node worker runs this batch. Windows, WASI and permission-restricted Node
+use Node filesystem callbacks in the same loop to preserve path and access rules.
 
 ## The incremental session
 
 `crates/flamme-core/src/session.rs` is what a run compiles from:
 
-- **Discovery.** A full run (`options.files` absent) calls `compileProject`, which
+- **Discovery.** A full run (`options.files` absent) uses the native project walk, which
   walks `projectDir` by the resolved include/exclude globs in Rust, depth-first,
   sorted, skipping `node_modules` and dot-directories, and reports an unreadable
   directory as `FLM2001` exactly like `walkFiles`.
@@ -85,7 +87,7 @@ module a failed run removed is still in the response the writer lands.
   continues from, the file list and the diagnostics. A one-edit run on the
   400-document corpus compiles 1 of 400 documents and hands the writer 1 file.
 
-TypeScript keeps the writer, its rollback and tombstones, and it commits the state
+For disk generation, TypeScript commits the state
 only after the tree is on disk (a run that failed to write may not tell the next run
 its documents are current). The native run goes through `emitProject`, `emitSet` and
 `landTree`, with `emitArtifacts` precomputed so the bag never re-serializes an
@@ -161,7 +163,7 @@ End to end, both backends after the port (default method / `--edit`):
 | synthetic (400 docs) | one edit            | 147.1 | 122.6   | 168.0     | 166.5       |
 | synthetic (400 docs) | one edit (`--edit`) | 153.4 | 130.8   | 169.9     | 167.0       |
 
-Where the remaining time goes (400-document corpus, full run): Rust reads the
+In that measurement with the TypeScript writer (400-document corpus, full run), Rust reads the
 project in 0.5 ms and compiles it in ~138 ms; the TypeScript writer lands 410 files
 in ~111 ms. A one-edit run compiles 1 of 400 documents (`compiled: ['Species0']`),
 writes 1 file, and spends ~27 ms in the TypeScript walk (the watcher's change set),

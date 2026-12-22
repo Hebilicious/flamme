@@ -782,8 +782,7 @@ fn milliseconds(nanoseconds: u64) -> f64 {
 
 /// True when the artifact module of `name` is on disk under `runtimeDir`.
 ///
-/// The writer stays in TypeScript; this is the one look at the generated tree, and
-/// it is what keeps a module a failed run removed in the response.
+/// A module removed during rollback must be present in the next response.
 fn artifact_on_disk(config: &RustConfig, name: &str) -> bool {
     let path = Path::new(&config.runtime_dir).join(artifact_module_path(name));
     std::fs::metadata(path).map(|metadata| metadata.is_file()).unwrap_or(false)
