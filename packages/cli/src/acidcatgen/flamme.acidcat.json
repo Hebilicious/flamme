@@ -615,7 +615,6 @@
         "list": {
           "properties": {
             "count": {
-              "minimum": 0,
               "type": "integer"
             },
             "depth": {
@@ -713,7 +712,6 @@
           ]
         },
         "pageSize": {
-          "minimum": 0,
           "type": "integer"
         },
         "paginated": {
@@ -774,7 +772,6 @@
           ]
         },
         "pageSize": {
-          "minimum": 0,
           "type": "integer"
         },
         "paginated": {

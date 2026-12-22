@@ -183,21 +183,9 @@ input Filter {
       paginated: true,
       direction: 'forward',
     };
-    const report = jsonOut(project);
-    expect(report).toMatchObject({
-      document: {
-        refetch: paginated,
-        selection: [
-          {
-            key: 'species',
-            list: { name: 'All_Species', connection: true, type: 'Species' },
-            pagination: { ...paginated, supportsForward: true, supportsBackward: false },
-          },
-        ],
-      },
-    });
-    expect(project.out.join('\n')).toContain(
-      `"arguments":${JSON.stringify({
+    const spread = expect.objectContaining({
+      key: '...SpeciesPreview',
+      arguments: {
         upper: { kind: 'BooleanValue', value: true },
         locale: { kind: 'Variable', name: 'tag' },
         tags: {
@@ -208,9 +196,24 @@ input Filter {
           ],
         },
         filter: { kind: 'ObjectValue', fields: { rank: { kind: 'IntValue', value: '1' } } },
-      })}`,
-    );
-
+      },
+    });
+    const node = expect.objectContaining({ key: 'node', fields: expect.arrayContaining([spread]) });
+    expect(jsonOut(project)).toMatchObject({
+      document: {
+        refetch: paginated,
+        selection: [
+          {
+            key: 'species',
+            list: { name: 'All_Species', connection: true, type: 'Species' },
+            pagination: { ...paginated, supportsForward: true, supportsBackward: false },
+            fields: expect.arrayContaining([
+              expect.objectContaining({ key: 'edges', fields: expect.arrayContaining([node]) }),
+            ]),
+          },
+        ],
+      },
+    });
     project.clear();
     expect(await run(['explain', 'SpeciesPreview', '--fragment'], project.io)).toBe(0);
     expect(jsonOut(project)).toMatchObject({
@@ -219,6 +222,31 @@ input Filter {
           expect.objectContaining({ key: 'name', loading: { kind: 'value' } }),
         ]),
       },
+    });
+  });
+
+  it('explains the negative loading count and page size the compiler accepts', async () => {
+    const project = await fixture({
+      'server/schema.graphql': `type Query {
+  species(limit: Int, offset: Int): [Species!]!
+}
+type Species {
+  id: ID!
+}
+`,
+      'src/Favorites.gql': 'query Favorites { species @loading(count: -1) { id @loading } }\n',
+      'src/Info.gql': 'query Info { species(limit: -1) @paginate { id } }\n',
+      'src/SpeciesPreview.gql': null,
+    });
+    expect(await run(['explain', 'Favorites'], project.io)).toBe(0);
+    expect(jsonOut(project)).toMatchObject({
+      document: { selection: [{ loading: { list: { count: -1 } } }] },
+    });
+
+    project.clear();
+    expect(await run(['explain', 'Info'], project.io)).toBe(0);
+    expect(jsonOut(project)).toMatchObject({
+      document: { refetch: { pageSize: -1 }, selection: [{ pagination: { pageSize: -1 } }] },
     });
   });
 

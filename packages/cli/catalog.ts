@@ -107,7 +107,7 @@ export function buildFlammeCatalog(): Catalog {
         required: ['depth', 'count'],
         properties: {
           depth: { type: 'integer', minimum: 0 },
-          count: { type: 'integer', minimum: 0 },
+          count: { type: 'integer' },
         },
       },
     },
@@ -129,7 +129,7 @@ export function buildFlammeCatalog(): Catalog {
     path: { type: 'array', items: { type: 'string' } },
     method: { enum: ['cursor', 'offset'] },
     mode: { enum: ['SinglePage', 'Infinite'] },
-    pageSize: { type: 'integer', minimum: 0 },
+    pageSize: { type: 'integer' },
     embedded: { type: 'boolean' },
     targetType: { type: 'string' },
     paginated: { type: 'boolean' },

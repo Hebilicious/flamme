@@ -626,7 +626,6 @@ const $def_LoadingSpec = {
     "list": {
       "properties": {
         "count": {
-          "minimum": 0,
           "type": "integer"
         },
         "depth": {
@@ -727,7 +726,6 @@ const $def_PaginationSpec = {
       ]
     },
     "pageSize": {
-      "minimum": 0,
       "type": "integer"
     },
     "paginated": {
@@ -789,7 +787,6 @@ const $def_RefetchSpec = {
       ]
     },
     "pageSize": {
-      "minimum": 0,
       "type": "integer"
     },
     "paginated": {
@@ -1605,9 +1602,6 @@ function checkLoadingSpec(value: unknown, path: Path, issues: Issues): value is 
         if (Object.hasOwn(value2, "count")) {
           const value3 = value2["count"];
           if (!Number.isInteger(value3)) report(issues, [...path, "list", "count"], "must be an integer");
-          if (typeof value3 === "number") {
-            if (value3 < 0) report(issues, [...path, "list", "count"], "must be at least 0");
-          }
         }
         if (Object.hasOwn(value2, "depth")) {
           const value4 = value2["depth"];
@@ -1731,9 +1725,6 @@ function checkPaginationSpec(value: unknown, path: Path, issues: Issues): value 
     if (Object.hasOwn(value, "pageSize")) {
       const value6 = value["pageSize"];
       if (!Number.isInteger(value6)) report(issues, [...path, "pageSize"], "must be an integer");
-      if (typeof value6 === "number") {
-        if (value6 < 0) report(issues, [...path, "pageSize"], "must be at least 0");
-      }
     }
     if (Object.hasOwn(value, "paginated")) {
       const value7 = value["paginated"];
@@ -1797,9 +1788,6 @@ function checkRefetchSpec(value: unknown, path: Path, issues: Issues): value is 
     if (Object.hasOwn(value, "pageSize")) {
       const value5 = value["pageSize"];
       if (!Number.isInteger(value5)) report(issues, [...path, "pageSize"], "must be an integer");
-      if (typeof value5 === "number") {
-        if (value5 < 0) report(issues, [...path, "pageSize"], "must be at least 0");
-      }
     }
     if (Object.hasOwn(value, "paginated")) {
       const value6 = value["paginated"];
