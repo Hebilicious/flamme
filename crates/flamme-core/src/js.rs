@@ -105,6 +105,11 @@ impl<V> JsObject<V> {
         self.iter().map(|(_, value)| value)
     }
 
+    /// Mutable values in insertion order.
+    pub(crate) fn values_mut(&mut self) -> impl Iterator<Item = &mut V> {
+        self.entries.iter_mut().map(|(_, value)| value)
+    }
+
     /// Every entry in insertion order, without reordering.
     pub fn insertion_order(&self) -> impl Iterator<Item = (&str, &V)> {
         self.entries.iter().map(|(key, value)| (key.as_str(), value))

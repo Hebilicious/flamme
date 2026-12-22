@@ -1603,9 +1603,10 @@ fn inline_fragment(
     conditions: Option<&Vec<DirectiveSpec>>,
     aliases: Option<&mut JsObject<FragmentAliasSpec>>,
 ) {
-    let raw = state.build_selection(&fragment.selection_set, context);
-    let raw_aliases = raw.fragment_aliases.clone();
-    let built = if masked { hide_selection(&raw) } else { raw };
+    let mut built = state.build_selection(&fragment.selection_set, context);
+    if masked {
+        hide_selection(&mut built);
+    }
     for (name, spec) in built.fields.iter() {
         let contributed = mark_spread(spec, when, required, defer.as_ref());
         if name == TYPENAME {
@@ -1632,7 +1633,7 @@ fn inline_fragment(
         fragments.insert(name.to_string(), merged);
     }
     if let Some(aliases) = aliases {
-        for (name, spec) in raw_aliases.iter() {
+        for (name, spec) in built.fragment_aliases.iter() {
             let mut contributed = spec.clone();
             if let Some(conditions) = conditions {
                 let mut directives = conditions.clone();
@@ -2158,22 +2159,14 @@ fn without_typename(selection: &SubscriptionSelection) -> SubscriptionSelection 
     }
 }
 
-/// A copy of `selection` with every field hidden from the parent's masked read.
-fn hide_selection(selection: &SubscriptionSelection) -> SubscriptionSelection {
-    let mut fields: JsObject<FieldSpec> = JsObject::new();
-    for (name, spec) in selection.fields.iter() {
-        let mut copy = spec.clone();
-        copy.visible = Some(false);
-        if let Some(nested) = &spec.selection {
-            copy.selection = Some(hide_selection(nested));
+/// Hides a spread's fields from the parent's masked read.
+fn hide_selection(selection: &mut SubscriptionSelection) {
+    selection.abstract_fields = JsObject::new();
+    for field in selection.fields.values_mut() {
+        field.visible = Some(false);
+        if let Some(nested) = &mut field.selection {
+            hide_selection(nested);
         }
-        fields.insert(name.to_string(), copy);
-    }
-    SubscriptionSelection {
-        fields,
-        fragments: selection.fragments.clone(),
-        abstract_fields: JsObject::new(),
-        fragment_aliases: selection.fragment_aliases.clone(),
     }
 }
 
