@@ -2,71 +2,197 @@
 import { computed, ref } from 'vue';
 import type { InfoSpecies } from '../species-types.js';
 import GameBadges from './GameBadges.vue';
+import SpecimenDial from './SpecimenDial.vue';
 
-const props = defineProps<{ readonly entries: InfoSpecies['flavorEntries'] }>();
-const emit = defineEmits<{ collapse: [] }>();
-const previewSize = 6;
-const expanded = ref(false);
-const visible = computed(() =>
-  expanded.value ? props.entries : props.entries.slice(0, previewSize),
-);
-function toggle() {
-  expanded.value = !expanded.value;
-  if (!expanded.value) emit('collapse');
-}
+const props = defineProps<{ readonly species: InfoSpecies }>();
+const entries = computed(() => props.species.flavorEntries);
+const index = ref(0);
+const entry = computed(() => entries.value[index.value]);
 </script>
 
 <template>
-  <section class="chapter archive" aria-labelledby="entries-title">
-    <header class="chapter-head">
-      <h2 id="entries-title">Pokédex Entries</h2>
-      <small>{{ visible.length }} of {{ entries.length }}</small>
-    </header>
-    <dl id="entry-list">
-      <div v-for="entry in visible" :key="entry.version">
-        <dt><GameBadges :version="entry.version" /></dt>
-        <dd>{{ entry.text }}</dd>
+  <section
+    class="chapter archive"
+    aria-label="Pokédex entries"
+    :class="{ single: entries.length <= 1 }"
+  >
+    <div class="record">
+      <SpecimenDial :id="species.id" />
+      <div class="transcript rail" aria-live="polite" aria-atomic="true">
+        <span class="index">{{ String(index + 1).padStart(2, '0') }} / {{ entries.length }}</span>
+        <GameBadges
+          :version="entry?.version ?? 'Pokédex'"
+          :size="22"
+          :icons-only="entries.length > 1"
+        />
+        <p>{{ entry?.text ?? species.flavor_text }}</p>
       </div>
-    </dl>
-    <button
-      v-if="entries.length > previewSize"
-      type="button"
-      class="key"
-      aria-controls="entry-list"
-      :aria-expanded="expanded"
-      @click="toggle"
-    >
-      {{ expanded ? 'Show fewer entries' : 'Show all ' + entries.length + ' entries' }}
-    </button>
+    </div>
+    <div class="library" v-if="entries.length > 1">
+      <h2 class="eyebrow">By game</h2>
+      <ol id="entry-list">
+        <li v-for="(item, i) in entries" :key="item.version">
+          <button type="button" :aria-pressed="index === i" @click="index = i">
+            <span class="slot">{{ String(i + 1).padStart(2, '0') }}</span>
+            <GameBadges :version="item.version" :size="20" />
+          </button>
+        </li>
+      </ol>
+    </div>
   </section>
 </template>
 
 <style scoped>
 .archive {
-  container: archive / inline-size;
-}
-dl > div {
   display: grid;
-  align-items: center;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  gap: var(--s8);
-  border-block-start: 1px solid var(--divider);
-  padding-block: var(--s5);
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: clamp(20px, 4cqw, 72px);
+  padding-inline: clamp(20px, 4cqw, 72px);
 }
-dd {
-  max-width: 65ch;
-  font: 1rem/1.6 var(--body);
+.archive.single {
+  grid-template-columns: minmax(0, 44rem);
+  justify-content: center;
+}
+.record {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.specimen-dial {
+  width: min(100%, clamp(13rem, 100cqh - 27rem, 27rem));
+}
+.transcript {
+  border-radius: 18px;
+  padding: clamp(16px, 2cqw, 30px);
+  box-shadow: var(--seam), var(--lift);
+  background: linear-gradient(140deg, var(--ink-soft), var(--rail) 62%);
+  min-height: 13rem;
+  --game-outline: var(--on-rail);
+}
+.transcript .index {
+  float: right;
+  margin-inline-start: 12px;
+  color: var(--rail-muted);
+  font: 500 0.8125rem/1.5 var(--digits);
+}
+.transcript :deep(.editions) {
+  display: flex;
+  color: var(--signal);
+  gap: 6px 16px;
+}
+.transcript :deep(.edition) {
+  font-size: 0.9375rem;
+}
+.transcript p {
+  margin-top: 16px;
+  font: 400 clamp(1rem, 1.6cqw, 1.375rem)/1.5 var(--body);
   text-wrap: pretty;
 }
-.archive button {
+.library {
   display: flex;
-  margin-inline: auto;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding-block: 8px;
 }
-@container archive (max-width: 42rem) {
-  dl > div {
+.library ol {
+  list-style: none;
+  margin: 0;
+  padding: 3px 8px 3px 3px;
+  height: 0;
+  flex: auto;
+  min-height: 14rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule) transparent;
+}
+li + li {
+  margin-top: 4px;
+}
+.library button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 52px;
+  gap: 14px;
+  text-align: start;
+  background: var(--glass-face);
+  border-radius: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--divider);
+  box-shadow: var(--seam);
+}
+.slot {
+  font: 600 0.8125rem var(--digits);
+  color: var(--accent-ink);
+}
+.library button[aria-pressed='true'] {
+  color: var(--on-rail);
+  background: var(--rail);
+  box-shadow:
+    inset 4px 0 var(--type-color),
+    var(--lift);
+  --game-outline: var(--on-rail);
+}
+[aria-pressed='true'] .slot {
+  color: var(--signal);
+}
+@media (hover: hover) and (pointer: fine) {
+  .library button:hover {
+    border-color: var(--accent-ink);
+  }
+  .library button[aria-pressed='false']:hover {
+    background: var(--panel);
+  }
+}
+@container scene (width < 45rem) {
+  .archive {
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--s2);
-    padding-block: var(--s4);
+    grid-template-rows: auto 1fr;
+    gap: 10px;
+    padding: 12px;
+  }
+  .archive.single {
+    grid-template-rows: 1fr;
+  }
+  .specimen-dial {
+    width: clamp(7rem, 19cqh, 11rem);
+  }
+  .single .specimen-dial {
+    width: min(80%, 38cqh);
+  }
+  .transcript {
+    min-height: 12rem;
+    padding: 14px;
+    border-radius: 12px;
+  }
+  .transcript :deep(.editions) {
+    gap: 4px 8px;
+  }
+  .transcript :deep(.edition) {
+    font-size: 0.8125rem;
+  }
+  .transcript p {
+    font-size: 0.9375rem;
+    margin-top: 8px;
+    line-height: 1.4;
+  }
+  .transcript .index {
+    font-size: 0.75rem;
+  }
+  .library {
+    gap: 4px;
+    padding: 0;
+  }
+  .library ol {
+    min-height: 7rem;
+  }
+  .library button {
+    min-height: 46px;
+    gap: 8px;
+    padding: 6px 8px;
   }
 }
 </style>

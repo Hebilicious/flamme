@@ -74,6 +74,12 @@ const habitat = computed(() => props.species?.classification.habitat ?? null);
 const weakness = computed(
   () => props.species?.typeDefenses.toSorted((a, b) => b.multiplier - a.multiplier)[0],
 );
+watch(active, (shown) => {
+  if (!shown) {
+    cry.value?.stop();
+    cryOpen.value = false;
+  }
+});
 watch(id, () => {
   cryOpen.value = false;
 });

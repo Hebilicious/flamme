@@ -20,6 +20,9 @@ import { HttpError, type TransportFn } from '@flamme-graphql/runtime';
 import { memoryAdapter } from '@flamme-graphql/local';
 import { createContext } from '../server/context.js';
 import { createSchema } from '../server/schema.js';
+import { GENERATION_GAMES } from '../data/extended.js';
+import { gameMarks, gameNames } from '../src/game-marks.js';
+import GameBadges from '../src/components/GameBadges.vue';
 import CryOscilloscope from '../src/components/CryOscilloscope.vue';
 import HoloSpecimenCard from '../src/components/HoloSpecimenCard.vue';
 import Specimen3DStudio from '../src/components/Specimen3DStudio.vue';
@@ -69,6 +72,32 @@ afterEach(() => {
   resetTelemetry();
 });
 
+describe('Game badges', () => {
+  it('gives each of the 38 games in the generation filters a unique two-path mark with a full name', () => {
+    const names = Object.values(GENERATION_GAMES).flatMap((games) =>
+      games.flatMap(({ label }) => gameNames(label)),
+    );
+    expect(new Set(names).size).toBe(38);
+    expect(names.toSorted()).toEqual(Object.keys(gameMarks).toSorted());
+    const view = mountVapor(GameBadges, { props: { version: names.join(' / '), iconsOnly: true } });
+    const badges = view.findAll('.edition');
+    expect(badges.map((item) => item.text())).toEqual(names);
+    expect(badges.map((item) => item.attributes('title'))).toEqual(names);
+    const paths = badges.map((item) => {
+      const mark = item.find('.game-mark');
+      expect(mark.attributes('width')).toBe('16');
+      expect(mark.attributes('height')).toBe('16');
+      expect(mark.findAll('path')).toHaveLength(2);
+      return mark
+        .findAll('path')
+        .map((path) => path.attributes('d'))
+        .join('/');
+    });
+    expect(new Set(paths).size).toBe(38);
+    view.unmount();
+  });
+});
+
 describe('Biometrics', () => {
   it('plots the six values on four hexagons and exposes keyboard and pointer selection', ({
     onTestFinished,
@@ -110,6 +139,10 @@ describe('Biometrics', () => {
     expect(view.find('output').text()).toBe('Spe 272');
     await view.find('[max="31"]').setValue('31');
     expect(view.find('output').text()).toBe('Spe 306');
+    await view.find('[aria-label="Stat rules"]').trigger('click');
+    expect(view.find('.limits').text()).toContain('31 IV · 252 EV');
+    await view.find('.sheet [aria-label="Close"]').trigger('click');
+    expect(view.find('.sheet').exists()).toBe(false);
     await view.find('[aria-label="Calculate hp"]').trigger('click');
     expect(view.find('button[aria-label="Nature"]').attributes('disabled')).toBeDefined();
     expect(view.find('footer').text()).toContain('BST 320');
@@ -145,6 +178,8 @@ describe('Species dossier with the fixture schema', () => {
     expect(view.find('.dossier a[href^="/stats/"]').exists()).toBe(false);
     expect(view.findAll('.jump button').map((node) => node.text())).toEqual([
       'Overview',
+      'Stats',
+      'Field',
       'Entries',
       'Defense',
       'Evolution',
@@ -160,18 +195,23 @@ describe('Species dossier with the fixture schema', () => {
     expect(view.find('.matrix [data-type="rock"]').text()).toContain('4×');
     const neutral = view.find('.matrix [data-type="normal"]');
     expect(neutral.text()).toBe('normal');
-    expect(neutral.attributes('aria-label')).toBe('normal against fire / flying 1×');
-    expect(view.find('#defense footer').text()).toMatch(
-      /rock against fire 2× · flying 2× · Total 4×/i,
-    );
+    expect(neutral.attributes('aria-label')).toBe('normal against fire / flying Neutral');
+    expect(view.find('#defense .reading').text()).toMatch(/rock\s*4×/i);
+    expect(view.find('#defense .formula').text()).toMatch(/fire\s*2×\s*flying\s*2×/i);
     await view.find('.matrix [data-type="ground"]').trigger('click');
-    expect(view.find('#defense footer').text()).toContain('Total 0×');
+    expect(view.find('#defense .reading').text()).toMatch(/ground\s*0×/i);
+    await neutral.trigger('click');
+    expect(view.find('#defense .reading').text()).toMatch(/normal\s*Neutral/i);
+    expect(view.find('#defense').text()).not.toContain('1×');
+    await view.find('.matrix [data-type="ground"]').trigger('click');
     expect(view.find('#defense a').attributes('href')).toBe(
       '/types?attack=ground&type=fire&type2=flying',
     );
     expect(view.find('.guide').text()).toContain('Solar Power');
     expect(view.find('.guide').text()).toContain('Hidden');
     expect(view.find('.guide a').attributes('href')).toContain('/abilities?ability=blaze');
+    await view.findAll('.guide .slots button')[1]!.trigger('click');
+    expect(view.find('.guide a').attributes('href')).toContain('/abilities?ability=solar-power');
     expect(view.find('.guide .ratio').text()).toContain('87.5%');
     expect(view.find('.dimensions dl').text()).toContain('90.5 kg');
   });
@@ -189,14 +229,26 @@ describe('Species dossier with the fixture schema', () => {
       'Shield',
       'Y',
     ]);
-    await button(view, 'All 19 entries ↓').trigger('click');
+    await button(view, 'All 19 entries →').trigger('click');
+    await waitFor(() => app.router.currentRoute.value.hash === '#entries', app.client);
     expect(document.activeElement?.id).toBe('entries');
-    expect(view.findAll('#entries dd')).toHaveLength(6);
-    await button(view, 'Show all 19 entries').trigger('click');
-    const entries = view.findAll('#entries dd').map((entry) => entry.text());
+    expect(view.findAll('#entries .transcript p')).toHaveLength(1);
+    const entries: string[] = [];
+    const games: string[] = [];
+    const gamesList = view.findAll('#entry-list button');
+    async function readEntry(index: number): Promise<void> {
+      const key = gamesList[index];
+      if (!key) return;
+      await key.trigger('click');
+      expect(key.attributes('aria-pressed')).toBe('true');
+      expect(key.findAll('.game-mark').length).toBeGreaterThan(0);
+      entries.push(view.find('#entries .transcript p').text());
+      games.push(view.find('#entries .transcript .editions').text());
+      await readEntry(index + 1);
+    }
+    await readEntry(0);
     expect(entries).toHaveLength(19);
     expect(new Set(entries).size).toBe(19);
-    const games = view.findAll('#entries dt').map((group) => group.text());
     expect(entries[games.indexOf('Scarlet')]).toContain('light blue shade');
     expect(entries[games.indexOf('Violet')]).toContain('fly sky-high');
     expect(view.find('#entries').text()).not.toMatch(/\+\d+/);
@@ -214,8 +266,7 @@ describe('Species dossier with the fixture schema', () => {
         "Let's Go Pikachu",
       ]),
     );
-    await button(view, 'Show fewer entries').trigger('click');
-    expect(view.findAll('#entries dd')).toHaveLength(6);
+    expect(view.findAll('#entries .transcript p')).toHaveLength(1);
   });
 
   it('turns pages in the reader without changing species and resets on navigation', async ({
@@ -236,10 +287,10 @@ describe('Species dossier with the fixture schema', () => {
     await reader.trigger('touchend', { changedTouches: [{ clientX: 40, clientY: 80 }] });
     expect(reader.text()).toContain('fly sky-high');
     expect(app.router.currentRoute.value.path).toBe('/6');
-    expect(view.find('.location').text()).toMatch(/Habitat.*Mountain/i);
+    expect(view.find('.terrain-label').text()).toMatch(/Habitat.*Mountain/i);
     await app.router.push('/899');
-    await waitFor(() => view.find('.location').text().includes('Region'), app.client);
-    expect(view.find('.location').text()).toContain('Galar');
+    await waitFor(() => view.find('.terrain-label').text().includes('Region'), app.client);
+    expect(view.find('.terrain-label').text()).toContain('Galar');
     expect(view.find('.entry .edition').text()).toBe('Legends: Arceus');
     expect(view.find('[aria-label="Next entry"]').exists()).toBe(false);
   });
@@ -371,48 +422,42 @@ describe('Species dossier with the fixture schema', () => {
     expect(app.router.currentRoute.value.fullPath).toBe('/6?view=sprite');
   });
 
-  it('keeps the chapter controls in place while scrolling through the dossier', async ({
+  it('keeps the chapter controls in place through linked screens, history and species changes', async ({
     onTestFinished,
   }) => {
     const app = await mountApp({ transport: api().transport, path: '/6?view=card' });
     onTestFinished(() => app.dispose());
     const view = app.wrapper;
     await waitFor(() => view.find('.nameplate .display').exists(), app.client);
-    const screen = view.find('#screen');
     const controls = view.find('.jump').element;
-    Object.defineProperties(screen.element, {
-      clientHeight: { value: 600 },
-      scrollHeight: { value: 3400 },
-    });
-    for (const [i, name] of ['overview', 'entries', 'defense', 'evolution', 'moves'].entries()) {
-      vi.spyOn(view.find('#' + name).element, 'getBoundingClientRect').mockImplementation(
-        () => new DOMRect(0, 200 + i * 600 - screen.element.scrollTop, 800, 600),
-      );
-    }
-    screen.element.scrollTop = 200;
-    await screen.trigger('scroll');
+    const open = async (name: string) => {
+      await button(view, name, '.jump').trigger('click');
+      const hash = name === 'Overview' ? '' : '#' + name.toLowerCase();
+      await waitFor(() => app.router.currentRoute.value.hash === hash, app.client);
+      expect(view.find('.jump [aria-current="location"]').text()).toBe(name);
+      expect(view.find('.jump').element).toBe(controls);
+    };
+    await open('Stats');
     const bar = view.find('.specimen-bar');
     expect(bar.text()).toContain('#0006');
     expect(bar.text()).toContain('Charizard');
-    expect(bar.find('[title="Previous species"]').attributes('href')).toBe('/5?view=card');
+    expect(bar.find('[title="Previous species"]').attributes('href')).toBe('/5?view=card#stats');
     await bar.find('[aria-label="Add favorite"]').trigger('click');
     await waitFor(() => view.find('#favorite').attributes('aria-pressed') === 'true', app.client);
     await bar.find('[aria-label="Add to team"]').trigger('click');
     expect(view.find('.actions .party').attributes('aria-pressed')).toBe('true');
-    expect(bar.find('[aria-current="location"]').text()).toBe('Overview');
-    screen.element.scrollTop = 850;
-    await screen.trigger('scroll');
-    expect(bar.find('[aria-current="location"]').text()).toBe('Entries');
-    screen.element.scrollTop = 1450;
-    await screen.trigger('scroll');
-    expect(bar.find('[aria-current="location"]').text()).toBe('Defense');
-    screen.element.scrollTop = 2800;
-    await screen.trigger('scroll');
-    expect(bar.find('[aria-current="location"]').text()).toBe('Moves');
-    screen.element.scrollTop = 0;
-    await screen.trigger('scroll');
-    expect(view.find('.jump').element).toBe(controls);
-    expect(bar.find('[aria-current="location"]').text()).toBe('Overview');
+    await open('Field');
+    await open('Entries');
+    await open('Defense');
+    await open('Evolution');
+    await open('Moves');
+    app.router.back();
+    await waitFor(() => app.router.currentRoute.value.hash === '#evolution', app.client);
+    expect(view.find('.jump [aria-current="location"]').text()).toBe('Evolution');
+    await bar.find('[title="Next species"]').trigger('click');
+    await waitFor(() => app.router.currentRoute.value.path === '/7', app.client);
+    expect(app.router.currentRoute.value.fullPath).toBe('/7?view=card#evolution');
+    await open('Overview');
   });
 
   it('limits Gen 1 Fly to Yellow and recomputes method counts as filters change', async ({
@@ -426,6 +471,8 @@ describe('Species dossier with the fixture schema', () => {
     const tm = view.find('.methods button[aria-label="TM"]');
     expect(tm.text()).toContain('1');
     expect(view.find('.learnset tbody .codes').text()).toBe('Y');
+    expect(view.findAll('.learnset tbody .codes .game-mark')).toHaveLength(1);
+    expect(view.findAll('.games .game-mark')).toHaveLength(3);
     await button(view, 'Red / Blue', '.games').trigger('click');
     expect(view.find('.learnset tbody').exists()).toBe(false);
     expect(tm.attributes('disabled')).toBeDefined();

@@ -146,8 +146,11 @@ function onContextMenu(event: MouseEvent): void {
             eager
           />
           <span class="names">
-            <span class="dex-row-name">{{ row.name }}</span>
-            <span v-if="!grid" class="genus">{{ row.genus }}</span>
+            <span class="dex-row-name" :title="row.name">{{ row.name }}</span>
+            <span v-if="!grid" class="genus" :title="row.genus"
+              >{{ row.genus.replace(/ Pokémon$/, '')
+              }}<span v-if="row.genus.endsWith(' Pokémon')"> Pokémon</span></span
+            >
           </span>
           <span v-if="row.has3d" class="model" title="3D model available"
             ><InstrumentIcon name="cube3d" :size="16" />3D</span
@@ -293,8 +296,10 @@ td {
 }
 .dex-row .dex-row-sprite {
   transition: transform 120ms var(--snap);
-  width: 3.25rem;
-  height: 3.25rem;
+  width: 4.25rem;
+  height: 4.25rem;
+  border-radius: 50%;
+  background: radial-gradient(circle closest-side, var(--aura), transparent 98%);
   min-height: 0;
   flex: none;
 }
@@ -350,8 +355,8 @@ td {
 }
 .track {
   display: block;
-  width: min(78%, 3.75rem);
-  height: 5px;
+  width: min(80%, 5rem);
+  height: 6px;
   background: var(--chip-ink);
   border-radius: 2px;
   overflow: hidden;
@@ -359,6 +364,7 @@ td {
 .track i {
   display: block;
   height: 100%;
+  min-width: 1px;
   box-shadow:
     inset 0 1px #ffffff55,
     inset 0 -1px #0003;
@@ -400,13 +406,16 @@ td {
   stroke: var(--ink);
   fill: var(--queued);
 }
-@container results (max-width: 65rem) {
+@container results (width < 67rem) {
   .dex-row:not(.is-grid) .dex-row-types :deep(.badge-text) {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
+  }
+  .genus span {
+    display: none;
   }
   .dex-row:not(.is-grid) .model {
     margin-inline-start: auto;
@@ -415,62 +424,86 @@ td {
     display: none;
   }
 }
-@container results (max-width: 57.24rem) {
+@container results (width < 54rem) {
+  .dex-row:not(.is-grid) .model {
+    display: none;
+  }
+  .dex-row:not(.is-grid) .dex-row-name {
+    font-size: 1rem;
+  }
+}
+@container results (width < 48rem) {
   .dex-row:not(.is-grid) {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    grid-template-rows: 3.5rem minmax(0, 1fr);
+    --row-sprite: 4.25rem;
+    --name-start: calc(var(--row-sprite) + 0.5rem);
+    --identity-mid: 2.25rem;
     font-size: 0.8125rem;
   }
   .dex-row:not(.is-grid) .identity {
-    grid-area: 1/1/2/-1;
-    padding-inline: 0.5rem 12.25rem;
+    padding-inline-start: 0.25rem;
   }
   .dex-row:not(.is-grid) .dex-row-link {
     gap: 0.25rem;
   }
   .dex-row:not(.is-grid) .dex-row-sprite {
-    height: 2.75rem;
-    width: 2.75rem;
+    height: var(--row-sprite);
+    width: var(--row-sprite);
   }
-  .dex-row:not(.is-grid) .genus,
-  .dex-row:not(.is-grid) .model {
+  .dex-row:not(.is-grid) .genus {
     display: none;
   }
   .dex-row:not(.is-grid) .names {
-    margin-bottom: 1.125rem;
-  }
-  .dex-row:not(.is-grid) .dex-row-name {
-    font-size: 1rem;
+    margin-bottom: 1.5rem;
   }
   .dex-row:not(.is-grid) .dex-row-number {
     position: absolute;
-    top: 1.875rem;
-    left: 3.5rem;
-    line-height: 1rem;
-    font-size: 0.75rem;
+    inset-block-start: calc(var(--identity-mid) + 0.25rem);
+    inset-inline-start: var(--name-start);
+    font: 500 0.75rem/1rem var(--digits);
   }
   .dex-row:not(.is-grid) .dex-row-types {
     position: absolute;
-    top: 1rem;
-    right: 8.25rem;
+    inset-block-start: calc(var(--identity-mid) + 0.0625rem);
+    inset-inline-start: calc(var(--name-start) + 2.75rem);
+  }
+  .dex-row:not(.is-grid) .dex-row-types :deep(.type-badge) {
+    min-height: 1.375rem;
+    padding-inline: 0.125rem;
+  }
+  .dex-row:not(.is-grid) .total {
+    font-size: 0.875rem;
+  }
+}
+@container results (width < 34rem) {
+  .dex-row:not(.is-grid) {
+    --identity-mid: 1.875rem;
+    --row-sprite: 3.75rem;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-rows: 3.75rem minmax(0, 1fr);
+  }
+  .dex-row:not(.is-grid) .identity {
+    grid-area: 1/1/2/-1;
+    padding-inline-end: 8.25rem;
   }
   .dex-row:not(.is-grid) .total {
     position: absolute;
-    height: 3.5rem;
+    height: 3.75rem;
     top: 0;
-    right: 5.5rem;
+    inset-inline-end: 5.5rem;
     width: 2.75rem;
-    font-size: 0.875rem;
   }
   .dex-row:not(.is-grid) .actions {
     position: absolute;
-    top: 0.375rem;
-    right: 0;
+    top: 0.5rem;
+    inset-inline-end: 0;
   }
   .stat {
     grid-row: 2;
+    display: grid;
+    grid-template-columns: auto auto;
+    align-content: center;
+    gap: 2px 4px;
     font: 600 0.8125rem/1rem var(--digits);
-    gap: 1px;
     padding-bottom: 0.25rem;
   }
   .abbreviation {
@@ -479,23 +512,30 @@ td {
     color: var(--muted);
   }
   .stat .track {
+    grid-column: 1/-1;
+    width: 100%;
+  }
+}
+@container results (width < 24rem) {
+  .stat {
+    display: flex;
+    gap: 0;
+  }
+  .stat .track {
+    width: 75%;
+    height: 4px;
     margin-top: 2px;
   }
 }
-@container results (max-width: 25rem) {
-  .dex-row:not(.is-grid) .identity {
-    padding-right: 8.25rem;
+@container results (width < 20rem) {
+  .dex-row:not(.is-grid) {
+    --row-sprite: 3rem;
   }
-  .dex-row:not(.is-grid) .dex-row-types {
-    top: 1.75rem;
-    left: 6.25rem;
-    right: auto;
-  }
-  .dex-row:not(.is-grid) .dex-row-types :deep(.type-badge) {
-    min-height: 1.25rem;
-    padding-inline: 0.125rem;
+  .dex-row:not(.is-grid) .dex-row-name {
+    font-size: 0.875rem;
   }
 }
+
 .is-grid {
   display: block;
   background: transparent;

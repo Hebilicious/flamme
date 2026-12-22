@@ -43,7 +43,7 @@
 .dossier button:disabled {
   opacity: 0.55;
 }
-.dossier :is(input, textarea):not(.field input) {
+.dossier :is(input, textarea):not(.field input, [type='range']) {
   min-width: 0;
   border: 1px solid var(--rule);
   border-radius: var(--radius);
@@ -52,22 +52,30 @@
   min-height: 44px;
   padding: 6px 8px;
 }
+.dossier #stats {
+  display: grid;
+  align-items: center;
+}
 .dossier .chapter {
   min-width: 0;
-  background: var(--panel);
-  border: 1px solid var(--divider);
-  border-radius: 10px;
-  box-shadow: var(--lift);
+  flex: 1 0 auto;
   padding: var(--chapter-pad);
-  scroll-margin-top: 64px;
+  border-radius: inherit;
+  --ring-offset: -3px;
 }
-.dossier .chapter-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  margin-bottom: 16px;
+.dossier .chapter .eyebrow {
+  color: var(--accent-ink);
+}
+.dossier .chapter .device-label {
+  color: var(--muted);
+  font-weight: 600;
+}
+.dossier .chapter :is(input, textarea):not(.field input) {
+  font-size: 1rem;
+}
+.lcd:has(.dossier) {
+  scroll-padding-block: 68px;
+  overflow-anchor: none;
 }
 .dossier .segments {
   display: flex;
@@ -349,11 +357,6 @@
     --identity-width: 284px;
     --well-height: 390px;
     --scene-gap: 8px;
-  }
-}
-@media (max-width: 62rem) {
-  .dossier .chapter {
-    scroll-margin-top: 116px;
   }
 }
 @media (max-width: 48rem) {

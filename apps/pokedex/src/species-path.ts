@@ -73,8 +73,10 @@ export function speciesLocation(
   id: number,
   generation: number | null,
   current: LocationQuery = {},
+  hash = '',
 ): RouteLocationRaw {
   const query = { ...generationLinkQuery(generation), ...visualQuery(specimenView(current)) };
+  if (hash) return { path: speciesPath(id), query, hash };
   return Object.keys(query).length === 0 ? speciesPath(id) : { path: speciesPath(id), query };
 }
 

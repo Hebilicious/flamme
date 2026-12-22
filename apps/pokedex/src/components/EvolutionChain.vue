@@ -46,14 +46,13 @@ interface Node {
   children: Node[];
   x: number;
   y: number;
-  depth: number;
 }
 
 const tree = computed(() => {
   const nodes = new Map<number, Node>();
   const ordered: Node[] = [];
   for (const form of shown.value?.evolution_chain ?? []) {
-    nodes.set(form.id, { form, conditions: [], children: [], x: 0, y: 0, depth: 0 });
+    nodes.set(form.id, { form, conditions: [], children: [], x: 0, y: 0 });
   }
   for (const edge of shown.value?.evolutionEdges ?? []) {
     const parent = nodes.get(edge.from.id);
@@ -65,17 +64,14 @@ const tree = computed(() => {
     }
     if (!child.conditions.includes(edge.conditionText)) child.conditions.push(edge.conditionText);
   }
-  let height = 0;
-  let width = 128;
+  let rows = 0;
+  let columns = 1;
   function place(node: Node, depth: number) {
-    node.depth = depth;
-    node.x = depth * 352;
-    width = Math.max(width, node.x + 128);
+    node.x = depth;
+    columns = Math.max(columns, depth + 1);
     ordered.push(node);
     if (!node.children.length) {
-      const span = Math.max(136, 64 * node.conditions.length);
-      node.y = height + span / 2;
-      height += span;
+      node.y = rows++;
       return;
     }
     node.children.sort((a, b) => a.form.id - b.form.id);
@@ -83,13 +79,25 @@ const tree = computed(() => {
     node.y = (node.children[0]!.y + node.children.at(-1)!.y) / 2;
   }
   for (const node of nodes.values()) if (!node.parent) place(node, 0);
+  const radial = rows === 8 && columns === 2;
+  ordered.forEach((node, index) => {
+    if (radial) {
+      const cell = !index ? 4 : index <= 4 ? index - 1 : index;
+      node.x = (((cell % 3) + 0.5) * 100) / 3;
+      node.y = ((Math.floor(cell / 3) + 0.5) * 100) / 3;
+    } else {
+      node.x = ((node.x + 0.5) * 100) / columns;
+      node.y = ((node.y + 0.5) * 100) / rows;
+    }
+  });
   const links = ordered.flatMap((node) => {
     if (!node.parent) return [];
-    const x = node.parent.x + 128;
-    const y = node.parent.y;
-    return [{ node, x, y, d: 'M' + x + ' ' + y + 'h18V' + node.y + 'H' + node.x }];
+    const { x, y } = node.parent;
+    const bend = (x + node.x) / 2;
+    const route = radial ? `L${node.x} ${node.y}` : `H${bend}V${node.y}H${node.x}`;
+    return [{ node, d: `M${x} ${y}${route}` }];
   });
-  return { ordered, links, width, height };
+  return { ordered, links, radial, rows, columns };
 });
 
 const path = computed(() => {
@@ -105,41 +113,35 @@ const path = computed(() => {
 
 <template>
   <section class="chapter evolution" data-testid="evolution-chain">
-    <header class="chapter-head">
-      <h2>
-        {{
-          shown && !tree.links.length && tree.ordered.length > 1 ? 'Related species' : 'Evolution'
-        }}
-      </h2>
-      <small v-if="shown && tree.ordered.length <= 1">No known evolution</small>
-      <small v-else-if="shown">{{ tree.ordered.length }} species</small>
-    </header>
+    <h2 class="visually-hidden">
+      {{ shown && !tree.links.length && tree.ordered.length > 1 ? 'Related species' : 'Evolution' }}
+    </h2>
     <div
       class="family"
-      :class="{ branching: tree.links.length }"
-      :style="{ '--width': tree.width + 'px', '--height': tree.height + 'px' }"
+      :class="{ radial: tree.radial, single: tree.ordered.length === 1 }"
+      :style="{
+        '--rows': tree.radial ? 3 : tree.rows,
+        '--columns': tree.radial ? 3 : tree.columns,
+      }"
     >
       <svg
         v-if="tree.links.length"
         class="wiring"
-        :width="tree.width"
-        :height="tree.height"
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
         aria-hidden="true"
       >
-        <g
-          v-for="link in tree.links"
-          :key="link.node.form.id"
-          :class="{ lit: path.has(link.node.form.id) }"
-        >
-          <path :d="link.d" fill="none" stroke="currentColor" stroke-width="2" />
-          <circle
-            v-if="path.has(link.node.form.id)"
-            class="pulse"
-            :cx="link.x"
-            :cy="link.y"
-            r="3"
-            fill="currentColor"
-            :style="{ '--rise': link.node.y - link.y + 'px' }"
+        <g>
+          <path
+            v-for="link in tree.links"
+            :key="link.node.form.id"
+            :class="{ pulse: path.has(link.node.form.id) }"
+            :d="link.d"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="3"
+            stroke-linejoin="round"
+            vector-effect="non-scaling-stroke"
           />
         </g>
       </svg>
@@ -148,7 +150,9 @@ const path = computed(() => {
         :key="node.form.id"
         class="branch"
         :class="{ current: node.form.id === shown?.id, lit: path.has(node.form.id) }"
-        :style="{ '--x': node.x + 'px', '--y': node.y + 'px', '--depth': node.depth }"
+        :style="{ '--x': node.x + '%', '--y': node.y + '%' }"
+        @mouseenter="focused = node.form.id"
+        @mouseleave="focused = null"
         @focusin="focused = node.form.id"
         @focusout="focused = null"
       >
@@ -156,6 +160,7 @@ const path = computed(() => {
           type="button"
           v-if="node.conditions.length"
           class="condition"
+          :title="node.conditions.join(' or ')"
           @click="trigger = node.conditions"
         >
           <span v-for="value in node.conditions" :key="value">{{ value }}</span>
@@ -168,6 +173,7 @@ const path = computed(() => {
         />
         <SpeciesPreviewPlaceholder v-else :number="i + 1" :sprite="node.form" />
         <span v-if="node.form.id === shown?.id" class="marker">Current</span>
+        <strong v-if="tree.ordered.length === 1" class="alone">No known evolution</strong>
       </div>
       <div
         v-for="i in Math.max(0, EVOLUTION_SLOTS - tree.ordered.length)"
@@ -186,199 +192,229 @@ const path = computed(() => {
 
 <style scoped>
 .evolution {
-  container: evolution / inline-size;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
 }
 .family {
+  --across: var(--columns);
+  --down: var(--rows);
+  --pad: clamp(5rem, min(27cqw, 36cqh, (90cqh - 9rem) / var(--down) - 5rem), 20rem);
+  width: 100%;
   display: flex;
-  justify-content: center;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  justify-content: center;
   position: relative;
+  min-height: calc(var(--down) * 11.25rem);
 }
-.wiring,
-.unused {
+.family.radial {
+  --pad: clamp(4rem, (100cqh - 12rem) / 3 - 6.5rem, 10rem);
+  min-height: 27rem;
+  max-width: 70rem;
+}
+.family.single {
+  --pad: min(62cqw, 49cqh, 24rem);
+}
+.unused,
+.family :deep(.preview-numeral),
+.family :deep(.preview-number) {
   display: none;
 }
 .wiring {
   position: absolute;
   inset: 0;
-  color: var(--rule);
+  width: 100%;
+  height: 100%;
+  color: color-mix(in srgb, var(--accent-ink) 50%, transparent);
+  pointer-events: none;
 }
-.branch,
-.vacant {
-  width: 128px;
-  min-height: 108px;
-  position: relative;
+.pulse {
+  color: var(--accent-ink);
+  stroke-width: 5;
+  stroke-dasharray: 10 5;
+  animation: travel 240ms var(--snap);
 }
-.branch.current :deep(.preview) {
-  outline: 2px solid var(--key);
-  outline-offset: 2px;
+@keyframes travel {
+  from {
+    stroke-dashoffset: 60;
+  }
 }
-.marker {
+.branch {
+  width: calc(100% / var(--across) - 6px);
   position: absolute;
-  top: -10px;
-  right: 4px;
-  padding: 2px 5px;
-  background: var(--key);
-  color: var(--on-key);
-  font: 600 0.6875rem var(--digits);
-  text-transform: uppercase;
-  border-radius: 3px;
-}
-.branch :deep(.preview),
-.family :deep(.preview-placeholder) {
-  position: relative;
-  height: 108px;
+  left: var(--x);
+  top: var(--y);
+  translate: -50% -50%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0;
-  justify-content: center;
-  background:
-    radial-gradient(
-      ellipse at 50% 41%,
-      color-mix(in srgb, var(--type-color) 36%, transparent),
-      transparent 74%
-    ),
-    linear-gradient(135deg, var(--panel), var(--deck));
-  box-shadow: var(--seam);
-  border: 1px solid var(--divider);
-  border-radius: 8px;
 }
-.branch.current :deep(.preview) {
-  background-color: color-mix(in srgb, var(--type-color) 28%, var(--panel));
-  border-color: var(--type-fg);
-}
-@media (hover: hover) and (pointer: fine) {
-  .branch :deep(.preview:hover),
-  .condition:hover span {
-    border-color: var(--type-fg);
-    box-shadow:
-      var(--lift),
-      inset 0 0 0 1px var(--type-fg);
-  }
+.branch :deep(.preview),
+.family :deep(.preview-placeholder) {
+  display: grid;
+  justify-items: center;
+  width: 100%;
+  padding: 0;
+  gap: 8px;
+  flex: none;
+  --ring-offset: 2px;
+  border-radius: 20px;
 }
 .branch :deep(.preview-sprite),
 .family :deep(.preview-slot) {
-  width: 80px;
-  height: 80px;
-  min-height: 0;
+  width: var(--pad);
+  height: var(--pad);
   border: 0;
-  background: transparent;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle closest-side, var(--paper) 12%, transparent 81%),
+    radial-gradient(circle closest-side, var(--aura) 78%, var(--paper) 79% 85%, transparent 86%),
+    repeating-conic-gradient(var(--divider) 0 2deg, var(--paper) 2deg 8deg), var(--paper);
+  box-shadow:
+    0 0 0 1px var(--divider),
+    0 0 0 5px var(--glass-face),
+    var(--lift);
+  transition: transform 160ms var(--snap);
+}
+.branch :deep(.preview-sprite img) {
+  filter: drop-shadow(0 5px 2px #18112442);
+}
+.branch.current :deep(.preview-sprite) {
+  box-shadow:
+    0 0 0 3px var(--accent-ink),
+    0 0 0 7px var(--glass-face),
+    var(--lift);
 }
 .branch :deep(.preview-name) {
-  font: 600 0.8125rem/1.2 var(--body);
-  letter-spacing: 0;
-  background: none;
+  width: fit-content;
+  max-width: 100%;
+  font: 700 clamp(0.9375rem, 1.65cqw, 1.375rem)/1.25 var(--display);
+  letter-spacing: -0.02em;
+  color: var(--on-rail);
+  background: var(--rail);
+  border-radius: 2rem;
+  padding: 0.3em 1em;
+  box-shadow: var(--seam);
+  overflow-wrap: anywhere;
 }
-.family :deep(.preview-numeral),
-.family :deep(.preview-number) {
+.marker {
   position: absolute;
-  top: 7px;
-  left: 6px;
-  font: 500 0.6875rem var(--digits);
-  text-shadow: none;
-  color: var(--muted);
+  top: -0.65rem;
+  border-radius: 5px;
+  padding: 3px 7px;
+  background: var(--accent-ink);
+  color: var(--paper);
+  font: 600 0.6875rem var(--digits);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+}
+.condition,
+.alone {
+  order: 1;
+  margin-top: 5px;
+  font: 600 0.875rem/1.32 var(--body);
+  max-width: min(100%, 18rem);
+  background: var(--paper);
+  border-radius: 12px;
+  padding: 5px 12px;
 }
 .condition {
-  display: grid;
-  gap: 4px;
-  align-content: center;
-  min-height: 44px;
-  font: 600 0.8125rem/1.3 var(--body);
-  width: 176px;
-  max-width: 100%;
-  z-index: 1;
+  min-height: 36px;
+  box-shadow:
+    inset 0 0 0 1px var(--rule),
+    var(--seam);
 }
 .condition span {
-  background: var(--panel);
-  border: 1px solid var(--rule);
-  padding: 5px 8px;
-  border-radius: 10px;
+  display: block;
 }
-.lit,
-.wiring .lit {
-  color: var(--key);
+.condition span + span {
+  border-top: 1px solid var(--divider);
 }
-.pulse {
-  animation: travel 220ms var(--snap) both;
-}
-@keyframes travel {
-  0% {
-    opacity: 0;
-    transform: translate(0);
+@media (hover: hover) and (pointer: fine) {
+  .branch :deep(.preview:hover .preview-sprite) {
+    transform: translateY(-4px) scale(1.04);
   }
-  10% {
-    opacity: 1;
-    transform: translateX(18px);
-  }
-  50% {
-    transform: translate(18px, var(--rise));
-  }
-  100% {
-    opacity: 0;
-    transform: translate(224px, var(--rise));
+  .condition:hover {
+    box-shadow:
+      inset 0 0 0 2px var(--accent-ink),
+      var(--lift);
   }
 }
-@container evolution (min-width: 52rem) {
-  .branching {
-    width: var(--width);
-    height: var(--height);
-    margin: auto;
+.branch :deep(.preview:active .preview-sprite) {
+  transform: scale(0.96);
+}
+@container lcd (height < 45rem) {
+  .family {
+    min-height: calc(var(--down) * 9rem);
+    --pad: clamp(4rem, min(27cqw, 36cqh, (100cqh - 12rem) / var(--down) - 6rem), 20rem);
   }
-  .branching .wiring {
-    display: block;
+  .family .branch :deep(.preview-name) {
+    font-size: 0.9375rem;
   }
-  .branching .branch {
-    position: absolute;
-    left: var(--x);
-    top: calc(var(--y) - 54px);
+  .family.radial .condition {
+    min-height: 31px;
+    font-size: 0.8125rem;
+  }
+  .family.radial .branch :deep(.preview) {
+    gap: 5px;
+  }
+}
+@container scene (width < 48rem) {
+  .family:not(.radial, .single) {
+    --across: var(--rows);
+    --down: var(--columns);
+    --pad: clamp(5rem, min(68cqw / var(--across), (86cqh - 9rem) / var(--down) - 5rem), 13rem);
+  }
+  .family:not(.radial) .wiring g {
+    transform: matrix(0, 1, 1, 0, 0, 0);
+  }
+  .family:not(.radial) .branch {
+    left: var(--y);
+    top: var(--x);
+  }
+  .family {
+    min-height: calc(var(--down) * 10.125rem);
+  }
+  .family.radial {
+    --pad: min(22cqw, 12cqh);
+    min-height: 30rem;
+  }
+  .branch :deep(.preview-name) {
+    font-size: 0.875rem;
+    padding-inline: 0.65em;
   }
   .condition {
-    position: absolute;
-    top: 50%;
-    translate: 0 -50%;
-    left: -190px;
-    max-width: none;
+    font-size: 0.8125rem;
+    padding: 4px 8px;
   }
 }
-@container evolution (max-width:51.999rem) {
-  .branching {
-    display: block;
-  }
-  .branching .branch {
-    margin-left: calc(var(--depth) * 18px);
-    width: auto;
-    padding-block: 4px;
-  }
-  .branching .branch:has(.condition) {
-    border-left: 2px solid var(--divider);
-    padding-left: 14px;
-  }
-  .branching .branch:has(.condition)::before {
-    content: '';
-    position: absolute;
-    top: 26px;
-    left: 0;
-    width: 14px;
-    border-top: 2px solid var(--rule);
-  }
-  .branching .branch.lit {
-    border-color: var(--key);
-  }
-  .branching .branch :deep(.preview),
-  .branching .branch :deep(.preview-placeholder) {
-    flex-direction: row;
-    height: 80px;
-    gap: 8px;
-    justify-content: flex-start;
-  }
-  .branching .branch :deep(.preview-name) {
-    width: auto;
+@container scene (width < 30rem) {
+  .family.radial .branch :deep(.preview-name) {
+    font-size: 0.75rem;
+    padding-inline: 0.4em;
   }
   .condition {
-    margin-bottom: 8px;
+    padding-inline: 5px;
+    font-size: 0.75rem;
+  }
+  .condition {
+    line-height: 1.17;
+  }
+  .family:not(.radial) .condition span {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .marker {
+    font-size: 0.625rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pulse {
+    animation: none;
   }
 }
 </style>

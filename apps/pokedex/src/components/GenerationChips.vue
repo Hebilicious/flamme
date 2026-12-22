@@ -24,10 +24,10 @@ const emit = defineEmits<{ select: [generation: number] }>();
         :data-testid="'species-gen-' + generation"
         @click="emit('select', generation)"
       >
-        Gen {{ generation }}
+        <span>Gen </span>{{ generation }}
       </button>
       <button v-else type="button" disabled :title="generationRegion(generation) + ' unavailable'">
-        Gen {{ generation }}
+        <span>Gen </span>{{ generation }}
       </button>
     </template>
   </div>
@@ -35,18 +35,29 @@ const emit = defineEmits<{ select: [generation: number] }>();
 <style scoped>
 .move-generations.segments {
   display: grid;
-  grid-template-columns: repeat(9, minmax(44px, 1fr));
-  margin-bottom: 12px;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  background: var(--glass-face);
+  box-shadow: var(--seam);
 }
 .move-generations.segments button {
-  padding-inline: 2px;
+  padding-inline: 0;
+  gap: 4px;
+  font-family: var(--digits);
 }
-@media (max-width: 40rem) {
+@container scene (width >= 73rem) {
   .move-generations.segments {
-    grid-template-columns: repeat(5, minmax(44px, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    padding: 4px;
   }
-  .move-generations.segments button {
-    font-size: 0.75rem;
+}
+@container scene (width < 35rem) or (50rem <= width < 73rem) {
+  .move-generations.segments button span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
   }
 }
 </style>

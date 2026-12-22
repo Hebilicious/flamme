@@ -1,7 +1,6 @@
 <script setup vapor lang="ts">
-import { computed, shallowRef, watch } from 'vue';
-import { generationRegion, habitatName } from '../../shared/dex-search.js';
-import HabitatLandscape from './HabitatLandscape.vue';
+import { computed, ref, shallowRef, watch } from 'vue';
+import SegmentMeter from './SegmentMeter.vue';
 import { formatHeight, formatWeight } from '../../shared/type-chart.js';
 import { statValue } from '../dex-index.js';
 import { statColumns } from '../dex-query.js';
@@ -11,7 +10,8 @@ import NavLink from './NavLink.vue';
 import { useSpriteUrl } from './Sprite/sprite-url.js';
 
 const props = defineProps<{ readonly species: InfoSpecies }>();
-const habitat = computed(() => props.species.classification.habitat);
+const abilityIndex = ref(0);
+const ability = computed(() => props.species.abilities[abilityIndex.value]?.ability);
 const training = computed(() => props.species.training);
 const breeding = computed(() => props.species.breeding);
 const effort = computed(
@@ -138,158 +138,187 @@ const weight = computed(() => formatWeight(props.species.weight));
 </script>
 
 <template>
-  <section class="chapter dimensions">
-    <header class="chapter-head">
-      <h2>Size comparison</h2>
-      <small>Trainer · 1.7 m / {{ formatHeight(17).imperial }}</small>
-    </header>
-    <div class="silhouettes" aria-hidden="true" :style="{ '--unit': ruler?.unit }">
-      <template v-if="ruler">
-        <span
-          v-for="tick in ruler.ticks"
-          :key="tick"
-          class="tick"
-          :style="{ bottom: 'calc(' + tick + ' * var(--unit))' }"
-        >
-          {{ (tick / 10).toFixed(1) }} m
-        </span>
-        <TrainerSilhouette class="trainer" />
-        <div
-          v-if="sprite"
-          :style="{
-            height: 'calc(' + species.height + ' * var(--unit))',
-            aspectRatio: ruler.crop.aspect,
-            maskSize: ruler.crop.maskSize,
-            maskPosition: ruler.crop.maskPosition,
-            maskImage: 'url(' + sprite + ')',
-          }"
-        ></div>
-      </template>
-    </div>
-    <dl>
-      <div>
-        <dt>Height</dt>
-        <dd>{{ height.metric }} <small>{{ height.imperial }}</small></dd>
+  <section class="chapter guide" aria-label="Field guide">
+    <div class="dimensions">
+      <div class="caption">
+        <h2 class="eyebrow">Size</h2>
+        <small>Trainer · 1.7 m / {{ formatHeight(17).imperial }}</small>
       </div>
-      <div>
-        <dt>Weight</dt>
-        <dd>{{ weight.metric }} <small>{{ weight.imperial }}</small></dd>
+      <div class="silhouettes" aria-hidden="true" :style="{ '--unit': ruler?.unit }">
+        <template v-if="ruler">
+          <span
+            v-for="tick in ruler.ticks"
+            :key="tick"
+            class="tick"
+            :style="{ bottom: 'calc(' + tick + ' * var(--unit))' }"
+          >
+            {{ (tick / 10).toFixed(1) }} m
+          </span>
+          <TrainerSilhouette class="trainer" />
+          <div
+            v-if="sprite"
+            :style="{
+              height: 'calc(' + species.height + ' * var(--unit))',
+              aspectRatio: ruler.crop.aspect,
+              maskSize: ruler.crop.maskSize,
+              maskPosition: ruler.crop.maskPosition,
+              maskImage: 'url(' + sprite + ')',
+            }"
+          ></div>
+        </template>
       </div>
-      <div class="location">
-        <HabitatLandscape :habitat="habitat" />
-        <dt>{{ habitat ? 'Habitat' : 'Region' }}</dt>
-        <dd>{{ habitat ? habitatName(habitat) : generationRegion(species.generation) }}</dd>
-      </div>
-    </dl>
-  </section>
-  <div class="guide">
-    <section class="chapter">
-      <header class="chapter-head"><h2>Abilities</h2></header>
-      <details v-for="slot in species.abilities" :key="slot.slot">
-        <summary>
-          {{ slot.ability.name }} <span>{{ slot.isHidden ? 'Hidden' : 'Slot ' + slot.slot }}</span>
-        </summary>
-        <NavLink :to="{ path: '/abilities', query: { ability: slot.ability.slug } }"
-          >{{ slot.ability.name }} · {{ slot.ability.speciesCount }} species ↗</NavLink
-        >
-        <p>{{ slot.ability.shortEffect || 'Effect unknown' }}</p>
-      </details>
-      <p v-if="!species.abilities.length">Unknown</p>
-    </section>
-    <section class="chapter">
-      <header class="chapter-head"><h2>Training</h2></header>
       <dl>
         <div>
-          <dt>EV yield</dt>
-          <dd>{{ effort }}</dd>
+          <dt>Height</dt>
+          <dd>{{ height.metric }} <small>{{ height.imperial }}</small></dd>
         </div>
         <div>
-          <dt>Catch rate</dt>
-          <dd>{{ training.captureRate }} / 255</dd>
+          <dt>Weight</dt>
+          <dd>{{ weight.metric }} <small>{{ weight.imperial }}</small></dd>
         </div>
-        <div class="chance">
-          <svg
-            width="64"
-            height="40"
-            viewBox="0 0 64 36"
-            fill="none"
-            stroke-width="6"
-            aria-hidden="true"
+      </dl>
+    </div>
+    <div class="biology">
+      <div class="abilities">
+        <h2 class="eyebrow">Abilities</h2>
+        <div v-if="ability" class="slots">
+          <button
+            v-for="(slot, i) in species.abilities"
+            :key="slot.slot"
+            type="button"
+            :aria-pressed="i === abilityIndex"
+            @click="abilityIndex = i"
           >
-            <path d="M4 32a28 28 0 0 1 56 0" stroke="var(--inset)" />
-            <path
-              d="M4 32a28 28 0 0 1 56 0"
-              stroke="var(--key)"
+            <span>{{ slot.isHidden ? 'Hidden' : 'Slot ' + slot.slot }}</span>{{ slot.ability.name }}
+          </button>
+        </div>
+        <p v-if="ability" aria-live="polite">
+          {{ ability.shortEffect || 'Effect unknown' }}
+          <NavLink
+            :to="{ path: '/abilities', query: { ability: ability.slug } }"
+            :aria-label="'Inspect ' + ability.name"
+            >{{ ability.speciesCount }} species ↗</NavLink
+          >
+        </p>
+        <p v-else>Unknown</p>
+      </div>
+      <div class="instruments rail">
+        <div class="gauge">
+          <svg viewBox="0 0 100 100" width="100" height="100" aria-hidden="true" fill="none">
+            <circle cx="50" cy="50" r="45" stroke="var(--ink-soft)" stroke-width="8" />
+            <circle
+              cx="50"
+              cy="50"
+              r="45"
+              stroke="var(--signal)"
+              stroke-width="8"
               pathLength="100"
               :stroke-dasharray="training.catchProbability + ' 100'"
+              transform="rotate(-90 50 50)"
             />
+            <path
+              d="M15 47a35 35 0 0 1 70 0ZM15 53a35 35 0 0 0 70 0Z"
+              fill="var(--type-color)"
+              opacity=".24"
+            />
+            <circle cx="50" cy="50" r="13" fill="var(--rail)" stroke="var(--rail)" />
           </svg>
-          <small>≈ {{ training.catchProbability }}% · Poké Ball · Full HP · No status</small>
+          <strong>≈{{ training.catchProbability }}%</strong>
         </div>
+        <div class="capture">
+          <span>Catch rate <b>{{ training.captureRate }} / 255</b></span>
+          <small>Poké Ball · Full HP · No status</small>
+          <span>Friendship <b>{{ training.baseHappiness }}</b></span>
+          <SegmentMeter :value="training.baseHappiness" :max="255" />
+        </div>
+        <dl>
+          <div>
+            <dt>EV yield</dt>
+            <dd>{{ effort }}</dd>
+          </div>
+          <div>
+            <dt>Base XP</dt>
+            <dd>{{ training.baseExperience }}</dd>
+          </div>
+          <div>
+            <dt>Growth</dt>
+            <dd>{{ training.growthRate.replaceAll('-', ' ') }}</dd>
+          </div>
+        </dl>
+      </div>
+      <div class="breeding">
+        <svg viewBox="0 0 72 80" width="72" height="80" fill="none" aria-hidden="true">
+          <path
+            d="M36 4C19 4 7 33 7 50a29 26 0 0 0 58 0C65 33 53 4 36 4Z"
+            fill="var(--panel)"
+            stroke="var(--accent-ink)"
+            stroke-width="3"
+          />
+          <path
+            d="M19 21Q36 5 36 20T19 32ZM63 48Q45 58 44 41T58 28ZM21 70Q14 48 26 49T36 74Z"
+            fill="var(--type-color)"
+            stroke="var(--accent-ink)"
+            stroke-width="2"
+          />
+        </svg>
         <div>
-          <dt>Base happiness</dt>
-          <dd>{{ training.baseHappiness }}</dd>
+          <h2 class="eyebrow">Egg groups</h2>
+          <strong>{{ breeding.eggGroups.join(' · ').replaceAll('-', ' ') || 'Unknown' }}</strong>
+          <small
+            >{{ breeding.hatchCounter }} cycles · ≈
+            {{ breeding.eggSteps.toLocaleString('en-US') }} steps</small
+          >
         </div>
-        <div>
-          <dt>Base experience</dt>
-          <dd>{{ training.baseExperience }}</dd>
+        <div class="ratio">
+          <span v-if="breeding.genderless">Genderless</span>
+          <template v-else>
+            <span>♂ {{ breeding.malePercent }}%</span><span>♀ {{ breeding.femalePercent }}%</span>
+            <div class="gender"><i :style="{ width: breeding.malePercent + '%' }"></i></div>
+          </template>
         </div>
-        <div>
-          <dt>Growth rate</dt>
-          <dd>{{ training.growthRate.replaceAll('-', ' ') }}</dd>
-        </div>
-      </dl>
-    </section>
-    <section class="chapter">
-      <header class="chapter-head"><h2>Breeding</h2></header>
-      <dl>
-        <div>
-          <dt>Egg groups</dt>
-          <dd>{{ breeding.eggGroups.join(' · ').replaceAll('-', ' ') || 'Unknown' }}</dd>
-        </div>
-        <div>
-          <dt>Egg cycles</dt>
-          <dd>{{ breeding.hatchCounter }}</dd>
-        </div>
-        <div>
-          <dt>Steps</dt>
-          <dd>≈ {{ breeding.eggSteps.toLocaleString('en-US') }}</dd>
-        </div>
-        <div>
-          <dt>Gender ratio</dt>
-          <dd v-if="breeding.genderless">Genderless</dd>
-        </div>
-      </dl>
-      <template v-if="!breeding.genderless">
-        <div class="gender"><i :style="{ width: breeding.malePercent + '%' }"></i></div>
-        <div class="ratio digits">
-          <span>♂ {{ breeding.malePercent }}%</span><span>♀ {{ breeding.femalePercent }}%</span>
-        </div>
-      </template>
-    </section>
-  </div>
+      </div>
+    </div>
+  </section>
 </template>
 
 <style scoped>
 .guide {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--section-gap);
-  grid-column: 1/-1;
+  grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+  align-items: center;
+  gap: 4cqw;
+  padding-inline: 3cqw;
+}
+.dimensions,
+.biology {
+  min-width: 0;
+}
+.biology {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(14px, 3.5cqh, 36px);
+}
+.caption,
+.capture span:not(.segment-meter),
+.ratio,
+dl,
+.slots,
+.breeding {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.breeding > :last-child {
+  margin-inline-start: auto;
 }
 .silhouettes {
   position: relative;
   container-type: size;
-  height: 220px;
+  height: clamp(13rem, 53cqh, 30rem);
   color: var(--ink);
-  border-bottom: 2px solid var(--rule);
-  background:
-    linear-gradient(90deg, transparent 97%, var(--divider) 97%) 0 0 / 24px 100%,
-    radial-gradient(
-      ellipse 55% 85% at 75% 90%,
-      color-mix(in srgb, var(--type-color) 28%, transparent),
-      transparent
-    );
+  border-bottom: 2px solid var(--accent-ink);
+  background: linear-gradient(90deg, transparent 97%, var(--divider) 97%) 0 0 / 24px 100%;
+  margin-block: 10px 18px;
 }
 .tick {
   position: absolute;
@@ -298,8 +327,9 @@ const weight = computed(() => formatWeight(props.species.weight));
   align-items: center;
   gap: 6px;
   transform: translateY(50%);
-  color: var(--muted);
+  color: var(--ink);
   font: 500 0.6875rem var(--digits);
+  text-shadow: 0 0 4px var(--paper);
 }
 .tick::after {
   content: '';
@@ -322,137 +352,333 @@ const weight = computed(() => formatWeight(props.species.weight));
 .silhouettes div {
   left: 74%;
   mask-repeat: no-repeat;
-  background: var(--type-fg);
+  background: linear-gradient(var(--type-fg), var(--accent-ink));
 }
-dl > div,
-.ratio {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  min-height: 44px;
-  padding-block: 7px;
-  border-top: 1px solid var(--divider);
+dt,
+.slots button span,
+.capture {
+  font: 600 0.8125rem/1.35 var(--body);
 }
-dt {
-  color: var(--muted);
-  font-size: 0.875rem;
-}
-dd {
-  text-align: right;
-  font: 600 0.875rem/1.4 var(--digits);
-  text-transform: capitalize;
+dd,
+.breeding strong {
+  font: 700 1.125rem/1.4 var(--display);
 }
 .dimensions dd {
-  text-transform: none;
+  font-size: clamp(1.125rem, 2cqw, 1.625rem);
 }
-.dimensions .location {
-  display: grid;
-  align-content: center;
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  min-height: 82px;
-  padding-inline: 14px;
-  border-radius: 10px;
-  border: none;
-  gap: 2px;
-  background: linear-gradient(140deg, var(--type-color) 33%, var(--secondary));
-  box-shadow: inset 0 0 0 1px var(--divider);
+.dimensions div:last-child {
+  text-align: end;
 }
-.location .landscape {
-  position: absolute;
-  inset: 0;
-  z-index: -2;
+.dimensions dl,
+.breeding {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--glass-face);
 }
-.location::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: linear-gradient(
-    90deg,
-    var(--rail) 0%,
-    color-mix(in srgb, var(--rail) 90%, transparent) 30%,
-    transparent 68%
-  );
+.slots {
+  margin-block: 10px;
 }
-.location dt {
-  color: var(--rail-muted);
-  font: 600 0.75rem/1.4 var(--digits);
+.slots button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  flex: 1;
+  align-self: stretch;
+  min-height: 58px;
+  border-radius: 12px;
+  padding: 6px 10px;
+  text-align: start;
+  font: 700 1.125rem/1.2 var(--display);
+  box-shadow: var(--seam);
+  border: 1px solid var(--rule);
+  background: var(--glass-face);
+}
+.slots button span {
+  display: block;
+  font: 600 0.6875rem/1.4 var(--digits);
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
-.dimensions .location dd {
-  text-align: start;
-  color: var(--on-rail);
-  font: 700 1.125rem/1.25 var(--display);
+.slots [aria-pressed='true'] {
+  background: var(--rail);
+  border-color: var(--rail);
+  color: var(--signal);
+}
+.abilities p {
+  min-height: 3.25rem;
+  font: 400 0.9375rem/1.55 var(--body);
+  text-wrap: pretty;
+}
+.abilities a {
+  display: inline-block;
+  color: var(--accent-ink);
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.instruments {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 14px 24px;
+  padding: clamp(16px, 2cqw, 28px);
+  border-radius: 18px;
+  box-shadow: var(--lift), var(--seam);
+  background: linear-gradient(130deg, var(--ink-soft), transparent 80%), var(--rail);
+}
+.instruments small,
+.instruments dt {
+  color: var(--rail-muted);
+}
+.instruments dl {
+  grid-column: 1/-1;
+  align-items: start;
+}
+.instruments dd,
+.breeding strong {
   text-transform: capitalize;
 }
-.chance svg {
+.gauge {
+  display: grid;
+  place-items: center;
+  align-self: center;
+}
+.gauge > * {
+  grid-area: 1/1;
+}
+.gauge strong {
+  font: 600 1rem var(--digits);
+  color: var(--on-rail);
+}
+.capture {
+  display: grid;
+  align-content: center;
+  gap: 4px;
+}
+.capture b {
+  font: 600 1rem var(--digits);
+  color: var(--signal);
+}
+.capture .segment-meter {
+  --meter-color: var(--stat-low);
+  --step: 5%;
+}
+.capture small {
+  margin-bottom: 6px;
+}
+.breeding svg {
   flex: none;
+  width: 13%;
+  height: auto;
+}
+.breeding strong,
+.breeding small {
+  display: block;
+}
+.ratio {
+  flex-wrap: wrap;
+  font: 600 0.8125rem var(--digits);
+  gap: 6px;
+}
+.ratio span {
+  white-space: nowrap;
 }
 .gender {
-  display: flex;
   width: 100%;
-  height: 12px;
+  height: 10px;
   border-radius: 4px;
-  background: #e38fbc;
-  border: 1px solid var(--rule);
+  background: var(--game-pearl);
   overflow: hidden;
 }
 .gender i {
-  background: #589adb;
+  display: block;
+  height: 100%;
+  background: var(--game-blue);
 }
-.ratio {
-  border: none;
+@media (hover: hover) and (pointer: fine) {
+  .slots button:hover {
+    box-shadow:
+      inset 0 0 0 2px var(--type-fg),
+      var(--seam);
+  }
+  .abilities a:hover {
+    text-decoration-thickness: 2px;
+  }
 }
-details {
-  border-top: 1px solid var(--divider);
-  padding-block: 4px 10px;
-  display: flex;
-  flex-direction: column;
+@container scene (width < 65rem) {
+  .guide {
+    gap: 2cqw;
+    grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
+  }
+  .breeding {
+    flex-wrap: wrap;
+    justify-content: start;
+  }
+  .ratio {
+    flex: 1 0 9rem;
+  }
+  .slots button {
+    font-size: 1rem;
+  }
+  .dimensions small {
+    display: block;
+  }
 }
-summary {
-  font-weight: 600;
-  cursor: pointer;
-  line-height: 44px;
+@container lcd (height < 45rem) {
+  .biology {
+    gap: 12px;
+  }
+  .silhouettes {
+    height: 48cqh;
+  }
+  .dimensions dl,
+  .breeding {
+    padding: 8px 12px;
+  }
+  .instruments {
+    padding: 16px;
+    gap: 8px 18px;
+  }
+  .slots {
+    margin-block: 6px;
+  }
 }
-summary span {
-  float: right;
-  font: 600 0.75rem/24px var(--digits);
-  padding-inline: 6px;
-  background: var(--inset);
-  border-radius: 4px;
-  margin-block: 10px;
-}
-details p {
-  font-size: 0.875rem;
-  color: var(--muted);
-}
-details:not([open])::details-content {
-  content-visibility: visible;
-}
-details:not([open]) p {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-details:not([open]) a {
-  display: none;
-}
-details a {
-  color: var(--key);
-  font-size: 0.875rem;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-}
-@media (max-width: 60rem) {
+@container scene (width < 47rem) {
   .guide {
     grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+    align-content: center;
+  }
+  .dimensions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 3px 8px;
+  }
+  .caption {
+    grid-column: 1/-1;
+  }
+  .silhouettes {
+    height: clamp(108px, 15cqh, 13rem);
+    margin-block: 4px;
+  }
+  .dimensions dl {
+    flex-direction: column;
+    align-items: end;
+    gap: 4px;
+    padding: 5px 8px;
+    text-align: end;
+  }
+  .dimensions dd {
+    font-size: 1rem;
+    line-height: 1.1;
+  }
+  .dimensions dd small {
+    display: block;
+  }
+  .trainer {
+    left: 36%;
+  }
+  .tick {
+    font-size: 0.625rem;
+  }
+  .dimensions dt {
+    font-size: 0.75rem;
+  }
+  .abilities h2 {
+    position: absolute;
+    clip-path: inset(50%);
+    height: 1px;
+    overflow: hidden;
+  }
+  .slots button span {
+    font-size: 0.625rem;
+  }
+  .dimensions small {
+    display: inline;
+  }
+  .biology {
+    gap: 9px;
+  }
+  .abilities p {
+    font-size: 0.875rem;
+    min-height: 0;
+  }
+  .slots {
+    margin-block: 0 4px;
+    gap: 4px;
+  }
+  .slots button {
+    font-size: 0.9375rem;
+    padding: 6px;
+    min-height: 48px;
+  }
+  .instruments {
+    padding: 9px;
+    gap: 5px 8px;
+    border-radius: 12px;
+  }
+  .instruments dd {
+    font-size: 0.875rem;
+  }
+  .capture small {
+    margin-bottom: 0;
+  }
+  .capture b {
+    font-size: 0.875rem;
+  }
+  .gauge {
+    width: 64px;
+  }
+  .breeding strong {
+    font-size: 1rem;
+  }
+  .breeding small {
+    font-size: 0.75rem;
+  }
+  .breeding {
+    gap: 4px 10px;
+  }
+  .ratio {
+    flex-wrap: nowrap;
+    gap: 8px;
+    font-size: 0.75rem;
+  }
+  .gender {
+    order: -1;
+    height: 8px;
+  }
+  .gauge svg {
+    width: 64px;
+    height: auto;
+  }
+  .gauge strong {
+    font-size: 0.8125rem;
+  }
+  .capture small,
+  .dimensions small {
+    font-size: 0.75rem;
+  }
+  .breeding {
+    padding: 8px;
+  }
+}
+@container scene (width < 22rem) {
+  .slots button {
+    font-size: 0.8125rem;
+    padding-inline: 4px;
+  }
+  .abilities p {
+    font-size: 0.8125rem;
+    line-height: 1.45;
+  }
+  .instruments dt {
+    font-size: 0.75rem;
+  }
+  .instruments dd {
+    font-size: 0.8125rem;
+  }
+  .capture small {
+    font-size: 0.6875rem;
   }
 }
 </style>

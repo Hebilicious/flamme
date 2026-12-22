@@ -13,7 +13,7 @@ const warm = useSpeciesWarm();
 <template>
   <nav class="species-nav" aria-label="Adjacent species">
     <NavLink
-      :to="speciesLocation(props.id - 1, props.generation, route.query)"
+      :to="speciesLocation(props.id - 1, props.generation, route.query, route.hash)"
       :disabled="props.id <= 1"
       direction="back"
       :prefetch="() => warm(props.id - 1)"
@@ -21,7 +21,7 @@ const warm = useSpeciesWarm();
       ><InstrumentIcon name="chevron-left" :size="20" /><span>previous</span></NavLink
     >
     <NavLink
-      :to="speciesLocation(props.id + 1, props.generation, route.query)"
+      :to="speciesLocation(props.id + 1, props.generation, route.query, route.hash)"
       :disabled="props.id >= DEX_SIZE"
       :prefetch="() => warm(props.id + 1)"
       title="Next species"

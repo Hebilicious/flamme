@@ -27,9 +27,11 @@ export function useDexNavigation(): DexNavigation {
 
   async function push(to: RouteLocationRaw, direction: TransitionDirection): Promise<void> {
     try {
+      const sameChapter =
+        typeof to !== 'string' && !!to.hash && to.hash === router.currentRoute.value.hash;
       await runViewTransition(() => router.push(to), {
         direction,
-        transition: !viewTransitionInFlight(),
+        transition: !sameChapter && !viewTransitionInFlight(),
         settle: 'update',
       });
     } catch {}
@@ -62,8 +64,9 @@ export function useDexNavigation(): DexNavigation {
     async openSpecies(id: number, direction: TransitionDirection = 'forward'): Promise<void> {
       prepareSpriteMorph(id);
       await nextTick();
-      const { query } = router.currentRoute.value;
-      await open(speciesLocation(id, generationFromQuery(query['gen']), query), direction);
+      const { query, params, hash } = router.currentRoute.value;
+      const chapter = params['id'] === undefined ? '' : hash;
+      await open(speciesLocation(id, generationFromQuery(query['gen']), query, chapter), direction);
     },
   };
 }

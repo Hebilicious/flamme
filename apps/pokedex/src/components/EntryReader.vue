@@ -87,7 +87,7 @@ watch(
         aria-controls="entries"
         @click="emit('entries', $event.detail > 0)"
       >
-        All {{ count }} entries ↓
+        All {{ count }} entries →
       </button>
       <span v-else class="eyebrow">Pokédex entry</span>
       <div v-if="count > 1" class="paging">
@@ -190,7 +190,8 @@ watch(
   font: 600 0.8125rem/1.45 var(--body);
 }
 .entry :deep(.edition) {
-  display: inline-block;
+  display: inline-flex;
+  vertical-align: middle;
   white-space: nowrap;
   background: none;
   box-shadow: none;
@@ -198,11 +199,6 @@ watch(
   padding: 0;
   font: inherit;
   margin-inline-end: 10px;
-}
-.entry :deep(.edition::before) {
-  display: inline-block;
-  margin-inline-end: 6px;
-  vertical-align: 0.06em;
 }
 .entry .flavor-text {
   margin-top: 10px;
