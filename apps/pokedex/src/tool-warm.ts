@@ -3,6 +3,7 @@ import AbilitiesIndex from './documents/AbilitiesIndex.gql';
 import MovesIndex from './documents/MovesIndex.gql';
 import PartyRoster from './documents/PartyRoster.gql';
 import TypeChart from './documents/TypeChart.gql';
+import SpeciesList from './pages/dex/+page.gql';
 
 /** Warm only missing tool indexes. Learners and ability holders load when a record is opened. */
 export async function warmToolIndexes(client: Client, fetch: TransportFn): Promise<void> {
@@ -15,6 +16,7 @@ export async function warmToolIndexes(client: Client, fetch: TransportFn): Promi
     warm(AbilitiesIndex),
     warm(MovesIndex),
     warm(PartyRoster),
+    warm(SpeciesList),
     warm(TypeChart),
   ]);
 }

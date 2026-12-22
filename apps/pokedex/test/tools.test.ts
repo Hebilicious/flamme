@@ -622,10 +622,10 @@ it('warms missing tool indexes once and leaves secondary data on demand', async 
       .filter((e) => e.prefetch)
       .map((e) => e.operationName)
       .toSorted(),
-  ).toEqual(['AbilitiesIndex', 'MovesIndex', 'PartyRoster']);
-  expect(hud.totalRequests.value).toBe(4);
+  ).toEqual(['AbilitiesIndex', 'MovesIndex', 'PartyRoster', 'SpeciesList']);
+  expect(hud.totalRequests.value).toBe(5);
   await warmToolIndexes(app.client, prefetch);
-  expect(hud.totalRequests.value).toBe(4);
+  expect(hud.totalRequests.value).toBe(5);
   expect(hud.cacheHits.value).toBe(0);
 });
 
