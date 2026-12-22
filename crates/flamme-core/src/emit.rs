@@ -3154,29 +3154,34 @@ pub(crate) fn emit_tree_with_types<'a>(
         .filter(|document| keep_artifact(document))
         .map(|document| (document, types(document)))
         .collect();
-    let mut files = crate::session::ordered_map(&artifacts, |&(document, fragment_types)| {
+    let artifact = |&(document, fragment_types): &(&IrDocument, &[(String, String)])| {
         (
             format!("artifacts/{}.ts", document.name),
             render_artifact(document, schema, config, &conditional, fragment_types),
         )
-    });
-    files.push(("index.ts".into(), emit_index(documents)));
-    files.push((
-        "ambient.d.ts".into(),
-        emit_ambient(documents, &config.routing.document_extensions()),
-    ));
-    files.push(("props.ts".into(), emit_props_file(documents)));
-    files.push(("schema.graphql".into(), emit_schema_file(schema)));
-    files.push(("graphql/enums.ts".into(), emit_enums(schema)));
-    files.push(("graphql/inputs.ts".into(), emit_inputs(schema)));
-    files.push(("tsconfig.json".into(), emit_tsconfig()));
-    files.push(("runtime/index.ts".into(), emit_runtime_index(schema, config)));
-    files.push(("manifest.json".into(), emit_manifest(documents, schema, config, persisted)));
-    if persisted {
+    };
+    let (mut files, aggregate) = crate::session::ordered_map_with(&artifacts, artifact, || {
+        let mut files = Vec::new();
+        files.push(("index.ts".into(), emit_index(documents)));
         files.push((
-            PERSISTED_MANIFEST_FILE.into(),
-            emit_persisted_manifest(documents, COMPILER_VERSION),
+            "ambient.d.ts".into(),
+            emit_ambient(documents, &config.routing.document_extensions()),
         ));
-    }
+        files.push(("props.ts".into(), emit_props_file(documents)));
+        files.push(("schema.graphql".into(), emit_schema_file(schema)));
+        files.push(("graphql/enums.ts".into(), emit_enums(schema)));
+        files.push(("graphql/inputs.ts".into(), emit_inputs(schema)));
+        files.push(("tsconfig.json".into(), emit_tsconfig()));
+        files.push(("runtime/index.ts".into(), emit_runtime_index(schema, config)));
+        files.push(("manifest.json".into(), emit_manifest(documents, schema, config, persisted)));
+        if persisted {
+            files.push((
+                PERSISTED_MANIFEST_FILE.into(),
+                emit_persisted_manifest(documents, COMPILER_VERSION),
+            ));
+        }
+        files
+    });
+    files.extend(aggregate);
     files
 }

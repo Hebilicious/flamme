@@ -788,9 +788,18 @@ fn artifact_on_disk(config: &RustConfig, name: &str) -> bool {
     std::fs::metadata(path).map(|metadata| metadata.is_file()).unwrap_or(false)
 }
 
+/// Maps independent documents into output slots in source order.
+pub(crate) fn ordered_map<T: Sync, R: Send>(items: &[T], map: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    ordered_map_with(items, map, || ()).0
+}
+
 /// Each worker takes an input and its output slot together. The caller drains the same
 /// queue, so all items still run if the system refuses to start a worker.
-pub(crate) fn ordered_map<T: Sync, R: Send>(items: &[T], map: impl Fn(&T) -> R + Sync) -> Vec<R> {
+pub(crate) fn ordered_map_with<T: Sync, R: Send, U>(
+    items: &[T],
+    map: impl Fn(&T) -> R + Sync,
+    caller: impl FnOnce() -> U,
+) -> (Vec<R>, U) {
     let workers = std::thread::available_parallelism().map_or(1, usize::from).min(8).min(items.len());
     let mut results: Vec<Option<R>> = std::iter::repeat_with(|| None).take(items.len()).collect();
     let jobs = std::sync::Mutex::new(items.iter().zip(&mut results));
@@ -799,7 +808,7 @@ pub(crate) fn ordered_map<T: Sync, R: Send>(items: &[T], map: impl Fn(&T) -> R +
         let Some((item, slot)) = next else { break };
         *slot = Some(map(item));
     };
-    std::thread::scope(|scope| {
+    let extra = std::thread::scope(|scope| {
         let handles: Vec<_> = (1..workers)
             .filter_map(|_| {
                 std::thread::Builder::new()
@@ -808,12 +817,15 @@ pub(crate) fn ordered_map<T: Sync, R: Send>(items: &[T], map: impl Fn(&T) -> R +
                     .ok()
             })
             .collect();
+        let extra = caller();
         work();
         for worker in handles {
             worker.join().unwrap_or_else(|error| std::panic::resume_unwind(error));
         }
+        extra
     });
-    results.into_iter().map(|slot| slot.expect("one result per document")).collect()
+    let results = results.into_iter().map(|slot| slot.expect("one result per document")).collect();
+    (results, extra)
 }
 
 /// The message a file whose reader thread panicked reports.
