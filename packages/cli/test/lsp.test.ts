@@ -252,17 +252,19 @@ describe('flamme lsp', () => {
     expect(JSON.parse(stderr.join('\n'))).toMatchObject({ kind: 'internal' });
   });
 
-  it('starts with an empty preset when no config exists and settles cleanly on pre-aborted signal', async () => {
+  it('returns 130 before startup and accepts EOF without a config', async () => {
     const root = mkdtempSync(join(tmpdir(), 'flamme-cli-lsp-nocfg-'));
     tempDirs.push(root);
+    const stderr: string[] = [];
     const controller = new AbortController();
     controller.abort();
     const code = await run(
       ['lsp', '--stdio'],
-      { cwd: root, stdout: () => {}, stderr: () => {} },
+      { cwd: root, stdout: () => {}, stderr: (line) => stderr.push(line) },
       { input: new PassThrough(), output: new PassThrough(), signal: controller.signal },
     );
     expect(code).toBe(130);
+    expect(JSON.parse(stderr.join(''))).toMatchObject({ kind: 'cancelled' });
 
     const input = new PassThrough();
     const output = new PassThrough();
@@ -303,9 +305,10 @@ describe('flamme lsp', () => {
     });
   });
 
-  it('returns exit 130 when aborted while serving', async () => {
+  it('returns exit 0 when aborted while serving', async () => {
     const root = mkdtempSync(join(tmpdir(), 'flamme-cli-lsp-abort-'));
     tempDirs.push(root);
+    const stderr: string[] = [];
     const controller = new AbortController();
     const input = new PassThrough();
     const output = new PassThrough();
@@ -314,7 +317,7 @@ describe('flamme lsp', () => {
     });
     const pendingAbort = run(
       ['lsp', '--stdio'],
-      { cwd: root, stdout: () => {}, stderr: () => {} },
+      { cwd: root, stdout: () => {}, stderr: (line) => stderr.push(line) },
       { input, output, signal: controller.signal },
     );
     sendLsp(input, {
@@ -325,7 +328,8 @@ describe('flamme lsp', () => {
     });
     await ready;
     controller.abort();
-    expect(await pendingAbort).toBe(130);
+    expect(await pendingAbort).toBe(0);
+    expect(stderr).toEqual([]);
   });
 
   it('fails with exit 5 on a missing Content-Length header', async () => {
