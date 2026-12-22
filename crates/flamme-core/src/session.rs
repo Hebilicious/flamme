@@ -422,9 +422,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
                 || previous.defer != config.defer
                 || previous.resolve_queries != resolve_queries
         });
-        let build_ir = |document: &RawDocument, sources: &[RawDocument]| {
-            build_ir_with_types(document, sources, companion_index, &schema, config, Vec::new())
-        };
+        let mut work = Vec::new();
         for document in &extracted.documents {
             let cached = match (&previous, rebuild_everything) {
                 (Some(previous), false) => previous.document(&document.name),
@@ -432,18 +430,35 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
             };
             if can_reuse(document, companion_index, cached, &previous_fragments, &current_fragments)
             {
-                let mut ir = cached.expect("a re-usable document is a cached one").ir.clone();
                 reused_ir.insert(document.name.as_str());
-                ir.document = document.clone();
-                documents.push(ir);
+                work.push((document, extracted.documents.as_slice(), cached));
             } else {
                 compiled.push(document.name.clone());
-                documents.push(build_ir(document, &extracted.documents));
+                work.push((document, extracted.documents.as_slice(), None));
             }
         }
+        for document in companions
+            .companions
+            .iter()
+            .map(|entry| &entry.document)
+            .chain(companions.refetch_companions.iter().map(|entry| &entry.document))
+        {
+            compiled.push(document.name.clone());
+            work.push((document, all_documents.as_slice(), None));
+        }
+        let built = ordered_map(&work, |&(document, sources, cached)| {
+            if let Some(cached) = cached {
+                let mut ir = cached.ir.clone();
+                ir.document = document.clone();
+                ir
+            } else {
+                build_ir_with_types(document, sources, companion_index, &schema, config, Vec::new())
+            }
+        });
+        let mut built = built.into_iter();
+        documents.extend(built.by_ref().take(extracted.documents.len()));
         for companion in &companions.companions {
-            compiled.push(companion.document.name.clone());
-            let mut ir = build_ir(&companion.document, &all_documents);
+            let mut ir = built.next().expect("one IR per pagination companion");
             let fragment_key = documents
                 .iter()
                 .find(|entry| entry.name == companion.fragment)
@@ -463,8 +478,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
             documents.push(ir);
         }
         for companion in &companions.refetch_companions {
-            compiled.push(companion.document.name.clone());
-            let mut ir = build_ir(&companion.document, &all_documents);
+            let mut ir = built.next().expect("one IR per refetch companion");
             ir.refetch_target = Some(companion.target.clone());
             if let Some(fragment_doc) =
                 documents.iter().find(|entry| entry.name == companion.fragment)
@@ -773,6 +787,31 @@ fn milliseconds(nanoseconds: u64) -> f64 {
 fn artifact_on_disk(config: &RustConfig, name: &str) -> bool {
     let path = Path::new(&config.runtime_dir).join(artifact_module_path(name));
     std::fs::metadata(path).map(|metadata| metadata.is_file()).unwrap_or(false)
+}
+
+/// Runs independent document work in contiguous chunks and joins in source order.
+fn ordered_map<T: Sync, R: Send>(items: &[T], map: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let workers = std::thread::available_parallelism().map_or(1, usize::from).min(8);
+    let chunk_size = items.len().div_ceil(workers).max(1);
+    std::thread::scope(|scope| {
+        let map = &map;
+        let mut chunks = items.chunks(chunk_size);
+        let first = chunks.next().unwrap_or_default();
+        let handles: Vec<_> = chunks
+            .map(|chunk| {
+                std::thread::Builder::new()
+                    .stack_size(8 * 1024 * 1024)
+                    .spawn_scoped(scope, move || chunk.iter().map(map).collect::<Vec<_>>())
+                    .expect("spawn compiler worker")
+            })
+            .collect();
+        let mut results = Vec::with_capacity(items.len());
+        results.extend(first.iter().map(map));
+        for handle in handles {
+            results.extend(handle.join().unwrap_or_else(|error| std::panic::resume_unwind(error)));
+        }
+        results
+    })
 }
 
 /// The message a file whose reader thread panicked reports.
