@@ -472,10 +472,50 @@ const PROBES: Readonly<Record<string, string>> = {
       }
       await page.goto(ORIGIN+'/types?type=fire&type2=flying&attack=rock');
       await page.locator('.reading:has-text("4×")').waitFor();
-      await page.locator('.keypad button[data-type="ground"]').click();
-      await page.locator('.reading:has-text("0×")').waitFor();
+      await page.getByRole('button',{name:'ground against fire / flying 0×'}).click();
+      await page.locator('.reading strong:has-text("0×")').waitFor();
+      await page.getByRole('button',{name:'grass against fire / flying ¼×'}).click();
+      await page.locator('.reading strong:has-text("¼×")').waitFor();
       await settle();
       if(await shift()>=0.01)failed.push(width+' type chart shifted');
+    }`,
+  'the type wheel and matchups fit, and a pair survives keyboard navigation': `
+    for(const [width,height] of [[1440,900],[1280,720],[934,880],[390,844],[320,844]]){
+      await page.setViewportSize({width,height});
+      await page.goto(ORIGIN+'/types?type=fire&type2=flying&attack=rock');
+      await page.getByRole('button',{name:'Look up Pokémon'}).filter({hasText:'Charizard'}).waitFor();
+      const fits=async label=>{
+        await settle();
+        const overflow=await page.evaluate(()=>[...document.querySelectorAll('#screen,.scene-view,.chart button')].some(el=>el.clientWidth&&(el.scrollWidth>el.clientWidth||el.scrollHeight>el.clientHeight)));
+        if(overflow)failed.push(width+' '+label+' overflow');
+        const broken=await page.evaluate(()=>[...document.querySelectorAll('.reading button,.reading button span,.hit span,.source span,.targets button span,.keypad button span')].some(el=>el.clientWidth&&Array.from(el.childNodes).some(node=>{
+          if(node.nodeType!==Node.TEXT_NODE||!node.textContent.trim())return false;
+          const text=document.createRange();
+          text.selectNodeContents(node);
+          return text.getClientRects().length>1;
+        })));
+        if(broken)failed.push(width+' '+label+' split a type name');
+      };
+      await fits('matchups');
+      await page.getByRole('button',{name:'Full chart'}).press('Enter');
+      await page.locator('.cell:focus[aria-label="rock against fire 2×"]').waitFor();
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      await page.waitForURL(url=>url.searchParams.get('attack')==='steel');
+      await page.locator('.product:has-text("= ½×")').waitFor();
+      await fits('chart');
+      await page.locator('.spoke[data-type=water]').click();
+      await page.locator('.targets button[data-type=ground]').click();
+      await page.waitForURL(url=>url.searchParams.get('attack')==='water'&&url.searchParams.get('type')==='ground');
+      await page.getByRole('button',{name:'Matchups'}).click();
+      await page.locator('.match a[href="/dex?type=ground&type2=flying"]').waitFor();
+      await fits('changed pair');
+      await page.locator('.keypad button[data-type=grass]').click();
+      await page.locator('.match a[href="/dex?type=grass"]').waitFor();
+      await page.locator('.keypad button[data-type=fighting]').click();
+      await page.locator('.match a[href="/dex?type=grass&type2=fighting"]').waitFor();
+      await fits('grass and fighting');
+      if(await shift()>=0.01)failed.push(width+' chart shifted');
     }`,
   'the Bag opens offline on its first visit, with the icon sheet and Mega owner': `
     await page.goto(ORIGIN+'/types');

@@ -308,14 +308,22 @@ it('checks the 324 delivered matchups, pins a keyboard choice and composes dual 
   onTestFinished(() => app.dispose());
   const { wrapper, client } = app;
   await waitFor(() => wrapper.find('.chart .tool-meta').text() === '', client);
-  expect(wrapper.find('.reading').text()).toBe('4×');
-  expect(wrapper.find('.keypad [aria-label="normal against fire / flying Neutral"]').text()).toBe(
-    'normal',
-  );
+  expect(wrapper.find('.reading strong').text()).toBe('4×');
+  expect(wrapper.findAll('.reading .pair b').map((factor) => factor.text())).toEqual(['2×', '2×']);
   expect(wrapper.find('.match a').attributes('href')).toBe('/dex?type=fire&type2=flying');
-  expect(wrapper.find('.keypad [data-type="ground"]').text()).toContain('0×');
+  expect(wrapper.find('[aria-label="ground against fire / flying 0×"]').text()).toContain('0×');
+  expect(wrapper.find('[aria-label="grass against fire / flying ¼×"]').exists()).toBe(true);
+  expect(wrapper.find('[aria-label="fire moves hit steel for 2×"]').exists()).toBe(true);
+  expect(wrapper.find('[aria-label="flying moves hit fighting for 2×"]').exists()).toBe(true);
+  await wrapper.find('[aria-label="Test an attack"]').trigger('click');
+  await button(app, 'normal', 'dialog').trigger('click');
+  await waitFor(() => wrapper.find('.reading strong').text() === 'Neutral', client);
+  expect(wrapper.find('.reading .pair b').exists()).toBe(false);
+  expect(wrapper.find('.chart').text()).not.toContain('1×');
+  await wrapper.find('[aria-label="rock against fire / flying 4×"]').trigger('click');
+  await waitFor(() => wrapper.find('.reading').text().includes('4×'), client);
   await button(app, 'Full chart').trigger('click');
-  const labels = wrapper.findAll('.type-grid .cell').map((b) => b.attributes('aria-label'));
+  const labels = wrapper.findAll('.cell').map((b) => b.attributes('aria-label'));
   expect(labels).toEqual(
     buildFullTypeChart().map(
       ({ attack, defense, multiplier }) =>
@@ -327,7 +335,9 @@ it('checks the 324 delivered matchups, pins a keyboard choice and composes dual 
     ),
   );
   expect(wrapper.find('.cell[aria-label="normal against fire Neutral"]').text()).toBe('');
-  expect(wrapper.find('.cell[aria-label="water against fire 2×"]').text()).toBe('2×');
+  expect(wrapper.find('.cell[aria-label="water against fire 2×"]').attributes('data-hit')).toBe(
+    '2',
+  );
   const cursor = wrapper.find('.cell[tabindex="0"]');
   await cursor.trigger('keydown', { key: 'ArrowDown' });
   expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^steel against fire/);
@@ -339,17 +349,16 @@ it('checks the 324 delivered matchups, pins a keyboard choice and composes dual 
   expect(wrapper.find('.cell[aria-pressed=true]').exists()).toBe(false);
   await wrapper.find('[aria-label="water against fire 2×"]').trigger('click');
   await waitFor(() => app.router.currentRoute.value.query['attack'] === 'water', client);
-  await button(app, 'Defense').trigger('click');
-  await wrapper.find('[aria-label="First defending type"]').trigger('click');
-  await button(app, 'ground', 'dialog').trigger('click');
-  await waitFor(() => wrapper.find('.picks').text().includes('ground'), client);
-  await wrapper.find('[aria-label="Second defending type"]').trigger('click');
-  await button(app, 'rock', 'dialog').trigger('click');
+  expect(wrapper.find('.hub').text()).toBe('2×');
+  await button(app, 'Matchups').trigger('click');
+  await wrapper.find('.keypad [data-type="ground"]').trigger('click');
+  await waitFor(() => app.router.currentRoute.value.query['type'] === 'ground', client);
+  await wrapper.find('.keypad [data-type="rock"]').trigger('click');
   await waitFor(() => wrapper.find('.reading').text().includes('4×'), client);
   expect(wrapper.find('.match a').attributes('href')).toBe('/dex?type=ground&type2=rock');
 });
 
-it('keeps single attacks and independent chart pages available without a saved query', async ({
+it('reads all single attacks and targets on a narrow screen without a saved query', async ({
   onTestFinished,
 }) => {
   const oldWidth = window.innerWidth;
@@ -363,23 +372,80 @@ it('keeps single attacks and independent chart pages available without a saved q
   });
   onTestFinished(() => app.dispose());
   const { wrapper, client } = app;
-  await button(app, 'Offense').trigger('click');
-  await waitFor(() => wrapper.findAll('.keypad button').length === 18, client);
   expect(wrapper.find('.reading').text()).toContain('0×');
-  expect(wrapper.find('.keypad [aria-label="electric against normal Neutral"]').text()).toBe(
+  await button(app, 'Full chart').trigger('click');
+  expect(wrapper.findAll('.cell')).toHaveLength(324);
+  expect(wrapper.findAll('.targets button')).toHaveLength(18);
+  expect(wrapper.find('.targets [aria-label="electric against normal Neutral"]').text()).toBe(
     'normal',
   );
-  await wrapper.find('[aria-label="Attacking type"]').trigger('click');
-  await button(app, 'ice', 'dialog').trigger('click');
+  await wrapper.find('.spoke[data-type="ice"]').trigger('click');
   await waitFor(() => app.router.currentRoute.value.query['attack'] === 'ice', client);
-  expect(wrapper.find('.reading').text()).toContain('2×');
-  await button(app, 'Full chart').trigger('click');
-  expect(wrapper.findAll('.cell')).toHaveLength(24);
-  await wrapper.find('[aria-label="Previous rows"]').trigger('click');
-  await wrapper.find('[aria-label="Next columns"]').trigger('click');
-  expect(wrapper.find('.cell[tabindex="0"]').attributes('aria-label')).toMatch(
-    /^normal against rock/,
+  expect(wrapper.find('.hub').text()).toContain('2×');
+  await wrapper.find('.targets button[data-type="rock"]').trigger('click');
+  await waitFor(() => app.router.currentRoute.value.query['type'] === 'rock', client);
+  expect(wrapper.find('.cell[tabindex="0"]').attributes('aria-label')).toBe(
+    'ice against rock Neutral',
   );
+  await wrapper.find('.spoke[data-type="normal"]').trigger('click');
+  await waitFor(() => app.router.currentRoute.value.query['attack'] === 'normal', client);
+  expect(wrapper.find('.cell[tabindex="0"]').attributes('aria-label')).toBe(
+    'normal against rock ½×',
+  );
+});
+
+it('keeps a single type when the second repeats and lets the player test its own moves', async ({
+  onTestFinished,
+}) => {
+  const app = await mountApp({
+    transport: fixture().transport,
+    path: '/types?type=Water&type2=water&attack=electric',
+  });
+  onTestFinished(() => app.dispose());
+  const { wrapper, client } = app;
+  expect(wrapper.find('.match a').attributes('href')).toBe('/dex?type=water');
+  expect(wrapper.find('.reading strong').text()).toBe('2×');
+  await wrapper.find('[aria-label="Add a second type"]').trigger('click');
+  await wrapper.find('.keypad button[data-type="ground"]').trigger('click');
+  await waitFor(() => app.router.currentRoute.value.query['type2'] === 'ground', client);
+  expect(wrapper.find('.reading strong').text()).toBe('0×');
+  await wrapper.find('.source[data-type="ground"]').trigger('click');
+  await waitFor(() => wrapper.find('.cell[tabindex="0"]').exists(), client);
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('ground against water Neutral');
+  expect(wrapper.find('.hub').text()).toBe('Neutral');
+  expect(wrapper.find('.targets button[data-type="electric"]').text()).toContain('2×');
+  expect(wrapper.find('.match a').attributes('href')).toBe('/dex?type=water&type2=ground');
+});
+
+it('looks up a species, then pairs its first type with a type that covers a weakness', async ({
+  onTestFinished,
+}) => {
+  const app = await mountApp({ transport: fixture().transport, path: '/types?type=grass' });
+  onTestFinished(() => app.dispose());
+  const { wrapper, client } = app;
+  await wrapper.find('[aria-label="Look up Pokémon"]').trigger('click');
+  await waitFor(() => wrapper.find('dialog [aria-label="Search species"]').exists(), client);
+  await wrapper.find('dialog [aria-label="Search species"]').setValue('Charizard');
+  await wrapper.find('[aria-label="Choose Charizard"]').trigger('click');
+  await waitFor(
+    () => wrapper.find('.match a').attributes('href') === '/dex?type=fire&type2=flying',
+    client,
+  );
+  expect(wrapper.find('.match').text()).toContain('Charizard');
+  await wrapper.find('[aria-label="Remove flying"]').trigger('click');
+  await waitFor(() => wrapper.find('.match a').attributes('href') === '/dex?type=fire', client);
+  expect(wrapper.find('.identify').text()).toBe('Charmander');
+  await wrapper.find('[aria-label="Choose first type, fire"]').trigger('click');
+  await wrapper.find('.keypad [data-type="electric"]').trigger('click');
+  await waitFor(() => app.router.currentRoute.value.query['type'] === 'electric', client);
+  await wrapper.find('[aria-label="Compare second types"]').trigger('click');
+  await waitFor(() => wrapper.find('.partners [data-type="flying"]').exists(), client);
+  expect(wrapper.find('.partners [data-type="flying"]').attributes('aria-label')).toContain(
+    'ground',
+  );
+  await wrapper.find('.partners [data-type="flying"]').trigger('click');
+  await waitFor(() => app.router.currentRoute.value.query['type2'] === 'flying', client);
+  expect(wrapper.find('[aria-label="ground against electric / flying 0×"]').exists()).toBe(true);
 });
 
 it('searches effects and filters power, priority, class and type locally, then searches the whole learner list', async ({
@@ -676,7 +742,7 @@ it('rejects one incorrect cell even when the server returns 324 matchups', async
   });
   onTestFinished(() => app.dispose());
   await waitFor(
-    () => app.wrapper.find('.chart .tool-head').text().includes('mismatch'),
+    () => app.wrapper.find('.chart .tool-meta').text().includes('mismatch'),
     app.client,
   );
   expect(app.wrapper.find('.reading').text()).toContain('2×');
