@@ -2,7 +2,7 @@
 slug: "effect"
 package: "@flamme-graphql/effect"
 subpaths: "@flamme-graphql/effect/vue"
-exports: 61
+exports: 63
 summary: "The Effect-native client: a `Context.Service` over a Flamme client, the layers that build it, and queries, mutations, and subscriptions as `Effect`s and `Stream`s. `effect` is a peer dependency."
 ---
 
@@ -54,6 +54,14 @@ interface FlammeService {
     artifact: Artifact<"query", TData>,
     options?: FlammeQueryOptions,
   ): Stream.Stream<TData, FlammeError>;
+  patchRecord(
+    patch: RecordPatch | readonly RecordPatch[],
+    options?: PatchRecordOptions,
+  ): Effect.Effect<WriteResult, FlammeError>;
+  patchStream<E, R>(
+    stream: Stream.Stream<RecordPatch | readonly RecordPatch[], E, R>,
+    options?: PatchRecordOptions,
+  ): Effect.Effect<void, E | FlammeError, R>;
 }
 ```
 
@@ -208,6 +216,28 @@ function mutate<TData>(
   artifact: Artifact<"mutation", TData>,
   options: FlammeMutationOptions,
 ): Effect.Effect<FlammeMutationResult<TData>, FlammeError, Flamme>;
+```
+
+### `patchRecord`
+
+`function` · `src/fns.ts`
+
+```ts
+function patchRecord(
+  patch: RecordPatch | readonly RecordPatch[],
+  options?: PatchRecordOptions,
+): Effect.Effect<WriteResult, FlammeError, Flamme>;
+```
+
+### `patchStream`
+
+`function` · `src/fns.ts`
+
+```ts
+function patchStream<E, R>(
+  stream: Stream.Stream<RecordPatch | readonly RecordPatch[], E, R>,
+  options?: PatchRecordOptions,
+): Effect.Effect<void, E | FlammeError, R | Flamme>;
 ```
 
 ### `prefetch (@flamme-graphql/effect)`

@@ -20,13 +20,16 @@ import type {
   CacheLayer,
   ConnectionSnapshot,
   ListHandle,
+  PatchRecordOptions,
   ReadOptions,
   ReadResult,
+  RecordPatch,
   SubscriptionSpec,
   WriteOptions,
   WriteResult,
 } from '../cache.js';
 import {
+  MissingRecordError,
   SnapshotLimitExceededError,
   SnapshotVersionMismatchError,
   type SnapshotLimitKey,
@@ -44,9 +47,10 @@ import {
   type SnapshotLimits,
 } from '../serialize.js';
 import { GarbageCollector } from './gc.js';
-import type { ReadContext, WriteContext } from './internal.js';
+import type { FieldRef, ReadContext, WriteContext } from './internal.js';
 import {
   asRecord,
+  computeID,
   evaluateKey,
   fieldNameOf,
   isRecord,
@@ -74,7 +78,7 @@ import {
 } from './pages.js';
 import { readForSubscription, readSelection } from './read.js';
 import { StaleManager } from './stale.js';
-import { InMemoryStorage } from './storage.js';
+import { InMemoryStorage, sameValue } from './storage.js';
 import { CacheSubscriptions } from './subscriptions.js';
 import { writeSelection } from './write.js';
 
@@ -237,6 +241,80 @@ export class Cache {
       this.gc.collect();
     }
     return { records: outcome.records, fields: outcome.fields, dirty };
+  }
+
+  /**
+   * Merges one or more partial field updates into normalized cache records by typename and key,
+   * notifying active subscribers only for fields whose resolved values changed.
+   */
+  patchRecord(
+    patch: RecordPatch | readonly RecordPatch[],
+    options: PatchRecordOptions = {},
+  ): WriteResult {
+    const patches: readonly RecordPatch[] = isRecordPatchList(patch) ? patch : [patch];
+    const layer = options.layer ?? this.storage.baseLayer();
+    const create = options.create !== false;
+    const records = new Set<RecordId>();
+    const fields = new Set<string>();
+    const changes = new Map<string, FieldRef>();
+
+    const writeField = (recordId: RecordId, fieldKey: string, value: unknown): void => {
+      const before = this.storage.resolve(recordId, fieldKey);
+      this.storage.set(recordId, fieldKey, value, layer);
+      const after = this.storage.resolve(recordId, fieldKey);
+      if (
+        !before.found ||
+        !after.found ||
+        before.link !== after.link ||
+        !sameValue(before.value, after.value)
+      ) {
+        changes.set(`${recordId}\u0000${fieldKey}`, [recordId, fieldKey]);
+      }
+      this.stale.markFresh(recordId, fieldKey, layer.id);
+      fields.add(fieldKey);
+    };
+
+    for (const entry of patches) {
+      const { recordId, keyObject } = resolvePatchTarget(this.config, entry);
+      const definedEntries = Object.entries(entry.fields).filter(
+        ([, value]) => value !== undefined,
+      );
+      if (definedEntries.length === 0) {
+        continue;
+      }
+      const exists = this.storage.hasRecord(recordId, layer);
+      if (!exists && !create) {
+        continue;
+      }
+      if (
+        !this.storage.has(recordId, '__typename', layer) &&
+        entry.fields['__typename'] === undefined
+      ) {
+        writeField(recordId, '__typename', entry.typename);
+      }
+      if (!exists) {
+        for (const [keyField, keyValue] of Object.entries(keyObject)) {
+          if (
+            keyValue !== undefined &&
+            !this.storage.has(recordId, keyField, layer) &&
+            entry.fields[keyField] === undefined
+          ) {
+            writeField(recordId, keyField, keyValue);
+          }
+        }
+      }
+      for (const [fieldKey, value] of definedEntries) {
+        writeField(recordId, fieldKey, value);
+      }
+      records.add(recordId);
+      this.gc.touch(recordId);
+    }
+
+    const dirty = this.#markDirty(this.subscriptions.keysForChanges(changes.values()));
+    if (this.storage.knownRecords().size > this.gc.maxRecords) {
+      this.gc.collect();
+    }
+    return { records: [...records], fields: [...fields], dirty };
   }
 
   /** Registers a listener at fragment granularity; the returned function unreferences it. */
@@ -1870,4 +1948,61 @@ function connectionEdges(site: ConnectionSite): {
     return null;
   }
   return { edgesName, edgesSpec, nodeName, nodeSpec };
+}
+
+function isRecordPatchList(
+  value: RecordPatch | readonly RecordPatch[],
+): value is readonly RecordPatch[] {
+  return Array.isArray(value);
+}
+
+/** Resolves `(typename, id)` to the exact `RecordId` that `recordIdFor` produces for that entity. */
+function resolvePatchTarget(
+  config: CacheConfig,
+  patch: RecordPatch,
+): { readonly recordId: RecordId; readonly keyObject: Readonly<Record<string, unknown>> } {
+  if (patch.typename.length === 0) {
+    throw new MissingRecordError(
+      'Cannot patch a cache record with an empty typename.',
+      patch.typename,
+      { hint: 'pass the GraphQL object typename (for example "Stock" or "Species")' },
+    );
+  }
+  const keyFields = keyFieldsForType(config, patch.typename);
+  if (keyFields.length === 0) {
+    throw new MissingRecordError(
+      `Type "${patch.typename}" is configured with no key fields and cannot be patched as a normalized record.`,
+      patch.typename,
+      {
+        hint: `configure key fields for "${patch.typename}" (or @key on the schema type) before patching it by id`,
+      },
+    );
+  }
+  let keyObject: Readonly<Record<string, unknown>>;
+  if (isRecord(patch.id)) {
+    for (const field of keyFields) {
+      const value = patch.id[field];
+      if (value === undefined || value === null) {
+        throw new MissingRecordError(
+          `Type "${patch.typename}" requires key fields [${keyFields.join(', ')}], but patch id is missing "${field}".`,
+          patch.typename,
+          { hint: `pass an object containing every key field: { ${keyFields.join(', ')} }` },
+        );
+      }
+    }
+    keyObject = patch.id;
+  } else {
+    if (keyFields.length !== 1) {
+      throw new MissingRecordError(
+        `Type "${patch.typename}" has composite key fields [${keyFields.join(', ')}] and requires an object id.`,
+        patch.typename,
+        { hint: `pass id as { ${keyFields.join(', ')} } instead of a single scalar` },
+      );
+    }
+    keyObject = { [keyFields[0]!]: patch.id };
+  }
+  return {
+    recordId: `${patch.typename}:${computeID(config, patch.typename, keyObject)}`,
+    keyObject,
+  };
 }

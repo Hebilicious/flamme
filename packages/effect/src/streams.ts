@@ -16,10 +16,18 @@ import * as Queue from 'effect/Queue';
 import * as Stream from 'effect/Stream';
 
 import { SubscriptionTransportError, createClient } from '@flamme-graphql/runtime';
-import type { Artifact, Client, QueryResult, SubscribeFn } from '@flamme-graphql/runtime';
+import type {
+  Artifact,
+  Client,
+  PatchRecordOptions,
+  QueryResult,
+  RecordPatch,
+  SubscribeFn,
+} from '@flamme-graphql/runtime';
 
 import { FlammeGraphQLError, toFlammeError } from './errors.js';
 import type { FlammeError } from './errors.js';
+import { patchRecordWith } from './operations.js';
 import type { FlammeQueryOptions } from './operations.js';
 
 /**
@@ -198,4 +206,34 @@ export function incrementalWith<TData>(
         }),
     ),
   );
+}
+
+function isPatchBatch(
+  value: RecordPatch | readonly RecordPatch[],
+): value is readonly RecordPatch[] {
+  return Array.isArray(value);
+}
+
+/**
+ * Consumes an Effect `Stream` of external {@link RecordPatch} updates (such as WebSocket or SSE
+ * messages) and applies each chunk to the normalized cache in a single batched write.
+ */
+export function patchStreamWith<E, R>(
+  client: Client,
+  stream: Stream.Stream<RecordPatch | readonly RecordPatch[], E, R>,
+  options?: PatchRecordOptions,
+): Effect.Effect<void, E | FlammeError, R> {
+  return Stream.runForEachArray(stream, (chunk) => {
+    const batch: RecordPatch[] = [];
+    for (const item of chunk) {
+      if (isPatchBatch(item)) {
+        batch.push(...item);
+      } else {
+        batch.push(item);
+      }
+    }
+    return batch.length === 0
+      ? Effect.void
+      : Effect.asVoid(patchRecordWith(client, batch, options));
+  });
 }

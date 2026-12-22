@@ -9,7 +9,13 @@
 import * as Effect from 'effect/Effect';
 import * as Stream from 'effect/Stream';
 
-import type { Artifact, QueryResult } from '@flamme-graphql/runtime';
+import type {
+  Artifact,
+  PatchRecordOptions,
+  QueryResult,
+  RecordPatch,
+  WriteResult,
+} from '@flamme-graphql/runtime';
 
 import type { FlammeError } from './errors.js';
 import type {
@@ -60,4 +66,20 @@ export function incremental<TData>(
   options: FlammeQueryOptions = {},
 ): Stream.Stream<TData, FlammeError, Flamme> {
   return Stream.unwrap(Effect.map(Flamme, (service) => service.incremental(artifact, options)));
+}
+
+/** Merges one or more partial field updates into normalized cache records, with `Flamme` required. */
+export function patchRecord(
+  patch: RecordPatch | readonly RecordPatch[],
+  options?: PatchRecordOptions,
+): Effect.Effect<WriteResult, FlammeError, Flamme> {
+  return Effect.flatMap(Flamme, (service) => service.patchRecord(patch, options));
+}
+
+/** Consumes a `Stream` of external cache patches and merges each chunk into the cache, with `Flamme` required. */
+export function patchStream<E, R>(
+  stream: Stream.Stream<RecordPatch | readonly RecordPatch[], E, R>,
+  options?: PatchRecordOptions,
+): Effect.Effect<void, E | FlammeError, R | Flamme> {
+  return Effect.flatMap(Flamme, (service) => service.patchStream(stream, options));
 }

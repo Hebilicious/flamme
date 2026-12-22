@@ -696,7 +696,7 @@ function sortedLinks(links: ReadonlyMap<string, string | string[] | null>): Seri
  * by key set and value, never by order. A cycle cannot occur: every value in the cache came from a
  * JSON response or a hydration payload.
  */
-function sameValue(left: unknown, right: unknown): boolean {
+export function sameValue(left: unknown, right: unknown): boolean {
   if (Object.is(left, right)) {
     return true;
   }

@@ -9,6 +9,7 @@ import * as runtime from '../../src/index.js';
 const VALUE_EXPORTS: readonly (readonly [name: string, value: unknown])[] = [
   ['Client', runtime.Client],
   ['createClient', runtime.createClient],
+  ['connectCacheStream', runtime.connectCacheStream],
   ['DocumentStore', runtime.DocumentStore],
   ['createQueryLifecycle', runtime.createQueryLifecycle],
   ['DefaultQueryLifecycle', runtime.DefaultQueryLifecycle],

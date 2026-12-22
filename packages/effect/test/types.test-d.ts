@@ -18,6 +18,8 @@ import type {
   FetchHeaders,
   GraphQLResponseError,
   QueryResult,
+  RecordPatch,
+  WriteResult,
 } from '@flamme-graphql/runtime';
 
 import type {
@@ -46,6 +48,8 @@ import {
   incremental,
   makeRuntime,
   mutate,
+  patchRecord,
+  patchStream,
   prefetch,
   query,
   subscribe,
@@ -87,6 +91,28 @@ test('a subscription and an incremental query are Streams of the document data',
   >();
   expectTypeOf(incremental(DeferredSpecies)).toEqualTypeOf<
     Stream.Stream<SpeciesData, FlammeError, Flamme>
+  >();
+});
+
+interface CustomFeedEnv {
+  readonly endpoint: string;
+}
+declare const feed: Stream.Stream<
+  RecordPatch | readonly RecordPatch[],
+  'SocketClosed',
+  CustomFeedEnv
+>;
+
+test('patchRecord and patchStream preserve Effect error and requirement channels', () => {
+  expectTypeOf(
+    patchRecord({ typename: 'Species', id: '1', fields: { name: 'Ivysaur' } }),
+  ).toEqualTypeOf<Effect.Effect<WriteResult, FlammeError, Flamme>>();
+
+  expectTypeOf(patchStream(feed, { create: false })).toEqualTypeOf<
+    Effect.Effect<void, 'SocketClosed' | FlammeError, CustomFeedEnv | Flamme>
+  >();
+  expectTypeOf<ReturnType<FlammeService['patchRecord']>>().toEqualTypeOf<
+    Effect.Effect<WriteResult, FlammeError>
   >();
 });
 

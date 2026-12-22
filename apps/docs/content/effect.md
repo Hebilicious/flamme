@@ -98,6 +98,34 @@ const program = subscribe(SpeciesToggled).pipe(
 );
 ```
 
+## External cache patches (`patchRecord` and `patchStream`)
+
+When live updates arrive from a non-GraphQL WebSocket or SSE feed, use `patchRecord` for single or batched partial record updates and `patchStream` to consume an Effect `Stream` of `RecordPatch` items directly into the normalized cache. Active queries, fragments, and Vue atoms re-render only when fields they select change, with zero network refetches.
+
+```ts
+import { Effect, Stream } from "effect";
+import { patchRecord, patchStream } from "@flamme-graphql/effect";
+
+const singleUpdate = patchRecord({
+  typename: "Stock",
+  id: "AAPL",
+  fields: { price: 195.25 },
+});
+
+const liveTicker = patchStream(
+  tickerStream.pipe(
+    Stream.map((tick) => ({
+      typename: "Stock",
+      id: tick.symbol,
+      fields: { price: tick.price, change: tick.delta },
+    })),
+  ),
+  { create: false },
+);
+```
+
+`patchStream` batches each stream chunk into one cache write, preserves the source stream's error and requirement channels (`Effect<void, E | FlammeError, R | Flamme>`), and releases the stream's scope when the fiber is interrupted. `ClientDisposedError` maps to `FlammeDisposedError`, and invalid record keys map to `FlammeRuntimeFailure` (`FLM4001`).
+
 ## Interruption, timeouts, and retries
 
 Every query, subscription, and incremental stream forwards fiber interruption to `AbortSignal`, so `Effect.timeoutOption` and `Effect.retry(Schedule.exponential(...))` work out of the box. Queued local-first mutations are not cancelled when a caller fiber interrupts once durably persisted.

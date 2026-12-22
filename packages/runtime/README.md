@@ -65,6 +65,8 @@ A direct read skips request plugins. Use `client.query` when plugins must run on
 
 An optimistic response is temporary. A successful response supplies the confirmed values. A failed mutation rolls back its layer. For list membership changes, see the [list directives](../../apps/docs/content/directives.md).
 
+For live updates arriving over a non-GraphQL WebSocket or SSE channel, call `client.patchRecord({ typename, id, fields }, options?)` (single patch or array) to merge partial fields into normalized records and notify only subscribers selecting changed fields. Pass `{ create: false }` to skip records not currently in cache. Use `connectCacheStream(client, stream, options?)` to attach an `ExternalCacheStream` push source with automatic `client.dispose()` cleanup and `clearData()` epoch handling.
+
 ## Cache retention and garbage collection
 
 Configure `gc: { maxRecords, onEvict }` and `staleTime` on `createClient` or `new Cache` to bound memory in long-running sessions. `cache.gc` (`GarbageCollector`) evicts least-recently-touched unpinned records while keeping `_ROOT_`, active subscriptions, lists, page snapshots, and explicit `cache.gc.pin()` entries intact. See [Cache](../../apps/docs/content/cache.md).

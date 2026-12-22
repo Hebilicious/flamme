@@ -23,7 +23,7 @@ import { Flamme, flammeLayer, query } from "@flamme-graphql/effect";
 import { SpeciesList } from "./graphql/SpeciesList.js"; // a generated artifact
 
 const program = Effect.gen(function* () {
-  const flamme = yield* Flamme; // { client, queue, query, mutate, prefetch, subscribe, incremental }
+  const flamme = yield* Flamme; // { client, queue, query, mutate, prefetch, subscribe, incremental, patchRecord, patchStream }
   const result = yield* query(SpeciesList);
   return result.data; // QueryResult<SpeciesList$data>['data']
 });
@@ -79,6 +79,28 @@ const [outcome, toggle] = useAtom(() => atoms.mutate(ToggleFavorite), { mode: "p
   both directions;
 - every atom reads the normalized cache and re-renders on a write to a record it read, so a mutation
   atom's optimistic write shows up without an invalidation key.
+
+## External stream cache patches
+
+Push updates from a custom WebSocket or SSE `Stream` directly into normalized cache records without refetching:
+
+```ts
+import { Effect, Stream } from "effect";
+import { patchRecord, patchStream } from "@flamme-graphql/effect";
+
+const applyOne = patchRecord({ typename: "Stock", id: "AAPL", fields: { price: 195.25 } });
+
+const applyTicks = patchStream(
+  priceTickStream.pipe(
+    Stream.map((tick) => ({
+      typename: "Stock",
+      id: tick.symbol,
+      fields: { price: tick.price, change: tick.delta },
+    })),
+  ),
+  { create: false },
+);
+```
 
 ## Errors
 

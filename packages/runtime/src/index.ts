@@ -76,6 +76,7 @@ export type { LoadedBranchOf, LoadingType } from './loading.js';
 export {
   Client,
   attachObserverPlugin,
+  connectCacheStream,
   createClient,
   createClientResolver,
   isClientDisposed,
@@ -84,6 +85,8 @@ export {
 export type {
   ClientConfig,
   ClientResolver,
+  ConnectCacheStreamOptions,
+  ExternalCacheStream,
   FlammeClients,
   GraphQLResponseError,
   MutationOptions,
@@ -176,8 +179,11 @@ export type {
   ListSnapshot,
   OffsetHandlers,
   PageInfo,
+  PatchRecordOptions,
   ReadOptions,
   ReadResult,
+  RecordPatch,
+  RecordPatchKey,
   StorageSnapshot,
   SubscriptionEntrySnapshot,
   SubscriptionSpec,

@@ -2357,6 +2357,12 @@ export class Client {
   serialize(): SerializedCache
   hydrate(snapshot: SerializedCache): void
 
+  /** Merge partial field updates into normalized records by typename and key. */
+  patchRecord(
+    patch: RecordPatch | readonly RecordPatch[],
+    options?: PatchRecordOptions,
+  ): WriteResult
+
   /** Deliver coalesced notifications now instead of on the next microtask. */
   flushNow(): void
   /** Register a disposable that outlives no component (detached composable use). */
@@ -2785,6 +2791,10 @@ export class Cache {
 
   read<TData>(options: ReadOptions): ReadResult<TData>
   write(options: WriteOptions): WriteResult
+  patchRecord(
+    patch: RecordPatch | readonly RecordPatch[],
+    options?: PatchRecordOptions,
+  ): WriteResult
   subscribe(spec: SubscriptionSpec): () => void
   list(name: string): ListHandle
   /** Marks the records and every key that reads them dirty, bypassing the field test. */

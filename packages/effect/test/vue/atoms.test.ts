@@ -18,14 +18,16 @@
 import * as AsyncResult from 'effect/unstable/reactivity/AsyncResult';
 import * as Atom from 'effect/unstable/reactivity/Atom';
 import * as AtomRegistry from 'effect/unstable/reactivity/AtomRegistry';
+import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
+import * as Stream from 'effect/Stream';
 import { AsyncResult as AsyncResultVue, useAtom, useAtomValue } from '@effect/atom-vue';
 import { createClient } from '@flamme-graphql/runtime';
 import type { TransportResponse } from '@flamme-graphql/runtime';
 import { createApp, defineComponent, h } from 'vue';
 import { describe, expect, it } from 'vitest';
 
-import { clientLayer } from '../../src/index.js';
+import { clientLayer, patchStream } from '../../src/index.js';
 import type { FlammeError } from '../../src/index.js';
 import {
   createFlammeAtoms,
@@ -344,6 +346,54 @@ describe('cache-change re-render', () => {
     await settle();
 
     expect(mounted.text('[data-testid="badge"]')).toBe('true');
+    mounted.unmount();
+    client.dispose();
+  });
+
+  it('re-renders mounted query and fragment atoms from patchRecord and patchStream with zero refetches', async () => {
+    const wire = countingTransport(() => speciesAnswer(1, 'Bulbasaur', false));
+    const { atoms, client } = atomsOver(wire);
+    const Root = defineComponent({
+      setup() {
+        const species = atoms.query(SpeciesInfo, { id: 1 });
+        const badge = atoms.fragment(
+          FavouriteBadge,
+          Atom.mapResult(species, (data) => data.species ?? null),
+        );
+        const speciesValue = useAtomValue(() => species);
+        const badgeValue = useAtomValue(() => badge);
+        return () =>
+          h('div', [
+            probe(
+              'name',
+              AsyncResult.value(speciesValue.value).pipe(Option.getOrNull)?.species?.name ?? 'none',
+            ),
+            probe(
+              'badge',
+              String(
+                AsyncResult.value(badgeValue.value).pipe(Option.getOrNull)?.favourite ?? 'none',
+              ),
+            ),
+          ]);
+      },
+    });
+    const mounted = await mountApp(atoms, Root);
+
+    await waitFor(() => mounted.text('[data-testid="name"]') === 'Bulbasaur');
+    await waitFor(() => mounted.text('[data-testid="badge"]') === 'false');
+
+    client.patchRecord({ typename: 'Species', id: 1, fields: { name: 'Ivysaur' } });
+    await waitFor(() => mounted.text('[data-testid="name"]') === 'Ivysaur');
+    expect(mounted.text('[data-testid="badge"]')).toBe('false');
+
+    await Effect.runPromise(
+      patchStream(Stream.make({ typename: 'Species', id: 1, fields: { favourite: true } })).pipe(
+        Effect.provide(clientLayer(client)),
+      ),
+    );
+    await waitFor(() => mounted.text('[data-testid="badge"]') === 'true');
+    expect(wire.calls.map((call) => call.name)).toEqual(['SpeciesInfo']);
+
     mounted.unmount();
     client.dispose();
   });
