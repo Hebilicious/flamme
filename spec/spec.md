@@ -5319,7 +5319,7 @@ a release blocker.
 
 ### 13.7 Coverage policy
 
-Every `moon` `test` task reports coverage per project, excluding generated code (`.flamme/**` is not in
+The `moon` `test` tasks that enable coverage report it per project, excluding generated code (`.flamme/**` is not in
 `coverage.include`). The report has no minimum: a percentage counts the code that ran, not the results that
 a test checked. The policies are:
 
