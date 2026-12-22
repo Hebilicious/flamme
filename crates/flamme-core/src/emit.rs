@@ -2084,37 +2084,15 @@ fn collect_refs(
     type_name: &str,
     context: &TypeContext,
 ) -> Vec<(String, Presence)> {
-    let mut found: Vec<(String, Presence)> = Vec::new();
-    let mut visited: Vec<String> = Vec::new();
-    fn walk(
-        current: &SubscriptionSelection,
-        nested: bool,
-        type_name: &str,
-        context: &TypeContext,
-        found: &mut Vec<(String, Presence)>,
-        visited: &mut Vec<String>,
-    ) {
-        for (spread, spec) in current.fragments.iter() {
-            let condition = fragment_type_of(context.fragment_types, spread);
-            if !nested
-                && condition
-                    .map(|condition| intersects(condition, type_name, context))
-                    .unwrap_or(false)
-            {
-                if !found.iter().any(|(name, _)| name == spread) {
-                    found.push((spread.to_string(), Presence::of(spec.directives.as_ref())));
-                }
-            }
-            if visited.iter().any(|name| name == spread) {
-                continue;
-            }
-            visited.push(spread.to_string());
-            if let Some(inner) = fragment_selection_of(context.document, spread) {
-                walk(inner, true, type_name, context, found, visited);
-            }
-        }
-    }
-    walk(selection, false, type_name, context, &mut found, &mut visited);
+    let mut found: Vec<(String, Presence)> = selection
+        .fragments
+        .iter()
+        .filter_map(|(spread, spec)| {
+            let condition = fragment_type_of(context.fragment_types, spread)?;
+            intersects(condition, type_name, context)
+                .then(|| (spread.to_string(), Presence::of(spec.directives.as_ref())))
+        })
+        .collect();
     found.sort_by(|a, b| compare_names(&a.0, &b.0));
     found
 }
