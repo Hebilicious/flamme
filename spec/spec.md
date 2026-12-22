@@ -4732,6 +4732,8 @@ flamme refs     <fragment> [--config <path>] [--client <name>] [--human]
 flamme init     [--dry-run] [--human]                                        # create config, tsconfig extends, .gitignore entry
 flamme lsp      [--config <path>] [--client <name>] [--stdio]                # GraphQL Language Server over stdio
 flamme mcp                                                                   # MCP stdio server over the same AcidCat catalog
+flamme listCatalog                                                           # list capabilities and their command usage
+flamme callCapability <id> [input]                                           # call a capability by ID with optional JSON input
 ```
 
 `@flamme-graphql/cli` is built on AcidCat (`@acid-cat/core-ts`) with JSON-first output by default (`--human` opts into line-oriented terminal formatting; `--json` remains accepted explicitly) and AcidCat exit codes: `0` success, `1` declared failure (`ConfigError`, `SchemaError`, `CompileFailed`, `NotFound`, `NativeUnavailable`) or negative check verdict, `2` unknown command, `3` invalid CLI flags/input, `5` internal error, `130` cancelled.

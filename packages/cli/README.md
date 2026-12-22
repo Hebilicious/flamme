@@ -20,6 +20,8 @@ pnpm exec flamme refs <fragment>             # list every spread site of a fragm
 pnpm exec flamme init [--dry-run]            # scaffold flamme.config.ts, tsconfig extends, .gitignore
 pnpm exec flamme lsp --stdio                 # run the GraphQL Language Server over stdio
 pnpm exec flamme mcp                         # serve Flamme capabilities as an MCP server over stdio
+pnpm exec flamme listCatalog                 # list capabilities and their command usage
+pnpm exec flamme callCapability <id> [input] # call a capability by ID with optional JSON input
 ```
 
 ## Programmatic API
