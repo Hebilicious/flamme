@@ -39,7 +39,7 @@ fn is_index_key(key: &str) -> bool {
 #[derive(Clone, Debug)]
 pub struct JsObject<V> {
     entries: Vec<(String, V)>,
-    /// Wider objects index the entries by name. Small selections need only the entries themselves.
+    /// Box the index so small selections carry only a pointer alongside their entries.
     index: Option<Box<HashMap<String, usize>>>,
 }
 
