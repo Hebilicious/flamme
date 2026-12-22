@@ -8,10 +8,7 @@ slug: "effect"
 
 # Effect
 
-`@flamme-graphql/effect` integrates Flamme with Effect v4 in both directions:
-
-- **Effect programs:** Provide the Flamme client as a `Context.Service` via a `Layer`, run queries, mutations, subscriptions, and `@defer` streams as `Effect`s and `Stream`s with typed `Data.TaggedError` failures and automatic request cancellation on fiber interruption.
-- **Vue atoms (`@flamme-graphql/effect/vue`):** Consume the exact same client and normalized cache through `@effect/atom-vue` atoms and `AsyncResult`, with full fragment masking intact.
+`@flamme-graphql/effect` bridges Flamme and Effect v4: provide the client as a `Context.Service` via `Layer`, run queries, mutations, subscriptions, and `@defer` streams with typed `Data.TaggedError` failures and fiber interruption, or consume the exact same normalized cache through `@effect/atom-vue` atoms (`@flamme-graphql/effect/vue`).
 
 ## Installation
 
@@ -19,13 +16,11 @@ slug: "effect"
 pnpm add @flamme-graphql/effect effect@4.0.0-rc.115 @effect/atom-vue@4.0.0-rc.115 vue
 ```
 
-Pin `effect` to the Effect v4 line (`4.0.0-rc.115`; npm's `latest` tag still points to Effect v3, which has a different API). `@effect/atom-vue` and `vue` are optional peers required only if you import `@flamme-graphql/effect/vue`.
+Pin `effect` to the v4 line (`4.0.0-rc.115`; npm's `latest` tag still points to Effect v3). `@effect/atom-vue` and `vue` are optional peers needed only for `@flamme-graphql/effect/vue`.
 
 ## Service and layers
 
-`Flamme` is an Effect `Context.Service` holding the runtime `client`, optional local-first `queue`, and bound operations (`query`, `mutate`, `prefetch`, `subscribe`, `incremental`).
-
-Build a managed layer with `flammeLayer(config)` (which disposes the client automatically when the layer scope closes), or wrap an existing client with `clientLayer(client)` (pass `{ dispose: true }` if the layer should own disposal):
+Build a managed layer with `flammeLayer(config)` (auto-disposes when scope closes) or wrap an existing client with `clientLayer(client)`:
 
 ```ts
 import { Effect } from "effect";
@@ -42,33 +37,41 @@ const layer = flammeLayer({
 });
 ```
 
-| Option                                                                         | Behavior                                                       |
-| ------------------------------------------------------------------------------ | -------------------------------------------------------------- |
-| `url`, `headers`, `fetch`, `credentials`                                       | Passed to `createFetchTransport` to build the HTTP transport.  |
-| `transport`                                                                    | Custom `TransportFn` (skips the default HTTP transport).       |
-| `subscribe`                                                                    | Subscription transport function.                               |
-| `cache`, `keys`, `defaultKeys`, `scalars`, `cachePolicy`, `plugins`, `enabled` | Forwarded directly to `createClient`.                          |
-| `hydrate`                                                                      | `SerializedCache` snapshot loaded before the first read.       |
-| `local`                                                                        | A `FlammeQueue` instance or `(client) => FlammeQueue` factory. |
+| Option                                                                         | Behavior                                            |
+| ------------------------------------------------------------------------------ | --------------------------------------------------- |
+| `url`, `headers`, `fetch`, `credentials`                                       | Forwarded to `createFetchTransport`                 |
+| `transport`, `subscribe`                                                       | Custom HTTP and subscription transports             |
+| `cache`, `keys`, `defaultKeys`, `scalars`, `cachePolicy`, `plugins`, `enabled` | Forwarded to `createClient`                         |
+| `hydrate`                                                                      | `SerializedCache` loaded before first read          |
+| `local`                                                                        | `FlammeQueue` instance or `(client) => FlammeQueue` |
 
-## Queries
-
-Use `query()` for typed `Effect` queries and `prefetch()` when you only want to warm the cache:
+## Queries and mutations
 
 ```ts
 import { Effect } from "effect";
-import { flammeLayer, query } from "@flamme-graphql/effect";
-import { SpeciesList } from "./graphql/SpeciesList.js";
+import { flammeLayer, mutate, query } from "@flamme-graphql/effect";
+import SpeciesList from "./documents/SpeciesList.gql";
+import ToggleFavorite from "./documents/ToggleFavorite.gql";
 
-const program = Effect.gen(function* () {
+const listProgram = Effect.gen(function* () {
   const result = yield* query(SpeciesList);
   return result.data;
 });
 
-await Effect.runPromise(program.pipe(Effect.provide(flammeLayer({ url: "/graphql" }))));
+const toggleProgram = Effect.gen(function* () {
+  const outcome = yield* mutate(ToggleFavorite, {
+    variables: { id: 1 },
+    optimistic: {
+      toggleFavorite: { __typename: "Species", id: 1, favorite: true },
+    },
+  });
+  return outcome.status === "queued" ? "queued" : outcome.data?.toggleFavorite.favorite;
+});
+
+await Effect.runPromise(listProgram.pipe(Effect.provide(flammeLayer({ url: "/graphql" }))));
 ```
 
-`query(artifact, options?)` returns Flamme's standard `QueryResult` (`data`, `errors`, `fetching`, `partial`, `stale`, `source`, `variables`, `extensions`, `hasNext`, `deferred`). Pass `{ variables, policy }` to provide variables or override the artifact's cache policy.
+`query()` returns Flamme's `QueryResult` (accepts `{ variables, policy }`; `prefetch()` warms the cache). `mutate()` resolves to `{ status: 'confirmed', data }` or `{ status: 'queued', id }` (parked writes fail with `FlammeParkedError`).
 
 ```proof
 id: effect-program-runs-a-query
@@ -77,50 +80,14 @@ check: effect-program-runs-a-query
 expected: Providing the app's client layer yields the same page title as reading directly, with 1 transport request.
 ```
 
-When provided with `clientLayer(atoms.client)`, Effect programs share the exact normalized cache your Vue components read: anything already fetched by a route loader hits the cache with zero requests.
+## Subscriptions, `@defer` streams, and pagination
 
-## Mutations
-
-`mutate()` requires `variables` and optionally accepts an `optimistic` payload:
-
-```ts
-import { Effect } from "effect";
-import { mutate } from "@flamme-graphql/effect";
-import { ToggleFavorite } from "./graphql/ToggleFavorite.js";
-
-const toggle = Effect.gen(function* () {
-  const outcome = yield* mutate(ToggleFavorite, {
-    variables: { id: 1 },
-    optimistic: {
-      toggleFavorite: { __typename: "Species", id: 1, favorite: true },
-    },
-  });
-
-  if (outcome.status === "queued") {
-    return "saved on this device";
-  }
-  return outcome.data?.toggleFavorite.favorite ? "favorite" : "not favorite";
-});
-```
-
-`mutate()` resolves with a discriminated outcome union:
-
-| `outcome.status` | Meaning                                                                        |
-| ---------------- | ------------------------------------------------------------------------------ |
-| `'confirmed'`    | Server responded; `outcome.data` is in the cache.                              |
-| `'queued'`       | Local-first queue saved the write durably (`outcome.id` identifies the entry). |
-
-A queued offline write succeeds because the write is durably captured. If the server rejects a queued mutation, the effect fails with `FlammeParkedError` carrying the entry's `id` so you can offer retry or discard.
-
-## Subscriptions and `@defer` streams
-
-- `subscribe(artifact, options?)` returns a `Stream` emitting each masked subscription payload read through the cache. Ending or interrupting the stream (for example via `Stream.take`) closes the underlying transport cleanly; transport failures produce `FlammeSubscriptionError`.
-- `incremental(artifact, options?)` returns a `Stream` emitting each patch of a `@defer` or `@stream` document.
+`subscribe(artifact, options?)` streams masked subscription payloads (closing the transport on stream end or interruption; errors emit `FlammeSubscriptionError`). `incremental(artifact, options?)` streams `@defer` / `@stream` patches. Pagination uses `flamme.client.readConnection` and `flamme.client.fetchNextPage`.
 
 ```ts
 import { Effect, Stream } from "effect";
 import { subscribe } from "@flamme-graphql/effect";
-import { SpeciesToggled } from "./graphql/SpeciesToggled.js";
+import SpeciesToggled from "./documents/SpeciesToggled.gql";
 
 const program = subscribe(SpeciesToggled).pipe(
   Stream.take(3),
@@ -128,73 +95,36 @@ const program = subscribe(SpeciesToggled).pipe(
 );
 ```
 
-## Pagination
-
-Cursor arithmetic and page caching stay on `flamme.client`, accessed directly through the `Flamme` service:
-
-```ts
-const flamme = yield * Flamme;
-const page = flamme.client.readConnection(SpeciesList, { first: 1 });
-yield *
-  Effect.tryPromise(() =>
-    flamme.client.fetchNextPage(SpeciesList, {
-      first: 1,
-      after: page.pageInfo.endCursor,
-    }),
-  );
-```
-
 ## Interruption, timeouts, and retries
 
-Every query, subscription, and incremental request forwards Effect's interruption signal to the transport's `AbortSignal`, so standard Effect combinators work out of the box:
-
-```ts
-import { Effect, Schedule } from "effect";
-import { query } from "@flamme-graphql/effect";
-
-const withTimeout = query(SpeciesList).pipe(Effect.timeoutOption("2 seconds"));
-
-const withBackoff = query(SpeciesList).pipe(
-  Effect.retry(Schedule.jittered(Schedule.exponential("50 millis"))),
-);
-
-const bounded = query(SpeciesList).pipe(Effect.retry(Schedule.recurs(3)));
-```
-
-Queued local-first mutations are intentionally not cancelled when the calling fiber is interrupted: once durably written to the queue, interrupting only stops the caller from waiting while the queue still delivers the write later.
+Every query, subscription, and incremental stream forwards fiber interruption to `AbortSignal`, so `Effect.timeoutOption` and `Effect.retry(Schedule.exponential(...))` work out of the box. Queued local-first mutations are not cancelled when a caller fiber interrupts once durably persisted.
 
 ## Tagged errors
 
-All failures map to `Data.TaggedError` classes via `toFlammeError`, so you can match them with `Effect.catchTag` / `Effect.catchTags` or `AsyncResult.matchWithError`:
+Match failures cleanly with `Effect.catchTag` or `AsyncResult.matchWithError`:
 
-```ts
-const recovered = query(SpeciesList).pipe(
-  Effect.catchTag("FlammeHttpError", (e) => Effect.succeed(e.status)),
-);
-```
-
-| Error tag                 | Cause                                                                   |
-| ------------------------- | ----------------------------------------------------------------------- |
-| `FlammeTransportError`    | `NetworkError` (`FLM3001`): transport rejected                          |
-| `FlammeHttpError`         | `HttpError` (`FLM3002`): non-2xx HTTP status (carries `status`, `body`) |
-| `FlammeGraphQLHttpError`  | `GraphQLHttpError` (`FLM3003`): 2xx response with invalid GraphQL JSON  |
-| `FlammeGraphQLError`      | GraphQL error list with no data (carries `errors`)                      |
-| `FlammeCacheMissError`    | `CacheOnly` read missed the cache                                       |
-| `FlammeDisposedError`     | `ClientDisposedError` (`FLM4006`)                                       |
-| `FlammeSubscriptionError` | `SubscriptionTransportError` (`FLM3004`)                                |
-| `FlammeParkedError`       | Local-first queue parked a mutation (carries `id`)                      |
-| `FlammeFragmentError`     | Fragment read on an object missing that fragment spread                 |
-| `FlammeRuntimeFailure`    | Other runtime errors (carries `code`, `hint`)                           |
-| `FlammeUnknownError`      | Untyped thrown value (carries `cause`)                                  |
+| Error tag                 | Cause                                          |
+| ------------------------- | ---------------------------------------------- |
+| `FlammeTransportError`    | `NetworkError` (`FLM3001`)                     |
+| `FlammeHttpError`         | `HttpError` (`FLM3002`, with `status`, `body`) |
+| `FlammeGraphQLHttpError`  | `GraphQLHttpError` (`FLM3003`)                 |
+| `FlammeGraphQLError`      | GraphQL error list without data (`errors`)     |
+| `FlammeCacheMissError`    | `CacheOnly` miss                               |
+| `FlammeDisposedError`     | `ClientDisposedError` (`FLM4006`)              |
+| `FlammeSubscriptionError` | `SubscriptionTransportError` (`FLM3004`)       |
+| `FlammeParkedError`       | Queued mutation parked by server (`id`)        |
+| `FlammeFragmentError`     | Fragment spread missing on reference           |
+| `FlammeRuntimeFailure`    | Other runtime error (`code`, `hint`)           |
+| `FlammeUnknownError`      | Untyped thrown value (`cause`)                 |
 
 ## Server rendering (`ManagedRuntime`)
 
-Create one `ManagedRuntime` per SSR request with `makeRuntime(config)` (or `makeClientRuntime(client)` if you already built a client) and dispose it in `finally`:
+Create one `ManagedRuntime` per SSR request with `makeRuntime(config)` and dispose it in `finally`:
 
 ```ts
 import { Effect } from "effect";
 import { makeRuntime, query } from "@flamme-graphql/effect";
-import { SpeciesList } from "./graphql/SpeciesList.js";
+import SpeciesList from "./documents/SpeciesList.gql";
 
 const runtime = makeRuntime({
   url: "https://api.example/graphql",
@@ -215,7 +145,7 @@ try {
 
 ## Vue atoms (`@flamme-graphql/effect/vue`)
 
-Build one atom client per Vue app with `createFlammeAtoms` and install it via `flammeAtomsPlugin(atoms)`. Inside components, call `useFlammeAtoms()` to access the injected atom client, or import your shared `atoms` instance directly.
+Create one atom client per Vue app with `createFlammeAtoms`, install `flammeAtomsPlugin(atoms)`, and pass `atoms.client` to `createFlammeRouter`:
 
 ```ts:src/main.ts
 import { flammeLayer } from '@flamme-graphql/effect';
@@ -228,32 +158,22 @@ const { router, dataLoader } = await createFlammeRouter({ client: atoms.client }
 app.use(flammeAtomsPlugin(atoms));
 ```
 
-`createFlammeAtoms` builds the layer eagerly so `atoms.client` is immediately ready to pass to `createFlammeRouter`. Unmounting the Vue app disposes the registry, layer scope, client, and local-first queue automatically.
-
-| Method                                        | Return type / behavior                                                                              |
-| --------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `atoms.query(artifact, variables?, options?)` | `Atom<AsyncResult<Data, FlammeError>>` (supports `{ policy, enabled }`)                             |
-| `atoms.fragment(artifact, key)`               | `Atom<AsyncResult<FragmentData, FlammeError>>`                                                      |
-| `atoms.mutate(artifact)`                      | `AtomResultFn<{ variables, optimistic? }, MutationResult, FlammeError>`                             |
-| `atoms.subscribe(artifact, variables?)`       | `Atom<AsyncResult<Data, FlammeError \| NoSuchElementError>>`                                        |
-| `atoms.meta(atom)`                            | `Atom<FlammeAtomMeta>` (`partial`, `stale`, `source`, `errors`, `hasNext`, `deferred`, `variables`) |
-| `atoms.refetch(atom)`                         | Re-runs the query atom with `NetworkOnly` while keeping current data visible                        |
-
-Atoms are deduplicated by `(artifact, variables)`, so multiple components reading the same query share one atom and one network request.
-
-::: tip Keep atom identity stable
-`useAtomValue(() => ...)` re-evaluates its getter on render, so return the same atom reference each time. Calling `atoms.query(...)` or `atoms.mutate(...)` inline is safe because Flamme caches those atom instances internally; hand-derived atoms should be created at module scope, inside `setup()`, or via `Atom.family`.
-:::
-
-### Reading queries, fragments, and mutations
+| Method                                        | Returns                                                                 |
+| --------------------------------------------- | ----------------------------------------------------------------------- |
+| `atoms.query(artifact, variables?, options?)` | `Atom<AsyncResult<Data, FlammeError>>`                                  |
+| `atoms.fragment(artifact, key)`               | `Atom<AsyncResult<FragmentData, FlammeError>>`                          |
+| `atoms.mutate(artifact)`                      | `AtomResultFn<{ variables, optimistic? }, MutationResult, FlammeError>` |
+| `atoms.subscribe(artifact, variables?)`       | `Atom<AsyncResult<Data, FlammeError \| NoSuchElementError>>`            |
+| `atoms.meta(atom)`                            | `Atom<FlammeAtomMeta>` (`partial`, `stale`, `source`, `errors`, etc.)   |
+| `atoms.refetch(atom)`                         | Triggers `NetworkOnly` refresh while keeping current data visible       |
 
 ```vue:src/components/SpeciesList.vue
-<script setup lang="ts">
+<script setup vapor lang="ts">
 import { AsyncResult, useAtomValue } from '@effect/atom-vue';
 import { useFlammeAtoms } from '@flamme-graphql/effect/vue';
 import * as Option from 'effect/Option';
 import { computed } from 'vue';
-import { SpeciesList } from '$flamme';
+import SpeciesList from '../documents/SpeciesList.gql';
 
 const atoms = useFlammeAtoms();
 const list = useAtomValue(() => atoms.query(SpeciesList));
@@ -261,24 +181,11 @@ const rows = computed(() => Option.getOrNull(AsyncResult.value(list.value))?.spe
 </script>
 ```
 
-`AsyncResult` expresses loading and stale-while-revalidate states cleanly (`Initial(true)`, `Success(data, { waiting: true })`, `Success(data)`, `Failure(cause, { previousSuccess })`), while staying subscribed to the normalized cache so any write updates every affected atom.
-
-Use `Atom.family` and `Atom.mapResult` for masked fragment atoms:
-
-```ts
-const keyOf = Atom.family((id: number) =>
-  Atom.mapResult(list, (data) => data.species.find((row) => row.id === id) ?? null),
-);
-const cardOf = Atom.family((id: number) => atoms.fragment(SpeciesCard, keyOf(id)));
-```
-
-Run mutations with `useAtom` in promise mode:
-
 ```vue:src/components/FavoriteButton.vue
-<script setup lang="ts">
+<script setup vapor lang="ts">
 import { AsyncResult, useAtom } from '@effect/atom-vue';
 import { useFlammeAtoms } from '@flamme-graphql/effect/vue';
-import { ToggleFavorite } from '$flamme';
+import ToggleFavorite from '../documents/ToggleFavorite.gql';
 
 const props = defineProps<{ readonly id: number }>();
 const atoms = useFlammeAtoms();
@@ -299,44 +206,8 @@ function onToggle(): void {
 </template>
 ```
 
-When using file-based routes (`+page.gql`), bind `createFlammeRouter({ client: atoms.client })` so route loaders populate the same cache that `atoms.query(...)` reads from.
-
-## Pairing with `@flamme-graphql/local`
-
-`LocalFirst` implements `FlammeQueue` directly. Connect it to a client built via `buildClient` and pass it into `clientLayer`:
-
-```ts
-import { buildClient, clientLayer } from "@flamme-graphql/effect";
-import { createFlammeAtoms } from "@flamme-graphql/effect/vue";
-import { createLocalFirst, memoryAdapter } from "@flamme-graphql/local";
-
-const client = buildClient({ url: "/graphql" });
-const local = createLocalFirst({
-  client,
-  adapter: memoryAdapter(),
-  online: () => navigator.onLine,
-});
-await local.restore();
-
-const atoms = createFlammeAtoms(clientLayer(client, { local }));
-```
-
-Offline mutations resolve with `{ status: 'queued' }`, update all query and fragment atoms optimistically right away, and settle to server values when the queue drains. See [Local-first](/local-first).
-
-## Standard Vue vs Effect atoms
-
-Your compiled GraphQL documents and artifacts are identical; only the wiring changes:
-
-| Standard `@flamme-graphql/vue`                  | `@flamme-graphql/effect` + `/vue`                                           |
-| ----------------------------------------------- | --------------------------------------------------------------------------- |
-| `createFlamme({ fetch, keys, defaultKeys })`    | `createFlammeAtoms(flammeLayer({ url, local }))`                            |
-| `useQuery(doc)` -> `{ data, fetching, errors }` | `useAtomValue(() => atoms.query(doc))` -> `AsyncResult`                     |
-| `useMutation(doc)` -> payload promise           | `useAtom(() => atoms.mutate(doc))` -> `{ status: 'confirmed' \| 'queued' }` |
-| `try` / `catch`                                 | `Effect.catchTag` / `AsyncResult.matchWithError`                            |
-| Per-request `createFlamme()` on server          | Per-request `makeRuntime(config)` disposed in `finally`                     |
-
-Low-level cache operations (`client.cache`, `readQuery`, `readFragment`, `serialize()`, `hydrate()`) and route loaders stay accessible through `flamme.client` and `atoms.client`.
+Pair with `@flamme-graphql/local` by building `client` via `buildClient`, connecting `createLocalFirst`, awaiting `local.restore()`, and passing `clientLayer(client, { local })` into `createFlammeAtoms`.
 
 ::: note Current SSR limitation for atoms
-`createFlammeAtoms` currently targets browser rendering: `Atom.serializable`, `Atom.withServerValue`, and Effect atom hydration are not yet wired to `client.serialize()` / `hydrate()`. For SSR with Effect, run queries on the server with `makeRuntime`.
+`createFlammeAtoms` currently targets browser rendering (Effect atom hydration is not yet wired to `client.serialize()`). Run SSR queries with `makeRuntime`.
 :::
