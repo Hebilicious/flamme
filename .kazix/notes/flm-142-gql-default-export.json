@@ -1,0 +1,7 @@
+{
+  "kind": "fix",
+  "summary": "Export the fragment by default from a .gql file whose fragment has a refetch or pagination query: the file exported that generated query instead.",
+  "changes": {
+    "vite": "patch"
+  }
+}
