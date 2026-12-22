@@ -506,6 +506,7 @@ const types = computed(() =>
 const chapters = ['Overview', 'Entries', 'Defense', 'Evolution', 'Moves'];
 const selected = ref('Overview');
 const stuck = ref(false);
+const focused = ref(false);
 function jump(to: string, smooth = false) {
   const chapter = document.getElementById(to.toLowerCase());
   chapter?.scrollIntoView?.({
@@ -578,7 +579,17 @@ onBeforeUnmount(() => {
       <template #types><SpeciesTypes :species="shown" /></template>
     </SpeciesPanel>
 
-    <div class="bar-anchor rail chapter-rail specimen-bar" :class="{ stuck }">
+    <div
+      class="bar-anchor rail chapter-rail specimen-bar"
+      :class="{ stuck: stuck || focused }"
+      @focusin="
+        focused =
+          $event.target instanceof Element &&
+          !$event.target.closest('.jump') &&
+          $event.target.matches(':focus-visible')
+      "
+      @focusout="focused = false"
+    >
       <template v-if="shown">
         <div class="identity">
           <img :src="'/sprites/' + id + '.png'" alt="" width="48" height="48" />
