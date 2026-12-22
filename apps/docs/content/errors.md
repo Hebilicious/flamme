@@ -7,19 +7,17 @@ slug: "errors"
 
 # Errors
 
-Every `FLM` code in Flamme is unique across compiler, router, Vite, and runtime subsystems. Select any code below for its full message templates and explanation, or fetch `/errors/<CODE>.md` directly as plain Markdown (for example `/errors/FLM1062.md`).
+Every `FLM` code is unique across compiler, config, route, and runtime subsystems. Select any code below for message templates and fixes, hover any `FLMxxxx` badge across the docs for a quick card, or fetch `/errors/<CODE>.md` as plain Markdown.
 
 ::: error-index
 
 ## How errors surface
 
-Errors in Flamme surface through three distinct channels:
+Errors surface through three channels:
 
-1. **Compile diagnostics (`FLM1xxx`, `FLM2xxx`, `FLM3xxx`).** The compiler and route generator report structured `Diagnostic` records with stable, unique codes, source locations, optional `related` entries, and optional `hint`s. `formatDiagnostic` renders `file:line:column severity CODE: message` followed by indented `related` entries and `hint:`. When any error-severity diagnostic exists, `.flamme/` is left untouched.
-2. **Result errors (`QueryResult.errors`).** GraphQL execution errors and transport failures appear on the result object. The store never hides `errors` behind `data: null`.
-3. **Thrown runtime errors (`FLM3001`-`FLM3004`, `FLM4xxx`).** Runtime failures extend `FlammeRuntimeError` (`name`, literal `readonly code`, optional `hint` and `cause`) so you can branch on `instanceof` or `error.code`. Setup and wiring mistakes (`FLM4009`-`FLM4021`) throw a plain `Error` synchronously and are excluded from the tagged `FlammeError` union in `@flamme-graphql/effect`. Development warnings (`FLM4007`, `FLM4008`, `FLM4024`) log to `console.warn`.
-
-Invalid GraphQL documents are caught before they ever reach a browser:
+1. **Compile diagnostics (`FLM1xxx`, `FLM2xxx`, `FLM3xxx`):** Structured `Diagnostic` records (`file:line:column severity CODE: message`, plus `related` and `hint`). Any error diagnostic leaves `.flamme/` untouched.
+2. **Result errors (`QueryResult.errors`):** GraphQL execution errors and transport failures stay visible on the result alongside any cached `data`.
+3. **Thrown runtime errors (`FLM3001`–`FLM3004`, `FLM4xxx`):** Runtime errors extend `FlammeRuntimeError` (`code`, `hint`, `cause`). Setup mistakes (`FLM4009`–`FLM4021`) throw a plain `Error` synchronously; dev warnings (`FLM4007`, `FLM4008`, `FLM4024`) log to `console.warn`.
 
 ```proof
 id: flamme-check-reports-error
@@ -27,8 +25,6 @@ claim: A broken GraphQL document fails `flamme check` with an error code, messag
 check: flamme-check-reports-error
 expected: `flamme check --json` reports `FLM1003` with severity `error` at the exact line and column of the invalid document.
 ```
-
-Runtime transport failures are wrapped in typed error classes so application code can branch on `instanceof` or `error.code`:
 
 ```proof
 id: transport-failure-is-network-error
@@ -39,19 +35,16 @@ expected: A rejecting transport throws `NetworkError` (`FLM3001`) with `cause` i
 
 ## How request failures surface
 
-| API                                        | Behavior on failure                                                                                                        |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| `useQuery`                                 | Catches `store.send` rejections automatically; inspect reactive `errors`, `fetching`, and `data` on the handle.            |
-| `useQuery.refetch()`                       | Runs a `NetworkOnly` fetch and rejects on transport errors or data-less GraphQL error payloads.                            |
-| `useQuery.loadNextPage()`                  | Awaits `client.fetchNextPage` and rejects on transport or GraphQL error payloads.                                          |
-| `useMutation.mutate()`                     | Rejects unless `throwOnError: false`. On a data-less GraphQL error payload, throws `new Error(result.errors[0]?.message)`. |
-| `useSubscription`                          | Turns transport failures into a single-entry `errors` list and sets `connected` to `false`.                                |
-| `client.query` / `client.mutate`           | Rejects when the response has no data and at least one error.                                                              |
-| `client.readQuery` / `client.readFragment` | Reads only from cache, never issues requests, and always returns `errors: null`.                                           |
+| API                                        | Failure behavior                                                              |
+| ------------------------------------------ | ----------------------------------------------------------------------------- |
+| `useQuery`                                 | Catches rejections; inspect reactive `errors`, `fetching`, and `data`         |
+| `useQuery.refetch()` / `loadNextPage()`    | Rejects on transport or data-less GraphQL error payloads                      |
+| `useMutation.mutate()`                     | Rejects unless `throwOnError: false` (default `false` in local-first mode)    |
+| `useSubscription`                          | Surfaces transport error in `errors` and sets `connected: false`              |
+| `client.query` / `client.mutate`           | Rejects when response has errors and no data (`CacheOnly` misses never throw) |
+| `client.readQuery` / `client.readFragment` | Pure cache read; never issues requests; always `errors: null`                 |
 
-Rejections are controlled by the built-in `throwOnError` plugin at the end of the client pipeline (`cachePlugin` -> `fetchPlugin` -> operation plugin -> custom plugins -> `throwOnError`). It throws the first `Error` instance when present (so `instanceof NetworkError` works), or rejects with the GraphQL error array otherwise. `CacheOnly` misses never reject. Set `throwOnError: false` in `ClientConfig` to keep errors on the returned result instead of throwing.
-
-Each GraphQL execution error has the standard response shape:
+The built-in `throwOnError` plugin runs last in the client pipeline; set `throwOnError: false` in `ClientConfig` to keep all errors on the returned result.
 
 ```ts
 interface GraphQLResponseError {
@@ -64,22 +57,20 @@ interface GraphQLResponseError {
 
 ## Route planner `onError` modes
 
-The route planner (`planRoutes` in `@flamme-graphql/router`) reports route-table findings through `flammeRoutesPlugin({ onError })`. Invalid records are omitted rather than partially generated, while valid routes still emit. The Vite plugin runs the same planner and logs any findings not already reported by a registered plugin.
+| `onError` mode       | Behavior                                        |
+| -------------------- | ----------------------------------------------- |
+| `'report'` (default) | Warns on route findings and exits `0`           |
+| `'fail'`             | Promotes route findings to errors and exits `1` |
+| `'ignore'`           | Suppresses route findings                       |
 
-| `onError` mode       | Behavior                                                                 |
-| -------------------- | ------------------------------------------------------------------------ |
-| `'report'` (default) | Reports findings as warnings and exits `0`.                              |
-| `'fail'`             | Promotes findings to errors, aborts before writing files, and exits `1`. |
-| `'ignore'`           | Suppresses findings and writes the route table.                          |
-
-Route composition (`planComposition` in `@flamme-graphql/router`) merges a route's layout and page documents into a single operation. Except for [FLM3018](/errors/FLM3018) (a fatal name collision), composition conflicts emit warnings and never break the build: most fall the route back to one request per document ([FLM3014](/errors/FLM3014), [FLM3024](/errors/FLM3024), and [FLM3025](/errors/FLM3025) still compose).
+Except for [FLM3018](/errors/FLM3018) (fatal name collision), route composition conflicts warn and fall back to per-document loaders ([FLM3014](/errors/FLM3014), [FLM3024](/errors/FLM3024), and [FLM3025](/errors/FLM3025) still compose).
 
 ## Compiler and Vite error classes
 
-- **`CompileError`**: Thrown by `compileProject`, the Vite codegen path, and the CLI when an error diagnostic exists. Fields: `diagnostics: readonly Diagnostic[]` (sorted); `message` is `formatDiagnostics(diagnostics)`.
-- **`ConfigError`**: Thrown during config loading and resolution. Fields: `code: 'FLM2001' | 'FLM2004' | 'FLM2005'`.
-- **`SchemaError`**: Thrown during schema loading, parsing, and indexing. Fields: `code = 'FLM2002'`.
-- **`EmitError`**: Thrown when writing the generated tree fails. Fields: `code = 'FLM2003'`.
-- **`VizeSeamError`**: Thrown by `@flamme-graphql/vite` when `@vizejs/native` cannot load or a `graphql()` document survives Vize. Fields: `code = 'FLM2012'`, `hint: string | undefined`.
-
-The CLI maps these error classes to exit codes and prints diagnostics via `formatDiagnostics` to stderr (or stdout in `check` mode).
+| Class           | Codes                           | Trigger                                       |
+| --------------- | ------------------------------- | --------------------------------------------- |
+| `CompileError`  | `FLM1xxx` (`diagnostics` array) | Document extraction or validation errors      |
+| `ConfigError`   | `FLM2001`, `FLM2004`, `FLM2005` | Config loading, resolution, or plugin error   |
+| `SchemaError`   | `FLM2002`                       | Schema load, parse, or indexing failure       |
+| `EmitError`     | `FLM2003`                       | Failed disk write during `flamme generate`    |
+| `VizeSeamError` | `FLM2012`                       | `@flamme-graphql/vite` Vize integration error |

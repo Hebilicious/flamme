@@ -11,12 +11,10 @@ import { fileURLToPath } from 'node:url';
 
 import { resolveConfig, type ResolvedConfig } from '../src/config.js';
 
-/** The PoC fixture schema, taken verbatim from the example app's SDL. */
-export const SCHEMA_PATH = fileURLToPath(
-  new URL('../../../apps/pokedex/server/schema.graphql', import.meta.url),
-);
+/** The frozen SDL the golden tree compiles against, independent of the schemas the apps grow. */
+export const SCHEMA_PATH = fileURLToPath(new URL('./golden/schema.graphql', import.meta.url));
 
-/** Reads the fixture schema from the example app (read-only; core never edits it). */
+/** Reads the frozen fixture schema. */
 export async function readFixtureSchema(): Promise<string> {
   return readFile(SCHEMA_PATH, 'utf8');
 }

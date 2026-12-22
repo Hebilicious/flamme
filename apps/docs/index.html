@@ -19,9 +19,13 @@
           localStorage.getItem('flamme-docs-theme') === 'light' ? 'light' : 'dark';
         document.documentElement.dataset['flammeStyle'] =
           localStorage.getItem('flamme-doc-style') === 'ts' ? 'ts' : 'gql';
+        var pm = localStorage.getItem('flamme-doc-pm');
+        document.documentElement.dataset['pm'] =
+          pm === 'npm' || pm === 'yarn' || pm === 'bun' ? pm : 'pnpm';
       } catch {
         document.documentElement.dataset['theme'] = 'dark';
         document.documentElement.dataset['flammeStyle'] = 'gql';
+        document.documentElement.dataset['pm'] = 'pnpm';
       }
     </script>
     <style>

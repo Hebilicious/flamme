@@ -7,48 +7,41 @@ slug: "cache"
 
 # Cache
 
-Every query, fragment, mutation, and subscription in Flamme reads from and writes to one **normalized cache**. Instead of storing isolated response trees per component, Flamme breaks responses into keyed records and subscribes each component to the exact fields it read. When a mutation updates a record, every list, card, and detail page showing that record updates automatically with zero refetches.
+Every query, fragment, mutation, and subscription in Flamme shares one **normalized cache**. Responses split into keyed records, and each component subscribes only to the exact `(record, field)` pairs it read. When a mutation updates a record, every list, card, and detail page showing it updates automatically with zero refetches.
 
 ::: diagram How a cache write reaches both readers
 runtime-flow
 :::
 
-## One-shot requests
+## Minimal SSR and one-shot entry (`@flamme-graphql/runtime/core`)
 
-Use `createClient` from `@flamme-graphql/runtime/core` for a short-lived client that sends independent queries and mutations. It reads the same generated fragments and applies the same cache keys and scalar codecs as the full client. A mutation with an `optimistic` payload shows it immediately. The server response supplies the confirmed fields. If the request fails, the speculative values disappear.
+Use `createClient` or `createSSRClient` from `@flamme-graphql/runtime/core` for a minimal client that runs independent queries, mutations, optimistic writes, and fragment reads with the smallest possible footprint:
 
 ```ts
 import { createSSRClient } from "@flamme-graphql/runtime/core";
+import { cacheKeys, defaultKeys } from "virtual:flamme/runtime";
+import Info from "./pages/[id]/+page.gql";
+import SpriteInfo from "./components/Sprite/SpriteInfo.gql";
 
 const client = createSSRClient({ fetch: transport, keys: cacheKeys, defaultKeys }, snapshotText);
-const { data, errors } = await client.query(Info, { variables: { id } });
+const { data } = await client.query(Info, { variables: { id } });
 const reference = data?.species?.[" $fragments"].SpriteInfo;
 const sprite = client.readFragment(SpriteInfo, reference);
 ```
 
-Omit `snapshotText` on the server. Pass the result of `client.serializeJSON()` or `JSON.stringify(client.serialize())` to the browser. Both encodings contain only confirmed records. A client created with `createClient` from this entry omits the snapshot helpers.
-
-Call `subscribeFragment(artifact, reference, listener)` to receive cache changes until you call the returned unsubscribe function. The client keeps records for its lifetime. Choose the full runtime for eviction, live stores, request deduplication, plugins, GraphQL subscriptions, named lists, paginated connections, loading frames, generated optimistic keys or incremental delivery.
+Omit `snapshotText` on the server and pass `client.serializeJSON()` (or `JSON.stringify(client.serialize())`) to the browser. Call `subscribeFragment(artifact, reference, listener)` for targeted updates. Use the full `@flamme-graphql/runtime` entry when you need garbage collection, live stores, request deduplication, plugins, GraphQL subscriptions, `@list`, `@paginate`, `@loading`, `@optimisticKey`, or `@defer`/`@stream`.
 
 ## Records and key fields
 
-Every GraphQL object in the cache is either a **keyed record** (stored once and referenced by ID) or an **embedded value** (stored inline inside its parent record).
+Every GraphQL object is either a **keyed record** (stored once by ID) or an **embedded value** (stored inline on its parent).
 
-Record IDs follow three formats:
+| Record ID format         | Example                              | Identifies                                                    |
+| ------------------------ | ------------------------------------ | ------------------------------------------------------------- |
+| `_ROOT_`                 | `_ROOT_`                             | Root `Query` fields                                           |
+| `Type:keyValue`          | `Species:1`, `SpeciesMove:1__tackle` | Keyed entity (composite keys join with `__`)                  |
+| `Type:parentId:fieldKey` | `Move:Species:1:moves(first: 20)`    | Unkeyed connection or list forced into a record by directives |
 
-| Format                   | Example                              | Identifies                                                                       |
-| ------------------------ | ------------------------------------ | -------------------------------------------------------------------------------- |
-| `_ROOT_`                 | `_ROOT_`                             | Root `Query` fields.                                                             |
-| `Type:keyValue`          | `Species:1`, `SpeciesMove:1__tackle` | A keyed entity (composite keys join with `__`).                                  |
-| `Type:parentId:fieldKey` | `Move:Species:1:moves(first: 20)`    | An unkeyed connection or element forced into a record by `@paginate` or `@list`. |
-
-The compiler determines each type's key fields in priority order:
-
-1. `@key(fields: ["id"])` on the type in your GraphQL schema (accepts a list or whitespace/comma-separated string).
-2. `types: { Species: { keys: ['id'] } }` in `flamme.config.ts`.
-3. `defaultKeys` in `flamme.config.ts` (defaults to `['id']`).
-
-The compiler automatically injects resolved key fields into every selection so you never have to select `id` manually just for caching, and writes the key table into `$flamme/runtime`:
+The compiler resolves key fields in order from `@key(fields:)` in your schema, `types.<Type>.keys` in `flamme.config.ts`, or `defaultKeys` (`['id']`). It injects key fields into selections automatically and exports `cacheKeys` and `defaultKeys` from `virtual:flamme/runtime`:
 
 ```gql:schema.graphql
 type Species @key(fields: ["id"]) {
@@ -62,48 +55,26 @@ type SpeciesMove @key(fields: ["speciesId", "moveId"]) {
 }
 ```
 
-```ts:flamme.config.ts
-import { defineConfig } from '@flamme-graphql/core';
-
-export default defineConfig({
-  types: {
-    DocPage: { keys: ['slug'] },
-    Heading: { keys: ['id'] },
-  },
-  defaultKeys: ['id'],
-});
-```
-
 ```ts:src/client.ts
 import { createFlamme } from '@flamme-graphql/vue';
-import { cacheKeys, defaultKeys } from '$flamme/runtime';
+import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';
 
 export const flamme = createFlamme({ fetch, keys: cacheKeys, defaultKeys });
 ```
 
-Key-field mistakes are caught at build time: multiple `@key` directives or non-scalar key fields fail with `FLM1015`, aliasing a key field fails with `FLM1021`, `@key` on a document/operation fails with `FLM1008`, and missing key fields on a keyed selection fail with `FLM1005`.
+Key-field mistakes fail at compile time: invalid `@key` declarations (`FLM1015`), aliased key fields (`FLM1021`), `@key` on documents (`FLM1008`), or missing keys on keyed selections (`FLM1005`).
 
-### Field keys and links
-
-Inside each record, fields are stored under a canonical **field key**: the field name plus its sorted, evaluated GraphQL arguments (for example, `species(id: 1)` or `moves(first: 20)`). Scalar and embedded values live in the field table, while references to other keyed records live in the link table as a `RecordId`, `RecordId[]`, or `null`.
-
-Because both a list query and a detail query store a link to `Species:1`, writing a new `name` through either one immediately updates both.
+Inside each record, fields key by name plus canonical arguments (such as `species(id: 1)`). Scalars and embedded values live in the field table; references to keyed entities live in the link table as `RecordId` links, so updating `Species:1` from a detail page updates every list linking to it.
 
 ### Embedded values
 
-Objects without key fields are stored inline inside their parent field and do not produce ` $fragments` markers (there is no record ID to reference). Keyed objects nested _inside_ an embedded value still normalize normally: an unkeyed `Edge` stores `node: "Move:1"` as a link, so spreading a fragment on `node` works as expected.
-
-When two queries write different fields into the same embedded value, Flamme merges them instead of clobbering sibling fields:
-
-- Embedded objects merge field by field when overlapping scalars agree.
-- Embedded arrays merge element by element when items share a unique key-like scalar (`id`, `slug`, `key`, `uuid`, `uid`, `code`, `name`), or by index only when lengths match and every element shares agreeing, unique overlapping scalars across the entire array. Disjoint partial selections, duplicate shared scalars, or reordered arrays never merge by index, preventing fields from being mis-associated across items.
-- In development, Flamme warns when an unkeyed merge occurs so you can add `keys` if needed. If an update still leaves a subscribed `CacheOrNetwork` or `CacheAndNetwork` query partial, Flamme refetches automatically instead of rendering incomplete data.
+Objects without key fields store inline on their parent and cannot hold `$fragments` markers (though keyed entities nested inside an embedded edge, such as `edge.node`, still normalize normally). When two queries write different fields into the same embedded object, Flamme merges them when overlapping scalars agree; embedded arrays merge only when elements share a unique key-like scalar (`id`, `slug`, `key`, `uuid`, `uid`, `code`, `name`) or safe index agreement. In dev, Flamme warns on unkeyed merges so you can add `keys` if needed.
 
 ## List membership
 
-Mark a list or connection field with `@list(name: "FavoriteSpecies")` (or `@paginate(name: "...")`) to let mutations insert, toggle, or remove items declaratively without refetching the list:
+Mark a list or connection field with `@list(name: "FavoriteSpecies")` (or `@paginate(name: "...")`) to let mutations update membership without refetching:
 
-```gql:src/pages/favorites/+page.gql
+```gql:src/documents/Favorites.gql
 query Favorites {
   favorites(status: "active") @list(name: "FavoriteSpecies") {
     id
@@ -112,9 +83,7 @@ query Favorites {
 }
 ```
 
-Then spread one of the four compiler-generated list fragments in a mutation payload:
-
-```gql
+```gql:src/documents/ToggleFavorite.gql
 mutation ToggleFavorite($id: Int!) {
   toggleFavorite(id: $id) {
     species {
@@ -126,102 +95,69 @@ mutation ToggleFavorite($id: Int!) {
 }
 ```
 
-| Generated spread | Effect on list membership                                                                                                              |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `...X_insert`    | Adds the record at the position chosen by `@append`, `@prepend`, or `defaultListPosition` (moves an existing member to that position). |
-| `...X_upsert`    | Adds the record if absent; leaves existing members in place.                                                                           |
-| `...X_toggle`    | Adds the record if absent; removes it if present.                                                                                      |
-| `...X_remove`    | Removes the record from the list while keeping the record in the cache.                                                                |
+| Generated spread | Effect                                                                      |
+| ---------------- | --------------------------------------------------------------------------- |
+| `...X_insert`    | Adds or moves the record to `@prepend`, `@append`, or `defaultListPosition` |
+| `...X_upsert`    | Adds the record if absent; leaves existing members in place                 |
+| `...X_toggle`    | Inserts if absent; removes if present                                       |
+| `...X_remove`    | Removes from the list while keeping the record in cache                     |
 
-Spreading an unregistered list name fails with `FLM1016`, reusing one list name across incompatible element types fails with `FLM1012`, and placing `@list` on a non-list field fails with `FLM1062`.
+Unregistered list names fail with `FLM1016`, type mismatches with `FLM1012`, and non-list fields with `FLM1062`.
 
-You can also manipulate lists imperatively via `cache.list(name)` (throws `UnknownListError` / `FLM4003` for unknown names):
+Manipulate lists imperatively with `cache.list(name)` (throws `FLM4003` if unknown). All mutations write into the active layer so optimistic list changes roll back cleanly on failure:
 
-| Method                                 | Effect                                                       |
-| -------------------------------------- | ------------------------------------------------------------ |
-| `insert(recordId, position, options?)` | Adds or moves the record to `'first'` or `'last'`.           |
-| `upsert(recordId, position, options?)` | Adds the record only if it is not already in the list.       |
-| `remove(recordId, options?)`           | Removes the record from the list (keeps the cache record).   |
-| `toggle(recordId, options?)`           | Inserts if absent; removes if present.                       |
-| `delete(recordId, options?)`           | Removes from the list and deletes the record from the cache. |
-| `modify(recordId, fields, options?)`   | Updates named fields on the record.                          |
-| `ids()`                                | Returns the ordered array of member `RecordId`s.             |
-
-All mutating list calls write into the active layer (or `options.layer`), so optimistic list changes roll back automatically if a mutation fails.
+| Method                                 | Effect                                          |
+| -------------------------------------- | ----------------------------------------------- |
+| `insert(recordId, position, options?)` | Adds or moves record to `'first'` or `'last'`   |
+| `upsert(recordId, position, options?)` | Adds only if not already present                |
+| `remove(recordId, options?)`           | Removes from list; keeps cache record           |
+| `toggle(recordId, options?)`           | Inserts if absent; removes if present           |
+| `delete(recordId, options?)`           | Removes from list and deletes the cache record  |
+| `modify(recordId, fields, options?)`   | Updates named fields on the record              |
+| `ids()`                                | Returns the ordered array of member `RecordId`s |
 
 ### Targeting specific list instances
 
-A named connection can appear in more than one place in the cache. Control which instances a mutation updates with targeting directives:
+| Directive                  | Target behavior                                                                       |
+| -------------------------- | ------------------------------------------------------------------------------------- |
+| None (default)             | Most recently written instance (`target: 'single'`)                                   |
+| `@allLists`                | Every cached instance with that name (`target: 'all'`)                                |
+| `@listID(value: $id)`      | Exact `<parentRecordId>::<listName>` from `@includeListID` (warns `FLM4003` if stale) |
+| `@listTarget(name: "...")` | Redirects to another list name (cannot pair with `@allLists`, `FLM1042`)              |
 
-| Directive on spread        | Target behavior                                                                                                                                                                                                                                                                                                            |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| None (default)             | Updates the most recently written instance (`target: 'single'`).                                                                                                                                                                                                                                                           |
-| `@allLists`                | Updates every cached instance with that name (`target: 'all'`).                                                                                                                                                                                                                                                            |
-| `@listID(value: $id)`      | Updates the exact instance identified by `<parentRecordId>::<listName>` (obtained by marking the list field with `@includeListID`, which adds `__id` to the read result). An unparseable, unknown, or stale `@listID` skips the operation safely with a `FLM4003` dev warning and never mutates an unrelated default list. |
-| `@listTarget(name: "...")` | Redirects the operation to a different list name (cannot combine with `@allLists`, `FLM1042`).                                                                                                                                                                                                                             |
-
-### Filtering list operations (`@when` / `@when_not`)
-
-When a `@list` field takes arguments (like `favorites(status: "active")`), Flamme stores those resolved arguments alongside the list. Adding `@when` or `@when_not` to a list spread compares values by deep equality against the stored list arguments so the mutation only touches matching lists (the mutation's returned record still writes to the cache either way). See [Directives](/directives#when-and-when-not).
+Pair list spreads with `@when` or `@when_not` to filter updates against the list field's stored arguments ([Directives](/directives#when-and-when-not)).
 
 ## Pagination
 
-Paginated fields store their pages directly in the cache according to the `@paginate` mode:
+| Mode                 | Storage                              | Repeat visit cost                           |
+| -------------------- | ------------------------------------ | ------------------------------------------- |
+| `SinglePage`         | Separate record per cursor window    | Zero requests for already-visited pages     |
+| `Infinite` (default) | Single `::paginated` slot (`append`) | Accumulates pages (`NetworkOnly` per fetch) |
 
-| Mode                 | Cache storage                                        | Repeat visit cost                                            |
-| -------------------- | ---------------------------------------------------- | ------------------------------------------------------------ |
-| `SinglePage`         | Separate record per cursor argument set              | Zero requests for already-visited pages.                     |
-| `Infinite` (default) | Single `::paginated` slot with `updates: ['append']` | Pages accumulate in one list (`NetworkOnly` per page fetch). |
-
-`useQuery` and `usePaginatedFragment` drive pagination automatically:
-
-- **Cursor connections:** `loadNextPage()` reads `endCursor` from `pageInfo` and sends `{ first, after, last: null, before: null }`; `loadPreviousPage()` sends `{ last, before, first: null, after: null }`. `Client.connection(artifact)` exposes the full connection snapshot (`ids`, `edges`, `pageInfo`, and completeness).
-- **Offset lists:** Pages append directly onto the field's array (`countPage` returns the current loaded length). `loadNextPage()` sends `{ offset, limit }` based on the current count; there is no `pageInfo` or `loadPreviousPage()`.
-
-### Synthesized edges on insert
-
-When a mutation inserts into a cached connection before a refetch, Flamme synthesizes the edge shape (`{ __typename: 'SpeciesEdge', node: ... }`) without a `cursor`. The read path recognizes a missing cursor on a synthesized edge as complete rather than partial, displays the item immediately, and replaces it cleanly on the next server fetch.
+Cursor connections read `pageInfo` for `loadNextPage()` and `loadPreviousPage()`; offset lists append onto the array with `loadNextPage()`. When a mutation inserts into a cached connection, Flamme synthesizes the edge shape (`{ __typename, node }`) so the item displays immediately without marking the read partial.
 
 ### Page boundaries for paginated inserts
 
-Inserting into a paginated list or connection respects unloaded page boundaries so new items do not appear in the middle of a partially loaded window:
-
-- **Appending while `hasNextPage` is `true`** (or after a full offset page) holds the record in a layer-scoped pending tail.
-- **Prepending while `hasPreviousPage` is `true`** (or when an offset window starts past `0`) holds the record in a layer-scoped pending head in newer-first order.
-- As subsequent pages load, any held ID returned by the server is deduplicated. Once the boundary closes (`hasNextPage: false`, `hasPreviousPage: false`, or a short offset page), remaining held inserts flush into the visible list in order.
-- Rolling back an optimistic layer automatically drops any inserts held in that layer.
-- For live feeds or chat streams that should always show new items immediately, opt in with `insert: 'visible'` on the list spec, list operation, or `ListHandle` (`cache.list(name).insert(id, 'last', { insert: 'visible' })`).
+Appending while `hasNextPage` is `true` (or prepending while `hasPreviousPage` is `true`) holds the new record at the unloaded page boundary in a layer-scoped buffer so it does not appear mid-window. Held IDs deduplicate as subsequent pages load, flush once the boundary closes, and vanish automatically on optimistic rollback. For live feeds or chat streams that should display new items immediately, pass `insert: 'visible'` on the list spec or `cache.list(name).insert(id, 'last', { insert: 'visible' })`.
 
 ## Optimistic and local layers
 
-Cache reads walk a stack of layers from top to bottom, returning the first layer that defines a field:
+Cache reads walk layers top to bottom and return the first layer defining each field:
 
-| Layer              | Purpose                                                                                       | Lifecycle                                   |
-| ------------------ | --------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| **Base (layer 0)** | Confirmed server data. Never removed; the only layer persisted by `serialize()`.              | Permanent.                                  |
-| **Optimistic**     | Immediate UI updates from `useMutation({ optimistic })`. Reads report `source: 'optimistic'`. | Merged down on success; dropped on failure. |
-| **Local**          | Unconfirmed offline mutations managed by `@flamme-graphql/local`. Re-derived on `restore()`.  | Merged down as queued mutations confirm.    |
+| Layer              | Contents                                                | Lifecycle                                 |
+| ------------------ | ------------------------------------------------------- | ----------------------------------------- |
+| **Base (layer 0)** | Confirmed server data (only layer saved by `serialize`) | Permanent                                 |
+| **Optimistic**     | Immediate writes from `useMutation({ optimistic })`     | Merges down on success; drops on failure  |
+| **Local**          | Offline writes managed by `@flamme-graphql/local`       | Re-derived on `restore()`; merges on sync |
 
-Low-level layer controls on `cache` (layers are stored in `cache.storage.layers`):
-
-- `cache.createLayer(true)` pushes a new optimistic layer.
-- Deleting a record in an upper layer hides lower layers until cleared.
-- `cache.clearLayer(layer, { resolve: true })` merges the layer downward and removes it.
-- `cache.clearLayer(layer, { resolve: false })` drops the layer and marks touched fields `stale: true` so readers revert cleanly.
-- Writes targeting a detached layer fall back to the base layer so late responses are never dropped.
+Low-level helpers: `cache.createLayer(true)` pushes an optimistic layer, and `cache.clearLayer(layer, { resolve })` merges downward (`resolve: true`) or drops and marks touched fields `stale: true` (`resolve: false`).
 
 ## Serialization and hydration (`serialize()` / `hydrate()`)
 
-Use `client.serialize()` and `client.hydrate(snapshot)` to transfer confirmed cache state from SSR to the browser or persist it locally:
-
-- **`client.serialize()`** captures only the base layer (format version `v: 2`, `compiler`, `records`, `links`, `lists`, `pages`, `fetchedAt`). Optimistic layers are never included.
-- **`client.hydrate(snapshot)`** validates the version (`v === 2`), compiler major version, table shapes, and finite `fetchedAt` before writing anything. Invalid snapshots throw `SnapshotVersionMismatchError` (`FLM4005`) without modifying the cache.
-- **`client.flushNow()`** delivers queued microtask notifications synchronously when needed.
-
-For SSR HTML payloads, use `client.cache.serializeJSON()` and `client.cache.hydrateJSON(text)` (which deduplicates repeated scalar field names across records). When embedding JSON inside a `<script>` tag, escape `<` as `\u003c`.
+`client.serialize()` captures the base layer (`v: 2`, `compiler`, `records`, `links`, `lists`, `pages`, `fetchedAt`) without optimistic layers. `client.hydrate(snapshot)` validates version, scope, and size limits before writing (`FLM4005`, `FLM4022`, `FLM4023`). For compact SSR HTML payloads, use `client.cache.serializeJSON()` and `client.cache.hydrateJSON(text)`, escaping `<` as `\u003c`.
 
 ::: note Where `restore()` lives
-The core client only exposes `serialize()` and `hydrate()`. `restore()` belongs to `@flamme-graphql/local`, which persists the serialized snapshot alongside the offline mutation queue ([Local-first](/local-first)).
+The core client exposes `serialize()` and `hydrate()`. `restore()` belongs to `@flamme-graphql/local`, which restores both the persisted cache and the offline mutation queue ([Local-first](/local-first)).
 :::
 
 ```proof
@@ -233,7 +169,7 @@ expected: The hydrated client returns the same page title as the first client wh
 
 ## Subscriptions and invalidation
 
-Each cache subscription tracks the exact `(record, field)` pairs it read. Writes coalesce notifications into one microtask flush and use structural sharing so unchanged subtrees keep their exact object identity (preventing wasted Vue re-renders). Listener exceptions are collected and reported after the flush finishes so one failing subscriber never blocks others.
+Each subscription tracks the exact `(record, field)` pairs it read. Writes coalesce into one microtask flush with structural sharing so unchanged subtrees preserve object identity (`client.flushNow()` flushes synchronously when needed).
 
 ```proof
 id: cache-write-updates-fragment
@@ -242,36 +178,19 @@ check: fragment-sees-cache-write
 expected: The mounted child displays the updated name after the cache write and the transport records 0 requests.
 ```
 
-Imperative cache invalidation helpers:
+| Method                                 | Effect                                        |
+| -------------------------------------- | --------------------------------------------- |
+| `cache.refresh(recordId \| recordIds)` | Marks records stale and re-reads subscribers  |
+| `cache.markRecordStale(recordId)`      | Marks one record stale                        |
+| `cache.markTypeStale(type)`            | Marks every record of that GraphQL type stale |
+| `cache.delete(recordId, { layer? })`   | Deletes record and notifies readers           |
+| `QueryLifecycle.invalidate()`          | Marks `_ROOT_` stale and re-reads the query   |
 
-| Method                                 | Effect                                                                          |
-| -------------------------------------- | ------------------------------------------------------------------------------- |
-| `cache.refresh(recordId \| recordIds)` | Marks the named records stale and re-reads subscribed keys.                     |
-| `cache.markRecordStale(recordId)`      | Marks one record stale.                                                         |
-| `cache.markTypeStale(type)`            | Marks every cached record of that GraphQL type stale.                           |
-| `cache.delete(recordId, { layer? })`   | Deletes the record and re-reads affected subscribers.                           |
-| `QueryLifecycle.invalidate()`          | Marks `_ROOT_` stale and re-reads the query (there is no `cache.invalidate()`). |
-
-By default, staleness is invalidation-driven (`staleTime: 'infinite'`). Setting a numeric `staleTime` (in milliseconds) on `createClient`, `createFlamme`, or `new Cache` marks fields stale once their last write ages past that threshold.
+Staleness is invalidation-driven by default (`staleTime: 'infinite'`). Set a numeric `staleTime` (ms) on `createFlamme`, `createClient`, or `new Cache` to expire fields by age.
 
 ## Garbage collection and memory bounds
 
-Long-running SPAs bound in-memory cache growth with `GarbageCollector` (`cache.gc`), which runs automatically on every `cache.write()` whenever the stored record count exceeds `gc.maxRecords` (default `10_000`).
-
-### Eviction policy and pins
-
-Eviction is deterministic least-recently-touched (LRT): every write increments a monotonic touch counter on each written record, and ties break by record ID rather than wall-clock timestamps. Records protected by any pin survive collection even when the cache is over budget:
-
-- **`_ROOT_`**: the root `Query` record is always pinned.
-- **Active subscriptions**: every record read by a currently mounted `useQuery`, `useFragment`, or `client.observe()` subscriber is pinned while mounted and becomes evictable once unmounted.
-- **Lists and pages**: every registered `List:<name>` record, its current member IDs, and records referenced by retained pagination page snapshots are pinned.
-- **Explicit pins**: call `cache.gc.pin(recordId)` and `cache.gc.unpin(recordId)` to protect or release critical records manually.
-
-When a record is evicted, Flamme removes it from every layer, drops its staleness and list-parent bookkeeping, and marks any key that previously read it dirty. A subsequent read of an evicted record reports `partial: true` and refetches cleanly under `CacheOrNetwork` or `CacheAndNetwork`.
-
-### Configuring GC
-
-Pass `gc` and `staleTime` directly to `createFlamme`, `createClient`, or `new Cache`:
+`GarbageCollector` (`cache.gc`) runs automatically on `cache.write()` whenever stored records exceed `gc.maxRecords` (default `10_000`), using deterministic least-recently-touched eviction. `_ROOT_`, records read by mounted subscribers, `@list` / pagination snapshots, and records pinned via `cache.gc.pin(id)` are never evicted. Evicted records read `partial: true` and refetch cleanly on next access.
 
 ```ts:src/client.ts
 import { createFlamme } from '@flamme-graphql/vue';
@@ -287,28 +206,21 @@ export const flamme = createFlamme({
   },
 });
 
-// Trigger an on-demand collection pass (for example after route teardown):
 const evicted = flamme.client.cache.gc.collect();
 ```
 
-Set `gc: { maxRecords: Infinity }` to disable automatic eviction. `GarbageCollector` is also exported from `@flamme-graphql/runtime` (`GarbageCollector`, `GarbageCollectorOptions`, `CacheGcConfig`) for custom integrations.
+Set `gc: { maxRecords: Infinity }` to disable automatic eviction.
 
 ## Result flags (`data`, `fetching`, `partial`, `stale`)
 
-Every read exposes four independent reactive flags instead of collapsing them into a single status enum:
+| Field      | Meaning                                                                     |
+| ---------- | --------------------------------------------------------------------------- |
+| `data`     | Frozen snapshot, or `null` if uncached (errors do not wipe existing `data`) |
+| `fetching` | `true` while a network request for the current variables is in flight       |
+| `partial`  | `true` when any selected field is absent (unless `@cache(partial: true)`)   |
+| `stale`    | `true` after invalidation, `staleTime` expiry, or optimistic rollback       |
 
-| Field      | Meaning                                                                                                                    |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `data`     | The current frozen snapshot, or `null` when nothing is cached. Errors do not wipe existing `data`.                         |
-| `fetching` | `true` while a network request for the current variables is in flight.                                                     |
-| `partial`  | `true` when at least one selected field is absent from the cache (unless `@cache(partial: true)` opts into partial reads). |
-| `stale`    | `true` when cached data was invalidated, expired past `staleTime`, or reverted after an optimistic rollback.               |
-
-Three companion fields provide extra context:
-
-- `source`: `'cache' | 'network' | 'partial' | 'optimistic' | null`
-- `errors`: GraphQL response errors or `null` (transport errors appear here as `FlammeRuntimeError` values; `throwOnError` turns data-less errors into rejected promises on `send`)
-- `hasNext` and `deferred`: `true` and per-label `'pending' | 'ready'` status while `@defer`/`@stream` patches are streaming
+Companion fields: `source` (`'cache' | 'network' | 'partial' | 'optimistic' | null`), `errors` (GraphQL or `FlammeRuntimeError` entries), and `hasNext` / `deferred` for incremental delivery.
 
 ```proof
 id: partial-read-reports-partial
@@ -319,55 +231,20 @@ expected: Reading a wider selection after caching only part of it returns `parti
 
 ## Cache policies
 
-Control how a query balances cache reads against network requests with `CachePolicy`:
+| Policy                           | Behavior                                                            |
+| -------------------------------- | ------------------------------------------------------------------- |
+| `CacheOrNetwork` (query default) | Returns complete fresh cache hit; otherwise fetches from network    |
+| `NetworkOnly` (mutation default) | Always fetches from network and writes response into cache          |
+| `CacheAndNetwork`                | Returns cached data immediately and refreshes in the background     |
+| `CacheOnly`                      | Cache only; miss returns `partial: true` and `errors: [CACHE_MISS]` |
 
-| Policy                           | Behavior                                                                                                                                                                                              |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CacheOrNetwork` (query default) | Returns cached data if complete and fresh; otherwise fetches from the network.                                                                                                                        |
-| `NetworkOnly` (mutation default) | Always sends a network request and writes the response into the cache.                                                                                                                                |
-| `CacheAndNetwork`                | Returns cached data immediately, then refreshes in the background (ignored for pagination page fetches).                                                                                              |
-| `CacheOnly`                      | Reads from cache only and never hits the network. On a miss, returns `partial: true`, `source: 'cache'`, `fetching: false`, and `errors: [CACHE_MISS]` (tested with `isCacheMiss`) without rejecting. |
+Precedence: per-call option -> `@cache(policy:)` -> `defaultCachePolicy` -> built-in default. `@cache` on a fragment fails (`FLM1008`); on mutations/subscriptions it warns (`FLM1071`).
 
-Policy precedence is: per-call send option -> document `@cache(policy: ...)` directive -> `defaultCachePolicy` in `flamme.config.ts` -> built-in default (`CacheOrNetwork` for queries, `NetworkOnly` for mutations). Placing `@cache` on a fragment fails with `FLM1008`; on a mutation or subscription it warns with `FLM1071` and has no effect.
+## Polling, focus refresh, and HTTP transport options
 
-::: tip One-shot vs live client calls
-`client.query()` returns a one-shot snapshot without keeping a live subscription; use `client.observe()` (or `useQuery` in Vue) for reactive updates. Plain network-only `client.mutate()` calls resolve with the masked result as soon as the confirmed layer merges, while still running configured plugins and lifecycles.
-:::
+Pass `pollInterval` (ms) to `useQuery` for visibility-aware polling that pauses automatically in hidden tabs. Enable `refetchOnFocus` and `refetchOnReconnect` globally on `createFlamme` / `createClient` or per query.
 
-## Polling and focus / reconnect refresh
-
-Keep live views fresh with visibility-aware polling and automatic window focus or network reconnect refreshes:
-
-- **`pollInterval`** on `useQuery(Artifact, variables, { pollInterval })` schedules `NetworkOnly` refreshes after each request settles, pauses automatically while `document.visibilityState === 'hidden'`, resumes when the tab becomes visible, and clears timers and listeners on unmount (or when `enabled` turns `false`).
-- **`refetchOnFocus`** and **`refetchOnReconnect`** can be enabled globally on `createFlamme` / `createClient` (default `false`) or overridden per query in `useQuery` / `client.observe()`. All browser event listeners detach automatically on component unmount and `client.dispose()`.
-
-```ts:src/client.ts
-import { createFlamme } from '@flamme-graphql/vue';
-
-export const flamme = createFlamme({
-  fetch,
-  refetchOnFocus: true,
-  refetchOnReconnect: true,
-});
-```
-
-```ts:src/components/LiveFeed.vue
-const feed = useQuery(FeedQuery, () => ({ room: room.value }), {
-  pollInterval: 10_000,
-  refetchOnFocus: true,
-});
-```
-
-## HTTP transport options (GET, APQ, and multipart uploads)
-
-`createFetchTransport` supports CDN-cacheable HTTP GET queries and GraphQL multipart file uploads out of the box:
-
-- **HTTP GET for queries (`preferGetForQueries`):**
-  - `preferGetForQueries: true` sends `query` operations (including APQ hash-only reads) via HTTP GET with `query`, `operationName`, `variables`, and `extensions` query parameters.
-  - `preferGetForQueries: 'apq'` uses HTTP GET only for APQ hash-only `query` reads and keeps full-document queries and `PersistedQueryNotFound` retries on HTTP POST.
-  - Mutations and requests containing file uploads always use HTTP POST.
-- **Multipart file uploads (`graphql-multipart-request-spec`):**
-  - Whenever `variables` contains `File` or `Blob` values (at any nesting depth, including arrays or shared references), `createFetchTransport` automatically switches to `multipart/form-data` with `operations`, `map`, and numbered file parts, omitting any JSON `content-type` header so `fetch` generates the multipart boundary.
+`createFetchTransport` also supports CDN-cacheable GET queries (`preferGetForQueries: true | 'apq'`) and automatic `graphql-multipart-request-spec` file uploads whenever `variables` contain `File` or `Blob` instances:
 
 ```ts:src/client.ts
 import { createFetchTransport } from '@flamme-graphql/runtime';

@@ -1,6 +1,6 @@
 <script setup vapor lang="ts">
 /**
- * The footer: the site's name, its description and the repository link, from its own fragment.
+ * The footer: the site's name and repository link, from its own fragment.
  *
  * The sync badge beside it is the local-first story on every page: it reads the store's status
  * (`useSyncStatus` from `@flamme-graphql/vue`), so a queued write or a lost connection is visible without the
@@ -23,16 +23,15 @@ const footer = computed(() => {
   if (value === null) return null;
   const name = value.name;
   const repo = value.repo;
-  const description = value.description;
-  if (isPending(name) || isPending(repo) || isPending(description)) return null;
-  return { name, repo, description };
+  if (isPending(name) || isPending(repo)) return null;
+  return { name, repo };
 });
 </script>
 
 <template>
   <footer class="footer">
     <div class="horizon" aria-hidden="true">
-      <svg viewBox="0 0 1440 284" fill="none" preserveAspectRatio="xMidYMax slice">
+      <svg viewBox="-470 0 2380 284" fill="none" preserveAspectRatio="xMidYMid slice">
         <defs>
           <linearGradient id="horizon-light">
             <stop stop-color="var(--metal)" stop-opacity="0" />
@@ -44,19 +43,24 @@ const footer = computed(() => {
             <stop offset=".72" stop-color="var(--metal)" />
             <stop offset="1" stop-color="var(--metal)" stop-opacity="0" />
           </linearGradient>
-          <radialGradient id="dawn" cy="1">
+          <radialGradient id="dawn">
             <stop stop-color="#fff0bd" stop-opacity=".7" />
             <stop offset=".24" stop-color="#ff9d29" stop-opacity=".26" />
             <stop offset=".54" stop-color="#fc6908" stop-opacity=".09" />
             <stop offset="1" stop-color="#ffac2a" stop-opacity="0" />
           </radialGradient>
         </defs>
-        <ellipse class="corona" cx="720" cy="165" rx="490" ry="158" fill="url(#dawn)" />
+        <ellipse class="corona" cx="720" cy="145" rx="490" ry="140" fill="url(#dawn)" />
         <g stroke="url(#horizon-light)">
-          <path d="M0 241Q720 6 1440 241M0 268Q720 8 1440 268" opacity=".36" />
-          <path d="M0 252Q720 6 1440 252" stroke-dasharray="1 8" stroke-width="5" opacity=".4" />
-          <path d="M0 276Q720 12 1440 276" stroke-width="1.5" />
-          <path d="M0 276Q720 12 1440 276" stroke-width="3" pathLength="100" class="drift" />
+          <path d="M-470 255Q720 -8 1910 255M-470 270Q720 6 1910 270" opacity=".36" />
+          <path
+            d="M-470 262Q720 -4 1910 262"
+            stroke-dasharray="1 8"
+            stroke-width="5"
+            opacity=".4"
+          />
+          <path d="M-470 276Q720 12 1910 276" stroke-width="1.5" />
+          <path d="M-470 276Q720 12 1910 276" stroke-width="3" pathLength="100" class="drift" />
           <path d="M140 145H1300" opacity=".5" />
           <circle cx="720" cy="145" r="82" opacity=".3" />
           <circle
@@ -90,25 +94,15 @@ const footer = computed(() => {
     <div class="row">
       <div class="signature">
         <a class="wordmark" href="/" :aria-label="footer?.name ?? 'Flamme'" />
-        <p>{{ footer?.description }}</p>
         <SyncBadge />
       </div>
       <nav aria-label="Footer">
-        <div>
-          <p class="eyebrow">Learn</p>
-          <a href="/getting-started">Getting started</a><a href="/architecture">Architecture</a
-          ><a href="/tutorial-pokedex">Tutorial</a>
-        </div>
-        <div>
-          <p class="eyebrow">Reference</p>
-          <a href="/api-reference">API reference</a><a href="/proofs">Proofs</a
-          ><a href="/client-benchmarks">Benchmarks</a>
-        </div>
-        <div>
-          <p class="eyebrow">Project</p>
-          <a :href="footer?.repo" rel="noreferrer">Repository ↗</a
-          ><a href="/limitations">Limitations</a><a href="#app">Back to top ↑</a>
-        </div>
+        <a href="/errors">Errors</a>
+        <a href="/editor-setup">Editor setup</a>
+        <a href="/limitations">Limitations</a>
+        <a href="/llms.txt">llms.txt</a>
+        <a :href="footer?.repo" rel="noreferrer">Repository ↗</a>
+        <a href="#app">Back to top ↑</a>
       </nav>
     </div>
   </footer>
@@ -116,17 +110,36 @@ const footer = computed(() => {
 
 <style scoped>
 .footer {
-  background: radial-gradient(ellipse 65% 60% at 50% 25%, var(--wash), transparent), var(--bg);
-  padding-bottom: clamp(3rem, 6vw, 6rem);
+  position: relative;
+  margin-top: auto;
+  padding-bottom: clamp(1.5rem, 3vw, 3rem);
+}
+.footer::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  inset: -16rem 0 0;
+  background:
+    radial-gradient(ellipse 52% 66% at 47% 70%, var(--wash), transparent),
+    radial-gradient(
+      ellipse 34% 60% at 63% 76%,
+      color-mix(in srgb, var(--violet) 6%, transparent),
+      transparent
+    ),
+    radial-gradient(ellipse 50% 100% at 50% 100%, var(--wash), transparent);
 }
 .horizon {
-  height: clamp(12rem, 19vw, 23rem);
   position: relative;
+  width: min(100%, 82rem);
+  margin: 0 auto;
+  height: clamp(7.5rem, 11vw, 10rem);
   mask-image: linear-gradient(0deg, transparent, #000 23%);
 }
 .horizon svg {
   width: 100%;
   height: 100%;
+  mask-image: linear-gradient(90deg, transparent, #000 15% 85%, transparent);
 }
 .horizon img {
   position: absolute;
@@ -163,71 +176,68 @@ const footer = computed(() => {
   }
 }
 .row,
-nav {
+.signature {
   display: flex;
-  gap: 2rem;
-  justify-content: space-between;
+  align-items: center;
+  gap: clamp(1.25rem, 2.5vw, 2.5rem);
 }
 .row {
-  width: min(80rem, 88%);
-  margin: auto;
-}
-.signature {
-  max-width: 24rem;
+  width: min(83rem, 88%);
+  justify-content: space-between;
+  margin: 0.6rem auto 0;
 }
 .wordmark {
-  width: min(15rem, 95%);
-  margin: -0.6rem 0 0 -0.86rem;
-}
-.signature p {
-  font-size: 0.92rem;
-  line-height: 1.7;
-  margin: 0.9rem 0 1.35rem;
-  color: var(--text-soft);
+  width: 10rem;
 }
 nav {
-  width: 53%;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-rows: repeat(2, auto);
+  grid-auto-flow: column;
+  column-gap: clamp(2rem, 5vw, 5rem);
 }
 nav a {
   width: fit-content;
-  display: block;
   color: var(--text-soft);
-  font-size: 0.95rem;
+  font-size: 0.88rem;
+  font-weight: 600;
   text-decoration: none;
-  padding: 0.36rem 0;
+  padding: 0.28rem 0;
   background: var(--beam) left bottom / 0 1px no-repeat;
   transition:
     color 0.24s,
-    translate 0.26s,
     background-size 0.35s;
 }
-nav a:hover {
-  color: var(--text-strong);
-  translate: 3px;
+nav a:is(:hover, :focus-visible) {
+  color: var(--accent);
   background-size: 100% 1px;
 }
-.eyebrow {
-  margin-bottom: 0.9rem;
+@media (max-width: 65rem) {
+  .signature {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.6rem;
+  }
 }
-.eyebrow::before {
-  width: 1rem;
-}
-@media (max-width: 62rem) {
+@media (max-width: 46rem) {
   .row {
     flex-direction: column;
   }
+  .signature {
+    align-items: center;
+  }
   nav {
     width: 100%;
-    gap: 1.5rem 1rem;
-  }
-}
-@media (max-width: 32rem) {
-  .eyebrow::before {
-    display: none;
+    column-gap: 0.6rem;
+    justify-content: space-between;
   }
   nav a {
-    font-size: 0.81rem;
+    font-size: 0.8rem;
+  }
+}
+@media (max-width: 23rem) {
+  nav {
+    grid-template-rows: repeat(3, auto);
+    justify-content: space-evenly;
   }
 }
 </style>
