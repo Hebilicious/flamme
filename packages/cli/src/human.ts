@@ -15,6 +15,7 @@ import {
   FailureNotFound,
   FailureSchemaError,
   type Diagnostic,
+  type ProjectCheckOutput,
 } from './acidcatgen/catalog.js';
 import {
   documentExplain,
@@ -38,12 +39,7 @@ function formatDiagnosticLines(diagnostics: readonly Diagnostic[]): string[] {
 }
 
 /** Renders a human summary line for `flamme check --human`. */
-function checkSummaryLine(report: {
-  readonly documents: number;
-  readonly diagnostics: readonly Diagnostic[];
-  readonly client?: string | undefined;
-  readonly clients?: readonly string[] | undefined;
-}): string | undefined {
+function checkSummaryLine(report: ProjectCheckOutput): string | undefined {
   const errors = report.diagnostics.filter((entry) => entry.severity === 'error').length;
   const warnings = report.diagnostics.length - errors;
   const counts = `${errors} error(s), ${warnings} warning(s)`;
@@ -95,16 +91,7 @@ export const flammeCliOutput: CliOutput = {
     cliFormat(fragmentRefs, {
       value: (report) => {
         const lines = formatDiagnosticLines(report.diagnostics);
-        lines.push(
-          ...formatReferences(
-            {
-              fragment: report.fragment,
-              definition: report.definition,
-              references: report.references,
-            },
-            report.client,
-          ),
-        );
+        lines.push(...formatReferences(report, report.client));
         return lines.join('\n');
       },
     }),

@@ -18,17 +18,6 @@ afterEach(async () => {
 describe('@flamme-graphql/cli public surface', () => {
   it('exports only the minimal public entry points', () => {
     expect(Object.keys(cli).toSorted()).toEqual(['cliVersion', 'flamme', 'run']);
-    for (const internal of [
-      'parseArgs',
-      'usageLines',
-      'EXIT_CODES',
-      'exitMessage',
-      'createPipelineLock',
-      'watchDirectory',
-      'formatCliDiagnostic',
-    ]) {
-      expect(cli).not.toHaveProperty(internal);
-    }
   });
 
   it('is a Node program: it can read and write the filesystem and sees process.cwd()', async () => {

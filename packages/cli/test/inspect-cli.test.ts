@@ -325,17 +325,11 @@ describe('flamme refs', () => {
   });
 });
 
-describe('flamme check --human and JSON defaults', () => {
-  it('prints a JSON report object by default and human lines with --human', async () => {
+describe('flamme check --human', () => {
+  it('prints each diagnostic and a summary line', async () => {
     const project = await fixture({
       'src/Broken.gql': 'query Broken { species(id: 1) { nope } }\n',
     });
-    expect(await run(['check'], project.io)).toBe(1);
-    const parsed = jsonOut(project);
-    expect(parsed['ok']).toBe(false);
-    expect(Array.isArray(parsed['diagnostics'])).toBe(true);
-
-    project.clear();
     expect(await run(['check', '--human'], project.io)).toBe(1);
     const lines = project.out.join('\n').split('\n');
     expect(lines).toHaveLength(2);
@@ -343,20 +337,6 @@ describe('flamme check --human and JSON defaults', () => {
       /^src\/Broken\.gql:1:33 {2}FLM1007 {2}src\/Broken\.gql:1:33 Cannot query field "nope"/,
     );
     expect(lines[1]).toBe('flamme: 1 error diagnostic(s).');
-  });
-
-  it('carries the hint when a persisted manifest is stale', async () => {
-    const project = await fixture();
-    await run(['generate', '--persisted'], project.io);
-    project.clear();
-    await project.write('.flamme/persisted.json', '{"operations":[]}\n');
-    expect(await run(['check', '--persisted'], project.io)).toBe(1);
-    const report = jsonOut(project);
-    const diagnostics = Array.isArray(report['diagnostics']) ? report['diagnostics'] : [];
-    expect(diagnostics[0]).toMatchObject({
-      code: 'FLM1025',
-      hint: expect.stringContaining('flamme generate --persisted'),
-    });
   });
 });
 
@@ -404,6 +384,9 @@ describe('persisted queries on the command line', () => {
     expect(await run(['check', '--persisted'], project.io)).toBe(1);
     expect(project.out.join('\n')).toContain('is stale');
     expect(project.out.join('\n')).toContain('Favorites');
+    expect(jsonOut(project)['diagnostics']).toMatchObject([
+      { code: 'FLM1025', hint: expect.stringContaining('flamme generate --persisted') },
+    ]);
   });
 });
 

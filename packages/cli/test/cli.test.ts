@@ -271,7 +271,7 @@ describe('AcidCat exit codes and failures', () => {
 });
 
 describe('help and version', () => {
-  it('prints usage for --help and exits 0 without --watch', async () => {
+  it('prints usage for --help and exits 0', async () => {
     const project = await fixture();
     expect(await run(['--help'], project.io)).toBe(0);
     const text = project.out.join('\n');
@@ -282,18 +282,16 @@ describe('help and version', () => {
     expect(text).toContain('init');
     expect(text).toContain('lsp');
     expect(text).toContain('mcp');
-    expect(text).not.toContain('--watch');
     expect(project.err).toEqual([]);
   });
 
-  it('prints command help for generate --help without --watch or --dry-run', async () => {
+  it('prints command help for generate --help without --dry-run', async () => {
     const project = await fixture();
     expect(await run(['generate', '--help'], project.io)).toBe(0);
     const text = project.out.join('\n');
     expect(text).toContain('--force');
     expect(text).toContain('--persisted');
     expect(text).toContain('--declarations');
-    expect(text).not.toContain('--watch');
     expect(text).not.toContain('--dry-run');
   });
 

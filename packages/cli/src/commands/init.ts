@@ -254,9 +254,6 @@ export async function executeInit(
     const changes = planned.filter((change): change is InitChange => change !== undefined);
     const dryRun = input.dryRun === true;
 
-    if (changes.length === 0) {
-      return ok({ dryRun, changes: [] });
-    }
     if (dryRun) {
       const entries: CatalogInitChange[] = changes.map((change) => ({
         path: change.path,

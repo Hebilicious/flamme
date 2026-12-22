@@ -20,6 +20,17 @@ afterEach(async () => {
   await Promise.all(fixtures.splice(0).map((created) => created.dispose()));
 });
 
+const INITIALIZE = {
+  jsonrpc: '2.0',
+  id: 1,
+  method: 'initialize',
+  params: {
+    protocolVersion: '2025-11-25',
+    capabilities: {},
+    clientInfo: { name: 'test', version: '1.0.0' },
+  },
+};
+
 interface JsonRpcResponse {
   readonly id?: number;
   readonly result?: Record<string, unknown>;
@@ -86,16 +97,7 @@ describe('flamme mcp', () => {
   it('lists only MCP-audience tools and serves check, explain, and refs over stdio', async () => {
     const project = await fixture();
     const responses = await callMcp(project.root, [
-      {
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'initialize',
-        params: {
-          protocolVersion: '2025-11-25',
-          capabilities: {},
-          clientInfo: { name: 'test', version: '1.0.0' },
-        },
-      },
+      INITIALIZE,
       { jsonrpc: '2.0', method: 'notifications/initialized' },
       { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
       {
@@ -118,34 +120,19 @@ describe('flamme mcp', () => {
       },
     ]);
 
-    const listResult = responses.find((msg) => msg.id === 2)?.result;
-    const tools = Array.isArray(listResult?.['tools']) ? listResult['tools'] : [];
-    const names = tools
-      .map((tool: unknown) =>
-        typeof tool === 'object' && tool !== null ? Reflect.get(tool, 'name') : undefined,
-      )
-      .filter((name): name is string => typeof name === 'string')
-      .toSorted();
-
-    expect(names).toEqual([
-      'document_explain',
-      'fragment_refs',
-      'project_check',
-      'project_generate',
-      'project_init',
-    ]);
-    const destructive = tools
-      .filter(
-        (tool: unknown) =>
-          typeof tool === 'object' &&
-          tool !== null &&
-          Reflect.get(Reflect.get(tool, 'annotations') ?? {}, 'destructiveHint') === true,
-      )
-      .map((tool: unknown) => String(Reflect.get(Object(tool), 'name')))
-      .toSorted();
-    expect(destructive).toEqual(['project_generate', 'project_init']);
-    expect(names).not.toContain('lsp_serve');
-    expect(names).not.toContain('mcp_serve');
+    const tools = responses.find((msg) => msg.id === 2)?.result?.['tools'];
+    expect(tools).toHaveLength(5);
+    const readOnly = { readOnlyHint: true, idempotentHint: true };
+    const destructive = { readOnlyHint: false, destructiveHint: true, idempotentHint: true };
+    expect(tools).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'document_explain', annotations: readOnly }),
+        expect.objectContaining({ name: 'fragment_refs', annotations: readOnly }),
+        expect.objectContaining({ name: 'project_check', annotations: readOnly }),
+        expect.objectContaining({ name: 'project_generate', annotations: destructive }),
+        expect.objectContaining({ name: 'project_init', annotations: destructive }),
+      ]),
+    );
 
     const checkResult = responses.find((msg) => msg.id === 3)?.result;
     expect(checkResult?.['isError']).not.toBe(true);
@@ -173,16 +160,7 @@ describe('flamme mcp', () => {
     await project.write('src/Broken.gql', 'query Broken { nope }\n');
 
     const responses = await callMcp(project.root, [
-      {
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'initialize',
-        params: {
-          protocolVersion: '2025-11-25',
-          capabilities: {},
-          clientInfo: { name: 'test', version: '1.0.0' },
-        },
-      },
+      INITIALIZE,
       { jsonrpc: '2.0', method: 'notifications/initialized' },
       {
         jsonrpc: '2.0',
@@ -213,18 +191,7 @@ describe('flamme mcp', () => {
       { cwd: project.root, stdout: () => {}, stderr: () => {} },
       { input, output, signal: controller.signal },
     );
-    input.write(
-      `${JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'initialize',
-        params: {
-          protocolVersion: '2025-11-25',
-          capabilities: {},
-          clientInfo: { name: 'test', version: '1.0.0' },
-        },
-      })}\n`,
-    );
+    input.write(`${JSON.stringify(INITIALIZE)}\n`);
     await ready;
     controller.abort();
     expect(await pending).toBe(130);
@@ -269,18 +236,7 @@ describe('flamme mcp', () => {
         { cwd: project.root, stdout: () => {}, stderr: () => {} },
         { input },
       );
-      input.write(
-        `${JSON.stringify({
-          jsonrpc: '2.0',
-          id: 1,
-          method: 'initialize',
-          params: {
-            protocolVersion: '2025-11-25',
-            capabilities: {},
-            clientInfo: { name: 'test', version: '1.0.0' },
-          },
-        })}\n`,
-      );
+      input.write(`${JSON.stringify(INITIALIZE)}\n`);
       const response = await responsePromise;
       input.end();
       expect(await pending).toBe(0);
