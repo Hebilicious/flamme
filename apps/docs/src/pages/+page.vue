@@ -1,6 +1,6 @@
 <script setup vapor lang="ts">
 import { usePageQuery } from '@flamme-graphql/router/auto';
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import Home from './+page.gql';
 import SolarScene from '../components/SolarScene.vue';
 import ValueGrid from '../components/ValueGrid.vue';
@@ -10,12 +10,10 @@ import RouteStudio from '../components/RouteStudio.vue';
 import CacheStudio from '../components/CacheStudio.vue';
 import AgentCiStudio from '../components/AgentCiStudio.vue';
 import CompilerPipelineStudio from '../components/CompilerPipelineStudio.vue';
-import ProofLab from '../components/ProofLab.vue';
 import { CLAIMS, claimHref } from '../landing.js';
 
 const { data } = usePageQuery(Home);
 const site = computed(() => data.value?.site ?? null);
-const lab = ref<{ readonly verify?: (name: string) => Promise<void> }[]>([]);
 
 const lessons = [
   {
@@ -60,19 +58,7 @@ const lessons = [
     href: '/client-benchmarks',
     linkLabel: 'Measured client benchmarks',
   },
-  {
-    id: 'lab',
-    title: 'Live proofs',
-    caption: 'Run the suite',
-    href: '/proofs',
-    linkLabel: 'Open dedicated live proofs page',
-  },
 ];
-
-function verify(name: string) {
-  document.getElementById('lab')?.scrollIntoView();
-  void lab.value[0]?.verify?.(name);
-}
 </script>
 
 <template>
@@ -91,12 +77,20 @@ function verify(name: string) {
           <a class="action primary" href="/getting-started"
             >Get started <span aria-hidden="true">→</span></a
           >
-          <a class="action" href="#lab">
+          <a class="action" href="/proofs">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
               <path d="M3 1 15 8 3 15Z" />
             </svg>
             Run live proofs
           </a>
+          <button
+            type="button"
+            class="action code-copy-btn"
+            data-agent-prompt
+            aria-label="Copy agent prompt"
+          >
+            <span role="status">Copy agent prompt</span>
+          </button>
         </div>
       </div>
     </section>
@@ -118,7 +112,7 @@ function verify(name: string) {
           <h2>Write GraphQL. <em>Skip codegen.</em></h2>
           <p class="intro">
             Declare a fragment inside <code>&lt;fragment lang="graphql"&gt;</code> or a sibling
-            <code>.gql</code> file. TypeScript 7.1 checks every prop and field immediately, with no
+            <code>.gql</code> file. TypeScript checks every prop and field immediately, with no
             background watcher and no generated barrel. Hover any highlighted token to inspect its
             type.
           </p>
@@ -159,25 +153,17 @@ function verify(name: string) {
           </p>
           <AgentCiStudio />
         </template>
-        <template v-else-if="lesson.id === 'compiler'">
+        <template v-else>
           <h2>Compiled in Rust. <em>Zero browser parser.</em></h2>
           <p class="intro">
             Flamme moves parsing, validation, and fragment composition to build time. Your browser
-            bundle receives flat selection trees and Vue 3.6 Vapor cache subscriptions instead of a
+            bundle receives flat selection trees and Vue Vapor cache subscriptions instead of a
             GraphQL parser.
           </p>
           <CompilerPipelineStudio />
         </template>
-        <template v-else>
-          <h2>Verify every claim <em>in your browser.</em></h2>
-          <p class="intro">
-            Every guarantee on this page runs against Flamme's real client, cache, and GraphQL
-            endpoint right here. Pick any check to inspect the wire operations and measured steps.
-          </p>
-          <ProofLab ref="lab" />
-        </template>
         <div v-if="lesson.proof && lesson.claim" class="connections">
-          <button type="button" @click="verify(lesson.proof)">▶ &nbsp; Verify in the lab</button>
+          <a class="proof-link" href="/proofs">▶ &nbsp; Run live proof &nbsp; ↗</a>
           <a data-claim :href="claimHref(lesson.claim)">{{ lesson.claim.title }} &nbsp; ↗</a>
         </div>
         <div v-else-if="lesson.href && lesson.linkLabel" class="connections">
@@ -185,6 +171,14 @@ function verify(name: string) {
         </div>
       </section>
     </div>
+
+    <section class="explore-band" aria-label="Explore Flamme">
+      <div class="explore-head">
+        <p class="eyebrow">Explore further</p>
+        <h2>Ready to go <em>deeper?</em></h2>
+      </div>
+      <ValueGrid explore />
+    </section>
   </div>
 </template>
 
@@ -195,7 +189,8 @@ function verify(name: string) {
 .hero,
 .value-band,
 .gallery,
-.directory {
+.directory,
+.explore-band {
   width: min(88%, 83rem);
   margin: auto;
 }
@@ -216,6 +211,7 @@ function verify(name: string) {
   z-index: -1;
 }
 .copy {
+  container-type: inline-size;
   width: 51%;
   padding: 3.5rem 0;
   pointer-events: none;
@@ -256,25 +252,40 @@ em {
 }
 .actions {
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.75rem;
   margin-top: 2.35rem;
   pointer-events: auto;
   width: fit-content;
 }
-.actions span {
+.actions a span {
   font-size: 1.25em;
   line-height: 1;
 }
 .actions .action {
-  padding: 0.9rem 1.4rem;
-  gap: 0.7rem;
+  padding: 0.9rem clamp(0.9rem, 1.35vw, 1.4rem);
+  gap: 0.55rem;
+  white-space: nowrap;
   background: var(--plate);
   box-shadow: var(--shadow);
   text-decoration: none;
 }
+.actions .code-copy-btn {
+  color: var(--metal);
+  border-color: var(--border);
+  background: var(--facet);
+}
+@container (max-width: 35rem) {
+  .actions {
+    display: grid;
+    grid-template-columns: auto auto;
+  }
+  .actions .code-copy-btn {
+    grid-column: 1 / -1;
+  }
+}
 .actions .primary {
   background: var(--alloy);
-  color: var(--accent-on);
   border-color: transparent;
   font-weight: 700;
   box-shadow:
@@ -283,7 +294,7 @@ em {
 }
 .directory {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
   background: linear-gradient(90deg, transparent, var(--wash), transparent);
@@ -370,29 +381,35 @@ h2 {
   padding: 1.2rem 0.2rem 0;
   flex-wrap: wrap;
 }
-.connections button,
-.connections a {
-  color: var(--accent);
-  text-decoration: none;
-  background: none;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-}
 .connections a {
   color: var(--text-soft);
+  text-decoration: none;
 }
-.connections :is(button, a):hover {
+.connections a.proof-link {
+  color: var(--accent);
+}
+.connections a:hover {
   text-decoration: underline;
 }
-@media (max-width: 76rem) {
+.explore-band {
+  padding: clamp(3.5rem, 6vw, 5.5rem) 0 clamp(4rem, 7vw, 6rem);
+  border-top: 1px solid var(--border);
+}
+.explore-head {
+  margin-bottom: clamp(1.75rem, 3vw, 2.5rem);
+}
+.explore-head h2 {
+  font-size: clamp(2rem, 3.4vw, 3.2rem);
+  margin: 0.75rem 0 0;
+}
+@media (max-width: 72rem) {
   .directory {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .directory a:nth-child(5)::before {
+  .directory a:nth-child(4)::before {
     display: none;
   }
-  .directory a:nth-child(n + 5) {
+  .directory a:nth-child(n + 4) {
     border-top: 1px solid var(--border);
   }
 }
@@ -400,7 +417,8 @@ h2 {
   .hero,
   .value-band,
   .gallery,
-  .directory {
+  .directory,
+  .explore-band {
     width: 91%;
   }
   .copy {
@@ -442,6 +460,7 @@ h2 {
     text-wrap: balance;
   }
   .actions {
+    justify-content: center;
     margin: 1.6rem auto 0;
     gap: 0.75rem;
   }

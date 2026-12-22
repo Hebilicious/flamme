@@ -7,19 +7,17 @@ slug: "fragments"
 
 # Fragments
 
-A fragment declares the exact GraphQL fields one Vue component needs, either directly inside a `<fragment lang="graphql">` block in the `.vue` file or in a colocated `.gql` file owned by that component. Parents spread the fragment by name in their own `.gql` file and pass down an opaque reference (`$key`) without gaining access to the child's fields.
+A fragment declares the exact GraphQL fields one Vue component renders, either inside a `<fragment lang="graphql">` block in the `.vue` file or in a colocated `.gql` file owned by that component. Parents spread the fragment by name in their own `.gql` file and pass down an opaque `$key` reference without gaining access to the child's fields.
 
-When you add or remove a field in a component's fragment, TypeScript 7.1 updates the component's types immediately (through `@flamme-graphql/content-mapper/vue-plugin` for `<fragment>` blocks and `@flamme-graphql/content-mapper` for `.gql` files), and every query that spreads that fragment updates automatically on compile.
+When you edit a fragment, TypeScript updates the component's types immediately in memory, and every query spreading that fragment recompiles automatically.
 
 ## Co-locate each fragment with its component
 
-Flamme enforces Houdini's core rule: **a fragment is a component's data contract, never a unit of GraphQL text reuse.**
-
-You can author component fragments in two interchangeable ways, and mix both in the same app:
+Flamme enforces one rule strictly: **a fragment is a component's data contract, never a shared text-reuse library.** You can author fragments in either of two interchangeable styles and mix both in the same app.
 
 ### Option A: `<fragment lang="graphql">` inside the `.vue` file
 
-Put the fragment right next to `<script setup>` and `<template>` in a single file. Ownership is structural (no extra `.gql` file or import needed), `oxfmt` formats GraphQL inside both `lang="graphql"` and `lang="gql"`, and `flamme-lsp` serves completions and diagnostics directly inside the block:
+Keep the fragment right next to `<script setup>` and `<template>` in one file. Ownership is structural, `oxfmt` formats GraphQL inside both `lang="graphql"` and `lang="gql"`, and `flamme-lsp` serves completions and diagnostics right inside the block:
 
 ```vue:src/components/Sprite.vue
 <fragment lang="graphql">
@@ -45,26 +43,27 @@ const { data } = useFragment(() => props.species, SpriteInfo);
 </template>
 ```
 
-`@flamme-graphql/content-mapper/vue-plugin` declares `SpriteInfo`, `SpriteInfo$data`, and `SpriteInfo$key` in TypeScript 7.1 via `@vue/content-mapper`, and `@flamme-graphql/vite` strips `<fragment>` and injects the compiled artifact binding at build and dev time. Operations (`query`, `mutation`, `subscription`) inside `<fragment>` are rejected with `FLM1027`; keep operations in `.gql` files such as `+page.gql`.
+`@flamme-graphql/content-mapper/vue-plugin` declares `SpriteInfo`, `SpriteInfo$data`, and `SpriteInfo$key` inside TypeScript through `@vue/content-mapper`, while `@flamme-graphql/vite` strips `<fragment>` and injects the compiled artifact binding at build time. Operations inside `<fragment>` fail with `FLM1027`; keep operations in `.gql` files such as `+page.gql`.
 
 ### Option B: Separate colocated `.gql` file
 
-If you prefer separate `.gql` files (for GraphQL-only tooling or teams that keep GraphQL outside `.vue`), put each component and its fragment together in a **component subfolder**:
+If you prefer keeping GraphQL in separate files, pair each component and its fragment in a component folder (or as matching flat siblings `Sprite.vue` + `Sprite.gql`):
 
 ```text
 src/components/
   Sprite/
     Sprite.vue
     SpriteInfo.gql
-    sprite-url.ts        # optional component-internal helper
 ```
 
-Flat sibling pairs with matching basenames (`src/components/Sprite.vue` + `src/components/Sprite.gql`) are equally accepted; choose whichever layout fits your codebase. For standalone `.gql` fragments, the compiler enforces 1:1 ownership:
+For standalone `.gql` fragments, the compiler enforces 1:1 ownership:
 
-- **Every fragment needs an owning `.vue` component (`FLM1075`):** A standalone fragment in `src/fragments/` or a folder with multiple unrelated `.vue` files fails validation unless `fragmentOwnership: 'off'` is set explicitly.
-- **Only the owner can import its fragment (`FLM1076`):** Importing `./Sprite/SpriteInfo.gql` from another component or page fails the Vite build. Parents spread `...SpriteInfo` in GraphQL; they never import the child's `.gql` file. (Co-located `.ts` helpers inside a single-component subfolder and test files are allowed.)
-- **Reuse components, not fragments:** If another component needs the same fields, give it its own fragment with its own name; the compiler merges overlapping fields into one request automatically.
-- **Spreads are strictly checked:** Spreading an unknown fragment fails with `FLM1001`, and defining a fragment that no operation reaches fails with `FLM1002`.
+| Rule                      | Diagnostic | Behavior                                                                       |
+| ------------------------- | ---------- | ------------------------------------------------------------------------------ |
+| Owning component required | `FLM1075`  | Every fragment `.gql` needs an owning `.vue` unless `fragmentOwnership: 'off'` |
+| Owner-only imports        | `FLM1076`  | Other components cannot import `./Sprite/SpriteInfo.gql`; reuse `<Sprite />`   |
+| Known spreads             | `FLM1001`  | Spreading an undefined fragment fails validation                               |
+| Reachable fragments       | `FLM1002`  | Every fragment must be reached by at least one operation                       |
 
 ```graphql:src/components/Sprite/SpriteInfo.gql
 fragment SpriteInfo on Species {
@@ -93,7 +92,7 @@ const { data } = useFragment(() => props.species, SpriteInfo);
 
 ## Spread the fragment in a parent query
 
-Parents spread fragments by name in their own `.gql` file with no imports:
+Parents spread fragments by name in their `.gql` query with no imports:
 
 ```graphql:src/pages/species/[id]/+page.gql
 query Info($id: Int!) {
@@ -104,7 +103,7 @@ query Info($id: Int!) {
 }
 ```
 
-At build time, the compiler merges `SpriteInfo`'s fields into `Info`'s compiled selection (marked hidden from `Info`) and appends the fragment definition to `Info`'s wire query. At runtime, `Info` receives only its own fields plus a ` $fragments` reference:
+At build time, the compiler merges `SpriteInfo`'s fields into `Info`'s compiled selection (hidden from `Info`) and appends the fragment definition to the wire query. At runtime, `Info` receives its own fields plus a ` $fragments` reference carrying `{ parent, variables }`:
 
 ```ts
 const species = {
@@ -112,20 +111,17 @@ const species = {
   " $fragments": {
     SpriteInfo: { parent: "Species:1", variables: {} },
   },
-  // `name` and `sprites` live in the Species:1 cache record, hidden from Info
 };
 ```
 
-Each entry under ` $fragments` holds `{ parent, variables }`: the cache record ID and any bound fragment arguments. Passing `species` to `<Sprite :species="data.species" />` gives `useFragment` everything it needs to read `Species:1` from the cache.
+No matter how many fragments a page spreads, the whole tree fetches in **one HTTP request**:
 
-No matter how many fragments a page spreads, the entire tree fetches in **one HTTP request**:
-
-| Stage           | What happens                                                                                                                                  |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Source files    | `+page.gql` spreads `...SpriteInfo`; `Sprite.vue` declares `fragment SpriteInfo`. No import connects them.                                    |
-| Wire request    | One GraphQL operation containing the page query plus every transitively spread fragment definition.                                           |
-| Cache write     | `Species:1` stores every field fetched by the page and its fragments.                                                                         |
-| Component reads | The page reads `id` and the ` $fragments` marker; `Sprite.vue` reads `name` and `sprites.front` from cache. Neither triggers another request. |
+| Stage          | What happens                                                           |
+| -------------- | ---------------------------------------------------------------------- |
+| Source         | `+page.gql` spreads `...SpriteInfo`; `Sprite.vue` owns `SpriteInfo`    |
+| Wire request   | One GraphQL operation carrying the query and every transitive fragment |
+| Cache write    | `Species:1` stores all fetched fields in one normalized record         |
+| Component read | Page sees `id` + `$fragments`; `Sprite.vue` reads `name` and `sprites` |
 
 ::: diagram One operation, three spreads, one request
 one-operation
@@ -133,7 +129,7 @@ one-operation
 
 ## Reactive cache updates
 
-Every `useFragment` call subscribes directly to the cache records behind its reference. When a mutation writes to `Species:1`, `Sprite.vue` re-renders automatically without refetching and without the parent re-rendering.
+Every `useFragment` call subscribes directly to its record in the cache. When a mutation writes to `Species:1`, `Sprite.vue` updates in place with zero network requests and without re-rendering its parent.
 
 ```proof
 id: fragment-sees-cache-write
@@ -144,28 +140,19 @@ expected: The mounted child displays the updated name after the cache write and 
 
 ## How masking protects component boundaries
 
-Fields selected directly by a document have `visible: true`. Fields brought in through a masked fragment spread have `visible: false`. When the cache performs a masked read, it omits every non-visible field.
+Fields selected directly by a document carry `visible: true`; fields from masked spreads carry `visible: false`. Masked reads omit every non-visible field, so `data.species.sprites` fails `tsc --runExternalCode` in the parent and evaluates to `undefined` at runtime, while passing `data.species` straight into `<Sprite :species="data.species" />` typechecks cleanly.
 
 ::: diagram The fragment masking boundary
 fragment-masking
 :::
 
-In practice, that gives you strict component isolation:
-
-- **Parents cannot accidentally depend on child fields:** Accessing `data.species.sprites` in the parent fails `tsc --runExternalCode` (the property does not exist on `Info$result`) and evaluates to `undefined` at runtime.
-- **Parents can pass the object straight down:** `data.species` satisfies `SpriteInfo$key`, so `<Sprite :species="data.species" />` compiles cleanly.
-- **The cache still stores all fields:** Masking only filters what each reader sees.
-
 ```vue:src/pages/species/[id]/+page.vue
 <script setup vapor lang="ts">
 import { usePageQuery } from '@flamme-graphql/router/auto';
-import Sprite from '../../../components/Sprite/Sprite.vue';
+import Sprite from '../../../components/Sprite.vue';
 import Info from './+page.gql';
 
 const { data } = usePageQuery(Info);
-
-// Type error: `sprites` is masked inside SpriteInfo
-// data.value?.species?.sprites
 </script>
 
 <template>
@@ -193,25 +180,20 @@ declare function useFragment<A extends Artifact<"fragment">>(
 ): FragmentHandle<ArtifactData<A>>;
 ```
 
-| Property  | Type                         | Description                                                                                             |
-| --------- | ---------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `data`    | `ComputedRef<TData \| null>` | The fragment's masked fields, or `null` if the reference is nullish or missing the spread.              |
-| `pending` | `ComputedRef<boolean>`       | `true` when reading a `@loading` placeholder frame.                                                     |
-| `partial` | `ComputedRef<boolean>`       | `true` when some fragment fields are missing from cache (for example, before a `@defer` patch arrives). |
+| Property  | Type                         | Description                                                    |
+| --------- | ---------------------------- | -------------------------------------------------------------- |
+| `data`    | `ComputedRef<TData \| null>` | Masked fields, or `null` when nullish or spread is missing     |
+| `pending` | `ComputedRef<boolean>`       | `true` while reading a `@loading` placeholder frame            |
+| `partial` | `ComputedRef<boolean>`       | `true` when fields are missing (such as before `@defer` lands) |
 
-Key behaviors:
-
-- **Synchronous initial read:** Reads immediately during `setup()`, so SSR and hydration complete in one pass with no second request.
-- **Reactive getter support:** Pass `() => props.species` so swapping the record or arguments updates the subscription automatically.
-- **Per-fragment subscriptions:** Subscribes under `` `${parent}::${hash}` `` so writes to unrelated fields never wake this component.
-- **Nullable references:** Passing `null` or `undefined` returns `{ data: null, pending: false }`. Passing a non-null object whose parent forgot to spread the fragment returns `null` data and logs warning `FLM4002` once per fragment name.
-- **Works outside components:** In loaders or tests, `useFragment` still works; the client owns the subscription until disposal and logs a `detached-use` warning once.
+`useFragment` reads synchronously during `setup()` so SSR and hydration finish in one pass. Pass a getter `() => props.species` so prop swaps update subscriptions automatically. Passing `null`/`undefined` returns `{ data: null, pending: false }`; passing an object whose parent forgot to spread the fragment logs `FLM4002` once per fragment name. Outside a component lifecycle, subscriptions stay owned by the client until disposal and log a one-time `detached-use` warning.
 
 ## Pagination
 
-A component can own pagination for a connection inside its own `.gql` fragment using `@paginate` and `usePaginatedFragment`:
+A component can own connection pagination inside its fragment with `@paginate` and `usePaginatedFragment`:
 
-```graphql:src/components/Friends/UserFriends.gql
+```vue:src/components/Friends.vue
+<fragment lang="graphql">
 fragment UserFriends on User {
   friends(first: 10) @paginate(name: "User_Friends") {
     edges {
@@ -222,12 +204,10 @@ fragment UserFriends on User {
     }
   }
 }
-```
+</fragment>
 
-```vue:src/components/Friends/Friends.vue
 <script setup vapor lang="ts">
 import { fragmentProp, usePaginatedFragment } from '@flamme-graphql/vue';
-import UserFriends from './UserFriends.gql';
 
 const props = defineProps({
   user: fragmentProp(UserFriends),
@@ -237,21 +217,15 @@ const { data, pageInfo, hasNextPage, loadNextPage, loadingNextPage, partial } =
 </script>
 ```
 
-| Property                                 | Description                                                                                                                                          |
-| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `data`, `pending`, `partial`             | Same masked fragment state as `useFragment`, with accumulated pages included.                                                                        |
-| `pageInfo`                               | The connection's `pageInfo` (`null` for offset-paginated lists).                                                                                     |
-| `hasNextPage`, `hasPreviousPage`         | Guarded booleans: if the server returns `hasNextPage: true` with a `null` `endCursor`, this reads `false` so your UI never requests an empty cursor. |
-| `loadNextPage()`, `loadPreviousPage()`   | Fetches the next or previous page (`loadNextPage()` only for offset lists).                                                                          |
-| `loadingNextPage`, `loadingPreviousPage` | `true` while the corresponding page request is in flight.                                                                                            |
+| Property                                 | Role                                                             |
+| ---------------------------------------- | ---------------------------------------------------------------- |
+| `data`, `pending`, `partial`             | Masked fragment state with accumulated pages included            |
+| `pageInfo`                               | Connection `pageInfo` (`null` for offset-paginated lists)        |
+| `hasNextPage`, `hasPreviousPage`         | Guarded booleans (false if cursor is `null`)                     |
+| `loadNextPage()`, `loadPreviousPage()`   | Fetches next or previous page (`loadNextPage()` only for offset) |
+| `loadingNextPage`, `loadingPreviousPage` | `true` while the corresponding page fetch is in flight           |
 
-Under the hood, `@paginate` inside a fragment generates:
-
-1. An `embedded: true` `refetch` spec on the fragment artifact.
-2. An internal `<FragmentName>_paginated` clone binding the cursor/offset variables.
-3. A companion query `<FragmentName>_Pagination_Query` exposed on the fragment module as `paginationArtifact`.
-
-When you call `loadNextPage()`, `Client.fetchFragmentPage` builds variables from the companion defaults, the owner record's key fields, the fragment's bound arguments, and the cursor variables, then writes the response directly onto the owner record. Both the child's `usePaginatedFragment` and any parent query spreading that fragment share the same `::paginated` cache slot, so new pages appear in both automatically.
+Under the hood, `@paginate` generates a companion `<FragmentName>_Pagination_Query` attached as `paginationArtifact`. Calling `loadNextPage()` writes new edges onto the owner record's `::paginated` cache slot, so both the child and parent views update together.
 
 ```proof
 id: fragment-page-joins-the-read
@@ -260,16 +234,14 @@ check: fragment-page-joins-the-read
 expected: Initial read shows 2 edges, the page request sends the fragment's cursor variables, and after resolving the same read holds 4 edges across 2 total requests.
 ```
 
-### Limits on paginated fragments
-
-- **Re-resolvable owner required (`FLM1047`):** The fragment's type must either implement `Node` (single `id` key + `Query.node(id:)`) or declare `types.<Type>.resolveQuery` in `flamme.config.ts`.
-- **No `@paginate` inside `@list` (`FLM1046`):** Paginated fields cannot sit inside a `@list` field directly or via a nested spread.
+Paginated fragments require a re-resolvable owner (`Node` with `Query.node(id:)` or `types.<Type>.resolveQuery`, otherwise `FLM1047`) and cannot nest inside `@list` (`FLM1046`).
 
 ## Refetching fragments (`@refetchable` and `useRefetchableFragment`)
 
-Add `@refetchable(queryName: "...")` on a fragment definition to give its refetch companion an explicit query name and drive filter, sort, or tab refetches with `useRefetchableFragment`:
+Add `@refetchable(queryName: "...")` on a fragment to drive filter, sort, or tab refetches with `useRefetchableFragment`:
 
-```gql:UserPosts.gql
+```vue:src/components/UserPosts.vue
+<fragment lang="graphql">
 fragment UserPosts($filter: PostFilter = ALL) on User
 @refetchable(queryName: "UserPostsRefetchQuery") {
   id
@@ -278,12 +250,10 @@ fragment UserPosts($filter: PostFilter = ALL) on User
     title
   }
 }
-```
+</fragment>
 
-```vue:src/components/UserPosts/UserPosts.vue
 <script setup vapor lang="ts">
 import { fragmentProp, useRefetchableFragment } from '@flamme-graphql/vue';
-import UserPosts from './UserPosts.gql';
 
 const props = defineProps({
   user: fragmentProp(UserPosts),
@@ -303,11 +273,11 @@ const { data, pending, refetching, errors, refetch } = useRefetchableFragment(
 </template>
 ```
 
-Calling `refetch(variables, { policy })` merges the new fragment variables with the current bound arguments, aborts any earlier in-flight refetch on the same handle, executes `UserPostsRefetchQuery` (defaulting to `NetworkOnly`), writes the result into the normalized cache, and switches the fragment's subscription to the updated arguments once the response lands.
+Calling `refetch(variables, { policy })` merges new variables with bound arguments, aborts any prior in-flight refetch on that handle, runs `UserPostsRefetchQuery` (`NetworkOnly` by default), writes into the cache, and switches the subscription once the response arrives.
 
 ## Non-`Node` schemas (`resolveQuery`)
 
-Schemas that resolve entities via type-specific root fields (such as `Query.user(id: ID!)` or `Query.product(handle: String!)`) instead of Relay's `Query.node(id: ID!)` can configure `types.<Type>.resolveQuery` in `flamme.config.ts`:
+Schemas without Relay's `Query.node(id: ID!)` can point `@paginate`, `@refetchable`, `fetchMissing`, and client-mode `@defer` at type-specific root fields via `types.<Type>.resolveQuery`:
 
 ```ts:flamme.config.ts
 import { defineConfig } from '@flamme-graphql/core';
@@ -326,13 +296,11 @@ export default defineConfig({
 });
 ```
 
-With `resolveQuery` configured, `@paginate`, `@refetchable`, `fetchMissing`, and client-mode `@defer` all generate companions rooted at that field (`product(handle: $handle)` instead of `node(id: $id)`), with `arg` defaulting to `key` and `key` defaulting to the type's configured key field.
-
 ## Fragment props: `fragmentProp()` and runtime validation
 
-Use `fragmentProp(FragmentDoc)` from `@flamme-graphql/vue` in `defineProps(...)` to combine compile-time `$key` typing with runtime `Object` + `hasFragment` prop validation, keeping `@vue/compiler-sfc` happy without needing generated `.d.gql.ts` sidecars:
+Use `fragmentProp(FragmentDoc)` in `defineProps(...)` to combine compile-time `$key` typing with runtime `Object` + `hasFragment` validation:
 
-```vue:src/components/MoveDisplay/MoveDisplay.vue
+```vue:src/components/MoveDisplay.vue
 <script setup vapor lang="ts">
 import { fragmentProp, useFragment } from '@flamme-graphql/vue';
 import MoveDisplay from './MoveDisplay.gql';
@@ -344,22 +312,22 @@ const { data } = useFragment(() => props.move, MoveDisplay);
 </script>
 ```
 
-| Goal                                      | What to write                                                             |
-| ----------------------------------------- | ------------------------------------------------------------------------- |
-| Required fragment prop (recommended)      | `defineProps({ species: fragmentProp(SpriteInfo) })`                      |
-| Nullable fragment prop                    | `defineProps({ move: fragmentProp(MoveDisplay, { nullable: true }) })`    |
-| Optional fragment prop                    | `defineProps({ species: fragmentProp(SpriteInfo, { required: false }) })` |
-| Type-only prop (with `.d.gql.ts` sidecar) | `defineProps<{ readonly species: SpriteInfo$key }>()`                     |
+| Goal                         | Syntax                                                                    |
+| ---------------------------- | ------------------------------------------------------------------------- |
+| Required fragment prop       | `defineProps({ species: fragmentProp(SpriteInfo) })`                      |
+| Nullable fragment prop       | `defineProps({ move: fragmentProp(MoveDisplay, { nullable: true }) })`    |
+| Optional fragment prop       | `defineProps({ species: fragmentProp(SpriteInfo, { required: false }) })` |
+| Type-only prop (`.d.gql.ts`) | `defineProps<{ readonly species: SpriteInfo$key }>()`                     |
 
-Every `fragmentProp()` descriptor delegates its runtime validator to `hasFragment(value, name)` from `@flamme-graphql/runtime`, verifying that `value` is a non-null object whose ` $fragments[name]` entry is a valid `{ parent, variables }` reference (or `null` when `{ nullable: true }`). Loading frames and `@when`/`@when_not` spreads pass validation; plain lookalike objects, arrays, markers for other fragments, and `@mask_disable` spreads are rejected.
+`fragmentProp()` delegates validation to `hasFragment(value, name)` from `@flamme-graphql/runtime`, accepting valid ` $fragments[name]` references (plus loading frames and `@when`/`@when_not` spreads) and rejecting lookalikes, arrays, and wrong fragments.
 
 ::: warning When `$key` props do not apply
-`@mask_disable` spreads and fragments on unkeyed embedded types (`FLM1023`) do not emit a ` $fragments` marker. Pass the parent's field type (`$unmasked` or `$data`) instead of a `$key` prop.
+`@mask_disable` spreads and fragments on unkeyed embedded types (`FLM1023`) omit ` $fragments`. Pass the parent's field type instead.
 :::
 
 ## Opting out of masking (`@mask_disable`)
 
-Masking is enabled by default (`defaultFragmentMasking: 'enable'`). You can opt out per spread with `@mask_disable`, or opt back in with `@mask_enable` if your project disables masking globally:
+Masking is enabled globally by default (`defaultFragmentMasking: 'enable'`). Opt out per spread with `@mask_disable`, or opt back in with `@mask_enable` (combining both fails with `FLM1014`):
 
 ```gql
 query Info($id: Int!) {
@@ -370,33 +338,28 @@ query Info($id: Int!) {
 }
 ```
 
-- `@mask_disable` exposes the fragment's fields directly on the parent and omits the ` $fragments` entry (calling `useFragment` on that object returns `null` with warning `FLM4002`).
-- Combining `@mask_enable` and `@mask_disable` on the same spread fails with `FLM1014`.
+`@mask_disable` exposes the fragment's fields directly on the parent and omits the ` $fragments` entry (calling `useFragment` on it returns `null` with `FLM4002`).
 
 ## Missing-field recovery and client-side `@defer`
 
-For every fragment whose type condition is resolvable (`Node` with `Query.node(id:)`, or configured with `types.<Type>.resolveQuery`), the compiler generates a refetch companion query (`<FragmentName>_Refetch_Query`, or the name passed to `@refetchable(queryName:)`) attached to `artifact.refetchArtifact`. Two additional capabilities build on that companion:
+Resolvable fragments (`Node` or `resolveQuery`) receive a compiled `refetchArtifact` companion powering two features:
 
-- **Missing-field recovery (`fetchMissing`):** When a fragment reads `partial: true` (after adding a field in HMR, GC eviction, or a partial snapshot), `useFragment(props.user, UserCard, { fetchMissing: true })` fetches only the missing fields for only the mounted records, batched into a single request per tick (`nodes(ids:)` when available, otherwise aliased `node()` fields). It defaults to `true` in development (`fetchMissing` on `createFlamme` / `createClient` overrides the default), supports `<Suspense>` via `await useFragment(...)`, and marks fields that remain absent after a fetch with a dev warning so it never loops.
-- **Client-side `@defer` (`defer: 'client'`):** Set `defer: 'client'` in `flamme.config.ts` (globally or per endpoint) to use `@defer` against GraphQL servers that do not implement incremental delivery. The compiler strips `@defer` spreads and their unused variables from the wire operation and attaches the refetch companions so `<Deferred>`, `useDeferred`, and `useFragment` behave identically to server-mode `@defer`.
+- **Missing-field recovery (`fetchMissing`):** When a fragment reads `partial: true` (after HMR, eviction, or a partial snapshot), `useFragment(props.user, UserCard, { fetchMissing: true })` batches missing fields for mounted records into one request per tick (`nodes(ids:)` or aliased `node()`). Defaults to `true` in dev, supports `<Suspense>` via `await useFragment(...)`, and stops after one attempt if the server omits a field.
+- **Client-side `@defer` (`defer: 'client'`):** Strips `@defer` spreads from the wire query and fetches them via refetch companions so `<Deferred>`, `useDeferred`, and `useFragment` work against GraphQL servers without incremental delivery.
 
 ## Composing nested fragments
 
-Fragments compose cleanly across multiple component layers. If `SpeciesPreview` spreads `...SpriteInfo`, the generated `SpeciesPreview$key` includes both `SpeciesPreview` and `SpriteInfo`. The middle component reads its own fields and passes its prop object down to `<Sprite>` unchanged, without ever knowing which fields the leaf component reads.
+If `SpeciesPreview` spreads `...SpriteInfo`, `SpeciesPreview$key` carries both keys so the middle component passes its prop down to `<Sprite>` unchanged without seeing leaf fields.
 
 ::: diagram Nested fragments hand off one level at a time
 nested-fragments
 :::
 
-Other common situations:
-
-- **Conditional spreads (`@include`/`@skip`):** When the directive evaluates to false, the spread's ` $fragments` entry is `undefined` (typed `FragmentRef | undefined`) even if the record is cached, so the child reads and subscribes to nothing.
-- **Overlapping fragments:** Two sibling fragments selecting the same fields on `Species` merge into one selection and point at the same `Species:1` cache record.
-- **List mutations:** Spreading generated list fragments (`...X_insert`, `...X_toggle`, `...X_remove`, `...X_upsert`) inside a mutation updates cached lists with no refetch ([Cache](/cache#list-membership)).
+Conditional spreads (`@include`/`@skip`) type the `$fragments` entry as `FragmentRef | undefined` so inactive children subscribe to nothing. Sibling fragments selecting overlapping fields merge into one request and share the same cache record. Mutations update cached lists declaratively via `...X_insert`, `...X_toggle`, `...X_remove`, and `...X_upsert` ([Cache](/cache#list-membership)).
 
 ## Fragment arguments
 
-Fragments can declare typed variables with defaults, and parents pass values at the spread site using the GraphQL fragment-arguments RFC syntax ([graphql-spec PR #1224](https://github.com/graphql/graphql-spec/pull/1224)):
+Fragments can declare typed variables with defaults using the GraphQL fragment-arguments RFC syntax ([graphql-spec PR #1224](https://github.com/graphql/graphql-spec/pull/1224)):
 
 ```graphql
 fragment LocalizedName($locale: String! = "en") on Species {
@@ -411,16 +374,9 @@ query Info($id: Int!, $lang: String!) {
 }
 ```
 
-### How scoping and defaults work
+Fragment variables shadow operation variables of the same name. Omitting an argument with a default uses the default; omitting a nullable argument without a default leaves it unbound on the wire so the server's default applies; passing `null` sends `null`. Each unique binding travels inside `$fragments` so `useFragment` subscribes to the exact arguments passed.
 
-- **Local scope:** Fragment variables shadow operation variables of the same name. Variables not declared on the fragment resolve against the enclosing operation as usual.
-- **Omitted vs `null`:** Omitting a variable with a default uses the default. Omitting a nullable variable with no default leaves it **unbound** (the field argument is omitted on the wire so the server's own default applies, and the operation's same-named variable never leaks in). Passing `null` explicitly sends `null`.
-- **Fallback on unset operation variables:** If you pass a nullable operation variable (`...Name(format: $format)`) into a fragment variable with a default (`$format: NameFormat = Slug`), leaving `$format` unset applies the fragment default (`Slug`), while passing `null` sends `null`. Note that passing a nullable variable to a non-null fragment variable is still a type error (`FLM1054`).
-- **Bound arguments travel with `$fragments`:** `useFragment` reads using the exact arguments the parent passed, and each distinct argument set gets its own cache subscription.
-
-### Works with any GraphQL server
-
-Because most GraphQL servers do not yet implement the fragment-arguments RFC, Flamme compiles fragment arguments away on the wire. Each unique binding becomes a cloned fragment (`<Name>_<6 base36 chars>`) with the bound arguments substituted in place:
+Because most servers do not implement the RFC yet, Flamme compiles fragment arguments away on the wire by cloning each unique binding into `<Name>_<hash>`:
 
 ```graphql:Info.gql (as sent)
 query Info($id: Int!, $lang: String!) {
@@ -439,7 +395,7 @@ fragment LocalizedName_7yx5te on Species {
 
 ### Multiple bindings on the same record (`@as`)
 
-Spreading the same fragment twice with different arguments in one selection fails with `FLM1056` because a record only has one ` $fragments` slot per fragment name. Give each binding its own property using `@as(name:)`:
+Spreading the same fragment twice with different arguments in one selection fails with `FLM1056`. Alias each binding with `@as(name:)`:
 
 ```graphql
 fragment Names on Species {
@@ -448,43 +404,37 @@ fragment Names on Species {
 }
 ```
 
-`Names$data` exposes `english` and `japanese`, both assignable to `LocalizedName$key`. On the wire, Flamme aliases argument-dependent fields (`name_<hash>: name(locale: "ja")`) so the two bindings never collide in the JSON response or cache. (Embedded fields whose own arguments do not depend on the fragment variable keep their field name, so differing bindings inside an embedded object conflict with `FLM1007`.) If an unmasked spread (`@mask_disable`) contains `@as`, the alias promotes onto the parent object.
+`Names$data` exposes `english` and `japanese` as distinct `LocalizedName$key` properties, and Flamme aliases argument-dependent wire fields so responses never collide.
 
-### Rules stricter than the RFC
+### Fragment-argument rules and diagnostics
 
-- **Conditional directives inside a fragment (`FLM1058`):** `@include`/`@skip` on a spread inside a fragment must reference a literal or one of that fragment's own variables (not an outer operation variable), because the fragment reference only carries its own variables. Declare the boolean on the fragment and pass it in.
-- **No variables nested inside list/object arguments (`FLM1054`):** Pass either a literal or a direct variable (`...F(filter: $filter)`), not `...F(filter: { term: $term })`.
-- **Paginated fragment variables:** Page sizes (`first`/`last`) cannot read a fragment variable (`FLM1034`), and fragment variables cannot collide with the companion query's key or cursor variables (`FLM1059`).
+Conditional directives (`@include`/`@skip`) inside a fragment must reference literals or that fragment's own variables (`FLM1058`), nested variables inside list/object arguments are disallowed (`FLM1054`), and paginated `first`/`last` sizes cannot read fragment variables (`FLM1034`).
 
-### Fragment-argument diagnostics
-
-| Error     | Cause                                                                          |
-| --------- | ------------------------------------------------------------------------------ |
-| `FLM1051` | Variable type is not an input type, or variable declared twice.                |
-| `FLM1052` | Default value does not match the variable's type.                              |
-| `FLM1053` | Unknown argument name, or argument passed twice.                               |
-| `FLM1054` | Argument type mismatch, or variable nested inside a list/object argument.      |
-| `FLM1055` | Missing required (non-null, no default) fragment argument.                     |
-| `FLM1056` | Same fragment spread twice with different arguments without `@as`.             |
-| `FLM1057` | Invalid `@as` usage.                                                           |
-| `FLM1058` | Spread `@include`/`@skip` inside a fragment references an undeclared variable. |
-| `FLM1059` | Paginated fragment variable collides with companion query variables.           |
-| `FLM1060` | Declared fragment variable is never used.                                      |
-| `FLM1061` | Deprecated `@arguments` or `@with` directive used instead of RFC syntax.       |
-| `FLM1034` | Paginated `first`/`last` argument references a fragment variable.              |
+| Error     | Cause                                                     |
+| --------- | --------------------------------------------------------- |
+| `FLM1051` | Non-input or duplicate fragment variable                  |
+| `FLM1052` | Default value mismatches variable type                    |
+| `FLM1053` | Unknown or duplicate spread argument                      |
+| `FLM1054` | Argument type mismatch or nested variable in list/object  |
+| `FLM1055` | Missing required fragment argument                        |
+| `FLM1056` | Duplicate spread with different arguments without `@as`   |
+| `FLM1057` | Invalid `@as` usage                                       |
+| `FLM1058` | `@include`/`@skip` in fragment uses undeclared variable   |
+| `FLM1059` | Paginated fragment variable collides with companion query |
+| `FLM1060` | Unused fragment variable                                  |
+| `FLM1061` | Deprecated `@arguments` or `@with` used instead of RFC    |
+| `FLM1034` | Paginated `first`/`last` reads a fragment variable        |
 
 ## Smaller requests
 
-Set `inlineLeafFragments: true` in `flamme.config.ts` to inline eligible leaf fragments directly into the printed wire query. For example, `author { ...AuthorName }` (where `AuthorName` selects only `id` and `name`) sends `author { __typename id name }`, reducing server-side parsing and validation overhead while keeping runtime fragment masking intact.
-
-Inlining applies only when the spread is the sole selection under a field of matching type and has no directives on the spread, fragment, or leaf fields. Paginated operations and fragments with arguments keep their normal spread form.
+Set `inlineLeafFragments: true` in `flamme.config.ts` to inline eligible leaf fragments directly into printed wire queries (`author { __typename id name }`), cutting server parse overhead while preserving runtime masking. Inlining skips spreads with directives, fragment arguments, or pagination.
 
 ::: warning Changing `inlineLeafFragments` changes operation hashes
-This option defaults to `false`. Turning it on alters the printed text and SHA-256 hash of affected operations, so regenerate and deploy your persisted query manifest alongside the client.
+Turning this on alters printed text and SHA-256 hashes, so regenerate and deploy your persisted query manifest alongside the client.
 :::
 
 ## Next steps
 
-- [Types](/types) for the exact shapes of `$key`, `$data`, `<Name>Prop`, and `is<Name>Key`.
+- [Types](/types) for mapped `$key`, `$data`, and `$unmasked` shapes.
 - [Cache](/cache) for record IDs, fine-grained subscriptions, and structural sharing.
 - [Directives](/directives) for `@mask_enable`, `@mask_disable`, `@loading`, and `@paginate`.
