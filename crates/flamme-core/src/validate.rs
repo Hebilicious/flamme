@@ -304,18 +304,27 @@ pub fn validate_project(options: &ValidateOptions<'_>) -> Vec<Diagnostic> {
 
     let view = SchemaView::build(schema);
     let schema_errors = schema_validation_errors(&view);
-    let mut cycles: HashSet<String> = HashSet::new();
-    for document in documents {
-        validate_document(
+    let results = crate::session::ordered_map(documents, |document| {
+        let mut findings = Vec::new();
+        let cycle = validate_document(
             document,
             documents,
             index,
             &view,
             &schema_errors,
             options.config,
-            &mut diagnostics,
-            &mut cycles,
+            &mut findings,
         );
+        (findings, cycle)
+    });
+    let mut cycles = HashSet::new();
+    for (findings, cycle) in results {
+        diagnostics.extend(findings);
+        if let Some((signature, diagnostic)) = cycle {
+            if cycles.insert(signature) {
+                diagnostics.push(diagnostic);
+            }
+        }
     }
     validate_reachability(index, documents, &mut diagnostics);
     validate_fragment_ownership(options.config, index, documents, &mut diagnostics);
@@ -870,11 +879,8 @@ fn validate_document(
     schema_errors: &[String],
     config: &RustConfig,
     diagnostics: &mut Vec<Diagnostic>,
-    cycles: &mut HashSet<String>,
-) {
-    let Some(definition) = document.ast.definitions.first() else {
-        return;
-    };
+) -> Option<(String, Diagnostic)> {
+    let definition = document.ast.definitions.first()?;
 
     if document.surface != DocumentSurface::Composed
         && !document.name.is_empty()
@@ -918,7 +924,7 @@ fn validate_document(
             format!("Invalid schema: {}", schema_errors.join("\n\n")),
             document_location(document, definition.loc()),
         ).build());
-        return;
+        return None;
     }
 
     let base_source = documents
@@ -961,7 +967,7 @@ fn validate_document(
                 format!("Invalid schema: {message}"),
                 document_location(document, definition.loc()),
             ).build());
-            return;
+            return None;
         }
     };
     let derived_sources: HashSet<&str> = resolution
@@ -1153,26 +1159,16 @@ fn validate_document(
         diagnostics,
     );
 
-    let cycle = find_fragment_cycle(&document.name, index);
-    let signature = cycle
-        .as_ref()
-        .map(|cycle| {
-            let mut unique: Vec<String> = cycle.clone();
-            unique.sort();
-            unique.dedup();
-            unique.join("|")
-        })
-        .unwrap_or_default();
-    if let Some(cycle) = cycle {
-        if !cycles.contains(&signature) {
-            cycles.insert(signature);
-            diagnostics.push(DiagnosticInput::error(
-                "FLM1006",
-                format!("Fragment cycle detected: {}.", cycle.join(" → ")),
-                document_location(document, definition.loc()),
-            ).build());
-        }
-    }
+    let cycle = find_fragment_cycle(&document.name, index)?;
+    let mut unique = cycle.clone();
+    unique.sort();
+    unique.dedup();
+    let diagnostic = DiagnosticInput::error(
+        "FLM1006",
+        format!("Fragment cycle detected: {}.", cycle.join(" → ")),
+        document_location(document, definition.loc()),
+    ).build();
+    Some((unique.join("|"), diagnostic))
 }
 
 /// True when the document or fragment definition carries a document-level `@loading`.
