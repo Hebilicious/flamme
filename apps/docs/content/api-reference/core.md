@@ -888,9 +888,7 @@ function declarationSidecarPath(sourceFile: string): string;
 ```ts
 async function emitDeclarations(
   config: ResolvedConfig,
-  options?: {
-    readonly signal?: AbortSignal | undefined;
-  },
+  signal?: AbortSignal,
 ): Promise<DeclarationsResult>;
 ```
 

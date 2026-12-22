@@ -5,6 +5,7 @@
 
 import { rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 
 import { callFailure, fail, ok, type Outcome } from '@acid-cat/core-ts';
 import {
@@ -34,6 +35,15 @@ import { jsonDiagnostics } from './report.js';
 /** True when a diagnostic reports a failure to write the generated tree (`FLM2003`). */
 function isWriteFailure(diagnostic: Diagnostic): boolean {
   return diagnostic.code === 'FLM2003';
+}
+
+/**
+ * Lets Node deliver an interrupt that arrived while the config blocked the event loop: the poll for
+ * I/O that delivers it runs between the two immediates.
+ */
+async function deliverInterrupts(): Promise<void> {
+  await setImmediate();
+  await setImmediate();
 }
 
 /** Deletes the generated directory for `--force`, refusing to leave the project root. */
@@ -74,12 +84,13 @@ export async function executeGenerate(
     const config = await loadProjectConfig(cwd, input.config);
     assertClientName(config, input.client);
     if (input.force === true) {
+      await deliverInterrupts();
       signal?.throwIfAborted();
       await clearRuntimeDir(config);
     }
     const cancel = input.force === true ? undefined : signal;
     if (input.declarations === true) {
-      const decls = await emitDeclarations(config, { signal: cancel });
+      const decls = await emitDeclarations(config, cancel);
       return ok({
         written: [...decls.written],
         declarations: true,

@@ -30,6 +30,7 @@ function configWith(
 `;
 }
 
+const INTERRUPT = "process.kill(process.pid, 'SIGINT')";
 const CANCEL = 'globalThis.cancelGenerate()';
 const fixtures: CliFixture[] = [];
 
@@ -45,12 +46,14 @@ async function fixture(config: string): Promise<CliFixture> {
 }
 
 /** Runs the CLI with a signal that the project's config aborts through `globalThis`. */
-async function runCancellable(project: CliFixture, argv: readonly string[]): Promise<number> {
+async function runCancellable(
+  project: CliFixture,
+  argv: readonly string[],
+): Promise<{ code: number; cancelled: boolean }> {
   const controller = new AbortController();
   Reflect.set(globalThis, 'cancelGenerate', () => controller.abort());
   const code = await run(argv, project.io, { signal: controller.signal });
-  expect(controller.signal.aborted).toBe(true);
-  return code;
+  return { code, cancelled: controller.signal.aborted };
 }
 
 afterEach(async () => {
@@ -76,7 +79,7 @@ describe('a cancelled generate', () => {
     const project = await fixture(config);
     const before = await project.snapshot();
 
-    expect(await runCancellable(project, argv)).toBe(130);
+    expect(await runCancellable(project, argv)).toEqual({ code: 130, cancelled: true });
 
     expect(await project.snapshot()).toEqual(before);
   });
@@ -87,22 +90,27 @@ describe('a cancelled generate', () => {
   ])('finishes the tree and reports it %s', async (_when, argv, config) => {
     const project = await fixture(config);
 
-    expect(await runCancellable(project, argv)).toBe(0);
+    expect(await runCancellable(project, argv)).toEqual({ code: 0, cancelled: true });
 
     expect(project.out.join('\n')).toContain('.flamme/artifacts/Info.ts');
     expect(await project.exists('.flamme/artifacts/Info.ts')).toBe(true);
   });
 
-  it.skipIf(!existsSync(distBin) || process.platform === 'win32')(
-    'writes nothing when the executable is interrupted during the compile',
-    async () => {
-      const project = await fixture(
-        configWith('beforeEmit', "process.kill(process.pid, 'SIGINT')"),
-      );
+  it.skipIf(!existsSync(distBin) || process.platform === 'win32').each([
+    ['during the compile', ['generate'], configWith('beforeEmit', INTERRUPT)],
+    [
+      'before --force clears the tree',
+      ['generate', '--force'],
+      `${INTERRUPT};\nexport default { ${ONE_CLIENT} };\n`,
+    ],
+  ])(
+    'leaves the project unchanged when the executable is interrupted %s',
+    async (_when, argv, config) => {
+      const project = await fixture(config);
       const before = await project.snapshot();
 
       await expect(
-        execFileAsync(process.execPath, [distBin, 'generate'], { cwd: project.root }),
+        execFileAsync(process.execPath, [distBin, ...argv], { cwd: project.root }),
       ).rejects.toMatchObject({ code: 130 });
 
       expect(await project.snapshot()).toEqual(before);

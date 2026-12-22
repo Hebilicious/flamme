@@ -39,6 +39,8 @@ scriptable-surfaces
 
 Pass `--human` to any command for human-formatted terminal output; `--json` remains accepted as an explicit JSON flag.
 
+Cancelling `flamme generate` before it starts to write or delete leaves the project unchanged. After that it finishes writing and reports its real result, unless a second `SIGINT`, or one second after the first, stops the process.
+
 ## Validating in CI with `flamme check`
 
 `flamme check` validates all GraphQL documents without writing files, exiting `1` on errors and `0` on warnings (such as `FLM1023` or `FLM1031`). Stdout emits a single JSON report (`{ "ok", "documents", "diagnostics" }`) whenever compilation runs, or a tagged declared failure (`{ "_tag": "ConfigError" | "SchemaError", "code", "message" }`) when config or schema loading fails. See [Errors](/errors) for every diagnostic code.

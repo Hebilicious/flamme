@@ -160,14 +160,14 @@ export async function renderDeclarations(
 /**
  * Emits `*.d.gql.ts` / `*.d.graphql.ts` sidecar declarations for every GraphQL document and local
  * schema in `config`, plus `.flamme/project.d.ts` for multi-client projects. An aborted
- * `options.signal` rejects with its reason before the first write.
+ * `signal` rejects with its reason before the first write.
  */
 export async function emitDeclarations(
   config: ResolvedConfig,
-  options: { readonly signal?: AbortSignal | undefined } = {},
+  signal?: AbortSignal,
 ): Promise<DeclarationsResult> {
   const rendered = await renderDeclarations(config);
-  await stopIfCancelled(options.signal);
+  await stopIfCancelled(signal);
   const entries = await Promise.all(
     [...rendered.entries()].map(async ([filePath, text]) =>
       (await writeIfChanged(filePath, text)) ? filePath : undefined,
