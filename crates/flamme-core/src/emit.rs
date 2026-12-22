@@ -203,7 +203,10 @@ fn serialize(lit: &Lit, depth: usize, out: &mut String) {
                     out.push_str(&json_string(&item.key));
                     out.push_str(": ");
                     serialize(&item.value, depth + 1, out);
-                    out.push_str(",\n");
+                    if depth > 0 || index + 1 < entries.len() {
+                        out.push(',');
+                    }
+                    out.push('\n');
                 }
                 indent(out, depth);
             }
@@ -954,15 +957,6 @@ fn escape_template_literal(text: &str) -> String {
     text.replace('\\', "\\\\").replace('`', "\\`").replace("${", "\\${")
 }
 
-/// Trims the trailing comma of the last line, if there is one.
-fn trim_last_comma(lines: &mut [String]) {
-    if let Some(last) = lines.last_mut() {
-        if last.ends_with(',') {
-            last.pop();
-        }
-    }
-}
-
 /// The fragments the project uses under a condition somewhere: a spread (or an aliased spread)
 /// whose `@include`/`@skip`, or a conditional inline fragment around it, can exclude it. Only these
 /// fragments' `$key` entries accept `undefined` (§7.6, §9.2); every other `$key` stays strict.
@@ -1159,16 +1153,6 @@ fn render_artifact(
     );
     let imports = emitted_imports(&body, config, &input_names);
 
-    let mut serialized = String::new();
-    serialize(&artifact_lit(document, config), 0, &mut serialized);
-    let all_lines: Vec<String> = serialized.split('\n').map(str::to_string).collect();
-    let mut artifact_lines = if all_lines.len() >= 2 {
-        all_lines[1..all_lines.len() - 1].to_vec()
-    } else {
-        Vec::new()
-    };
-    trim_last_comma(&mut artifact_lines);
-
     let mut lines: Vec<String> = vec![
         GENERATED_BANNER.to_string(),
         format!("// source: {}", document.source),
@@ -1193,9 +1177,10 @@ fn render_artifact(
     }
     lines.extend(imports);
     lines.push(String::new());
-    lines.push("const artifact = {".into());
-    lines.extend(artifact_lines);
-    lines.push("} as const".into());
+    let mut declaration = String::from("const artifact = ");
+    serialize(&artifact_lit(document, config), 0, &mut declaration);
+    declaration.push_str(" as const");
+    lines.push(declaration);
     lines.push(String::new());
     lines.push(format!("export type {name}$artifact = typeof artifact"));
     lines.push(String::new());
