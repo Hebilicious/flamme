@@ -3,10 +3,10 @@
   "compilerOptions": {
     "types": ["node"],
     "noEmit": false,
+    "emitDeclarationOnly": true,
     "composite": true,
     "declaration": true,
     "declarationMap": true,
-    "sourceMap": true,
     "outDir": "dist",
     "rootDir": "src",
     "tsBuildInfoFile": "dist/.tsbuildinfo",
