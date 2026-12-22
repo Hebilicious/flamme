@@ -4,8 +4,9 @@
  * trimming or normalization anywhere.
  */
 
+import { createHash } from 'node:crypto';
+
 /** `sha256` of `raw`, lowercase hex. The single hashing site in the compiler. */
 export function hashDocument(raw: string): string {
-  const { createHash } = process.getBuiltinModule('node:crypto');
   return createHash('sha256').update(Buffer.from(raw, 'utf8')).digest('hex');
 }

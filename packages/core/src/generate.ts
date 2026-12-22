@@ -12,6 +12,7 @@
  * failure, not a different compiler.
  */
 
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 
@@ -1178,7 +1179,6 @@ async function schemaFileFingerprint(client: ResolvedConfig): Promise<string | u
   }
   try {
     const content = await readFile(path);
-    const { createHash } = process.getBuiltinModule('node:crypto');
     return createHash('sha256').update(content).digest('hex');
   } catch {
     return undefined;
