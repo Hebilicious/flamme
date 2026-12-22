@@ -19,6 +19,7 @@ import type { Client } from '@flamme-graphql/runtime';
 import type { RouteLocation, RouteLocationRaw, RouterHistory } from 'vue-router';
 
 import { records } from '$flamme/routes';
+import { installSheets } from './sheet.js';
 
 export { createFlammeRouter };
 export type { FlammeRoute, FlammeRouter };
@@ -85,6 +86,7 @@ export async function createAppRouter(
     routes,
     handwritten: handwrittenRoutes,
   });
+  installSheets(created.router);
   return { ...created };
 }
 

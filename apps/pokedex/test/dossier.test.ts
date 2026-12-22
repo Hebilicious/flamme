@@ -32,7 +32,7 @@ import TrainerNotes from '../src/components/TrainerNotes.vue';
 import { resetPartyStore, trainerNoteOf } from '../src/party-store.js';
 import { resetTelemetry, setActiveSpecimenTypes } from '../src/telemetry.js';
 import { describeClips, loadStudio } from '../src/three-studio.js';
-import { mountApp, mountWithClient, waitFor } from './helpers/app.js';
+import { mountApp, mountWithClient, waitFor, testRouter } from './helpers/app.js';
 import { mountVapor, type VaporWrapper } from './helpers/vapor-mount.js';
 
 const pikachu = {
@@ -119,6 +119,7 @@ describe('Biometrics', () => {
     onTestFinished,
   }) => {
     const view = mountVapor(StatsCalculator, {
+      global: { plugins: [testRouter()] },
       props: { stats: pikachu, rank: 550, percentile: 46 },
     });
     onTestFinished(() => view.unmount());
@@ -153,7 +154,10 @@ describe('Biometrics', () => {
   it('holds Shedinja at one HP at either level even with full training', async ({
     onTestFinished,
   }) => {
-    const view = mountVapor(StatsCalculator, { props: { stats: { hp: 1 } } });
+    const view = mountVapor(StatsCalculator, {
+      global: { plugins: [testRouter()] },
+      props: { stats: { hp: 1 } },
+    });
     onTestFinished(() => view.unmount());
     await view.find('[aria-label="Calculate hp"]').trigger('click');
     await view.find('[max="252"]').setValue('252');
@@ -473,18 +477,24 @@ describe('Species dossier with the fixture schema', () => {
     expect(view.find('.learnset .result .codes').text()).toBe('Y');
     expect(view.findAll('.learnset .result .codes .game-mark')).toHaveLength(1);
     await view.find('.cartridge').trigger('click');
+    await flushPromises();
     expect(view.findAll('.games .game-mark')).toHaveLength(3);
     await button(view, 'Red / Blue', '.games').trigger('click');
+    await flushPromises();
     expect(view.find('.learnset .result').exists()).toBe(false);
     expect(tm.attributes('disabled')).toBeDefined();
     await view.find('.cartridge').trigger('click');
+    await flushPromises();
     await button(view, 'Yellow', '.games').trigger('click');
+    await flushPromises();
     expect(view.find('.learnset .result').text()).toContain('Fly');
     expect(tm.attributes('disabled')).toBeUndefined();
     await view.find('.cartridge').trigger('click');
+    await flushPromises();
     await view.find('[data-testid="species-gen-4"]').trigger('click');
     await waitFor(() => app.router.currentRoute.value.query['gen'] === '4', app.client);
     await view.find('.cartridge').trigger('click');
+    await flushPromises();
     expect(view.find('.games').text()).toContain('Platinum');
     expect(view.find('.games').text()).not.toContain('Yellow');
     expect(view.find('.games [aria-pressed="true"]').text()).toBe('All games');
@@ -552,6 +562,7 @@ describe('Species dossier with the fixture schema', () => {
     await waitFor(() => rows().length > 12, app.client);
     const initial = rows().length;
     await view.find('.cartridge').trigger('click');
+    await flushPromises();
     expect(view.findAll('.move-generations button')).toHaveLength(9);
     await view.find('.sheet-head button').trigger('click');
     const first = rows()[0]!.text();
@@ -574,6 +585,7 @@ describe('Species dossier with the fixture schema', () => {
     await view.find('button[aria-label="Move type"]').trigger('click');
     await button(view, 'Fire', '[role="listbox"][aria-label="Move type"]').trigger('click');
     await view.find('.filters .primary').trigger('click');
+    await flushPromises();
     await view.find('.methods button[aria-label="TM"]').trigger('click');
     await view.find('[aria-label="Search learnset"]').setValue('FIRE BLAST');
     expect(rows()).toHaveLength(1);
@@ -582,6 +594,7 @@ describe('Species dossier with the fixture schema', () => {
     await rows()[0]!.trigger('click');
     expect(view.find('.learnset .effect').text()).toContain('Target');
     expect(view.find('.learnset .effect a').attributes('href')).toBe('/moves?move=fire-blast');
+    await flushPromises();
     await view.find('.learnset .effect a').trigger('click');
     await waitFor(() => app.router.currentRoute.value.path === '/moves', app.client);
     app.router.back();
@@ -600,9 +613,11 @@ describe('Species dossier with the fixture schema', () => {
     expect(rows()).toHaveLength(initial);
     await button(view, 'Status', '.filters').trigger('click');
     await view.find('.filters .primary').trigger('click');
+    await flushPromises();
     expect(rows().length).toBeGreaterThan(0);
     expect(view.find('.learnset .stab').exists()).toBe(false);
     await view.find('.cartridge').trigger('click');
+    await flushPromises();
     await view.find('[data-testid="species-gen-1"]').trigger('click');
     await waitFor(() => app.router.currentRoute.value.query['gen'] === '1', app.client);
     expect(rows().length).toBeGreaterThan(0);
@@ -775,6 +790,7 @@ describe('Media fallbacks', () => {
     );
     setActiveSpecimenTypes('Electric');
     const view = mountVapor(HoloSpecimenCard, {
+      global: { plugins: [testRouter()] },
       props: {
         species: { id: 25, name: 'Pikachu', base_stats: pikachu, baseStatTotal: 320 },
         image: 'https://example.invalid/art.png',

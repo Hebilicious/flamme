@@ -120,7 +120,10 @@ watch(id, rememberSpecies, { immediate: true });
  * the URL as a **discrete** choice, so Back steps between the learnsets the reader looked at.
  */
 function selectGeneration(pressed: number): void {
-  const query = withGeneration(route.query, toggledGeneration(chosenGeneration.value, pressed));
+  const query = withGeneration(
+    { ...route.query, game: null, sheet: null },
+    toggledGeneration(chosenGeneration.value, pressed),
+  );
   if (!sameQuery(route.query, query)) {
     void router.push({ query, hash: route.hash });
   }
@@ -235,22 +238,15 @@ const games = computed(() => {
   const order = GENERATION_GAMES[generation.value ?? 0]?.map(({ short }) => short) ?? [];
   return [...available].toSorted(([a], [b]) => order.indexOf(a) - order.indexOf(b));
 });
-const game = ref('');
-watch(
-  [id, generation],
-  () => {
-    const saved = router.options.history.state['learnset'];
-    game.value =
-      saved &&
-      typeof saved === 'object' &&
-      !Array.isArray(saved) &&
-      saved['id'] === id.value &&
-      saved['generation'] === generation.value
-        ? (games.value.find(([code]) => code === saved['game'])?.[0] ?? '')
-        : '';
-  },
-  { immediate: true },
+const game = computed(
+  () => games.value.find(([code]) => code === queryValue(route.query['game']))?.[0] ?? '',
 );
+function selectGame(code: string): void {
+  void router.replace({
+    query: { ...route.query, game: code || undefined, sheet: undefined },
+    hash: route.hash,
+  });
+}
 const moves = computed(() =>
   game.value
     ? generationMoves.value.filter((entry) => entry.gameCodes.includes(game.value))
@@ -671,7 +667,7 @@ async function jump(to: string, focus = false) {
         :moves="moves"
         :games="games"
         :game="game"
-        @select-game="game = $event"
+        @select-game="selectGame"
         :types="types"
         :id="id"
         :loading="loading"

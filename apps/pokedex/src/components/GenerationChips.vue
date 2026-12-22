@@ -1,8 +1,9 @@
 <script setup vapor lang="ts">
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import { generationLabel, generationRegion } from '../../shared/dex-search.js';
 import { gameNames } from '../game-marks.js';
 import InstrumentIcon from './InstrumentIcon.vue';
+import { useSheets } from '../sheet.js';
 import InstrumentSheet from './InstrumentSheet.vue';
 import GameMark from './GameMark.vue';
 
@@ -14,7 +15,8 @@ const props = defineProps<{
   readonly game: string;
 }>();
 const emit = defineEmits<{ select: [generation: number]; game: [code: string] }>();
-const open = ref(false);
+const sheets = useSheets();
+const open = computed(() => sheets.sheet.value === 'generation');
 const title = computed(() => props.games.find(([code]) => code === props.game)?.[1]);
 const unavailable = computed(() =>
   props.requested && props.requested !== props.active ? generationLabel(props.requested) : '',
@@ -38,7 +40,7 @@ const unavailable = computed(() =>
           (unavailable ? ', Gen ' + unavailable + ' unavailable' : '')
         : 'Loading generations'
     "
-    @click="open = true"
+    @click="sheets.open('generation')"
   >
     <span class="edition">
       <span class="gen">Gen {{ active ? generationLabel(active) : '—' }}</span>
@@ -50,7 +52,7 @@ const unavailable = computed(() =>
     </span>
     <InstrumentIcon name="chevron-down" :size="17" />
   </button>
-  <InstrumentSheet v-if="open" title="Generation & game" @close="open = false">
+  <InstrumentSheet v-if="open" title="Generation & game" @close="sheets.close()">
     <div class="move-generations segments" role="group" aria-label="Learnset generation">
       <button
         v-for="generation in 9"
@@ -63,36 +65,21 @@ const unavailable = computed(() =>
         "
         :aria-pressed="generation === active"
         :data-testid="'species-gen-' + generation"
-        @click="
-          open = false;
-          emit('select', generation);
-        "
+        @click="emit('select', generation);"
       >
         <strong>Gen {{ generationLabel(generation) }}</strong>
         {{ generationRegion(generation) }}
       </button>
     </div>
     <div class="games segments" role="group" aria-label="Game">
-      <button
-        type="button"
-        :aria-pressed="!game"
-        @click="
-          open = false;
-          emit('game', '');
-        "
-      >
-        All games
-      </button>
+      <button type="button" :aria-pressed="!game" @click="emit('game', '');">All games</button>
       <button
         v-for="[code, label] in games"
         :key="code"
         type="button"
         :aria-pressed="game === code"
         :aria-label="gameNames(label).join(' / ')"
-        @click="
-          open = false;
-          emit('game', code);
-        "
+        @click="emit('game', code);"
       >
         <span class="icons">
           <GameMark v-for="name in gameNames(label)" :key="name" :name="name" :size="20" />

@@ -1,10 +1,11 @@
 <script setup vapor lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { formatDexNumber } from '../../shared/dex-search.js';
 import { statValue } from '../dex-index.js';
 import { statColumns } from '../dex-query.js';
 import { useFlammeTelemetry } from '../telemetry.js';
 import InstrumentIcon from './InstrumentIcon.vue';
+import { useSheets } from '../sheet.js';
 import InstrumentSheet from './InstrumentSheet.vue';
 
 const props = defineProps<{
@@ -45,7 +46,8 @@ const description = computed(() =>
     'BST ' + card.value.total,
   ].join(' · '),
 );
-const enlarged = ref(false);
+const sheets = useSheets();
+const enlarged = computed(() => sheets.sheet.value === 'card');
 const foil = ref(true);
 const drawn = ref(false);
 const exporting = ref(false);
@@ -177,12 +179,14 @@ watch(
   { flush: 'post', immediate: true },
 );
 
-async function enlarge() {
-  enlarged.value = true;
-  await nextTick();
-  const holder = document.querySelector('[data-holo-enlarged]');
-  if (plate.value && holder) holder.replaceChildren(plate.value.cloneNode(true));
-}
+watch(
+  [enlarged, plate],
+  ([open, face]) => {
+    const holder = open && document.querySelector('[data-holo-enlarged]');
+    if (face && holder) holder.replaceChildren(face.cloneNode(true));
+  },
+  { immediate: true, flush: 'post' },
+);
 function drawExport(
   ctx: CanvasRenderingContext2D,
   image: HTMLImageElement,
@@ -352,7 +356,7 @@ onBeforeUnmount(() => {
       {{ substitute ? 'Use local sprite' : 'Retry' }}
     </button>
   </div>
-  <button type="button" class="well-action icon-key" title="Enlarge" @click="enlarge">
+  <button type="button" class="well-action icon-key" title="Enlarge" @click="sheets.open('card')">
     <InstrumentIcon name="expand" :size="18" /><span class="visually-hidden">Enlarge</span>
   </button>
   <div class="media-keys">
@@ -363,7 +367,7 @@ onBeforeUnmount(() => {
       <InstrumentIcon name="download" :size="16" />Export PNG
     </button>
   </div>
-  <InstrumentSheet v-if="enlarged" title="Holo specimen card" @close="enlarged = false">
+  <InstrumentSheet v-if="enlarged" title="Holo specimen card" @close="sheets.close()">
     <div
       class="card-size large"
       data-holo-enlarged

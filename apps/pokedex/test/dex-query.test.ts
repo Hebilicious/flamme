@@ -71,6 +71,7 @@ describe('the dex filters are the URL', () => {
     onTestFinished(() => app.dispose());
     const { wrapper } = app;
     await wrapper.find('[data-testid="dex-filters"]').trigger('click');
+    await flushPromises();
     await wrapper.find('dialog [data-testid="dex-type-grass"]').trigger('click');
     await flushPromises();
     expect(app.router.currentRoute.value.query).toMatchObject({ type: 'Grass', sort: 'name' });
@@ -78,12 +79,14 @@ describe('the dex filters are the URL', () => {
     expect(wrapper.find('.sheet-actions').text()).toContain('Done · 1');
     await wrapper.find('.sheet-actions button').trigger('click');
     await flushPromises();
-    expect(fullPath(app)).toBe('/dex?q=Testmon+42&sort=name');
+    expect(fullPath(app)).toBe('/dex?sheet=filters&q=Testmon+42&sort=name');
     expect(wrapper.find('.sheet-actions').text()).toBe('Done · 3');
     await wrapper.find('dialog [data-testid="dex-type-grass"]').trigger('click');
+    await flushPromises();
     await wrapper.find('.sheet-actions .primary').trigger('click');
     await flushPromises();
     expect(wrapper.find('dialog').exists()).toBe(false);
+    expect(app.router.currentRoute.value.query).not.toHaveProperty('sheet');
     expect(count(app)).toBe('1 of 300');
   });
 
@@ -212,6 +215,7 @@ describe('the species screen’s generation is the URL', () => {
     await waitFor(() => app.wrapper.find('.learnset .result').exists(), app.client, 'the learnset');
 
     await app.wrapper.find('.cartridge').trigger('click');
+    await flushPromises();
     expect(pressed(app, 'species-gen-1')).toBe(true);
     expect(app.wrapper.findAll('.learnset .result')).toHaveLength(3);
 
@@ -223,6 +227,7 @@ describe('the species screen’s generation is the URL', () => {
     await flushPromises();
     expect(fullPath(app)).toBe('/1');
     await app.wrapper.find('.cartridge').trigger('click');
+    await flushPromises();
     expect(pressed(app, 'species-gen-1')).toBe(true);
 
     await app.wrapper.find('[data-testid="species-gen-1"]').trigger('click');

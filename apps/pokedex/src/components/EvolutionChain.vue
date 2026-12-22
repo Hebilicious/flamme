@@ -26,6 +26,7 @@ fragment EvolutionFamily on Species {
 <script setup vapor lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue';
 import { useFragment } from '@flamme-graphql/vue';
+import { useSheets } from '../sheet.js';
 import { decodedSprite, decodeSprite } from '../sprite-preload.js';
 import { useSpriteUrl } from './Sprite/sprite-url.js';
 import SpeciesPreview from './SpeciesPreview/SpeciesPreview.vue';
@@ -42,18 +43,12 @@ const spriteUrl = useSpriteUrl();
 const shown = shallowRef<EvolutionFamily$data | null>(null);
 const stale = ref(true);
 const focused = ref<number | null>(null);
-const trigger = shallowRef<Node | null>(null);
-const requiredItems = computed(() => {
-  const edges = shown.value?.evolutionEdges.filter((edge) => edge.to.id === trigger.value?.form.id);
-  return new Map(edges?.map((edge) => [edge.conditionText, (edge.item ?? edge.heldItem)?.slug]));
-});
 
 watch(
   data,
   async (next, _, onCleanup) => {
     stale.value = true;
     focused.value = null;
-    trigger.value = null;
     if (!next) return;
     let retired = false;
     onCleanup(() => {
@@ -133,6 +128,15 @@ const tree = computed(() => {
   return { ordered, links, radial, rows, columns };
 });
 
+const sheets = useSheets();
+const trigger = computed(() => {
+  const id = sheets.numbered('evolve');
+  return tree.value.ordered.find((node) => node.form.id === id && node.conditions.length);
+});
+const requiredItems = computed(() => {
+  const edges = shown.value?.evolutionEdges.filter((edge) => edge.to.id === trigger.value?.form.id);
+  return new Map(edges?.map((edge) => [edge.conditionText, (edge.item ?? edge.heldItem)?.slug]));
+});
 const path = computed(() => {
   const result = new Set<number>();
   let node = tree.value.ordered.find((item) => item.form.id === focused.value);
@@ -194,7 +198,7 @@ const path = computed(() => {
           v-if="node.conditions.length"
           class="condition"
           :title="node.conditions.join(' or ')"
-          @click="trigger = node"
+          @click="sheets.open('evolve-' + node.form.id)"
         >
           <span v-for="value in node.conditions" :key="value">{{ value }}</span>
         </button>
@@ -217,7 +221,7 @@ const path = computed(() => {
         <SpeciesPreviewPlaceholder :number="tree.ordered.length + i" :loading="!shown" />
       </div>
     </div>
-    <InstrumentSheet v-if="trigger" title="Evolution conditions" @close="trigger = null">
+    <InstrumentSheet v-if="trigger" title="Evolution conditions" @close="sheets.close()">
       <p v-for="condition in trigger.conditions" :key="condition">
         <NavLink
           v-if="requiredItems.get(condition)"
