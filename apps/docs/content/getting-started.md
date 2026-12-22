@@ -269,7 +269,7 @@ flamme mcp
 | `lsp`                     | Run the Rust-backed GraphQL Language Server over stdio             |
 | `mcp`                     | Serve Flamme capabilities to coding agents over MCP stdio          |
 
-Exit codes follow AcidCat: `0` success, `1` compile/config/schema failure or negative check verdict (with structured JSON on stdout), `2` unknown command, `3` invalid CLI flags/input, `5` internal error, `130` interrupted one-shot command or forced server exit. On `SIGINT`, `flamme mcp` and `flamme lsp` exit with `0` and leave stderr empty if they stop cleanly within the grace period.
+Exit codes follow AcidCat: `0` success, `1` compile/config/schema failure or negative check verdict (with structured JSON on stdout), `2` unknown command, `3` invalid CLI flags/input, `5` internal error, `130` interrupted one-shot command or forced server exit. On `SIGINT`, `flamme mcp` and `flamme lsp` exit with `0` and leave stderr empty if they stop cleanly within the grace period. The programmatic `run` also returns `0` with empty stderr when `RunOptions.signal` aborts either server, including when the signal has already aborted.
 
 ```proof
 id: flamme-check-exit-code

@@ -180,6 +180,7 @@ describe('flamme mcp', () => {
 
   it('returns exit 0 when aborted via AbortSignal while serving', async () => {
     const project = await fixture();
+    const stderr: string[] = [];
     const controller = new AbortController();
     const input = new PassThrough();
     const output = new PassThrough();
@@ -188,22 +189,24 @@ describe('flamme mcp', () => {
     });
     const pending = run(
       ['mcp'],
-      { cwd: project.root, stdout: () => {}, stderr: () => {} },
+      { cwd: project.root, stdout: () => {}, stderr: (line) => stderr.push(line) },
       { input, output, signal: controller.signal },
     );
     input.write(`${JSON.stringify(INITIALIZE)}\n`);
     await ready;
     controller.abort();
     expect(await pending).toBe(0);
+    expect(stderr).toEqual([]);
 
     const preAborted = new AbortController();
     preAborted.abort();
     const preCode = await run(
       ['mcp'],
-      { cwd: project.root, stdout: () => {}, stderr: () => {} },
+      { cwd: project.root, stdout: () => {}, stderr: (line) => stderr.push(line) },
       { input: new PassThrough(), output: new PassThrough(), signal: preAborted.signal },
     );
     expect(preCode).toBe(0);
+    expect(stderr).toEqual([]);
   });
 
   it('honors an independently supplied input stream when output is omitted', async () => {

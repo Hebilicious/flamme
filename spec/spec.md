@@ -4736,7 +4736,7 @@ flamme listCatalog                                                           # l
 flamme callCapability <id> [input]                                           # call a capability by ID with optional JSON input
 ```
 
-`@flamme-graphql/cli` is built on AcidCat (`@acid-cat/core-ts`) with JSON-first output by default (`--human` opts into line-oriented terminal formatting; `--json` remains accepted explicitly) and AcidCat exit codes: `0` success, `1` declared failure (`ConfigError`, `SchemaError`, `CompileFailed`, `NotFound`, `NativeUnavailable`) or negative check verdict, `2` unknown command, `3` invalid CLI flags/input, `5` internal error, `130` interrupted one-shot command or forced server exit. On `SIGINT`, `flamme mcp` and `flamme lsp` exit with `0` and leave stderr empty if they stop cleanly within the grace period.
+`@flamme-graphql/cli` is built on AcidCat (`@acid-cat/core-ts`) with JSON-first output by default (`--human` opts into line-oriented terminal formatting; `--json` remains accepted explicitly) and AcidCat exit codes: `0` success, `1` declared failure (`ConfigError`, `SchemaError`, `CompileFailed`, `NotFound`, `NativeUnavailable`) or negative check verdict, `2` unknown command, `3` invalid CLI flags/input, `5` internal error, `130` interrupted one-shot command or forced server exit. On `SIGINT`, `flamme mcp` and `flamme lsp` exit with `0` and leave stderr empty if they stop cleanly within the grace period. The programmatic `run` also returns `0` with empty stderr when `RunOptions.signal` aborts either server, including when the signal has already aborted.
 
 | Command | Behaviour |
 |---|---|

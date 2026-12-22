@@ -255,14 +255,16 @@ describe('flamme lsp', () => {
   it('starts with an empty preset when no config exists and settles cleanly on pre-aborted signal', async () => {
     const root = mkdtempSync(join(tmpdir(), 'flamme-cli-lsp-nocfg-'));
     tempDirs.push(root);
+    const stderr: string[] = [];
     const controller = new AbortController();
     controller.abort();
     const code = await run(
       ['lsp', '--stdio'],
-      { cwd: root, stdout: () => {}, stderr: () => {} },
+      { cwd: root, stdout: () => {}, stderr: (line) => stderr.push(line) },
       { input: new PassThrough(), output: new PassThrough(), signal: controller.signal },
     );
     expect(code).toBe(0);
+    expect(stderr).toEqual([]);
 
     const input = new PassThrough();
     const output = new PassThrough();
@@ -306,6 +308,7 @@ describe('flamme lsp', () => {
   it('returns exit 0 when aborted while serving', async () => {
     const root = mkdtempSync(join(tmpdir(), 'flamme-cli-lsp-abort-'));
     tempDirs.push(root);
+    const stderr: string[] = [];
     const controller = new AbortController();
     const input = new PassThrough();
     const output = new PassThrough();
@@ -314,7 +317,7 @@ describe('flamme lsp', () => {
     });
     const pendingAbort = run(
       ['lsp', '--stdio'],
-      { cwd: root, stdout: () => {}, stderr: () => {} },
+      { cwd: root, stdout: () => {}, stderr: (line) => stderr.push(line) },
       { input, output, signal: controller.signal },
     );
     sendLsp(input, {
@@ -326,6 +329,7 @@ describe('flamme lsp', () => {
     await ready;
     controller.abort();
     expect(await pendingAbort).toBe(0);
+    expect(stderr).toEqual([]);
   });
 
   it('fails with exit 5 on a missing Content-Length header', async () => {
