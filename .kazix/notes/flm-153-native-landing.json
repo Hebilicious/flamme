@@ -1,5 +1,5 @@
 {
-  "summary": "Reduce generation time and peak memory on large Linux projects by keeping generated text in native memory and writing the final plugin output in one batch.",
+  "summary": "Reduce generation time and peak memory on large projects on Linux and macOS by writing the generated files from native code. On Windows, writing them now blocks the event loop until it is done.",
   "kind": "improvement",
   "changes": {
     "core": "patch",

@@ -2018,7 +2018,8 @@ to the compiler's output or text supplied by a plugin. Plugins read strings, and
 provides a snapshot that remains readable after later runs or changes on disk.
 
 The writer skips files whose UTF-8 text matches, preserving their modification times. It reports
-changed paths in sorted order. If a directory creation or replacement fails, the driver removes
+changed paths in sorted order. On Windows, on WASI and under Node's permission model the same batch
+calls Node's synchronous filesystem functions, which blocks the event loop until it is written. If a directory creation or replacement fails, the driver removes
 the files replaced by that batch and reports `FLM2003`. This rollback does not restore previous
 contents. On success the driver removes plugin tombstones and stale artifacts, calls
 `afterEmit(written)`, then commits the incremental state.
