@@ -1,4 +1,4 @@
-/** TypeScript builds the declarations and project references. Vite bundles the two public ESM entries. */
+/** TypeScript writes the declarations. Vite bundles the two public entries, the only JavaScript in `dist`. */
 import { execSync } from 'node:child_process';
 
 import { build } from 'vite';
