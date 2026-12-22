@@ -183,7 +183,7 @@ const rows = computed(() =>
   results.value.map((record): CatalogRow => {
     if ('group' in record) return { key: record.slug, item: record };
     if ('generation' in record) return { key: record.slug, ability: record };
-    return { key: record.slug, move: record };
+    return { key: record.slug, type: record.type, move: record };
   }),
 );
 const list = shallowRef<{ focus: (index: number) => Promise<void> } | null>(null);

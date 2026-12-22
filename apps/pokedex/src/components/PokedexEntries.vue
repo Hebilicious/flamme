@@ -1,17 +1,30 @@
+<fragment lang="graphql">
+fragment EntryArchive on Species {
+  id
+  flavor_text
+  flavorEntries {
+    version
+    text
+  }
+}
+</fragment>
+
 <script setup vapor lang="ts">
 import { computed, ref } from 'vue';
-import type { InfoSpecies } from '../species-types.js';
+import { useFragment } from '@flamme-graphql/vue';
 import GameBadges from './GameBadges.vue';
 import SpecimenDial from './SpecimenDial.vue';
 
-const props = defineProps<{ readonly species: InfoSpecies }>();
-const entries = computed(() => props.species.flavorEntries);
+const props = defineProps<{ readonly species: EntryArchive$key }>();
+const { data: species } = useFragment(() => props.species, EntryArchive);
+const entries = computed(() => species.value?.flavorEntries ?? []);
 const index = ref(0);
 const entry = computed(() => entries.value[index.value]);
 </script>
 
 <template>
   <section
+    v-if="species"
     class="chapter archive"
     aria-label="Pokédex entries"
     :class="{ single: entries.length <= 1 }"

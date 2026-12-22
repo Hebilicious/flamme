@@ -191,8 +191,8 @@ export interface ResolvedEvolutionEdge {
   readonly to: SpeciesRecord;
   readonly trigger: string;
   readonly minLevel: number | null;
-  readonly item: string | null;
-  readonly heldItem: string | null;
+  readonly item: ItemRecord | null;
+  readonly heldItem: ItemRecord | null;
   readonly minHappiness: number | null;
   readonly timeOfDay: string | null;
   readonly conditionText: string;
@@ -462,12 +462,16 @@ function servedMoves(
   return result;
 }
 
-/** Evolution edges with both of their species. */
+const itemOf = (slug: string | null) => (slug === null ? null : (itemsBySlug.get(slug) ?? null));
+
+/** Evolution edges with both of their species and the items they take. */
 function resolveEdges(edges: readonly EvolutionEdgeRecord[]): ResolvedEvolutionEdge[] {
-  return edges.flatMap(({ fromId, toId, ...edge }) => {
+  return edges.flatMap(({ fromId, toId, item, heldItem, ...edge }) => {
     const from = speciesAt(fromId);
     const to = speciesAt(toId);
-    return from === undefined || to === undefined ? [] : [{ ...edge, from, to }];
+    return from === undefined || to === undefined
+      ? []
+      : [{ ...edge, from, to, item: itemOf(item), heldItem: itemOf(heldItem) }];
   });
 }
 

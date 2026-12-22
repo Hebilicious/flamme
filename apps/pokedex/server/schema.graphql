@@ -195,8 +195,8 @@ type EvolutionEdge {
 	to: Species!
 	trigger: String!
 	minLevel: Int
-	item: String
-	heldItem: String
+	item: Item
+	heldItem: Item
 	minHappiness: Int
 	timeOfDay: String
 	conditionText: String!

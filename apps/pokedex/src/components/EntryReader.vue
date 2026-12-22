@@ -1,16 +1,28 @@
+<fragment lang="graphql">
+fragment LatestEntry on Species {
+  id
+  flavor_text
+  flavorEntries {
+    version
+    text
+  }
+}
+</fragment>
+
 <script setup vapor lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue';
-import type { InfoSpecies } from '../species-types.js';
+import { useFragment } from '@flamme-graphql/vue';
 import { SWIPE_THRESHOLD } from '../use-swipe.js';
 import GameBadges from './GameBadges.vue';
 import InstrumentIcon from './InstrumentIcon.vue';
 import Shimmer from './Shimmer.vue';
 
-const props = defineProps<{ readonly species: InfoSpecies | null }>();
+const props = defineProps<{ readonly species: LatestEntry$key | null }>();
+const { data: species } = useFragment(() => props.species, LatestEntry);
 const emit = defineEmits<{ entries: [smooth: boolean] }>();
 const index = ref(0);
-const count = computed(() => props.species?.flavorEntries.length ?? 0);
-const entry = computed(() => props.species?.flavorEntries[index.value]);
+const count = computed(() => species.value?.flavorEntries.length ?? 0);
+const entry = computed(() => species.value?.flavorEntries[index.value]);
 const copy = shallowRef<HTMLElement | null>(null);
 
 function turn(direction: number) {
@@ -59,7 +71,7 @@ function finish(event: TouchEvent) {
   release();
 }
 watch(
-  () => props.species?.id,
+  () => species.value?.id,
   () => {
     index.value = 0;
     release();

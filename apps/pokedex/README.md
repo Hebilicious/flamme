@@ -14,6 +14,13 @@ graph is still (`SpriteInfo`, `SpeciesPreview` → `SpriteInfo`, `MoveDisplay`, 
 `FavoriteSpecies_toggle`, `DexRow`), and the bundled fixture GraphQL API under `server/` serves the
 real data (including `multipart/mixed; deferSpec=20220824` controlled by `POKEDEX_DEFER_DELAY_MS`).
 
+Each component that shows data declares it in a `<fragment lang="graphql">` block beside its
+template: `SpeciesOverview`, `FieldGuideSpecies`, `EntryArchive`, `DefenseProfile` and
+`EvolutionFamily` for the species screens, `MoveRow`, `AbilityRow`, `ItemRow`, `MoveFacts` and
+`BagItem` for the lists and their records. A page selects only what it filters, sorts or links by,
+and one request still serves the whole screen. A read can start from a cached part of a record, so
+a component that uses `useQuery` directly checks `partial` first.
+
 | What                                                    | Where                                                                                               |
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | 1025 species of real data, generated from PokeAPI       | `data/generate.ts`, `data/pokeapi.ts`                                                               |
@@ -117,7 +124,7 @@ and right arrow keys changes the species and keeps the selected screen.
 - **Moves** at `/moves?move=thunderbolt` and **Abilities** at `/abilities?ability=lightning-rod`
   filter and sort locally. Select a move to search all its learners or an ability to see which
   species have it in a regular or hidden slot. Scroll for more results without changing pages.
-- **Items** opens the Bag at `/items`. Browse nine pockets or search 1,051 items by name or effect.
+- **Items** opens the Bag at `/items`. Browse nine pockets or search 1,052 items by name or effect.
   **Champions** limits the list to the game’s held items and Mega Stones. Open
   `/items?item=charizardite-y` for a Mega Stone’s owner or `/items?item=water-stone` for evolution
   paths. Global search, evolution conditions and held items all link to the same records.

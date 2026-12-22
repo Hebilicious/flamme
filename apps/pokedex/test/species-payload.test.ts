@@ -136,7 +136,7 @@ describe('the species screen’s one payload, over HTTP', () => {
     expect(document).not.toContain('delay');
     expect(document).not.toContain('@defer');
     expect(fixture.incrementalFor(COMPOSED_PAGE_OPERATION, 1)).toBe(0);
-    expect(document?.match(/\btypes\b/g)).toHaveLength(1);
+    expect(document).toContain('fragment SpeciesTypes on Species');
 
     await waitFor(() => chainLinks(app).length === 3, app.client, 'the chain', 8000);
     expect(chainLinks(app)).toEqual(['/1', '/2', '/3']);

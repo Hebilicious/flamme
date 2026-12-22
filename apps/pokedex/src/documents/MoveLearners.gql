@@ -15,9 +15,7 @@ query MoveLearners($slug: String!, $limit: Int = 24, $offset: Int = 0) {
     learners(limit: $limit, offset: $offset) {
       id
       name
-      sprites {
-        front
-      }
+      ...SpeciesTile
     }
   }
 }

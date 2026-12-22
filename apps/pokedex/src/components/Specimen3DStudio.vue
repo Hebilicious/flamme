@@ -1,11 +1,14 @@
 <script setup vapor lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
-import type { InfoSpecies } from '../species-types.js';
 import type { LightPreset, loadStudio } from '../three-studio.js';
 import DexSelect from './DexSelect.vue';
 import InstrumentIcon from './InstrumentIcon.vue';
 
-type Model = InfoSpecies['media']['models3d'][number];
+interface Model {
+  readonly form: string;
+  readonly label: string;
+  readonly url: string;
+}
 const props = defineProps<{
   readonly models: readonly Model[];
   readonly active: boolean;

@@ -1,21 +1,15 @@
 <script setup vapor lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue';
 import { useQuery } from '@flamme-graphql/vue';
-import {
-  DEX_SIZE,
-  formatDexNumber,
-  generationLabel,
-  matchesDexSearch,
-} from '../../shared/dex-search.js';
+import { DEX_SIZE, generationLabel, matchesDexSearch } from '../../shared/dex-search.js';
 import AbilitySpecies from '../documents/AbilitySpecies.gql';
 import MoveLearners from '../documents/MoveLearners.gql';
 import type { AbilitiesIndex$result } from '../documents/AbilitiesIndex.gql';
 import type { MovesIndex$result } from '../documents/MovesIndex.gql';
 import { recordLocalRead } from '../telemetry.js';
 import InstrumentIcon from './InstrumentIcon.vue';
-import NavLink from './NavLink.vue';
+import SpeciesTile from './SpeciesTile.vue';
 import MoveSummary from './MoveSummary.vue';
-import SpecimenDial from './SpecimenDial.vue';
 
 const props = defineProps<{
   readonly record: MovesIndex$result['moves'][number] | AbilitiesIndex$result['abilities'][number];
@@ -128,27 +122,17 @@ watch(search, () => {
           }}<template v-if="group.members.length !== count"> · {{ group.members.length }}</template>
         </h3>
         <div class="holders">
-          <NavLink
+          <SpeciesTile
             v-for="s in group.members.slice(0, limit)"
             :key="s.id"
+            :species="s"
+            :alone="count === 1"
             :to="{
               path: '/' + s.id,
               query: isMove ? { move: record.slug } : {},
               hash: isMove ? '#moves' : '',
             }"
-          >
-            <SpecimenDial v-if="count === 1" :id="s.id" />
-            <img
-              v-else
-              class="sprite-icon"
-              width="62"
-              height="62"
-              loading="lazy"
-              :src="s.sprites.front"
-              alt=""
-            />
-            <span><small class="tool-meta">{{ formatDexNumber(s.id) }}</small>{{ s.name }}</span>
-          </NavLink>
+          />
         </div>
       </section>
       <div
@@ -231,40 +215,8 @@ watch(search, () => {
   grid-template-columns: repeat(auto-fill, minmax(min(10.25rem, 100%), 1fr));
   gap: 8px;
 }
-.holders a {
-  display: flex;
-  gap: 4px;
-  align-items: center;
-  padding-inline: 4px 8px;
-  min-width: 0;
-  min-height: 70px;
-  font: 600 0.875rem/1.25 var(--body);
-  text-decoration: none;
-  border: 1px solid var(--divider);
-  border-radius: 14px;
-  background: var(--glass-face);
-  box-shadow: var(--seam);
-}
-.holders small {
-  display: block;
-  font-size: 0.75rem;
-}
-.holders img {
-  flex: none;
-}
 .single .holders {
   grid-template-columns: minmax(0, 1fr);
-}
-.single .holders a {
-  min-height: min(44dvh, 75cqw);
-  padding: 20px;
-  justify-content: center;
-  gap: 16px;
-  font: 700 clamp(1.25rem, 5cqw, 2.25rem)/1.2 var(--display);
-}
-.single .specimen-dial {
-  margin: 0;
-  width: min(48%, 15rem);
 }
 @container detail (width < 27rem) {
   .ability {
@@ -277,15 +229,6 @@ watch(search, () => {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
   }
-  .holders a {
-    font-size: 0.8125rem;
-    padding-inline: 2px;
-    gap: 1px;
-  }
-  .holders img {
-    width: 44px;
-    height: 44px;
-  }
 }
 @container detail (width < 19rem) {
   .ability {
@@ -296,11 +239,6 @@ watch(search, () => {
   }
   .emblem svg {
     width: 28px;
-  }
-  .holders a {
-    flex-direction: column;
-    padding-block: 6px;
-    text-align: center;
   }
 }
 </style>

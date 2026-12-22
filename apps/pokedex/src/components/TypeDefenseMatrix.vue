@@ -1,3 +1,14 @@
+<fragment lang="graphql">
+fragment DefenseProfile on Species {
+  id
+  types
+  typeDefenses {
+    type
+    multiplier
+  }
+}
+</fragment>
+
 <script setup vapor lang="ts">
 import { computed, ref } from 'vue';
 import {
@@ -7,21 +18,22 @@ import {
   formatMultiplier,
   type PokemonTypeName,
 } from '../../shared/type-chart.js';
-import type { InfoSpecies } from '../species-types.js';
+import { useFragment } from '@flamme-graphql/vue';
 import SpecimenDial from './SpecimenDial.vue';
 import TypeEmblem from './TypeEmblem.vue';
 import NavLink from './NavLink.vue';
 
 const props = defineProps<{
-  readonly speciesId: number;
-  readonly types: readonly string[];
-  readonly defenses: InfoSpecies['typeDefenses'];
+  readonly species: DefenseProfile$key;
 }>();
+const { data: species } = useFragment(() => props.species, DefenseProfile);
+const types = computed(() => species.value?.types.map((type) => type.toLowerCase()) ?? []);
 const selected = ref<PokemonTypeName | null>(null);
 const cells = computed(() =>
-  computeTypeDefenses(props.types).map(({ type, multiplier }, i, all) => {
+  computeTypeDefenses(types.value).map(({ type, multiplier }, i, all) => {
     const value =
-      props.defenses.find((d) => d.type.toLowerCase() === type)?.multiplier ?? multiplier;
+      species.value?.typeDefenses.find((d) => d.type.toLowerCase() === type)?.multiplier ??
+      multiplier;
     const angle = (2 * Math.PI * i) / all.length;
     return {
       type,
@@ -39,16 +51,16 @@ const current = computed(
 );
 const chart = computed(() => ({
   path: '/types',
-  query: { attack: current.value.type, type: props.types[0], type2: props.types[1] },
+  query: { attack: current.value.type, type: types.value[0], type2: types.value[1] },
 }));
 function damage(value: number) {
   return value === 1 ? 'Neutral' : formatMultiplier(value);
 }
 </script>
 <template>
-  <section class="chapter defense" aria-label="Type defenses">
+  <section v-if="species" class="chapter defense" aria-label="Type defenses">
     <div class="matrix">
-      <SpecimenDial :id="speciesId" />
+      <SpecimenDial :id="species.id" />
       <button
         type="button"
         v-for="cell in cells"
@@ -75,7 +87,7 @@ function damage(value: number) {
         </div>
       </div>
       <div class="formula rail">
-        <div v-for="type in props.types" :key="type" :data-type="type">
+        <div v-for="type in types" :key="type" :data-type="type">
           <TypeEmblem :type="type" :size="24" />{{ type }}
           <b>{{ damage(combinedEffectiveness(current.type, [type])) }}</b>
         </div>

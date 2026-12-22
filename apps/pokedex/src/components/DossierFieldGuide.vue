@@ -1,30 +1,65 @@
+<fragment lang="graphql">
+fragment FieldGuideSpecies on Species {
+  height
+  weight
+  ...SpriteInfo
+  abilities {
+    isHidden
+    slot
+    ability {
+      slug
+      name
+      shortEffect
+      speciesCount
+    }
+  }
+  training {
+    evYield
+    captureRate
+    catchProbability
+    baseHappiness
+    baseExperience
+    growthRate
+  }
+  breeding {
+    eggGroups
+    malePercent
+    femalePercent
+    genderless
+    hatchCounter
+    eggSteps
+  }
+}
+</fragment>
+
 <script setup vapor lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue';
+import { useFragment } from '@flamme-graphql/vue';
 import SegmentMeter from './SegmentMeter.vue';
 import { formatHeight, formatWeight } from '../../shared/type-chart.js';
 import { statValue } from '../dex-index.js';
 import { statColumns } from '../dex-query.js';
-import type { InfoSpecies } from '../species-types.js';
 import TrainerSilhouette from './TrainerSilhouette.vue';
 import NavLink from './NavLink.vue';
 import { useSpriteUrl } from './Sprite/sprite-url.js';
 
-const props = defineProps<{ readonly species: InfoSpecies }>();
+const props = defineProps<{ readonly species: FieldGuideSpecies$key }>();
+const { data: species } = useFragment(() => props.species, FieldGuideSpecies);
 const abilityIndex = ref(0);
-const ability = computed(() => props.species.abilities[abilityIndex.value]?.ability);
-const training = computed(() => props.species.training);
-const breeding = computed(() => props.species.breeding);
+const ability = computed(() => species.value?.abilities[abilityIndex.value]?.ability);
+const training = computed(() => species.value?.training);
+const breeding = computed(() => species.value?.breeding);
 const effort = computed(
   () =>
     statColumns
       .flatMap(({ field, label }) => {
-        const value = statValue(training.value.evYield, field);
+        const value = statValue(training.value?.evYield, field);
         return value ? [value + ' ' + label] : [];
       })
       .join(' · ') || 'None',
 );
 const spriteUrl = useSpriteUrl();
-const sprite = computed(() => spriteUrl(props.species[' $fragments'].SpriteInfo));
+const sprite = computed(() => spriteUrl(species.value?.[' $fragments'].SpriteInfo));
 type CropBox = {
   readonly aspect: number;
   readonly maskSize: string;
@@ -34,12 +69,12 @@ const uncropped: CropBox = { aspect: 1, maskSize: 'contain', maskPosition: 'cent
 const cropCache = new Map<string, CropBox>();
 const crop = shallowRef<CropBox | null>(null);
 const ruler = computed(() => {
-  if (!crop.value) return null;
-  const height = Math.max(20, props.species.height);
+  if (!crop.value || !species.value) return null;
+  const height = Math.max(20, species.value.height);
   const step = 5 * Math.ceil(height / 30);
   const ticks = Array.from({ length: Math.ceil(height / step) }, (_, i) => (i + 1) * step);
   const span = ticks.length * step;
-  const width = props.species.height * crop.value.aspect;
+  const width = species.value.height * crop.value.aspect;
   return {
     crop: crop.value,
     ticks,
@@ -133,12 +168,12 @@ watch(
   },
   { immediate: true },
 );
-const height = computed(() => formatHeight(props.species.height));
-const weight = computed(() => formatWeight(props.species.weight));
+const height = computed(() => formatHeight(species.value?.height ?? 0));
+const weight = computed(() => formatWeight(species.value?.weight ?? 0));
 </script>
 
 <template>
-  <section class="chapter guide" aria-label="Field guide">
+  <section v-if="species && training && breeding" class="chapter guide" aria-label="Field guide">
     <div class="dimensions">
       <div class="caption">
         <h2 class="eyebrow">Size</h2>
@@ -306,6 +341,11 @@ dl,
 .breeding {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.breeding {
+  justify-content: start;
   gap: 16px;
 }
 .breeding > :last-child {

@@ -2059,7 +2059,8 @@ fn merge_spread_conditions(
     }
 }
 
-/// Merges `source` into `target` keeping the target's own entries first.
+/// Merges `source` into `target` keeping the target's own entries first. A field either side
+/// selects visibly stays visible, so the order of spreads and fields never hides one.
 fn merge_selection(
     target: &SubscriptionSelection,
     source: &SubscriptionSelection,
@@ -2077,11 +2078,14 @@ fn merge_selection(
             fields.insert(name.to_string(), spec.clone());
             continue;
         };
-        if let (Some(left), Some(right)) = (&existing.selection, &spec.selection) {
-            let mut merged = existing.clone();
-            merged.selection = Some(merge_selection(left, right));
-            fields.insert(name.to_string(), merged);
+        let mut merged = existing.clone();
+        if spec.visible == Some(true) {
+            merged.visible = Some(true);
         }
+        if let (Some(left), Some(right)) = (&existing.selection, &spec.selection) {
+            merged.selection = Some(merge_selection(left, right));
+        }
+        fields.insert(name.to_string(), merged);
     }
     for (name, spec) in source.fragments.iter() {
         if !fragments.contains_key(name) {

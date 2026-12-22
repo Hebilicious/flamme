@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 
 import { isLoaded, useQuery } from '@flamme-graphql/vue';
-import { Info } from '$flamme';
+import Info from '../../../src/pages/[[id]]/+page.gql';
 
 import { newestGeneration } from '../../../shared/learnset.js';
 import MoveBrowser from '../../../src/components/MoveBrowser.vue';
