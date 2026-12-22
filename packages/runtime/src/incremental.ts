@@ -32,6 +32,7 @@ import type { Cache } from './cache.js';
 import type { GraphQLResponseError } from './client.js';
 import { asRecord, computeID, evaluateKey, recordIdFor } from './cache/keys.js';
 import { concreteType, selectionForWrite } from './cache/write.js';
+import { NetworkError } from './errors.js';
 import { isPending } from './loading.js';
 import { evaluateValue, isIncluded } from './directives.js';
 import { ROOT_RECORD } from './reader.js';
@@ -51,7 +52,15 @@ export interface IncrementalPatch {
   readonly items?: readonly unknown[] | null;
   readonly label?: string;
   readonly errors?: readonly GraphQLResponseError[];
-  /** The payload's `hasNext`; `false` on the last patch of the response. */
+  /** `true` when this patch represents an explicit 2024 `completed[]` notification without payload. */
+  readonly completed?: boolean;
+  /** `true` when the server reported this target failed (must not transition to `ready`). */
+  readonly failed?: boolean;
+  /** `true` for part-level errors not bound to any specific deferred target path. */
+  readonly unscopedError?: boolean;
+  /** `true` for a stream-termination marker (`{ hasNext: false }`) carrying no payload. */
+  readonly terminal?: boolean;
+  /** The payload's `hasNext`; `false` on the last part of the response. */
   readonly hasNext: boolean;
 }
 
@@ -221,18 +230,106 @@ export function advanceDeferredState(
   artifact: Artifact,
   patch: IncrementalPatch,
 ): DeferredState {
+  if (patch.terminal === true || patch.unscopedError === true) {
+    return current;
+  }
   const specs = artifact.deferred ?? [];
   if (specs.length === 0) {
     return current;
   }
   const spec = matchDeferred(specs, patch);
-  if (spec === undefined || current[spec.label] === 'ready') {
+  if (spec === undefined) {
     return current;
   }
-  if (spec.kind === 'list' && patch.hasNext) {
+  if (patch.failed === true) {
+    return current[spec.label] === 'pending'
+      ? current
+      : Object.freeze({ ...current, [spec.label]: 'pending' });
+  }
+  if (current[spec.label] === 'ready') {
+    return current;
+  }
+  if (patch.completed === true && patch.data === undefined && spec.kind !== 'list') {
+    return current;
+  }
+  if (spec.kind === 'list' && patch.hasNext && patch.completed !== true) {
     return current;
   }
   return Object.freeze({ ...current, [spec.label]: 'ready' });
+}
+
+/** Explicit protocol state for consuming one incremental response stream. */
+export interface IncrementalStreamState {
+  phase: 'streaming' | 'ended';
+  deferred: DeferredState;
+  readonly deliveredLists: Set<string>;
+  readonly failedLabels: Set<string>;
+  readonly errors: GraphQLResponseError[];
+}
+
+/** Starts an incremental stream state machine from the response's initial deferred state. */
+export function createIncrementalStreamState(deferred: DeferredState): IncrementalStreamState {
+  return {
+    phase: 'streaming',
+    deferred,
+    deliveredLists: new Set(),
+    failedLabels: new Set(),
+    errors: [],
+  };
+}
+
+/** Applies one patch event to the incremental stream state machine. */
+export function receiveIncrementalPatch(
+  stream: IncrementalStreamState,
+  artifact: Artifact,
+  patch: IncrementalPatch,
+): void {
+  if (patch.errors !== undefined) {
+    stream.errors.push(...patch.errors);
+  }
+  const specs = artifact.deferred ?? [];
+  if (patch.terminal !== true && patch.unscopedError !== true) {
+    const spec = matchDeferred(specs, patch);
+    if (spec !== undefined) {
+      if (patch.failed === true) {
+        stream.failedLabels.add(spec.label);
+        stream.deferred = advanceDeferredState(stream.deferred, artifact, patch);
+      } else {
+        if (spec.kind === 'list' && patch.items !== undefined) {
+          stream.deliveredLists.add(spec.label);
+        }
+        if (!stream.failedLabels.has(spec.label)) {
+          stream.deferred = advanceDeferredState(stream.deferred, artifact, patch);
+        }
+      }
+    }
+  }
+  if (!patch.hasNext) {
+    stream.phase = 'ended';
+    promoteDeliveredLists(stream);
+  }
+}
+
+/** Finishes an incremental stream on EOF, recording a premature-EOF `NetworkError` when unended. */
+export function finishIncrementalStream(stream: IncrementalStreamState): void {
+  if (stream.phase === 'streaming') {
+    stream.phase = 'ended';
+    stream.errors.push(new NetworkError('The incremental response ended before its last patch.'));
+  }
+}
+
+function promoteDeliveredLists(stream: IncrementalStreamState): void {
+  let next: Record<string, DeferredStatus> | null = null;
+  for (const label of stream.deliveredLists) {
+    if (stream.failedLabels.has(label) || stream.deferred[label] === 'ready') {
+      continue;
+    }
+    next ??= { ...stream.deferred };
+    next[label] = 'ready';
+  }
+  if (next !== null) {
+    stream.deferred = Object.freeze(next);
+  }
 }
 
 /**
@@ -245,10 +342,15 @@ export function matchDeferred(
   patch: IncrementalPatch,
 ): DeferredSpec | undefined {
   if (patch.label !== undefined) {
-    const byLabel = specs.find((spec) => spec.label === patch.label);
-    if (byLabel !== undefined) {
-      return byLabel;
-    }
+    return specs.find((spec) => spec.label === patch.label);
+  }
+  if (
+    patch.items === undefined &&
+    patch.data === undefined &&
+    (patch.completed === true || patch.failed === true)
+  ) {
+    const path = patch.path.map(String);
+    return specs.find((spec) => samePath(spec.path, path));
   }
   const kind = patch.items === undefined ? 'fragment' : 'list';
   const path = (patch.items === undefined ? patch.path : listFieldPath(patch.path)).map(String);

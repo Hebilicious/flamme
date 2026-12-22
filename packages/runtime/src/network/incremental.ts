@@ -45,10 +45,22 @@ export function boundaryOf(contentType: string): string {
   return match?.[1]?.trim() ?? '-';
 }
 
+/** One completed target from a 2024 incremental-delivery `completed[]` entry. */
+interface CompletedTarget {
+  readonly id: string;
+  readonly path: readonly (string | number)[];
+  readonly label?: string;
+  readonly errors?: readonly GraphQLResponseError[];
+  /** `true` when the same part also carried an `incremental` entry for this `id`. */
+  readonly deliveredInPart?: boolean;
+}
+
 /** One part of a multipart body, normalized: the initial payload plus the patches it carries. */
 export interface IncrementalPart {
   readonly data?: unknown;
   readonly errors?: readonly GraphQLResponseError[];
+  readonly partErrors?: readonly GraphQLResponseError[];
+  readonly completed?: readonly CompletedTarget[];
   readonly extensions?: Readonly<Record<string, unknown>>;
   readonly hasNext: boolean;
   readonly patches: readonly IncrementalPatch[];
@@ -120,10 +132,46 @@ async function* collectPatches(
 ): AsyncGenerator<IncrementalPatch> {
   for await (const part of parts) {
     const normalized = normalizePart(part, pending);
+    let emitted = false;
     for (const patch of normalized.patches) {
       yield patch;
+      emitted = true;
+    }
+    for (const entry of normalized.completed ?? []) {
+      if (entry.errors !== undefined && entry.errors.length > 0) {
+        yield {
+          path: entry.path,
+          ...(entry.label === undefined ? {} : { label: entry.label }),
+          errors: entry.errors,
+          failed: true,
+          hasNext: normalized.hasNext,
+        };
+        emitted = true;
+        continue;
+      }
+      if (entry.deliveredInPart !== true) {
+        yield {
+          path: entry.path,
+          ...(entry.label === undefined ? {} : { label: entry.label }),
+          completed: true,
+          hasNext: normalized.hasNext,
+        };
+        emitted = true;
+      }
+    }
+    if (normalized.partErrors !== undefined && normalized.partErrors.length > 0) {
+      yield {
+        path: [],
+        errors: normalized.partErrors,
+        unscopedError: true,
+        hasNext: normalized.hasNext,
+      };
+      emitted = true;
     }
     if (!normalized.hasNext) {
+      if (!emitted) {
+        yield { path: [], hasNext: false, terminal: true };
+      }
       return;
     }
   }
@@ -169,11 +217,45 @@ export function normalizePart(
   const patches: IncrementalPatch[] = [];
   const errors = asErrors(value['errors']);
   const extensions = asObject(value['extensions']);
+  const completed: CompletedTarget[] = [];
+  const failedIds = new Set<string>();
+  const completedIds = new Set<string>();
 
+  for (const entry of asArray(value['completed'])) {
+    if (!isObject(entry)) {
+      continue;
+    }
+    const rawId = entry['id'];
+    const id = typeof rawId === 'string' || typeof rawId === 'number' ? String(rawId) : undefined;
+    const known = id === undefined ? undefined : pending.get(id);
+    const entryErrors = asErrors(entry['errors']);
+    if (id !== undefined) {
+      if (entryErrors !== undefined && entryErrors.length > 0) {
+        failedIds.add(id);
+      } else {
+        completedIds.add(id);
+      }
+    }
+    completed.push({
+      id: id ?? '',
+      path: known?.path ?? [],
+      ...(known?.label === undefined ? {} : { label: known.label }),
+      ...(entryErrors === undefined ? {} : { errors: entryErrors }),
+    });
+  }
+
+  const deliveredIds = new Set<string>();
   for (const entry of asArray(value['incremental'])) {
     if (!isObject(entry)) {
       continue;
     }
+    const rawId = entry['id'];
+    const id = typeof rawId === 'string' || typeof rawId === 'number' ? String(rawId) : undefined;
+    if (id !== undefined) {
+      deliveredIds.add(id);
+    }
+    const failed = id !== undefined && failedIds.has(id);
+    const done = id !== undefined && completedIds.has(id);
     const target = targetOf(entry, pending);
     const entryErrors = asErrors(entry['errors']);
     if (Array.isArray(entry['items'])) {
@@ -181,6 +263,8 @@ export function normalizePart(
         path: target.path,
         items: entry['items'],
         hasNext,
+        ...(done ? { completed: true } : {}),
+        ...(failed ? { failed: true } : {}),
         ...(target.label === undefined ? {} : { label: target.label }),
         ...(entryErrors === undefined ? {} : { errors: entryErrors }),
       });
@@ -190,13 +274,21 @@ export function normalizePart(
     patches.push({
       path: target.path,
       hasNext,
+      ...(done ? { completed: true } : {}),
+      ...(failed ? { failed: true } : {}),
       ...(isObject(data) ? { data } : {}),
       ...(target.label === undefined ? {} : { label: target.label }),
       ...(entryErrors === undefined ? {} : { errors: entryErrors }),
     });
   }
 
+  const annotatedCompleted: CompletedTarget[] = completed.map((entry) =>
+    entry.id.length > 0 && deliveredIds.has(entry.id) ? { ...entry, deliveredInPart: true } : entry,
+  );
+
+  let legacyHandledErrors = false;
   if (patches.length === 0 && value['path'] !== undefined) {
+    legacyHandledErrors = errors !== undefined;
     patches.push({
       path: asArray(value['path']).filter(isPathPart),
       hasNext,
@@ -205,16 +297,17 @@ export function normalizePart(
     });
   }
 
-  const completedErrors = asArray(value['completed']).flatMap((entry) =>
-    isObject(entry) ? (asErrors(entry['errors']) ?? []) : [],
-  );
+  const completedErrors = completed.flatMap((entry) => entry.errors ?? []);
   const allErrors = completedErrors.length === 0 ? errors : [...(errors ?? []), ...completedErrors];
+  const partErrors = legacyHandledErrors ? undefined : errors;
 
   return {
     hasNext,
     patches,
+    ...(annotatedCompleted.length === 0 ? {} : { completed: annotatedCompleted }),
     ...(value['data'] === undefined ? {} : { data: value['data'] }),
     ...(allErrors === undefined ? {} : { errors: allErrors }),
+    ...(partErrors === undefined ? {} : { partErrors }),
     ...(extensions === undefined ? {} : { extensions }),
   };
 }

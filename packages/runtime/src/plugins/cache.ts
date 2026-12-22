@@ -15,8 +15,11 @@ import {
   advanceDeferredState,
   applyIncrementalPatch,
   captureIncrementalTargets,
+  createIncrementalStreamState,
+  finishIncrementalStream,
   initialDeferredState,
   matchDeferred,
+  receiveIncrementalPatch,
   type IncrementalPatch,
   type IncrementalTargetIndex,
 } from '../incremental.js';
@@ -344,8 +347,7 @@ async function consumePatches(
   const state = requestStateOf(ctx);
   const partialOk = ctx.artifact.partial ?? ctx.client.config.partial;
   const initialErrors = ctx.result.errors ?? [];
-  const collected: GraphQLResponseError[] = [];
-  let hasNext = true;
+  const stream = createIncrementalStreamState(state.deferred);
 
   const commitPatch = (): void => {
     const read = readDocument<unknown>(
@@ -360,8 +362,8 @@ async function consumePatches(
       partial: reportPartial(read.partial, partialOk),
       stale: read.stale,
       source: 'network',
-      errors: collected.length === 0 ? ctx.result.errors : [...initialErrors, ...collected],
-      hasNext,
+      errors: stream.errors.length === 0 ? ctx.result.errors : [...initialErrors, ...stream.errors],
+      hasNext: true,
       deferred: state.deferred,
       variables: state.pageRequest ? state.storeVariables : ctx.variables,
     });
@@ -370,7 +372,8 @@ async function consumePatches(
   try {
     for await (const patch of patches) {
       if (ctx.signal.aborted) {
-        break;
+        ctx.commit({ hasNext: false, fetching: false, deferred: state.deferred });
+        return;
       }
       if (isStaleRequest(ctx)) {
         ctx.commit({ hasNext: false, fetching: false, deferred: state.deferred });
@@ -389,16 +392,10 @@ async function consumePatches(
           'the cache no longer holds that path: a reset or an eviction happened while the response was streaming',
         );
       }
-      if (patch.errors !== undefined) {
-        collected.push(...patch.errors);
-      }
-      state.deferred = advanceDeferredState(state.deferred, ctx.artifact, patch);
-      hasNext = patch.hasNext;
-      if (!state.pageRequest) {
+      receiveIncrementalPatch(stream, ctx.artifact, patch);
+      state.deferred = stream.deferred;
+      if (patch.terminal !== true && !state.pageRequest) {
         commitPatch();
-      }
-      if (!hasNext) {
-        break;
       }
     }
   } catch (error) {
@@ -413,14 +410,21 @@ async function consumePatches(
             cause: error,
           });
     ctx.commit({
-      errors: [...initialErrors, ...collected, failure],
+      errors: [...initialErrors, ...stream.errors, failure],
       hasNext: false,
       fetching: false,
       deferred: state.deferred,
     });
     return;
   }
-  ctx.commit({ hasNext: false, fetching: false, deferred: state.deferred });
+  finishIncrementalStream(stream);
+  state.deferred = stream.deferred;
+  ctx.commit({
+    ...(stream.errors.length === 0 ? {} : { errors: [...initialErrors, ...stream.errors] }),
+    hasNext: false,
+    fetching: false,
+    deferred: state.deferred,
+  });
 }
 
 /** The patch that replaces a loading frame with `null` once its request has failed. */
