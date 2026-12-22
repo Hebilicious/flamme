@@ -33,17 +33,20 @@ const program = Effect.gen(function* () {
 
 const layer = flammeLayer({
   url: "https://api.example/graphql",
-  headers: { authorization },
+  headers: () => {
+    const token = getAccessToken();
+    return token ? { authorization: `Bearer ${token}` } : {};
+  },
 });
 ```
 
-| Option                                                                         | Behavior                                            |
-| ------------------------------------------------------------------------------ | --------------------------------------------------- |
-| `url`, `headers`, `fetch`, `credentials`                                       | Forwarded to `createFetchTransport`                 |
-| `transport`, `subscribe`                                                       | Custom HTTP and subscription transports             |
-| `cache`, `keys`, `defaultKeys`, `scalars`, `cachePolicy`, `plugins`, `enabled` | Forwarded to `createClient`                         |
-| `hydrate`                                                                      | `SerializedCache` loaded before first read          |
-| `local`                                                                        | `FlammeQueue` instance or `(client) => FlammeQueue` |
+| Option                                                                         | Behavior                                                                                 |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| `url`, `headers`, `fetch`, `credentials`                                       | Forwarded to `createFetchTransport` (`headers` accepts static or dynamic `FetchHeaders`) |
+| `transport`, `subscribe`                                                       | Custom HTTP and subscription transports                                                  |
+| `cache`, `keys`, `defaultKeys`, `scalars`, `cachePolicy`, `plugins`, `enabled` | Forwarded to `createClient`                                                              |
+| `hydrate`                                                                      | `SerializedCache` loaded before first read                                               |
+| `local`                                                                        | `FlammeQueue` instance or `(client) => FlammeQueue`                                      |
 
 ## Queries and mutations
 
