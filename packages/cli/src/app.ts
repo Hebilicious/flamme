@@ -91,6 +91,7 @@ export const lspServe = capability({
 /** `mcp.serve` (`flamme mcp`). */
 export const mcpServe = capability({
   ...catalog.mcpServe,
+  finishAfterCancel: true,
   run: async (_input, { application, context, signal }) => {
     const output = context.output ?? process.stdout;
     await runMcpStdio(
