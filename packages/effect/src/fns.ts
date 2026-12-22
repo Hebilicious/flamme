@@ -24,6 +24,7 @@ import type {
   FlammeQueryOptions,
 } from './operations.js';
 import { Flamme } from './service.js';
+import type { PatchStreamOptions } from './streams.js';
 
 /** One query, with `Flamme` required: the request aborts when this effect is interrupted. */
 export function query<TData>(
@@ -79,7 +80,7 @@ export function patchRecord(
 /** Consumes a `Stream` of external cache patches and merges each chunk into the cache, with `Flamme` required. */
 export function patchStream<E, R>(
   stream: Stream.Stream<RecordPatch | readonly RecordPatch[], E, R>,
-  options?: PatchRecordOptions,
+  options?: PatchStreamOptions,
 ): Effect.Effect<void, E | FlammeError, R | Flamme> {
   return Effect.flatMap(Flamme, (service) => service.patchStream(stream, options));
 }

@@ -40,6 +40,7 @@ export {
   query,
   subscribe,
 } from './fns.js';
+export type { PatchStreamOptions } from './streams.js';
 export type {
   FlammeMutationOptions,
   FlammeMutationResult,

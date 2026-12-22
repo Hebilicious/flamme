@@ -2853,6 +2853,31 @@ Indexed writes keep the change cost proportional to the payload, not to the cach
 payload touches only that record's field map, its link entries and the index entries for records that
 appeared or disappeared.
 
+**External record patches and streams.** `Cache.patchRecord` (and `Client.patchRecord`) merges one or
+more partial field updates (`{ typename, id, fields }`) into normalized records without a GraphQL
+selection tree:
+
+1. **Validation is all-or-nothing.** Before mutating storage, every patch in the batch resolves its
+   `RecordId` through `keyFieldsForType` and `computeID` (matching `recordIdFor`). Empty typenames,
+   keyless types, scalar ids on composite keys, missing key fields, and conflicting `__typename` or
+   key fields in `fields` throw `MissingRecordError` (`FLM4001`). Attempting to overwrite an existing
+   normalized link field throws rather than replacing the link with an inline value.
+2. **Creation and identity seeding.** With `create: false`, patches targeting absent records are
+   skipped without mutating storage or notifications. With default `create: true`, absent records
+   with at least one defined field seed `__typename` and only the configured key fields.
+3. **Net field-change notifications.** `undefined` values in `fields` are ignored (`null` writes
+   `null`). Dirty keys are computed by comparing each touched field's top-of-stack resolved value
+   before the batch with its final resolved value after the batch (`sameValue`), so unchanged values,
+   cancelling updates (`100 → 105 → 100`), and base-layer writes shadowed by an optimistic layer
+   produce no spurious notifications.
+4. **External stream lifecycle (`connectCacheStream` / `patchStream`).** `connectCacheStream` opens
+   an `ExternalCacheStream`, gates every pushed patch against `client.cache.dataEpoch` directly,
+   tears down on `client.dispose()`, and by default (`restartOnClearData: true`) closes and reopens
+   the stream on `clearData()` while isolating close/reopen errors through `onError` so other clear
+   listeners still run. In `@flamme-graphql/effect`, `patchStream` consumes an Effect `Stream` in
+   chunked batches and by default (`stopOnClearData: true`) interrupts consumption and drops stale
+   chunks when `clearData()` advances `dataEpoch`.
+
 ### 6.2 Layers and optimistic writes
 
 `Cache.createLayer(true)` pushes a layer. Every read resolves from the top layer down, so a layer is a set of

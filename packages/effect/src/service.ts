@@ -29,7 +29,12 @@ import type {
 } from './operations.js';
 import { mutateWith, patchRecordWith, prefetchWith, queryWith } from './operations.js';
 import type { FlammeQueue } from './queue.js';
-import { incrementalWith, patchStreamWith, subscribeWith } from './streams.js';
+import {
+  incrementalWith,
+  patchStreamWith,
+  subscribeWith,
+  type PatchStreamOptions,
+} from './streams.js';
 
 /** The service: a Flamme client plus the Effect-native operations bound to it. */
 export interface FlammeService {
@@ -70,7 +75,7 @@ export interface FlammeService {
   /** Consumes an Effect `Stream` of external cache patches and merges each chunk into the cache. */
   patchStream<E, R>(
     stream: Stream.Stream<RecordPatch | readonly RecordPatch[], E, R>,
-    options?: PatchRecordOptions,
+    options?: PatchStreamOptions,
   ): Effect.Effect<void, E | FlammeError, R>;
 }
 

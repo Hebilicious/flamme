@@ -11,7 +11,9 @@
  * no data fails the stream with `FlammeGraphQLError`, which is the same rule the query effect uses.
  */
 import * as Cause from 'effect/Cause';
+import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
 import * as Queue from 'effect/Queue';
 import * as Stream from 'effect/Stream';
 
@@ -208,22 +210,31 @@ export function incrementalWith<TData>(
   );
 }
 
+export interface PatchStreamOptions extends PatchRecordOptions {
+  /**
+   * Stop consuming the stream when `client.cache.clearData()` runs (account switch) so late
+   * messages from a previous account cannot write into the cleared cache. Defaults to `true`; set
+   * `false` for public feeds that stay open across user sessions.
+   */
+  readonly stopOnClearData?: boolean;
+}
+
 function isPatchBatch(
   value: RecordPatch | readonly RecordPatch[],
 ): value is readonly RecordPatch[] {
   return Array.isArray(value);
 }
 
-/**
- * Consumes an Effect `Stream` of external {@link RecordPatch} updates (such as WebSocket or SSE
- * messages) and applies each chunk to the normalized cache in a single batched write.
- */
-export function patchStreamWith<E, R>(
+function runPatchStream<E, R>(
   client: Client,
   stream: Stream.Stream<RecordPatch | readonly RecordPatch[], E, R>,
-  options?: PatchRecordOptions,
+  patchOptions: PatchRecordOptions,
+  guardEpoch: number | null,
 ): Effect.Effect<void, E | FlammeError, R> {
   return Stream.runForEachArray(stream, (chunk) => {
+    if (guardEpoch !== null && client.cache.dataEpoch !== guardEpoch) {
+      return Effect.void;
+    }
     const batch: RecordPatch[] = [];
     for (const item of chunk) {
       if (isPatchBatch(item)) {
@@ -234,6 +245,50 @@ export function patchStreamWith<E, R>(
     }
     return batch.length === 0
       ? Effect.void
-      : Effect.asVoid(patchRecordWith(client, batch, options));
+      : Effect.asVoid(patchRecordWith(client, batch, patchOptions));
+  });
+}
+
+/**
+ * Consumes an Effect `Stream` of external {@link RecordPatch} updates (such as WebSocket or SSE
+ * messages) and applies each chunk to the normalized cache in a single batched write.
+ */
+export function patchStreamWith<E, R>(
+  client: Client,
+  stream: Stream.Stream<RecordPatch | readonly RecordPatch[], E, R>,
+  options: PatchStreamOptions = {},
+): Effect.Effect<void, E | FlammeError, R> {
+  const stopOnClearData = options.stopOnClearData !== false;
+  const patchOptions: PatchRecordOptions = {
+    ...(options.layer === undefined ? {} : { layer: options.layer }),
+    ...(options.create === undefined ? {} : { create: options.create }),
+  };
+  return Effect.suspend(() => {
+    const startEpoch = client.cache.dataEpoch;
+    if (!stopOnClearData) {
+      return runPatchStream(client, stream, patchOptions, null);
+    }
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const cleared = yield* Deferred.make<void>();
+        yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            client.cache.onDataCleared(() => {
+              Deferred.doneUnsafe(cleared, Exit.void);
+            }),
+          ),
+          (stop) => Effect.sync(stop),
+        );
+        if (client.cache.dataEpoch !== startEpoch) {
+          return;
+        }
+        yield* runPatchStream(
+          client,
+          Stream.interruptWhen(stream, Deferred.await(cleared)),
+          patchOptions,
+          startEpoch,
+        );
+      }),
+    );
   });
 }

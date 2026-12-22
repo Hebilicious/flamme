@@ -124,7 +124,7 @@ const liveTicker = patchStream(
 );
 ```
 
-`patchStream` batches each stream chunk into one cache write, preserves the source stream's error and requirement channels (`Effect<void, E | FlammeError, R | Flamme>`), and releases the stream's scope when the fiber is interrupted. `ClientDisposedError` maps to `FlammeDisposedError`, and invalid record keys map to `FlammeRuntimeFailure` (`FLM4001`).
+`patchStream` batches each stream chunk into one cache write, preserves the source stream's error and requirement channels (`Effect<void, E | FlammeError, R | Flamme>`), and releases the stream's scope when the fiber is interrupted. On `client.cache.clearData()`, `patchStream` stops consuming and drops stale chunks by default (`stopOnClearData: true`) so a previous account's stream cannot write into the cleared cache; pass `{ stopOnClearData: false }` for public feeds that stay open across sessions. `ClientDisposedError` maps to `FlammeDisposedError`, and invalid record keys map to `FlammeRuntimeFailure` (`FLM4001`).
 
 ## Interruption, timeouts, and retries
 

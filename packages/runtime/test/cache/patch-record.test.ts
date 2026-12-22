@@ -193,7 +193,7 @@ describe('Cache.patchRecord', () => {
     expect(cache.storage.get('Stock:STARK', 'change')).toBe(1.5);
   });
 
-  it('respects optimistic layers, updates serializeChanges, and rejects invalid keys with FLM4001', () => {
+  it('respects optimistic layers, cancelling batches, atomic validation, link protection, and identity checks', () => {
     const cache = new Cache({
       keys: {
         Stock: ['symbol'],
@@ -204,19 +204,46 @@ describe('Cache.patchRecord', () => {
     cache.patchRecord({ typename: 'Stock', id: 'STARK', fields: { price: 100 } });
     cache.serializeChanges();
 
+    const priceUpdates: unknown[] = [];
+    const offPrice = cache.subscribe({
+      key: 'Stock:STARK::price',
+      rootType: 'Stock',
+      parentID: 'Stock:STARK',
+      selection: {
+        fields: { price: { type: 'Float', modifiers: 'Float!', keyRaw: 'price', visible: true } },
+      },
+      variables: () => ({}),
+      onMessage: (message) => {
+        if (message.kind === 'update') {
+          priceUpdates.push(message.data);
+        }
+      },
+    });
+
+    const roundTrip = cache.patchRecord([
+      { typename: 'Stock', id: 'STARK', fields: { price: 105 } },
+      { typename: 'Stock', id: 'STARK', fields: { price: 100 } },
+    ]);
+    cache.flush();
+    expect(roundTrip.dirty).toEqual([]);
+    expect(priceUpdates).toEqual([]);
+
     const optimistic = cache.createLayer(true);
     cache.patchRecord(
       { typename: 'Stock', id: 'STARK', fields: { price: 105 } },
       { layer: optimistic },
     );
-    expect(cache.storage.get('Stock:STARK', 'price')).toBe(105);
+    cache.flush();
+    expect(priceUpdates).toEqual([{ price: 105 }]);
 
     const basePatch = cache.patchRecord({
       typename: 'Stock',
       id: 'STARK',
       fields: { price: 102 },
     });
+    cache.flush();
     expect(basePatch.dirty).toEqual([]);
+    expect(priceUpdates).toEqual([{ price: 105 }]);
     expect(cache.storage.get('Stock:STARK', 'price')).toBe(105);
 
     const delta = cache.serializeChanges();
@@ -226,8 +253,43 @@ describe('Cache.patchRecord', () => {
     expect(delta.records.get('Stock:STARK')?.['price']).toBe(102);
 
     cache.clearLayer(optimistic, { resolve: false });
+    cache.flush();
+    expect(cache.storage.get('Stock:STARK', 'price')).toBe(102);
+    expect(priceUpdates.at(-1)).toEqual({ price: 102 });
+
+    expect(() =>
+      cache.patchRecord([
+        { typename: 'Stock', id: 'STARK', fields: { price: 999 } },
+        { typename: 'Position', id: { accountId: 'a1' }, fields: { shares: 5 } },
+      ]),
+    ).toThrow(MissingRecordError);
     expect(cache.storage.get('Stock:STARK', 'price')).toBe(102);
 
+    cache.storage.setLink('Stock:STARK', 'issuer', 'Issuer:1', cache.storage.baseLayer());
+    expect(() =>
+      cache.patchRecord({
+        typename: 'Stock',
+        id: 'STARK',
+        fields: { issuer: { id: '2', name: 'Inline' } },
+      }),
+    ).toThrow(/normalized link field/);
+    expect(cache.storage.getLink('Stock:STARK', 'issuer')).toBe('Issuer:1');
+
+    cache.patchRecord({
+      typename: 'Position',
+      id: { accountId: 'a1', symbol: 'STARK', rogue: 'ignored' },
+      fields: { shares: 10 },
+    });
+    expect(cache.storage.get('Position:a1__STARK', 'accountId')).toBe('a1');
+    expect(cache.storage.get('Position:a1__STARK', 'symbol')).toBe('STARK');
+    expect(cache.storage.has('Position:a1__STARK', 'rogue')).toBe(false);
+
+    expect(() =>
+      cache.patchRecord({ typename: 'Stock', id: 'STARK', fields: { __typename: 'Other' } }),
+    ).toThrow(MissingRecordError);
+    expect(() =>
+      cache.patchRecord({ typename: 'Stock', id: 'STARK', fields: { symbol: 'OSCORP' } }),
+    ).toThrow(MissingRecordError);
     expect(() => cache.patchRecord({ typename: '', id: '1', fields: { price: 1 } })).toThrow(
       MissingRecordError,
     );
@@ -237,14 +299,13 @@ describe('Cache.patchRecord', () => {
     expect(() =>
       cache.patchRecord({ typename: 'Position', id: 'single', fields: { shares: 5 } }),
     ).toThrow(MissingRecordError);
-    expect(() =>
-      cache.patchRecord({ typename: 'Position', id: { accountId: 'a1' }, fields: { shares: 5 } }),
-    ).toThrow(MissingRecordError);
+
+    offPrice();
   });
 });
 
 describe('connectCacheStream', () => {
-  it('applies pushed patches, restarts on clearData by default, and cleans up on dispose', async () => {
+  it('applies pushed patches, guards dataEpoch during clearData flush, isolates restart errors, and cleans up on dispose', async () => {
     const mock = createMockTransport();
     const client = createClient({ fetch: mock.fetch, keys: { Stock: ['symbol'] } });
     const pushes: ((patch: RecordPatch | readonly RecordPatch[]) => void)[] = [];
@@ -270,7 +331,23 @@ describe('connectCacheStream', () => {
     expect(client.cache.storage.get('Stock:STARK', 'price')).toBe(140);
     expect(client.cache.storage.get('Stock:OSCORP', 'price')).toBe(85);
 
+    const offFlushProbe = client.cache.subscribe({
+      key: 'Stock:STARK::flush-probe',
+      rootType: 'Stock',
+      parentID: 'Stock:STARK',
+      selection: {
+        fields: { price: { type: 'Float', modifiers: 'Float!', keyRaw: 'price', visible: true } },
+      },
+      variables: () => ({}),
+      onMessage: () => {
+        if (pushes.length === 1 && client.cache.dataEpoch > 0) {
+          pushes[0]!({ typename: 'Stock', id: 'STARK', fields: { price: 777 } });
+        }
+      },
+    });
     client.cache.clearData();
+    offFlushProbe();
+
     expect(closes).toBe(1);
     expect(pushes).toHaveLength(2);
     expect(client.cache.storage.hasRecord('Stock:STARK')).toBe(false);
@@ -287,6 +364,52 @@ describe('connectCacheStream', () => {
 
     pushes[1]!({ typename: 'Stock', id: 'STARK', fields: { price: 200 } });
     expect(client.cache.storage.get('Stock:STARK', 'price')).toBe(145);
+
+    const restartErrors: unknown[] = [];
+    let attempt = 0;
+    let activeCount = 0;
+    let nestedTriggered = false;
+    let laterClearListenerRan = 0;
+    const stopRestartTest = connectCacheStream(
+      client,
+      {
+        subscribe(push) {
+          attempt += 1;
+          if (attempt === 2) {
+            throw new Error('restart subscribe failed');
+          }
+          activeCount += 1;
+          push({ typename: 'Stock', id: 'RETRY', fields: { price: attempt } });
+          return () => {
+            activeCount -= 1;
+            if (!nestedTriggered) {
+              nestedTriggered = true;
+              client.cache.clearData();
+              throw new Error('close threw');
+            }
+          };
+        },
+      },
+      {
+        onError: (error) => restartErrors.push(error),
+      },
+    );
+    const stopLaterListener = client.cache.onDataCleared(() => {
+      laterClearListenerRan += 1;
+    });
+
+    client.cache.clearData();
+    expect(laterClearListenerRan).toBe(2);
+    expect(activeCount).toBe(0);
+    expect(restartErrors).toHaveLength(2);
+
+    client.cache.clearData();
+    expect(activeCount).toBe(1);
+    expect(client.cache.storage.get('Stock:RETRY', 'price')).toBe(3);
+
+    stopLaterListener();
+    stopRestartTest();
+    expect(activeCount).toBe(0);
 
     const secondCloses: number[] = [];
     connectCacheStream(
@@ -313,6 +436,109 @@ describe('connectCacheStream', () => {
       client.patchRecord({ typename: 'Stock', id: 'STARK', fields: { price: 1 } }),
     ).toThrow(ClientDisposedError);
     expect(() => connectCacheStream(client, feed)).toThrow(ClientDisposedError);
+  });
+
+  it('maintains lifecycle and epoch invariants across arbitrary event sequences', () => {
+    const commandArb = fc.oneof(
+      fc.record({
+        kind: fc.constant('pushLatest' as const),
+        price: fc.integer({ min: 1, max: 500 }),
+      }),
+      fc.record({
+        kind: fc.constant('pushStale' as const),
+        price: fc.integer({ min: 501, max: 999 }),
+      }),
+      fc.record({ kind: fc.constant('clearData' as const), failOpen: fc.boolean() }),
+      fc.constant({ kind: 'disconnect' as const }),
+      fc.constant({ kind: 'dispose' as const }),
+    );
+
+    fc.assert(
+      fc.property(fc.array(commandArb, { minLength: 1, maxLength: 30 }), (commands) => {
+        const mock = createMockTransport();
+        const client = createClient({ fetch: mock.fetch, keys: { Stock: ['symbol'] } });
+        const handles: {
+          readonly epoch: number;
+          readonly push: (patch: RecordPatch) => void;
+          closed: boolean;
+        }[] = [];
+        let activeSources = 0;
+        let failNextOpen = false;
+        let expectedPrice: number | undefined;
+        let disconnected = false;
+        let disposed = false;
+
+        const disconnect = connectCacheStream(
+          client,
+          {
+            subscribe(push) {
+              if (failNextOpen) {
+                throw new Error('transient reopen failure');
+              }
+              activeSources += 1;
+              const handle = {
+                epoch: client.cache.dataEpoch,
+                push: (patch: RecordPatch) => push(patch),
+                closed: false,
+              };
+              handles.push(handle);
+              return () => {
+                if (!handle.closed) {
+                  handle.closed = true;
+                  activeSources -= 1;
+                }
+              };
+            },
+          },
+          { onError: () => {} },
+        );
+
+        for (const cmd of commands) {
+          if (cmd.kind === 'pushLatest') {
+            const latest = handles.at(-1);
+            if (latest !== undefined) {
+              latest.push({ typename: 'Stock', id: 'STARK', fields: { price: cmd.price } });
+              if (
+                !disconnected &&
+                !disposed &&
+                !latest.closed &&
+                latest.epoch === client.cache.dataEpoch
+              ) {
+                expectedPrice = cmd.price;
+              }
+            }
+          } else if (cmd.kind === 'pushStale') {
+            const stale = handles.find((entry) => entry.epoch < client.cache.dataEpoch);
+            if (stale !== undefined) {
+              stale.push({ typename: 'Stock', id: 'STARK', fields: { price: cmd.price } });
+            }
+          } else if (cmd.kind === 'clearData') {
+            if (!disposed) {
+              failNextOpen = cmd.failOpen;
+              client.cache.clearData();
+              failNextOpen = false;
+              expectedPrice = undefined;
+            }
+          } else if (cmd.kind === 'disconnect') {
+            disconnect();
+            disconnected = true;
+          } else {
+            client.dispose();
+            disposed = true;
+          }
+
+          expect(activeSources).toBeLessThanOrEqual(1);
+          expect(disconnected || disposed ? activeSources : 0).toBe(0);
+          expect(disposed ? expectedPrice : client.cache.storage.get('Stock:STARK', 'price')).toBe(
+            expectedPrice,
+          );
+        }
+
+        client.dispose();
+        expect(activeSources).toBe(0);
+      }),
+      { numRuns: 50 },
+    );
   });
 
   it('closes the source immediately if the client is disposed synchronously inside subscribe', () => {

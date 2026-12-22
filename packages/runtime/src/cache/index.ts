@@ -78,7 +78,7 @@ import {
 } from './pages.js';
 import { readForSubscription, readSelection } from './read.js';
 import { StaleManager } from './stale.js';
-import { InMemoryStorage, sameValue } from './storage.js';
+import { InMemoryStorage, sameValue, type ResolvedField } from './storage.js';
 import { CacheSubscriptions } from './subscriptions.js';
 import { writeSelection } from './write.js';
 
@@ -254,31 +254,74 @@ export class Cache {
     const patches: readonly RecordPatch[] = isRecordPatchList(patch) ? patch : [patch];
     const layer = options.layer ?? this.storage.baseLayer();
     const create = options.create !== false;
+
+    const validated: {
+      readonly entry: RecordPatch;
+      readonly recordId: RecordId;
+      readonly keyFields: readonly string[];
+      readonly keyObject: Readonly<Record<string, unknown>>;
+      readonly definedEntries: readonly (readonly [string, unknown])[];
+    }[] = [];
+
+    for (const entry of patches) {
+      const { recordId, keyFields, keyObject } = resolvePatchTarget(this.config, entry);
+      if (
+        entry.fields['__typename'] !== undefined &&
+        entry.fields['__typename'] !== entry.typename
+      ) {
+        throw new MissingRecordError(
+          `Cannot patch "${recordId}": field "__typename" conflicts with target typename "${entry.typename}".`,
+          entry.typename,
+          { hint: `omit "__typename" from fields or match "${entry.typename}"` },
+        );
+      }
+      for (const keyField of keyFields) {
+        const provided = entry.fields[keyField];
+        if (provided !== undefined && !Object.is(provided, keyObject[keyField])) {
+          throw new MissingRecordError(
+            `Cannot patch "${recordId}": key field "${keyField}" conflicts with target id.`,
+            entry.typename,
+            { hint: `omit "${keyField}" from fields or match the target id` },
+          );
+        }
+      }
+      const definedEntries = Object.entries(entry.fields).filter(
+        ([, value]) => value !== undefined,
+      );
+      for (const [fieldKey] of definedEntries) {
+        if (
+          this.storage.resolve(recordId, fieldKey, layer).link ||
+          this.storage.resolve(recordId, fieldKey).link
+        ) {
+          throw new Error(
+            `Cannot patch normalized link field "${fieldKey}" on "${recordId}": patch the linked target record by its own typename and id instead.`,
+          );
+        }
+      }
+      validated.push({ entry, recordId, keyFields, keyObject, definedEntries });
+    }
+
     const records = new Set<RecordId>();
     const fields = new Set<string>();
-    const changes = new Map<string, FieldRef>();
+    const initialSnapshots = new Map<
+      string,
+      { readonly ref: FieldRef; readonly before: ResolvedField }
+    >();
 
     const writeField = (recordId: RecordId, fieldKey: string, value: unknown): void => {
-      const before = this.storage.resolve(recordId, fieldKey);
-      this.storage.set(recordId, fieldKey, value, layer);
-      const after = this.storage.resolve(recordId, fieldKey);
-      if (
-        !before.found ||
-        !after.found ||
-        before.link !== after.link ||
-        !sameValue(before.value, after.value)
-      ) {
-        changes.set(`${recordId}\u0000${fieldKey}`, [recordId, fieldKey]);
+      const mapKey = `${recordId}\u0000${fieldKey}`;
+      if (!initialSnapshots.has(mapKey)) {
+        initialSnapshots.set(mapKey, {
+          ref: [recordId, fieldKey],
+          before: this.storage.resolve(recordId, fieldKey),
+        });
       }
+      this.storage.set(recordId, fieldKey, value, layer);
       this.stale.markFresh(recordId, fieldKey, layer.id);
       fields.add(fieldKey);
     };
 
-    for (const entry of patches) {
-      const { recordId, keyObject } = resolvePatchTarget(this.config, entry);
-      const definedEntries = Object.entries(entry.fields).filter(
-        ([, value]) => value !== undefined,
-      );
+    for (const { entry, recordId, keyFields, keyObject, definedEntries } of validated) {
       if (definedEntries.length === 0) {
         continue;
       }
@@ -293,7 +336,8 @@ export class Cache {
         writeField(recordId, '__typename', entry.typename);
       }
       if (!exists) {
-        for (const [keyField, keyValue] of Object.entries(keyObject)) {
+        for (const keyField of keyFields) {
+          const keyValue = keyObject[keyField];
           if (
             keyValue !== undefined &&
             !this.storage.has(recordId, keyField, layer) &&
@@ -310,7 +354,20 @@ export class Cache {
       this.gc.touch(recordId);
     }
 
-    const dirty = this.#markDirty(this.subscriptions.keysForChanges(changes.values()));
+    const changes: FieldRef[] = [];
+    for (const { ref, before } of initialSnapshots.values()) {
+      const after = this.storage.resolve(ref[0], ref[1]);
+      if (
+        !before.found ||
+        !after.found ||
+        before.link !== after.link ||
+        !sameValue(before.value, after.value)
+      ) {
+        changes.push(ref);
+      }
+    }
+
+    const dirty = this.#markDirty(this.subscriptions.keysForChanges(changes));
     if (this.storage.knownRecords().size > this.gc.maxRecords) {
       this.gc.collect();
     }
@@ -1960,7 +2017,11 @@ function isRecordPatchList(
 function resolvePatchTarget(
   config: CacheConfig,
   patch: RecordPatch,
-): { readonly recordId: RecordId; readonly keyObject: Readonly<Record<string, unknown>> } {
+): {
+  readonly recordId: RecordId;
+  readonly keyFields: readonly string[];
+  readonly keyObject: Readonly<Record<string, unknown>>;
+} {
   if (patch.typename.length === 0) {
     throw new MissingRecordError(
       'Cannot patch a cache record with an empty typename.',
@@ -2003,6 +2064,7 @@ function resolvePatchTarget(
   }
   return {
     recordId: `${patch.typename}:${computeID(config, patch.typename, keyObject)}`,
+    keyFields,
     keyObject,
   };
 }

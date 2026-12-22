@@ -1100,11 +1100,22 @@ export interface ConnectCacheStreamOptions extends PatchRecordOptions {
    * public feeds that stay connected across sessions.
    */
   readonly restartOnClearData?: boolean;
+  /**
+   * Optional error sink invoked if closing or reopening the external stream throws during a
+   * `clearData()` restart. Defaults to `console.error` so other clear listeners still run.
+   */
+  readonly onError?: (error: unknown) => void;
 }
 
 type ExternalStreamState =
-  | { readonly kind: 'opening'; readonly epoch: number }
-  | { readonly kind: 'active'; readonly epoch: number; readonly closeSource: () => void }
+  | { readonly kind: 'opening'; readonly epoch: number; readonly generation: number }
+  | {
+      readonly kind: 'active';
+      readonly epoch: number;
+      readonly generation: number;
+      readonly closeSource: () => void;
+    }
+  | { readonly kind: 'detached'; readonly epoch: number; readonly generation: number }
   | { readonly kind: 'closed' };
 
 /**
@@ -1124,18 +1135,46 @@ export function connectCacheStream(
     ...(options.create === undefined ? {} : { create: options.create }),
   };
 
-  let state: ExternalStreamState = { kind: 'opening', epoch: client.cache.dataEpoch };
+  let nextGeneration = 1;
+  let state: ExternalStreamState = {
+    kind: 'opening',
+    epoch: client.cache.dataEpoch,
+    generation: nextGeneration,
+  };
   const currentState = (): ExternalStreamState => state;
+
+  const reportError = (error: unknown): void => {
+    if (options.onError !== undefined) {
+      try {
+        options.onError(error);
+      } catch {}
+      return;
+    }
+    console.error('[flamme] external cache stream error during clearData restart:', error);
+  };
+
+  const closeQuietly = (closeSource: () => void): void => {
+    try {
+      closeSource();
+    } catch (error) {
+      reportError(error);
+    }
+  };
 
   const open = (): void => {
     const openEpoch = client.cache.dataEpoch;
-    state = { kind: 'opening', epoch: openEpoch };
+    const generation = nextGeneration;
+    nextGeneration += 1;
+    state = { kind: 'opening', epoch: openEpoch, generation };
     const closeSource = stream.subscribe((patch) => {
       const current = currentState();
-      if (current.kind === 'closed' || isClientDisposed(client)) {
+      if (current.kind === 'closed' || current.kind === 'detached' || isClientDisposed(client)) {
         return;
       }
-      if (restartOnClearData && current.epoch !== openEpoch) {
+      if (current.generation !== generation) {
+        return;
+      }
+      if (restartOnClearData && client.cache.dataEpoch !== openEpoch) {
         return;
       }
       client.patchRecord(patch, patchOptions);
@@ -1143,12 +1182,14 @@ export function connectCacheStream(
     const afterSubscribe = currentState();
     if (
       afterSubscribe.kind === 'closed' ||
-      (restartOnClearData && afterSubscribe.epoch !== openEpoch)
+      afterSubscribe.generation !== generation ||
+      isClientDisposed(client) ||
+      (restartOnClearData && client.cache.dataEpoch !== openEpoch)
     ) {
-      closeSource();
+      closeQuietly(closeSource);
       return;
     }
-    state = { kind: 'active', epoch: openEpoch, closeSource };
+    state = { kind: 'active', epoch: openEpoch, generation, closeSource };
   };
 
   const stopClear = client.cache.onDataCleared(() => {
@@ -1158,18 +1199,41 @@ export function connectCacheStream(
     }
     const nextEpoch = client.cache.dataEpoch;
     if (!restartOnClearData) {
-      state =
-        previous.kind === 'active'
-          ? { kind: 'active', epoch: nextEpoch, closeSource: previous.closeSource }
-          : { kind: 'opening', epoch: nextEpoch };
+      if (previous.kind === 'active') {
+        state = {
+          kind: 'active',
+          epoch: nextEpoch,
+          generation: previous.generation,
+          closeSource: previous.closeSource,
+        };
+      } else {
+        state = { kind: previous.kind, epoch: nextEpoch, generation: previous.generation };
+      }
       return;
     }
-    state = { kind: 'opening', epoch: nextEpoch };
+    const restartGeneration = nextGeneration;
+    nextGeneration += 1;
+    state = { kind: 'detached', epoch: nextEpoch, generation: restartGeneration };
     if (previous.kind === 'active') {
-      previous.closeSource();
+      closeQuietly(previous.closeSource);
     }
-    if (currentState().kind !== 'closed') {
+    const afterClose = currentState();
+    if (
+      afterClose.kind === 'closed' ||
+      afterClose.generation !== restartGeneration ||
+      client.cache.dataEpoch !== nextEpoch ||
+      isClientDisposed(client)
+    ) {
+      return;
+    }
+    try {
       open();
+    } catch (error) {
+      const afterFail = currentState();
+      if (afterFail.kind !== 'closed' && client.cache.dataEpoch === nextEpoch) {
+        state = { kind: 'detached', epoch: nextEpoch, generation: nextGeneration++ };
+      }
+      reportError(error);
     }
   });
 

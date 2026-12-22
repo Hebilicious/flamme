@@ -131,4 +131,111 @@ describe('patchRecord and patchStream', () => {
     );
     await expect(Effect.runPromise(afterDispose)).resolves.toBe('disposed');
   });
+
+  it('stops on clearData by default so late patches cannot write into a new account cache, and supports stopOnClearData: false', async () => {
+    const mock = recordingTransport(() => ({ data: speciesPayload() }));
+    const client = createClient({ fetch: mock.transport });
+    let accountStreamClosed = 0;
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const accountPush = yield* Deferred.make<(patch: RecordPatch) => void>();
+        const accountStream = Stream.callback<RecordPatch>((queue) =>
+          Effect.acquireRelease(
+            Effect.sync(() => {
+              Deferred.doneUnsafe(
+                accountPush,
+                Exit.succeed((patch: RecordPatch) => {
+                  Queue.offerUnsafe(queue, patch);
+                }),
+              );
+            }),
+            () =>
+              Effect.sync(() => {
+                accountStreamClosed += 1;
+              }),
+          ),
+        );
+
+        const fiber = yield* Effect.forkChild(patchStream(accountStream));
+        const pushAccountPatch = yield* Deferred.await(accountPush);
+        const started = yield* Deferred.make<void>();
+        const off = client.cache.subscribe({
+          key: 'Species:1::account-check',
+          rootType: 'Species',
+          parentID: 'Species:1',
+          selection: {
+            fields: {
+              name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+            },
+          },
+          variables: () => ({}),
+          onMessage: () => {
+            Deferred.doneUnsafe(started, Exit.void);
+          },
+        });
+        try {
+          pushAccountPatch({ typename: 'Species', id: '1', fields: { name: 'Account A' } });
+          yield* Deferred.await(started);
+        } finally {
+          off();
+        }
+        expect(client.cache.storage.get('Species:1', 'name')).toBe('Account A');
+
+        client.cache.clearData();
+        yield* Fiber.join(fiber);
+        pushAccountPatch({ typename: 'Species', id: '1', fields: { name: 'Stale Account A' } });
+      }).pipe(Effect.provide(clientLayer(client))),
+    );
+
+    expect(accountStreamClosed).toBe(1);
+    expect(client.cache.storage.hasRecord('Species:1')).toBe(false);
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const publicPush = yield* Deferred.make<(patch: RecordPatch) => void>();
+        const publicStream = Stream.callback<RecordPatch>((queue) =>
+          Effect.sync(() => {
+            Deferred.doneUnsafe(
+              publicPush,
+              Exit.succeed((patch: RecordPatch) => {
+                Queue.offerUnsafe(queue, patch);
+              }),
+            );
+          }),
+        );
+
+        const received = yield* Deferred.make<void>();
+        const fiber = yield* Effect.forkChild(
+          patchStream(publicStream, { stopOnClearData: false }),
+        );
+        const pushPublicPatch = yield* Deferred.await(publicPush);
+        client.cache.clearData();
+        const off = client.cache.subscribe({
+          key: 'Species:2::public-check',
+          rootType: 'Species',
+          parentID: 'Species:2',
+          selection: {
+            fields: {
+              name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+            },
+          },
+          variables: () => ({}),
+          onMessage: () => {
+            Deferred.doneUnsafe(received, Exit.void);
+          },
+        });
+        try {
+          pushPublicPatch({ typename: 'Species', id: '2', fields: { name: 'Public Feed' } });
+          yield* Deferred.await(received);
+        } finally {
+          off();
+          yield* Fiber.interrupt(fiber);
+        }
+      }).pipe(Effect.provide(clientLayer(client))),
+    );
+
+    expect(client.cache.storage.get('Species:2', 'name')).toBe('Public Feed');
+    client.dispose();
+  });
 });

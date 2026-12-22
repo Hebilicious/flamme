@@ -988,6 +988,7 @@ interface ClientResolver {
 ```ts
 interface ConnectCacheStreamOptions extends PatchRecordOptions {
   readonly restartOnClearData?: boolean;
+  readonly onError?: (error: unknown) => void;
 }
 ```
 
