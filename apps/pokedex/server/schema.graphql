@@ -12,6 +12,9 @@ type Query {
 	abilities(search: String): [Ability!]!
 	move(slug: String!): Move
 	moves(search: String, type: Type, damageClass: DamageClass, limit: Int, offset: Int): [Move!]!
+	"Items a trainer uses, holds or collects. `champions` keeps those Pokémon Champions allows, or the rest."
+	items(search: String, group: ItemGroup, champions: Boolean): [Item!]!
+	item(slug: String!): Item
 	typeChart: [TypeMatchup!]!
 	party: [Species!]!
 	compareSpecies(ids: [Int!]!): [Species!]!
@@ -64,6 +67,55 @@ type Species {
 	media: SpeciesMedia!
 	inParty: Boolean!
 	note: String!
+	champions: SpeciesChampions!
+}
+
+enum ChampionsStatus {
+	"In Pokémon Champions, with its published move list."
+	Ready
+	"In the Pokémon Champions Pokédex, but its move list is not in the dataset yet."
+	MovesPending
+	"Not in Pokémon Champions."
+	Absent
+}
+
+type SpeciesChampions {
+	status: ChampionsStatus!
+	"The moves it can be trained in; without a published list, those of its newest mainline game."
+	moves: [Move!]!
+	"The Mega Stones this species uses in Pokémon Champions."
+	megaStones: [Item!]!
+}
+
+enum ItemGroup {
+	Held
+	MegaStones
+	Berries
+	Evolution
+	Medicine
+	PokeBalls
+	Battle
+	Treasures
+	KeyItems
+}
+
+type Item {
+	slug: String!
+	name: String!
+	group: ItemGroup!
+	"Shop price in the mainline games."
+	cost: Int
+	flingPower: Int
+	"What it does in battle, or an empty string when only a description exists."
+	effect: String!
+	description: String!
+	"Its cell in `/items.webp`: 32 to a row, 48 pixels each."
+	icon: Int!
+	inChampions: Boolean!
+	"The species a Mega Stone belongs to."
+	megaSpecies: Species
+	"The species that evolve into something by using or holding it."
+	evolves: [EvolutionEdge!]!
 }
 
 type SpeciesSprites {

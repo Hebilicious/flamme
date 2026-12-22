@@ -17,7 +17,9 @@ import {
   selectBattleTeam,
   setMemberAbility,
   setMemberMoves,
-  setMemberTeraType,
+  setMemberAlignment,
+  setMemberItem,
+  setMemberPoints,
   toggleMemberMove,
   usePartyStore,
 } from '../src/party-store.js';
@@ -127,7 +129,7 @@ describe('multi-team battle box store', () => {
     resetPartyStore();
   });
 
-  it('supports multiple named teams and per-member moves, ability, and Tera type', () => {
+  it('supports multiple named teams and per-member Champions loadouts', () => {
     const store = usePartyStore();
     expect(store.teams.value).toHaveLength(1);
     store.setParty([6, 25]);
@@ -144,13 +146,21 @@ describe('multi-team battle box store', () => {
     expect(toggleMemberMove(6, 'roost')).toBe(false);
     setMemberMoves(6, ['heat-wave', 'air-slash', 'heat-wave', 'roost', 'protect', 'solar-beam']);
     setMemberAbility(6, 'solar-power');
-    setMemberTeraType(6, 'Fire');
+    setMemberItem(6, 'charizardite-y');
+    setMemberAlignment(6, 'Modest');
+    setMemberPoints(6, 'special-attack', 40);
+    setMemberPoints(6, 'speed', 32);
+    setMemberPoints(6, 'hp', 9);
     expect(store.memberOf(6)).toEqual({
       id: 6,
       moves: ['heat-wave', 'air-slash', 'roost', 'protect'],
       ability: 'solar-power',
-      teraType: 'Fire',
+      item: 'charizardite-y',
+      alignment: 'Modest',
+      points: [2, 0, 0, 32, 0, 32],
     });
+    setMemberAlignment(6, 'Made up');
+    expect(store.memberOf(6)?.alignment).toBeNull();
 
     const team2 = createBattleTeam('Rain Core');
     expect(team2?.name).toBe('Rain Core');
@@ -210,6 +220,9 @@ describe('multi-team battle box store', () => {
                 ],
                 ability: ' static ',
                 teraType: ' Electric ',
+                item: 'light-ball',
+                alignment: 'Timid',
+                points: [99, -4, 'x', 32, 20, 32],
               },
               { id: 99999, moves: [] },
             ],
@@ -224,12 +237,14 @@ describe('multi-team battle box store', () => {
     expect(loaded.teams.value).toHaveLength(2);
     expect(loaded.activeTeam.value.name).toBe('Trick Room');
     expect(loaded.teams.value[0]?.members).toEqual([
-      { id: 6, moves: [], ability: null, teraType: null },
+      { id: 6, moves: [], ability: null, item: null, alignment: null, points: [0, 0, 0, 0, 0, 0] },
       {
         id: 25,
         moves: ['thunderbolt', 'volt-switch', 'grass-knot', 'protect'],
         ability: 'static',
-        teraType: 'Electric',
+        item: 'light-ball',
+        alignment: 'Timid',
+        points: [32, 0, 0, 32, 2, 0],
       },
     ]);
   });

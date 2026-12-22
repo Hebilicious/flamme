@@ -94,7 +94,8 @@ const PROBES: Readonly<Record<string, string>> = {
         }),
       });
     });
-    const named = () => page.locator('.specimen-bar .identity:has-text("Charizard")').isVisible();
+    const name = page.locator('.specimen-bar .identity:has-text("Charizard")');
+    const becomes = (state) => name.waitFor({ state, timeout: 3000 }).then(() => true, () => false);
     const scroll = async (top) => {
       await page.evaluate((y) => {
         document.querySelector('#screen').scrollTop = y;
@@ -106,7 +107,7 @@ const PROBES: Readonly<Record<string, string>> = {
       await page.setViewportSize({ width, height });
       await species('/6');
       const before = await read();
-      if (await named()) failed.push(width + ': the name shows twice at the top');
+      if (!(await becomes('hidden'))) failed.push(width + ': the name shows twice at the top');
       if (await page.locator('.chapter-rail button').count() !== 7) failed.push(width + ': missing chapter keys');
       for (const top of [400, 760, 1400, 2400]) {
         await scroll(top);
@@ -114,22 +115,22 @@ const PROBES: Readonly<Record<string, string>> = {
       }
       const hidden = await page.locator('.hero .nameplate').evaluate((e) =>
         e.getBoundingClientRect().bottom <= document.querySelector('#screen').getBoundingClientRect().top);
-      if (hidden && !(await named())) failed.push(width + ': scrolling lost the species');
+      if (hidden && !(await becomes('visible'))) failed.push(width + ': scrolling lost the species');
       await scroll(0);
       if ((await read()) !== before) failed.push(width + ': keys moved scrolling back');
-      if (await named()) failed.push(width + ': the name stays after scrolling back');
-      const key = (name) => page.locator('.chapter-rail [aria-controls="' + name + '"]');
+      if (!(await becomes('hidden'))) failed.push(width + ': the name stays after scrolling back');
+      const key = (chapter) => page.locator('.chapter-rail [aria-controls="' + chapter + '"]');
       for (const name of ['stats', 'field', 'entries', 'defense', 'evolution', 'moves']) {
         await key(name).focus();
         await page.keyboard.press('Enter');
         await page.locator('#' + name).waitFor();
         await settle();
         if (!page.url().endsWith('/6#' + name)) failed.push(width + ': URL lost ' + name);
-        if (!(await named())) failed.push(width + ': missing species on ' + name);
+        if (!(await becomes('visible'))) failed.push(width + ': missing species on ' + name);
         if (await key(name).getAttribute('aria-current') !== 'location') failed.push(width + ': wrong selection on ' + name);
         if (await page.evaluate(() => document.activeElement.id) !== name) failed.push(width + ': keyboard focus missed ' + name);
         if ((await read()) !== before) failed.push(width + ': keys moved opening ' + name);
-        const wide = await page.evaluate(() => ['#screen', '.chapters', '.chapter', '.records'].some(selector =>
+        const wide = await page.evaluate(() => ['#screen', '.scene-view', '.chapter', '.records'].some(selector =>
           [...document.querySelectorAll(selector)].some(e => e.offsetWidth && e.scrollWidth > e.clientWidth)));
         if (wide) failed.push(width + ': sideways scroll on ' + name);
         const focused = () => page.evaluate(() =>
@@ -137,7 +138,7 @@ const PROBES: Readonly<Record<string, string>> = {
         await page.keyboard.press('Shift+Tab');
         if (!(await focused())) failed.push(width + ': actions unreachable from ' + name);
         await scroll(1400);
-        if ((await read()) !== before || !(await named())) failed.push(width + ': keys or identity moved scrolling ' + name);
+        if ((await read()) !== before || !(await becomes('visible'))) failed.push(width + ': keys or identity moved scrolling ' + name);
         await scroll(0);
         if (!(await focused())) failed.push(width + ': scrolling lost focus on ' + name);
       }
@@ -163,7 +164,7 @@ const PROBES: Readonly<Record<string, string>> = {
       if (total >= 0.01) failed.push(width + ': shifted by ' + total);
       await page.reload();
       await page.locator('#evolution .family a').first().waitFor();
-      if (!(await named())) failed.push(width + ': reload lost the species');
+      if (!(await becomes('visible'))) failed.push(width + ': reload lost the species');
       await page.locator('.chapter-rail button').first().focus();
       await page.keyboard.press('Shift+Tab');
       if (!(await page.evaluate(() => document.activeElement.closest('#evolution') !== null))) failed.push(width + ': content unreachable by keyboard');

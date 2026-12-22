@@ -150,13 +150,15 @@ it('builds four unique moves from a real learnset and covers attacks per member'
   await open();
   expect(wrapper.find('[aria-label="Solar Power"]').text()).toContain('Hidden');
   await wrapper.find('[aria-label="Solar Power"]').trigger('click');
-  await pick(app, 'Tera type', 'Dragon');
+  expect(wrapper.find('dialog .notice').exists()).toBe(false);
+  await pick(app, 'Held item', 'Charizardite Y');
+  await pick(app, 'Stat alignment', 'Jolly+Spe / −SpA');
   await pick(app, 'Move type', 'Fire');
   expect((await find('Flamethrower')).text()).toContain('STAB');
   expect(wrapper.findAll('dialog .move-choice')).toHaveLength(1);
   expect((await find('Earthquake')).exists()).toBe(false);
   await pick(app, 'Move type', 'All types');
-  await (await find('Growl')).trigger('click');
+  await (await find('Roost')).trigger('click');
   await waitFor(() => wrapper.find('.attack').exists(), client);
   expect(wrapper.find('.coverage').text()).toContain('STAB fallback');
   await (await find('Earthquake')).trigger('click');
@@ -172,16 +174,17 @@ it('builds four unique moves from a real learnset and covers attacks per member'
   const member = wrapper.find('.slot[data-member="6"]');
   expect(member.text()).toContain('Earthquake');
   expect(member.text()).toContain('Solar Power');
-  expect(member.text()).toContain('Dragon');
+  expect(member.text()).toContain('Charizardite Y');
   expect(JSON.parse(localStorage.getItem('flamme.pokedex.teams.v2') ?? '{}')).toMatchObject({
     teams: [
       {
         members: [
           {
             id: 6,
-            moves: ['growl', 'earthquake', 'dragon-claw', 'crunch'],
+            moves: ['roost', 'earthquake', 'dragon-claw', 'crunch'],
             ability: 'solar-power',
-            teraType: 'dragon',
+            item: 'charizardite-y',
+            alignment: 'Jolly',
           },
           { id: 9, moves: [] },
         ],
@@ -191,13 +194,13 @@ it('builds four unique moves from a real learnset and covers attacks per member'
   await button(app, 'Duplicate').trigger('click');
   await open();
   await wrapper.find('[aria-label="Remove Earthquake"]').trigger('click');
-  await pick(app, 'Tera type', 'None');
+  await pick(app, 'Held item', 'None');
   await button(app, 'Done', 'dialog').trigger('click');
-  expect(wrapper.find('.slot[data-member="6"] .badges').text()).not.toContain('Dragon');
+  expect(wrapper.find('.slot[data-member="6"] .badges').text()).not.toContain('Charizardite');
   expect(wrapper.find('.attack').text()).not.toContain('electric');
   await wrapper.find('[aria-label="Switch to Team 1"]').trigger('click');
   expect(wrapper.find('.attack').text()).toContain('electric');
-  expect(wrapper.find('.slot[data-member="6"] .badges').text()).toContain('Dragon');
+  expect(wrapper.find('.slot[data-member="6"] .badges').text()).toContain('Charizardite Y');
   await wrapper.find('.party-label').trigger('click');
   expect(wrapper.find('dialog').text()).toContain('Earthquake');
 });

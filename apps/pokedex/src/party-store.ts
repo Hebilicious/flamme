@@ -1,11 +1,18 @@
 /**
- * Local-first reactive store for multi-team Battle Boxes (multiple 6-slot teams with 4 moves,
- * ability, and Tera type per member) and legacy per-species notes.
+ * Local-first reactive store for multi-team Battle Boxes (multiple 6-slot teams whose members carry a
+ * Pokémon Champions loadout: 4 moves, ability, held item, stat alignment and Stat Points) and legacy
+ * per-species notes.
  *
  * Persists immediately to `localStorage` so offline edits survive hard reloads, while synchronizing
  * the active team's species IDs through Flamme's `setParty` mutation whenever online.
  */
 import { computed, ref } from 'vue';
+import {
+  clampStatPoints,
+  STAT_ALIGNMENTS,
+  withStatPoints,
+  type TrainedStat,
+} from '../shared/champions.js';
 import { DEX_SIZE } from '../shared/dex-search.js';
 
 const TEAMS_STORAGE_KEY = 'flamme.pokedex.teams.v2';
@@ -26,7 +33,17 @@ export interface TeamMember {
   readonly id: number;
   readonly moves: readonly string[];
   readonly ability: string | null;
-  readonly teraType: string | null;
+  /** The held item's slug. */
+  readonly item: string | null;
+  /** The stat alignment's name. */
+  readonly alignment: string | null;
+  /** Stat Points per stat, in the order of `TRAINED_STATS`. */
+  readonly points: readonly number[];
+}
+
+/** A member as it joins a team, before anyone trains it. */
+export function untrainedMember(id: number): TeamMember {
+  return { id, moves: [], ability: null, item: null, alignment: null, points: clampStatPoints([]) };
 }
 
 /** One named Battle Team of up to 6 customized Pokémon. */
@@ -59,7 +76,7 @@ function readField(record: object, key: string): unknown {
 function normalizeMember(raw: unknown): TeamMember | null {
   if (typeof raw === 'number') {
     if (Number.isInteger(raw) && raw >= 1 && raw <= DEX_SIZE) {
-      return { id: raw, moves: [], ability: null, teraType: null };
+      return untrainedMember(raw);
     }
     return null;
   }
@@ -85,9 +102,13 @@ function normalizeMember(raw: unknown): TeamMember | null {
   const rawAbility = readField(raw, 'ability');
   const ability =
     typeof rawAbility === 'string' && rawAbility.trim().length > 0 ? rawAbility.trim() : null;
-  const rawTera = readField(raw, 'teraType');
-  const teraType = typeof rawTera === 'string' && rawTera.trim().length > 0 ? rawTera.trim() : null;
-  return { id, moves, ability, teraType };
+  const rawItem = readField(raw, 'item');
+  const item = typeof rawItem === 'string' && rawItem.length > 0 ? rawItem : null;
+  const rawAlignment = readField(raw, 'alignment');
+  const alignment = STAT_ALIGNMENTS.find(({ name }) => name === rawAlignment)?.name ?? null;
+  const rawPoints: unknown = readField(raw, 'points');
+  const points = clampStatPoints(Array.isArray(rawPoints) ? rawPoints : []);
+  return { id, moves, ability, item, alignment, points };
 }
 
 function dedupeMembers(entries: readonly TeamMember[]): TeamMember[] {
@@ -255,13 +276,13 @@ function updateActiveTeam(updater: (team: BattleTeam) => BattleTeam): void {
   persistTeams();
 }
 
-/** Replaces the active team's members directly, preserving move/ability/tera sets. */
+/** Replaces the active team's members directly, preserving their loadouts. */
 export function setTeamMembers(members: readonly TeamMember[]): void {
   const clean = dedupeMembers(members);
   updateActiveTeam((team) => ({ ...team, members: clean }));
 }
 
-/** Replaces the active Battle Team's species IDs, preserving any existing move/ability setups. */
+/** Replaces the active Battle Team's species IDs, preserving any existing loadouts. */
 export function setPartyIds(ids: readonly number[]): void {
   const existingById = new Map(activeMembers.value.map((member) => [member.id, member]));
   const next: TeamMember[] = [];
@@ -273,7 +294,7 @@ export function setPartyIds(ids: readonly number[]): void {
       !next.some((entry) => entry.id === id) &&
       next.length < MAX_PARTY_SLOTS
     ) {
-      next.push(existingById.get(id) ?? { id, moves: [], ability: null, teraType: null });
+      next.push(existingById.get(id) ?? untrainedMember(id));
     }
   }
   setTeamMembers(next);
@@ -331,7 +352,7 @@ export function renameBattleTeam(teamId: string, name: string): void {
   persistTeams();
 }
 
-/** Duplicates an existing Battle Team (including moves/abilities/tera) and switches to the copy. */
+/** Duplicates an existing Battle Team (including its loadouts) and switches to the copy. */
 export function duplicateBattleTeam(teamId: string): BattleTeam | null {
   if (teams.value.length >= MAX_TEAMS) {
     return null;
@@ -343,12 +364,7 @@ export function duplicateBattleTeam(teamId: string): BattleTeam | null {
   const copy: BattleTeam = {
     id: nextTeamId(),
     name: `${source.name} Copy`.slice(0, 40),
-    members: source.members.map((member) => ({
-      id: member.id,
-      moves: [...member.moves],
-      ability: member.ability,
-      teraType: member.teraType,
-    })),
+    members: source.members,
   };
   teams.value = [...teams.value, copy];
   activeTeamId.value = copy.id;
@@ -375,6 +391,19 @@ export function deleteBattleTeam(teamId: string): boolean {
   return true;
 }
 
+/** Changes one member of the active team; every other field of its loadout stays. */
+function updateMember(
+  speciesId: number,
+  change: (member: TeamMember) => Partial<TeamMember>,
+): void {
+  updateActiveTeam((team) => ({
+    ...team,
+    members: team.members.map((member) =>
+      member.id === speciesId ? { ...member, ...change(member) } : member,
+    ),
+  }));
+}
+
 /** Sets up to 4 move slugs for a species in the active Battle Team. */
 export function setMemberMoves(speciesId: number, moves: readonly string[]): void {
   const unique: string[] = [];
@@ -386,12 +415,7 @@ export function setMemberMoves(speciesId: number, moves: readonly string[]): voi
       }
     }
   }
-  updateActiveTeam((team) => ({
-    ...team,
-    members: team.members.map((member) =>
-      member.id === speciesId ? { ...member, moves: unique } : member,
-    ),
-  }));
+  updateMember(speciesId, () => ({ moves: unique }));
 }
 
 /** Adds or removes one move slug on a species in the active Battle Team. */
@@ -416,22 +440,23 @@ export function toggleMemberMove(speciesId: number, moveSlug: string): boolean {
 
 /** Sets the chosen ability slug for a species in the active Battle Team. */
 export function setMemberAbility(speciesId: number, ability: string | null): void {
-  updateActiveTeam((team) => ({
-    ...team,
-    members: team.members.map((member) =>
-      member.id === speciesId ? { ...member, ability } : member,
-    ),
-  }));
+  updateMember(speciesId, () => ({ ability }));
 }
 
-/** Sets the chosen Tera Type for a species in the active Battle Team. */
-export function setMemberTeraType(speciesId: number, teraType: string | null): void {
-  updateActiveTeam((team) => ({
-    ...team,
-    members: team.members.map((member) =>
-      member.id === speciesId ? { ...member, teraType } : member,
-    ),
-  }));
+/** Gives a species of the active Battle Team an item to hold, by slug. */
+export function setMemberItem(speciesId: number, item: string | null): void {
+  updateMember(speciesId, () => ({ item }));
+}
+
+/** Sets a species' stat alignment, by name; an unknown name clears it. */
+export function setMemberAlignment(speciesId: number, alignment: string | null): void {
+  const known = STAT_ALIGNMENTS.find(({ name }) => name === alignment)?.name ?? null;
+  updateMember(speciesId, () => ({ alignment: known }));
+}
+
+/** Sets one stat's points, or as many as the 66-point budget leaves. */
+export function setMemberPoints(speciesId: number, stat: TrainedStat, value: number): void {
+  updateMember(speciesId, ({ points }) => ({ points: withStatPoints(points, stat, value) }));
 }
 
 /** Reads the Trainer Field Note for one species. */
@@ -500,7 +525,9 @@ export function usePartyStore() {
     setMemberMoves,
     toggleMemberMove,
     setMemberAbility,
-    setMemberTeraType,
+    setMemberItem,
+    setMemberAlignment,
+    setMemberPoints,
     saveNote: saveTrainerNote,
   };
 }

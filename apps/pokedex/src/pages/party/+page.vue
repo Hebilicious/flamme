@@ -19,9 +19,9 @@ import TypeBadge from '../../components/TypeBadge.vue';
 import TypeEmblem from '../../components/TypeEmblem.vue';
 import MovesIndex from '../../documents/MovesIndex.gql';
 import AbilitiesIndex from '../../documents/AbilitiesIndex.gql';
+import ChampionsItems from '../../documents/ChampionsItems.gql';
 import PartyRoster from '../../documents/PartyRoster.gql';
 import SetParty from '../../documents/SetParty.gql';
-import { typeOptions } from '../../move-options.js';
 import {
   MAX_MEMBER_MOVES,
   MAX_PARTY_SLOTS,
@@ -102,6 +102,14 @@ watch(
   },
   { immediate: true },
 );
+const { data: championsItems } = useQuery(
+  ChampionsItems,
+  {},
+  { enabled: () => activeMembers.value.some((member) => member.item !== null) },
+);
+const itemNames = computed(
+  () => new Map(championsItems.value?.items.map(({ slug, name }) => [slug, name])),
+);
 const index = computed(() => new Map(data.value?.speciesList?.map((s) => [s.id, s])));
 const slots = computed(() =>
   Array.from({ length: MAX_PARTY_SLOTS }, (_, i) => {
@@ -116,8 +124,8 @@ const slots = computed(() =>
     const ability = member?.ability
       ? (abilityNames.value.get(member.ability) ?? member.ability.replaceAll('-', ' '))
       : null;
-    const tera = typeOptions.find((type) => type.value === member?.teraType?.toLowerCase());
-    return { id, name, species, multiplier, member, ability, tera };
+    const item = member?.item ? (itemNames.value.get(member.item) ?? member.item) : null;
+    return { id, name, species, multiplier, member, ability, item };
   }),
 );
 const editor = computed(() => slots.value.find((slot) => slot.id === editing.value));
@@ -283,7 +291,7 @@ async function reorder(from: number | null, to: number) {
       <section aria-label="Party slots" class="roster">
         <div class="squad" ref="squad">
           <div
-            v-for="({ id, name, species, multiplier, member, ability, tera }, i) in slots"
+            v-for="({ id, name, species, multiplier, member, ability, item }, i) in slots"
             :key="id ?? 'empty' + i"
             class="slot"
             :data-member="id"
@@ -338,11 +346,7 @@ async function reorder(from: number | null, to: number) {
                 <span :title="ability ?? 'Ability'"
                   ><InstrumentIcon name="abilities" :size="15" />{{ ability ?? 'Ability' }}</span
                 >
-                <span :data-type="tera?.value">
-                  <TypeEmblem v-if="tera" :type="tera.value" :size="15" />
-                  <InstrumentIcon v-else name="shiny" :size="15" />
-                  {{ tera?.label ?? 'Tera' }}
-                </span>
+                <span><InstrumentIcon name="shiny" :size="15" />{{ item ?? 'Item' }}</span>
               </span>
               <span class="move-grid">
                 <MoveChip
