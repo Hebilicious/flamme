@@ -435,6 +435,19 @@ it('reads all single attacks and targets on a narrow screen without a saved quer
   expect(wrapper.find('.cell[data-hit="0"]').text()).toBe('poison');
 });
 
+it('returns a keyboard player to the first type of a pair, whatever the order of the keys', async ({
+  onTestFinished,
+}) => {
+  const app = await mountApp({
+    transport: fixture().transport,
+    path: '/types?type=steel&type2=fire&view=chart',
+  });
+  onTestFinished(() => app.dispose());
+  await button(app, 'Matchups').trigger('click');
+  await waitFor(() => document.activeElement?.closest('.keypad') !== null, app.client);
+  expect(document.activeElement?.getAttribute('data-type')).toBe('steel');
+});
+
 it('keeps a single type when the second repeats and lets the player test its own moves', async ({
   onTestFinished,
 }) => {

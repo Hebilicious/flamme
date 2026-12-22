@@ -182,7 +182,9 @@ async function show(id: string, keyboard: boolean, move = attack.value) {
     await nextTick();
     root.value
       ?.querySelector<HTMLElement>(
-        id === 'chart' ? '.selector [aria-pressed="true"]' : '.keypad [aria-pressed="true"]',
+        id === 'chart'
+          ? '.selector [aria-pressed="true"]'
+          : '.keypad [data-type="' + first.value + '"]',
       )
       ?.focus();
   }
