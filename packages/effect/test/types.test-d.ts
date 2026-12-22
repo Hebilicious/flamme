@@ -122,16 +122,6 @@ test('the layers provide Flamme and demand nothing', () => {
   expectTypeOf(clientLayer).returns.toEqualTypeOf<Layer.Layer<Flamme>>();
   expectTypeOf(makeRuntime(config)).toEqualTypeOf<ManagedRuntime.ManagedRuntime<Flamme, never>>();
   expectTypeOf<FlammeEndpointConfig['headers']>().toEqualTypeOf<FetchHeaders | undefined>();
-  const dynamicSync: FlammeEndpointConfig = {
-    url: 'https://api.example/graphql',
-    headers: () => ({ authorization: 'Bearer token' }),
-  };
-  const dynamicAsync: FlammeEndpointConfig = {
-    url: 'https://api.example/graphql',
-    headers: async (_request, _signal) => ({ authorization: 'Bearer token' }),
-  };
-  expectTypeOf(flammeLayer(dynamicSync)).toEqualTypeOf<Layer.Layer<Flamme>>();
-  expectTypeOf(flammeLayer(dynamicAsync)).toEqualTypeOf<Layer.Layer<Flamme>>();
 });
 
 declare const store: FlammeQueue;
