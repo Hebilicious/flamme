@@ -1,7 +1,8 @@
 {
   "kind": "improvement",
-  "summary": "Land brand-new generated files on Linux with O_TMPFILE + linkat (falling back to temp-file + rename when updating or unsupported), fast-path exact byte comparison, eliminate duplicate statx calls during discovery/validation, and cap file-reader threads to 8.",
+  "summary": "Land brand-new generated files on Linux with O_TMPFILE + linkat (falling back to compare + temp-file + rename when updating or unsupported), fast-path exact byte comparison, eliminate duplicate statx calls during discovery/validation, and cap file-reader threads to 8.",
   "changes": {
-    "core": "patch"
+    "core": "patch",
+    "tooling": "patch"
   }
 }

@@ -2010,8 +2010,10 @@ adapter for prefetch):
 }
 ```
 
-Writes are atomic (`.tmp` sibling then `rename`) because the Vite plugin and the CLI can target the same
-file, and Houdini's own schema writer does exactly this `[extraction-and-vite.md B.1, fragments-first-class.md F risk 7]`.
+Writes are atomic (`.tmp` sibling then `rename`, or on Linux `O_TMPFILE` then `linkat` for brand-new
+files with fallback to compare + `.tmp` + `rename` on updates, `EEXIST`, or unsupported filesystems)
+because the Vite plugin and the CLI can target the same file, and Houdini's own schema writer does
+the same `[extraction-and-vite.md B.1, fragments-first-class.md F risk 7]`.
 After `beforeEmit` and the cancellation check, the driver creates the output directories and
 passes the final bag to the native binding in sorted path order. Each entry holds either a reference
 to the compiler's output or text supplied by a plugin. Plugins read strings, and `CodegenResult.files`

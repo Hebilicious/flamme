@@ -872,7 +872,9 @@ where
         for _ in 1..workers {
             handles.push(scope.spawn(drain));
         }
-        results.extend(drain());
+        if let Ok(mine) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(drain)) {
+            results.extend(mine);
+        }
         for handle in handles {
             if let Ok(mine) = handle.join() {
                 results.extend(mine);

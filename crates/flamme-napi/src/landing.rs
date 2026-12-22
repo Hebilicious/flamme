@@ -1,10 +1,7 @@
 //! Ordered compare, stage and rename over the final plugin snapshot.
 
-use std::collections::HashSet;
-use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -84,31 +81,28 @@ impl Task for Landing {
     }
 }
 
-/// Cached directory state for one parent directory during a landing pass.
-struct DirCache {
-    dir: PathBuf,
-    entries: Option<HashSet<OsString>>,
-    #[cfg(target_os = "linux")]
+/// Cached Linux parent directory listing and open directory fd for `O_TMPFILE` publication.
+#[cfg(target_os = "linux")]
+struct LinuxDirCache {
+    dir: std::path::PathBuf,
+    entries: Option<std::collections::HashSet<std::ffi::OsString>>,
     dir_fd: Option<OwnedDirFd>,
-    #[cfg(target_os = "linux")]
     tmpfile_supported: bool,
 }
 
-impl DirCache {
-    fn open(dir: &Path) -> Self {
-        let entries = fs::read_dir(dir).ok().map(|iter| {
-            iter.filter_map(Result::ok)
-                .map(|entry| entry.file_name())
-                .collect()
+#[cfg(target_os = "linux")]
+impl LinuxDirCache {
+    fn open(dir: &std::path::Path) -> Self {
+        let entries = fs::read_dir(dir).ok().and_then(|iter| {
+            iter.map(|entry| entry.map(|item| item.file_name()))
+                .collect::<io::Result<std::collections::HashSet<_>>>()
+                .ok()
         });
-        #[cfg(target_os = "linux")]
         let dir_fd = OwnedDirFd::open(dir);
         Self {
             dir: dir.to_path_buf(),
             entries,
-            #[cfg(target_os = "linux")]
             tmpfile_supported: dir_fd.is_some(),
-            #[cfg(target_os = "linux")]
             dir_fd,
         }
     }
@@ -119,7 +113,7 @@ impl DirCache {
             .is_none_or(|existing| existing.contains(name))
     }
 
-    fn mark_present(&mut self, name: OsString) {
+    fn mark_present(&mut self, name: std::ffi::OsString) {
         if let Some(existing) = &mut self.entries {
             existing.insert(name);
         }
@@ -144,61 +138,76 @@ impl Landing {
         }
         let mut written = Vec::with_capacity(self.entries.len());
         let mut failure = None;
-        let mut cached_dir: Option<DirCache> = None;
+        #[cfg(target_os = "linux")]
+        let mut cached_dir: Option<LinuxDirCache> = None;
         for (index, file) in self.entries.iter().enumerate() {
             let contents = self.contents(file).expect("validated file reference");
-            let path = Path::new(&file.path);
-            let name = path.file_name();
-            let cache = match (path.parent(), name) {
-                (Some(parent), Some(_)) => Some(match &mut cached_dir {
-                    Some(existing) if existing.dir == parent => existing,
-                    slot => slot.insert(DirCache::open(parent)),
-                }),
-                _ => None,
-            };
-            let may_exist = match (&cache, name) {
-                (Some(cache), Some(file_name)) => cache.may_exist(file_name),
-                _ => true,
-            };
-            if may_exist && compare_native(&file.path, contents).is_ok() {
-                continue;
-            }
             #[cfg(target_os = "linux")]
-            if !may_exist
-                && let (Some(cache), Some(file_name)) = (cache, name)
-                && cache.tmpfile_supported
             {
-                match try_land_tmpfile(cache, file_name, contents) {
-                    TmpfileResult::Written => {
-                        written.push(index as u32);
-                        cache.mark_present(file_name.to_os_string());
-                        continue;
+                let path = std::path::Path::new(&file.path);
+                if let (Some(parent), Some(file_name)) = (path.parent(), path.file_name()) {
+                    let cache = match &mut cached_dir {
+                        Some(existing) if existing.dir == parent => existing,
+                        slot => slot.insert(LinuxDirCache::open(parent)),
+                    };
+                    if !cache.may_exist(file_name) && cache.tmpfile_supported {
+                        match try_land_tmpfile(cache, file_name, contents) {
+                            TmpfileResult::Written => {
+                                written.push(index as u32);
+                                cache.mark_present(file_name.to_os_string());
+                                continue;
+                            }
+                            TmpfileResult::PublishedFailed(syscall, error) => {
+                                written.push(index as u32);
+                                cache.mark_present(file_name.to_os_string());
+                                failure.get_or_insert_with(|| Failure {
+                                    index: index as u32,
+                                    temporary: file.path.clone(),
+                                    syscall: syscall.into(),
+                                    errno: error.raw_os_error(),
+                                    message: error
+                                        .raw_os_error()
+                                        .is_none()
+                                        .then(|| error.to_string()),
+                                });
+                                continue;
+                            }
+                            TmpfileResult::Failed(syscall, error) => {
+                                failure.get_or_insert_with(|| Failure {
+                                    index: index as u32,
+                                    temporary: file.path.clone(),
+                                    syscall: syscall.into(),
+                                    errno: error.raw_os_error(),
+                                    message: error
+                                        .raw_os_error()
+                                        .is_none()
+                                        .then(|| error.to_string()),
+                                });
+                                continue;
+                            }
+                            TmpfileResult::Fallback => {}
+                        }
                     }
-                    TmpfileResult::Failed(syscall, error) => {
-                        failure.get_or_insert_with(|| Failure {
-                            index: index as u32,
-                            temporary: file.path.clone(),
-                            syscall: syscall.into(),
-                            errno: error.raw_os_error(),
-                            message: error.raw_os_error().is_none().then(|| error.to_string()),
-                        });
-                        continue;
-                    }
-                    TmpfileResult::Fallback => {}
                 }
+            }
+            if compare_native(&file.path, contents).is_ok() {
+                continue;
             }
             let counter = TEMPORARIES.fetch_add(1, Ordering::Relaxed);
             let temporary = format!("{}.{}-{counter}.tmp", file.path, self.pid);
-            let result = write_temp_native(&temporary, contents).and_then(|()| {
-                fs::rename(&temporary, &file.path).map_err(|error| ("rename", error))
-            });
+            let result = write_temp_native(&temporary, contents)
+                .and_then(|()| fs::rename(&temporary, &file.path).map_err(|error| ("rename", error)));
             match result {
                 Ok(()) => {
                     written.push(index as u32);
-                    if let (Some(cache), Some(file_name)) = (&mut cached_dir, name)
-                        && path.parent() == Some(cache.dir.as_path())
+                    #[cfg(target_os = "linux")]
                     {
-                        cache.mark_present(file_name.to_os_string());
+                        let path = std::path::Path::new(&file.path);
+                        if let (Some(cache), Some(file_name)) = (&mut cached_dir, path.file_name())
+                            && path.parent() == Some(cache.dir.as_path())
+                        {
+                            cache.mark_present(file_name.to_os_string());
+                        }
                     }
                 }
                 Err((syscall, error)) => {
@@ -278,7 +287,7 @@ struct OwnedDirFd(i32);
 
 #[cfg(target_os = "linux")]
 impl OwnedDirFd {
-    fn open(dir: &Path) -> Option<Self> {
+    fn open(dir: &std::path::Path) -> Option<Self> {
         use std::ffi::CString;
         use std::os::unix::ffi::OsStrExt;
         let c_path = CString::new(dir.as_os_str().as_bytes()).ok()?;
@@ -304,14 +313,20 @@ impl Drop for OwnedDirFd {
 #[cfg(target_os = "linux")]
 enum TmpfileResult {
     Written,
+    PublishedFailed(&'static str, io::Error),
     Failed(&'static str, io::Error),
     Fallback,
 }
 
 /// Atomically creates a brand-new file via Linux `O_TMPFILE` + `linkat` without inserting a
-/// temporary directory entry, falling back to `tmp + rename` on `EEXIST` or unsupported filesystems.
+/// temporary directory entry, falling back to compare + `tmp + rename` on `EEXIST` or unsupported
+/// filesystems.
 #[cfg(target_os = "linux")]
-fn try_land_tmpfile(cache: &mut DirCache, name: &std::ffi::OsStr, value: &str) -> TmpfileResult {
+fn try_land_tmpfile(
+    cache: &mut LinuxDirCache,
+    name: &std::ffi::OsStr,
+    value: &str,
+) -> TmpfileResult {
     use std::ffi::CString;
     use std::os::fd::FromRawFd;
     use std::os::unix::ffi::OsStrExt;
@@ -338,7 +353,6 @@ fn try_land_tmpfile(cache: &mut DirCache, name: &std::ffi::OsStr, value: &str) -
             Some(libc::EOPNOTSUPP | libc::EINVAL | libc::EISDIR | libc::ENOENT | libc::EPERM)
         ) {
             cache.tmpfile_supported = false;
-            return TmpfileResult::Fallback;
         }
         return TmpfileResult::Fallback;
     }
@@ -363,8 +377,11 @@ fn try_land_tmpfile(cache: &mut DirCache, name: &std::ffi::OsStr, value: &str) -
         let error = io::Error::last_os_error();
         drop(file);
         match error.raw_os_error() {
-            Some(libc::EEXIST) => return TmpfileResult::Fallback,
-            Some(libc::ENOENT | libc::EOPNOTSUPP | libc::EINVAL | libc::EPERM) => {
+            Some(libc::EEXIST) => {
+                cache.mark_present(name.to_os_string());
+                return TmpfileResult::Fallback;
+            }
+            Some(libc::ENOENT | libc::EOPNOTSUPP | libc::EINVAL | libc::EPERM | libc::EACCES) => {
                 cache.tmpfile_supported = false;
                 return TmpfileResult::Fallback;
             }
@@ -374,7 +391,7 @@ fn try_land_tmpfile(cache: &mut DirCache, name: &std::ffi::OsStr, value: &str) -
 
     match close_file(file) {
         Ok(()) => TmpfileResult::Written,
-        Err(error) => TmpfileResult::Failed("close", error),
+        Err(error) => TmpfileResult::PublishedFailed("close", error),
     }
 }
 

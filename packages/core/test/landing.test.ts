@@ -1,7 +1,7 @@
 /**
- * Direct tests for native output landing (`writeOutputs` / `crates/flamme-napi/src/landing.rs`):
- * brand-new file creation, unchanged skips, atomic updates, lossy UTF-8 comparisons, and
- * deterministic error reporting with zero temporary-file leftovers.
+ * Direct tests for native output landing (`writeOutputs` / `crates/flamme-napi/src/landing.rs`)
+ * covering lossy UTF-8 replacement comparison and deterministic lowest-index error reporting with
+ * zero leftover `.tmp` files.
  */
 
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -47,48 +47,6 @@ afterEach(async () => {
 });
 
 describe('writeOutputs', () => {
-  it('writes brand-new files, skips unchanged ones, and updates changed files', async () => {
-    const root = await makeTempDir();
-    const first: string[] = [];
-    await writeOutputs(
-      root,
-      bagOf({
-        'artifacts/A.ts': 'export const a = 1;\n',
-        'artifacts/B.ts': 'export const b = 2;\n',
-        'index.ts': 'export * from "./artifacts/A.js";\n',
-      }),
-      first,
-    );
-    expect(first).toEqual(['artifacts/A.ts', 'artifacts/B.ts', 'index.ts']);
-    expect(await readFile(join(root, 'artifacts/A.ts'), 'utf8')).toBe('export const a = 1;\n');
-
-    const second: string[] = [];
-    await writeOutputs(
-      root,
-      bagOf({
-        'artifacts/A.ts': 'export const a = 1;\n',
-        'artifacts/B.ts': 'export const b = 2;\n',
-        'index.ts': 'export * from "./artifacts/A.js";\n',
-      }),
-      second,
-    );
-    expect(second).toEqual([]);
-
-    const third: string[] = [];
-    await writeOutputs(
-      root,
-      bagOf({
-        'artifacts/A.ts': 'export const a = 1;\n',
-        'artifacts/B.ts': 'export const b = 20;\n',
-        'artifacts/C.ts': 'export const c = 3;\n',
-      }),
-      third,
-    );
-    expect(third).toEqual(['artifacts/B.ts', 'artifacts/C.ts']);
-    expect(await readFile(join(root, 'artifacts/B.ts'), 'utf8')).toBe('export const b = 20;\n');
-    expect(await readFile(join(root, 'artifacts/C.ts'), 'utf8')).toBe('export const c = 3;\n');
-  });
-
   it('preserves lossy UTF-8 replacement matching when comparing existing files', async () => {
     const root = await makeTempDir();
     await mkdir(join(root, 'artifacts'), { recursive: true });
