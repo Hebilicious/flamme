@@ -309,48 +309,65 @@ it('checks the 324 delivered matchups, pins a keyboard choice and composes dual 
   const { wrapper, client } = app;
   await waitFor(() => wrapper.find('.chart .tool-meta').text() === '', client);
   expect(wrapper.find('.reading strong').text()).toBe('4×');
-  expect(wrapper.findAll('.reading .pair b').map((factor) => factor.text())).toEqual(['2×', '2×']);
+  expect(wrapper.findAll('.pair b').map((factor) => factor.text())).toEqual(['2×', '2×']);
   expect(wrapper.find('.match a').attributes('href')).toBe('/dex?type=fire&type2=flying');
   expect(wrapper.find('[aria-label="ground against fire / flying 0×"]').text()).toContain('0×');
   expect(wrapper.find('[aria-label="grass against fire / flying ¼×"]').exists()).toBe(true);
   expect(wrapper.find('[aria-label="fire moves hit steel for 2×"]').exists()).toBe(true);
   expect(wrapper.find('[aria-label="flying moves hit fighting for 2×"]').exists()).toBe(true);
-  await wrapper.find('[aria-label="Test an attack"]').trigger('click');
-  await button(app, 'normal', 'dialog').trigger('click');
+  await app.router.replace('/types?attack=normal&type=fire&type2=flying');
   await waitFor(() => wrapper.find('.reading strong').text() === 'Neutral', client);
-  expect(wrapper.find('.reading .pair b').exists()).toBe(false);
+  expect(wrapper.find('.pair b').exists()).toBe(false);
   expect(wrapper.find('.chart').text()).not.toContain('1×');
   await wrapper.find('[aria-label="rock against fire / flying 4×"]').trigger('click');
   await waitFor(() => wrapper.find('.reading').text().includes('4×'), client);
   await button(app, 'Full chart').trigger('click');
-  const labels = wrapper.findAll('.cell').map((b) => b.attributes('aria-label'));
-  expect(labels).toEqual(
-    buildFullTypeChart().map(
-      ({ attack, defense, multiplier }) =>
-        attack +
-        ' against ' +
-        defense +
-        ' ' +
-        (multiplier === 1 ? 'Neutral' : formatMultiplier(multiplier)),
-    ),
+  await waitFor(() => wrapper.find('#chart .selector').exists(), client);
+  const labels: string[] = [];
+  const keys = wrapper.findAll('#chart .selector button');
+  async function readRow(index: number): Promise<void> {
+    const key = keys[index];
+    if (!key) return;
+    await key.trigger('click');
+    await waitFor(() => key.attributes('aria-pressed') === 'true', client);
+    labels.push(...wrapper.findAll('#chart .cell').map((b) => b.attributes('aria-label') ?? ''));
+    await readRow(index + 1);
+  }
+  await readRow(0);
+  expect(labels.toSorted()).toEqual(
+    buildFullTypeChart()
+      .map(
+        ({ attack, defense, multiplier }) =>
+          attack +
+          ' against ' +
+          defense +
+          ' ' +
+          (multiplier === 1 ? 'Neutral' : formatMultiplier(multiplier)),
+      )
+      .toSorted(),
   );
-  expect(wrapper.find('.cell[aria-label="normal against fire Neutral"]').text()).toBe('');
+  await wrapper.find('.selector button[data-type="rock"]').trigger('click');
+  await waitFor(() => app.router.currentRoute.value.query['attack'] === 'rock', client);
+  await wrapper
+    .find('.selector button[data-type="rock"]')
+    .trigger('keydown', { key: 'ArrowRight' });
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('Attack with steel');
+  await wrapper.find('.selector button[data-type="steel"]').trigger('click');
+  await waitFor(() => app.router.currentRoute.value.query['attack'] === 'steel', client);
+  expect(wrapper.find('.cell[aria-label="steel against fire ½×"]').attributes('aria-pressed')).toBe(
+    'true',
+  );
+  await wrapper.find('.selector button[data-type="steel"]').trigger('keydown', { key: 'Escape' });
+  await waitFor(() => !app.router.currentRoute.value.query['attack'], client);
+  expect(wrapper.find('.cell[aria-pressed=true]').exists()).toBe(false);
+  await wrapper.find('.selector button[data-type="water"]').trigger('click');
+  await waitFor(() => app.router.currentRoute.value.query['attack'] === 'water', client);
   expect(wrapper.find('.cell[aria-label="water against fire 2×"]').attributes('data-hit')).toBe(
     '2',
   );
-  const cursor = wrapper.find('.cell[tabindex="0"]');
-  await cursor.trigger('keydown', { key: 'ArrowDown' });
-  expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^steel against fire/);
-  await wrapper.find('.cell[tabindex="0"]').trigger('keydown', { key: 'Enter' });
-  await waitFor(() => app.router.currentRoute.value.query['attack'] === 'steel', client);
-  expect(wrapper.find('.calculation').text()).toContain('= ½×');
-  await wrapper.find('.cell[tabindex="0"]').trigger('keydown', { key: 'Escape' });
-  await waitFor(() => !app.router.currentRoute.value.query['attack'], client);
-  expect(wrapper.find('.cell[aria-pressed=true]').exists()).toBe(false);
-  await wrapper.find('[aria-label="water against fire 2×"]').trigger('click');
-  await waitFor(() => app.router.currentRoute.value.query['attack'] === 'water', client);
-  expect(wrapper.find('.hub').text()).toBe('2×');
   await button(app, 'Matchups').trigger('click');
+  await waitFor(() => !app.router.currentRoute.value.query['view'], client);
+  expect(wrapper.find('.reading strong').text()).toBe('2×');
   await wrapper.find('.keypad [data-type="ground"]').trigger('click');
   await waitFor(() => app.router.currentRoute.value.query['type'] === 'ground', client);
   await wrapper.find('.keypad [data-type="rock"]').trigger('click');
@@ -374,24 +391,36 @@ it('reads all single attacks and targets on a narrow screen without a saved quer
   const { wrapper, client } = app;
   expect(wrapper.find('.reading').text()).toContain('0×');
   await button(app, 'Full chart').trigger('click');
-  expect(wrapper.findAll('.cell')).toHaveLength(324);
-  expect(wrapper.findAll('.targets button')).toHaveLength(18);
-  expect(wrapper.find('.targets [aria-label="electric against normal Neutral"]').text()).toBe(
-    'normal',
-  );
-  await wrapper.find('.spoke[data-type="ice"]').trigger('click');
+  await waitFor(() => wrapper.find('#chart .selector').exists(), client);
+  expect(wrapper.findAll('.selector button')).toHaveLength(18);
+  expect(wrapper.findAll('.cell')).toHaveLength(18);
+  expect(wrapper.find('.cell[aria-label="electric against normal Neutral"]').text()).toBe('normal');
+  await wrapper.find('.selector button[data-type="ice"]').trigger('click');
   await waitFor(() => app.router.currentRoute.value.query['attack'] === 'ice', client);
-  expect(wrapper.find('.hub').text()).toContain('2×');
-  await wrapper.find('.targets button[data-type="rock"]').trigger('click');
+  expect(wrapper.find('.cell[aria-label="ice against ground 2×"]').attributes('aria-pressed')).toBe(
+    'true',
+  );
+  await wrapper.find('.cell[data-type="rock"]').trigger('click');
   await waitFor(() => app.router.currentRoute.value.query['type'] === 'rock', client);
-  expect(wrapper.find('.cell[tabindex="0"]').attributes('aria-label')).toBe(
+  expect(wrapper.find('.cell[aria-pressed=true]').attributes('aria-label')).toBe(
     'ice against rock Neutral',
   );
-  await wrapper.find('.spoke[data-type="normal"]').trigger('click');
+  await wrapper.find('.selector button[data-type="normal"]').trigger('click');
   await waitFor(() => app.router.currentRoute.value.query['attack'] === 'normal', client);
-  expect(wrapper.find('.cell[tabindex="0"]').attributes('aria-label')).toBe(
+  expect(wrapper.find('.cell[aria-pressed=true]').attributes('aria-label')).toBe(
     'normal against rock ½×',
   );
+  await button(app, 'Defending').trigger('click');
+  await waitFor(() => wrapper.find('[aria-label="Defend with steel"]').exists(), client);
+  await wrapper.find('[aria-label="Defend with steel"]').trigger('click');
+  await waitFor(() => app.router.currentRoute.value.query['type'] === 'steel', client);
+  expect(
+    wrapper
+      .findAll('.cell[data-hit="2"]')
+      .map((cell) => cell.text())
+      .toSorted(),
+  ).toEqual(['fighting', 'fire', 'ground']);
+  expect(wrapper.find('.cell[data-hit="0"]').text()).toBe('poison');
 });
 
 it('keeps a single type when the second repeats and lets the player test its own moves', async ({
@@ -410,10 +439,12 @@ it('keeps a single type when the second repeats and lets the player test its own
   await waitFor(() => app.router.currentRoute.value.query['type2'] === 'ground', client);
   expect(wrapper.find('.reading strong').text()).toBe('0×');
   await wrapper.find('.source[data-type="ground"]').trigger('click');
-  await waitFor(() => wrapper.find('.cell[tabindex="0"]').exists(), client);
-  expect(document.activeElement?.getAttribute('aria-label')).toBe('ground against water Neutral');
-  expect(wrapper.find('.hub').text()).toBe('Neutral');
-  expect(wrapper.find('.targets button[data-type="electric"]').text()).toContain('2×');
+  await waitFor(() => wrapper.find('.cell[aria-pressed=true]').exists(), client);
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('Attack with ground');
+  expect(wrapper.find('.cell[aria-pressed=true]').attributes('aria-label')).toBe(
+    'ground against water Neutral',
+  );
+  expect(wrapper.find('.cell[data-type="electric"]').attributes('data-hit')).toBe('2');
   expect(wrapper.find('.match a').attributes('href')).toBe('/dex?type=water&type2=ground');
 });
 
@@ -434,7 +465,10 @@ it('looks up a species, then pairs its first type with a type that covers a weak
   expect(wrapper.find('.match').text()).toContain('Charizard');
   await wrapper.find('[aria-label="Remove flying"]').trigger('click');
   await waitFor(() => wrapper.find('.match a').attributes('href') === '/dex?type=fire', client);
-  expect(wrapper.find('.identify').text()).toBe('Charmander');
+  const example = wrapper.find('.identify').text();
+  expect(example).not.toBe('Charizard');
+  await wrapper.find('[aria-label="Show another Pokémon"]').trigger('click');
+  expect(wrapper.find('.identify').text()).not.toBe(example);
   await wrapper.find('[aria-label="Choose first type, fire"]').trigger('click');
   await wrapper.find('.keypad [data-type="electric"]').trigger('click');
   await waitFor(() => app.router.currentRoute.value.query['type'] === 'electric', client);
@@ -747,7 +781,10 @@ it('rejects one incorrect cell even when the server returns 324 matchups', async
   );
   expect(app.wrapper.find('.reading').text()).toContain('2×');
   await button(app, 'Full chart').trigger('click');
-  expect(app.wrapper.findAll('.cell')).toHaveLength(324);
+  await waitFor(() => app.wrapper.find('.cell[aria-pressed=true]').exists(), app.client);
+  expect(app.wrapper.find('.cell[aria-pressed=true]').attributes('aria-label')).toBe(
+    'rock against fire 2×',
+  );
 });
 
 it('finds Mega Stones, Champions items and linked evolution paths in the Bag without a second read', async ({

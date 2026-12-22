@@ -582,43 +582,87 @@ const PROBES: Readonly<Record<string, string>> = {
       await settle();
       if(await shift()>=0.01)failed.push(width+' type chart shifted');
     }`,
-  'the type wheel and matchups fit, and a pair survives keyboard navigation': `
+  'type keys fit and the chosen pair survives chart navigation and Back': `
+    const roster=await (await page.request.post(ORIGIN+'/graphql',{
+      data:{query:'query ExampleTypes { speciesList(limit: 1025) { id types } }'},
+    })).json();
+    const typing=new Map(roster.data.speciesList.map(s=>[s.id, s.types.map(t=>t.toLowerCase()).sort().join('/')]));
+    const example=async types=>{
+      const image=page.locator('.scope img');
+      await image.waitFor();
+      const id=Number((await image.getAttribute('src')).split('/').pop().split('.')[0]);
+      if(typing.get(id)!==types)failed.push(id+' has '+typing.get(id)+' instead of '+types);
+      return id;
+    };
+    const fits=async label=>{
+      await settle();
+      const broken=await page.evaluate(()=>{
+        const problems=[];
+        for(const el of document.querySelectorAll('#screen,.scene-view,.chart button,#defense button')){
+          if(el.clientWidth&&(el.scrollWidth>el.clientWidth||el.scrollHeight>el.clientHeight))
+            problems.push((el.id||el.className)+' overflow');
+        }
+        for(const el of document.querySelectorAll('.pair button,.hit,.source,.opponent,.cell,.selector button,.keypad button,.matrix button')){
+          if(!el.clientWidth)continue;
+          const box=el.getBoundingClientRect();
+          const nodes=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+          for(let node=nodes.nextNode();node;node=nodes.nextNode()){
+            if(!node.textContent.trim())continue;
+            const text=document.createRange();
+            text.selectNodeContents(node);
+            if(!text.getClientRects().length)continue;
+            const rect=text.getBoundingClientRect();
+            if(text.getClientRects().length>1||rect.left<box.left||rect.right>box.right||rect.top<box.top||rect.bottom>box.bottom)
+              problems.push(node.textContent+' outside its key');
+          }
+        }
+        return problems;
+      });
+      if(broken.length)failed.push(label+' '+broken.join(', '));
+    };
     for(const [width,height] of [[1440,900],[1280,720],[934,880],[390,844],[320,844]]){
       await page.setViewportSize({width,height});
       await page.goto(ORIGIN+'/types?type=fire&type2=flying&attack=rock');
-      await page.getByRole('button',{name:'Look up Pokémon'}).filter({hasText:'Charizard'}).waitFor();
-      const fits=async label=>{
-        await settle();
-        const overflow=await page.evaluate(()=>[...document.querySelectorAll('#screen,.scene-view,.chart button')].some(el=>el.clientWidth&&(el.scrollWidth>el.clientWidth||el.scrollHeight>el.clientHeight)));
-        if(overflow)failed.push(width+' '+label+' overflow');
-        const broken=await page.evaluate(()=>[...document.querySelectorAll('.reading button,.reading button span,.hit span,.source span,.targets button span,.keypad button span')].some(el=>el.clientWidth&&Array.from(el.childNodes).some(node=>{
-          if(node.nodeType!==Node.TEXT_NODE||!node.textContent.trim())return false;
-          const text=document.createRange();
-          text.selectNodeContents(node);
-          return text.getClientRects().length>1;
-        })));
-        if(broken)failed.push(width+' '+label+' split a type name');
-      };
-      await fits('matchups');
+      await page.evaluate(()=>document.fonts.ready.then(()=>true));
+      const first=await example('fire/flying');
+      await page.getByRole('button',{name:'Show another Pokémon'}).click();
+      const next=await example('fire/flying');
+      if(first===next)failed.push('the dice repeated '+first);
+      await fits(width+' matchups');
       await page.getByRole('button',{name:'Full chart'}).press('Enter');
-      await page.locator('.cell:focus[aria-label="rock against fire 2×"]').waitFor();
-      await page.keyboard.press('ArrowDown');
+      await page.waitForURL(url=>url.searchParams.get('view')==='chart');
+      await page.locator('.selector button:focus[aria-label="Attack with rock"]').waitFor();
+      await page.keyboard.press('ArrowRight');
       await page.keyboard.press('Enter');
       await page.waitForURL(url=>url.searchParams.get('attack')==='steel');
-      await page.locator('.product:has-text("= ½×")').waitFor();
-      await fits('chart');
-      await page.locator('.spoke[data-type=water]').click();
-      await page.locator('.targets button[data-type=ground]').click();
+      await page.locator('.cell[aria-pressed=true][aria-label="steel against fire ½×"]').waitFor();
+      await fits(width+' chart');
+      await page.goBack();
+      await page.locator('.reading strong:has-text("4×")').waitFor();
+      if(await example('fire/flying')!==next)failed.push('the portrait changed on Back');
+      await page.goForward();
+      await page.locator('.selector button[data-type=water]').click();
+      await page.locator('.cell[data-type=ground]').click();
       await page.waitForURL(url=>url.searchParams.get('attack')==='water'&&url.searchParams.get('type')==='ground');
       await page.getByRole('button',{name:'Matchups'}).click();
+      await page.waitForURL(url=>!url.searchParams.has('view'));
       await page.locator('.match a[href="/dex?type=ground&type2=flying"]').waitFor();
-      await fits('changed pair');
+      await fits(width+' changed pair');
       await page.locator('.keypad button[data-type=grass]').click();
       await page.locator('.match a[href="/dex?type=grass"]').waitFor();
+      await example('grass');
       await page.locator('.keypad button[data-type=fighting]').click();
       await page.locator('.match a[href="/dex?type=grass&type2=fighting"]').waitFor();
-      await fits('grass and fighting');
+      await example('fighting/grass');
+      await fits(width+' grass and fighting');
       if(await shift()>=0.01)failed.push(width+' chart shifted');
+    }
+    await page.goto(ORIGIN+'/6#defense');
+    await page.locator('#defense .matrix button').first().waitFor();
+    await page.evaluate(()=>document.fonts.ready.then(()=>true));
+    for(const width of [320,390,480,760,934,960,1024,1120,1280,1440,1920]){
+      await page.setViewportSize({width,height:700});
+      await fits(width+' Defense');
     }`,
   'the Bag opens offline on its first visit, with the icon sheet and Mega owner': `
     await page.goto(ORIGIN+'/types');
