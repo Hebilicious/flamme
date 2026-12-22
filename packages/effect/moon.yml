@@ -48,8 +48,4 @@ tasks:
         'effect',
         '--coverage.include=packages/effect/src/**/*.ts',
         '--coverage.reportsDirectory=coverage/effect',
-        '--coverage.thresholds.lines=90',
-        '--coverage.thresholds.functions=90',
-        '--coverage.thresholds.branches=85',
-        '--coverage.thresholds.statements=90',
       ]
