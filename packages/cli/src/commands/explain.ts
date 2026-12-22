@@ -4,17 +4,11 @@
  */
 
 import { fail, ok, type Result } from '@acid-cat/core-ts';
-import {
-  explainDocumentOf,
-  type DocumentExplanation as CoreDocumentExplanation,
-  type ExplainSelection as CoreExplainSelection,
-} from '@flamme-graphql/core';
+import { explainDocumentOf } from '@flamme-graphql/core';
 
 import type {
   DocumentExplainInput,
   DocumentExplainOutput,
-  DocumentExplanation,
-  ExplainSelection,
   FailureCompileFailed,
   FailureConfigError,
   FailureNotFound,
@@ -24,29 +18,6 @@ import { clientScopeOf } from '../client-scope.js';
 import { mapCoreError, schemaFailureOf } from '../errors.js';
 import { loadProjectConfig } from './project.js';
 import { jsonDiagnostics } from './report.js';
-
-/** Converts a core selection row into the AcidCat `ExplainSelection` shape. */
-function toSelection(row: CoreExplainSelection): ExplainSelection {
-  const { arguments: args, loading, list, pagination, fields, ...rest } = row;
-  return {
-    ...rest,
-    ...(args === undefined ? {} : { arguments: { ...args } }),
-    ...(loading === undefined ? {} : { loading: { ...loading } }),
-    ...(list === undefined ? {} : { list: { ...list } }),
-    ...(pagination === undefined ? {} : { pagination: { ...pagination } }),
-    ...(fields === undefined ? {} : { fields: fields.map(toSelection) }),
-  };
-}
-
-/** Converts a core explanation into the AcidCat `DocumentExplanation` shape. */
-function toExplanation(explanation: CoreDocumentExplanation): DocumentExplanation {
-  const { selection, refetch, ...rest } = explanation;
-  return {
-    ...rest,
-    selection: selection.map(toSelection),
-    ...(refetch === undefined ? {} : { refetch: { ...refetch } }),
-  };
-}
 
 /** Runs `document.explain` and returns its AcidCat outcome. */
 export async function executeExplain(
@@ -85,7 +56,7 @@ export async function executeExplain(
       });
     }
     return ok({
-      document: toExplanation(result.explanation),
+      document: result.explanation,
       diagnostics,
       ...(input.client === undefined ? {} : { client: input.client }),
     });

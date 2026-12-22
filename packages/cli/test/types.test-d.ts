@@ -1,21 +1,13 @@
 import type { App } from '@acid-cat/core-ts';
 import { expectTypeOf, test } from 'vitest';
 
-import {
-  flamme,
-  main,
-  run,
-  type CliIo,
-  type FlammeCliContext,
-  type RunOptions,
-} from '../src/index.js';
+import { flamme, run, type CliIo, type FlammeCliContext, type RunOptions } from '../src/index.js';
 
-test('main and run are the same (argv, io?, options?) entry point', () => {
-  expectTypeOf(main).parameter(0).toEqualTypeOf<readonly string[]>();
-  expectTypeOf(main).parameter(1).toEqualTypeOf<CliIo | undefined>();
-  expectTypeOf(main).parameter(2).toEqualTypeOf<RunOptions | undefined>();
-  expectTypeOf(main).returns.toEqualTypeOf<Promise<number>>();
-  expectTypeOf(run).toEqualTypeOf<typeof main>();
+test('run is the (argv, io?, options?) entry point', () => {
+  expectTypeOf(run).parameter(0).toEqualTypeOf<readonly string[]>();
+  expectTypeOf(run).parameter(1).toEqualTypeOf<CliIo | undefined>();
+  expectTypeOf(run).parameter(2).toEqualTypeOf<RunOptions | undefined>();
+  expectTypeOf(run).returns.toEqualTypeOf<Promise<number>>();
 });
 
 test('flamme exposes the AcidCat App typed with FlammeCliContext', () => {

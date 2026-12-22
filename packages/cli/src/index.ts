@@ -4,6 +4,6 @@
  */
 
 export { flamme, type FlammeCliContext } from './app.js';
-export { main, run, type RunOptions } from './main.js';
+export { run, type RunOptions } from './main.js';
 export type { CliIo } from './io.js';
 export { cliVersion } from './version.js';

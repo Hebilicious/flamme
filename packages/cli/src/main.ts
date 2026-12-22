@@ -22,7 +22,7 @@ export interface RunOptions {
 }
 
 /** Runs the AcidCat-backed `flamme` CLI with `argv` and returns the process exit code. */
-export async function main(
+export async function run(
   argv: readonly string[],
   io: CliIo = {},
   options: RunOptions = {},
@@ -48,6 +48,3 @@ export async function main(
     },
   );
 }
-
-/** Programmatic alias of {@link main}, used by tests and embedders. */
-export const run = main;

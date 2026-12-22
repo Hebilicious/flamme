@@ -2,7 +2,7 @@
 slug: "cli"
 package: "@flamme-graphql/cli"
 subpaths: ""
-exports: 7
+exports: 6
 summary: "The AcidCat-powered `flamme` CLI and MCP stdio server: generate, check, explain, refs, init, lsp, and mcp."
 ---
 
@@ -30,20 +30,12 @@ interface FlammeCliContext {
 }
 ```
 
-### `main`
+### `run`
 
 `function` · `src/main.ts`
 
 ```ts
-async function main(argv: readonly string[], io?: CliIo, options?: RunOptions): Promise<number>;
-```
-
-### `run`
-
-`const` · `src/main.ts`
-
-```ts
-const run = main;
+async function run(argv: readonly string[], io?: CliIo, options?: RunOptions): Promise<number>;
 ```
 
 ### `RunOptions`

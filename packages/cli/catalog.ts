@@ -97,6 +97,111 @@ export function buildFlammeCatalog(): Catalog {
     },
   });
 
+  const loadingSpec = catalog.type('LoadingSpec', {
+    type: 'object',
+    required: ['kind'],
+    properties: {
+      kind: { enum: ['value', 'continue'] },
+      list: {
+        type: 'object',
+        required: ['depth', 'count'],
+        properties: {
+          depth: { type: 'integer', minimum: 0 },
+          count: { type: 'integer', minimum: 0 },
+        },
+      },
+    },
+  });
+
+  const listSpec = catalog.type('ListSpec', {
+    type: 'object',
+    required: ['name', 'connection', 'type'],
+    properties: {
+      name: { type: 'string' },
+      connection: { type: 'boolean' },
+      type: { type: 'string' },
+      includeListID: { type: 'boolean' },
+      insert: { enum: ['boundary', 'visible'] },
+    },
+  });
+
+  const refetchProperties = {
+    path: { type: 'array', items: { type: 'string' } },
+    method: { enum: ['cursor', 'offset'] },
+    mode: { enum: ['SinglePage', 'Infinite'] },
+    pageSize: { type: 'integer', minimum: 0 },
+    embedded: { type: 'boolean' },
+    targetType: { type: 'string' },
+    paginated: { type: 'boolean' },
+    direction: { enum: ['forward', 'backward', 'both'] },
+  } as const;
+
+  const refetchSpec = catalog.type('RefetchSpec', {
+    type: 'object',
+    required: Object.keys(refetchProperties),
+    properties: refetchProperties,
+  });
+
+  const paginationSpec = catalog.type('PaginationSpec', {
+    type: 'object',
+    required: [...Object.keys(refetchProperties), 'supportsForward', 'supportsBackward'],
+    properties: {
+      ...refetchProperties,
+      supportsForward: { type: 'boolean' },
+      supportsBackward: { type: 'boolean' },
+      cursorType: { type: 'string' },
+    },
+  });
+
+  const graphqlFields = catalog.type('GraphQLFields', {
+    type: 'object',
+    additionalProperties: { $ref: '#/$defs/GraphQLValue' },
+  });
+
+  catalog.type('GraphQLValue', {
+    oneOf: [
+      {
+        type: 'object',
+        required: ['kind', 'name'],
+        properties: { kind: { const: 'Variable' }, name: { type: 'string' } },
+      },
+      {
+        type: 'object',
+        required: ['kind', 'value'],
+        properties: {
+          kind: { enum: ['IntValue', 'FloatValue', 'StringValue', 'EnumValue'] },
+          value: { type: 'string' },
+        },
+      },
+      {
+        type: 'object',
+        required: ['kind', 'value'],
+        properties: { kind: { const: 'BooleanValue' }, value: { type: 'boolean' } },
+      },
+      {
+        type: 'object',
+        required: ['kind'],
+        properties: { kind: { const: 'NullValue' } },
+      },
+      {
+        type: 'object',
+        required: ['kind', 'values'],
+        properties: {
+          kind: { const: 'ListValue' },
+          values: { type: 'array', items: { $ref: '#/$defs/GraphQLValue' } },
+        },
+      },
+      {
+        type: 'object',
+        required: ['kind', 'fields'],
+        properties: {
+          kind: { const: 'ObjectValue' },
+          fields: { $ref: '#/$defs/GraphQLFields' },
+        },
+      },
+    ],
+  });
+
   const explainSelection = catalog.type('ExplainSelection', {
     type: 'object',
     required: ['key', 'kind', 'type', 'modifiers', 'visible', 'nullable'],
@@ -110,10 +215,10 @@ export function buildFlammeCatalog(): Catalog {
       isKey: { type: 'boolean' },
       fragment: { type: 'string' },
       inlined: { type: 'boolean' },
-      arguments: { type: 'object' },
-      loading: { type: 'object' },
-      list: { type: 'object' },
-      pagination: { type: 'object' },
+      arguments: graphqlFields,
+      loading: loadingSpec,
+      list: listSpec,
+      pagination: paginationSpec,
       updates: { type: 'array', items: { enum: ['append', 'prepend'] } },
       fields: { type: 'array', items: { $ref: '#/$defs/ExplainSelection' } },
     },
@@ -151,7 +256,7 @@ export function buildFlammeCatalog(): Catalog {
       partial: { type: 'boolean' },
       lists: { type: 'array', items: explainList },
       paginated: { type: 'array', items: { type: 'array', items: { type: 'string' } } },
-      refetch: { type: 'object' },
+      refetch: refetchSpec,
       variables: { type: 'array', items: explainVariable },
       types: { type: 'array', items: { type: 'string' } },
     },
@@ -299,6 +404,7 @@ export function buildFlammeCatalog(): Catalog {
   catalog.capability('project.generate', {
     description: 'Compile GraphQL documents and write generated artifacts or declarations.',
     audience: ['cli', 'mcp'],
+    destructive: true,
     idempotent: true,
     input: {
       type: 'object',
@@ -427,6 +533,7 @@ export function buildFlammeCatalog(): Catalog {
     description:
       'Create flamme.config.ts, extend tsconfig.json, and ignore .flamme/ in .gitignore.',
     audience: ['cli', 'mcp'],
+    destructive: true,
     idempotent: true,
     input: {
       type: 'object',

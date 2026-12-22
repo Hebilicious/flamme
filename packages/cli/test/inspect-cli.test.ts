@@ -128,6 +128,100 @@ describe('flamme explain', () => {
     expect(lines.at(-1)).toBe('flamme: 1 error diagnostic(s).');
   });
 
+  it('reports typed arguments, loading, list, pagination and refetch specs as JSON', async () => {
+    const project = await fixture({
+      'server/schema.graphql': `type Query {
+  species(first: Int, after: String): SpeciesConnection!
+}
+type SpeciesConnection {
+  edges: [SpeciesEdge!]!
+  pageInfo: PageInfo!
+}
+type SpeciesEdge {
+  cursor: String!
+  node: Species!
+}
+type PageInfo {
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+  startCursor: String
+  endCursor: String
+}
+type Species {
+  id: ID!
+  name(upper: Boolean, locale: String, tags: [String], filter: Filter): String!
+}
+input Filter {
+  rank: Int
+}
+`,
+      'src/Favorites.gql': `query Favorites($tag: String) {
+  species(first: 10) @paginate(name: "All_Species") {
+    edges {
+      node {
+        id
+        ...SpeciesPreview(upper: true, tags: ["a", "b"], locale: $tag, filter: { rank: 1 })
+      }
+    }
+  }
+}
+`,
+      'src/SpeciesPreview.gql': `fragment SpeciesPreview($upper: Boolean, $locale: String, $tags: [String], $filter: Filter) on Species {
+  name(upper: $upper, locale: $locale, tags: $tags, filter: $filter) @loading
+}
+`,
+      'src/Info.gql': 'query Info { species(first: 1) { edges { node { id } } } }\n',
+    });
+    expect(await run(['explain', 'Favorites'], project.io)).toBe(0);
+    const paginated = {
+      path: ['species'],
+      method: 'cursor',
+      mode: 'Infinite',
+      pageSize: 10,
+      embedded: false,
+      targetType: 'Query',
+      paginated: true,
+      direction: 'forward',
+    };
+    const report = jsonOut(project);
+    expect(report).toMatchObject({
+      document: {
+        refetch: paginated,
+        selection: [
+          {
+            key: 'species',
+            list: { name: 'All_Species', connection: true, type: 'Species' },
+            pagination: { ...paginated, supportsForward: true, supportsBackward: false },
+          },
+        ],
+      },
+    });
+    expect(project.out.join('\n')).toContain(
+      `"arguments":${JSON.stringify({
+        upper: { kind: 'BooleanValue', value: true },
+        locale: { kind: 'Variable', name: 'tag' },
+        tags: {
+          kind: 'ListValue',
+          values: [
+            { kind: 'StringValue', value: 'a' },
+            { kind: 'StringValue', value: 'b' },
+          ],
+        },
+        filter: { kind: 'ObjectValue', fields: { rank: { kind: 'IntValue', value: '1' } } },
+      })}`,
+    );
+
+    project.clear();
+    expect(await run(['explain', 'SpeciesPreview', '--fragment'], project.io)).toBe(0);
+    expect(jsonOut(project)).toMatchObject({
+      document: {
+        selection: expect.arrayContaining([
+          expect.objectContaining({ key: 'name', loading: { kind: 'value' } }),
+        ]),
+      },
+    });
+  });
+
   it('explains documents with variables and @list metadata', async () => {
     const project = await fixture({
       'server/schema.graphql': `type Query {

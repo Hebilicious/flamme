@@ -17,7 +17,7 @@ afterEach(async () => {
 
 describe('@flamme-graphql/cli public surface', () => {
   it('exports only the minimal public entry points', () => {
-    expect(Object.keys(cli).toSorted()).toEqual(['cliVersion', 'flamme', 'main', 'run']);
+    expect(Object.keys(cli).toSorted()).toEqual(['cliVersion', 'flamme', 'run']);
     for (const internal of [
       'parseArgs',
       'usageLines',

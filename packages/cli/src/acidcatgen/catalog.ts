@@ -207,7 +207,7 @@ const $def_DocumentExplanation = {
       "type": "string"
     },
     "refetch": {
-      "type": "object"
+      "$ref": "#/$defs/RefetchSpec"
     },
     "rootType": {
       "type": "string"
@@ -306,7 +306,7 @@ const $def_ExplainList = {
 const $def_ExplainSelection = {
   "properties": {
     "arguments": {
-      "type": "object"
+      "$ref": "#/$defs/GraphQLFields"
     },
     "fields": {
       "items": {
@@ -334,10 +334,10 @@ const $def_ExplainSelection = {
       ]
     },
     "list": {
-      "type": "object"
+      "$ref": "#/$defs/ListSpec"
     },
     "loading": {
-      "type": "object"
+      "$ref": "#/$defs/LoadingSpec"
     },
     "modifiers": {
       "type": "string"
@@ -346,7 +346,7 @@ const $def_ExplainSelection = {
       "type": "boolean"
     },
     "pagination": {
-      "type": "object"
+      "$ref": "#/$defs/PaginationSpec"
     },
     "type": {
       "type": "string"
@@ -454,6 +454,112 @@ const $def_FragmentSpreadSite = {
   "type": "object"
 } as const;
 
+const $def_GraphQLFields = {
+  "additionalProperties": {
+    "$ref": "#/$defs/GraphQLValue"
+  },
+  "type": "object"
+} as const;
+
+const $def_GraphQLValue = {
+  "oneOf": [
+    {
+      "properties": {
+        "kind": {
+          "const": "Variable"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "name"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "kind": {
+          "enum": [
+            "IntValue",
+            "FloatValue",
+            "StringValue",
+            "EnumValue"
+          ]
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "value"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "BooleanValue"
+        },
+        "value": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "value"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "NullValue"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "ListValue"
+        },
+        "values": {
+          "items": {
+            "$ref": "#/$defs/GraphQLValue"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "values"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "fields": {
+          "$ref": "#/$defs/GraphQLFields"
+        },
+        "kind": {
+          "const": "ObjectValue"
+        }
+      },
+      "required": [
+        "kind",
+        "fields"
+      ],
+      "type": "object"
+    }
+  ]
+} as const;
+
 const $def_InitChange = {
   "additionalProperties": false,
   "properties": {
@@ -475,6 +581,67 @@ const $def_InitChange = {
   },
   "required": [
     "path",
+    "kind"
+  ],
+  "type": "object"
+} as const;
+
+const $def_ListSpec = {
+  "properties": {
+    "connection": {
+      "type": "boolean"
+    },
+    "includeListID": {
+      "type": "boolean"
+    },
+    "insert": {
+      "enum": [
+        "boundary",
+        "visible"
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "connection",
+    "type"
+  ],
+  "type": "object"
+} as const;
+
+const $def_LoadingSpec = {
+  "properties": {
+    "kind": {
+      "enum": [
+        "value",
+        "continue"
+      ]
+    },
+    "list": {
+      "properties": {
+        "count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "depth": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "depth",
+        "count"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
     "kind"
   ],
   "type": "object"
@@ -532,6 +699,125 @@ const $def_NotFound = {
   "type": "object"
 } as const;
 
+const $def_PaginationSpec = {
+  "properties": {
+    "cursorType": {
+      "type": "string"
+    },
+    "direction": {
+      "enum": [
+        "forward",
+        "backward",
+        "both"
+      ]
+    },
+    "embedded": {
+      "type": "boolean"
+    },
+    "method": {
+      "enum": [
+        "cursor",
+        "offset"
+      ]
+    },
+    "mode": {
+      "enum": [
+        "SinglePage",
+        "Infinite"
+      ]
+    },
+    "pageSize": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "paginated": {
+      "type": "boolean"
+    },
+    "path": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "supportsBackward": {
+      "type": "boolean"
+    },
+    "supportsForward": {
+      "type": "boolean"
+    },
+    "targetType": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "path",
+    "method",
+    "mode",
+    "pageSize",
+    "embedded",
+    "targetType",
+    "paginated",
+    "direction",
+    "supportsForward",
+    "supportsBackward"
+  ],
+  "type": "object"
+} as const;
+
+const $def_RefetchSpec = {
+  "properties": {
+    "direction": {
+      "enum": [
+        "forward",
+        "backward",
+        "both"
+      ]
+    },
+    "embedded": {
+      "type": "boolean"
+    },
+    "method": {
+      "enum": [
+        "cursor",
+        "offset"
+      ]
+    },
+    "mode": {
+      "enum": [
+        "SinglePage",
+        "Infinite"
+      ]
+    },
+    "pageSize": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "paginated": {
+      "type": "boolean"
+    },
+    "path": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "targetType": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "path",
+    "method",
+    "mode",
+    "pageSize",
+    "embedded",
+    "targetType",
+    "paginated",
+    "direction"
+  ],
+  "type": "object"
+} as const;
+
 const $def_SchemaError = {
   "additionalProperties": false,
   "properties": {
@@ -565,9 +851,15 @@ export const $defs = {
   "ExplainVariable": $def_ExplainVariable,
   "FragmentDefinitionSite": $def_FragmentDefinitionSite,
   "FragmentSpreadSite": $def_FragmentSpreadSite,
+  "GraphQLFields": $def_GraphQLFields,
+  "GraphQLValue": $def_GraphQLValue,
   "InitChange": $def_InitChange,
+  "ListSpec": $def_ListSpec,
+  "LoadingSpec": $def_LoadingSpec,
   "NativeUnavailable": $def_NativeUnavailable,
   "NotFound": $def_NotFound,
+  "PaginationSpec": $def_PaginationSpec,
+  "RefetchSpec": $def_RefetchSpec,
   "SchemaError": $def_SchemaError,
 } as const;
 
@@ -704,7 +996,7 @@ function checkDiagnostic(value: unknown, path: Path, issues: Issues): value is D
 }
 export const Diagnostic = standard(checkDiagnostic, { "$ref":"#/$defs/Diagnostic", $defs: { "Diagnostic": $def_Diagnostic } });
 
-export type DocumentExplanation = { readonly "hash": string; readonly "keys": ReadonlyArray<ExplainKey>; readonly "kind": ArtifactKind; readonly "lists": ReadonlyArray<ExplainList>; readonly "loading"?: "local" | "global"; readonly "name": string; readonly "paginated": ReadonlyArray<ReadonlyArray<string>>; readonly "partial"?: boolean; readonly "policy"?: "CacheOrNetwork" | "CacheAndNetwork" | "NetworkOnly" | "CacheOnly"; readonly "raw": string; readonly "refetch"?: JsonObject; readonly "rootType": string; readonly "selection": ReadonlyArray<ExplainSelection>; readonly "source": string; readonly "types": ReadonlyArray<string>; readonly "variables": ReadonlyArray<ExplainVariable> };
+export type DocumentExplanation = { readonly "hash": string; readonly "keys": ReadonlyArray<ExplainKey>; readonly "kind": ArtifactKind; readonly "lists": ReadonlyArray<ExplainList>; readonly "loading"?: "local" | "global"; readonly "name": string; readonly "paginated": ReadonlyArray<ReadonlyArray<string>>; readonly "partial"?: boolean; readonly "policy"?: "CacheOrNetwork" | "CacheAndNetwork" | "NetworkOnly" | "CacheOnly"; readonly "raw": string; readonly "refetch"?: RefetchSpec; readonly "rootType": string; readonly "selection": ReadonlyArray<ExplainSelection>; readonly "source": string; readonly "types": ReadonlyArray<string>; readonly "variables": ReadonlyArray<ExplainVariable> };
 function checkDocumentExplanation(value: unknown, path: Path, issues: Issues): value is DocumentExplanation {
   const count = issues.length;
   if (!isJsonObject(value)) report(issues, path, "must be an object");
@@ -783,7 +1075,7 @@ function checkDocumentExplanation(value: unknown, path: Path, issues: Issues): v
     }
     if (Object.hasOwn(value, "refetch")) {
       const value19 = value["refetch"];
-      if (!isJsonObject(value19)) report(issues, [...path, "refetch"], "must be an object");
+      checkRefetchSpec(value19, [...path, "refetch"], issues);
     }
     if (Object.hasOwn(value, "rootType")) {
       const value20 = value["rootType"];
@@ -823,7 +1115,7 @@ function checkDocumentExplanation(value: unknown, path: Path, issues: Issues): v
   }
   return issues.length === count;
 }
-export const DocumentExplanation = standard(checkDocumentExplanation, { "$ref":"#/$defs/DocumentExplanation", $defs: { "ArtifactKind": $def_ArtifactKind, "DocumentExplanation": $def_DocumentExplanation, "ExplainKey": $def_ExplainKey, "ExplainList": $def_ExplainList, "ExplainSelection": $def_ExplainSelection, "ExplainVariable": $def_ExplainVariable } });
+export const DocumentExplanation = standard(checkDocumentExplanation, { "$ref":"#/$defs/DocumentExplanation", $defs: { "ArtifactKind": $def_ArtifactKind, "DocumentExplanation": $def_DocumentExplanation, "ExplainKey": $def_ExplainKey, "ExplainList": $def_ExplainList, "ExplainSelection": $def_ExplainSelection, "ExplainVariable": $def_ExplainVariable, "GraphQLFields": $def_GraphQLFields, "GraphQLValue": $def_GraphQLValue, "ListSpec": $def_ListSpec, "LoadingSpec": $def_LoadingSpec, "PaginationSpec": $def_PaginationSpec, "RefetchSpec": $def_RefetchSpec } });
 
 export type ExplainKey = { readonly "fields": ReadonlyArray<string>; readonly "injected": boolean; readonly "path": ReadonlyArray<string>; readonly "type": string };
 function checkExplainKey(value: unknown, path: Path, issues: Issues): value is ExplainKey {
@@ -900,7 +1192,7 @@ function checkExplainList(value: unknown, path: Path, issues: Issues): value is 
 }
 export const ExplainList = standard(checkExplainList, { "$ref":"#/$defs/ExplainList", $defs: { "ExplainList": $def_ExplainList } });
 
-export type ExplainSelection = { readonly "arguments"?: JsonObject; readonly "fields"?: ReadonlyArray<ExplainSelection>; readonly "fragment"?: string; readonly "inlined"?: boolean; readonly "isKey"?: boolean; readonly "key": string; readonly "kind": "field" | "fragment" | "inline"; readonly "list"?: JsonObject; readonly "loading"?: JsonObject; readonly "modifiers": string; readonly "nullable": boolean; readonly "pagination"?: JsonObject; readonly "type": string; readonly "updates"?: ReadonlyArray<"append" | "prepend">; readonly "visible": boolean };
+export type ExplainSelection = { readonly "arguments"?: GraphQLFields; readonly "fields"?: ReadonlyArray<ExplainSelection>; readonly "fragment"?: string; readonly "inlined"?: boolean; readonly "isKey"?: boolean; readonly "key": string; readonly "kind": "field" | "fragment" | "inline"; readonly "list"?: ListSpec; readonly "loading"?: LoadingSpec; readonly "modifiers": string; readonly "nullable": boolean; readonly "pagination"?: PaginationSpec; readonly "type": string; readonly "updates"?: ReadonlyArray<"append" | "prepend">; readonly "visible": boolean };
 function checkExplainSelection(value: unknown, path: Path, issues: Issues): value is ExplainSelection {
   const count = issues.length;
   if (!isJsonObject(value)) report(issues, path, "must be an object");
@@ -913,7 +1205,7 @@ function checkExplainSelection(value: unknown, path: Path, issues: Issues): valu
     if (!Object.hasOwn(value, "nullable")) report(issues, path, "must have the property \"nullable\"");
     if (Object.hasOwn(value, "arguments")) {
       const value1 = value["arguments"];
-      if (!isJsonObject(value1)) report(issues, [...path, "arguments"], "must be an object");
+      checkGraphQLFields(value1, [...path, "arguments"], issues);
     }
     if (Object.hasOwn(value, "fields")) {
       const value2 = value["fields"];
@@ -946,11 +1238,11 @@ function checkExplainSelection(value: unknown, path: Path, issues: Issues): valu
     }
     if (Object.hasOwn(value, "list")) {
       const value10 = value["list"];
-      if (!isJsonObject(value10)) report(issues, [...path, "list"], "must be an object");
+      checkListSpec(value10, [...path, "list"], issues);
     }
     if (Object.hasOwn(value, "loading")) {
       const value11 = value["loading"];
-      if (!isJsonObject(value11)) report(issues, [...path, "loading"], "must be an object");
+      checkLoadingSpec(value11, [...path, "loading"], issues);
     }
     if (Object.hasOwn(value, "modifiers")) {
       const value12 = value["modifiers"];
@@ -962,7 +1254,7 @@ function checkExplainSelection(value: unknown, path: Path, issues: Issues): valu
     }
     if (Object.hasOwn(value, "pagination")) {
       const value14 = value["pagination"];
-      if (!isJsonObject(value14)) report(issues, [...path, "pagination"], "must be an object");
+      checkPaginationSpec(value14, [...path, "pagination"], issues);
     }
     if (Object.hasOwn(value, "type")) {
       const value15 = value["type"];
@@ -984,7 +1276,7 @@ function checkExplainSelection(value: unknown, path: Path, issues: Issues): valu
   }
   return issues.length === count;
 }
-export const ExplainSelection = standard(checkExplainSelection, { "$ref":"#/$defs/ExplainSelection", $defs: { "ExplainSelection": $def_ExplainSelection } });
+export const ExplainSelection = standard(checkExplainSelection, { "$ref":"#/$defs/ExplainSelection", $defs: { "ExplainSelection": $def_ExplainSelection, "GraphQLFields": $def_GraphQLFields, "GraphQLValue": $def_GraphQLValue, "ListSpec": $def_ListSpec, "LoadingSpec": $def_LoadingSpec, "PaginationSpec": $def_PaginationSpec } });
 
 export type ExplainVariable = { readonly "hasDefault": boolean; readonly "name": string; readonly "type": string };
 function checkExplainVariable(value: unknown, path: Path, issues: Issues): value is ExplainVariable {
@@ -1103,6 +1395,130 @@ function checkFragmentSpreadSite(value: unknown, path: Path, issues: Issues): va
 }
 export const FragmentSpreadSite = standard(checkFragmentSpreadSite, { "$ref":"#/$defs/FragmentSpreadSite", $defs: { "ArtifactKind": $def_ArtifactKind, "FragmentSpreadSite": $def_FragmentSpreadSite } });
 
+export type GraphQLFields = { readonly [key: string]: GraphQLValue };
+function checkGraphQLFields(value: unknown, path: Path, issues: Issues): value is GraphQLFields {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    for (const [key1, value2] of Object.entries(value)) {
+      checkGraphQLValue(value2, [...path, key1], issues);
+    }
+  }
+  return issues.length === count;
+}
+export const GraphQLFields = standard(checkGraphQLFields, { "$ref":"#/$defs/GraphQLFields", $defs: { "GraphQLFields": $def_GraphQLFields, "GraphQLValue": $def_GraphQLValue } });
+
+export type GraphQLValue = { readonly "kind": "Variable"; readonly "name": string } | { readonly "kind": "IntValue" | "FloatValue" | "StringValue" | "EnumValue"; readonly "value": string } | { readonly "kind": "BooleanValue"; readonly "value": boolean } | { readonly "kind": "NullValue" } | { readonly "kind": "ListValue"; readonly "values": ReadonlyArray<GraphQLValue> } | { readonly "fields": GraphQLFields; readonly "kind": "ObjectValue" };
+function checkGraphQLValue(value: unknown, path: Path, issues: Issues): value is GraphQLValue {
+  const count = issues.length;
+  let matched1 = 0;
+  {
+    let valid2 = true;
+    if (!isJsonObject(value)) valid2 = false;
+    if (isJsonObject(value)) {
+      if (!Object.hasOwn(value, "kind")) valid2 = false;
+      if (!Object.hasOwn(value, "name")) valid2 = false;
+      if (Object.hasOwn(value, "kind")) {
+        const value3 = value["kind"];
+        if (!equalsOneOf(value3, ["Variable"])) valid2 = false;
+      }
+      if (Object.hasOwn(value, "name")) {
+        const value4 = value["name"];
+        if (!(typeof value4 === "string")) valid2 = false;
+      }
+    }
+    if (valid2) matched1 += 1;
+  }
+  {
+    let valid5 = true;
+    if (!isJsonObject(value)) valid5 = false;
+    if (isJsonObject(value)) {
+      if (!Object.hasOwn(value, "kind")) valid5 = false;
+      if (!Object.hasOwn(value, "value")) valid5 = false;
+      if (Object.hasOwn(value, "kind")) {
+        const value6 = value["kind"];
+        if (!(value6 === "IntValue" || value6 === "FloatValue" || value6 === "StringValue" || value6 === "EnumValue")) valid5 = false;
+      }
+      if (Object.hasOwn(value, "value")) {
+        const value7 = value["value"];
+        if (!(typeof value7 === "string")) valid5 = false;
+      }
+    }
+    if (valid5) matched1 += 1;
+  }
+  {
+    let valid8 = true;
+    if (!isJsonObject(value)) valid8 = false;
+    if (isJsonObject(value)) {
+      if (!Object.hasOwn(value, "kind")) valid8 = false;
+      if (!Object.hasOwn(value, "value")) valid8 = false;
+      if (Object.hasOwn(value, "kind")) {
+        const value9 = value["kind"];
+        if (!equalsOneOf(value9, ["BooleanValue"])) valid8 = false;
+      }
+      if (Object.hasOwn(value, "value")) {
+        const value10 = value["value"];
+        if (!(typeof value10 === "boolean")) valid8 = false;
+      }
+    }
+    if (valid8) matched1 += 1;
+  }
+  {
+    let valid11 = true;
+    if (!isJsonObject(value)) valid11 = false;
+    if (isJsonObject(value)) {
+      if (!Object.hasOwn(value, "kind")) valid11 = false;
+      if (Object.hasOwn(value, "kind")) {
+        const value12 = value["kind"];
+        if (!equalsOneOf(value12, ["NullValue"])) valid11 = false;
+      }
+    }
+    if (valid11) matched1 += 1;
+  }
+  {
+    let valid13 = true;
+    if (!isJsonObject(value)) valid13 = false;
+    if (isJsonObject(value)) {
+      if (!Object.hasOwn(value, "kind")) valid13 = false;
+      if (!Object.hasOwn(value, "values")) valid13 = false;
+      if (Object.hasOwn(value, "kind")) {
+        const value14 = value["kind"];
+        if (!equalsOneOf(value14, ["ListValue"])) valid13 = false;
+      }
+      if (Object.hasOwn(value, "values")) {
+        const value15 = value["values"];
+        if (!Array.isArray(value15)) valid13 = false;
+        if (Array.isArray(value15)) {
+          for (const item17 of value15) {
+            if (!checkGraphQLValue(item17, [], [])) valid13 = false;
+          }
+        }
+      }
+    }
+    if (valid13) matched1 += 1;
+  }
+  {
+    let valid18 = true;
+    if (!isJsonObject(value)) valid18 = false;
+    if (isJsonObject(value)) {
+      if (!Object.hasOwn(value, "kind")) valid18 = false;
+      if (!Object.hasOwn(value, "fields")) valid18 = false;
+      if (Object.hasOwn(value, "fields")) {
+        const value19 = value["fields"];
+        if (!checkGraphQLFields(value19, [], [])) valid18 = false;
+      }
+      if (Object.hasOwn(value, "kind")) {
+        const value20 = value["kind"];
+        if (!equalsOneOf(value20, ["ObjectValue"])) valid18 = false;
+      }
+    }
+    if (valid18) matched1 += 1;
+  }
+  if (matched1 !== 1) report(issues, path, "must match exactly one schema of oneOf");
+  return issues.length === count;
+}
+export const GraphQLValue = standard(checkGraphQLValue, { "$ref":"#/$defs/GraphQLValue", $defs: { "GraphQLFields": $def_GraphQLFields, "GraphQLValue": $def_GraphQLValue } });
+
 export type InitChange = { readonly "diff"?: ReadonlyArray<string>; readonly "kind": "create" | "update"; readonly "path": string };
 function checkInitChange(value: unknown, path: Path, issues: Issues): value is InitChange {
   const count = issues.length;
@@ -1136,6 +1552,76 @@ function checkInitChange(value: unknown, path: Path, issues: Issues): value is I
   return issues.length === count;
 }
 export const InitChange = standard(checkInitChange, { "$ref":"#/$defs/InitChange", $defs: { "InitChange": $def_InitChange } });
+
+export type ListSpec = { readonly "connection": boolean; readonly "includeListID"?: boolean; readonly "insert"?: "boundary" | "visible"; readonly "name": string; readonly "type": string };
+function checkListSpec(value: unknown, path: Path, issues: Issues): value is ListSpec {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "name")) report(issues, path, "must have the property \"name\"");
+    if (!Object.hasOwn(value, "connection")) report(issues, path, "must have the property \"connection\"");
+    if (!Object.hasOwn(value, "type")) report(issues, path, "must have the property \"type\"");
+    if (Object.hasOwn(value, "connection")) {
+      const value1 = value["connection"];
+      if (!(typeof value1 === "boolean")) report(issues, [...path, "connection"], "must be a boolean");
+    }
+    if (Object.hasOwn(value, "includeListID")) {
+      const value2 = value["includeListID"];
+      if (!(typeof value2 === "boolean")) report(issues, [...path, "includeListID"], "must be a boolean");
+    }
+    if (Object.hasOwn(value, "insert")) {
+      const value3 = value["insert"];
+      if (!(value3 === "boundary" || value3 === "visible")) report(issues, [...path, "insert"], "must be one of \"boundary\", \"visible\"");
+    }
+    if (Object.hasOwn(value, "name")) {
+      const value4 = value["name"];
+      if (!(typeof value4 === "string")) report(issues, [...path, "name"], "must be a string");
+    }
+    if (Object.hasOwn(value, "type")) {
+      const value5 = value["type"];
+      if (!(typeof value5 === "string")) report(issues, [...path, "type"], "must be a string");
+    }
+  }
+  return issues.length === count;
+}
+export const ListSpec = standard(checkListSpec, { "$ref":"#/$defs/ListSpec", $defs: { "ListSpec": $def_ListSpec } });
+
+export type LoadingSpec = { readonly "kind": "value" | "continue"; readonly "list"?: { readonly "count": number; readonly "depth": number } };
+function checkLoadingSpec(value: unknown, path: Path, issues: Issues): value is LoadingSpec {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "kind")) report(issues, path, "must have the property \"kind\"");
+    if (Object.hasOwn(value, "kind")) {
+      const value1 = value["kind"];
+      if (!(value1 === "value" || value1 === "continue")) report(issues, [...path, "kind"], "must be one of \"value\", \"continue\"");
+    }
+    if (Object.hasOwn(value, "list")) {
+      const value2 = value["list"];
+      if (!isJsonObject(value2)) report(issues, [...path, "list"], "must be an object");
+      if (isJsonObject(value2)) {
+        if (!Object.hasOwn(value2, "depth")) report(issues, [...path, "list"], "must have the property \"depth\"");
+        if (!Object.hasOwn(value2, "count")) report(issues, [...path, "list"], "must have the property \"count\"");
+        if (Object.hasOwn(value2, "count")) {
+          const value3 = value2["count"];
+          if (!Number.isInteger(value3)) report(issues, [...path, "list", "count"], "must be an integer");
+          if (typeof value3 === "number") {
+            if (value3 < 0) report(issues, [...path, "list", "count"], "must be at least 0");
+          }
+        }
+        if (Object.hasOwn(value2, "depth")) {
+          const value4 = value2["depth"];
+          if (!Number.isInteger(value4)) report(issues, [...path, "list", "depth"], "must be an integer");
+          if (typeof value4 === "number") {
+            if (value4 < 0) report(issues, [...path, "list", "depth"], "must be at least 0");
+          }
+        }
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const LoadingSpec = standard(checkLoadingSpec, { "$ref":"#/$defs/LoadingSpec", $defs: { "LoadingSpec": $def_LoadingSpec } });
 
 export type NativeUnavailable = { readonly "_tag": "NativeUnavailable"; readonly "code": string; readonly "message": string };
 function checkNativeUnavailable(value: unknown, path: Path, issues: Issues): value is NativeUnavailable {
@@ -1206,6 +1692,136 @@ function checkNotFound(value: unknown, path: Path, issues: Issues): value is Not
   return issues.length === count;
 }
 export const NotFound = standard(checkNotFound, { "$ref":"#/$defs/NotFound", $defs: { "NotFound": $def_NotFound } });
+
+export type PaginationSpec = { readonly "cursorType"?: string; readonly "direction": "forward" | "backward" | "both"; readonly "embedded": boolean; readonly "method": "cursor" | "offset"; readonly "mode": "SinglePage" | "Infinite"; readonly "pageSize": number; readonly "paginated": boolean; readonly "path": ReadonlyArray<string>; readonly "supportsBackward": boolean; readonly "supportsForward": boolean; readonly "targetType": string };
+function checkPaginationSpec(value: unknown, path: Path, issues: Issues): value is PaginationSpec {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "path")) report(issues, path, "must have the property \"path\"");
+    if (!Object.hasOwn(value, "method")) report(issues, path, "must have the property \"method\"");
+    if (!Object.hasOwn(value, "mode")) report(issues, path, "must have the property \"mode\"");
+    if (!Object.hasOwn(value, "pageSize")) report(issues, path, "must have the property \"pageSize\"");
+    if (!Object.hasOwn(value, "embedded")) report(issues, path, "must have the property \"embedded\"");
+    if (!Object.hasOwn(value, "targetType")) report(issues, path, "must have the property \"targetType\"");
+    if (!Object.hasOwn(value, "paginated")) report(issues, path, "must have the property \"paginated\"");
+    if (!Object.hasOwn(value, "direction")) report(issues, path, "must have the property \"direction\"");
+    if (!Object.hasOwn(value, "supportsForward")) report(issues, path, "must have the property \"supportsForward\"");
+    if (!Object.hasOwn(value, "supportsBackward")) report(issues, path, "must have the property \"supportsBackward\"");
+    if (Object.hasOwn(value, "cursorType")) {
+      const value1 = value["cursorType"];
+      if (!(typeof value1 === "string")) report(issues, [...path, "cursorType"], "must be a string");
+    }
+    if (Object.hasOwn(value, "direction")) {
+      const value2 = value["direction"];
+      if (!(value2 === "forward" || value2 === "backward" || value2 === "both")) report(issues, [...path, "direction"], "must be one of \"forward\", \"backward\", \"both\"");
+    }
+    if (Object.hasOwn(value, "embedded")) {
+      const value3 = value["embedded"];
+      if (!(typeof value3 === "boolean")) report(issues, [...path, "embedded"], "must be a boolean");
+    }
+    if (Object.hasOwn(value, "method")) {
+      const value4 = value["method"];
+      if (!(value4 === "cursor" || value4 === "offset")) report(issues, [...path, "method"], "must be one of \"cursor\", \"offset\"");
+    }
+    if (Object.hasOwn(value, "mode")) {
+      const value5 = value["mode"];
+      if (!(value5 === "SinglePage" || value5 === "Infinite")) report(issues, [...path, "mode"], "must be one of \"SinglePage\", \"Infinite\"");
+    }
+    if (Object.hasOwn(value, "pageSize")) {
+      const value6 = value["pageSize"];
+      if (!Number.isInteger(value6)) report(issues, [...path, "pageSize"], "must be an integer");
+      if (typeof value6 === "number") {
+        if (value6 < 0) report(issues, [...path, "pageSize"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "paginated")) {
+      const value7 = value["paginated"];
+      if (!(typeof value7 === "boolean")) report(issues, [...path, "paginated"], "must be a boolean");
+    }
+    if (Object.hasOwn(value, "path")) {
+      const value8 = value["path"];
+      if (!Array.isArray(value8)) report(issues, [...path, "path"], "must be an array");
+      if (Array.isArray(value8)) {
+        for (const [index9, item10] of value8.entries()) {
+          if (!(typeof item10 === "string")) report(issues, [...path, "path", index9], "must be a string");
+        }
+      }
+    }
+    if (Object.hasOwn(value, "supportsBackward")) {
+      const value11 = value["supportsBackward"];
+      if (!(typeof value11 === "boolean")) report(issues, [...path, "supportsBackward"], "must be a boolean");
+    }
+    if (Object.hasOwn(value, "supportsForward")) {
+      const value12 = value["supportsForward"];
+      if (!(typeof value12 === "boolean")) report(issues, [...path, "supportsForward"], "must be a boolean");
+    }
+    if (Object.hasOwn(value, "targetType")) {
+      const value13 = value["targetType"];
+      if (!(typeof value13 === "string")) report(issues, [...path, "targetType"], "must be a string");
+    }
+  }
+  return issues.length === count;
+}
+export const PaginationSpec = standard(checkPaginationSpec, { "$ref":"#/$defs/PaginationSpec", $defs: { "PaginationSpec": $def_PaginationSpec } });
+
+export type RefetchSpec = { readonly "direction": "forward" | "backward" | "both"; readonly "embedded": boolean; readonly "method": "cursor" | "offset"; readonly "mode": "SinglePage" | "Infinite"; readonly "pageSize": number; readonly "paginated": boolean; readonly "path": ReadonlyArray<string>; readonly "targetType": string };
+function checkRefetchSpec(value: unknown, path: Path, issues: Issues): value is RefetchSpec {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "path")) report(issues, path, "must have the property \"path\"");
+    if (!Object.hasOwn(value, "method")) report(issues, path, "must have the property \"method\"");
+    if (!Object.hasOwn(value, "mode")) report(issues, path, "must have the property \"mode\"");
+    if (!Object.hasOwn(value, "pageSize")) report(issues, path, "must have the property \"pageSize\"");
+    if (!Object.hasOwn(value, "embedded")) report(issues, path, "must have the property \"embedded\"");
+    if (!Object.hasOwn(value, "targetType")) report(issues, path, "must have the property \"targetType\"");
+    if (!Object.hasOwn(value, "paginated")) report(issues, path, "must have the property \"paginated\"");
+    if (!Object.hasOwn(value, "direction")) report(issues, path, "must have the property \"direction\"");
+    if (Object.hasOwn(value, "direction")) {
+      const value1 = value["direction"];
+      if (!(value1 === "forward" || value1 === "backward" || value1 === "both")) report(issues, [...path, "direction"], "must be one of \"forward\", \"backward\", \"both\"");
+    }
+    if (Object.hasOwn(value, "embedded")) {
+      const value2 = value["embedded"];
+      if (!(typeof value2 === "boolean")) report(issues, [...path, "embedded"], "must be a boolean");
+    }
+    if (Object.hasOwn(value, "method")) {
+      const value3 = value["method"];
+      if (!(value3 === "cursor" || value3 === "offset")) report(issues, [...path, "method"], "must be one of \"cursor\", \"offset\"");
+    }
+    if (Object.hasOwn(value, "mode")) {
+      const value4 = value["mode"];
+      if (!(value4 === "SinglePage" || value4 === "Infinite")) report(issues, [...path, "mode"], "must be one of \"SinglePage\", \"Infinite\"");
+    }
+    if (Object.hasOwn(value, "pageSize")) {
+      const value5 = value["pageSize"];
+      if (!Number.isInteger(value5)) report(issues, [...path, "pageSize"], "must be an integer");
+      if (typeof value5 === "number") {
+        if (value5 < 0) report(issues, [...path, "pageSize"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "paginated")) {
+      const value6 = value["paginated"];
+      if (!(typeof value6 === "boolean")) report(issues, [...path, "paginated"], "must be a boolean");
+    }
+    if (Object.hasOwn(value, "path")) {
+      const value7 = value["path"];
+      if (!Array.isArray(value7)) report(issues, [...path, "path"], "must be an array");
+      if (Array.isArray(value7)) {
+        for (const [index8, item9] of value7.entries()) {
+          if (!(typeof item9 === "string")) report(issues, [...path, "path", index8], "must be a string");
+        }
+      }
+    }
+    if (Object.hasOwn(value, "targetType")) {
+      const value10 = value["targetType"];
+      if (!(typeof value10 === "string")) report(issues, [...path, "targetType"], "must be a string");
+    }
+  }
+  return issues.length === count;
+}
+export const RefetchSpec = standard(checkRefetchSpec, { "$ref":"#/$defs/RefetchSpec", $defs: { "RefetchSpec": $def_RefetchSpec } });
 
 export type SchemaError = { readonly "_tag": "SchemaError"; readonly "code": string; readonly "message": string };
 function checkSchemaError(value: unknown, path: Path, issues: Issues): value is SchemaError {
@@ -1310,7 +1926,7 @@ function checkDocumentExplainOutput(value: unknown, path: Path, issues: Issues):
   }
   return issues.length === count;
 }
-export const DocumentExplainOutput = standard(checkDocumentExplainOutput, { "additionalProperties":false,"properties":{"client":{"type":"string"},"diagnostics":{"items":{"$ref":"#/$defs/Diagnostic"},"type":"array"},"document":{"$ref":"#/$defs/DocumentExplanation"}},"required":["document","diagnostics"],"type":"object", $defs: { "ArtifactKind": $def_ArtifactKind, "Diagnostic": $def_Diagnostic, "DocumentExplanation": $def_DocumentExplanation, "ExplainKey": $def_ExplainKey, "ExplainList": $def_ExplainList, "ExplainSelection": $def_ExplainSelection, "ExplainVariable": $def_ExplainVariable } });
+export const DocumentExplainOutput = standard(checkDocumentExplainOutput, { "additionalProperties":false,"properties":{"client":{"type":"string"},"diagnostics":{"items":{"$ref":"#/$defs/Diagnostic"},"type":"array"},"document":{"$ref":"#/$defs/DocumentExplanation"}},"required":["document","diagnostics"],"type":"object", $defs: { "ArtifactKind": $def_ArtifactKind, "Diagnostic": $def_Diagnostic, "DocumentExplanation": $def_DocumentExplanation, "ExplainKey": $def_ExplainKey, "ExplainList": $def_ExplainList, "ExplainSelection": $def_ExplainSelection, "ExplainVariable": $def_ExplainVariable, "GraphQLFields": $def_GraphQLFields, "GraphQLValue": $def_GraphQLValue, "ListSpec": $def_ListSpec, "LoadingSpec": $def_LoadingSpec, "PaginationSpec": $def_PaginationSpec, "RefetchSpec": $def_RefetchSpec } });
 
 export type FailureCompileFailed = CompileFailed;
 function checkFailureCompileFailed(value: unknown, path: Path, issues: Issues): value is FailureCompileFailed {
@@ -1734,6 +2350,7 @@ export const projectCheck = {
 export const projectGenerate = {
   id: "project.generate",
   "description": "Compile GraphQL documents and write generated artifacts or declarations.",
+  "destructive": true,
   "idempotent": true,
   "audience": ["cli","mcp"],
   input: ProjectGenerateInput,
@@ -1744,6 +2361,7 @@ export const projectGenerate = {
 export const projectInit = {
   id: "project.init",
   "description": "Create flamme.config.ts, extend tsconfig.json, and ignore .flamme/ in .gitignore.",
+  "destructive": true,
   "idempotent": true,
   "audience": ["cli","mcp"],
   input: ProjectInitInput,

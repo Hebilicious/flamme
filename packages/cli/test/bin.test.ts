@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { tryFastGenerate } from '../src/fast-generate.js';
-import { main } from '../src/index.js';
+import { run } from '../src/index.js';
 import { createFixture, type CliFixture } from './fixture.js';
 
 const execFileAsync = promisify(execFile);
@@ -126,9 +126,9 @@ describe('thin JSON generate path', () => {
       }),
     ).toBeUndefined();
     expect(
-      await main(['generate', '--config', 'overlap-include.json'], invalidConfigFixture.io),
+      await run(['generate', '--config', 'overlap-include.json'], invalidConfigFixture.io),
     ).toBe(1);
-    expect(await main(['generate', '--config', 'null-inline.json'], invalidConfigFixture.io)).toBe(
+    expect(await run(['generate', '--config', 'null-inline.json'], invalidConfigFixture.io)).toBe(
       1,
     );
 
@@ -196,7 +196,7 @@ describe('thin JSON generate path', () => {
         [distBin, 'generate', '--config', 'flamme.config.json'],
         { cwd: project.root },
       );
-      expect(await main(['generate', '--config', 'flamme.config.json'], reference.io)).toBe(0);
+      expect(await run(['generate', '--config', 'flamme.config.json'], reference.io)).toBe(0);
 
       expect(await project.snapshot('.flamme')).toEqual(await reference.snapshot('.flamme'));
       expect(JSON.parse(fastRun.stdout.trim())).toEqual(JSON.parse(reference.out.join('\n')));
@@ -250,10 +250,10 @@ describe('thin JSON generate path', () => {
       );
       const probe = `
         import { createRequire } from 'node:module';
-        import { main } from ${JSON.stringify(new URL('../dist/index.js', import.meta.url).href)};
+        import { run } from ${JSON.stringify(new URL('../dist/index.js', import.meta.url).href)};
         const req = createRequire(import.meta.url);
-        const code = await main(['generate', '--config', 'flamme.config.json']);
-        const checkCode = await main(['check', '--config', 'flamme.config.json']);
+        const code = await run(['generate', '--config', 'flamme.config.json']);
+        const checkCode = await run(['check', '--config', 'flamme.config.json']);
         const loaded = Object.keys(req.cache);
         const heavy = loaded.filter((id) =>
           id.includes('/graphql/') || id.includes('/oxc-parser/') || id.includes('/@vue/compiler-sfc/'),

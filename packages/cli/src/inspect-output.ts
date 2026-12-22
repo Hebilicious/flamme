@@ -10,16 +10,6 @@ import type {
   FragmentReferences,
 } from '@flamme-graphql/core';
 
-import type {
-  DocumentExplanation as CatalogDocumentExplanation,
-  ExplainSelection as CatalogExplainSelection,
-} from './acidcatgen/catalog.js';
-
-/** Explanation shape accepted by {@link formatExplanation} (either core or catalog JSON). */
-export type FormattableExplanation = DocumentExplanation | CatalogDocumentExplanation;
-
-type FormattableSelection = ExplainSelection | CatalogExplainSelection;
-
 /** The label column every explanation line pads to. */
 const LABEL = 12;
 
@@ -36,15 +26,8 @@ function line(label: string, value: string): string {
   return `${label.padEnd(LABEL)}${value}`;
 }
 
-/** Reads one property from an unknown object without a type assertion. */
-function readProp(value: unknown, key: string): unknown {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? Reflect.get(value, key)
-    : undefined;
-}
-
 /** `key = value` for a defaulted variable, `key` alone otherwise. */
-function variableText(entry: FormattableExplanation['variables'][number]): string {
+function variableText(entry: DocumentExplanation['variables'][number]): string {
   return `${entry.name}: ${entry.type}${entry.hasDefault ? ' = <default>' : ''}`;
 }
 
@@ -54,28 +37,24 @@ function listText(entry: ExplainList): string {
 }
 
 /** `path (method, mode, pageSize n)` per `@paginate` field. */
-function paginationText(explanation: FormattableExplanation): string {
+function paginationText(explanation: DocumentExplanation): string {
   return explanation.paginated
     .map((path) => {
-      const field = findField(explanation.selection, path);
-      const method = readProp(field?.pagination, 'method');
-      const mode = readProp(field?.pagination, 'mode');
-      const pageSize = readProp(field?.pagination, 'pageSize');
-      if (typeof method !== 'string' || typeof mode !== 'string' || typeof pageSize !== 'number') {
-        return path.join('.');
-      }
-      return `${path.join('.')} (${method}, ${mode}, pageSize ${pageSize})`;
+      const pagination = findField(explanation.selection, path)?.pagination;
+      return pagination === undefined
+        ? path.join('.')
+        : `${path.join('.')} (${pagination.method}, ${pagination.mode}, pageSize ${pagination.pageSize})`;
     })
     .join(', ');
 }
 
 /** The selection row at a document-relative field path, if the tree has one. */
 function findField(
-  rows: readonly FormattableSelection[],
+  rows: readonly ExplainSelection[],
   path: readonly string[],
-): FormattableSelection | undefined {
-  let current: readonly FormattableSelection[] | undefined = rows;
-  let found: FormattableSelection | undefined;
+): ExplainSelection | undefined {
+  let current: readonly ExplainSelection[] | undefined = rows;
+  let found: ExplainSelection | undefined;
   for (const key of path) {
     found = (current ?? []).find((row) => row.key === key);
     current = found?.fields;
@@ -84,7 +63,7 @@ function findField(
 }
 
 /** The flags of one tree row, in a fixed order. */
-function flagsOf(row: FormattableSelection): string {
+function flagsOf(row: ExplainSelection): string {
   const flags: string[] = [];
   if (row.isKey === true) {
     flags.push('key');
@@ -98,19 +77,15 @@ function flagsOf(row: FormattableSelection): string {
   if (row.inlined === true) {
     flags.push('inlined');
   }
-  const loadingKind = readProp(row.loading, 'kind');
-  if (typeof loadingKind === 'string') {
-    const countVal = readProp(readProp(row.loading, 'list'), 'count');
-    const count = typeof countVal === 'number' ? `, count: ${countVal}` : '';
-    flags.push(`@loading(${loadingKind}${count})`);
+  if (row.loading !== undefined) {
+    const count = row.loading.list === undefined ? '' : `, count: ${row.loading.list.count}`;
+    flags.push(`@loading(${row.loading.kind}${count})`);
   }
-  const listName = readProp(row.list, 'name');
-  if (typeof listName === 'string') {
-    flags.push(`@list(${listName})`);
+  if (row.list !== undefined) {
+    flags.push(`@list(${row.list.name})`);
   }
-  const paginationMode = readProp(row.pagination, 'mode');
-  if (typeof paginationMode === 'string') {
-    flags.push(`@paginate(${paginationMode})`);
+  if (row.pagination !== undefined) {
+    flags.push(`@paginate(${row.pagination.mode})`);
   }
   if (row.updates !== undefined) {
     flags.push(`@updates(${row.updates.join(',')})`);
@@ -122,7 +97,7 @@ function flagsOf(row: FormattableSelection): string {
 }
 
 /** One tree row: indentation, key, type and flags. */
-function treeLine(row: FormattableSelection, depth: number): string {
+function treeLine(row: ExplainSelection, depth: number): string {
   const indent = '  '.repeat(depth);
   const key = row.key.length >= KEY_COLUMN ? `${row.key} ` : row.key.padEnd(KEY_COLUMN);
   const type = row.kind === 'field' ? row.modifiers : `on ${orNone(row.type)}`;
@@ -130,13 +105,13 @@ function treeLine(row: FormattableSelection, depth: number): string {
 }
 
 /** The whole tree, depth first. */
-function treeLines(rows: readonly FormattableSelection[], depth = 0): readonly string[] {
+function treeLines(rows: readonly ExplainSelection[], depth = 0): readonly string[] {
   return rows.flatMap((row) => [treeLine(row, depth), ...treeLines(row.fields ?? [], depth + 1)]);
 }
 
 /** Every line `flamme explain --human` prints for one document. */
 export function formatExplanation(
-  explanation: FormattableExplanation,
+  explanation: DocumentExplanation,
   client?: string,
 ): readonly string[] {
   const lines = [

@@ -134,6 +134,16 @@ describe('flamme mcp', () => {
       'project_generate',
       'project_init',
     ]);
+    const destructive = tools
+      .filter(
+        (tool: unknown) =>
+          typeof tool === 'object' &&
+          tool !== null &&
+          Reflect.get(Reflect.get(tool, 'annotations') ?? {}, 'destructiveHint') === true,
+      )
+      .map((tool: unknown) => String(Reflect.get(Object(tool), 'name')))
+      .toSorted();
+    expect(destructive).toEqual(['project_generate', 'project_init']);
     expect(names).not.toContain('lsp_serve');
     expect(names).not.toContain('mcp_serve');
 
