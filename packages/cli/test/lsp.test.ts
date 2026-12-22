@@ -252,7 +252,7 @@ describe('flamme lsp', () => {
     expect(JSON.parse(stderr.join('\n'))).toMatchObject({ kind: 'internal' });
   });
 
-  it('starts with an empty preset when no config exists and settles cleanly on pre-aborted signal', async () => {
+  it('returns 130 before startup and accepts EOF without a config', async () => {
     const root = mkdtempSync(join(tmpdir(), 'flamme-cli-lsp-nocfg-'));
     tempDirs.push(root);
     const stderr: string[] = [];
@@ -263,8 +263,8 @@ describe('flamme lsp', () => {
       { cwd: root, stdout: () => {}, stderr: (line) => stderr.push(line) },
       { input: new PassThrough(), output: new PassThrough(), signal: controller.signal },
     );
-    expect(code).toBe(0);
-    expect(stderr).toEqual([]);
+    expect(code).toBe(130);
+    expect(JSON.parse(stderr.join(''))).toMatchObject({ kind: 'cancelled' });
 
     const input = new PassThrough();
     const output = new PassThrough();

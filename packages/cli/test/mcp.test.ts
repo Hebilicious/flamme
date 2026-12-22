@@ -200,13 +200,15 @@ describe('flamme mcp', () => {
 
     const preAborted = new AbortController();
     preAborted.abort();
+    const unusedInput = new PassThrough();
     const preCode = await run(
       ['mcp'],
       { cwd: project.root, stdout: () => {}, stderr: (line) => stderr.push(line) },
-      { input: new PassThrough(), output: new PassThrough(), signal: preAborted.signal },
+      { input: unusedInput, output: new PassThrough(), signal: preAborted.signal },
     );
-    expect(preCode).toBe(0);
-    expect(stderr).toEqual([]);
+    expect(preCode).toBe(130);
+    expect(unusedInput.destroyed).toBe(false);
+    expect(JSON.parse(stderr.join(''))).toMatchObject({ kind: 'cancelled' });
   });
 
   it('honors an independently supplied input stream when output is omitted', async () => {
