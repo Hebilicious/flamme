@@ -337,13 +337,8 @@ export class Cache {
       }
       if (!exists) {
         for (const keyField of keyFields) {
-          const keyValue = keyObject[keyField];
-          if (
-            keyValue !== undefined &&
-            !this.storage.has(recordId, keyField, layer) &&
-            entry.fields[keyField] === undefined
-          ) {
-            writeField(recordId, keyField, keyValue);
+          if (entry.fields[keyField] === undefined) {
+            writeField(recordId, keyField, keyObject[keyField]);
           }
         }
       }

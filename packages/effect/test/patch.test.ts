@@ -10,13 +10,34 @@ import * as Queue from 'effect/Queue';
 import * as Stream from 'effect/Stream';
 import { describe, expect, it } from 'vitest';
 
-import { createClient, type RecordPatch } from '@flamme-graphql/runtime';
+import { createClient, type Client, type RecordPatch } from '@flamme-graphql/runtime';
 
 import { Flamme, clientLayer, patchRecord, patchStream, query } from '../src/index.js';
 import { Species, speciesPayload } from './fakes/artifacts.js';
 import { recordingTransport } from './fakes/transport.js';
 
 class FeedClosedError extends Data.TaggedError('FeedClosedError')<{ readonly reason: string }> {}
+
+function waitForSpeciesNameUpdate(
+  client: Client,
+  id: string,
+): Effect.Effect<{ readonly done: Deferred.Deferred<void>; readonly off: () => void }> {
+  return Effect.map(Deferred.make<void>(), (done) => ({
+    done,
+    off: client.cache.subscribe({
+      key: `Species:${id}::name-wait`,
+      rootType: 'Species',
+      parentID: `Species:${id}`,
+      selection: {
+        fields: { name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true } },
+      },
+      variables: () => ({}),
+      onMessage: () => {
+        Deferred.doneUnsafe(done, Exit.void);
+      },
+    }),
+  }));
+}
 
 describe('patchRecord and patchStream', () => {
   it('merges single and batched Stream patches into the normalized cache with zero refetches', async () => {
@@ -79,22 +100,10 @@ describe('patchRecord and patchStream', () => {
 
     const interrupted = Effect.gen(function* () {
       yield* query(Species, { variables: { id: '1' } });
-      const applied = yield* Deferred.make<void>();
-      const off = client.cache.subscribe({
-        key: 'Species:1::live-tick',
-        rootType: 'Species',
-        parentID: 'Species:1',
-        selection: {
-          fields: { name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true } },
-        },
-        variables: () => ({}),
-        onMessage: () => {
-          Deferred.doneUnsafe(applied, Exit.void);
-        },
-      });
+      const { done, off } = yield* waitForSpeciesNameUpdate(client, '1');
       try {
         const fiber = yield* Effect.forkChild(patchStream(liveStream));
-        yield* Deferred.await(applied);
+        yield* Deferred.await(done);
         yield* Fiber.interrupt(fiber);
       } finally {
         off();
@@ -159,21 +168,7 @@ describe('patchRecord and patchStream', () => {
 
         const fiber = yield* Effect.forkChild(patchStream(accountStream));
         const pushAccountPatch = yield* Deferred.await(accountPush);
-        const started = yield* Deferred.make<void>();
-        const off = client.cache.subscribe({
-          key: 'Species:1::account-check',
-          rootType: 'Species',
-          parentID: 'Species:1',
-          selection: {
-            fields: {
-              name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
-            },
-          },
-          variables: () => ({}),
-          onMessage: () => {
-            Deferred.doneUnsafe(started, Exit.void);
-          },
-        });
+        const { done: started, off } = yield* waitForSpeciesNameUpdate(client, '1');
         try {
           pushAccountPatch({ typename: 'Species', id: '1', fields: { name: 'Account A' } });
           yield* Deferred.await(started);
@@ -214,26 +209,12 @@ describe('patchRecord and patchStream', () => {
           }),
         );
 
-        const received = yield* Deferred.make<void>();
         const fiber = yield* Effect.forkChild(
           patchStream(publicStream, { stopOnClearData: false }),
         );
         const pushPublicPatch = yield* Deferred.await(publicPush);
         client.cache.clearData();
-        const off = client.cache.subscribe({
-          key: 'Species:2::public-check',
-          rootType: 'Species',
-          parentID: 'Species:2',
-          selection: {
-            fields: {
-              name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
-            },
-          },
-          variables: () => ({}),
-          onMessage: () => {
-            Deferred.doneUnsafe(received, Exit.void);
-          },
-        });
+        const { done: received, off } = yield* waitForSpeciesNameUpdate(client, '2');
         try {
           pushPublicPatch({ typename: 'Species', id: '2', fields: { name: 'Public Feed' } });
           yield* Deferred.await(received);

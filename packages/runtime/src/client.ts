@@ -1108,14 +1108,9 @@ export interface ConnectCacheStreamOptions extends PatchRecordOptions {
 }
 
 type ExternalStreamState =
-  | { readonly kind: 'opening'; readonly epoch: number; readonly generation: number }
-  | {
-      readonly kind: 'active';
-      readonly epoch: number;
-      readonly generation: number;
-      readonly closeSource: () => void;
-    }
-  | { readonly kind: 'detached'; readonly epoch: number; readonly generation: number }
+  | { readonly kind: 'opening'; readonly generation: number }
+  | { readonly kind: 'active'; readonly generation: number; readonly closeSource: () => void }
+  | { readonly kind: 'detached'; readonly generation: number }
   | { readonly kind: 'closed' };
 
 /**
@@ -1136,11 +1131,7 @@ export function connectCacheStream(
   };
 
   let nextGeneration = 1;
-  let state: ExternalStreamState = {
-    kind: 'opening',
-    epoch: client.cache.dataEpoch,
-    generation: nextGeneration,
-  };
+  let state: ExternalStreamState = { kind: 'opening', generation: nextGeneration };
   const currentState = (): ExternalStreamState => state;
 
   const reportError = (error: unknown): void => {
@@ -1165,7 +1156,7 @@ export function connectCacheStream(
     const openEpoch = client.cache.dataEpoch;
     const generation = nextGeneration;
     nextGeneration += 1;
-    state = { kind: 'opening', epoch: openEpoch, generation };
+    state = { kind: 'opening', generation };
     const closeSource = stream.subscribe((patch) => {
       const current = currentState();
       if (current.kind === 'closed' || current.kind === 'detached' || isClientDisposed(client)) {
@@ -1189,53 +1180,42 @@ export function connectCacheStream(
       closeQuietly(closeSource);
       return;
     }
-    state = { kind: 'active', epoch: openEpoch, generation, closeSource };
+    state = { kind: 'active', generation, closeSource };
   };
 
-  const stopClear = client.cache.onDataCleared(() => {
-    const previous = currentState();
-    if (previous.kind === 'closed') {
-      return;
-    }
-    const nextEpoch = client.cache.dataEpoch;
-    if (!restartOnClearData) {
-      if (previous.kind === 'active') {
-        state = {
-          kind: 'active',
-          epoch: nextEpoch,
-          generation: previous.generation,
-          closeSource: previous.closeSource,
-        };
-      } else {
-        state = { kind: previous.kind, epoch: nextEpoch, generation: previous.generation };
-      }
-      return;
-    }
-    const restartGeneration = nextGeneration;
-    nextGeneration += 1;
-    state = { kind: 'detached', epoch: nextEpoch, generation: restartGeneration };
-    if (previous.kind === 'active') {
-      closeQuietly(previous.closeSource);
-    }
-    const afterClose = currentState();
-    if (
-      afterClose.kind === 'closed' ||
-      afterClose.generation !== restartGeneration ||
-      client.cache.dataEpoch !== nextEpoch ||
-      isClientDisposed(client)
-    ) {
-      return;
-    }
-    try {
-      open();
-    } catch (error) {
-      const afterFail = currentState();
-      if (afterFail.kind !== 'closed' && client.cache.dataEpoch === nextEpoch) {
-        state = { kind: 'detached', epoch: nextEpoch, generation: nextGeneration++ };
-      }
-      reportError(error);
-    }
-  });
+  const stopClear = restartOnClearData
+    ? client.cache.onDataCleared(() => {
+        const previous = currentState();
+        if (previous.kind === 'closed') {
+          return;
+        }
+        const nextEpoch = client.cache.dataEpoch;
+        const restartGeneration = nextGeneration;
+        nextGeneration += 1;
+        state = { kind: 'detached', generation: restartGeneration };
+        if (previous.kind === 'active') {
+          closeQuietly(previous.closeSource);
+        }
+        const afterClose = currentState();
+        if (
+          afterClose.kind === 'closed' ||
+          afterClose.generation !== restartGeneration ||
+          client.cache.dataEpoch !== nextEpoch ||
+          isClientDisposed(client)
+        ) {
+          return;
+        }
+        try {
+          open();
+        } catch (error) {
+          const afterFail = currentState();
+          if (afterFail.kind !== 'closed' && client.cache.dataEpoch === nextEpoch) {
+            state = { kind: 'detached', generation: nextGeneration++ };
+          }
+          reportError(error);
+        }
+      })
+    : undefined;
 
   const disconnect = (): void => {
     const previous = currentState();
@@ -1243,7 +1223,7 @@ export function connectCacheStream(
       return;
     }
     state = { kind: 'closed' };
-    stopClear();
+    stopClear?.();
     internals.cleanups.delete(disconnect);
     if (previous.kind === 'active') {
       previous.closeSource();

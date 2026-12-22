@@ -268,32 +268,27 @@ export function patchStreamWith<E, R>(
     ...(options.layer === undefined ? {} : { layer: options.layer }),
     ...(options.create === undefined ? {} : { create: options.create }),
   };
-  return Effect.suspend(() => {
-    const startEpoch = client.cache.dataEpoch;
-    if (!stopOnClearData) {
-      return runPatchStream(client, stream, patchOptions, null);
-    }
-    return Effect.scoped(
-      Effect.gen(function* () {
-        const cleared = yield* Deferred.make<void>();
-        yield* Effect.acquireRelease(
-          Effect.sync(() =>
-            client.cache.onDataCleared(() => {
-              Deferred.doneUnsafe(cleared, Exit.void);
-            }),
-          ),
-          (stop) => Effect.sync(stop),
-        );
-        if (client.cache.dataEpoch !== startEpoch) {
-          return;
-        }
-        yield* runPatchStream(
-          client,
-          Stream.interruptWhen(stream, Deferred.await(cleared)),
-          patchOptions,
-          startEpoch,
-        );
-      }),
-    );
-  });
+  if (!stopOnClearData) {
+    return runPatchStream(client, stream, patchOptions, null);
+  }
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const cleared = yield* Deferred.make<void>();
+      const startEpoch = yield* Effect.acquireRelease(
+        Effect.sync(() => ({
+          epoch: client.cache.dataEpoch,
+          stop: client.cache.onDataCleared(() => {
+            Deferred.doneUnsafe(cleared, Exit.void);
+          }),
+        })),
+        ({ stop }) => Effect.sync(stop),
+      );
+      yield* runPatchStream(
+        client,
+        Stream.interruptWhen(stream, Deferred.await(cleared)),
+        patchOptions,
+        startEpoch.epoch,
+      );
+    }),
+  );
 }

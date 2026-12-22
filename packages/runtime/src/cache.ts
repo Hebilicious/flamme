@@ -138,15 +138,13 @@ export interface WriteResult {
 export type RecordPatchKey = string | number | Readonly<Record<string, unknown>>;
 
 /** Partial field update targeting one normalized cache record by GraphQL typename and key. */
-export interface RecordPatch<
-  TFields extends Readonly<Record<string, unknown>> = Readonly<Record<string, unknown>>,
-> {
+export interface RecordPatch {
   /** GraphQL object type name (for example `'Stock'` or `'Species'`). */
   readonly typename: string;
   /** Key value(s) matching the type's configured key fields (`@key`, `keys`, or `defaultKeys`). */
   readonly id: RecordPatchKey;
   /** Partial map of cache field keys to values (`undefined` entries are skipped; `null` sets `null`). */
-  readonly fields: TFields;
+  readonly fields: Readonly<Record<string, unknown>>;
 }
 
 export interface PatchRecordOptions {

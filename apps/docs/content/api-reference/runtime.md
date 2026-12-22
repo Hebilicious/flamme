@@ -2239,12 +2239,10 @@ interface ReadResult<TData> {
 `interface` · `src/cache.ts`
 
 ```ts
-interface RecordPatch<
-  TFields extends Readonly<Record<string, unknown>> = Readonly<Record<string, unknown>>,
-> {
+interface RecordPatch {
   readonly typename: string;
   readonly id: RecordPatchKey;
-  readonly fields: TFields;
+  readonly fields: Readonly<Record<string, unknown>>;
 }
 ```
 
