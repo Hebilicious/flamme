@@ -1,6 +1,9 @@
 /**
  * The AcidCat application for `@flamme-graphql/cli`: binds every generated
  * capability declaration in `src/acidcatgen/catalog.ts` to its handler.
+ *
+ * Handlers import their command module when called, so `--version`, `--help` and
+ * `mcp` start without loading `@flamme-graphql/core`.
  */
 
 import type { Readable, Writable } from 'node:stream';
@@ -16,12 +19,6 @@ import {
 } from '@acid-cat/core-ts';
 
 import * as catalog from './acidcatgen/catalog.js';
-import { executeCheck } from './commands/check.js';
-import { executeExplain } from './commands/explain.js';
-import { executeGenerate } from './commands/generate.js';
-import { executeInit } from './commands/init.js';
-import { executeLsp } from './commands/lsp.js';
-import { executeRefs } from './commands/refs.js';
 import { cliVersion } from './version.js';
 
 /** Runtime context supplied to every Flamme CLI and MCP capability handler. */
@@ -39,39 +36,55 @@ const capability = capabilitiesFor<FlammeCliContext>();
 /** `project.check` (`flamme check`). */
 export const projectCheck = capability({
   ...catalog.projectCheck,
-  run: (input, { context }) => executeCheck(context.cwd, input),
+  run: async (input, { context }) => {
+    const { executeCheck } = await import('./commands/check.js');
+    return await executeCheck(context.cwd, input);
+  },
 });
 
 /** `project.generate` (`flamme generate`). */
 export const projectGenerate = capability({
   ...catalog.projectGenerate,
-  run: (input, { context }) => executeGenerate(context.cwd, input),
+  run: async (input, { context }) => {
+    const { executeGenerate } = await import('./commands/generate.js');
+    return await executeGenerate(context.cwd, input);
+  },
 });
 
 /** `document.explain` (`flamme explain`). */
 export const documentExplain = capability({
   ...catalog.documentExplain,
-  run: (input, { context }) => executeExplain(context.cwd, input),
+  run: async (input, { context }) => {
+    const { executeExplain } = await import('./commands/explain.js');
+    return await executeExplain(context.cwd, input);
+  },
 });
 
 /** `fragment.refs` (`flamme refs`). */
 export const fragmentRefs = capability({
   ...catalog.fragmentRefs,
-  run: (input, { context }) => executeRefs(context.cwd, input),
+  run: async (input, { context }) => {
+    const { executeRefs } = await import('./commands/refs.js');
+    return await executeRefs(context.cwd, input);
+  },
 });
 
 /** `project.init` (`flamme init`). */
 export const projectInit = capability({
   ...catalog.projectInit,
-  run: (input, { context }) => executeInit(context.cwd, input),
+  run: async (input, { context }) => {
+    const { executeInit } = await import('./commands/init.js');
+    return await executeInit(context.cwd, input);
+  },
 });
 
 /** `lsp.serve` (`flamme lsp`). */
 export const lspServe = capability({
   ...catalog.lspServe,
   finishAfterCancel: true,
-  run: (input, { context, signal }) =>
-    executeLsp(
+  run: async (input, { context, signal }) => {
+    const { executeLsp } = await import('./commands/lsp.js');
+    return await executeLsp(
       {
         cwd: context.cwd,
         signal,
@@ -79,7 +92,8 @@ export const lspServe = capability({
         output: context.output,
       },
       input,
-    ),
+    );
+  },
 });
 
 /** `mcp.serve` (`flamme mcp`). */
