@@ -3148,17 +3148,18 @@ pub(crate) fn emit_tree_with_types<'a>(
     keep_artifact: impl Fn(&IrDocument) -> bool,
     types: impl Fn(&'a IrDocument) -> &'a [(String, String)],
 ) -> Vec<(String, String)> {
-    let mut files: Vec<(String, String)> = Vec::new();
     let conditional = conditional_fragments(documents);
-    for document in documents {
-        if !keep_artifact(document) {
-            continue;
-        }
-        files.push((
+    let artifacts: Vec<_> = documents
+        .iter()
+        .filter(|document| keep_artifact(document))
+        .map(|document| (document, types(document)))
+        .collect();
+    let mut files = crate::session::ordered_map(&artifacts, |&(document, fragment_types)| {
+        (
             format!("artifacts/{}.ts", document.name),
-            render_artifact(document, schema, config, &conditional, types(document)),
-        ));
-    }
+            render_artifact(document, schema, config, &conditional, fragment_types),
+        )
+    });
     files.push(("index.ts".into(), emit_index(documents)));
     files.push((
         "ambient.d.ts".into(),

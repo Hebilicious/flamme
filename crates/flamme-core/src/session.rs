@@ -790,7 +790,7 @@ fn artifact_on_disk(config: &RustConfig, name: &str) -> bool {
 }
 
 /// Runs independent document work in contiguous chunks and joins in source order.
-fn ordered_map<T: Sync, R: Send>(items: &[T], map: impl Fn(&T) -> R + Sync) -> Vec<R> {
+pub(crate) fn ordered_map<T: Sync, R: Send>(items: &[T], map: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let workers = std::thread::available_parallelism().map_or(1, usize::from).min(8);
     let chunk_size = items.len().div_ceil(workers).max(1);
     std::thread::scope(|scope| {
