@@ -220,14 +220,14 @@ function isSafeRelativePath(filePath: string): boolean {
   return segments.every((segment) => segment.length > 0 && segment !== '.' && segment !== '..');
 }
 
+/** Keeps an interrupt from killing the process while the tree is written. */
+function ignoreInterrupt(): void {}
+
 function publishFiles(files: readonly NativeOutFile[], output: string): boolean {
-  let staging: string;
+  process.on('SIGINT', ignoreInterrupt);
+  let staging: string | undefined;
   try {
     staging = mkdtempSync(`${output}-`);
-  } catch {
-    return false;
-  }
-  try {
     for (const file of files) {
       if (!isSafeRelativePath(file.path)) {
         throw new Error('unsafe output path');
@@ -240,8 +240,12 @@ function publishFiles(files: readonly NativeOutFile[], output: string): boolean 
     renameSync(staging, output);
     return true;
   } catch {
-    rmSync(staging, { recursive: true, force: true });
+    if (staging !== undefined) {
+      rmSync(staging, { recursive: true, force: true });
+    }
     return false;
+  } finally {
+    process.off('SIGINT', ignoreInterrupt);
   }
 }
 

@@ -24,6 +24,7 @@ import {
   type FlammeConfig,
   type ResolvedConfig,
 } from './config.js';
+import { isCancellation, stopIfCancelled } from './cancellation.js';
 import { clientOwnershipDiagnostics, documentCandidatesOf } from './clients.js';
 import { matchesAny } from './glob.js';
 import {
@@ -155,6 +156,11 @@ export interface GenerateOptions {
    * a plain run produces exactly the tree it produced before this option existed.
    */
   readonly persisted?: boolean;
+  /**
+   * Cancels the run: `generate()` rejects with the signal's reason before it writes or deletes a
+   * file. An abort that arrives once writing has started is ignored, so the write finishes.
+   */
+  readonly signal?: AbortSignal | undefined;
   /** Phase measurements; nothing else reads them. */
   readonly onPhase?: PhaseObserver;
   /**
@@ -709,6 +715,9 @@ async function generateWithRust(
   try {
     written = await emitProject(result, options);
   } catch (error) {
+    if (isCancellation(error, options.signal)) {
+      throw error;
+    }
     const code = error instanceof EmitError ? error.code : 'FLM2003';
     return {
       artifacts,
@@ -813,6 +822,7 @@ export async function emitProject(
     config: result.config,
     host,
     documentNames: result.documentNames,
+    signal: options.signal,
     ...(options.onPhase === undefined ? {} : { onPhase: options.onPhase }),
   });
   commitCache(options.cache, result.cacheState);
@@ -836,6 +846,8 @@ export interface LandTreeInput {
    */
   readonly artifactDirectories?: readonly string[];
   readonly onPhase?: PhaseObserver;
+  /** Cancels the landing before its first write. */
+  readonly signal?: AbortSignal | undefined;
 }
 
 /**
@@ -845,6 +857,7 @@ export interface LandTreeInput {
  */
 export async function landTree(input: LandTreeInput): Promise<readonly string[]> {
   const { config, host, documentNames } = input;
+  await stopIfCancelled(input.signal);
   const directories = input.artifactDirectories ?? ['artifacts'];
   const options = input.onPhase === undefined ? {} : { onPhase: input.onPhase };
   const entries = [...host.emit.entries()].toSorted((a, b) => compareNames(a[0], b[0]));
@@ -1882,6 +1895,7 @@ async function generateClients(
       host,
       documentNames,
       artifactDirectories: ['artifacts', ...runs.map((entry) => `${entry.name}/artifacts`)],
+      signal: options.signal,
       ...(options.onPhase === undefined ? {} : { onPhase: options.onPhase }),
     });
     if (options.cache !== undefined && Object.keys(cacheState).length > 0) {
@@ -1921,6 +1935,9 @@ async function generateClients(
       extraction,
     };
   } catch (error) {
+    if (isCancellation(error, options.signal)) {
+      throw error;
+    }
     const code = error instanceof EmitError ? error.code : 'FLM2003';
     return {
       artifacts,

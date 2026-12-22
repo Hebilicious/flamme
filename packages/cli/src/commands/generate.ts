@@ -5,8 +5,9 @@
 
 import { rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 
-import { fail, ok, type Result } from '@acid-cat/core-ts';
+import { callFailure, fail, ok, type Outcome } from '@acid-cat/core-ts';
 import {
   CompileError,
   ConfigError,
@@ -36,6 +37,15 @@ function isWriteFailure(diagnostic: Diagnostic): boolean {
   return diagnostic.code === 'FLM2003';
 }
 
+/**
+ * Lets Node deliver an interrupt that arrived while the config blocked the event loop: the poll for
+ * I/O that delivers it runs between the two immediates.
+ */
+async function deliverInterrupts(): Promise<void> {
+  await setImmediate();
+  await setImmediate();
+}
+
 /** Deletes the generated directory for `--force`, refusing to leave the project root. */
 async function clearRuntimeDir(config: ResolvedConfig): Promise<void> {
   const relativeDir = toPosix(relative(config.projectDir, config.runtimeDir));
@@ -59,28 +69,39 @@ async function clearRuntimeDir(config: ResolvedConfig): Promise<void> {
   }
 }
 
-/** Runs `project.generate` and returns its AcidCat outcome. */
+/**
+ * Runs `project.generate` and returns its AcidCat outcome. An abort of `signal` before the first
+ * write or deletion cancels it; a later one is ignored, so the write finishes.
+ */
 export async function executeGenerate(
   cwd: string,
   input: ProjectGenerateInput,
+  signal?: AbortSignal,
 ): Promise<
-  Result<ProjectGenerateOutput, FailureConfigError | FailureSchemaError | FailureCompileFailed>
+  Outcome<ProjectGenerateOutput, FailureConfigError | FailureSchemaError | FailureCompileFailed>
 > {
   try {
     const config = await loadProjectConfig(cwd, input.config);
     assertClientName(config, input.client);
     if (input.force === true) {
+      await deliverInterrupts();
+      signal?.throwIfAborted();
       await clearRuntimeDir(config);
     }
+    const cancel = input.force === true ? undefined : signal;
     if (input.declarations === true) {
-      const decls = await emitDeclarations(config);
+      const decls = await emitDeclarations(config, cancel);
       return ok({
         written: [...decls.written],
         declarations: true,
         diagnostics: [],
       });
     }
-    const result = await generate(config, { update: true, persisted: input.persisted === true });
+    const result = await generate(config, {
+      update: true,
+      persisted: input.persisted === true,
+      signal: cancel,
+    });
     const diagnostics = jsonDiagnostics(result.diagnostics, config);
     const schemaFailure = schemaFailureOf(result.diagnostics);
     if (schemaFailure !== undefined) {
@@ -106,6 +127,9 @@ export async function executeGenerate(
       diagnostics,
     });
   } catch (error) {
+    if (signal?.aborted === true && error === signal.reason) {
+      return callFailure('cancelled', 'The call was cancelled.');
+    }
     return fail(mapCoreError(error));
   }
 }
