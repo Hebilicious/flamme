@@ -20,6 +20,11 @@ import {
   useFlammeTelemetry,
 } from '../src/telemetry.js';
 
+/** How often the wire was asked for one operation. */
+function readsOf(name: string) {
+  return useFlammeTelemetry().events.value.filter((event) => event.operationName === name).length;
+}
+
 function fixture() {
   const context = createContext();
   const schema = createSchema(context);
@@ -463,7 +468,6 @@ it('searches effects and filters power, priority, class and type locally, then s
   const { wrapper, client } = app;
   const hud = useFlammeTelemetry();
   await waitFor(() => wrapper.find('.tally').text() === '797', client);
-  const initial = hud.totalRequests.value;
   async function filter(label: string, key: string, input: string) {
     if (key === 'type' || key === 'class' || key === 'priority') {
       await button(app, input, '[role="group"][aria-label="' + label + '"]').trigger('click');
@@ -487,7 +491,7 @@ it('searches effects and filters power, priority, class and type locally, then s
   const row = wrapper.find('[data-slug="thunderbolt"]');
   await row.trigger('focus');
   expect(wrapper.find('.inspector').text()).toContain('Has a chance to paralyze the target.');
-  expect(hud.totalRequests.value).toBe(initial);
+  expect(readsOf('MovesIndex')).toBe(1);
   await row.trigger('keydown', { key: 'Enter' });
   await waitFor(() => wrapper.findAll('.holders a').length === 36, client);
   expect(app.router.currentRoute.value.query['move']).toBe('thunderbolt');
@@ -520,7 +524,6 @@ it('groups regular and hidden ability slots, filters holders and sorts the local
   expect(wrapper.find('.tally').text()).toContain('of 284');
   expect(wrapper.find('[aria-label="Regular"] a[href="/104"]').text()).toContain('Cubone');
   expect(wrapper.find('[aria-label="Hidden"] a[href="/25"]').text()).toContain('Pikachu');
-  const initial = useFlammeTelemetry().totalRequests.value;
   await wrapper.find('[aria-label="Search holders"]').setValue('Pika');
   expect(wrapper.findAll('.holders a')).toHaveLength(1);
   await wrapper.find('[aria-label="Close details"]').trigger('click');
@@ -537,7 +540,7 @@ it('groups regular and hidden ability slots, filters holders and sorts the local
   await button(app, 'Gen IX', 'dialog').trigger('click');
   await waitFor(() => app.router.currentRoute.value.query['gen'] === '9', client);
   expect(wrapper.findAll('.item').every((n) => n.text().includes('IX'))).toBe(true);
-  expect(useFlammeTelemetry().totalRequests.value).toBe(initial);
+  expect(readsOf('AbilitiesIndex')).toBe(1);
 });
 
 it('shows real query completions in the Lens and pauses only its display', async ({
@@ -660,7 +663,7 @@ it('keeps move details readable when a learner request fails and retries just th
   const app = await mountApp({
     path: '/moves?move=thunderbolt&type=electric&class=special&q=thunderbolt',
     transport: (request, signal) =>
-      refused && request.operationName === 'MoveLearners'
+      refused && request.operationName.startsWith('MoveLearners')
         ? Promise.resolve({ data: null, errors: [{ message: 'Unavailable' }] })
         : transport(request, signal),
   });

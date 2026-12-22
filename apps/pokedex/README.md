@@ -146,8 +146,12 @@ out of view. The same holds for a move opened from a species.
   paths. Global search, evolution conditions and held items all link to the same records.
 
 On the first tool visit, the production app warms the other tool screens and indexes for offline
-use when the service worker is active and Data Saver is off. Detail lists
-are fetched on demand.
+use when the service worker is active and Data Saver is off.
+
+The species behind a move or an ability are ready before you choose it. Their index leaves them
+out. When the list rests, `src/record-species.ts` asks for the rows on screen through each record’s
+own fragment key, and Flamme sends them as one request. The panel reads the same fragment from the
+cache with `fetchMissing`, so a row that was not ready holds its places until they arrive.
 
 Open the **Telemetry Lens** with the blue lens or dock status. **Wire** counts transport calls,
 **Cache hits** counts completed, fresh query reads that Flamme served from cache, and **Local

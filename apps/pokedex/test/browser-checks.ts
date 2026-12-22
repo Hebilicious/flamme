@@ -411,6 +411,36 @@ const PROBES: Readonly<Record<string, string>> = {
     const card = (name) => page.locator('[aria-label="Replace ' + name + '"]');
     await card('Pikachu').dragTo(card('Charizard'));
     await page.locator('.slot[data-member]').first().locator('[aria-label="Replace Pikachu"]').waitFor();`,
+  'a visible move or ability shows its species at once, from one batched read': `
+    await page.setViewportSize({ width: 934, height: 880 });
+    const batches = [];
+    page.on('request', (request) => {
+      if (/_Missing_Query"/.test(request.postData() ?? '')) batches.push(Object.keys(JSON.parse(request.postData()).variables).length);
+    });
+    for (const path of ['/moves', '/abilities']) {
+      batches.length = 0;
+      const warmed = page.waitForResponse((response) => (response.request().postData() ?? '').includes('"slug_5"'));
+      await page.goto(ORIGIN + path);
+      await (await warmed).finished();
+      await settle();
+      const seen = await page.evaluate(async () => {
+        const frame = () => new Promise((done) => requestAnimationFrame(done));
+        const states = [];
+        for (const at of [3, 5, 7]) {
+          const row = document.querySelectorAll('.records .item')[at];
+          const name = row.querySelector('strong').textContent.trim();
+          row.click();
+          do {
+            await frame();
+            if (document.querySelector('.place')) states.push(name + ' waited');
+          } while (document.querySelector('.inspector h2').textContent.trim() !== name);
+          if (!document.querySelector('.inspector .tile')) states.push(name + ' has no species');
+        }
+        return states;
+      });
+      failed.push(...seen.map((state) => path + ': ' + state));
+      if (batches.length > 2 || Math.max(...batches) > 40) failed.push(path + ': read in batches of ' + batches.join(', '));
+    }`,
   'dialogs open from their URL, and Back closes them': `
     await page.setViewportSize({ width: 934, height: 880 });
     await page.addInitScript(() => {

@@ -19,8 +19,8 @@ export default defineConfig({
   include: ['src/**/*.{gql,graphql,vue}'],
   runtimeDir: '.flamme',
   types: {
-    Move: { keys: ['slug'] },
-    Ability: { keys: ['slug'] },
+    Move: { keys: ['slug'], resolveQuery: { field: 'move', arg: 'slug', key: 'slug' } },
+    Ability: { keys: ['slug'], resolveQuery: { field: 'ability', arg: 'slug', key: 'slug' } },
     Item: { keys: ['slug'] },
     SpeciesMove: {
       keys: ['learned_at', 'method', 'generation', 'move'],
