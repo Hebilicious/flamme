@@ -813,7 +813,7 @@ pub(crate) fn ordered_map_with<T: Sync, R: Send, U>(
             .filter_map(|_| {
                 std::thread::Builder::new()
                     .stack_size(8 * 1024 * 1024)
-                    .spawn_scoped(scope, &work)
+                    .spawn_scoped(scope, work)
                     .ok()
             })
             .collect();
