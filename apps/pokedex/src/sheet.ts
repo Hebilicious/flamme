@@ -16,7 +16,7 @@ export const SHEET_QUERY_KEY = 'sheet';
 interface Changes {
   /** What the reader asked for while the router is still confirming it; `undefined` when settled. */
   readonly intent: ShallowRef<string | null | undefined>;
-  last: Promise<unknown>;
+  last: Promise<void>;
 }
 
 const changes = new WeakMap<Router, Changes>();
@@ -40,9 +40,11 @@ export function installSheets(router: Router): void {
     if (!leaves || popping || to.redirectedFrom !== undefined) return undefined;
     return { path: to.path, query: to.query, hash: to.hash, replace: true };
   });
-  router.afterEach(() => {
+  const settle = () => {
     popping = false;
-  });
+  };
+  router.afterEach(settle);
+  router.onError(settle);
 }
 
 /** The same query without its sheet, for a link that returns to the screen under it. */
@@ -69,12 +71,13 @@ export function useSheets(): Sheets {
     intent.value === undefined ? queryValue(route.query[SHEET_QUERY_KEY]) : intent.value,
   );
 
+  /** When the router fails to follow it reports the error itself, and the URL decides again. */
   function change(name: string | null, navigate: () => Promise<unknown>): Promise<void> {
     intent.value = name;
-    const settled = pending.last.then(navigate).then(() => {
+    const settle = () => {
       if (pending.last === settled) intent.value = undefined;
-      return undefined;
-    });
+    };
+    const settled: Promise<void> = pending.last.then(navigate).then(settle, settle);
     pending.last = settled;
     return settled;
   }
@@ -90,10 +93,11 @@ export function useSheets(): Sheets {
     if (router.options.history.state['back'] !== router.resolve(under).fullPath)
       return router.replace(under);
     return new Promise<void>((resolve) => {
-      const stop = router.afterEach(() => {
-        stop();
+      const settle = () => {
+        for (const stop of stops) stop();
         resolve();
-      });
+      };
+      const stops = [router.afterEach(settle), router.onError(settle)];
       router.back();
     });
   }
