@@ -106,6 +106,13 @@ const PROBES: Readonly<Record<string, string>> = {
     await scroll(0);
     if ((await read()) !== before) failed.push('the buttons moved on the way back');
     if (await named()) failed.push('the name stays after scrolling back');
+    await scroll(900);
+    await page.locator('.jump button').first().evaluate((button) => button.focus({ preventScroll: true }));
+    await page.keyboard.press('Shift+Tab');
+    const focused = () => page.evaluate(() => document.activeElement.closest('.chapter-rail') !== null);
+    if (!(await focused())) failed.push('the actions are not reachable from the keyboard');
+    await scroll(0);
+    if (!(await focused())) failed.push('scrolling up drops the keyboard focus');
     const total = await shift();
     if (total >= 0.01) failed.push('shifted by ' + total);`,
   'the longest entries fit the space the header keeps for them': `
