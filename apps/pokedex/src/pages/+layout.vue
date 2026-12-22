@@ -44,9 +44,8 @@ const tools = [
   { name: 'Items', to: '/items', icon: 'items' },
   { name: 'Party', to: '/party', icon: 'party' },
 ] as const;
-const section = computed(() =>
-  route.path === '/dex' ? 'dex' : (tools.find(({ to }) => route.path === to)?.icon ?? 'species'),
-);
+const tool = computed(() => tools.find(({ to }) => route.path === to));
+const section = computed(() => (route.path === '/dex' ? 'dex' : (tool.value?.icon ?? 'species')));
 const media = window.matchMedia?.(
   '(max-width: 48rem), (max-width: 62rem) and (max-height: 31.24rem)',
 );
@@ -250,11 +249,14 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="nav-slab nav-tools"
+            :aria-label="tool ? tool.name + ' · Tools' : 'Tools'"
+            :aria-current="tool && !handheld ? 'page' : undefined"
             :class="{ 'is-current': section !== 'dex' && section !== 'species' }"
             aria-haspopup="dialog"
             @click="panel = 'tools'"
           >
-            <InstrumentIcon name="tools" :size="19" />Tools
+            <InstrumentIcon :name="tool?.icon ?? 'tools'" :size="19" />{{ tool?.name ?? 'Tools' }}
+            <InstrumentIcon name="chevron-down" :size="14" />
           </button>
         </nav>
         <button
@@ -404,6 +406,7 @@ onBeforeUnmount(() => {
     </aside>
 
     <MobileTabBar
+      :tool="tool"
       :handheld="handheld"
       :dex-target="dexTarget"
       :species-target="speciesTarget"
@@ -1136,6 +1139,9 @@ onBeforeUnmount(() => {
   .crown {
     grid-template-columns: max-content minmax(0, 1fr) 44px 44px;
   }
+  .nav-slab {
+    flex: 1;
+  }
   .nav-tools {
     display: flex;
   }
@@ -1426,6 +1432,11 @@ onBeforeUnmount(() => {
 @media (max-width: 25rem) and (max-height: 31.24rem) {
   .dock {
     display: none;
+  }
+}
+@media (width <= 48rem) and (31.25rem <= height < 49rem) {
+  .shell {
+    --crown: 50px;
   }
 }
 </style>

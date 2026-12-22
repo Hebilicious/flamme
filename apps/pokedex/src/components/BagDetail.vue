@@ -26,7 +26,8 @@ fragment BagItem on Item {
 </fragment>
 
 <script setup vapor lang="ts">
-import { computed } from 'vue';
+import { useFittedContent } from '../fitted-content.js';
+import { computed, shallowRef } from 'vue';
 import { useFragment } from '@flamme-graphql/vue';
 import ItemIcon from './ItemIcon.vue';
 import NavLink from './NavLink.vue';
@@ -54,12 +55,14 @@ const summary = computed(() => {
     (!effect ||
       evolves.every(({ from, to }) => effect.includes(from.name) && effect.includes(to.name)))
   )
-    return '';
+    return description;
   return effect || description || 'No effect recorded.';
 });
+const detail = shallowRef<HTMLElement | null>(null);
+useFittedContent(detail, paths);
 </script>
 <template>
-  <section v-if="item" class="bag-detail">
+  <section v-if="item" class="bag-detail" ref="detail">
     <div class="display-case">
       <div class="tray">
         <ItemIcon :icon="item.icon" />
@@ -71,13 +74,6 @@ const summary = computed(() => {
           ><InstrumentIcon name="abilities" :size="17" />Champions</span
         >
       </div>
-    </div>
-    <div class="item-facts rail">
-      <div>
-        <span>Price</span
-        ><b>{{ item.cost === null ? 'Not sold' : '₽' + item.cost.toLocaleString('en-US') }}</b>
-      </div>
-      <div><span>Fling power</span><b>{{ item.flingPower ?? '—' }}</b></div>
     </div>
     <NavLink class="mega" v-if="item.megaSpecies" :to="'/' + item.megaSpecies.id">
       <SpecimenDial :id="item.megaSpecies.id" />
@@ -101,6 +97,16 @@ const summary = computed(() => {
         </NavLink>
       </div>
     </div>
+    <dl class="item-facts" v-if="item.cost || item.flingPower">
+      <div v-if="item.cost">
+        <dt>Price</dt>
+        <dd>₽{{ item.cost.toLocaleString('en-US') }}</dd>
+      </div>
+      <div v-if="item.flingPower">
+        <dt>Fling power</dt>
+        <dd>{{ item.flingPower }}</dd>
+      </div>
+    </dl>
   </section>
 </template>
 <style scoped>
@@ -108,11 +114,10 @@ const summary = computed(() => {
   display: grid;
   align-content: center;
   flex: 1;
-  gap: clamp(14px, 3.8cqw, 28px);
+  gap: clamp(12px, 3cqh, 26px);
   padding-block: 10px;
 }
 .display-case,
-.item-facts,
 .mega,
 .pair {
   display: grid;
@@ -124,7 +129,7 @@ const summary = computed(() => {
   display: grid;
   position: relative;
   place-items: center;
-  width: min(100%, 290px);
+  width: min(100%, 36cqh, 290px);
   justify-self: center;
   aspect-ratio: 1;
   border-radius: 50%;
@@ -142,7 +147,7 @@ const summary = computed(() => {
   border-radius: 50%;
 }
 .tray .item-icon {
-  --item-size: min(37cqw, 250px);
+  --item-size: min(35cqw, 32cqh, 250px);
   filter: drop-shadow(0 6px 3px #070c1c44);
 }
 .ident .legend {
@@ -160,34 +165,24 @@ const summary = computed(() => {
   align-items: center;
   font: 600 0.8125rem var(--body);
 }
-.item-facts {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  border-radius: 14px;
-  padding: 16px 4cqw;
-  background: linear-gradient(110deg, var(--ink-soft), var(--rail));
-  box-shadow: var(--seam), var(--lift);
-}
+.item-facts,
 .item-facts div {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  align-items: baseline;
   gap: 6px;
   flex-wrap: wrap;
 }
-.item-facts div + div {
-  border-inline-start: 1px solid var(--rule);
-  padding-inline-start: 3cqw;
+.item-facts {
+  gap: 8px 24px;
+  font: 500 0.8125rem/1.4 var(--body);
+  color: var(--muted);
 }
-.item-facts span {
-  font-size: 0.875rem;
-  color: var(--rail-muted);
-}
-.item-facts b {
-  font: 600 clamp(1rem, 3.8cqw, 1.5rem)/1.2 var(--digits);
-  color: var(--signal);
+.item-facts dd {
+  color: var(--ink);
+  font: 600 0.875rem var(--digits);
 }
 .bag-detail p {
-  font: 600 clamp(1rem, 3.2cqw, 1.25rem)/1.5 var(--body);
+  font: 600 clamp(1.0625rem, 3.75cqw, 1.5rem)/1.45 var(--body);
   max-width: 64ch;
   text-wrap: pretty;
 }
@@ -213,7 +208,7 @@ const summary = computed(() => {
   width: clamp(72px, 22cqw, 128px);
 }
 .mega p {
-  font-size: clamp(0.9375rem, 3.1cqw, 1.25rem);
+  font-size: clamp(1rem, 3.3cqw, 1.375rem);
 }
 .paths {
   display: grid;
@@ -235,8 +230,22 @@ const summary = computed(() => {
     font-size: 0.8125rem;
     padding: 4px;
   }
-  .item-facts div {
-    display: grid;
-  }
+}
+[data-compact].bag-detail {
+  gap: 10px;
+  padding-block: 4px;
+}
+[data-compact] .tray {
+  width: min(100%, 27cqh, 200px);
+}
+[data-compact] .tray .item-icon {
+  --item-size: min(35cqw, 24cqh, 180px);
+}
+[data-compact] .mega .specimen-dial {
+  width: clamp(60px, 20cqw, 96px);
+}
+[data-compact] .pair img {
+  width: 56px;
+  height: 56px;
 }
 </style>

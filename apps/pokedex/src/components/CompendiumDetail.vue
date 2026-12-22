@@ -1,4 +1,5 @@
 <script setup vapor lang="ts">
+import { useFittedContent } from '../fitted-content.js';
 import { computed, ref, shallowRef, watch } from 'vue';
 import { useQuery } from '@flamme-graphql/vue';
 import { DEX_SIZE, generationLabel, matchesDexSearch } from '../../shared/dex-search.js';
@@ -77,9 +78,11 @@ watch(search, () => {
   limit.value = 36;
   if (groups.value) recordLocalRead();
 });
+const detailRows = shallowRef<HTMLElement | null>(null);
+useFittedContent(detailRows, groups);
 </script>
 <template>
-  <div class="details">
+  <div class="details" ref="detailRows">
     <MoveSummary v-if="'damageClass' in record" :move="record" />
     <header v-else class="ability">
       <div class="emblem">
@@ -208,7 +211,7 @@ watch(search, () => {
   align-items: center;
   margin-block-end: 8px;
   font: 600 0.8125rem var(--digits);
-  color: var(--accent-ink);
+  color: color-mix(in srgb, var(--accent-ink) 45%, var(--ink));
 }
 .holders {
   display: grid;
@@ -240,5 +243,25 @@ watch(search, () => {
   .emblem svg {
     width: 28px;
   }
+}
+[data-compact].details,
+[data-compact] .groups {
+  gap: 10px;
+}
+[data-compact] .ability {
+  padding-block: 12px;
+}
+[data-compact] .emblem svg {
+  max-width: 82px;
+}
+[data-compact] .holders {
+  gap: 4px;
+}
+[data-compact] :deep(.tile:not(.alone)) {
+  min-height: 54px;
+}
+[data-compact] :deep(.tile img) {
+  max-width: 48px;
+  max-height: 48px;
 }
 </style>

@@ -333,4 +333,10 @@ function selectFlag(flag: Category): void {
     gap: 0.375rem;
   }
 }
+@container lcd (height < 42rem) {
+  .facet-label {
+    margin-block-start: 0;
+    min-height: 24px;
+  }
+}
 </style>

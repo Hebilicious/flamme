@@ -168,7 +168,7 @@ function choose(id: number) {
   position: relative;
   display: grid;
   place-items: center;
-  width: clamp(11rem, min(29cqw, 100cqh - 31rem), 22rem);
+  width: clamp(8rem, min(29cqw, 100cqh - 31rem), 22rem);
   aspect-ratio: 1;
   color: var(--accent-ink);
   border-radius: 50%;
@@ -343,7 +343,7 @@ function choose(id: number) {
     height: 20px;
   }
   .scope {
-    width: clamp(10rem, min(25cqw, 100cqh - 37rem), 15rem);
+    width: clamp(6rem, min(25cqw, 100cqh - 34rem), 15rem);
   }
 }
 @container scene (width < 49rem) {
@@ -459,6 +459,24 @@ function choose(id: number) {
   }
   .keypad .type-emblem {
     width: 19px;
+  }
+}
+@container lcd (height < 41rem) {
+  @container scene (width < 49rem) {
+    .match {
+      gap: 4px;
+    }
+    .keypad button {
+      min-height: 38px;
+    }
+    .keypad {
+      gap: 3px;
+    }
+  }
+  @container scene (width < 43rem) {
+    .scope {
+      width: 44px;
+    }
   }
 }
 </style>

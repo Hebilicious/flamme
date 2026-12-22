@@ -247,21 +247,13 @@ async function reorder(from: number | null, to: number) {
 </script>
 
 <template>
-  <section class="power-tool builder">
-    <header class="tool-head">
-      <div class="tool-heading">
-        <InstrumentIcon name="party" :size="28" />
-        <h1>Battle Box</h1>
+  <section class="power-tool builder" aria-labelledby="party-title">
+    <h1 class="visually-hidden" id="party-title" tabindex="-1">Battle Box</h1>
+    <div class="box-bar">
+      <div class="team-list">
+        <TeamSwitcher @switch="submit" />
         <span class="tool-meta">{{ teams.length }} / {{ MAX_TEAMS }} teams</span>
       </div>
-      <div class="tool-row">
-        <button type="button" class="key" :disabled="!count" @click="dialog = 'clear'">
-          Clear party
-        </button>
-      </div>
-    </header>
-    <div class="box-bar">
-      <TeamSwitcher @switch="submit" />
       <div class="team-actions">
         <button
           type="button"
@@ -296,6 +288,9 @@ async function reorder(from: number | null, to: number) {
           @click="dialog = 'delete'"
         >
           Delete
+        </button>
+        <button type="button" class="key" :disabled="!count" @click="dialog = 'clear'">
+          Clear party
         </button>
       </div>
     </div>
@@ -577,13 +572,20 @@ async function reorder(from: number | null, to: number) {
 <style scoped>
 .builder {
   display: grid;
-  grid-template-rows: auto auto auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
   padding-block: 8px 10px;
   height: 100cqh;
   container: box / inline-size;
 }
-.builder .tool-head {
-  margin-bottom: 6px;
+.team-list {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+  flex: 1;
+}
+.team-list .tool-meta {
+  white-space: nowrap;
 }
 .box-bar,
 .team-actions,
@@ -660,7 +662,7 @@ async function reorder(from: number | null, to: number) {
   min-height: 100%;
 }
 .slot {
-  --pitch: clamp(130px, (100cqh - 224px) / 3, 206px);
+  --pitch: clamp(120px, (100cqh - 160px) / 3, 206px);
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
   grid-template-rows: auto auto;
@@ -797,9 +799,12 @@ async function reorder(from: number | null, to: number) {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 3px;
 }
+.loadout-key:not(:has(.move-grid)),
+.loadout-key:has(.move-grid) .open-label {
+  margin-inline-end: calc(3 * var(--control, var(--hit)) + 4px);
+}
 .open-label {
   min-height: var(--hit);
-  margin-right: calc(3 * var(--hit) + 4px);
   padding: 0 6px;
   justify-content: center;
   background: var(--panel);
@@ -818,7 +823,7 @@ async function reorder(from: number | null, to: number) {
 .coverage {
   display: flex;
   flex-direction: column;
-  container: coverage / inline-size;
+  container: coverage / size;
 }
 .coverage .tool-switch {
   flex: none;
@@ -869,7 +874,7 @@ async function reorder(from: number | null, to: number) {
   border: 1px solid var(--divider);
   box-shadow: var(--seam);
   border-radius: 12px;
-  min-height: 72px;
+  min-height: clamp(56px, (100cqh - 126px) / 6, 72px);
   font: 600 0.8125rem var(--body);
 }
 .counts svg {
@@ -935,11 +940,14 @@ async function reorder(from: number | null, to: number) {
     gap: 7px;
   }
   .slot {
-    --pitch: 122px;
+    padding-block: 3px;
+    --pitch: clamp(96px, (100cqh - 168px) / 6, 122px);
   }
-  .squad {
-    grid-auto-rows: auto;
-    align-content: start;
+  .choose .specimen-dial {
+    width: 44px;
+  }
+  .loadout-key {
+    margin-block-start: 2px;
   }
   .slot:not([data-member]) .number {
     top: 50%;
@@ -959,22 +967,23 @@ async function reorder(from: number | null, to: number) {
   }
   .coverage,
   .roster {
+    container-type: inline-size;
     overflow: visible;
   }
   .empty .coverage {
     display: none;
   }
   .empty .roster {
-    height: 100%;
+    min-height: 0;
   }
   .empty.workbench {
-    grid-template-rows: 1fr;
+    grid-template-rows: minmax(0, 1fr);
   }
   .counts {
     min-height: 78px;
   }
 }
-@container box (width < 42rem) {
+@container box (width < 48rem) {
   .box-bar {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -988,21 +997,25 @@ async function reorder(from: number | null, to: number) {
     padding-inline: 4px;
     font-size: 0.8125rem;
   }
-  .tool-heading .tool-meta,
   .new-team svg {
     display: none;
-  }
-  .builder .tool-head {
-    gap: 4px;
-  }
-  .builder .tool-heading {
-    gap: 5px;
   }
   .sync {
     font-size: 0.6875rem;
   }
   .sync:has(button) {
     flex-wrap: wrap;
+  }
+}
+@container box (width < 25rem) {
+  .team-actions {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .team-actions .key {
+    padding-inline: 2px;
+    font-size: 0.75rem;
+    line-height: 1.2;
   }
 }
 @container roster (width < 22rem) {
@@ -1091,6 +1104,90 @@ async function reorder(from: number | null, to: number) {
     grid-template-columns: 1fr;
     font-size: 0.75rem;
     min-height: 86px;
+  }
+}
+@container coverage (height < 35rem) {
+  .breakdown {
+    min-height: 36px;
+  }
+  .counts {
+    gap: 0 4px;
+    min-height: 46px;
+  }
+  .counts svg {
+    height: 18px;
+    width: 18px;
+  }
+  .counts small:empty {
+    display: none;
+  }
+  .board {
+    gap: 4px;
+  }
+}
+@container scene (width < 48rem) {
+  .empty .squad {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: minmax(56px, 1fr);
+    height: 100%;
+  }
+  .empty .slot {
+    min-height: 0;
+  }
+  @container roster (width < 28rem) {
+    .empty .slot .choose {
+      flex-direction: column;
+    }
+    .empty .slot .number {
+      top: 0;
+      transform: none;
+    }
+  }
+}
+@container roster (23rem <= width < 37rem) {
+  .squad {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .slot {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
+    --pitch: clamp(128px, (100cqh - 160px) / 3, 200px);
+  }
+  .slot[data-member] .number {
+    display: none;
+  }
+  .badges {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+  }
+  .open-label svg:last-child {
+    display: none;
+  }
+}
+@container roster (23rem <= width < 32rem) {
+  .slot {
+    --control: clamp(32px, 9cqw, 44px);
+  }
+  .controls .icon-key {
+    min-width: var(--control);
+  }
+  .open-label {
+    padding-inline: 2px;
+    font-size: 0.8125rem;
+  }
+  .open-label svg {
+    display: none;
+  }
+  .choose {
+    padding-inline: 0;
+  }
+  .member :deep(.type-badge) {
+    padding-inline: 2px;
+    gap: 2px;
+  }
+  .member :deep(.type-badge .type-emblem) {
+    width: 12px;
   }
 }
 </style>

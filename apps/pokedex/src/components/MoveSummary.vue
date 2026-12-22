@@ -117,7 +117,7 @@ const { data: move } = useFragment(() => props.move, MoveFacts);
 .category {
   font: 600 0.8125rem/1.4 var(--digits);
   letter-spacing: 0.04em;
-  color: color-mix(in srgb, var(--type-fg) 60%, var(--ink));
+  color: var(--ink);
   text-transform: uppercase;
   gap: 6px;
 }
@@ -194,15 +194,15 @@ const { data: move } = useFragment(() => props.move, MoveFacts);
   text-wrap: pretty;
   margin: 0;
 }
-@container move-panel (height < 24rem) and (width >= 24rem) {
+@container move-panel (height < 30rem) {
   .move-reading {
     gap: 8px;
   }
   .crest {
-    width: 54px;
+    width: clamp(54px, 100cqh - 17rem, min(18cqw, 108px));
   }
   .heading h2 {
-    font-size: 1.5rem;
+    font-size: clamp(1.375rem, min(6cqw, 9cqh), 2.25rem);
     margin-top: 2px;
   }
   .parameters {
@@ -210,7 +210,7 @@ const { data: move } = useFragment(() => props.move, MoveFacts);
     gap: 6px 10px;
   }
   .gauge dd {
-    font-size: 1.125rem;
+    font-size: clamp(1.125rem, 6cqh, 1.5rem);
   }
   .move-reading p {
     font-size: 0.9375rem;
@@ -243,6 +243,12 @@ const { data: move } = useFragment(() => props.move, MoveFacts);
   .category {
     gap: 2px;
     font-size: 0.6875rem;
+  }
+}
+@container move-panel (height < 20rem) {
+  .parameters {
+    padding-block: 7px;
+    row-gap: 6px;
   }
 }
 </style>

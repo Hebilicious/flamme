@@ -406,7 +406,7 @@ const path = computed(() => {
   .family:not(.radial, .single) {
     --across: var(--rows);
     --down: var(--columns);
-    --pad: clamp(5rem, min(68cqw / var(--across), (86cqh - 9rem) / var(--down) - 5rem), 13rem);
+    --pad: clamp(3.5rem, min(68cqw / var(--across), (100cqh - 10rem) / var(--down) - 5rem), 13rem);
   }
   .family:not(.radial) .wiring g {
     transform: matrix(0, 1, 1, 0, 0, 0);
@@ -416,11 +416,11 @@ const path = computed(() => {
     top: var(--x);
   }
   .family {
-    min-height: calc(var(--down) * 10.125rem);
+    min-height: calc(var(--down) * 8.5rem);
   }
   .family.radial {
-    --pad: min(22cqw, 12cqh);
-    min-height: 30rem;
+    --pad: min(22cqw, clamp(3.5rem, (100cqh - 10rem) / 3 - 5.5rem, 7rem));
+    min-height: 25.5rem;
   }
   .branch :deep(.preview-name) {
     font-size: 0.875rem;
@@ -457,6 +457,14 @@ const path = computed(() => {
 @media (prefers-reduced-motion: reduce) {
   .pulse {
     animation: none;
+  }
+}
+@media (width <= 48rem) and (31.25rem <= height < 49rem) {
+  .family:not(.single) {
+    min-height: calc(var(--down) * 7.875rem);
+  }
+  .family.radial {
+    min-height: 23.625rem;
   }
 }
 </style>

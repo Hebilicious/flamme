@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
 import { generationFromQuery, generationLinkQuery } from '../generation-filter.js';
-import InstrumentIcon from './InstrumentIcon.vue';
+import InstrumentIcon, { type InstrumentIconName } from './InstrumentIcon.vue';
 import NavLink from './NavLink.vue';
 import RouteIndicator from './RouteIndicator.vue';
 
@@ -10,6 +10,7 @@ defineProps<{
   readonly dexTarget: RouteLocationRaw;
   readonly speciesTarget: RouteLocationRaw;
   readonly section: string;
+  readonly tool?: { name: string; icon: InstrumentIconName } | undefined;
   readonly handheld: boolean;
 }>();
 const emit = defineEmits<{
@@ -68,9 +69,12 @@ function search(event: MouseEvent): void {
       :class="{ 'is-on': section !== 'dex' && section !== 'species' }"
       :aria-current="section !== 'dex' && section !== 'species' ? 'page' : undefined"
       aria-haspopup="dialog"
+      :aria-label="tool ? tool.name + ' · Tools' : 'Tools'"
       @click="emit('tools')"
     >
-      <InstrumentIcon name="tools" :size="22" /><span class="tab-label">Tools</span>
+      <InstrumentIcon :name="tool?.icon ?? 'tools'" :size="22" /><span class="tab-label">{{
+        tool?.name ?? 'Tools'
+      }}</span>
     </button>
   </nav>
 </template>
@@ -151,6 +155,15 @@ function search(event: MouseEvent): void {
   }
   .tab {
     min-height: var(--hit);
+  }
+}
+@media (width <= 48rem) and (31.25rem <= height < 49rem) {
+  .tab-bar {
+    height: 48px;
+  }
+  .tab {
+    min-height: 44px;
+    gap: 0;
   }
 }
 </style>

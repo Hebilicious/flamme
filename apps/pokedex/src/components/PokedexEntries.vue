@@ -10,7 +10,8 @@ fragment EntryArchive on Species {
 </fragment>
 
 <script setup vapor lang="ts">
-import { computed, ref } from 'vue';
+import { useFittedContent } from '../fitted-content.js';
+import { computed, ref, shallowRef } from 'vue';
 import { useFragment } from '@flamme-graphql/vue';
 import GameBadges from './GameBadges.vue';
 import SpecimenDial from './SpecimenDial.vue';
@@ -20,6 +21,8 @@ const { data: species } = useFragment(() => props.species, EntryArchive);
 const entries = computed(() => species.value?.flavorEntries ?? []);
 const index = ref(0);
 const entry = computed(() => entries.value[index.value]);
+const games = shallowRef<HTMLElement | null>(null);
+useFittedContent(games, entries);
 </script>
 
 <template>
@@ -43,14 +46,16 @@ const entry = computed(() => entries.value[index.value]);
     </div>
     <div class="library" v-if="entries.length > 1">
       <h2 class="eyebrow">By game</h2>
-      <ol id="entry-list">
-        <li v-for="(item, i) in entries" :key="item.version">
-          <button type="button" :aria-pressed="index === i" @click="index = i">
-            <span class="slot">{{ String(i + 1).padStart(2, '0') }}</span>
-            <GameBadges :version="item.version" :size="20" />
-          </button>
-        </li>
-      </ol>
+      <div id="entry-list">
+        <ol ref="games">
+          <li v-for="(item, i) in entries" :key="item.version">
+            <button type="button" :aria-pressed="index === i" @click="index = i">
+              <span class="slot">{{ String(i + 1).padStart(2, '0') }}</span>
+              <GameBadges :version="item.version" :size="20" />
+            </button>
+          </li>
+        </ol>
+      </div>
     </div>
   </section>
 </template>
@@ -73,7 +78,7 @@ const entry = computed(() => entries.value[index.value]);
   min-width: 0;
 }
 .specimen-dial {
-  width: min(100%, clamp(13rem, 100cqh - 27rem, 27rem));
+  width: min(100%, clamp(8rem, 100cqh - 27rem, 27rem));
 }
 .transcript {
   border-radius: 18px;
@@ -112,6 +117,9 @@ const entry = computed(() => entries.value[index.value]);
 .library ol {
   list-style: none;
   margin: 0;
+  padding: 0;
+}
+#entry-list {
   padding: 3px 8px 3px 3px;
   height: 0;
   flex: auto;
@@ -171,13 +179,13 @@ li + li {
     grid-template-rows: 1fr;
   }
   .specimen-dial {
-    width: clamp(7rem, 19cqh, 11rem);
+    width: clamp(4rem, 100cqh - 31rem, min(19cqh, 11rem));
   }
   .single .specimen-dial {
     width: min(80%, 38cqh);
   }
   .transcript {
-    min-height: 12rem;
+    min-height: clamp(8rem, 100cqh - 25rem, 12rem);
     padding: 14px;
     border-radius: 12px;
   }
@@ -199,13 +207,34 @@ li + li {
     gap: 4px;
     padding: 0;
   }
-  .library ol {
-    min-height: 7rem;
+  #entry-list {
+    min-height: 6rem;
   }
   .library button {
     min-height: 46px;
     gap: 8px;
     padding: 6px 8px;
+  }
+}
+.library [data-compact] button {
+  min-height: 34px;
+  padding-block: 2px;
+}
+[data-compact] li + li {
+  margin-top: 2px;
+}
+.library [data-compact] :deep(.editions) {
+  gap: 2px 8px;
+}
+@media (width <= 48rem) and (31.25rem <= height < 49rem) {
+  .transcript {
+    padding-block: 7px;
+  }
+  .archive {
+    gap: 6px;
+  }
+  #entry-list {
+    min-height: 4rem;
   }
 }
 </style>

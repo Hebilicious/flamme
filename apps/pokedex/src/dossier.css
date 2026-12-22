@@ -1,7 +1,7 @@
 .dossier {
   --section-gap: 16px;
   --chapter-pad: 18px;
-  --well-height: clamp(390px, 100cqh - 248px, 480px);
+  --well-height: clamp(320px, 100cqh - 248px, 480px);
   --scene-pad: clamp(16px, 1.65vw, 28px);
   --scene-gap: 14px;
   --stage-rail: 52px;
@@ -59,7 +59,7 @@
 .dossier .chapter {
   min-width: 0;
   flex: 1 0 auto;
-  padding: var(--chapter-pad);
+  padding: clamp(var(--min-pad, 8px), 100cqh - 39rem, var(--chapter-pad)) var(--chapter-pad);
   border-radius: inherit;
   --ring-offset: -3px;
 }
@@ -355,8 +355,13 @@
 @media (max-width: 69.99rem) {
   .dossier {
     --identity-width: 284px;
-    --well-height: 390px;
+    --brief-width: 220px;
     --scene-gap: 8px;
+  }
+}
+@media (max-width: 61.99rem) {
+  .dossier {
+    --well-height: clamp(275px, 100cqh - 26rem, 390px);
   }
 }
 @media (max-width: 48rem) {

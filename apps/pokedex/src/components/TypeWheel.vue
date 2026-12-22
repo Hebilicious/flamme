@@ -218,7 +218,7 @@ async function navigate(event: KeyboardEvent) {
 }
 .disk {
   position: relative;
-  width: min(100%, max(28rem, 100cqh - 12rem));
+  width: min(100%, max(21rem, 100cqh - 8.5rem - clamp(24px, 4cqw, 72px)));
   aspect-ratio: 1;
   isolation: isolate;
   border-radius: 50%;
@@ -424,7 +424,7 @@ async function navigate(event: KeyboardEvent) {
   gap: 7px;
 }
 .targets button {
-  min-height: clamp(56px, (100cqh - 21.5rem) / 6, 90px);
+  min-height: clamp(44px, (100cqh - 23rem) / 6, 90px);
   border: 1px solid color-mix(in srgb, var(--type-color) 45%, var(--ink));
   border-radius: 12px;
   background: linear-gradient(
@@ -473,7 +473,7 @@ async function navigate(event: KeyboardEvent) {
 }
 @media (max-height: 48rem) {
   .wheel {
-    padding-block: 10px;
+    padding-block: 8px;
   }
   .console {
     gap: 12px;
@@ -517,7 +517,7 @@ async function navigate(event: KeyboardEvent) {
     gap: 6px;
   }
   .disk {
-    width: min(100%, max(16rem, 100cqh - 25.5rem));
+    width: min(100%, max(15rem, 100cqh - 25.5rem));
   }
   .spoke {
     min-width: 27px;
@@ -552,7 +552,7 @@ async function navigate(event: KeyboardEvent) {
     gap: 4px;
   }
   .targets button {
-    min-height: 62px;
+    min-height: clamp(54px, 100cqh - 35rem, 62px);
     border-radius: 9px;
   }
   .targets button span {
@@ -585,6 +585,45 @@ async function navigate(event: KeyboardEvent) {
   .guide {
     gap: 9px;
     padding-inline: 10px;
+  }
+}
+@container lcd (height < 39rem) {
+  @container scene (width < 46rem) {
+    .wheel {
+      gap: 3px;
+      padding-block: 4px;
+    }
+    .disk {
+      width: min(100%, max(12.5rem, 100cqh - 23.25rem));
+    }
+    .console,
+    .instrument-panel {
+      gap: 4px;
+    }
+    .targets button {
+      min-height: 44px;
+      display: grid;
+      grid-template-columns: auto auto;
+      grid-template-rows: 19px auto;
+      justify-content: center;
+      align-content: center;
+      gap: 2px;
+    }
+    .targets button span {
+      grid-column: 1/-1;
+      grid-row: 2;
+      text-align: center;
+    }
+    .targets button b {
+      font-size: 0.6875rem;
+    }
+    .mark::before {
+      width: 10px;
+    }
+    .targets button .type-emblem {
+      width: 17px;
+      height: 17px;
+    }
   }
 }
 </style>

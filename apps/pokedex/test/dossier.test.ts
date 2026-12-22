@@ -472,17 +472,22 @@ describe('Species dossier with the fixture schema', () => {
     expect(tm.text()).toContain('1');
     expect(view.find('.learnset .result .codes').text()).toBe('Y');
     expect(view.findAll('.learnset .result .codes .game-mark')).toHaveLength(1);
+    await view.find('.cartridge').trigger('click');
     expect(view.findAll('.games .game-mark')).toHaveLength(3);
     await button(view, 'Red / Blue', '.games').trigger('click');
     expect(view.find('.learnset .result').exists()).toBe(false);
     expect(tm.attributes('disabled')).toBeDefined();
+    await view.find('.cartridge').trigger('click');
     await button(view, 'Yellow', '.games').trigger('click');
     expect(view.find('.learnset .result').text()).toContain('Fly');
     expect(tm.attributes('disabled')).toBeUndefined();
+    await view.find('.cartridge').trigger('click');
     await view.find('[data-testid="species-gen-4"]').trigger('click');
-    await waitFor(() => view.find('.games').text().includes('Platinum'), app.client);
+    await waitFor(() => app.router.currentRoute.value.query['gen'] === '4', app.client);
+    await view.find('.cartridge').trigger('click');
+    expect(view.find('.games').text()).toContain('Platinum');
     expect(view.find('.games').text()).not.toContain('Yellow');
-    expect(view.find('.games [aria-pressed="true"]').text()).toBe('All');
+    expect(view.find('.games [aria-pressed="true"]').text()).toBe('All games');
   });
 
   it('keeps eight sibling branches under Eevee and lights only the path in focus', async ({
@@ -546,7 +551,9 @@ describe('Species dossier with the fixture schema', () => {
     const rows = () => view.findAll('.learnset .result');
     await waitFor(() => rows().length > 12, app.client);
     const initial = rows().length;
+    await view.find('.cartridge').trigger('click');
     expect(view.findAll('.move-generations button')).toHaveLength(9);
+    await view.find('.sheet-head button').trigger('click');
     const first = rows()[0]!.text();
     await rows()[0]!.trigger('keydown', { key: 'End' });
     expect(rows()[0]!.text()).not.toBe(first);
@@ -554,6 +561,7 @@ describe('Species dossier with the fixture schema', () => {
     expect(rows()[0]!.text()).toBe(first);
     expect(view.find('.learnset .pages').exists()).toBe(false);
     expect(rows().length).toBeGreaterThan(12);
+    await view.find('.filter-toggle').trigger('click');
     await view.find('button[aria-label="Sort moves"]').trigger('click');
     await button(view, 'Power', '[role="listbox"][aria-label="Sort moves"]').trigger('click');
     await view.find('[aria-label="Ascending"]').trigger('click');
@@ -563,9 +571,10 @@ describe('Species dossier with the fixture schema', () => {
     await rows()[0]!.trigger('keydown', { key: 'End' });
     expect(rows().at(-1)?.find('.power').text()).toContain('—');
     await button(view, 'Special', '.filters').trigger('click');
-    await view.find('.methods button[aria-label="TM"]').trigger('click');
     await view.find('button[aria-label="Move type"]').trigger('click');
     await button(view, 'Fire', '[role="listbox"][aria-label="Move type"]').trigger('click');
+    await view.find('.filters .primary').trigger('click');
+    await view.find('.methods button[aria-label="TM"]').trigger('click');
     await view.find('[aria-label="Search learnset"]').setValue('FIRE BLAST');
     expect(rows()).toHaveLength(1);
     expect(rows()[0]!.find('.stab').text()).toContain('STAB');
@@ -586,11 +595,14 @@ describe('Species dossier with the fixture schema', () => {
       'FIRE BLAST',
     );
     expect(view.find('.learnset .effect a').attributes('href')).toBe('/moves?move=fire-blast');
-    await button(view, 'Reset', '.learnset').trigger('click');
+    await view.find('.filter-toggle').trigger('click');
+    await view.find('.filters .reset').trigger('click');
     expect(rows()).toHaveLength(initial);
     await button(view, 'Status', '.filters').trigger('click');
+    await view.find('.filters .primary').trigger('click');
     expect(rows().length).toBeGreaterThan(0);
     expect(view.find('.learnset .stab').exists()).toBe(false);
+    await view.find('.cartridge').trigger('click');
     await view.find('[data-testid="species-gen-1"]').trigger('click');
     await waitFor(() => app.router.currentRoute.value.query['gen'] === '1', app.client);
     expect(rows().length).toBeGreaterThan(0);

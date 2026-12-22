@@ -158,9 +158,10 @@ const PROBES: Readonly<Record<string, string>> = {
         failed.push(width + ': End missed the last move');
       if (width < 700) {
         await page.keyboard.press('Enter');
-        await page.locator('.effect .dismiss').waitFor();
+        await page.locator('.learnset .dismiss').waitFor();
         await settle();
-        if (await page.locator('.cartridge').isVisible()) failed.push(width + ': filters obscure the move inspector');
+        if (await page.locator('.learnset .filter-toggle').isVisible() || await page.locator('.methods').isVisible()) failed.push(width + ': filters obscure the move inspector');
+        if (!await page.locator('.cartridge').isVisible()) failed.push(width + ': inspector lost the generation and game');
         await page.keyboard.press('Escape');
         await last.waitFor();
         await settle();
@@ -450,6 +451,108 @@ const PROBES: Readonly<Record<string, string>> = {
     await open();
     await value('HP',32,185);
     await value('Spe',2,122);`,
+  'a scrolled record keeps its mark and name without displacing the page': `
+    for (const [width, height] of [[934, 740], [390, 740]]) {
+      for (const path of ['/moves?move=thunderbolt', '/abilities?ability=pressure', '/items?item=water-stone', '/6?move=fire-blast#moves']) {
+        const learnset = path.endsWith('#moves');
+        await page.setViewportSize({width, height: learnset ? 514 : height});
+        await page.goto(ORIGIN + path);
+        const panel = page.locator(learnset ? '.learnset .effect' : '.inspector');
+        await panel.locator(learnset ? 'h2' : '.holders a, .paths a').first().waitFor();
+        await settle();
+        const name = await panel.locator('h2').innerText();
+        const bar = panel.locator('.record-name');
+        if (await bar.isVisible()) failed.push(path + ' duplicates its title');
+        const measure = () => panel.evaluate(el => {
+          const box = el.getBoundingClientRect();
+          const title = el.querySelector('h2').getBoundingClientRect();
+          return [box.x, box.y, box.width, box.height, title.top + el.scrollTop, title.left, title.width];
+        });
+        const before = await measure();
+        await panel.evaluate(el => el.scrollTop = el.scrollHeight);
+        await settle();
+        const shown = await panel.evaluate((el, name) => {
+          const box = el.getBoundingClientRect();
+          const bar = el.querySelector('.record-name');
+          const rect = bar?.getBoundingClientRect();
+          return bar?.innerText.trim() === name && bar.querySelector('svg, .item-icon') &&
+            rect.height > 0 && rect.top >= box.top && rect.bottom <= box.bottom &&
+            el.querySelector('h2').getBoundingClientRect().bottom <= box.top;
+        }, name);
+        if (!shown) failed.push(width + ': lost ' + name);
+        if (JSON.stringify(before) !== JSON.stringify(await measure()) || await shift() >= 0.01)
+          failed.push(width + ': ' + name + ' moved when pinned');
+        await panel.evaluate(el => el.scrollTop = 0);
+        await settle();
+        if (await bar.isVisible()) failed.push(path + ' duplicates its title on return');
+      }
+    }`,
+  'changing generation, game and filters leaves the learnset in place': `
+    for (const [width, height] of [[1440, 900], [934, 880], [390, 844]]) {
+      await page.setViewportSize({width, height});
+      await page.goto(ORIGIN + '/6?gen=1#moves');
+      await page.locator('#moves .result').first().waitFor();
+      await settle();
+      await page.evaluate(() => window.shift = 0);
+      const geometry = () => page.evaluate(() => ['.specimen-bar','.chapter-rail','.learnset .records','.methods','[aria-label="Search learnset"]'].map(selector => {
+        const b = document.querySelector(selector).getBoundingClientRect();
+        return [b.x, b.y, b.width, b.height];
+      }));
+      const before = JSON.stringify(await geometry());
+      const check = async label => {
+        await settle();
+        if (JSON.stringify(await geometry()) !== before) failed.push(width + ': ' + label + ' moved the list');
+      };
+      const cartridge = page.locator('button.cartridge');
+      for (const [gen, label] of [[4, 'Gen IV'], [9, 'Gen IX'], [1, 'Gen I']]) {
+        await cartridge.press('Enter');
+        await page.locator('[data-testid="species-gen-' + gen + '"]').press('Enter');
+        await page.waitForURL(url => url.searchParams.get('gen') === String(gen));
+        await cartridge.getByText(label, {exact: true}).waitFor();
+        if (!await cartridge.evaluate(el => document.activeElement === el)) failed.push(width + ': generation lost focus');
+        await check('Gen ' + gen);
+      }
+      await cartridge.click();
+      await page.locator('.games button[aria-label="Yellow"]').click();
+      await cartridge.getByText('Yellow').filter({visible:true}).waitFor();
+      await check('Yellow');
+      await page.locator('.methods button[aria-label="TM"]').click();
+      await check('TM');
+      await page.locator('.learnset .filter-toggle').click();
+      await page.locator('.filters [aria-label="Special"]').click();
+      await page.locator('.filters .primary').click();
+      await check('Special');
+      const total = await shift();
+      if (total >= 0.01) failed.push(width + ': learnset shifted by ' + total);
+      await page.goto(ORIGIN + '/931?gen=1#moves');
+      await cartridge.getByText('No Gen I', {exact: true}).waitFor();
+      await cartridge.getByText('Gen IX', {exact: true}).waitFor();
+      await check('Gen I unavailable');
+      await cartridge.click();
+      await page.locator('[data-testid="species-gen-9"]').click();
+      await page.waitForURL(url => url.searchParams.get('gen') === '9');
+      await check('Gen IX available');
+    }`,
+  'species screens fit without a short scrollbar': `
+    for (const [id, chapter] of [[488, 'overview'], [6, 'stats'], [931, 'field'], [25, 'entries'], [6, 'defense'], [133, 'evolution'], [150, 'moves'], [132, 'moves']]) {
+      const path = '/' + id + (chapter === 'overview' ? '' : '#' + chapter);
+      await page.goto(ORIGIN + path);
+      await page.locator('.nameplate .display').waitFor({state: 'attached'});
+      await page.locator('#' + chapter).waitFor();
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+      for (const [width, height] of [[320,844],[390,668],[390,844],[760,700],[934,700],[934,880],[1024,700],[1120,720],[1280,768],[1440,900],[1920,1080]]) {
+        await page.setViewportSize({width, height});
+        await settle();
+        const short = await page.evaluate(() => [...document.querySelectorAll('*')].flatMap(el => {
+          if (!el.clientHeight) return [];
+          const style = getComputedStyle(el);
+          const x = /auto|scroll/.test(style.overflowX) ? el.scrollWidth - el.clientWidth : 0;
+          const y = /auto|scroll/.test(style.overflowY) ? el.scrollHeight - el.clientHeight : 0;
+          return (x > 0 && x <= 80) || (y > 0 && y <= 80) ? [(el.id || el.className) + ' ' + x + '×' + y + 'px'] : [];
+        }));
+        if (short.length) failed.push(width + '×' + height + ' ' + path + ': ' + short.join(', '));
+      }
+    }`,
   'tool screens stay put through selection and local filtering': `
     for(const [width,height] of [[934,880],[390,844],[320,844]]) {
       await page.setViewportSize({width,height});
@@ -553,7 +656,9 @@ const PROBES: Readonly<Record<string, string>> = {
     await page.goto(ORIGIN + '/448');
     await page.locator('.nameplate:has-text("Lucario")').waitFor().catch(() => failed.push('Lucario did not open'));
     await page.locator('.chapter-rail [aria-controls="moves"]').click();
+    await page.locator('#moves .cartridge').click();
     await page.locator('#moves .games .game-mark').first().waitFor();
+    await page.keyboard.press('Escape');
     await page.locator('#moves .result').first().waitFor();`,
 };
 

@@ -109,7 +109,7 @@ function damage(value: number) {
 }
 .matrix {
   position: relative;
-  width: min(100%, max(27rem, 100cqh - 12.75rem), 44rem);
+  width: min(100%, max(24rem, 100cqh - 12.75rem), 44rem);
   aspect-ratio: 1;
   display: grid;
   place-items: center;
@@ -256,7 +256,7 @@ footer {
 @container scene (width < 51rem) {
   .defense {
     grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
+    gap: clamp(8px, 100cqh - 40rem, 16px);
     align-content: center;
     padding: 14px;
   }
@@ -264,7 +264,7 @@ footer {
     width: 100%;
     max-width: 32rem;
     grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 12px 6px;
+    gap: 10px 6px;
     aspect-ratio: auto;
   }
   .matrix::before,
@@ -278,7 +278,8 @@ footer {
     width: 100%;
     max-width: 64px;
     min-width: 0;
-    min-height: 54px;
+    min-height: 48px;
+    max-height: clamp(48px, (100cqh - 25rem) / 4, 64px);
     border-radius: 12px;
   }
   .matrix button b {
@@ -305,7 +306,7 @@ footer {
     gap: 4px;
   }
 }
-@container scene (width < 23rem) {
+@container scene (width < 21rem) {
   .matrix {
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
@@ -314,6 +315,38 @@ footer {
   }
   .detail small {
     max-width: 13ch;
+  }
+}
+@container lcd (height < 41rem) {
+  @container scene (width < 51rem) {
+    .matrix {
+      row-gap: 8px;
+    }
+    .matrix button {
+      min-height: 44px;
+      max-height: 48px;
+    }
+    .formula div {
+      min-height: 36px;
+    }
+    footer {
+      gap: 6px;
+    }
+  }
+}
+@media (width <= 48rem) and (31.25rem <= height < 49rem) {
+  .defense,
+  footer {
+    gap: 4px;
+  }
+  .matrix button {
+    max-height: 44px;
+  }
+  .reading {
+    margin-block-start: 0;
+  }
+  .formula div {
+    min-height: 32px;
   }
 }
 </style>

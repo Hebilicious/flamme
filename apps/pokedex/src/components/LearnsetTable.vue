@@ -7,6 +7,9 @@ import { normalizeSearchText } from '../../shared/dex-search.js';
 import { moveTypes } from '../move-options.js';
 import type { MoveEntry } from '../species-types.js';
 import CatalogList from './CatalogList.vue';
+import RecordBar from './RecordBar.vue';
+import TypeEmblem from './TypeEmblem.vue';
+import InstrumentSheet from './InstrumentSheet.vue';
 import MoveSummary from './MoveSummary.vue';
 import GameBadges from './GameBadges.vue';
 import DexSelect from './DexSelect.vue';
@@ -48,12 +51,18 @@ const columns = [
 type Column = (typeof columns)[number][0];
 const sorts = columns.map(([value, label]) => ({ value, label }));
 const methodRank = new Map<string, number>(MOVE_METHODS.map((method, i) => [method, i]));
+const filtering = ref(false);
 const search = ref('');
 const method = ref('');
 const damage = ref('');
 const moveType = ref('');
 const column = ref<Column>('level');
 const reverse = ref(false);
+const activeFilters = computed(
+  () =>
+    [moveType.value, damage.value, column.value !== 'level' || reverse.value].filter(Boolean)
+      .length,
+);
 const expanded = ref('');
 const preview = ref('');
 const list = shallowRef<{ focus: (index: number) => Promise<void> } | null>(null);
@@ -84,17 +93,7 @@ watch(preview, () => {
   if (effect.value) effect.value.scrollTop = 0;
 });
 watch(
-  [
-    search,
-    method,
-    damage,
-    moveType,
-    column,
-    reverse,
-
-    () => props.generation,
-    () => props.game,
-  ],
+  [search, method, damage, moveType, column, reverse, () => props.generation, () => props.game],
   () => {
     preview.value = '';
     expanded.value = '';
@@ -233,8 +232,11 @@ const current = computed(
 
 <template>
   <div class="learnset">
-    <div class="filters">
-      <h2 class="eyebrow">Filter</h2>
+    <div class="toolbar">
+      <slot />
+      <button type="button" class="key dismiss" aria-label="Back to moves" @click="close">
+        <InstrumentIcon name="chevron-left" :size="18" />Back
+      </button>
       <label class="field"
         ><InstrumentIcon name="search" :size="18" /><input
           type="search"
@@ -243,6 +245,25 @@ const current = computed(
           @keydown.down.prevent="list?.focus(0)"
           v-model="search"
       /></label>
+      <button
+        type="button"
+        class="key filter-toggle"
+        aria-label="Filters and sorting"
+        aria-haspopup="dialog"
+        :aria-pressed="activeFilters > 0"
+        @click="filtering = true"
+      >
+        <InstrumentIcon name="filter" :size="19" /><span>Filters</span>
+        <b v-if="activeFilters">{{ activeFilters }}</b>
+      </button>
+    </div>
+    <InstrumentSheet
+      v-if="filtering"
+      title="Filters and sorting"
+      class="filters"
+      @close="filtering = false"
+    >
+      <h3>Sort by</h3>
       <div class="mobile-sort">
         <DexSelect
           aria-label="Sort moves"
@@ -259,12 +280,14 @@ const current = computed(
           <InstrumentIcon :name="reverse ? 'arrow-down' : 'arrow-up'" :size="18" />
         </button>
       </div>
+      <h3>Move type</h3>
       <DexSelect
         aria-label="Move type"
         :model-value="moveType"
         :options="moveTypes"
         @update:model-value="moveType = String($event)"
       />
+      <h3>Damage class</h3>
       <div class="segments" role="group" aria-label="Damage class">
         <button
           v-for="[name, icon] in classes"
@@ -278,19 +301,24 @@ const current = computed(
           <InstrumentIcon :name="icon" :size="19" /><span>{{ name }}</span>
         </button>
       </div>
-      <button
-        type="button"
-        class="key reset"
-        title="Reset filters"
-        aria-label="Reset filters"
-        @click="
-          reset();
-          emit('reset');
-        "
-      >
-        <InstrumentIcon name="reset" :size="17" /><span>Reset</span>
-      </button>
-    </div>
+      <template #actions>
+        <button
+          type="button"
+          class="key reset"
+          title="Reset filters"
+          aria-label="Reset filters"
+          @click="
+            reset();
+            emit('reset');
+          "
+        >
+          <InstrumentIcon name="reset" :size="17" /><span>Reset</span>
+        </button>
+        <button type="button" class="key primary" @click="filtering = false">
+          Show {{ matched.length }} {{ matched.length === 1 ? 'move' : 'moves' }}
+        </button>
+      </template>
+    </InstrumentSheet>
     <div class="catalogue">
       <div class="methods rail" role="group" aria-label="Learn method">
         <RouteIndicator :section="method" />
@@ -320,9 +348,11 @@ const current = computed(
           <p class="empty">No matches. Adjust filters or reset.</p>
         </CatalogList>
         <aside ref="effect" class="effect" tabindex="-1">
-          <button class="key dismiss" type="button" @click="close">
-            <InstrumentIcon name="chevron-left" :size="18" />Moves
-          </button>
+          <RecordBar v-if="current" :key="current.key">
+            <TypeEmblem v-if="current.move.type" :type="current.move.type" />
+            <InstrumentIcon v-else name="moves" />
+            {{ current.move.name }}
+          </RecordBar>
           <template v-if="current">
             <div :key="current.key" class="reading">
               <MoveSummary :move="current.move" />
@@ -350,42 +380,56 @@ const current = computed(
 </template>
 <style scoped>
 .learnset {
+  flex: 1;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   min-height: 0;
   min-width: 0;
   gap: 8px;
 }
-.filters,
-.mobile-sort {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.toolbar {
+  display: grid;
+  grid-template-columns: minmax(17rem, 32%) minmax(0, 1fr) 7.5rem;
+  gap: 8px;
 }
-.filters h2 {
+.dismiss {
   display: none;
 }
-.filters .field {
-  flex: 1;
+.filter-toggle {
+  gap: 6px;
 }
-.filters .segments {
-  flex-wrap: nowrap;
+.filters h3 {
+  margin: 14px 0 8px;
 }
-.filters .segments button {
-  padding-inline: 8px;
+.filters h3:first-child {
+  margin-block-start: 0;
 }
 .mobile-sort {
-  width: 11rem;
+  display: flex;
+  gap: 6px;
 }
 .mobile-sort :deep(.dex-select) {
   flex: 1;
 }
-.filters > .dex-select {
-  width: 9rem;
+.filters .segments button {
+  padding-inline: 6px;
 }
-.filters :deep(.trigger) {
-  padding-inline: 7px;
-  gap: 4px;
+@container scene (width < 40rem) {
+  .toolbar {
+    grid-template-columns: minmax(8rem, 43%) minmax(0, 1fr) 44px;
+    gap: 5px;
+  }
+  .toolbar .field {
+    padding-inline: 6px;
+    gap: 4px;
+  }
+  .filter-toggle {
+    padding: 0;
+    gap: 2px;
+  }
+  .filter-toggle span {
+    display: none;
+  }
 }
 .catalogue {
   display: grid;
@@ -407,22 +451,21 @@ const current = computed(
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-gutter: stable;
-  padding: 6px 10px;
+  padding: 4px 10px;
+  scroll-padding-block-start: 54px;
+  overscroll-behavior: contain;
   border-radius: 14px;
   overflow-anchor: none;
 }
 .reading {
   display: grid;
-  gap: 12px;
+  gap: clamp(6px, 2.5cqh, 12px);
 }
 .availability {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-}
-.dismiss {
-  display: none;
 }
 .empty {
   text-align: center;
@@ -468,7 +511,7 @@ const current = computed(
     color: var(--on-rail);
   }
 }
-@container move-panel (height < 24rem) and (width >= 24rem) {
+@container move-panel (height < 30rem) and (width >= 22rem) {
   .reading {
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
@@ -481,30 +524,6 @@ const current = computed(
     padding-inline: 8px;
   }
 }
-@container scene (width >= 73rem) {
-  .learnset {
-    display: contents;
-  }
-  .filters {
-    flex-direction: column;
-    align-items: stretch;
-    align-self: start;
-    gap: 8px;
-  }
-  .filters h2 {
-    display: inline-flex;
-  }
-  .filters > .dex-select,
-  .mobile-sort {
-    width: 100%;
-  }
-  .catalogue {
-    grid-area: 1 / 2 / 3 / 3;
-  }
-  .filters .segments button span {
-    display: none;
-  }
-}
 @container scene (width < 62rem) {
   .methods {
     grid-template-columns: 0.8fr 1.3fr 0.8fr 0.8fr 1fr 1.2fr;
@@ -513,40 +532,25 @@ const current = computed(
     gap: 3px;
     font-size: 0.8125rem;
   }
-  .filters .segments button span,
-  .reset span {
-    display: none;
-  }
-  .filters .segments button {
-    min-width: 40px;
-  }
   .effect {
     padding-inline: 4px;
   }
 }
 @container scene (width < 44rem) {
-  .learnset:has(.opened),
-  .catalogue:has(.opened),
-  .catalog-panels.opened {
-    display: contents;
+  .catalogue:has(.opened) {
+    grid-template-rows: minmax(0, 1fr);
   }
-  .learnset:has(.opened) .filters,
+  .learnset:has(.opened) .dismiss {
+    display: inline-flex;
+    grid-column: 2/-1;
+    justify-self: end;
+  }
+  .learnset:has(.opened) .toolbar :is(.field, .filter-toggle),
   .catalogue:has(.opened) .methods {
     display: none;
   }
-  .filters {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-  }
-  .mobile-sort {
-    grid-column: span 2;
-    width: 100%;
-  }
-  .filters > .dex-select {
-    width: auto;
-  }
   .catalog-panels {
-    grid-template-columns: minmax(0, 1fr);
+    display: contents;
   }
   .catalog-panels:not(.opened) .effect,
   .opened .records {
@@ -557,37 +561,13 @@ const current = computed(
     gap: 2px;
     font-size: 0.75rem;
   }
-  .dismiss {
-    display: inline-flex;
-    margin-bottom: 12px;
-  }
-  .effect {
-    padding-block: 4px;
-  }
 }
 @container scene (width < 23rem) {
-  .mobile-sort {
-    gap: 3px;
-  }
-  .filters {
-    gap: 4px;
-    grid-template-columns: minmax(0, 1fr) 6.75rem auto;
-  }
-  .filters .field {
-    padding-inline: 6px;
-  }
-  .filters .field svg {
+  .toolbar .field svg {
     display: none;
-  }
-  .filters .segments button {
-    padding-inline: 4px;
-    min-width: 34px;
   }
   .methods button {
     font-size: 0.6875rem;
-  }
-  .filters :deep(.trigger) {
-    font-size: 0.8125rem;
   }
   .methods {
     padding-inline: 2px;
