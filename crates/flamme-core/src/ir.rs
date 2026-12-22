@@ -206,7 +206,7 @@ pub(crate) fn build_ir_with_types(
         },
     );
     if is_fragment {
-        selection = state.inject_keys(&selection, &root_type, &[], loading == Some("global"));
+        selection = state.inject_keys(selection, &root_type, &[], loading == Some("global"));
     }
 
     let mut fragment_selections: Vec<(String, SubscriptionSelection)> = Vec::new();
@@ -1045,10 +1045,10 @@ impl State<'_> {
             return result;
         }
 
-        let common_with_injections = with_injections(&common, &injections);
+        let common_with_injections = with_injections(common, &injections);
         let abstract_fields = abstract_fields_of(&common_with_injections, &branches);
         let mut result =
-            SubscriptionSelection { fields: with_injections(&fields, &injections), ..Default::default() };
+            SubscriptionSelection { fields: with_injections(fields, &injections), ..Default::default() };
         if !fragments.is_empty() {
             result.fragments = fragments;
         }
@@ -1123,10 +1123,8 @@ impl State<'_> {
                 },
             )
         });
-        if let Some(current) = child.as_ref() {
-            if !schema.is_leaf(&named) {
-                child = Some(self.inject_keys(current, &named, &path, cascade));
-            }
+        if !schema.is_leaf(&named) {
+            child = child.map(|current| self.inject_keys(current, &named, &path, cascade));
         }
         if let Some(current) = child.as_ref() {
             if pagination.as_ref().is_some_and(|spec| spec.paginated)
@@ -1398,7 +1396,7 @@ impl State<'_> {
     /// Injects the key field of a composite type right after `__typename` (§3.5).
     fn inject_keys(
         &mut self,
-        selection: &SubscriptionSelection,
+        selection: SubscriptionSelection,
         type_name: &str,
         path: &[String],
         cascade: bool,
@@ -1438,10 +1436,8 @@ impl State<'_> {
             map_set(&mut self.injected_keys, key_of(path, name), type_name.to_string());
         }
         SubscriptionSelection {
-            fields: with_injections(&selection.fields, &injections),
-            fragments: selection.fragments.clone(),
-            abstract_fields: selection.abstract_fields.clone(),
-            fragment_aliases: selection.fragment_aliases.clone(),
+            fields: with_injections(selection.fields, &injections),
+            ..selection
         }
     }
 }
@@ -1486,7 +1482,7 @@ fn injected_edges(
         node_path.push("edges".to_string());
         node_path.push("node".to_string());
         let node_selection = state.inject_keys(
-            &SubscriptionSelection { fields: node_fields, ..Default::default() },
+            SubscriptionSelection { fields: node_fields, ..Default::default() },
             &node_name,
             &node_path,
             cascade,
@@ -2172,11 +2168,11 @@ fn hide_selection(selection: &SubscriptionSelection) -> SubscriptionSelection {
 
 /// Places injections directly after `__typename` in a field record.
 fn with_injections(
-    fields: &JsObject<FieldSpec>,
+    fields: JsObject<FieldSpec>,
     injections: &JsObject<FieldSpec>,
 ) -> JsObject<FieldSpec> {
     if injections.is_empty() {
-        return fields.clone();
+        return fields;
     }
     let mut result: JsObject<FieldSpec> = JsObject::new();
     if let Some(spec) = fields.get(TYPENAME) {
