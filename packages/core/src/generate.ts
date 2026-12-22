@@ -63,6 +63,8 @@ import { artifactModulePath, compareNames } from './naming.js';
 import { toPosix } from './offsets.js';
 import {
   createCompilerHost,
+  setOutput,
+  snapshotFiles,
   type CompilerHost,
   type CompilerPlugin,
   type RouteDocument,
@@ -702,11 +704,14 @@ async function generateWithRust(
     ) {
       options.cache.native = result.cacheState.native;
     }
+    const files = snapshotFiles(host.emit);
     return {
       artifacts,
       diagnostics,
       written: [],
-      files: new Map(host.emit.entries()),
+      get files() {
+        return files();
+      },
       compiled,
       extraction: nativeRun.extraction,
     };
@@ -719,6 +724,7 @@ async function generateWithRust(
       throw error;
     }
     const code = error instanceof EmitError ? error.code : 'FLM2003';
+    const files = snapshotFiles(host.emit);
     return {
       artifacts,
       diagnostics: [
@@ -731,16 +737,21 @@ async function generateWithRust(
         }),
       ],
       written: [],
-      files: new Map(host.emit.entries()),
+      get files() {
+        return files();
+      },
       compiled,
       extraction: nativeRun.extraction,
     };
   }
+  const files = snapshotFiles(host.emit);
   return {
     artifacts,
     diagnostics,
     written,
-    files: new Map(host.emit.entries()),
+    get files() {
+      return files();
+    },
     compiled,
     extraction: nativeRun.extraction,
   };
@@ -1688,7 +1699,7 @@ function fillClientTree(
       ) {
         continue;
       }
-      host.emit.set(`${entry.name}/${file.path}`, file.contents);
+      setOutput(host.emit, `${entry.name}/${file.path}`, file.contents);
     }
     const importedFiles = new Set(
       entry.run.extraction.imports
@@ -1880,11 +1891,14 @@ async function generateClients(
     ) {
       options.cache.clients = cacheState;
     }
+    const files = snapshotFiles(host.emit);
     return {
       artifacts,
       diagnostics,
       written: [],
-      files: new Map(host.emit.entries()),
+      get files() {
+        return files();
+      },
       compiled,
       extraction,
     };
@@ -1926,11 +1940,14 @@ async function generateClients(
       delete options.cache.schemaHash;
       delete options.cache.lists;
     }
+    const files = snapshotFiles(host.emit);
     return {
       artifacts,
       diagnostics,
       written,
-      files: new Map(host.emit.entries()),
+      get files() {
+        return files();
+      },
       compiled,
       extraction,
     };

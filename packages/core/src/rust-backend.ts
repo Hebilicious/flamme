@@ -58,6 +58,9 @@ import { loadNativeModule, missingCompilerMessage, type NativeModule } from './n
 import { toPosix } from './offsets.js';
 import {
   createCompilerHost,
+  setOutput,
+  type GeneratedTree,
+  type Output,
   type CompilerHost,
   type CompilerPlugin,
   type RouteDocument,
@@ -116,7 +119,7 @@ export interface NativeResponse {
    * is not on disk. A document the cache served and whose module is already on
    * disk is not in here, so the writer never re-compares the whole tree.
    */
-  readonly files: readonly { readonly path: string; readonly contents: string }[];
+  readonly files: readonly { readonly path: string; readonly contents: Output }[];
   readonly diagnostics: readonly Diagnostic[];
   /** Every document, in extraction order, whether it was rebuilt or re-used. */
   readonly artifacts: readonly NativeArtifact[];
@@ -471,10 +474,7 @@ export async function runNative(
   let response: NativeResponse;
   try {
     const requestJson = JSON.stringify(request);
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the native module's own contract
-    response = JSON.parse(
-      files === undefined ? native.compileProject(requestJson) : native.compile(requestJson),
-    ) as NativeResponse;
+    response = compileTree(native, requestJson, files === undefined);
   } catch (error) {
     throw new CompileError([
       ...diagnostics,
@@ -502,6 +502,27 @@ export async function runNative(
         absolute: source.absolute,
       })),
     prepared: true,
+  };
+}
+
+interface TreeBinding {
+  compileTree?(request: string, walk: boolean): { metadata: string; tree: GeneratedTree };
+}
+
+/** JSON-only bindings supplied through FLAMME_NATIVE_PATH already include strings. */
+function compileTree(
+  native: NativeModule & TreeBinding,
+  request: string,
+  walk: boolean,
+): NativeResponse {
+  if (native.compileTree === undefined) {
+    return JSON.parse(walk ? native.compileProject(request) : native.compile(request));
+  }
+  const { metadata, tree } = native.compileTree(request, walk);
+  const response: NativeResponse = JSON.parse(metadata);
+  return {
+    ...response,
+    files: response.files.map(({ path }, index) => ({ path, contents: { tree, index } })),
   };
 }
 
@@ -758,7 +779,7 @@ export async function prepareNativeTree(
     if (artifacts !== undefined && name !== undefined && !artifacts.has(name)) {
       continue;
     }
-    host.emit.set(file.path, file.contents);
+    setOutput(host.emit, file.path, file.contents);
   }
   const documents = needsIr(plugins) ? rehydrateIrDocuments(run.response, run.extraction) : [];
   await host.afterExtract([...run.extraction.documents]);
