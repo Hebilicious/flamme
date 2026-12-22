@@ -24,7 +24,7 @@ use crate::contract::IrDocument;
 use crate::diagnostics::{
     Diagnostic, DiagnosticInput, Severity, SourceLocation, create_diagnostic, has_errors,
 };
-use crate::emit::emit_tree_filtered;
+use crate::emit::emit_tree_with_types;
 use crate::extract::{CachedFileResidue, RawDocument, SourceFile, extract_project_cached};
 use crate::graphql::ast::Definition;
 use crate::ir::{build_ir_with_types, fragment_types, transitive_spreads};
@@ -408,6 +408,8 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
 
     let mut documents: Vec<IrDocument> = Vec::new();
     let mut compiled: Vec<String> = Vec::new();
+    let types = std::cell::LazyCell::new(|| fragment_types(&extracted.documents, companion_index));
+    let mut reused_ir = HashSet::new();
     let current_fragments = fragment_raws(&extracted.documents, &prepared.index);
     if !has_errors(&diagnostics) {
         let previous_fragments =
@@ -420,9 +422,8 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
                 || previous.defer != config.defer
                 || previous.resolve_queries != resolve_queries
         });
-        let types = std::cell::LazyCell::new(|| fragment_types(&extracted.documents, companion_index));
         let build_ir = |document: &RawDocument, sources: &[RawDocument]| {
-            build_ir_with_types(document, sources, companion_index, &schema, config, types.to_vec())
+            build_ir_with_types(document, sources, companion_index, &schema, config, Vec::new())
         };
         for document in &extracted.documents {
             let cached = match (&previous, rebuild_everything) {
@@ -432,6 +433,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
             if can_reuse(document, companion_index, cached, &previous_fragments, &current_fragments)
             {
                 let mut ir = cached.expect("a re-usable document is a cached one").ir.clone();
+                reused_ir.insert(document.name.as_str());
                 ir.document = document.clone();
                 documents.push(ir);
             } else {
@@ -528,9 +530,20 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
     let mut tree: Vec<OutFile> = Vec::new();
     if !has_errors(&diagnostics) {
         let rebuilt: HashSet<&str> = compiled.iter().map(String::as_str).collect();
-        tree = emit_tree_filtered(&documents, &schema, config, request.options.persisted, |doc| {
-            rebuilt.contains(doc.name.as_str()) || !artifact_on_disk(config, &doc.name)
-        })
+        tree = emit_tree_with_types(
+            &documents,
+            &schema,
+            config,
+            request.options.persisted,
+            |doc| rebuilt.contains(doc.name.as_str()) || !artifact_on_disk(config, &doc.name),
+            |doc| {
+                if reused_ir.contains(doc.name.as_str()) {
+                    &doc.fragment_types
+                } else {
+                    &types
+                }
+            },
+        )
         .into_iter()
         .map(|(path, contents)| OutFile { path, contents })
         .collect();
@@ -591,6 +604,12 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
         })
         .collect();
 
+    let export_ir = |mut document: IrDocument| {
+        if !reused_ir.contains(document.name.as_str()) {
+            document.fragment_types = types.to_vec();
+        }
+        document
+    };
     let cache = if has_errors(&diagnostics) || !request.options.save_cache {
         None
     } else {
@@ -618,7 +637,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
                 .iter()
                 .map(|ir| CachedIr {
                     raw: raw_by_name.get(ir.name.as_str()).copied().unwrap_or("").to_string(),
-                    ir: ir.clone(),
+                    ir: export_ir(ir.clone()),
                 })
                 .collect(),
         })
@@ -636,7 +655,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
             documents: documents_out,
             imports,
             imported_names: extracted.imported_names.clone(),
-            ir_documents: if request.options.include_ir { Some(documents) } else { None },
+            ir_documents: request.options.include_ir.then(|| documents.into_iter().map(export_ir).collect()),
             ir_schema: if request.options.include_ir {
                 Some(crate::request::IrSchema {
                     possible_types: schema.possible_types.clone(),

@@ -1000,9 +1000,19 @@ pub fn emit_artifact(
     config: &RustConfig,
     conditional: &std::collections::HashSet<String>,
 ) -> String {
+    render_artifact(document, schema, config, conditional, &document.fragment_types)
+}
+
+fn render_artifact(
+    document: &IrDocument,
+    schema: &SchemaIndex,
+    config: &RustConfig,
+    conditional: &std::collections::HashSet<String>,
+    fragment_types: &[(String, String)],
+) -> String {
     let name = &document.name;
     let is_fragment = document.kind == ArtifactKind::Fragment;
-    let type_context = TypeContext { schema, config, document };
+    let type_context = TypeContext { schema, config, document, fragment_types };
 
     let key_block = if is_fragment {
         let mut lines: Vec<String> = vec![
@@ -1597,6 +1607,7 @@ struct TypeContext<'a> {
     config: &'a RustConfig,
     /// The document being emitted.
     document: &'a IrDocument,
+    fragment_types: &'a [(String, String)],
 }
 
 /// The rendering mode `renderType` is called with.
@@ -1794,7 +1805,7 @@ fn render_type(
     if mode == Mode::Unmasked {
         for (spread, _) in selection.fragments.iter() {
             let nested = fragment_selection_of(context.document, spread);
-            let condition = fragment_type_of(context.document, spread);
+            let condition = fragment_type_of(context.fragment_types, spread);
             let (Some(nested), Some(_condition)) = (nested, condition) else {
                 continue;
             };
@@ -1859,9 +1870,8 @@ fn fragment_selection_of<'a>(
 }
 
 /// The fragment type condition of a document by name (a `Map.get`, last write wins).
-fn fragment_type_of<'a>(document: &'a IrDocument, name: &str) -> Option<&'a str> {
-    document
-        .fragment_types
+fn fragment_type_of<'a>(types: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    types
         .iter()
         .rev()
         .find(|(key, _)| key == name)
@@ -2085,7 +2095,7 @@ fn collect_refs(
         visited: &mut Vec<String>,
     ) {
         for (spread, spec) in current.fragments.iter() {
-            let condition = fragment_type_of(context.document, spread);
+            let condition = fragment_type_of(context.fragment_types, spread);
             if !nested
                 && condition
                     .map(|condition| intersects(condition, type_name, context))
@@ -3151,6 +3161,19 @@ pub fn emit_tree_filtered<F: Fn(&IrDocument) -> bool>(
     persisted: bool,
     keep_artifact: F,
 ) -> Vec<(String, String)> {
+    emit_tree_with_types(documents, schema, config, persisted, keep_artifact, |doc| {
+        &doc.fragment_types
+    })
+}
+
+pub(crate) fn emit_tree_with_types<'a>(
+    documents: &'a [IrDocument],
+    schema: &SchemaIndex,
+    config: &RustConfig,
+    persisted: bool,
+    keep_artifact: impl Fn(&IrDocument) -> bool,
+    types: impl Fn(&'a IrDocument) -> &'a [(String, String)],
+) -> Vec<(String, String)> {
     let mut files: Vec<(String, String)> = Vec::new();
     let conditional = conditional_fragments(documents);
     for document in documents {
@@ -3159,7 +3182,7 @@ pub fn emit_tree_filtered<F: Fn(&IrDocument) -> bool>(
         }
         files.push((
             format!("artifacts/{}.ts", document.name),
-            emit_artifact(document, schema, config, &conditional),
+            render_artifact(document, schema, config, &conditional, types(document)),
         ));
     }
     files.push(("index.ts".into(), emit_index(documents)));
