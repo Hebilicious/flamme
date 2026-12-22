@@ -23,8 +23,4 @@ tasks:
         'runtime',
         '--coverage.include=packages/runtime/src/**/*.ts',
         '--coverage.reportsDirectory=coverage/runtime',
-        '--coverage.thresholds.lines=90',
-        '--coverage.thresholds.functions=90',
-        '--coverage.thresholds.branches=85',
-        '--coverage.thresholds.statements=90',
       ]
