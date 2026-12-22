@@ -149,7 +149,6 @@ export interface RecordPatch<
   readonly fields: TFields;
 }
 
-/** Options controlling how {@link Cache.patchRecord} applies partial record updates. */
 export interface PatchRecordOptions {
   /** Target cache layer. Defaults to the base layer. */
   readonly layer?: CacheLayer;

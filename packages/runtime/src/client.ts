@@ -1093,7 +1093,6 @@ export interface ExternalCacheStream {
   subscribe(push: (patch: RecordPatch | readonly RecordPatch[]) => void): () => void;
 }
 
-/** Options for {@link connectCacheStream}. */
 export interface ConnectCacheStreamOptions extends PatchRecordOptions {
   /**
    * Close and reopen the external stream when `client.cache.clearData()` runs (account switch).
