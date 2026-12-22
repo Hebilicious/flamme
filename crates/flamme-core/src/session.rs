@@ -788,35 +788,32 @@ fn artifact_on_disk(config: &RustConfig, name: &str) -> bool {
     std::fs::metadata(path).map(|metadata| metadata.is_file()).unwrap_or(false)
 }
 
-/// Runs independent document work in contiguous chunks and joins in source order. The caller runs a
-/// chunk itself when the system refuses its thread.
+/// Each worker takes an input and its output slot together. The caller drains the same
+/// queue, so all items still run if the system refuses to start a worker.
 pub(crate) fn ordered_map<T: Sync, R: Send>(items: &[T], map: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    let workers = std::thread::available_parallelism().map_or(1, usize::from).min(8);
-    let chunk_size = items.len().div_ceil(workers).max(1);
+    let workers = std::thread::available_parallelism().map_or(1, usize::from).min(8).min(items.len());
+    let mut results: Vec<Option<R>> = std::iter::repeat_with(|| None).take(items.len()).collect();
+    let jobs = std::sync::Mutex::new(items.iter().zip(&mut results));
+    let work = || loop {
+        let next = jobs.lock().expect("document queue").next();
+        let Some((item, slot)) = next else { break };
+        *slot = Some(map(item));
+    };
     std::thread::scope(|scope| {
-        let map = &map;
-        let mut chunks = items.chunks(chunk_size);
-        let first = chunks.next().unwrap_or_default();
-        let handles: Vec<_> = chunks
-            .map(|chunk| {
-                let worker = std::thread::Builder::new()
+        let handles: Vec<_> = (1..workers)
+            .filter_map(|_| {
+                std::thread::Builder::new()
                     .stack_size(8 * 1024 * 1024)
-                    .spawn_scoped(scope, move || chunk.iter().map(map).collect::<Vec<_>>());
-                (chunk, worker)
+                    .spawn_scoped(scope, &work)
+                    .ok()
             })
             .collect();
-        let mut results = Vec::with_capacity(items.len());
-        results.extend(first.iter().map(map));
-        for (chunk, worker) in handles {
-            match worker {
-                Ok(handle) => results.extend(
-                    handle.join().unwrap_or_else(|error| std::panic::resume_unwind(error)),
-                ),
-                Err(_) => results.extend(chunk.iter().map(map)),
-            }
+        work();
+        for worker in handles {
+            worker.join().unwrap_or_else(|error| std::panic::resume_unwind(error));
         }
-        results
-    })
+    });
+    results.into_iter().map(|slot| slot.expect("one result per document")).collect()
 }
 
 /// The message a file whose reader thread panicked reports.
