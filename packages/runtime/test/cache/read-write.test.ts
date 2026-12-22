@@ -566,3 +566,163 @@ describe('Cache.fieldRefs — document ownership includes fragment fields', () =
     expect(refs).toContainEqual([SPECIES, 'label(locale: "fr")']);
   });
 });
+
+describe('nullable link arrays — preserve null slots in place (FLM-160)', () => {
+  const nullableChainSelection = {
+    fields: {
+      evolution_chain: {
+        type: 'Species',
+        modifiers: '[Species]',
+        keyRaw: 'evolution_chain',
+        visible: true,
+        selection: {
+          fields: {
+            __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+            id: { type: 'ID', modifiers: 'Int!', keyRaw: 'id', visible: true },
+            name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+          },
+        },
+      },
+    },
+  };
+
+  it('preserves null slots through write, read, serialize, hydrate, and subscriptions', async () => {
+    const cache = new Cache(CONFIG);
+    cache.write({
+      selection: nullableChainSelection,
+      parent: SPECIES,
+      variables: VARIABLES,
+      data: {
+        evolution_chain: [
+          { __typename: 'Species', id: 1, name: 'Bulbasaur' },
+          null,
+          { __typename: 'Species', id: 2, name: 'Ivysaur' },
+        ],
+      },
+    });
+
+    expect(cache.storage.getLink(SPECIES, 'evolution_chain')).toEqual([
+      'Species:1',
+      null,
+      'Species:2',
+    ]);
+
+    const first = cache.read<Record<string, unknown>>({
+      selection: nullableChainSelection,
+      parent: SPECIES,
+      variables: VARIABLES,
+    });
+    expect(first.partial).toBe(false);
+    expect(first.data?.['evolution_chain']).toEqual([
+      { id: 1, name: 'Bulbasaur' },
+      null,
+      { id: 2, name: 'Ivysaur' },
+    ]);
+
+    const updates: unknown[] = [];
+    const unsubscribe = cache.subscribe({
+      key: `${SPECIES}::nullable-chain`,
+      rootType: 'Species',
+      selection: nullableChainSelection,
+      parentID: SPECIES,
+      variables: () => VARIABLES,
+      onMessage: (message) => {
+        if (message.kind === 'update') {
+          updates.push(message.data);
+        }
+      },
+    });
+
+    cache.write({
+      selection: {
+        fields: {
+          id: { type: 'ID', modifiers: 'Int!', keyRaw: 'id', visible: true },
+          name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+        },
+      },
+      parent: 'Species:2',
+      variables: VARIABLES,
+      data: { id: 2, name: 'Venusaur' },
+    });
+    await Promise.resolve();
+    unsubscribe();
+
+    expect(updates).toHaveLength(1);
+    expect(asRecord(updates[0])['evolution_chain']).toEqual([
+      { id: 1, name: 'Bulbasaur' },
+      null,
+      { id: 2, name: 'Venusaur' },
+    ]);
+
+    const snapshot = cache.serialize();
+    expect(snapshot.links[SPECIES]?.['evolution_chain']).toEqual(['Species:1', null, 'Species:2']);
+
+    const restored = new Cache(CONFIG);
+    restored.hydrate(snapshot);
+    expect(restored.storage.getLink(SPECIES, 'evolution_chain')).toEqual([
+      'Species:1',
+      null,
+      'Species:2',
+    ]);
+    const hydratedRead = restored.read<Record<string, unknown>>({
+      selection: nullableChainSelection,
+      parent: SPECIES,
+      variables: VARIABLES,
+    });
+    expect(hydratedRead.partial).toBe(false);
+    expect(hydratedRead.data?.['evolution_chain']).toEqual([
+      { id: 1, name: 'Bulbasaur' },
+      null,
+      { id: 2, name: 'Venusaur' },
+    ]);
+  });
+
+  it('preserves null slots during append link merges while keeping @list membership id-only', () => {
+    const cache = new Cache(CONFIG);
+    const listFieldSelection = {
+      fields: {
+        evolution_chain: {
+          type: 'Species',
+          modifiers: '[Species]',
+          keyRaw: 'evolution_chain',
+          visible: true,
+          updates: ['append'] as const,
+          list: { name: 'Evo_Chain', type: 'Species', connection: false },
+          selection: {
+            fields: {
+              __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+              id: { type: 'ID', modifiers: 'Int!', keyRaw: 'id', visible: true },
+              name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+            },
+          },
+        },
+      },
+    };
+
+    cache.write({
+      selection: listFieldSelection,
+      parent: SPECIES,
+      variables: VARIABLES,
+      data: {
+        evolution_chain: [{ __typename: 'Species', id: 1, name: 'Bulbasaur' }, null],
+      },
+    });
+    cache.write({
+      selection: listFieldSelection,
+      parent: SPECIES,
+      variables: VARIABLES,
+      applyUpdates: ['append'],
+      data: {
+        evolution_chain: [null, { __typename: 'Species', id: 2, name: 'Ivysaur' }],
+      },
+    });
+
+    expect(cache.storage.getLink(SPECIES, 'evolution_chain')).toEqual([
+      'Species:1',
+      null,
+      null,
+      'Species:2',
+    ]);
+    expect(cache.lists.ids('Evo_Chain')).toEqual(['Species:1', 'Species:2']);
+  });
+});

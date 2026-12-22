@@ -33,7 +33,10 @@ export interface CacheSubscriptionsOptions {
   /** Reads a key's selection; called with the key's last snapshot as `previous`. */
   readonly read?: (spec: SubscriptionSpec, previous: unknown) => SnapshotRead;
   /** Resolves a link so the initial index can follow it (`null` when the field is not a link). */
-  readonly lookup?: (recordId: RecordId, field: string) => string | readonly string[] | null;
+  readonly lookup?: (
+    recordId: RecordId,
+    field: string,
+  ) => string | readonly (string | null)[] | null;
   /**
    * Called once per listener that threw, after the flush finished delivering every message. The
    * flush never aborts and never rethrows (C2); without a sink the failures are reported once
@@ -84,7 +87,7 @@ export class CacheSubscriptions {
   readonly #dirty = new Set<FragmentKey>();
   readonly #read: ((spec: SubscriptionSpec, previous: unknown) => SnapshotRead) | undefined;
   readonly #lookup:
-    | ((recordId: RecordId, field: string) => string | readonly string[] | null)
+    | ((recordId: RecordId, field: string) => string | readonly (string | null)[] | null)
     | undefined;
 
   /**
@@ -310,7 +313,9 @@ export class CacheSubscriptions {
           walk(field.selection, link);
         } else if (Array.isArray(link)) {
           for (const target of link) {
-            walk(field.selection, target);
+            if (typeof target === 'string') {
+              walk(field.selection, target);
+            }
           }
         }
       }

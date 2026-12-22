@@ -22,8 +22,8 @@ export interface CacheLayer {
   readonly optimistic: boolean;
   /** recordId → field → value */
   readonly fields: Map<string, Map<string, unknown>>;
-  /** recordId → field → record id(s) */
-  readonly links: Map<string, Map<string, string | string[] | null>>;
+  /** recordId → field → record id(s) (with `null` slots preserved in nullable lists) */
+  readonly links: Map<string, Map<string, string | (string | null)[] | null>>;
   readonly deleted: Set<RecordId>;
   /**
    * Every `@list` operation recorded on this layer in application order; kept mutable so plugins
@@ -35,7 +35,7 @@ export interface CacheLayer {
 export interface StorageSnapshot {
   readonly records: Readonly<Record<RecordId, Readonly<Record<string, unknown>>>>;
   readonly links: Readonly<
-    Record<RecordId, Readonly<Record<string, string | readonly string[] | null>>>
+    Record<RecordId, Readonly<Record<string, string | readonly (string | null)[] | null>>>
   >;
 }
 
@@ -109,6 +109,8 @@ export interface ReadResult<TData> {
   readonly hasData: boolean;
   /** Field keys actually resolved; the registry uses this for field-level granularity. */
   readonly readFields: readonly string[];
+  /** Response path of a `@required` field whose stored `null` cascaded to the root of this read. */
+  readonly requiredNullPath?: readonly (string | number)[];
 }
 
 export interface WriteOptions {

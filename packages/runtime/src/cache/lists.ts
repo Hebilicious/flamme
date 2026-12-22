@@ -422,7 +422,9 @@ export class ListManager {
    */
   ids(name: string, layer?: CacheLayer): readonly RecordId[] {
     const stored = this.#storage.getLink(listRecordId(name), LIST_IDS_FIELD, layer);
-    return Array.isArray(stored) ? stored : [];
+    return Array.isArray(stored)
+      ? stored.filter((id): id is RecordId => typeof id === 'string')
+      : [];
   }
 
   /**
@@ -1134,5 +1136,5 @@ function insertAt(
 
 function layerLinkArray(layer: CacheLayer, recordId: RecordId, field: string): readonly RecordId[] {
   const value = layer.links.get(recordId)?.get(field);
-  return Array.isArray(value) ? value : [];
+  return Array.isArray(value) ? value.filter((id): id is RecordId => typeof id === 'string') : [];
 }

@@ -1802,6 +1802,7 @@ interface DocumentRead<TData> {
   readonly partial: boolean;
   readonly stale: boolean;
   readonly hasData: boolean;
+  readonly requiredNullPath?: readonly (string | number)[];
 }
 ```
 
@@ -2020,7 +2021,7 @@ interface CacheLayer {
   readonly id: number;
   readonly optimistic: boolean;
   readonly fields: Map<string, Map<string, unknown>>;
-  readonly links: Map<string, Map<string, string | string[] | null>>;
+  readonly links: Map<string, Map<string, string | (string | null)[] | null>>;
   readonly deleted: Set<RecordId>;
   readonly operations: ListOperation[];
 }
@@ -2183,6 +2184,7 @@ interface ReadResult<TData> {
   readonly stale: boolean;
   readonly hasData: boolean;
   readonly readFields: readonly string[];
+  readonly requiredNullPath?: readonly (string | number)[];
 }
 ```
 
@@ -2194,7 +2196,7 @@ interface ReadResult<TData> {
 interface StorageSnapshot {
   readonly records: Readonly<Record<RecordId, Readonly<Record<string, unknown>>>>;
   readonly links: Readonly<
-    Record<RecordId, Readonly<Record<string, string | readonly string[] | null>>>
+    Record<RecordId, Readonly<Record<string, string | readonly (string | null)[] | null>>>
   >;
 }
 ```
@@ -2397,7 +2399,7 @@ type SerializedRecordFields = Readonly<Record<string, unknown>>;
 `type` · `src/serialize.ts`
 
 ```ts
-type SerializedRecordLinks = Readonly<Record<string, string | readonly string[] | null>>;
+type SerializedRecordLinks = Readonly<Record<string, string | readonly (string | null)[] | null>>;
 ```
 
 ### `SnapshotLimits`

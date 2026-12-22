@@ -21,6 +21,7 @@ import type { CacheSubscriptions } from './cache/subscriptions.js';
 import { writeSelection } from './cache/write.js';
 import { fragmentSubscriptionKey, isFragmentRef } from './mask.js';
 import { CACHE_MISS } from './plugins/cache.js';
+import { requiredNullError } from './required.js';
 import { computeSnapshotScope } from './serialize.js';
 import { buildRequest, marshalInputs } from './variables.js';
 
@@ -158,7 +159,16 @@ function client({ fetch, scalars }: CoreConfig, cache: ReturnType<typeof records
       parent,
       ...(artifact.scalars && { scalars: artifact.scalars }),
     });
-    return { ...result, errors };
+    const effectiveErrors =
+      (errors === null || errors.length === 0) && result.requiredNullPath !== undefined
+        ? [requiredNullError(result.requiredNullPath)]
+        : errors;
+    return {
+      data: result.data,
+      partial: result.partial,
+      stale: result.stale,
+      errors: effectiveErrors,
+    };
   }
 
   function write(
@@ -219,9 +229,10 @@ function client({ fetch, scalars }: CoreConfig, cache: ReturnType<typeof records
       if (policy === 'CacheAndNetwork') unsupported();
       if (policy !== 'NetworkOnly') {
         const hit = read(artifact, variables);
-        if (hit.data !== null && !hit.partial && !hit.stale) return hit;
+        const settledNull = hit.data === null && !hit.partial && hit.errors !== null;
+        if ((hit.data !== null || settledNull) && !hit.partial && !hit.stale) return hit;
         if (policy === 'CacheOnly')
-          return hit.partial || hit.data === null
+          return hit.partial || (hit.data === null && !settledNull)
             ? { ...hit, partial: true, errors: [CACHE_MISS] }
             : hit;
       }

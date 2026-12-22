@@ -686,10 +686,14 @@ function failuresOf<TData>(
   result: QueryResult<TData>,
   partial: boolean,
 ): readonly GraphQLResponseError[] {
-  if (result.errors === null || partial) {
+  if (result.errors === null) {
     return [];
   }
-  return result.errors.filter((error) => !isCacheMiss(error));
+  const real = result.errors.filter((error) => !isCacheMiss(error));
+  if (partial && result.data !== null) {
+    return [];
+  }
+  return real;
 }
 
 /** The errors a rejection carries: the §5.2 error list, an `Error`, or any other thrown value. */

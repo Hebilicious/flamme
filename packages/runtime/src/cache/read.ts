@@ -55,6 +55,8 @@ interface FieldValue {
   readonly value: unknown;
   /** The value is null because a `@required` descendant collapsed, not because the cache holds null. */
   readonly cascaded?: boolean;
+  /** Response path of a `@required` field whose stored `null` caused this cascade. */
+  readonly requiredNullPath?: readonly (string | number)[];
 }
 
 /**
@@ -64,10 +66,16 @@ interface FieldValue {
 interface RecordRead {
   readonly value: Record<string, unknown> | null;
   readonly cascaded: boolean;
+  readonly requiredNullPath?: readonly (string | number)[];
 }
 
 const MISSING: FieldValue = { missing: true, value: undefined };
-const CASCADED: FieldValue = { missing: false, value: null, cascaded: true };
+
+function cascadedField(requiredNullPath?: readonly (string | number)[]): FieldValue {
+  return requiredNullPath === undefined
+    ? { missing: false, value: null, cascaded: true }
+    : { missing: false, value: null, cascaded: true, requiredNullPath };
+}
 
 /** Walks a selection against the storage and returns the masked value plus the resolved fields. */
 export function readSelection(context: ReadContext, options: ReadOptions): ReadResult<unknown> {
@@ -98,6 +106,9 @@ export function readSelection(context: ReadContext, options: ReadOptions): ReadR
     stale: state.stale,
     hasData: outcome.value !== null,
     readFields: Array.isArray(fields) ? fields : [...fields],
+    ...(outcome.requiredNullPath === undefined
+      ? {}
+      : { requiredNullPath: outcome.requiredNullPath }),
   };
 }
 
@@ -105,16 +116,23 @@ export function readSelection(context: ReadContext, options: ReadOptions): ReadR
 export function readData<T>(
   context: ReadContext,
   options: ReadOptions,
-): Pick<ReadResult<T>, 'data' | 'partial' | 'stale'> {
+): Pick<ReadResult<T>, 'data' | 'partial' | 'stale' | 'requiredNullPath'> {
   const state = createState(context, options, () => {});
-  const { value } = readRecord(
+  const outcome = readRecord(
     state,
     options.selection,
     options.parent ?? '_ROOT_',
     options.previous,
   );
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- T is the generated result of this selection
-  return { data: value as T | null, partial: state.partial, stale: state.stale };
+  return {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- T is the generated result of this selection
+    data: outcome.value as T | null,
+    partial: state.partial,
+    stale: state.stale,
+    ...(outcome.requiredNullPath === undefined
+      ? {}
+      : { requiredNullPath: outcome.requiredNullPath }),
+  };
 }
 
 /** The subscription registry's reader: the same walk, with the field pairs the index needs. */
@@ -189,6 +207,7 @@ function readRecord(
   const out: Record<string, unknown> = {};
   let found = 0;
   let cascade = false;
+  let requiredNullPath: readonly (string | number)[] | undefined;
   const stepsHere = state.stepsFromConnection;
 
   const fields = selection.fields;
@@ -237,7 +256,7 @@ function readRecord(
         }
         continue;
       }
-      if (result.missing || (result.value === null && spec.required === true)) {
+      if (result.missing) {
         state.partial = true;
         if (spec.required === true) {
           warnRequiredMissing(recordId, name);
@@ -248,7 +267,6 @@ function readRecord(
         continue;
       }
       if (result.cascaded === true) {
-        state.partial = true;
         if (spec.abstractHasRequired === true) {
           out[name] = poison();
           found += 1;
@@ -256,10 +274,19 @@ function readRecord(
         }
         if (spec.nullable !== true) {
           cascade = true;
+          if (result.requiredNullPath !== undefined) {
+            requiredNullPath ??= [name, ...result.requiredNullPath];
+          }
           continue;
         }
         out[name] = result.value;
         found += 1;
+        continue;
+      }
+      if (result.value === null && spec.required === true) {
+        warnRequiredMissing(recordId, name);
+        cascade = true;
+        requiredNullPath ??= [name];
         continue;
       }
       found += 1;
@@ -300,7 +327,11 @@ function readRecord(
   }
 
   if (cascade) {
-    return { value: null, cascaded: true };
+    return {
+      value: null,
+      cascaded: true,
+      ...(requiredNullPath === undefined ? {} : { requiredNullPath }),
+    };
   }
   if (found === 0) {
     return { value: null, cascaded: false };
@@ -458,7 +489,9 @@ function readLinked(
 ): FieldValue {
   const read = readRecord(state, selectionFor(state, spec, link), link, previous, stamp);
   if (read.cascaded) {
-    return spec.abstractHasRequired === true ? { missing: false, value: poison() } : CASCADED;
+    return spec.abstractHasRequired === true
+      ? { missing: false, value: poison() }
+      : cascadedField(read.requiredNullPath);
   }
   return { missing: false, value: read.value === null ? null : freeze(read.value) };
 }
@@ -466,9 +499,9 @@ function readLinked(
 /**
  * One stored array of a composite field, read element by element (§6.4).
  *
- * A string element is a record id (a link array), an object is an embedded value read inline, and
- * anything else is handed out as it was stored. Every element keeps its slot, so a mixed array
- * reads as the connection's edges rather than as record ids.
+ * A string element is a record id (a link array), `null` preserves a server-returned null slot, an
+ * object is an embedded value read inline, and anything else is handed out as it was stored. Every
+ * element keeps its slot, so a mixed array reads as the connection's edges rather than as record ids.
  */
 function readElementArray(
   state: ReadState,
@@ -478,8 +511,13 @@ function readElementArray(
 ): FieldValue {
   const elements: unknown[] = [];
   let cascaded = false;
+  let requiredNullPath: readonly (string | number)[] | undefined;
   for (let index = 0; index < value.length; index += 1) {
     const entry = value[index];
+    if (entry === null) {
+      elements.push(null);
+      continue;
+    }
     const read =
       typeof entry === 'string'
         ? readRecord(state, selectionFor(state, spec, entry), entry, previousValue(previous, index))
@@ -490,12 +528,15 @@ function readElementArray(
         continue;
       }
       cascaded = true;
+      if (read.requiredNullPath !== undefined) {
+        requiredNullPath ??= [index, ...read.requiredNullPath];
+      }
       continue;
     }
     elements.push(read.value === null ? null : freeze(read.value));
   }
   if (cascaded) {
-    return CASCADED;
+    return cascadedField(requiredNullPath);
   }
   return { missing: false, value: reuseArray(previous, elements) };
 }
@@ -558,6 +599,7 @@ function readListField(
   }
   const elements: unknown[] = [];
   let cascaded = false;
+  let requiredNullPath: readonly (string | number)[] | undefined;
   for (let index = 0; index < ids.length; index += 1) {
     const id = ids[index] ?? '';
     const read = readRecord(
@@ -572,12 +614,15 @@ function readListField(
         continue;
       }
       cascaded = true;
+      if (read.requiredNullPath !== undefined) {
+        requiredNullPath ??= [index, ...read.requiredNullPath];
+      }
       continue;
     }
     elements.push(read.value === null ? null : freeze(read.value));
   }
   if (cascaded) {
-    return CASCADED;
+    return cascadedField(requiredNullPath);
   }
   return {
     missing: false,
@@ -598,6 +643,7 @@ function readInline(
   if (Array.isArray(value)) {
     const elements: unknown[] = [];
     let cascaded = false;
+    let requiredNullPath: readonly (string | number)[] | undefined;
     for (let index = 0; index < value.length; index += 1) {
       const entry = value[index];
       if (entry === null || typeof entry !== 'object') {
@@ -614,9 +660,12 @@ function readInline(
         continue;
       }
       cascaded = true;
+      if (read.requiredNullPath !== undefined) {
+        requiredNullPath ??= [index, ...read.requiredNullPath];
+      }
     }
     if (cascaded) {
-      return CASCADED;
+      return cascadedField(requiredNullPath);
     }
     return { missing: false, value: reuseArray(previous, elements) };
   }
@@ -628,7 +677,7 @@ function readInline(
   }
   const read = readInlineObject(state, spec.selection ?? {}, value, previous);
   if (read.cascaded) {
-    return CASCADED;
+    return cascadedField(read.requiredNullPath);
   }
   return { missing: false, value: read.value === null ? null : freeze(read.value) };
 }
@@ -643,6 +692,7 @@ function readInlineObject(
   const out: Record<string, unknown> = {};
   let found = 0;
   let cascade = false;
+  let requiredNullPath: readonly (string | number)[] | undefined;
   const stepsHere = state.stepsFromConnection;
   for (const [name, spec] of Object.entries(selection.fields ?? {})) {
     if (state.mask && spec.visible !== true) {
@@ -672,12 +722,14 @@ function readInlineObject(
     const field = readInlineField(state, spec, raw, previousValue(previous, name));
     state.stepsFromConnection = stepsHere;
     if (field.cascaded === true) {
-      state.partial = true;
       if (spec.abstractHasRequired === true) {
         out[name] = poison();
         found += 1;
       } else if (spec.nullable !== true) {
         cascade = true;
+        if (field.requiredNullPath !== undefined) {
+          requiredNullPath ??= [name, ...field.requiredNullPath];
+        }
       } else {
         out[name] = null;
         found += 1;
@@ -685,16 +737,20 @@ function readInlineObject(
       continue;
     }
     if (field.value === null && spec.required === true) {
-      state.partial = true;
       warnRequiredMissing(inlineOwner(selection, value), name);
       cascade = true;
+      requiredNullPath ??= [name];
       continue;
     }
     found += 1;
     out[name] = field.value;
   }
   if (cascade) {
-    return { value: null, cascaded: true };
+    return {
+      value: null,
+      cascaded: true,
+      ...(requiredNullPath === undefined ? {} : { requiredNullPath }),
+    };
   }
   if (found === 0) {
     return { value: reuse(previous, {}), cascaded: false };

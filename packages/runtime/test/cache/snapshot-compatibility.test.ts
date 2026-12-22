@@ -313,4 +313,38 @@ describe('snapshot hydration merge modes (FLM-13)', () => {
     expect(cache.storage.get('Species:1', 'favorite')).toBe(true);
     expect(cache.storage.layers).toHaveLength(2);
   });
+
+  it('hydrates null slots inside link arrays and rejects invalid link array entries', () => {
+    const cache = new Cache(CONFIG);
+    const valid: SerializedCache = {
+      v: 2,
+      compiler: '0.0.0',
+      scope: cache.scope,
+      records: {
+        'Species:1': { name: 'Bulbasaur' },
+        'Species:2': { name: 'Ivysaur' },
+      },
+      links: {
+        _ROOT_: { team: ['Species:1', null, 'Species:2'] },
+      },
+      lists: {},
+      pages: {},
+      fetchedAt: 10,
+    };
+    cache.hydrate(valid);
+    expect(cache.storage.getLink('_ROOT_', 'team', cache.storage.baseLayer())).toEqual([
+      'Species:1',
+      null,
+      'Species:2',
+    ]);
+
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- intentional malformed snapshot for validation test
+    const invalid = {
+      ...valid,
+      links: {
+        _ROOT_: { team: ['Species:1', 42] },
+      },
+    } as unknown as SerializedCache;
+    expect(() => cache.hydrate(invalid)).toThrow(/not a record id, an id array or null/);
+  });
 });

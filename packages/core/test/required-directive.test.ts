@@ -305,14 +305,14 @@ describe('@required — runtime', () => {
     expect(messages).toContain('"node"');
   });
 
-  it('nulls the enclosing list when the field is present but null', async () => {
+  it('nulls the enclosing list without marking partial when the field is present but null', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { cache, selection } = await seededCacheWith(
       edgePayload({ cursor: null, node: { __typename: 'Species', id: 1 } }),
     );
     const read = cache.read<Record<string, unknown>>({ selection, variables: { id: 1, first: 1 } });
     expect(asRecord(asRecord(read.data)['pokemon'])['edges']).toBeNull();
-    expect(read.partial).toBe(true);
+    expect(read.partial).toBe(false);
     expect(warn.mock.calls.map((call) => String(call[0])).join(' ')).toContain('"cursor"');
   });
 

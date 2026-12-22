@@ -141,6 +141,26 @@ describe('queryLoader — errors', () => {
     expect(asLoaderError(error).errors[0]?.message).toBe('No species found');
   });
 
+  it('fails even a partial artifact with QueryLoaderError when data is null and an error is present', async () => {
+    const client = new FakeClient().respondWith(async () => ({
+      ...emptyResult(),
+      errors: [
+        { message: '@required field at "viewer.name" resolved to null.', path: ['viewer', 'name'] },
+      ],
+    }));
+    const loader = queryLoader({
+      client,
+      artifact: { ...helloArtifact(), partial: true },
+      variables: VARIABLES,
+    });
+    const { router } = createHarness([helloRoute('/hello/:id', loader)]);
+
+    const error: unknown = await router.push('/hello/1').catch((reason: unknown) => reason);
+
+    expect(error).toBeInstanceOf(QueryLoaderError);
+    expect(asLoaderError(error).errors[0]?.path).toEqual(['viewer', 'name']);
+  });
+
   it('does not treat a CacheOnly miss as a failure', async () => {
     const client = new FakeClient().respondWith(async () => ({
       ...emptyResult(),

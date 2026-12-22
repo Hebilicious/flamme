@@ -87,7 +87,7 @@ function applyChanges(mirror: SerializedCache, changes: SerializedChanges): Seri
     return changes.snapshot;
   }
   const records: Record<string, Record<string, unknown>> = { ...mirror.records };
-  const links: Record<string, Record<string, string | readonly string[] | null>> = {
+  const links: Record<string, Record<string, string | readonly (string | null)[] | null>> = {
     ...mirror.links,
   };
   const lists: Record<string, { type: string; connection: boolean; ids: readonly string[] }> = {

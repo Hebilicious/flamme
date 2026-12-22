@@ -19,6 +19,7 @@ export interface DocumentRead<TData> {
   readonly partial: boolean;
   readonly stale: boolean;
   readonly hasData: boolean;
+  readonly requiredNullPath?: readonly (string | number)[];
 }
 
 export interface ReadDocumentOptions {
@@ -58,8 +59,13 @@ export function readDocument<TData>(
     partial: result.partial,
     stale: result.stale,
     hasData: result.hasData,
+    ...(result.requiredNullPath === undefined ? {} : { requiredNullPath: result.requiredNullPath }),
   };
-  if (options.loading === true || artifact.enableLoadingState === undefined) {
+  if (
+    options.loading === true ||
+    artifact.enableLoadingState === undefined ||
+    result.requiredNullPath !== undefined
+  ) {
     return stored;
   }
   const frame = cache.read<TData>({

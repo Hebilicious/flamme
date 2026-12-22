@@ -302,7 +302,7 @@ function pruneExclusive(
 
     let updatedFields: Record<string, unknown> | null =
       existingFields === undefined ? null : { ...existingFields };
-    let updatedLinks: Record<string, string | readonly string[] | null> | null =
+    let updatedLinks: Record<string, string | readonly (string | null)[] | null> | null =
       existingLinks === undefined ? null : { ...existingLinks };
 
     for (const fieldKey of removedFields) {
@@ -406,7 +406,7 @@ function retainOnly(
     }
     const existingLinks = cache.links[recordId];
     if (existingLinks !== undefined) {
-      const picked: Record<string, string | readonly string[] | null> = {};
+      const picked: Record<string, string | readonly (string | null)[] | null> = {};
       for (const key of Object.keys(existingLinks)) {
         if (fieldSet.has(key)) {
           picked[key] = existingLinks[key]!;
