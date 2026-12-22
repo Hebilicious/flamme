@@ -18,6 +18,7 @@ export type InstrumentIconName =
   | 'table'
   | 'filter'
   | 'sort'
+  | 'items'
   | 'party'
   | 'sun'
   | 'moon'
@@ -67,6 +68,7 @@ const lines = {
   table: 'M3 4h18v16H3Zm0 5h18M3 15h18M9 4v16',
   filter: 'M3 6h6m4 0h8M3 12h12m4 0h2M3 18h3m4 0h11M9 4v4m8 2v4m-9 2v4',
   sort: 'M7 20V4L3 8m4-4 4 4m6-4v16l-4-4m4 4 4-4',
+  items: 'M9 6V3h6v3M5 11V9q0-3 3-3h8q3 0 3 3v2M4 11h16v10H4zm4 4h8m-4 0v2M2 14v5m20-5v5',
   party:
     'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0Zm-6 10a4 4 0 1 1-8 0 4 4 0 1 1 8 0Zm12 0a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM8 7h8M2 17h8m4 0h8',
   sun: 'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4L19 5',

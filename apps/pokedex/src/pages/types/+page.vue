@@ -10,8 +10,9 @@ import {
   normalizeTypeName,
   type PokemonTypeName,
 } from '../../../shared/type-chart.js';
-import DexSelect from '../../components/DexSelect.vue';
-import { typeOptions } from '../../move-options.js';
+import ScreenScene from '../../components/ScreenScene.vue';
+import ScreenKeys from '../../components/ScreenKeys.vue';
+import InstrumentSheet from '../../components/InstrumentSheet.vue';
 import InstrumentIcon from '../../components/InstrumentIcon.vue';
 import NavLink from '../../components/NavLink.vue';
 import TypeEmblem from '../../components/TypeEmblem.vue';
@@ -69,14 +70,43 @@ function commit(a: PokemonTypeName | null, d: PokemonTypeName, other: PokemonTyp
       return failure;
     });
 }
-const secondOptions = computed(() => [
-  { value: '', label: 'None' },
-  ...typeOptions.filter((option) => option.value !== first.value),
-]);
-watch([first, second], ([primary, secondary]) => setActiveSpecimenTypes(primary, secondary), {
-  immediate: true,
-});
-function select(input: string | number, key: 'attack' | 'type' | 'type2') {
+const views = [
+  { id: 'defense', label: 'Defense', icon: 'abilities' },
+  { id: 'offense', label: 'Offense', icon: 'moves' },
+  { id: 'chart', label: 'Full chart', icon: 'table' },
+] as const;
+const view = ref('defense');
+const editing = ref<'attack' | 'type' | 'type2' | null>(null);
+const offense = computed(() => view.value === 'offense');
+const cells = computed(() =>
+  offense.value
+    ? TYPE_NAMES.map((type) => ({ type, multiplier: factor(attacker.value, type) }))
+    : defenses.value,
+);
+const result = computed(() =>
+  offense.value ? factor(attacker.value, first.value) : incoming.value.multiplier,
+);
+const subject = computed(() => (offense.value ? attacker.value : first.value));
+const target = computed(() => (offense.value ? first.value : attacker.value));
+const options = computed(() =>
+  TYPE_NAMES.filter((name) => editing.value !== 'type2' || name !== first.value),
+);
+const labels = {
+  attack: 'Attacking type',
+  type: 'First defending type',
+  type2: 'Second defending type',
+};
+function damage(value: number) {
+  return value === 1 ? 'Neutral' : formatMultiplier(value);
+}
+watch(
+  [subject, second, offense],
+  ([primary, secondary, single]) => setActiveSpecimenTypes(primary, single ? null : secondary),
+  { immediate: true },
+);
+function select(input: string) {
+  const key = editing.value;
+  editing.value = null;
   const value = normalizeTypeName(String(input));
   commit(
     key === 'attack' ? value : attack.value,
@@ -87,9 +117,9 @@ function select(input: string | number, key: 'attack' | 'type' | 'type2') {
 const root = shallowRef<HTMLElement | null>(null);
 const width = ref(window.innerWidth - 40);
 const compact = ref(window.innerWidth < 896);
-const blocks = ref(false);
+
 const columns = computed(() =>
-  compact.value ? Math.max(1, Math.min(6, Math.floor((width.value - 44) / 44))) : 18,
+  compact.value ? Math.max(1, Math.min(6, Math.floor((width.value - 70) / 44))) : 18,
 );
 const height = computed(() => (compact.value ? 6 : 18));
 const row = ref(0);
@@ -98,7 +128,7 @@ const rowStart = computed(() => Math.floor(row.value / height.value) * height.va
 const colStart = computed(() => Math.floor(column.value / columns.value) * columns.value);
 const attacks = computed(() => TYPE_NAMES.slice(rowStart.value, rowStart.value + height.value));
 const defenders = computed(() => TYPE_NAMES.slice(colStart.value, colStart.value + columns.value));
-const gridMode = computed(() => !compact.value || blocks.value);
+
 const position = computed(() => ({ a: TYPE_NAMES[row.value]!, d: TYPE_NAMES[column.value]! }));
 const navigation = computed(() => [
   { label: 'Rows', start: rowStart.value, size: height.value },
@@ -107,7 +137,7 @@ const navigation = computed(() => [
 let observer: ResizeObserver | undefined;
 function resize() {
   width.value = root.value?.clientWidth || window.innerWidth - 40;
-  compact.value = window.innerWidth < 896 || width.value < 44 * 19;
+  compact.value = width.value < 19 * 32 + 30;
 }
 onMounted(() => {
   resize();
@@ -161,283 +191,226 @@ async function move(event: KeyboardEvent) {
         <h1>Type chart</h1>
       </div>
       <span class="tool-meta" role="status">{{
-        verified ? '324 / 324 · Gen IX' : data ? 'Chart mismatch · Local' : 'Local · Gen IX'
+        verified ? '' : data ? 'Chart mismatch · Local' : 'Local'
       }}</span>
       <button v-if="errors?.length" type="button" class="key" @click="refetch()">Retry</button>
     </header>
-    <div class="chart-body">
-      <aside class="sandbox tool-paper">
-        <h2>Defense</h2>
-        <div class="picks">
-          <div>
-            Type 1
-            <DexSelect
-              :model-value="first"
-              :options="typeOptions"
-              aria-label="First defending type"
-              searchable
-              @update:model-value="select($event, 'type')"
-            />
+    <ScreenScene>
+      <section v-if="view !== 'chart'" :id="view" class="matchups">
+        <div class="match">
+          <div class="picks">
+            <button
+              class="token"
+              type="button"
+              :data-type="subject"
+              :aria-label="offense ? labels.attack : labels.type"
+              @click="editing = offense ? 'attack' : 'type'"
+            >
+              <TypeEmblem :type="subject" :size="26" />
+              <strong>{{ subject }}</strong>
+              <small v-if="!offense && second">{{ damage(factor(attacker, first)) }}</small>
+              <InstrumentIcon name="chevron-down" :size="16" />
+            </button>
+            <button
+              v-if="!offense"
+              type="button"
+              class="token"
+              :data-type="second ?? undefined"
+              :aria-label="labels.type2"
+              @click="editing = 'type2'"
+            >
+              <template v-if="second">
+                <TypeEmblem :type="second" :size="26" />
+                <strong>{{ second }}</strong>
+                <small>{{ damage(factor(attacker, second)) }}</small>
+                <InstrumentIcon name="chevron-down" :size="16" />
+              </template>
+              <template v-else><InstrumentIcon name="plus" :size="18" />Type 2</template>
+            </button>
           </div>
-          <div>
-            Type 2
-            <DexSelect
-              :model-value="second ?? ''"
-              :options="secondOptions"
-              aria-label="Second defending type"
-              searchable
-              @update:model-value="select($event, 'type2')"
-            />
-          </div>
-        </div>
-        <NavLink
-          class="key"
-          :to="{ path: '/dex', query: { type: first, type2: second ?? undefined } }"
-          >Find species ↗</NavLink
-        >
-        <div class="sandbox-results">
-          <button
-            v-for="cell in defenses"
-            :key="cell.type"
-            :data-type="cell.type"
-            :aria-label="
-              cell.type +
-              ' against ' +
-              defending.join(' / ') +
-              ' ' +
-              formatMultiplier(cell.multiplier)
-            "
-            :aria-pressed="cell.type === attack"
-            type="button"
-            @click="pin(cell.type, first)"
-          >
-            <TypeEmblem :type="cell.type" :size="18" />{{ cell.type }}
-            <b v-if="cell.multiplier !== 1" :data-factor="cell.multiplier">{{
-              formatMultiplier(cell.multiplier)
-            }}</b>
-          </button>
-        </div>
-      </aside>
-      <section class="matchups">
-        <div v-if="compact" class="tool-switch" role="group" aria-label="Chart view">
-          <button type="button" :aria-pressed="!blocks" @click="blocks = false">
-            Single attack
-          </button>
-          <button type="button" :aria-pressed="blocks" @click="blocks = true">Full chart</button>
-        </div>
-        <div v-if="!gridMode" class="tool-row attacking">
-          <span>Attacking type</span>
-          <DexSelect
-            :model-value="attacker"
-            :options="typeOptions"
-            aria-label="Attacking type"
-            searchable
-            @update:model-value="select($event, 'attack')"
-          />
-        </div>
-        <p class="reading" aria-live="polite" v-if="attack || !gridMode">
-          <strong>{{ attacker }}</strong> against <strong>{{ first }}</strong>
-          {{ formatMultiplier(factor(attacker, first)) }}
-          <template v-if="second">
-            · <strong>{{ second }}</strong>
-            {{ formatMultiplier(factor(attacker, second)) }}</template
-          >
-          · Total
-          <b :data-factor="incoming.multiplier">{{ formatMultiplier(incoming.multiplier) }}</b>
-        </p>
-        <p v-else class="reading tool-note">Attacks ↓ · Defenders →</p>
-        <template v-if="gridMode">
-          <div class="pagers" v-if="compact">
-            <div class="tool-row" v-for="(axis, i) in navigation" :key="axis.label">
-              <button
-                type="button"
-                class="key"
-                :aria-label="'Previous ' + axis.label.toLowerCase()"
-                :disabled="!axis.start"
-                @click="page(i, axis.start - axis.size)"
-              >
-                ‹
-              </button>
-              <span class="tool-meta"
-                >{{ axis.label }} {{ axis.start + 1 }}–{{ Math.min(18, axis.start + axis.size) }} /
-                18</span
-              >
-              <button
-                type="button"
-                class="key"
-                :aria-label="'Next ' + axis.label.toLowerCase()"
-                :disabled="axis.start + axis.size >= 18"
-                @click="page(i, axis.start + axis.size)"
-              >
-                ›
-              </button>
+          <div class="reading" aria-live="polite">
+            <div class="scope" :data-type="target">
+              <svg viewBox="0 0 240 240" fill="none" stroke="currentColor" aria-hidden="true">
+                <circle cx="120" cy="120" r="111" stroke-dasharray="1.5 4.31" stroke-width="6" />
+                <circle
+                  cx="120"
+                  cy="120"
+                  r="101"
+                  stroke-dasharray="136 22.65"
+                  stroke-width="2"
+                  transform="rotate(6 120 120)"
+                />
+                <path d="M120 3v25m0 184v25M3 120h25m184 0h25" stroke-width="4" />
+              </svg>
+              <TypeEmblem :type="target" :size="74" />
+              <b :class="{ neutral: result === 1 }">{{ damage(result) }}</b>
             </div>
           </div>
-          <table
-            class="type-grid"
-            :class="{ narrow: width < 896 }"
-            aria-label="Type effectiveness"
-            @keydown="move"
+          <NavLink
+            class="key find"
+            :to="{
+              path: '/dex',
+              query: { type: subject, type2: (!offense && second) || undefined },
+            }"
           >
-            <thead>
-              <tr>
-                <th class="corner" scope="col"><span>Attack</span> ↓</th>
-                <th
-                  v-for="d in defenders"
-                  :key="d"
-                  scope="col"
-                  :data-type="d"
-                  :title="d"
-                  :class="{ cross: attack && d === first }"
-                >
-                  <TypeEmblem :type="d" :size="22" /><span class="visually-hidden">{{ d }}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="a in attacks" :key="a">
-                <th scope="row" :data-type="a" :title="a" :class="{ cross: a === attack }">
-                  <TypeEmblem :type="a" :size="21" /><span>{{ a }}</span>
-                </th>
-                <td
-                  v-for="d in defenders"
-                  :key="d"
-                  :class="{ cross: attack && (a === attack || d === first) }"
-                >
-                  <button
-                    class="cell"
-                    type="button"
-                    :data-factor="factor(a, d)"
-                    :aria-pressed="a === attack && d === first"
-                    :tabindex="a === position.a && d === position.d ? 0 : -1"
-                    :aria-label="a + ' against ' + d + ' ' + formatMultiplier(factor(a, d))"
-                    @focus="point(a, d)"
-                    @click="pin(a, d)"
-                    @keydown.enter.prevent="pin(a, d)"
-                  >
-                    {{ factor(a, d) === 1 ? '' : formatMultiplier(factor(a, d)) }}
-                  </button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <p class="tool-note">Arrow keys move · Enter pins · Escape clears</p>
-        </template>
-        <div v-else class="single">
-          <button
-            v-for="d in TYPE_NAMES"
-            :key="d"
-            type="button"
-            :data-type="d"
-            :data-factor="factor(attacker, d)"
-            :aria-label="attacker + ' against ' + d + ' ' + formatMultiplier(factor(attacker, d))"
-            :aria-pressed="d === first && !!attack"
-            @click="pin(attacker, d)"
-          >
-            <span class="type-line"><TypeEmblem :type="d" :size="18" />{{ d }}</span>
-            <b v-if="factor(attacker, d) !== 1">{{ formatMultiplier(factor(attacker, d)) }}</b>
-          </button>
+            <InstrumentIcon name="dex" :size="19" />Find species<InstrumentIcon
+              name="chevron-right"
+              :size="17"
+            />
+          </NavLink>
+        </div>
+        <div class="field-grid">
+          <h2 class="legend">{{ offense ? 'Damage dealt to' : 'Damage taken from' }}</h2>
+          <div class="keypad">
+            <button
+              v-for="cell in cells"
+              :key="cell.type"
+              type="button"
+              :data-type="cell.type"
+              :aria-label="
+                (offense
+                  ? attacker + ' against ' + cell.type
+                  : cell.type + ' against ' + defending.join(' / ')) +
+                ' ' +
+                damage(cell.multiplier)
+              "
+              :aria-pressed="target === cell.type"
+              @click="offense ? pin(attacker, cell.type) : pin(cell.type, first)"
+            >
+              <TypeEmblem :type="cell.type" :size="29" />
+              <span>{{ cell.type }}</span>
+              <b
+                v-if="cell.multiplier !== 1 && target !== cell.type"
+                :data-factor="cell.multiplier"
+                >{{ damage(cell.multiplier) }}</b
+              >
+              <InstrumentIcon
+                class="cursor"
+                v-if="target === cell.type"
+                name="reticle"
+                :size="19"
+              />
+            </button>
+          </div>
         </div>
       </section>
-    </div>
+      <section v-else id="chart" class="chart-sheet">
+        <div class="calculation" aria-live="polite">
+          <template v-if="attack">
+            <strong>{{ attack }}</strong> → {{ first }} {{ damage(factor(attack, first)) }}
+            <template v-if="second">
+              · {{ second }} {{ damage(factor(attack, second)) }} =
+              <strong>{{ damage(incoming.multiplier) }}</strong></template
+            >
+          </template>
+          <template v-else>Attacks ↓ · Defenders →</template>
+        </div>
+        <div class="pagers" v-if="compact">
+          <div class="tool-row" v-for="(axis, i) in navigation" :key="axis.label">
+            <button
+              type="button"
+              class="key"
+              :aria-label="'Previous ' + axis.label.toLowerCase()"
+              :disabled="!axis.start"
+              @click="page(i, axis.start - axis.size)"
+            >
+              ‹
+            </button>
+            <span class="tool-meta"
+              >{{ axis.label }} {{ axis.start + 1 }}–{{ Math.min(18, axis.start + axis.size) }} /
+              18</span
+            >
+            <button
+              type="button"
+              class="key"
+              :aria-label="'Next ' + axis.label.toLowerCase()"
+              :disabled="axis.start + axis.size >= 18"
+              @click="page(i, axis.start + axis.size)"
+            >
+              ›
+            </button>
+          </div>
+        </div>
+        <table
+          class="type-grid"
+          :class="{ narrow: width < 896 }"
+          aria-label="Type effectiveness"
+          @keydown="move"
+        >
+          <thead>
+            <tr>
+              <th class="corner" scope="col"><span>Attack</span> ↓</th>
+              <th
+                v-for="d in defenders"
+                :key="d"
+                scope="col"
+                :data-type="d"
+                :title="d"
+                :class="{ cross: attack && d === first }"
+              >
+                <TypeEmblem :type="d" :size="22" /><span class="visually-hidden">{{ d }}</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="a in attacks" :key="a">
+              <th scope="row" :data-type="a" :title="a" :class="{ cross: a === attack }">
+                <TypeEmblem :type="a" :size="21" /><span>{{ a }}</span>
+              </th>
+              <td
+                v-for="d in defenders"
+                :key="d"
+                :class="{ cross: attack && (a === attack || d === first) }"
+              >
+                <button
+                  class="cell"
+                  type="button"
+                  :data-factor="factor(a, d)"
+                  :aria-pressed="a === attack && d === first"
+                  :tabindex="a === position.a && d === position.d ? 0 : -1"
+                  :aria-label="a + ' against ' + d + ' ' + damage(factor(a, d))"
+                  @focus="point(a, d)"
+                  @click="pin(a, d)"
+                  @keydown.enter.prevent="pin(a, d)"
+                >
+                  {{ factor(a, d) === 1 ? '' : formatMultiplier(factor(a, d)) }}
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    </ScreenScene>
+    <ScreenKeys label="Chart view" :keys="views" :selected="view" @select="view = $event" />
+    <InstrumentSheet
+      v-if="editing"
+      :title="labels[editing]"
+      class="type-picker"
+      @close="editing = null"
+    >
+      <div class="type-options">
+        <button
+          class="token"
+          v-for="type in options"
+          :key="type"
+          :data-type="type"
+          type="button"
+          :aria-pressed="
+            type === (editing === 'attack' ? attacker : editing === 'type' ? first : second)
+          "
+          @click="select(type)"
+        >
+          <TypeEmblem :type="type" :size="21" />{{ type }}
+        </button>
+        <button v-if="editing === 'type2'" class="token" type="button" @click="select('')">
+          None
+        </button>
+      </div>
+    </InstrumentSheet>
   </section>
 </template>
 <style src="../../tools.css"></style>
 <style scoped>
-.chart {
-  container: chart / inline-size;
-}
-.chart-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-.sandbox {
-  padding: 14px;
-  display: grid;
-  gap: 12px;
-  grid-template-columns: auto minmax(240px, 1fr) auto;
-  align-items: center;
-}
-.picks {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-.picks > div {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-  color: var(--muted);
-  font: 600 0.75rem var(--body);
-}
-.chart .tool-head [role='status'] {
-  width: 23ch;
-}
-.chart .sandbox {
-  background: radial-gradient(ellipse 100% 80% at 0 0, var(--wash), transparent), var(--panel);
-}
-.picks :deep(.trigger) {
-  padding-inline: 6px;
-  gap: 5px;
-}
-.attacking .dex-select {
-  flex: 1;
-  max-width: 14rem;
-}
-.sandbox-results {
-  grid-column: 1/-1;
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 4px;
-}
-.sandbox-results button {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 4px;
-  min-height: 44px;
-  border-bottom: 1px solid var(--divider);
-  font: 600 0.8125rem var(--body);
-  text-transform: capitalize;
-}
-.sandbox-results b {
-  margin-left: auto;
-  font-size: 0.8125rem;
-  padding: 4px;
-  border-radius: 3px;
-}
-.sandbox-results button {
-  border-radius: var(--radius);
-  background: color-mix(in srgb, var(--type-color) 9%, var(--panel));
-}
-.sandbox-results button[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--type-color) 25%, var(--panel));
-}
-.chart :deep(.type-emblem) {
-  color: var(--type-fg);
-}
-.chart button[aria-pressed='true']:not(:focus-visible) {
-  outline: 2px solid var(--key);
-  outline-offset: -2px;
-}
-.matchups {
-  min-width: 0;
-}
-.reading {
-  padding: 10px 6px;
-  min-height: 48px;
-  font-size: 0.9375rem;
-  line-height: 1.8;
-}
-.reading strong {
-  text-transform: capitalize;
-}
-.reading b {
-  padding: 3px 6px;
-  border-radius: 3px;
-}
 .type-grid {
   width: 100%;
   table-layout: fixed;
@@ -446,7 +419,7 @@ async function move(event: KeyboardEvent) {
   font-size: 0.8125rem;
 }
 .type-grid :is(th, td) {
-  height: 44px;
+  height: clamp(26px, (100cqh - 210px) / 19, 44px);
   padding: 0;
   text-align: center;
   box-shadow: inset 0 0 0 0.5px var(--divider);
@@ -472,7 +445,7 @@ tbody th span {
 }
 .cell {
   width: 100%;
-  min-height: 44px;
+  min-height: clamp(26px, (100cqh - 210px) / 19, 44px);
   display: flex;
   gap: 2px;
   align-items: center;
@@ -507,95 +480,307 @@ th.cross {
   gap: 4px 16px;
   margin-bottom: 6px;
 }
-.attacking {
-  margin-top: 10px;
+.chart {
+  display: grid;
+  height: 100cqh;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  padding-block: 12px;
 }
-.single {
+.chart .tool-head {
+  margin: 0;
+  min-height: 44px;
+}
+.chart .screen-keys {
+  width: min(100%, 36rem);
+  justify-self: center;
+}
+.chart :deep(.screen-keys button span) {
+  display: inline;
+}
+.chart-sheet {
+  padding: 8px;
+}
+.calculation {
+  text-align: center;
+  font: 600 0.875rem/1.5 var(--digits);
+  padding-block: 6px 12px;
+  text-transform: capitalize;
+}
+.matchups {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
+  gap: 4cqw;
+  padding: 3cqw;
+  align-items: center;
+}
+.match {
+  width: 100%;
+  max-width: 27rem;
+  justify-self: center;
+  display: grid;
+  justify-items: center;
+  gap: 2cqw;
+}
+.picks,
+.type-options,
+.keypad {
+  width: 100%;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
+  gap: 8px;
 }
-.single button {
-  min-height: 64px;
-  background-color: var(--panel);
-  border-radius: 4px;
+.picks {
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
 }
-.single .type-line {
+.token {
+  border-radius: 12px;
+  gap: 6px;
+  min-height: 54px;
+  padding: 4px;
+  display: flex;
+  align-items: center;
   justify-content: center;
-  font: 600 0.75rem var(--body);
-  margin-bottom: 4px;
+  font: 700 1.125rem/1.25 var(--display);
+  background: var(--glass-face, var(--panel));
+  border: 1px dashed var(--rule);
+  text-transform: capitalize;
 }
-@container chart (min-width:1200px) {
-  .chart-body {
-    grid-template-columns: minmax(0, 1fr) 284px;
-  }
-  .sandbox {
-    grid-column: 2;
-    grid-row: 1;
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .sandbox-results {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .sandbox-results button {
-    display: grid;
-    grid-template-columns: 20px 1fr;
-    font-size: 0.75rem;
-    gap: 0;
-    text-align: left;
-  }
-  .sandbox-results b {
-    grid-column: 1/-1;
-    margin: auto;
-  }
+.token[data-type] {
+  color: var(--chip-ink);
+  background: linear-gradient(#fff3, transparent), var(--type-color);
+  border: 1px solid var(--type-deep);
+  box-shadow: var(--lift), var(--seam);
 }
-@container chart (max-width: 1020px) {
-  .sandbox-results {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .sandbox {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-  }
+.token small {
+  font: 600 0.8125rem var(--digits);
 }
-@container chart (max-width: 540px) {
-  .reading {
-    min-height: 74px;
-    line-height: 1.65;
+.token[aria-pressed='true'] {
+  outline: 3px solid var(--ink);
+}
+.reading {
+  width: min(100%, 100cqh - 22rem, 24rem);
+  min-width: 12rem;
+}
+.scope {
+  color: var(--type-color);
+  position: relative;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--type-deep), var(--rail) 60%, var(--ink-soft));
+  box-shadow:
+    inset 0 0 0 3px var(--ink-soft),
+    inset 0 0 0 4px var(--rail-muted),
+    var(--lift);
+  container-type: inline-size;
+}
+.scope > svg:first-child {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0.8;
+}
+.scope .type-emblem {
+  width: 23cqw;
+  height: 23cqw;
+}
+.scope b {
+  font: 600 20cqw/1.2 var(--digits);
+  color: var(--on-rail);
+}
+.scope b.neutral {
+  font-size: 13cqw;
+}
+.find {
+  width: 100%;
+}
+.find svg:last-child {
+  margin-inline-start: auto;
+}
+.find svg:first-child {
+  margin-inline-end: auto;
+}
+.field-grid h2 {
+  font: 600 0.8125rem var(--digits);
+  letter-spacing: 0.06em;
+  margin-block-end: 12px;
+  color: var(--accent-ink);
+}
+.keypad button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: clamp(4px, 0.65cqw, 12px);
+  text-align: start;
+  text-transform: capitalize;
+  min-height: clamp(56px, (100cqh - 300px) / 6, 90px);
+  padding-inline: clamp(7px, 1cqw, 16px);
+  font: 700 clamp(0.9375rem, 1.45cqw, 1.25rem)/1.2 var(--display);
+  background:
+    linear-gradient(
+      115deg,
+      color-mix(in srgb, var(--type-color) 38%, transparent),
+      transparent 74%
+    ),
+    var(--glass-face);
+  border: 1px solid color-mix(in srgb, var(--type-deep) 42%, var(--panel));
+  border-radius: 14px;
+  box-shadow: var(--seam), var(--lift);
+}
+.keypad .type-emblem {
+  color: var(--type-fg);
+}
+.keypad b,
+.cursor {
+  margin-inline-start: auto;
+}
+.keypad b {
+  font-size: 0.875rem;
+  padding: 5px;
+  border-radius: 6px;
+}
+.keypad button[aria-pressed='true'] {
+  color: var(--on-rail);
+  background: linear-gradient(125deg, var(--type-deep), var(--rail) 85%);
+  box-shadow:
+    inset 0 0 0 2px var(--type-color),
+    var(--lift);
+}
+.keypad [aria-pressed='true'] .type-emblem,
+.cursor {
+  color: var(--type-color);
+}
+@container scene (width < 62rem) {
+  .matchups {
+    gap: 2cqw;
+    padding: 2cqw;
   }
-  .sandbox {
-    padding: 8px;
+  .keypad button {
+    flex-direction: column;
+    justify-content: center;
   }
-  .sandbox-results {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .sandbox-results button {
-    display: grid;
-    grid-template-columns: 18px 1fr;
-    gap: 2px;
-    font-size: 0.75rem;
+  .keypad b,
+  .cursor {
+    position: absolute;
+    top: 3px;
+    inset-inline-end: 3px;
     padding: 2px;
-    text-align: left;
+    font-size: 0.75rem;
   }
-  .sandbox-results b {
-    grid-column: 1/-1;
-    margin: auto;
-    padding: 1px 4px;
+  .token {
+    font-size: 0.9375rem;
+    gap: 3px;
+    flex-wrap: wrap;
   }
-  .single .type-line {
-    font-size: 0.6875rem;
+  .picks .token {
+    min-height: 76px;
   }
-}
-@container chart (max-width: 345px) {
-  .chart .tool-head [role='status'] {
+  .token small {
     width: 100%;
   }
-  .picks :deep(.trigger) {
-    font-size: 0.8125rem;
+  .picks {
+    align-items: stretch;
   }
-  .sandbox-results button {
-    grid-template-columns: 15px 1fr;
+}
+@container scene (width < 42rem) {
+  .matchups {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 10px;
+    gap: 8px;
+    align-content: center;
+  }
+  .match {
+    grid-template-columns: minmax(0, 1fr) 104px;
+    gap: 6px;
+    max-width: none;
+  }
+  .reading {
+    width: 100%;
+    min-width: 0;
+    grid-column: 2;
+    grid-row: 1/3;
+  }
+  .picks .token {
+    font-size: 0.8125rem;
+    min-height: 58px;
+  }
+  .token .type-emblem {
+    width: 18px;
+    height: 18px;
+  }
+  .token .instrument:last-child {
+    display: none;
+  }
+  .token small {
     font-size: 0.6875rem;
+  }
+  .keypad,
+  .picks {
+    gap: 4px;
+  }
+  .field-grid h2 {
+    margin-block: 2px 7px;
+    text-align: center;
+    font-size: 0.75rem;
+  }
+  .keypad button {
+    gap: 2px;
+    font-size: 0.8125rem;
+    min-height: clamp(48px, (100cqh - 316px) / 6, 72px);
+    border-radius: 9px;
+    padding-inline: 2px;
+  }
+  .keypad .type-emblem {
+    width: 22px;
+    height: 22px;
+  }
+  .keypad b {
+    font-size: 0.6875rem;
+  }
+}
+@container scene (width < 20rem) {
+  .match {
+    grid-template-columns: minmax(0, 1fr) 84px;
+  }
+  .token {
+    flex-direction: column;
+    gap: 0;
+  }
+  .keypad .type-emblem {
+    width: 18px;
+    height: 18px;
+  }
+  .keypad b,
+  .cursor {
+    top: 1px;
+    inset-inline-end: 1px;
+  }
+}
+@media (max-width: 48rem) {
+  .chart {
+    padding-block: 6px;
+    gap: 6px;
+  }
+  .chart .tool-head {
+    min-height: 34px;
+  }
+  .chart .tool-meta {
+    font-size: 0.6875rem;
+  }
+  .chart .type-options {
+    gap: 4px;
+  }
+  .type-options .token {
+    font-size: 0.8125rem;
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+  .type-grid .cell {
+    min-height: 44px;
   }
 }
 </style>

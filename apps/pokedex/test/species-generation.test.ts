@@ -87,7 +87,7 @@ async function openSpecies(
 }
 
 function rows(app: MountedApp) {
-  return app.wrapper.findAll('.learnset tbody th button').map((row) => row.find('span').text());
+  return app.wrapper.findAll('.learnset .result').map((row) => row.find('strong').text());
 }
 
 /** The `gen` key of the route's query, or `null` when the reader has no choice. */

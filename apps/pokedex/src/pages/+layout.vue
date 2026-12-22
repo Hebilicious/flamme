@@ -1,5 +1,5 @@
 <script setup vapor lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { usePendingNavigation } from '@flamme-graphql/router';
 import { useSyncStatus } from '@flamme-graphql/vue';
 import { useRoute, type LocationQuery } from 'vue-router';
@@ -41,6 +41,7 @@ const tools = [
   { name: 'Types', to: '/types', icon: 'types' },
   { name: 'Moves', to: '/moves', icon: 'moves' },
   { name: 'Abilities', to: '/abilities', icon: 'abilities' },
+  { name: 'Items', to: '/items', icon: 'items' },
   { name: 'Party', to: '/party', icon: 'party' },
 ] as const;
 const section = computed(() =>
@@ -55,6 +56,18 @@ function resize(): void {
 }
 
 const panel = ref<'search' | 'telemetry' | 'party' | 'tools' | null>(null);
+const partyDock = shallowRef<HTMLElement | null>(null);
+async function closeBox() {
+  panel.value = null;
+  await nextTick();
+  if (document.activeElement === document.body) {
+    const dock = partyDock.value;
+    (
+      dock?.querySelector<HTMLElement>('button.socket') ??
+      dock?.querySelector<HTMLElement>('.party-label')
+    )?.focus();
+  }
+}
 const favorites = shallowRef<{ show: () => void } | null>(null);
 const lastDex = shallowRef<LocationQuery>({});
 watch(
@@ -294,7 +307,7 @@ onBeforeUnmount(() => {
 
     <aside class="dock rail" aria-label="Party and favorites">
       <div class="strip dock-content">
-        <div class="party">
+        <div ref="partyDock" class="party">
           <button type="button" class="party-label" aria-haspopup="dialog" @click="panel = 'party'">
             <span><span class="party-prefix">Battle </span>Party</span
             ><b>{{ partyIds.length }} / 6</b>
@@ -407,7 +420,7 @@ onBeforeUnmount(() => {
       @telemetry="panel = 'telemetry'"
     />
     <TelemetryLens v-if="panel === 'telemetry'" @close="panel = null" />
-    <PartySheet v-if="panel === 'party'" @close="panel = null" />
+    <PartySheet v-if="panel === 'party'" @close="closeBox" />
     <InstrumentSheet v-if="panel === 'tools'" title="Tools" @close="panel = null">
       <nav class="tools-grid" aria-label="Tools">
         <NavLink
@@ -1129,6 +1142,7 @@ onBeforeUnmount(() => {
   .nav-types,
   .nav-moves,
   .nav-abilities,
+  .nav-items,
   .nav-party {
     display: none;
   }

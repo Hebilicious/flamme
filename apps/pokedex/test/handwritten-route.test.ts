@@ -61,6 +61,7 @@ describe('a hand-written route beside the generated table', () => {
       '[[id]]',
       'abilities',
       'dex',
+      'items',
       'moves',
       'party',
       'types',

@@ -6,6 +6,8 @@ import { EVOLUTION_SLOTS, type EvolutionForm, type InfoSpecies } from '../specie
 import { useSpriteUrl } from './Sprite/sprite-url.js';
 import SpeciesPreview from './SpeciesPreview/SpeciesPreview.vue';
 import SpeciesPreviewPlaceholder from './SpeciesPreviewPlaceholder.vue';
+import NavLink from './NavLink.vue';
+import InstrumentIcon from './InstrumentIcon.vue';
 import InstrumentSheet from './InstrumentSheet.vue';
 
 const props = defineProps<{ readonly species: InfoSpecies | null }>();
@@ -13,7 +15,11 @@ const spriteUrl = useSpriteUrl();
 const shown = shallowRef<InfoSpecies | null>(null);
 const stale = ref(true);
 const focused = ref<number | null>(null);
-const trigger = shallowRef<readonly string[] | null>(null);
+const trigger = shallowRef<Node | null>(null);
+const requiredItems = computed(() => {
+  const edges = shown.value?.evolutionEdges.filter((edge) => edge.to.id === trigger.value?.form.id);
+  return new Map(edges?.map((edge) => [edge.conditionText, edge.item ?? edge.heldItem]));
+});
 
 watch(
   () => props.species,
@@ -161,7 +167,7 @@ const path = computed(() => {
           v-if="node.conditions.length"
           class="condition"
           :title="node.conditions.join(' or ')"
-          @click="trigger = node.conditions"
+          @click="trigger = node"
         >
           <span v-for="value in node.conditions" :key="value">{{ value }}</span>
         </button>
@@ -185,7 +191,16 @@ const path = computed(() => {
       </div>
     </div>
     <InstrumentSheet v-if="trigger" title="Evolution conditions" @close="trigger = null">
-      <p v-for="condition in trigger" :key="condition">{{ condition }}</p>
+      <p v-for="condition in trigger.conditions" :key="condition">
+        <NavLink
+          v-if="requiredItems.get(condition)"
+          class="key"
+          :to="{ path: '/items', query: { item: requiredItems.get(condition) } }"
+        >
+          {{ condition }}<InstrumentIcon name="chevron-right" :size="18" />
+        </NavLink>
+        <template v-else>{{ condition }}</template>
+      </p>
     </InstrumentSheet>
   </section>
 </template>

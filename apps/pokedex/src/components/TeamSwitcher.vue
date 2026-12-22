@@ -36,17 +36,6 @@ watch(activeTeamId, reveal, { flush: 'post' });
     >
       <strong>{{ team.name }}</strong>
       <small>{{ team.members.length }}/{{ MAX_PARTY_SLOTS }}</small>
-      <span class="lineup" aria-hidden="true">
-        <span v-for="n in MAX_PARTY_SLOTS" :key="n">
-          <img
-            v-if="team.members[n - 1]"
-            :src="'/sprites/' + team.members[n - 1]!.id + '.png'"
-            alt=""
-            width="24"
-            height="24"
-          />
-        </span>
-      </span>
     </button>
   </div>
 </template>
@@ -77,7 +66,7 @@ watch(activeTeamId, reveal, { flush: 'post' });
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: 20px 24px;
+  min-height: var(--hit);
   flex: 0 0 10.25rem;
   align-items: center;
   gap: 2px 6px;
@@ -103,23 +92,6 @@ watch(activeTeamId, reveal, { flush: 'post' });
 }
 .team-choice.is-on small {
   color: var(--signal);
-}
-.lineup {
-  grid-column: 1/-1;
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  place-items: center;
-}
-.lineup span:empty {
-  background: #ffffff24;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-}
-.lineup img {
-  display: block;
-  image-rendering: pixelated;
-  filter: drop-shadow(0 1px 1px #0008);
 }
 @media (hover: hover) and (pointer: fine) {
   .team-rail {

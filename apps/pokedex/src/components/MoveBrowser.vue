@@ -124,13 +124,15 @@ const nextDisabled = computed(() => props.loading || props.position >= props.tot
 </template>
 
 <style scoped>
+.chapter.browser {
+  flex: 1 0 30rem;
+}
 .browser {
   display: grid;
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   gap: 8px;
-  height: calc(100cqh - 152px);
   min-height: 30rem;
 }
 .cartridge {
@@ -212,8 +214,6 @@ const nextDisabled = computed(() => props.loading || props.position >= props.tot
 }
 @container scene (width < 50rem) {
   .browser {
-    height: calc(100cqh - 138px);
-    min-height: 30rem;
     gap: 6px;
   }
   .cartridge :deep(.move-generations) {
@@ -227,6 +227,14 @@ const nextDisabled = computed(() => props.loading || props.position >= props.tot
   }
   .icons {
     gap: 4px;
+  }
+}
+@container scene (width < 44rem) {
+  .browser:has(:deep(.catalog-panels.opened)) {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .browser:has(:deep(.catalog-panels.opened)) .cartridge {
+    display: none;
   }
 }
 .move-summary {

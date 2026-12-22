@@ -1,10 +1,19 @@
 <script setup vapor lang="ts">
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 import { useQuery } from '@flamme-graphql/vue';
-import { STAT_ALIGNMENTS } from '../../shared/champions.js';
+import {
+  STAT_ALIGNMENTS,
+  championsStat,
+  MAX_STAT_POINTS,
+  MAX_POINTS_PER_STAT,
+  type TrainedStat,
+} from '../../shared/champions.js';
 import { normalizeSearchText } from '../../shared/dex-search.js';
 import { statColumns } from '../dex-query.js';
-import ChampionsItems from '../documents/ChampionsItems.gql';
+import { statValue } from '../dex-index.js';
+import { useTeamItems } from '../team-items.js';
+import SegmentMeter from './SegmentMeter.vue';
+import NavLink from './NavLink.vue';
 import MemberLoadout from '../documents/MemberLoadout.gql';
 import { damageIcons, moveTypes } from '../move-options.js';
 import { MAX_MEMBER_MOVES, usePartyStore, type TeamMember } from '../party-store.js';
@@ -17,14 +26,47 @@ import TypeBadge from './TypeBadge.vue';
 
 const props = defineProps<{ readonly member: TeamMember; readonly name: string }>();
 const emit = defineEmits<{ close: [] }>();
-const { toggleMemberMove, setMemberAbility, setMemberItem, setMemberAlignment } = usePartyStore();
+const { toggleMemberMove, setMemberAbility, setMemberItem, setMemberAlignment, setMemberPoints } =
+  usePartyStore();
 const { data, errors, refetch } = useQuery(MemberLoadout, () => ({ id: props.member.id }));
-const { data: itemData } = useQuery(ChampionsItems);
+const { inventory, warning, errors: itemErrors, refetch: retryItems } = useTeamItems(true);
+const training = ref(false);
+const remaining = computed(() => MAX_STAT_POINTS - props.member.points.reduce((a, b) => a + b, 0));
+const alignment = computed(() => STAT_ALIGNMENTS.find((a) => a.name === props.member.alignment));
+const stats = computed(() =>
+  statColumns.map(({ field, label }, index) => {
+    const points = props.member.points[index] ?? 0;
+    const base = statValue(species.value?.base_stats, field);
+    const chosen = alignment.value;
+    const change =
+      !chosen || chosen.boost === chosen.cut
+        ? ''
+        : chosen.boost === field
+          ? '↑'
+          : chosen.cut === field
+            ? '↓'
+            : '';
+    return {
+      field,
+      label,
+      points,
+      change,
+      result: base === null ? '—' : championsStat(field, base, points, props.member.alignment),
+    };
+  }),
+);
+function spend(event: Event, field: TrainedStat, points: number) {
+  const slider = event.currentTarget;
+  if (!(slider instanceof HTMLInputElement)) return;
+  const amount = Math.min(points + remaining.value, slider.valueAsNumber);
+  slider.value = String(amount);
+  setMemberPoints(props.member.id, field, amount);
+}
 const items = computed(() => [
   { label: 'None', value: '' },
-  ...(itemData.value?.items ?? [])
+  ...Array.from(inventory.value.values())
     .filter(({ megaSpecies }) => !megaSpecies || megaSpecies.id === props.member.id)
-    .map(({ name, slug }) => ({ label: name, value: slug })),
+    .map(({ name, slug, icon }) => ({ label: name, value: slug, itemIcon: icon })),
 ]);
 const statLabels = new Map<string, string>(statColumns.map(({ field, label }) => [field, label]));
 const alignments = [
@@ -117,146 +159,218 @@ async function navigate(event: KeyboardEvent, index: number) {
           alt=""
           class="sprite-icon"
         />
-        <h2>{{ name }}</h2>
-        <span class="legend">Loadout</span>
+        <div>
+          <h2>{{ name }}</h2>
+          <span class="legend">Pokémon Champions · Lv. 50 · 31 IVs</span>
+        </div>
       </div>
     </template>
-    <div class="loadout-controls">
-      <div class="moveset" role="group" aria-label="Selected moves">
-        <button
-          type="button"
-          v-for="({ slug, move }, i) in slots"
-          :key="i"
-          :disabled="!slug"
-          :aria-label="slug ? 'Remove ' + (move?.name ?? slug) : 'Empty move slot ' + (i + 1)"
-          @click="slug && toggleMemberMove(member.id, slug)"
-        >
-          <MoveChip :move="move" :slug="slug" />
-          <InstrumentIcon v-if="slug" name="close" :size="16" />
-        </button>
-      </div>
-      <div class="setup">
-        <section>
-          <h3 class="legend">Ability</h3>
-          <div class="abilities">
+    <div class="training-tabs tool-switch">
+      <button type="button" :aria-pressed="!training" @click="training = false">
+        <InstrumentIcon name="moves" :size="17" />Moves
+      </button>
+      <button type="button" :aria-pressed="training" @click="training = true">
+        <InstrumentIcon name="profile" :size="17" />Training
+      </button>
+    </div>
+    <div class="stations" :class="{ training }">
+      <section class="moves-station">
+        <p v-if="notice" class="notice" role="note">{{ notice }}</p>
+        <div class="loadout-controls">
+          <div class="moveset" role="group" aria-label="Selected moves">
             <button
-              v-for="{ ability, slot, isHidden } in species?.abilities"
-              :key="slot"
               type="button"
-              :title="ability.shortEffect"
-              :aria-label="ability.name"
-              :aria-describedby="'ability-effect-' + slot"
-              :aria-pressed="member.ability === ability.slug"
-              @click="
-                setMemberAbility(member.id, member.ability === ability.slug ? null : ability.slug)
-              "
+              v-for="({ slug, move }, i) in slots"
+              :key="i"
+              :disabled="!slug"
+              :aria-label="slug ? 'Remove ' + (move?.name ?? slug) : 'Empty move slot ' + (i + 1)"
+              @click="slug && toggleMemberMove(member.id, slug)"
             >
-              <span>{{ ability.name }}</span>
-              <small v-if="isHidden">Hidden</small>
-              <span class="visually-hidden" :id="'ability-effect-' + slot"
-                >{{ isHidden ? 'Hidden. ' : '' }}{{ ability.shortEffect }}</span
-              >
+              <MoveChip :move="move" :slug="slug" />
+              <InstrumentIcon v-if="slug" name="close" :size="16" />
             </button>
           </div>
-        </section>
-        <section>
-          <h3 class="legend">Held item</h3>
-          <DexSelect
-            aria-label="Held item"
-            searchable
-            :model-value="member.item ?? ''"
-            :options="items"
-            @update:model-value="setMemberItem(member.id, String($event) || null)"
-          />
-        </section>
-        <section>
-          <h3 class="legend">Stat alignment</h3>
-          <DexSelect
-            aria-label="Stat alignment"
-            searchable
-            :model-value="member.alignment ?? ''"
-            :options="alignments"
-            @update:model-value="setMemberAlignment(member.id, String($event) || null)"
-          />
-        </section>
-      </div>
-      <p v-if="notice" class="notice" role="note">{{ notice }}</p>
-      <div class="find">
-        <label class="field">
-          <InstrumentIcon name="search" :size="18" />
-          <input
-            type="search"
-            v-model="search"
-            aria-label="Search moves"
-            placeholder="Move name"
-            autocomplete="off"
-          />
-        </label>
-        <DexSelect
-          aria-label="Move type"
-          searchable
-          :model-value="type"
-          :options="moveTypes"
-          @update:model-value="type = String($event)"
-        />
-      </div>
-    </div>
-    <div
-      class="learnset-window"
-      ref="container"
-      aria-label="Learnset"
-      :aria-busy="!data && !errors?.length"
-    >
-      <div v-if="!species && (data || errors?.length)" class="tool-empty" role="alert">
-        Learnset unavailable.
-        <button class="key" type="button" @click="refetch()">Retry</button>
-      </div>
-      <p v-else-if="!species" class="tool-empty">Loading learnset…</p>
-      <div v-else-if="!matches.length" class="tool-empty">
-        No matching moves
-        <button type="button" class="key" @click="search = type = ''">Clear filters</button>
-      </div>
-      <div
-        :style="{
-          height: virtual.totalHeight.value + 'px',
-          paddingTop: virtual.start.value * rowHeight + 'px',
-        }"
-      >
-        <button
-          type="button"
-          class="move-choice"
-          v-for="({ move, stab }, i) in visible"
-          :key="move.slug"
-          :style="{ height: rowHeight + 'px' }"
-          :data-type="move.type?.toLowerCase()"
-          :data-index="virtual.start.value + i"
-          :aria-pressed="member.moves.includes(move.slug)"
-          :disabled="full && !member.moves.includes(move.slug)"
-          @keydown="navigate($event, i)"
-          @click="toggleMemberMove(member.id, move.slug)"
+          <div class="find">
+            <label class="field">
+              <InstrumentIcon name="search" :size="18" />
+              <input
+                type="search"
+                v-model="search"
+                aria-label="Search moves"
+                placeholder="Move name"
+                autocomplete="off"
+              />
+            </label>
+            <DexSelect
+              aria-label="Move type"
+              searchable
+              :model-value="type"
+              :options="moveTypes"
+              @update:model-value="type = String($event)"
+            />
+          </div>
+        </div>
+        <div
+          class="learnset-window"
+          ref="container"
+          aria-label="Learnset"
+          :aria-busy="!data && !errors?.length"
         >
-          <strong>{{ move.name }}</strong>
-          <small class="stab" v-if="stab">STAB</small>
-          <TypeBadge v-if="move.type" :type="move.type" />
-          <span class="metrics">
-            <InstrumentIcon :name="damageIcons[move.damageClass]" :size="16" />
-            <span>{{ move.damageClass }}</span>
-            <span>Pow <b>{{ move.power ?? '—' }}</b></span>
-            <span>Acc <b>{{ move.accuracy === null ? '—' : move.accuracy + '%' }}</b></span>
-            <span>PP <b>{{ move.pp }}</b></span>
-          </span>
-          <InstrumentIcon
-            class="pick"
-            :name="member.moves.includes(move.slug) ? 'check' : 'plus'"
-            :size="18"
+          <div v-if="!species && (data || errors?.length)" class="tool-empty" role="alert">
+            Learnset unavailable.
+            <button class="key" type="button" @click="refetch()">Retry</button>
+          </div>
+          <p v-else-if="!species" class="tool-empty">Loading learnset…</p>
+          <div v-else-if="!matches.length" class="tool-empty">
+            No matching moves
+            <button type="button" class="key" @click="search = type = ''">Clear filters</button>
+          </div>
+          <div
+            :style="{
+              height: virtual.totalHeight.value + 'px',
+              paddingTop: virtual.start.value * rowHeight + 'px',
+            }"
+          >
+            <button
+              type="button"
+              class="move-choice"
+              v-for="({ move, stab }, i) in visible"
+              :key="move.slug + '/' + (virtual.start.value + i)"
+              :style="{ height: rowHeight + 'px' }"
+              :data-type="move.type?.toLowerCase()"
+              :data-index="virtual.start.value + i"
+              :aria-pressed="member.moves.includes(move.slug)"
+              :disabled="full && !member.moves.includes(move.slug)"
+              @keydown="navigate($event, i)"
+              @click="toggleMemberMove(member.id, move.slug)"
+            >
+              <strong>{{ move.name }}</strong>
+              <small class="stab" v-if="stab">STAB</small>
+              <TypeBadge v-if="move.type" :type="move.type" />
+              <span class="metrics">
+                <InstrumentIcon :name="damageIcons[move.damageClass]" :size="16" />
+                <span>{{ move.damageClass }}</span>
+                <span>Pow <b>{{ move.power ?? '—' }}</b></span>
+                <span>Acc <b>{{ move.accuracy === null ? '—' : move.accuracy + '%' }}</b></span>
+                <span>PP <b>{{ move.pp }}</b></span>
+              </span>
+              <InstrumentIcon
+                class="pick"
+                :name="member.moves.includes(move.slug) ? 'check' : 'plus'"
+                :size="18"
+              />
+            </button>
+          </div>
+        </div>
+      </section>
+      <section class="training-station">
+        <div class="setup">
+          <section class="ability-choice">
+            <h3 class="legend">Ability</h3>
+            <div class="abilities">
+              <button
+                v-for="{ ability, slot, isHidden } in species?.abilities"
+                :key="slot"
+                type="button"
+                :title="ability.shortEffect"
+                :aria-label="ability.name"
+                :aria-describedby="'ability-effect-' + slot"
+                :aria-pressed="member.ability === ability.slug"
+                @click="
+                  setMemberAbility(member.id, member.ability === ability.slug ? null : ability.slug)
+                "
+              >
+                <span>{{ ability.name }}</span>
+                <small v-if="isHidden">Hidden</small>
+                <span class="visually-hidden" :id="'ability-effect-' + slot"
+                  >{{ isHidden ? 'Hidden. ' : '' }}{{ ability.shortEffect }}</span
+                >
+              </button>
+            </div>
+          </section>
+          <section>
+            <h3 class="legend">
+              Held item
+              <NavLink
+                v-if="member.item"
+                :to="{ path: '/items', query: { item: member.item } }"
+                :aria-label="
+                  'View ' + (inventory.get(member.item)?.name ?? member.item) + ' in Bag'
+                "
+                >Bag ↗</NavLink
+              >
+            </h3>
+            <button v-if="itemErrors?.length" class="key" type="button" @click="retryItems()">
+              Retry items
+            </button>
+            <DexSelect
+              v-else
+              aria-label="Held item"
+              searchable
+              :model-value="member.item ?? ''"
+              :options="items"
+              @update:model-value="setMemberItem(member.id, String($event) || null)"
+            />
+          </section>
+          <section>
+            <h3 class="legend">Stat alignment</h3>
+            <DexSelect
+              aria-label="Stat alignment"
+              searchable
+              :model-value="member.alignment ?? ''"
+              :options="alignments"
+              @update:model-value="setMemberAlignment(member.id, String($event) || null)"
+            />
+          </section>
+        </div>
+
+        <div class="budget rail">
+          <div>
+            <strong>Stat Points</strong
+            ><span role="status"><b>{{ remaining }}</b> / {{ MAX_STAT_POINTS }} left</span>
+          </div>
+          <SegmentMeter :value="remaining" :max="MAX_STAT_POINTS" />
+        </div>
+        <div class="stat-strip" v-for="stat in stats" :key="stat.field">
+          <strong>{{ stat.label }}<small>{{ stat.change }}</small></strong>
+          <button
+            type="button"
+            class="adjust"
+            :disabled="!stat.points"
+            :aria-label="'Decrease ' + stat.label"
+            @click="setMemberPoints(member.id, stat.field, stat.points - 1)"
+          >
+            −
+          </button>
+          <input
+            type="range"
+            min="0"
+            :max="MAX_POINTS_PER_STAT"
+            :value="stat.points"
+            :aria-label="stat.label + ' Stat Points'"
+            :aria-valuetext="stat.points + ' points, ' + stat.result + ' at level 50'"
+            :style="{ '--fill': (stat.points * 100) / MAX_POINTS_PER_STAT + '%' }"
+            @input="spend($event, stat.field, stat.points)"
           />
-        </button>
-      </div>
+          <span>{{ stat.points }}</span>
+          <button
+            type="button"
+            class="adjust"
+            :disabled="!remaining || stat.points === MAX_POINTS_PER_STAT"
+            :aria-label="'Increase ' + stat.label"
+            @click="setMemberPoints(member.id, stat.field, stat.points + 1)"
+          >
+            +
+          </button>
+          <output :aria-label="stat.label + ' at level 50'">{{ stat.result }}</output>
+        </div>
+      </section>
     </div>
     <template #actions>
-      <span class="tool-meta" role="status">
-        {{ member.moves.length }} / {{ MAX_MEMBER_MOVES }} moves ·
-        {{ full ? 'Full' : matches.length + ' found' }}
+      <strong v-if="warning" class="warning" role="alert">{{ warning }}</strong>
+      <span v-else class="tool-meta" role="status">
+        {{ member.moves.length }} / {{ MAX_MEMBER_MOVES }} moves
+        <template v-if="!full"> · {{ matches.length }} found</template>
       </span>
       <button type="button" class="key primary" @click="emit('close')">Done</button>
     </template>
@@ -265,10 +379,10 @@ async function navigate(event: KeyboardEvent, index: number) {
 
 <style scoped>
 .loadout.sheet {
-  width: min(39rem, calc(100% - 2rem));
+  width: min(65rem, calc(100% - 2rem));
 }
 .loadout :deep(.sheet-body) {
-  height: min(46rem, 90dvh);
+  height: min(48rem, 94dvh);
   max-height: none;
 }
 .loadout :deep(.sheet-content) {
@@ -276,7 +390,7 @@ async function navigate(event: KeyboardEvent, index: number) {
   flex: 1;
   flex-direction: column;
   padding: 0;
-  scrollbar-gutter: stable;
+  overflow: hidden;
 }
 .identity {
   display: flex;
@@ -285,8 +399,13 @@ async function navigate(event: KeyboardEvent, index: number) {
 }
 .identity .legend {
   color: var(--signal);
+  font: 600 0.75rem var(--digits);
+  letter-spacing: 0;
 }
 .notice {
+  margin: 0;
+  padding: 8px 12px;
+  background: var(--inset);
   font: 0.8125rem/1.4 var(--body);
   color: var(--muted);
 }
@@ -329,7 +448,6 @@ async function navigate(event: KeyboardEvent, index: number) {
   box-shadow: none;
   opacity: 1;
 }
-.setup,
 .find {
   grid-template-columns: minmax(0, 1fr) 9.5rem;
   gap: 10px;
@@ -382,6 +500,13 @@ async function navigate(event: KeyboardEvent, index: number) {
   width: 100%;
   border-bottom: 1px solid var(--divider);
 }
+.loadout .move-choice:disabled {
+  opacity: 1;
+  color: var(--muted);
+}
+.move-choice:disabled .pick {
+  visibility: hidden;
+}
 .move-choice strong {
   font: 650 0.925rem/1.1 var(--body);
 }
@@ -418,40 +543,241 @@ async function navigate(event: KeyboardEvent, index: number) {
   background: color-mix(in srgb, var(--type-color) 14%, var(--panel));
   box-shadow: inset 4px 0 var(--type-color);
 }
-@media (max-width: 48rem) {
+
+.stations {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 0;
+  flex: 1;
+}
+.moves-station,
+.training-station {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.training-station {
+  padding: 14px;
+  gap: 6px;
+  border-inline-start: 1px solid var(--rule);
+  background: radial-gradient(ellipse at 100% 0, var(--wash), transparent 65%), var(--deck);
+}
+.setup {
+  gap: 12px;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+}
+.setup section {
+  min-width: 0;
+}
+.setup .legend {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0 0 4px;
+  min-height: 20px;
+}
+.setup .legend a {
+  color: var(--accent-ink);
+}
+.ability-choice {
+  grid-column: 1/-1;
+}
+.budget {
+  margin-block: 10px 4px;
+  border-radius: 14px;
+  padding: 12px 16px;
+  box-shadow: var(--seam), var(--lift);
+  --meter-color: var(--signal);
+  --step: 3.03%;
+}
+.budget div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.budget b {
+  font: 700 1.5rem var(--digits);
+  color: var(--signal);
+}
+.budget span {
+  font: 500 0.8125rem var(--digits);
+}
+.stat-strip {
+  display: grid;
+  grid-template-columns: 3.25rem var(--hit) minmax(0, 1fr) 3ch var(--hit) 4ch;
+  align-items: center;
+  gap: 6px;
+  flex: 1 0 var(--hit);
+  font: 600 1rem var(--digits);
+  text-align: center;
+}
+.stat-strip strong {
+  white-space: nowrap;
+  text-align: start;
+  font: 700 0.9375rem var(--body);
+}
+.stat-strip small {
+  color: var(--key);
+}
+.stat-strip output {
+  font: 700 1.25rem var(--digits);
+  text-align: end;
+}
+.adjust {
+  background: linear-gradient(#fff1, transparent), var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  box-shadow:
+    var(--seam),
+    0 2px 0 var(--rule);
+  width: var(--hit);
+  height: var(--hit);
+  font: 600 1.375rem var(--body);
+}
+.stat-strip input {
+  margin: 0;
+  min-width: 0;
+  width: 100%;
+  height: var(--hit);
+  appearance: none;
+  cursor: pointer;
+  touch-action: pan-y;
+  background: transparent;
+  --track:
+    repeating-linear-gradient(to right, transparent 0 calc(6.25% - 1px), var(--rail) 0 6.25%),
+    linear-gradient(to right, var(--signal) var(--fill), var(--ink-soft) var(--fill));
+}
+.stat-strip input::-webkit-slider-runnable-track {
+  background: var(--track);
+  border: 2px solid var(--rail);
+  height: 14px;
+  border-radius: 6px;
+}
+.stat-strip input::-moz-range-track {
+  background: var(--track);
+  border: 2px solid var(--rail);
+  height: 12px;
+  border-radius: 6px;
+}
+.stat-strip input::-webkit-slider-thumb {
+  appearance: none;
+  width: 17px;
+  height: 26px;
+  border-radius: 6px;
+  border: 2px solid var(--rail);
+  background: var(--type-color);
+  box-shadow: var(--seam), var(--lift);
+  margin-top: -8px;
+}
+.stat-strip input::-moz-range-thumb {
+  width: 15px;
+  height: 24px;
+  border-radius: 6px;
+  border: 2px solid var(--rail);
+  background: var(--type-color);
+  box-shadow: var(--seam), var(--lift);
+}
+.training-tabs {
+  display: none;
+}
+.loadout :deep(.sheet-actions .key) {
+  flex: none;
+  white-space: nowrap;
+}
+.warning {
+  font-size: 0.875rem;
+  color: var(--key);
+}
+@media (hover: hover) and (pointer: fine) {
+  .stat-strip input:hover,
+  .adjust:enabled:hover {
+    filter: brightness(1.13);
+  }
+  .setup a:hover {
+    text-decoration: underline;
+  }
+}
+@media (max-width: 51rem) {
   .loadout.sheet {
     width: 100%;
   }
-}
-@media (max-width: 36rem) {
-  .setup {
+  .stations {
     grid-template-columns: minmax(0, 1fr);
   }
-  .setup section:last-child {
-    display: grid;
-    align-items: center;
-    grid-template-columns: 1fr minmax(0, 60%);
+  .training .moves-station,
+  .stations:not(.training) .training-station {
+    display: none;
   }
-  .setup section:last-child .legend {
-    margin: 0;
+  .loadout .training-tabs {
+    display: flex;
+    flex: none;
+    margin: 10px 10px 0;
   }
-  .abilities {
-    min-height: 3.25rem;
-  }
-  .loadout-controls {
+  .training-tabs button {
+    display: flex;
     gap: 8px;
-    padding: 8px;
+    align-items: center;
+    justify-content: center;
+  }
+  .training-station {
+    border: 0;
+    padding: 10px;
+    gap: 4px;
+  }
+}
+@media (min-width: 51.01rem) {
+  .loadout .training-tabs {
+    display: none;
+  }
+}
+@media (max-width: 30rem) {
+  .setup {
+    gap: 8px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .setup section:not(.ability-choice) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 62%);
+    align-items: center;
+    gap: 6px;
+  }
+  .setup .legend {
+    margin: 0;
+    flex-wrap: wrap;
+  }
+  .setup .legend a {
+    padding-inline: 4px;
+  }
+  .stat-strip {
+    grid-template-columns: 2.375rem 40px minmax(0, 1fr) 2ch 40px 3.5ch;
+    gap: 4px;
+  }
+  .stat-strip output {
+    font-size: 1.125rem;
+  }
+  .adjust {
+    width: 40px;
+    height: 40px;
   }
   .moveset .move-chip {
     font-size: 0.75rem;
   }
   .find {
-    grid-template-columns: minmax(0, 1fr) 8.125rem;
+    grid-template-columns: minmax(0, 1fr) 8rem;
     gap: 6px;
   }
   .find :deep(.trigger) {
     gap: 4px;
     padding-inline: 6px;
+  }
+  .loadout-controls {
+    padding: 8px;
+    gap: 8px;
   }
   .move-choice {
     padding-inline: 8px;
@@ -460,16 +786,18 @@ async function navigate(event: KeyboardEvent, index: number) {
   }
   .metrics {
     gap: 4px;
+    font-size: 0.6875rem;
   }
   .move-choice strong {
     font-size: 0.8125rem;
   }
-}
-@media (max-width: 23rem) {
-  .identity .legend {
-    display: none;
+  .stat-strip strong {
+    font-size: 0.8125rem;
   }
-  .metrics {
+  .loadout :deep(.sheet-actions) {
+    padding: 8px;
+  }
+  .identity .legend {
     font-size: 0.6875rem;
   }
 }

@@ -77,17 +77,6 @@ onBeforeUnmount(() => sheet.value?.close?.());
 .sheet::backdrop {
   background: var(--scrim);
 }
-.sheet:has(input[type='search'])::backdrop,
-.party-sheet::backdrop {
-  background:
-    radial-gradient(ellipse 75% 80% at 0% 0%, var(--glow), transparent 92%),
-    radial-gradient(
-      ellipse 70% 65% at 95% 100%,
-      color-mix(in srgb, var(--secondary) 14%, transparent),
-      transparent
-    ),
-    var(--rail);
-}
 .sheet-body {
   display: flex;
   flex-direction: column;

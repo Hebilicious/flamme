@@ -1,5 +1,6 @@
 <script setup vapor lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue';
+import ItemIcon from './ItemIcon.vue';
 import InstrumentIcon, { type InstrumentIconName } from './InstrumentIcon.vue';
 
 export interface DexSelectOption {
@@ -9,6 +10,7 @@ export interface DexSelectOption {
   readonly swatch?: string;
   readonly swatchType?: string | undefined;
   readonly icon?: InstrumentIconName;
+  readonly itemIcon?: number;
 }
 
 const props = defineProps<{
@@ -180,6 +182,7 @@ onBeforeUnmount(() => close());
         :data-type="selected.swatchType ?? selected.value"
         :style="{ background: selected.swatch }"
       ></i>
+      <ItemIcon v-if="selected?.itemIcon !== undefined" :icon="selected.itemIcon" />
       <InstrumentIcon v-if="selected?.icon" :name="selected.icon" :size="18" />
       <span>{{ selected?.label ?? placeholder ?? 'Choose' }}</span>
       <InstrumentIcon class="chevron" name="chevron-down" :size="16" />
@@ -219,6 +222,7 @@ onBeforeUnmount(() => close());
             :data-type="option.swatchType ?? option.value"
             :style="{ background: option.swatch }"
           ></i>
+          <ItemIcon v-if="option.itemIcon !== undefined" :icon="option.itemIcon" />
           <InstrumentIcon v-if="option.icon" :name="option.icon" :size="18" />
           <span>{{ option.label }}</span>
           <small v-if="option.meta">{{ option.meta }}</small>
@@ -232,6 +236,7 @@ onBeforeUnmount(() => close());
 
 <style scoped>
 .dex-select {
+  --item-size: 32px;
   min-width: 0;
 }
 .trigger {
