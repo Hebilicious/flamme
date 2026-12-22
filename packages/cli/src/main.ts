@@ -13,7 +13,7 @@ import { cliVersion } from './version.js';
 
 /** Optional behaviour of a programmatic run; supports cancellation and stdio streams. */
 export interface RunOptions {
-  /** Aborts a `lsp` or `mcp` session so it settles cleanly. */
+  /** Cancels the command: `lsp` and `mcp` settle cleanly, `generate` stops before its first write. */
   readonly signal?: AbortSignal | undefined;
   /** Input stream for `flamme lsp` or `flamme mcp` (defaults to `process.stdin`). */
   readonly input?: Readable | undefined;

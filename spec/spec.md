@@ -4738,7 +4738,7 @@ flamme mcp                                                                   # M
 
 | Command | Behaviour |
 |---|---|
-| `generate` | load config → load schema → `compileProject` → emit the whole tree (or `*.d.gql.ts` sidecars with `--declarations`); `--force` clears `.flamme/` and rewrites every file |
+| `generate` | load config → load schema → `compileProject` → emit the whole tree (or `*.d.gql.ts` sidecars with `--declarations`); `--force` clears `.flamme/` and rewrites every file. Cancelling the call before the first write or deletion exits `130` and leaves the project unchanged; after that the command finishes writing and reports its real outcome, unless a second `SIGINT` or the end of the interrupt grace period stops the process |
 | `check` | the same pipeline without writing; emits structured JSON diagnostics (negative verdict → exit `1` on errors, `0` on clean/warnings) |
 | `explain` | inspect one compiled operation or fragment (`--fragment`) with hash, variables, keys, types, and printed wire GraphQL |
 | `refs` | find the definition and every spread site of a fragment |

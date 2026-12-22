@@ -886,7 +886,12 @@ function declarationSidecarPath(sourceFile: string): string;
 `function` · `src/declarations.ts`
 
 ```ts
-async function emitDeclarations(config: ResolvedConfig): Promise<DeclarationsResult>;
+async function emitDeclarations(
+  config: ResolvedConfig,
+  options?: {
+    readonly signal?: AbortSignal | undefined;
+  },
+): Promise<DeclarationsResult>;
 ```
 
 ### `emitProjectDeclaration`
@@ -1017,6 +1022,7 @@ interface GenerateOptions {
   readonly check?: boolean;
   readonly memory?: boolean;
   readonly persisted?: boolean;
+  readonly signal?: AbortSignal | undefined;
   readonly onPhase?: PhaseObserver;
   readonly cache?: GenerateCache;
   readonly extraction?: ExtractResult;

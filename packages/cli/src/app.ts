@@ -45,9 +45,10 @@ export const projectCheck = capability({
 /** `project.generate` (`flamme generate`). */
 export const projectGenerate = capability({
   ...catalog.projectGenerate,
-  run: async (input, { context }) => {
+  finishAfterCancel: true,
+  run: async (input, { context, signal }) => {
     const { executeGenerate } = await import('./commands/generate.js');
-    return await executeGenerate(context.cwd, input);
+    return await executeGenerate(context.cwd, input, signal);
   },
 });
 
