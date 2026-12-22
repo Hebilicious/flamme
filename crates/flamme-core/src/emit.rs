@@ -160,44 +160,54 @@ fn sep_entry(key: &str, value: Lit) -> LitEntry {
 const INDENT: &str = "    ";
 
 /// Renders one literal at `depth`.
-fn serialize(lit: &Lit, depth: usize) -> String {
+fn serialize(lit: &Lit, depth: usize, out: &mut String) {
+    let indent = |out: &mut String, depth| {
+        for _ in 0..depth {
+            out.push_str(INDENT);
+        }
+    };
     match lit {
-        Lit::Raw(text) => text.clone(),
-        Lit::Str(value) => json_string(value),
-        Lit::Num(value) => js_number(*value),
-        Lit::Bool(value) => value.to_string(),
+        Lit::Raw(text) => out.push_str(text),
+        Lit::Str(value) => out.push_str(&json_string(value)),
+        Lit::Num(value) => out.push_str(&js_number(*value)),
+        Lit::Bool(value) => out.push_str(if *value { "true" } else { "false" }),
         Lit::Arr(items) => {
-            if items.is_empty() {
-                return "[]".into();
-            }
+            out.push('[');
             if items.iter().all(|item| !matches!(item, Lit::Obj(_) | Lit::Arr(_))) {
-                let parts: Vec<String> =
-                    items.iter().map(|item| serialize(item, depth)).collect();
-                return format!("[{}]", parts.join(", "));
+                for (index, item) in items.iter().enumerate() {
+                    if index > 0 {
+                        out.push_str(", ");
+                    }
+                    serialize(item, depth, out);
+                }
+            } else {
+                out.push('\n');
+                for item in items {
+                    indent(out, depth + 1);
+                    serialize(item, depth + 1, out);
+                    out.push_str(",\n");
+                }
+                indent(out, depth);
             }
-            let parts: Vec<String> = items
-                .iter()
-                .map(|item| format!("{}{},", INDENT.repeat(depth + 1), serialize(item, depth + 1)))
-                .collect();
-            format!("[\n{}\n{}]", parts.join("\n"), INDENT.repeat(depth))
+            out.push(']');
         }
         Lit::Obj(entries) => {
-            if entries.is_empty() {
-                return "{}".into();
-            }
-            let mut lines: Vec<String> = Vec::new();
-            for (index, item) in entries.iter().enumerate() {
-                if index > 0 && item.sep {
-                    lines.push(String::new());
+            out.push('{');
+            if !entries.is_empty() {
+                out.push('\n');
+                for (index, item) in entries.iter().enumerate() {
+                    if index > 0 && item.sep {
+                        out.push('\n');
+                    }
+                    indent(out, depth + 1);
+                    out.push_str(&json_string(&item.key));
+                    out.push_str(": ");
+                    serialize(&item.value, depth + 1, out);
+                    out.push_str(",\n");
                 }
-                lines.push(format!(
-                    "{}{}: {},",
-                    INDENT.repeat(depth + 1),
-                    json_string(&item.key),
-                    serialize(&item.value, depth + 1)
-                ));
+                indent(out, depth);
             }
-            format!("{{\n{}\n{}}}", lines.join("\n"), INDENT.repeat(depth))
+            out.push('}');
         }
     }
 }
@@ -1149,7 +1159,8 @@ fn render_artifact(
     );
     let imports = emitted_imports(&body, config, &input_names);
 
-    let serialized = serialize(&artifact_lit(document, config), 0);
+    let mut serialized = String::new();
+    serialize(&artifact_lit(document, config), 0, &mut serialized);
     let all_lines: Vec<String> = serialized.split('\n').map(str::to_string).collect();
     let mut artifact_lines = if all_lines.len() >= 2 {
         all_lines[1..all_lines.len() - 1].to_vec()
