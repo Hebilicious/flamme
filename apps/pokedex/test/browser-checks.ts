@@ -91,22 +91,24 @@ const PROBES: Readonly<Record<string, string>> = {
         left: [...bar.querySelectorAll('.jump button')].map((b) => Math.round(b.getBoundingClientRect().left)),
       });
     });
-    const named = () => page.locator('.chapter-rail .identity').isVisible();
+    const name = page.locator('.chapter-rail .identity');
+    const becomes = (state) => name.waitFor({ state, timeout: 3000 }).then(() => true, () => false);
     const scroll = async (top) => {
       await page.evaluate((y) => { document.querySelector('#screen').scrollTop = y; }, top);
       await settle();
     };
     const before = await read();
-    if (await named()) failed.push('the name shows twice at the top');
+    if (!(await becomes('hidden'))) failed.push('the name shows twice at the top');
     for (const top of [400, 760, 1400, 2400]) {
       await scroll(top);
       if ((await read()) !== before) failed.push('the buttons moved at ' + top);
     }
-    if (!(await named())) failed.push('the stuck bar does not name the species');
+    if (!(await becomes('visible'))) failed.push('the stuck bar does not name the species');
     await scroll(0);
     if ((await read()) !== before) failed.push('the buttons moved on the way back');
-    if (await named()) failed.push('the name stays after scrolling back');
+    if (!(await becomes('hidden'))) failed.push('the name stays after scrolling back');
     await scroll(900);
+    await becomes('visible');
     await page.locator('.jump button').first().evaluate((button) => button.focus({ preventScroll: true }));
     await page.keyboard.press('Shift+Tab');
     const focused = () => page.evaluate(() => document.activeElement.closest('.chapter-rail') !== null);
