@@ -8,6 +8,19 @@ import { createContext } from '../context.js';
 import { extendedIndex } from '../extended-dataset.js';
 import { createSchema } from '../schema.js';
 
+function entries(value: unknown, field: string): readonly unknown[] {
+  if (!value || typeof value !== 'object') throw new Error('Missing ' + field);
+  const rows: unknown = Reflect.get(value, field);
+  if (!Array.isArray(rows)) throw new Error('Expected list for ' + field);
+  return rows;
+}
+
+function hasId(value: unknown): value is { id: number } {
+  return (
+    typeof value === 'object' && value !== null && 'id' in value && typeof value.id === 'number'
+  );
+}
+
 describe('enriched Pokédex Edge GraphQL API', () => {
   it('covers all 1,025 species with abilities, move metadata, evolution edges, and 3D forms', () => {
     expect(extendedIndex.speciesExtendedById.size).toBe(1025);
@@ -150,18 +163,21 @@ describe('enriched Pokédex Edge GraphQL API', () => {
     });
 
     expect(result.errors).toBeUndefined();
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- narrowing GraphQL test response
-    const edges = (
-      result.data as {
-        species: {
-          evolutionEdges: {
-            from: { id: number };
-            to: { id: number; name: string };
-            conditionText: string;
-          }[];
-        };
+    const edges = entries(result.data?.['species'], 'evolutionEdges').map((edge) => {
+      if (
+        !edge ||
+        typeof edge !== 'object' ||
+        !('from' in edge) ||
+        !hasId(edge.from) ||
+        !('to' in edge) ||
+        !hasId(edge.to) ||
+        !('conditionText' in edge) ||
+        typeof edge.conditionText !== 'string'
+      ) {
+        throw new Error('Invalid evolution edge');
       }
-    ).species.evolutionEdges;
+      return { from: edge.from, to: edge.to, conditionText: edge.conditionText };
+    });
     expect(edges).toHaveLength(8);
     expect(edges.every((edge) => edge.from.id === 133)).toBe(true);
     expect(edges.find((edge) => edge.to.id === 134)?.conditionText).toContain('Water Stone');
@@ -247,10 +263,12 @@ describe('enriched Pokédex Edge GraphQL API', () => {
       `,
     });
     expect(setPartyResult.errors).toBeUndefined();
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- narrowing GraphQL test response
-    const party = (
-      setPartyResult.data as { setParty: { party: { id: number; inParty: boolean }[] } }
-    ).setParty.party;
+    const party = entries(setPartyResult.data?.['setParty'], 'party').map((member) => {
+      if (!hasId(member) || !('inParty' in member) || typeof member.inParty !== 'boolean') {
+        throw new Error('Invalid party member');
+      }
+      return member;
+    });
     expect(party.map((p) => p.id)).toEqual([6, 25, 94, 149, 150, 248]);
     expect(party.every((p) => p.inParty)).toBe(true);
 
