@@ -734,6 +734,11 @@ export class Cache {
     this.#fragments.set(name, selection);
   }
 
+  /** Returns a registered fragment's selection, or `undefined` if not yet registered. */
+  fragmentSelection(name: string): SubscriptionSelection | undefined {
+    return this.#fragments.get(name);
+  }
+
   /** `<artifact name>.<path>|<root key raw>` for an artifact's paginated field, or `null` (§6.10). */
   pageKey(artifact: Artifact, variables: Variables): PageKey | null {
     return pageKeyFor(artifact, variables);

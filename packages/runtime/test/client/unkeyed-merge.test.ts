@@ -331,7 +331,12 @@ describe('unkeyed embedded object merge and partial refetch (FLM-17)', () => {
         },
       }));
 
-      const client = createClient({ fetch: mock.fetch, keys: KEYS, defaultKeys: DEFAULT_KEYS });
+      const client = createClient({
+        fetch: mock.fetch,
+        keys: KEYS,
+        defaultKeys: DEFAULT_KEYS,
+        throwOnError: false,
+      });
       const wideStore = client.observe({ artifact: wideArtifact, variables: {} });
       const stop = wideStore.subscribe(() => {});
       await wideStore.send({ variables: {} });
@@ -688,7 +693,12 @@ describe('unkeyed embedded object merge and partial refetch (FLM-17)', () => {
         },
       }));
 
-      const client = createClient({ fetch: mock.fetch, keys: KEYS, defaultKeys: DEFAULT_KEYS });
+      const client = createClient({
+        fetch: mock.fetch,
+        keys: KEYS,
+        defaultKeys: DEFAULT_KEYS,
+        throwOnError: false,
+      });
       client.cache.write({
         selection: wideProjectsSelection,
         data: {
@@ -758,7 +768,12 @@ describe('unkeyed embedded object merge and partial refetch (FLM-17)', () => {
         },
       }));
 
-      const client = createClient({ fetch: mock.fetch, keys: KEYS, defaultKeys: DEFAULT_KEYS });
+      const client = createClient({
+        fetch: mock.fetch,
+        keys: KEYS,
+        defaultKeys: DEFAULT_KEYS,
+        throwOnError: false,
+      });
       const storeA = client.observe({ artifact: queryA, variables: {} });
       const storeB = client.observe({ artifact: queryB, variables: {} });
       const stopA = storeA.subscribe(() => {});

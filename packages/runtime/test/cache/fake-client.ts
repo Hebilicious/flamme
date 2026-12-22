@@ -106,6 +106,8 @@ export function createFakeClient(cache: Cache): FakeClient {
       _reference: FragmentReference | null | undefined,
     ): QueryResult<TData> => EMPTY_RESULT,
     subscribeFragment: () => () => {},
+    fragmentStatus: () => ({ pending: false, errors: null }),
+    subscribeFragmentStatus: () => () => {},
     readQuery: <TData>(
       _artifact: Artifact<'query', TData>,
       _variables: Variables,

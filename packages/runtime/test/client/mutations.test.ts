@@ -129,6 +129,15 @@ describe('behaviour 8 — mutations', () => {
   it('shows the optimistic layer before the response and rolls it back on error', async () => {
     const { client, mock } = subject();
     const favoritesStore = await favorites({ client, mock });
+    client.cache.storage.set(
+      'Species:7',
+      '__typename',
+      'Species',
+      client.cache.storage.baseLayer(),
+    );
+    client.cache.storage.set('Species:7', 'id', 7, client.cache.storage.baseLayer());
+    client.cache.storage.set('Species:7', 'name', 'Squirtle', client.cache.storage.baseLayer());
+    client.cache.storage.set('Species:7', 'pokedexNumber', 7, client.cache.storage.baseLayer());
     const mutation = client.observe<ToggleData>({
       artifact: toggleFavoriteArtifact(),
       variables: { id: 7 },

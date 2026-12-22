@@ -6,7 +6,13 @@
 import type { App } from 'vue';
 import type { Router } from 'vue-router';
 
-import { prefetchOnNavigate, prefetchRoute } from '@flamme-graphql/router';
+import {
+  hydrateRouteErrors,
+  prefetchOnNavigate,
+  prefetchRoute,
+  serializeRouteErrors,
+  type SerializedRouteErrors,
+} from '@flamme-graphql/router';
 import type { SerializedCache } from '@flamme-graphql/runtime';
 import {
   createFlamme,
@@ -231,6 +237,28 @@ export function installFlamme(nuxtApp: NuxtAppLike, input: FlammeSetupInput): Fl
   const flamme = createFlamme(options);
   nuxtApp.vueApp.use(flamme.plugin);
 
+  const errorPayloadKey = `${input.payloadKey}:errors`;
+  if (!input.server) {
+    const savedErrors: unknown = nuxtApp.payload[errorPayloadKey];
+    if (typeof savedErrors === 'object' && savedErrors !== null) {
+      if (single) {
+        const entry: unknown = Reflect.get(savedErrors, '');
+        if (typeof entry === 'object' && entry !== null) {
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- validated record of GraphQL errors per key
+          hydrateRouteErrors(flamme.client, entry as SerializedRouteErrors);
+        }
+      } else {
+        for (const [name, client] of Object.entries(flamme.clients)) {
+          const entry: unknown = Reflect.get(savedErrors, name);
+          if (typeof entry === 'object' && entry !== null) {
+            // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- validated record of GraphQL errors per key
+            hydrateRouteErrors(client, entry as SerializedRouteErrors);
+          }
+        }
+      }
+    }
+  }
+
   if (input.server) {
     let disposed = false;
     const dispose = (): void => {
@@ -244,14 +272,26 @@ export function installFlamme(nuxtApp: NuxtAppLike, input: FlammeSetupInput): Fl
         return;
       }
       const snapshots: Record<string, SerializedCache> = {};
+      const routeErrors: Record<string, SerializedRouteErrors> = {};
       if (single) {
         snapshots[''] = flamme.client.serialize();
+        const serialized = serializeRouteErrors(flamme.client);
+        if (serialized !== undefined) {
+          routeErrors[''] = serialized;
+        }
       } else {
         for (const [name, client] of Object.entries(flamme.clients)) {
           snapshots[name] = client.serialize();
+          const serialized = serializeRouteErrors(client);
+          if (serialized !== undefined) {
+            routeErrors[name] = serialized;
+          }
         }
       }
       nuxtApp.payload[input.payloadKey] = snapshots;
+      if (Object.keys(routeErrors).length > 0) {
+        nuxtApp.payload[errorPayloadKey] = routeErrors;
+      }
       dispose();
     });
     input.onRequestEnd?.(dispose);

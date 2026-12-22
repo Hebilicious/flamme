@@ -33,13 +33,20 @@ import { isLoadingFrame } from './loading.js';
 import { applyOperations } from './plugins/mutation.js';
 import { recordTransportFailure } from './plugins/fetch.js';
 import { NO_DEFERRED, cacheDeferredState } from './incremental.js';
-import { ROOT_RECORD, readDocument, writeDocument, reportPartial } from './reader.js';
+import {
+  ROOT_RECORD,
+  readDocument,
+  writeDocument,
+  reportPartial,
+  resolveExposedData,
+} from './reader.js';
 import { buildRequest, marshalInputs } from './variables.js';
 import {
   isClientDisposed,
   mutationPolicy,
   emptyResult,
   clientRequests,
+  clientFragmentStatus,
   pluginsFor,
 } from './client.js';
 import { ClientDisposedError } from './errors.js';
@@ -103,6 +110,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
   #subscriptionPolicy: CachePolicy | null = null;
   #resending = false;
   #partialRecoveryAttempted = false;
+  #retainedData: TData | null = null;
   #result: QueryResult<TData>;
   #requestId = 0;
   #generation = 0;
@@ -129,8 +137,16 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         options.client.config.scalars,
       );
     const deferred = cacheDeferredState(options.client.cache, options.artifact, this.#variables);
+    const initial = options.initialValue ?? null;
+    if (
+      initial !== null &&
+      !isLoadingFrame(initial) &&
+      options.client.cache.storage.layers.length === 1
+    ) {
+      this.#retainedData = initial;
+    }
     this.#result = freezeResult<TData>({
-      data: options.initialValue ?? null,
+      data: initial,
       errors: null,
       fetching: options.fetching ?? options.artifact.kind === 'query',
       partial: false,
@@ -227,8 +243,15 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       cache.capturePage(artifact, variables);
       cache.clearLayer(layer, { resolve: true });
       const read = readDocument<T>(cache, artifact, variables);
+      const exposed = resolveExposedData({
+        read,
+        partialAllowed: artifact.partial ?? client.config.partial,
+        retained: null,
+        optimistic: false,
+        artifactName: artifact.name,
+      });
       const result = freezeResult<T>({
-        data: read.data,
+        data: exposed.data,
         partial: reportPartial(read.partial, artifact.partial ?? client.config.partial),
         stale: read.stale,
         source: 'network',
@@ -317,9 +340,14 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       this.#partialRecoveryAttempted = false;
     }
     const subscriptionPolicy = this.#subscriptionPolicy ?? policy;
+    const previousRequestId = this.#requestId;
+    const previousController = this.#controller;
     const requestId = ++this.#requestId;
     const generation = this.#generation;
     if (!pageRequest) {
+      if (!sameLifecycleVariables(this.#variables, resolved)) {
+        this.#retainedData = null;
+      }
       this.#variables = resolved;
     }
 
@@ -331,6 +359,18 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
 
     const entry = setup ? null : this.#acquire(artifact, resolved, controller, requestId);
     const joined = entry !== null && entry.controller !== controller;
+    if (joined && entry !== null && entry.controller === previousController) {
+      this.#requestId = previousRequestId;
+      this.#controller = previousController;
+      detach();
+      await entry.promise;
+      return {
+        result: this.#result,
+        failure: entry.failure,
+        aborted: false,
+        abortReason: undefined,
+      };
+    }
     const ctx = this.#buildContext({
       options,
       controller,
@@ -345,6 +385,32 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     this.#context = ctx;
     const state = requestStateOf(ctx);
     this.#observeFirstPayload(entry, requestId, generation, options);
+
+    if (
+      !setup &&
+      !joined &&
+      artifact.kind === 'query' &&
+      !pageRequest &&
+      policy !== 'CacheOnly' &&
+      client.config.enabled
+    ) {
+      const willFetch =
+        policy === 'NetworkOnly' ||
+        policy === 'CacheAndNetwork' ||
+        (() => {
+          const pre = readDocument(client.cache, artifact, resolved);
+          return (
+            (!pre.hasData && pre.requiredNullPath === undefined) || pre.fetchPartial || pre.stale
+          );
+        })();
+      if (willFetch) {
+        state.fragmentRequestId = clientFragmentStatus(client).startRequest(
+          client.cache,
+          artifact,
+          resolved,
+        );
+      }
+    }
 
     try {
       if (entry !== null && joined) {
@@ -395,12 +461,28 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     const read = readDocument<TData>(this.#client.cache, this.#artifact, this.#variables, {
       previous: this.#result.data,
     });
+    const exposed = resolveExposedData({
+      read,
+      partialAllowed: this.#artifact.partial ?? this.#client.config.partial,
+      allowLoadingFrame: this.#artifact.enableLoadingState !== undefined && this.#result.fetching,
+      retained: this.#retainedData,
+      optimistic: this.#client.cache.storage.layers.length > 1,
+      artifactName: this.#artifact.name,
+    });
+    this.#retainedData = exposed.nextRetained;
     this.commitResult({
-      data: read.data,
+      data: exposed.data,
       partial: this.#partial(read.partial),
       stale: true,
       source: read.partial ? 'partial' : 'cache',
     });
+  }
+
+  /** Drops any retained complete data immediately on `cache.clearData()`. */
+  clearData(): void {
+    this.#retainedData = null;
+    this.#partialRecoveryAttempted = false;
+    this.commitResult({ data: null, errors: null, stale: false, partial: false });
   }
 
   /** Aborts the request in flight, drops the cache subscription and clears the listeners. */
@@ -534,6 +616,10 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       },
       resetPartialRecovery: () => {
         this.#partialRecoveryAttempted = false;
+      },
+      getRetainedData: () => this.#retainedData,
+      setRetainedData: (value) => {
+        this.#retainedData = value;
       },
       ...(this.#onSubscriptionOpen === undefined
         ? {}
@@ -671,9 +757,18 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       previous: this.#result.data,
       ...(state.layer === null ? {} : { layer: state.layer }),
     });
-    if (read.hasData) {
+    const exposed = resolveExposedData({
+      read,
+      partialAllowed: this.#artifact.partial ?? this.#client.config.partial,
+      allowLoadingFrame: this.#artifact.enableLoadingState !== undefined && fetching,
+      retained: this.#retainedData,
+      optimistic: this.#client.cache.storage.layers.length > 1,
+      artifactName: this.#artifact.name,
+    });
+    this.#retainedData = exposed.nextRetained;
+    if (exposed.data !== null || read.hasData) {
       this.#commit(ctx.requestId, {
-        data: read.data,
+        data: exposed.data,
         partial: this.#partial(read.partial),
         stale: read.stale,
         source: read.partial ? 'partial' : 'cache',
@@ -748,6 +843,17 @@ export const sendMutation = DefaultLifecycle.mutate;
 export interface StoreLifecycle<TData = unknown> extends QueryLifecycle<TData> {
   /** Replace the result and notify (backing `DocumentStore.set`). */
   setResult(value: QueryResult<TData>): void;
+  /** Clears retained data immediately when `cache.clearData()` runs. */
+  clearData?: () => void;
+}
+
+function sameLifecycleVariables(left: Variables, right: Variables): boolean {
+  const leftKeys = Object.keys(left);
+  const rightKeys = Object.keys(right);
+  if (leftKeys.length !== rightKeys.length) {
+    return false;
+  }
+  return leftKeys.every((key) => Object.is(left[key], right[key]));
 }
 
 /** The factory behind `ClientConfig.lifecycle`; returns the hand-rolled v1 lifecycle (D5). */

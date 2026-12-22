@@ -121,6 +121,13 @@ export class DocumentStore<TData = unknown> {
   get kind(): ArtifactKind {
     return this.#kind;
   }
+
+  /** Drops any retained complete data immediately on `cache.clearData()`. */
+  clearRetainedData(): void {
+    if (isStoreLifecycle(this.#lifecycle)) {
+      this.#lifecycle.clearData?.();
+    }
+  }
 }
 
 export interface DocumentStoreOptions<TData> {

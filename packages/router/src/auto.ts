@@ -39,10 +39,12 @@ import type { Artifact, ArtifactData, Client, GraphQLResponseError } from '@flam
 import type { RouteLocation, RouteRecordNormalized, Router, RouterHistory } from 'vue-router';
 
 import {
+  composedClaimState,
   composedRequestBlocksParticipant,
   defineFlammeRoutes,
   type FlammeRoute,
 } from './define.js';
+import { attributeErrorsForSelection, dedupeErrors } from './error-handoff.js';
 
 import { composeFlammeRoutes } from './compose.js';
 import { pageOfRecord, type FlammePage } from './page-exports.js';
@@ -190,7 +192,7 @@ export function usePageQuery<A extends Artifact<'query'>>(
             !composedRequestBlocksParticipant(route, resolved.loader.artifact.client),
         },
   );
-  return withComposedFailure(handle, route);
+  return withComposedFailure(handle, route, resolved.loader.artifact);
 }
 
 /** `true` when the first `usePageQuery` argument is a compiled query artifact handle. */
@@ -221,6 +223,7 @@ function isQueryArtifact(value: unknown): value is Artifact<'query'> {
 function withComposedFailure<TData>(
   handle: RouteQueryHandle<TData>,
   route: RouteLocation,
+  artifact: Artifact<'query'>,
 ): RouteQueryHandle<TData> {
   const composed: {
     readonly loader: RouteQueryLoader<unknown>;
@@ -231,34 +234,63 @@ function withComposedFailure<TData>(
       composed.push({ loader, state: readLoaderState(loader) });
     }
   }
-  if (composed.length === 0) {
+  const claim = composedClaimState(route, artifact.client);
+  if (composed.length === 0 && claim === null) {
     return handle;
   }
+  const loaderError = computed<QueryLoaderError | null>(() => {
+    if (handle.loaderError.value !== null) {
+      return handle.loaderError.value;
+    }
+    const perParticipant = claim?.participantFatal.value.get(artifact.hash);
+    if (perParticipant !== undefined) {
+      return perParticipant;
+    }
+    if (claim !== null && claim.participantFatal.value.size > 0) {
+      return null;
+    }
+    for (const { state } of composed) {
+      const error: unknown = state.error.value;
+      if (error instanceof QueryLoaderError) {
+        const attributed = attributeErrorsForSelection(artifact.selection, error.errors);
+        if (attributed.length > 0) {
+          return new QueryLoaderError(attributed, { cause: error });
+        }
+      }
+    }
+    return null;
+  });
   const errors = computed<readonly GraphQLResponseError[] | null>(() => {
-    const merged = [...(handle.errors.value ?? [])];
-    const seen = new Set(merged.map((error) => error.message));
+    const groups: {
+      readonly occurrence?: number;
+      readonly errors: readonly GraphQLResponseError[] | null | undefined;
+    }[] = [{ occurrence: 0, errors: handle.errors.value }];
+    if (claim !== null && claim.errors.value !== null) {
+      groups.push({
+        occurrence: claim.occurrence.value,
+        errors: attributeErrorsForSelection(artifact.selection, claim.errors.value),
+      });
+    }
     for (const { state } of composed) {
       const error: unknown = state.error.value;
       if (!(error instanceof QueryLoaderError)) {
         continue;
       }
-      for (const failure of error.errors) {
-        if (!seen.has(failure.message)) {
-          seen.add(failure.message);
-          merged.push(failure);
-        }
-      }
+      groups.push({
+        occurrence: claim?.occurrence.value ?? 0,
+        errors: attributeErrorsForSelection(artifact.selection, error.errors),
+      });
     }
-    return merged.length === 0 ? null : merged;
+    return dedupeErrors(groups);
   });
   const background = isServerRender() ? [] : composed.filter(({ loader }) => loader.background);
   if (background.length === 0) {
-    return { ...handle, errors };
+    return { ...handle, errors, loaderError };
   }
   const fetching = computed(
     () => handle.fetching.value || background.some(({ state }) => state.isLoading.value),
   );
-  return { ...handle, errors, fetching };
+  return { ...handle, errors, loaderError, fetching };
 }
 
 /**

@@ -178,9 +178,14 @@ describe('the first payload of a streaming response', () => {
       // oxlint-disable-next-line eslint/no-await-in-loop -- the turns are ordered, not parallel
       await Promise.resolve();
     }
-    const partial = client.readQuery(artifact, VARIABLES).data;
-    expect(partial?.message).toBe('from-the-other-document');
-    expect(partial?.extra).toBeUndefined();
+    const rawPartial = client.cache.read<{ message?: string; extra?: string }>({
+      selection: artifact.selection,
+      variables: VARIABLES,
+    });
+    expect(rawPartial.partial).toBe(true);
+    expect(rawPartial.data?.message).toBe('from-the-other-document');
+    expect(rawPartial.data?.extra).toBeUndefined();
+    expect(client.readQuery(artifact, VARIABLES).data).toBeNull();
     expect(otherSettled).toBe(false);
 
     parked.release();

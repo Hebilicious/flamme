@@ -40,6 +40,7 @@ import {
   type ArtifactKey,
   type CachePolicy,
   type FragmentReference,
+  type FragmentStatus,
   type GraphQLResponseError,
   type PageInfo,
   type QueryResult,
@@ -60,18 +61,18 @@ export interface UseFragmentOptions {
   readonly fetchMissing?: boolean;
 }
 
-/** The reactive fragment handle: the fragment's own data and its parent's pending state. */
+/** The reactive fragment handle: the fragment's own data, pending state, and settled errors. */
 export interface FragmentHandle<TData> {
-  /** The fragment's masked selection, or `null` when the parent did not spread the fragment. */
+  /** The fragment's masked selection, or `null` when incomplete or not spread. */
   readonly data: ComputedRef<TData | null>;
-  /** The parent's frame for this fragment is a placeholder, or the read produced a loading frame. */
+  /** `true` while an active request covers this fragment, recovery is running, or a loading frame is shown. */
   readonly pending: ComputedRef<boolean>;
   /**
-   * Some of the fragment's fields are absent from the cache (§5.4). This is the signal a
-   * `@defer`ed fragment reports before its patch lands: the reference exists, the fields do not, and
-   * `data` is an object with them missing rather than `null`.
+   * Some of the fragment's fields are absent from the cache (§5.4).
    */
   readonly partial: ComputedRef<boolean>;
+  /** GraphQL or transport errors from the request that should have supplied this fragment's fields, or `null`. */
+  readonly errors: ComputedRef<readonly GraphQLResponseError[] | null>;
 }
 
 /**
@@ -129,6 +130,7 @@ interface FragmentSubscriptionCore<TData> {
   readonly data: ComputedRef<TData | null>;
   readonly pending: ComputedRef<boolean>;
   readonly partial: ComputedRef<boolean>;
+  readonly errors: ComputedRef<readonly GraphQLResponseError[] | null>;
   readonly bindTarget: (target: FragmentReference) => void;
   readonly refreshTarget: (target: FragmentReference) => void;
   readonly detach: () => void;
@@ -137,6 +139,56 @@ interface FragmentSubscriptionCore<TData> {
   readonly registerDisposal: (dispose: () => void) => void;
   readonly activeRef: () => FragmentReference | null;
   readonly recoveryPromise: () => Promise<void>;
+}
+
+const IDLE_FRAGMENT_STATUS: FragmentStatus = Object.freeze({ pending: false, errors: null });
+
+function readClientFragmentStatus(
+  client: ReturnType<typeof useClientFor>,
+  name: string,
+  target: FragmentReference,
+): FragmentStatus {
+  return typeof client.fragmentStatus === 'function'
+    ? client.fragmentStatus(name, target)
+    : IDLE_FRAGMENT_STATUS;
+}
+
+function subscribeClientFragmentStatus(
+  client: ReturnType<typeof useClientFor>,
+  name: string,
+  target: FragmentReference,
+  listener: (status: FragmentStatus) => void,
+): (() => void) | null {
+  return typeof client.subscribeFragmentStatus === 'function'
+    ? client.subscribeFragmentStatus(name, target, listener)
+    : null;
+}
+
+function mergeFragmentErrors(
+  primary: readonly GraphQLResponseError[] | null,
+  secondary: readonly GraphQLResponseError[] | null,
+): readonly GraphQLResponseError[] | null {
+  if (
+    (primary === null || primary.length === 0) &&
+    (secondary === null || secondary.length === 0)
+  ) {
+    return null;
+  }
+  const merged: GraphQLResponseError[] = [];
+  const seen = new Set<string>();
+  for (const list of [primary, secondary]) {
+    if (list === null) {
+      continue;
+    }
+    for (const error of list) {
+      const key = `${JSON.stringify(error.path ?? [])}\0${error.message}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(error);
+      }
+    }
+  }
+  return merged.length === 0 ? null : merged;
 }
 
 /**
@@ -156,9 +208,12 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom carriers are not reachable through the constraint, so the document is re-typed once here (the generated module performs the same narrow)
   const document = artifact as Artifact<'fragment', TData, unknown, ArtifactKey<A>>;
   const result = shallowRef<QueryResult<TData> | null>(null);
+  const status = shallowRef<FragmentStatus>(IDLE_FRAGMENT_STATUS);
+  const recoveryErrors = shallowRef<readonly GraphQLResponseError[] | null>(null);
   const recovering = shallowRef(false);
   let active: FragmentReference | null = null;
   let unsubscribe: (() => void) | null = null;
+  let unsubscribeStatus: (() => void) | null = null;
   let recovery: Promise<void> = Promise.resolve();
   let recoveryGeneration = 0;
 
@@ -175,15 +230,27 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
     return client.config.fetchMissing;
   }
 
+  function hasOpenOptimisticLayer(): boolean {
+    return (client.cache?.storage?.layers?.length ?? 1) > 1;
+  }
+
   function triggerMissingRecovery(target: FragmentReference, read: QueryResult<TData>): void {
     if (!read.partial || !shouldFetchMissing(target)) {
       return;
     }
+    if (status.value.pending || status.value.errors !== null || hasOpenOptimisticLayer()) {
+      return;
+    }
     const generation = ++recoveryGeneration;
     recovering.value = true;
+    recoveryErrors.value = null;
     const settled = client
       .fetchMissingFields(document, target)
-      .catch(() => undefined)
+      .catch((error: unknown) => {
+        if (generation === recoveryGeneration) {
+          recoveryErrors.value = normalizeRefetchErrors(error);
+        }
+      })
       .finally(() => {
         if (generation === recoveryGeneration) {
           recovering.value = false;
@@ -195,20 +262,43 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
   function detach(): void {
     unsubscribe?.();
     unsubscribe = null;
+    unsubscribeStatus?.();
+    unsubscribeStatus = null;
     active = null;
     recoveryGeneration += 1;
     recovering.value = false;
+    recoveryErrors.value = null;
+    status.value = IDLE_FRAGMENT_STATUS;
     recovery = Promise.resolve();
   }
 
   function bindTarget(target: FragmentReference): void {
     detach();
     active = target;
+    status.value = readClientFragmentStatus(client, artifact.name, target);
+    unsubscribeStatus = subscribeClientFragmentStatus(client, artifact.name, target, (next) => {
+      status.value = next;
+      if (!next.pending && next.errors === null) {
+        recoveryErrors.value = null;
+      }
+      if (
+        !next.pending &&
+        next.errors === null &&
+        active !== null &&
+        result.value?.partial === true &&
+        !recovering.value
+      ) {
+        triggerMissingRecovery(active, result.value);
+      }
+    });
     const initial = client.readFragment<TData, ArtifactKey<A>>(document, target);
     result.value = initial;
     triggerMissingRecovery(target, initial);
     unsubscribe = client.subscribeFragment<TData, ArtifactKey<A>>(document, target, (value) => {
       result.value = value;
+      if (!value.partial) {
+        recoveryErrors.value = null;
+      }
       if (active !== null && value.partial && !recovering.value) {
         triggerMissingRecovery(active, value);
       }
@@ -253,7 +343,7 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
 
   const data = computed(() => result.value?.data ?? null);
   const pending = computed(() => {
-    if (extraPending?.value === true || recovering.value) {
+    if (extraPending?.value === true || recovering.value || status.value.pending) {
       return true;
     }
     const value = toValue(reference);
@@ -263,12 +353,16 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
     return data.value !== null && isPending(data.value);
   });
   const partial = computed(() => result.value?.partial ?? false);
+  const errors = computed<readonly GraphQLResponseError[] | null>(() =>
+    mergeFragmentErrors(status.value.errors, recoveryErrors.value),
+  );
 
   return {
     client,
     data,
     pending,
     partial,
+    errors,
     bindTarget,
     refreshTarget,
     detach,
@@ -319,12 +413,14 @@ export function useFragment<A extends Artifact<'fragment'>>(
     data: core.data,
     pending: core.pending,
     partial: core.partial,
+    errors: core.errors,
   };
 
   return {
     data: core.data,
     pending: core.pending,
     partial: core.partial,
+    errors: core.errors,
     // oxlint-disable-next-line unicorn/no-thenable -- intentional PromiseLike handle so `await useFragment(...)` suspends under <Suspense>
     then<TResult1 = FragmentHandle<TData>, TResult2 = never>(
       onfulfilled?: ((value: FragmentHandle<TData>) => TResult1 | PromiseLike<TResult1>) | null,
@@ -361,8 +457,8 @@ export interface RefetchableFragmentHandle<
 > extends FragmentHandle<TData> {
   /** `true` while a `refetch(...)` request started by this handle is in flight. */
   readonly refetching: ComputedRef<boolean>;
-  /** GraphQL or transport errors from the most recent `refetch(...)`, or `null`. */
-  readonly errors: ShallowRef<readonly GraphQLResponseError[] | null>;
+  /** GraphQL or transport errors from the parent query, recovery, or most recent `refetch(...)`, or `null`. */
+  readonly errors: ComputedRef<readonly GraphQLResponseError[] | null>;
   /**
    * Refetches the fragment through its generated companion query (`@refetchable(queryName:)` or
    * `<Fragment>_Refetch_Query`) with merged variables, updating the fragment's reactive data once
@@ -557,12 +653,16 @@ export function useRefetchableFragment<A extends Artifact<'fragment'>>(
     }
   }
 
+  const combinedErrors = computed<readonly GraphQLResponseError[] | null>(() =>
+    mergeFragmentErrors(core.errors.value, errors.value),
+  );
+
   return {
     data: core.data,
     pending: core.pending,
     partial: core.partial,
     refetching: computed(() => refetching.value),
-    errors,
+    errors: combinedErrors,
     refetch,
   };
 }
@@ -747,6 +847,7 @@ export function usePaginatedFragment<A extends Artifact<'fragment'>>(
     data: fragment.data,
     pending: fragment.pending,
     partial: fragment.partial,
+    errors: fragment.errors,
     pageInfo,
     hasNextPage,
     loadingNextPage: computed(() => loadingNext.value),

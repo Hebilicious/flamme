@@ -2,7 +2,7 @@
 slug: "runtime"
 package: "@flamme-graphql/runtime"
 subpaths: "@flamme-graphql/runtime/core"
-exports: 189
+exports: 190
 summary: "The client, document store, plugin pipeline, and normalized cache. Framework-agnostic and free of workspace dependencies."
 ---
 
@@ -842,6 +842,15 @@ class Client {
     reference: FragmentReference,
     listener: (result: QueryResult<TData>) => void,
   ): () => void;
+  fragmentStatus(
+    fragmentName: string,
+    reference: FragmentReference | null | undefined,
+  ): FragmentStatus;
+  subscribeFragmentStatus(
+    fragmentName: string,
+    reference: FragmentReference,
+    listener: (status: FragmentStatus) => void,
+  ): () => void;
   readQuery<TData>(artifact: Artifact<"query", TData>, variables: Variables): QueryResult<TData>;
   readConnection<TData>(
     artifact: Artifact<"query", TData>,
@@ -1297,6 +1306,7 @@ interface RequestOutcome<TData> {
 ```ts
 interface StoreLifecycle<TData = unknown> extends QueryLifecycle<TData> {
   setResult(value: QueryResult<TData>): void;
+  clearData?: () => void;
 }
 ```
 
@@ -1315,6 +1325,7 @@ class DocumentStore<TData = unknown> {
   cleanup(): void;
   get subscriberCount(): number;
   get kind(): ArtifactKind;
+  clearRetainedData(): void;
 }
 ```
 
@@ -1804,6 +1815,7 @@ interface DocumentRead<TData> {
   readonly stale: boolean;
   readonly hasData: boolean;
   readonly requiredNullPath?: readonly (string | number)[];
+  readonly missingField?: string;
 }
 ```
 
@@ -1830,6 +1842,17 @@ interface WriteDocumentOptions {
   readonly layer?: CacheLayer;
   readonly applyUpdates?: readonly ("append" | "prepend")[];
   readonly optimistic?: boolean;
+}
+```
+
+### `FragmentStatus`
+
+`interface` · `src/fragment-status.ts`
+
+```ts
+interface FragmentStatus {
+  readonly pending: boolean;
+  readonly errors: readonly GraphQLResponseError[] | null;
 }
 ```
 
@@ -1893,6 +1916,7 @@ class Cache {
   hydrateMissing(snapshot: SerializedCache, options?: Omit<HydrateOptions, "merge">): void;
   flush(): void;
   registerFragment(name: string, selection: SubscriptionSelection): void;
+  fragmentSelection(name: string): SubscriptionSelection | undefined;
   pageKey(artifact: Artifact, variables: Variables): PageKey | null;
   page(key: PageKey): ConnectionSnapshot | null;
   pageMode(key: PageKey): "SinglePage" | "Infinite" | null;
@@ -2195,6 +2219,7 @@ interface ReadResult<TData> {
   readonly hasData: boolean;
   readonly readFields: readonly string[];
   readonly requiredNullPath?: readonly (string | number)[];
+  readonly missingField?: string;
 }
 ```
 

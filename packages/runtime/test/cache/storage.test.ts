@@ -277,8 +277,22 @@ describe('§6.11 — the cache wires GC to its pins', () => {
             __typename: 'Species',
             id,
             name: `Species-${id}`,
+            pokedexNumber: id,
+            flavor_text: `Flavor-${id}`,
             favorite: false,
             sprites: { front: `/front-${id}.png`, back: `/back-${id}.png` },
+            evolution_chain: [],
+            moves: {
+              __typename: 'SpeciesMoveConnection',
+              edges: [],
+              pageInfo: {
+                __typename: 'PageInfo',
+                hasNextPage: false,
+                hasPreviousPage: false,
+                startCursor: null,
+                endCursor: null,
+              },
+            },
           },
         },
       };

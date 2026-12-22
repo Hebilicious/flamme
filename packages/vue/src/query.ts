@@ -20,6 +20,7 @@ import {
 } from 'vue';
 import {
   cursorHandlers,
+  isPending,
   marshalInputs,
   offsetHandlers,
   type Artifact,
@@ -192,15 +193,23 @@ export function useQuery<A extends Artifact<'query'>>(
   let hasFetched = false;
   /** The data on screen when the variables changed, kept there until the new store settles. */
   let switchedFrom: TData | null = null;
+  let awaitingSwitchFetch = false;
 
   /** The one place a new snapshot reaches the refs, with the `keepPreviousData` rule. */
   function apply(next: QueryResult<TData>): void {
     result.value = next;
     errors.value = next.errors;
-    if (keepPreviousData && switchedFrom !== null && next.fetching && next.errors === null) {
+    if (
+      keepPreviousData &&
+      switchedFrom !== null &&
+      (next.fetching || awaitingSwitchFetch) &&
+      next.errors === null &&
+      (next.data === null || isPending(next.data))
+    ) {
       return;
     }
     switchedFrom = null;
+    awaitingSwitchFetch = false;
     data.value = next.data;
   }
 
@@ -246,14 +255,15 @@ export function useQuery<A extends Artifact<'query'>>(
   }
 
   /** The automatic send: once per store, gated by `enabled` and by `fetchOnMount` on first mount. */
-  function startIfNeeded(): void {
+  function startIfNeeded(): boolean {
     if (entry.started || !enabled()) {
-      return;
+      return entry.store.state.fetching;
     }
     if (!fetchOnMount && !hasFetched) {
-      return;
+      return false;
     }
     void sendInBackground(entry, options?.policy);
+    return true;
   }
 
   /** Re-points the handle at the store for the new variables, keeping the old data on screen. */
@@ -263,13 +273,22 @@ export function useQuery<A extends Artifact<'query'>>(
       return;
     }
     variablesRef.value = next;
-    switchedFrom = keepPreviousData ? data.value : null;
     const previous = entry;
     unsubscribe();
     const nextSeed = client.readQuery<TData>(document, vars);
+    switchedFrom = keepPreviousData ? data.value : null;
+    awaitingSwitchFetch =
+      keepPreviousData &&
+      switchedFrom !== null &&
+      (nextSeed.data === null || isPending(nextSeed.data));
     entry = acquireStore(client, document, vars, nextSeed.data);
     unsubscribe = subscribeCurrent();
-    startIfNeeded();
+    const started = startIfNeeded();
+    if (awaitingSwitchFetch && !started && !entry.store.state.fetching) {
+      awaitingSwitchFetch = false;
+      switchedFrom = null;
+      data.value = entry.store.state.data;
+    }
     releaseStore(client, previous);
   }
 
@@ -308,8 +327,17 @@ export function useQuery<A extends Artifact<'query'>>(
   );
 
   let unbindClientRefresh: (() => void) | null = null;
+  const stopDataClear =
+    typeof client.cache?.onDataCleared === 'function'
+      ? client.cache.onDataCleared(() => {
+          switchedFrom = null;
+          awaitingSwitchFetch = false;
+          data.value = null;
+        })
+      : null;
 
   function dispose(): void {
+    stopDataClear?.();
     unbindClientRefresh?.();
     unbindClientRefresh = null;
     refresh.dispose();

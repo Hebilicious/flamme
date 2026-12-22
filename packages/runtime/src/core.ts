@@ -166,8 +166,14 @@ function client({ fetch, scalars }: CoreConfig, cache: ReturnType<typeof records
       (errors === null || errors.length === 0) && result.requiredNullPath !== undefined
         ? [requiredNullError(result.requiredNullPath)]
         : errors;
+    const exposedData =
+      result.requiredNullPath !== undefined
+        ? null
+        : result.partial && artifact.partial !== true
+          ? null
+          : result.data;
     return {
-      data: result.data,
+      data: exposedData,
       partial: result.partial,
       fetchPartial: result.fetchPartial ?? result.partial,
       stale: result.stale,

@@ -13,7 +13,7 @@
  * goes through `client.query` so the §5.6 in-flight table and the cache subscription do the work.
  */
 import type { RouteLocation } from 'vue-router';
-import { hasInjectionContext, reactive } from 'vue';
+import { hasInjectionContext, reactive, shallowRef, type ShallowRef } from 'vue';
 import {
   DataLoaderPlugin,
   defineBasicLoader,
@@ -24,7 +24,6 @@ import {
 import {
   ROOT_RECORD,
   isAbortError,
-  isCacheMiss,
   isFragmentRef,
   marshalInputs,
   stableStringify,
@@ -45,6 +44,15 @@ import type {
 
 import { useClientFor } from '@flamme-graphql/vue';
 
+import {
+  adoptPrefetchErrors,
+  allocateErrorOccurrence,
+  clearPrefetchErrors,
+  dedupeErrors,
+  isUsablePageData,
+  realResponseErrors,
+  recordSsrRouteErrors,
+} from './error-handoff.js';
 import { createCacheView, type CacheView } from './view.js';
 
 /** The plugin that registers the loader guards, and the redirect helper a loader throws. */
@@ -177,6 +185,24 @@ export interface QueryLoaderOptions<A extends Artifact<'query'>> {
    * second argument is the client this call reads through.
    */
   readonly claim?: (route: RouteLocation, client: Client) => boolean | Promise<boolean>;
+  /**
+   * Internal seam for composed loaders (`./define.js`): evaluates per-participant usability and
+   * attributes response/streaming errors across matched participants.
+   */
+  readonly evaluateComposed?: (
+    route: RouteLocation,
+    client: Client,
+    rawClient: Client,
+    result: QueryResult<ArtifactData<A>>,
+    errors: readonly GraphQLResponseError[],
+    occurrence: number,
+  ) => QueryLoaderError | null;
+  /** Internal seam for composed loaders (`./define.js`): delivers post-first-payload stream errors. */
+  readonly onStreamErrors?: (
+    route: RouteLocation,
+    errors: readonly GraphQLResponseError[],
+    occurrence: number,
+  ) => void;
   /**
    * `true` makes this loader's read **background**: the navigation guard commits the navigation
    * without waiting for the response, the page renders its own pending state, and the payload lands
@@ -330,10 +356,38 @@ export function queryLoader<A extends Artifact<'query'>>(
  * ({@link INJECTED_CLIENT}) has one per client it ran with, so a server rendering two requests at
  * once never writes one request's data into the other's view.
  */
+/** Nonfatal response errors handed off from a settled loader to `useRouteQuery`. */
+export interface NonfatalErrorState {
+  readonly errors: readonly GraphQLResponseError[];
+  readonly occurrence: number;
+}
+
+const loaderErrorRefs = new WeakMap<
+  RouteQueryLoader<unknown>,
+  () => {
+    readonly nonfatal: ShallowRef<NonfatalErrorState | null>;
+    readonly clear: () => void;
+    readonly adoptPrefetch: (route: RouteLocation) => void;
+  }
+>();
+
+/** Reads the reactive nonfatal error handoff state of `loader` for the active client. */
+export function nonfatalErrorsOf<TData>(loader: RouteQueryLoader<TData>): {
+  readonly nonfatal: ShallowRef<NonfatalErrorState | null>;
+  readonly clear: () => void;
+  readonly adoptPrefetch: (route: RouteLocation) => void;
+} | null {
+  const getter = loaderErrorRefs.get(loader);
+  return getter === undefined ? null : getter();
+}
+
 interface ClientRead<TData> {
+  /** The underlying unwrapped client used to key prefetch/SSR error handoff tables. */
+  readonly rawClient: Client;
   /** The client every request and read of this state goes through, after `adapt`. */
   readonly client: Client;
   readonly view: CacheView<TData>;
+  readonly nonfatal: ShallowRef<NonfatalErrorState | null>;
   resolved: Variables;
   attached: string | null;
   stop: (() => void) | null;
@@ -376,8 +430,10 @@ export function buildQueryLoader<A extends Artifact<'query'>>(
       return existing;
     }
     const created: ClientRead<ArtifactData<A>> = {
+      rawClient: raw,
       client: adapt(raw),
       view: createCacheView<ArtifactData<A>>(),
+      nonfatal: shallowRef<NonfatalErrorState | null>(null),
       resolved: {},
       attached: null,
       stop: null,
@@ -428,6 +484,7 @@ export function buildQueryLoader<A extends Artifact<'query'>>(
       read.attached = key;
     }
     read.reloadOnClear ??= read.client.cache.onDataCleared(() => {
+      read.nonfatal.value = null;
       void read.client.query(query, { variables: read.resolved }).then(
         () => sync(read),
         () => undefined,
@@ -435,6 +492,58 @@ export function buildQueryLoader<A extends Artifact<'query'>>(
     });
     sync(read);
     return read.resolved;
+  }
+
+  function resolveErrorsForResult(
+    read: ClientRead<ArtifactData<A>>,
+    variables: Variables,
+    result: QueryResult<ArtifactData<A>>,
+  ): { readonly errors: readonly GraphQLResponseError[]; readonly occurrence: number } {
+    const direct = realResponseErrors(result.errors);
+    if (result.source === 'network') {
+      clearPrefetchErrors(read.rawClient, query.hash, variables);
+      return { errors: direct, occurrence: allocateErrorOccurrence() };
+    }
+    if (direct.length > 0) {
+      return { errors: direct, occurrence: allocateErrorOccurrence() };
+    }
+    const adopted = adoptPrefetchErrors(read.rawClient, query.hash, variables);
+    if (adopted !== null) {
+      return adopted;
+    }
+    return { errors: [], occurrence: allocateErrorOccurrence() };
+  }
+
+  function evaluateOutcome(
+    route: RouteLocation,
+    read: ClientRead<ArtifactData<A>>,
+    variables: Variables,
+    result: QueryResult<ArtifactData<A>>,
+  ): void {
+    const { errors, occurrence } = resolveErrorsForResult(read, variables, result);
+    if (options.evaluateComposed !== undefined) {
+      const composedFailure = options.evaluateComposed(
+        route,
+        read.client,
+        read.rawClient,
+        result,
+        errors,
+        occurrence,
+      );
+      if (composedFailure !== null) {
+        read.nonfatal.value = null;
+        throw composedFailure;
+      }
+      read.nonfatal.value = errors.length === 0 ? null : { errors, occurrence };
+      return;
+    }
+    const usable = isUsablePageData(result, query.partial === true);
+    if (!usable && errors.length > 0) {
+      read.nonfatal.value = null;
+      throw new QueryLoaderError(errors);
+    }
+    read.nonfatal.value = errors.length === 0 ? null : { errors, occurrence };
+    recordSsrRouteErrors(read.rawClient, query.hash, variables, errors);
   }
 
   const loader = defineBasicLoader<ArtifactData<A> | null>(
@@ -491,21 +600,48 @@ export function buildQueryLoader<A extends Artifact<'query'>>(
           if (!requestSettled) {
             read.streamingController = controller;
           }
-          void request.catch(() => undefined);
           const first = read.firstPayload;
-          const failures = first === null ? [] : failuresOf(first, query.partial === true);
-          if (failures.length > 0) {
-            throw new QueryLoaderError(failures);
+          if (first !== null) {
+            evaluateOutcome(route, read, variables, first);
+            if (first.data !== null) {
+              read.view.sync(first.data);
+            }
           }
-          if (first !== null && first.data !== null) {
-            read.view.sync(first.data);
-          }
+          void request.then(
+            (finalResult) => {
+              if (controller.signal.aborted) {
+                return undefined;
+              }
+              const trailing = realResponseErrors(finalResult.errors);
+              if (trailing.length === 0) {
+                return undefined;
+              }
+              const occurrence = read.nonfatal.value?.occurrence ?? allocateErrorOccurrence();
+              const combined = dedupeErrors([
+                { occurrence, errors: read.nonfatal.value?.errors },
+                { occurrence, errors: trailing },
+              ]);
+              read.nonfatal.value = combined === null ? null : { errors: combined, occurrence };
+              options.onStreamErrors?.(route, trailing, occurrence);
+              return undefined;
+            },
+            (reason: unknown) => {
+              if (controller.signal.aborted || isAbortError(reason, controller.signal)) {
+                return;
+              }
+              const trailing = errorList(reason);
+              const occurrence = read.nonfatal.value?.occurrence ?? allocateErrorOccurrence();
+              const combined = dedupeErrors([
+                { occurrence, errors: read.nonfatal.value?.errors },
+                { occurrence, errors: trailing },
+              ]);
+              read.nonfatal.value = combined === null ? null : { errors: combined, occurrence };
+              options.onStreamErrors?.(route, trailing, occurrence);
+            },
+          );
           return read.view.value;
         }
-        const failures = failuresOf(settled, query.partial === true);
-        if (failures.length > 0) {
-          throw new QueryLoaderError(failures);
-        }
+        evaluateOutcome(route, read, variables, settled);
         if (settled.data !== null) {
           read.view.sync(settled.data);
         }
@@ -520,6 +656,7 @@ export function buildQueryLoader<A extends Artifact<'query'>>(
         if (error instanceof QueryLoaderError) {
           throw error;
         }
+        read.nonfatal.value = null;
         throw new QueryLoaderError(errorList(error), { cause: error });
       } finally {
         unmark?.();
@@ -527,7 +664,24 @@ export function buildQueryLoader<A extends Artifact<'query'>>(
     },
     { errors: true, lazy: options.background === true },
   );
-  return Object.assign(loader, definitionOf(options));
+  const built = Object.assign(loader, definitionOf(options));
+  loaderErrorRefs.set(built, () => {
+    const read = readFor();
+    return {
+      nonfatal: read.nonfatal,
+      clear: () => {
+        read.nonfatal.value = null;
+      },
+      adoptPrefetch: (route: RouteLocation) => {
+        const variables = marshalInputs(artifact, resolveVariables(options.variables, route));
+        const adopted = adoptPrefetchErrors(read.rawClient, query.hash, variables);
+        if (adopted !== null) {
+          read.nonfatal.value = adopted;
+        }
+      },
+    };
+  });
+  return built;
 }
 
 /** The definition half of a built loader; `Object.assign` keeps the callable loader's identity. */
@@ -674,26 +828,6 @@ function asVariables(value: unknown): Variables {
   }
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a non-null, non-array object is a Variables record at runtime
   return value as Variables;
-}
-
-/**
- * The real errors of a settled result: a `CacheOnly` miss is an expected state, not a failure, and a
- * `partial` artifact accepts errors next to the data it did resolve (§5.2). Any other error is the
- * query failing, whatever data came back with it, so it reaches the loader's `error` ref; a result
- * that carries errors and a non-null payload is otherwise indistinguishable from success.
- */
-function failuresOf<TData>(
-  result: QueryResult<TData>,
-  partial: boolean,
-): readonly GraphQLResponseError[] {
-  if (result.errors === null) {
-    return [];
-  }
-  const real = result.errors.filter((error) => !isCacheMiss(error));
-  if (partial && result.data !== null) {
-    return [];
-  }
-  return real;
 }
 
 /** The errors a rejection carries: the §5.2 error list, an `Error`, or any other thrown value. */

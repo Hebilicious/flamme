@@ -17,9 +17,11 @@ import { useRoute } from 'vue-router';
 import { useQuery, type QueryHandle } from '@flamme-graphql/vue';
 import type { GraphQLResponseError } from '@flamme-graphql/runtime';
 
+import { dedupeErrors } from './error-handoff.js';
 import {
   QueryLoaderError,
   isBackgroundLoaderPending,
+  nonfatalErrorsOf,
   pauseLoaderFor,
   type RouteQueryLoader,
 } from './loader.js';
@@ -105,13 +107,22 @@ export function useRouteQuery<TData>(
       : { keepPreviousData: options.keepPreviousData }),
   });
 
+  const handoff = nonfatalErrorsOf(loader);
+  if (handoff !== null && handoff.nonfatal.value === null) {
+    handoff.adoptPrefetch(route);
+  }
   const loaderError = computed<QueryLoaderError | null>(() => {
     const error: unknown = state?.error.value;
     return error instanceof QueryLoaderError ? error : null;
   });
-  const errors = computed<readonly GraphQLResponseError[] | null>(() =>
-    mergeErrors(query.errors.value, loaderError.value),
-  );
+  const errors = computed<readonly GraphQLResponseError[] | null>(() => {
+    const handed = handoff?.nonfatal.value ?? null;
+    return dedupeErrors([
+      { occurrence: handed?.occurrence ?? 0, errors: query.errors.value },
+      { occurrence: handed?.occurrence ?? 0, errors: handed?.errors },
+      { occurrence: 0, errors: loaderError.value?.errors },
+    ]);
+  });
   /**
    * A **background** loader's read is a navigation-level request the page's own store may never have
    * joined (a composed record's own document read is paused while the composed request is open), so
@@ -159,7 +170,12 @@ export function useRouteQuery<TData>(
     ...(query.loadPreviousPage === undefined
       ? {}
       : { loadPreviousPage: (): Promise<void> => query.loadPreviousPage?.() ?? Promise.resolve() }),
-    refetch: () => query.refetch(),
+    refetch: async () => {
+      await query.refetch();
+      if (query.errors.value === null) {
+        handoff?.clear();
+      }
+    },
     get store() {
       return query.store;
     },
@@ -195,30 +211,4 @@ export function readLoaderState<TData>(
       { cause: error },
     );
   }
-}
-
-/**
- * The read's errors plus the loader's, without duplicates.
- *
- * The loader's failed read and the page's own read of the same document report the same GraphQL
- * errors (the page's read retries a document the cache could not answer), so a plain concatenation
- * would render every message twice. Errors are compared by message, which is the identity a GraphQL
- * error carries.
- */
-function mergeErrors(
-  own: readonly GraphQLResponseError[] | null,
-  loaderError: QueryLoaderError | null,
-): readonly GraphQLResponseError[] | null {
-  if (loaderError === null) {
-    return own;
-  }
-  const merged: GraphQLResponseError[] = [...(own ?? [])];
-  const seen = new Set(merged.map((error) => error.message));
-  for (const error of loaderError.errors) {
-    if (!seen.has(error.message)) {
-      seen.add(error.message);
-      merged.push(error);
-    }
-  }
-  return merged;
 }
