@@ -27,7 +27,7 @@ use crate::diagnostics::{
 use crate::emit::emit_tree_filtered;
 use crate::extract::{CachedFileResidue, RawDocument, SourceFile, extract_project_cached};
 use crate::graphql::ast::Definition;
-use crate::ir::{build_ir, transitive_spreads};
+use crate::ir::{build_ir_with_types, fragment_types, transitive_spreads};
 use crate::naming::{artifact_module_path, compare_names};
 use crate::offsets::to_posix;
 use crate::persisted::{PERSISTED_MANIFEST_FILE, persisted_manifest_diagnostic};
@@ -420,6 +420,10 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
                 || previous.defer != config.defer
                 || previous.resolve_queries != resolve_queries
         });
+        let types = std::cell::LazyCell::new(|| fragment_types(&extracted.documents, companion_index));
+        let build_ir = |document: &RawDocument, sources: &[RawDocument]| {
+            build_ir_with_types(document, sources, companion_index, &schema, config, types.to_vec())
+        };
         for document in &extracted.documents {
             let cached = match (&previous, rebuild_everything) {
                 (Some(previous), false) => previous.document(&document.name),
@@ -432,24 +436,12 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
                 documents.push(ir);
             } else {
                 compiled.push(document.name.clone());
-                documents.push(build_ir(
-                    document,
-                    &extracted.documents,
-                    companion_index,
-                    &schema,
-                    config,
-                ));
+                documents.push(build_ir(document, &extracted.documents));
             }
         }
         for companion in &companions.companions {
             compiled.push(companion.document.name.clone());
-            let mut ir = build_ir(
-                &companion.document,
-                &all_documents,
-                companion_index,
-                &schema,
-                config,
-            );
+            let mut ir = build_ir(&companion.document, &all_documents);
             let fragment_key = documents
                 .iter()
                 .find(|entry| entry.name == companion.fragment)
@@ -470,13 +462,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
         }
         for companion in &companions.refetch_companions {
             compiled.push(companion.document.name.clone());
-            let mut ir = build_ir(
-                &companion.document,
-                &all_documents,
-                companion_index,
-                &schema,
-                config,
-            );
+            let mut ir = build_ir(&companion.document, &all_documents);
             ir.refetch_target = Some(companion.target.clone());
             if let Some(fragment_doc) =
                 documents.iter().find(|entry| entry.name == companion.fragment)
