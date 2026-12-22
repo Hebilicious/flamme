@@ -6,10 +6,7 @@
  *
  * The stub replaces the API rather than the code under test, so the assertions are about what the app
  * asked the browser to do: the named set it handed over **at the moment the snapshot was taken** is
- * read back out of the stub. What the browser then paints is asserted in the real browser
- * (`test/browser-checks.ts`: frame sampling across a toggle, the pseudo-element tree of every
- * navigation trigger, the group's transform series over time and the frames themselves; see the
- * README).
+ * read back out of the stub. What the browser then paints is outside this file.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 

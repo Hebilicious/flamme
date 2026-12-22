@@ -103,7 +103,7 @@ export function viewTransitionInFlight(): boolean {
 /**
  * Runs `update` inside a view transition, or plainly when the API is unavailable, motion is reduced,
  * or the caller asked for a plain update ({@link ViewTransitionOptions.transition}). Resolves `true`
- * when a transition actually ran, which is what the browser check asserts.
+ * when a transition actually ran.
  *
  * There is still no "skip this one because the cache cannot pay for it" option: route documents load
  * in the background (`flamme.config.ts`: `routing.loaders: 'background'`), so `router.push` commits

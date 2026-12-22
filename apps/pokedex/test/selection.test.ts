@@ -8,8 +8,7 @@
  *
  * jsdom resolves no `user-select`, so the rule is asserted where it is written: the stylesheet is read
  * and parsed, and the selectors that carry `user-select: none` are checked against the app's two
- * lists. `test/browser-checks.ts` is the other half: it reads the **computed** style in the built app,
- * on both screens and at both viewports, where a cascade mistake would show up.
+ * lists.
  */
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';

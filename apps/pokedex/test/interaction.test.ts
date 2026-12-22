@@ -10,9 +10,6 @@
  * - an active rule for the class, or the `NavLink` primitive's press, which every link in the app
  *   goes through (one pixel down);
  * - the global `:focus-visible` ring in `src/styles.css`, which no control overrides.
- *
- * What the browser actually paints under a real pointer is asserted in `test/browser-checks.ts`
- * (`HOVER_PROBE`): it hovers each control class and fails unless a computed style changed.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -33,10 +30,7 @@ interface Control {
   readonly press: Press;
 }
 
-/**
- * Every control the review named, plus the two the drawer and the error screen own. The class is the
- * hook the browser check hovers, so the two lists have to agree.
- */
+/** Every control that must answer a hover and a press. */
 const CONTROLS: readonly Control[] = [
   { name: 'lid tab (dex)', className: 'nav-slab', file: 'src/pages/+layout.vue', press: 'navlink' },
   {
