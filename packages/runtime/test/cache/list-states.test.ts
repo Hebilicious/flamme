@@ -119,4 +119,45 @@ describe('the three states of a @list membership (§6.7)', () => {
     expect(read.hasData).toBe(true);
     expect(read.data).toEqual({ favorites: [{ id: 1, name: 'Bulbasaur' }] });
   });
+
+  it('drops members the server no longer lists on a subsequent payload write', () => {
+    const cache = rooted();
+    cache.write({
+      selection: favoritesSelection,
+      parent: ROOT,
+      data: { favorites: [speciesPayload({ id: 1 }), speciesPayload({ id: 2, name: 'Ivysaur' })] },
+      variables: {},
+    });
+    expect(cache.lists.ids('FavoriteSpecies')).toEqual(['Species:1', 'Species:2']);
+
+    cache.write({
+      selection: favoritesSelection,
+      parent: ROOT,
+      data: { favorites: [speciesPayload({ id: 1 })] },
+      variables: {},
+    });
+    expect(cache.lists.ids('FavoriteSpecies')).toEqual(['Species:1']);
+
+    const read = cache.read<{ readonly favorites: readonly { readonly id: number }[] }>({
+      selection: favoritesSelection,
+      parent: ROOT,
+      variables: {},
+    });
+    expect(read.data?.favorites.map(({ id }) => id)).toEqual([1]);
+
+    cache.write({
+      selection: favoritesSelection,
+      parent: ROOT,
+      data: { favorites: [] },
+      variables: {},
+    });
+    expect(cache.lists.ids('FavoriteSpecies')).toEqual([]);
+    expect(
+      cache.read({
+        selection: favoritesSelection,
+        parent: ROOT,
+        variables: {},
+      }).data,
+    ).toEqual({ favorites: [] });
+  });
 });
