@@ -14,7 +14,6 @@
 
 import { createHash } from 'node:crypto';
 import { readFile, readdir, rm, stat } from 'node:fs/promises';
-import { writeOutputs } from './landing.js';
 import { join, relative, resolve } from 'node:path';
 
 import {
@@ -61,6 +60,7 @@ import {
 } from './diagnostics.js';
 import { type ExtractResult, type PhaseObserver, type RawDocument } from './extract.js';
 import { type IrDocument } from './ir.js';
+import { writeOutputs } from './landing.js';
 import { artifactModulePath } from './naming.js';
 import { toPosix } from './offsets.js';
 import {
@@ -638,15 +638,8 @@ function toCompiledArtifact(artifact: NativeArtifact): CompiledArtifact {
 }
 
 /**
- * The native generate: one compile, the plugin host over the tree it returned, and
- * the ordinary atomic write. Check mode and a failed compile write nothing, exactly
- * like the TypeScript path.
- *
- * The write runs through {@link emitProject}, so the emit set, the plugins'
- * `beforeEmit`, the atomic writer with its rollback and tombstones and the cache
- * commit are the same code the TypeScript backend uses. The native side reports
- * which documents it rebuilt and the state the next run continues from; the tree it
- * returned already carries the artifacts of the documents this run re-serializes.
+ * Runs the plugin host over the compiler's tree. {@link emitProject} writes the
+ * final bag and commits the cache. Check mode and a failed compile write nothing.
  */
 async function generateWithRust(
   config: ResolvedConfig,
@@ -865,8 +858,7 @@ export interface LandTreeInput {
 
 /**
  * Writes the host's emit bag atomically, removes tombstoned files and stale
- * artifacts and runs `afterEmit`. Shared by the TypeScript pipeline and the native
- * one, so the writer, the rollback and the tombstone semantics are the same code.
+ * artifacts and runs `afterEmit` for both single-schema and multi-client projects.
  */
 export async function landTree(input: LandTreeInput): Promise<readonly string[]> {
   const { config, host, documentNames } = input;

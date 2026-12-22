@@ -2012,8 +2012,16 @@ adapter for prefetch):
 
 Writes are atomic (`.tmp` sibling then `rename`) because the Vite plugin and the CLI can target the same
 file, and Houdini's own schema writer does exactly this `[extraction-and-vite.md B.1, fragments-first-class.md F risk 7]`.
-An artifact file is skipped when its bytes are unchanged, matching Houdini's `writeSelectionDocument`
-`[houdini-architecture.md B.3]`.
+After `beforeEmit` and the cancellation check, the driver creates the output directories and
+passes the final bag to the native binding in sorted path order. Each entry holds either a reference
+to the compiler's output or text supplied by a plugin. Plugins read strings, and `CodegenResult.files`
+provides a snapshot that remains readable after later runs or changes on disk.
+
+The writer skips files whose UTF-8 text matches, preserving their modification times. It reports
+changed paths in sorted order. If a directory creation or replacement fails, the driver removes
+the files replaced by that batch and reports `FLM2003`. This rollback does not restore previous
+contents. On success the driver removes plugin tombstones and stale artifacts, calls
+`afterEmit(written)`, then commits the incremental state.
 
 ### 4.8 Incremental rebuild and HMR
 
