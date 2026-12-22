@@ -121,6 +121,39 @@ describe('generate', () => {
     },
   );
 
+  it.each([
+    ['the native filesystem', 'plain'],
+    ["Node's filesystem, for text that is not valid Unicode", 'lone \uD800'],
+  ])('rolls back and leaves no temporary file when a rename fails on %s', async (_which, text) => {
+    const config = await makeProject(
+      {},
+      {
+        plugins: [
+          {
+            name: 'texts',
+            beforeEmit({ emit }) {
+              emit.set('a.ts', text);
+              emit.set('m.ts', text);
+              emit.set('z.ts', text);
+            },
+          },
+        ],
+      },
+    );
+    await mkdir(join(config.runtimeDir, 'm.ts/occupied'), { recursive: true });
+    const failed = await generate(config);
+    expect(failed.diagnostics).toMatchObject([
+      {
+        code: 'FLM2003',
+        message: expect.stringMatching(/^cannot write m\.ts: E\w+: .+, rename '/u),
+      },
+    ]);
+    expect(failed.written).toEqual([]);
+    expect(await readdir(config.runtimeDir)).toEqual(expect.arrayContaining(['m.ts']));
+    const left = await readdir(config.runtimeDir, { recursive: true, withFileTypes: true });
+    expect(left.filter((entry) => entry.isFile()).map((entry) => entry.name)).toEqual([]);
+  });
+
   it('reports the first failing parent and rolls back changed files on both sides of it', async () => {
     const config = await makeProject(
       {},

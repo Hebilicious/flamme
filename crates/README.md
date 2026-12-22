@@ -56,8 +56,9 @@ cache. TypeScript keeps orchestration:
 `flamme-core` only reads the filesystem. It checks whether a cached artifact is still
 on disk so it can regenerate missing files. `flamme-napi` owns the generated strings
 for each run. Its writer compares, stages and renames files after the plugins finish.
-On Unix a Node worker runs this batch. Windows, WASI and permission-restricted Node
-use Node filesystem callbacks in the same loop to preserve path and access rules.
+On Unix one thread of Node's thread pool runs this batch. On Windows, on WASI and under
+Node's permission model, the same loop calls Node's synchronous filesystem functions to
+preserve path and access rules, which blocks the event loop until the batch is written.
 
 ## The incremental session
 

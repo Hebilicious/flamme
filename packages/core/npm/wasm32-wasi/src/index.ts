@@ -2,8 +2,7 @@
  * WebAssembly (`wasm32-wasip1-threads`) fallback binding for `@flamme-graphql/core`.
  *
  * Loads `flamme.wasm32-wasi.wasm` synchronously through `@napi-rs/wasm-runtime`,
- * exposing the same `version()`, `compile()`, and `compileProject()` entry points
- * as the native `.node` addons.
+ * exposing the same entry points as the native `.node` addons.
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';

@@ -3,6 +3,7 @@
 use std::fs;
 use std::io::{self, Write};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use napi::bindgen_prelude::{AsyncTask, ClassInstance, Either, FnArgs, Function};
 use napi::{Env, Task};
@@ -38,6 +39,9 @@ pub struct Landing {
     trees: Vec<Arc<Vec<String>>>,
     pid: u32,
 }
+
+/// Numbers temporaries across batches, so two runs in one process never share a name.
+static TEMPORARIES: AtomicU32 = AtomicU32::new(1);
 
 type HostFs<'a> = Function<'a, FnArgs<(String, u32, String, String)>, Option<String>>;
 
@@ -103,8 +107,8 @@ impl Landing {
                     .then_some((index, &file.path, contents))
             })
             .collect();
-        for (offset, (index, path, contents)) in changed.into_iter().enumerate() {
-            let counter = offset + 1;
+        for (index, path, contents) in changed {
+            let counter = TEMPORARIES.fetch_add(1, Ordering::Relaxed);
             let temporary = format!("{path}.{}-{counter}.tmp", self.pid);
             let result = operate(host, index, "open", &temporary, contents)
                 .and_then(|()| operate(host, index, "rename", &temporary, path));
@@ -171,6 +175,7 @@ fn operate(
 }
 
 /// File::drop discards close errors. Transfer the descriptor once and check close before rename.
+/// An interrupted close has released the descriptor and is a success, as in libuv.
 #[cfg(unix)]
 fn close_file(file: fs::File) -> io::Result<()> {
     use std::os::fd::IntoRawFd;
@@ -178,9 +183,11 @@ fn close_file(file: fs::File) -> io::Result<()> {
         fn close(fd: i32) -> i32;
     }
     if unsafe { close(file.into_raw_fd()) } == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
+        return Ok(());
+    }
+    match io::Error::last_os_error() {
+        error if error.kind() == io::ErrorKind::Interrupted => Ok(()),
+        error => Err(error),
     }
 }
 
