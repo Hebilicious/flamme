@@ -1,0 +1,7 @@
+{
+  "kind": "fix",
+  "summary": "Keep a nested field readable when a masked fragment spread before it selects the same field: it was compiled as hidden and typed as an empty object.",
+  "changes": {
+    "core": "patch"
+  }
+}
