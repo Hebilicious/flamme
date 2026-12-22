@@ -118,23 +118,13 @@ describe('a cancelled generate', () => {
   );
 
   it.skipIf(!existsSync(distBin) || process.platform === 'win32')(
-    'finishes the tree when the fast path is interrupted while writing',
+    'finishes the tree when the executable is interrupted once it has started writing',
     async () => {
-      const project = await createFixture({
-        'flamme.config.ts': null,
-        'flamme.json': '{ "schemaPath": "./server/schema.graphql", "include": ["src/**/*.gql"] }',
-        'interrupt.cjs': `const fs = require('node:fs');
-const { renameSync } = fs;
-fs.renameSync = (...paths) => { ${INTERRUPT}; renameSync(...paths); };
-`,
-      });
-      fixtures.push(project);
+      const project = await fixture(configWith('afterEmit', INTERRUPT));
 
-      const { stdout } = await execFileAsync(
-        process.execPath,
-        ['--require', './interrupt.cjs', distBin, 'generate', '--config', 'flamme.json'],
-        { cwd: project.root },
-      );
+      const { stdout } = await execFileAsync(process.execPath, [distBin, 'generate'], {
+        cwd: project.root,
+      });
 
       expect(stdout).toContain('.flamme/artifacts/Info.ts');
       expect(await project.exists('.flamme/artifacts/Info.ts')).toBe(true);

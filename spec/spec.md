@@ -4722,7 +4722,7 @@ The PoC ships two Vite configs (`vite.config.ts` with `vize()`, `vite.plain.conf
 `@vitejs/plugin-vue`) and CI builds both (D8, REQ-5.5).
 
 ### 10.5 CLI
-An explicit `--config` accepts JSON as well as a module. For a clean local SDL project using an explicit declarative JSON config with no `src/pages` directory or diagnostics, `flamme generate` compiles directly through the prebuilt native addon (`flamme.<triplet>.node`) and publishes the generated tree by renaming a staging directory; existing trees, unsupported options, diagnostics, and projects with `src/pages` run through the full `generate` driver. The default config search is unchanged.
+An explicit `--config` accepts JSON as well as a module. The default config search is unchanged.
 
 ```
 flamme generate [--config <path>] [--client <name>] [--force] [--persisted] [--declarations] [--human]
