@@ -57,9 +57,10 @@ interface NameSpan {
   readonly end: number;
 }
 
-/** One directive parsed on a fragment or selection. */
+/** One directive parsed on a fragment or selection, with the source of its arguments. */
 interface ParsedDirective {
   readonly name: string;
+  readonly args: string;
 }
 
 /** One field selection inside a selection set. */
@@ -71,7 +72,7 @@ interface ParsedField {
   readonly selections?: readonly ParsedSelection[];
 }
 
-/** One named fragment spread (`...Name`). */
+/** One named fragment spread (`...Name`, `...Name(arg: value)`). */
 interface ParsedSpread {
   readonly kind: 'spread';
   readonly name: NameSpan;
@@ -119,10 +120,7 @@ class FragmentParser {
       if (name === undefined || name.value === 'on') {
         return [];
       }
-      this.skipIgnored();
-      if (this.pos < this.text.length && this.text.charCodeAt(this.pos) === 40) {
-        this.skipBalanced(40, 41);
-      }
+      this.skipArguments();
       this.skipIgnored();
       const onKw = this.readName();
       if (onKw === undefined || onKw.value !== 'on') {
@@ -196,13 +194,20 @@ class FragmentParser {
         break;
       }
       this.skipIgnored();
-      if (this.pos < this.text.length && this.text.charCodeAt(this.pos) === 40) {
-        this.skipBalanced(40, 41);
-      }
-      directives.push({ name: name.value });
+      const start = this.pos;
+      this.skipArguments();
+      directives.push({ name: name.value, args: this.text.slice(start, this.pos) });
       this.skipIgnored();
     }
     return directives;
+  }
+
+  /** Skips an optional `( ... )` list. */
+  private skipArguments(): void {
+    this.skipIgnored();
+    if (this.pos < this.text.length && this.text.charCodeAt(this.pos) === 40) {
+      this.skipBalanced(40, 41);
+    }
   }
 
   private skipBalanced(open: number, close: number): void {
@@ -306,6 +311,7 @@ class FragmentParser {
             }
             selections.push({ kind: 'inline', typeCondition, directives, selections: nested });
           } else {
+            this.skipArguments();
             const directives = this.parseDirectives();
             selections.push({ kind: 'spread', name: word, directives });
           }
@@ -327,10 +333,7 @@ class FragmentParser {
           alias = first;
           name = actual;
         }
-        this.skipIgnored();
-        if (this.pos < this.text.length && this.text.charCodeAt(this.pos) === 40) {
-          this.skipBalanced(40, 41);
-        }
+        this.skipArguments();
         const directives = this.parseDirectives();
         this.skipIgnored();
         let nested: readonly ParsedSelection[] | undefined;
@@ -385,6 +388,12 @@ function hasLoading(directives: readonly ParsedDirective[]): boolean {
   return directives.some((d) => d.name === 'loading');
 }
 
+/** The property `@as(name: "...")` gives a spread, when it carries one. */
+function aliasOf(directives: readonly ParsedDirective[]): string | undefined {
+  const args = directives.find((d) => d.name === 'as')?.args;
+  return args === undefined ? undefined : /name\s*:\s*"([^"]+)"/u.exec(args)?.[1];
+}
+
 /** Resolves whether a fragment spread is unmasked using `@mask_disable` / `@mask_enable` and the project default. */
 function isSpreadUnmasked(
   directives: readonly ParsedDirective[],
@@ -404,11 +413,11 @@ function isListFragmentAction(name: string): boolean {
   return name.endsWith('_insert') || name.endsWith('_remove') || name.endsWith('_toggle');
 }
 
-/** Collects direct named fragment spreads within `selections` (excluding list actions). */
+/** Collects direct named fragment spreads within `selections` (excluding list actions and aliases). */
 function collectDirectSpreads(selections: readonly ParsedSelection[], out: Set<string>): void {
   for (const sel of selections) {
     if (sel.kind === 'spread') {
-      if (!isListFragmentAction(sel.name.value)) {
+      if (!isListFragmentAction(sel.name.value) && aliasOf(sel.directives) === undefined) {
         out.add(sel.name.value);
       }
     } else if (sel.kind === 'inline') {
@@ -514,6 +523,11 @@ function emitSelectionSet(
 ): void {
   const fields: ParsedField[] = [];
   const maskedSpreads: { readonly name: string; readonly conditional: boolean }[] = [];
+  const aliasedSpreads: {
+    readonly name: string;
+    readonly alias: string;
+    readonly conditional: boolean;
+  }[] = [];
   const unmaskedSpreads: { readonly name: string; readonly conditional: boolean }[] = [];
   const inlineBranches: ParsedInlineFragment[] = [];
 
@@ -525,6 +539,11 @@ function emitSelectionSet(
         continue;
       }
       const conditional = isConditional(sel.directives);
+      const alias = aliasOf(sel.directives);
+      if (alias !== undefined) {
+        aliasedSpreads.push({ name: sel.name.value, alias, conditional });
+        continue;
+      }
       if (options.unmasked || isSpreadUnmasked(sel.directives, options.defaultMasking)) {
         unmaskedSpreads.push({ name: sel.name.value, conditional });
       } else {
@@ -578,6 +597,12 @@ function emitSelectionSet(
       pieces.push(' | undefined');
     }
     pieces.push(';');
+  }
+
+  for (const { name, alias, conditional } of aliasedSpreads) {
+    pieces.push(
+      ` readonly ${propKey(alias)}${conditional ? '?' : ''}: { readonly " $fragments": { readonly ${propKey(name)}: __FlammeFragmentRef } & __FlammeFragmentSpreads<${JSON.stringify(options.clientName)}, ${JSON.stringify(name)}> }${conditional ? ' | undefined' : ''};`,
+    );
   }
 
   if (maskedSpreads.length > 0 && !options.unmasked) {

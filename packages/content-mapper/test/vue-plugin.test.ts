@@ -243,7 +243,7 @@ type Query {
 
 type Species {
   id: ID!
-  name: String!
+  name(format: String): String!
   weight: Int!
   sprites: Sprites
 }
@@ -312,8 +312,8 @@ void frontUrl;
 </template>
 `,
       'src/components/Badge.vue': `<fragment lang="gql">
-fragment BadgeInfo on Species {
-  name
+fragment BadgeInfo($format: String = "display") on Species {
+  name(format: $format)
 }
 </fragment>
 
@@ -328,6 +328,32 @@ void label;
 
 <template>
   <span>{{ data?.name }}</span>
+</template>
+`,
+      'src/components/Card.vue': `<fragment lang="graphql">
+fragment CardInfo on Species {
+  id
+  ...SpriteInfo
+  ...BadgeInfo @as(name: "display")
+  ...BadgeInfo(format: "slug") @as(name: "slug")
+}
+</fragment>
+
+<script setup lang="ts">
+import { useFragment } from '@flamme-graphql/vue';
+import Badge from './Badge.vue';
+import Sprite from './Sprite.vue';
+
+const props = defineProps<{ species: CardInfo$key }>();
+const { data } = useFragment(() => props.species, CardInfo);
+</script>
+
+<template>
+  <div v-if="data">
+    <Sprite :species="data" />
+    <Badge :species="data.display" />
+    <Badge :species="data.slug" />
+  </div>
 </template>
 `,
       'src/components/Standalone/StandaloneInfo.gql': `fragment StandaloneInfo on Species {
@@ -353,6 +379,7 @@ void weight;
     id
     ...SpriteInfo
     ...BadgeInfo
+    ...CardInfo
     ...StandaloneInfo
   }
 }
@@ -362,6 +389,7 @@ import { useQuery } from '@flamme-graphql/vue';
 import Detail from './Detail.gql';
 import Sprite from '../components/Sprite.vue';
 import Badge from '../components/Badge.vue';
+import Card from '../components/Card.vue';
 import Standalone from '../components/Standalone/Standalone.vue';
 
 const { data } = useQuery(Detail, { id: 25 });
@@ -371,6 +399,7 @@ const { data } = useQuery(Detail, { id: 25 });
   <div v-if="data?.species">
     <Sprite :species="data.species" />
     <Badge :species="data.species" />
+    <Card :species="data.species" />
     <Standalone :species="data.species" />
   </div>
 </template>
