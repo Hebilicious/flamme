@@ -3,6 +3,7 @@ query MemberLoadout($id: Int!) {
     id
     name
     types
+    base_stats
     abilities {
       isHidden
       slot
@@ -12,22 +13,19 @@ query MemberLoadout($id: Int!) {
         shortEffect
       }
     }
-    moves(generation: 0) {
-      edges {
-        node {
-          learned_at
-          method
-          generation
-          move {
-            slug
-            name
-            type
-            damageClass
-            power
-            accuracy
-            pp
-          }
-        }
+    champions {
+      status
+      moves {
+        slug
+        name
+        type
+        damageClass
+        power
+        accuracy
+        pp
+      }
+      megaStones {
+        slug
       }
     }
   }

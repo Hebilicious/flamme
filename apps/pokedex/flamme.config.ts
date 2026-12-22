@@ -21,6 +21,7 @@ export default defineConfig({
   types: {
     Move: { keys: ['slug'] },
     Ability: { keys: ['slug'] },
+    Item: { keys: ['slug'] },
     SpeciesMove: {
       keys: ['learned_at', 'method', 'generation', 'move'],
     },

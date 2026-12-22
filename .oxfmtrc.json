@@ -35,6 +35,8 @@
     "apps/docs/fixtures/**",
     "apps/docs/src/proofs/fixtures/**",
     "apps/pokedex/data/pokeapi.json",
+    "apps/pokedex/data/pokedex-champions.json",
+    "apps/pokedex/data/pokedex-items.json",
     "apps/pokedex/public/sprites/**",
     "apps/pokedex/server/schema.graphql",
     "benchmarks/clients/results/**",

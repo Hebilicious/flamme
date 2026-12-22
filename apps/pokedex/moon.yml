@@ -15,6 +15,8 @@ fileGroups:
     - 'data/*.ts'
     - 'data/pokeapi.json'
     - 'data/pokedex-extended.json'
+    - 'data/pokedex-items.json'
+    - 'data/pokedex-champions.json'
     - 'data/*.md'
     - 'public/**/*'
   tests:
@@ -161,6 +163,13 @@ tasks:
       - 'data/generate.ts'
       - '--fetch'
       - '--sprites'
+    options:
+      cache: false
+  generate-items:
+    command: 'node'
+    args:
+      - '--experimental-strip-types'
+      - 'data/build-items.ts'
     options:
       cache: false
   generate-report:

@@ -1,0 +1,13 @@
+query ChampionsItems {
+  items(champions: true) {
+    slug
+    name
+    group
+    effect
+    description
+    icon
+    megaSpecies {
+      id
+    }
+  }
+}
