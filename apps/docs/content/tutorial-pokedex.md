@@ -9,11 +9,11 @@ slug: "tutorial-pokedex"
 
 This tutorial walks through a complete Vue Pokedex app powered by Flamme: file-based routing, colocated fragments, cursor pagination, optimistic list mutations, deferred streaming, error handling, and offline-capable local-first sync.
 
-If you have not set up a starter project yet, read [Getting started](/getting-started) first for the minimal `package.json`, `vite.config.ts`, and `flamme.config.ts` scaffold.
+Start with [Getting started](/getting-started) first if you need the minimal `package.json`, `tsconfig.json`, and `vite.config.ts` scaffold.
 
 ## 1. The GraphQL schema
 
-The app queries a schema (`schema.graphql`) with a species lookup, a favorites list, cursor-paginated moves, and a `toggleFavorite` mutation:
+The app queries `schema.graphql` with a species lookup, favorites list, cursor-paginated moves, and a `toggleFavorite` mutation:
 
 ```graphql:schema.graphql (excerpt)
 type Query {
@@ -46,11 +46,11 @@ type Mutation {
 }
 ```
 
-`Move.power`, `Move.accuracy`, and `Move.type` are nullable so the UI renders a dash when a move omits them. The optional `delay` argument on `species` lets the server simulate slow responses and test loading skeletons and `@defer` patches.
+`Move.power`, `Move.accuracy`, and `Move.type` are nullable so the UI renders a dash when absent. The optional `delay` argument simulates slow responses to exercise loading skeletons and `@defer` patches.
 
 ## 2. Compiler configuration
 
-Create `flamme.config.ts` at your project root and register `flammeRoutesPlugin()` so both Vite and `flamme generate` emit the typed route table:
+Create `flamme.config.ts` at the project root:
 
 ```ts:flamme.config.ts
 import { defineConfig } from '@flamme-graphql/core';
@@ -58,16 +58,16 @@ import { flammeRoutesPlugin } from '@flamme-graphql/vite';
 
 export default defineConfig({
   schemaPath: './schema.graphql',
-  include: ['src/**/*.{gql,graphql}'],
+  include: ['src/**/*.{gql,graphql,vue}'],
   plugins: [flammeRoutesPlugin()],
 });
 ```
 
-`include` covers standalone `.gql`/`.graphql` documents colocated with routes and components. With `@flamme-graphql/content-mapper` and `@vue/content-mapper` configured in `tsconfig.json`, `tsc --runExternalCode` type-checks `.vue` and `.gql` files directly in memory while `@flamme-graphql/vite` serves compiled runtime modules (`virtual:flamme/runtime`, `virtual:flamme/routes`, and every `.gql` import) with zero generated files on disk.
+With `@flamme-graphql/content-mapper` and `@vue/content-mapper` registered in `tsconfig.json`, `tsc --runExternalCode` checks `.vue` and `.gql` files directly in memory while `@flamme-graphql/vite` serves `virtual:flamme/runtime`, `virtual:flamme/routes`, and every `.gql` import with zero generated files on disk.
 
 ## 3. Creating the client
 
-Wrap `createFlamme()` in a factory function inside `src/client.ts` instead of creating a module-level singleton. That keeps every test and SSR request isolated with its own cache.
+Wrap `createFlamme()` in a factory inside `src/client.ts` rather than a module singleton so every test and SSR request gets an isolated cache:
 
 ```ts:src/client.ts (excerpt)
 import { browserAdapter, type LocalAdapter, type LocalFirst } from '@flamme-graphql/local';
@@ -94,13 +94,11 @@ export function createAppClient(options: AppClientOptions = {}): AppClient {
 }
 ```
 
-Passing `keys: cacheKeys` and `defaultKeys` from `virtual:flamme/runtime` ensures the normalized cache computes record IDs using your schema's configured keys. Setting `local` enables durable persistence and an offline mutation queue on the same client, using `browserAdapter()` (IndexedDB with automatic fallbacks).
-
-The `transport` function POSTs `{ query, variables, operationName }` to `/graphql`, adds `Accept: multipart/mixed; deferSpec=20220824, application/json` (`INCREMENTAL_ACCEPT`) only for documents that use `@defer` or `@stream`, and streams multipart patches when the server responds with them.
+Passing `cacheKeys` and `defaultKeys` from `virtual:flamme/runtime` aligns record IDs with your schema keys, and `local` enables durable IndexedDB persistence plus an offline mutation queue. The transport adds `Accept: multipart/mixed; deferSpec=20220824, application/json` (`INCREMENTAL_ACCEPT`) only for operations using `@defer` or `@stream`.
 
 ## 4. Wiring the app entry
 
-In `src/main.ts`, await `flamme.ready` before creating the router so restored local-first data is already in the cache when the first route loader runs, then mount the app with `createVaporApp`:
+In `src/main.ts`, await `flamme.ready` before creating the router so restored local-first data is already warm when the first loader runs, then mount with `createVaporApp`:
 
 ```ts:src/main.ts (excerpt)
 import { DataLoaderPlugin } from '@flamme-graphql/router';
@@ -122,7 +120,7 @@ async function start(): Promise<void> {
 
   const app = createVaporApp(App);
   app.use(flamme.plugin);
-  app.use(DataLoaderPlugin, dataLoader()); // must be registered before router
+  app.use(DataLoaderPlugin, dataLoader());
   app.use(router);
   app.mount('#app');
 }
@@ -130,11 +128,9 @@ async function start(): Promise<void> {
 void start();
 ```
 
-On a warm reload, the species, flavor text, and favorite star paint immediately from on-device storage with zero network requests. On a cold load, the shell mounts while the initial query loads.
-
 ## 5. Routes and redirects
 
-`src/routes.ts` wraps `createFlammeRouter` and adds one hand-written redirect for a legacy URL (`/pokemon/:id`) alongside the generated file-based routes:
+`src/routes.ts` wraps `createFlammeRouter` and adds a legacy `/pokemon/:id` redirect alongside generated file-based routes:
 
 ```ts:src/routes.ts (excerpt)
 import { createFlammeRouter, type FlammeRoute } from '@flamme-graphql/router/auto';
@@ -160,7 +156,7 @@ export async function createAppRouter(options: AppRouterOptions): Promise<Flamme
 }
 ```
 
-The generated record for `src/pages/[[id]]/+page.vue` wires `createPageLoader(client, DocInfo, [{ variable: 'id', param: 'id', coercion: 'int' }])` automatically, coercing the string URL param into `$id: Int!`.
+The generated record for `src/pages/[[id]]/+page.vue` coerces `params.id` into `$id: Int!` automatically.
 
 ```proof
 id: one-request-per-navigation
@@ -168,8 +164,6 @@ claim: Navigating to a page issues one request for its route document, and retur
 check: one-request-per-navigation
 expected: The first navigation to a species page sends one request; navigating back to a previously visited species sends zero.
 ```
-
-You can also warm links on hover with `prefetchFragment` or `prefetchRoute` so a hover followed by a click still costs only one request in total.
 
 ## 6. Layout and favorites bar
 
@@ -185,7 +179,7 @@ You can also warm links on hover with `prefetchFragment` or `prefetchRoute` so a
 </template>
 ```
 
-The favorites bar declares its query in `src/documents/Favorites.gql` and registers the list with `@list(name: "FavoriteSpecies")`:
+`FavoritesContainer` reads `src/documents/Favorites.gql` with `useQuery(Favorites)` and registers the list via `@list(name: "FavoriteSpecies")`:
 
 ```graphql:src/documents/Favorites.gql
 query Favorites @loading {
@@ -196,15 +190,11 @@ query Favorites @loading {
 }
 ```
 
-`FavoritesContainer` reads this document with `useQuery()`. Because the layout stays mounted across species navigations, the favorites bar fetches once and updates automatically whenever a mutation spreads `...FavoriteSpecies_toggle`.
-
-::: tip Route chrome alternatives
-For layout chrome that must be ready before the first paint (such as navigation menus or user banners), place the query in `+layout.gql` and pass fragments down to child components. Use `useQuery()` for independent widgets, or `useRouteQuery()` if you build custom loaders manually.
-:::
+Because the layout stays mounted across species routes, `Favorites` fetches once and updates automatically whenever a mutation spreads `...FavoriteSpecies_toggle`.
 
 ## 7. The page query and view states
 
-Place the page query beside the route component in `src/pages/[[id]]/+page.gql`:
+Place the route query in `src/pages/[[id]]/+page.gql`:
 
 ```graphql:src/pages/[[id]]/+page.gql
 query Info($id: Int! = 1) @loading {
@@ -246,15 +236,9 @@ query Info($id: Int! = 1) @loading {
 }
 ```
 
-Here is what each directive does:
+`$id: Int! = 1` defaults `/` to species 1, `@loading` synthesizes skeleton frames, `@defer` streams the evolution chain after initial paint, `@paginate(mode: SinglePage)` powers move stepping, and fragment spreads pull child requirements into the single request.
 
-- `$id: Int! = 1` defaults `/` to species 1.
-- `@loading` generates placeholder frames for skeletons while data is in flight.
-- `... @defer(label: "evolutionChain")` lets the main species panel paint immediately while the evolution chain streams in a follow-up patch.
-- `@paginate(mode: SinglePage)` adds cursor paging helpers to the handle and caches each move page independently.
-- `...SpriteInfo` and `...SpeciesTypes` pull child component requirements into the single route request.
-
-Read the route's data in `src/pages/[[id]]/+page.vue` by importing `./+page.gql` and passing it to `usePageQuery(Info)`:
+Read the route query in `src/pages/[[id]]/+page.vue`:
 
 ```vue:src/pages/[[id]]/+page.vue (excerpt)
 <script setup vapor lang="ts">
@@ -279,67 +263,36 @@ const loading = computed(() => species.value === null && !failed.value);
 </script>
 ```
 
-Because `dataLoader()` registers `QueryLoaderError` as an expected error, navigating to an invalid ID like `/152` still renders the page so you can show the GraphQL error message (`No Pokémon found with id 152`) with a **Retry** button wired to `refetch()`.
+Because `dataLoader()` registers `QueryLoaderError` as expected, visiting `/152` still mounts the page so you can display the GraphQL error alongside a **Retry** button calling `refetch()`.
 
 ## 8. Colocating fragments with components
 
-Each UI section lives in its own component subfolder alongside its `.gql` fragment, and the page query spreads them all in one request. Flamme enforces that each fragment belongs to exactly one component (`FLM1075`/`FLM1076`).
+Each UI section owns its fragment (either inline in `<fragment lang="graphql">` or as a sibling `.gql` file in its folder; enforced by `FLM1075`/`FLM1076`):
 
-| Fragment                 | Type          | Owned by                                                  | Spread by                   |
-| ------------------------ | ------------- | --------------------------------------------------------- | --------------------------- |
-| `SpriteInfo`             | `Species`     | `components/Sprite/Sprite.vue` + `SpriteInfo.gql`         | `Info`, `SpeciesPreview`    |
-| `SpeciesTypes`           | `Species`     | `components/SpeciesTypes/SpeciesTypes.vue` + `.gql`       | `Info`                      |
-| `SpeciesPreview`         | `Species`     | `components/SpeciesPreview/SpeciesPreview.vue` + `.gql`   | `Info` (`evolution_chain`)  |
-| `MoveDisplay`            | `SpeciesMove` | `components/MoveDisplay/MoveDisplay.vue` + `.gql`         | `Info` (`moves.edges.node`) |
-| `FavoritePreview`        | `Species`     | `components/FavoritePreview/FavoritePreview.vue` + `.gql` | `Favorites`                 |
-| `FavoriteSpecies_toggle` | `Species`     | Generated by `@list`                                      | `ToggleFavorite`            |
+| Fragment                 | Type          | Owner                 | Spread by                   |
+| ------------------------ | ------------- | --------------------- | --------------------------- |
+| `SpriteInfo`             | `Species`     | `Sprite/Sprite.vue`   | `Info`, `SpeciesPreview`    |
+| `SpeciesTypes`           | `Species`     | `SpeciesTypes.vue`    | `Info`                      |
+| `SpeciesPreview`         | `Species`     | `SpeciesPreview.vue`  | `Info` (`evolution_chain`)  |
+| `MoveDisplay`            | `SpeciesMove` | `MoveDisplay.vue`     | `Info` (`moves.edges.node`) |
+| `FavoritePreview`        | `Species`     | `FavoritePreview.vue` | `Favorites`                 |
+| `FavoriteSpecies_toggle` | `Species`     | Generated by `@list`  | `ToggleFavorite`            |
 
-For example, `SpeciesTypes` puts its fragment in `SpeciesTypes.gql` and reads it via `fragmentProp()` and `useFragment()`:
+For `@loading` fragments, leaf fields are typed `LoadingType | T`; narrow them with `isPending()` inside a `computed`:
 
-```graphql:src/components/SpeciesTypes/SpeciesTypes.gql
-fragment SpeciesTypes on Species @loading {
-  id
-  types
-}
-```
-
-```vue:src/components/SpeciesTypes/SpeciesTypes.vue (excerpt)
-<script setup vapor lang="ts">
-import { fragmentProp, useFragment } from '@flamme-graphql/vue';
-import SpeciesTypes from './SpeciesTypes.gql';
-
-const props = defineProps({ species: fragmentProp(SpeciesTypes) });
-
-const { data, pending } = useFragment(() => props.species, SpeciesTypes);
-</script>
-```
-
-The page passes the masked species object straight into the slot:
-
-```vue:src/pages/[[id]]/+page.vue (excerpt)
-<SpeciesPanel :species="species" :loading="loading">
-  <template #types>
-    <SpeciesTypes :species="species" />
-  </template>
-</SpeciesPanel>
-```
-
-When a fragment uses `@loading`, its leaf fields can be `LoadingType | T`. Narrow them with `isPending()` inside a `computed`, as in `Sprite.vue`:
-
-```graphql:src/components/Sprite/SpriteInfo.gql
+```vue:src/components/Sprite.vue (excerpt)
+<fragment lang="graphql">
 fragment SpriteInfo on Species @loading {
   name
   sprites {
     front
   }
 }
-```
+</fragment>
 
-```vue:src/components/Sprite/Sprite.vue (excerpt)
 <script setup vapor lang="ts">
 import { fragmentProp, isPending, useFragment } from '@flamme-graphql/vue';
 import { computed } from 'vue';
-import SpriteInfo from './SpriteInfo.gql';
 
 const props = defineProps({
   species: fragmentProp(SpriteInfo, { nullable: true }),
@@ -356,10 +309,10 @@ const info = computed(() => {
 </script>
 ```
 
-Masking guarantees `SpeciesPanel` cannot accidentally read `props.species.sprites.front`: only `Sprite.vue` unmasks those fields.
+Masking guarantees `SpeciesPanel` cannot read `props.species.sprites.front`: only `Sprite.vue` unmasks it.
 
 ::: warning Embedded types without key fields
-`SpeciesMove` has no `id` or `@key` field, so it is stored inline as an embedded object rather than a normalized record. Because embedded objects cannot carry `$fragments` references, the compiler emits `FLM1023` and inlines `...MoveDisplay` onto the parent read. `MoveBrowser` reads those fields directly from `Info` instead of calling `useFragment()`.
+`SpeciesMove` has no `id` or `@key` field, so it is stored inline as an embedded object (`FLM1023`). `MoveBrowser` reads `MoveDisplay`'s fields directly from `Info` instead of calling `useFragment()`.
 :::
 
 ## 9. Paginating moves
@@ -367,7 +320,7 @@ Masking guarantees `SpeciesPanel` cannot accidentally read `props.species.sprite
 `moves(first: 1) @paginate(mode: SinglePage)` replaces the visible page on each step and caches previously viewed cursors:
 
 ```vue:src/components/MoveBrowser.vue (excerpt)
-<script setup lang="ts">
+<script setup vapor lang="ts">
 const firstMove = computed(() => props.species?.moves.edges[0]?.node ?? null);
 </script>
 
@@ -389,15 +342,11 @@ const firstMove = computed(() => props.species?.moves.edges[0]?.node ?? null);
 </template>
 ```
 
-Wire `@next="loadNextPage()"` and `@previous="loadPreviousPage()"` to your `usePageQuery(Info)` handle:
-
-- Page fetches run on a dedicated store, so paging updates `loadingNextPage` / `loadingPreviousPage` without toggling the main query's `fetching` flag.
-- Stepping backward to a cached page resolves immediately with zero network requests.
-- `@loading(count: 1)` keeps a single placeholder card in place while the next move loads, avoiding layout shifts.
+Paging runs on a dedicated store so `loadingNextPage` / `loadingPreviousPage` update without flipping the main query's `fetching` ref, stepping backward hits cache with zero requests, and `@loading(count: 1)` prevents layout shift.
 
 ## 10. Optimistic favorite toggles
 
-The star button updates both the current species' `favorite` boolean and the layout's `FavoriteSpecies` list in one mutation, with zero manual cache code:
+The star button updates both `species.favorite` and the layout's `FavoriteSpecies` list in one mutation:
 
 ```graphql:src/documents/ToggleFavorite.gql
 mutation ToggleFavorite($id: Int!) {
@@ -416,7 +365,7 @@ import { useMutation, useSyncStatus } from '@flamme-graphql/vue';
 import ToggleFavorite from '../../documents/ToggleFavorite.gql';
 
 const { online, pending: queuedChanges } = useSyncStatus();
-const { mutate, pending: favoritePending, errors: mutationErrors } = useMutation(toggleFavoriteDocument);
+const { mutate, pending: favoritePending, errors: mutationErrors } = useMutation(ToggleFavorite);
 
 async function toggleFavorite(): Promise<void> {
   const current = species.value;
@@ -435,11 +384,11 @@ async function toggleFavorite(): Promise<void> {
 }
 ```
 
-Clicking the star fills the icon and updates the favorites bar on the same frame. If the browser is offline, the mutation queues durably, survives page reloads, shows `queuedChanges` via `useSyncStatus()`, and replays once when connectivity returns. Disable the button with `favoritePending` so it tracks only this button's own call.
+Clicking the star updates the icon and favorites bar on the same frame. Offline toggles queue durably, survive reloads, surface via `queuedChanges`, and replay once reconnected.
 
 ## 11. Streaming the evolution chain with `@defer`
 
-Wrap the evolution slots in `<Deferred>` and pass the page's query handle plus the matching `label`:
+Wrap the evolution row in `<Deferred>` matching the query's `label`:
 
 ```vue:src/components/SpeciesPanel.vue (excerpt)
 <Deferred :result="props.result" label="evolutionChain">
@@ -461,16 +410,16 @@ Wrap the evolution slots in `<Deferred>` and pass the page's query handle plus t
 </Deferred>
 ```
 
-The species name, sprite, flavor text, and first move render on the initial payload while the evolution row shows three placeholders. When the server streams the deferred patch on the same HTTP response, `<Deferred>` swaps to `#default` with zero additional requests. If the patch fails, the `#fallback` slot receives `{ failed: true }`.
+The species card paints on the first payload while three placeholders hold space; when the deferred patch arrives on the same HTTP stream, `<Deferred>` swaps to `#default`.
 
 ## 12. Run and verify
 
-With your Vite app configured and pointed at your GraphQL endpoint, run:
+Start Vite directly (no pre-codegen step needed) and verify types and GraphQL documents in CI:
 
 ```bash
-flamme generate  # compile documents and route loaders into .flamme/
-vite             # start the dev server
-flamme check     # verify all documents and types in CI without writing
+pnpm exec vite
+pnpm exec tsc --runExternalCode --noEmit
+pnpm exec flamme check
 ```
 
-Open `/` to browse species, toggle favorites online and offline, page through moves, and visit `/152` to see the error panel and retry flow.
+Open `/` to browse species, toggle favorites online and offline, page through moves, and visit `/152` to verify error rendering and retry.
