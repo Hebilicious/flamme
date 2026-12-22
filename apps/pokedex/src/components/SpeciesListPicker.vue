@@ -2,8 +2,7 @@
 import { computed, ref, shallowRef, watch } from 'vue';
 import { indexSpecies, speciesRanker } from '../dex-index.js';
 import type { DexNode } from '../dex-types.js';
-import { formatDexNumber, matchesDexSearch } from '../../shared/dex-search.js';
-import type { PartyRoster$result } from '../documents/PartyRoster.gql';
+import { formatDexNumber } from '../../shared/dex-search.js';
 import { inFavorites } from '../favorite-machine.js';
 import { useFavoriteWrite } from '../favorite-write.js';
 import { recordLocalRead } from '../telemetry.js';
@@ -12,7 +11,7 @@ import TypeBadge from './TypeBadge.vue';
 
 const props = defineProps<{
   readonly ids: readonly number[];
-  readonly species: readonly (DexNode | PartyRoster$result['speciesList'][number])[];
+  readonly species: readonly DexNode[];
   readonly choice?: number | null;
 }>();
 const emit = defineEmits<{ choose: [id: number]; reset: [] }>();
@@ -23,43 +22,26 @@ const batch = 40;
 const limit = ref(batch);
 const toolbar = shallowRef<HTMLElement | null>(null);
 const sentinel = shallowRef<HTMLElement | null>(null);
-const automatic = typeof IntersectionObserver === 'function';
 watch(
   sentinel,
   (target, _, onCleanup) => {
-    const root = target?.closest('.sheet-content');
-    if (!target || !root) return;
-    if (!automatic) {
-      const onScroll = () => {
-        if (root.scrollHeight - root.clientHeight - root.scrollTop <= 320) limit.value += batch;
-      };
-      root.addEventListener('scroll', onScroll, { passive: true });
-      onCleanup(() => root.removeEventListener('scroll', onScroll));
-      return;
-    }
+    if (!target) return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.at(-1)?.isIntersecting) limit.value += batch;
       },
-      { root, rootMargin: '0px 0px 320px' },
+      { root: target.closest('.sheet-content'), rootMargin: '0px 0px 320px' },
     );
     observer.observe(target);
     onCleanup(() => observer.disconnect());
   },
   { flush: 'post' },
 );
-const index = computed(() =>
-  props.species.map((node) => ({
-    node,
-    entry: 'classification' in node ? indexSpecies(node) : null,
-  })),
-);
+const index = computed(() => props.species.map(indexSpecies));
 const results = computed(() => {
   const rank = speciesRanker(search.value);
   return index.value.filter(
-    ({ node, entry }) =>
-      (!favorites.value || inFavorites(node.id)) &&
-      (entry ? rank(entry) >= 0 : matchesDexSearch(node, search.value)),
+    (entry) => (!favorites.value || inFavorites(entry.node.id)) && rank(entry) >= 0,
   );
 });
 const visible = computed(() => results.value.slice(0, limit.value).map(({ node }) => node));
@@ -106,7 +88,7 @@ watch(results, (rows) => {
         <img
           loading="lazy"
           class="sprite-icon"
-          :src="'sprites' in s ? s.sprites.front : '/sprites/' + s.id + '.png'"
+          :src="'/sprites/' + s.id + '.png'"
           alt=""
           width="48"
           height="48"
@@ -129,10 +111,7 @@ watch(results, (rows) => {
         <InstrumentIcon name="star" :filled="inFavorites(s.id)" :size="20" />
       </button>
     </div>
-    <template v-if="limit < results.length">
-      <div ref="sentinel" aria-hidden="true" class="sentinel"></div>
-      <button v-if="!automatic" type="button" class="key" @click="limit += batch">Load more</button>
-    </template>
+    <div v-if="limit < results.length" ref="sentinel" aria-hidden="true" class="sentinel"></div>
   </template>
 </template>
 <style scoped>

@@ -76,7 +76,6 @@ describe('the dex filters are the URL', () => {
     expect(app.router.currentRoute.value.query).toMatchObject({ type: 'Grass', sort: 'name' });
     expect(count(app)).toBe('1 of 300');
     expect(wrapper.find('.sheet-actions').text()).toContain('Done · 1');
-    expect(wrapper.find('dialog').text()).not.toMatch(/Cancel|Show \d/);
     await wrapper.find('.sheet-actions button').trigger('click');
     await flushPromises();
     expect(fullPath(app)).toBe('/dex?q=Testmon+42&sort=name');

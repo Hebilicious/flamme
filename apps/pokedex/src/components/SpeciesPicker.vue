@@ -2,7 +2,8 @@
 import { computed, ref } from 'vue';
 import { useQuery } from '@flamme-graphql/vue';
 import { computePartyTypeCoverage } from '../../shared/type-chart.js';
-import PartyRoster from '../documents/PartyRoster.gql';
+import { loadedSpeciesList } from '../dex-types.js';
+import SpeciesList from '../pages/dex/+page.gql';
 import SpeciesListPicker from './SpeciesListPicker.vue';
 import InstrumentSheet from './InstrumentSheet.vue';
 
@@ -11,16 +12,15 @@ const props = defineProps<{
   readonly index: number;
 }>();
 const emit = defineEmits<{ select: [id: number]; close: [] }>();
-const { data, errors, refetch } = useQuery(PartyRoster);
+const { data, errors, refetch } = useQuery(SpeciesList);
+const species = computed(() => loadedSpeciesList(data.value)?.speciesList);
 const choice = ref<number | null>(null);
 const replacing = computed(() => props.index < props.ids.length);
-const selected = computed(() => data.value?.speciesList.find((s) => s.id === choice.value));
+const selected = computed(() => species.value?.find((s) => s.id === choice.value));
 const preview = computed(() => {
   const candidate = selected.value;
   if (!candidate) return [];
-  const types = props.ids.map(
-    (id) => data.value?.speciesList?.find((s) => s.id === id)?.types ?? [],
-  );
+  const types = props.ids.map((id) => species.value?.find((s) => s.id === id)?.types ?? []);
   const before = computePartyTypeCoverage(types);
   types.splice(props.index, 1, candidate.types);
   return computePartyTypeCoverage(types).flatMap((row, i) => {
@@ -45,13 +45,13 @@ const preview = computed(() => {
     :title="replacing ? 'Replace a member' : 'Add a member'"
     @close="emit('close')"
   >
-    <div v-if="!data?.speciesList && errors?.length" class="tool-empty">
+    <div v-if="!species && errors?.length" class="tool-empty">
       Roster unavailable.<button class="key" type="button" @click="refetch()">Retry</button>
     </div>
-    <p v-else-if="!data?.speciesList" class="tool-empty">Loading species…</p>
+    <p v-else-if="!species" class="tool-empty">Loading species…</p>
     <SpeciesListPicker
       v-else
-      :species="data.speciesList"
+      :species="species"
       :ids="ids"
       :choice="choice"
       @choose="choice = $event"

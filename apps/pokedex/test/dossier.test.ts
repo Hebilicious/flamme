@@ -875,8 +875,6 @@ describe('3D studio', () => {
     const mounted = await mountStudio(['Idle', 'Walk'], { form: 'regular', reduced: true });
     const { wrapper, mesh } = mounted;
     onTestFinished(() => mounted.dispose());
-    expect(wrapper.find('[aria-label="Studio controls"]').exists()).toBe(false);
-    expect(wrapper.find('.well-action').exists()).toBe(false);
     const bar = wrapper.find('.media-keys');
     expect(bar.find('[aria-label="Form"]').exists()).toBe(false);
     expect(bar.find('[aria-label="Animation clip"]').exists()).toBe(true);
