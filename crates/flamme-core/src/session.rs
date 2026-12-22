@@ -861,7 +861,10 @@ fn read_text(absolute: &str) -> Result<String, String> {
 fn walk_project(config: &RustConfig, diagnostics: &mut Vec<Diagnostic>) -> Vec<InputFile> {
     let root = Path::new(&config.project_dir);
     let mut found: Vec<InputFile> = Vec::new();
-    visit(root, root, config, &mut found, diagnostics);
+    let include = crate::glob::compile_patterns(&config.include);
+    let exclude = crate::glob::compile_patterns(&config.exclude);
+    let matches = |path: &str| include(path) && !exclude(path);
+    visit(root, root, &matches, &mut found, diagnostics);
     found.sort_by(|a, b| compare_names(&a.relative, &b.relative));
     found
 }
@@ -870,7 +873,7 @@ fn walk_project(config: &RustConfig, diagnostics: &mut Vec<Diagnostic>) -> Vec<I
 fn visit(
     root: &Path,
     directory: &Path,
-    config: &RustConfig,
+    matches: &impl Fn(&str) -> bool,
     found: &mut Vec<InputFile>,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
@@ -896,9 +899,7 @@ fn visit(
         let Ok(metadata) = std::fs::metadata(&absolute) else { continue };
         if metadata.is_file() {
             let relative = to_posix(&absolute.strip_prefix(root).unwrap_or(&absolute).to_string_lossy());
-            if crate::glob::matches_any(&config.include, &relative)
-                && !crate::glob::matches_any(&config.exclude, &relative)
-            {
+            if matches(&relative) {
                 found.push(InputFile {
                     relative,
                     absolute: to_posix(&absolute.to_string_lossy()),
@@ -912,7 +913,7 @@ fn visit(
         }
     }
     for child in directories {
-        visit(root, &child, config, found, diagnostics);
+        visit(root, &child, matches, found, diagnostics);
     }
 }
 
