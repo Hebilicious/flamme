@@ -224,6 +224,15 @@ describe('explain --client', () => {
     expect(project.out.join('\n')).toContain('src/shop/Product.gql');
   });
 
+  it('explains a document against its own client schema when --client is omitted', async () => {
+    const project = await fixture();
+    expect(await run(['explain', 'Product'], project.io)).toBe(0);
+    const document = recordOf(recordOf(JSON.parse(project.out.join('\n')))['document']);
+    expect(document['keys']).toContainEqual(
+      expect.objectContaining({ type: 'Product', fields: ['id'] }),
+    );
+  });
+
   it('cannot reach a document of the other client', async () => {
     const project = await fixture();
     expect(await run(['explain', '--client', 'shop', 'Page'], project.io)).toBe(1);
