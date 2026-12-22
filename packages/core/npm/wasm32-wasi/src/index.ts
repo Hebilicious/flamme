@@ -142,3 +142,5 @@ export const lspHandleMessage: (sessionId: number, messageJson: string) => strin
 export const lspCloseSession: (sessionId: number) => void = bindings.lspCloseSession;
 
 export const compileTree = napiModule.exports['compileTree'];
+export const land = napiModule.exports['land'];
+export const hostFilesystem = true;
