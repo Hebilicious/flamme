@@ -224,15 +224,13 @@ describe('explain --client', () => {
     expect(project.out.join('\n')).toContain('src/shop/Product.gql');
   });
 
-  it('explains a document of any client when --client is omitted', async () => {
+  it('explains a document against its own client schema when --client is omitted', async () => {
     const project = await fixture();
-    for (const name of ['Product', 'Page']) {
-      project.clear();
-      // oxlint-disable-next-line eslint/no-await-in-loop -- one document per client, in order
-      expect(await run(['explain', name], project.io)).toBe(0);
-      const report = recordOf(JSON.parse(project.out.join('\n')));
-      expect(report['document']).toMatchObject({ name, rootType: 'Query' });
-    }
+    expect(await run(['explain', 'Product'], project.io)).toBe(0);
+    const document = recordOf(recordOf(JSON.parse(project.out.join('\n')))['document']);
+    expect(document['keys']).toContainEqual(
+      expect.objectContaining({ type: 'Product', fields: ['id'] }),
+    );
   });
 
   it('cannot reach a document of the other client', async () => {
