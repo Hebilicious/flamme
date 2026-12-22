@@ -507,6 +507,10 @@ const chapters = ['Overview', 'Entries', 'Defense', 'Evolution', 'Moves'];
 const selected = ref('Overview');
 const stuck = ref(false);
 const focused = ref(false);
+function holdFocus({ target }: FocusEvent) {
+  focused.value =
+    target instanceof Element && !target.closest('.jump') && target.matches(':focus-visible');
+}
 function jump(to: string, smooth = false) {
   const chapter = document.getElementById(to.toLowerCase());
   chapter?.scrollIntoView?.({
@@ -582,12 +586,7 @@ onBeforeUnmount(() => {
     <div
       class="bar-anchor rail chapter-rail specimen-bar"
       :class="{ stuck: stuck || focused }"
-      @focusin="
-        focused =
-          $event.target instanceof Element &&
-          !$event.target.closest('.jump') &&
-          $event.target.matches(':focus-visible')
-      "
+      @focusin="holdFocus"
       @focusout="focused = false"
     >
       <template v-if="shown">
