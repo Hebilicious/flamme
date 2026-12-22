@@ -104,9 +104,9 @@ minimumReleaseAgeExclude:
   - vize@0.419.0
   - '@nuxt/schema@4.6.2'
   - cf@1.2.0
-  - '@acid-cat/catalog@0.57.0'
-  - '@acid-cat/cli@0.57.0'
-  - '@acid-cat/core-effect@0.57.0'
-  - '@acid-cat/core-ts@0.57.0'
-  - '@acid-cat/mcp-handshake@0.57.0'
-  - '@acid-cat/spec-ts@0.57.0'
+  - '@acid-cat/catalog@0.57.1'
+  - '@acid-cat/cli@0.57.1'
+  - '@acid-cat/core-effect@0.57.1'
+  - '@acid-cat/core-ts@0.57.1'
+  - '@acid-cat/mcp-handshake@0.57.1'
+  - '@acid-cat/spec-ts@0.57.1'
