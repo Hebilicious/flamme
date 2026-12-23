@@ -135,9 +135,11 @@ export function cachePlugin(): ClientPlugin {
         return;
       }
 
+      const hydratedRequestId = clientDeferredTracker(client).hydratedRequestId();
       const read = readDocument<unknown>(client.cache, ctx.artifact, ctx.variables, {
         previous: ctx.result.data,
         ...(layer === undefined ? {} : { layer }),
+        ...(hydratedRequestId === undefined ? {} : { deferredRequestId: hydratedRequestId }),
       });
       state.read = read;
       state.shouldFetch = enabled && requiresNetwork(ctx.policy, read);

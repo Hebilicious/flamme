@@ -251,7 +251,8 @@ export function createComposedPageLoader<A extends Artifact<'query'>>(
           claim.errors.value = errors.length === 0 ? null : errors;
           claim.occurrence.value = occurrence;
         }
-        const cacheOnlyMiss = artifact.policy === 'CacheOnly' && result.source === 'cache';
+        const cacheOnlyMiss =
+          artifact.policy === 'CacheOnly' && result.source === 'cache' && errors.length === 0;
         const fromNetwork = result.source === 'network';
         const participants = matchedParticipants(route, slot);
         if (participants.length === 0) {

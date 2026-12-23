@@ -892,17 +892,47 @@ describe('per-occurrence deferred tracking', () => {
     client.dispose();
 
     const browser = createClient({ fetch: async () => ({ data: {} }) });
+    browser.cache.write({
+      selection: {
+        fields: {
+          first: {
+            type: 'Species',
+            modifiers: 'Species',
+            keyRaw: 'species(id:1)',
+            selection: {
+              fields: {
+                __typename: TYPENAME,
+                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id' },
+                name: { type: 'String', modifiers: 'String!', keyRaw: 'name' },
+              },
+            },
+          },
+          second: {
+            type: 'Species',
+            modifiers: 'Species',
+            keyRaw: 'species(id:1)',
+            selection: {
+              fields: {
+                __typename: TYPENAME,
+                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id' },
+                name: { type: 'String', modifiers: 'String!', keyRaw: 'name' },
+              },
+            },
+          },
+        },
+      },
+      data: {
+        first: { __typename: 'Species', id: 1, name: 'Bulbasaur' },
+        second: { __typename: 'Species', id: 1, name: 'Bulbasaur' },
+      },
+      variables: {},
+    });
     browser.hydratePendingDeferred([{ recordId: 'Species:1', label: 'flavor', path: ['first'] }]);
-    const hydratedFirst: FragmentReference = {
-      parent: 'Species:1',
-      variables: {},
-      deferredOccurrence: { requestId: 99, path: ['first'] },
-    };
-    const hydratedSecond: FragmentReference = {
-      parent: 'Species:1',
-      variables: {},
-      deferredOccurrence: { requestId: 99, path: ['second'] },
-    };
+    const hydratedRead = browser.readQuery(dualQueryArtifact, {});
+    const hydratedFirst = panelRefOf(hydratedRead.data?.first);
+    const hydratedSecond = panelRefOf(hydratedRead.data?.second);
+    expect(hydratedFirst.deferredOccurrence?.path).toEqual(['first']);
+    expect(hydratedSecond.deferredOccurrence?.path).toEqual(['second']);
     expect(browser.fragmentDeferredState(panelArtifact, hydratedFirst).deferred).toEqual({
       flavor: 'pending',
     });

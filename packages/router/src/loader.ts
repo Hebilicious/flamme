@@ -539,7 +539,9 @@ export function buildQueryLoader<A extends Artifact<'query'>>(
     }
     const usable = isUsablePageData(result, query.partial === true);
     const cacheOnlyMiss =
-      (options.policy ?? query.policy) === 'CacheOnly' && result.source === 'cache';
+      (options.policy ?? query.policy) === 'CacheOnly' &&
+      result.source === 'cache' &&
+      errors.length === 0;
     if (!usable && !cacheOnlyMiss && (errors.length > 0 || result.source === 'network')) {
       read.nonfatal.value = null;
       throw new QueryLoaderError(

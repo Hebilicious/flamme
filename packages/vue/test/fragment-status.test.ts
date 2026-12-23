@@ -4,11 +4,12 @@
  * `useQuery` `keepPreviousData` / `clearData` boundaries (FLM-162).
  */
 import { mount } from '@vue/test-utils';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { defineComponent, h, nextTick, ref } from 'vue';
 import type { Artifact, FragmentRef } from '@flamme-graphql/runtime';
 
 import { createFlamme, useFragment, useQuery } from '../src/index.js';
+import { waitFor } from './helpers.js';
 
 interface BioKey {
   readonly ' $fragments': { readonly UserBio: FragmentRef };
@@ -173,19 +174,21 @@ describe('useFragment pending, errors, and recovery coordination (FLM-162)', () 
     });
 
     const wrapper = mount(Parent, { global: { plugins: [flamme.plugin] } });
-    await vi.waitFor(async () => {
-      await nextTick();
-      expect(operations).toEqual(['UserPage']);
-      expect(wrapper.get('p').attributes('data-pending')).toBe('true');
-    });
+    await waitFor(
+      () => operations.length === 1 && wrapper.find('p').attributes('data-pending') === 'true',
+    );
+    expect(operations).toEqual(['UserPage']);
+    expect(wrapper.get('p').attributes('data-pending')).toBe('true');
 
     releaseQuery();
-    await vi.waitFor(async () => {
-      await nextTick();
-      expect(operations).toEqual(['UserPage']);
-      expect(wrapper.get('p').attributes('data-pending')).toBe('false');
-      expect(wrapper.get('p').attributes('data-error')).toBe('Bio failed');
-    });
+    await waitFor(
+      () =>
+        wrapper.find('p').attributes('data-pending') === 'false' &&
+        wrapper.find('p').attributes('data-error') === 'Bio failed',
+    );
+    expect(operations).toEqual(['UserPage']);
+    expect(wrapper.get('p').attributes('data-pending')).toBe('false');
+    expect(wrapper.get('p').attributes('data-error')).toBe('Bio failed');
 
     showLateChild.value = true;
     await nextTick();
@@ -224,11 +227,9 @@ describe('useFragment pending, errors, and recovery coordination (FLM-162)', () 
     });
 
     const wrapper = mount(Host, { global: { plugins: [flamme.plugin] } });
-    await vi.waitFor(async () => {
-      await nextTick();
-      expect(wrapper.vm.frag.data.value).toBeNull();
-      expect(wrapper.vm.frag.errors.value?.[0]?.message).toContain('Recovery offline');
-    });
+    await waitFor(() => wrapper.vm.frag.errors.value !== null);
+    expect(wrapper.vm.frag.data.value).toBeNull();
+    expect(wrapper.vm.frag.errors.value?.[0]?.message).toContain('Recovery offline');
 
     target.value = {
       ' $fragments': { UserBio: { parent: 'User:2', variables: {} } },
@@ -271,25 +272,19 @@ describe('useFragment pending, errors, and recovery coordination (FLM-162)', () 
     });
 
     const wrapper = mount(Host, { global: { plugins: [flamme.plugin] } });
-    await vi.waitFor(async () => {
-      await nextTick();
-      expect(wrapper.vm.query.data.value?.user?.name).toBe('Ash');
-    });
+    await waitFor(() => wrapper.vm.query.data.value?.user?.name === 'Ash');
+    expect(wrapper.vm.query.data.value?.user?.name).toBe('Ash');
 
     id.value = '2';
-    await vi.waitFor(async () => {
-      await nextTick();
-      expect(wrapper.vm.query.fetching.value).toBe(true);
-      expect(wrapper.vm.query.data.value?.user?.name).toBe('Ash');
-    });
+    await waitFor(() => wrapper.vm.query.fetching.value);
+    expect(wrapper.vm.query.fetching.value).toBe(true);
+    expect(wrapper.vm.query.data.value?.user?.name).toBe('Ash');
 
     releaseSecond();
-    await vi.waitFor(async () => {
-      await nextTick();
-      expect(wrapper.vm.query.fetching.value).toBe(false);
-      expect(wrapper.vm.query.data.value).toBeNull();
-      expect(wrapper.vm.query.errors.value?.[0]?.message).toBe('Missing 2');
-    });
+    await waitFor(() => !wrapper.vm.query.fetching.value);
+    expect(wrapper.vm.query.fetching.value).toBe(false);
+    expect(wrapper.vm.query.data.value).toBeNull();
+    expect(wrapper.vm.query.errors.value?.[0]?.message).toBe('Missing 2');
 
     flamme.client.cache.clearData();
     await nextTick();

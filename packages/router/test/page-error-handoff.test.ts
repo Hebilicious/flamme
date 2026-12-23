@@ -3,7 +3,7 @@
  * Settled page-error rule, per-participant composed-route attribution, hover-prefetch handoff,
  * streaming post-first-payload errors, and SSR error serialization/hydration (FLM-162).
  */
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createApp, defineComponent, h, nextTick, type App } from 'vue';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 import { createClient, type Artifact, type IncrementalPatch } from '@flamme-graphql/runtime';
@@ -36,6 +36,7 @@ import {
   serializeRouteErrors,
   useRouteQuery,
 } from '../src/index.js';
+import { waitFor } from './harness.js';
 import { createFlammeRouter, usePageQuery } from '../src/auto.js';
 import { createComposedPageLoader, createPageLoader, type FlammeRoute } from '../src/define.js';
 
@@ -424,12 +425,13 @@ describe('settled page-error rule and continuous handoff (FLM-162)', () => {
     expect(mounted.root.querySelector('div')?.getAttribute('data-errors')).toBe('');
 
     releasePatch();
-    await vi.waitFor(async () => {
-      await nextTick();
-      expect(mounted.root.querySelector('div')?.getAttribute('data-errors')).toBe(
-        'Deferred note failed',
-      );
-    });
+    await waitFor(
+      () =>
+        mounted.root.querySelector('div')?.getAttribute('data-errors') === 'Deferred note failed',
+    );
+    expect(mounted.root.querySelector('div')?.getAttribute('data-errors')).toBe(
+      'Deferred note failed',
+    );
 
     mounted.unmount();
     flamme.dispose();
@@ -547,9 +549,7 @@ describe('settled page-error rule and continuous handoff (FLM-162)', () => {
       routes: [{ path: '/race', component: RacePage, meta: { loaders: [raceLoader] } }],
     });
     const firstPrefetch = prefetchRoute(raceClient, raceRouter, '/race').catch(() => []);
-    await vi.waitFor(() => {
-      expect(call).toBe(1);
-    });
+    await waitFor(() => call === 1);
     const secondPrefetch = prefetchRoute(raceClient, raceRouter, '/race');
     await secondPrefetch;
     releaseFirst();

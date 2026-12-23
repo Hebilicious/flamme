@@ -2548,6 +2548,7 @@ interface FlammeRuntimeErrorOptions {
 ```ts
 class DeferredOccurrenceTracker {
   allocateRequestId(): number;
+  hydratedRequestId(): number | undefined;
   announce(requestId: number, announcements: readonly DeferredAnnouncement[]): void;
   deliver(
     requestId: number,

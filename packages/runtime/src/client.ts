@@ -578,7 +578,11 @@ export class Client {
     reference: FragmentReference | null | undefined,
   ): FragmentStatus {
     assertAlive(this, 'fragmentStatus');
-    return internalsOf(this, 'fragmentStatus').fragmentStatus.status(fragmentName, reference);
+    return internalsOf(this, 'fragmentStatus').fragmentStatus.status(
+      fragmentName,
+      reference,
+      this.cache,
+    );
   }
 
   /** Subscribes to in-flight pending and settled error changes for one fragment reference. */
@@ -592,6 +596,7 @@ export class Client {
       fragmentName,
       reference,
       listener,
+      this.cache,
     );
   }
 
@@ -696,7 +701,13 @@ export class Client {
   readQuery<TData>(artifact: Artifact<'query', TData>, variables: Variables): QueryResult<TData> {
     assertAlive(this, 'readQuery');
     const resolved = marshalInputs(artifact, variables, this.config.scalars);
-    const read = readDocument<TData>(this.cache, artifact, resolved);
+    const hydratedRequestId = internalsOf(this, 'readQuery').deferredTracker.hydratedRequestId();
+    const read = readDocument<TData>(
+      this.cache,
+      artifact,
+      resolved,
+      hydratedRequestId === undefined ? undefined : { deferredRequestId: hydratedRequestId },
+    );
     const partialOk = artifact.partial === true;
     const exposed = resolveExposedData({
       read,

@@ -603,6 +603,9 @@ export function announcedDeferredOccurrences(
     if (spec.kind !== 'fragment') {
       continue;
     }
+    if (spec.client === true && spec.ownerFragment !== undefined) {
+      continue;
+    }
     if (spec.if !== undefined && evaluateValue(spec.if, variables) === false) {
       continue;
     }

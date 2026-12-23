@@ -9,8 +9,8 @@
  *   before `<Deferred>` mounts the deferred child.
  */
 import { mount } from '@vue/test-utils';
-import { defineComponent, h, nextTick } from 'vue';
-import { describe, expect, it, vi } from 'vitest';
+import { defineComponent, h } from 'vue';
+import { describe, expect, it } from 'vitest';
 
 import {
   type Artifact,
@@ -21,6 +21,7 @@ import {
 } from '@flamme-graphql/runtime';
 
 import { createFlamme, Deferred, useFragment, useQuery } from '../src/index.js';
+import { waitFor } from './helpers.js';
 
 const TYPENAME: FieldSpec = { type: 'String', modifiers: 'String!', keyRaw: '__typename' };
 
@@ -235,11 +236,13 @@ describe('useFragment + <Deferred> inside fragments', () => {
     });
 
     const wrapper = mount(Page, { global: { plugins: [flamme.plugin] } });
-    await vi.waitFor(async () => {
-      await nextTick();
-      expect(wrapper.find('[data-slot="first"] .fallback').text()).toBe('loading-flavor');
-      expect(wrapper.find('[data-slot="second"] .fallback').text()).toBe('loading-flavor');
-    });
+    await waitFor(
+      () =>
+        wrapper.find('[data-slot="first"] .fallback').exists() &&
+        wrapper.find('[data-slot="second"] .fallback').exists(),
+    );
+    expect(wrapper.find('[data-slot="first"] .fallback').text()).toBe('loading-flavor');
+    expect(wrapper.find('[data-slot="second"] .fallback').text()).toBe('loading-flavor');
 
     queue.push({
       path: ['first'],
@@ -248,13 +251,11 @@ describe('useFragment + <Deferred> inside fragments', () => {
       errors: [{ message: 'first failed' }],
       hasNext: true,
     });
-    await vi.waitFor(async () => {
-      await nextTick();
-      expect(wrapper.find('[data-slot="first"] .failed').text()).toBe('flavor-failed');
-      expect(wrapper.find('[data-slot="first"] .errs').text()).toBe('first failed');
-      expect(wrapper.find('[data-slot="second"] .fallback').text()).toBe('loading-flavor');
-      expect(wrapper.find('[data-slot="second"] .errs').text()).toBe('');
-    });
+    await waitFor(() => wrapper.find('[data-slot="first"] .failed').exists());
+    expect(wrapper.find('[data-slot="first"] .failed').text()).toBe('flavor-failed');
+    expect(wrapper.find('[data-slot="first"] .errs').text()).toBe('first failed');
+    expect(wrapper.find('[data-slot="second"] .fallback').text()).toBe('loading-flavor');
+    expect(wrapper.find('[data-slot="second"] .errs').text()).toBe('');
 
     queue.push({
       path: ['second'],
@@ -263,13 +264,15 @@ describe('useFragment + <Deferred> inside fragments', () => {
       hasNext: false,
     });
     queue.close();
-    await vi.waitFor(async () => {
-      await nextTick();
-      expect(wrapper.find('[data-slot="second"] .flavor').text()).toBe('Seed Pokémon');
-      expect(wrapper.find('[data-slot="second"] .errs').text()).toBe('');
-      expect(wrapper.find('[data-slot="first"] .flavor').text()).toBe('Seed Pokémon');
-      expect(wrapper.find('[data-slot="first"] .errs').text()).toBe('first failed');
-    });
+    await waitFor(
+      () =>
+        wrapper.find('[data-slot="second"] .flavor').exists() &&
+        wrapper.find('[data-slot="first"] .flavor').exists(),
+    );
+    expect(wrapper.find('[data-slot="second"] .flavor').text()).toBe('Seed Pokémon');
+    expect(wrapper.find('[data-slot="second"] .errs').text()).toBe('');
+    expect(wrapper.find('[data-slot="first"] .flavor').text()).toBe('Seed Pokémon');
+    expect(wrapper.find('[data-slot="first"] .errs').text()).toBe('first failed');
 
     wrapper.unmount();
     flamme.dispose();
@@ -459,11 +462,9 @@ describe('useFragment + <Deferred> inside fragments', () => {
     });
 
     const wrapper = mount(Host, { global: { plugins: [flamme.plugin] } });
-    await vi.waitFor(async () => {
-      await nextTick();
-      expect(companionCalls).toBe(1);
-      expect(wrapper.find('.evo').text()).toBe('Ivysaur');
-    });
+    await waitFor(() => wrapper.find('.evo').exists());
+    expect(companionCalls).toBe(1);
+    expect(wrapper.find('.evo').text()).toBe('Ivysaur');
     wrapper.unmount();
     flamme.dispose();
   });

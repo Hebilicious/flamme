@@ -113,11 +113,16 @@ function hydratedKey(
   return `${recordId}\0${pathKey}\0${ownerFragment ?? ''}\0${label}`;
 }
 
+const MAX_SETTLED_REQUESTS = 32;
+
 /** Per-client deferred occurrence state machine (zero module-level state; SSR-safe). */
 export class DeferredOccurrenceTracker {
   #nextRequestId = 0;
+  #hydratedReqId: number | undefined;
   readonly #byOccurrence = new Map<string, OccurrenceEntry>();
   readonly #byRequest = new Map<number, OccurrenceEntry[]>();
+  readonly #settledEntriesByRequest = new Map<number, OccurrenceEntry[]>();
+  readonly #settledOrder: number[] = [];
   readonly #latestByOwnerLabel = new Map<string, OccurrenceEntry>();
   readonly #hydratedPending = new Map<string, HydratedPendingEntry>();
   readonly #listeners = new Map<RecordId, Set<() => void>>();
@@ -125,6 +130,11 @@ export class DeferredOccurrenceTracker {
   /** Allocates a client-unique monotonic request id for occurrence identity. */
   allocateRequestId(): number {
     return ++this.#nextRequestId;
+  }
+
+  /** Returns the active hydration request id while SSR-pending occurrences await resolution. */
+  hydratedRequestId(): number | undefined {
+    return this.#hydratedPending.size === 0 ? undefined : this.#hydratedReqId;
   }
 
   announce(requestId: number, announcements: readonly DeferredAnnouncement[]): void {
@@ -267,6 +277,7 @@ export class DeferredOccurrenceTracker {
       this.#clearHydratedMatch(entry);
       affected.add(entry.recordId);
     }
+    this.#recordSettledRequest(requestId, list);
     this.#notify(affected);
   }
 
@@ -412,14 +423,20 @@ export class DeferredOccurrenceTracker {
       });
       affected.add(entry.recordId);
     }
+    if (this.#hydratedPending.size > 0 && this.#hydratedReqId === undefined) {
+      this.#hydratedReqId = this.allocateRequestId();
+    }
     this.#notify(affected);
   }
 
   /** Clears all occurrence tracking on `cache.clearData()` or client disposal. */
   clear(): void {
     const affected = new Set<RecordId>(this.#listeners.keys());
+    this.#hydratedReqId = undefined;
     this.#byOccurrence.clear();
     this.#byRequest.clear();
+    this.#settledEntriesByRequest.clear();
+    this.#settledOrder.length = 0;
     this.#latestByOwnerLabel.clear();
     this.#hydratedPending.clear();
     this.#notify(affected);
@@ -510,6 +527,34 @@ export class DeferredOccurrenceTracker {
     this.#hydratedPending.delete(
       hydratedKey(entry.recordId, entry.pathKey, undefined, entry.label),
     );
+    if (this.#hydratedPending.size === 0) {
+      this.#hydratedReqId = undefined;
+    }
+  }
+
+  #recordSettledRequest(requestId: number, entries: OccurrenceEntry[]): void {
+    this.#settledEntriesByRequest.set(requestId, entries);
+    this.#settledOrder.push(requestId);
+    while (this.#settledOrder.length > MAX_SETTLED_REQUESTS) {
+      const oldestId = this.#settledOrder.shift();
+      if (oldestId === undefined) {
+        break;
+      }
+      const oldestEntries = this.#settledEntriesByRequest.get(oldestId);
+      this.#settledEntriesByRequest.delete(oldestId);
+      if (oldestEntries === undefined) {
+        continue;
+      }
+      for (const entry of oldestEntries) {
+        this.#byOccurrence.delete(
+          occurrenceKey(entry.requestId, entry.pathKey, entry.recordId, entry.wireLabel),
+        );
+        const olKey = ownerLabelKey(entry.recordId, entry.ownerFragment, entry.label);
+        if (this.#latestByOwnerLabel.get(olKey) === entry) {
+          this.#latestByOwnerLabel.delete(olKey);
+        }
+      }
+    }
   }
 
   #matchingEntries(

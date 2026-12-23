@@ -348,6 +348,8 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
   function bindTarget(target: FragmentReference): void {
     detach();
     active = target;
+    const initial = client.readFragment<TData, ArtifactKey<A>>(document, target);
+    result.value = initial;
     status.value = readClientFragmentStatus(client, artifact.name, target);
     deferredSnapshot.value = readClientFragmentDeferred(client, artifact, target);
     unsubscribeStatus = subscribeClientFragmentStatus(client, artifact.name, target, (next) => {
@@ -368,8 +370,6 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
     unsubscribeDeferred = subscribeClientFragmentDeferred(client, artifact, target, (next) => {
       deferredSnapshot.value = next;
     });
-    const initial = client.readFragment<TData, ArtifactKey<A>>(document, target);
-    result.value = initial;
     triggerMissingRecovery(target, initial);
     if (hasClientDeferredSpreads(artifact) && typeof client.fetchFragmentDeferred === 'function') {
       void client.fetchFragmentDeferred(artifact, target).catch(() => undefined);

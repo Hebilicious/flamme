@@ -48,6 +48,8 @@ interface ActiveRequest {
 
 interface SettledEntry {
   readonly requestId: number;
+  readonly path: readonly (string | number)[];
+  readonly hasData: boolean;
   readonly errors: readonly GraphQLResponseError[] | null;
 }
 
@@ -145,22 +147,25 @@ export class FragmentStatusTracker {
       if (existing !== undefined && requestId < existing.requestId) {
         continue;
       }
-      const selection = cache.fragmentSelection(entry.fragmentName);
       const firstPath = entry.paths[0] ?? [];
       const fallbackAttributed = attributeFragmentErrors(
         errors,
         firstPath,
         outcome.hasData,
-        selection,
+        undefined,
       );
       this.#settled.set(key, {
         requestId,
+        path: firstPath,
+        hasData: outcome.hasData,
         errors: fallbackAttributed.length === 0 ? null : Object.freeze([...fallbackAttributed]),
       });
       for (const path of entry.paths) {
-        const attributed = attributeFragmentErrors(errors, path, outcome.hasData, selection);
+        const attributed = attributeFragmentErrors(errors, path, outcome.hasData, undefined);
         this.#settledByPath.set(`${key}\0${pathKeyOf(path)}`, {
           requestId,
+          path,
+          hasData: outcome.hasData,
           errors: attributed.length === 0 ? null : Object.freeze([...attributed]),
         });
       }
@@ -169,13 +174,19 @@ export class FragmentStatusTracker {
     this.#notifyKeys(allTargets.keys());
   }
 
-  status(fragmentName: string, reference: FragmentReference | null | undefined): FragmentStatus {
+  status(
+    fragmentName: string,
+    reference: FragmentReference | null | undefined,
+    cache?: Cache,
+  ): FragmentStatus {
     if (reference === null || reference === undefined) {
       return IDLE_STATUS;
     }
     return this.#statusForKey(
       fragmentTargetKey(reference.parent, fragmentName, reference.variables),
+      fragmentName,
       reference.deferredOccurrence?.path,
+      cache,
     );
   }
 
@@ -184,11 +195,12 @@ export class FragmentStatusTracker {
     fragmentName: string,
     reference: FragmentReference,
     listener: (status: FragmentStatus) => void,
+    cache?: Cache,
   ): () => void {
     const key = fragmentTargetKey(reference.parent, fragmentName, reference.variables);
     const occurrencePath = reference.deferredOccurrence?.path;
     const notify = (): void => {
-      listener(this.#statusForKey(key, occurrencePath));
+      listener(this.#statusForKey(key, fragmentName, occurrencePath, cache));
     };
     let bucket = this.#listeners.get(key);
     if (bucket === undefined) {
@@ -222,7 +234,12 @@ export class FragmentStatusTracker {
     this.#notifyKeys(affected);
   }
 
-  #statusForKey(key: string, occurrencePath?: readonly (string | number)[]): FragmentStatus {
+  #statusForKey(
+    key: string,
+    fragmentName: string,
+    occurrencePath?: readonly (string | number)[],
+    cache?: Cache,
+  ): FragmentStatus {
     let pending = false;
     for (const request of this.#active.values()) {
       if (request.targets.has(key)) {
@@ -235,7 +252,14 @@ export class FragmentStatusTracker {
         ? (this.#settledByPath.get(`${key}\0${pathKeyOf(occurrencePath)}`) ??
           this.#settled.get(key))
         : this.#settled.get(key);
-    const errors = settled?.errors ?? null;
+    let errors = settled?.errors ?? null;
+    if (errors !== null && settled !== undefined && cache !== undefined) {
+      const selection = cache.fragmentSelection(fragmentName);
+      if (selection !== undefined) {
+        const filtered = attributeFragmentErrors(errors, settled.path, settled.hasData, selection);
+        errors = filtered.length === 0 ? null : Object.freeze([...filtered]);
+      }
+    }
     if (!pending && errors === null) {
       return IDLE_STATUS;
     }

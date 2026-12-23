@@ -352,10 +352,10 @@ describe('FragmentStatusTracker — pending, settled errors, superseding, and ca
         errors: [{ message: 'Bio failed', path: ['user', 'bio'] }],
       }),
     });
-    client.cache.registerFragment('Bio', bioSel);
-    client.cache.registerFragment('Avatar', avatarSel);
 
     await client.query(siblingQuery);
+    client.cache.registerFragment('Bio', bioSel);
+    client.cache.registerFragment('Avatar', avatarSel);
     const ref: FragmentReference = { parent: 'User:1', variables: {} };
     expect(client.fragmentStatus('Bio', ref).errors).toEqual([
       { message: 'Bio failed', path: ['user', 'bio'] },

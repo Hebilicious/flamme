@@ -179,8 +179,9 @@ function ensureClearHook(client: Client): void {
   }
   clearSubscribedClients.add(client);
   client.cache?.onDataCleared?.(() => {
+    clearEpochByClient.set(client, epochOf(client) + 1);
     prefetchErrorsByClient.delete(client);
-    prefetchTokensByClient.delete(client);
+    prefetchSlotsByClient.delete(client);
     ssrErrorsByClient.delete(client);
   });
 }
@@ -195,26 +196,88 @@ function prefetchMapFor(client: Client): Map<string, HandoffEntry> {
   return map;
 }
 
-const prefetchTokensByClient = new WeakMap<Client, Map<string, number>>();
+interface PrefetchSlot {
+  latestToken: number;
+  active: number;
+}
 
-function prefetchTokenMapFor(client: Client): Map<string, number> {
+export interface PrefetchHandle {
+  readonly token: number;
+  readonly epoch: number;
+}
+
+const clearEpochByClient = new WeakMap<Client, number>();
+const prefetchSlotsByClient = new WeakMap<Client, Map<string, PrefetchSlot>>();
+
+function epochOf(client: Client): number {
+  return clearEpochByClient.get(client) ?? 0;
+}
+
+function prefetchSlotMapFor(client: Client): Map<string, PrefetchSlot> {
   ensureClearHook(client);
-  let map = prefetchTokensByClient.get(client);
+  let map = prefetchSlotsByClient.get(client);
   if (map === undefined) {
     map = new Map();
-    prefetchTokensByClient.set(client, map);
+    prefetchSlotsByClient.set(client, map);
   }
   return map;
 }
 
+function releasePrefetchSlot(
+  client: Client,
+  key: string,
+  handle: PrefetchHandle | undefined,
+): boolean {
+  if (handle === undefined) {
+    return true;
+  }
+  if (handle.epoch !== epochOf(client)) {
+    return false;
+  }
+  const map = prefetchSlotsByClient.get(client);
+  const slot = map?.get(key);
+  if (slot === undefined) {
+    return false;
+  }
+  slot.active = Math.max(0, slot.active - 1);
+  const current = handle.token >= slot.latestToken;
+  if (slot.active === 0) {
+    map?.delete(key);
+  }
+  return current;
+}
+
 /**
- * Reserves an initiation-ordered occurrence token for a prefetch of `(client, artifactHash, variables)`
- * so an older request settling late can never overwrite a newer replacement.
+ * Reserves an initiation-ordered occurrence handle for a prefetch of `(client, artifactHash, variables)`
+ * so an older request settling late can never overwrite a newer replacement or a cleared cache.
  */
-export function beginPrefetch(client: Client, artifactHash: string, variables: Variables): number {
+export function beginPrefetch(
+  client: Client,
+  artifactHash: string,
+  variables: Variables,
+): PrefetchHandle {
   const token = allocateErrorOccurrence();
-  prefetchTokenMapFor(client).set(routeErrorKey(artifactHash, variables), token);
-  return token;
+  const epoch = epochOf(client);
+  const key = routeErrorKey(artifactHash, variables);
+  const map = prefetchSlotMapFor(client);
+  const existing = map.get(key);
+  if (existing === undefined) {
+    map.set(key, { latestToken: token, active: 1 });
+  } else {
+    existing.latestToken = token;
+    existing.active += 1;
+  }
+  return { token, epoch };
+}
+
+/** Releases an aborted or failed prefetch handle without recording errors. */
+export function endPrefetch(
+  client: Client,
+  artifactHash: string,
+  variables: Variables,
+  handle: PrefetchHandle,
+): void {
+  releasePrefetchSlot(client, routeErrorKey(artifactHash, variables), handle);
 }
 
 /**
@@ -226,19 +289,17 @@ export function recordPrefetchErrors(
   artifactHash: string,
   variables: Variables,
   errors: readonly GraphQLResponseError[],
-  token?: number,
+  handle?: PrefetchHandle,
 ): void {
   const key = routeErrorKey(artifactHash, variables);
-  const latestToken = prefetchTokensByClient.get(client)?.get(key);
-  if (token !== undefined && latestToken !== undefined && token < latestToken) {
+  if (!releasePrefetchSlot(client, key, handle)) {
     return;
   }
   if (errors.length === 0) {
-    clearPrefetchErrors(client, artifactHash, variables, token);
+    prefetchErrorsByClient.get(client)?.delete(key);
     return;
   }
-  const occurrence = token ?? allocateErrorOccurrence();
-  prefetchTokenMapFor(client).set(key, occurrence);
+  const occurrence = handle?.token ?? allocateErrorOccurrence();
   prefetchMapFor(client).set(key, {
     errors: Object.freeze([...errors]),
     occurrence,
@@ -268,12 +329,19 @@ export function clearPrefetchErrors(
   client: Client,
   artifactHash: string,
   variables: Variables,
-  token?: number,
+  handle?: PrefetchHandle,
 ): void {
   const key = routeErrorKey(artifactHash, variables);
-  const latestToken = prefetchTokensByClient.get(client)?.get(key);
-  if (token !== undefined && latestToken !== undefined && token < latestToken) {
+  if (handle !== undefined) {
+    if (!releasePrefetchSlot(client, key, handle)) {
+      return;
+    }
+    prefetchErrorsByClient.get(client)?.delete(key);
     return;
+  }
+  const slot = prefetchSlotsByClient.get(client)?.get(key);
+  if (slot !== undefined) {
+    slot.latestToken = allocateErrorOccurrence();
   }
   prefetchErrorsByClient.get(client)?.delete(key);
 }

@@ -380,6 +380,75 @@ function checkFieldComplete(
   );
 }
 
+const coveredSpreadCache = new WeakMap<
+  SubscriptionSelection,
+  WeakMap<SubscriptionSelection, boolean>
+>();
+
+function isSpreadCoveredByFields(
+  selection: SubscriptionSelection,
+  fragment: SubscriptionSelection,
+  spread: FragmentSpec,
+): boolean {
+  let inner = coveredSpreadCache.get(selection);
+  const cached = inner?.get(fragment);
+  if (cached !== undefined) {
+    return cached;
+  }
+  let covered =
+    spread.unbound === undefined &&
+    fragment.fragments === undefined &&
+    fragment.fragmentAliases === undefined &&
+    fragment.abstractFields === undefined &&
+    Object.keys(spread.arguments).length === 0;
+  if (covered) {
+    const parentFields = selection.fields;
+    const fragFields = fragment.fields;
+    if (fragFields !== undefined) {
+      for (const name in fragFields) {
+        if (!Object.hasOwn(fragFields, name) || name === '__typename') {
+          continue;
+        }
+        const fragSpec = fragFields[name]!;
+        const parentSpec = parentFields?.[name];
+        if (
+          parentSpec === undefined ||
+          parentSpec.keyRaw !== fragSpec.keyRaw ||
+          fragSpec.selection !== undefined ||
+          fragSpec.abstractFields !== undefined ||
+          fragSpec.directives !== undefined
+        ) {
+          covered = false;
+          break;
+        }
+      }
+    }
+  }
+  if (inner === undefined) {
+    inner = new WeakMap();
+    coveredSpreadCache.set(selection, inner);
+  }
+  inner.set(fragment, covered);
+  return covered;
+}
+
+function selectionHasUnannotatedVisibleField(selection: SubscriptionSelection): boolean {
+  const fields = selection.fields;
+  if (fields === undefined) {
+    return true;
+  }
+  for (const name in fields) {
+    if (!Object.hasOwn(fields, name)) {
+      continue;
+    }
+    const spec = fields[name]!;
+    if (spec.visible === true && spec.loading === undefined) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function checkSpreadsComplete(
   context: ReadContext,
   selection: SubscriptionSelection,
@@ -389,7 +458,6 @@ function checkSpreadsComplete(
   stepsFromConnection: number | null,
   skipDeferred: boolean,
 ): boolean {
-  const fields = selection.fields;
   const spreads = selection.fragments;
   if (spreads !== undefined) {
     for (const name in spreads) {
@@ -410,13 +478,7 @@ function checkSpreadsComplete(
       if (fragment === undefined) {
         continue;
       }
-      if (
-        selection.scalarKeys !== undefined &&
-        fragment.fragments === undefined &&
-        fragment.fragmentAliases === undefined &&
-        fragment.scalarKeys !== undefined &&
-        fragment.scalarKeys.every((key) => fields?.[key]?.type === fragment.fields?.[key]?.type)
-      ) {
+      if (isSpreadCoveredByFields(selection, fragment, spread)) {
         continue;
       }
       const childVars = spreadVariablesForCheck(variables, spread);
@@ -751,6 +813,9 @@ function readRecord(
   if (!state.context.storage.hasRecord(recordId, state.top)) {
     pushSelectionRefs(state, selection, recordId);
     state.partial = true;
+    if (selectionHasUnannotatedVisibleField(selection)) {
+      state.unannotatedMissing = true;
+    }
     return { value: null, cascaded: false };
   }
 
@@ -801,22 +866,32 @@ function readRecord(
       }
       const spec = fields[name]!;
       if (state.mask && spec.visible !== true) {
-        if (
-          state.checkFetch &&
-          !state.fetchPartial &&
-          name !== '__typename' &&
-          isIncluded(spec, state.variables) &&
-          !checkFieldComplete(
-            state.context,
-            spec,
-            recordId,
-            state.variables,
-            state.top,
-            stepsHere,
-            false,
-          )
-        ) {
-          state.fetchPartial = true;
+        if (state.checkFetch && !state.fetchPartial && name !== '__typename') {
+          if (
+            spec.selection === undefined &&
+            spec.abstractFields === undefined &&
+            spec.directives === undefined &&
+            spec.list === undefined &&
+            spec.defer === undefined &&
+            !spec.keyRaw.includes('$')
+          ) {
+            if (!state.context.storage.has(recordId, spec.keyRaw, state.top)) {
+              state.fetchPartial = true;
+            }
+          } else if (
+            isIncluded(spec, state.variables) &&
+            !checkFieldComplete(
+              state.context,
+              spec,
+              recordId,
+              state.variables,
+              state.top,
+              stepsHere,
+              false,
+            )
+          ) {
+            state.fetchPartial = true;
+          }
         }
         continue;
       }
@@ -1382,6 +1457,9 @@ function readInlineObject(
       }
       state.partial = true;
       state.missingField ??= name;
+      if (spec.loading === undefined) {
+        state.unannotatedMissing = true;
+      }
       if (spec.required === true && !state.partialDocument) {
         warnRequiredMissing(inlineOwner(selection, value), name);
         cascade = true;
