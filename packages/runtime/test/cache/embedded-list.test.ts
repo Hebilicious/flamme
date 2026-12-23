@@ -1114,6 +1114,45 @@ describe('@list inside embedded composites', () => {
       { __typename: 'LiveTapeEntry', id: 'trade-1', ticker: 'IRON' },
       { __typename: 'InlineBanner', label: 'market-closed' },
     ]);
+
+    client.cache.list('MixedFeed').remove('LiveTapeEntry:trade-2');
+    client.cache.list('MixedFeed').remove('LiveTapeEntry:trade-1');
+    client.cache.list('MixedFeed').insert('LiveTapeEntry:trade-1', 'last');
+    expect(client.readQuery(artifact, {}).data?.panel.feed).toEqual([
+      { __typename: 'InlineBanner', label: 'market-closed' },
+      { __typename: 'LiveTapeEntry', id: 'trade-1', ticker: 'IRON' },
+    ]);
+
+    const optimisticLayer = client.cache.createLayer(true);
+    client.cache.list('MixedFeed').insert('LiveTapeEntry:trade-1', 'first', {
+      layer: optimisticLayer,
+    });
+    expect(client.readQuery(artifact, {}).data?.panel.feed).toEqual([
+      { __typename: 'LiveTapeEntry', id: 'trade-1', ticker: 'IRON' },
+      { __typename: 'InlineBanner', label: 'market-closed' },
+    ]);
+    client.cache.clearLayer(optimisticLayer);
+    expect(client.readQuery(artifact, {}).data?.panel.feed).toEqual([
+      { __typename: 'InlineBanner', label: 'market-closed' },
+      { __typename: 'LiveTapeEntry', id: 'trade-1', ticker: 'IRON' },
+    ]);
+
+    client.cache.write({
+      selection: artifact.selection,
+      data: {
+        panel: {
+          __typename: 'Panel',
+          feed: [null],
+        },
+      },
+      variables: {},
+    });
+    client.cache.list('MixedFeed').remove('LiveTapeEntry:trade-1');
+    client.cache.list('MixedFeed').insert('LiveTapeEntry:trade-2', 'last');
+    expect(client.readQuery(artifact, {}).data?.panel.feed).toEqual([
+      null,
+      { __typename: 'LiveTapeEntry', id: 'trade-2', ticker: 'THOR' },
+    ]);
     client.dispose();
   });
 });

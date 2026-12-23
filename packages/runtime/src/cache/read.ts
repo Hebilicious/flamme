@@ -662,19 +662,14 @@ function readInlineField(
     }
     if (Array.isArray(value) && value.some((entry) => entry === null || isRecord(entry))) {
       state.track(listRecordId(spec.list.name), LIST_IDS_FIELD);
-      const hasKeyed = value.some((entry) => typeof entry === 'string');
-      if (!hasKeyed) {
-        const inline = readElementArray(state, spec, value, ownerRecordId, previous);
-        return {
-          ...inline,
-          value: stampListID(inline.value, listIDOf(spec, ownerRecordId)),
-        };
-      }
-      const ids = state.context.lists.knownIds(spec.list.name);
+      const ids = state.context.lists.knownIds(spec.list.name, state.top);
       if (ids === null) {
         return MISSING;
       }
-      const combined = reconcileMixedList(state.context.lists, spec.list.name, value, ids);
+      const combined =
+        ids.length === 0 && !value.some((entry) => typeof entry === 'string')
+          ? value
+          : reconcileMixedList(state.context.lists, spec.list.name, value, ids, state.top);
       const inline = readElementArray(state, spec, combined, ownerRecordId, previous);
       return {
         ...inline,
@@ -698,16 +693,22 @@ function reconcileMixedList(
   name: string,
   stored: readonly unknown[],
   ids: readonly RecordId[],
+  top: CacheLayer | undefined,
 ): readonly unknown[] {
   const liveSet = new Set(ids);
-  const surviving = new Set(
-    stored.filter((entry): entry is RecordId => typeof entry === 'string' && liveSet.has(entry)),
+  const anchored = new Set(
+    stored.filter(
+      (entry): entry is RecordId =>
+        typeof entry === 'string' &&
+        liveSet.has(entry) &&
+        lists.insertPosition(name, entry, top) === undefined,
+    ),
   );
-  if (surviving.size === 0) {
+  if (anchored.size === 0) {
     const leading: RecordId[] = [];
     const trailing: RecordId[] = [];
     for (const id of ids) {
-      if (lists.insertPosition(name, id) === 'last') {
+      if (lists.insertPosition(name, id, top) === 'last') {
         trailing.push(id);
       } else {
         leading.push(id);
@@ -715,25 +716,25 @@ function reconcileMixedList(
     }
     return [...leading, ...stored.filter((entry) => typeof entry !== 'string'), ...trailing];
   }
-  const firstSurviving = ids.findIndex((id) => surviving.has(id));
-  let lastSurviving = ids.length - 1;
-  while (lastSurviving >= 0 && !surviving.has(ids[lastSurviving]!)) {
-    lastSurviving -= 1;
+  const firstAnchored = ids.findIndex((id) => anchored.has(id));
+  let lastAnchored = ids.length - 1;
+  while (lastAnchored >= 0 && !anchored.has(ids[lastAnchored]!)) {
+    lastAnchored -= 1;
   }
-  const leading = ids.slice(0, firstSurviving);
-  const middle = ids.slice(firstSurviving, lastSurviving + 1);
-  const trailing = ids.slice(lastSurviving + 1);
+  const leading = ids.slice(0, firstAnchored);
+  const middle = ids.slice(firstAnchored, lastAnchored + 1);
+  const trailing = ids.slice(lastAnchored + 1);
   const out: unknown[] = [...leading];
   let middleIndex = 0;
   let remainingSlots = stored.filter(
-    (entry): entry is RecordId => typeof entry === 'string' && liveSet.has(entry),
+    (entry): entry is RecordId => typeof entry === 'string' && anchored.has(entry),
   ).length;
   for (const entry of stored) {
     if (typeof entry !== 'string') {
       out.push(entry);
       continue;
     }
-    if (!liveSet.has(entry)) {
+    if (!anchored.has(entry)) {
       continue;
     }
     remainingSlots -= 1;

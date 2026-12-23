@@ -41,6 +41,8 @@ export const LIST_PENDING_DROPPED_LAST_FIELD = 'pendingDroppedLast';
 
 const LIST_BOUNDS_FIELD = 'bounds';
 
+const LIST_INSERT_POSITIONS_FIELD = 'insertPositions';
+
 export interface ListPageBounds {
   readonly hasNextPage: boolean;
   readonly hasPreviousPage: boolean;
@@ -191,7 +193,6 @@ export class ListManager {
    * stored filters, and every filter lookup on it is `undefined`.
    */
   readonly #filters = new Map<string, Readonly<Record<string, unknown>>>();
-  readonly #insertPositions = new Map<string, Map<RecordId, 'first' | 'last'>>();
 
   constructor(storage: InMemoryStorage, options: ListManagerOptions = {}) {
     this.#storage = storage;
@@ -237,9 +238,16 @@ export class ListManager {
     }
   }
 
-  /** Last explicit insert position (`'first'` or `'last'`) recorded for `recordId` in `name`. */
-  insertPosition(name: string, recordId: RecordId): 'first' | 'last' | undefined {
-    return this.#insertPositions.get(name)?.get(recordId);
+  /** Layer-scoped explicit insert position (`'first'` or `'last'`) for `recordId` in `name`. */
+  insertPosition(
+    name: string,
+    recordId: RecordId,
+    layer?: CacheLayer,
+  ): 'first' | 'last' | undefined {
+    const stored = this.#storage.get(listRecordId(name), LIST_INSERT_POSITIONS_FIELD, layer);
+    const record = asRecord(stored);
+    const pos = record?.[recordId];
+    return pos === 'first' || pos === 'last' ? pos : undefined;
   }
 
   /** Removes a list site when its declaring field or an enclosing embedded path is replaced with `null`. */
@@ -605,6 +613,12 @@ export class ListManager {
 
   /** Seeds membership from a written payload (the writer calls this for a `@list` field). */
   seed(name: string, ids: readonly RecordId[], layer: CacheLayer): void {
+    const current = asRecord(
+      this.#storage.get(listRecordId(name), LIST_INSERT_POSITIONS_FIELD, layer),
+    );
+    if (current !== null && Object.keys(current).length > 0) {
+      this.#storage.set(listRecordId(name), LIST_INSERT_POSITIONS_FIELD, {}, layer);
+    }
     this.#write(name, ids, layer);
   }
 
@@ -789,6 +803,7 @@ export class ListManager {
       if (!ids.includes(recordId)) {
         continue;
       }
+      this.#setInsertPosition(name, recordId, undefined, layer);
       this.#write(
         name,
         ids.filter((id) => id !== recordId),
@@ -814,7 +829,6 @@ export class ListManager {
     this.#sites.clear();
     this.#parents.clear();
     this.#filters.clear();
-    this.#insertPositions.clear();
   }
 
   #insert(
@@ -842,12 +856,7 @@ export class ListManager {
       return;
     }
     this.#dropPending(spec.name, nodeId, layer);
-    let positions = this.#insertPositions.get(spec.name);
-    if (positions === undefined) {
-      positions = new Map();
-      this.#insertPositions.set(spec.name, positions);
-    }
-    positions.set(nodeId, position);
+    this.#setInsertPosition(spec.name, nodeId, position, layer);
     this.#write(spec.name, insertAt(this.ids(spec.name, layer), nodeId, position), layer);
     this.#onInsert(spec, nodeId, position, layer, edge);
   }
@@ -872,12 +881,39 @@ export class ListManager {
 
   #remove(spec: ListSpec, nodeId: RecordId, layer: CacheLayer, edge: EdgeTarget | undefined): void {
     this.#dropPending(spec.name, nodeId, layer);
+    this.#setInsertPosition(spec.name, nodeId, undefined, layer);
     this.#write(
       spec.name,
       this.ids(spec.name, layer).filter((id) => id !== nodeId),
       layer,
     );
     this.#onRemove(spec, nodeId, layer, edge);
+  }
+
+  #setInsertPosition(
+    name: string,
+    recordId: RecordId,
+    position: 'first' | 'last' | undefined,
+    layer: CacheLayer,
+  ): void {
+    const current = asRecord(
+      this.#storage.get(listRecordId(name), LIST_INSERT_POSITIONS_FIELD, layer),
+    );
+    if (position === undefined) {
+      if (current === null || !(recordId in current)) {
+        return;
+      }
+      const next: Record<string, unknown> = { ...current };
+      delete next[recordId];
+      this.#storage.set(listRecordId(name), LIST_INSERT_POSITIONS_FIELD, next, layer);
+      return;
+    }
+    this.#storage.set(
+      listRecordId(name),
+      LIST_INSERT_POSITIONS_FIELD,
+      { ...current, [recordId]: position },
+      layer,
+    );
   }
 
   /** One toggle: the membership flips and the matching edge is synthesized or dropped. */
