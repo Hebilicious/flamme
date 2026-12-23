@@ -1126,6 +1126,7 @@ type SubscribeFn = (
 ```ts
 interface SubscriptionHandlers<TData = unknown> {
   next(result: QueryResult<TData>): void;
+  payload?(result: QueryResult<TData>): void;
   open?(): void;
   close?(): void;
 }
@@ -1270,6 +1271,7 @@ interface QueryLifecycleOptions<TData> {
   readonly reference?: FragmentReference;
   readonly onSubscriptionOpen?: () => void;
   readonly onSubscriptionClose?: () => void;
+  readonly onSubscriptionPayload?: (result: QueryResult<TData>) => void;
 }
 ```
 

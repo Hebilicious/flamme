@@ -168,7 +168,9 @@ const marketStreamArtifact = (): Artifact<'subscription', MarketStreamData> => (
   },
 });
 
-const alertsSubscriptionArtifact = (name = 'AlertsStream'): Artifact<'subscription'> => ({
+const alertsSubscriptionArtifact = (
+  name = 'AlertsStream',
+): Artifact<'subscription', { readonly alerts: readonly { readonly id: string }[] }> => ({
   name,
   kind: 'subscription',
   hash: `${name}-hash`,
@@ -771,6 +773,94 @@ describe('createSubscriptionRouter and external subscription feeds', () => {
     expect(opens).toBe(2);
 
     stop();
+    client.dispose();
+  });
+
+  it('delivers each accepted frame to payload in order even when next synchronously pushes a second frame', async () => {
+    const mock = createMockTransport();
+    const pushBox: { current: ((response: TransportResponse) => void) | null } = { current: null };
+    const artifact = alertsSubscriptionArtifact();
+    const client = createClient({
+      fetch: mock.fetch,
+      subscribe: (_req, handlers) => {
+        pushBox.current = (response) => handlers.next(response);
+        return () => undefined;
+      },
+    });
+
+    const payloadIds: string[][] = [];
+    let pushedSecond = false;
+    const stop = client.subscribe(
+      artifact,
+      {},
+      {
+        next: (result) => {
+          const ids = result.data?.alerts.map((entry) => entry.id) ?? [];
+          if (!pushedSecond && ids.includes('frame-a')) {
+            pushedSecond = true;
+            pushBox.current?.({
+              data: { alerts: [{ __typename: 'Alert', id: 'frame-b' }] },
+            });
+          }
+        },
+        payload: (result) => {
+          payloadIds.push(result.data?.alerts.map((entry) => entry.id) ?? []);
+        },
+      },
+    );
+    await flush();
+
+    pushBox.current?.({
+      data: { alerts: [{ __typename: 'Alert', id: 'frame-a' }] },
+    });
+
+    expect(payloadIds).toEqual([['frame-a'], ['frame-b']]);
+    stop();
+    client.dispose();
+  });
+
+  it('still drains queued completion when a payload callback triggers complete() and then throws', async () => {
+    const mock = createMockTransport();
+    const handlersBox: { current: Parameters<SubscribeFn>[1] | null } = { current: null };
+    const artifact = alertsSubscriptionArtifact();
+    const client = createClient({
+      fetch: mock.fetch,
+      subscribe: (_req, handlers) => {
+        handlersBox.current = handlers;
+        return () => undefined;
+      },
+    });
+
+    let closed = 0;
+    let payloadCount = 0;
+    client.subscribe(
+      artifact,
+      {},
+      {
+        next: () => undefined,
+        payload: () => {
+          payloadCount += 1;
+          handlersBox.current?.complete();
+          throw new Error('payload failed');
+        },
+        close: () => {
+          closed += 1;
+        },
+      },
+    );
+    await flush();
+
+    expect(() =>
+      handlersBox.current?.next({
+        data: { alerts: [{ __typename: 'Alert', id: 'frame-a' }] },
+      }),
+    ).toThrow('payload failed');
+
+    expect(closed).toBe(1);
+    handlersBox.current?.next({
+      data: { alerts: [{ __typename: 'Alert', id: 'after-complete' }] },
+    });
+    expect(payloadCount).toBe(1);
     client.dispose();
   });
 });

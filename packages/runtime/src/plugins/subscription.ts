@@ -15,8 +15,16 @@ import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { requestStateOf } from '../pipeline.js';
 import { readDocument, reportPartial } from '../reader.js';
 import { SubscriptionTransportError } from '../errors.js';
-import type { TransportRequest } from '../client.js';
+import type { TransportRequest, TransportResponse } from '../client.js';
+import type { QueryResult } from '../result.js';
 import { applyOperations } from './mutation.js';
+
+type TransportEvent =
+  | { readonly kind: 'next'; readonly response: TransportResponse }
+  | { readonly kind: 'error'; readonly error: unknown }
+  | { readonly kind: 'complete' };
+
+type DrainPhase = 'idle' | 'draining';
 
 /** The subscription transport: one open stream per store, closed on teardown. */
 export function subscriptionPlugin(): ClientPlugin {
@@ -69,6 +77,104 @@ export function subscriptionPlugin(): ClientPlugin {
         reportClosed(state);
       };
 
+      const pending: {
+        readonly generation: number;
+        readonly epoch: number;
+        readonly event: TransportEvent;
+      }[] = [];
+      let drainPhase: DrainPhase = 'idle';
+
+      const deliver = (
+        eventGeneration: number,
+        eventEpoch: number,
+        event: TransportEvent,
+      ): void => {
+        if (isInactive() || eventGeneration !== generation || eventEpoch !== cache.dataEpoch) {
+          return;
+        }
+        if (event.kind === 'error') {
+          failSubscription(event.error);
+          return;
+        }
+        if (event.kind === 'complete') {
+          ctx.commit({ fetching: false });
+          reportClosed(state);
+          return;
+        }
+        reportOpened(state);
+        if (isInactive() || eventGeneration !== generation || eventEpoch !== cache.dataEpoch) {
+          return;
+        }
+        const response = event.response;
+        if (response.data !== undefined && response.data !== null) {
+          cache.write({
+            selection: ctx.artifact.selection,
+            data: response.data,
+            variables: ctx.variables,
+          });
+          applyOperations(
+            cache,
+            ctx.artifact,
+            response.data,
+            ctx.variables,
+            cache.storage.baseLayer(),
+          );
+        }
+        const read = readDocument<unknown>(cache, ctx.artifact, state.storeVariables, {
+          previous: ctx.result.data,
+        });
+        const patch: Partial<QueryResult> = {
+          data: read.data,
+          partial: reportPartial(read.partial, partialAllowed),
+          stale: read.stale,
+          source: 'network',
+          errors: response.errors ?? null,
+          extensions: response.extensions ?? null,
+          fetching: false,
+          variables: state.storeVariables,
+        };
+        const frameResult: QueryResult = Object.freeze({ ...ctx.result, ...patch });
+        ctx.commit(patch);
+        if (!isInactive() && eventGeneration === generation && eventEpoch === cache.dataEpoch) {
+          state.onSubscriptionPayload?.(frameResult);
+        }
+      };
+
+      const enqueue = (
+        eventGeneration: number,
+        eventEpoch: number,
+        event: TransportEvent,
+      ): void => {
+        if (isInactive() || eventGeneration !== generation || eventEpoch !== cache.dataEpoch) {
+          return;
+        }
+        pending.push({ generation: eventGeneration, epoch: eventEpoch, event });
+        if (drainPhase === 'draining') {
+          return;
+        }
+        drainPhase = 'draining';
+        let firstError: unknown;
+        let hasError = false;
+        try {
+          while (pending.length > 0) {
+            const next = pending.shift()!;
+            try {
+              deliver(next.generation, next.epoch, next.event);
+            } catch (error) {
+              if (!hasError) {
+                firstError = error;
+                hasError = true;
+              }
+            }
+          }
+        } finally {
+          drainPhase = 'idle';
+        }
+        if (hasError) {
+          throw firstError;
+        }
+      };
+
       const open = (): void => {
         const currentGeneration = ++generation;
         const epoch = cache.dataEpoch;
@@ -78,53 +184,13 @@ export function subscriptionPlugin(): ClientPlugin {
         try {
           close = subscribe(request, {
             next: (response) => {
-              if (isInactive() || currentGeneration !== generation || epoch !== cache.dataEpoch) {
-                return;
-              }
-              reportOpened(state);
-              if (isInactive() || currentGeneration !== generation || epoch !== cache.dataEpoch) {
-                return;
-              }
-              if (response.data !== undefined && response.data !== null) {
-                cache.write({
-                  selection: ctx.artifact.selection,
-                  data: response.data,
-                  variables: ctx.variables,
-                });
-                applyOperations(
-                  cache,
-                  ctx.artifact,
-                  response.data,
-                  ctx.variables,
-                  cache.storage.baseLayer(),
-                );
-              }
-              const read = readDocument<unknown>(cache, ctx.artifact, state.storeVariables, {
-                previous: ctx.result.data,
-              });
-              ctx.commit({
-                data: read.data,
-                partial: reportPartial(read.partial, partialAllowed),
-                stale: read.stale,
-                source: 'network',
-                errors: response.errors ?? null,
-                extensions: response.extensions ?? null,
-                fetching: false,
-                variables: state.storeVariables,
-              });
+              enqueue(currentGeneration, epoch, { kind: 'next', response });
             },
             error: (error) => {
-              if (isInactive() || currentGeneration !== generation || epoch !== cache.dataEpoch) {
-                return;
-              }
-              failSubscription(error);
+              enqueue(currentGeneration, epoch, { kind: 'error', error });
             },
             complete: () => {
-              if (isInactive() || currentGeneration !== generation || epoch !== cache.dataEpoch) {
-                return;
-              }
-              ctx.commit({ fetching: false });
-              reportClosed(state);
+              enqueue(currentGeneration, epoch, { kind: 'complete' });
             },
           });
         } catch (error) {

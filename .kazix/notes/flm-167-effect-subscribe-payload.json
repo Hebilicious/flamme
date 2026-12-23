@@ -1,0 +1,9 @@
+{
+  "summary": "Replace payloadTappedClient in @flamme-graphql/effect subscribe() with SubscriptionHandlers.payload on @flamme-graphql/runtime so Effect subscriptions never leak cache.onDataCleared listeners, drop stale clearData() frames cleanly, and close on client.dispose().",
+  "kind": "fix",
+  "changes": {
+    "runtime": "patch",
+    "effect": "patch",
+    "tooling": "patch"
+  }
+}
