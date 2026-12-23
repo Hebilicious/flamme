@@ -10,9 +10,7 @@
 import type {
   Artifact,
   FieldSpec,
-  FragmentAliasSpec,
   FragmentReference,
-  FragmentSpec,
   RecordId,
   SubscriptionSelection,
   Variables,
@@ -21,8 +19,9 @@ import type { Cache } from './cache.js';
 import type { GraphQLResponseError } from './client.js';
 import { isDeferActive, isIncluded, whenSatisfied } from './directives.js';
 import { evaluateKey, isRecord } from './cache/keys.js';
-import { evaluateArguments } from './cache/read.js';
+import { evaluateArguments, spreadVariables } from './cache/read.js';
 import { ROOT_RECORD } from './reader.js';
+import { stableStringify } from './requests.js';
 
 /** Reactive status exposed to `useFragment` for one `(parent, fragment, variables)` target. */
 export interface FragmentStatus {
@@ -87,7 +86,7 @@ export function fragmentTargetKey(
   fragmentName: string,
   variables: Variables,
 ): string {
-  return `${parent}\0${fragmentName}\0${canonicalVariables(variables)}`;
+  return `${parent}\0${fragmentName}\0${stableStringify(variables)}`;
 }
 
 /** Per-client tracker with zero module-level state (safe across concurrent SSR requests). */
@@ -320,7 +319,7 @@ function walkCovered(
       if (spread.defer?.client === true && isDeferActive(spread.defer, variables)) {
         continue;
       }
-      const boundVars = evaluateSpreadArgs(variables, spread);
+      const boundVars = evaluateArguments(spread.arguments, variables, spread.defaults);
       const key = fragmentTargetKey(recordId, name, boundVars);
       addTargetPath(out, key, name, path);
       const visitKey = `${key}\0${JSON.stringify(path)}`;
@@ -332,7 +331,7 @@ function walkCovered(
             cache,
             fragmentSelection,
             recordId,
-            mergeSpreadVars(variables, spread),
+            spreadVariables(variables, spread),
             path,
             visited,
             out,
@@ -352,7 +351,7 @@ function walkCovered(
       if (!isIncluded(spec, variables)) {
         continue;
       }
-      const boundVars = evaluateSpreadArgs(variables, spec);
+      const boundVars = evaluateArguments(spec.arguments, variables, spec.defaults);
       const key = fragmentTargetKey(recordId, spec.fragment, boundVars);
       addTargetPath(out, key, spec.fragment, path);
     }
@@ -558,39 +557,4 @@ function pathIntersects(
     }
   }
   return true;
-}
-
-function evaluateSpreadArgs(
-  variables: Variables,
-  spread: Pick<FragmentSpec | FragmentAliasSpec, 'arguments' | 'defaults'>,
-): Variables {
-  return evaluateArguments(spread.arguments, variables, spread.defaults);
-}
-
-function mergeSpreadVars(
-  variables: Variables,
-  spread: Pick<FragmentSpec | FragmentAliasSpec, 'arguments' | 'defaults' | 'unbound'>,
-): Variables {
-  const unbound = spread.unbound ?? [];
-  if (Object.keys(spread.arguments).length === 0 && unbound.length === 0) {
-    return variables;
-  }
-  const cleared = Object.fromEntries(unbound.map((name) => [name, undefined]));
-  return {
-    ...variables,
-    ...cleared,
-    ...evaluateArguments(spread.arguments, variables, spread.defaults),
-  };
-}
-
-function canonicalVariables(variables: Variables): string {
-  const keys = Object.keys(variables);
-  if (keys.length === 0) {
-    return '{}';
-  }
-  const sorted: Record<string, unknown> = {};
-  for (const key of keys.toSorted()) {
-    sorted[key] = variables[key];
-  }
-  return JSON.stringify(sorted);
 }

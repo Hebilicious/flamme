@@ -8,7 +8,9 @@ use std::collections::{HashMap, HashSet};
 
 use crate::config::RustConfig;
 use crate::contract::{ArtifactKind, GraphQLValue, ListSpec};
-use crate::diagnostics::{Diagnostic, DiagnosticInput, RelatedInformation, SourceLocation};
+use crate::diagnostics::{
+    Diagnostic, DiagnosticInput, RelatedInformation, SourceLocation,
+};
 use crate::extract::{DocumentSurface, GqlImport, RawDocument};
 use crate::fragment_arguments::{self, DeclaredArgument};
 use crate::graphql::ast::{
@@ -18,9 +20,9 @@ use crate::graphql::ast::{
 };
 use crate::js::JsObject;
 use crate::naming::{is_usable_document_name, json_string};
-use crate::offsets::{Offset, SourceText, column_at, line_at, location_at};
+use crate::offsets::{column_at, line_at, location_at, Offset, SourceText};
 use crate::paginate::{cursor_argument_plan, cursor_type_compatible, offset_argument_plan};
-use crate::schema::{SchemaIndex, SchemaTypeKind, type_ref_string};
+use crate::schema::{type_ref_string, SchemaIndex, SchemaTypeKind};
 
 /// Directives the compiler implements and strips from `raw` (§7.1–§7.13).
 pub const SUPPORTED_DIRECTIVES: &[&str] = &[
@@ -61,10 +63,12 @@ pub const RESERVED_DIRECTIVES: &[&str] = &[
 ];
 
 /// FLM1008's message for `@refetchable` outside a fragment definition.
-const REFETCHABLE_LOCATION_MESSAGE: &str = "Directive \"@refetchable\" is only supported on a fragment definition; place @refetchable(queryName: \"...\") on the fragment declaration.";
+const REFETCHABLE_LOCATION_MESSAGE: &str =
+    "Directive \"@refetchable\" is only supported on a fragment definition; place @refetchable(queryName: \"...\") on the fragment declaration.";
 
 /// FLM1008's message for `@optimisticKey` outside a field (§7.14).
-const OPTIMISTIC_KEY_LOCATION_MESSAGE: &str = "Directive \"@optimisticKey\" is only supported on a field; it marks the field that will hold a created record's server id.";
+const OPTIMISTIC_KEY_LOCATION_MESSAGE: &str =
+    "Directive \"@optimisticKey\" is only supported on a field; it marks the field that will hold a created record's server id.";
 
 /// FLM1046: Houdini's own wording (`lists/validate.go:1369-1379`).
 const PAGINATED_IN_LIST_MESSAGE: &str =
@@ -114,10 +118,12 @@ fn fragment_paginates(ctx: &DocCtx<'_>, name: &str, seen: &mut Vec<String>) -> b
 }
 
 /// FLM1008's message for `@allLists` anywhere but a list operation spread (§4).
-const ALL_LISTS_LOCATION_MESSAGE: &str = "Directive \"@allLists\" is only supported on a list operation spread (\"...<List>_insert\", \"...<List>_remove\", \"...<List>_toggle\", \"...<List>_upsert\"); it applies the operation to every cached instance of the list.";
+const ALL_LISTS_LOCATION_MESSAGE: &str =
+    "Directive \"@allLists\" is only supported on a list operation spread (\"...<List>_insert\", \"...<List>_remove\", \"...<List>_toggle\", \"...<List>_upsert\"); it applies the operation to every cached instance of the list.";
 
 /// FLM1045's message for `@listID` anywhere but a list operation spread (§5).
-const LIST_ID_LOCATION_MESSAGE: &str = "Directive \"@listID\" is only supported on a list operation spread (\"...<List>_insert\", \"...<List>_remove\", \"...<List>_toggle\", \"...<List>_upsert\"); it names the opaque id of one list instance.";
+const LIST_ID_LOCATION_MESSAGE: &str =
+    "Directive \"@listID\" is only supported on a list operation spread (\"...<List>_insert\", \"...<List>_remove\", \"...<List>_toggle\", \"...<List>_upsert\"); it names the opaque id of one list instance.";
 
 /// FLM1039: the old `@when(argument: "x")` boolean-variable gate, which duplicates
 /// the standard `@include`/`@skip` and is no longer how `@when` behaves (§4).
@@ -138,7 +144,8 @@ fn old_when_diagnostic(directive: &Directive, ctx: &DocCtx<'_>) -> Diagnostic {
 }
 
 /// FLM1008's message for `@listTarget` anywhere but a list operation spread (§7.10).
-const LIST_TARGET_LOCATION_MESSAGE: &str = "Directive \"@listTarget\" is only supported on a list operation spread (\"...<List>_insert\", \"...<List>_remove\", \"...<List>_toggle\"); it names the list the operation targets.";
+const LIST_TARGET_LOCATION_MESSAGE: &str =
+    "Directive \"@listTarget\" is only supported on a list operation spread (\"...<List>_insert\", \"...<List>_remove\", \"...<List>_toggle\"); it names the list the operation targets.";
 
 /// One fragment definition, indexed project-globally (§4.4b).
 #[derive(Clone, Debug)]
@@ -202,9 +209,7 @@ impl DocumentIndex {
     /// The raw text of the document that declares one fragment.
     pub fn fragment_raw<'a>(&self, documents: &'a [RawDocument], name: &str) -> Option<&'a str> {
         let entry = self.fragments.get(name)?;
-        documents
-            .get(entry.document)
-            .map(|document| document.raw.as_str())
+        documents.get(entry.document).map(|document| document.raw.as_str())
     }
 }
 
@@ -221,25 +226,13 @@ pub struct PreparedProject {
 pub fn file_offset_of(document: &RawDocument, index: Offset) -> Offset {
     let limit = document.source_offsets.len().saturating_sub(1) as Offset;
     let clamped = index.min(limit);
-    document
-        .source_offsets
-        .get(clamped as usize)
-        .copied()
-        .unwrap_or(document.offset)
+    document.source_offsets.get(clamped as usize).copied().unwrap_or(document.offset)
 }
 
 /// A location inside a document, resolved through the document's source map.
-pub fn document_location(
-    document: &RawDocument,
-    node: Option<crate::graphql::ast::Loc>,
-) -> SourceLocation {
+pub fn document_location(document: &RawDocument, node: Option<crate::graphql::ast::Loc>) -> SourceLocation {
     let start = node.map(|loc| loc.start).unwrap_or(0);
-    location_at(
-        &document.source,
-        &document.relative_path,
-        file_offset_of(document, start),
-        1,
-    )
+    location_at(&document.source, &document.relative_path, file_offset_of(document, start), 1)
 }
 
 /// The absolute offset of a `line:column` pair inside a document's own raw text.
@@ -333,21 +326,11 @@ pub fn validate_project(options: &ValidateOptions<'_>) -> Vec<Diagnostic> {
 /// Converts a GraphQL `Value` node into the flat `GraphQLValue` the artifact stores.
 pub fn value_node_to_graphql_value(node: &Value) -> GraphQLValue {
     match node {
-        Value::Variable(variable) => GraphQLValue::Variable {
-            name: variable.name.value.clone(),
-        },
-        Value::IntValue { value, .. } => GraphQLValue::IntValue {
-            value: value.clone(),
-        },
-        Value::FloatValue { value, .. } => GraphQLValue::FloatValue {
-            value: value.clone(),
-        },
-        Value::StringValue { value, .. } => GraphQLValue::StringValue {
-            value: value.clone(),
-        },
-        Value::EnumValue { value, .. } => GraphQLValue::EnumValue {
-            value: value.clone(),
-        },
+        Value::Variable(variable) => GraphQLValue::Variable { name: variable.name.value.clone() },
+        Value::IntValue { value, .. } => GraphQLValue::IntValue { value: value.clone() },
+        Value::FloatValue { value, .. } => GraphQLValue::FloatValue { value: value.clone() },
+        Value::StringValue { value, .. } => GraphQLValue::StringValue { value: value.clone() },
+        Value::EnumValue { value, .. } => GraphQLValue::EnumValue { value: value.clone() },
         Value::BooleanValue { value, .. } => GraphQLValue::BooleanValue { value: *value },
         Value::NullValue { .. } => GraphQLValue::NullValue,
         Value::ListValue { values, .. } => GraphQLValue::ListValue {
@@ -356,10 +339,7 @@ pub fn value_node_to_graphql_value(node: &Value) -> GraphQLValue {
         Value::ObjectValue { fields, .. } => {
             let mut object = JsObject::new();
             for field in fields {
-                object.insert(
-                    field.name.value.clone(),
-                    value_node_to_graphql_value(&field.value),
-                );
+                object.insert(field.name.value.clone(), value_node_to_graphql_value(&field.value));
             }
             GraphQLValue::ObjectValue { fields: object }
         }
@@ -370,19 +350,14 @@ pub fn value_node_to_graphql_value(node: &Value) -> GraphQLValue {
 pub fn directive_arguments(directive: &Directive) -> JsObject<GraphQLValue> {
     let mut arguments = JsObject::new();
     for argument in &directive.arguments {
-        arguments.insert(
-            argument.name.value.clone(),
-            value_node_to_graphql_value(&argument.value),
-        );
+        arguments.insert(argument.name.value.clone(), value_node_to_graphql_value(&argument.value));
     }
     arguments
 }
 
 /// The directive with this name, or `None`.
 pub fn find_directive<'a>(directives: &'a [Directive], name: &str) -> Option<&'a Directive> {
-    directives
-        .iter()
-        .find(|directive| directive.name.value == name)
+    directives.iter().find(|directive| directive.name.value == name)
 }
 
 /// The string argument of a directive, or `None` when absent or not a string.
@@ -482,8 +457,7 @@ pub fn parse_type_ref(text: &str) -> TypeNode {
             })
         } else {
             let start = *at;
-            while matches!(text.get(*at), Some(byte) if byte.is_ascii_alphanumeric() || *byte == b'_')
-            {
+            while matches!(text.get(*at), Some(byte) if byte.is_ascii_alphanumeric() || *byte == b'_') {
                 *at += 1;
             }
             named_node(&String::from_utf8_lossy(&text[start..*at]))
@@ -556,12 +530,8 @@ fn index_project(
                     existing.offset,
                     1,
                 );
-                let second = location_at(
-                    &document.source,
-                    &document.relative_path,
-                    document.offset,
-                    1,
-                );
+                let second =
+                    location_at(&document.source, &document.relative_path, document.offset, 1);
                 diagnostics.push(
                     DiagnosticInput::error(
                         "FLM1004",
@@ -611,18 +581,9 @@ fn index_project(
         }
         if let Some(existing) = operation_names.get(&name) {
             let existing = &documents[*existing];
-            let first = location_at(
-                &existing.source,
-                &existing.relative_path,
-                existing.offset,
-                1,
-            );
-            let second = location_at(
-                &document.source,
-                &document.relative_path,
-                document.offset,
-                1,
-            );
+            let first =
+                location_at(&existing.source, &existing.relative_path, existing.offset, 1);
+            let second = location_at(&document.source, &document.relative_path, document.offset, 1);
             diagnostics.push(
                 DiagnosticInput::error(
                     "FLM1004",
@@ -750,9 +711,7 @@ fn is_routing_document(document: &RawDocument, document_files: &[String]) -> boo
         };
         let handle = &basename[stem.len() + 1..end];
         !handle.is_empty()
-            && handle
-                .chars()
-                .all(|char| char.is_ascii_alphanumeric() || char == '_')
+            && handle.chars().all(|char| char.is_ascii_alphanumeric() || char == '_')
     })
 }
 
@@ -787,7 +746,11 @@ fn definition_spread_names(definition: &Definition) -> Vec<String> {
 
 /// The first fragment cycle that starts at `name`, as a printable chain.
 pub fn find_fragment_cycle(name: &str, index: &DocumentIndex) -> Option<Vec<String>> {
-    fn visit(current: &str, index: &DocumentIndex, path: &mut Vec<String>) -> Option<Vec<String>> {
+    fn visit(
+        current: &str,
+        index: &DocumentIndex,
+        path: &mut Vec<String>,
+    ) -> Option<Vec<String>> {
         if let Some(at) = path.iter().position(|entry| entry == current) {
             let mut cycle = path[at..].to_vec();
             cycle.push(current.to_string());
@@ -944,39 +907,29 @@ fn validate_document(
         );
     }
     if let Definition::Operation(node) = definition {
-        let ast_name = node
-            .name
-            .as_ref()
-            .map(|name| name.value.as_str())
-            .unwrap_or("");
+        let ast_name = node.name.as_ref().map(|name| name.value.as_str()).unwrap_or("");
         if ast_name.is_empty() && document.name.is_empty() {
             let where_ = document_location(document, definition.loc());
-            diagnostics.push(
-                DiagnosticInput::error(
-                    "FLM1003",
-                    format!(
-                        "Anonymous operations are not supported; name the {} at {}:{}:{}.",
-                        document.kind.as_str(),
-                        document.relative_path,
-                        where_.line,
-                        where_.column
-                    ),
-                    where_,
-                )
-                .build(),
-            );
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1003",
+                format!(
+                    "Anonymous operations are not supported; name the {} at {}:{}:{}.",
+                    document.kind.as_str(),
+                    document.relative_path,
+                    where_.line,
+                    where_.column
+                ),
+                where_,
+            ).build());
         }
     }
 
     if !schema_errors.is_empty() {
-        diagnostics.push(
-            DiagnosticInput::error(
-                "FLM2002",
-                format!("Invalid schema: {}", schema_errors.join("\n\n")),
-                document_location(document, definition.loc()),
-            )
-            .build(),
-        );
+        diagnostics.push(DiagnosticInput::error(
+            "FLM2002",
+            format!("Invalid schema: {}", schema_errors.join("\n\n")),
+            document_location(document, definition.loc()),
+        ).build());
         return;
     }
 
@@ -984,35 +937,27 @@ fn validate_document(
         .iter()
         .position(|entry| std::ptr::eq(entry, document))
         .unwrap_or(0);
-    let resolution =
-        fragment_arguments::needs_resolution(definition, documents, index).then(|| {
-            fragment_arguments::resolve_definition(
-                definition,
-                documents,
-                index,
-                view.schema(),
-                config.default_fragment_masking == "enable",
-            )
-        });
-    let resolved_definitions: Option<Vec<(Definition, usize)>> =
-        resolution.as_ref().map(|resolution| {
-            std::iter::once((resolution.root.clone(), base_source))
-                .chain(resolution.fragments.iter().map(|fragment| {
-                    (
-                        Definition::Fragment(fragment.definition.clone()),
-                        fragment.document,
-                    )
-                }))
-                .collect()
-        });
+    let resolution = fragment_arguments::needs_resolution(definition, documents, index).then(|| {
+        fragment_arguments::resolve_definition(
+            definition,
+            documents,
+            index,
+            view.schema(),
+            config.default_fragment_masking == "enable",
+        )
+    });
+    let resolved_definitions: Option<Vec<(Definition, usize)>> = resolution.as_ref().map(|resolution| {
+        std::iter::once((resolution.root.clone(), base_source))
+            .chain(resolution.fragments.iter().map(|fragment| {
+                (Definition::Fragment(fragment.definition.clone()), fragment.document)
+            }))
+            .collect()
+    });
     let validation = match &resolved_definitions {
         Some(definitions) => ValidationDocument {
             definitions: definitions
                 .iter()
-                .map(|(node, source)| ValidationDefinition {
-                    node,
-                    source: *source,
-                })
+                .map(|(node, source)| ValidationDefinition { node, source: *source })
                 .collect(),
             base_source,
         },
@@ -1023,14 +968,11 @@ fn validate_document(
     let (errors, deprecated) = match outcome {
         Ok(value) => value,
         Err(message) => {
-            diagnostics.push(
-                DiagnosticInput::error(
-                    "FLM2002",
-                    format!("Invalid schema: {message}"),
-                    document_location(document, definition.loc()),
-                )
-                .build(),
-            );
+            diagnostics.push(DiagnosticInput::error(
+                "FLM2002",
+                format!("Invalid schema: {message}"),
+                document_location(document, definition.loc()),
+            ).build());
             return;
         }
     };
@@ -1076,10 +1018,7 @@ fn validate_document(
             ),
             location,
         );
-        if let Some(hint) = resolution
-            .as_ref()
-            .and_then(|resolution| bound_clash_hint(resolution, &error.message))
-        {
+        if let Some(hint) = resolution.as_ref().and_then(|resolution| bound_clash_hint(resolution, &error.message)) {
             diagnostic = diagnostic.with_hint(hint);
         }
         diagnostics.push(diagnostic.build());
@@ -1150,40 +1089,30 @@ fn validate_document(
             diagnostics.push(replaced_directive(&ctx, directive));
         }
         if RESERVED_DIRECTIVES.contains(&name) || name == "key" {
-            diagnostics.push(
-                DiagnosticInput::error(
-                    "FLM1008",
-                    format!(
-                        "Directive \"@{name}\" is not supported by flamme {}.x; it is reserved.",
-                        compiler_version_major()
-                    ),
-                    ctx.at(directive.loc),
-                )
-                .build(),
-            );
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1008",
+                format!(
+                    "Directive \"@{name}\" is not supported by flamme {}.x; it is reserved.",
+                    compiler_version_major()
+                ),
+                ctx.at(directive.loc),
+            ).build());
         }
         if name == "listTarget" || name == "optimisticKey" {
-            diagnostics.push(
-                DiagnosticInput::error(
-                    "FLM1008",
-                    if name == "listTarget" {
-                        LIST_TARGET_LOCATION_MESSAGE
-                    } else {
-                        OPTIMISTIC_KEY_LOCATION_MESSAGE
-                    },
-                    ctx.at(directive.loc),
-                )
-                .build(),
-            );
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1008",
+                if name == "listTarget" {
+                    LIST_TARGET_LOCATION_MESSAGE
+                } else {
+                    OPTIMISTIC_KEY_LOCATION_MESSAGE
+                },
+                ctx.at(directive.loc),
+            ).build());
         }
         if name == "refetchable" && document.kind != ArtifactKind::Fragment {
             diagnostics.push(
-                DiagnosticInput::error(
-                    "FLM1008",
-                    REFETCHABLE_LOCATION_MESSAGE,
-                    ctx.at(directive.loc),
-                )
-                .build(),
+                DiagnosticInput::error("FLM1008", REFETCHABLE_LOCATION_MESSAGE, ctx.at(directive.loc))
+                    .build(),
             );
         }
         if name == "refetchable" && document.kind == ArtifactKind::Fragment {
@@ -1222,17 +1151,14 @@ fn validate_document(
             }
         }
         if name == "cache" && document.kind != ArtifactKind::Query {
-            diagnostics.push(
-                DiagnosticInput::warning(
-                    "FLM1071",
-                    format!(
-                        "@cache on a {} has no effect; the policy applies to queries only.",
-                        document.kind.as_str()
-                    ),
-                    ctx.at(directive.loc),
-                )
-                .build(),
-            );
+            diagnostics.push(DiagnosticInput::warning(
+                "FLM1071",
+                format!(
+                    "@cache on a {} has no effect; the policy applies to queries only.",
+                    document.kind.as_str()
+                ),
+                ctx.at(directive.loc),
+            ).build());
         }
         if name == "partial" {
             if !matches!(document.kind, ArtifactKind::Query | ArtifactKind::Fragment) {
@@ -1287,14 +1213,11 @@ fn validate_document(
     if let Some(cycle) = cycle {
         if !cycles.contains(&signature) {
             cycles.insert(signature);
-            diagnostics.push(
-                DiagnosticInput::error(
-                    "FLM1006",
-                    format!("Fragment cycle detected: {}.", cycle.join(" → ")),
-                    document_location(document, definition.loc()),
-                )
-                .build(),
-            );
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1006",
+                format!("Fragment cycle detected: {}.", cycle.join(" → ")),
+                document_location(document, definition.loc()),
+            ).build());
         }
     }
 }
@@ -1396,12 +1319,7 @@ fn validate_reachability(
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     let mut reachable: HashSet<String> = HashSet::new();
-    fn walk(
-        name: &str,
-        index: &DocumentIndex,
-        reachable: &mut HashSet<String>,
-        seen: &mut HashSet<String>,
-    ) {
+    fn walk(name: &str, index: &DocumentIndex, reachable: &mut HashSet<String>, seen: &mut HashSet<String>) {
         if !seen.insert(name.to_string()) {
             return;
         }
@@ -1476,8 +1394,7 @@ fn project_has_vue_files(project_dir: &str) -> bool {
             let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
                 continue;
             };
-            if name.starts_with('.') || name == "node_modules" || name == "dist" || name == "target"
-            {
+            if name.starts_with('.') || name == "node_modules" || name == "dist" || name == "target" {
                 continue;
             }
             if path.is_dir() {
@@ -1565,11 +1482,7 @@ fn validate_fragment_ownership(
 
 /// The location of a definition at an index inside a document's AST.
 fn definition_loc(document: &RawDocument, index: usize) -> Option<crate::graphql::ast::Loc> {
-    document
-        .ast
-        .definitions
-        .get(index)
-        .and_then(Definition::loc)
+    document.ast.definitions.get(index).and_then(Definition::loc)
 }
 
 /// Registers every `@list(name:)` in the project before any document is validated.
@@ -1628,7 +1541,10 @@ fn register_lists(
                             location: first,
                         },
                         RelatedInformation {
-                            message: format!("also declared on \"{}\" here", registration.element),
+                            message: format!(
+                                "also declared on \"{}\" here",
+                                registration.element
+                            ),
                             location: second,
                         },
                     ])
@@ -1690,8 +1606,8 @@ fn register_lists(
                     continue;
                 }
                 Selection::Field(field) => {
-                    let field_type =
-                        parent_type.and_then(|parent| schema.field_type(parent, &field.name.value));
+                    let field_type = parent_type
+                        .and_then(|parent| schema.field_type(parent, &field.name.value));
                     if let Some(field_type) = field_type {
                         let directive = find_directive(&field.directives, "list");
                         let list_name = directive_string_argument(directive, "name");
@@ -1746,7 +1662,8 @@ fn register_lists(
                         }
                     }
                     if let Some(child) = &field.selection_set {
-                        let named = field_type.map(|node| node.named_type().name.value.clone());
+                        let named = field_type
+                            .map(|node| node.named_type().name.value.clone());
                         let next = named.or_else(|| parent_type.map(str::to_string));
                         visit(
                             document,
@@ -1805,10 +1722,7 @@ fn root_name_of(schema: &SchemaIndex, operation: OperationType) -> Option<String
         return Some(name);
     }
     let has_schema_definition = schema.document.definitions.iter().any(|definition| {
-        matches!(
-            definition,
-            crate::graphql::ast::TypeSystemDefinition::Schema(_)
-        )
+        matches!(definition, crate::graphql::ast::TypeSystemDefinition::Schema(_))
     });
     if has_schema_definition {
         let extension = schema.document.definitions.iter().find_map(|definition| {
@@ -2009,8 +1923,7 @@ impl<'a> SchemaView<'a> {
             let TypeSystemDefinition::Directive(node) = definition else {
                 continue;
             };
-            view.directives
-                .insert(node.name.value.clone(), directive_def(node));
+            view.directives.insert(node.name.value.clone(), directive_def(node));
         }
         for fallback in FALLBACK_DIRECTIVES.iter() {
             view.directives
@@ -2028,10 +1941,8 @@ impl<'a> SchemaView<'a> {
 
         for entry in &schema.types {
             view.kinds.entry(entry.name.clone()).or_insert(entry.kind);
-            if matches!(
-                entry.kind,
-                SchemaTypeKind::Object | SchemaTypeKind::Interface
-            ) && !view.fields.contains_key(&entry.name)
+            if matches!(entry.kind, SchemaTypeKind::Object | SchemaTypeKind::Interface)
+                && !view.fields.contains_key(&entry.name)
             {
                 let fields: Vec<FieldDef> = entry
                     .fields
@@ -2055,8 +1966,7 @@ impl<'a> SchemaView<'a> {
                 view.fields.insert(entry.name.clone(), fields);
             }
             if entry.kind == SchemaTypeKind::Enum && !view.enum_values.contains_key(&entry.name) {
-                view.enum_values
-                    .insert(entry.name.clone(), entry.enum_values.clone());
+                view.enum_values.insert(entry.name.clone(), entry.enum_values.clone());
             }
             if entry.kind == SchemaTypeKind::InputObject
                 && find_directive(&entry.directives, "oneOf").is_some()
@@ -2079,23 +1989,17 @@ impl<'a> SchemaView<'a> {
                 view.input_fields.insert(entry.name.clone(), input);
             }
             if entry.kind == SchemaTypeKind::Union && !view.unions.contains_key(&entry.name) {
-                view.unions
-                    .insert(entry.name.clone(), entry.union_types.clone());
+                view.unions.insert(entry.name.clone(), entry.union_types.clone());
             }
-            if matches!(
-                entry.kind,
-                SchemaTypeKind::Object | SchemaTypeKind::Interface
-            ) && !view.interfaces.contains_key(&entry.name)
+            if matches!(entry.kind, SchemaTypeKind::Object | SchemaTypeKind::Interface)
+                && !view.interfaces.contains_key(&entry.name)
             {
-                view.interfaces
-                    .insert(entry.name.clone(), entry.interfaces.clone());
+                view.interfaces.insert(entry.name.clone(), entry.interfaces.clone());
             }
         }
 
         for name in SPECIFIED_SCALARS {
-            view.kinds
-                .entry((*name).to_string())
-                .or_insert(SchemaTypeKind::Scalar);
+            view.kinds.entry((*name).to_string()).or_insert(SchemaTypeKind::Scalar);
         }
         for (name, kind, fields) in INTROSPECTION_TYPES {
             view.kinds.insert((*name).to_string(), *kind);
@@ -2190,18 +2094,12 @@ impl<'a> SchemaView<'a> {
 
     /// The field definition of a type, when it has one.
     fn field_def(&self, parent: &str, field: &str) -> Option<&FieldDef> {
-        self.fields
-            .get(parent)?
-            .iter()
-            .find(|entry| entry.name == field)
+        self.fields.get(parent)?.iter().find(|entry| entry.name == field)
     }
 
     /// The input field definition of an input object, when it has one.
     fn input_field_def(&self, parent: &str, field: &str) -> Option<&InputFieldDef> {
-        self.input_fields
-            .get(parent)?
-            .iter()
-            .find(|entry| entry.name == field)
+        self.input_fields.get(parent)?.iter().find(|entry| entry.name == field)
     }
 
     /// The kind of a named type.
@@ -2211,10 +2109,7 @@ impl<'a> SchemaView<'a> {
 
     /// True for a scalar or an enum.
     fn is_leaf(&self, name: &str) -> bool {
-        matches!(
-            self.kind(name),
-            Some(SchemaTypeKind::Scalar | SchemaTypeKind::Enum)
-        )
+        matches!(self.kind(name), Some(SchemaTypeKind::Scalar | SchemaTypeKind::Enum))
     }
 
     /// True for an object, interface or union.
@@ -2227,10 +2122,7 @@ impl<'a> SchemaView<'a> {
 
     /// True for an abstract type.
     fn is_abstract(&self, name: &str) -> bool {
-        matches!(
-            self.kind(name),
-            Some(SchemaTypeKind::Interface | SchemaTypeKind::Union)
-        )
+        matches!(self.kind(name), Some(SchemaTypeKind::Interface | SchemaTypeKind::Union))
     }
 
     /// True for an input object.
@@ -2248,10 +2140,7 @@ impl<'a> SchemaView<'a> {
 
     /// True for a scalar, an enum, an object, an interface or a union.
     fn is_output_type(&self, node: &TypeNode) -> bool {
-        !matches!(
-            self.kind(&node.named_type().name.value),
-            Some(SchemaTypeKind::InputObject) | None
-        )
+        !matches!(self.kind(&node.named_type().name.value), Some(SchemaTypeKind::InputObject) | None)
     }
 
     /// The possible concrete types of a composite type.
@@ -2277,16 +2166,10 @@ impl<'a> SchemaView<'a> {
                 .get(abstract_type)
                 .is_some_and(|members| members.iter().any(|member| member == maybe)),
             Some(SchemaTypeKind::Interface) => {
-                if self
-                    .possible_types(abstract_type)
-                    .iter()
-                    .any(|entry| entry == maybe)
-                {
+                if self.possible_types(abstract_type).iter().any(|entry| entry == maybe) {
                     return true;
                 }
-                self.implementing_interfaces(abstract_type)
-                    .iter()
-                    .any(|entry| entry == maybe)
+                self.implementing_interfaces(abstract_type).iter().any(|entry| entry == maybe)
             }
             _ => false,
         }
@@ -2309,10 +2192,7 @@ impl<'a> SchemaView<'a> {
                 if candidate == name || found.contains(candidate) {
                     continue;
                 }
-                if interfaces
-                    .iter()
-                    .any(|entry| found.contains(entry) || entry == name)
-                {
+                if interfaces.iter().any(|entry| found.contains(entry) || entry == name) {
                     found.push(candidate.clone());
                     added = true;
                 }
@@ -2380,11 +2260,7 @@ fn directive_def(node: &crate::graphql::ast::DirectiveDefinition) -> DirectiveDe
         name: node.name.value.clone(),
         args: node.arguments.iter().map(input_value_def).collect(),
         repeatable: node.repeatable,
-        locations: node
-            .locations
-            .iter()
-            .map(|entry| entry.value.clone())
-            .collect(),
+        locations: node.locations.iter().map(|entry| entry.value.clone()).collect(),
     }
 }
 
@@ -2420,11 +2296,7 @@ fn introspection_kind(name: &str) -> Option<SchemaTypeKind> {
 const SPECIFIED_SCALARS: &[&str] = &["String", "Int", "Float", "Boolean", "ID"];
 
 /// The introspection object types, with their fields and field arguments.
-type IntrospectionFields = &'static [(
-    &'static str,
-    &'static str,
-    &'static [(&'static str, &'static str)],
-)];
+type IntrospectionFields = &'static [(&'static str, &'static str, &'static [(&'static str, &'static str)])];
 const INTROSPECTION_TYPES: &[(&str, SchemaTypeKind, IntrospectionFields)] = &[
     (
         "__Schema",
@@ -2449,16 +2321,8 @@ const INTROSPECTION_TYPES: &[(&str, SchemaTypeKind, IntrospectionFields)] = &[
             ("fields", "[__Field!]", &[("includeDeprecated", "Boolean")]),
             ("interfaces", "[__Type!]", &[]),
             ("possibleTypes", "[__Type!]", &[]),
-            (
-                "enumValues",
-                "[__EnumValue!]",
-                &[("includeDeprecated", "Boolean")],
-            ),
-            (
-                "inputFields",
-                "[__InputValue!]",
-                &[("includeDeprecated", "Boolean")],
-            ),
+            ("enumValues", "[__EnumValue!]", &[("includeDeprecated", "Boolean")]),
+            ("inputFields", "[__InputValue!]", &[("includeDeprecated", "Boolean")]),
             ("ofType", "__Type", &[]),
             ("isOneOf", "Boolean", &[]),
         ],
@@ -2469,11 +2333,7 @@ const INTROSPECTION_TYPES: &[(&str, SchemaTypeKind, IntrospectionFields)] = &[
         &[
             ("name", "String!", &[]),
             ("description", "String", &[]),
-            (
-                "args",
-                "[__InputValue!]!",
-                &[("includeDeprecated", "Boolean")],
-            ),
+            ("args", "[__InputValue!]!", &[("includeDeprecated", "Boolean")]),
             ("type", "__Type!", &[]),
             ("isDeprecated", "Boolean!", &[]),
             ("deprecationReason", "String", &[]),
@@ -2509,11 +2369,7 @@ const INTROSPECTION_TYPES: &[(&str, SchemaTypeKind, IntrospectionFields)] = &[
             ("description", "String", &[]),
             ("isRepeatable", "Boolean!", &[]),
             ("locations", "[__DirectiveLocation!]!", &[]),
-            (
-                "args",
-                "[__InputValue!]!",
-                &[("includeDeprecated", "Boolean")],
-            ),
+            ("args", "[__InputValue!]!", &[("includeDeprecated", "Boolean")]),
         ],
     ),
 ];
@@ -2522,16 +2378,7 @@ const INTROSPECTION_TYPES: &[(&str, SchemaTypeKind, IntrospectionFields)] = &[
 const INTROSPECTION_ENUMS: &[(&str, &[&str])] = &[
     (
         "__TypeKind",
-        &[
-            "SCALAR",
-            "OBJECT",
-            "INTERFACE",
-            "UNION",
-            "ENUM",
-            "INPUT_OBJECT",
-            "LIST",
-            "NON_NULL",
-        ],
+        &["SCALAR", "OBJECT", "INTERFACE", "UNION", "ENUM", "INPUT_OBJECT", "LIST", "NON_NULL"],
     ),
     (
         "__DirectiveLocation",
@@ -2577,47 +2424,27 @@ fn fallback_directives() -> Vec<(&'static str, DirectiveDef)> {
             locations: locations.iter().map(|entry| (*entry).to_string()).collect(),
         }
     }
-    let boolean_true = Value::BooleanValue {
-        value: true,
-        loc: None,
-    };
+    let boolean_true = Value::BooleanValue { value: true, loc: None };
     vec![
         (
             "loading",
             directive(
                 "loading",
                 vec![arg("count", "Int", None), arg("cascade", "Boolean", None)],
-                &[
-                    "QUERY",
-                    "MUTATION",
-                    "SUBSCRIPTION",
-                    "FIELD",
-                    "FRAGMENT_DEFINITION",
-                    "FRAGMENT_SPREAD",
-                ],
+                &["QUERY", "MUTATION", "SUBSCRIPTION", "FIELD", "FRAGMENT_DEFINITION", "FRAGMENT_SPREAD"],
             ),
         ),
         (
             "paginate",
             directive(
                 "paginate",
-                vec![
-                    arg("mode", "PaginateMode", None),
-                    arg("name", "String", None),
-                ],
+                vec![arg("mode", "PaginateMode", None), arg("name", "String", None)],
                 &["FIELD"],
             ),
         ),
         (
             "list",
-            directive(
-                "list",
-                vec![
-                    arg("name", "String!", None),
-                    arg("connection", "Boolean", None),
-                ],
-                &["FIELD"],
-            ),
+            directive("list", vec![arg("name", "String!", None), arg("connection", "Boolean", None)], &["FIELD"]),
         ),
         (
             "key",
@@ -2628,14 +2455,8 @@ fn fallback_directives() -> Vec<(&'static str, DirectiveDef)> {
                 locations: vec!["OBJECT".to_string(), "INTERFACE".to_string()],
             },
         ),
-        (
-            "mask_enable",
-            directive("mask_enable", vec![], &["FRAGMENT_SPREAD"]),
-        ),
-        (
-            "mask_disable",
-            directive("mask_disable", vec![], &["FRAGMENT_SPREAD"]),
-        ),
+        ("mask_enable", directive("mask_enable", vec![], &["FRAGMENT_SPREAD"])),
+        ("mask_disable", directive("mask_disable", vec![], &["FRAGMENT_SPREAD"])),
         (
             "cache",
             directive(
@@ -2644,86 +2465,30 @@ fn fallback_directives() -> Vec<(&'static str, DirectiveDef)> {
                 &["QUERY", "MUTATION", "SUBSCRIPTION"],
             ),
         ),
-        (
-            "partial",
-            directive("partial", vec![], &["QUERY", "FRAGMENT_DEFINITION"]),
-        ),
+        ("partial", directive("partial", vec![], &["QUERY", "FRAGMENT_DEFINITION"])),
         (
             "dedupe",
             directive(
                 "dedupe",
-                vec![
-                    arg("cancelFirst", "Boolean", None),
-                    arg("match", "DedupeMatchMode", None),
-                ],
+                vec![arg("cancelFirst", "Boolean", None), arg("match", "DedupeMatchMode", None)],
                 &["QUERY", "MUTATION"],
             ),
         ),
-        (
-            "prepend",
-            directive("prepend", vec![], &["FRAGMENT_SPREAD"]),
-        ),
+        ("prepend", directive("prepend", vec![], &["FRAGMENT_SPREAD"])),
         ("append", directive("append", vec![], &["FRAGMENT_SPREAD"])),
-        (
-            "listTarget",
-            directive(
-                "listTarget",
-                vec![arg("name", "String!", None)],
-                &["FRAGMENT_SPREAD"],
-            ),
-        ),
-        (
-            "optimisticKey",
-            directive("optimisticKey", vec![], &["FIELD"]),
-        ),
-        (
-            "required",
-            directive("required", vec![], &["FIELD", "FRAGMENT_SPREAD"]),
-        ),
-        (
-            "when",
-            directive(
-                "when",
-                vec![arg("argument", "String!", None)],
-                &["FRAGMENT_SPREAD"],
-            ),
-        ),
-        (
-            "when_not",
-            directive(
-                "when_not",
-                vec![arg("argument", "String!", None)],
-                &["FRAGMENT_SPREAD"],
-            ),
-        ),
-        (
-            "arguments",
-            directive(
-                "arguments",
-                vec![],
-                &["FRAGMENT_DEFINITION", "FRAGMENT_SPREAD"],
-            ),
-        ),
-        (
-            "with",
-            directive("with", vec![], &["FRAGMENT_DEFINITION", "FRAGMENT_SPREAD"]),
-        ),
-        (
-            "as",
-            directive(
-                "as",
-                vec![arg("name", "String!", None)],
-                &["FRAGMENT_SPREAD"],
-            ),
-        ),
+        ("listTarget", directive("listTarget", vec![arg("name", "String!", None)], &["FRAGMENT_SPREAD"])),
+        ("optimisticKey", directive("optimisticKey", vec![], &["FIELD"])),
+        ("required", directive("required", vec![], &["FIELD", "FRAGMENT_SPREAD"])),
+        ("when", directive("when", vec![arg("argument", "String!", None)], &["FRAGMENT_SPREAD"])),
+        ("when_not", directive("when_not", vec![arg("argument", "String!", None)], &["FRAGMENT_SPREAD"])),
+        ("arguments", directive("arguments", vec![], &["FRAGMENT_DEFINITION", "FRAGMENT_SPREAD"])),
+        ("with", directive("with", vec![], &["FRAGMENT_DEFINITION", "FRAGMENT_SPREAD"])),
+        ("as", directive("as", vec![arg("name", "String!", None)], &["FRAGMENT_SPREAD"])),
         (
             "defer",
             directive(
                 "defer",
-                vec![
-                    arg("if", "Boolean", Some(boolean_true.clone())),
-                    arg("label", "String", None),
-                ],
+                vec![arg("if", "Boolean", Some(boolean_true.clone())), arg("label", "String", None)],
                 &["FRAGMENT_SPREAD", "INLINE_FRAGMENT"],
             ),
         ),
@@ -2734,34 +2499,13 @@ fn fallback_directives() -> Vec<(&'static str, DirectiveDef)> {
                 vec![
                     arg("if", "Boolean", Some(boolean_true)),
                     arg("label", "String", None),
-                    arg(
-                        "initialCount",
-                        "Int",
-                        Some(Value::IntValue {
-                            value: "0".to_string(),
-                            loc: None,
-                        }),
-                    ),
+                    arg("initialCount", "Int", Some(Value::IntValue { value: "0".to_string(), loc: None })),
                 ],
                 &["FIELD"],
             ),
         ),
-        (
-            "include",
-            directive(
-                "include",
-                vec![arg("if", "Boolean!", None)],
-                &["FIELD", "FRAGMENT_SPREAD", "INLINE_FRAGMENT"],
-            ),
-        ),
-        (
-            "skip",
-            directive(
-                "skip",
-                vec![arg("if", "Boolean!", None)],
-                &["FIELD", "FRAGMENT_SPREAD", "INLINE_FRAGMENT"],
-            ),
-        ),
+        ("include", directive("include", vec![arg("if", "Boolean!", None)], &["FIELD", "FRAGMENT_SPREAD", "INLINE_FRAGMENT"])),
+        ("skip", directive("skip", vec![arg("if", "Boolean!", None)], &["FIELD", "FRAGMENT_SPREAD", "INLINE_FRAGMENT"])),
         (
             "deprecated",
             directive(
@@ -2802,15 +2546,7 @@ static FALLBACK_DIRECTIVES: std::sync::LazyLock<Vec<(&'static str, DirectiveDef)
 /// The compiler's own enums, used when the index SDL lacks them.
 const FALLBACK_ENUMS: &[(&str, &[&str])] = &[
     ("PaginateMode", &["SinglePage", "Infinite"]),
-    (
-        "CachePolicy",
-        &[
-            "CacheOrNetwork",
-            "NetworkOnly",
-            "CacheAndNetwork",
-            "CacheOnly",
-        ],
-    ),
+    ("CachePolicy", &["CacheOrNetwork", "NetworkOnly", "CacheAndNetwork", "CacheOnly"]),
     ("DedupeMatchMode", &["variables", "all"]),
 ];
 
@@ -2830,10 +2566,7 @@ fn suggestion_list(input: &str, options: &[String]) -> Vec<String> {
 
 /// The Levenshtein distance between `input` and `option`, when within `threshold`.
 fn lexical_distance(input: &[u16], option: &str, threshold: usize) -> Option<usize> {
-    let input_lower: Vec<u16> = String::from_utf16_lossy(input)
-        .to_lowercase()
-        .encode_utf16()
-        .collect();
+    let input_lower: Vec<u16> = String::from_utf16_lossy(input).to_lowercase().encode_utf16().collect();
     let option_lowered = option.to_lowercase();
     let option_units: Vec<u16> = option_lowered.encode_utf16().collect();
     if input == option_units.as_slice() {
@@ -2859,9 +2592,7 @@ fn lexical_distance(input: &[u16], option: &str, threshold: usize) -> Option<usi
         let mut smallest = current[0];
         for j in 1..=b_length {
             let cost = if a[i - 1] == b[j - 1] { 0 } else { 1 };
-            let mut cell = (previous[j] + 1)
-                .min(current[j - 1] + 1)
-                .min(previous[j - 1] + cost);
+            let mut cell = (previous[j] + 1).min(current[j - 1] + 1).min(previous[j - 1] + cost);
             if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
                 cell = cell.min(previous_two[j - 2] + 1);
             }
@@ -2891,10 +2622,7 @@ fn did_you_mean(sub_message: Option<&str>, suggestions: &[String]) -> String {
         message.push_str(sub_message);
         message.push(' ');
     }
-    let quoted: Vec<String> = suggestions
-        .iter()
-        .map(|entry| format!("\"{entry}\""))
-        .collect();
+    let quoted: Vec<String> = suggestions.iter().map(|entry| format!("\"{entry}\"")).collect();
     match quoted.len() {
         0 => String::new(),
         1 => format!("{message}{}?", quoted[0]),
@@ -2973,11 +2701,7 @@ fn print_literal(node: &Value) -> String {
         Value::NullValue { .. } => "null".to_string(),
         Value::ListValue { values, .. } => format!(
             "[{}]",
-            values
-                .iter()
-                .map(print_literal)
-                .collect::<Vec<_>>()
-                .join(", ")
+            values.iter().map(print_literal).collect::<Vec<_>>().join(", ")
         ),
         Value::ObjectValue { fields, .. } => format!(
             "{{{}}}",
@@ -2993,15 +2717,10 @@ fn print_literal(node: &Value) -> String {
 /// graphql-js's `printBlockString`.
 fn print_block_string(value: &str) -> String {
     let escaped = value.replace("\"\"\"", "\\\"\"\"");
-    let lines: Vec<&str> = escaped
-        .split("\r\n")
-        .flat_map(|line| line.split(['\n', '\r']))
-        .collect();
+    let lines: Vec<&str> = escaped.split("\r\n").flat_map(|line| line.split(['\n', '\r'])).collect();
     let is_single_line = lines.len() == 1;
     let force_leading_new_line = lines.len() > 1
-        && lines[1..]
-            .iter()
-            .all(|line| line.is_empty() || is_block_white_space(line));
+        && lines[1..].iter().all(|line| line.is_empty() || is_block_white_space(line));
     let has_trailing_triple_quotes = escaped.ends_with("\\\"\"\"");
     let has_trailing_quote = value.ends_with('"') && !has_trailing_triple_quotes;
     let has_trailing_slash = value.ends_with('\\');
@@ -3067,11 +2786,7 @@ fn page_argument_applied(
     name: &str,
     declared: &HashMap<String, DeclaredVariable>,
 ) -> bool {
-    let Some(argument) = field
-        .arguments
-        .iter()
-        .find(|argument| argument.name.value == name)
-    else {
+    let Some(argument) = field.arguments.iter().find(|argument| argument.name.value == name) else {
         return false;
     };
     match &argument.value {
@@ -3089,10 +2804,7 @@ fn fragment_argument_page_size(ctx: &DocCtx<'_>, field: &Field, name: &str) -> O
     let Definition::Fragment(fragment) = ctx.definition else {
         return None;
     };
-    let argument = field
-        .arguments
-        .iter()
-        .find(|argument| argument.name.value == name)?;
+    let argument = field.arguments.iter().find(|argument| argument.name.value == name)?;
     let Value::Variable(variable) = &argument.value else {
         return None;
     };
@@ -3129,7 +2841,8 @@ fn validate_pagination_arguments(
     let Some(parent) = parent_type else {
         return;
     };
-    let forward = argument_type_name(schema, parent, field_name, "first").as_deref() == Some("Int")
+    let forward = argument_type_name(schema, parent, field_name, "first").as_deref()
+        == Some("Int")
         && schema.argument_type(parent, field_name, "after").is_some();
     let backward = argument_type_name(schema, parent, field_name, "last").as_deref() == Some("Int")
         && schema.argument_type(parent, field_name, "before").is_some();
@@ -3254,16 +2967,11 @@ fn walk_field(
     let view = ctx.view;
     let response_key = field.response_key().to_string();
     let field_type = parent_type.and_then(|parent| view.field_type(parent, &field.name.value));
-    let named = field_type
-        .as_ref()
-        .map(|node| node.named_type().name.value.clone());
+    let named = field_type.as_ref().map(|node| node.named_type().name.value.clone());
 
     if let (Some(parent), Some(alias)) = (parent_type, field.alias.as_ref()) {
         if alias.value != field.name.value
-            && view
-                .key_fields_for_type(parent)
-                .iter()
-                .any(|key| *key == alias.value)
+            && view.key_fields_for_type(parent).iter().any(|key| *key == alias.value)
         {
             diagnostics.push(DiagnosticInput::error(
                 "FLM1021",
@@ -3279,60 +2987,49 @@ fn walk_field(
     for directive in &field.directives {
         let name = directive.name.value.as_str();
         if RESERVED_DIRECTIVES.contains(&name) {
-            diagnostics.push(
-                DiagnosticInput::error(
-                    "FLM1008",
-                    format!(
-                        "Directive \"@{name}\" is not supported by flamme {}.x; it is reserved.",
-                        compiler_version_major()
-                    ),
-                    ctx.at(directive.loc),
-                )
-                .build(),
-            );
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1008",
+                format!(
+                    "Directive \"@{name}\" is not supported by flamme {}.x; it is reserved.",
+                    compiler_version_major()
+                ),
+                ctx.at(directive.loc),
+            ).build());
             continue;
         }
         if !SUPPORTED_DIRECTIVES.contains(&name) && !PASS_THROUGH_DIRECTIVES.contains(&name) {
             continue;
         }
         if name == "listTarget" {
-            diagnostics.push(
-                DiagnosticInput::error(
-                    "FLM1008",
-                    LIST_TARGET_LOCATION_MESSAGE,
-                    ctx.at(directive.loc),
-                )
-                .build(),
-            );
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1008",
+                LIST_TARGET_LOCATION_MESSAGE,
+                ctx.at(directive.loc),
+            ).build());
             continue;
         }
         if name == "refetchable" {
-            diagnostics.push(
-                DiagnosticInput::error(
-                    "FLM1008",
-                    REFETCHABLE_LOCATION_MESSAGE,
-                    ctx.at(directive.loc),
-                )
-                .build(),
-            );
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1008",
+                REFETCHABLE_LOCATION_MESSAGE,
+                ctx.at(directive.loc),
+            ).build());
             continue;
         }
         if name == "allLists" {
-            diagnostics.push(
-                DiagnosticInput::error(
-                    "FLM1041",
-                    ALL_LISTS_LOCATION_MESSAGE,
-                    ctx.at(directive.loc),
-                )
-                .build(),
-            );
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1041",
+                ALL_LISTS_LOCATION_MESSAGE,
+                ctx.at(directive.loc),
+            ).build());
             continue;
         }
         if name == "listID" {
-            diagnostics.push(
-                DiagnosticInput::error("FLM1045", LIST_ID_LOCATION_MESSAGE, ctx.at(directive.loc))
-                    .build(),
-            );
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1045",
+                LIST_ID_LOCATION_MESSAGE,
+                ctx.at(directive.loc),
+            ).build());
             continue;
         }
         if name == "when" || name == "when_not" {
@@ -3375,9 +3072,7 @@ fn walk_field(
             continue;
         }
         if name == "required"
-            && field_type
-                .as_ref()
-                .is_some_and(|node| matches!(node, TypeNode::NonNull(_)))
+            && field_type.as_ref().is_some_and(|node| matches!(node, TypeNode::NonNull(_)))
         {
             diagnostics.push(
                 DiagnosticInput::warning(
@@ -3426,17 +3121,11 @@ fn walk_field(
             let count = directive_int_argument(Some(directive), "count");
             let has_count = directive_has_argument(Some(directive), "count");
             if has_count && count.is_none() {
-                diagnostics.push(
-                    DiagnosticInput::error(
-                        "FLM1073",
-                        format!(
-                            "{}: @loading(count:) requires an integer literal.",
-                            ctx.document.relative_path
-                        ),
-                        ctx.at(directive.loc),
-                    )
-                    .build(),
-                );
+                diagnostics.push(DiagnosticInput::error(
+                    "FLM1073",
+                    format!("{}: @loading(count:) requires an integer literal.", ctx.document.relative_path),
+                    ctx.at(directive.loc),
+                ).build());
             }
             if has_count && field_type.as_ref().is_some_and(|node| !has_list(node)) {
                 diagnostics.push(DiagnosticInput::error(
@@ -3594,14 +3283,7 @@ fn walk_field(
             validate_key_availability(ctx, field, &named, diagnostics);
         }
         let child_in_list = in_list || field_type.as_ref().is_some_and(has_list);
-        walk_selections(
-            ctx,
-            selection,
-            Some(&named),
-            cascade,
-            child_in_list,
-            diagnostics,
-        );
+        walk_selections(ctx, selection, Some(&named), cascade, child_in_list, diagnostics);
     }
 }
 
@@ -3619,52 +3301,40 @@ fn walk_spread(
     let mask_enable = find_directive(&spread.directives, "mask_enable");
     let mask_disable = find_directive(&spread.directives, "mask_disable");
     if mask_enable.is_some() && mask_disable.is_some() {
-        diagnostics.push(
-            DiagnosticInput::error(
-                "FLM1014",
-                format!("Conflicting mask directives on the spread of \"{name}\"."),
-                ctx.at(spread.loc),
-            )
-            .build(),
-        );
+        diagnostics.push(DiagnosticInput::error(
+            "FLM1014",
+            format!("Conflicting mask directives on the spread of \"{name}\"."),
+            ctx.at(spread.loc),
+        ).build());
     }
     for directive in &spread.directives {
         if fragment_arguments::REPLACED_DIRECTIVES.contains(&directive.name.value.as_str()) {
             diagnostics.push(replaced_directive(ctx, directive));
         }
         if directive.name.value == "optimisticKey" {
-            diagnostics.push(
-                DiagnosticInput::error(
-                    "FLM1008",
-                    OPTIMISTIC_KEY_LOCATION_MESSAGE,
-                    ctx.at(directive.loc),
-                )
-                .build(),
-            );
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1008",
+                OPTIMISTIC_KEY_LOCATION_MESSAGE,
+                ctx.at(directive.loc),
+            ).build());
         }
         if directive.name.value == "refetchable" {
-            diagnostics.push(
-                DiagnosticInput::error(
-                    "FLM1008",
-                    REFETCHABLE_LOCATION_MESSAGE,
-                    ctx.at(directive.loc),
-                )
-                .build(),
-            );
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1008",
+                REFETCHABLE_LOCATION_MESSAGE,
+                ctx.at(directive.loc),
+            ).build());
         }
         if RESERVED_DIRECTIVES.contains(&directive.name.value.as_str()) {
-            diagnostics.push(
-                DiagnosticInput::error(
-                    "FLM1008",
-                    format!(
-                        "Directive \"@{}\" is not supported by flamme {}.x; it is reserved.",
-                        directive.name.value,
-                        compiler_version_major()
-                    ),
-                    ctx.at(directive.loc),
-                )
-                .build(),
-            );
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1008",
+                format!(
+                    "Directive \"@{}\" is not supported by flamme {}.x; it is reserved.",
+                    directive.name.value,
+                    compiler_version_major()
+                ),
+                ctx.at(directive.loc),
+            ).build());
         }
         if directive.name.value == "defer" {
             check_defer_supported(ctx, parent_type, directive, diagnostics);
@@ -3673,36 +3343,27 @@ fn walk_spread(
     }
     if reserved.is_none() {
         if let Some(misplaced) = find_directive(&spread.directives, "listTarget") {
-            diagnostics.push(
-                DiagnosticInput::error(
-                    "FLM1008",
-                    LIST_TARGET_LOCATION_MESSAGE,
-                    ctx.at(misplaced.loc),
-                )
-                .build(),
-            );
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1008",
+                LIST_TARGET_LOCATION_MESSAGE,
+                ctx.at(misplaced.loc),
+            ).build());
         }
         for misplaced in &spread.directives {
             let name = misplaced.name.value.as_str();
             if name == "allLists" {
-                diagnostics.push(
-                    DiagnosticInput::error(
-                        "FLM1041",
-                        ALL_LISTS_LOCATION_MESSAGE,
-                        ctx.at(misplaced.loc),
-                    )
-                    .build(),
-                );
+                diagnostics.push(DiagnosticInput::error(
+                    "FLM1041",
+                    ALL_LISTS_LOCATION_MESSAGE,
+                    ctx.at(misplaced.loc),
+                ).build());
             }
             if name == "listID" {
-                diagnostics.push(
-                    DiagnosticInput::error(
-                        "FLM1045",
-                        LIST_ID_LOCATION_MESSAGE,
-                        ctx.at(misplaced.loc),
-                    )
-                    .build(),
-                );
+                diagnostics.push(DiagnosticInput::error(
+                    "FLM1045",
+                    LIST_ID_LOCATION_MESSAGE,
+                    ctx.at(misplaced.loc),
+                ).build());
             }
         }
         for directive in &spread.directives {
@@ -3833,16 +3494,11 @@ fn walk_spread(
             ).build());
         }
         if !ctx.index.lists.contains_key(&list_name) {
-            diagnostics.push(
-                DiagnosticInput::error(
-                    "FLM1016",
-                    format!(
-                        "Unknown list fragment \"{name}\"; no @list(name: \"{list_name}\") exists."
-                    ),
-                    ctx.at(spread.loc),
-                )
-                .build(),
-            );
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1016",
+                format!("Unknown list fragment \"{name}\"; no @list(name: \"{list_name}\") exists."),
+                ctx.at(spread.loc),
+            ).build());
         }
         return;
     }
@@ -3864,17 +3520,14 @@ fn walk_spread(
     }
     if !ctx.index.fragments.contains_key(&name) {
         let where_ = ctx.at(spread.loc);
-        diagnostics.push(
-            DiagnosticInput::error(
-                "FLM1001",
-                format!(
-                    "Unknown fragment \"{name}\" spread by \"{}\" at {}:{}:{}.",
-                    ctx.document_name, ctx.document.relative_path, where_.line, where_.column
-                ),
-                where_,
-            )
-            .build(),
-        );
+        diagnostics.push(DiagnosticInput::error(
+            "FLM1001",
+            format!(
+                "Unknown fragment \"{name}\" spread by \"{}\" at {}:{}:{}.",
+                ctx.document_name, ctx.document.relative_path, where_.line, where_.column
+            ),
+            where_,
+        ).build());
         return;
     }
     check_bindings(ctx, spread, &name, diagnostics);
@@ -3914,16 +3567,11 @@ fn check_declared_arguments(
     for definition in &node.variable_definitions {
         let name = definition.variable.name.value.as_str();
         if seen.contains(&name) {
-            diagnostics.push(
-                DiagnosticInput::error(
-                    "FLM1051",
-                    format!(
-                        "Fragment \"{fragment}\" declares the variable \"${name}\" more than once."
-                    ),
-                    ctx.at(definition.loc),
-                )
-                .build(),
-            );
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1051",
+                format!("Fragment \"{fragment}\" declares the variable \"${name}\" more than once."),
+                ctx.at(definition.loc),
+            ).build());
             continue;
         }
         seen.push(name);
@@ -4022,14 +3670,10 @@ fn scope_variable_type(ctx: &DocCtx<'_>, name: &str) -> Option<(TypeNode, bool)>
     if let Definition::Fragment(node) = ctx.definition {
         let declared = fragment_arguments::declared_arguments(node).unwrap_or_default();
         let entry = declared.iter().find(|argument| argument.name == name)?;
-        return entry
-            .type_node
-            .clone()
-            .map(|node| (node, entry.default.is_some()));
+        return entry.type_node.clone().map(|node| (node, entry.default.is_some()));
     }
     let variable = ctx.declared_variables.get(name)?;
-    fragment_arguments::parse_type_text(&variable.type_name)
-        .map(|node| (node, variable.has_default))
+    fragment_arguments::parse_type_text(&variable.type_name).map(|node| (node, variable.has_default))
 }
 
 /// `FLM1053`–`FLM1055`: a spread's arguments name declared variables, once each, each value fits
@@ -4050,24 +3694,16 @@ fn check_bindings(
     for argument in &spread.arguments {
         let argument_name = argument.name.value.as_str();
         if passed.contains(&argument_name) {
-            diagnostics.push(
-                DiagnosticInput::error(
-                    "FLM1053",
-                    format!(
-                        "...{name}({argument_name}: …) passes \"{argument_name}\" more than once."
-                    ),
-                    ctx.at(argument.loc),
-                )
-                .build(),
-            );
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1053",
+                format!("...{name}({argument_name}: …) passes \"{argument_name}\" more than once."),
+                ctx.at(argument.loc),
+            ).build());
             continue;
         }
         passed.push(argument_name);
         let Some(entry) = declared.iter().find(|entry| entry.name == argument_name) else {
-            let known: Vec<String> = declared
-                .iter()
-                .map(|entry| format!("${}", entry.name))
-                .collect();
+            let known: Vec<String> = declared.iter().map(|entry| format!("${}", entry.name)).collect();
             let declares = if known.is_empty() {
                 "it declares no variables".to_string()
             } else {
@@ -4100,18 +3736,10 @@ fn check_bindings(
         }
     }
     for entry in &declared {
-        let required =
-            matches!(entry.type_node, Some(TypeNode::NonNull(_))) && entry.default.is_none();
-        let bound = spread
-            .arguments
-            .iter()
-            .any(|argument| argument.name.value == entry.name);
+        let required = matches!(entry.type_node, Some(TypeNode::NonNull(_))) && entry.default.is_none();
+        let bound = spread.arguments.iter().any(|argument| argument.name.value == entry.name);
         if required && !bound {
-            let type_text = entry
-                .type_node
-                .as_ref()
-                .map(TypeNode::to_type_string)
-                .unwrap_or_default();
+            let type_text = entry.type_node.as_ref().map(TypeNode::to_type_string).unwrap_or_default();
             diagnostics.push(DiagnosticInput::error(
                 "FLM1055",
                 format!(
@@ -4185,12 +3813,7 @@ fn check_spread_condition_scope(
     if !spread_hands_out_reference(ctx, spread) {
         return;
     }
-    report_condition_scope(
-        ctx,
-        &spread.directives,
-        &format!("the spread of \"{name}\""),
-        diagnostics,
-    );
+    report_condition_scope(ctx, &spread.directives, &format!("the spread of \"{name}\""), diagnostics);
 }
 
 /// `true` when a spread is masked, so it hands out a reference. An unmasked spread's fields are the
@@ -4246,9 +3869,7 @@ fn report_condition_scope(
         if directive_name != "include" && directive_name != "skip" {
             continue;
         }
-        let Some(Value::Variable(variable)) =
-            directive.argument("if").map(|argument| &argument.value)
-        else {
+        let Some(Value::Variable(variable)) = directive.argument("if").map(|argument| &argument.value) else {
             continue;
         };
         let variable = &variable.name.value;
@@ -4275,9 +3896,7 @@ fn report_condition_scope(
 /// `true` for a GraphQL name: `[_A-Za-z][_0-9A-Za-z]*`.
 fn is_graphql_name(text: &str) -> bool {
     let mut characters = text.chars();
-    characters
-        .next()
-        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+    characters.next().is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
         && characters.all(|character| character.is_ascii_alphanumeric() || character == '_')
 }
 
@@ -4300,8 +3919,7 @@ fn gather_merged(
             Selection::FragmentSpread(spread) => {
                 spreads.push(spread.clone());
                 let unmasked = find_directive(&spread.directives, "mask_disable").is_some()
-                    || (!ctx.default_masking
-                        && find_directive(&spread.directives, "mask_enable").is_none());
+                    || (!ctx.default_masking && find_directive(&spread.directives, "mask_enable").is_none());
                 let name = &spread.name.value;
                 if !unmasked || visiting.iter().any(|entry| entry == name) {
                     continue;
@@ -4327,13 +3945,7 @@ fn check_alias_collisions(
     let mut fields: Vec<String> = Vec::new();
     let mut aliases: Vec<(String, String)> = Vec::new();
     let mut spreads: Vec<FragmentSpread> = Vec::new();
-    gather_merged(
-        ctx,
-        selection_set,
-        &mut fields,
-        &mut spreads,
-        &mut Vec::new(),
-    );
+    gather_merged(ctx, selection_set, &mut fields, &mut spreads, &mut Vec::new());
     for spread in &spreads {
         let Some(alias) = fragment_arguments::alias_of(spread) else {
             continue;
@@ -4352,8 +3964,7 @@ fn check_alias_collisions(
                 .collect::<Vec<String>>()
                 .join(",")
         );
-        let location = find_directive(&spread.directives, fragment_arguments::AS)
-            .and_then(|directive| directive.loc);
+        let location = find_directive(&spread.directives, fragment_arguments::AS).and_then(|directive| directive.loc);
         if fields.iter().any(|field| field == &alias) {
             diagnostics.push(DiagnosticInput::error(
                 "FLM1057",
@@ -4397,18 +4008,15 @@ fn walk_inline(
             check_defer_label(directive, ctx.document, diagnostics, &mut ctx.defer_labels);
         }
         if directive.name.value == "optimisticKey" || directive.name.value == "listTarget" {
-            diagnostics.push(
-                DiagnosticInput::error(
-                    "FLM1008",
-                    if directive.name.value == "optimisticKey" {
-                        OPTIMISTIC_KEY_LOCATION_MESSAGE
-                    } else {
-                        LIST_TARGET_LOCATION_MESSAGE
-                    },
-                    ctx.at(directive.loc),
-                )
-                .build(),
-            );
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1008",
+                if directive.name.value == "optimisticKey" {
+                    OPTIMISTIC_KEY_LOCATION_MESSAGE
+                } else {
+                    LIST_TARGET_LOCATION_MESSAGE
+                },
+                ctx.at(directive.loc),
+            ).build());
         }
         if directive.name.value == "when" || directive.name.value == "when_not" {
             if find_argument(directive, "argument").is_some() {
@@ -4431,20 +4039,18 @@ fn walk_inline(
             }
         }
         if directive.name.value == "allLists" {
-            diagnostics.push(
-                DiagnosticInput::error(
-                    "FLM1041",
-                    ALL_LISTS_LOCATION_MESSAGE,
-                    ctx.at(directive.loc),
-                )
-                .build(),
-            );
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1041",
+                ALL_LISTS_LOCATION_MESSAGE,
+                ctx.at(directive.loc),
+            ).build());
         }
         if directive.name.value == "listID" {
-            diagnostics.push(
-                DiagnosticInput::error("FLM1045", LIST_ID_LOCATION_MESSAGE, ctx.at(directive.loc))
-                    .build(),
-            );
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1045",
+                LIST_ID_LOCATION_MESSAGE,
+                ctx.at(directive.loc),
+            ).build());
         }
     }
     let condition = inline
@@ -4508,10 +4114,7 @@ fn document_with_fragments<'a>(
         .position(|entry| std::ptr::eq(entry, document))
         .unwrap_or(0);
     let Some(definition) = document.ast.definitions.first() else {
-        return ValidationDocument {
-            definitions: Vec::new(),
-            base_source,
-        };
+        return ValidationDocument { definitions: Vec::new(), base_source };
     };
     let mut names: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
@@ -4539,10 +4142,7 @@ fn document_with_fragments<'a>(
         seen.remove(&node.name.value);
     }
     names.sort();
-    let mut definitions = vec![ValidationDefinition {
-        node: definition,
-        source: base_source,
-    }];
+    let mut definitions = vec![ValidationDefinition { node: definition, source: base_source }];
     let source_of = |name: &str| -> Option<usize> {
         index.fragments.get(name).map(|fragment| fragment.document)
     };
@@ -4561,10 +4161,7 @@ fn document_with_fragments<'a>(
             source: source_of(&name).unwrap_or(0),
         });
     }
-    ValidationDocument {
-        definitions,
-        base_source,
-    }
+    ValidationDocument { definitions, base_source }
 }
 
 /// Every variable named by a `@when`/`@when_not` in the validation document.
@@ -4615,9 +4212,7 @@ fn never_used_variable(message: &str) -> Option<String> {
     let at = rest.find('"')?;
     let name = &rest[..at];
     if name.is_empty()
-        || !name
-            .chars()
-            .all(|char| char.is_ascii_alphanumeric() || char == '_')
+        || !name.chars().all(|char| char.is_ascii_alphanumeric() || char == '_')
     {
         return None;
     }
@@ -4658,8 +4253,11 @@ fn report_deprecations(
             }
             None => document_location(document, definition.loc()),
         };
-        diagnostics
-            .push(DiagnosticInput::warning("FLM1031", error.message.clone(), location).build());
+        diagnostics.push(DiagnosticInput::warning(
+            "FLM1031",
+            error.message.clone(),
+            location,
+        ).build());
     }
 }
 
@@ -4678,10 +4276,7 @@ fn definition_directives(definition: &Definition) -> &[Directive] {
 
 /// The definition's selection set.
 fn definition_selection_set(definition: &Definition) -> &SelectionSet {
-    static EMPTY: SelectionSet = SelectionSet {
-        selections: Vec::new(),
-        loc: None,
-    };
+    static EMPTY: SelectionSet = SelectionSet { selections: Vec::new(), loc: None };
     match definition {
         Definition::Operation(node) => &node.selection_set,
         Definition::Fragment(node) => &node.selection_set,
@@ -4815,20 +4410,18 @@ impl TypeState {
     fn enter(&mut self, view: &SchemaView<'_>, node: TiNode<'_>) {
         match node {
             TiNode::SelectionSet => {
-                let named = self
-                    .get_type()
-                    .map(|node| node.named_type().name.value.clone());
+                let named = self.get_type().map(|node| node.named_type().name.value.clone());
                 let parent = named.filter(|name| view.is_composite(name));
                 self.parent_type_stack.push(parent);
             }
             TiNode::Field(field) => {
                 let parent = self.parent_type();
-                let field_def =
-                    parent.and_then(|parent| view.field_info(&parent, &field.name.value));
+                let field_def = parent.and_then(|parent| view.field_info(&parent, &field.name.value));
                 let type_node = field_def.as_ref().map(|entry| entry.type_node.clone());
                 self.field_def_stack.push(field_def);
-                self.type_stack
-                    .push(type_node.filter(|node| view.is_output_type(node)));
+                self.type_stack.push(
+                    type_node.filter(|node| view.is_output_type(node)),
+                );
             }
             TiNode::Directive(directive) => {
                 self.directive = view.directives.get(&directive.name.value).cloned();
@@ -4847,38 +4440,30 @@ impl TypeState {
             TiNode::InlineFragment(inline) => {
                 let output = match &inline.type_condition {
                     Some(condition) => type_from_ast(view, &TypeNode::Named(condition.clone())),
-                    None => self
-                        .get_type()
-                        .map(|node| named_node(&node.named_type().name.value)),
+                    None => self.get_type().map(|node| named_node(&node.named_type().name.value)),
                 };
-                self.type_stack
-                    .push(output.filter(|node| view.is_output_type(node)));
+                self.type_stack.push(output.filter(|node| view.is_output_type(node)));
             }
             TiNode::Fragment(fragment) => {
-                let output = type_from_ast(view, &TypeNode::Named(fragment.type_condition.clone()));
-                self.type_stack
-                    .push(output.filter(|node| view.is_output_type(node)));
+                let output =
+                    type_from_ast(view, &TypeNode::Named(fragment.type_condition.clone()));
+                self.type_stack.push(output.filter(|node| view.is_output_type(node)));
             }
             TiNode::VariableDefinition(variable) => {
                 let input = type_from_ast(view, &variable.type_node);
-                self.input_type_stack
-                    .push(input.filter(|node| view.is_input_type(node)));
+                self.input_type_stack.push(input.filter(|node| view.is_input_type(node)));
             }
             TiNode::Argument(argument) => {
                 let args = match self.directive.clone() {
                     Some(directive) => directive.args,
                     None => self.field_def().map(|field| field.args).unwrap_or_default(),
                 };
-                let arg_def = args.into_iter().find(|arg| arg.name == argument.name.value);
+                let arg_def =
+                    args.into_iter().find(|arg| arg.name == argument.name.value);
                 let arg_type = arg_def.as_ref().map(|entry| entry.type_node.clone());
-                self.default_value_stack.push(
-                    arg_def
-                        .as_ref()
-                        .and_then(|entry| entry.default_value.clone()),
-                );
+                self.default_value_stack.push(arg_def.as_ref().and_then(|entry| entry.default_value.clone()));
                 self.argument = arg_def;
-                self.input_type_stack
-                    .push(arg_type.filter(|node| view.is_input_type(node)));
+                self.input_type_stack.push(arg_type.filter(|node| view.is_input_type(node)));
             }
             TiNode::ListValue => {
                 let list_type = self.input_type().map(nullable_type);
@@ -4887,30 +4472,20 @@ impl TypeState {
                     other => other,
                 };
                 self.default_value_stack.push(None);
-                self.input_type_stack
-                    .push(item.filter(|node| view.is_input_type(node)));
+                self.input_type_stack.push(item.filter(|node| view.is_input_type(node)));
             }
             TiNode::ObjectField(field) => {
-                let object = self
-                    .input_type()
-                    .map(|node| node.named_type().name.value.clone());
+                let object = self.input_type().map(|node| node.named_type().name.value.clone());
                 let input_field = object
                     .as_deref()
                     .filter(|name| view.is_input_object(name))
                     .and_then(|name| view.input_field_def(name, &field.name.value).cloned());
                 let field_type = input_field.as_ref().map(|entry| entry.type_node.clone());
-                self.default_value_stack.push(
-                    input_field
-                        .as_ref()
-                        .and_then(|entry| entry.default_value.clone()),
-                );
-                self.input_type_stack
-                    .push(field_type.filter(|node| view.is_input_type(node)));
+                self.default_value_stack.push(input_field.as_ref().and_then(|entry| entry.default_value.clone()));
+                self.input_type_stack.push(field_type.filter(|node| view.is_input_type(node)));
             }
             TiNode::Enum(name) => {
-                let enum_type = self
-                    .input_type()
-                    .map(|node| node.named_type().name.value.clone());
+                let enum_type = self.input_type().map(|node| node.named_type().name.value.clone());
                 self.enum_value = match enum_type {
                     Some(enum_type) if view.kind(&enum_type) == Some(SchemaTypeKind::Enum) => {
                         Some(name.to_string())
@@ -5071,7 +4646,11 @@ struct Validator<'a> {
 
 impl<'a> Validator<'a> {
     /// Builds a validator for one document and pass.
-    fn new(view: &'a SchemaView<'a>, definitions: &'a ValidationDocument<'a>, mode: Pass) -> Self {
+    fn new(
+        view: &'a SchemaView<'a>,
+        definitions: &'a ValidationDocument<'a>,
+        mode: Pass,
+    ) -> Self {
         let mut directive_locations: HashMap<String, Vec<String>> = HashMap::new();
         let mut directive_args: HashMap<String, Vec<String>> = HashMap::new();
         let mut required_directive_args: HashMap<String, Vec<(String, String)>> = HashMap::new();
@@ -5153,11 +4732,7 @@ impl<'a> Validator<'a> {
                     self.walk_variable_definition(variable);
                 }
                 for directive in &operation.directives {
-                    self.walk_directive(
-                        directive,
-                        self.operation_parent(operation.operation),
-                        Prune::default(),
-                    )?;
+                    self.walk_directive(directive, self.operation_parent(operation.operation), Prune::default())?;
                 }
                 self.walk_selection_set(&operation.selection_set, Prune::default())?;
                 self.ti.leave(TiKind::Operation);
@@ -5175,11 +4750,7 @@ impl<'a> Validator<'a> {
                 }
                 self.walk_named_type(&fragment.type_condition);
                 for directive in &fragment.directives {
-                    self.walk_directive(
-                        directive,
-                        DirectiveParent::FragmentDefinition,
-                        Prune::default(),
-                    )?;
+                    self.walk_directive(directive, DirectiveParent::FragmentDefinition, Prune::default())?;
                 }
                 self.walk_selection_set(&fragment.selection_set, Prune::default())?;
                 self.ti.leave(TiKind::Fragment);
@@ -5203,13 +4774,9 @@ impl<'a> Validator<'a> {
         self.ti.enter(self.view, TiNode::VariableDefinition(node));
         if self.mode == Pass::Rules {
             self.variables_are_input_types(node);
-            self.variable_name_defined
-                .insert(node.variable.name.value.clone());
+            self.variable_name_defined.insert(node.variable.name.value.clone());
             self.variable_defs.push((node, self.current_source));
-            self.var_def_map.insert(
-                node.variable.name.value.clone(),
-                (node, self.current_source),
-            );
+            self.var_def_map.insert(node.variable.name.value.clone(), (node, self.current_source));
             self.unique_directives(&node.directives);
         }
         self.walk_type_node(&node.type_node);
@@ -5217,11 +4784,7 @@ impl<'a> Validator<'a> {
             self.walk_value(default, Prune::default());
         }
         for directive in &node.directives {
-            let _ = self.walk_directive(
-                directive,
-                DirectiveParent::VariableDefinition,
-                Prune::default(),
-            );
+            let _ = self.walk_directive(directive, DirectiveParent::VariableDefinition, Prune::default());
         }
         self.ti.leave(TiKind::VariableDefinition);
     }
@@ -5247,13 +4810,7 @@ impl<'a> Validator<'a> {
             return;
         }
         let suggestions = suggestion_list(&name, &self.view.type_names.clone());
-        self.report(
-            format!(
-                "Unknown type \"{name}\".{}",
-                did_you_mean(None, &suggestions)
-            ),
-            &[node.loc],
-        );
+        self.report(format!("Unknown type \"{name}\".{}", did_you_mean(None, &suggestions)), &[node.loc]);
     }
 
     /// Walks one directive, with the location it applies to.
@@ -5270,13 +4827,7 @@ impl<'a> Validator<'a> {
             self.unique_argument_names(&node.arguments);
         }
         for argument in &node.arguments {
-            self.walk_argument(
-                argument,
-                Prune {
-                    known_args: true,
-                    ..prune
-                },
-            )?;
+            self.walk_argument(argument, Prune { known_args: true, ..prune })?;
         }
         if self.mode == Pass::Rules {
             self.provided_required_arguments_directive(node);
@@ -5463,11 +5014,7 @@ impl<'a> Validator<'a> {
             let view = self.view;
             let fragments = &self.fragments;
             self.overlap.find_conflicts_within_selection_set(
-                view,
-                fragments,
-                parent_type,
-                set,
-                source,
+                view, fragments, parent_type, set, source,
             )
         };
         for conflict in conflicts {
@@ -5476,10 +5023,10 @@ impl<'a> Validator<'a> {
                 conflict.response_name,
                 overlap_reason_message(&conflict.reason)
             );
-            let site = conflict.node.loc.map(|loc| NodeSite {
-                source: conflict.source,
-                offset: loc.start,
-            });
+            let site = conflict
+                .node
+                .loc
+                .map(|loc| NodeSite { source: conflict.source, offset: loc.start });
             if !self.report_sites(message, &[site]) {
                 break;
             }
@@ -5490,10 +5037,7 @@ impl<'a> Validator<'a> {
 impl<'a> Validator<'a> {
     /// The node site of a location in the current definition.
     fn loc_site(&self, loc: Option<crate::graphql::ast::Loc>) -> Option<NodeSite> {
-        loc.map(|loc| NodeSite {
-            source: self.current_source,
-            offset: loc.start,
-        })
+        loc.map(|loc| NodeSite { source: self.current_source, offset: loc.start })
     }
 
     /// Reports one error, with explicit sites.
@@ -5510,17 +5054,14 @@ impl<'a> Validator<'a> {
         }
         let site = nodes.iter().flatten().next().copied();
         let first_node_source = nodes.first().copied().flatten().map(|site| site.source);
-        self.errors.push(GqlError {
-            message,
-            first_node_source,
-            site,
-        });
+        self.errors.push(GqlError { message, first_node_source, site });
         true
     }
 
     /// Reports one error at nodes of the current definition.
     fn report(&mut self, message: String, nodes: &[Option<crate::graphql::ast::Loc>]) -> bool {
-        let sites: Vec<Option<NodeSite>> = nodes.iter().map(|loc| self.loc_site(*loc)).collect();
+        let sites: Vec<Option<NodeSite>> =
+            nodes.iter().map(|loc| self.loc_site(*loc)).collect();
         self.report_sites(message, &sites)
     }
 
@@ -5740,13 +5281,7 @@ impl<'a> Validator<'a> {
                 suggested.push(possible.clone());
             }
             usage_count.insert(possible.clone(), 1);
-            for interface in self
-                .view
-                .interfaces
-                .get(&possible)
-                .cloned()
-                .unwrap_or_default()
-            {
+            for interface in self.view.interfaces.get(&possible).cloned().unwrap_or_default() {
                 if self.view.field_def(&interface, field_name).is_none() {
                     continue;
                 }
@@ -5797,17 +5332,13 @@ impl<'a> Validator<'a> {
         match self.known_fragment_names.get(&node.name.value).copied() {
             Some(existing) => {
                 self.report_sites(
-                    format!(
-                        "There can be only one fragment named \"{}\".",
-                        node.name.value
-                    ),
+                    format!("There can be only one fragment named \"{}\".", node.name.value),
                     &[Some(existing), self.loc_site(node.name.loc)],
                 );
             }
             None => {
                 if let Some(site) = self.loc_site(node.name.loc) {
-                    self.known_fragment_names
-                        .insert(node.name.value.clone(), site);
+                    self.known_fragment_names.insert(node.name.value.clone(), site);
                 }
             }
         }
@@ -5893,8 +5424,7 @@ impl<'a> Validator<'a> {
         if spreads.is_empty() {
             return;
         }
-        self.spread_path_index
-            .insert(name.clone(), self.spread_path.len());
+        self.spread_path_index.insert(name.clone(), self.spread_path.len());
         for spread in spreads {
             let spread_name = spread.name.value.clone();
             let cycle_index = self.spread_path_index.get(&spread_name).copied();
@@ -5921,10 +5451,7 @@ impl<'a> Validator<'a> {
                     let sites: Vec<Option<NodeSite>> = cycle_path
                         .iter()
                         .map(|(node, node_source)| {
-                            node.loc.map(|loc| NodeSite {
-                                source: *node_source,
-                                offset: loc.start,
-                            })
+                            node.loc.map(|loc| NodeSite { source: *node_source, offset: loc.start })
                         })
                         .collect();
                     self.report_sites(message, &sites);
@@ -5944,10 +5471,7 @@ impl<'a> Validator<'a> {
             if !groups.contains_key(&name) {
                 order.push(name.clone());
             }
-            groups
-                .entry(name)
-                .or_default()
-                .push(variable.variable.name.loc);
+            groups.entry(name).or_default().push(variable.variable.name.loc);
         }
         for name in order {
             let nodes = groups.remove(&name).unwrap_or_default();
@@ -5961,7 +5485,11 @@ impl<'a> Validator<'a> {
     }
 
     /// Rule 16: `NoUndefinedVariables`.
-    fn no_undefined_variables(&mut self, node: &'a OperationDefinition, usages: &[VariableUsage]) {
+    fn no_undefined_variables(
+        &mut self,
+        node: &'a OperationDefinition,
+        usages: &[VariableUsage],
+    ) {
         for usage in usages {
             if self.variable_name_defined.contains(&usage.name) {
                 continue;
@@ -5976,10 +5504,7 @@ impl<'a> Validator<'a> {
             self.report_sites(
                 message,
                 &[
-                    Some(NodeSite {
-                        source: usage.source,
-                        offset: usage.offset.unwrap_or(0),
-                    }),
+                    Some(NodeSite { source: usage.source, offset: usage.offset.unwrap_or(0) }),
                     self.loc_site(node.loc),
                 ],
             );
@@ -5987,7 +5512,11 @@ impl<'a> Validator<'a> {
     }
 
     /// Rule 17: `NoUnusedVariables`.
-    fn no_unused_variables(&mut self, node: &'a OperationDefinition, usages: &[VariableUsage]) {
+    fn no_unused_variables(
+        &mut self,
+        node: &'a OperationDefinition,
+        usages: &[VariableUsage],
+    ) {
         let mut used: HashSet<&str> = HashSet::new();
         for usage in usages {
             used.insert(usage.name.as_str());
@@ -6008,10 +5537,9 @@ impl<'a> Validator<'a> {
             let _ = source;
             self.report_sites(
                 message,
-                &[definition.loc.map(|loc| NodeSite {
-                    source,
-                    offset: loc.start,
-                })],
+                &[definition
+                    .loc
+                    .map(|loc| NodeSite { source, offset: loc.start })],
             );
         }
     }
@@ -6032,10 +5560,7 @@ impl<'a> Validator<'a> {
             let Some(var_type) = type_from_ast(self.view, &definition.type_node) else {
                 continue;
             };
-            let definition_site = definition.loc.map(|loc| NodeSite {
-                source,
-                offset: loc.start,
-            });
+            let definition_site = definition.loc.map(|loc| NodeSite { source, offset: loc.start });
             if !allowed_variable_usage(
                 self.view,
                 &var_type,
@@ -6052,10 +5577,7 @@ impl<'a> Validator<'a> {
                     ),
                     &[
                         definition_site,
-                        Some(NodeSite {
-                            source: usage.source,
-                            offset: usage.offset.unwrap_or(0),
-                        }),
+                        Some(NodeSite { source: usage.source, offset: usage.offset.unwrap_or(0) }),
                     ],
                 );
             }
@@ -6140,10 +5662,7 @@ impl<'a> Validator<'a> {
     /// `documents/artifacts/selection.go:1572-1606`).
     fn known_argument_names_directive(&mut self, node: &'a Directive) {
         let directive_name = node.name.value.clone();
-        if matches!(
-            directive_name.as_str(),
-            "when" | "when_not" | "arguments" | "with"
-        ) {
+        if matches!(directive_name.as_str(), "when" | "when_not" | "arguments" | "with") {
             return;
         }
         let Some(known) = self.directive_args.get(&directive_name).cloned() else {
@@ -6226,10 +5745,7 @@ impl<'a> Validator<'a> {
                 false
             }
             Value::ObjectValue { .. } => {
-                let named = self
-                    .ti
-                    .input_type()
-                    .map(|node| node.named_type().name.value.clone());
+                let named = self.ti.input_type().map(|node| node.named_type().name.value.clone());
                 let Some(named) = named.filter(|name| self.view.is_input_object(name)) else {
                     self.is_valid_value_node(node);
                     return false;
@@ -6241,12 +5757,7 @@ impl<'a> Validator<'a> {
                         .collect(),
                     _ => Vec::new(),
                 };
-                let declared = self
-                    .view
-                    .input_fields
-                    .get(&named)
-                    .cloned()
-                    .unwrap_or_default();
+                let declared = self.view.input_fields.get(&named).cloned().unwrap_or_default();
                 for field in &declared {
                     if !present.contains(&field.name) && is_required_input_field(field) {
                         self.report(
@@ -6285,8 +5796,8 @@ impl<'a> Validator<'a> {
                                 .map(|field| &field.value),
                             _ => None,
                         };
-                        let is_null =
-                            value.is_none() || matches!(value, Some(Value::NullValue { .. }));
+                        let is_null = value.is_none()
+                            || matches!(value, Some(Value::NullValue { .. }));
                         if is_null {
                             self.report(
                                 format!("Field \"{named}.{}\" must be non-null.", keys[0]),
@@ -6321,10 +5832,7 @@ impl<'a> Validator<'a> {
 
     /// Rule 22: the object-field half of `ValuesOfCorrectType`.
     fn values_of_correct_type_object_field(&mut self, node: &'a ObjectField) {
-        let parent = self
-            .ti
-            .parent_input_type()
-            .map(|node| node.named_type().name.value.clone());
+        let parent = self.ti.parent_input_type().map(|node| node.named_type().name.value.clone());
         if self.ti.input_type().is_some() {
             return;
         }
@@ -6367,12 +5875,7 @@ impl<'a> Validator<'a> {
         }
         match self.view.kind(&named) {
             Some(SchemaTypeKind::Enum) => {
-                let values = self
-                    .view
-                    .enum_values
-                    .get(&named)
-                    .cloned()
-                    .unwrap_or_default();
+                let values = self.view.enum_values.get(&named).cloned().unwrap_or_default();
                 let Value::EnumValue { value, .. } = node else {
                     let printed = print_literal(node);
                     let suggestions = suggestion_list(&printed, &values);
@@ -6400,7 +5903,10 @@ impl<'a> Validator<'a> {
             }
             Some(SchemaTypeKind::Scalar) => {
                 if let Some(message) = scalar_literal_error(&named, node) {
-                    self.report(message, &[node.loc()]);
+                    self.report(
+                        message,
+                        &[node.loc()],
+                    );
                 }
             }
             _ => {}
@@ -6445,11 +5951,8 @@ impl<'a> Validator<'a> {
         let Some(required) = self.required_directive_args.get(&directive_name).cloned() else {
             return;
         };
-        let provided: Vec<String> = node
-            .arguments
-            .iter()
-            .map(|argument| argument.name.value.clone())
-            .collect();
+        let provided: Vec<String> =
+            node.arguments.iter().map(|argument| argument.name.value.clone()).collect();
         for (name, type_string) in required {
             if provided.contains(&name) {
                 continue;
@@ -6505,10 +6008,7 @@ impl<'a> Validator<'a> {
             None => false,
         };
         if reached {
-            self.report(
-                "Maximum introspection depth exceeded".to_string(),
-                &[node.loc],
-            );
+            self.report("Maximum introspection depth exceeded".to_string(), &[node.loc]);
         }
         reached
     }
@@ -6576,10 +6076,7 @@ impl<'a> Validator<'a> {
         };
         let parent = self.ti.parent_type().unwrap_or_default();
         self.report(
-            format!(
-                "The field {parent}.{} is deprecated. {reason}",
-                field_def.name
-            ),
+            format!("The field {parent}.{} is deprecated. {reason}", field_def.name),
             &[node.loc],
         );
     }
@@ -6633,10 +6130,7 @@ impl<'a> Validator<'a> {
             return;
         };
         self.report(
-            format!(
-                "The input field {parent}.{} is deprecated. {reason}",
-                field.name
-            ),
+            format!("The input field {parent}.{} is deprecated. {reason}", field.name),
             &[node.loc],
         );
     }
@@ -6702,11 +6196,7 @@ impl<'a> Validator<'a> {
         let mut usages = collect_usages(self.view, UsageRoot::Operation(node), self.current_source);
         let fragments = self.recursively_referenced_fragments(&node.selection_set);
         for (fragment, source) in fragments {
-            usages.extend(collect_usages(
-                self.view,
-                UsageRoot::Fragment(fragment),
-                source,
-            ));
+            usages.extend(collect_usages(self.view, UsageRoot::Fragment(fragment), source));
         }
         usages
     }
@@ -6927,30 +6417,22 @@ enum UsageRoot<'x> {
 }
 
 /// `getVariableUsages`: every variable a definition reads, with the position's type.
-fn collect_usages(view: &SchemaView<'_>, root: UsageRoot<'_>, source: usize) -> Vec<VariableUsage> {
+fn collect_usages(
+    view: &SchemaView<'_>,
+    root: UsageRoot<'_>,
+    source: usize,
+) -> Vec<VariableUsage> {
     let mut state = TypeState::default();
     let mut usages: Vec<VariableUsage> = Vec::new();
     match root {
         UsageRoot::Operation(operation) => {
             state.enter(view, TiNode::Operation(operation));
-            usage_selection_set(
-                view,
-                &mut state,
-                &operation.selection_set,
-                source,
-                &mut usages,
-            );
+            usage_selection_set(view, &mut state, &operation.selection_set, source, &mut usages);
             state.leave(TiKind::Operation);
         }
         UsageRoot::Fragment(fragment) => {
             state.enter(view, TiNode::Fragment(fragment));
-            usage_selection_set(
-                view,
-                &mut state,
-                &fragment.selection_set,
-                source,
-                &mut usages,
-            );
+            usage_selection_set(view, &mut state, &fragment.selection_set, source, &mut usages);
             state.leave(TiKind::Fragment);
         }
     }
@@ -7128,14 +6610,7 @@ fn collect_fields<'x>(
                 ) {
                     continue;
                 }
-                collect_fields(
-                    view,
-                    fragments,
-                    runtime_type,
-                    &fragment.selection_set,
-                    fields,
-                    visited,
-                )?;
+                collect_fields(view, fragments, runtime_type, &fragment.selection_set, fields, visited)?;
             }
         }
     }
@@ -7314,7 +6789,12 @@ impl<'a> OverlapState<'a> {
         let names = self.field_maps[other].fragment_names.clone();
         for name in names {
             self.collect_conflicts_between_fields_and_fragment(
-                view, fragments, exclusive, field_map, &name, conflicts,
+                view,
+                fragments,
+                exclusive,
+                field_map,
+                &name,
+                conflicts,
             );
         }
     }
@@ -7354,15 +6834,11 @@ impl<'a> OverlapState<'a> {
 
         let names2 = self.field_maps[map2].fragment_names.clone();
         for name in names2 {
-            self.collect_conflicts_between_fragments(
-                view, fragments, exclusive, name1, &name, conflicts,
-            );
+            self.collect_conflicts_between_fragments(view, fragments, exclusive, name1, &name, conflicts);
         }
         let names1 = self.field_maps[map1].fragment_names.clone();
         for name in names1 {
-            self.collect_conflicts_between_fragments(
-                view, fragments, exclusive, &name, name2, conflicts,
-            );
+            self.collect_conflicts_between_fragments(view, fragments, exclusive, &name, name2, conflicts);
         }
     }
 
@@ -7432,18 +6908,14 @@ impl<'a> OverlapState<'a> {
         conflicts: &mut Vec<OverlapConflict<'a>>,
     ) {
         for response in self.field_maps[field_map].order.clone() {
-            let fields = self.field_maps[field_map]
-                .fields
-                .get(&response)
-                .cloned()
-                .unwrap_or_default();
+            let fields = self.field_maps[field_map].fields.get(&response).cloned().unwrap_or_default();
             if fields.len() <= 1 {
                 continue;
             }
             for i in 0..fields.len() {
                 for j in (i + 1)..fields.len() {
-                    if let Some(conflict) = self
-                        .find_conflict(view, fragments, false, &response, &fields[i], &fields[j])
+                    if let Some(conflict) =
+                        self.find_conflict(view, fragments, false, &response, &fields[i], &fields[j])
                     {
                         conflicts.push(conflict);
                     }
@@ -7463,11 +6935,7 @@ impl<'a> OverlapState<'a> {
         conflicts: &mut Vec<OverlapConflict<'a>>,
     ) {
         for response in self.field_maps[map1].order.clone() {
-            let fields1 = self.field_maps[map1]
-                .fields
-                .get(&response)
-                .cloned()
-                .unwrap_or_default();
+            let fields1 = self.field_maps[map1].fields.get(&response).cloned().unwrap_or_default();
             let Some(fields2) = self.field_maps[map2].fields.get(&response).cloned() else {
                 continue;
             };
@@ -7545,18 +7013,13 @@ impl<'a> OverlapState<'a> {
             }
         }
 
-        let (Some(set1), Some(set2)) = (
-            field1.node.selection_set.as_ref(),
-            field2.node.selection_set.as_ref(),
-        ) else {
+        let (Some(set1), Some(set2)) =
+            (field1.node.selection_set.as_ref(), field2.node.selection_set.as_ref())
+        else {
             return None;
         };
-        let parent1 = type1
-            .as_ref()
-            .map(|node| node.named_type().name.value.clone());
-        let parent2 = type2
-            .as_ref()
-            .map(|node| node.named_type().name.value.clone());
+        let parent1 = type1.as_ref().map(|node| node.named_type().name.value.clone());
+        let parent2 = type2.as_ref().map(|node| node.named_type().name.value.clone());
         let conflicts = self.find_conflicts_between_sub_selection_sets(
             view,
             fragments,
@@ -7609,10 +7072,7 @@ impl<'a> OverlapState<'a> {
 
     /// `OrderedPairSet.has(fieldMap, fragmentName, weaklyPresent)`.
     fn fields_and_fragment_compared(&self, field_map: usize, fragment: &str, weak: bool) -> bool {
-        match self
-            .compared_fields_and_fragment
-            .get(&(field_map, fragment.to_string()))
-        {
+        match self.compared_fields_and_fragment.get(&(field_map, fragment.to_string())) {
             None => false,
             Some(&stored) => weak || !stored,
         }
@@ -7651,11 +7111,7 @@ fn collect_overlap_fields<'a>(
                 });
             }
             Selection::FragmentSpread(node) => {
-                if !map
-                    .fragment_names
-                    .iter()
-                    .any(|name| name == &node.name.value)
-                {
+                if !map.fragment_names.iter().any(|name| name == &node.name.value) {
                     map.fragment_names.push(node.name.value.clone());
                 }
             }
@@ -7665,13 +7121,7 @@ fn collect_overlap_fields<'a>(
                         .map(|node| node.named_type().name.value.clone()),
                     None => parent_type.map(str::to_string),
                 };
-                collect_overlap_fields(
-                    view,
-                    source,
-                    condition.as_deref(),
-                    &node.selection_set,
-                    map,
-                );
+                collect_overlap_fields(view, source, condition.as_deref(), &node.selection_set, map);
             }
         }
     }
@@ -7690,10 +7140,7 @@ fn subfield_conflicts<'a>(
     Some(OverlapConflict {
         response_name: response.to_string(),
         reason: OverlapReason::Subfields(
-            conflicts
-                .into_iter()
-                .map(|conflict| (conflict.response_name, conflict.reason))
-                .collect(),
+            conflicts.into_iter().map(|conflict| (conflict.response_name, conflict.reason)).collect(),
         ),
         node,
         source,
@@ -7707,10 +7154,7 @@ fn overlap_reason_message(reason: &OverlapReason) -> String {
         OverlapReason::Subfields(entries) => entries
             .iter()
             .map(|(response, sub)| {
-                format!(
-                    "subfields \"{response}\" conflict because {}",
-                    overlap_reason_message(sub)
-                )
+                format!("subfields \"{response}\" conflict because {}", overlap_reason_message(sub))
             })
             .collect::<Vec<String>>()
             .join(" and "),
@@ -7761,10 +7205,7 @@ fn sort_value_node(value: &Value) -> Value {
                 })
                 .collect();
             sorted.sort_by(|left, right| natural_compare(&left.name.value, &right.name.value));
-            Value::ObjectValue {
-                fields: sorted,
-                loc: *loc,
-            }
+            Value::ObjectValue { fields: sorted, loc: *loc }
         }
         Value::ListValue { values, loc } => Value::ListValue {
             values: values.iter().map(sort_value_node).collect(),
@@ -7795,9 +7236,7 @@ fn overlap_types_conflict(view: &SchemaView<'_>, type1: &TypeNode, type2: &TypeN
 
 /// `Name "…" must not begin with "__", which is reserved by GraphQL introspection.`
 fn reserved_name_message(name: &str) -> String {
-    format!(
-        "Name \"{name}\" must not begin with \"__\", which is reserved by GraphQL introspection."
-    )
+    format!("Name \"{name}\" must not begin with \"__\", which is reserved by GraphQL introspection.")
 }
 
 /// `validateSchema(schema)`, as the list of messages `assertValidSchema` joins with
@@ -7861,9 +7300,7 @@ fn validate_directive_definitions(view: &SchemaView<'_>, errors: &mut Vec<String
         }
         let definition = directive_def(node);
         if definition.locations.is_empty() {
-            errors.push(format!(
-                "Directive @{name} must include 1 or more locations."
-            ));
+            errors.push(format!("Directive @{name} must include 1 or more locations."));
         }
         for arg in &definition.args {
             if arg.name.starts_with("__") {
@@ -7877,10 +7314,7 @@ fn validate_directive_definitions(view: &SchemaView<'_>, errors: &mut Vec<String
                 ));
             }
             if is_required_argument(arg) && arg.deprecated.is_some() {
-                errors.push(format!(
-                    "Required argument @{name}({}:) cannot be deprecated.",
-                    arg.name
-                ));
+                errors.push(format!("Required argument @{name}({}:) cannot be deprecated.", arg.name));
             }
         }
     }
@@ -8056,16 +7490,12 @@ fn validate_type_implements_interface(
 fn validate_union_members(view: &SchemaView<'_>, name: &str, errors: &mut Vec<String>) {
     let members = view.unions.get(name).cloned().unwrap_or_default();
     if members.is_empty() {
-        errors.push(format!(
-            "Union type {name} must define one or more member types."
-        ));
+        errors.push(format!("Union type {name} must define one or more member types."));
     }
     let mut seen: HashSet<String> = HashSet::new();
     for member in &members {
         if !seen.insert(member.clone()) {
-            errors.push(format!(
-                "Union type {name} can only include type {member} once."
-            ));
+            errors.push(format!("Union type {name} can only include type {member} once."));
             continue;
         }
         if view.kind(member) != Some(SchemaTypeKind::Object) {
@@ -8093,9 +7523,7 @@ fn validate_enum_values(view: &SchemaView<'_>, name: &str, errors: &mut Vec<Stri
 fn validate_input_fields(view: &SchemaView<'_>, name: &str, errors: &mut Vec<String>) {
     let fields = view.input_fields.get(name).cloned().unwrap_or_default();
     if fields.is_empty() {
-        errors.push(format!(
-            "Input Object type {name} must define one or more fields."
-        ));
+        errors.push(format!("Input Object type {name} must define one or more fields."));
     }
     let one_of = view.one_of.contains(name);
     for field in &fields {
@@ -8110,16 +7538,10 @@ fn validate_input_fields(view: &SchemaView<'_>, name: &str, errors: &mut Vec<Str
             ));
         }
         if is_required_input_field(field) && field.deprecated.is_some() {
-            errors.push(format!(
-                "Required input field {name}.{} cannot be deprecated.",
-                field.name
-            ));
+            errors.push(format!("Required input field {name}.{} cannot be deprecated.", field.name));
         }
         if one_of && matches!(field.type_node, TypeNode::NonNull(_)) {
-            errors.push(format!(
-                "OneOf input field {name}.{} must be nullable.",
-                field.name
-            ));
+            errors.push(format!("OneOf input field {name}.{} must be nullable.", field.name));
         }
         if one_of && field.default_value.is_some() {
             errors.push(format!(

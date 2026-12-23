@@ -110,14 +110,10 @@ describe('whole-operation fetch completeness (FLM-161)', () => {
     const maskedBefore = client.cache.read({
       selection: artifact.selection,
       variables: { id: '1' },
+      checkFetch: true,
     });
     expect(maskedBefore.partial).toBe(false);
-    expect(
-      client.cache.isSelectionComplete({
-        selection: artifact.selection,
-        variables: { id: '1' },
-      }),
-    ).toBe(false);
+    expect(maskedBefore.fetchPartial).toBe(true);
 
     const first = await client.query(artifact, { variables: { id: '1' } });
     expect(requests).toHaveLength(1);
@@ -344,16 +340,16 @@ describe('whole-operation fetch completeness (FLM-161)', () => {
     cache.lists.seed('Roster', ['User:1'], cache.storage.baseLayer());
     cache.storage.set('User:1', 'secret', 'pikachu', cache.storage.baseLayer());
 
-    expect(cache.isSelectionComplete({ selection, variables: {} })).toBe(false);
+    expect(cache.read({ selection, variables: {}, checkFetch: true }).fetchPartial).toBe(true);
 
     cache.storage.set('User:1', 'bio(locale: "jp")', 'トレーナー', cache.storage.baseLayer());
-    expect(cache.isSelectionComplete({ selection, variables: {} })).toBe(true);
+    expect(cache.read({ selection, variables: {}, checkFetch: true }).fetchPartial).toBe(false);
 
     cache.storage.set('User:1', 'meta', {}, cache.storage.baseLayer());
-    expect(cache.isSelectionComplete({ selection, variables: {} })).toBe(false);
+    expect(cache.read({ selection, variables: {}, checkFetch: true }).fetchPartial).toBe(true);
   });
 
-  it('handles skipDeferred, @when, unbound args, cold lists, scalarKeys, and inline links in isSelectionComplete', () => {
+  it('handles @when, unbound args, cold lists, scalarKeys, and inline links under checkFetch', () => {
     const cache = new Cache({ defaultKeys: ['id'] });
     cache.registerFragment('ConditionalFrag', {
       fields: {
@@ -377,13 +373,6 @@ describe('whole-operation fetch completeness (FLM-161)', () => {
             fields: {
               __typename: TYPENAME,
               id: ID,
-              deferredNote: {
-                type: 'String',
-                modifiers: 'String',
-                keyRaw: 'deferredNote',
-                visible: false,
-                defer: { label: 'note', kind: 'fragment', path: ['user'] },
-              },
               wrapper: {
                 type: 'Wrapper',
                 modifiers: 'Wrapper',
@@ -442,41 +431,30 @@ describe('whole-operation fetch completeness (FLM-161)', () => {
     cache.storage.set('User:2', 'name', 'Brock', base);
 
     expect(
-      cache.isSelectionComplete({
-        selection,
-        variables: { includeSecret: false },
-        skipDeferred: true,
-      }),
-    ).toBe(false);
+      cache.read({ selection, variables: { includeSecret: false }, checkFetch: true }).fetchPartial,
+    ).toBe(true);
 
     cache.lists.register('ColdList', { name: 'ColdList', type: 'User', connection: false });
     cache.lists.seed('ColdList', ['User:2'], base);
     expect(
-      cache.isSelectionComplete({
-        selection,
-        variables: { includeSecret: false },
-        skipDeferred: true,
-      }),
-    ).toBe(true);
-    expect(cache.isSelectionComplete({ selection, variables: { includeSecret: false } })).toBe(
-      false,
-    );
+      cache.read({ selection, variables: { includeSecret: false }, checkFetch: true }).fetchPartial,
+    ).toBe(false);
     expect(
-      cache.isSelectionComplete({
+      cache.read({
         selection,
         variables: { includeSecret: true, scope: 'ignored' },
-        skipDeferred: true,
-      }),
-    ).toBe(false);
+        checkFetch: true,
+      }).fetchPartial,
+    ).toBe(true);
 
     cache.storage.set('User:1', 'secret(scope: null)', 'ok', base);
     expect(
-      cache.isSelectionComplete({
+      cache.read({
         selection,
         variables: { includeSecret: true, scope: 'ignored' },
-        skipDeferred: true,
-      }),
-    ).toBe(true);
+        checkFetch: true,
+      }).fetchPartial,
+    ).toBe(false);
   });
 });
 

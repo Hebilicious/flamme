@@ -176,58 +176,6 @@ const IDLE_FRAGMENT_DEFERRED: FragmentDeferredSnapshot = Object.freeze({
   errors: null,
 });
 
-function readClientFragmentStatus(
-  client: ReturnType<typeof useClientFor>,
-  name: string,
-  target: FragmentReference,
-): FragmentStatus {
-  return typeof client.fragmentStatus === 'function'
-    ? client.fragmentStatus(name, target)
-    : IDLE_FRAGMENT_STATUS;
-}
-
-function subscribeClientFragmentStatus(
-  client: ReturnType<typeof useClientFor>,
-  name: string,
-  target: FragmentReference,
-  listener: (status: FragmentStatus) => void,
-): (() => void) | null {
-  return typeof client.subscribeFragmentStatus === 'function'
-    ? client.subscribeFragmentStatus(name, target, listener)
-    : null;
-}
-
-function readClientFragmentDeferred(
-  client: ReturnType<typeof useClientFor>,
-  artifact: Artifact<'fragment'>,
-  target: FragmentReference,
-): FragmentDeferredSnapshot {
-  if (
-    artifact.deferred === undefined ||
-    artifact.deferred.length === 0 ||
-    typeof client.fragmentDeferredState !== 'function'
-  ) {
-    return IDLE_FRAGMENT_DEFERRED;
-  }
-  return client.fragmentDeferredState(artifact, target);
-}
-
-function subscribeClientFragmentDeferred(
-  client: ReturnType<typeof useClientFor>,
-  artifact: Artifact<'fragment'>,
-  target: FragmentReference,
-  listener: (snapshot: FragmentDeferredSnapshot) => void,
-): (() => void) | null {
-  if (
-    artifact.deferred === undefined ||
-    artifact.deferred.length === 0 ||
-    typeof client.subscribeFragmentDeferred !== 'function'
-  ) {
-    return null;
-  }
-  return client.subscribeFragmentDeferred(artifact, target, listener);
-}
-
 function hasClientDeferredSpreads(artifact: Artifact<'fragment'>): boolean {
   return artifact.deferred?.some((spec) => spec.client === true) === true;
 }
@@ -301,7 +249,7 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
   }
 
   function hasOpenOptimisticLayer(): boolean {
-    return (client.cache?.storage?.layers?.length ?? 1) > 1;
+    return client.cache.storage.layers.length > 1;
   }
 
   function triggerMissingRecovery(target: FragmentReference, read: QueryResult<TData>): void {
@@ -348,11 +296,14 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
   function bindTarget(target: FragmentReference): void {
     detach();
     active = target;
+    const hasDeferred = artifact.deferred !== undefined && artifact.deferred.length > 0;
     const initial = client.readFragment<TData, ArtifactKey<A>>(document, target);
     result.value = initial;
-    status.value = readClientFragmentStatus(client, artifact.name, target);
-    deferredSnapshot.value = readClientFragmentDeferred(client, artifact, target);
-    unsubscribeStatus = subscribeClientFragmentStatus(client, artifact.name, target, (next) => {
+    status.value = client.fragmentStatus(artifact.name, target);
+    deferredSnapshot.value = hasDeferred
+      ? client.fragmentDeferredState(artifact, target)
+      : IDLE_FRAGMENT_DEFERRED;
+    unsubscribeStatus = client.subscribeFragmentStatus(artifact.name, target, (next) => {
       status.value = next;
       if (!next.pending && next.errors === null) {
         recoveryErrors.value = null;
@@ -367,17 +318,19 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
         triggerMissingRecovery(active, result.value);
       }
     });
-    unsubscribeDeferred = subscribeClientFragmentDeferred(client, artifact, target, (next) => {
-      deferredSnapshot.value = next;
-    });
+    unsubscribeDeferred = hasDeferred
+      ? client.subscribeFragmentDeferred(artifact, target, (next) => {
+          deferredSnapshot.value = next;
+        })
+      : null;
     triggerMissingRecovery(target, initial);
-    if (hasClientDeferredSpreads(artifact) && typeof client.fetchFragmentDeferred === 'function') {
+    if (hasClientDeferredSpreads(artifact)) {
       void client.fetchFragmentDeferred(artifact, target).catch(() => undefined);
     }
     unsubscribe = client.subscribeFragment<TData, ArtifactKey<A>>(document, target, (value) => {
       result.value = value;
-      if (active !== null && artifact.deferred !== undefined && artifact.deferred.length > 0) {
-        deferredSnapshot.value = readClientFragmentDeferred(client, artifact, active);
+      if (active !== null && hasDeferred) {
+        deferredSnapshot.value = client.fragmentDeferredState(artifact, active);
       }
       if (!value.partial) {
         recoveryErrors.value = null;
@@ -390,7 +343,10 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
 
   function refreshTarget(target: FragmentReference): void {
     result.value = client.readFragment<TData, ArtifactKey<A>>(document, target);
-    deferredSnapshot.value = readClientFragmentDeferred(client, artifact, target);
+    deferredSnapshot.value =
+      artifact.deferred !== undefined && artifact.deferred.length > 0
+        ? client.fragmentDeferredState(artifact, target)
+        : IDLE_FRAGMENT_DEFERRED;
   }
 
   function clear(): void {

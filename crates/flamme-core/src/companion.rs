@@ -28,10 +28,10 @@ use crate::graphql::ast::{
     Value, Variable,
 };
 use crate::graphql::print_value;
-use crate::ir::{PaginatedField, print_companion_clone};
+use crate::ir::{print_companion_clone, PaginatedField};
 use crate::offsets::{Offset, SourceText};
-use crate::paginate::{CURSOR_ARGUMENTS, OFFSET_ARGUMENTS, is_page_argument, page_argument_type};
-use crate::schema::{SchemaIndex, type_ref_string};
+use crate::paginate::{is_page_argument, page_argument_type, CURSOR_ARGUMENTS, OFFSET_ARGUMENTS};
+use crate::schema::{type_ref_string, SchemaIndex};
 use crate::validate::{DocumentIndex, FragmentDefinition as IndexedFragment};
 
 /// The companion query's name suffix (`graphql.PaginationQuerySuffix`).
@@ -119,12 +119,7 @@ pub fn build_companions(
         let pagination = paginated_fields(schema, config, node);
         if !pagination.fields.is_empty() {
             let Some(entity) = entity.as_ref() else {
-                diagnostics.push(companion_unresolvable(
-                    document,
-                    &condition,
-                    node,
-                    "@paginate",
-                ));
+                diagnostics.push(companion_unresolvable(document, &condition, node, "@paginate"));
                 continue;
             };
             let clone = format!("{}{PAGINATED_SUFFIX}", node.name.value);
@@ -693,7 +688,11 @@ fn resolve_configured_entity(
 
 /// The entity resolution of a fragment's type condition, or `None` when the type
 /// cannot be re-resolved from its keys alone.
-fn resolve_entity(schema: &SchemaIndex, config: &RustConfig, condition: &str) -> Option<Entity> {
+fn resolve_entity(
+    schema: &SchemaIndex,
+    config: &RustConfig,
+    condition: &str,
+) -> Option<Entity> {
     if let Some(rq) = config
         .types
         .get(condition)
@@ -979,14 +978,7 @@ fn refetch_companion_text(
     fragment_variables: &[String],
     clone_text: &str,
 ) -> String {
-    wrapper_companion_text(
-        name,
-        spread,
-        condition,
-        entity,
-        fragment_variables,
-        clone_text,
-    )
+    wrapper_companion_text(name, spread, condition, entity, fragment_variables, clone_text)
 }
 
 /// The `keyRaw` of the paginated field one document reads, following its `refetch.path`.
@@ -1032,7 +1024,8 @@ pub fn set_paginated_field_key(
             descend(nested, rest, key);
         }
         if let Some(branches) = field.abstract_fields.as_mut() {
-            let names: Vec<String> = branches.keys().into_iter().map(str::to_string).collect();
+            let names: Vec<String> =
+                branches.keys().into_iter().map(str::to_string).collect();
             for branch_name in names {
                 let mut branch = branches.get(&branch_name).cloned().unwrap_or_default();
                 descend(&mut branch, rest, key);

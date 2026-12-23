@@ -22,8 +22,10 @@ import {
   type Client,
   type ClientPlugin,
   type ConnectionSnapshot,
+  type FragmentDeferredSnapshot,
   type FragmentKey,
   type FragmentReference,
+  type FragmentStatus,
   type GraphQLResponseError,
   type MutationOptions,
   type ObserveOptions,
@@ -557,6 +559,26 @@ export class FakeClient {
       },
     };
     return this.cache.subscribe(spec);
+  }
+
+  fragmentStatus(): FragmentStatus {
+    return { pending: false, errors: null };
+  }
+
+  subscribeFragmentStatus(): () => void {
+    return () => undefined;
+  }
+
+  fragmentDeferredState(): FragmentDeferredSnapshot {
+    return { deferred: {}, hasNext: false, errors: null };
+  }
+
+  subscribeFragmentDeferred(): () => void {
+    return () => undefined;
+  }
+
+  fetchFragmentDeferred(): Promise<void> {
+    return Promise.resolve();
   }
 
   readQuery<TData>(artifact: Artifact<'query', TData>, variables: Variables): QueryResult<TData> {

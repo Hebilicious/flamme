@@ -40,6 +40,7 @@ import {
   reportPartial,
   resolveExposedData,
 } from './reader.js';
+import { sameVariables } from './cache/read.js';
 import { buildRequest, marshalInputs } from './variables.js';
 import {
   isClientDisposed,
@@ -345,7 +346,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     const requestId = ++this.#requestId;
     const generation = this.#generation;
     if (!pageRequest) {
-      if (!sameLifecycleVariables(this.#variables, resolved)) {
+      if (!sameVariables(this.#variables, resolved)) {
         this.#retainedData = null;
       }
       this.#variables = resolved;
@@ -845,15 +846,6 @@ export interface StoreLifecycle<TData = unknown> extends QueryLifecycle<TData> {
   setResult(value: QueryResult<TData>): void;
   /** Clears retained data immediately when `cache.clearData()` runs. */
   clearData?: () => void;
-}
-
-function sameLifecycleVariables(left: Variables, right: Variables): boolean {
-  const leftKeys = Object.keys(left);
-  const rightKeys = Object.keys(right);
-  if (leftKeys.length !== rightKeys.length) {
-    return false;
-  }
-  return leftKeys.every((key) => Object.is(left[key], right[key]));
 }
 
 /** The factory behind `ClientConfig.lifecycle`; returns the hand-rolled v1 lifecycle (D5). */

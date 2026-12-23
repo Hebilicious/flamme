@@ -20,10 +20,45 @@ interface HandoffEntry {
   readonly occurrence: number;
 }
 
-const prefetchErrorsByClient = new WeakMap<Client, Map<string, HandoffEntry>>();
-const ssrErrorsByClient = new WeakMap<Client, Map<string, readonly GraphQLResponseError[]>>();
-const clearSubscribedClients = new WeakSet<Client>();
+interface PrefetchSlot {
+  latestToken: number;
+  active: number;
+}
+
+export interface PrefetchHandle {
+  readonly token: number;
+  readonly epoch: number;
+}
+
+interface ClientErrorState {
+  epoch: number;
+  readonly prefetchErrors: Map<string, HandoffEntry>;
+  readonly prefetchSlots: Map<string, PrefetchSlot>;
+  readonly ssrErrors: Map<string, readonly GraphQLResponseError[]>;
+}
+
+const stateByClient = new WeakMap<Client, ClientErrorState>();
 let nextOccurrence = 0;
+
+function stateFor(client: Client): ClientErrorState {
+  let state = stateByClient.get(client);
+  if (state === undefined) {
+    state = {
+      epoch: 0,
+      prefetchErrors: new Map(),
+      prefetchSlots: new Map(),
+      ssrErrors: new Map(),
+    };
+    stateByClient.set(client, state);
+    client.cache.onDataCleared(() => {
+      state!.epoch += 1;
+      state!.prefetchErrors.clear();
+      state!.prefetchSlots.clear();
+      state!.ssrErrors.clear();
+    });
+  }
+  return state;
+}
 
 /** Allocates a monotonic occurrence id for deduplicating merged errors across handoff hops. */
 export function allocateErrorOccurrence(): number {
@@ -173,56 +208,6 @@ function fieldContainsPath(
   return false;
 }
 
-function ensureClearHook(client: Client): void {
-  if (clearSubscribedClients.has(client)) {
-    return;
-  }
-  clearSubscribedClients.add(client);
-  client.cache?.onDataCleared?.(() => {
-    clearEpochByClient.set(client, epochOf(client) + 1);
-    prefetchErrorsByClient.delete(client);
-    prefetchSlotsByClient.delete(client);
-    ssrErrorsByClient.delete(client);
-  });
-}
-
-function prefetchMapFor(client: Client): Map<string, HandoffEntry> {
-  ensureClearHook(client);
-  let map = prefetchErrorsByClient.get(client);
-  if (map === undefined) {
-    map = new Map();
-    prefetchErrorsByClient.set(client, map);
-  }
-  return map;
-}
-
-interface PrefetchSlot {
-  latestToken: number;
-  active: number;
-}
-
-export interface PrefetchHandle {
-  readonly token: number;
-  readonly epoch: number;
-}
-
-const clearEpochByClient = new WeakMap<Client, number>();
-const prefetchSlotsByClient = new WeakMap<Client, Map<string, PrefetchSlot>>();
-
-function epochOf(client: Client): number {
-  return clearEpochByClient.get(client) ?? 0;
-}
-
-function prefetchSlotMapFor(client: Client): Map<string, PrefetchSlot> {
-  ensureClearHook(client);
-  let map = prefetchSlotsByClient.get(client);
-  if (map === undefined) {
-    map = new Map();
-    prefetchSlotsByClient.set(client, map);
-  }
-  return map;
-}
-
 function releasePrefetchSlot(
   client: Client,
   key: string,
@@ -231,18 +216,18 @@ function releasePrefetchSlot(
   if (handle === undefined) {
     return true;
   }
-  if (handle.epoch !== epochOf(client)) {
+  const state = stateByClient.get(client);
+  if (state === undefined || handle.epoch !== state.epoch) {
     return false;
   }
-  const map = prefetchSlotsByClient.get(client);
-  const slot = map?.get(key);
+  const slot = state.prefetchSlots.get(key);
   if (slot === undefined) {
     return false;
   }
   slot.active = Math.max(0, slot.active - 1);
   const current = handle.token >= slot.latestToken;
   if (slot.active === 0) {
-    map?.delete(key);
+    state.prefetchSlots.delete(key);
   }
   return current;
 }
@@ -257,17 +242,16 @@ export function beginPrefetch(
   variables: Variables,
 ): PrefetchHandle {
   const token = allocateErrorOccurrence();
-  const epoch = epochOf(client);
+  const state = stateFor(client);
   const key = routeErrorKey(artifactHash, variables);
-  const map = prefetchSlotMapFor(client);
-  const existing = map.get(key);
+  const existing = state.prefetchSlots.get(key);
   if (existing === undefined) {
-    map.set(key, { latestToken: token, active: 1 });
+    state.prefetchSlots.set(key, { latestToken: token, active: 1 });
   } else {
     existing.latestToken = token;
     existing.active += 1;
   }
-  return { token, epoch };
+  return { token, epoch: state.epoch };
 }
 
 /** Releases an aborted or failed prefetch handle without recording errors. */
@@ -296,11 +280,11 @@ export function recordPrefetchErrors(
     return;
   }
   if (errors.length === 0) {
-    prefetchErrorsByClient.get(client)?.delete(key);
+    stateByClient.get(client)?.prefetchErrors.delete(key);
     return;
   }
   const occurrence = handle?.token ?? allocateErrorOccurrence();
-  prefetchMapFor(client).set(key, {
+  stateFor(client).prefetchErrors.set(key, {
     errors: Object.freeze([...errors]),
     occurrence,
   });
@@ -312,7 +296,7 @@ export function adoptPrefetchErrors(
   artifactHash: string,
   variables: Variables,
 ): HandoffEntry | null {
-  const map = prefetchErrorsByClient.get(client);
+  const map = stateByClient.get(client)?.prefetchErrors;
   if (map === undefined) {
     return null;
   }
@@ -336,14 +320,18 @@ export function clearPrefetchErrors(
     if (!releasePrefetchSlot(client, key, handle)) {
       return;
     }
-    prefetchErrorsByClient.get(client)?.delete(key);
+    stateByClient.get(client)?.prefetchErrors.delete(key);
     return;
   }
-  const slot = prefetchSlotsByClient.get(client)?.get(key);
+  const state = stateByClient.get(client);
+  if (state === undefined) {
+    return;
+  }
+  const slot = state.prefetchSlots.get(key);
   if (slot !== undefined) {
     slot.latestToken = allocateErrorOccurrence();
   }
-  prefetchErrorsByClient.get(client)?.delete(key);
+  state.prefetchErrors.delete(key);
 }
 
 /** Records nonfatal route errors observed during SSR so `serializeRouteErrors` can emit them. */
@@ -353,18 +341,13 @@ export function recordSsrRouteErrors(
   variables: Variables,
   errors: readonly GraphQLResponseError[],
 ): void {
-  ensureClearHook(client);
-  let map = ssrErrorsByClient.get(client);
+  const state = stateFor(client);
   const key = routeErrorKey(artifactHash, variables);
   if (errors.length === 0) {
-    map?.delete(key);
+    state.ssrErrors.delete(key);
     return;
   }
-  if (map === undefined) {
-    map = new Map();
-    ssrErrorsByClient.set(client, map);
-  }
-  map.set(key, Object.freeze([...errors]));
+  state.ssrErrors.set(key, Object.freeze([...errors]));
 }
 
 /**
@@ -372,7 +355,7 @@ export function recordSsrRouteErrors(
  * alongside the cache snapshot. Returns `undefined` when no nonfatal errors were recorded.
  */
 export function serializeRouteErrors(client: Client): SerializedRouteErrors | undefined {
-  const map = ssrErrorsByClient.get(client);
+  const map = stateByClient.get(client)?.ssrErrors;
   if (map === undefined || map.size === 0) {
     return undefined;
   }
@@ -419,7 +402,7 @@ export function hydrateRouteErrors(client: Client, serialized: unknown): void {
   if (typeof serialized !== 'object' || serialized === null || Array.isArray(serialized)) {
     return;
   }
-  const map = prefetchMapFor(client);
+  const map = stateFor(client).prefetchErrors;
   for (const [key, value] of Object.entries(serialized)) {
     if (!Array.isArray(value)) {
       continue;

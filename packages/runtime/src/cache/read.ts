@@ -177,23 +177,9 @@ export function readForSubscription(
   return { data, refs };
 }
 
-/** Options for whole-operation fetch completeness checking. */
-export interface CompletenessOptions {
-  readonly selection: SubscriptionSelection;
-  readonly parent?: RecordId;
-  readonly variables?: Variables;
-  readonly layer?: CacheLayer;
-  readonly skipDeferred?: boolean;
-}
-
 const hiddenOrFragmentCache = new WeakMap<SubscriptionSelection, boolean>();
 
-/**
- * `true` when any node in `selection` holds a masked-out non-`__typename` field or a fragment
- * spread/alias. Selections where this returns `false` need no second pass for fetch completeness
- * because the masked read already checked every requested field.
- */
-export function hasHiddenOrFragments(selection: SubscriptionSelection): boolean {
+function hasHiddenOrFragments(selection: SubscriptionSelection): boolean {
   const cached = hiddenOrFragmentCache.get(selection);
   if (cached !== undefined) {
     return cached;
@@ -244,22 +230,6 @@ export function hasHiddenOrFragments(selection: SubscriptionSelection): boolean 
   return result;
 }
 
-/**
- * Checks whole-operation fetch completeness (including masked child fields and spread fragments)
- * without allocating objects, short-circuiting on the first missing field.
- */
-export function isSelectionComplete(context: ReadContext, options: CompletenessOptions): boolean {
-  return checkRecordComplete(
-    context,
-    options.selection,
-    options.parent ?? '_ROOT_',
-    options.variables ?? {},
-    options.layer,
-    null,
-    options.skipDeferred === true,
-  );
-}
-
 function checkRecordComplete(
   context: ReadContext,
   selection: SubscriptionSelection,
@@ -267,7 +237,6 @@ function checkRecordComplete(
   variables: Variables,
   top: CacheLayer | undefined,
   stepsFromConnection: number | null,
-  skipDeferred: boolean,
 ): boolean {
   if (!context.storage.hasRecord(recordId, top)) {
     return false;
@@ -296,39 +265,13 @@ function checkRecordComplete(
       if (!isIncluded(spec, variables)) {
         continue;
       }
-      if (
-        skipDeferred &&
-        spec.defer !== undefined &&
-        spec.defer.kind === 'fragment' &&
-        isDeferActive(spec.defer, variables)
-      ) {
-        continue;
-      }
-      if (
-        !checkFieldComplete(
-          context,
-          spec,
-          recordId,
-          variables,
-          top,
-          stepsFromConnection,
-          skipDeferred,
-        )
-      ) {
+      if (!checkFieldComplete(context, spec, recordId, variables, top, stepsFromConnection)) {
         return false;
       }
     }
   }
 
-  return checkSpreadsComplete(
-    context,
-    selection,
-    recordId,
-    variables,
-    top,
-    stepsFromConnection,
-    skipDeferred,
-  );
+  return checkSpreadsComplete(context, selection, recordId, variables, top, stepsFromConnection);
 }
 
 function checkFieldComplete(
@@ -338,7 +281,6 @@ function checkFieldComplete(
   variables: Variables,
   top: CacheLayer | undefined,
   stepsFromConnection: number | null,
-  skipDeferred: boolean,
 ): boolean {
   const nextStep = nextSteps(stepsFromConnection, spec);
   if (spec.list !== undefined && !spec.list.connection) {
@@ -349,7 +291,7 @@ function checkFieldComplete(
     if (spec.selection !== undefined || spec.abstractFields !== undefined) {
       for (let index = 0; index < ids.length; index += 1) {
         const id = ids[index]!;
-        if (!checkLinkedComplete(context, spec, id, variables, top, nextStep, skipDeferred)) {
+        if (!checkLinkedComplete(context, spec, id, variables, top, nextStep)) {
           return false;
         }
       }
@@ -370,17 +312,26 @@ function checkFieldComplete(
     return true;
   }
   if (Array.isArray(value)) {
-    return checkArrayComplete(context, spec, value, variables, top, nextStep, skipDeferred);
+    return checkArrayComplete(context, spec, value, variables, top, nextStep);
   }
   if (resolved.link) {
     return (
       typeof value !== 'string' ||
-      checkLinkedComplete(context, spec, value, variables, top, nextStep, skipDeferred)
+      checkLinkedComplete(context, spec, value, variables, top, nextStep)
     );
   }
+  return !isRecord(value) || checkInlineComplete(context, spec, value, variables, top, nextStep);
+}
+
+function isPlainMaskedField(spec: FieldSpec): boolean {
   return (
-    !isRecord(value) ||
-    checkInlineComplete(context, spec, value, variables, top, nextStep, skipDeferred)
+    spec.selection === undefined &&
+    spec.abstractFields === undefined &&
+    spec.directives === undefined &&
+    spec.list === undefined &&
+    spec.defer === undefined &&
+    spec.keyRaw !== 'cursor' &&
+    !spec.keyRaw.includes('$')
   );
 }
 
@@ -415,15 +366,7 @@ function getMaskedCheckPlan(selection: SubscriptionSelection): MaskedCheckPlan {
       if (spec.visible === true) {
         continue;
       }
-      if (
-        spec.selection === undefined &&
-        spec.abstractFields === undefined &&
-        spec.directives === undefined &&
-        spec.list === undefined &&
-        spec.defer === undefined &&
-        spec.keyRaw !== 'cursor' &&
-        !spec.keyRaw.includes('$')
-      ) {
+      if (isPlainMaskedField(spec)) {
         plainMaskedKeys.push(spec.keyRaw);
       } else {
         hasComplexMasked = true;
@@ -575,7 +518,6 @@ function checkSpreadsComplete(
   variables: Variables,
   top: CacheLayer | undefined,
   stepsFromConnection: number | null,
-  skipDeferred: boolean,
 ): boolean {
   const spreads = selection.fragments;
   if (spreads !== undefined) {
@@ -590,9 +532,6 @@ function checkSpreadsComplete(
       if (!isIncluded(spread, variables)) {
         continue;
       }
-      if (skipDeferred && spread.defer !== undefined && isDeferActive(spread.defer, variables)) {
-        continue;
-      }
       const fragment = context.fragments.get(name);
       if (fragment === undefined) {
         continue;
@@ -600,18 +539,8 @@ function checkSpreadsComplete(
       if (isSpreadCoveredByFields(selection, fragment, spread)) {
         continue;
       }
-      const childVars = spreadVariablesForCheck(variables, spread);
-      if (
-        !checkRecordComplete(
-          context,
-          fragment,
-          recordId,
-          childVars,
-          top,
-          stepsFromConnection,
-          skipDeferred,
-        )
-      ) {
+      const childVars = spreadVariables(variables, spread);
+      if (!checkRecordComplete(context, fragment, recordId, childVars, top, stepsFromConnection)) {
         return false;
       }
     }
@@ -631,18 +560,8 @@ function checkSpreadsComplete(
       if (fragment === undefined) {
         continue;
       }
-      const childVars = spreadVariablesForCheck(variables, spec);
-      if (
-        !checkRecordComplete(
-          context,
-          fragment,
-          recordId,
-          childVars,
-          top,
-          stepsFromConnection,
-          skipDeferred,
-        )
-      ) {
+      const childVars = spreadVariables(variables, spec);
+      if (!checkRecordComplete(context, fragment, recordId, childVars, top, stepsFromConnection)) {
         return false;
       }
     }
@@ -658,7 +577,6 @@ function checkLinkedComplete(
   variables: Variables,
   top: CacheLayer | undefined,
   stepsFromConnection: number | null,
-  skipDeferred: boolean,
 ): boolean {
   const branches = spec.abstractFields;
   if (branches !== undefined) {
@@ -666,20 +584,7 @@ function checkLinkedComplete(
     if (typeof typename === 'string') {
       const branch = branches[typename] ?? branches['%other'];
       if (branch !== undefined) {
-        if (
-          !checkRecordComplete(
-            context,
-            branch,
-            recordId,
-            variables,
-            top,
-            stepsFromConnection,
-            skipDeferred,
-          )
-        ) {
-          return false;
-        }
-        return true;
+        return checkRecordComplete(context, branch, recordId, variables, top, stepsFromConnection);
       }
     }
   }
@@ -691,7 +596,6 @@ function checkLinkedComplete(
       variables,
       top,
       stepsFromConnection,
-      skipDeferred,
     );
   }
   return true;
@@ -704,7 +608,6 @@ function checkArrayComplete(
   variables: Variables,
   top: CacheLayer | undefined,
   stepsFromConnection: number | null,
-  skipDeferred: boolean,
 ): boolean {
   for (let index = 0; index < value.length; index += 1) {
     const entry = value[index];
@@ -712,32 +615,20 @@ function checkArrayComplete(
       continue;
     }
     if (typeof entry === 'string') {
-      if (
-        !checkLinkedComplete(
-          context,
-          spec,
-          entry,
-          variables,
-          top,
-          stepsFromConnection,
-          skipDeferred,
-        )
-      ) {
+      if (!checkLinkedComplete(context, spec, entry, variables, top, stepsFromConnection)) {
         return false;
       }
       continue;
     }
     if (Array.isArray(entry)) {
-      if (
-        !checkArrayComplete(context, spec, entry, variables, top, stepsFromConnection, skipDeferred)
-      ) {
+      if (!checkArrayComplete(context, spec, entry, variables, top, stepsFromConnection)) {
         return false;
       }
       continue;
     }
     if (
       isRecord(entry) &&
-      !checkInlineComplete(context, spec, entry, variables, top, stepsFromConnection, skipDeferred)
+      !checkInlineComplete(context, spec, entry, variables, top, stepsFromConnection)
     ) {
       return false;
     }
@@ -752,7 +643,6 @@ function checkInlineComplete(
   variables: Variables,
   top: CacheLayer | undefined,
   stepsFromConnection: number | null,
-  skipDeferred: boolean,
 ): boolean {
   const branches = spec.abstractFields;
   if (branches !== undefined) {
@@ -767,7 +657,6 @@ function checkInlineComplete(
           variables,
           top,
           stepsFromConnection,
-          skipDeferred,
         );
       }
     }
@@ -780,7 +669,6 @@ function checkInlineComplete(
       variables,
       top,
       stepsFromConnection,
-      skipDeferred,
     );
   }
   return true;
@@ -793,7 +681,6 @@ function checkInlineObjectComplete(
   variables: Variables,
   top: CacheLayer | undefined,
   stepsFromConnection: number | null,
-  skipDeferred: boolean,
 ): boolean {
   const fields = selection.fields;
   if (fields !== undefined) {
@@ -809,24 +696,7 @@ function checkInlineObjectComplete(
         continue;
       }
       if (
-        skipDeferred &&
-        spec.defer !== undefined &&
-        spec.defer.kind === 'fragment' &&
-        isDeferActive(spec.defer, variables)
-      ) {
-        continue;
-      }
-      if (
-        !checkInlineFieldComplete(
-          context,
-          name,
-          spec,
-          value,
-          variables,
-          top,
-          stepsFromConnection,
-          skipDeferred,
-        )
+        !checkInlineFieldComplete(context, name, spec, value, variables, top, stepsFromConnection)
       ) {
         return false;
       }
@@ -843,7 +713,6 @@ function checkInlineFieldComplete(
   variables: Variables,
   top: CacheLayer | undefined,
   stepsFromConnection: number | null,
-  skipDeferred: boolean,
 ): boolean {
   if (!(name in value)) {
     return stepsFromConnection === 1 && evaluateKey(spec.keyRaw, variables) === 'cursor';
@@ -857,18 +726,16 @@ function checkInlineFieldComplete(
   }
   const nextStep = nextSteps(stepsFromConnection, spec);
   if (typeof entry === 'string') {
-    return checkLinkedComplete(context, spec, entry, variables, top, nextStep, skipDeferred);
+    return checkLinkedComplete(context, spec, entry, variables, top, nextStep);
   }
   if (Array.isArray(entry)) {
-    return checkArrayComplete(context, spec, entry, variables, top, nextStep, skipDeferred);
+    return checkArrayComplete(context, spec, entry, variables, top, nextStep);
   }
-  return (
-    !isRecord(entry) ||
-    checkInlineComplete(context, spec, entry, variables, top, nextStep, skipDeferred)
-  );
+  return !isRecord(entry) || checkInlineComplete(context, spec, entry, variables, top, nextStep);
 }
 
-function spreadVariablesForCheck(
+/** Derives child variables for a fragment spread or alias, clearing unbound fragment arguments. */
+export function spreadVariables(
   variables: Variables,
   spread: Pick<FragmentSpec | FragmentAliasSpec, 'arguments' | 'defaults' | 'unbound'>,
 ): Variables {
@@ -1006,25 +873,9 @@ function readRecord(
           checkComplexMasked &&
           !state.fetchPartial &&
           name !== '__typename' &&
-          !(
-            spec.selection === undefined &&
-            spec.abstractFields === undefined &&
-            spec.directives === undefined &&
-            spec.list === undefined &&
-            spec.defer === undefined &&
-            spec.keyRaw !== 'cursor' &&
-            !spec.keyRaw.includes('$')
-          ) &&
+          !isPlainMaskedField(spec) &&
           isIncluded(spec, state.variables) &&
-          !checkFieldComplete(
-            state.context,
-            spec,
-            recordId,
-            state.variables,
-            state.top,
-            stepsHere,
-            false,
-          )
+          !checkFieldComplete(state.context, spec, recordId, state.variables, state.top, stepsHere)
         ) {
           state.fetchPartial = true;
         }
@@ -1179,7 +1030,6 @@ function readRecord(
         state.variables,
         state.top,
         stepsHere,
-        false,
       )
     ) {
       state.fetchPartial = true;
@@ -1247,7 +1097,7 @@ function spreadReadState(
  * bare `@paginate` writes no list spec, and keying the reset off `spec.list` alone left its
  * synthesized edges reporting a missing cursor as partial data (`review-f5e`, §6.7).
  */
-function nextSteps(steps: number | null, spec: FieldSpec): number | null {
+export function nextSteps(steps: number | null, spec: FieldSpec): number | null {
   let next = steps;
   if (next !== null) {
     next = next >= 2 ? null : next + 1;
@@ -1306,9 +1156,10 @@ function readField(
     return MISSING;
   }
 
+  const hasComposite = spec.selection !== undefined || spec.abstractFields !== undefined;
   if (
     Array.isArray(resolved.value) &&
-    spec.selection !== undefined &&
+    hasComposite &&
     (resolved.link || resolved.value.some((entry) => isRecord(entry)))
   ) {
     return readElementArray(state, spec, resolved.value, previous);
@@ -1316,14 +1167,14 @@ function readField(
 
   if (!resolved.link) {
     const value = resolved.value;
-    if (spec.selection === undefined) {
+    if (!hasComposite) {
       return { missing: false, value: unmarshalField(state, spec, value, previous) };
     }
     return readInline(state, spec, value, previous);
   }
 
   const link = resolved.value;
-  if (spec.selection === undefined) {
+  if (!hasComposite) {
     return { missing: false, value: unmarshalField(state, spec, link, previous) };
   }
   if (!isLinkValue(link)) {
@@ -1554,7 +1405,15 @@ function readInline(
   if (!isRecord(value)) {
     return { missing: false, value };
   }
-  const read = readInlineObject(state, spec.selection ?? {}, value, previous);
+  const baseSelection = spec.selection ?? {};
+  const branches = spec.abstractFields;
+  const inlineBranch =
+    branches !== undefined && typeof value['__typename'] === 'string'
+      ? (branches[value['__typename']] ?? branches['%other'])
+      : undefined;
+  const effectiveSelection =
+    inlineBranch === undefined ? baseSelection : mergeSelections(baseSelection, inlineBranch);
+  const read = readInlineObject(state, effectiveSelection, value, previous);
   if (read.cascaded) {
     return cascadedField(read.requiredNullPath);
   }
@@ -1588,7 +1447,6 @@ function readInlineObject(
           state.variables,
           state.top,
           stepsHere,
-          false,
         )
       ) {
         state.fetchPartial = true;
@@ -1988,7 +1846,7 @@ function sameOccurrence(
 }
 
 /** Shallow `Object.is` over a variables record. */
-function sameVariables(left: Variables, right: Variables): boolean {
+export function sameVariables(left: Variables, right: Variables): boolean {
   const leftKeys = Object.keys(left);
   const rightKeys = Object.keys(right);
   if (leftKeys.length !== rightKeys.length) {
@@ -2031,7 +1889,8 @@ function selectionFor(
     return base;
   }
   const typename = state.context.storage.get(recordId, '__typename', state.top);
-  const branch = typeof typename === 'string' ? branches[typename] : undefined;
+  const branch =
+    typeof typename === 'string' ? (branches[typename] ?? branches['%other']) : undefined;
   if (branch === undefined) {
     return base;
   }
@@ -2042,9 +1901,14 @@ function mergeSelections(
   base: SubscriptionSelection,
   extra: SubscriptionSelection,
 ): SubscriptionSelection {
+  const fragmentAliases =
+    base.fragmentAliases === undefined && extra.fragmentAliases === undefined
+      ? undefined
+      : { ...base.fragmentAliases, ...extra.fragmentAliases };
   return {
     fields: { ...base.fields, ...extra.fields },
     fragments: { ...base.fragments, ...extra.fragments },
+    ...(fragmentAliases === undefined ? {} : { fragmentAliases }),
     abstractFields: { ...base.abstractFields, ...extra.abstractFields },
   };
 }

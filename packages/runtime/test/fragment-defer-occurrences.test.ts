@@ -25,6 +25,73 @@ import {
 
 const TYPENAME: FieldSpec = { type: 'String', modifiers: 'String!', keyRaw: '__typename' };
 
+function speciesCompanionArtifact(name: string, field: string): Artifact<'query'> {
+  return {
+    name,
+    kind: 'query',
+    hash: name.toLowerCase(),
+    raw: `query ${name}($id: Int!) { species(id: $id) { __typename id ${field} } }`,
+    rootType: 'Query',
+    stripVariables: [],
+    pluginData: {},
+    partial: false,
+    refetchTarget: {
+      field: 'species',
+      keyField: 'id',
+      argName: 'id',
+      argType: 'Int!',
+      targetType: 'Species',
+      inlineFragment: false,
+    },
+    selection: {
+      fields: {
+        __typename: TYPENAME,
+        species: {
+          type: 'Species',
+          modifiers: 'Species',
+          keyRaw: 'species(id:$id)',
+          nullable: true,
+          visible: true,
+          selection: {
+            fields: {
+              __typename: TYPENAME,
+              id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
+              [field]: {
+                type: 'String',
+                modifiers: 'String',
+                keyRaw: field,
+                nullable: true,
+                visible: true,
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+}
+
+function seedSpecies(client: ReturnType<typeof createClient>, aliases: readonly string[]): void {
+  const fields: Record<string, FieldSpec> = {};
+  const data: Record<string, unknown> = {};
+  for (const alias of aliases) {
+    fields[alias] = {
+      type: 'Species',
+      modifiers: 'Species',
+      keyRaw: 'species(id:1)',
+      selection: {
+        fields: {
+          __typename: TYPENAME,
+          id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id' },
+          name: { type: 'String', modifiers: 'String!', keyRaw: 'name' },
+        },
+      },
+    };
+    data[alias] = { __typename: 'Species', id: 1, name: 'Bulbasaur' };
+  }
+  client.cache.write({ selection: { fields }, data, variables: {} });
+}
+
 const FLAVOR_SPEC = {
   label: 'flavor',
   path: [] as readonly string[],
@@ -514,48 +581,7 @@ describe('per-occurrence deferred tracking', () => {
     let companionMode: 'ok' | 'errors' | 'throw' = 'ok';
     let companionCalls = 0;
 
-    const evoCompanion: Artifact<'query'> = {
-      name: 'EvoRefetch',
-      kind: 'query',
-      hash: 'evo-refetch',
-      raw: 'query EvoRefetch($id: Int!) { species(id: $id) { __typename id evo_note } }',
-      rootType: 'Query',
-      stripVariables: [],
-      pluginData: {},
-      partial: false,
-      refetchTarget: {
-        field: 'species',
-        keyField: 'id',
-        argName: 'id',
-        argType: 'Int!',
-        targetType: 'Species',
-        inlineFragment: false,
-      },
-      selection: {
-        fields: {
-          __typename: TYPENAME,
-          species: {
-            type: 'Species',
-            modifiers: 'Species',
-            keyRaw: 'species(id:$id)',
-            nullable: true,
-            visible: true,
-            selection: {
-              fields: {
-                __typename: TYPENAME,
-                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
-                evo_note: {
-                  type: 'String',
-                  modifiers: 'String',
-                  keyRaw: 'evo_note',
-                  visible: true,
-                },
-              },
-            },
-          },
-        },
-      },
-    };
+    const evoCompanion = speciesCompanionArtifact('EvoRefetch', 'evo_note');
 
     const evoFragment: Artifact<'fragment', { evo_note?: string | null }> = {
       name: 'EvoChild',
@@ -892,41 +918,7 @@ describe('per-occurrence deferred tracking', () => {
     client.dispose();
 
     const browser = createClient({ fetch: async () => ({ data: {} }) });
-    browser.cache.write({
-      selection: {
-        fields: {
-          first: {
-            type: 'Species',
-            modifiers: 'Species',
-            keyRaw: 'species(id:1)',
-            selection: {
-              fields: {
-                __typename: TYPENAME,
-                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id' },
-                name: { type: 'String', modifiers: 'String!', keyRaw: 'name' },
-              },
-            },
-          },
-          second: {
-            type: 'Species',
-            modifiers: 'Species',
-            keyRaw: 'species(id:1)',
-            selection: {
-              fields: {
-                __typename: TYPENAME,
-                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id' },
-                name: { type: 'String', modifiers: 'String!', keyRaw: 'name' },
-              },
-            },
-          },
-        },
-      },
-      data: {
-        first: { __typename: 'Species', id: 1, name: 'Bulbasaur' },
-        second: { __typename: 'Species', id: 1, name: 'Bulbasaur' },
-      },
-      variables: {},
-    });
+    seedSpecies(browser, ['first', 'second']);
     browser.hydratePendingDeferred([{ recordId: 'Species:1', label: 'flavor', path: ['first'] }]);
     const hydratedRead = browser.readQuery(dualQueryArtifact, {});
     const hydratedFirst = panelRefOf(hydratedRead.data?.first);
@@ -940,46 +932,7 @@ describe('per-occurrence deferred tracking', () => {
       flavor: 'ready',
     });
 
-    const failingCompanion: Artifact<'query'> = {
-      name: 'SpeciesPanel_flavor_client',
-      kind: 'query',
-      hash: 'species-panel-flavor-client',
-      raw: 'query SpeciesPanel_flavor_client($id: Int!) { species(id: $id) { __typename id flavor_text } }',
-      rootType: 'Query',
-      stripVariables: [],
-      pluginData: {},
-      partial: false,
-      refetchTarget: {
-        field: 'species',
-        keyField: 'id',
-        argName: 'id',
-        argType: 'Int!',
-        targetType: 'Species',
-        inlineFragment: false,
-      },
-      selection: {
-        fields: {
-          species: {
-            type: 'Species',
-            modifiers: 'Species',
-            keyRaw: 'species(id:$id)',
-            selection: {
-              fields: {
-                __typename: TYPENAME,
-                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
-                flavor_text: {
-                  type: 'String',
-                  modifiers: 'String',
-                  keyRaw: 'flavor_text',
-                  nullable: true,
-                  visible: true,
-                },
-              },
-            },
-          },
-        },
-      },
-    };
+    const failingCompanion = speciesCompanionArtifact('SpeciesPanel_flavor_client', 'flavor_text');
     const clientPanelArtifact: Artifact<'fragment'> = {
       ...panelArtifact,
       deferred: [{ label: 'flavor', path: [], kind: 'fragment', client: true, fragment: 'Flavor' }],
@@ -991,41 +944,7 @@ describe('per-occurrence deferred tracking', () => {
         errors: [{ message: 'companion failed' }],
       }),
     });
-    failingBrowser.cache.write({
-      selection: {
-        fields: {
-          first: {
-            type: 'Species',
-            modifiers: 'Species',
-            keyRaw: 'species(id:1)',
-            selection: {
-              fields: {
-                __typename: TYPENAME,
-                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id' },
-                name: { type: 'String', modifiers: 'String!', keyRaw: 'name' },
-              },
-            },
-          },
-          second: {
-            type: 'Species',
-            modifiers: 'Species',
-            keyRaw: 'species(id:1)',
-            selection: {
-              fields: {
-                __typename: TYPENAME,
-                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id' },
-                name: { type: 'String', modifiers: 'String!', keyRaw: 'name' },
-              },
-            },
-          },
-        },
-      },
-      data: {
-        first: { __typename: 'Species', id: 1, name: 'Bulbasaur' },
-        second: { __typename: 'Species', id: 1, name: 'Bulbasaur' },
-      },
-      variables: {},
-    });
+    seedSpecies(failingBrowser, ['first', 'second']);
     failingBrowser.hydratePendingDeferred([
       { recordId: 'Species:1', label: 'flavor', ownerFragment: 'SpeciesPanel', path: ['first'] },
     ]);
@@ -1289,46 +1208,7 @@ describe('per-occurrence deferred tracking', () => {
   });
 
   it('settles overlapping companion fetches for distinct parent occurrences at the same path', async () => {
-    const companion: Artifact<'query'> = {
-      name: 'OverlapFlavorCompanion',
-      kind: 'query',
-      hash: 'overlap-flavor-companion',
-      raw: 'query OverlapFlavorCompanion($id: Int!) { species(id: $id) { __typename id flavor_text } }',
-      rootType: 'Query',
-      stripVariables: [],
-      pluginData: {},
-      partial: false,
-      refetchTarget: {
-        field: 'species',
-        keyField: 'id',
-        argName: 'id',
-        argType: 'Int!',
-        targetType: 'Species',
-        inlineFragment: false,
-      },
-      selection: {
-        fields: {
-          species: {
-            type: 'Species',
-            modifiers: 'Species',
-            keyRaw: 'species(id:$id)',
-            selection: {
-              fields: {
-                __typename: TYPENAME,
-                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
-                flavor_text: {
-                  type: 'String',
-                  modifiers: 'String',
-                  keyRaw: 'flavor_text',
-                  nullable: true,
-                  visible: true,
-                },
-              },
-            },
-          },
-        },
-      },
-    };
+    const companion = speciesCompanionArtifact('OverlapFlavorCompanion', 'flavor_text');
     const overlapPanel: Artifact<'fragment'> = {
       ...panelArtifact,
       deferred: [{ label: 'flavor', path: [], kind: 'fragment', client: true, fragment: 'Flavor' }],
@@ -1338,26 +1218,7 @@ describe('per-occurrence deferred tracking', () => {
     const client = createClient({
       fetch: async () => ({ data: null, errors: [{ message: 'companion failed' }] }),
     });
-    client.cache.write({
-      selection: {
-        fields: {
-          species: {
-            type: 'Species',
-            modifiers: 'Species',
-            keyRaw: 'species(id:1)',
-            selection: {
-              fields: {
-                __typename: TYPENAME,
-                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id' },
-                name: { type: 'String', modifiers: 'String!', keyRaw: 'name' },
-              },
-            },
-          },
-        },
-      },
-      data: { species: { __typename: 'Species', id: 1, name: 'Bulbasaur' } },
-      variables: {},
-    });
+    seedSpecies(client, ['species']);
 
     const refA: FragmentReference = {
       parent: 'Species:1',

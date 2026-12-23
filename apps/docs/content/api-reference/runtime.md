@@ -2,7 +2,7 @@
 slug: "runtime"
 package: "@flamme-graphql/runtime"
 subpaths: "@flamme-graphql/runtime/core"
-exports: 198
+exports: 196
 summary: "The client, document store, plugin pipeline, and normalized cache. Framework-agnostic and free of workspace dependencies."
 ---
 
@@ -1933,7 +1933,6 @@ class Cache {
   constructor(config: CacheConfig, clock?: () => number);
   get epoch(): number;
   read<TData>(options: ReadOptions): ReadResult<TData>;
-  isSelectionComplete(options: CompletenessOptions): boolean;
   detectPayloadOmissions(
     selection: SubscriptionSelection,
     data: unknown,
@@ -2538,64 +2537,6 @@ interface SnapshotScopeInput {
 interface FlammeRuntimeErrorOptions {
   readonly hint?: string;
   readonly cause?: unknown;
-}
-```
-
-### `DeferredOccurrenceTracker`
-
-`class` · `src/deferred-tracker.ts`
-
-```ts
-class DeferredOccurrenceTracker {
-  allocateRequestId(): number;
-  hydratedRequestId(): number | undefined;
-  announce(requestId: number, announcements: readonly DeferredAnnouncement[]): void;
-  deliver(
-    requestId: number,
-    path: readonly (string | number)[],
-    recordId: RecordId | undefined,
-    wireLabel: string | undefined,
-  ): void;
-  fail(
-    requestId: number,
-    path: readonly (string | number)[],
-    recordId: RecordId | undefined,
-    wireLabel: string | undefined,
-    errors: readonly GraphQLResponseError[] | undefined,
-  ): void;
-  cancel(requestId: number): void;
-  finish(requestId: number, errors?: readonly GraphQLResponseError[]): void;
-  statusForFragment(
-    cache: Cache,
-    artifact: Artifact,
-    reference: FragmentReference | null | undefined,
-  ): FragmentDeferredSnapshot;
-  subscribe(recordId: RecordId, listener: () => void): () => void;
-  serializePending(): readonly SerializedDeferredOccurrence[];
-  hydratePending(entries: readonly SerializedDeferredOccurrence[] | undefined): void;
-  clear(): void;
-  isPending(
-    recordId: RecordId,
-    label: string,
-    ownerFragment?: string,
-    path?: readonly (string | number)[],
-    parentRequestId?: number,
-  ): boolean;
-}
-```
-
-### `DeferredAnnouncement`
-
-`interface` · `src/deferred-tracker.ts`
-
-```ts
-interface DeferredAnnouncement {
-  readonly path: readonly (string | number)[];
-  readonly recordId: RecordId;
-  readonly wireLabel: string;
-  readonly sourceLabel?: string;
-  readonly ownerFragment?: string;
-  readonly parentRequestId?: number;
 }
 ```
 
