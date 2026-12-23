@@ -712,6 +712,35 @@ describe('createSubscriptionRouter and external subscription feeds', () => {
 
     router.dispose();
     expect(siblingNexts).toBe(0);
+
+    let syncChildUnsubscribed = 0;
+    const syncChildTransport = (
+      _req: TransportRequest,
+      handlers: Parameters<SubscribeFn>[1],
+    ): (() => void) => {
+      handlers.complete();
+      return () => {
+        syncChildUnsubscribed += 1;
+      };
+    };
+    syncChildTransport.dispose = () => undefined;
+    syncChildTransport.disposed = false;
+    syncChildTransport.connected = false;
+    syncChildTransport.active = 0;
+
+    const childRouter = createSubscriptionRouter({
+      routes: { SyncChild: syncChildTransport },
+    });
+    const unsubChild = childRouter(req('SyncChild'), {
+      next: () => undefined,
+      error: () => undefined,
+      complete: () => undefined,
+    });
+    expect(syncChildUnsubscribed).toBe(0);
+    unsubChild();
+    unsubChild();
+    expect(syncChildUnsubscribed).toBe(1);
+    childRouter.dispose();
   });
 
   it('restarts only once for the final epoch when an earlier clearData listener nests clearData()', async () => {

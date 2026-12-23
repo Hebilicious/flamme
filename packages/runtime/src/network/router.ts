@@ -157,12 +157,10 @@ export function createSubscriptionRouter(
       return () => undefined;
     }
 
-    if (disposed || entry.ended) {
-      if (disposed || !entry.isTransport) {
-        try {
-          closeChild();
-        } catch {}
-      }
+    if (disposed || (entry.ended && !entry.isTransport)) {
+      try {
+        closeChild();
+      } catch {}
       return () => undefined;
     }
     entry.closeChild = closeChild;
