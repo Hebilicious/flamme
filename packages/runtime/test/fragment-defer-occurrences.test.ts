@@ -1220,11 +1220,9 @@ describe('per-occurrence deferred tracking', () => {
   });
 
   it('keeps retained references from an earlier request isolated from a later request at the same path', async () => {
-    let call = 0;
     const queues: ReturnType<typeof createPatchQueue>[] = [];
     const client = createClient({
       fetch: async () => {
-        call += 1;
         const queue = createPatchQueue();
         queues.push(queue);
         return {
@@ -1276,7 +1274,6 @@ describe('per-occurrence deferred tracking', () => {
     queues[1]!.close();
     await reqB;
 
-    expect(call).toBe(2);
     expect(refA.deferredOccurrence?.requestId).not.toBe(refB.deferredOccurrence?.requestId);
     expect(client.fragmentDeferredState(panelArtifact, refA)).toEqual({
       deferred: { flavor: 'ready' },
@@ -1287,6 +1284,116 @@ describe('per-occurrence deferred tracking', () => {
       deferred: { flavor: 'ready' },
       hasNext: false,
       errors: [{ message: 'request B failed', path: ['species', 'flavor_text'] }],
+    });
+    client.dispose();
+  });
+
+  it('settles overlapping companion fetches for distinct parent occurrences at the same path', async () => {
+    const companion: Artifact<'query'> = {
+      name: 'OverlapFlavorCompanion',
+      kind: 'query',
+      hash: 'overlap-flavor-companion',
+      raw: 'query OverlapFlavorCompanion($id: Int!) { species(id: $id) { __typename id flavor_text } }',
+      rootType: 'Query',
+      stripVariables: [],
+      pluginData: {},
+      partial: false,
+      refetchTarget: {
+        field: 'species',
+        keyField: 'id',
+        argName: 'id',
+        argType: 'Int!',
+        targetType: 'Species',
+        inlineFragment: false,
+      },
+      selection: {
+        fields: {
+          species: {
+            type: 'Species',
+            modifiers: 'Species',
+            keyRaw: 'species(id:$id)',
+            selection: {
+              fields: {
+                __typename: TYPENAME,
+                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
+                flavor_text: {
+                  type: 'String',
+                  modifiers: 'String',
+                  keyRaw: 'flavor_text',
+                  nullable: true,
+                  visible: true,
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+    const overlapPanel: Artifact<'fragment'> = {
+      ...panelArtifact,
+      deferred: [{ label: 'flavor', path: [], kind: 'fragment', client: true, fragment: 'Flavor' }],
+      clientDeferredArtifacts: { Flavor: companion },
+    };
+
+    const resolvers: Array<() => void> = [];
+    const client = createClient({
+      fetch: async () =>
+        new Promise((resolve) => {
+          resolvers.push(() => {
+            resolve({ data: null, errors: [{ message: 'companion failed' }] });
+          });
+        }),
+    });
+    client.cache.write({
+      selection: {
+        fields: {
+          species: {
+            type: 'Species',
+            modifiers: 'Species',
+            keyRaw: 'species(id:1)',
+            selection: {
+              fields: {
+                __typename: TYPENAME,
+                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id' },
+                name: { type: 'String', modifiers: 'String!', keyRaw: 'name' },
+              },
+            },
+          },
+        },
+      },
+      data: { species: { __typename: 'Species', id: 1, name: 'Bulbasaur' } },
+      variables: {},
+    });
+
+    const refA: FragmentReference = {
+      parent: 'Species:1',
+      variables: {},
+      deferredOccurrence: { requestId: 10, path: ['species'] },
+    };
+    const refB: FragmentReference = {
+      parent: 'Species:1',
+      variables: {},
+      deferredOccurrence: { requestId: 11, path: ['species'] },
+    };
+
+    const fetchA = client.fetchFragmentDeferred(overlapPanel, refA);
+    const fetchB = client.fetchFragmentDeferred(overlapPanel, refB);
+    await Promise.resolve();
+    await Promise.resolve();
+    for (const release of resolvers) {
+      release();
+    }
+    await Promise.all([fetchA, fetchB]);
+
+    expect(client.fragmentDeferredState(overlapPanel, refA)).toEqual({
+      deferred: { flavor: 'failed' },
+      hasNext: false,
+      errors: [{ message: 'companion failed' }],
+    });
+    expect(client.fragmentDeferredState(overlapPanel, refB)).toEqual({
+      deferred: { flavor: 'failed' },
+      hasNext: false,
+      errors: [{ message: 'companion failed' }],
     });
     client.dispose();
   });

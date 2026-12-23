@@ -475,6 +475,7 @@ export class DeferredOccurrenceTracker {
     label: string,
     ownerFragment?: string,
     path?: readonly (string | number)[],
+    parentRequestId?: number,
   ): boolean {
     const pk = path === undefined ? undefined : pathKeyOf(path);
     for (const list of this.#byRequest.values()) {
@@ -486,7 +487,10 @@ export class DeferredOccurrenceTracker {
           (entry.ownerFragment === undefined ||
             ownerFragment === undefined ||
             entry.ownerFragment === ownerFragment) &&
-          (pk === undefined || entry.pathKey === pk)
+          (pk === undefined || entry.pathKey === pk) &&
+          (parentRequestId === undefined ||
+            entry.parentRequestId === parentRequestId ||
+            entry.requestId === parentRequestId)
         ) {
           return true;
         }

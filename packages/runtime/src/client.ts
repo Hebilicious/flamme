@@ -636,6 +636,7 @@ export class Client {
     const internals = internalsOf(this, 'fetchFragmentDeferred');
     const tracker = internals.deferredTracker;
     const basePath = reference.deferredOccurrence?.path;
+    const parentRequestId = reference.deferredOccurrence?.requestId;
     const entryPathOf = (specPath: readonly (string | number)[]): readonly (string | number)[] =>
       basePath === undefined || basePath.length === 0
         ? specPath
@@ -654,6 +655,7 @@ export class Client {
           spec.sourceLabel ?? spec.label,
           artifact.name,
           basePath === undefined ? undefined : entryPathOf(spec.path),
+          parentRequestId,
         ),
     );
     if (specs.length === 0) {
@@ -661,7 +663,6 @@ export class Client {
     }
     const batcher = internals.missingBatcher;
     const requestId = tracker.allocateRequestId();
-    const parentRequestId = reference.deferredOccurrence?.requestId;
     const announcements = specs.map((spec) => ({
       path: entryPathOf(spec.path),
       recordId: reference.parent,

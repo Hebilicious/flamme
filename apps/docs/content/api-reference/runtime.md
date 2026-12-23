@@ -2579,6 +2579,7 @@ class DeferredOccurrenceTracker {
     label: string,
     ownerFragment?: string,
     path?: readonly (string | number)[],
+    parentRequestId?: number,
   ): boolean;
 }
 ```
