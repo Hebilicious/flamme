@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   createClient,
   type Artifact,
+  type Client,
   type FieldSpec,
   type TransportResponse,
 } from '../../src/index.js';
@@ -35,6 +36,72 @@ function scalar(type: string, keyRaw: string, nullable = false): FieldSpec {
     visible: true,
     ...(nullable ? { nullable: true } : {}),
   };
+}
+
+function tradesField(listName: string, includeListID = false): FieldSpec {
+  return {
+    type: 'TradeConnection',
+    modifiers: 'TradeConnection!',
+    keyRaw: 'trades',
+    visible: true,
+    list: {
+      name: listName,
+      connection: true,
+      type: 'LiveTapeEntry',
+      ...(includeListID ? { includeListID: true } : {}),
+    },
+    selection: {
+      fields: {
+        edges: {
+          type: 'TradeEdge',
+          modifiers: '[TradeEdge!]!',
+          keyRaw: 'edges',
+          visible: true,
+          selection: {
+            fields: {
+              node: {
+                type: 'LiveTapeEntry',
+                modifiers: 'LiveTapeEntry!',
+                keyRaw: 'node',
+                visible: true,
+                selection: {
+                  fields: {
+                    id: scalar('ID', 'id'),
+                    ticker: scalar('String', 'ticker'),
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+}
+
+function writeTrade(client: Client, id: string, ticker = 'IRON', priceCents = 1000): void {
+  client.cache.write({
+    selection: {
+      fields: {
+        entry: {
+          type: 'LiveTapeEntry',
+          modifiers: 'LiveTapeEntry!',
+          keyRaw: 'entry',
+          visible: true,
+          selection: {
+            fields: {
+              __typename: scalar('String', '__typename'),
+              id: scalar('ID', 'id'),
+              ticker: scalar('String', 'ticker'),
+              priceCents: scalar('Int', 'priceCents'),
+            },
+          },
+        },
+      },
+    },
+    data: { entry: { __typename: 'LiveTapeEntry', id, ticker, priceCents } },
+    variables: {},
+  });
 }
 
 const envelopeQueryArtifact = (): Artifact<'query', EnvelopeQueryData> => ({
@@ -227,29 +294,7 @@ describe('@list inside embedded composites', () => {
     client.flushNow();
     expect(notified[notified.length - 1]).toEqual([]);
 
-    client.cache.write({
-      selection: {
-        fields: {
-          entry: {
-            type: 'LiveTapeEntry',
-            modifiers: 'LiveTapeEntry!',
-            keyRaw: 'entry',
-            visible: true,
-            selection: {
-              fields: {
-                id: scalar('ID', 'id'),
-                ticker: scalar('String', 'ticker'),
-                priceCents: scalar('Int', 'priceCents'),
-              },
-            },
-          },
-        },
-      },
-      data: {
-        entry: { __typename: 'LiveTapeEntry', id: 'trade-9', ticker: 'THOR', priceCents: 1500 },
-      },
-      variables: {},
-    });
+    writeTrade(client, 'trade-9', 'THOR', 1500);
     client.cache.list('LiveTape').insert('LiveTapeEntry:trade-9', 'first');
     client.flushNow();
     expect(notified[notified.length - 1]).toEqual([
@@ -317,39 +362,7 @@ describe('@list inside embedded composites', () => {
                   visible: true,
                   selection: {
                     fields: {
-                      trades: {
-                        type: 'TradeConnection',
-                        modifiers: 'TradeConnection!',
-                        keyRaw: 'trades',
-                        visible: true,
-                        list: { name: 'Trades', connection: true, type: 'LiveTapeEntry' },
-                        selection: {
-                          fields: {
-                            edges: {
-                              type: 'TradeEdge',
-                              modifiers: '[TradeEdge!]!',
-                              keyRaw: 'edges',
-                              visible: true,
-                              selection: {
-                                fields: {
-                                  node: {
-                                    type: 'LiveTapeEntry',
-                                    modifiers: 'LiveTapeEntry!',
-                                    keyRaw: 'node',
-                                    visible: true,
-                                    selection: {
-                                      fields: {
-                                        id: scalar('ID', 'id'),
-                                        ticker: scalar('String', 'ticker'),
-                                      },
-                                    },
-                                  },
-                                },
-                              },
-                            },
-                          },
-                        },
-                      },
+                      trades: tradesField('Trades'),
                     },
                   },
                 },
@@ -383,26 +396,7 @@ describe('@list inside embedded composites', () => {
     });
     expect(client.cache.list('Trades').ids()).toEqual(['LiveTapeEntry:c-1']);
 
-    client.cache.write({
-      selection: {
-        fields: {
-          node: {
-            type: 'LiveTapeEntry',
-            modifiers: 'LiveTapeEntry!',
-            keyRaw: 'node',
-            visible: true,
-            selection: {
-              fields: {
-                id: scalar('ID', 'id'),
-                ticker: scalar('String', 'ticker'),
-              },
-            },
-          },
-        },
-      },
-      data: { node: { __typename: 'LiveTapeEntry', id: 'c-2', ticker: 'LOKI' } },
-      variables: {},
-    });
+    writeTrade(client, 'c-2', 'LOKI');
     client.cache.list('Trades').insert('LiveTapeEntry:c-2', 'first');
 
     expect(
@@ -489,40 +483,6 @@ describe('@list inside embedded composites', () => {
     const client = createClient({
       fetch: mock.fetch,
       keys: { LiveTapeEntry: ['id'] },
-    });
-
-    const tradesField = (listName: string): FieldSpec => ({
-      type: 'TradeConnection',
-      modifiers: 'TradeConnection!',
-      keyRaw: 'trades',
-      visible: true,
-      list: { name: listName, connection: true, type: 'LiveTapeEntry' },
-      selection: {
-        fields: {
-          edges: {
-            type: 'TradeEdge',
-            modifiers: '[TradeEdge!]!',
-            keyRaw: 'edges',
-            visible: true,
-            selection: {
-              fields: {
-                node: {
-                  type: 'LiveTapeEntry',
-                  modifiers: 'LiveTapeEntry!',
-                  keyRaw: 'node',
-                  visible: true,
-                  selection: {
-                    fields: {
-                      id: scalar('ID', 'id'),
-                      ticker: scalar('String', 'ticker'),
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
     });
 
     interface SiblingConnectionsData {
@@ -650,30 +610,6 @@ describe('@list inside embedded composites', () => {
       },
     };
 
-    const seedTrade = (id: string): void => {
-      client.cache.write({
-        selection: {
-          fields: {
-            entry: {
-              type: 'LiveTapeEntry',
-              modifiers: 'LiveTapeEntry!',
-              keyRaw: 'entry',
-              visible: true,
-              selection: {
-                fields: {
-                  id: scalar('ID', 'id'),
-                  ticker: scalar('String', 'ticker'),
-                  priceCents: scalar('Int', 'priceCents'),
-                },
-              },
-            },
-          },
-        },
-        data: { entry: { __typename: 'LiveTapeEntry', id, ticker: 'IRON', priceCents: 1000 } },
-        variables: {},
-      });
-    };
-
     const writeLiveEnvelope = (): string => {
       client.cache.write({
         selection: withListIdArtifact.selection,
@@ -714,7 +650,7 @@ describe('@list inside embedded composites', () => {
       variables: {},
     });
 
-    seedTrade('trade-2');
+    writeTrade(client, 'trade-2');
     client.cache.lists.apply(
       {
         action: 'insert',
@@ -743,7 +679,7 @@ describe('@list inside embedded composites', () => {
       variables: {},
     });
 
-    seedTrade('trade-3');
+    writeTrade(client, 'trade-3');
     client.cache.lists.apply(
       {
         action: 'insert',
@@ -809,44 +745,7 @@ describe('@list inside embedded composites', () => {
                   visible: true,
                   selection: {
                     fields: {
-                      trades: {
-                        type: 'TradeConnection',
-                        modifiers: 'TradeConnection!',
-                        keyRaw: 'trades',
-                        visible: true,
-                        list: {
-                          name: 'PanelTrades',
-                          connection: true,
-                          type: 'LiveTapeEntry',
-                          includeListID: true,
-                        },
-                        selection: {
-                          fields: {
-                            edges: {
-                              type: 'TradeEdge',
-                              modifiers: '[TradeEdge!]!',
-                              keyRaw: 'edges',
-                              visible: true,
-                              selection: {
-                                fields: {
-                                  node: {
-                                    type: 'LiveTapeEntry',
-                                    modifiers: 'LiveTapeEntry!',
-                                    keyRaw: 'node',
-                                    visible: true,
-                                    selection: {
-                                      fields: {
-                                        id: scalar('ID', 'id'),
-                                        ticker: scalar('String', 'ticker'),
-                                      },
-                                    },
-                                  },
-                                },
-                              },
-                            },
-                          },
-                        },
-                      },
+                      trades: tradesField('PanelTrades', true),
                     },
                   },
                 },
@@ -896,26 +795,7 @@ describe('@list inside embedded composites', () => {
       variables: {},
     });
 
-    client.cache.write({
-      selection: {
-        fields: {
-          node: {
-            type: 'LiveTapeEntry',
-            modifiers: 'LiveTapeEntry!',
-            keyRaw: 'node',
-            visible: true,
-            selection: {
-              fields: {
-                id: scalar('ID', 'id'),
-                ticker: scalar('String', 'ticker'),
-              },
-            },
-          },
-        },
-      },
-      data: { node: { __typename: 'LiveTapeEntry', id: 'p-2', ticker: 'SPID' } },
-      variables: {},
-    });
+    writeTrade(client, 'p-2', 'SPID');
 
     client.cache.lists.apply(
       {
@@ -1051,31 +931,7 @@ describe('@list inside embedded composites', () => {
       { __typename: 'InlineBanner', label: 'market-closed' },
     ]);
 
-    const writeTrade = (id: string, ticker: string): void => {
-      client.cache.write({
-        selection: {
-          fields: {
-            entry: {
-              type: 'LiveTapeEntry',
-              modifiers: 'LiveTapeEntry!',
-              keyRaw: 'entry',
-              visible: true,
-              selection: {
-                fields: {
-                  __typename: scalar('String', '__typename'),
-                  id: scalar('ID', 'id'),
-                  ticker: scalar('String', 'ticker'),
-                },
-              },
-            },
-          },
-        },
-        data: { entry: { __typename: 'LiveTapeEntry', id, ticker } },
-        variables: {},
-      });
-    };
-
-    writeTrade('trade-2', 'THOR');
+    writeTrade(client, 'trade-2', 'THOR');
     client.cache.list('MixedFeed').insert('LiveTapeEntry:trade-2', 'last');
     expect(client.readQuery(artifact, {}).data?.panel.feed).toEqual([
       null,
@@ -1083,7 +939,7 @@ describe('@list inside embedded composites', () => {
       { __typename: 'LiveTapeEntry', id: 'trade-2', ticker: 'THOR' },
     ]);
 
-    writeTrade('trade-3', 'LOKI');
+    writeTrade(client, 'trade-3', 'LOKI');
     client.cache.list('MixedFeed').insert('LiveTapeEntry:trade-3', 'first');
     expect(client.readQuery(artifact, {}).data?.panel.feed).toEqual([
       { __typename: 'LiveTapeEntry', id: 'trade-3', ticker: 'LOKI' },
