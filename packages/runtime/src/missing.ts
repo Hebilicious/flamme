@@ -918,6 +918,7 @@ export function activeClientDeferredSpecs(artifact: Artifact): readonly Deferred
     (spec) =>
       spec.client === true &&
       spec.fragment !== undefined &&
+      (artifact.kind === 'fragment' || spec.ownerFragment === undefined) &&
       artifact.clientDeferredArtifacts?.[spec.fragment] !== undefined,
   );
 }

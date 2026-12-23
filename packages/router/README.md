@@ -329,13 +329,16 @@ and `router.resolve` does not follow the redirect, so warm the location the redi
 
 ## Errors and redirects
 
-A query that fails with a transport error, or that settles with any non-`CacheOnly`-miss error,
-throws `QueryLoaderError`, which carries the `errors` list and the original `cause`. A `partial`
-artifact accepts errors next to the data it resolved, so only a non-partial artifact turns a partial
-answer into a failure. vue-router puts the error on the loader's `error` ref and reports it through
-`router.onError`; there is no `onDataLoaderError` in the published API. An aborted navigation rethrows
-the signal's own reason unchanged so the loader machinery swallows it, and the loader settles rather
-than staying in a loading state.
+A query that fails with a transport error, or that settles without usable page data (incomplete
+data on a non-`@partial` query, or `data: null` on any non-`CacheOnly` query), throws
+`QueryLoaderError`, which carries the `errors` list and the original `cause`. When a query settles
+with complete data alongside GraphQL errors (or usable cached data on a `@partial` query), the
+loader resolves and hands those nonfatal errors through to `usePageQuery().errors` /
+`useRouteQuery().errors` across hover prefetch, SSR hydration, and streaming `@defer` patches.
+vue-router puts thrown loader errors on the loader's `error` ref and reports them through
+`router.onError`; there is no `onDataLoaderError` in the published API. An aborted navigation
+rethrows the signal's own reason unchanged so the loader machinery swallows it, and the loader
+settles rather than staying in a loading state.
 
 By default a thrown loader error also cancels the navigation. An app that renders failures itself (a
 missing record, an error page) passes the error types it expects to `DataLoaderPlugin`:

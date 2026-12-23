@@ -1,7 +1,7 @@
 /**
  * Per-client deferred occurrence tracker (FLM-130 Part 2 / FLM-164).
  *
- * Tracks each `@defer` occurrence per `(requestId, path, recordId, label)` with explicit
+ * Tracks each `@defer` occurrence per `(requestId, path, recordId, wireLabel)` with explicit
  * `'pending' | 'ready' | 'failed'` precedence:
  *
  * - `pending`: an active request announced or is fetching this occurrence and its fields are not yet
@@ -44,12 +44,15 @@ export interface DeferredAnnouncement {
   readonly recordId: RecordId;
   readonly wireLabel: string;
   readonly sourceLabel?: string;
+  readonly ownerFragment?: string;
 }
 
 /** Serializable record of a deferred occurrence left pending during SSR. */
 export interface SerializedDeferredOccurrence {
   readonly recordId: RecordId;
   readonly label: string;
+  readonly wireLabel?: string;
+  readonly ownerFragment?: string;
   readonly path: readonly (string | number)[];
 }
 
@@ -60,8 +63,18 @@ interface OccurrenceEntry {
   readonly recordId: RecordId;
   readonly wireLabel: string;
   readonly label: string;
+  readonly ownerFragment?: string;
   state: 'pending' | 'ready' | 'failed';
   errors: readonly GraphQLResponseError[] | null;
+}
+
+interface HydratedPendingEntry {
+  readonly recordId: RecordId;
+  readonly path: readonly (string | number)[];
+  readonly pathKey: string;
+  readonly label: string;
+  readonly wireLabel: string;
+  readonly ownerFragment?: string;
 }
 
 const IDLE_DEFERRED: FragmentDeferredSnapshot = Object.freeze({
@@ -78,13 +91,26 @@ function occurrenceKey(
   requestId: number,
   pathKey: string,
   recordId: RecordId,
-  label: string,
+  wireLabel: string,
 ): string {
-  return `${String(requestId)}\0${pathKey}\0${recordId}\0${label}`;
+  return `${String(requestId)}\0${pathKey}\0${recordId}\0${wireLabel}`;
 }
 
-function recordLabelKey(recordId: RecordId, label: string): string {
-  return `${recordId}\0${label}`;
+function ownerLabelKey(
+  recordId: RecordId,
+  ownerFragment: string | undefined,
+  label: string,
+): string {
+  return `${recordId}\0${ownerFragment ?? ''}\0${label}`;
+}
+
+function hydratedKey(
+  recordId: RecordId,
+  pathKey: string,
+  ownerFragment: string | undefined,
+  label: string,
+): string {
+  return `${recordId}\0${pathKey}\0${ownerFragment ?? ''}\0${label}`;
 }
 
 /** Per-client deferred occurrence state machine (zero module-level state; SSR-safe). */
@@ -92,8 +118,8 @@ export class DeferredOccurrenceTracker {
   #nextRequestId = 0;
   readonly #byOccurrence = new Map<string, OccurrenceEntry>();
   readonly #byRequest = new Map<number, OccurrenceEntry[]>();
-  readonly #latestByRecordLabel = new Map<string, OccurrenceEntry>();
-  readonly #hydratedPending = new Set<string>();
+  readonly #latestByOwnerLabel = new Map<string, OccurrenceEntry>();
+  readonly #hydratedPending = new Map<string, HydratedPendingEntry>();
   readonly #listeners = new Map<RecordId, Set<() => void>>();
 
   /** Allocates a client-unique monotonic request id for occurrence identity. */
@@ -114,7 +140,7 @@ export class DeferredOccurrenceTracker {
     for (const item of announcements) {
       const label = item.sourceLabel ?? item.wireLabel;
       const pk = pathKeyOf(item.path);
-      const key = occurrenceKey(requestId, pk, item.recordId, label);
+      const key = occurrenceKey(requestId, pk, item.recordId, item.wireLabel);
       if (this.#byOccurrence.has(key)) {
         continue;
       }
@@ -125,15 +151,27 @@ export class DeferredOccurrenceTracker {
         recordId: item.recordId,
         wireLabel: item.wireLabel,
         label,
+        ...(item.ownerFragment === undefined ? {} : { ownerFragment: item.ownerFragment }),
         state: 'pending',
         errors: null,
       };
       this.#byOccurrence.set(key, entry);
       list.push(entry);
-      const rlKey = recordLabelKey(item.recordId, label);
-      const prev = this.#latestByRecordLabel.get(rlKey);
+      const olKey = ownerLabelKey(item.recordId, item.ownerFragment, label);
+      const prev = this.#latestByOwnerLabel.get(olKey);
       if (prev === undefined || requestId >= prev.requestId) {
-        this.#latestByRecordLabel.set(rlKey, entry);
+        if (
+          prev !== undefined &&
+          prev.requestId < requestId &&
+          prev.state !== 'pending' &&
+          prev.pathKey === pk &&
+          prev.wireLabel === item.wireLabel
+        ) {
+          this.#byOccurrence.delete(
+            occurrenceKey(prev.requestId, prev.pathKey, prev.recordId, prev.wireLabel),
+          );
+        }
+        this.#latestByOwnerLabel.set(olKey, entry);
       }
       affected.add(item.recordId);
     }
@@ -155,7 +193,7 @@ export class DeferredOccurrenceTracker {
     for (const entry of entries) {
       entry.state = 'ready';
       entry.errors = null;
-      this.#hydratedPending.delete(recordLabelKey(entry.recordId, entry.label));
+      this.#clearHydratedMatch(entry);
       affected.add(entry.recordId);
     }
     this.#notify(affected);
@@ -179,7 +217,7 @@ export class DeferredOccurrenceTracker {
     for (const entry of entries) {
       entry.state = 'failed';
       entry.errors = frozenErrors;
-      this.#hydratedPending.delete(recordLabelKey(entry.recordId, entry.label));
+      this.#clearHydratedMatch(entry);
       affected.add(entry.recordId);
     }
     this.#notify(affected);
@@ -197,11 +235,11 @@ export class DeferredOccurrenceTracker {
       if (entry.state !== 'pending') {
         continue;
       }
-      const key = occurrenceKey(entry.requestId, entry.pathKey, entry.recordId, entry.label);
+      const key = occurrenceKey(entry.requestId, entry.pathKey, entry.recordId, entry.wireLabel);
       this.#byOccurrence.delete(key);
-      const rlKey = recordLabelKey(entry.recordId, entry.label);
-      if (this.#latestByRecordLabel.get(rlKey) === entry) {
-        this.#latestByRecordLabel.delete(rlKey);
+      const olKey = ownerLabelKey(entry.recordId, entry.ownerFragment, entry.label);
+      if (this.#latestByOwnerLabel.get(olKey) === entry) {
+        this.#latestByOwnerLabel.delete(olKey);
       }
       affected.add(entry.recordId);
     }
@@ -226,7 +264,7 @@ export class DeferredOccurrenceTracker {
       if (entry.errors === null && frozenErrors !== null) {
         entry.errors = frozenErrors;
       }
-      this.#hydratedPending.delete(recordLabelKey(entry.recordId, entry.label));
+      this.#clearHydratedMatch(entry);
       affected.add(entry.recordId);
     }
     this.#notify(affected);
@@ -258,7 +296,12 @@ export class DeferredOccurrenceTracker {
         continue;
       }
       const present = fragmentDeferredFieldsPresent(cache, artifact, reference, spec);
-      const entry = this.#lookupOccurrence(reference.deferredOccurrence, reference.parent, spec);
+      const entry = this.#lookupOccurrence(
+        reference.deferredOccurrence,
+        reference.parent,
+        spec,
+        artifact.name,
+      );
 
       if (present) {
         deferred[spec.label] = 'ready';
@@ -281,7 +324,7 @@ export class DeferredOccurrenceTracker {
       }
       if (
         spec.client === true ||
-        this.#hydratedPending.has(recordLabelKey(reference.parent, spec.label))
+        this.#isHydratedPending(reference.deferredOccurrence, reference.parent, spec, artifact.name)
       ) {
         deferred[spec.label] = 'pending';
         hasNext = true;
@@ -327,7 +370,13 @@ export class DeferredOccurrenceTracker {
     for (const list of this.#byRequest.values()) {
       for (const entry of list) {
         if (entry.state === 'pending') {
-          out.push({ recordId: entry.recordId, label: entry.label, path: [...entry.path] });
+          out.push({
+            recordId: entry.recordId,
+            label: entry.label,
+            ...(entry.wireLabel === entry.label ? {} : { wireLabel: entry.wireLabel }),
+            ...(entry.ownerFragment === undefined ? {} : { ownerFragment: entry.ownerFragment }),
+            path: [...entry.path],
+          });
         }
       }
     }
@@ -341,25 +390,46 @@ export class DeferredOccurrenceTracker {
     }
     const affected = new Set<RecordId>();
     for (const entry of entries) {
-      this.#hydratedPending.add(recordLabelKey(entry.recordId, entry.label));
+      if (
+        typeof entry !== 'object' ||
+        entry === null ||
+        typeof entry.recordId !== 'string' ||
+        typeof entry.label !== 'string' ||
+        !Array.isArray(entry.path)
+      ) {
+        continue;
+      }
+      const pk = pathKeyOf(entry.path);
+      const wireLabel = entry.wireLabel ?? entry.label;
+      const key = hydratedKey(entry.recordId, pk, entry.ownerFragment, entry.label);
+      this.#hydratedPending.set(key, {
+        recordId: entry.recordId,
+        path: [...entry.path],
+        pathKey: pk,
+        label: entry.label,
+        wireLabel,
+        ...(entry.ownerFragment === undefined ? {} : { ownerFragment: entry.ownerFragment }),
+      });
       affected.add(entry.recordId);
     }
     this.#notify(affected);
   }
 
-  /** Clears all occurrence tracking on `cache.clearData()`. */
+  /** Clears all occurrence tracking on `cache.clearData()` or client disposal. */
   clear(): void {
     const affected = new Set<RecordId>(this.#listeners.keys());
     this.#byOccurrence.clear();
     this.#byRequest.clear();
-    this.#latestByRecordLabel.clear();
+    this.#latestByOwnerLabel.clear();
     this.#hydratedPending.clear();
     this.#notify(affected);
   }
 
-  /** `true` when an in-flight request is already tracking `(recordId, label)`. */
-  isPending(recordId: RecordId, label: string): boolean {
-    const entry = this.#latestByRecordLabel.get(recordLabelKey(recordId, label));
+  /** `true` when an in-flight request is already tracking `(recordId, label)` for `ownerFragment`. */
+  isPending(recordId: RecordId, label: string, ownerFragment?: string): boolean {
+    const entry =
+      this.#latestByOwnerLabel.get(ownerLabelKey(recordId, ownerFragment, label)) ??
+      this.#latestByOwnerLabel.get(ownerLabelKey(recordId, undefined, label));
     return entry?.state === 'pending';
   }
 
@@ -367,19 +437,79 @@ export class DeferredOccurrenceTracker {
     occurrence: DeferredOccurrenceId | undefined,
     recordId: RecordId,
     spec: DeferredSpec,
+    ownerFragment: string,
   ): OccurrenceEntry | undefined {
     const label = spec.sourceLabel ?? spec.label;
     if (occurrence !== undefined) {
       const fullPath =
         spec.path.length === 0 ? occurrence.path : [...occurrence.path, ...spec.path];
-      const exact = this.#byOccurrence.get(
-        occurrenceKey(occurrence.requestId, pathKeyOf(fullPath), recordId, label),
+      const pk = pathKeyOf(fullPath);
+      const direct = this.#byOccurrence.get(
+        occurrenceKey(occurrence.requestId, pk, recordId, spec.label),
       );
-      if (exact !== undefined) {
-        return exact;
+      if (
+        direct !== undefined &&
+        (direct.ownerFragment === undefined || direct.ownerFragment === ownerFragment)
+      ) {
+        return direct;
+      }
+      for (const candidate of this.#byOccurrence.values()) {
+        if (
+          candidate.requestId === occurrence.requestId &&
+          candidate.pathKey === pk &&
+          candidate.recordId === recordId &&
+          candidate.label === label &&
+          (candidate.ownerFragment === undefined || candidate.ownerFragment === ownerFragment)
+        ) {
+          return candidate;
+        }
+      }
+      return undefined;
+    }
+    return (
+      this.#latestByOwnerLabel.get(ownerLabelKey(recordId, ownerFragment, label)) ??
+      this.#latestByOwnerLabel.get(ownerLabelKey(recordId, undefined, label))
+    );
+  }
+
+  #isHydratedPending(
+    occurrence: DeferredOccurrenceId | undefined,
+    recordId: RecordId,
+    spec: DeferredSpec,
+    ownerFragment: string,
+  ): boolean {
+    if (this.#hydratedPending.size === 0) {
+      return false;
+    }
+    const label = spec.sourceLabel ?? spec.label;
+    if (occurrence !== undefined) {
+      const fullPath =
+        spec.path.length === 0 ? occurrence.path : [...occurrence.path, ...spec.path];
+      const pk = pathKeyOf(fullPath);
+      return (
+        this.#hydratedPending.has(hydratedKey(recordId, pk, ownerFragment, label)) ||
+        this.#hydratedPending.has(hydratedKey(recordId, pk, undefined, label))
+      );
+    }
+    for (const entry of this.#hydratedPending.values()) {
+      if (
+        entry.recordId === recordId &&
+        entry.label === label &&
+        (entry.ownerFragment === undefined || entry.ownerFragment === ownerFragment)
+      ) {
+        return true;
       }
     }
-    return this.#latestByRecordLabel.get(recordLabelKey(recordId, label));
+    return false;
+  }
+
+  #clearHydratedMatch(entry: OccurrenceEntry): void {
+    this.#hydratedPending.delete(
+      hydratedKey(entry.recordId, entry.pathKey, entry.ownerFragment, entry.label),
+    );
+    this.#hydratedPending.delete(
+      hydratedKey(entry.recordId, entry.pathKey, undefined, entry.label),
+    );
   }
 
   #matchingEntries(
@@ -394,7 +524,7 @@ export class DeferredOccurrenceTracker {
     }
     const pk = pathKeyOf(path);
     return list.filter((entry) => {
-      if (wireLabel !== undefined && entry.wireLabel !== wireLabel && entry.label !== wireLabel) {
+      if (wireLabel !== undefined && entry.wireLabel !== wireLabel) {
         return false;
       }
       if (recordId !== undefined && entry.recordId !== recordId) {

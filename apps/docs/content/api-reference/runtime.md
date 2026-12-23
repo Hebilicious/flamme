@@ -466,6 +466,7 @@ interface DeferredOccurrenceId {
 interface DeferredSpec {
   readonly label: string;
   readonly sourceLabel?: string;
+  readonly ownerFragment?: string;
   readonly path: readonly string[];
   readonly kind: "fragment" | "list";
   readonly if?: GraphQLValue;
@@ -1871,6 +1872,7 @@ interface DocumentRead<TData> {
   readonly hasData: boolean;
   readonly requiredNullPath?: readonly (string | number)[];
   readonly missingField?: string;
+  readonly unannotatedMissing?: boolean;
 }
 ```
 
@@ -2280,6 +2282,7 @@ interface ReadResult<TData> {
   readonly readFields: readonly string[];
   readonly requiredNullPath?: readonly (string | number)[];
   readonly missingField?: string;
+  readonly unannotatedMissing?: boolean;
 }
 ```
 
@@ -2570,7 +2573,7 @@ class DeferredOccurrenceTracker {
   serializePending(): readonly SerializedDeferredOccurrence[];
   hydratePending(entries: readonly SerializedDeferredOccurrence[] | undefined): void;
   clear(): void;
-  isPending(recordId: RecordId, label: string): boolean;
+  isPending(recordId: RecordId, label: string, ownerFragment?: string): boolean;
 }
 ```
 
@@ -2584,6 +2587,7 @@ interface DeferredAnnouncement {
   readonly recordId: RecordId;
   readonly wireLabel: string;
   readonly sourceLabel?: string;
+  readonly ownerFragment?: string;
 }
 ```
 
@@ -2607,6 +2611,8 @@ interface FragmentDeferredSnapshot {
 interface SerializedDeferredOccurrence {
   readonly recordId: RecordId;
   readonly label: string;
+  readonly wireLabel?: string;
+  readonly ownerFragment?: string;
   readonly path: readonly (string | number)[];
 }
 ```

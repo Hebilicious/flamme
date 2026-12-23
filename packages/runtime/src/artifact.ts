@@ -252,6 +252,8 @@ export interface DeferredSpec {
   readonly label: string;
   /** The author-written label on the originating fragment when uniquified on the wire. */
   readonly sourceLabel?: string;
+  /** Owning fragment name when this `@defer` was declared inside a spread fragment. */
+  readonly ownerFragment?: string;
   /**
    * Response-key path from the artifact root: the enclosing object for a `@defer` fragment, the
    * list field itself for a `@stream` field. `[]` is the document root.

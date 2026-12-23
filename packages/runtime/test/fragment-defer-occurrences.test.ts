@@ -711,4 +711,204 @@ describe('per-occurrence deferred tracking', () => {
     expect(companionCalls).toBe(callsBeforeWarm);
     client.dispose();
   });
+
+  it('keeps distinct fragments sharing a source label isolated on the same record and path, and preserves paths across SSR hydration', async () => {
+    const panelA: Artifact<'fragment', { id: number; flavor_text?: string | null }> = {
+      name: 'PanelA',
+      kind: 'fragment',
+      hash: 'panel-a',
+      raw: 'fragment PanelA on Species { id ... @defer(label: "details") { flavor_text } }',
+      rootType: 'Species',
+      stripVariables: [],
+      pluginData: {},
+      partial: false,
+      deferred: [{ label: 'details', path: [], kind: 'fragment' }],
+      selection: {
+        fields: {
+          __typename: TYPENAME,
+          id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
+          flavor_text: {
+            type: 'String',
+            modifiers: 'String',
+            keyRaw: 'flavor_text',
+            nullable: true,
+            visible: true,
+            defer: { label: 'details', path: [], kind: 'fragment' },
+          },
+        },
+      },
+    };
+
+    const panelB: Artifact<'fragment', { id: number; nickname?: string | null }> = {
+      name: 'PanelB',
+      kind: 'fragment',
+      hash: 'panel-b',
+      raw: 'fragment PanelB on Species { id ... @defer(label: "details") { nickname } }',
+      rootType: 'Species',
+      stripVariables: [],
+      pluginData: {},
+      partial: false,
+      deferred: [{ label: 'details', path: [], kind: 'fragment' }],
+      selection: {
+        fields: {
+          __typename: TYPENAME,
+          id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
+          nickname: {
+            type: 'String',
+            modifiers: 'String',
+            keyRaw: 'nickname',
+            nullable: true,
+            visible: true,
+            defer: { label: 'details', path: [], kind: 'fragment' },
+          },
+        },
+      },
+    };
+
+    const collidingQuery: Artifact<'query', { species?: Record<string, unknown> | null }> = {
+      name: 'CollidingPanels',
+      kind: 'query',
+      hash: 'colliding-panels',
+      raw: 'query CollidingPanels { species { ...PanelA ...PanelB } }',
+      rootType: 'Query',
+      stripVariables: [],
+      pluginData: {},
+      policy: 'NetworkOnly',
+      partial: false,
+      deferred: [
+        { label: 'details', path: ['species'], kind: 'fragment', ownerFragment: 'PanelA' },
+        {
+          label: 'details_2',
+          sourceLabel: 'details',
+          path: ['species'],
+          kind: 'fragment',
+          ownerFragment: 'PanelB',
+        },
+      ],
+      selection: {
+        fields: {
+          __typename: TYPENAME,
+          species: {
+            type: 'Species',
+            modifiers: 'Species',
+            keyRaw: 'species',
+            nullable: true,
+            visible: true,
+            selection: {
+              fields: {
+                __typename: TYPENAME,
+                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: false },
+                flavor_text: {
+                  type: 'String',
+                  modifiers: 'String',
+                  keyRaw: 'flavor_text',
+                  nullable: true,
+                  visible: false,
+                  defer: {
+                    label: 'details',
+                    path: ['species'],
+                    kind: 'fragment',
+                    ownerFragment: 'PanelA',
+                  },
+                },
+                nickname: {
+                  type: 'String',
+                  modifiers: 'String',
+                  keyRaw: 'nickname',
+                  nullable: true,
+                  visible: false,
+                  defer: {
+                    label: 'details_2',
+                    sourceLabel: 'details',
+                    path: ['species'],
+                    kind: 'fragment',
+                    ownerFragment: 'PanelB',
+                  },
+                },
+              },
+              fragments: {
+                PanelA: { arguments: {} },
+                PanelB: { arguments: {} },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const queue = createPatchQueue();
+    const client = createClient({
+      fetch: async () => ({
+        data: { species: { __typename: 'Species', id: 1 } },
+        hasNext: true,
+        patches: queue.patches,
+      }),
+    });
+
+    let resolveInitial!: (refs: { a: FragmentReference; b: FragmentReference }) => void;
+    const initialReady = new Promise<{ a: FragmentReference; b: FragmentReference }>((resolve) => {
+      resolveInitial = resolve;
+    });
+    const pending = client.query(collidingQuery, {
+      onFirstPayload(initial) {
+        const sp = propOf(initial.data, 'species');
+        const marker = propOf(sp, fragmentKey);
+        const a = propOf(marker, 'PanelA');
+        const b = propOf(marker, 'PanelB');
+        if (!isFragmentRef(a) || !isFragmentRef(b)) {
+          throw new Error('Expected PanelA and PanelB references');
+        }
+        resolveInitial({ a, b });
+      },
+    });
+
+    const { a, b } = await initialReady;
+    queue.push({
+      path: ['species'],
+      label: 'details',
+      failed: true,
+      errors: [{ message: 'PanelA failed', path: ['species', 'flavor_text'] }],
+      hasNext: true,
+    });
+    queue.push({
+      path: ['species'],
+      label: 'details_2',
+      data: { nickname: 'Bulby' },
+      hasNext: false,
+    });
+    queue.close();
+    await pending;
+
+    expect(client.fragmentDeferredState(panelA, a)).toEqual({
+      deferred: { details: 'failed' },
+      hasNext: false,
+      errors: [{ message: 'PanelA failed', path: ['species', 'flavor_text'] }],
+    });
+    expect(client.fragmentDeferredState(panelB, b)).toEqual({
+      deferred: { details: 'ready' },
+      hasNext: false,
+      errors: null,
+    });
+    client.dispose();
+
+    const browser = createClient({ fetch: async () => ({ data: {} }) });
+    browser.hydratePendingDeferred([{ recordId: 'Species:1', label: 'flavor', path: ['first'] }]);
+    const hydratedFirst: FragmentReference = {
+      parent: 'Species:1',
+      variables: {},
+      deferredOccurrence: { requestId: 99, path: ['first'] },
+    };
+    const hydratedSecond: FragmentReference = {
+      parent: 'Species:1',
+      variables: {},
+      deferredOccurrence: { requestId: 99, path: ['second'] },
+    };
+    expect(browser.fragmentDeferredState(panelArtifact, hydratedFirst).deferred).toEqual({
+      flavor: 'pending',
+    });
+    expect(browser.fragmentDeferredState(panelArtifact, hydratedSecond).deferred).toEqual({
+      flavor: 'ready',
+    });
+    browser.dispose();
+  });
 });

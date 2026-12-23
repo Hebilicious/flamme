@@ -72,8 +72,14 @@ describe('@defer inside fragment definitions', () => {
       { label: 'evo', path: [], kind: 'fragment', fragment: 'SpeciesEvolution' },
     ]);
     expect(page?.deferred).toEqual([
-      { label: 'flavor', path: ['species'], kind: 'fragment' },
-      { label: 'evo', path: ['species'], kind: 'fragment', fragment: 'SpeciesEvolution' },
+      { label: 'flavor', path: ['species'], kind: 'fragment', ownerFragment: 'SpeciesPanel' },
+      {
+        label: 'evo',
+        path: ['species'],
+        kind: 'fragment',
+        fragment: 'SpeciesEvolution',
+        ownerFragment: 'SpeciesPanel',
+      },
     ]);
 
     const panelArtifact = result.artifact('SpeciesPanel');
@@ -182,6 +188,7 @@ describe('@defer inside fragment definitions', () => {
         kind: 'fragment',
         fragment: 'SpeciesEvolution',
         client: true,
+        ownerFragment: 'SpeciesPanel',
       },
     ]);
     expect(panel?.deferred).toEqual([
@@ -193,6 +200,8 @@ describe('@defer inside fragment definitions', () => {
         client: true,
       },
     ]);
+    const pageSource = result.artifact('SpeciesPage');
+    expect(pageSource).not.toContain('clientDeferredArtifacts');
     const panelSource = result.artifact('SpeciesPanel');
     expect(panelSource).toContain('clientDeferredArtifacts');
     expect(panelSource).toContain('SpeciesEvolution');

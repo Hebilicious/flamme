@@ -2567,6 +2567,11 @@ fn fragment_defer_spec(
     DeferredSpec {
         label,
         source_label,
+        owner_fragment: if owner.is_empty() {
+            None
+        } else {
+            Some(owner.to_string())
+        },
         path: path.to_vec(),
         kind: "fragment".to_string(),
         if_value: if_argument,
@@ -2587,6 +2592,7 @@ fn stream_defer_spec(state: &mut State, directive: &Directive, path: &[String]) 
     DeferredSpec {
         label: defer_label(state, directive, &format!("stream_{}", path.join("_"))),
         source_label: None,
+        owner_fragment: None,
         path: path.to_vec(),
         kind: "list".to_string(),
         if_value: if_argument,

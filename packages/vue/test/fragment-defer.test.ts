@@ -10,7 +10,7 @@
  */
 import { mount } from '@vue/test-utils';
 import { defineComponent, h, nextTick } from 'vue';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   type Artifact,
@@ -180,12 +180,6 @@ function createPatchQueue(): {
   };
 }
 
-async function flush(): Promise<void> {
-  await Promise.resolve();
-  await new Promise((resolve) => setTimeout(resolve, 10));
-  await nextTick();
-}
-
 describe('useFragment + <Deferred> inside fragments', () => {
   it('renders fallback, error, and ready states independently across sibling occurrences', async () => {
     const queue = createPatchQueue();
@@ -241,10 +235,11 @@ describe('useFragment + <Deferred> inside fragments', () => {
     });
 
     const wrapper = mount(Page, { global: { plugins: [flamme.plugin] } });
-    await flush();
-
-    expect(wrapper.find('[data-slot="first"] .fallback').text()).toBe('loading-flavor');
-    expect(wrapper.find('[data-slot="second"] .fallback').text()).toBe('loading-flavor');
+    await vi.waitFor(async () => {
+      await nextTick();
+      expect(wrapper.find('[data-slot="first"] .fallback').text()).toBe('loading-flavor');
+      expect(wrapper.find('[data-slot="second"] .fallback').text()).toBe('loading-flavor');
+    });
 
     queue.push({
       path: ['first'],
@@ -253,12 +248,13 @@ describe('useFragment + <Deferred> inside fragments', () => {
       errors: [{ message: 'first failed' }],
       hasNext: true,
     });
-    await flush();
-
-    expect(wrapper.find('[data-slot="first"] .failed').text()).toBe('flavor-failed');
-    expect(wrapper.find('[data-slot="first"] .errs').text()).toBe('first failed');
-    expect(wrapper.find('[data-slot="second"] .fallback').text()).toBe('loading-flavor');
-    expect(wrapper.find('[data-slot="second"] .errs').text()).toBe('');
+    await vi.waitFor(async () => {
+      await nextTick();
+      expect(wrapper.find('[data-slot="first"] .failed').text()).toBe('flavor-failed');
+      expect(wrapper.find('[data-slot="first"] .errs').text()).toBe('first failed');
+      expect(wrapper.find('[data-slot="second"] .fallback').text()).toBe('loading-flavor');
+      expect(wrapper.find('[data-slot="second"] .errs').text()).toBe('');
+    });
 
     queue.push({
       path: ['second'],
@@ -267,12 +263,13 @@ describe('useFragment + <Deferred> inside fragments', () => {
       hasNext: false,
     });
     queue.close();
-    await flush();
-
-    expect(wrapper.find('[data-slot="second"] .flavor').text()).toBe('Seed Pokémon');
-    expect(wrapper.find('[data-slot="second"] .errs').text()).toBe('');
-    expect(wrapper.find('[data-slot="first"] .flavor').text()).toBe('Seed Pokémon');
-    expect(wrapper.find('[data-slot="first"] .errs').text()).toBe('first failed');
+    await vi.waitFor(async () => {
+      await nextTick();
+      expect(wrapper.find('[data-slot="second"] .flavor').text()).toBe('Seed Pokémon');
+      expect(wrapper.find('[data-slot="second"] .errs').text()).toBe('');
+      expect(wrapper.find('[data-slot="first"] .flavor').text()).toBe('Seed Pokémon');
+      expect(wrapper.find('[data-slot="first"] .errs').text()).toBe('first failed');
+    });
 
     wrapper.unmount();
     flamme.dispose();
@@ -462,10 +459,11 @@ describe('useFragment + <Deferred> inside fragments', () => {
     });
 
     const wrapper = mount(Host, { global: { plugins: [flamme.plugin] } });
-    await flush();
-
-    expect(companionCalls).toBe(1);
-    expect(wrapper.find('.evo').text()).toBe('Ivysaur');
+    await vi.waitFor(async () => {
+      await nextTick();
+      expect(companionCalls).toBe(1);
+      expect(wrapper.find('.evo').text()).toBe('Ivysaur');
+    });
     wrapper.unmount();
     flamme.dispose();
   });

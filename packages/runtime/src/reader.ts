@@ -26,6 +26,7 @@ export interface DocumentRead<TData> {
   readonly hasData: boolean;
   readonly requiredNullPath?: readonly (string | number)[];
   readonly missingField?: string;
+  readonly unannotatedMissing?: boolean;
 }
 
 export interface ReadDocumentOptions {
@@ -81,6 +82,7 @@ export function readDocument<TData>(
     hasData: result.hasData,
     ...(result.requiredNullPath === undefined ? {} : { requiredNullPath: result.requiredNullPath }),
     ...(result.missingField === undefined ? {} : { missingField: result.missingField }),
+    ...(result.unannotatedMissing === true ? { unannotatedMissing: true } : {}),
   };
   if (
     options.loading === true ||
@@ -227,7 +229,7 @@ export function resolveExposedData<TData>(options: {
     return { data: null, nextRetained: null };
   }
   const loadingFrame = read.data !== null && isLoadingFrame(read.data);
-  if (allowLoadingFrame && read.data !== null) {
+  if (allowLoadingFrame && read.data !== null && read.unannotatedMissing !== true) {
     if (!read.partial && !loadingFrame) {
       markCompleteSnapshot(read.data);
     }

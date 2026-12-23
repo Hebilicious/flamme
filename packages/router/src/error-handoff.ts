@@ -180,6 +180,7 @@ function ensureClearHook(client: Client): void {
   clearSubscribedClients.add(client);
   client.cache?.onDataCleared?.(() => {
     prefetchErrorsByClient.delete(client);
+    prefetchTokensByClient.delete(client);
     ssrErrorsByClient.delete(client);
   });
 }
@@ -194,6 +195,28 @@ function prefetchMapFor(client: Client): Map<string, HandoffEntry> {
   return map;
 }
 
+const prefetchTokensByClient = new WeakMap<Client, Map<string, number>>();
+
+function prefetchTokenMapFor(client: Client): Map<string, number> {
+  ensureClearHook(client);
+  let map = prefetchTokensByClient.get(client);
+  if (map === undefined) {
+    map = new Map();
+    prefetchTokensByClient.set(client, map);
+  }
+  return map;
+}
+
+/**
+ * Reserves an initiation-ordered occurrence token for a prefetch of `(client, artifactHash, variables)`
+ * so an older request settling late can never overwrite a newer replacement.
+ */
+export function beginPrefetch(client: Client, artifactHash: string, variables: Variables): number {
+  const token = allocateErrorOccurrence();
+  prefetchTokenMapFor(client).set(routeErrorKey(artifactHash, variables), token);
+  return token;
+}
+
 /**
  * Records nonfatal errors observed during hover prefetch (or hydrated from SSR) for single
  * adoption by the next matching navigation keyed by `(client, artifactHash, variables)`.
@@ -203,14 +226,22 @@ export function recordPrefetchErrors(
   artifactHash: string,
   variables: Variables,
   errors: readonly GraphQLResponseError[],
+  token?: number,
 ): void {
-  if (errors.length === 0) {
-    clearPrefetchErrors(client, artifactHash, variables);
+  const key = routeErrorKey(artifactHash, variables);
+  const latestToken = prefetchTokensByClient.get(client)?.get(key);
+  if (token !== undefined && latestToken !== undefined && token < latestToken) {
     return;
   }
-  prefetchMapFor(client).set(routeErrorKey(artifactHash, variables), {
+  if (errors.length === 0) {
+    clearPrefetchErrors(client, artifactHash, variables, token);
+    return;
+  }
+  const occurrence = token ?? allocateErrorOccurrence();
+  prefetchTokenMapFor(client).set(key, occurrence);
+  prefetchMapFor(client).set(key, {
     errors: Object.freeze([...errors]),
-    occurrence: allocateErrorOccurrence(),
+    occurrence,
   });
 }
 
@@ -237,8 +268,14 @@ export function clearPrefetchErrors(
   client: Client,
   artifactHash: string,
   variables: Variables,
+  token?: number,
 ): void {
-  prefetchErrorsByClient.get(client)?.delete(routeErrorKey(artifactHash, variables));
+  const key = routeErrorKey(artifactHash, variables);
+  const latestToken = prefetchTokensByClient.get(client)?.get(key);
+  if (token !== undefined && latestToken !== undefined && token < latestToken) {
+    return;
+  }
+  prefetchErrorsByClient.get(client)?.delete(key);
 }
 
 /** Records nonfatal route errors observed during SSR so `serializeRouteErrors` can emit them. */

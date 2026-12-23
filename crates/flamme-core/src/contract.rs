@@ -298,6 +298,13 @@ pub struct DeferredSpec {
         skip_serializing_if = "Option::is_none"
     )]
     pub source_label: Option<String>,
+    /// Fragment definition that declared this `@defer` when compiled inside an enclosing document.
+    #[serde(
+        rename = "ownerFragment",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub owner_fragment: Option<String>,
     /// Response-key path from the artifact root.
     pub path: Vec<String>,
     /// `fragment` or `list`.

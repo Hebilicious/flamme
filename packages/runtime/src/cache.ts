@@ -133,6 +133,8 @@ export interface ReadResult<TData> {
   readonly requiredNullPath?: readonly (string | number)[];
   /** First missing visible field name encountered during the read, used for optimistic DEV warnings. */
   readonly missingField?: string;
+  /** `true` when at least one missing visible field was not annotated with `@loading`. */
+  readonly unannotatedMissing?: boolean;
 }
 
 export interface WriteOptions {

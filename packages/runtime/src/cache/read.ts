@@ -53,6 +53,7 @@ interface ReadState {
   fetchPartial: boolean;
   stale: boolean;
   missingField?: string;
+  unannotatedMissing: boolean;
 }
 
 /** The value of one field plus whether it was absent (which is what `partial` means). */
@@ -119,6 +120,7 @@ export function readSelection(context: ReadContext, options: ReadOptions): ReadR
       ? {}
       : { requiredNullPath: outcome.requiredNullPath }),
     ...(state.missingField === undefined ? {} : { missingField: state.missingField }),
+    ...(state.unannotatedMissing ? { unannotatedMissing: true } : {}),
   };
 }
 
@@ -149,6 +151,7 @@ export function readData<T>(
       ? {}
       : { requiredNullPath: outcome.requiredNullPath }),
     ...(state.missingField === undefined ? {} : { missingField: state.missingField }),
+    ...(state.unannotatedMissing ? { unannotatedMissing: true } : {}),
   };
 }
 
@@ -785,6 +788,9 @@ function readRecord(
       } else {
         state.partial = true;
         state.missingField ??= key;
+        if (fields![key]!.loading === undefined) {
+          state.unannotatedMissing = true;
+        }
         if (!state.mask) out[key] = null;
       }
     }
@@ -848,6 +854,9 @@ function readRecord(
         }
         state.partial = true;
         state.missingField ??= name;
+        if (spec.loading === undefined) {
+          state.unannotatedMissing = true;
+        }
         if (spec.required === true && !state.partialDocument) {
           warnRequiredMissing(recordId, name);
           cascade = true;
@@ -1897,6 +1906,7 @@ function createState(
     partial: false,
     fetchPartial: false,
     stale: false,
+    unannotatedMissing: false,
   };
 }
 

@@ -286,7 +286,13 @@ export function cachePlugin(): ClientPlugin {
       const errors = response.errors ?? null;
       if (response.data === undefined || response.data === null) {
         finishFragment({ aborted: false, errors, hasData: false });
-        ctx.commit({ errors, fetching: false, hasNext: false, ...frameCleared(ctx.result.data) });
+        ctx.commit({
+          errors,
+          source: 'network',
+          fetching: false,
+          hasNext: false,
+          ...frameCleared(ctx.result.data),
+        });
         return;
       }
 

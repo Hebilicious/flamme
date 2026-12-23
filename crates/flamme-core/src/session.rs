@@ -507,7 +507,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
             if let Some(deferred) = &doc.deferred {
                 let mut pairs: Vec<(String, String)> = Vec::new();
                 for spec in deferred {
-                    if spec.client != Some(true) {
+                    if spec.client != Some(true) || spec.owner_fragment.is_some() {
                         continue;
                     }
                     let Some(fragment_name) = spec.fragment.as_deref() else {

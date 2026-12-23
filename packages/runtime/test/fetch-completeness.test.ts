@@ -1,7 +1,7 @@
 /**
  * Whole-operation fetch completeness and pre-merge server-omission detection (FLM-161).
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   Cache,
@@ -255,12 +255,10 @@ describe('whole-operation fetch completeness (FLM-161)', () => {
       data: { user: { __typename: 'User', id: '2', name: 'Misty' } },
       variables: { id: '1' },
     });
-    await Promise.resolve();
-    await Promise.resolve();
-    await new Promise((resolve) => setTimeout(resolve, 10));
-
-    expect(calls).toBe(2);
-    expect(client.cache.storage.get('User:2', 'bio')).toBe('Cerulean');
+    await vi.waitFor(() => {
+      expect(calls).toBe(2);
+      expect(client.cache.storage.get('User:2', 'bio')).toBe('Cerulean');
+    });
     stop();
   });
 

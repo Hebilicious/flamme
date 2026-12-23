@@ -637,7 +637,7 @@ export class Client {
         spec.fragment !== undefined &&
         artifact.clientDeferredArtifacts?.[spec.fragment] !== undefined &&
         snapshot.deferred[spec.label] === 'pending' &&
-        !tracker.isPending(reference.parent, spec.sourceLabel ?? spec.label),
+        !tracker.isPending(reference.parent, spec.sourceLabel ?? spec.label, artifact.name),
     );
     if (specs.length === 0) {
       return;
@@ -648,6 +648,7 @@ export class Client {
       path: spec.path,
       recordId: reference.parent,
       wireLabel: spec.label,
+      ownerFragment: artifact.name,
       ...(spec.sourceLabel === undefined ? {} : { sourceLabel: spec.sourceLabel }),
     }));
     tracker.announce(requestId, announcements);
@@ -700,7 +701,7 @@ export class Client {
     const exposed = resolveExposedData({
       read,
       partialAllowed: partialOk,
-      allowLoadingFrame: artifact.enableLoadingState !== undefined,
+      allowLoadingFrame: false,
       retained: null,
       optimistic: this.cache.storage.layers.length > 1,
       artifactName: artifact.name,
@@ -896,6 +897,8 @@ export class Client {
     internals.disposed = true;
     internals.missingBatcher.dispose();
     internals.windowRefetch.dispose();
+    internals.fragmentStatus.clear();
+    internals.deferredTracker.clear();
     for (const store of Array.from(internals.stores)) {
       store.cleanup();
     }

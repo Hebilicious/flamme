@@ -597,6 +597,7 @@ export function announcedDeferredOccurrences(
     readonly recordId: RecordId;
     readonly wireLabel: string;
     readonly sourceLabel?: string;
+    readonly ownerFragment?: string;
   }[] = [];
   for (const spec of specs) {
     if (spec.kind !== 'fragment') {
@@ -621,6 +622,7 @@ export function announcedDeferredOccurrences(
         recordId: node.recordId,
         wireLabel: spec.label,
         ...(spec.sourceLabel === undefined ? {} : { sourceLabel: spec.sourceLabel }),
+        ...(spec.ownerFragment === undefined ? {} : { ownerFragment: spec.ownerFragment }),
       });
     }
   }

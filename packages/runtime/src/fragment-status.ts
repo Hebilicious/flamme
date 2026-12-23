@@ -34,7 +34,12 @@ export interface FragmentStatus {
 
 const IDLE_STATUS: FragmentStatus = Object.freeze({ pending: false, errors: null });
 
-type CoveredTargetsMap = Map<string, (readonly (string | number)[])[]>;
+interface CoveredEntry {
+  readonly fragmentName: string;
+  readonly paths: (readonly (string | number)[])[];
+}
+
+type CoveredTargetsMap = Map<string, CoveredEntry>;
 
 interface ActiveRequest {
   readonly requestId: number;
@@ -53,17 +58,18 @@ function pathKeyOf(path: readonly (string | number)[]): string {
 function addTargetPath(
   out: CoveredTargetsMap,
   key: string,
+  fragmentName: string,
   path: readonly (string | number)[],
 ): void {
-  let list = out.get(key);
-  if (list === undefined) {
-    list = [path];
-    out.set(key, list);
+  let entry = out.get(key);
+  if (entry === undefined) {
+    entry = { fragmentName, paths: [path] };
+    out.set(key, entry);
     return;
   }
   const pk = pathKeyOf(path);
-  if (!list.some((existing) => pathKeyOf(existing) === pk)) {
-    list.push(path);
+  if (!entry.paths.some((existing) => pathKeyOf(existing) === pk)) {
+    entry.paths.push(path);
   }
 }
 
@@ -122,31 +128,37 @@ export class FragmentStatusTracker {
       ? collectCoveredTargets(cache, artifact.selection, ROOT_RECORD, variables)
       : new Map();
     const allTargets: CoveredTargetsMap = new Map();
-    for (const [key, paths] of active.targets) {
-      for (const path of paths) {
-        addTargetPath(allTargets, key, path);
+    for (const [key, entry] of active.targets) {
+      for (const path of entry.paths) {
+        addTargetPath(allTargets, key, entry.fragmentName, path);
       }
     }
-    for (const [key, paths] of postTargets) {
-      for (const path of paths) {
-        addTargetPath(allTargets, key, path);
+    for (const [key, entry] of postTargets) {
+      for (const path of entry.paths) {
+        addTargetPath(allTargets, key, entry.fragmentName, path);
       }
     }
 
     const errors = outcome.errors ?? [];
-    for (const [key, paths] of allTargets) {
+    for (const [key, entry] of allTargets) {
       const existing = this.#settled.get(key);
       if (existing !== undefined && requestId < existing.requestId) {
         continue;
       }
-      const firstPath = paths[0] ?? [];
-      const fallbackAttributed = attributeFragmentErrors(errors, firstPath, outcome.hasData);
+      const selection = cache.fragmentSelection(entry.fragmentName);
+      const firstPath = entry.paths[0] ?? [];
+      const fallbackAttributed = attributeFragmentErrors(
+        errors,
+        firstPath,
+        outcome.hasData,
+        selection,
+      );
       this.#settled.set(key, {
         requestId,
         errors: fallbackAttributed.length === 0 ? null : Object.freeze([...fallbackAttributed]),
       });
-      for (const path of paths) {
-        const attributed = attributeFragmentErrors(errors, path, outcome.hasData);
+      for (const path of entry.paths) {
+        const attributed = attributeFragmentErrors(errors, path, outcome.hasData, selection);
         this.#settledByPath.set(`${key}\0${pathKeyOf(path)}`, {
           requestId,
           errors: attributed.length === 0 ? null : Object.freeze([...attributed]),
@@ -286,7 +298,7 @@ function walkCovered(
       }
       const boundVars = evaluateSpreadArgs(variables, spread);
       const key = fragmentTargetKey(recordId, name, boundVars);
-      addTargetPath(out, key, path);
+      addTargetPath(out, key, name, path);
       const visitKey = `${key}\0${JSON.stringify(path)}`;
       if (!visited.has(visitKey)) {
         visited.add(visitKey);
@@ -318,7 +330,7 @@ function walkCovered(
       }
       const boundVars = evaluateSpreadArgs(variables, spec);
       const key = fragmentTargetKey(recordId, spec.fragment, boundVars);
-      addTargetPath(out, key, path);
+      addTargetPath(out, key, spec.fragment, path);
     }
   }
 
@@ -437,6 +449,7 @@ function attributeFragmentErrors(
   errors: readonly GraphQLResponseError[],
   targetPath: readonly (string | number)[],
   hasData: boolean,
+  selection: SubscriptionSelection | undefined,
 ): readonly GraphQLResponseError[] {
   if (errors.length === 0) {
     return [];
@@ -451,11 +464,62 @@ function attributeFragmentErrors(
       matched.push(error);
       continue;
     }
-    if (pathIntersects(targetPath, errPath)) {
-      matched.push(error);
+    if (!pathIntersects(targetPath, errPath)) {
+      continue;
     }
+    if (
+      selection !== undefined &&
+      errPath.length > targetPath.length &&
+      !selectionMatchesRelativePath(selection, errPath.slice(targetPath.length))
+    ) {
+      continue;
+    }
+    matched.push(error);
   }
   return matched;
+}
+
+function selectionMatchesRelativePath(
+  selection: SubscriptionSelection,
+  relativePath: readonly (string | number)[],
+): boolean {
+  let current: SubscriptionSelection | undefined = selection;
+  for (const step of relativePath) {
+    if (typeof step === 'number') {
+      continue;
+    }
+    const spec: FieldSpec | undefined = findFieldInSelection(current, step);
+    if (spec === undefined) {
+      return false;
+    }
+    if (spec.selection === undefined && spec.abstractFields === undefined) {
+      return true;
+    }
+    current = spec.selection;
+    if (current === undefined) {
+      return true;
+    }
+  }
+  return true;
+}
+
+function findFieldInSelection(
+  selection: SubscriptionSelection,
+  name: string,
+): FieldSpec | undefined {
+  const direct = selection.fields?.[name];
+  if (direct !== undefined) {
+    return direct;
+  }
+  if (selection.abstractFields !== undefined) {
+    for (const branch of Object.values(selection.abstractFields)) {
+      const found = branch.fields?.[name];
+      if (found !== undefined) {
+        return found;
+      }
+    }
+  }
+  return undefined;
 }
 
 /** `true` when `targetPath` is a prefix of `errPath` (error inside fragment) or `errPath` is a prefix of `targetPath` (ancestor failed). */

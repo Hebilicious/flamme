@@ -851,6 +851,9 @@ fn deferred_lit(spec: &DeferredSpec) -> Lit {
     if let Some(source_label) = &spec.source_label {
         entries.push(entry("sourceLabel", str_lit(source_label.clone())));
     }
+    if let Some(owner_fragment) = &spec.owner_fragment {
+        entries.push(entry("ownerFragment", str_lit(owner_fragment.clone())));
+    }
     if let Some(fragment) = &spec.fragment {
         entries.push(entry("fragment", str_lit(fragment.clone())));
     }
