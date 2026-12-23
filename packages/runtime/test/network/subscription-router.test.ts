@@ -517,6 +517,23 @@ describe('createSubscriptionRouter and external subscription feeds', () => {
     expect(syncReleased).toBe(1);
     expect(asyncReleased).toBe(1);
     router.dispose();
+
+    let missingClosed = 0;
+    const noSubClient = createClient({ fetch: mock.fetch });
+    noSubClient.subscribe(
+      alertsSubscriptionArtifact('NoTransport'),
+      {},
+      {
+        next: () => undefined,
+        close: () => {
+          missingClosed += 1;
+        },
+      },
+    );
+    await flush();
+    expect(missingClosed).toBe(1);
+    noSubClient.dispose();
+    expect(missingClosed).toBe(1);
   });
 
   it('drops the first frame when a synchronous open hook calls clearData()', async () => {

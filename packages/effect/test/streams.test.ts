@@ -16,7 +16,7 @@ import * as Stream from 'effect/Stream';
 import { describe, expect, it } from 'vitest';
 
 import { HttpError, createClient, createSubscriptionRouter } from '@flamme-graphql/runtime';
-import type { IncrementalPatch, TransportResponse } from '@flamme-graphql/runtime';
+import type { Artifact, IncrementalPatch, TransportResponse } from '@flamme-graphql/runtime';
 
 import {
   clientLayer,
@@ -227,6 +227,42 @@ describe('incremental', () => {
 
 class FeedPrefix extends Context.Service<FeedPrefix, string>()('test/FeedPrefix') {}
 
+interface SpeciesStatusData {
+  readonly species: {
+    readonly id: string;
+    readonly name: string;
+    readonly favourite: boolean;
+  } | null;
+}
+
+const SpeciesStatus: Artifact<'query', SpeciesStatusData, { id: string }> = {
+  name: 'SpeciesStatus',
+  kind: 'query',
+  hash: 'hash-species-status',
+  raw: 'query SpeciesStatus($id: ID!) { species(id: $id) { id name favourite } }',
+  rootType: 'Query',
+  stripVariables: [],
+  pluginData: {},
+  selection: {
+    fields: {
+      species: {
+        ...Species.selection.fields!.species!,
+        selection: {
+          fields: {
+            ...Species.selection.fields!.species!.selection!.fields!,
+            favourite: {
+              type: 'Boolean',
+              modifiers: 'Boolean!',
+              keyRaw: 'favourite',
+              visible: true,
+            },
+          },
+        },
+      },
+    },
+  },
+};
+
 describe('streamSubscriptionTransport', () => {
   it('pushes Effect Stream updates into the normalized cache with zero query refetches and interrupts on close', async () => {
     let openedCount = 0;
@@ -257,15 +293,19 @@ describe('streamSubscriptionTransport', () => {
       ),
     );
 
-    const mock = recordingTransport(() => ({ data: speciesPayload() }));
+    const mock = recordingTransport(() => ({
+      data: {
+        species: { __typename: 'Species', id: '1', name: 'Bulbasaur', favourite: false },
+      },
+    }));
     const router = createSubscriptionRouter({
       routes: { SpeciesToggled: transport },
     });
     const layer = flammeLayer({ transport: mock.transport, subscribe: router });
 
     const program = Effect.gen(function* () {
-      const initial = yield* query(Species, { variables: { id: '1' } });
-      expect(initial.data?.species?.name).toBe('Bulbasaur');
+      const initial = yield* query(SpeciesStatus, { variables: { id: '1' } });
+      expect(initial.data?.species).toEqual({ id: '1', name: 'Bulbasaur', favourite: false });
       expect(mock.calls).toHaveLength(1);
 
       const subFiber = yield* subscribe(SpeciesToggled).pipe(
@@ -281,8 +321,8 @@ describe('streamSubscriptionTransport', () => {
       const frames = yield* Fiber.join(subFiber);
       expect(frames).toEqual([{ speciesToggled: { id: '1', favourite: true } }]);
 
-      const cached = yield* query(Species, { variables: { id: '1' }, policy: 'CacheOnly' });
-      expect(cached.data?.species?.name).toBe('Bulbasaur');
+      const cached = yield* query(SpeciesStatus, { variables: { id: '1' }, policy: 'CacheOnly' });
+      expect(cached.data?.species).toEqual({ id: '1', name: 'Bulbasaur', favourite: true });
 
       yield* Deferred.await(finalized);
       expect(openedCount).toBe(1);

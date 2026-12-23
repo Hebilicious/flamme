@@ -35,6 +35,7 @@ export function subscriptionPlugin(): ClientPlugin {
         );
         state.error = failure;
         ctx.commit({ errors: [failure], fetching: false });
+        reportClosed(state);
         return;
       }
 
