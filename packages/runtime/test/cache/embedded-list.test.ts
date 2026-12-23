@@ -410,4 +410,354 @@ describe('@list inside embedded composites', () => {
     ).toEqual(['c-2', 'c-1']);
     client.dispose();
   });
+
+  it('keeps unkeyed elements inside an embedded @list inline without overwriting earlier elements', () => {
+    const mock = createMockTransport();
+    const client = createClient({
+      fetch: mock.fetch,
+      keys: { InlineNote: [] },
+    });
+
+    interface UnkeyedListEnvelope {
+      readonly panel: {
+        readonly notes: readonly { readonly label: string }[];
+      };
+    }
+
+    const artifact: Artifact<'query', UnkeyedListEnvelope> = {
+      name: 'UnkeyedEmbeddedList',
+      kind: 'query',
+      hash: 'unkeyed-embedded-list-hash',
+      raw: 'query UnkeyedEmbeddedList { panel { notes @list(name: "Notes") { label } } }',
+      rootType: 'Query',
+      stripVariables: [],
+      pluginData: {},
+      selection: {
+        fields: {
+          panel: {
+            type: 'Panel',
+            modifiers: 'Panel!',
+            keyRaw: 'panel',
+            visible: true,
+            selection: {
+              fields: {
+                notes: {
+                  type: 'InlineNote',
+                  modifiers: '[InlineNote!]!',
+                  keyRaw: 'notes',
+                  visible: true,
+                  list: { name: 'Notes', connection: false, type: 'InlineNote' },
+                  selection: {
+                    fields: {
+                      label: scalar('String', 'label'),
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    client.cache.write({
+      selection: artifact.selection,
+      data: {
+        panel: {
+          __typename: 'Panel',
+          notes: [
+            { __typename: 'InlineNote', label: 'first' },
+            { __typename: 'InlineNote', label: 'second' },
+          ],
+        },
+      },
+      variables: {},
+    });
+
+    expect(client.readQuery(artifact, {}).data?.panel.notes).toEqual([
+      { label: 'first' },
+      { label: 'second' },
+    ]);
+    expect(
+      [...client.cache.storage.knownRecords()].filter((id) => id.startsWith('InlineNote:')),
+    ).toEqual([]);
+    client.dispose();
+  });
+
+  it('gives sibling embedded connections with the same field name distinct cache records', () => {
+    const mock = createMockTransport();
+    const client = createClient({
+      fetch: mock.fetch,
+      keys: { LiveTapeEntry: ['id'] },
+    });
+
+    const tradesField = (listName: string): FieldSpec => ({
+      type: 'TradeConnection',
+      modifiers: 'TradeConnection!',
+      keyRaw: 'trades',
+      visible: true,
+      list: { name: listName, connection: true, type: 'LiveTapeEntry' },
+      selection: {
+        fields: {
+          edges: {
+            type: 'TradeEdge',
+            modifiers: '[TradeEdge!]!',
+            keyRaw: 'edges',
+            visible: true,
+            selection: {
+              fields: {
+                node: {
+                  type: 'LiveTapeEntry',
+                  modifiers: 'LiveTapeEntry!',
+                  keyRaw: 'node',
+                  visible: true,
+                  selection: {
+                    fields: {
+                      id: scalar('ID', 'id'),
+                      ticker: scalar('String', 'ticker'),
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    interface SiblingConnectionsData {
+      readonly marketA: {
+        readonly trades: {
+          readonly edges: readonly {
+            readonly node: { readonly id: string; readonly ticker: string };
+          }[];
+        };
+      };
+      readonly marketB: {
+        readonly trades: {
+          readonly edges: readonly {
+            readonly node: { readonly id: string; readonly ticker: string };
+          }[];
+        };
+      };
+    }
+
+    const artifact: Artifact<'query', SiblingConnectionsData> = {
+      name: 'SiblingEmbeddedConnections',
+      kind: 'query',
+      hash: 'sibling-embedded-connections-hash',
+      raw: 'query SiblingEmbeddedConnections { marketA { trades @list(name: "TradesA") { edges { node { id ticker } } } } marketB { trades @list(name: "TradesB") { edges { node { id ticker } } } } }',
+      rootType: 'Query',
+      stripVariables: [],
+      pluginData: {},
+      selection: {
+        fields: {
+          marketA: {
+            type: 'MarketPanel',
+            modifiers: 'MarketPanel!',
+            keyRaw: 'marketA',
+            visible: true,
+            selection: { fields: { trades: tradesField('TradesA') } },
+          },
+          marketB: {
+            type: 'MarketPanel',
+            modifiers: 'MarketPanel!',
+            keyRaw: 'marketB',
+            visible: true,
+            selection: { fields: { trades: tradesField('TradesB') } },
+          },
+        },
+      },
+    };
+
+    client.cache.write({
+      selection: artifact.selection,
+      data: {
+        marketA: {
+          __typename: 'MarketPanel',
+          trades: {
+            __typename: 'TradeConnection',
+            edges: [
+              {
+                __typename: 'TradeEdge',
+                node: { __typename: 'LiveTapeEntry', id: 'a-1', ticker: 'IRON' },
+              },
+            ],
+          },
+        },
+        marketB: {
+          __typename: 'MarketPanel',
+          trades: {
+            __typename: 'TradeConnection',
+            edges: [
+              {
+                __typename: 'TradeEdge',
+                node: { __typename: 'LiveTapeEntry', id: 'b-1', ticker: 'SPID' },
+              },
+            ],
+          },
+        },
+      },
+      variables: {},
+    });
+
+    const data = client.readQuery(artifact, {}).data;
+    expect(data?.marketA.trades.edges.map((edge) => edge.node.id)).toEqual(['a-1']);
+    expect(data?.marketB.trades.edges.map((edge) => edge.node.id)).toEqual(['b-1']);
+    client.dispose();
+  });
+
+  it('invalidates an embedded @list opaque @listID when the field or its embedded wrapper becomes null', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const mock = createMockTransport();
+    const client = createClient({
+      fetch: mock.fetch,
+      keys: { LiveTapeEntry: ['id'] },
+    });
+
+    const artifact = envelopeQueryArtifact();
+    const liveTapeSpec =
+      artifact.selection.fields!.market!.selection!.fields!.value!.selection!.fields!.liveTape!;
+    const withListIdArtifact: Artifact<'query', EnvelopeQueryData> = {
+      ...artifact,
+      selection: {
+        fields: {
+          market: {
+            ...artifact.selection.fields!.market!,
+            selection: {
+              fields: {
+                ok: scalar('Boolean', 'ok'),
+                value: {
+                  ...artifact.selection.fields!.market!.selection!.fields!.value!,
+                  selection: {
+                    fields: {
+                      liveTape: {
+                        ...liveTapeSpec,
+                        list: {
+                          name: 'LiveTape',
+                          connection: false,
+                          type: 'LiveTapeEntry',
+                          includeListID: true,
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const seedTrade = (id: string): void => {
+      client.cache.write({
+        selection: {
+          fields: {
+            entry: {
+              type: 'LiveTapeEntry',
+              modifiers: 'LiveTapeEntry!',
+              keyRaw: 'entry',
+              visible: true,
+              selection: {
+                fields: {
+                  id: scalar('ID', 'id'),
+                  ticker: scalar('String', 'ticker'),
+                  priceCents: scalar('Int', 'priceCents'),
+                },
+              },
+            },
+          },
+        },
+        data: { entry: { __typename: 'LiveTapeEntry', id, ticker: 'IRON', priceCents: 1000 } },
+        variables: {},
+      });
+    };
+
+    const writeLiveEnvelope = (): string => {
+      client.cache.write({
+        selection: withListIdArtifact.selection,
+        data: {
+          market: {
+            __typename: 'MarketResult',
+            ok: true,
+            value: {
+              __typename: 'MarketListOutput',
+              liveTape: [
+                { __typename: 'LiveTapeEntry', id: 'trade-1', ticker: 'IRON', priceCents: 1000 },
+              ],
+            },
+          },
+        },
+        variables: {},
+      });
+      const list = client.readQuery(withListIdArtifact, {}).data?.market.value?.liveTape;
+      const stamped =
+        list !== null && list !== undefined
+          ? Object.getOwnPropertyDescriptor(list, '__id')?.value
+          : undefined;
+      expect(stamped).toBe('_ROOT_::LiveTape');
+      return String(stamped);
+    };
+
+    const opaqueId = writeLiveEnvelope();
+    client.cache.write({
+      selection: withListIdArtifact.selection,
+      data: {
+        market: {
+          __typename: 'MarketResult',
+          ok: true,
+          value: { __typename: 'MarketListOutput', liveTape: null },
+        },
+      },
+      variables: {},
+    });
+
+    seedTrade('trade-2');
+    client.cache.lists.apply(
+      {
+        action: 'insert',
+        list: 'LiveTape',
+        position: 'first',
+        listID: { kind: 'StringValue', value: opaqueId },
+      },
+      'LiveTapeEntry:trade-2',
+      client.cache.storage.baseLayer(),
+      {},
+    );
+    expect(client.cache.list('LiveTape').ids()).not.toContain('LiveTapeEntry:trade-2');
+    expect(warn.mock.calls.map((args) => String(args[0])).join('\n')).toContain('FLM4003');
+
+    warn.mockClear();
+    writeLiveEnvelope();
+    client.cache.write({
+      selection: withListIdArtifact.selection,
+      data: {
+        market: {
+          __typename: 'MarketResult',
+          ok: false,
+          value: null,
+        },
+      },
+      variables: {},
+    });
+
+    seedTrade('trade-3');
+    client.cache.lists.apply(
+      {
+        action: 'insert',
+        list: 'LiveTape',
+        position: 'first',
+        listID: { kind: 'StringValue', value: opaqueId },
+      },
+      'LiveTapeEntry:trade-3',
+      client.cache.storage.baseLayer(),
+      {},
+    );
+    expect(client.cache.list('LiveTape').ids()).not.toContain('LiveTapeEntry:trade-3');
+    expect(warn.mock.calls.map((args) => String(args[0])).join('\n')).toContain('FLM4003');
+
+    client.dispose();
+    warn.mockRestore();
+  });
 });

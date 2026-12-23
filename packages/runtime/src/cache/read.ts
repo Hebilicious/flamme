@@ -656,6 +656,14 @@ function readInlineField(
       state.track(listRecordId(spec.list.name), LIST_IDS_FIELD);
       return { missing: false, value: null };
     }
+    if (Array.isArray(value) && value.some((entry) => isRecord(entry))) {
+      state.track(listRecordId(spec.list.name), LIST_IDS_FIELD);
+      const inline = readElementArray(state, spec, value, ownerRecordId, previous);
+      return {
+        ...inline,
+        value: stampListID(inline.value, listIDOf(spec, ownerRecordId)),
+      };
+    }
     return readListField(state, spec, ownerRecordId, previous);
   }
   if (spec.selection !== undefined && typeof value === 'string') {
