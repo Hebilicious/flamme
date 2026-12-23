@@ -1,6 +1,9 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["github>Hebilicious/renovate-config", ":semanticCommitScope(deps)"],
+  "vulnerabilityAlerts": {
+    "automerge": false
+  },
   "packageRules": [
     {
       "matchPackageNames": ["/^@acid-cat\\//"],
