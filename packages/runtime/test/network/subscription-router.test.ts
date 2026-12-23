@@ -639,4 +639,109 @@ describe('createSubscriptionRouter and external subscription feeds', () => {
     });
     expect(errors[0]).toBeInstanceOf(NetworkError);
   });
+
+  it('prevents re-entrant sibling delivery during dispose() and releases direct terminal plain routes once', () => {
+    const pushBBox: { current: (() => void) | null } = { current: null };
+    let siblingNexts = 0;
+    let directSyncReleases = 0;
+    let directAsyncReleases = 0;
+    const finishAsyncBox: { current: (() => void) | null } = { current: null };
+
+    const router = createSubscriptionRouter({
+      routes: {
+        A: () => () => {
+          pushBBox.current?.();
+        },
+        B: (_req, handlers) => {
+          pushBBox.current = () => handlers.next({ data: { late: true } });
+          return () => undefined;
+        },
+        DirectSync: (_req, handlers) => {
+          handlers.complete();
+          return () => {
+            directSyncReleases += 1;
+          };
+        },
+        DirectAsync: (_req, handlers) => {
+          finishAsyncBox.current = () => handlers.complete();
+          return () => {
+            directAsyncReleases += 1;
+          };
+        },
+      },
+    });
+
+    const req = (name: string): TransportRequest => ({
+      query: '',
+      operationName: name,
+      hash: name,
+      variables: {},
+      artifact: alertsSubscriptionArtifact(name),
+    });
+
+    const unsubSync = router(req('DirectSync'), {
+      next: () => undefined,
+      error: () => undefined,
+      complete: () => undefined,
+    });
+    const unsubAsync = router(req('DirectAsync'), {
+      next: () => undefined,
+      error: () => undefined,
+      complete: () => undefined,
+    });
+    expect(directSyncReleases).toBe(1);
+    finishAsyncBox.current?.();
+    expect(directAsyncReleases).toBe(1);
+    unsubSync();
+    unsubAsync();
+    expect(directSyncReleases).toBe(1);
+    expect(directAsyncReleases).toBe(1);
+
+    router(req('A'), {
+      next: () => undefined,
+      error: () => undefined,
+      complete: () => undefined,
+    });
+    router(req('B'), {
+      next: () => {
+        siblingNexts += 1;
+      },
+      error: () => undefined,
+      complete: () => undefined,
+    });
+
+    router.dispose();
+    expect(siblingNexts).toBe(0);
+  });
+
+  it('restarts only once for the final epoch when an earlier clearData listener nests clearData()', async () => {
+    const mock = createMockTransport();
+    let opens = 0;
+    const artifact = alertsSubscriptionArtifact();
+    const client = createClient({
+      fetch: mock.fetch,
+      subscribe: () => {
+        opens += 1;
+        return () => undefined;
+      },
+    });
+
+    let nested = false;
+    client.cache.onDataCleared(() => {
+      if (!nested) {
+        nested = true;
+        client.cache.clearData();
+      }
+    });
+
+    const stop = client.subscribe(artifact);
+    await flush();
+    expect(opens).toBe(1);
+
+    client.cache.clearData();
+    expect(opens).toBe(2);
+
+    stop();
+    client.dispose();
+  });
 });

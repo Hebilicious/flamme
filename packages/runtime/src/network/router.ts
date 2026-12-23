@@ -121,7 +121,13 @@ export function createSubscriptionRouter(
         }
         entry.ended = true;
         active.delete(entry);
-        handlers.error(error);
+        try {
+          handlers.error(error);
+        } finally {
+          if (!entry.isTransport) {
+            closeOnce(entry);
+          }
+        }
       },
       complete: () => {
         if (entry.ended) {
@@ -129,7 +135,13 @@ export function createSubscriptionRouter(
         }
         entry.ended = true;
         active.delete(entry);
-        handlers.complete();
+        try {
+          handlers.complete();
+        } finally {
+          if (!entry.isTransport) {
+            closeOnce(entry);
+          }
+        }
       },
     };
 
@@ -145,10 +157,12 @@ export function createSubscriptionRouter(
       return () => undefined;
     }
 
-    if (disposed) {
-      try {
-        closeChild();
-      } catch {}
+    if (disposed || entry.ended) {
+      if (disposed || !entry.isTransport) {
+        try {
+          closeChild();
+        } catch {}
+      }
       return () => undefined;
     }
     entry.closeChild = closeChild;
@@ -167,12 +181,15 @@ export function createSubscriptionRouter(
     disposed = true;
     const open = [...active];
     active.clear();
-    let failure: unknown;
     for (const entry of open) {
       entry.ended = true;
       if (entry.isTransport) {
         entry.closeChild = null;
-      } else {
+      }
+    }
+    let failure: unknown;
+    for (const entry of open) {
+      if (!entry.isTransport) {
         try {
           closeOnce(entry);
         } catch (error) {
