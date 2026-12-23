@@ -635,6 +635,13 @@ export class Client {
     assertAlive(this, 'fetchFragmentDeferred');
     const internals = internalsOf(this, 'fetchFragmentDeferred');
     const tracker = internals.deferredTracker;
+    const basePath = reference.deferredOccurrence?.path;
+    const entryPathOf = (specPath: readonly (string | number)[]): readonly (string | number)[] =>
+      basePath === undefined || basePath.length === 0
+        ? specPath
+        : specPath.length === 0
+          ? basePath
+          : [...basePath, ...specPath];
     const snapshot = tracker.statusForFragment(this.cache, artifact, reference);
     const specs = (artifact.deferred ?? []).filter(
       (spec) =>
@@ -642,7 +649,12 @@ export class Client {
         spec.fragment !== undefined &&
         artifact.clientDeferredArtifacts?.[spec.fragment] !== undefined &&
         snapshot.deferred[spec.label] === 'pending' &&
-        !tracker.isPending(reference.parent, spec.sourceLabel ?? spec.label, artifact.name),
+        !tracker.isPending(
+          reference.parent,
+          spec.sourceLabel ?? spec.label,
+          artifact.name,
+          basePath === undefined ? undefined : entryPathOf(spec.path),
+        ),
     );
     if (specs.length === 0) {
       return;
@@ -650,7 +662,7 @@ export class Client {
     const batcher = internals.missingBatcher;
     const requestId = tracker.allocateRequestId();
     const announcements = specs.map((spec) => ({
-      path: spec.path,
+      path: entryPathOf(spec.path),
       recordId: reference.parent,
       wireLabel: spec.label,
       ownerFragment: artifact.name,
@@ -666,19 +678,20 @@ export class Client {
         if (companion === undefined) {
           return;
         }
+        const entryPath = entryPathOf(spec.path);
         try {
           const errors = await batcher.enqueue(companion, {
             parent: reference.parent,
             variables: reference.variables,
           });
           if (errors.length > 0) {
-            tracker.fail(requestId, spec.path, reference.parent, spec.label, errors);
+            tracker.fail(requestId, entryPath, reference.parent, spec.label, errors);
           } else {
-            tracker.deliver(requestId, spec.path, reference.parent, spec.label);
+            tracker.deliver(requestId, entryPath, reference.parent, spec.label);
           }
         } catch (error) {
           const err = error instanceof Error ? error : new Error(String(error));
-          tracker.fail(requestId, spec.path, reference.parent, spec.label, [err]);
+          tracker.fail(requestId, entryPath, reference.parent, spec.label, [err]);
         }
       }),
     );

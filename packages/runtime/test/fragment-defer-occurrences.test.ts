@@ -939,6 +939,283 @@ describe('per-occurrence deferred tracking', () => {
     expect(browser.fragmentDeferredState(panelArtifact, hydratedSecond).deferred).toEqual({
       flavor: 'ready',
     });
+
+    const failingCompanion: Artifact<'query'> = {
+      name: 'SpeciesPanel_flavor_client',
+      kind: 'query',
+      hash: 'species-panel-flavor-client',
+      raw: 'query SpeciesPanel_flavor_client($id: Int!) { species(id: $id) { __typename id flavor_text } }',
+      rootType: 'Query',
+      stripVariables: [],
+      pluginData: {},
+      partial: false,
+      refetchTarget: {
+        field: 'species',
+        keyField: 'id',
+        argName: 'id',
+        argType: 'Int!',
+        targetType: 'Species',
+        inlineFragment: false,
+      },
+      selection: {
+        fields: {
+          species: {
+            type: 'Species',
+            modifiers: 'Species',
+            keyRaw: 'species(id:$id)',
+            selection: {
+              fields: {
+                __typename: TYPENAME,
+                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
+                flavor_text: {
+                  type: 'String',
+                  modifiers: 'String',
+                  keyRaw: 'flavor_text',
+                  nullable: true,
+                  visible: true,
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+    const clientPanelArtifact: Artifact<'fragment'> = {
+      ...panelArtifact,
+      deferred: [{ label: 'flavor', path: [], kind: 'fragment', client: true, fragment: 'Flavor' }],
+      clientDeferredArtifacts: { Flavor: failingCompanion },
+    };
+    const failingBrowser = createClient({
+      fetch: async () => ({
+        data: null,
+        errors: [{ message: 'companion failed' }],
+      }),
+    });
+    failingBrowser.cache.write({
+      selection: {
+        fields: {
+          first: {
+            type: 'Species',
+            modifiers: 'Species',
+            keyRaw: 'species(id:1)',
+            selection: {
+              fields: {
+                __typename: TYPENAME,
+                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id' },
+                name: { type: 'String', modifiers: 'String!', keyRaw: 'name' },
+              },
+            },
+          },
+          second: {
+            type: 'Species',
+            modifiers: 'Species',
+            keyRaw: 'species(id:1)',
+            selection: {
+              fields: {
+                __typename: TYPENAME,
+                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id' },
+                name: { type: 'String', modifiers: 'String!', keyRaw: 'name' },
+              },
+            },
+          },
+        },
+      },
+      data: {
+        first: { __typename: 'Species', id: 1, name: 'Bulbasaur' },
+        second: { __typename: 'Species', id: 1, name: 'Bulbasaur' },
+      },
+      variables: {},
+    });
+    failingBrowser.hydratePendingDeferred([
+      { recordId: 'Species:1', label: 'flavor', ownerFragment: 'SpeciesPanel', path: ['first'] },
+    ]);
+    const hydratedFailRead = failingBrowser.readQuery(dualQueryArtifact, {});
+    const failRefFirst = panelRefOf(hydratedFailRead.data?.first);
+    const failRefSecond = panelRefOf(hydratedFailRead.data?.second);
+    expect(
+      failingBrowser.fragmentDeferredState(clientPanelArtifact, failRefFirst).deferred,
+    ).toEqual({
+      flavor: 'pending',
+    });
+    await failingBrowser.fetchFragmentDeferred(clientPanelArtifact, failRefFirst);
+    expect(failingBrowser.fragmentDeferredState(clientPanelArtifact, failRefFirst)).toEqual({
+      deferred: { flavor: 'failed' },
+      hasNext: false,
+      errors: [{ message: 'companion failed' }],
+    });
+    expect(failingBrowser.fragmentDeferredState(clientPanelArtifact, failRefSecond)).toEqual({
+      deferred: { flavor: 'pending' },
+      hasNext: true,
+      errors: null,
+    });
+    failingBrowser.dispose();
     browser.dispose();
+  });
+
+  it('evicts partially settled occurrences from cancelled streams past MAX_SETTLED_REQUESTS', async () => {
+    const dualLabelPanel: Artifact<'fragment'> = {
+      ...panelArtifact,
+      name: 'DualLabelPanel',
+      deferred: [
+        { label: 'flavor', path: [], kind: 'fragment', ownerFragment: 'DualLabelPanel' },
+        { label: 'extra', path: [], kind: 'fragment', ownerFragment: 'DualLabelPanel' },
+      ],
+      selection: {
+        fields: {
+          __typename: TYPENAME,
+          id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
+          name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+          flavor_text: {
+            type: 'String',
+            modifiers: 'String',
+            keyRaw: 'flavor_text',
+            nullable: true,
+            visible: true,
+            defer: { label: 'flavor', path: [], kind: 'fragment', ownerFragment: 'DualLabelPanel' },
+          },
+          extra_text: {
+            type: 'String',
+            modifiers: 'String',
+            keyRaw: 'extra_text',
+            nullable: true,
+            visible: true,
+            defer: { label: 'extra', path: [], kind: 'fragment', ownerFragment: 'DualLabelPanel' },
+          },
+        },
+      },
+    };
+    const dualLabelQuery: Artifact<'query'> = {
+      name: 'DualLabelQuery',
+      kind: 'query',
+      hash: 'dual-label-query',
+      raw: 'query DualLabelQuery($id: Int!) { species(id: $id) { ...DualLabelPanel } }',
+      rootType: 'Query',
+      stripVariables: [],
+      pluginData: {},
+      policy: 'NetworkOnly',
+      partial: false,
+      deferred: [
+        { label: 'flavor', path: ['species'], kind: 'fragment', ownerFragment: 'DualLabelPanel' },
+        { label: 'extra', path: ['species'], kind: 'fragment', ownerFragment: 'DualLabelPanel' },
+      ],
+      selection: {
+        fields: {
+          __typename: TYPENAME,
+          species: {
+            type: 'Species',
+            modifiers: 'Species',
+            keyRaw: 'species(id:$id)',
+            visible: true,
+            selection: {
+              fields: {
+                __typename: TYPENAME,
+                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: false },
+                name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: false },
+                flavor_text: {
+                  type: 'String',
+                  modifiers: 'String',
+                  keyRaw: 'flavor_text',
+                  nullable: true,
+                  visible: false,
+                  defer: {
+                    label: 'flavor',
+                    path: ['species'],
+                    kind: 'fragment',
+                    ownerFragment: 'DualLabelPanel',
+                  },
+                },
+                extra_text: {
+                  type: 'String',
+                  modifiers: 'String',
+                  keyRaw: 'extra_text',
+                  nullable: true,
+                  visible: false,
+                  defer: {
+                    label: 'extra',
+                    path: ['species'],
+                    kind: 'fragment',
+                    ownerFragment: 'DualLabelPanel',
+                  },
+                },
+              },
+              fragments: { DualLabelPanel: { arguments: {} } },
+            },
+          },
+        },
+      },
+    };
+
+    const queues: ReturnType<typeof createPatchQueue>[] = [];
+    const client = createClient({
+      fetch: async ({ variables }) => {
+        const id = typeof variables?.['id'] === 'number' ? variables['id'] : 1;
+        const queue = createPatchQueue();
+        queues.push(queue);
+        return {
+          data: { species: { __typename: 'Species', id, name: `Species-${String(id)}` } },
+          hasNext: true,
+          patches: queue.patches,
+        };
+      },
+    });
+
+    const refs: FragmentReference[] = [];
+    const runOne = async (index: number): Promise<void> => {
+      const controller = new AbortController();
+      let resolveInitial!: (ref: FragmentReference) => void;
+      const initialReady = new Promise<FragmentReference>((resolve) => {
+        resolveInitial = resolve;
+      });
+      const pending = client.query(dualLabelQuery, {
+        variables: { id: index },
+        signal: controller.signal,
+        onFirstPayload(initial) {
+          const sp = propOf(initial.data, 'species');
+          const marker = propOf(sp, fragmentKey);
+          const ref = propOf(marker, 'DualLabelPanel');
+          if (!isFragmentRef(ref)) {
+            throw new Error('Expected DualLabelPanel ref');
+          }
+          resolveInitial(ref);
+        },
+      });
+      const ref = await initialReady;
+      refs.push(ref);
+      const queue = queues.at(-1)!;
+      queue.push({
+        path: ['species'],
+        label: 'flavor',
+        failed: true,
+        errors: [{ message: `failed-${String(index)}` }],
+        hasNext: true,
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+      controller.abort();
+      queue.push({
+        path: ['species'],
+        label: 'extra',
+        data: { extra_text: 'after-abort' },
+        hasNext: false,
+      });
+      queue.close();
+      await pending.catch(() => {});
+    };
+    await Array.from({ length: 35 }, (_, i) => i + 1).reduce(
+      (chain, index) => chain.then(() => runOne(index)),
+      Promise.resolve(),
+    );
+
+    expect(client.fragmentDeferredState(dualLabelPanel, refs[0])).toEqual({
+      deferred: { flavor: 'ready', extra: 'ready' },
+      hasNext: false,
+      errors: null,
+    });
+    expect(client.fragmentDeferredState(dualLabelPanel, refs[34])).toEqual({
+      deferred: { flavor: 'failed', extra: 'ready' },
+      hasNext: false,
+      errors: [{ message: 'failed-35', path: ['species'] }],
+    });
+    client.dispose();
   });
 });

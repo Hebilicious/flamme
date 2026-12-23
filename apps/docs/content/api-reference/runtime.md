@@ -2574,7 +2574,12 @@ class DeferredOccurrenceTracker {
   serializePending(): readonly SerializedDeferredOccurrence[];
   hydratePending(entries: readonly SerializedDeferredOccurrence[] | undefined): void;
   clear(): void;
-  isPending(recordId: RecordId, label: string, ownerFragment?: string): boolean;
+  isPending(
+    recordId: RecordId,
+    label: string,
+    ownerFragment?: string,
+    path?: readonly (string | number)[],
+  ): boolean;
 }
 ```
 

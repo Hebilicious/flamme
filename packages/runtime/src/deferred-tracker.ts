@@ -124,6 +124,7 @@ export class DeferredOccurrenceTracker {
   readonly #settledEntriesByRequest = new Map<number, OccurrenceEntry[]>();
   readonly #settledOrder: number[] = [];
   readonly #latestByOwnerLabel = new Map<string, OccurrenceEntry>();
+  readonly #latestByPathOwnerLabel = new Map<string, OccurrenceEntry>();
   readonly #hydratedPending = new Map<string, HydratedPendingEntry>();
   readonly #listeners = new Map<RecordId, Set<() => void>>();
 
@@ -167,6 +168,11 @@ export class DeferredOccurrenceTracker {
       };
       this.#byOccurrence.set(key, entry);
       list.push(entry);
+      const polKey = hydratedKey(item.recordId, pk, item.ownerFragment, label);
+      const prevPath = this.#latestByPathOwnerLabel.get(polKey);
+      if (prevPath === undefined || requestId >= prevPath.requestId) {
+        this.#latestByPathOwnerLabel.set(polKey, entry);
+      }
       const olKey = ownerLabelKey(item.recordId, item.ownerFragment, label);
       const prev = this.#latestByOwnerLabel.get(olKey);
       if (prev === undefined || requestId >= prev.requestId) {
@@ -241,8 +247,10 @@ export class DeferredOccurrenceTracker {
     }
     this.#byRequest.delete(requestId);
     const affected = new Set<RecordId>();
+    const settled: OccurrenceEntry[] = [];
     for (const entry of list) {
       if (entry.state !== 'pending') {
+        settled.push(entry);
         continue;
       }
       const key = occurrenceKey(entry.requestId, entry.pathKey, entry.recordId, entry.wireLabel);
@@ -251,7 +259,14 @@ export class DeferredOccurrenceTracker {
       if (this.#latestByOwnerLabel.get(olKey) === entry) {
         this.#latestByOwnerLabel.delete(olKey);
       }
+      const polKey = hydratedKey(entry.recordId, entry.pathKey, entry.ownerFragment, entry.label);
+      if (this.#latestByPathOwnerLabel.get(polKey) === entry) {
+        this.#latestByPathOwnerLabel.delete(polKey);
+      }
       affected.add(entry.recordId);
+    }
+    if (settled.length > 0) {
+      this.#recordSettledRequest(requestId, settled);
     }
     this.#notify(affected);
   }
@@ -438,12 +453,25 @@ export class DeferredOccurrenceTracker {
     this.#settledEntriesByRequest.clear();
     this.#settledOrder.length = 0;
     this.#latestByOwnerLabel.clear();
+    this.#latestByPathOwnerLabel.clear();
     this.#hydratedPending.clear();
     this.#notify(affected);
   }
 
   /** `true` when an in-flight request is already tracking `(recordId, label)` for `ownerFragment`. */
-  isPending(recordId: RecordId, label: string, ownerFragment?: string): boolean {
+  isPending(
+    recordId: RecordId,
+    label: string,
+    ownerFragment?: string,
+    path?: readonly (string | number)[],
+  ): boolean {
+    if (path !== undefined) {
+      const pk = pathKeyOf(path);
+      const byPath =
+        this.#latestByPathOwnerLabel.get(hydratedKey(recordId, pk, ownerFragment, label)) ??
+        this.#latestByPathOwnerLabel.get(hydratedKey(recordId, pk, undefined, label));
+      return byPath?.state === 'pending';
+    }
     const entry =
       this.#latestByOwnerLabel.get(ownerLabelKey(recordId, ownerFragment, label)) ??
       this.#latestByOwnerLabel.get(ownerLabelKey(recordId, undefined, label));
@@ -480,6 +508,12 @@ export class DeferredOccurrenceTracker {
         ) {
           return candidate;
         }
+      }
+      const latestAtPath =
+        this.#latestByPathOwnerLabel.get(hydratedKey(recordId, pk, ownerFragment, label)) ??
+        this.#latestByPathOwnerLabel.get(hydratedKey(recordId, pk, undefined, label));
+      if (latestAtPath !== undefined && latestAtPath.requestId >= occurrence.requestId) {
+        return latestAtPath;
       }
       return undefined;
     }
@@ -552,6 +586,10 @@ export class DeferredOccurrenceTracker {
         const olKey = ownerLabelKey(entry.recordId, entry.ownerFragment, entry.label);
         if (this.#latestByOwnerLabel.get(olKey) === entry) {
           this.#latestByOwnerLabel.delete(olKey);
+        }
+        const polKey = hydratedKey(entry.recordId, entry.pathKey, entry.ownerFragment, entry.label);
+        if (this.#latestByPathOwnerLabel.get(polKey) === entry) {
+          this.#latestByPathOwnerLabel.delete(polKey);
         }
       }
     }

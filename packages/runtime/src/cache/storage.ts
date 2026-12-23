@@ -229,7 +229,59 @@ export class InMemoryStorage {
 
   /** `true` when the field is present in either table and not hidden by a delete. */
   has(recordId: RecordId, field: string, top?: CacheLayer): boolean {
-    return this.resolve(recordId, field, top).found;
+    if (top === undefined && this.layers.length === 1) {
+      const base = this.#base;
+      return (
+        base.fields.get(recordId)?.has(field) === true ||
+        base.links.get(recordId)?.has(field) === true
+      );
+    }
+    let index = top === undefined ? this.layers.length - 1 : this.layers.indexOf(top);
+    if (index < 0) {
+      return false;
+    }
+    for (; index >= 0; index -= 1) {
+      const layer = this.layers[index];
+      if (layer === undefined) {
+        continue;
+      }
+      if (
+        layer.fields.get(recordId)?.has(field) === true ||
+        layer.links.get(recordId)?.has(field) === true
+      ) {
+        return true;
+      }
+      if (layer.deleted.has(recordId)) {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  /** `true` when every field in `fields` is present on `recordId` and not hidden by a delete. */
+  hasAll(recordId: RecordId, fields: readonly string[], top?: CacheLayer): boolean {
+    if (top === undefined && this.layers.length === 1) {
+      const base = this.#base;
+      const recordFields = base.fields.get(recordId);
+      let recordLinks: Map<string, unknown> | undefined;
+      for (let index = 0; index < fields.length; index += 1) {
+        const field = fields[index]!;
+        if (recordFields?.has(field) === true) {
+          continue;
+        }
+        recordLinks ??= base.links.get(recordId);
+        if (recordLinks?.has(field) !== true) {
+          return false;
+        }
+      }
+      return true;
+    }
+    for (let index = 0; index < fields.length; index += 1) {
+      if (!this.has(recordId, fields[index]!, top)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /** `true` when the record has at least one field or link and is not hidden by a delete. */

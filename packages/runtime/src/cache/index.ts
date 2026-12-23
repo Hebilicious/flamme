@@ -148,6 +148,7 @@ export class Cache {
 
   /** Fragment name → selection, so a spread's fields can be written (§6.4). */
   readonly #fragments = new Map<string, SubscriptionSelection>();
+  #fragmentsVersion = 0;
   /** One entry per page key: the current page plus every page seen for it (§6.8, property 6). */
   readonly #pages = new Map<PageKey, PageEntry>();
   /**
@@ -731,7 +732,10 @@ export class Cache {
 
   /** Registers a fragment selection so a spread's fields are written by `write` (§6.4). */
   registerFragment(name: string, selection: SubscriptionSelection): void {
-    this.#fragments.set(name, selection);
+    if (this.#fragments.get(name) !== selection) {
+      this.#fragments.set(name, selection);
+      this.#fragmentsVersion += 1;
+    }
   }
 
   /** Returns a registered fragment's selection, or `undefined` if not yet registered. */
@@ -1178,6 +1182,7 @@ export class Cache {
       lists: this.lists,
       stale: this.stale,
       fragments: this.#fragments,
+      fragmentsVersion: this.#fragmentsVersion,
       staleTime: this.config.staleTime ?? 'infinite',
     };
   }

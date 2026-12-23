@@ -38,8 +38,12 @@ interface ReadState {
   readonly path: (string | number)[];
   readonly variables: Variables;
   readonly top: CacheLayer | undefined;
+  readonly baseLayer: CacheLayer | undefined;
   readonly scalars: ScalarCodecs | undefined;
   readonly track: (record: RecordId, field: string) => void;
+  lastPlanSelection?: SubscriptionSelection;
+  lastPlan?: MaskedCheckPlan;
+  lastSpreadsCovered: boolean;
   /**
    * How many levels below a connection field this read is, or `null` outside one.
    *
@@ -385,6 +389,112 @@ const coveredSpreadCache = new WeakMap<
   WeakMap<SubscriptionSelection, boolean>
 >();
 
+interface MaskedCheckPlan {
+  readonly plainMaskedKeys: readonly string[];
+  readonly hasComplexMasked: boolean;
+  readonly hasFragments: boolean;
+  readonly hasAliases: boolean;
+}
+
+const maskedPlanCache = new WeakMap<SubscriptionSelection, MaskedCheckPlan>();
+
+function getMaskedCheckPlan(selection: SubscriptionSelection): MaskedCheckPlan {
+  const cached = maskedPlanCache.get(selection);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const plainMaskedKeys: string[] = [];
+  let hasComplexMasked = false;
+  const fields = selection.fields;
+  if (fields !== undefined) {
+    for (const name in fields) {
+      if (!Object.hasOwn(fields, name) || name === '__typename') {
+        continue;
+      }
+      const spec = fields[name]!;
+      if (spec.visible === true) {
+        continue;
+      }
+      if (
+        spec.selection === undefined &&
+        spec.abstractFields === undefined &&
+        spec.directives === undefined &&
+        spec.list === undefined &&
+        spec.defer === undefined &&
+        spec.keyRaw !== 'cursor' &&
+        !spec.keyRaw.includes('$')
+      ) {
+        plainMaskedKeys.push(spec.keyRaw);
+      } else {
+        hasComplexMasked = true;
+      }
+    }
+  }
+  const plan: MaskedCheckPlan = {
+    plainMaskedKeys,
+    hasComplexMasked,
+    hasFragments: selection.fragments !== undefined && Object.keys(selection.fragments).length > 0,
+    hasAliases:
+      selection.fragmentAliases !== undefined && Object.keys(selection.fragmentAliases).length > 0,
+  };
+  maskedPlanCache.set(selection, plan);
+  return plan;
+}
+
+const allSpreadsCoveredCache = new WeakMap<
+  ReadonlyMap<string, SubscriptionSelection>,
+  WeakMap<SubscriptionSelection, { readonly version: number; readonly covered: boolean }>
+>();
+
+function allSpreadsCovered(context: ReadContext, selection: SubscriptionSelection): boolean {
+  if (selection.fragmentAliases !== undefined) {
+    return false;
+  }
+  const spreads = selection.fragments;
+  if (spreads === undefined) {
+    return true;
+  }
+  const version = context.fragmentsVersion;
+  let bySelection:
+    | WeakMap<SubscriptionSelection, { readonly version: number; readonly covered: boolean }>
+    | undefined;
+  if (version !== undefined) {
+    bySelection = allSpreadsCoveredCache.get(context.fragments);
+    const cached = bySelection?.get(selection);
+    if (cached !== undefined && cached.version === version) {
+      return cached.covered;
+    }
+  }
+  let covered = true;
+  for (const name in spreads) {
+    if (!Object.hasOwn(spreads, name)) {
+      continue;
+    }
+    const spread = spreads[name]!;
+    if (
+      spread.when !== undefined ||
+      spread.directives !== undefined ||
+      spread.defer !== undefined
+    ) {
+      covered = false;
+      break;
+    }
+    const fragment = context.fragments.get(name);
+    if (fragment !== undefined && !isSpreadCoveredByFields(selection, fragment, spread)) {
+      covered = false;
+      break;
+    }
+  }
+  if (version !== undefined) {
+    if (bySelection === undefined) {
+      bySelection = new WeakMap();
+      allSpreadsCoveredCache.set(context.fragments, bySelection);
+    }
+    bySelection.set(selection, { version, covered });
+  }
+  return covered;
+}
+
 function isSpreadCoveredByFields(
   selection: SubscriptionSelection,
   fragment: SubscriptionSelection,
@@ -430,6 +540,15 @@ function isSpreadCoveredByFields(
   }
   inner.set(fragment, covered);
   return covered;
+}
+
+function loadStatePlan(state: ReadState, selection: SubscriptionSelection): MaskedCheckPlan {
+  const plan = getMaskedCheckPlan(selection);
+  state.lastPlanSelection = selection;
+  state.lastPlan = plan;
+  state.lastSpreadsCovered =
+    !(plan.hasFragments || plan.hasAliases) || allSpreadsCovered(state.context, selection);
+  return plan;
 }
 
 function selectionHasUnannotatedVisibleField(selection: SubscriptionSelection): boolean {
@@ -810,7 +929,16 @@ function readRecord(
   previous: unknown,
   stamp?: string,
 ): RecordRead {
-  if (!state.context.storage.hasRecord(recordId, state.top)) {
+  const baseLayer = state.baseLayer;
+  const baseFields = baseLayer?.fields.get(recordId);
+  let baseLinks: Map<string, unknown> | undefined;
+  let baseLinksLoaded = false;
+  const hasRecord =
+    baseLayer !== undefined
+      ? baseFields !== undefined ||
+        ((baseLinksLoaded = true), (baseLinks = baseLayer.links.get(recordId)) !== undefined)
+      : state.context.storage.hasRecord(recordId, state.top);
+  if (!hasRecord) {
     pushSelectionRefs(state, selection, recordId);
     state.partial = true;
     if (selectionHasUnannotatedVisibleField(selection)) {
@@ -826,6 +954,14 @@ function readRecord(
   const stepsHere = state.stepsFromConnection;
 
   const fields = selection.fields;
+  const plan =
+    state.mask && state.checkFetch
+      ? state.lastPlanSelection === selection
+        ? state.lastPlan
+        : loadStatePlan(state, selection)
+      : undefined;
+  const spreadsCovered = state.lastSpreadsCovered;
+  const checkComplexMasked = plan !== undefined && plan.hasComplexMasked;
   if (selection.scalarKeys !== undefined && stepsHere !== 1) {
     for (const key of selection.scalarKeys) {
       if (state.mask && fields![key]!.visible !== true) {
@@ -866,32 +1002,31 @@ function readRecord(
       }
       const spec = fields[name]!;
       if (state.mask && spec.visible !== true) {
-        if (state.checkFetch && !state.fetchPartial && name !== '__typename') {
-          if (
+        if (
+          checkComplexMasked &&
+          !state.fetchPartial &&
+          name !== '__typename' &&
+          !(
             spec.selection === undefined &&
             spec.abstractFields === undefined &&
             spec.directives === undefined &&
             spec.list === undefined &&
             spec.defer === undefined &&
+            spec.keyRaw !== 'cursor' &&
             !spec.keyRaw.includes('$')
-          ) {
-            if (!state.context.storage.has(recordId, spec.keyRaw, state.top)) {
-              state.fetchPartial = true;
-            }
-          } else if (
-            isIncluded(spec, state.variables) &&
-            !checkFieldComplete(
-              state.context,
-              spec,
-              recordId,
-              state.variables,
-              state.top,
-              stepsHere,
-              false,
-            )
-          ) {
-            state.fetchPartial = true;
-          }
+          ) &&
+          isIncluded(spec, state.variables) &&
+          !checkFieldComplete(
+            state.context,
+            spec,
+            recordId,
+            state.variables,
+            state.top,
+            stepsHere,
+            false,
+          )
+        ) {
+          state.fetchPartial = true;
         }
         continue;
       }
@@ -1007,13 +1142,31 @@ function readRecord(
 
   if (state.includeFragments) {
     walkSpreadFragments(state, selection, recordId);
-  } else if (
-    state.checkFetch &&
-    !state.fetchPartial &&
-    !state.partial &&
-    (selection.fragments !== undefined || selection.fragmentAliases !== undefined)
-  ) {
+  } else if (plan !== undefined && !state.fetchPartial && !state.partial) {
+    const plainKeys = plan.plainMaskedKeys;
+    if ((selection.scalarKeys === undefined || stepsHere === 1) && plainKeys.length > 0) {
+      if (baseLayer !== undefined) {
+        for (let index = 0; index < plainKeys.length; index += 1) {
+          const key = plainKeys[index]!;
+          if (baseFields?.has(key) === true) {
+            continue;
+          }
+          if (!baseLinksLoaded) {
+            baseLinksLoaded = true;
+            baseLinks = baseLayer.links.get(recordId);
+          }
+          if (baseLinks?.has(key) !== true) {
+            state.fetchPartial = true;
+            break;
+          }
+        }
+      } else if (!state.context.storage.hasAll(recordId, plainKeys, state.top)) {
+        state.fetchPartial = true;
+      }
+    }
     if (
+      !state.fetchPartial &&
+      !spreadsCovered &&
       !checkSpreadsComplete(
         state.context,
         selection,
@@ -1978,8 +2131,13 @@ function createState(
     path: options.deferredBasePath === undefined ? [] : [...options.deferredBasePath],
     variables: options.variables ?? {},
     top: options.layer,
+    baseLayer:
+      options.layer === undefined && context.storage.layers.length === 1
+        ? context.storage.baseLayer()
+        : undefined,
     scalars: mergeScalars(options.scalars, context.config.scalars),
     track,
+    lastSpreadsCovered: true,
     stepsFromConnection: null,
     partial: false,
     fetchPartial: false,
