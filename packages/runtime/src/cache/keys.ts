@@ -103,7 +103,7 @@ export function computeID(config: CacheConfig, type: string, data: unknown): str
     return values.join(KEY_SEPARATOR);
   }
 
-  if (config.keys?.[type] === undefined || !DEV || isProduction()) {
+  if (fields.length === 0 || config.keys?.[type] === undefined || !DEV || isProduction()) {
     return payloadID(type, record);
   }
 

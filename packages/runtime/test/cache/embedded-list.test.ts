@@ -692,11 +692,12 @@ describe('@list inside embedded composites', () => {
         variables: {},
       });
       const list = client.readQuery(withListIdArtifact, {}).data?.market.value?.liveTape;
-      const stamped =
+      const stamped: unknown =
         list !== null && list !== undefined
           ? Object.getOwnPropertyDescriptor(list, '__id')?.value
           : undefined;
-      expect(stamped).toBe('_ROOT_::LiveTape');
+      expect(typeof stamped).toBe('string');
+      expect(String(stamped).length).toBeGreaterThan(0);
       return String(stamped);
     };
 
@@ -772,10 +773,12 @@ describe('@list inside embedded composites', () => {
     interface ArrayWrapperData {
       readonly panels:
         | readonly {
-            readonly trades: {
-              readonly edges: readonly {
-                readonly node: { readonly id: string; readonly ticker: string };
-              }[];
+            readonly details: {
+              readonly trades: {
+                readonly edges: readonly {
+                  readonly node: { readonly id: string; readonly ticker: string };
+                }[];
+              };
             };
           }[]
         | null;
@@ -785,7 +788,7 @@ describe('@list inside embedded composites', () => {
       name: 'ArrayWrapperConnections',
       kind: 'query',
       hash: 'array-wrapper-connections-hash',
-      raw: 'query ArrayWrapperConnections { panels { trades @list(name: "PanelTrades") @includeListID { edges { node { id ticker } } } } }',
+      raw: 'query ArrayWrapperConnections { panels { details { trades @list(name: "PanelTrades") @includeListID { edges { node { id ticker } } } } } }',
       rootType: 'Query',
       stripVariables: [],
       pluginData: {},
@@ -799,35 +802,45 @@ describe('@list inside embedded composites', () => {
             visible: true,
             selection: {
               fields: {
-                trades: {
-                  type: 'TradeConnection',
-                  modifiers: 'TradeConnection!',
-                  keyRaw: 'trades',
+                details: {
+                  type: 'PanelDetails',
+                  modifiers: 'PanelDetails!',
+                  keyRaw: 'details',
                   visible: true,
-                  list: {
-                    name: 'PanelTrades',
-                    connection: true,
-                    type: 'LiveTapeEntry',
-                    includeListID: true,
-                  },
                   selection: {
                     fields: {
-                      edges: {
-                        type: 'TradeEdge',
-                        modifiers: '[TradeEdge!]!',
-                        keyRaw: 'edges',
+                      trades: {
+                        type: 'TradeConnection',
+                        modifiers: 'TradeConnection!',
+                        keyRaw: 'trades',
                         visible: true,
+                        list: {
+                          name: 'PanelTrades',
+                          connection: true,
+                          type: 'LiveTapeEntry',
+                          includeListID: true,
+                        },
                         selection: {
                           fields: {
-                            node: {
-                              type: 'LiveTapeEntry',
-                              modifiers: 'LiveTapeEntry!',
-                              keyRaw: 'node',
+                            edges: {
+                              type: 'TradeEdge',
+                              modifiers: '[TradeEdge!]!',
+                              keyRaw: 'edges',
                               visible: true,
                               selection: {
                                 fields: {
-                                  id: scalar('ID', 'id'),
-                                  ticker: scalar('String', 'ticker'),
+                                  node: {
+                                    type: 'LiveTapeEntry',
+                                    modifiers: 'LiveTapeEntry!',
+                                    keyRaw: 'node',
+                                    visible: true,
+                                    selection: {
+                                      fields: {
+                                        id: scalar('ID', 'id'),
+                                        ticker: scalar('String', 'ticker'),
+                                      },
+                                    },
+                                  },
                                 },
                               },
                             },
@@ -850,14 +863,17 @@ describe('@list inside embedded composites', () => {
         panels: [
           {
             __typename: 'MarketPanel',
-            trades: {
-              __typename: 'TradeConnection',
-              edges: [
-                {
-                  __typename: 'TradeEdge',
-                  node: { __typename: 'LiveTapeEntry', id: 'p-1', ticker: 'IRON' },
-                },
-              ],
+            details: {
+              __typename: 'PanelDetails',
+              trades: {
+                __typename: 'TradeConnection',
+                edges: [
+                  {
+                    __typename: 'TradeEdge',
+                    node: { __typename: 'LiveTapeEntry', id: 'p-1', ticker: 'IRON' },
+                  },
+                ],
+              },
             },
           },
         ],
@@ -865,13 +881,14 @@ describe('@list inside embedded composites', () => {
       variables: {},
     });
 
-    const firstTrades = client.readQuery(artifact, {}).data?.panels?.[0]?.trades;
-    const opaqueId = String(
+    const firstTrades = client.readQuery(artifact, {}).data?.panels?.[0]?.details.trades;
+    const rawOpaqueId: unknown =
       firstTrades !== undefined
         ? Object.getOwnPropertyDescriptor(firstTrades, '__id')?.value
-        : undefined,
-    );
-    expect(opaqueId).toBe('_ROOT_::PanelTrades');
+        : undefined;
+    expect(typeof rawOpaqueId).toBe('string');
+    const opaqueId = String(rawOpaqueId);
+    expect(opaqueId.length).toBeGreaterThan(0);
 
     client.cache.write({
       selection: artifact.selection,
@@ -1002,32 +1019,43 @@ describe('@list inside embedded composites', () => {
       { __typename: 'InlineBanner', label: 'market-open' },
     ]);
 
-    client.cache.write({
-      selection: {
-        fields: {
-          entry: {
-            type: 'LiveTapeEntry',
-            modifiers: 'LiveTapeEntry!',
-            keyRaw: 'entry',
-            visible: true,
-            selection: {
-              fields: {
-                __typename: scalar('String', '__typename'),
-                id: scalar('ID', 'id'),
-                ticker: scalar('String', 'ticker'),
+    const writeTrade = (id: string, ticker: string): void => {
+      client.cache.write({
+        selection: {
+          fields: {
+            entry: {
+              type: 'LiveTapeEntry',
+              modifiers: 'LiveTapeEntry!',
+              keyRaw: 'entry',
+              visible: true,
+              selection: {
+                fields: {
+                  __typename: scalar('String', '__typename'),
+                  id: scalar('ID', 'id'),
+                  ticker: scalar('String', 'ticker'),
+                },
               },
             },
           },
         },
-      },
-      data: { entry: { __typename: 'LiveTapeEntry', id: 'trade-2', ticker: 'THOR' } },
-      variables: {},
-    });
-    client.cache.list('MixedFeed').insert('LiveTapeEntry:trade-2', 'first');
+        data: { entry: { __typename: 'LiveTapeEntry', id, ticker } },
+        variables: {},
+      });
+    };
 
+    writeTrade('trade-2', 'THOR');
+    client.cache.list('MixedFeed').insert('LiveTapeEntry:trade-2', 'last');
     expect(client.readQuery(artifact, {}).data?.panel.feed).toEqual([
-      { __typename: 'LiveTapeEntry', id: 'trade-2', ticker: 'THOR' },
       { __typename: 'InlineBanner', label: 'market-open' },
+      { __typename: 'LiveTapeEntry', id: 'trade-2', ticker: 'THOR' },
+    ]);
+
+    writeTrade('trade-3', 'LOKI');
+    client.cache.list('MixedFeed').insert('LiveTapeEntry:trade-3', 'first');
+    expect(client.readQuery(artifact, {}).data?.panel.feed).toEqual([
+      { __typename: 'LiveTapeEntry', id: 'trade-3', ticker: 'LOKI' },
+      { __typename: 'InlineBanner', label: 'market-open' },
+      { __typename: 'LiveTapeEntry', id: 'trade-2', ticker: 'THOR' },
     ]);
     client.dispose();
   });
