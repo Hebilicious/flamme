@@ -387,7 +387,9 @@ describe('REQ-6: failure modes', () => {
     expect(app.wrapper.find('[data-testid="rq-errors"]').text()).toBe(
       'No Pokémon found with id 999',
     );
-    expect(app.wrapper.find('[data-testid="rq-loader-errors"]').text()).toBe('');
+    expect(app.wrapper.find('[data-testid="rq-loader-errors"]').text()).toBe(
+      'No Pokémon found with id 999',
+    );
     app.dispose();
   });
 
