@@ -60,6 +60,7 @@ import TypeBadge from '../../components/TypeBadge.vue';
 import TypeEmblem from '../../components/TypeEmblem.vue';
 import MemberLoadout from '../../documents/MemberLoadout.gql';
 import ScreenScene from '../../components/ScreenScene.vue';
+import Shimmer from '../../components/Shimmer.vue';
 import SpecimenDial from '../../components/SpecimenDial.vue';
 import ItemIcon from '../../components/ItemIcon.vue';
 import NavLink from '../../components/NavLink.vue';
@@ -298,11 +299,14 @@ async function reorder(from: number | null, to: number) {
         </button>
       </div>
     </div>
-    <div role="status" class="sync tool-meta"><span>{{ notice }}</span><b>{{ status }}</b></div>
+    <div role="status" class="sync tool-meta">
+      <span>{{ notice || (incomplete && fetching ? 'Loading team details…' : '') }}</span>
+      <b>{{ status }}</b>
+    </div>
     <ScreenScene>
       <div class="workbench" :class="{ empty: !count }">
         <p v-if="held.warning" class="warning" role="alert">{{ held.warning }}</p>
-        <section aria-label="Party slots" class="roster">
+        <section aria-label="Party slots" class="roster" :aria-busy="incomplete && fetching">
           <div class="squad" ref="squad">
             <div
               v-for="({ id, name, types, multiplier, member }, i) in slots"
@@ -331,9 +335,10 @@ async function reorder(from: number | null, to: number) {
                   <SpecimenDial :id="id" />
                   <span class="member">
                     <strong>{{ name }}</strong>
-                    <span class="type-line"
-                      ><TypeBadge v-for="type in types" :key="type" :type="type"
-                    /></span>
+                    <span class="type-line">
+                      <Shimmer v-if="!types.length && fetching" width="3.5rem" height="1.5rem" />
+                      <TypeBadge v-for="type in types" :key="type" :type="type" />
+                    </span>
                   </span>
                   <b
                     v-if="multiplier !== null && multiplier !== 1"
@@ -356,6 +361,7 @@ async function reorder(from: number | null, to: number) {
                     :to="{ path: '/items', query: { item: member.item.slug } }"
                   >
                     <ItemIcon v-if="member.item.name" :icon="member.item.icon" />
+                    <InstrumentIcon v-else name="items" :size="16" />
                     {{ member.item.name ?? member.item.slug.replaceAll('-', ' ') }}
                   </NavLink>
                   <span v-else><InstrumentIcon name="items" :size="16" />No item</span>
@@ -665,7 +671,7 @@ async function reorder(from: number | null, to: number) {
   min-height: 100%;
 }
 .slot {
-  --pitch: clamp(120px, (100cqh - 160px) / 3, 206px);
+  --pitch: 120px;
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
   grid-template-rows: auto auto;
@@ -727,6 +733,7 @@ async function reorder(from: number | null, to: number) {
 }
 .number {
   font: 500 0.75rem var(--digits);
+  white-space: nowrap;
   color: var(--muted);
 }
 .slot:not([data-member]) .number {
@@ -743,6 +750,7 @@ async function reorder(from: number | null, to: number) {
   font: 700 clamp(1rem, 4.25cqw, 1.125rem)/1.15 var(--display);
 }
 .member .type-line {
+  min-height: 1.5rem;
   gap: 3px;
   margin-top: 4px;
 }
@@ -773,6 +781,7 @@ async function reorder(from: number | null, to: number) {
 .badges > * {
   gap: 4px;
   text-wrap: balance;
+  text-transform: capitalize;
 }
 .badges svg {
   flex: none;
@@ -781,12 +790,15 @@ async function reorder(from: number | null, to: number) {
   --item-size: 32px;
   border-radius: 8px;
   color: color-mix(in srgb, var(--accent-ink) 64%, var(--ink));
-  min-height: 32px;
+  min-height: var(--item-size);
   margin-inline-start: -7px;
 }
 .gear.conflict {
   color: var(--key);
   text-decoration: underline;
+}
+.gear > svg {
+  width: var(--item-size);
 }
 .loadout-key {
   align-self: end;
@@ -839,7 +851,7 @@ async function reorder(from: number | null, to: number) {
   box-shadow: var(--lift);
 }
 .coverage .tool-switch button {
-  border-radius: 9px;
+  border-radius: 8px;
 }
 .coverage .tool-switch button:hover:not([aria-pressed='true']) {
   background-color: #ffffff13;
@@ -937,6 +949,21 @@ async function reorder(from: number | null, to: number) {
   height: auto;
   opacity: 0.65;
 }
+@container roster (width >= 37rem) {
+  .squad {
+    height: 100%;
+    grid-auto-rows: minmax(min-content, 1fr);
+  }
+}
+@container roster (37rem <= width < 50rem) {
+  .choose {
+    gap: 4px;
+    padding-inline: 2px;
+  }
+  .choose .specimen-dial {
+    width: 48px;
+  }
+}
 @container roster (width < 37rem) {
   .squad {
     grid-template-columns: minmax(0, 1fr);
@@ -1013,12 +1040,15 @@ async function reorder(from: number | null, to: number) {
 @container box (width < 25rem) {
   .team-actions {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: 1fr 1.1fr 1.25fr 1fr 1fr;
   }
   .team-actions .key {
     padding-inline: 2px;
     font-size: 0.75rem;
     line-height: 1.2;
+  }
+  .gear {
+    min-height: var(--hit);
   }
 }
 @container roster (width < 22rem) {

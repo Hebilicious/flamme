@@ -509,9 +509,10 @@ const chapters = [
   { id: 'evolution', label: 'Evolution', icon: 'evolution' },
   { id: 'moves', label: 'Moves', icon: 'moves' },
 ] as const;
-const selected = computed(
-  () => chapters.find((chapter) => '#' + chapter.id === route.hash) ?? chapters[0],
-);
+const selected = computed(() => {
+  const hash = route.hash === '#guide' ? '#field' : route.hash;
+  return chapters.find((chapter) => '#' + chapter.id === hash) ?? chapters[0];
+});
 const overview = computed(() => selected.value.id === 'overview');
 const scrolled = ref(false);
 const overviewPanel = shallowRef<HTMLElement | null>(null);
@@ -828,6 +829,10 @@ async function jump(to: string, focus = false) {
 @media (max-width: 48rem) {
   .container {
     --rail-gap: 6px;
+    padding-bottom: 0;
+  }
+  .chapter-rail {
+    bottom: 1px;
   }
   .specimen-bar {
     padding-inline: 4px;
@@ -842,6 +847,10 @@ async function jump(to: string, focus = false) {
   }
   .identity-text strong {
     font-size: 1rem;
+    overflow-wrap: anywhere;
+  }
+  .identity-text {
+    min-width: 0;
   }
   .specimen-bar h1 {
     font-size: 1rem;
@@ -895,10 +904,6 @@ async function jump(to: string, focus = false) {
   .specimen-bar:not(.floating) h1 {
     margin-inline-start: 4px;
   }
-  .controls :deep(.nav-link),
-  .controls :deep(button) {
-    min-width: 40px;
-  }
   .identity img {
     display: none;
   }
@@ -907,6 +912,12 @@ async function jump(to: string, focus = false) {
   }
   .identity-text strong {
     font-size: 0.875rem;
+  }
+}
+@container lcd (width < 20rem) {
+  .chapter-rail {
+    width: 100cqw;
+    padding-inline: 0;
   }
 }
 @media (48rem < width < 62rem) and (height <= 52rem) {

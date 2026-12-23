@@ -191,7 +191,7 @@ function onKey(event: KeyboardEvent): void {
           type="search"
           aria-label="Search Pokédex"
           data-testid="omni-search"
-          placeholder="Name, #, type, item or tool"
+          placeholder="Name, #, type or tool"
           role="combobox"
           autocomplete="off"
           autofocus
@@ -260,6 +260,7 @@ function onKey(event: KeyboardEvent): void {
   flex: 1;
 }
 .omni-input input {
+  min-height: var(--hit);
   width: 100%;
   min-width: 0;
   background: transparent;

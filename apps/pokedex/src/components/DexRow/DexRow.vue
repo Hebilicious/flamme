@@ -257,8 +257,11 @@ function onContextMenu(event: MouseEvent): void {
     inset 0 0 0 2px var(--row-edge),
     inset 0 3px 5px #0002;
 }
-.dex-row:has(.dex-row-link:active) .dex-row-sprite {
-  transform: scale(0.97);
+@media (prefers-reduced-motion: no-preference) {
+  .dex-row:has(.dex-row-link:active) .dex-row-sprite,
+  .is-grid:has(.dex-row-link:active) {
+    transform: scale(0.97);
+  }
 }
 .dex-row.is-active::after {
   content: '';
@@ -573,9 +576,6 @@ td {
   .is-grid:hover .dex-row-sprite {
     transform: translateY(-2px) scale(1.035);
   }
-}
-.is-grid:has(.dex-row-link:active) {
-  transform: scale(0.97);
 }
 .is-grid.is-active::after {
   display: none;

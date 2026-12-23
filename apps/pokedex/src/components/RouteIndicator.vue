@@ -61,6 +61,6 @@ onBeforeUnmount(() => observer?.disconnect());
     inset 0 1px #ffffff38,
     inset 0 -2px #01071366,
     0 0 10px var(--glow);
-  transition: transform 220ms var(--snap);
+  transition: transform 170ms var(--snap);
 }
 </style>

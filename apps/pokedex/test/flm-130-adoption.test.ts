@@ -140,6 +140,7 @@ describe('Pokédex FLM-130 adoption', () => {
     expect(app.wrapper.find('.abilities').text()).toContain('Overgrow');
     expect(app.wrapper.find('.learnset-window').attributes('aria-busy')).toBe('true');
     expect(app.wrapper.find('.learnset-window').text()).toContain('Loading learnset…');
+    expect(app.wrapper.find('.sheet-actions').text()).not.toContain('0 found');
 
     loadoutQueue!.push({
       path: ['species'],
@@ -192,6 +193,7 @@ describe('Pokédex FLM-130 adoption', () => {
     );
     expect(app.wrapper.find('.learnset-window').attributes('aria-busy')).toBe('false');
     expect(app.wrapper.find('.move-choice').text()).toContain('Vine Whip');
+    expect(app.wrapper.find('.sheet-actions').text()).toContain('1 found');
   });
 
   it('paints @partial PartyBoard immediately from device storage while TeamRecords hydrates', async () => {
@@ -204,6 +206,7 @@ describe('Pokédex FLM-130 adoption', () => {
     let teamRecordsCalls = 0;
 
     const transport: TransportFn = async (request) => {
+      if (request.operationName === 'MemberLoadout') await teamRecordsGate;
       if (request.operationName === 'TeamRecords') {
         teamRecordsCalls += 1;
         await teamRecordsGate;
@@ -226,6 +229,9 @@ describe('Pokédex FLM-130 adoption', () => {
       'partial PartyBoard renders device-stored slot before TeamRecords resolves',
     );
     expect(teamRecordsCalls).toBe(1);
+    expect(app.wrapper.find('.roster .choose').attributes('aria-label')).toBe('Replace #0001');
+    expect(app.wrapper.find('.roster').attributes('aria-busy')).toBe('true');
+    expect(app.wrapper.find('.sync').text()).toContain('Loading team details');
 
     releaseTeamRecords();
     await waitFor(
@@ -233,5 +239,7 @@ describe('Pokédex FLM-130 adoption', () => {
       app.client,
       'PartyBoard completes with species name once TeamRecords resolves',
     );
+    expect(app.wrapper.find('.roster').attributes('aria-busy')).toBe('false');
+    expect(app.wrapper.find('.sync').text()).not.toContain('Loading team details');
   });
 });

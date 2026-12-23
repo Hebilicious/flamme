@@ -465,6 +465,8 @@ describe('Species dossier with the fixture schema', () => {
     await bar.find('[title="Next species"]').trigger('click');
     await waitFor(() => app.router.currentRoute.value.path === '/7', app.client);
     expect(app.router.currentRoute.value.fullPath).toBe('/7?view=card#evolution');
+    await app.router.push({ hash: '#guide' });
+    expect(view.find('.jump [aria-current="location"]').text()).toBe('Field');
     await open('Overview');
   });
 

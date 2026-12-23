@@ -60,7 +60,7 @@ const points = computed(() => trained.value?.points ?? []);
 const { data, errors, refetch } = useQuery(MemberLoadout, () => ({ id: speciesId.value }));
 const { data: bag, errors: itemErrors, refetch: retryItems } = useQuery(ChampionsItems);
 const training = ref(false);
-const foundCount = ref(0);
+const foundCount = ref<number | null>(null);
 const remaining = computed(() => MAX_STAT_POINTS - points.value.reduce((a, b) => a + b, 0));
 function toggleMove(slug: string) {
   const known = moves.value;
@@ -261,7 +261,7 @@ const loadFailed = computed(
       <strong v-if="warning" class="warning" role="alert">{{ warning }}</strong>
       <span v-else class="tool-meta" role="status">
         {{ moves.length }} / {{ MAX_MEMBER_MOVES }} moves
-        <template v-if="!full"> · {{ foundCount }} found</template>
+        <template v-if="!full && foundCount !== null"> · {{ foundCount }} found</template>
       </span>
       <button type="button" class="key primary" @click="emit('close')">Done</button>
     </template>
@@ -289,19 +289,10 @@ const loadFailed = computed(
   gap: 8px;
 }
 .identity .legend {
+  display: block;
   color: var(--signal);
-  font: 600 0.75rem var(--digits);
+  font: 600 0.75rem/1.3 var(--digits);
   letter-spacing: 0;
-}
-.setup {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-.setup .legend {
-  color: var(--muted);
-  font: 600 0.75rem/1rem var(--digits);
-  margin-bottom: 5px;
 }
 .abilities {
   display: grid;
@@ -350,6 +341,7 @@ const loadFailed = computed(
   background: radial-gradient(ellipse at 100% 0, var(--wash), transparent 65%), var(--deck);
 }
 .setup {
+  display: grid;
   gap: 12px;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
 }
@@ -357,6 +349,8 @@ const loadFailed = computed(
   min-width: 0;
 }
 .setup .legend {
+  color: var(--muted);
+  font: 600 0.75rem/1rem var(--digits);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -500,7 +494,7 @@ const loadFailed = computed(
   .loadout .training-tabs {
     display: flex;
     flex: none;
-    margin: 10px 10px 0;
+    margin: 8px;
   }
   .training-tabs button {
     display: flex;
@@ -519,6 +513,19 @@ const loadFailed = computed(
     display: none;
   }
 }
+@media (width > 51rem) and (height <= 48rem) {
+  .training-station {
+    padding-block: 8px;
+    gap: 4px;
+  }
+  .budget {
+    margin-block: 6px 4px;
+    padding-block: 8px;
+  }
+  .budget div {
+    margin-bottom: 6px;
+  }
+}
 @media (max-width: 30rem) {
   .setup {
     gap: 8px;
@@ -535,18 +542,17 @@ const loadFailed = computed(
     flex-wrap: wrap;
   }
   .setup .legend a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--hit);
     padding-inline: 4px;
   }
   .stat-strip {
-    grid-template-columns: 2.375rem 40px minmax(0, 1fr) 2ch 40px 3.5ch;
+    grid-template-columns: 2.375rem var(--hit) minmax(0, 1fr) 2ch var(--hit) 3.5ch;
     gap: 4px;
   }
   .stat-strip output {
     font-size: 1.125rem;
-  }
-  .adjust {
-    width: 40px;
-    height: 40px;
   }
   .stat-strip strong {
     font-size: 0.8125rem;
@@ -555,6 +561,19 @@ const loadFailed = computed(
     padding: 8px;
   }
   .identity .legend {
+    font-size: 0.6875rem;
+    text-transform: none;
+  }
+}
+@media (max-width: 22rem) {
+  .loadout :deep(.sheet-head) {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .identity {
+    gap: 4px;
+  }
+  .setup .legend {
     font-size: 0.6875rem;
   }
 }

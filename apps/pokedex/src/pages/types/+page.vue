@@ -726,6 +726,7 @@ footer .tool-meta {
   }
   .pair {
     padding: 4px;
+    border-radius: 14px;
   }
   .pair button {
     min-height: 44px;
@@ -793,7 +794,6 @@ footer .tool-meta {
     gap: 3px;
     .hit {
       padding: 1px;
-      min-height: 37px;
       grid-template-rows: 17px auto;
       gap: 1px;
     }
@@ -816,9 +816,23 @@ footer .tool-meta {
   }
 }
 @container scene (width < 22rem) {
+  .matchups {
+    padding: 4px 6px;
+    gap: 4px;
+  }
+  .pair {
+    padding: 3px;
+    border-radius: 13px;
+  }
+  .line + .line {
+    margin-top: 3px;
+  }
   .hits .hit {
     gap: 2px;
     flex-basis: calc((100% - 12px) / 5);
+  }
+  .hits:has(> :nth-child(6):last-child) .hit {
+    flex-basis: calc((100% - 6px) / 3);
   }
   .opponent {
     font-size: 0.625rem;
@@ -909,17 +923,12 @@ footer .tool-meta {
     .outcomes {
       gap: 4px;
     }
-    .pair button {
-      min-height: 38px;
-    }
     .pair {
       padding: 3px;
+      border-radius: 13px;
     }
     .pair b {
       font-size: 0.75rem;
-    }
-    .source {
-      min-height: 38px;
     }
     .line + .line {
       margin-top: 3px;
@@ -942,7 +951,6 @@ footer .tool-meta {
       border-radius: 7px;
     }
     .group .hits .hit {
-      min-height: 37px;
       gap: 1px;
       padding: 1px;
       grid-template-rows: 17px auto;

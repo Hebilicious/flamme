@@ -377,7 +377,7 @@ function highlight(slug: string) {
               :item="current"
               :pocket="pockets[current.group][0]"
             />
-            <CompendiumDetail v-else :key="current.slug" :record="current" />
+            <CompendiumDetail v-else :key="current.slug" :record="current" :selected="!!selected" />
           </template>
           <p v-else-if="selected && records">No matching entry.</p>
           <InstrumentIcon

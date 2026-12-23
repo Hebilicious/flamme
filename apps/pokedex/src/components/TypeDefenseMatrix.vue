@@ -487,10 +487,10 @@ footer {
       --min-pad: 2px;
     }
     .matrix {
-      gap: 4px 6px;
+      gap: clamp(2px, 100cqh - 28rem, 4px) 6px;
     }
     .matrix button {
-      min-height: clamp(40px, 100cqh - 30rem, 42px);
+      min-height: var(--hit);
       font-size: 0.75rem;
     }
     .power svg {
@@ -502,11 +502,24 @@ footer {
     .power b {
       font-size: 1.125rem;
     }
+    .attack {
+      min-height: 0;
+    }
+    .reading {
+      line-height: 1.1;
+    }
     footer {
       gap: 4px;
     }
     .formula {
       padding-block: 3px;
+    }
+    .formula div {
+      display: flex;
+      min-height: 24px;
+    }
+    .formula b {
+      margin: 0;
     }
   }
 }

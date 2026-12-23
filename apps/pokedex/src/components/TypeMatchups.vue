@@ -390,10 +390,7 @@ function navigate(event: KeyboardEvent, type: PokemonTypeName) {
   }
   .direction {
     padding: 3px;
-    border-radius: 13px;
-  }
-  .direction button {
-    min-height: 40px;
+    border-radius: 14px;
   }
   .answers h2 {
     font-size: 1.375rem;
@@ -472,7 +469,6 @@ function navigate(event: KeyboardEvent, type: PokemonTypeName) {
     }
     .selector button,
     .cell {
-      min-height: 37px;
       border-radius: 7px;
     }
     .selector button:not([aria-pressed='true']),
@@ -502,9 +498,6 @@ function navigate(event: KeyboardEvent, type: PokemonTypeName) {
     }
     .answers h2 {
       font-size: 1.125rem;
-    }
-    .direction button {
-      min-height: 36px;
     }
     .atlas {
       padding-block: 5px;

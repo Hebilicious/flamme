@@ -9,7 +9,6 @@
   --brief-width: clamp(250px, 21vw, 320px);
   padding: 12px 0 var(--s8);
   min-width: 0;
-  font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
 .dossier :is(h1, h2, h3, p, dl, dd) {
@@ -140,7 +139,7 @@
   background: repeating-linear-gradient(115deg, currentColor 0 3px, transparent 3px 5px);
 }
 .dossier .media-keys {
-  --key-height: 36px;
+  --key-height: var(--hit);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -152,10 +151,10 @@
   max-width: 100%;
   margin-inline: auto;
   height: var(--stage-rail);
-  padding-inline: 8px;
+  padding-inline: 4px;
   background: linear-gradient(#ffffff12, transparent 60%), var(--rail);
   color: var(--on-rail);
-  border-radius: 18px;
+  border-radius: 16px;
   box-shadow: var(--seam), var(--lift);
   --ring: var(--signal);
   --ring-gap: var(--rail);
@@ -184,7 +183,7 @@
   font: inherit;
 }
 .dossier .well-action {
-  --key-height: 40px;
+  --key-height: var(--hit);
   position: absolute;
   top: calc(var(--stage-rail) + 8px);
   right: 10px;
@@ -203,12 +202,14 @@
   color: var(--signal);
 }
 .dossier .media-keys .facing {
-  padding: 2px;
+  padding: 0;
+  border: 0;
   gap: 0;
   background: var(--shell-deep);
 }
 .dossier .facing button {
   height: 100%;
+  min-width: var(--hit);
   padding-inline: 14px;
   border-radius: inherit;
   color: var(--rail-muted);
@@ -235,7 +236,6 @@
 }
 @container stage (max-width: 36rem) {
   .dossier .media-keys {
-    padding-inline: 8px;
     gap: 4px;
   }
   .dossier .studio-keys button:has(.light-label) {
@@ -246,28 +246,33 @@
     padding-inline: 7px;
   }
 }
-@container stage (max-width: 26rem) {
-  .dossier .studio-keys .trigger {
-    justify-content: center;
+@container stage (max-width: 27rem) {
+  .dossier .studio-keys {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 4px 1px;
+    height: calc(var(--stage-rail) + 48px);
   }
-  .dossier .studio-keys .trigger span {
-    display: none;
+  .dossier .studio-keys :is(.dex-select, .media-status) {
+    grid-column: span 3;
+    max-width: none;
   }
-  .dossier .studio-keys .form .trigger::before {
-    content: 'Form';
+  .dossier .studio-keys :is(.clip, .media-status):first-child {
+    grid-column: 1/-1;
   }
-  .dossier .studio-keys .clip .trigger::before {
-    content: 'Clip';
+  .dossier .studio-keys .form {
+    margin-inline-end: 3px;
   }
-  .dossier .studio-keys .chevron {
-    margin: 0;
+  .dossier .studio-keys > button {
+    justify-self: center;
+  }
+  .dossier .studio:has(~ .studio-keys) {
+    bottom: calc(var(--stage-rail) + 48px);
   }
 }
 @container stage (max-width: 23rem) {
   .dossier .media-keys {
-    --key-height: 34px;
     font-size: 0.75rem;
-    padding-inline: 6px;
   }
   .dossier .media-keys > button:not(:only-child):has(.switch),
   .dossier .facing button {
@@ -278,20 +283,6 @@
   }
   .dossier .studio-keys .chevron {
     width: 12px;
-  }
-}
-@container stage (max-width: 21rem) {
-  .dossier .studio-keys {
-    --key-height: 30px;
-    gap: 2px;
-    padding-inline: 4px;
-  }
-  .dossier .studio-keys .trigger {
-    padding-inline: 2px;
-    gap: 0;
-  }
-  .dossier .studio-keys .media-status {
-    padding: 0;
   }
 }
 .media-keys .switch {
@@ -368,8 +359,13 @@
   .dossier {
     --section-gap: 12px;
     --chapter-pad: 12px;
-    --well-height: clamp(244px, 70vw, 348px);
+    --well-height: clamp(244px, min(70vw, 100cqh - 26.25rem), 348px);
     padding-top: 6px;
+  }
+}
+@container lcd (width < 32rem) {
+  .dossier #stats {
+    padding-block: 6px;
   }
 }
 @media (max-width: 22.49rem) {

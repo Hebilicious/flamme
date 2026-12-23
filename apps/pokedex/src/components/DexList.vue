@@ -933,7 +933,7 @@ kbd {
   grid-area: view;
   display: flex;
   background: var(--inset);
-  border-radius: 9px;
+  border-radius: 8px;
   padding: 2px;
   box-shadow:
     inset 0 1px 3px #0003,
@@ -1182,6 +1182,10 @@ th button span {
   }
   .view-switch {
     justify-self: end;
+    padding-block: 0;
+  }
+  .view-switch button {
+    min-height: var(--hit);
   }
   .dex-count {
     font-size: 0.75rem;

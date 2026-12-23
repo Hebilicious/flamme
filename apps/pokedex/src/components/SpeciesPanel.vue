@@ -323,12 +323,13 @@ function toggleCry() {
   font: inherit;
 }
 .nameplate {
+  --name-size: clamp(2.625rem, 4.15vw, 3.75rem);
   display: flex;
   align-items: center;
   min-height: 66px;
 }
 .nameplate :deep(.display) {
-  font: 700 clamp(2.625rem, 4.15vw, 3.75rem)/1.1 var(--display);
+  font: 700 var(--name-size)/1.1 var(--display);
   letter-spacing: -0.052em;
   overflow-wrap: anywhere;
   text-transform: none;
@@ -659,7 +660,7 @@ function toggleCry() {
 }
 @media (min-width: 48.01rem) and (max-height: 52rem), (48rem < width < 62rem) {
   .nameplate {
-    min-height: 50px;
+    min-height: max(50px, var(--name-size) * 1.1);
   }
   .taxonomy {
     margin-block-end: 4px;
@@ -667,6 +668,7 @@ function toggleCry() {
 }
 @media (max-width: 48rem) {
   .hero {
+    --name-height: 132px;
     grid-template-columns: minmax(0, 1fr);
     padding: 0;
     border-radius: 16px;
@@ -675,7 +677,7 @@ function toggleCry() {
     display: contents;
   }
   .name-block {
-    min-height: 132px;
+    min-height: var(--name-height);
     padding: 12px 62px 6px 16px;
   }
   .serial {
@@ -738,7 +740,7 @@ function toggleCry() {
     bottom: auto;
   }
   .paddles {
-    top: calc(132px + var(--well-height) / 2 + var(--stage-rail) - 22px);
+    top: calc(var(--name-height) + var(--well-height) / 2 + var(--stage-rail) - 22px);
     inset-inline: 6px;
   }
   .paddles :deep(.nav-link) {
@@ -790,19 +792,39 @@ function toggleCry() {
     align-items: center;
     position: fixed;
     z-index: 7;
-    bottom: calc(var(--dock) + 68px);
-    left: 10px;
-    right: 10px;
+    bottom: calc(var(--dock) + 8rem + env(safe-area-inset-bottom));
+    inset-inline: var(--gutter);
     background: var(--rail);
     color: var(--on-rail);
-    border-radius: 12px;
+    border-radius: 16px;
     box-shadow: var(--float);
   }
   .audio :deep(.cry) {
     flex: 1;
+    padding-inline: 8px;
+    box-shadow: none;
   }
   .close {
     display: inline-flex;
+  }
+}
+@media (max-width: 48rem) and (max-height: 40rem) {
+  .hero {
+    --name-height: 115px;
+    --well-height: clamp(164px, 100cqh - 14rem, 244px);
+  }
+  .name-block {
+    padding-block: 6px 4px;
+  }
+  .nameplate {
+    min-height: 31px;
+  }
+  .taxonomy {
+    margin-bottom: 3px;
+  }
+  .name-block :deep(.type-badge) {
+    min-height: 26px;
+    font-size: 0.8125rem;
   }
 }
 @media (max-width: 22.99rem) {
@@ -829,10 +851,7 @@ function toggleCry() {
   }
   .brief :deep(.stat-radar),
   .chart-slot {
-    max-width: 222px;
-  }
-  .brief :deep(.stat-radar text) {
-    font-size: 14px;
+    max-width: clamp(11rem, 100cqh - 14.5rem, 222px);
   }
 }
 </style>

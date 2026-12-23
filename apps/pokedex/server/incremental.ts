@@ -21,13 +21,11 @@
  */
 import {
   Kind,
-  parse,
-  print,
   visit,
   type DirectiveNode,
   type DocumentNode,
   type FieldNode,
-  type FragmentDefinitionNode,
+  type InlineFragmentNode,
   type OperationDefinitionNode,
   type SelectionNode,
   type SelectionSetNode,
@@ -158,7 +156,16 @@ export function planIncremental(
   const defers: DeferTarget[] = [];
   const streams: StreamTarget[] = [];
 
-  const walk = (selectionSet: SelectionSetNode, path: readonly string[]): void => {
+  const fragments = new Map(
+    document.definitions
+      .filter((definition) => definition.kind === Kind.FRAGMENT_DEFINITION)
+      .map((fragment) => [fragment.name.value, fragment]),
+  );
+  const walk = (
+    selectionSet: SelectionSetNode,
+    path: readonly string[],
+    parents: readonly (FieldNode | InlineFragmentNode)[],
+  ): void => {
     for (const selection of selectionSet.selections) {
       if (selection.kind === Kind.FIELD) {
         const stream = directiveOf(selection, 'stream');
@@ -171,38 +178,41 @@ export function planIncremental(
           });
         }
         if (selection.selectionSet !== undefined) {
-          walk(selection.selectionSet, [...path, responseKeyOf(selection)]);
+          walk(
+            selection.selectionSet,
+            [...path, responseKeyOf(selection)],
+            [...parents, selection],
+          );
         }
+        continue;
+      }
+      if (deferredNode(selection, variables)) {
+        const label = labelOf(directiveOf(selection, 'defer'));
+        defers.push({
+          path,
+          query: followUp(operation, document, parents, stripDefer(selection)),
+          ...(label === undefined ? {} : { label }),
+        });
         continue;
       }
       if (selection.kind === Kind.INLINE_FRAGMENT) {
-        if (deferredNode(selection, variables)) {
-          const stripped = stripDefer(selection);
-          const inlineLabel = labelOf(directiveOf(selection, 'defer'));
-          defers.push({
-            path,
-            query: followUp(operation, document, path, [stripped]),
-            ...(inlineLabel === undefined ? {} : { label: inlineLabel }),
-          });
-          continue;
-        }
-        walk(selection.selectionSet, path);
+        walk(selection.selectionSet, path, [...parents, selection]);
         continue;
       }
-      if (selection.kind === Kind.FRAGMENT_SPREAD && deferredNode(selection, variables)) {
-        const stripped = stripDefer(selection);
-        const spreadLabel = labelOf(directiveOf(selection, 'defer'));
-        defers.push({
-          path,
-          query: followUp(operation, document, path, [stripped]),
-          ...(spreadLabel === undefined ? {} : { label: spreadLabel }),
-        });
-        continue;
+      const fragment = fragments.get(selection.name.value);
+      if (fragment) {
+        const inline: InlineFragmentNode = {
+          kind: Kind.INLINE_FRAGMENT,
+          typeCondition: fragment.typeCondition,
+          directives: selection.directives ?? [],
+          selectionSet: fragment.selectionSet,
+        };
+        walk(fragment.selectionSet, path, [...parents, inline]);
       }
     }
   };
 
-  walk(operation.selectionSet, []);
+  walk(operation.selectionSet, [], []);
   if (defers.length === 0 && streams.length === 0) {
     return null;
   }
@@ -240,48 +250,25 @@ function pruneDeferred(
 function followUp(
   operation: OperationDefinitionNode,
   document: DocumentNode,
-  path: readonly string[],
-  selection: readonly SelectionNode[],
+  parents: readonly (FieldNode | InlineFragmentNode)[],
+  selection: SelectionNode,
 ): DocumentNode {
-  const inner = pathSelection(operation.selectionSet, path, selection);
+  const branch = parents.reduceRight<SelectionNode>(
+    (child, parent) => ({
+      ...parent,
+      selectionSet: { kind: Kind.SELECTION_SET, selections: [child] },
+    }),
+    selection,
+  );
   const operationNode: OperationDefinitionNode = {
     ...operation,
     name: { kind: Kind.NAME, value: `${operation.name?.value ?? 'Operation'}_defer` },
-    selectionSet: { kind: Kind.SELECTION_SET, selections: inner },
+    selectionSet: { kind: Kind.SELECTION_SET, selections: [branch] },
   };
   const fragments = document.definitions.filter(
-    (definition): definition is FragmentDefinitionNode =>
-      definition.kind === Kind.FRAGMENT_DEFINITION,
+    (definition) => definition.kind === Kind.FRAGMENT_DEFINITION,
   );
-  return parse(print({ kind: Kind.DOCUMENT, definitions: [operationNode, ...fragments] }));
-}
-
-/** Re-creates the selection at `path`, ending in `selection`. */
-function pathSelection(
-  root: SelectionSetNode,
-  path: readonly string[],
-  selection: readonly SelectionNode[],
-): readonly SelectionNode[] {
-  const [head, ...rest] = path;
-  if (head === undefined) {
-    return selection;
-  }
-  for (const candidate of root.selections) {
-    if (candidate.kind === Kind.FIELD && responseKeyOf(candidate) === head) {
-      if (candidate.selectionSet === undefined) {
-        break;
-      }
-      const nested = pathSelection(candidate.selectionSet, rest, selection);
-      return [{ ...candidate, selectionSet: { kind: Kind.SELECTION_SET, selections: nested } }];
-    }
-    if (candidate.kind === Kind.INLINE_FRAGMENT) {
-      const nested = pathSelection(candidate.selectionSet, path, selection);
-      if (nested.length > 0) {
-        return [{ ...candidate, selectionSet: { kind: Kind.SELECTION_SET, selections: nested } }];
-      }
-    }
-  }
-  return [];
+  return { kind: Kind.DOCUMENT, definitions: [operationNode, ...fragments] };
 }
 
 /** One multipart patch: an `incremental` entry list plus `hasNext`. */

@@ -9,11 +9,12 @@ import InstrumentIcon from './InstrumentIcon.vue';
 import MoveLearners from './MoveLearners.vue';
 import MoveSummary from './MoveSummary.vue';
 
-defineProps<{
+const props = defineProps<{
   readonly record: MovesIndex$result['moves'][number] | AbilitiesIndex$result['abilities'][number];
+  readonly selected: boolean;
 }>();
 const panel = shallowRef<HTMLElement | null>(null);
-useFittedContent(panel, () => null);
+useFittedContent(panel, () => props.selected);
 </script>
 
 <template>
@@ -96,7 +97,7 @@ useFittedContent(panel, () => null);
 }
 [data-compact].details,
 [data-compact] :deep(.groups) {
-  gap: 10px;
+  gap: 8px;
 }
 [data-compact] .ability {
   padding-block: 12px;
@@ -107,8 +108,10 @@ useFittedContent(panel, () => null);
 [data-compact] :deep(.holders) {
   gap: 4px;
 }
-[data-compact] :deep(.tile:not(.alone)) {
+[data-compact] :deep(.tile:not(.alone)),
+[data-compact] :deep(.holders:not(.single) .place) {
   min-height: 54px;
+  contain-intrinsic-block-size: auto 52px;
 }
 [data-compact] :deep(.tile img) {
   max-width: 48px;

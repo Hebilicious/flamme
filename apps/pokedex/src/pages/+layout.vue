@@ -1362,6 +1362,9 @@ onBeforeUnmount(() => {
   }
 }
 @media (max-width: 22rem) {
+  .shell {
+    --bezel: 6px;
+  }
   .brand,
   .crown {
     gap: 4px;

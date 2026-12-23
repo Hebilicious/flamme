@@ -339,8 +339,10 @@ tbody button::after {
 tbody button:active {
   transform: none;
 }
-tbody:has(button:active) tr {
-  transform: scale(0.99);
+@media (prefers-reduced-motion: no-preference) {
+  tbody:has(button:active) tr {
+    transform: scale(0.99);
+  }
 }
 td strong {
   font: 600 1.25rem var(--digits);
@@ -416,6 +418,8 @@ output {
 .slider input[type='range'] {
   flex: 1;
   width: 100%;
+  min-width: 0;
+  min-height: var(--hit);
   margin: 0;
   padding: 0;
   background: none;
@@ -466,9 +470,6 @@ output {
   table {
     margin-block: 0 5px;
     border-spacing: 0 2px;
-  }
-  tbody button {
-    height: 40px;
   }
   .profile-view :deep(.stat-radar) {
     width: min(100%, 57cqh, 100cqh - 17rem);
@@ -523,9 +524,6 @@ output {
   td strong {
     font-size: 1.0625rem;
   }
-  .tuning {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .tune-head {
     gap: 6px;
   }
@@ -538,31 +536,22 @@ output {
   .slider {
     gap: 3px;
   }
-  .slider input[type='range'] {
-    min-width: 0;
-    min-height: 40px;
-  }
   footer {
     margin-bottom: 4px;
   }
   .tuning {
+    grid-template-columns: minmax(0, 1fr);
     gap: 2px 8px;
     padding: 7px;
-  }
-  tbody button {
-    height: 42px;
   }
   .slider input[type='number'] {
     width: 3.25rem;
   }
 }
-@container lcd (height < 41rem) {
+@container lcd (height < 41rem) or (width < 32rem) {
   .calculator footer {
     margin-bottom: 0;
     padding-block: 4px;
-  }
-  .console tbody button {
-    height: clamp(32px, (100cqh - 23rem) / 6, 40px);
   }
   .console table {
     border-spacing: 0 1px;
@@ -572,16 +561,26 @@ output {
     padding-block: 5px;
     row-gap: 2px;
   }
+  @container scene (36rem <= width < 48rem) {
+    .console table {
+      margin-bottom: 0;
+    }
+    .tuning {
+      grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr));
+      column-gap: 12px;
+    }
+    .tune-head {
+      grid-column: auto;
+      gap: 4px;
+    }
+    output {
+      font-size: 1.25rem;
+    }
+  }
 }
 @media (width <= 48rem) and (31.25rem <= height < 49rem) {
-  .console header .segments button {
-    min-height: 36px;
-  }
   .console td strong {
     line-height: 1.2;
-  }
-  .console tbody button {
-    height: clamp(30px, (100cqh - 21rem) / 6, 40px);
   }
 }
 </style>

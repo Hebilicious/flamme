@@ -559,7 +559,7 @@ function choose(id: number) {
     font-size: 0.6875rem;
   }
   .keypad {
-    gap: 3px;
+    gap: 2px;
   }
   .keypad button {
     font-size: 0.625rem;
@@ -596,7 +596,6 @@ function choose(id: number) {
       gap: 4px;
     }
     .keypad button {
-      min-height: 38px;
       border-radius: 7px;
     }
     .keypad button:not([aria-pressed='true']) {

@@ -33,6 +33,7 @@ import { useVirtualWindow } from '../use-virtual-window.js';
 import DexSelect from './DexSelect.vue';
 import InstrumentIcon from './InstrumentIcon.vue';
 import MoveChip from './MoveChip.vue';
+import Shimmer from './Shimmer.vue';
 import TypeBadge from './TypeBadge.vue';
 
 const props = defineProps<{
@@ -43,7 +44,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   toggle: [slug: string];
   retry: [];
-  count: [value: number];
+  count: [value: number | null];
 }>();
 
 const championsLoadout = useFragment(() => props.species, MemberChampionsLearnset);
@@ -68,8 +69,8 @@ const notice = computed(
   () =>
     ({
       Ready: '',
-      MovesPending: 'Champions moves not published yet. Showing its newest game.',
-      Absent: 'Not in Pokémon Champions. Showing its newest game.',
+      MovesPending: 'Champions pending · Latest game moves',
+      Absent: 'Not in Champions · Latest game moves',
     })[championsData.value?.status ?? 'Ready'],
 );
 const choices = computed(() =>
@@ -92,7 +93,7 @@ const matches = computed(() => {
   );
 });
 watch(
-  () => matches.value.length,
+  () => (championsData.value && !learnsetPending.value ? matches.value.length : null),
   (count) => emit('count', count),
   { immediate: true },
 );
@@ -136,7 +137,12 @@ async function navigate(event: KeyboardEvent, index: number) {
 
 <template>
   <section class="moves-station">
-    <p v-if="notice" class="notice" role="note">{{ notice }}</p>
+    <div class="move-heading">
+      <InstrumentIcon name="moves" :size="16" />
+      <span v-if="notice" class="notice" role="note">{{ notice }}</span>
+      <span v-else-if="learnsetPending" role="status">Loading Champions moves…</span>
+      <h3 v-else>Selected moves</h3>
+    </div>
     <div class="loadout-controls">
       <div class="moveset" role="group" aria-label="Selected moves">
         <button
@@ -172,16 +178,37 @@ async function navigate(event: KeyboardEvent, index: number) {
       </div>
     </div>
     <div class="learnset-window" ref="container" aria-label="Learnset" :aria-busy="learnsetPending">
-      <div v-if="!championsData && learnsetFailed" class="tool-empty" role="alert">
-        Learnset unavailable.
-        <button class="key" type="button" @click="emit('retry')">Retry</button>
+      <div v-if="!championsData && learnsetFailed" class="tool-empty failure" role="alert">
+        <strong>Learnset unavailable.</strong>
+        <button class="key" type="button" @click="emit('retry')">
+          <InstrumentIcon name="reset" :size="17" />Retry
+        </button>
       </div>
-      <p v-else-if="learnsetPending" class="tool-empty">Loading learnset…</p>
+      <div v-else-if="learnsetPending" class="pending">
+        <span class="visually-hidden">Loading learnset…</span>
+        <div
+          v-for="i in 8"
+          :key="i"
+          class="move-row"
+          :style="{ height: rowHeight + 'px' }"
+          aria-hidden="true"
+        >
+          <Shimmer :width="i % 2 ? '55%' : '38%'" height="0.875rem" />
+          <Shimmer class="type-slot" width="4.5rem" height="1.5rem" />
+          <div class="metrics">
+            <Shimmer width="16px" height="16px" radius="50%" />
+            <Shimmer width="3.5rem" height="0.625rem" />
+            <Shimmer width="45%" height="0.625rem" />
+          </div>
+          <Shimmer class="pick" width="18px" height="18px" radius="50%" />
+        </div>
+      </div>
       <div v-else-if="!matches.length" class="tool-empty">
         No matching moves
         <button type="button" class="key" @click="search = type = ''">Clear filters</button>
       </div>
       <div
+        v-else
         :style="{
           height: virtual.totalHeight.value + 'px',
           paddingTop: virtual.start.value * rowHeight + 'px',
@@ -189,7 +216,7 @@ async function navigate(event: KeyboardEvent, index: number) {
       >
         <button
           type="button"
-          class="move-choice"
+          class="move-row move-choice"
           v-for="({ move, stab }, i) in visible"
           :key="move.slug + '/' + (virtual.start.value + i)"
           :style="{ height: rowHeight + 'px' }"
@@ -230,19 +257,25 @@ async function navigate(event: KeyboardEvent, index: number) {
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
-.notice {
+.move-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px 0;
+  background: var(--deck);
+  font: 600 0.8125rem/1.125rem var(--body);
+  color: var(--accent-ink);
+}
+.move-heading h3 {
   margin: 0;
-  padding: 8px 12px;
-  background: var(--inset);
-  font: 0.8125rem/1.4 var(--body);
-  color: var(--muted);
+  font: inherit;
 }
 .loadout-controls {
   display: grid;
   gap: 12px;
   padding: 12px 12px 10px;
   border-bottom: 1px solid var(--rule);
-  background: linear-gradient(150deg, var(--wash), transparent 85%), var(--deck);
+  background: var(--deck);
 }
 .moveset,
 .find {
@@ -287,7 +320,24 @@ async function navigate(event: KeyboardEvent, index: number) {
   scrollbar-gutter: stable;
   scrollbar-width: thin;
 }
-.move-choice {
+.pending {
+  height: 100%;
+  overflow: clip;
+  color: var(--rule);
+}
+.pending .metrics :last-child {
+  margin-inline-start: auto;
+}
+.failure {
+  align-content: center;
+  min-height: 100%;
+  color: var(--muted);
+  background: radial-gradient(ellipse at top, var(--wash), transparent 75%);
+}
+.failure button {
+  color: var(--accent-ink);
+}
+.move-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto 5.375rem 22px;
   align-items: center;
@@ -312,7 +362,8 @@ async function navigate(event: KeyboardEvent, index: number) {
   font: 600 0.6875rem var(--digits);
   color: var(--type-fg);
 }
-.move-choice :deep(.type-badge) {
+.move-choice :deep(.type-badge),
+.type-slot {
   grid-column: 3;
   justify-self: end;
 }
@@ -357,7 +408,11 @@ async function navigate(event: KeyboardEvent, index: number) {
     padding: 8px;
     gap: 8px;
   }
-  .move-choice {
+  .move-heading {
+    font-size: 0.75rem;
+    padding-inline: 8px;
+  }
+  .move-row {
     padding-inline: 8px;
     gap: 0 4px;
     grid-template-columns: minmax(0, 1fr) auto auto 18px;

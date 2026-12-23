@@ -79,7 +79,7 @@ and right arrow keys changes the species and keeps the selected screen.
 - **Stats** at `/6#stats` shows all six ranges and trained values. Select a row or a point on
   the radar and change IVs and EVs with the sliders or number fields. Pick a nature for any
   stat except HP and compare levels 50 and 100. **?** explains the minimum and maximum.
-- **Field** at `/6#field` compares height with a 1.7 m trainer. Select an ability to see its
+- **Field** at `/6#field` or `/6#guide` compares height with a 1.7 m trainer. Select an ability to see its
   effect and the other species with that ability. The capture gauge assumes a Poké Ball, full
   HP and no status condition. Friendship, training yields, growth and breeding follow.
 - **Entries** at `/6#entries` groups games that share the same text. Select any edition to read
@@ -123,6 +123,7 @@ out of view. The same holds for a move opened from a species.
   highlight through the full roster while typing stays in search. The party page previews how
   the choice changes weaknesses. Tap a species or press Enter to choose it. Escape cancels.
 - **Loadout** uses Pokémon Champions rules. Choose an ability, a held item and up to four moves.
+  Training is available while the move list loads. If the list fails to load, choose **Retry**.
   Only the member’s own Mega Stones appear. The box flags duplicate items and reminds you that
   only one Pokémon can Mega Evolve per battle. If a species is absent or its Champions moves
   are unpublished, the editor identifies the fallback to its newest mainline game.
