@@ -349,7 +349,7 @@ describe('whole-operation fetch completeness (FLM-161)', () => {
     expect(cache.read({ selection, variables: {}, checkFetch: true }).fetchPartial).toBe(true);
   });
 
-  it('handles @when, unbound args, cold lists, scalarKeys, and inline links under checkFetch', () => {
+  it('handles deferred fields, @when, unbound args, cold lists, scalarKeys, and inline links under checkFetch', () => {
     const cache = new Cache({ defaultKeys: ['id'] });
     cache.registerFragment('ConditionalFrag', {
       fields: {
@@ -373,6 +373,13 @@ describe('whole-operation fetch completeness (FLM-161)', () => {
             fields: {
               __typename: TYPENAME,
               id: ID,
+              deferredNote: {
+                type: 'String',
+                modifiers: 'String',
+                keyRaw: 'deferredNote',
+                visible: false,
+                defer: { label: 'note', kind: 'fragment', path: ['user'] },
+              },
               wrapper: {
                 type: 'Wrapper',
                 modifiers: 'Wrapper',
@@ -436,6 +443,11 @@ describe('whole-operation fetch completeness (FLM-161)', () => {
 
     cache.lists.register('ColdList', { name: 'ColdList', type: 'User', connection: false });
     cache.lists.seed('ColdList', ['User:2'], base);
+    expect(
+      cache.read({ selection, variables: { includeSecret: false }, checkFetch: true }).fetchPartial,
+    ).toBe(true);
+
+    cache.storage.set('User:1', 'deferredNote', 'arrived', base);
     expect(
       cache.read({ selection, variables: { includeSecret: false }, checkFetch: true }).fetchPartial,
     ).toBe(false);

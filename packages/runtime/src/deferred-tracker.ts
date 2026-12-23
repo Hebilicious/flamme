@@ -89,6 +89,10 @@ function pathKeyOf(path: readonly (string | number)[]): string {
   return path.length === 0 ? '' : JSON.stringify(path);
 }
 
+function entryKey(pathKey: string, recordId: RecordId, wireLabel: string): string {
+  return `${pathKey}\0${recordId}\0${wireLabel}`;
+}
+
 function ownerLabelKey(
   recordId: RecordId,
   ownerFragment: string | undefined,
@@ -123,8 +127,8 @@ export class DeferredOccurrenceTracker {
   #nextRequestId = 0;
   #hydratedReqId: number | undefined;
   readonly #companionByOccurrence = new Map<string, OccurrenceEntry>();
-  readonly #byRequest = new Map<number, OccurrenceEntry[]>();
-  readonly #settledEntriesByRequest = new Map<number, OccurrenceEntry[]>();
+  readonly #byRequest = new Map<number, Map<string, OccurrenceEntry>>();
+  readonly #settledEntriesByRequest = new Map<number, Map<string, OccurrenceEntry>>();
   readonly #latestByOwnerLabel = new Map<string, OccurrenceEntry>();
   readonly #hydratedPending = new Map<string, HydratedPendingEntry>();
   readonly #listeners = new Map<RecordId, Set<() => void>>();
@@ -143,23 +147,17 @@ export class DeferredOccurrenceTracker {
     if (announcements.length === 0) {
       return;
     }
-    let list = this.#byRequest.get(requestId);
-    if (list === undefined) {
-      list = [];
-      this.#byRequest.set(requestId, list);
+    let map = this.#byRequest.get(requestId);
+    if (map === undefined) {
+      map = new Map();
+      this.#byRequest.set(requestId, map);
     }
     const affected = new Set<RecordId>();
     for (const item of announcements) {
       const label = item.sourceLabel ?? item.wireLabel;
       const pk = pathKeyOf(item.path);
-      if (
-        list.some(
-          (existing) =>
-            existing.pathKey === pk &&
-            existing.recordId === item.recordId &&
-            existing.wireLabel === item.wireLabel,
-        )
-      ) {
+      const key = entryKey(pk, item.recordId, item.wireLabel);
+      if (map.has(key)) {
         continue;
       }
       const entry: OccurrenceEntry = {
@@ -180,7 +178,7 @@ export class DeferredOccurrenceTracker {
           entry,
         );
       }
-      list.push(entry);
+      map.set(key, entry);
       const olKey = ownerLabelKey(item.recordId, item.ownerFragment, label);
       const prev = this.#latestByOwnerLabel.get(olKey);
       if (prev === undefined || requestId >= prev.requestId) {
@@ -238,16 +236,16 @@ export class DeferredOccurrenceTracker {
 
   /** Cancels in-flight pending occurrences for `requestId` without marking them `failed`. */
   cancel(requestId: number): void {
-    const list = this.#byRequest.get(requestId);
-    if (list === undefined) {
+    const map = this.#byRequest.get(requestId);
+    if (map === undefined) {
       return;
     }
     this.#byRequest.delete(requestId);
     const affected = new Set<RecordId>();
-    const settled: OccurrenceEntry[] = [];
-    for (const entry of list) {
+    const settled = new Map<string, OccurrenceEntry>();
+    for (const [key, entry] of map) {
       if (entry.state !== 'pending') {
-        settled.push(entry);
+        settled.set(key, entry);
         continue;
       }
       const olKey = ownerLabelKey(entry.recordId, entry.ownerFragment, entry.label);
@@ -268,7 +266,7 @@ export class DeferredOccurrenceTracker {
       }
       affected.add(entry.recordId);
     }
-    if (settled.length > 0) {
+    if (settled.size > 0) {
       this.#recordSettledRequest(requestId, settled);
     }
     this.#notify(affected);
@@ -276,15 +274,15 @@ export class DeferredOccurrenceTracker {
 
   /** Transitions any remaining undelivered `pending` occurrences of `requestId` to `failed`. */
   finish(requestId: number, errors?: readonly GraphQLResponseError[]): void {
-    const list = this.#byRequest.get(requestId);
-    if (list === undefined) {
+    const map = this.#byRequest.get(requestId);
+    if (map === undefined) {
       return;
     }
     this.#byRequest.delete(requestId);
     const frozenErrors =
       errors === undefined || errors.length === 0 ? null : Object.freeze([...errors]);
     const affected = new Set<RecordId>();
-    for (const entry of list) {
+    for (const entry of map.values()) {
       if (entry.state !== 'pending') {
         continue;
       }
@@ -295,7 +293,7 @@ export class DeferredOccurrenceTracker {
       this.#clearHydratedMatch(entry);
       affected.add(entry.recordId);
     }
-    this.#recordSettledRequest(requestId, list);
+    this.#recordSettledRequest(requestId, map);
     this.#notify(affected);
   }
 
@@ -396,8 +394,8 @@ export class DeferredOccurrenceTracker {
   /** Serializes still-pending deferred occurrences for SSR hydration. */
   serializePending(): readonly SerializedDeferredOccurrence[] {
     const out: SerializedDeferredOccurrence[] = [];
-    for (const list of this.#byRequest.values()) {
-      for (const entry of list) {
+    for (const map of this.#byRequest.values()) {
+      for (const entry of map.values()) {
         if (entry.state === 'pending') {
           out.push({
             recordId: entry.recordId,
@@ -468,8 +466,8 @@ export class DeferredOccurrenceTracker {
     parentRequestId?: number,
   ): boolean {
     const pk = path === undefined ? undefined : pathKeyOf(path);
-    for (const list of this.#byRequest.values()) {
-      for (const entry of list) {
+    for (const map of this.#byRequest.values()) {
+      for (const entry of map.values()) {
         if (
           entry.state === 'pending' &&
           entry.recordId === recordId &&
@@ -500,28 +498,26 @@ export class DeferredOccurrenceTracker {
       const fullPath =
         spec.path.length === 0 ? occurrence.path : [...occurrence.path, ...spec.path];
       const pk = pathKeyOf(fullPath);
-      const list =
+      const map =
         this.#byRequest.get(occurrence.requestId) ??
         this.#settledEntriesByRequest.get(occurrence.requestId);
-      if (list !== undefined) {
-        let fallback: OccurrenceEntry | undefined;
-        for (const candidate of list) {
+      if (map !== undefined) {
+        const direct = map.get(entryKey(pk, recordId, spec.label));
+        if (
+          direct !== undefined &&
+          (direct.ownerFragment === undefined || direct.ownerFragment === ownerFragment)
+        ) {
+          return direct;
+        }
+        for (const candidate of map.values()) {
           if (
-            candidate.pathKey !== pk ||
-            candidate.recordId !== recordId ||
-            (candidate.ownerFragment !== undefined && candidate.ownerFragment !== ownerFragment)
+            candidate.pathKey === pk &&
+            candidate.recordId === recordId &&
+            candidate.label === label &&
+            (candidate.ownerFragment === undefined || candidate.ownerFragment === ownerFragment)
           ) {
-            continue;
-          }
-          if (candidate.wireLabel === spec.label) {
             return candidate;
           }
-          if (candidate.label === label && fallback === undefined) {
-            fallback = candidate;
-          }
-        }
-        if (fallback !== undefined) {
-          return fallback;
         }
       }
       return (
@@ -582,7 +578,7 @@ export class DeferredOccurrenceTracker {
     }
   }
 
-  #recordSettledRequest(requestId: number, entries: OccurrenceEntry[]): void {
+  #recordSettledRequest(requestId: number, entries: Map<string, OccurrenceEntry>): void {
     this.#settledEntriesByRequest.set(requestId, entries);
     while (this.#settledEntriesByRequest.size > MAX_SETTLED_REQUESTS) {
       const oldestId = this.#settledEntriesByRequest.keys().next().value;
@@ -594,7 +590,7 @@ export class DeferredOccurrenceTracker {
       if (oldestEntries === undefined) {
         continue;
       }
-      for (const entry of oldestEntries) {
+      for (const entry of oldestEntries.values()) {
         const olKey = ownerLabelKey(entry.recordId, entry.ownerFragment, entry.label);
         if (this.#latestByOwnerLabel.get(olKey) === entry) {
           this.#latestByOwnerLabel.delete(olKey);
@@ -621,20 +617,28 @@ export class DeferredOccurrenceTracker {
     recordId: RecordId | undefined,
     wireLabel: string | undefined,
   ): OccurrenceEntry[] {
-    const list = this.#byRequest.get(requestId);
-    if (list === undefined) {
+    const map = this.#byRequest.get(requestId);
+    if (map === undefined) {
       return [];
     }
     const pk = pathKeyOf(path);
-    return list.filter((entry) => {
+    if (recordId !== undefined && wireLabel !== undefined) {
+      const exact = map.get(entryKey(pk, recordId, wireLabel));
+      return exact === undefined ? [] : [exact];
+    }
+    const matched: OccurrenceEntry[] = [];
+    for (const entry of map.values()) {
       if (wireLabel !== undefined && entry.wireLabel !== wireLabel) {
-        return false;
+        continue;
       }
       if (recordId !== undefined && entry.recordId !== recordId) {
-        return false;
+        continue;
       }
-      return entry.pathKey === pk;
-    });
+      if (entry.pathKey === pk) {
+        matched.push(entry);
+      }
+    }
+    return matched;
   }
 
   #notify(records: Iterable<RecordId>): void {
