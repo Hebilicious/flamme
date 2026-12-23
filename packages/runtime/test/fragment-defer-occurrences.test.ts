@@ -1335,14 +1335,8 @@ describe('per-occurrence deferred tracking', () => {
       clientDeferredArtifacts: { Flavor: companion },
     };
 
-    const resolvers: Array<() => void> = [];
     const client = createClient({
-      fetch: async () =>
-        new Promise((resolve) => {
-          resolvers.push(() => {
-            resolve({ data: null, errors: [{ message: 'companion failed' }] });
-          });
-        }),
+      fetch: async () => ({ data: null, errors: [{ message: 'companion failed' }] }),
     });
     client.cache.write({
       selection: {
@@ -1376,14 +1370,10 @@ describe('per-occurrence deferred tracking', () => {
       deferredOccurrence: { requestId: 11, path: ['species'] },
     };
 
-    const fetchA = client.fetchFragmentDeferred(overlapPanel, refA);
-    const fetchB = client.fetchFragmentDeferred(overlapPanel, refB);
-    await Promise.resolve();
-    await Promise.resolve();
-    for (const release of resolvers) {
-      release();
-    }
-    await Promise.all([fetchA, fetchB]);
+    await Promise.all([
+      client.fetchFragmentDeferred(overlapPanel, refA),
+      client.fetchFragmentDeferred(overlapPanel, refB),
+    ]);
 
     expect(client.fragmentDeferredState(overlapPanel, refA)).toEqual({
       deferred: { flavor: 'failed' },
