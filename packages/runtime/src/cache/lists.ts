@@ -612,12 +612,19 @@ export class ListManager {
   }
 
   /** Seeds membership from a written payload (the writer calls this for a `@list` field). */
-  seed(name: string, ids: readonly RecordId[], layer: CacheLayer): void {
-    const current = asRecord(
-      this.#storage.get(listRecordId(name), LIST_INSERT_POSITIONS_FIELD, layer),
-    );
-    if (current !== null && Object.keys(current).length > 0) {
-      this.#storage.set(listRecordId(name), LIST_INSERT_POSITIONS_FIELD, {}, layer);
+  seed(
+    name: string,
+    ids: readonly RecordId[],
+    layer: CacheLayer,
+    options?: { readonly preservePositions?: boolean },
+  ): void {
+    if (options?.preservePositions !== true) {
+      const current = asRecord(
+        this.#storage.get(listRecordId(name), LIST_INSERT_POSITIONS_FIELD, layer),
+      );
+      if (current !== null && Object.keys(current).length > 0) {
+        this.#storage.set(listRecordId(name), LIST_INSERT_POSITIONS_FIELD, {}, layer);
+      }
     }
     this.#write(name, ids, layer);
   }
@@ -926,12 +933,7 @@ export class ListManager {
   ): void {
     const ids = this.ids(spec.name, layer);
     if (ids.includes(nodeId)) {
-      this.#write(
-        spec.name,
-        ids.filter((id) => id !== nodeId),
-        layer,
-      );
-      this.#onRemove(spec, nodeId, layer, edge);
+      this.#remove(spec, nodeId, layer, edge);
       return;
     }
     if (
@@ -945,13 +947,7 @@ export class ListManager {
   }
 
   #delete(spec: ListSpec, nodeId: RecordId, layer: CacheLayer, edge: EdgeTarget | undefined): void {
-    this.#dropPending(spec.name, nodeId, layer);
-    this.#write(
-      spec.name,
-      this.ids(spec.name, layer).filter((id) => id !== nodeId),
-      layer,
-    );
-    this.#onRemove(spec, nodeId, layer, edge);
+    this.#remove(spec, nodeId, layer, edge);
     this.#storage.deleteRecord(nodeId, layer);
     this.#onRecordsChanged?.([nodeId, listRecordId(spec.name)]);
   }

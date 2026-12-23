@@ -1137,6 +1137,27 @@ describe('@list inside embedded composites', () => {
       { __typename: 'LiveTapeEntry', id: 'trade-1', ticker: 'IRON' },
     ]);
 
+    const snapshot = client.cache.serialize();
+    const restored = createClient({
+      fetch: mock.fetch,
+      keys: { LiveTapeEntry: ['id'], InlineBanner: [] },
+    });
+    restored.cache.hydrate(snapshot, { merge: 'replace' });
+    expect(restored.readQuery(artifact, {}).data?.panel.feed).toEqual([
+      { __typename: 'InlineBanner', label: 'market-closed' },
+      { __typename: 'LiveTapeEntry', id: 'trade-1', ticker: 'IRON' },
+    ]);
+    restored.cache.list('MixedFeed').toggle('LiveTapeEntry:trade-1');
+    expect(
+      restored.cache.lists.insertPosition('MixedFeed', 'LiveTapeEntry:trade-1'),
+    ).toBeUndefined();
+    restored.cache.list('MixedFeed').insert('LiveTapeEntry:trade-1', 'last');
+    restored.cache.list('MixedFeed').delete('LiveTapeEntry:trade-1');
+    expect(
+      restored.cache.lists.insertPosition('MixedFeed', 'LiveTapeEntry:trade-1'),
+    ).toBeUndefined();
+    restored.dispose();
+
     client.cache.write({
       selection: artifact.selection,
       data: {
