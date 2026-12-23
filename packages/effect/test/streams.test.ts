@@ -281,6 +281,9 @@ describe('streamSubscriptionTransport', () => {
       const frames = yield* Fiber.join(subFiber);
       expect(frames).toEqual([{ speciesToggled: { id: '1', favourite: true } }]);
 
+      const cached = yield* query(Species, { variables: { id: '1' }, policy: 'CacheOnly' });
+      expect(cached.data?.species?.name).toBe('Bulbasaur');
+
       yield* Deferred.await(finalized);
       expect(openedCount).toBe(1);
       expect(interruptedCount).toBe(1);
@@ -407,5 +410,34 @@ describe('streamSubscriptionTransport', () => {
     );
 
     expect(withService).toEqual([{ speciesToggled: { id: 'svc-1', favourite: true } }]);
+  });
+
+  it('does not fork a stream when open() calls dispose() re-entrantly', async () => {
+    let forked = false;
+    const transport = streamSubscriptionTransport(() => {
+      transport.dispose();
+      return Stream.fromEffect(
+        Effect.sync(() => {
+          forked = true;
+          return { data: toggledPayload(true) };
+        }),
+      );
+    });
+    const mock = recordingTransport(() => ({ data: speciesPayload() }));
+    const client = createClient({ fetch: mock.transport, subscribe: transport });
+
+    const tag = await Effect.runPromise(
+      subscribe(SpeciesToggled).pipe(
+        Stream.runCollect,
+        Effect.provide(clientLayer(client)),
+        Effect.catchTag('FlammeSubscriptionError', () => Effect.succeed('FlammeSubscriptionError')),
+      ),
+    );
+
+    expect(tag).toBe('FlammeSubscriptionError');
+    expect(transport.disposed).toBe(true);
+    expect(transport.active).toBe(0);
+    expect(forked).toBe(false);
+    client.dispose();
   });
 });

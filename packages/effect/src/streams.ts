@@ -271,6 +271,15 @@ export function streamSubscriptionTransport<E, R>(
       return () => undefined;
     }
 
+    if (disposed) {
+      handlers.error(
+        new NetworkError('The subscription transport was disposed, so no subscription can open.', {
+          hint: 'create a new transport, or subscribe before dispose()',
+        }),
+      );
+      return () => undefined;
+    }
+
     const entry: ActiveStreamSubscription = {
       closed: false,
       fiber: null,

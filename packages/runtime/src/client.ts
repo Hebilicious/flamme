@@ -433,15 +433,30 @@ export class Client {
   ): () => void {
     assertAlive(this, 'subscribe');
     const internals = internalsOf(this, 'subscribe');
-    const lifecycle = lifecycleFor(this, artifact, options.variables, handlers);
-    const off = lifecycle.subscribe((result) => handlers?.next(result));
     let closed = false;
+    let teardown: (() => void) | null = null;
     const close = (): void => {
       if (closed) {
         return;
       }
       closed = true;
       internals.cleanups.delete(close);
+      teardown?.();
+    };
+    const wrappedHandlers: SubscriptionHandlers<TData> = {
+      next: (result) => handlers?.next(result),
+      ...(handlers?.open === undefined ? {} : { open: () => handlers.open?.() }),
+      close: () => {
+        try {
+          handlers?.close?.();
+        } finally {
+          close();
+        }
+      },
+    };
+    const lifecycle = lifecycleFor(this, artifact, options.variables, wrappedHandlers);
+    const off = lifecycle.subscribe((result) => handlers?.next(result));
+    teardown = () => {
       off();
       lifecycle.dispose();
     };

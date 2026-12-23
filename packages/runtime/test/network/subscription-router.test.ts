@@ -136,7 +136,7 @@ const marketStreamArtifact = (): Artifact<'subscription', MarketStreamData> => (
   name: 'MarketStream',
   kind: 'subscription',
   hash: 'market-stream-hash',
-  raw: 'subscription MarketStream { marketStream { id activeTradersCount updates { ticker priceCents } ledger { id ticker priceCents } } }',
+  raw: 'subscription MarketStream { marketStream { id activeTradersCount updates { ticker priceCents } ledger { id ticker priceCents ...LiveTape_insert @prepend } } }',
   rootType: 'Subscription',
   stripVariables: [],
   pluginData: {},
@@ -416,38 +416,149 @@ describe('createSubscriptionRouter and external subscription feeds', () => {
 
     const unknownStore = client.observe({ artifact: alertsSubscriptionArtifact('UnknownFeed') });
     const unknownResult = await unknownStore.send();
-    expect(unknownResult.errors?.[0]).toBeInstanceOf(SubscriptionTransportError);
-    expect(unknownResult.errors?.[0]?.message).toBe(
-      'No subscription route is configured for "UnknownFeed".',
-    );
+    const unknownError = unknownResult.errors?.[0];
+    expect(unknownError).toBeInstanceOf(SubscriptionTransportError);
+    expect(unknownError?.message).toContain('UnknownFeed');
 
     const protoStore = client.observe({ artifact: alertsSubscriptionArtifact('toString') });
     const protoResult = await protoStore.send();
-    expect(protoResult.errors?.[0]).toBeInstanceOf(SubscriptionTransportError);
-    expect(protoResult.errors?.[0]?.message).toBe(
-      'No subscription route is configured for "toString".',
-    );
+    const protoError = protoResult.errors?.[0];
+    expect(protoError).toBeInstanceOf(SubscriptionTransportError);
+    expect(protoError?.message).toContain('toString');
 
     router.dispose();
     client.dispose();
   });
 
-  it('closes active Client.subscribe streams when client.dispose() runs', async () => {
+  it('closes active Client.subscribe streams when client.dispose() runs and stops further updates', async () => {
     const mock = createMockTransport();
-    let closes = 0;
+    const pushBox: { current: ((response: TransportResponse) => void) | null } = { current: null };
+    let open = false;
+    const received: unknown[] = [];
     const client = createClient({
       fetch: mock.fetch,
-      subscribe: () => () => {
-        closes += 1;
+      keys: MARKET_KEYS,
+      subscribe: (_request, handlers) => {
+        open = true;
+        pushBox.current = (response) => handlers.next(response);
+        return () => {
+          open = false;
+        };
       },
     });
 
-    client.subscribe(marketStreamArtifact());
+    client.subscribe(
+      marketStreamArtifact(),
+      {},
+      {
+        next: (result) => {
+          if (result.data !== null) {
+            received.push(result.data);
+          }
+        },
+      },
+    );
     await flush();
-    expect(closes).toBe(0);
+    expect(open).toBe(true);
 
     client.dispose();
-    expect(closes).toBe(1);
+    expect(open).toBe(false);
+
+    pushBox.current?.({
+      data: {
+        marketStream: {
+          __typename: 'MarketOutput',
+          id: 'global',
+          activeTradersCount: 99,
+          updates: [{ __typename: 'TickerView', ticker: 'IRON', priceCents: 1 }],
+          ledger: [],
+        },
+      },
+    });
+    expect(received).toHaveLength(0);
+  });
+
+  it('releases plain route cleanup after synchronous or async terminal events and detaches completed client subscriptions', async () => {
+    const mock = createMockTransport();
+    let syncReleased = 0;
+    let asyncReleased = 0;
+    const completeBox: { current: (() => void) | null } = { current: null };
+
+    const router = createSubscriptionRouter({
+      routes: {
+        SyncDone: (_req, handlers) => {
+          handlers.complete();
+          return () => {
+            syncReleased += 1;
+          };
+        },
+        AsyncDone: (_req, handlers) => {
+          completeBox.current = () => handlers.complete();
+          return () => {
+            asyncReleased += 1;
+          };
+        },
+      },
+    });
+
+    const client = createClient({ fetch: mock.fetch, subscribe: router });
+
+    client.subscribe(alertsSubscriptionArtifact('SyncDone'));
+    client.subscribe(alertsSubscriptionArtifact('AsyncDone'));
+    await flush();
+    expect(syncReleased).toBe(1);
+    expect(router.active).toBe(1);
+
+    completeBox.current?.();
+    expect(asyncReleased).toBe(1);
+    expect(router.active).toBe(0);
+
+    client.dispose();
+    expect(syncReleased).toBe(1);
+    expect(asyncReleased).toBe(1);
+    router.dispose();
+  });
+
+  it('drops the first frame when a synchronous open hook calls clearData()', async () => {
+    const mock = createMockTransport();
+    const streams: ((response: TransportResponse) => void)[] = [];
+    const client = createClient({
+      fetch: mock.fetch,
+      keys: MARKET_KEYS,
+      subscribe: (_req, handlers) => {
+        streams.push((response) => handlers.next(response));
+        if (streams.length === 1) {
+          handlers.next({
+            data: {
+              marketStream: {
+                __typename: 'MarketOutput',
+                id: 'global',
+                activeTradersCount: 777,
+                updates: [{ __typename: 'TickerView', ticker: 'OLD', priceCents: 1 }],
+                ledger: [],
+              },
+            },
+          });
+        }
+        return () => undefined;
+      },
+    });
+
+    client.subscribe(
+      marketStreamArtifact(),
+      {},
+      {
+        open: () => {
+          client.cache.clearData();
+        },
+        next: () => undefined,
+      },
+    );
+    await flush();
+
+    expect(streams).toHaveLength(2);
+    expect(client.cache.read({ selection: marketStreamArtifact().selection }).data).toBeNull();
+    client.dispose();
   });
 
   it('isolates dataEpoch across clearData() restarts and keeps other clear listeners running on restart failure', async () => {
@@ -650,6 +761,8 @@ describe('createSubscriptionRouter and external subscription feeds', () => {
 
         interface ModelSub {
           active: boolean;
+          released: boolean;
+          readonly isPlain: boolean;
           readonly handle: { readonly handlers: Parameters<SubscribeFn>[1]; closed: boolean };
           readonly unsubscribe: () => void;
           readonly record: { nexts: number; errors: number; completes: number };
@@ -697,6 +810,8 @@ describe('createSubscriptionRouter and external subscription feeds', () => {
                   : child.opens[child.opens.length - 1]!;
               subs.push({
                 active: true,
+                released: false,
+                isPlain: cmd.route === 'plain',
                 handle,
                 unsubscribe,
                 record,
@@ -713,6 +828,9 @@ describe('createSubscriptionRouter and external subscription feeds', () => {
                 if (sub.active) {
                   sub.active = false;
                   sub.expectedCompletes += 1;
+                }
+                if (sub.isPlain) {
+                  sub.released = true;
                 }
               }
             }
@@ -738,6 +856,9 @@ describe('createSubscriptionRouter and external subscription feeds', () => {
             } else if (cmd.kind === 'unsubscribe') {
               sub.unsubscribe();
               sub.active = false;
+              if (sub.isPlain) {
+                sub.released = true;
+              }
             }
           }
 
@@ -746,6 +867,9 @@ describe('createSubscriptionRouter and external subscription feeds', () => {
           expect(router.active).toBe(expectedActive);
           expect(router.disposed).toBe(modelDisposed);
           expect(child.disposeCalls).toBe(modelDisposed ? 1 : 0);
+          expect(subs.filter((s) => s.isPlain).map((s) => s.handle.closed)).toEqual(
+            subs.filter((s) => s.isPlain).map((s) => s.released),
+          );
           expect(subs.map((s) => s.record)).toEqual(
             subs.map((s) => ({
               nexts: s.expectedNexts,

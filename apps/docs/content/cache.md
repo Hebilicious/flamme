@@ -259,6 +259,23 @@ const fetch = createFetchTransport({
 
 `ClientConfig.subscribe` accepts any `SubscribeFn`, not only `graphql-transport-ws` or `graphql-sse`. If your backend pushes live updates over a custom WebSocket or SSE endpoint (such as a Cloudflare Durable Object `/ws` stream or `EventSource`), declare a `subscription` document selecting the updated entity fields and any `@list` operations, adapt each incoming frame to `{ data }`, and compose it with `createSubscriptionRouter`:
 
+```graphql:src/documents/MarketStream.gql
+subscription MarketStream {
+  marketStream {
+    updates {
+      ticker
+      priceCents
+    }
+    ledger {
+      id
+      ticker
+      priceCents
+      ...LiveTape_insert @prepend
+    }
+  }
+}
+```
+
 ```ts:src/client.ts
 import {
   createClient,
@@ -267,6 +284,7 @@ import {
   createWebSocketTransport,
   type SubscribeFn,
 } from '@flamme-graphql/runtime';
+import MarketStream from './documents/MarketStream.gql';
 
 const marketFeed: SubscribeFn = (_request, handlers) => {
   const socket = new WebSocket('/ws');
@@ -288,6 +306,11 @@ const client = createClient({
   subscribe,
   keys: { TickerView: ['ticker'] },
 });
+
+const stopMarketStream = client.subscribe(MarketStream);
+// Later on teardown (or client.dispose(), which also closes active subscriptions):
+stopMarketStream();
+subscribe.dispose();
 ```
 
 Each emitted `{ data }` runs through `subscriptionPlugin`, merging selected fields into normalized records by key without wiping untouched fields, applying `@list` inserts or deletes, notifying only mounted queries and fragments whose fields changed, restarting automatically on `client.cache.clearData()` with stale-epoch drops, and closing when `client.dispose()` or `subscribe.dispose()` runs. Unmatched operations with no `fallback` report `SubscriptionTransportError` (`FLM3004`).

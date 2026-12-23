@@ -27,7 +27,8 @@ export interface SubscriptionRouterOptions {
 }
 
 interface ActiveRouteSubscription {
-  closed: boolean;
+  ended: boolean;
+  released: boolean;
   closeChild: (() => void) | null;
   readonly handlers: Parameters<SubscribeFn>[1];
   readonly isTransport: boolean;
@@ -75,7 +76,19 @@ export function createSubscriptionRouter(
   const fallback = options.fallback;
   const childTransports = collectChildTransports(options);
   const active = new Set<ActiveRouteSubscription>();
+  const unreleased = new Set<ActiveRouteSubscription>();
   let disposed = false;
+
+  const release = (entry: ActiveRouteSubscription): void => {
+    if (entry.released) {
+      return;
+    }
+    entry.released = true;
+    unreleased.delete(entry);
+    const close = entry.closeChild;
+    entry.closeChild = null;
+    close?.();
+  };
 
   const subscribe = (
     request: TransportRequest,
@@ -102,34 +115,39 @@ export function createSubscriptionRouter(
       return () => undefined;
     }
 
+    const isTransport = isSubscriptionTransport(target);
     const entry: ActiveRouteSubscription = {
-      closed: false,
+      ended: false,
+      released: false,
       closeChild: null,
       handlers,
-      isTransport: isSubscriptionTransport(target),
+      isTransport,
     };
     active.add(entry);
+    if (!isTransport) {
+      unreleased.add(entry);
+    }
 
     const wrappedHandlers: Parameters<SubscribeFn>[1] = {
       next: (value) => {
-        if (entry.closed) {
+        if (entry.ended) {
           return;
         }
         handlers.next(value);
       },
       error: (error) => {
-        if (entry.closed) {
+        if (entry.ended) {
           return;
         }
-        entry.closed = true;
+        entry.ended = true;
         active.delete(entry);
         handlers.error(error);
       },
       complete: () => {
-        if (entry.closed) {
+        if (entry.ended) {
           return;
         }
-        entry.closed = true;
+        entry.ended = true;
         active.delete(entry);
         handlers.complete();
       },
@@ -139,33 +157,31 @@ export function createSubscriptionRouter(
     try {
       closeChild = target(request, wrappedHandlers);
     } catch (error) {
-      if (!entry.closed) {
-        entry.closed = true;
+      entry.released = true;
+      unreleased.delete(entry);
+      if (!entry.ended) {
+        entry.ended = true;
         active.delete(entry);
         handlers.error(error);
       }
       return () => undefined;
     }
 
-    if (entry.closed) {
-      if (disposed) {
-        try {
-          closeChild();
-        } catch {}
-      }
+    entry.closeChild = closeChild;
+    if (entry.released || disposed) {
+      entry.released = true;
+      unreleased.delete(entry);
+      entry.closeChild = null;
+      try {
+        closeChild();
+      } catch {}
       return () => undefined;
     }
-    entry.closeChild = closeChild;
 
     return () => {
-      if (entry.closed) {
-        return;
-      }
-      entry.closed = true;
+      entry.ended = true;
       active.delete(entry);
-      const close = entry.closeChild;
-      entry.closeChild = null;
-      close?.();
+      release(entry);
     };
   };
 
@@ -177,17 +193,26 @@ export function createSubscriptionRouter(
     const open = [...active];
     active.clear();
     for (const entry of open) {
-      entry.closed = true;
+      entry.ended = true;
+      if (entry.isTransport) {
+        entry.released = true;
+        entry.closeChild = null;
+      }
     }
+    const pendingRelease = [...unreleased];
+    unreleased.clear();
     let failure: unknown;
-    for (const entry of open) {
-      if (!entry.isTransport && entry.closeChild !== null) {
+    for (const entry of pendingRelease) {
+      if (!entry.released) {
+        entry.released = true;
         const close = entry.closeChild;
         entry.closeChild = null;
-        try {
-          close();
-        } catch (error) {
-          failure ??= error;
+        if (close !== null) {
+          try {
+            close();
+          } catch (error) {
+            failure ??= error;
+          }
         }
       }
     }

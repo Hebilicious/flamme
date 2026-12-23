@@ -98,24 +98,25 @@ const program = subscribe(SpeciesToggled).pipe(
 );
 ```
 
-To drive a schema-checked subscription from an Effect `Stream` (such as a custom non-GraphQL WebSocket or SSE stream), wrap the stream factory in `streamSubscriptionTransport` and pass the returned `SubscriptionTransport` to `flammeLayer({ subscribe })` or `createSubscriptionRouter`:
+To drive a schema-checked subscription from an Effect `Stream` (such as a custom non-GraphQL WebSocket or SSE stream), wrap the stream factory in `streamSubscriptionTransport`, pass the returned `SubscriptionTransport` to `flammeLayer({ subscribe })` or `createSubscriptionRouter`, and run the subscription document with `subscribe(MarketStream)` (or `atoms.subscribe(MarketStream)` in Vue):
 
 ```ts
-import { Stream } from "effect";
+import { Effect, Stream } from "effect";
 import { createSubscriptionRouter } from "@flamme-graphql/runtime";
-import { flammeLayer, streamSubscriptionTransport } from "@flamme-graphql/effect";
+import { flammeLayer, streamSubscriptionTransport, subscribe } from "@flamme-graphql/effect";
+import MarketStream from "./documents/MarketStream.gql";
 
 const marketTransport = streamSubscriptionTransport((_request) =>
   marketSocketStream.pipe(Stream.map((tick) => ({ data: { marketStream: tick } }))),
 );
 
-const layer = flammeLayer({
-  url: "/graphql",
-  subscribe: createSubscriptionRouter({ routes: { MarketStream: marketTransport } }),
-});
+const router = createSubscriptionRouter({ routes: { MarketStream: marketTransport } });
+const layer = flammeLayer({ url: "/graphql", subscribe: router });
+
+const runFeed = subscribe(MarketStream).pipe(Stream.runDrain, Effect.provide(layer));
 ```
 
-Unsubscribing, restarting on `client.cache.clearData()`, or calling `dispose()` interrupts the underlying Effect fiber cleanly, and stream failures surface as `FlammeSubscriptionError`. When the stream requires Effect services `R`, capture them with `Effect.context<R>()` and pass `{ context }` as the second argument.
+Unsubscribing, interrupting the fiber, restarting on `client.cache.clearData()`, or calling `router.dispose()` interrupts the underlying Effect fiber cleanly, and stream failures surface as `FlammeSubscriptionError`. When the stream requires Effect services `R`, capture them with `Effect.context<R>()` and pass `{ context }` as the second argument.
 
 ## Interruption, timeouts, and retries
 

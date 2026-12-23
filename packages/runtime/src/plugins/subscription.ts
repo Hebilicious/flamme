@@ -81,6 +81,9 @@ export function subscriptionPlugin(): ClientPlugin {
                 return;
               }
               reportOpened(state);
+              if (isInactive() || currentGeneration !== generation || epoch !== cache.dataEpoch) {
+                return;
+              }
               if (response.data !== undefined && response.data !== null) {
                 cache.write({
                   selection: ctx.artifact.selection,
