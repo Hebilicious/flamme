@@ -41,7 +41,9 @@ export const LIST_PENDING_DROPPED_LAST_FIELD = 'pendingDroppedLast';
 
 const LIST_BOUNDS_FIELD = 'bounds';
 
-const LIST_INSERT_POSITIONS_FIELD = 'insertPositions';
+const LIST_INSERTED_FIRST_FIELD = 'insertedFirst';
+
+const LIST_INSERTED_LAST_FIELD = 'insertedLast';
 
 export interface ListPageBounds {
   readonly hasNextPage: boolean;
@@ -244,10 +246,16 @@ export class ListManager {
     recordId: RecordId,
     layer?: CacheLayer,
   ): 'first' | 'last' | undefined {
-    const stored = this.#storage.get(listRecordId(name), LIST_INSERT_POSITIONS_FIELD, layer);
-    const record = asRecord(stored);
-    const pos = record?.[recordId];
-    return pos === 'first' || pos === 'last' ? pos : undefined;
+    const record = listRecordId(name);
+    const first = this.#storage.getLink(record, LIST_INSERTED_FIRST_FIELD, layer);
+    if (Array.isArray(first) && first.includes(recordId)) {
+      return 'first';
+    }
+    const last = this.#storage.getLink(record, LIST_INSERTED_LAST_FIELD, layer);
+    if (Array.isArray(last) && last.includes(recordId)) {
+      return 'last';
+    }
+    return undefined;
   }
 
   /** Removes a list site when its declaring field or an enclosing embedded path is replaced with `null`. */
@@ -619,11 +627,14 @@ export class ListManager {
     options?: { readonly preservePositions?: boolean },
   ): void {
     if (options?.preservePositions !== true) {
-      const current = asRecord(
-        this.#storage.get(listRecordId(name), LIST_INSERT_POSITIONS_FIELD, layer),
-      );
-      if (current !== null && Object.keys(current).length > 0) {
-        this.#storage.set(listRecordId(name), LIST_INSERT_POSITIONS_FIELD, {}, layer);
+      const record = listRecordId(name);
+      const rawFirst = this.#storage.getLink(record, LIST_INSERTED_FIRST_FIELD, layer);
+      if (Array.isArray(rawFirst) && rawFirst.length > 0) {
+        this.#storage.setLink(record, LIST_INSERTED_FIRST_FIELD, [], layer);
+      }
+      const rawLast = this.#storage.getLink(record, LIST_INSERTED_LAST_FIELD, layer);
+      if (Array.isArray(rawLast) && rawLast.length > 0) {
+        this.#storage.setLink(record, LIST_INSERTED_LAST_FIELD, [], layer);
       }
     }
     this.#write(name, ids, layer);
@@ -903,24 +914,22 @@ export class ListManager {
     position: 'first' | 'last' | undefined,
     layer: CacheLayer,
   ): void {
-    const current = asRecord(
-      this.#storage.get(listRecordId(name), LIST_INSERT_POSITIONS_FIELD, layer),
-    );
-    if (position === undefined) {
-      if (current === null || !(recordId in current)) {
-        return;
-      }
-      const next: Record<string, unknown> = { ...current };
-      delete next[recordId];
-      this.#storage.set(listRecordId(name), LIST_INSERT_POSITIONS_FIELD, next, layer);
-      return;
+    const record = listRecordId(name);
+    const rawFirst = this.#storage.getLink(record, LIST_INSERTED_FIRST_FIELD, layer);
+    const rawLast = this.#storage.getLink(record, LIST_INSERTED_LAST_FIELD, layer);
+    const first = Array.isArray(rawFirst) ? rawFirst.filter((id) => id !== recordId) : [];
+    const last = Array.isArray(rawLast) ? rawLast.filter((id) => id !== recordId) : [];
+    if (position === 'first') {
+      first.push(recordId);
+    } else if (position === 'last') {
+      last.push(recordId);
     }
-    this.#storage.set(
-      listRecordId(name),
-      LIST_INSERT_POSITIONS_FIELD,
-      { ...current, [recordId]: position },
-      layer,
-    );
+    if (position !== undefined || Array.isArray(rawFirst)) {
+      this.#storage.setLink(record, LIST_INSERTED_FIRST_FIELD, first, layer);
+    }
+    if (position !== undefined || Array.isArray(rawLast)) {
+      this.#storage.setLink(record, LIST_INSERTED_LAST_FIELD, last, layer);
+    }
   }
 
   /** One toggle: the membership flips and the matching edge is synthesized or dropped. */
