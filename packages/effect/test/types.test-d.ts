@@ -6,6 +6,7 @@
  * what a subscription is, which services a program requires, what `catchTag` narrows to, and that
  * `@flamme-graphql/local`'s store fits the seam without an adapter.
  */
+import type * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import type * as Layer from 'effect/Layer';
 import type * as ManagedRuntime from 'effect/ManagedRuntime';
@@ -18,6 +19,8 @@ import type {
   FetchHeaders,
   GraphQLResponseError,
   QueryResult,
+  SubscriptionTransport,
+  TransportResponse,
 } from '@flamme-graphql/runtime';
 
 import type {
@@ -48,6 +51,7 @@ import {
   mutate,
   prefetch,
   query,
+  streamSubscriptionTransport,
   subscribe,
 } from '../src/index.js';
 import { DeferredSpecies, Species, SpeciesToggled, ToggleFavourite } from './fakes/artifacts.js';
@@ -194,4 +198,30 @@ test('catchTag rejects a tag outside the union', () => {
   // @ts-expect-error `FlammeMissingError` is not a tag of the FlammeError union
   const recovered = Effect.catchTag(program, 'FlammeMissingError', () => Effect.void);
   expectTypeOf(recovered).not.toBeAny();
+});
+
+interface CustomStreamService {
+  readonly token: string;
+}
+
+function checkStreamSubscriptionTransport(
+  plainStream: Stream.Stream<TransportResponse, Error>,
+  serviceStream: Stream.Stream<TransportResponse, Error, CustomStreamService>,
+  context: Context.Context<CustomStreamService>,
+): void {
+  const plain = streamSubscriptionTransport(() => plainStream);
+  expectTypeOf(plain).toEqualTypeOf<SubscriptionTransport>();
+  expectTypeOf(flammeLayer({ url: '/graphql', subscribe: plain })).toEqualTypeOf<
+    Layer.Layer<Flamme>
+  >();
+
+  const withService = streamSubscriptionTransport(() => serviceStream, { context });
+  expectTypeOf(withService).toEqualTypeOf<SubscriptionTransport>();
+
+  // @ts-expect-error streams with service requirements need `{ context }`
+  streamSubscriptionTransport(() => serviceStream);
+}
+
+test('streamSubscriptionTransport returns SubscriptionTransport and checks service context', () => {
+  expectTypeOf(checkStreamSubscriptionTransport).toBeFunction();
 });

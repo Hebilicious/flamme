@@ -98,6 +98,26 @@ const program = subscribe(SpeciesToggled).pipe(
 );
 ```
 
+To drive a schema-checked subscription from an Effect `Stream` (such as a custom non-GraphQL WebSocket or SSE stream), wrap the stream factory in `streamSubscriptionTransport`, pass the returned `SubscriptionTransport` to `flammeLayer({ subscribe })` or `createSubscriptionRouter`, and run the subscription document with `subscribe(MarketStream)` (or `atoms.subscribe(MarketStream)` in Vue):
+
+```ts
+import { Effect, Stream } from "effect";
+import { createSubscriptionRouter } from "@flamme-graphql/runtime";
+import { flammeLayer, streamSubscriptionTransport, subscribe } from "@flamme-graphql/effect";
+import MarketStream from "./documents/MarketStream.gql";
+
+const marketTransport = streamSubscriptionTransport((_request) =>
+  marketSocketStream.pipe(Stream.map((tick) => ({ data: { marketStream: tick } }))),
+);
+
+const router = createSubscriptionRouter({ routes: { MarketStream: marketTransport } });
+const layer = flammeLayer({ url: "/graphql", subscribe: router });
+
+const runFeed = subscribe(MarketStream).pipe(Stream.runDrain, Effect.provide(layer));
+```
+
+Unsubscribing, interrupting the fiber, restarting on `client.cache.clearData()`, or calling `router.dispose()` interrupts the underlying Effect fiber cleanly, and stream failures surface as `FlammeSubscriptionError`. When the stream requires Effect services `R`, capture them with `Effect.context<R>()` and pass `{ context }` as the second argument.
+
 ## Interruption, timeouts, and retries
 
 Every query, subscription, and incremental stream forwards fiber interruption to `AbortSignal`, so `Effect.timeoutOption` and `Effect.retry(Schedule.exponential(...))` work out of the box. Queued local-first mutations are not cancelled when a caller fiber interrupts once durably persisted.

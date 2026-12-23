@@ -2,7 +2,7 @@
 slug: "runtime"
 package: "@flamme-graphql/runtime"
 subpaths: "@flamme-graphql/runtime/core"
-exports: 189
+exports: 191
 summary: "The client, document store, plugin pipeline, and normalized cache. Framework-agnostic and free of workspace dependencies."
 ---
 
@@ -1678,6 +1678,25 @@ interface SseTransportOptions {
   readonly maxDelayMs?: number;
   readonly jitter?: boolean;
   readonly onError?: (error: unknown) => void;
+}
+```
+
+### `createSubscriptionRouter`
+
+`function` · `src/network/router.ts`
+
+```ts
+function createSubscriptionRouter(options: SubscriptionRouterOptions): SubscriptionTransport;
+```
+
+### `SubscriptionRouterOptions`
+
+`interface` · `src/network/router.ts`
+
+```ts
+interface SubscriptionRouterOptions {
+  readonly routes: Readonly<Record<string, SubscribeFn | SubscriptionTransport>>;
+  readonly fallback?: SubscribeFn | SubscriptionTransport;
 }
 ```
 

@@ -2279,6 +2279,14 @@ export type SubscribeFn = (
   },
 ) => () => void
 
+export interface SubscriptionRouterOptions {
+  readonly routes: Readonly<Record<string, SubscribeFn | SubscriptionTransport>>
+  readonly fallback?: SubscribeFn | SubscriptionTransport
+}
+
+/** Composes custom non-GraphQL SubscribeFn feeds and SubscriptionTransports by operationName. */
+export function createSubscriptionRouter(options: SubscriptionRouterOptions): SubscriptionTransport
+
 export interface ClientConfig {
   readonly fetch: TransportFn
   /** The generated client name of a multi-client app (§4.10). Absent for a single-schema project. */
@@ -2471,7 +2479,7 @@ Plugin responsibilities:
 | `queryPlugin` | `network` when the policy requires it; `end`: `cache.subscribe(spec)` once, with `onMessage` resolving a cache update into the store. Handles `kind: 'refetch'` messages by re-sending with `NetworkOnly` `[houdini-architecture.md D]` |
 | `fragmentPlugin` | no network path at all; registers one `SubscriptionSpec` keyed by `parentID` and resolves `update` messages straight into the store `[houdini-architecture.md C]` |
 | `mutationPlugin` | opens an optimistic layer (`storage.createLayer(true)`), writes `optimistic` into it, threads the layer through the context, clears/resolves it after the response `[houdini-architecture.md D]`; applies list operations from `artifact.operations` |
-| `subscriptionPlugin` | opens the `subscribe` transport, writes each payload into the cache, closes on teardown |
+| `subscriptionPlugin` | opens the `subscribe` transport, writes each payload into the cache and applies `@list` operations, restarts across `clearData()` with `dataEpoch` isolation, and closes on teardown or `client.dispose()` |
 | `fetchPlugin` | the default `network` implementation: builds the `TransportRequest`, calls `config.fetch(request, signal)` |
 | `throwOnError` | `end`: rejects the returned promise when `errors` is non-empty and `data` is null; otherwise resolves (Houdini ships the same plugin `[houdini-architecture.md H item 3]`) |
 
