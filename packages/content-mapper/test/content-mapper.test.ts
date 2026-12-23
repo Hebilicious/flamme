@@ -124,7 +124,6 @@ describe('createContentMapper unit behavior', () => {
               types: {},
               defaultKeys: ['id'],
               defaultCachePolicy: 'CacheOrNetwork',
-              defaultPartial: false,
               defaultPaginateMode: 'Infinite',
               defaultListPosition: 'last',
               defaultListTarget: 'all',

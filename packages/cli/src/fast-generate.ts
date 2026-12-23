@@ -299,7 +299,6 @@ export function tryFastGenerate(
       types: {},
       defaultKeys: ['id'],
       defaultCachePolicy: 'CacheOrNetwork',
-      defaultPartial: false,
       defaultPaginateMode: 'Infinite',
       defaultListPosition: 'last',
       defaultListTarget: 'single',
