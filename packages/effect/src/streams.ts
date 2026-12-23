@@ -223,6 +223,15 @@ interface ActiveStreamSubscription {
   readonly handlers: Parameters<SubscribeFn>[1];
 }
 
+function reportDisposed(handlers: Parameters<SubscribeFn>[1]): () => void {
+  handlers.error(
+    new NetworkError('The subscription transport was disposed, so no subscription can open.', {
+      hint: 'create a new transport, or subscribe before dispose()',
+    }),
+  );
+  return () => undefined;
+}
+
 /**
  * Turns an Effect `Stream` factory into a Flamme {@link SubscriptionTransport} so Effect-managed
  * WebSocket, SSE, or worker feeds can drive schema-checked GraphQL subscriptions directly into the
@@ -255,12 +264,7 @@ export function streamSubscriptionTransport<E, R>(
     handlers: Parameters<SubscribeFn>[1],
   ): (() => void) => {
     if (disposed) {
-      handlers.error(
-        new NetworkError('The subscription transport was disposed, so no subscription can open.', {
-          hint: 'create a new transport, or subscribe before dispose()',
-        }),
-      );
-      return () => undefined;
+      return reportDisposed(handlers);
     }
 
     let stream: Stream.Stream<TransportResponse, E, R>;
@@ -272,12 +276,7 @@ export function streamSubscriptionTransport<E, R>(
     }
 
     if (disposed) {
-      handlers.error(
-        new NetworkError('The subscription transport was disposed, so no subscription can open.', {
-          hint: 'create a new transport, or subscribe before dispose()',
-        }),
-      );
-      return () => undefined;
+      return reportDisposed(handlers);
     }
 
     const entry: ActiveStreamSubscription = {

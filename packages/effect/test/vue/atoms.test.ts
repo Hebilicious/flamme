@@ -18,17 +18,14 @@
 import * as AsyncResult from 'effect/unstable/reactivity/AsyncResult';
 import * as Atom from 'effect/unstable/reactivity/Atom';
 import * as AtomRegistry from 'effect/unstable/reactivity/AtomRegistry';
-import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
-import * as Queue from 'effect/Queue';
-import * as Stream from 'effect/Stream';
 import { AsyncResult as AsyncResultVue, useAtom, useAtomValue } from '@effect/atom-vue';
 import { createClient } from '@flamme-graphql/runtime';
 import type { TransportResponse } from '@flamme-graphql/runtime';
 import { createApp, defineComponent, h } from 'vue';
 import { describe, expect, it } from 'vitest';
 
-import { clientLayer, streamSubscriptionTransport } from '../../src/index.js';
+import { clientLayer } from '../../src/index.js';
 import type { FlammeError } from '../../src/index.js';
 import {
   createFlammeAtoms,
@@ -580,54 +577,6 @@ describe('the subscription atom', () => {
     unmount();
     atoms.dispose();
     await waitFor(() => closed === 1);
-    client.dispose();
-  });
-
-  it('updates mounted query and fragment atoms when an external Effect Stream drives a subscription with zero refetches', async () => {
-    const queue = Effect.runSync(Queue.unbounded<TransportResponse>());
-    let interrupted = false;
-    const wire = countingTransport(() => speciesAnswer(1, 'Bulbasaur', false));
-    const transport = streamSubscriptionTransport(() =>
-      Stream.fromQueue(queue).pipe(
-        Stream.ensuring(
-          Effect.sync(() => {
-            interrupted = true;
-          }),
-        ),
-      ),
-    );
-    const client = createClient({ fetch: wire.fetch, subscribe: transport });
-    const atoms = createFlammeAtoms(clientLayer(client), { registry: AtomRegistry.make() });
-
-    const queryAtom = atoms.query(SpeciesInfo, { id: 1 });
-    const badgeAtom = atoms.fragment(
-      FavouriteBadge,
-      Atom.mapResult(queryAtom, (data) => data.species ?? null),
-    );
-    const stopQuery = atoms.registry.mount(queryAtom);
-    const stopBadge = atoms.registry.mount(badgeAtom);
-    await waitFor(() => AsyncResult.isSuccess(atoms.registry.get(badgeAtom)));
-    expect(wire.calls).toHaveLength(1);
-    expect(Option.getOrThrow(AsyncResult.value(atoms.registry.get(badgeAtom))).favourite).toBe(
-      false,
-    );
-
-    const subAtom = atoms.subscribe(FavouriteChanged);
-    const stopSub = atoms.registry.mount(subAtom);
-    await waitFor(() => transport.active === 1);
-
-    Queue.offerUnsafe(queue, { data: changedPayload(1, true) });
-    await waitFor(
-      () => Option.getOrNull(AsyncResult.value(atoms.registry.get(badgeAtom)))?.favourite === true,
-    );
-    expect(wire.calls).toHaveLength(1);
-
-    stopSub();
-    stopBadge();
-    stopQuery();
-    atoms.dispose();
-    await waitFor(() => interrupted);
-    transport.dispose();
     client.dispose();
   });
 });

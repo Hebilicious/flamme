@@ -443,8 +443,7 @@ export class Client {
       internals.cleanups.delete(close);
       teardown?.();
     };
-    const wrappedHandlers: SubscriptionHandlers<TData> = {
-      next: (result) => handlers?.next(result),
+    const lifecycle = lifecycleFor(this, artifact, options.variables, {
       ...(handlers?.open === undefined ? {} : { open: () => handlers.open?.() }),
       close: () => {
         try {
@@ -453,8 +452,7 @@ export class Client {
           close();
         }
       },
-    };
-    const lifecycle = lifecycleFor(this, artifact, options.variables, wrappedHandlers);
+    });
     const off = lifecycle.subscribe((result) => handlers?.next(result));
     teardown = () => {
       off();

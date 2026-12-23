@@ -28,10 +28,15 @@ export interface SubscriptionRouterOptions {
 
 interface ActiveRouteSubscription {
   ended: boolean;
-  released: boolean;
   closeChild: (() => void) | null;
   readonly handlers: Parameters<SubscribeFn>[1];
   readonly isTransport: boolean;
+}
+
+function closeOnce(entry: ActiveRouteSubscription): void {
+  const close = entry.closeChild;
+  entry.closeChild = null;
+  close?.();
 }
 
 function isSubscriptionTransport(
@@ -47,22 +52,6 @@ function isSubscriptionTransport(
   );
 }
 
-/** Collects every unique child {@link SubscriptionTransport} from `routes` and `fallback`. */
-function collectChildTransports(
-  options: SubscriptionRouterOptions,
-): readonly SubscriptionTransport[] {
-  const transports = new Set<SubscriptionTransport>();
-  for (const target of Object.values(options.routes)) {
-    if (isSubscriptionTransport(target)) {
-      transports.add(target);
-    }
-  }
-  if (options.fallback !== undefined && isSubscriptionTransport(options.fallback)) {
-    transports.add(options.fallback);
-  }
-  return [...transports];
-}
-
 /**
  * Composes named `SubscribeFn` / `SubscriptionTransport` routes and an optional fallback into one
  * {@link SubscriptionTransport} for `ClientConfig.subscribe`.
@@ -74,21 +63,18 @@ export function createSubscriptionRouter(
     Object.entries(options.routes),
   );
   const fallback = options.fallback;
-  const childTransports = collectChildTransports(options);
-  const active = new Set<ActiveRouteSubscription>();
-  const unreleased = new Set<ActiveRouteSubscription>();
-  let disposed = false;
-
-  const release = (entry: ActiveRouteSubscription): void => {
-    if (entry.released) {
-      return;
+  const childSet = new Set<SubscriptionTransport>();
+  for (const target of routes.values()) {
+    if (isSubscriptionTransport(target)) {
+      childSet.add(target);
     }
-    entry.released = true;
-    unreleased.delete(entry);
-    const close = entry.closeChild;
-    entry.closeChild = null;
-    close?.();
-  };
+  }
+  if (fallback !== undefined && isSubscriptionTransport(fallback)) {
+    childSet.add(fallback);
+  }
+  const childTransports = [...childSet];
+  const active = new Set<ActiveRouteSubscription>();
+  let disposed = false;
 
   const subscribe = (
     request: TransportRequest,
@@ -115,25 +101,19 @@ export function createSubscriptionRouter(
       return () => undefined;
     }
 
-    const isTransport = isSubscriptionTransport(target);
     const entry: ActiveRouteSubscription = {
       ended: false,
-      released: false,
       closeChild: null,
       handlers,
-      isTransport,
+      isTransport: isSubscriptionTransport(target),
     };
     active.add(entry);
-    if (!isTransport) {
-      unreleased.add(entry);
-    }
 
     const wrappedHandlers: Parameters<SubscribeFn>[1] = {
       next: (value) => {
-        if (entry.ended) {
-          return;
+        if (!entry.ended) {
+          handlers.next(value);
         }
-        handlers.next(value);
       },
       error: (error) => {
         if (entry.ended) {
@@ -157,8 +137,6 @@ export function createSubscriptionRouter(
     try {
       closeChild = target(request, wrappedHandlers);
     } catch (error) {
-      entry.released = true;
-      unreleased.delete(entry);
       if (!entry.ended) {
         entry.ended = true;
         active.delete(entry);
@@ -167,21 +145,18 @@ export function createSubscriptionRouter(
       return () => undefined;
     }
 
-    entry.closeChild = closeChild;
-    if (entry.released || disposed) {
-      entry.released = true;
-      unreleased.delete(entry);
-      entry.closeChild = null;
+    if (disposed) {
       try {
         closeChild();
       } catch {}
       return () => undefined;
     }
+    entry.closeChild = closeChild;
 
     return () => {
       entry.ended = true;
       active.delete(entry);
-      release(entry);
+      closeOnce(entry);
     };
   };
 
@@ -192,27 +167,16 @@ export function createSubscriptionRouter(
     disposed = true;
     const open = [...active];
     active.clear();
+    let failure: unknown;
     for (const entry of open) {
       entry.ended = true;
       if (entry.isTransport) {
-        entry.released = true;
         entry.closeChild = null;
-      }
-    }
-    const pendingRelease = [...unreleased];
-    unreleased.clear();
-    let failure: unknown;
-    for (const entry of pendingRelease) {
-      if (!entry.released) {
-        entry.released = true;
-        const close = entry.closeChild;
-        entry.closeChild = null;
-        if (close !== null) {
-          try {
-            close();
-          } catch (error) {
-            failure ??= error;
-          }
+      } else {
+        try {
+          closeOnce(entry);
+        } catch (error) {
+          failure ??= error;
         }
       }
     }

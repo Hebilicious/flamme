@@ -50,11 +50,9 @@ export function subscriptionPlugin(): ClientPlugin {
       const partialAllowed = ctx.artifact.partial ?? ctx.client.config.partial;
       const cache = ctx.client.cache;
 
-      let generation = 0;
-      let ended = false;
       let tornDown = false;
       let closeTransport: (() => void) | null = null;
-      const isInactive = (): boolean => ended || tornDown || state.subscriptionClosed;
+      const isInactive = (): boolean => tornDown || state.subscriptionClosed;
 
       const failSubscription = (error: unknown): void => {
         const failure =
@@ -66,23 +64,21 @@ export function subscriptionPlugin(): ClientPlugin {
               );
         state.error = failure;
         ctx.commit({ errors: [failure], fetching: false });
-        ended = true;
         reportClosed(state);
       };
 
       const open = (): void => {
-        const currentGeneration = ++generation;
         const epoch = cache.dataEpoch;
         closeTransport = null;
         let close: () => void;
         try {
           close = subscribe(request, {
             next: (response) => {
-              if (isInactive() || currentGeneration !== generation || epoch !== cache.dataEpoch) {
+              if (isInactive() || epoch !== cache.dataEpoch) {
                 return;
               }
               reportOpened(state);
-              if (isInactive() || currentGeneration !== generation || epoch !== cache.dataEpoch) {
+              if (isInactive() || epoch !== cache.dataEpoch) {
                 return;
               }
               if (response.data !== undefined && response.data !== null) {
@@ -114,27 +110,26 @@ export function subscriptionPlugin(): ClientPlugin {
               });
             },
             error: (error) => {
-              if (isInactive() || currentGeneration !== generation || epoch !== cache.dataEpoch) {
+              if (isInactive() || epoch !== cache.dataEpoch) {
                 return;
               }
               failSubscription(error);
             },
             complete: () => {
-              if (isInactive() || currentGeneration !== generation || epoch !== cache.dataEpoch) {
+              if (isInactive() || epoch !== cache.dataEpoch) {
                 return;
               }
               ctx.commit({ fetching: false });
-              ended = true;
               reportClosed(state);
             },
           });
         } catch (error) {
-          if (!isInactive() && currentGeneration === generation && epoch === cache.dataEpoch) {
+          if (!isInactive() && epoch === cache.dataEpoch) {
             failSubscription(error);
           }
           return;
         }
-        if (tornDown || currentGeneration !== generation || epoch !== cache.dataEpoch) {
+        if (tornDown || epoch !== cache.dataEpoch) {
           try {
             close();
           } catch {}
@@ -148,7 +143,6 @@ export function subscriptionPlugin(): ClientPlugin {
           return;
         }
         const restartEpoch = cache.dataEpoch;
-        const restartGeneration = ++generation;
         const previousClose = closeTransport;
         closeTransport = null;
         if (previousClose !== null) {
@@ -156,7 +150,7 @@ export function subscriptionPlugin(): ClientPlugin {
             previousClose();
           } catch {}
         }
-        if (isInactive() || restartGeneration !== generation || cache.dataEpoch !== restartEpoch) {
+        if (isInactive() || cache.dataEpoch !== restartEpoch) {
           return;
         }
         open();
@@ -167,7 +161,6 @@ export function subscriptionPlugin(): ClientPlugin {
           return;
         }
         tornDown = true;
-        generation += 1;
         stopRestart();
         const close = closeTransport;
         closeTransport = null;
