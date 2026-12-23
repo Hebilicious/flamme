@@ -168,7 +168,9 @@ const marketStreamArtifact = (): Artifact<'subscription', MarketStreamData> => (
   },
 });
 
-const alertsSubscriptionArtifact = (name = 'AlertsStream'): Artifact<'subscription'> => ({
+const alertsSubscriptionArtifact = (
+  name = 'AlertsStream',
+): Artifact<'subscription', { readonly alerts: readonly { readonly id: string }[] }> => ({
   name,
   kind: 'subscription',
   hash: `${name}-hash`,
@@ -770,6 +772,49 @@ describe('createSubscriptionRouter and external subscription feeds', () => {
     client.cache.clearData();
     expect(opens).toBe(2);
 
+    stop();
+    client.dispose();
+  });
+
+  it('delivers each accepted frame to payload in order even when next synchronously pushes a second frame', async () => {
+    const mock = createMockTransport();
+    const pushBox: { current: ((response: TransportResponse) => void) | null } = { current: null };
+    const artifact = alertsSubscriptionArtifact();
+    const client = createClient({
+      fetch: mock.fetch,
+      subscribe: (_req, handlers) => {
+        pushBox.current = (response) => handlers.next(response);
+        return () => undefined;
+      },
+    });
+
+    const payloadIds: string[][] = [];
+    let pushedSecond = false;
+    const stop = client.subscribe(
+      artifact,
+      {},
+      {
+        next: (result) => {
+          const ids = result.data?.alerts.map((entry) => entry.id) ?? [];
+          if (!pushedSecond && ids.includes('frame-a')) {
+            pushedSecond = true;
+            pushBox.current?.({
+              data: { alerts: [{ __typename: 'Alert', id: 'frame-b' }] },
+            });
+          }
+        },
+        payload: (result) => {
+          payloadIds.push(result.data?.alerts.map((entry) => entry.id) ?? []);
+        },
+      },
+    );
+    await flush();
+
+    pushBox.current?.({
+      data: { alerts: [{ __typename: 'Alert', id: 'frame-a' }] },
+    });
+
+    expect(payloadIds).toEqual([['frame-a'], ['frame-b']]);
     stop();
     client.dispose();
   });
