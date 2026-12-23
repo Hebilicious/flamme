@@ -626,21 +626,21 @@ importers:
   packages/cli:
     dependencies:
       '@acid-cat/core-ts':
-        specifier: 0.57.1
-        version: 0.57.1(capnp-es@0.0.17(typescript@6.0.3))(ws@8.22.2)(yaml@2.9.1)
+        specifier: 0.57.2
+        version: 0.57.2(capnp-es@0.0.17(typescript@6.0.3))(ws@8.22.2)(yaml@2.9.1)
       '@acid-cat/spec-ts':
-        specifier: 0.57.1
-        version: 0.57.1
+        specifier: 0.57.2
+        version: 0.57.2
       '@flamme-graphql/core':
         specifier: workspace:*
         version: link:../core
     devDependencies:
       '@acid-cat/catalog':
-        specifier: 0.57.1
-        version: 0.57.1
+        specifier: 0.57.2
+        version: 0.57.2
       '@acid-cat/cli':
-        specifier: 0.57.1
-        version: 0.57.1(redis@6.4.0)(typescript@6.0.3)(yaml@2.9.1)
+        specifier: 0.57.2
+        version: 0.57.2(redis@6.4.0)(typescript@6.0.3)(yaml@2.9.1)
       '@types/node':
         specifier: 22.20.2
         version: 22.20.2
@@ -920,12 +920,12 @@ packages:
     resolution: {integrity: sha512-qUGNr5LA0awv+FjFB9L0CDVCs49SMPqP8hGB11Hxb+rMDA60zsNBQnvGwTzur5cOWDvATOIFa+jafwxtgwY+Gw==}
     engines: {node: '>=24'}
 
-  '@acid-cat/catalog@0.57.1':
-    resolution: {integrity: sha512-AP0zun4S+OpDEu7zZJrs9rYf2BvaV8+xlBakoR2vL7wpAE8UVC57iW9SwUl5objdEN236WEIojxuyv9beyy2ng==}
+  '@acid-cat/catalog@0.57.2':
+    resolution: {integrity: sha512-py7g5F4gi/i7nHqjW/m1butL+HVyOPmpPe6kvuOsJEKyRVbWmfeZlCzeDcNFPS6UUlYo/Wcb3gUC8JKZPvf3Tg==}
     engines: {node: '>=24'}
 
-  '@acid-cat/cli@0.57.1':
-    resolution: {integrity: sha512-ko/sKzDAaScqkBDKNNH0hoNEPbOI3bRv9CPKeMebzDI8LLp+FuMeR55JrGWlyqbCg7dPKB+PEuIDzb/s0llbaw==}
+  '@acid-cat/cli@0.57.2':
+    resolution: {integrity: sha512-kyLTTNQFkgCVAjQSMOW6SJ2PbbsFlMi2GogaJ5OBnwSvyASsiLSjFIN6Qqa4XBl4EQF+VVBIf824wzC0H/u9oA==}
     engines: {node: '>=24'}
     hasBin: true
     peerDependencies:
@@ -934,8 +934,8 @@ packages:
       playwright:
         optional: true
 
-  '@acid-cat/core-effect@0.57.1':
-    resolution: {integrity: sha512-yZaGy6Pe7AdsnxvO7sc5cb0ycHj5UPxY6GkgbpwT+igXD8nYHaw7v7Gz38bnw4wh6NhhADHa7y2Y+43OX2H5rQ==}
+  '@acid-cat/core-effect@0.57.2':
+    resolution: {integrity: sha512-h5sB/AV14kFhfIkl4EmEfZxd1loCqOh+hoySgycmDCQg2WV0x7AA+Re7zKyesoOdEQ00ePSM2MlS8hL4u4NyPA==}
     engines: {node: '>=24'}
     peerDependencies:
       '@effect/platform-node': ^4.0.0
@@ -957,8 +957,8 @@ packages:
     resolution: {integrity: sha512-A4zHYo+Z480+YOzn62wZBj4DnnzEJlm37h5CGI5d5eodC7zs08IvXXVYFsuaKIQX6WBN/R5AVe5hodBWh8/cSg==}
     engines: {node: '>=24'}
 
-  '@acid-cat/core-ts@0.57.1':
-    resolution: {integrity: sha512-qAaacjt/xn2lVg0x/dVOowZlHivDeBf74ZF21lIsJOlRysCnDqMK12YYgV8bI0RANpzfkRPhi8YALcseI/8LDg==}
+  '@acid-cat/core-ts@0.57.2':
+    resolution: {integrity: sha512-xrSlJZ9iUcMzWZ1O0hFdVBY0Jv5uq/mNhd2u/Qecs/1pobz4tBkStLFMCX7R+72AF7YZSmqfMIMI8lwPVUeB3Q==}
     engines: {node: '>=24'}
     peerDependencies:
       capnp-es: '>=0.0.17'
@@ -976,16 +976,16 @@ packages:
     resolution: {integrity: sha512-Yu1RbeHeUYQmLWBM3J9rgxN8Knq4wC8Vu1qdObwvFoezu5Gp/YROu8WF9zhT0CrMVk9tDju+lCCrlWu9kS7xeQ==}
     engines: {node: '>=24'}
 
-  '@acid-cat/mcp-handshake@0.57.1':
-    resolution: {integrity: sha512-Vbge0PLEMFVWY+t1cRGu7HZPl0Uh8DKtS4HjFwKoiPxRdQbS+Gqlkas8PB00DzuzAAA6lBUZf9Tb/yIqEuKo0w==}
+  '@acid-cat/mcp-handshake@0.57.2':
+    resolution: {integrity: sha512-z6rcJ0DRVAlHUHKVt92AWv/wfRHHq/KqMEPQIl3zdZxTNXpxruwe09PCRArtEfAHSt4P3B8AMgf32pAdM/60gQ==}
     engines: {node: '>=24'}
 
   '@acid-cat/spec-ts@0.26.0':
     resolution: {integrity: sha512-6n3An68rBOMn0PBTrTPcb5ksSiTv5Peyzi3+DBCO8aAA0+KWkVEzYMf0tQCb1sm+gM8x4mD7QAKVguuob2bb7A==}
     engines: {node: '>=24'}
 
-  '@acid-cat/spec-ts@0.57.1':
-    resolution: {integrity: sha512-hOz3aS0qhcbV1WzwkaKu25GREicMVvx7qC94G8CGjEdT88DjiCLdaJySA2f3O4XPXQGL6Uf77Yq4evfWNkk0qw==}
+  '@acid-cat/spec-ts@0.57.2':
+    resolution: {integrity: sha512-wAicxTDkQP1OxOyYCVo0WDxa7bJwQKF7/mdSvWzmGyl8pWaeKFI+xGNhkPwZQ8f//i85vsQXc285TbF0r/C5XQ==}
     engines: {node: '>=24'}
 
   '@apollo/client@4.3.9':
@@ -7271,15 +7271,15 @@ snapshots:
 
   '@acid-cat/catalog@0.26.0': {}
 
-  '@acid-cat/catalog@0.57.1':
+  '@acid-cat/catalog@0.57.2':
     dependencies:
-      '@acid-cat/spec-ts': 0.57.1
+      '@acid-cat/spec-ts': 0.57.2
 
-  '@acid-cat/cli@0.57.1(redis@6.4.0)(typescript@6.0.3)(yaml@2.9.1)':
+  '@acid-cat/cli@0.57.2(redis@6.4.0)(typescript@6.0.3)(yaml@2.9.1)':
     dependencies:
-      '@acid-cat/catalog': 0.57.1
-      '@acid-cat/core-effect': 0.57.1(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(capnp-es@0.0.17(typescript@6.0.3))(effect@4.2.1)(ws@8.22.2)(yaml@2.9.1)
-      '@acid-cat/spec-ts': 0.57.1
+      '@acid-cat/catalog': 0.57.2
+      '@acid-cat/core-effect': 0.57.2(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(capnp-es@0.0.17(typescript@6.0.3))(effect@4.2.1)(ws@8.22.2)(yaml@2.9.1)
+      '@acid-cat/spec-ts': 0.57.2
       '@effect/platform-node': 4.2.1(effect@4.2.1)(redis@6.4.0)
       '@modelcontextprotocol/client': 2.4.0
       capnp-es: 0.0.17(typescript@6.0.3)
@@ -7294,11 +7294,11 @@ snapshots:
       - utf-8-validate
       - yaml
 
-  '@acid-cat/core-effect@0.57.1(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(capnp-es@0.0.17(typescript@6.0.3))(effect@4.2.1)(ws@8.22.2)(yaml@2.9.1)':
+  '@acid-cat/core-effect@0.57.2(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(capnp-es@0.0.17(typescript@6.0.3))(effect@4.2.1)(ws@8.22.2)(yaml@2.9.1)':
     dependencies:
-      '@acid-cat/catalog': 0.57.1
-      '@acid-cat/mcp-handshake': 0.57.1
-      '@acid-cat/spec-ts': 0.57.1
+      '@acid-cat/catalog': 0.57.2
+      '@acid-cat/mcp-handshake': 0.57.2
+      '@acid-cat/spec-ts': 0.57.2
       effect: 4.2.1
     optionalDependencies:
       '@effect/platform-node': 4.2.1(effect@4.2.1)(redis@6.4.0)
@@ -7313,11 +7313,11 @@ snapshots:
       '@acid-cat/spec-ts': 0.26.0
       yaml: 2.9.1
 
-  '@acid-cat/core-ts@0.57.1(capnp-es@0.0.17(typescript@6.0.3))(ws@8.22.2)(yaml@2.9.1)':
+  '@acid-cat/core-ts@0.57.2(capnp-es@0.0.17(typescript@6.0.3))(ws@8.22.2)(yaml@2.9.1)':
     dependencies:
-      '@acid-cat/catalog': 0.57.1
-      '@acid-cat/mcp-handshake': 0.57.1
-      '@acid-cat/spec-ts': 0.57.1
+      '@acid-cat/catalog': 0.57.2
+      '@acid-cat/mcp-handshake': 0.57.2
+      '@acid-cat/spec-ts': 0.57.2
     optionalDependencies:
       capnp-es: 0.0.17(typescript@6.0.3)
       ws: 8.22.2
@@ -7327,13 +7327,13 @@ snapshots:
     dependencies:
       '@acid-cat/spec-ts': 0.26.0
 
-  '@acid-cat/mcp-handshake@0.57.1':
+  '@acid-cat/mcp-handshake@0.57.2':
     dependencies:
-      '@acid-cat/spec-ts': 0.57.1
+      '@acid-cat/spec-ts': 0.57.2
 
   '@acid-cat/spec-ts@0.26.0': {}
 
-  '@acid-cat/spec-ts@0.57.1': {}
+  '@acid-cat/spec-ts@0.57.2': {}
 
   '@apollo/client@4.3.9(graphql-ws@6.4.3(crossws@0.4.15(srvx@1.0.5))(graphql@16.15.0)(ws@8.23.1))(graphql@16.15.0)(rxjs@7.8.2)':
     dependencies:
@@ -10513,7 +10513,7 @@ snapshots:
   '@types/fs-extra@11.0.4':
     dependencies:
       '@types/jsonfile': 6.1.4
-      '@types/node': 22.20.2
+      '@types/node': 22.20.7
 
   '@types/gensync@1.0.5': {}
 
@@ -10521,7 +10521,7 @@ snapshots:
 
   '@types/jsonfile@6.1.4':
     dependencies:
-      '@types/node': 22.20.2
+      '@types/node': 22.20.7
 
   '@types/node@22.20.2':
     dependencies:

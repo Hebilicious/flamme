@@ -92,6 +92,7 @@ packages {
     "package.json"
     "pnpm-lock.yaml"
     "pnpm-workspace.yaml"
+    "renovate.json"
     "tsconfig.json"
     "tsconfig.base.json"
     "tsconfig.tools.json"
