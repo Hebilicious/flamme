@@ -437,12 +437,21 @@ describe('whole-operation fetch completeness (FLM-161)', () => {
     cache.storage.set('User:2', 'id', '2', base);
     cache.storage.set('User:2', 'name', 'Brock', base);
 
+    const coldListOnly: SubscriptionSelection = {
+      fields: {
+        user: { type: 'User', modifiers: 'User', keyRaw: 'user', visible: true },
+        coldList: selection.fields!.coldList!,
+      },
+    };
     expect(
-      cache.read({ selection, variables: { includeSecret: false }, checkFetch: true }).fetchPartial,
+      cache.read({ selection: coldListOnly, variables: {}, checkFetch: true }).fetchPartial,
     ).toBe(true);
 
     cache.lists.register('ColdList', { name: 'ColdList', type: 'User', connection: false });
     cache.lists.seed('ColdList', ['User:2'], base);
+    expect(
+      cache.read({ selection: coldListOnly, variables: {}, checkFetch: true }).fetchPartial,
+    ).toBe(false);
     expect(
       cache.read({ selection, variables: { includeSecret: false }, checkFetch: true }).fetchPartial,
     ).toBe(true);
