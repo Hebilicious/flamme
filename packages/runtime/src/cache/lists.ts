@@ -236,13 +236,26 @@ export class ListManager {
     }
   }
 
-  /** Removes a list site when its declaring field is replaced with `null`. */
-  forgetSite(name: string, parentId: RecordId, fieldKey?: string): void {
+  /** Removes a list site when its declaring field or an enclosing embedded path is replaced with `null`. */
+  forgetSite(
+    name: string,
+    parentId: RecordId,
+    fieldKey?: string,
+    includeDescendants = false,
+  ): void {
     const sites = this.#sites.get(name);
     if (sites !== undefined) {
+      const matches = (siteKey: string): boolean => {
+        if (fieldKey === undefined || siteKey === fieldKey) {
+          return true;
+        }
+        return (
+          includeDescendants &&
+          (siteKey.startsWith(`${fieldKey}.`) || siteKey.startsWith(`${fieldKey}[`))
+        );
+      };
       const remaining = sites.filter(
-        (site) =>
-          site.parentId !== parentId || (fieldKey !== undefined && site.fieldKey !== fieldKey),
+        (site) => site.parentId !== parentId || !matches(site.fieldKey),
       );
       this.#sites.set(name, remaining);
       if (remaining.some((site) => site.parentId === parentId)) {

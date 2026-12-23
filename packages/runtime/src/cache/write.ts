@@ -170,7 +170,11 @@ function writeField(
     if (state.layer === state.context.storage.baseLayer()) {
       if (spec.list !== undefined) {
         state.context.lists.forgetSite(spec.list.name, recordId, fieldKey);
-      } else if (before.found && !before.link && isRecord(before.value)) {
+      } else if (
+        before.found &&
+        !before.link &&
+        (isRecord(before.value) || Array.isArray(before.value))
+      ) {
         forgetEmbeddedLists(state, spec.selection, recordId, fieldKey);
       }
     }
@@ -452,7 +456,7 @@ function forgetEmbeddedLists(
     const fullFieldKey = `${inlinePath}.${evaluateKey(spec.keyRaw, state.variables)}`;
     if (spec.list !== undefined) {
       if (state.context.lists.parents(spec.list.name)?.includes(ownerRecordId)) {
-        state.context.lists.forgetSite(spec.list.name, ownerRecordId, fullFieldKey);
+        state.context.lists.forgetSite(spec.list.name, ownerRecordId, inlinePath, true);
       }
       continue;
     }

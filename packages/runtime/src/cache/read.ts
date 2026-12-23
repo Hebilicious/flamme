@@ -553,7 +553,11 @@ function readInline(
   if (!isRecord(value)) {
     return { missing: false, value };
   }
-  const read = readInlineObject(state, spec.selection ?? {}, value, ownerRecordId, previous);
+  const typename = value['__typename'];
+  const branch = typeof typename === 'string' ? spec.abstractFields?.[typename] : undefined;
+  const selection =
+    branch === undefined ? (spec.selection ?? {}) : mergeSelections(spec.selection ?? {}, branch);
+  const read = readInlineObject(state, selection, value, ownerRecordId, previous);
   if (read.cascaded) {
     return CASCADED;
   }
@@ -658,7 +662,37 @@ function readInlineField(
     }
     if (Array.isArray(value) && value.some((entry) => isRecord(entry))) {
       state.track(listRecordId(spec.list.name), LIST_IDS_FIELD);
-      const inline = readElementArray(state, spec, value, ownerRecordId, previous);
+      const hasKeyed = value.some((entry) => typeof entry === 'string');
+      if (!hasKeyed) {
+        const inline = readElementArray(state, spec, value, ownerRecordId, previous);
+        return {
+          ...inline,
+          value: stampListID(inline.value, listIDOf(spec, ownerRecordId)),
+        };
+      }
+      const ids = state.context.lists.knownIds(spec.list.name);
+      if (ids === null) {
+        return MISSING;
+      }
+      const liveSet = new Set(ids);
+      const existingIds = new Set(
+        value.filter((entry): entry is RecordId => typeof entry === 'string'),
+      );
+      const firstExistingIndex = ids.findIndex((id) => existingIds.has(id));
+      const prepended =
+        firstExistingIndex === -1
+          ? ids
+          : ids.slice(0, firstExistingIndex).filter((id) => !existingIds.has(id));
+      const appended =
+        firstExistingIndex === -1
+          ? []
+          : ids.slice(firstExistingIndex).filter((id) => !existingIds.has(id));
+      const combined: unknown[] = [
+        ...prepended,
+        ...value.filter((entry) => typeof entry !== 'string' || liveSet.has(entry)),
+        ...appended,
+      ];
+      const inline = readElementArray(state, spec, combined, ownerRecordId, previous);
       return {
         ...inline,
         value: stampListID(inline.value, listIDOf(spec, ownerRecordId)),
