@@ -1,0 +1,18 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>Hebilicious/renovate-config", ":semanticCommitScope(deps)"],
+  "packageRules": [
+    {
+      "matchPackageNames": ["/^@acid-cat\\//"],
+      "groupName": "acidcat",
+      "minimumReleaseAge": "0 days",
+      "schedule": ["at any time"]
+    },
+    {
+      "matchPackageNames": ["/^@acid-cat\\//"],
+      "matchUpdateTypes": ["patch"],
+      "automerge": true,
+      "platformAutomerge": true
+    }
+  ]
+}
