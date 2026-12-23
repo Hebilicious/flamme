@@ -240,6 +240,20 @@ export class ListManager {
     }
   }
 
+  /** Layer-scoped sets of ids explicitly inserted at `'first'` or `'last'` in `name`. */
+  insertPositions(
+    name: string,
+    layer?: CacheLayer,
+  ): { readonly first: ReadonlySet<RecordId>; readonly last: ReadonlySet<RecordId> } {
+    const record = listRecordId(name);
+    const first = this.#storage.getLink(record, LIST_INSERTED_FIRST_FIELD, layer);
+    const last = this.#storage.getLink(record, LIST_INSERTED_LAST_FIELD, layer);
+    return {
+      first: new Set(Array.isArray(first) ? first : []),
+      last: new Set(Array.isArray(last) ? last : []),
+    };
+  }
+
   /** Layer-scoped explicit insert position (`'first'` or `'last'`) for `recordId` in `name`. */
   insertPosition(
     name: string,

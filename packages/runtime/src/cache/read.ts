@@ -696,19 +696,21 @@ function reconcileMixedList(
   top: CacheLayer | undefined,
 ): readonly unknown[] {
   const liveSet = new Set(ids);
+  const positions = lists.insertPositions(name, top);
   const anchored = new Set(
     stored.filter(
       (entry): entry is RecordId =>
         typeof entry === 'string' &&
         liveSet.has(entry) &&
-        lists.insertPosition(name, entry, top) === undefined,
+        !positions.first.has(entry) &&
+        !positions.last.has(entry),
     ),
   );
   if (anchored.size === 0) {
     const leading: RecordId[] = [];
     const trailing: RecordId[] = [];
     for (const id of ids) {
-      if (lists.insertPosition(name, id, top) === 'last') {
+      if (positions.last.has(id) && !positions.first.has(id)) {
         trailing.push(id);
       } else {
         leading.push(id);
