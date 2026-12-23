@@ -24,6 +24,8 @@ type TransportEvent =
   | { readonly kind: 'error'; readonly error: unknown }
   | { readonly kind: 'complete' };
 
+type DrainPhase = 'idle' | 'draining';
+
 /** The subscription transport: one open stream per store, closed on teardown. */
 export function subscriptionPlugin(): ClientPlugin {
   return {
@@ -80,7 +82,7 @@ export function subscriptionPlugin(): ClientPlugin {
         readonly epoch: number;
         readonly event: TransportEvent;
       }[] = [];
-      let draining = false;
+      let drainPhase: DrainPhase = 'idle';
 
       const deliver = (
         eventGeneration: number,
@@ -146,20 +148,30 @@ export function subscriptionPlugin(): ClientPlugin {
         if (isInactive() || eventGeneration !== generation || eventEpoch !== cache.dataEpoch) {
           return;
         }
-        if (draining) {
-          pending.push({ generation: eventGeneration, epoch: eventEpoch, event });
+        pending.push({ generation: eventGeneration, epoch: eventEpoch, event });
+        if (drainPhase === 'draining') {
           return;
         }
-        draining = true;
+        drainPhase = 'draining';
+        let firstError: unknown;
+        let hasError = false;
         try {
-          deliver(eventGeneration, eventEpoch, event);
           while (pending.length > 0) {
             const next = pending.shift()!;
-            deliver(next.generation, next.epoch, next.event);
+            try {
+              deliver(next.generation, next.epoch, next.event);
+            } catch (error) {
+              if (!hasError) {
+                firstError = error;
+                hasError = true;
+              }
+            }
           }
         } finally {
-          pending.length = 0;
-          draining = false;
+          drainPhase = 'idle';
+        }
+        if (hasError) {
+          throw firstError;
         }
       };
 
