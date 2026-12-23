@@ -146,6 +146,118 @@ describe('subscribe', () => {
     await expect(Effect.runPromise(program)).resolves.toContain('No subscription transport');
     client.dispose();
   });
+
+  it('does not leak cache.onDataCleared listeners across repeated subscribe() mounts', async () => {
+    const mock = recordingTransport(() => ({ data: speciesPayload() }));
+    const pushes: ((value: TransportResponse) => void)[] = [];
+    const opens: Deferred.Deferred<void>[] = [
+      Effect.runSync(Deferred.make<void>()),
+      Effect.runSync(Deferred.make<void>()),
+      Effect.runSync(Deferred.make<void>()),
+    ];
+    const client = createClient({
+      fetch: mock.transport,
+      subscribe: (_req, handlers) => {
+        const index = pushes.length;
+        pushes.push((value) => handlers.next(value));
+        const ready = opens[index];
+        if (ready !== undefined) {
+          Deferred.doneUnsafe(ready, Effect.runSyncExit(Effect.void));
+        }
+        return () => undefined;
+      },
+    });
+    let activeClearListeners = 0;
+    const originalOnDataCleared = client.cache.onDataCleared.bind(client.cache);
+    client.cache.onDataCleared = (listener) => {
+      activeClearListeners += 1;
+      const off = originalOnDataCleared(listener);
+      return () => {
+        activeClearListeners -= 1;
+        off();
+      };
+    };
+
+    const program = Effect.gen(function* () {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const fiber = yield* subscribe(SpeciesToggled).pipe(
+          Stream.take(1),
+          Stream.runCollect,
+          Effect.forkChild,
+        );
+        yield* Deferred.await(opens[attempt]!);
+        pushes[attempt]!({ data: toggledPayload(attempt % 2 === 0) });
+        yield* Fiber.join(fiber);
+        expect(activeClearListeners).toBe(0);
+      }
+    });
+    await Effect.runPromise(program.pipe(Effect.provide(clientLayer(client))));
+    client.dispose();
+  });
+
+  it('drops stale frames across clearData() without emitting a bogus frame on completion and ends on client.dispose()', async () => {
+    const channels: {
+      readonly push: (value: TransportResponse) => void;
+      readonly complete: () => void;
+      closed: boolean;
+    }[] = [];
+    const opened = [Effect.runSync(Deferred.make<void>()), Effect.runSync(Deferred.make<void>())];
+    const mock = recordingTransport(() => ({ data: speciesPayload() }));
+    const client = createClient({
+      fetch: mock.transport,
+      subscribe: (_req, handlers) => {
+        const index = channels.length;
+        const channel = {
+          push: (value: TransportResponse) => handlers.next(value),
+          complete: () => handlers.complete(),
+          closed: false,
+        };
+        channels.push(channel);
+        const ready = opened[index];
+        if (ready !== undefined) {
+          Deferred.doneUnsafe(ready, Effect.runSyncExit(Effect.void));
+        }
+        return () => {
+          channel.closed = true;
+        };
+      },
+    });
+
+    const staleProgram = Effect.gen(function* () {
+      const fiber = yield* subscribe(SpeciesToggled).pipe(Stream.runCollect, Effect.forkChild);
+      yield* Deferred.await(opened[0]!);
+      channels[0]!.push({ data: toggledPayload(true) });
+      client.cache.clearData();
+      yield* Deferred.await(opened[1]!);
+      channels[0]!.push({ data: toggledPayload(false) });
+      channels[1]!.complete();
+      return yield* Fiber.join(fiber);
+    });
+
+    const frames = await Effect.runPromise(staleProgram.pipe(Effect.provide(clientLayer(client))));
+    expect(frames).toEqual([{ speciesToggled: { id: '1', favourite: true } }]);
+
+    const disposeOpened = Effect.runSync(Deferred.make<void>());
+    let disposeClosed = false;
+    const disposeClient = createClient({
+      fetch: mock.transport,
+      subscribe: () => {
+        Deferred.doneUnsafe(disposeOpened, Effect.runSyncExit(Effect.void));
+        return () => {
+          disposeClosed = true;
+        };
+      },
+    });
+    const disposeFiber = Effect.runFork(
+      subscribe(SpeciesToggled).pipe(Stream.runCollect, Effect.provide(clientLayer(disposeClient))),
+    );
+    await Effect.runPromise(Deferred.await(disposeOpened));
+    disposeClient.dispose();
+    const afterDispose = await Effect.runPromise(Fiber.join(disposeFiber));
+    expect(afterDispose).toEqual([]);
+    expect(disposeClosed).toBe(true);
+    client.dispose();
+  });
 });
 
 /** The single patch the incremental transport below delivers. */

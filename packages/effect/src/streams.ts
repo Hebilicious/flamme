@@ -18,7 +18,7 @@ import type * as Fiber from 'effect/Fiber';
 import * as Queue from 'effect/Queue';
 import * as Stream from 'effect/Stream';
 
-import { NetworkError, SubscriptionTransportError, createClient } from '@flamme-graphql/runtime';
+import { NetworkError, SubscriptionTransportError } from '@flamme-graphql/runtime';
 import type {
   Artifact,
   Client,
@@ -32,40 +32,6 @@ import type {
 import { FlammeGraphQLError, toFlammeError } from './errors.js';
 import type { FlammeError } from './errors.js';
 import type { FlammeQueryOptions } from './operations.js';
-
-/**
- * A view of `client` whose subscription frames are marked as they are produced.
- *
- * `Client.subscribe`'s payload channel reports every commit of the subscription's store, and the
- * runtime's own completion bookkeeping (`{ fetching: false }`) commits the same values as the
- * payload that preceded it, so the two are indistinguishable from a result alone. The wrapper calls
- * `onPayload` synchronously before the runtime handles the payload, and the commit the runtime
- * produces in response runs before anything else can, so a frame that follows a marked payload is
- * that payload's frame. The client is a view over the same cache, plugins and transports; it is
- * never disposed, because the stream owns the subscription, not the client.
- */
-function payloadTappedClient(client: Client, onPayload: () => void): Client {
-  const transport: SubscribeFn | undefined = client.config.subscribe;
-  if (transport === undefined) {
-    return client;
-  }
-  return createClient({
-    ...client.config,
-    subscribe: (request, handlers) =>
-      transport(request, {
-        next: (value) => {
-          onPayload();
-          handlers.next(value);
-        },
-        error: (error) => {
-          handlers.error(error);
-        },
-        complete: () => {
-          handlers.complete();
-        },
-      }),
-  });
-}
 
 /** The data of one result, failing with the result's GraphQL errors when it carries none. */
 function dataOf<TData>(result: QueryResult<TData>, artifact: string): TData {
@@ -91,12 +57,8 @@ export function subscribeWith<TData>(
   const context = { operation: artifact.name, variables };
   return Stream.callback<TData, FlammeError>((queue) =>
     Effect.acquireRelease(
-      Effect.sync(() => {
-        let payload = false;
-        const view = payloadTappedClient(client, () => {
-          payload = true;
-        });
-        return view.subscribe<TData>(
+      Effect.sync(() =>
+        client.subscribe<TData>(
           artifact,
           {
             variables,
@@ -109,12 +71,9 @@ export function subscribeWith<TData>(
               );
               if (failure !== undefined) {
                 Queue.failCauseUnsafe(queue, Cause.fail(toFlammeError(failure, context)));
-                return;
               }
-              if (!payload) {
-                return;
-              }
-              payload = false;
+            },
+            payload: (result) => {
               try {
                 Queue.offerUnsafe(queue, dataOf(result, artifact.name));
               } catch (error) {
@@ -125,8 +84,8 @@ export function subscribeWith<TData>(
               Queue.endUnsafe(queue);
             },
           },
-        );
-      }),
+        ),
+      ),
       (close) =>
         Effect.sync(() => {
           close();

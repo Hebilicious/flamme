@@ -112,6 +112,9 @@ export function subscriptionPlugin(): ClientPlugin {
                 fetching: false,
                 variables: state.storeVariables,
               });
+              if (!isInactive() && currentGeneration === generation && epoch === cache.dataEpoch) {
+                state.onSubscriptionPayload?.(ctx.result);
+              }
             },
             error: (error) => {
               if (isInactive() || currentGeneration !== generation || epoch !== cache.dataEpoch) {
