@@ -818,4 +818,49 @@ describe('createSubscriptionRouter and external subscription feeds', () => {
     stop();
     client.dispose();
   });
+
+  it('still drains queued completion when a payload callback triggers complete() and then throws', async () => {
+    const mock = createMockTransport();
+    const handlersBox: { current: Parameters<SubscribeFn>[1] | null } = { current: null };
+    const artifact = alertsSubscriptionArtifact();
+    const client = createClient({
+      fetch: mock.fetch,
+      subscribe: (_req, handlers) => {
+        handlersBox.current = handlers;
+        return () => undefined;
+      },
+    });
+
+    let closed = 0;
+    let payloadCount = 0;
+    client.subscribe(
+      artifact,
+      {},
+      {
+        next: () => undefined,
+        payload: () => {
+          payloadCount += 1;
+          handlersBox.current?.complete();
+          throw new Error('payload failed');
+        },
+        close: () => {
+          closed += 1;
+        },
+      },
+    );
+    await flush();
+
+    expect(() =>
+      handlersBox.current?.next({
+        data: { alerts: [{ __typename: 'Alert', id: 'frame-a' }] },
+      }),
+    ).toThrow('payload failed');
+
+    expect(closed).toBe(1);
+    handlersBox.current?.next({
+      data: { alerts: [{ __typename: 'Alert', id: 'after-complete' }] },
+    });
+    expect(payloadCount).toBe(1);
+    client.dispose();
+  });
 });
