@@ -189,7 +189,7 @@ function writeField(
   const id = recordIdFor(state.context.config, type, single);
   if (id === null && !needsRecord(spec)) {
     const selection = selectionForWrite(spec, type);
-    const inlined = inlineComposite(state, selection, single);
+    const inlined = inlineComposite(state, selection, single, recordId);
     const merged = mergeInlineSingle(state, selection, before, inlined, type, recordId, fieldKey);
     state.context.storage.set(recordId, fieldKey, merged, state.layer);
     mark(state, recordId, fieldKey, before);
@@ -200,26 +200,37 @@ function writeField(
   state.context.storage.setLink(recordId, fieldKey, target, state.layer);
   mark(state, recordId, fieldKey, before);
   writeRecord(state, selectionForWrite(spec, type), target, single);
+  recordConnectionList(state, spec, recordId, fieldKey, target, single);
+}
 
-  if (spec.list?.connection === true) {
-    const site = {
-      name: spec.list.name,
-      parentId: recordId,
-      fieldKey,
-      connectionId: target,
-      field: spec,
-      variables: state.variables,
-    };
-    const pageIds = connectionNodeIds(state, spec, single, target);
-    const edgesName = responseKeyFor(spec.selection, 'edges');
-    const edgesSpec = edgesName === undefined ? undefined : spec.selection?.fields?.[edgesName];
-    const direction = edgesSpec === undefined ? null : mergeDirection(state, edgesSpec);
-    state.context.lists.rememberConnection(site);
-    seedMembership(state, spec, pageIds, direction, recordId);
-    if (spec.pagination !== undefined) {
-      const bounds = connectionPageBounds(state, spec, target);
-      state.context.lists.reconcilePage(spec.list.name, pageIds, bounds, state.layer, site);
-    }
+function recordConnectionList(
+  state: WriteState,
+  spec: FieldSpec,
+  parentId: RecordId,
+  fieldKey: string,
+  connectionId: RecordId,
+  single: Readonly<Record<string, unknown>>,
+): void {
+  if (spec.list?.connection !== true) {
+    return;
+  }
+  const site = {
+    name: spec.list.name,
+    parentId,
+    fieldKey,
+    connectionId,
+    field: spec,
+    variables: state.variables,
+  };
+  const pageIds = connectionNodeIds(state, spec, single, connectionId);
+  const edgesName = responseKeyFor(spec.selection, 'edges');
+  const edgesSpec = edgesName === undefined ? undefined : spec.selection?.fields?.[edgesName];
+  const direction = edgesSpec === undefined ? null : mergeDirection(state, edgesSpec);
+  state.context.lists.rememberConnection(site);
+  seedMembership(state, spec, pageIds, direction, parentId);
+  if (spec.pagination !== undefined) {
+    const bounds = connectionPageBounds(state, spec, connectionId);
+    state.context.lists.reconcilePage(spec.list.name, pageIds, bounds, state.layer, site);
   }
 }
 
@@ -252,7 +263,12 @@ function writeArrayField(
       if (single === null) {
         return element;
       }
-      return inlineComposite(state, selectionForWrite(spec, concreteType(spec, single)), single);
+      return inlineComposite(
+        state,
+        selectionForWrite(spec, concreteType(spec, single)),
+        single,
+        recordId,
+      );
     });
     const merged = mergeInlineArray(state, spec, before, inlined, recordId, fieldKey);
     state.context.storage.set(recordId, fieldKey, merged, state.layer);
@@ -295,6 +311,7 @@ function inlineComposite(
   state: WriteState,
   selection: SubscriptionSelection,
   value: Readonly<Record<string, unknown>>,
+  ownerRecordId: RecordId,
 ): Readonly<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
   for (const [name, spec] of Object.entries(selection.fields ?? {})) {
@@ -304,7 +321,7 @@ function inlineComposite(
     if (!isIncluded(spec, state.variables)) {
       continue;
     }
-    out[name] = inlineFieldValue(state, spec, value[name]);
+    out[name] = inlineFieldValue(state, spec, value[name], ownerRecordId);
   }
   for (const [name, spread] of Object.entries(selection.fragments ?? {})) {
     if (spread.when !== undefined && !whenSatisfied(spread.when, state.variables)) {
@@ -315,14 +332,22 @@ function inlineComposite(
     }
     const fragment = state.context.fragments.get(name);
     if (fragment !== undefined) {
-      Object.assign(out, inlineComposite(spreadState(state, spread), fragment, value));
+      Object.assign(
+        out,
+        inlineComposite(spreadState(state, spread), fragment, value, ownerRecordId),
+      );
     }
   }
   return out;
 }
 
 /** One field of an inlined composite: a leaf verbatim, an embedded value inline, a keyed one a link. */
-function inlineFieldValue(state: WriteState, spec: FieldSpec, value: unknown): unknown {
+function inlineFieldValue(
+  state: WriteState,
+  spec: FieldSpec,
+  value: unknown,
+  ownerRecordId: RecordId,
+): unknown {
   if (spec.selection === undefined) {
     return marshalOptimistic(state, spec, value);
   }
@@ -330,7 +355,12 @@ function inlineFieldValue(state: WriteState, spec: FieldSpec, value: unknown): u
     return value;
   }
   if (Array.isArray(value)) {
-    return value.map((element) => inlineFieldValue(state, spec, element));
+    const written = value.map((element) => inlineFieldValue(state, spec, element, ownerRecordId));
+    if (spec.list !== undefined && !spec.list.connection) {
+      const ids = written.filter((entry): entry is RecordId => typeof entry === 'string');
+      seedMembership(state, spec, ids, mergeDirection(state, spec), ownerRecordId);
+    }
+    return written;
   }
   const single = asRecord(value);
   if (single === null) {
@@ -338,11 +368,14 @@ function inlineFieldValue(state: WriteState, spec: FieldSpec, value: unknown): u
   }
   const type = concreteType(spec, single);
   const id = recordIdFor(state.context.config, type, single);
-  if (id === null) {
-    return inlineComposite(state, selectionForWrite(spec, type), single);
+  if (id === null && !needsRecord(spec)) {
+    return inlineComposite(state, selectionForWrite(spec, type), single, ownerRecordId);
   }
-  writeRecord(state, selectionForWrite(spec, type), id, single);
-  return id;
+  const fieldKey = evaluateKey(spec.keyRaw, state.variables);
+  const target = id ?? `${type}:${ownerRecordId}:${fieldKey}`;
+  writeRecord(state, selectionForWrite(spec, type), target, single);
+  recordConnectionList(state, spec, ownerRecordId, fieldKey, target, single);
+  return target;
 }
 
 /**
