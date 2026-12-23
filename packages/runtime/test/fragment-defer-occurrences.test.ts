@@ -1218,4 +1218,76 @@ describe('per-occurrence deferred tracking', () => {
     });
     client.dispose();
   });
+
+  it('keeps retained references from an earlier request isolated from a later request at the same path', async () => {
+    let call = 0;
+    const queues: ReturnType<typeof createPatchQueue>[] = [];
+    const client = createClient({
+      fetch: async () => {
+        call += 1;
+        const queue = createPatchQueue();
+        queues.push(queue);
+        return {
+          data: { species: { __typename: 'Species', id: 1, name: 'Bulbasaur' } },
+          hasNext: true,
+          patches: queue.patches,
+        };
+      },
+    });
+
+    let resolveRefA!: (ref: FragmentReference) => void;
+    const refAReady = new Promise<FragmentReference>((resolve) => {
+      resolveRefA = resolve;
+    });
+    const reqA = client.query(singleQueryArtifact, {
+      policy: 'NetworkOnly',
+      onFirstPayload(initial) {
+        resolveRefA(panelRefOf(propOf(initial.data, 'species')));
+      },
+    });
+    const refA = await refAReady;
+    queues[0]!.push({
+      path: ['species'],
+      label: 'flavor',
+      data: { flavor_text: 'Seed Pokemon' },
+      hasNext: false,
+    });
+    queues[0]!.close();
+    await reqA;
+
+    let resolveRefB!: (ref: FragmentReference) => void;
+    const refBReady = new Promise<FragmentReference>((resolve) => {
+      resolveRefB = resolve;
+    });
+    const reqB = client.query(singleQueryArtifact, {
+      policy: 'NetworkOnly',
+      onFirstPayload(initial) {
+        resolveRefB(panelRefOf(propOf(initial.data, 'species')));
+      },
+    });
+    const refB = await refBReady;
+    queues[1]!.push({
+      path: ['species'],
+      label: 'flavor',
+      failed: true,
+      errors: [{ message: 'request B failed', path: ['species', 'flavor_text'] }],
+      hasNext: false,
+    });
+    queues[1]!.close();
+    await reqB;
+
+    expect(call).toBe(2);
+    expect(refA.deferredOccurrence?.requestId).not.toBe(refB.deferredOccurrence?.requestId);
+    expect(client.fragmentDeferredState(panelArtifact, refA)).toEqual({
+      deferred: { flavor: 'ready' },
+      hasNext: false,
+      errors: null,
+    });
+    expect(client.fragmentDeferredState(panelArtifact, refB)).toEqual({
+      deferred: { flavor: 'ready' },
+      hasNext: false,
+      errors: [{ message: 'request B failed', path: ['species', 'flavor_text'] }],
+    });
+    client.dispose();
+  });
 });

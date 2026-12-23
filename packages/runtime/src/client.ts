@@ -661,11 +661,13 @@ export class Client {
     }
     const batcher = internals.missingBatcher;
     const requestId = tracker.allocateRequestId();
+    const parentRequestId = reference.deferredOccurrence?.requestId;
     const announcements = specs.map((spec) => ({
       path: entryPathOf(spec.path),
       recordId: reference.parent,
       wireLabel: spec.label,
       ownerFragment: artifact.name,
+      ...(parentRequestId === undefined ? {} : { parentRequestId }),
       ...(spec.sourceLabel === undefined ? {} : { sourceLabel: spec.sourceLabel }),
     }));
     tracker.announce(requestId, announcements);

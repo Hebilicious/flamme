@@ -258,32 +258,6 @@ export class InMemoryStorage {
     return false;
   }
 
-  /** `true` when every field in `fields` is present on `recordId` and not hidden by a delete. */
-  hasAll(recordId: RecordId, fields: readonly string[], top?: CacheLayer): boolean {
-    if (top === undefined && this.layers.length === 1) {
-      const base = this.#base;
-      const recordFields = base.fields.get(recordId);
-      let recordLinks: Map<string, unknown> | undefined;
-      for (let index = 0; index < fields.length; index += 1) {
-        const field = fields[index]!;
-        if (recordFields?.has(field) === true) {
-          continue;
-        }
-        recordLinks ??= base.links.get(recordId);
-        if (recordLinks?.has(field) !== true) {
-          return false;
-        }
-      }
-      return true;
-    }
-    for (let index = 0; index < fields.length; index += 1) {
-      if (!this.has(recordId, fields[index]!, top)) {
-        return false;
-      }
-    }
-    return true;
-  }
-
   /** `true` when the record has at least one field or link and is not hidden by a delete. */
   hasRecord(recordId: RecordId, top?: CacheLayer): boolean {
     let index = top === undefined ? this.layers.length - 1 : this.layers.indexOf(top);

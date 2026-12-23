@@ -2594,6 +2594,7 @@ interface DeferredAnnouncement {
   readonly wireLabel: string;
   readonly sourceLabel?: string;
   readonly ownerFragment?: string;
+  readonly parentRequestId?: number;
 }
 ```
 

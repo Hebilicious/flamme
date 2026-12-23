@@ -1160,8 +1160,13 @@ function readRecord(
             break;
           }
         }
-      } else if (!state.context.storage.hasAll(recordId, plainKeys, state.top)) {
-        state.fetchPartial = true;
+      } else {
+        for (let index = 0; index < plainKeys.length; index += 1) {
+          if (!state.context.storage.has(recordId, plainKeys[index]!, state.top)) {
+            state.fetchPartial = true;
+            break;
+          }
+        }
       }
     }
     if (
