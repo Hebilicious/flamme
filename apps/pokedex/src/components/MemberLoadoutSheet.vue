@@ -325,7 +325,6 @@ const loadFailed = computed(
   min-height: 0;
   flex: 1;
 }
-.moves-station,
 .training-station {
   display: flex;
   flex-direction: column;

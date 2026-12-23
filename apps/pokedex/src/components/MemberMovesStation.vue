@@ -15,9 +15,6 @@ fragment MemberChampionsLearnset on Species {
         pp
         ...MoveTag
       }
-      megaStones {
-        slug
-      }
     }
   }
 }

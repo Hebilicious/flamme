@@ -23,46 +23,19 @@ afterEach(() => {
   localStorage.clear();
 });
 
-function createPatchQueue(): {
+function createPatchGate(): {
   readonly patches: AsyncIterable<IncrementalPatch>;
-  push(patch: IncrementalPatch): void;
-  close(): void;
+  deliver(patch: IncrementalPatch): void;
 } {
-  const buffered: IncrementalPatch[] = [];
-  let waiting: ((result: IteratorResult<IncrementalPatch>) => void) | null = null;
-  let closed = false;
+  let deliver!: (patch: IncrementalPatch) => void;
+  const nextPatch = new Promise<IncrementalPatch>((resolve) => {
+    deliver = resolve;
+  });
   return {
-    patches: {
-      [Symbol.asyncIterator]() {
-        return {
-          next() {
-            const head = buffered.shift();
-            if (head !== undefined) return Promise.resolve({ value: head, done: false });
-            if (closed) return Promise.resolve({ value: undefined, done: true });
-            return new Promise((resolve) => {
-              waiting = resolve;
-            });
-          },
-        };
-      },
-    },
-    push(patch) {
-      if (waiting !== null) {
-        const resolve = waiting;
-        waiting = null;
-        resolve({ value: patch, done: false });
-      } else {
-        buffered.push(patch);
-      }
-    },
-    close() {
-      closed = true;
-      if (waiting !== null) {
-        const resolve = waiting;
-        waiting = null;
-        resolve({ value: undefined, done: true });
-      }
-    },
+    patches: (async function* () {
+      yield await nextPatch;
+    })(),
+    deliver,
   };
 }
 
@@ -80,13 +53,13 @@ describe('Pokédex FLM-130 adoption', () => {
   it('streams MemberChampionsLearnset via fragment @defer while rendering Training immediately', async () => {
     stubObserver();
     storeParty(1);
-    let loadoutQueue: ReturnType<typeof createPatchQueue> | null = null;
+    let loadoutGate: ReturnType<typeof createPatchGate> | null = null;
     let loadoutAttempt = 0;
 
     const transport: TransportFn = async (request) => {
       if (request.operationName === 'MemberLoadout') {
         loadoutAttempt += 1;
-        loadoutQueue = createPatchQueue();
+        loadoutGate = createPatchGate();
         return {
           data: {
             species: {
@@ -117,7 +90,7 @@ describe('Pokédex FLM-130 adoption', () => {
             },
           },
           hasNext: true,
-          patches: loadoutQueue.patches,
+          patches: loadoutGate.patches,
         };
       }
       const { data, errors } = await graphql({
@@ -142,14 +115,13 @@ describe('Pokédex FLM-130 adoption', () => {
     expect(app.wrapper.find('.learnset-window').text()).toContain('Loading learnset…');
     expect(app.wrapper.find('.sheet-actions').text()).not.toContain('0 found');
 
-    loadoutQueue!.push({
+    loadoutGate!.deliver({
       path: ['species'],
       label: 'champions',
       failed: true,
       errors: [{ message: 'Champions service offline', path: ['species', 'champions'] }],
       hasNext: false,
     });
-    loadoutQueue!.close();
 
     await waitFor(
       () => app.wrapper.find('.learnset-window [role="alert"]').exists(),
@@ -161,7 +133,7 @@ describe('Pokédex FLM-130 adoption', () => {
     await app.wrapper.find('.learnset-window [role="alert"] button').trigger('click');
     await waitFor(() => loadoutAttempt === 2, app.client, 'retry request');
 
-    loadoutQueue!.push({
+    loadoutGate!.deliver({
       path: ['species'],
       label: 'champions',
       data: {
@@ -179,12 +151,10 @@ describe('Pokédex FLM-130 adoption', () => {
               pp: 25,
             },
           ],
-          megaStones: [],
         },
       },
       hasNext: false,
     });
-    loadoutQueue!.close();
 
     await waitFor(
       () => app.wrapper.find('.move-choice').exists(),

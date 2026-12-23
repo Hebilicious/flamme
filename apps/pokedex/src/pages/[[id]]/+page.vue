@@ -509,10 +509,9 @@ const chapters = [
   { id: 'evolution', label: 'Evolution', icon: 'evolution' },
   { id: 'moves', label: 'Moves', icon: 'moves' },
 ] as const;
-const selected = computed(() => {
-  const hash = route.hash === '#guide' ? '#field' : route.hash;
-  return chapters.find((chapter) => '#' + chapter.id === hash) ?? chapters[0];
-});
+const selected = computed(
+  () => chapters.find((chapter) => '#' + chapter.id === route.hash) ?? chapters[0],
+);
 const overview = computed(() => selected.value.id === 'overview');
 const scrolled = ref(false);
 const overviewPanel = shallowRef<HTMLElement | null>(null);

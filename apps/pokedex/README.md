@@ -18,8 +18,8 @@ Each component that shows data declares it in a `<fragment lang="graphql">` bloc
 template: `SpeciesOverview`, `FieldGuideSpecies`, `EntryArchive`, `DefenseProfile` and
 `EvolutionFamily` for the species screens, `MoveRow`, `AbilityRow`, `ItemRow`, `MoveFacts` and
 `BagItem` for the lists and their records. A page selects only what it filters, sorts or links by,
-and `TypeExample` reads the name and number for the portrait on the Types screen. A read can start
-from a cached part of a record, so a component that uses `useQuery` directly checks `partial` first.
+and `TypeExample` reads the name and number for the portrait on the Types screen. A read withholds incomplete data until its fields are cached; only screens marked `@partial`
+(`PartyBoard` and `PartyPreview`) opt into partial frames and check `isComplete(data)`.
 
 | What                                                    | Where                                                                                               |
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
@@ -79,7 +79,7 @@ and right arrow keys changes the species and keeps the selected screen.
 - **Stats** at `/6#stats` shows all six ranges and trained values. Select a row or a point on
   the radar and change IVs and EVs with the sliders or number fields. Pick a nature for any
   stat except HP and compare levels 50 and 100. **?** explains the minimum and maximum.
-- **Field** at `/6#field` or `/6#guide` compares height with a 1.7 m trainer. Select an ability to see its
+- **Field** at `/6#field` compares height with a 1.7 m trainer. Select an ability to see its
   effect and the other species with that ability. The capture gauge assumes a Poké Ball, full
   HP and no status condition. Friendship, training yields, growth and breeding follow.
 - **Entries** at `/6#entries` groups games that share the same text. Select any edition to read
@@ -539,9 +539,9 @@ component ── fragment ──▶ normalized cache ◀── keys ── devic
 ```
 
 - **Links.** The device returns only the keys of a member's species, moves, ability and item. The
-  cache joins them to records the app already holds. When a screen's fragment reads `partial`,
-  `useTeamRecords()` asks for the rest of every team in one request: 3 KB for a full team, where the
-  four index lists it replaced are 488 KB.
+  cache joins them to records the app already holds. When a screen's `@partial` fragment data is not
+  yet `isComplete(data)`, `useTeamRecords()` asks for the rest of every team in one request: 3 KB
+  for a full team, where the four index lists it replaced are 488 KB.
 - **Writes.** `useTeams()` sends mutations with an optimistic result through `client.mutate`.
   `useMutation` would put them in the local-first queue, which waits for a network the device does
   not need, so a team edited offline never counts as waiting to sync.
