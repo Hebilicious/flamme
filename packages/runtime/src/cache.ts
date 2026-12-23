@@ -131,32 +131,6 @@ export interface WriteResult {
   readonly dirty: readonly FragmentKey[];
 }
 
-/**
- * Key identifying one normalized cache record: a scalar value for a single-field key (such as `id`
- * or `symbol`), or an object carrying every configured key field for composite keys.
- */
-export type RecordPatchKey = string | number | Readonly<Record<string, unknown>>;
-
-/** Partial field update targeting one normalized cache record by GraphQL typename and key. */
-export interface RecordPatch {
-  /** GraphQL object type name (for example `'Stock'` or `'Species'`). */
-  readonly typename: string;
-  /** Key value(s) matching the type's configured key fields (`@key`, `keys`, or `defaultKeys`). */
-  readonly id: RecordPatchKey;
-  /** Partial map of cache field keys to values (`undefined` entries are skipped; `null` sets `null`). */
-  readonly fields: Readonly<Record<string, unknown>>;
-}
-
-export interface PatchRecordOptions {
-  /** Target cache layer. Defaults to the base layer. */
-  readonly layer?: CacheLayer;
-  /**
-   * When `false`, skip patches for records that do not already exist in the cache.
-   * Defaults to `true` (creates the record with `__typename` and its key field(s) if absent).
-   */
-  readonly create?: boolean;
-}
-
 export interface SubscriptionSpec {
   readonly key: FragmentKey;
   readonly rootType: string;

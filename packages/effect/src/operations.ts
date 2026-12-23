@@ -14,11 +14,8 @@ import type {
   Artifact,
   CachePolicy,
   Client,
-  PatchRecordOptions,
   QueryResult,
-  RecordPatch,
   Variables,
-  WriteResult,
 } from '@flamme-graphql/runtime';
 
 import { FlammeCacheMissError, FlammeParkedError, toFlammeError } from './errors.js';
@@ -162,19 +159,4 @@ export function prefetchWith<TData>(
   options: FlammeQueryOptions = {},
 ): Effect.Effect<void, FlammeError> {
   return Effect.asVoid(queryWith(client, artifact, options));
-}
-
-/**
- * Merges one or more partial field updates into normalized cache records by typename and key,
- * mapping runtime failures (`ClientDisposedError`, `MissingRecordError`) into {@link FlammeError}.
- */
-export function patchRecordWith(
-  client: Client,
-  patch: RecordPatch | readonly RecordPatch[],
-  options?: PatchRecordOptions,
-): Effect.Effect<WriteResult, FlammeError> {
-  return Effect.try({
-    try: () => client.patchRecord(patch, options),
-    catch: (cause) => toFlammeError(cause, { operation: 'patchRecord', variables: {} }),
-  });
 }

@@ -12,14 +12,7 @@ import * as Context from 'effect/Context';
 import type * as Effect from 'effect/Effect';
 import type * as Stream from 'effect/Stream';
 
-import type {
-  Artifact,
-  Client,
-  PatchRecordOptions,
-  QueryResult,
-  RecordPatch,
-  WriteResult,
-} from '@flamme-graphql/runtime';
+import type { Artifact, Client, QueryResult } from '@flamme-graphql/runtime';
 
 import type { FlammeError } from './errors.js';
 import type {
@@ -27,14 +20,9 @@ import type {
   FlammeMutationResult,
   FlammeQueryOptions,
 } from './operations.js';
-import { mutateWith, patchRecordWith, prefetchWith, queryWith } from './operations.js';
+import { mutateWith, prefetchWith, queryWith } from './operations.js';
 import type { FlammeQueue } from './queue.js';
-import {
-  incrementalWith,
-  patchStreamWith,
-  subscribeWith,
-  type PatchStreamOptions,
-} from './streams.js';
+import { incrementalWith, subscribeWith } from './streams.js';
 
 /** The service: a Flamme client plus the Effect-native operations bound to it. */
 export interface FlammeService {
@@ -67,16 +55,6 @@ export interface FlammeService {
     artifact: Artifact<'query', TData>,
     options?: FlammeQueryOptions,
   ): Stream.Stream<TData, FlammeError>;
-  /** Merges one or more partial field updates into normalized cache records by typename and key. */
-  patchRecord(
-    patch: RecordPatch | readonly RecordPatch[],
-    options?: PatchRecordOptions,
-  ): Effect.Effect<WriteResult, FlammeError>;
-  /** Consumes an Effect `Stream` of external cache patches and merges each chunk into the cache. */
-  patchStream<E, R>(
-    stream: Stream.Stream<RecordPatch | readonly RecordPatch[], E, R>,
-    options?: PatchStreamOptions,
-  ): Effect.Effect<void, E | FlammeError, R>;
 }
 
 /** The context key of {@link FlammeService}; `yield* Flamme` yields the service. */
@@ -94,7 +72,5 @@ export function makeFlammeService(client: Client, queue: FlammeQueue | null = nu
     prefetch: (artifact, options = {}) => prefetchWith(client, artifact, options),
     subscribe: (artifact, options = {}) => subscribeWith(client, artifact, options),
     incremental: (artifact, options = {}) => incrementalWith(client, artifact, options),
-    patchRecord: (patch, options) => patchRecordWith(client, patch, options),
-    patchStream: (stream, options) => patchStreamWith(client, stream, options),
   };
 }

@@ -76,7 +76,6 @@ export type { LoadedBranchOf, LoadingType } from './loading.js';
 export {
   Client,
   attachObserverPlugin,
-  connectCacheStream,
   createClient,
   createClientResolver,
   isClientDisposed,
@@ -85,8 +84,6 @@ export {
 export type {
   ClientConfig,
   ClientResolver,
-  ConnectCacheStreamOptions,
-  ExternalCacheStream,
   FlammeClients,
   GraphQLResponseError,
   MutationOptions,
@@ -150,6 +147,8 @@ export type {
 } from './network/websocket.js';
 export { createSseTransport } from './network/sse.js';
 export type { SseMode, SseTransportOptions } from './network/sse.js';
+export { createSubscriptionRouter } from './network/router.js';
+export type { SubscriptionRouterOptions } from './network/router.js';
 
 export { isOptimisticId, OPTIMISTIC_ID_PREFIX } from './optimistic.js';
 export type { OptimisticKeySite } from './optimistic.js';
@@ -179,11 +178,8 @@ export type {
   ListSnapshot,
   OffsetHandlers,
   PageInfo,
-  PatchRecordOptions,
   ReadOptions,
   ReadResult,
-  RecordPatch,
-  RecordPatchKey,
   StorageSnapshot,
   SubscriptionEntrySnapshot,
   SubscriptionSpec,

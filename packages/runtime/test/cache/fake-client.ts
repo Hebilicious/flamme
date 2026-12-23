@@ -146,7 +146,6 @@ export function createFakeClient(cache: Cache): FakeClient {
     hydrateMissing: (snapshot: SerializedCache): void => {
       cache.hydrateMissing(snapshot);
     },
-    patchRecord: (patch, options) => cache.patchRecord(patch, options),
     flushNow: (): void => {
       cache.flush();
     },

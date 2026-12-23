@@ -2,7 +2,7 @@
 slug: "effect"
 package: "@flamme-graphql/effect"
 subpaths: "@flamme-graphql/effect/vue"
-exports: 64
+exports: 63
 summary: "The Effect-native client: a `Context.Service` over a Flamme client, the layers that build it, and queries, mutations, and subscriptions as `Effect`s and `Stream`s. `effect` is a peer dependency."
 ---
 
@@ -54,14 +54,6 @@ interface FlammeService {
     artifact: Artifact<"query", TData>,
     options?: FlammeQueryOptions,
   ): Stream.Stream<TData, FlammeError>;
-  patchRecord(
-    patch: RecordPatch | readonly RecordPatch[],
-    options?: PatchRecordOptions,
-  ): Effect.Effect<WriteResult, FlammeError>;
-  patchStream<E, R>(
-    stream: Stream.Stream<RecordPatch | readonly RecordPatch[], E, R>,
-    options?: PatchStreamOptions,
-  ): Effect.Effect<void, E | FlammeError, R>;
 }
 ```
 
@@ -218,28 +210,6 @@ function mutate<TData>(
 ): Effect.Effect<FlammeMutationResult<TData>, FlammeError, Flamme>;
 ```
 
-### `patchRecord`
-
-`function` · `src/fns.ts`
-
-```ts
-function patchRecord(
-  patch: RecordPatch | readonly RecordPatch[],
-  options?: PatchRecordOptions,
-): Effect.Effect<WriteResult, FlammeError, Flamme>;
-```
-
-### `patchStream`
-
-`function` · `src/fns.ts`
-
-```ts
-function patchStream<E, R>(
-  stream: Stream.Stream<RecordPatch | readonly RecordPatch[], E, R>,
-  options?: PatchStreamOptions,
-): Effect.Effect<void, E | FlammeError, R | Flamme>;
-```
-
 ### `prefetch (@flamme-graphql/effect)`
 
 `function` · `src/fns.ts`
@@ -273,13 +243,27 @@ function subscribe<TData>(
 ): Stream.Stream<TData, FlammeError, Flamme>;
 ```
 
-### `PatchStreamOptions`
+### `streamSubscriptionTransport`
+
+`function` · `src/streams.ts`
+
+```ts
+function streamSubscriptionTransport<E = unknown>(
+  open: (request: TransportRequest) => Stream.Stream<TransportResponse, E>,
+): SubscriptionTransport;
+function streamSubscriptionTransport<E, R>(
+  open: (request: TransportRequest) => Stream.Stream<TransportResponse, E, R>,
+  options: StreamSubscriptionTransportOptions<R>,
+): SubscriptionTransport;
+```
+
+### `StreamSubscriptionTransportOptions`
 
 `interface` · `src/streams.ts`
 
 ```ts
-interface PatchStreamOptions extends PatchRecordOptions {
-  readonly stopOnClearData?: boolean;
+interface StreamSubscriptionTransportOptions<R> {
+  readonly context: Context.Context<R>;
 }
 ```
 

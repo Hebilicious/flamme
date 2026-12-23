@@ -49,77 +49,131 @@ export function subscriptionPlugin(): ClientPlugin {
       const partialAllowed = ctx.artifact.partial ?? ctx.client.config.partial;
       const cache = ctx.client.cache;
 
-      const open = (): (() => void) => {
-        const epoch = cache.dataEpoch;
-        return subscribe(request, {
-          next: (response) => {
-            if (epoch !== cache.dataEpoch) {
-              return;
-            }
-            reportOpened(state);
-            if (response.data !== undefined && response.data !== null) {
-              cache.write({
-                selection: ctx.artifact.selection,
-                data: response.data,
-                variables: ctx.variables,
-              });
-              applyOperations(
-                cache,
-                ctx.artifact,
-                response.data,
-                ctx.variables,
-                cache.storage.baseLayer(),
+      let generation = 0;
+      let ended = false;
+      let tornDown = false;
+      let closeTransport: (() => void) | null = null;
+      const isInactive = (): boolean => ended || tornDown || state.subscriptionClosed;
+
+      const failSubscription = (error: unknown): void => {
+        const failure =
+          error instanceof SubscriptionTransportError
+            ? error
+            : new SubscriptionTransportError(
+                `The subscription "${ctx.artifact.name}" errored before it completed.`,
+                { cause: error, hint: 'check the subscription transport and the server logs' },
               );
-            }
-            const read = readDocument<unknown>(cache, ctx.artifact, state.storeVariables, {
-              previous: ctx.result.data,
-            });
-            ctx.commit({
-              data: read.data,
-              partial: reportPartial(read.partial, partialAllowed),
-              stale: read.stale,
-              source: 'network',
-              errors: response.errors ?? null,
-              extensions: response.extensions ?? null,
-              fetching: false,
-              variables: state.storeVariables,
-            });
-          },
-          error: (error) => {
-            if (epoch !== cache.dataEpoch) {
-              return;
-            }
-            const failure = new SubscriptionTransportError(
-              `The subscription "${ctx.artifact.name}" errored before it completed.`,
-              { cause: error, hint: 'check the subscription transport and the server logs' },
-            );
-            state.error = failure;
-            ctx.commit({ errors: [failure], fetching: false });
-            reportClosed(state);
-          },
-          complete: () => {
-            if (epoch !== cache.dataEpoch) {
-              return;
-            }
-            ctx.commit({ fetching: false });
-            reportClosed(state);
-          },
-        });
+        state.error = failure;
+        ctx.commit({ errors: [failure], fetching: false });
+        ended = true;
+        reportClosed(state);
       };
 
-      let closeTransport = open();
-      const stopRestart = cache.onDataCleared(() => {
-        if (state.subscriptionClosed) {
+      const open = (): void => {
+        const currentGeneration = ++generation;
+        const epoch = cache.dataEpoch;
+        closeTransport = null;
+        let close: () => void;
+        try {
+          close = subscribe(request, {
+            next: (response) => {
+              if (isInactive() || currentGeneration !== generation || epoch !== cache.dataEpoch) {
+                return;
+              }
+              reportOpened(state);
+              if (response.data !== undefined && response.data !== null) {
+                cache.write({
+                  selection: ctx.artifact.selection,
+                  data: response.data,
+                  variables: ctx.variables,
+                });
+                applyOperations(
+                  cache,
+                  ctx.artifact,
+                  response.data,
+                  ctx.variables,
+                  cache.storage.baseLayer(),
+                );
+              }
+              const read = readDocument<unknown>(cache, ctx.artifact, state.storeVariables, {
+                previous: ctx.result.data,
+              });
+              ctx.commit({
+                data: read.data,
+                partial: reportPartial(read.partial, partialAllowed),
+                stale: read.stale,
+                source: 'network',
+                errors: response.errors ?? null,
+                extensions: response.extensions ?? null,
+                fetching: false,
+                variables: state.storeVariables,
+              });
+            },
+            error: (error) => {
+              if (isInactive() || currentGeneration !== generation || epoch !== cache.dataEpoch) {
+                return;
+              }
+              failSubscription(error);
+            },
+            complete: () => {
+              if (isInactive() || currentGeneration !== generation || epoch !== cache.dataEpoch) {
+                return;
+              }
+              ctx.commit({ fetching: false });
+              ended = true;
+              reportClosed(state);
+            },
+          });
+        } catch (error) {
+          if (!isInactive() && currentGeneration === generation && epoch === cache.dataEpoch) {
+            failSubscription(error);
+          }
           return;
         }
-        closeTransport();
-        closeTransport = open();
-      });
-      state.closeSubscription = () => {
-        stopRestart();
-        closeTransport();
+        if (tornDown || currentGeneration !== generation || epoch !== cache.dataEpoch) {
+          try {
+            close();
+          } catch {}
+          return;
+        }
+        closeTransport = close;
       };
-      if (!state.subscriptionClosed) {
+
+      const stopRestart = cache.onDataCleared(() => {
+        if (isInactive()) {
+          return;
+        }
+        const restartEpoch = cache.dataEpoch;
+        const restartGeneration = ++generation;
+        const previousClose = closeTransport;
+        closeTransport = null;
+        if (previousClose !== null) {
+          try {
+            previousClose();
+          } catch {}
+        }
+        if (isInactive() || restartGeneration !== generation || cache.dataEpoch !== restartEpoch) {
+          return;
+        }
+        open();
+      });
+
+      state.closeSubscription = () => {
+        if (tornDown) {
+          return;
+        }
+        tornDown = true;
+        generation += 1;
+        stopRestart();
+        const close = closeTransport;
+        closeTransport = null;
+        close?.();
+      };
+
+      open();
+      if (isInactive()) {
+        stopRestart();
+      } else {
         reportOpened(state);
       }
     },

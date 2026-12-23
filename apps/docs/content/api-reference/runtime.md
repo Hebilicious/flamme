@@ -2,7 +2,7 @@
 slug: "runtime"
 package: "@flamme-graphql/runtime"
 subpaths: "@flamme-graphql/runtime/core"
-exports: 195
+exports: 191
 summary: "The client, document store, plugin pipeline, and normalized cache. Framework-agnostic and free of workspace dependencies."
 ---
 
@@ -872,10 +872,6 @@ class Client {
   hasSerializedChanges(): boolean;
   hydrate(snapshot: SerializedCache, options?: HydrateOptions): void;
   hydrateMissing(snapshot: SerializedCache, options?: Omit<HydrateOptions, "merge">): void;
-  patchRecord(
-    patch: RecordPatch | readonly RecordPatch[],
-    options?: PatchRecordOptions,
-  ): WriteResult;
   flushNow(): void;
   retain(disposable: { dispose(): void }): void;
   dispose(): void;
@@ -888,18 +884,6 @@ class Client {
 
 ```ts
 function attachObserverPlugin(client: Client, plugin: ClientPlugin): () => void;
-```
-
-### `connectCacheStream`
-
-`function` · `src/client.ts`
-
-```ts
-function connectCacheStream(
-  client: Client,
-  stream: ExternalCacheStream,
-  options?: ConnectCacheStreamOptions,
-): () => void;
 ```
 
 ### `createClient (@flamme-graphql/runtime)`
@@ -978,27 +962,6 @@ interface ClientResolver {
   readonly clients: FlammeClients;
   readonly names: readonly string[];
   readonly default: Client | undefined;
-}
-```
-
-### `ConnectCacheStreamOptions`
-
-`interface` · `src/client.ts`
-
-```ts
-interface ConnectCacheStreamOptions extends PatchRecordOptions {
-  readonly restartOnClearData?: boolean;
-  readonly onError?: (error: unknown) => void;
-}
-```
-
-### `ExternalCacheStream`
-
-`interface` · `src/client.ts`
-
-```ts
-interface ExternalCacheStream {
-  subscribe(push: (patch: RecordPatch | readonly RecordPatch[]) => void): () => void;
 }
 ```
 
@@ -1718,6 +1681,25 @@ interface SseTransportOptions {
 }
 ```
 
+### `createSubscriptionRouter`
+
+`function` · `src/network/router.ts`
+
+```ts
+function createSubscriptionRouter(options: SubscriptionRouterOptions): SubscriptionTransport;
+```
+
+### `SubscriptionRouterOptions`
+
+`interface` · `src/network/router.ts`
+
+```ts
+interface SubscriptionRouterOptions {
+  readonly routes: Readonly<Record<string, SubscribeFn | SubscriptionTransport>>;
+  readonly fallback?: SubscribeFn | SubscriptionTransport;
+}
+```
+
 ### `isOptimisticId`
 
 `function` · `src/optimistic.ts`
@@ -1888,10 +1870,6 @@ class Cache {
     readonly variables?: Variables;
   }): readonly (readonly [RecordId, string])[];
   write(options: WriteOptions): WriteResult;
-  patchRecord(
-    patch: RecordPatch | readonly RecordPatch[],
-    options?: PatchRecordOptions,
-  ): WriteResult;
   subscribe(spec: SubscriptionSpec): () => void;
   list(name: string): ListHandle;
   refresh(recordId: RecordId | readonly RecordId[]): void;
@@ -2192,17 +2170,6 @@ interface PageInfo {
 }
 ```
 
-### `PatchRecordOptions`
-
-`interface` · `src/cache.ts`
-
-```ts
-interface PatchRecordOptions {
-  readonly layer?: CacheLayer;
-  readonly create?: boolean;
-}
-```
-
 ### `ReadOptions`
 
 `interface` · `src/cache.ts`
@@ -2232,26 +2199,6 @@ interface ReadResult<TData> {
   readonly hasData: boolean;
   readonly readFields: readonly string[];
 }
-```
-
-### `RecordPatch`
-
-`interface` · `src/cache.ts`
-
-```ts
-interface RecordPatch {
-  readonly typename: string;
-  readonly id: RecordPatchKey;
-  readonly fields: Readonly<Record<string, unknown>>;
-}
-```
-
-### `RecordPatchKey`
-
-`type` · `src/cache.ts`
-
-```ts
-type RecordPatchKey = string | number | Readonly<Record<string, unknown>>;
 ```
 
 ### `StorageSnapshot`

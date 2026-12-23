@@ -11,20 +11,22 @@
  * no data fails the stream with `FlammeGraphQLError`, which is the same rule the query effect uses.
  */
 import * as Cause from 'effect/Cause';
-import * as Deferred from 'effect/Deferred';
+import type * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import type * as Fiber from 'effect/Fiber';
 import * as Queue from 'effect/Queue';
 import * as Stream from 'effect/Stream';
 
-import { SubscriptionTransportError, createClient } from '@flamme-graphql/runtime';
+import { NetworkError, SubscriptionTransportError, createClient } from '@flamme-graphql/runtime';
 import type {
   Artifact,
   Client,
-  PatchRecordOptions,
   QueryResult,
-  RecordPatch,
   SubscribeFn,
+  SubscriptionTransport,
+  TransportRequest,
+  TransportResponse,
 } from '@flamme-graphql/runtime';
 
 import { FlammeGraphQLError, toFlammeError } from './errors.js';
@@ -209,86 +211,157 @@ export function incrementalWith<TData>(
   );
 }
 
-export interface PatchStreamOptions extends PatchRecordOptions {
-  /**
-   * Stop consuming the stream when `client.cache.clearData()` runs (account switch) so late
-   * messages from a previous account cannot write into the cleared cache. Defaults to `true`; set
-   * `false` for public feeds that stay open across user sessions.
-   */
-  readonly stopOnClearData?: boolean;
+/** Options for {@link streamSubscriptionTransport} when the stream requires Effect services. */
+export interface StreamSubscriptionTransportOptions<R> {
+  /** Service context captured with `Effect.context<R>()` to fork the stream with. */
+  readonly context: Context.Context<R>;
 }
 
-function isPatchBatch(
-  value: RecordPatch | readonly RecordPatch[],
-): value is readonly RecordPatch[] {
-  return Array.isArray(value);
-}
-
-function runPatchStream<E, R>(
-  client: Client,
-  stream: Stream.Stream<RecordPatch | readonly RecordPatch[], E, R>,
-  patchOptions: PatchRecordOptions,
-  guardEpoch: number | null,
-): Effect.Effect<void, E | FlammeError, R> {
-  return Stream.runForEachArray(stream, (chunk) => {
-    const batch: RecordPatch[] = [];
-    for (const item of chunk) {
-      if (isPatchBatch(item)) {
-        batch.push(...item);
-      } else {
-        batch.push(item);
-      }
-    }
-    if (batch.length === 0) {
-      return Effect.void;
-    }
-    return Effect.try({
-      try: () => {
-        if (guardEpoch !== null && client.cache.dataEpoch !== guardEpoch) {
-          return;
-        }
-        client.patchRecord(batch, patchOptions);
-      },
-      catch: (cause) => toFlammeError(cause, { operation: 'patchRecord', variables: {} }),
-    });
-  });
+interface ActiveStreamSubscription {
+  closed: boolean;
+  fiber: Fiber.Fiber<void, unknown> | null;
+  readonly handlers: Parameters<SubscribeFn>[1];
 }
 
 /**
- * Consumes an Effect `Stream` of external {@link RecordPatch} updates (such as WebSocket or SSE
- * messages) and applies each chunk to the normalized cache in a single batched write.
+ * Turns an Effect `Stream` factory into a Flamme {@link SubscriptionTransport} so Effect-managed
+ * WebSocket, SSE, or worker feeds can drive schema-checked GraphQL subscriptions directly into the
+ * normalized cache.
  */
-export function patchStreamWith<E, R>(
-  client: Client,
-  stream: Stream.Stream<RecordPatch | readonly RecordPatch[], E, R>,
-  options: PatchStreamOptions = {},
-): Effect.Effect<void, E | FlammeError, R> {
-  const stopOnClearData = options.stopOnClearData !== false;
-  const patchOptions: PatchRecordOptions = {
-    ...(options.layer === undefined ? {} : { layer: options.layer }),
-    ...(options.create === undefined ? {} : { create: options.create }),
+export function streamSubscriptionTransport<E = unknown>(
+  open: (request: TransportRequest) => Stream.Stream<TransportResponse, E>,
+): SubscriptionTransport;
+export function streamSubscriptionTransport<E, R>(
+  open: (request: TransportRequest) => Stream.Stream<TransportResponse, E, R>,
+  options: StreamSubscriptionTransportOptions<R>,
+): SubscriptionTransport;
+export function streamSubscriptionTransport<E, R>(
+  open: (request: TransportRequest) => Stream.Stream<TransportResponse, E, R>,
+  options?: StreamSubscriptionTransportOptions<R>,
+): SubscriptionTransport {
+  const active = new Set<ActiveStreamSubscription>();
+  let disposed = false;
+
+  const fork = (effect: Effect.Effect<void, E, R>): Fiber.Fiber<void, E> => {
+    if (options !== undefined) {
+      return Effect.runForkWith(options.context)(effect);
+    }
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- overload without options constrains R to never
+    return Effect.runFork(effect as Effect.Effect<void, E>);
   };
-  if (!stopOnClearData) {
-    return runPatchStream(client, stream, patchOptions, null);
+
+  const transport = (
+    request: TransportRequest,
+    handlers: Parameters<SubscribeFn>[1],
+  ): (() => void) => {
+    if (disposed) {
+      handlers.error(
+        new NetworkError('The subscription transport was disposed, so no subscription can open.', {
+          hint: 'create a new transport, or subscribe before dispose()',
+        }),
+      );
+      return () => undefined;
+    }
+
+    let stream: Stream.Stream<TransportResponse, E, R>;
+    try {
+      stream = open(request);
+    } catch (error) {
+      handlers.error(error);
+      return () => undefined;
+    }
+
+    const entry: ActiveStreamSubscription = {
+      closed: false,
+      fiber: null,
+      handlers,
+    };
+    active.add(entry);
+    sync();
+
+    const program = Stream.runForEach(stream, (response) =>
+      Effect.sync(() => {
+        if (entry.closed) {
+          return;
+        }
+        handlers.next(response);
+      }),
+    ).pipe(
+      Effect.onExit((exit) =>
+        Effect.sync(() => {
+          if (entry.closed) {
+            return;
+          }
+          entry.closed = true;
+          active.delete(entry);
+          sync();
+          if (Exit.isSuccess(exit)) {
+            handlers.complete();
+            return;
+          }
+          handlers.error(Cause.squash(exit.cause));
+        }),
+      ),
+    );
+
+    const fiber = fork(program);
+    if (entry.closed) {
+      if (disposed) {
+        fiber.interruptUnsafe();
+      }
+      return () => undefined;
+    }
+    entry.fiber = fiber;
+
+    return () => {
+      if (entry.closed) {
+        return;
+      }
+      entry.closed = true;
+      active.delete(entry);
+      sync();
+      const running = entry.fiber;
+      entry.fiber = null;
+      running?.interruptUnsafe();
+    };
+  };
+
+  function sync(): void {
+    transport.disposed = disposed;
+    transport.active = active.size;
+    transport.connected = !disposed && active.size > 0;
   }
-  return Effect.scoped(
-    Effect.gen(function* () {
-      const cleared = yield* Deferred.make<void>();
-      const startEpoch = yield* Effect.acquireRelease(
-        Effect.sync(() => ({
-          epoch: client.cache.dataEpoch,
-          stop: client.cache.onDataCleared(() => {
-            Deferred.doneUnsafe(cleared, Exit.void);
-          }),
-        })),
-        ({ stop }) => Effect.sync(stop),
-      );
-      yield* runPatchStream(
-        client,
-        Stream.interruptWhen(stream, Deferred.await(cleared)),
-        patchOptions,
-        startEpoch.epoch,
-      );
-    }),
-  );
+
+  const dispose = (): void => {
+    if (disposed) {
+      return;
+    }
+    disposed = true;
+    const openEntries = [...active];
+    active.clear();
+    sync();
+    for (const entry of openEntries) {
+      entry.closed = true;
+      const running = entry.fiber;
+      entry.fiber = null;
+      running?.interruptUnsafe();
+    }
+    let failure: unknown;
+    for (const entry of openEntries) {
+      try {
+        entry.handlers.complete();
+      } catch (error) {
+        failure ??= error;
+      }
+    }
+    if (failure !== undefined) {
+      throw failure;
+    }
+  };
+
+  transport.dispose = dispose;
+  transport.disposed = false;
+  transport.connected = false;
+  transport.active = 0;
+  return transport;
 }

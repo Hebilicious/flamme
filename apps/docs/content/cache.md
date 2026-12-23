@@ -180,7 +180,6 @@ expected: The mounted child displays the updated name after the cache write and 
 
 | Method                                 | Effect                                        |
 | -------------------------------------- | --------------------------------------------- |
-| `cache.patchRecord(patch, options?)`   | Merges partial fields by typename and key     |
 | `cache.refresh(recordId \| recordIds)` | Marks records stale and re-reads subscribers  |
 | `cache.markRecordStale(recordId)`      | Marks one record stale                        |
 | `cache.markTypeStale(type)`            | Marks every record of that GraphQL type stale |
@@ -188,38 +187,6 @@ expected: The mounted child displays the updated name after the cache write and 
 | `QueryLifecycle.invalidate()`          | Marks `_ROOT_` stale and re-reads the query   |
 
 Staleness is invalidation-driven by default (`staleTime: 'infinite'`). Set a numeric `staleTime` (ms) on `createFlamme`, `createClient`, or `new Cache` to expire fields by age.
-
-### External streams and record patches
-
-When live updates arrive over a custom WebSocket or SSE channel instead of GraphQL subscriptions, call `client.patchRecord(patch, options?)` (single `RecordPatch` or array) to merge partial fields into normalized records by `typename` and key. Flamme resolves composite or custom `@key` fields from the client's `keys` configuration, ignores `undefined` entries, skips notifications when a field value is unchanged, and marks patched fields fresh.
-
-Pass `{ create: false }` to ignore updates for records not currently in cache (for example, a firehose ticker stream broadcasting symbols the user has not loaded).
-
-```ts:src/price-feed.ts
-import { connectCacheStream, type ExternalCacheStream } from '@flamme-graphql/runtime';
-
-const priceFeed: ExternalCacheStream = {
-  subscribe(push) {
-    const socket = new WebSocket('wss://ticker.example/ws');
-    socket.addEventListener('message', (event) => {
-      const tick = JSON.parse(String(event.data));
-      push({
-        typename: 'Stock',
-        id: tick.symbol,
-        fields: { price: tick.price, change: tick.delta },
-      });
-    });
-    return () => socket.close();
-  },
-};
-
-const disconnect = connectCacheStream(client, priceFeed, {
-  create: false,
-  restartOnClearData: false,
-});
-```
-
-`connectCacheStream` tears down the external feed automatically when `client.dispose()` runs. On `client.cache.clearData()`, it closes and reopens the feed by default (`restartOnClearData: true`) and drops late messages from the superseded connection; set `restartOnClearData: false` for public feeds that stay open across user sessions.
 
 ## Garbage collection and memory bounds
 
@@ -287,3 +254,40 @@ const fetch = createFetchTransport({
   preferGetForQueries: 'apq',
 });
 ```
+
+## External WebSocket and SSE streams
+
+`ClientConfig.subscribe` accepts any `SubscribeFn`, not only `graphql-transport-ws` or `graphql-sse`. If your backend pushes live updates over a custom WebSocket or SSE endpoint (such as a Cloudflare Durable Object `/ws` stream or `EventSource`), declare a `subscription` document selecting the updated entity fields and any `@list` operations, adapt each incoming frame to `{ data }`, and compose it with `createSubscriptionRouter`:
+
+```ts:src/client.ts
+import {
+  createClient,
+  createFetchTransport,
+  createSubscriptionRouter,
+  createWebSocketTransport,
+  type SubscribeFn,
+} from '@flamme-graphql/runtime';
+
+const marketFeed: SubscribeFn = (_request, handlers) => {
+  const socket = new WebSocket('/ws');
+  socket.addEventListener('message', (event) => {
+    const tick = JSON.parse(String(event.data));
+    handlers.next({ data: { marketStream: tick } });
+  });
+  socket.addEventListener('error', (event) => handlers.error(event));
+  return () => socket.close();
+};
+
+const subscribe = createSubscriptionRouter({
+  routes: { MarketStream: marketFeed },
+  fallback: createWebSocketTransport({ url: 'wss://api.example/graphql' }),
+});
+
+const client = createClient({
+  fetch: createFetchTransport({ url: '/graphql' }),
+  subscribe,
+  keys: { TickerView: ['ticker'] },
+});
+```
+
+Each emitted `{ data }` runs through `subscriptionPlugin`, merging selected fields into normalized records by key without wiping untouched fields, applying `@list` inserts or deletes, notifying only mounted queries and fragments whose fields changed, restarting automatically on `client.cache.clearData()` with stale-epoch drops, and closing when `client.dispose()` or `subscribe.dispose()` runs. Unmatched operations with no `fallback` report `SubscriptionTransportError` (`FLM3004`).

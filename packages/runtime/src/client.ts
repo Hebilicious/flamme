@@ -16,14 +16,7 @@ import type {
   FragmentReference,
   Variables,
 } from './artifact.js';
-import {
-  Cache,
-  type CacheGcConfig,
-  type ConnectionSnapshot,
-  type PatchRecordOptions,
-  type RecordPatch,
-  type WriteResult,
-} from './cache.js';
+import { Cache, type CacheGcConfig, type ConnectionSnapshot } from './cache.js';
 import { keyFieldsForType } from './cache/keys.js';
 import { NULL_PAGE_INFO } from './cache/pages.js';
 import type { IncrementalPatch } from './incremental.js';
@@ -439,18 +432,22 @@ export class Client {
     handlers?: SubscriptionHandlers<TData>,
   ): () => void {
     assertAlive(this, 'subscribe');
+    const internals = internalsOf(this, 'subscribe');
     const lifecycle = lifecycleFor(this, artifact, options.variables, handlers);
     const off = lifecycle.subscribe((result) => handlers?.next(result));
-    void lifecycle.fetch(options.variables ?? {}, queryOptionsOf(options)).catch(() => {});
     let closed = false;
-    return () => {
+    const close = (): void => {
       if (closed) {
         return;
       }
       closed = true;
+      internals.cleanups.delete(close);
       off();
       lifecycle.dispose();
     };
+    internals.cleanups.add(close);
+    void lifecycle.fetch(options.variables ?? {}, queryOptionsOf(options)).catch(() => {});
+    return close;
   }
 
   /** Masked read plus a subscription at fragment granularity. */
@@ -681,18 +678,6 @@ export class Client {
   hydrateMissing(snapshot: SerializedCache, options?: Omit<HydrateOptions, 'merge'>): void {
     assertAlive(this, 'hydrateMissing');
     this.cache.hydrateMissing(snapshot, options);
-  }
-
-  /**
-   * Merges one or more partial field updates into normalized cache records by typename and key,
-   * notifying active query and fragment subscribers for changed fields.
-   */
-  patchRecord(
-    patch: RecordPatch | readonly RecordPatch[],
-    options?: PatchRecordOptions,
-  ): WriteResult {
-    assertAlive(this, 'patchRecord');
-    return this.cache.patchRecord(patch, options);
   }
 
   /** Deliver coalesced notifications now instead of on the next microtask. */
@@ -1079,165 +1064,6 @@ export function attachObserverPlugin(client: Client, plugin: ClientPlugin): () =
       observerPlugins.delete(client);
     }
   };
-}
-
-/**
- * An external push source (such as a custom WebSocket, SSE `EventSource`, or worker channel) that
- * feeds partial record updates into Flamme's normalized cache.
- */
-export interface ExternalCacheStream {
-  /**
-   * Opens the external feed and invokes `push` with one or more {@link RecordPatch} updates.
-   * Returns a cleanup function called on disconnect, `client.dispose()`, or restart after `clearData()`.
-   */
-  subscribe(push: (patch: RecordPatch | readonly RecordPatch[]) => void): () => void;
-}
-
-export interface ConnectCacheStreamOptions extends PatchRecordOptions {
-  /**
-   * Close and reopen the external stream when `client.cache.clearData()` runs (account switch).
-   * Defaults to `true` so authenticated feeds reconnect with fresh credentials; set `false` for
-   * public feeds that stay connected across sessions.
-   */
-  readonly restartOnClearData?: boolean;
-  /**
-   * Optional error sink invoked if closing or reopening the external stream throws during a
-   * `clearData()` restart. Defaults to `console.error` so other clear listeners still run.
-   */
-  readonly onError?: (error: unknown) => void;
-}
-
-type ExternalStreamState =
-  | { readonly kind: 'opening'; readonly generation: number }
-  | { readonly kind: 'active'; readonly generation: number; readonly closeSource: () => void }
-  | { readonly kind: 'detached'; readonly generation: number }
-  | { readonly kind: 'closed' };
-
-/**
- * Connects an {@link ExternalCacheStream} to a `Client`, routing pushed patches through
- * `client.patchRecord` with automatic `client.dispose()` cleanup and `clearData()` epoch handling.
- */
-export function connectCacheStream(
-  client: Client,
-  stream: ExternalCacheStream,
-  options: ConnectCacheStreamOptions = {},
-): () => void {
-  assertAlive(client, 'connectCacheStream');
-  const internals = internalsOf(client, 'connectCacheStream');
-  const restartOnClearData = options.restartOnClearData !== false;
-  const patchOptions: PatchRecordOptions = {
-    ...(options.layer === undefined ? {} : { layer: options.layer }),
-    ...(options.create === undefined ? {} : { create: options.create }),
-  };
-
-  let nextGeneration = 1;
-  let state: ExternalStreamState = { kind: 'opening', generation: nextGeneration };
-  const currentState = (): ExternalStreamState => state;
-
-  const reportError = (error: unknown): void => {
-    if (options.onError !== undefined) {
-      try {
-        options.onError(error);
-      } catch {}
-      return;
-    }
-    console.error('[flamme] external cache stream error during clearData restart:', error);
-  };
-
-  const closeQuietly = (closeSource: () => void): void => {
-    try {
-      closeSource();
-    } catch (error) {
-      reportError(error);
-    }
-  };
-
-  const open = (): void => {
-    const openEpoch = client.cache.dataEpoch;
-    const generation = nextGeneration;
-    nextGeneration += 1;
-    state = { kind: 'opening', generation };
-    const closeSource = stream.subscribe((patch) => {
-      const current = currentState();
-      if (current.kind === 'closed' || current.kind === 'detached' || isClientDisposed(client)) {
-        return;
-      }
-      if (current.generation !== generation) {
-        return;
-      }
-      if (restartOnClearData && client.cache.dataEpoch !== openEpoch) {
-        return;
-      }
-      client.patchRecord(patch, patchOptions);
-    });
-    const afterSubscribe = currentState();
-    if (
-      afterSubscribe.kind === 'closed' ||
-      afterSubscribe.generation !== generation ||
-      isClientDisposed(client) ||
-      (restartOnClearData && client.cache.dataEpoch !== openEpoch)
-    ) {
-      closeQuietly(closeSource);
-      return;
-    }
-    state = { kind: 'active', generation, closeSource };
-  };
-
-  const stopClear = restartOnClearData
-    ? client.cache.onDataCleared(() => {
-        const previous = currentState();
-        if (previous.kind === 'closed') {
-          return;
-        }
-        const nextEpoch = client.cache.dataEpoch;
-        const restartGeneration = nextGeneration;
-        nextGeneration += 1;
-        state = { kind: 'detached', generation: restartGeneration };
-        if (previous.kind === 'active') {
-          closeQuietly(previous.closeSource);
-        }
-        const afterClose = currentState();
-        if (
-          afterClose.kind === 'closed' ||
-          afterClose.generation !== restartGeneration ||
-          client.cache.dataEpoch !== nextEpoch ||
-          isClientDisposed(client)
-        ) {
-          return;
-        }
-        try {
-          open();
-        } catch (error) {
-          const afterFail = currentState();
-          if (afterFail.kind !== 'closed' && client.cache.dataEpoch === nextEpoch) {
-            state = { kind: 'detached', generation: nextGeneration++ };
-          }
-          reportError(error);
-        }
-      })
-    : undefined;
-
-  const disconnect = (): void => {
-    const previous = currentState();
-    if (previous.kind === 'closed') {
-      return;
-    }
-    state = { kind: 'closed' };
-    stopClear?.();
-    internals.cleanups.delete(disconnect);
-    if (previous.kind === 'active') {
-      previous.closeSource();
-    }
-  };
-
-  internals.cleanups.add(disconnect);
-  try {
-    open();
-  } catch (error) {
-    disconnect();
-    throw error;
-  }
-  return disconnect;
 }
 
 /** The default plugin list for one artifact kind, with this client's user plugins (§5.2). */

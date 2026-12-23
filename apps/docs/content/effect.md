@@ -98,33 +98,24 @@ const program = subscribe(SpeciesToggled).pipe(
 );
 ```
 
-## External cache patches (`patchRecord` and `patchStream`)
-
-When live updates arrive from a non-GraphQL WebSocket or SSE feed, use `patchRecord` for single or batched partial record updates and `patchStream` to consume an Effect `Stream` of `RecordPatch` items directly into the normalized cache. Active queries, fragments, and Vue atoms re-render only when fields they select change, with zero network refetches.
+To drive a schema-checked subscription from an Effect `Stream` (such as a custom non-GraphQL WebSocket or SSE stream), wrap the stream factory in `streamSubscriptionTransport` and pass the returned `SubscriptionTransport` to `flammeLayer({ subscribe })` or `createSubscriptionRouter`:
 
 ```ts
-import { Effect, Stream } from "effect";
-import { patchRecord, patchStream } from "@flamme-graphql/effect";
+import { Stream } from "effect";
+import { createSubscriptionRouter } from "@flamme-graphql/runtime";
+import { flammeLayer, streamSubscriptionTransport } from "@flamme-graphql/effect";
 
-const singleUpdate = patchRecord({
-  typename: "Stock",
-  id: "AAPL",
-  fields: { price: 195.25 },
-});
-
-const liveTicker = patchStream(
-  tickerStream.pipe(
-    Stream.map((tick) => ({
-      typename: "Stock",
-      id: tick.symbol,
-      fields: { price: tick.price, change: tick.delta },
-    })),
-  ),
-  { create: false },
+const marketTransport = streamSubscriptionTransport((_request) =>
+  marketSocketStream.pipe(Stream.map((tick) => ({ data: { marketStream: tick } }))),
 );
+
+const layer = flammeLayer({
+  url: "/graphql",
+  subscribe: createSubscriptionRouter({ routes: { MarketStream: marketTransport } }),
+});
 ```
 
-`patchStream` batches each stream chunk into one cache write, preserves the source stream's error and requirement channels (`Effect<void, E | FlammeError, R | Flamme>`), and releases the stream's scope when the fiber is interrupted. On `client.cache.clearData()`, `patchStream` stops consuming and drops stale chunks by default (`stopOnClearData: true`) so a previous account's stream cannot write into the cleared cache; pass `{ stopOnClearData: false }` for public feeds that stay open across sessions. `ClientDisposedError` maps to `FlammeDisposedError`, and invalid record keys map to `FlammeRuntimeFailure` (`FLM4001`).
+Unsubscribing, restarting on `client.cache.clearData()`, or calling `dispose()` interrupts the underlying Effect fiber cleanly, and stream failures surface as `FlammeSubscriptionError`. When the stream requires Effect services `R`, capture them with `Effect.context<R>()` and pass `{ context }` as the second argument.
 
 ## Interruption, timeouts, and retries
 

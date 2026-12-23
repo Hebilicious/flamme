@@ -31,16 +31,9 @@ export type {
   FlammeQueueOutcome,
 } from './queue.js';
 
-export {
-  incremental,
-  mutate,
-  patchRecord,
-  patchStream,
-  prefetch,
-  query,
-  subscribe,
-} from './fns.js';
-export type { PatchStreamOptions } from './streams.js';
+export { incremental, mutate, prefetch, query, subscribe } from './fns.js';
+export { streamSubscriptionTransport } from './streams.js';
+export type { StreamSubscriptionTransportOptions } from './streams.js';
 export type {
   FlammeMutationOptions,
   FlammeMutationResult,
