@@ -935,7 +935,7 @@ describe('@list inside embedded composites', () => {
     warn.mockRestore();
   });
 
-  it('applies live list removals and inserts to keyed members inside a mixed embedded @list', () => {
+  it('preserves inline objects, nulls, and ordered keyed list operations inside a mixed embedded @list', () => {
     const mock = createMockTransport();
     const client = createClient({
       fetch: mock.fetch,
@@ -947,6 +947,7 @@ describe('@list inside embedded composites', () => {
         readonly feed: readonly (
           | { readonly __typename: 'LiveTapeEntry'; readonly id: string; readonly ticker: string }
           | { readonly __typename: 'InlineBanner'; readonly label: string }
+          | null
         )[];
       };
     }
@@ -970,7 +971,7 @@ describe('@list inside embedded composites', () => {
               fields: {
                 feed: {
                   type: 'FeedItem',
-                  modifiers: '[FeedItem!]!',
+                  modifiers: '[FeedItem]!',
                   keyRaw: 'feed',
                   visible: true,
                   list: { name: 'MixedFeed', connection: false, type: 'FeedItem' },
@@ -1007,6 +1008,7 @@ describe('@list inside embedded composites', () => {
           __typename: 'Panel',
           feed: [
             { __typename: 'LiveTapeEntry', id: 'trade-1', ticker: 'IRON' },
+            null,
             { __typename: 'InlineBanner', label: 'market-open' },
           ],
         },
@@ -1014,9 +1016,39 @@ describe('@list inside embedded composites', () => {
       variables: {},
     });
 
+    expect(
+      [...client.cache.storage.knownRecords()].filter((id) => id.startsWith('InlineBanner:')),
+    ).toEqual([]);
+    expect(client.readQuery(artifact, {}).data?.panel.feed).toEqual([
+      { __typename: 'LiveTapeEntry', id: 'trade-1', ticker: 'IRON' },
+      null,
+      { __typename: 'InlineBanner', label: 'market-open' },
+    ]);
+
+    client.cache.write({
+      selection: artifact.selection,
+      data: {
+        panel: {
+          __typename: 'Panel',
+          feed: [
+            { __typename: 'LiveTapeEntry', id: 'trade-1', ticker: 'IRON' },
+            null,
+            { __typename: 'InlineBanner', label: 'market-closed' },
+          ],
+        },
+      },
+      variables: {},
+    });
+    expect(client.readQuery(artifact, {}).data?.panel.feed).toEqual([
+      { __typename: 'LiveTapeEntry', id: 'trade-1', ticker: 'IRON' },
+      null,
+      { __typename: 'InlineBanner', label: 'market-closed' },
+    ]);
+
     client.cache.list('MixedFeed').remove('LiveTapeEntry:trade-1');
     expect(client.readQuery(artifact, {}).data?.panel.feed).toEqual([
-      { __typename: 'InlineBanner', label: 'market-open' },
+      null,
+      { __typename: 'InlineBanner', label: 'market-closed' },
     ]);
 
     const writeTrade = (id: string, ticker: string): void => {
@@ -1046,7 +1078,8 @@ describe('@list inside embedded composites', () => {
     writeTrade('trade-2', 'THOR');
     client.cache.list('MixedFeed').insert('LiveTapeEntry:trade-2', 'last');
     expect(client.readQuery(artifact, {}).data?.panel.feed).toEqual([
-      { __typename: 'InlineBanner', label: 'market-open' },
+      null,
+      { __typename: 'InlineBanner', label: 'market-closed' },
       { __typename: 'LiveTapeEntry', id: 'trade-2', ticker: 'THOR' },
     ]);
 
@@ -1054,8 +1087,32 @@ describe('@list inside embedded composites', () => {
     client.cache.list('MixedFeed').insert('LiveTapeEntry:trade-3', 'first');
     expect(client.readQuery(artifact, {}).data?.panel.feed).toEqual([
       { __typename: 'LiveTapeEntry', id: 'trade-3', ticker: 'LOKI' },
-      { __typename: 'InlineBanner', label: 'market-open' },
+      null,
+      { __typename: 'InlineBanner', label: 'market-closed' },
       { __typename: 'LiveTapeEntry', id: 'trade-2', ticker: 'THOR' },
+    ]);
+
+    client.cache.list('MixedFeed').remove('LiveTapeEntry:trade-3');
+    client.cache.write({
+      selection: artifact.selection,
+      data: {
+        panel: {
+          __typename: 'Panel',
+          feed: [
+            { __typename: 'LiveTapeEntry', id: 'trade-1', ticker: 'IRON' },
+            { __typename: 'LiveTapeEntry', id: 'trade-2', ticker: 'THOR' },
+            { __typename: 'InlineBanner', label: 'market-closed' },
+          ],
+        },
+      },
+      variables: {},
+    });
+    client.cache.list('MixedFeed').remove('LiveTapeEntry:trade-2');
+    client.cache.list('MixedFeed').insert('LiveTapeEntry:trade-2', 'first');
+    expect(client.readQuery(artifact, {}).data?.panel.feed).toEqual([
+      { __typename: 'LiveTapeEntry', id: 'trade-2', ticker: 'THOR' },
+      { __typename: 'LiveTapeEntry', id: 'trade-1', ticker: 'IRON' },
+      { __typename: 'InlineBanner', label: 'market-closed' },
     ]);
     client.dispose();
   });

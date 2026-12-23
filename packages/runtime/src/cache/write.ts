@@ -381,27 +381,8 @@ function inlineFieldValue(
       inlineElementValue(state, spec, element, ownerRecordId, `${fullFieldKey}[${index}]`),
     );
     if (spec.list !== undefined && !spec.list.connection) {
-      if (written.some((entry) => typeof entry === 'string')) {
-        const targets: RecordId[] = [];
-        for (let index = 0; index < value.length; index += 1) {
-          const entry = written[index];
-          if (typeof entry === 'string') {
-            targets.push(entry);
-            continue;
-          }
-          const single = asRecord(value[index]);
-          if (single === null) {
-            continue;
-          }
-          const elementType = concreteType(spec, single);
-          const target = `${elementType}:${computeID(state.context.config, elementType, single)}`;
-          targets.push(target);
-          writeRecord(state, selectionForWrite(spec, elementType), target, single);
-        }
-        seedMembership(state, spec, targets, mergeDirection(state, spec), ownerRecordId);
-        return targets;
-      }
-      seedMembership(state, spec, [], null, ownerRecordId);
+      const ids = written.filter((entry): entry is RecordId => typeof entry === 'string');
+      seedMembership(state, spec, ids, mergeDirection(state, spec), ownerRecordId);
     }
     return written;
   }

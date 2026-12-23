@@ -191,6 +191,7 @@ export class ListManager {
    * stored filters, and every filter lookup on it is `undefined`.
    */
   readonly #filters = new Map<string, Readonly<Record<string, unknown>>>();
+  readonly #insertPositions = new Map<string, Map<RecordId, 'first' | 'last'>>();
 
   constructor(storage: InMemoryStorage, options: ListManagerOptions = {}) {
     this.#storage = storage;
@@ -234,6 +235,11 @@ export class ListManager {
     for (const parentId of parentIds) {
       existing.add(parentId);
     }
+  }
+
+  /** Last explicit insert position (`'first'` or `'last'`) recorded for `recordId` in `name`. */
+  insertPosition(name: string, recordId: RecordId): 'first' | 'last' | undefined {
+    return this.#insertPositions.get(name)?.get(recordId);
   }
 
   /** Removes a list site when its declaring field or an enclosing embedded path is replaced with `null`. */
@@ -808,6 +814,7 @@ export class ListManager {
     this.#sites.clear();
     this.#parents.clear();
     this.#filters.clear();
+    this.#insertPositions.clear();
   }
 
   #insert(
@@ -835,6 +842,12 @@ export class ListManager {
       return;
     }
     this.#dropPending(spec.name, nodeId, layer);
+    let positions = this.#insertPositions.get(spec.name);
+    if (positions === undefined) {
+      positions = new Map();
+      this.#insertPositions.set(spec.name, positions);
+    }
+    positions.set(nodeId, position);
     this.#write(spec.name, insertAt(this.ids(spec.name, layer), nodeId, position), layer);
     this.#onInsert(spec, nodeId, position, layer, edge);
   }
