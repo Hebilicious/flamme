@@ -13,13 +13,19 @@ import type * as Stream from 'effect/Stream';
 import { expectTypeOf, test } from 'vitest';
 
 import type { LocalFirst } from '@flamme-graphql/local';
-import type { Client, GraphQLResponseError, QueryResult } from '@flamme-graphql/runtime';
+import type {
+  Client,
+  FetchHeaders,
+  GraphQLResponseError,
+  QueryResult,
+} from '@flamme-graphql/runtime';
 
 import type {
   Flamme,
   FlammeCacheMissError,
   FlammeConfig,
   FlammeDisposedError,
+  FlammeEndpointConfig,
   FlammeError,
   FlammeFragmentError,
   FlammeGraphQLError,
@@ -89,6 +95,7 @@ test('the layers provide Flamme and demand nothing', () => {
   expectTypeOf(flammeLayer(config)).toEqualTypeOf<Layer.Layer<Flamme>>();
   expectTypeOf(clientLayer).returns.toEqualTypeOf<Layer.Layer<Flamme>>();
   expectTypeOf(makeRuntime(config)).toEqualTypeOf<ManagedRuntime.ManagedRuntime<Flamme, never>>();
+  expectTypeOf<FlammeEndpointConfig['headers']>().toEqualTypeOf<FetchHeaders | undefined>();
 });
 
 declare const store: FlammeQueue;

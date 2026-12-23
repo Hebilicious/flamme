@@ -107,7 +107,7 @@ type FlammeConfig = FlammeEndpointConfig | FlammeTransportConfig;
 ```ts
 interface FlammeEndpointConfig extends FlammeConfigBase {
   readonly url: string;
-  readonly headers?: Readonly<Record<string, string>>;
+  readonly headers?: FetchHeaders;
   readonly fetch?: FetchLike;
   readonly credentials?: RequestCredentials;
 }
