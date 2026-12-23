@@ -23,12 +23,12 @@ import { queryValue } from '../../query-value.js';
 import { useSheets } from '../../sheet.js';
 import { recordLocalRead, setActiveSpecimenTypes } from '../../telemetry.js';
 
-const { data, partial, errors, refetch } = useQuery(TypeChart);
+const { data, errors, refetch } = useQuery(TypeChart);
 const route = useRoute();
 const router = useRouter();
 const chart = buildFullTypeChart();
 const verified = computed(() => {
-  const cells = partial.value ? null : data.value?.typeChart;
+  const cells = data.value?.typeChart;
   if (cells?.length !== chart.length) return false;
   const lookup = new Map(
     cells.map((cell) => [
@@ -316,12 +316,9 @@ function testAttack(type: PokemonTypeName) {
       />
     </ScreenScene>
     <footer>
-      <span
-        class="tool-meta"
-        :class="{ pending: !errors?.length && (!data || partial) }"
-        role="status"
-        >{{ verified ? '' : data && !partial ? 'Chart mismatch · Local' : 'Local' }}</span
-      >
+      <span class="tool-meta" :class="{ pending: !errors?.length && !data }" role="status">{{
+        verified ? '' : data ? 'Chart mismatch · Local' : 'Local'
+      }}</span>
       <button v-if="errors?.length" type="button" class="key retry" @click="refetch()">
         Retry
       </button>

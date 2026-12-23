@@ -1,5 +1,5 @@
 <fragment lang="graphql">
-fragment PartyBoard on TeamBox {
+fragment PartyBoard on TeamBox @partial {
   activeTeam {
     id
   }
@@ -40,7 +40,7 @@ fragment PartyBoard on TeamBox {
 <script setup vapor lang="ts">
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 import { prefetch } from '@flamme-graphql/router';
-import { useFlamme, useFragment } from '@flamme-graphql/vue';
+import { isComplete, useFlamme, useFragment } from '@flamme-graphql/vue';
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
 import {
   combinedEffectiveness,
@@ -84,10 +84,14 @@ const {
   renameTeam,
   deleteTeam,
 } = useTeams();
-const { data, partial } = useFragment(box, PartyBoard);
-const { errors, fetching, refetch } = useTeamRecords(partial);
+const { data } = useFragment(box, PartyBoard);
+const incomplete = computed(() => data.value !== null && !isComplete(data.value));
+const { errors, fetching, refetch } = useTeamRecords(incomplete);
 const members = computed(
-  () => data.value?.teams.find(({ id }) => id === data.value?.activeTeam.id)?.members ?? [],
+  () =>
+    data.value?.teams
+      ?.find((team) => team?.id === data.value?.activeTeam?.id)
+      ?.members?.flatMap((member) => (member ? [member] : [])) ?? [],
 );
 const count = computed(() => members.value.length);
 const route = useRoute();

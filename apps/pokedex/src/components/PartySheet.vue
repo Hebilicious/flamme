@@ -1,5 +1,5 @@
 <fragment lang="graphql">
-fragment PartyPreview on TeamBox {
+fragment PartyPreview on TeamBox @partial {
   activeTeam {
     id
   }
@@ -32,7 +32,7 @@ fragment PartyPreview on TeamBox {
 
 <script setup vapor lang="ts">
 import { computed, nextTick, shallowRef } from 'vue';
-import { useFragment, useQuery } from '@flamme-graphql/vue';
+import { isComplete, useFragment, useQuery } from '@flamme-graphql/vue';
 import { useRoute } from 'vue-router';
 import { formatDexNumber } from '../../shared/dex-search.js';
 import { loadedSpeciesList } from '../dex-types.js';
@@ -52,10 +52,13 @@ import NavLink from './NavLink.vue';
 const emit = defineEmits<{ readonly close: [] }>();
 const route = useRoute();
 const { box, partyIds, toggleMember, isFull } = useTeams();
-const { data: preview, partial } = useFragment(box, PartyPreview);
-useTeamRecords(partial);
+const { data: preview } = useFragment(box, PartyPreview);
+useTeamRecords(computed(() => preview.value !== null && !isComplete(preview.value)));
 const members = computed(
-  () => preview.value?.teams.find(({ id }) => id === preview.value?.activeTeam.id)?.members ?? [],
+  () =>
+    preview.value?.teams
+      ?.find((team) => team?.id === preview.value?.activeTeam?.id)
+      ?.members?.flatMap((member) => (member ? [member] : [])) ?? [],
 );
 const warning = computed(() => heldItemWarning(members.value.map(({ item }) => item)).warning);
 const tools = shallowRef<HTMLElement | null>(null);

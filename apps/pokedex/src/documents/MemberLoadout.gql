@@ -13,21 +13,6 @@ query MemberLoadout($id: Int!) {
         shortEffect
       }
     }
-    champions {
-      status
-      moves {
-        slug
-        name
-        type
-        damageClass
-        power
-        accuracy
-        pp
-        ...MoveTag
-      }
-      megaStones {
-        slug
-      }
-    }
+    ...MemberChampionsLearnset
   }
 }

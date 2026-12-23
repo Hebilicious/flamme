@@ -6,13 +6,13 @@ import AbilityHolders from './AbilityHolders.gql';
 import SpeciesRoster from './SpeciesRoster.vue';
 
 const props = defineProps<{ readonly slug: string; readonly count: number }>();
-const { data, partial, pending } = useFragment(() => holdersOf(props.slug), AbilityHolders, {
+const { data, pending } = useFragment(() => holdersOf(props.slug), AbilityHolders, {
   fetchMissing: true,
 });
 const { retry } = useRecordSpecies('ability');
 const groups = computed(() => {
   const ability = data.value;
-  if (!ability || partial.value) return null;
+  if (!ability) return null;
   return [false, true].map((hidden) => ({
     label: hidden ? 'Hidden' : 'Regular',
     heading: { icon: hidden ? ('shiny' as const) : ('species' as const) },

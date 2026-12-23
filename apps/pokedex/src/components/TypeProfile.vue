@@ -32,19 +32,15 @@ const emit = defineEmits<{
 }>();
 const sheets = useSheets();
 const lookup = computed(() => sheets.sheet.value === 'lookup');
-const { data, partial, errors, refetch } = useQuery(TypeExamples);
+const { data, errors, refetch } = useQuery(TypeExamples);
 const roster = useQuery(SpeciesList, undefined, { enabled: lookup });
-const species = computed(() =>
-  roster.partial.value ? null : loadedSpeciesList(roster.data.value)?.speciesList,
-);
+const species = computed(() => loadedSpeciesList(roster.data.value)?.speciesList ?? null);
 const matches = computed(() =>
-  partial.value
-    ? undefined
-    : data.value?.speciesList.filter(
-        (node) =>
-          node.types.some((t) => t.toLowerCase() === props.primary) &&
-          (!props.secondary || node.types.some((t) => t.toLowerCase() === props.secondary)),
-      ),
+  data.value?.speciesList.filter(
+    (node) =>
+      node.types.some((t) => t.toLowerCase() === props.primary) &&
+      (!props.secondary || node.types.some((t) => t.toLowerCase() === props.secondary)),
+  ),
 );
 const exact = computed(
   () => matches.value?.filter((node) => node.types.length === (props.secondary ? 2 : 1)) ?? [],
