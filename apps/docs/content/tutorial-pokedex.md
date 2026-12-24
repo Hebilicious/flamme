@@ -1,104 +1,151 @@
 ---
-title: "Pokedex tutorial"
+title: "Pokedex guide"
 group: "Guides"
 order: 1
 slug: "tutorial-pokedex"
 ---
 
-# Pokedex tutorial
+# Pokedex guide
 
-This tutorial walks through a complete Vue Pokedex app powered by Flamme: file-based routing, colocated fragments, cursor pagination, optimistic list mutations, deferred streaming, error handling, and offline-capable local-first sync.
+This guide walks through the Pokédex reference app, a pure Vue 3.6 Vapor app built with Flamme. Every file path and code excerpt below comes from the working app: compiler configuration, HTTP transport and local-first client setup, file-based routing with background loaders, fragment masking, `@loading` skeletons, `@partial` cache hydration, fragment-owned `@defer`, missing-field recovery with `createFragmentRef` and `useFragment().refetch()`, local and device-only mutations, and real-time telemetry plugins.
 
-Start with [Getting started](/getting-started) first if you need the minimal `package.json`, `tsconfig.json`, and `vite.config.ts` scaffold.
+Start with [Getting started](/getting-started) if you need the minimal `package.json`, `tsconfig.json`, and `vite.config.ts` scaffold.
 
-## 1. The GraphQL schema
+## 1. Compiler configuration
 
-The app queries `schema.graphql` with a species lookup, favorites list, cursor-paginated moves, and a `toggleFavorite` mutation:
-
-```graphql:schema.graphql (excerpt)
-type Query {
-  species(id: Int!, delay: Int): Species
-  favorites: [Species!]!
-}
-
-type Species {
-  id: Int!
-  pokedexNumber: Int!
-  name: String!
-  flavor_text: String!
-  favorite: Boolean!
-  evolution_chain: [Species!]!
-  moves(first: Int, after: String, last: Int, before: String): SpeciesMoveConnection!
-  types: [Type!]!
-  sprites: SpeciesSprites!
-}
-
-type Move {
-  name: String!
-  power: Int
-  accuracy: Int
-  pp: Int!
-  type: Type
-}
-
-type Mutation {
-  toggleFavorite(id: Int!): ToggleFavoriteOutput
-}
-```
-
-`Move.power`, `Move.accuracy`, and `Move.type` are nullable so the UI renders a dash when absent. The optional `delay` argument simulates slow responses to exercise loading skeletons and `@defer` patches.
-
-## 2. Compiler configuration
-
-Create `flamme.config.ts` at the project root:
+`flamme.config.ts` declares entity keys, non-`Node` refetch resolvers, embedded value-object merge rules, and background route loaders:
 
 ```ts:flamme.config.ts
 import { defineConfig } from '@flamme-graphql/core';
 import { flammeRoutesPlugin } from '@flamme-graphql/vite';
 
 export default defineConfig({
-  schemaPath: './schema.graphql',
+  schemaPath: './server/schema.graphql',
   include: ['src/**/*.{gql,graphql,vue}'],
+  runtimeDir: '.flamme',
+  types: {
+    Move: { keys: ['slug'], resolveQuery: { field: 'move', arg: 'slug', key: 'slug' } },
+    Ability: { keys: ['slug'], resolveQuery: { field: 'ability', arg: 'slug', key: 'slug' } },
+    Item: { keys: ['slug'] },
+    SpeciesMove: {
+      keys: ['learned_at', 'method', 'generation', 'move'],
+    },
+    SpeciesSprites: { merge: true },
+    SpeciesMedia: { merge: true },
+    SpeciesClassification: { merge: true },
+    SpeciesChampions: { merge: true },
+  },
+  routing: {
+    loaders: 'background',
+  },
   plugins: [flammeRoutesPlugin()],
 });
 ```
 
-With `@flamme-graphql/content-mapper` and `@vue/content-mapper` registered in `tsconfig.json`, `tsc --runExternalCode` checks `.vue` and `.gql` files directly in memory while `@flamme-graphql/vite` serves `virtual:flamme/runtime`, `virtual:flamme/routes`, and every `.gql` import with zero generated files on disk.
+Four decisions in this file shape the rest of the app:
 
-## 3. Creating the client
+- **Composite and slug keys (`keys`):** `Move`, `Ability`, and `Item` key by `slug` instead of `id`. `SpeciesMove` keys by all four learnset coordinates (`learned_at`, `method`, `generation`, `move`) so each learnset row normalizes without colliding across generations.
+- **Non-`Node` resolution (`resolveQuery`):** `Move` and `Ability` point missing-field recovery and `useFragment().refetch()` at `Query.move(slug:)` and `Query.ability(slug:)` without requiring Relay's `Node` interface.
+- **Embedded value-object merging (`merge: true`):** `SpeciesSprites`, `SpeciesMedia`, `SpeciesClassification`, and `SpeciesChampions` have no ID of their own, yet different routes select different subsets of their fields (for example, `SpeciesList` selects `media { has3d }` while `Info` selects `media { artwork artworkShiny }`). Marking them `merge: true` emits them into `cacheMerge` so overlapping writes merge cleanly without dev warnings.
+- **Background loaders (`loaders: 'background'`):** Navigation commits immediately so the next page paints its `@loading` frame while the loader fetches in flight.
 
-Wrap `createFlamme()` in a factory inside `src/client.ts` rather than a module singleton so every test and SSR request gets an isolated cache:
+## 2. Transport, client factory, and local-first setup
+
+`src/client.ts` wraps `createFetchTransport` with an offline fallback and builds a per-app container with `createFlamme`:
 
 ```ts:src/client.ts (excerpt)
-import { browserAdapter, type LocalAdapter, type LocalFirst } from '@flamme-graphql/local';
-import { createFlamme } from '@flamme-graphql/vue';
-import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';
+import { browserAdapter, type LocalFirst } from '@flamme-graphql/local';
+import {
+  GraphQLHttpError,
+  HttpError,
+  createFetchTransport,
+  type TransportFn,
+} from '@flamme-graphql/runtime';
+import { createFlamme, type FlammeApp } from '@flamme-graphql/vue';
+import { cacheKeys, cacheMerge, defaultKeys } from '$flamme';
+import { RETIRED_MUTATION, withDeviceTeams } from './device-teams.js';
+import Teams from './documents/Teams.gql';
+import {
+  attachTelemetry,
+  createTelemetryPlugin,
+  createTelemetryStore,
+  instrumentTransport,
+  recordSyncEvent,
+} from './telemetry.js';
+
+async function start({ client, ready }: FlammeApp, local: LocalFirst): Promise<void> {
+  await ready;
+  for (const { id, artifact } of local.queue)
+    if (artifact.name === RETIRED_MUTATION) void local.discard(id);
+  await client.query(Teams, { policy: 'NetworkOnly' });
+}
+
+export function createTransport(endpoint: string, options: TransportOptions = {}): TransportFn {
+  const http = createFetchTransport({ url: endpoint });
+  if (options.offlineFallback !== true) {
+    return http;
+  }
+  return async (request, signal) => {
+    const isMutation = request.artifact.kind === 'mutation';
+    if (!isMutation && typeof navigator !== 'undefined' && !navigator.onLine) {
+      return runOfflineFallback(request);
+    }
+    try {
+      return await http(request, signal);
+    } catch (error) {
+      if (
+        !isMutation &&
+        !signal?.aborted &&
+        !(error instanceof HttpError) &&
+        !(error instanceof GraphQLHttpError)
+      ) {
+        return runOfflineFallback(request);
+      }
+      throw error;
+    }
+  };
+}
 
 export function createAppClient(options: AppClientOptions = {}): AppClient {
+  const telemetry = createTelemetryStore();
   const flamme = createFlamme({
-    fetch: options.fetch ?? transport,
+    ...withDeviceTeams(
+      instrumentTransport(options.fetch ?? transport, false, telemetry),
+      options.teams,
+    ),
+    plugins: [createTelemetryPlugin(telemetry)],
     keys: cacheKeys,
+    mergeTypes: cacheMerge,
     defaultKeys,
     local: {
       adapter: options.adapter ?? browserAdapter(),
       key: options.key ?? LOCAL_SNAPSHOT_KEY,
-      ...(options.online === undefined ? {} : { online: options.online }),
+      maxAge: DEFAULT_POKEDEX_MAX_AGE,
+      queryMaxAge: POKEDEX_QUERY_MAX_AGE,
     },
-    ...(options.hydrate === undefined ? {} : { hydrate: options.hydrate }),
   });
-
-  if (flamme.local === null) {
-    throw new Error('Expected createFlamme() to initialize the local-first store');
+  attachTelemetry(flamme.client, telemetry);
+  const local = flamme.local;
+  if (local === null) {
+    throw new Error('createFlamme() built no local store although the app asked for one');
   }
-  return { ...flamme, local: flamme.local };
+  local.subscribe((event) => recordSyncEvent(event, telemetry));
+  const ready = start(flamme, local);
+  ready.catch(() => undefined);
+  return { ...flamme, local, ready };
 }
 ```
 
-Passing `cacheKeys` and `defaultKeys` from `virtual:flamme/runtime` aligns record IDs with your schema keys, and `local` enables durable IndexedDB persistence plus an offline mutation queue. The transport adds `Accept: multipart/mixed; deferSpec=20220824, application/json` (`INCREMENTAL_ACCEPT`) only for operations using `@defer` or `@stream`.
+Key pieces in `createAppClient()`:
 
-## 4. Wiring the app entry
+- `createFetchTransport({ url: endpoint })` handles JSON POST bodies, automatic `Accept: multipart/mixed; deferSpec=20220824, application/json` for `@defer`/`@stream` operations, multipart response parsing, and typed `HttpError` / `GraphQLHttpError` failures.
+- `keys: cacheKeys`, `mergeTypes: cacheMerge`, and `defaultKeys` come straight from the generated `$flamme` barrel so runtime normalization matches `flamme.config.ts`.
+- `local` persists the base cache layer to IndexedDB (with `localStorage` fallback), expires detail pages after 1 hour (`queryMaxAge`) while keeping catalog indexes for 24 hours (`maxAge`), and queues offline mutations durably.
+- `createTelemetryPlugin(telemetry)` attaches a `ClientPlugin` whose `end` hook counts real cache hits per `Client` instance (`WeakMap<Client, TelemetryStore>`), so SSR requests and tests never share module-level counters.
 
-In `src/main.ts`, await `flamme.ready` before creating the router so restored local-first data is already warm when the first loader runs, then mount with `createVaporApp`:
+## 3. Bootstrapping pure Vue 3.6 Vapor
+
+`src/main.ts` awaits `flamme.ready` before creating the router, then mounts with `createVaporApp` (no VDOM runtime and no `vaporInteropPlugin`):
 
 ```ts:src/main.ts (excerpt)
 import { DataLoaderPlugin } from '@flamme-graphql/router';
@@ -128,13 +175,15 @@ async function start(): Promise<void> {
 void start();
 ```
 
-## 5. Routes and redirects
+Awaiting `flamme.ready` before `createAppRouter` ensures restored IndexedDB snapshots and pending optimistic layers are already in the cache before the first route loader runs.
 
-`src/routes.ts` wraps `createFlammeRouter` and adds a legacy `/pokemon/:id` redirect alongside generated file-based routes:
+## 4. File-based routes, loaders, and prefetch
+
+`flammeRoutesPlugin()` scans `src/pages/**` and writes `$flamme/routes`. `src/routes.ts` passes those generated records to `createFlammeRouter` alongside two handwritten redirects (`/pokemon/:id` and the catch-all fallback):
 
 ```ts:src/routes.ts (excerpt)
 import { createFlammeRouter, type FlammeRoute } from '@flamme-graphql/router/auto';
-import { records } from 'virtual:flamme/routes';
+import { records } from '$flamme/routes';
 
 export const handwrittenRoutes: readonly FlammeRoute[] = [
   {
@@ -144,19 +193,26 @@ export const handwrittenRoutes: readonly FlammeRoute[] = [
     meta: { flamme: 'page' },
     redirect: (to) => ({ name: '[[id]]', params: { id: String(to.params['id']) } }),
   },
+  {
+    name: 'unknown',
+    path: '/:rest(.*)*',
+    parent: '+layout',
+    meta: { flamme: 'page' },
+    redirect: { name: 'dex' },
+  },
 ];
 
-export async function createAppRouter(options: AppRouterOptions): Promise<FlammeRouter> {
-  const routes = options.loaders === false ? stripLoaders(records) : records;
+export async function createAppRouter(options: AppRouterOptions) {
   return createFlammeRouter({
     client: options.client,
-    routes,
+    history: options.history,
+    routes: records,
     handwritten: handwrittenRoutes,
   });
 }
 ```
 
-The generated record for `src/pages/[[id]]/+page.vue` coerces `params.id` into `$id: Int!` automatically.
+The generated record for `src/pages/[[id]]/+page.vue` coerces `params.id` into `$id: Int!`. Hovering a species card calls `prefetchRoute(client, router, speciesPath(id))` so the destination query starts before click and joins the navigation loader with zero duplicate requests.
 
 ```proof
 id: one-request-per-navigation
@@ -165,261 +221,252 @@ check: one-request-per-navigation
 expected: The first navigation to a species page sends one request; navigating back to a previously visited species sends zero.
 ```
 
-## 6. Layout and favorites bar
+## 5. Root `@loading` frames with `isLoaded` and `LoadedBranchOf`
 
-`src/pages/+layout.vue` renders the persistent header, favorites bar, and `<RouterView />`:
+`src/pages/dex/+page.gql` declares a root `@loading` query with a counted skeleton list:
 
-```vue:src/pages/+layout.vue (excerpt)
-<template>
-  <main class="app">
-    <h1 class="app-title">Pokédex</h1>
-    <FavoritesContainer />
-    <RouterView />
-  </main>
-</template>
-```
-
-`FavoritesContainer` reads `src/documents/Favorites.gql` with `useQuery(Favorites)` and registers the list via `@list(name: "FavoriteSpecies")`:
-
-```graphql:src/documents/Favorites.gql
-query Favorites @loading {
-  favorites @list(name: "FavoriteSpecies") {
+```graphql:src/pages/dex/+page.gql
+query SpeciesList @loading {
+  speciesCount
+  types
+  speciesList(limit: 1025) @loading(count: 8) {
     id
-    ...FavoritePreview
-  }
-}
-```
-
-Because the layout stays mounted across species routes, `Favorites` fetches once and updates automatically whenever a mutation spreads `...FavoriteSpecies_toggle`.
-
-## 7. The page query and view states
-
-Place the route query in `src/pages/[[id]]/+page.gql`:
-
-```graphql:src/pages/[[id]]/+page.gql
-query Info($id: Int! = 1) @loading {
-  species(id: $id, delay: 500) {
-    id
-    pokedexNumber
     name
-    flavor_text
-    favorite
-    ...SpriteInfo
-    ...SpeciesTypes
-    ... @defer(label: "evolutionChain") {
-      evolution_chain @loading(count: 3) {
-        id
-        ...SpeciesPreview
-      }
+    types
+    generation
+    baseStatTotal
+    base_stats
+    classification {
+      genus
+      japaneseName
+      isStarter
+      isLegendary
+      isMythical
+      isBaby
+      isUltraBeast
+      isParadox
     }
-    moves(first: 1) @paginate(mode: SinglePage) {
-      edges @loading(count: 1) {
-        node {
-          learned_at
-          method
-          move {
-            name
-            accuracy
-            power
-            pp
-            type
-          }
-          ...MoveDisplay
-        }
-      }
-      pageInfo {
-        hasNextPage
-        hasPreviousPage
-      }
+    media {
+      has3d
     }
+    ...DexRow
   }
 }
 ```
 
-`$id: Int! = 1` defaults `/` to species 1, `@loading` synthesizes skeleton frames, `@defer` streams the evolution chain after initial paint, `@paginate(mode: SinglePage)` powers move stepping, and fragment spreads pull child requirements into the single request.
+The compiler brands both root and nested loading frames with `" $loadingFrame": true`. `src/dex-types.ts` and `src/species-types.ts` narrow both at compile time and at runtime with `LoadedBranchOf` and `isLoaded` from `@flamme-graphql/vue`:
 
-Read the route query in `src/pages/[[id]]/+page.vue`:
+```ts:src/dex-types.ts
+import { isLoaded, type LoadedBranchOf } from '@flamme-graphql/vue';
+import type { SpeciesList$result } from './pages/dex/+page.gql';
 
-```vue:src/pages/[[id]]/+page.vue (excerpt)
-<script setup vapor lang="ts">
-import { usePageQuery } from '@flamme-graphql/router/auto';
-import { isLoaded } from '@flamme-graphql/vue';
-import { computed } from 'vue';
-import Info from './+page.gql';
+export type LoadedSpeciesList = LoadedBranchOf<SpeciesList$result>;
+export type DexNode = LoadedSpeciesList['speciesList'][number];
 
-const query = usePageQuery(Info);
-const { data, errors, fetching, refetch, hasNextPage, loadNextPage } = query;
-
-const species = computed(() => {
-  const value = data.value?.species ?? null;
-  return value !== null && isLoaded(value) ? value : null;
-});
-
-const failed = computed(
-  () => species.value === null && !fetching.value && (errors.value?.length ?? 0) > 0,
-);
-
-const loading = computed(() => species.value === null && !failed.value);
-</script>
+export function loadedSpeciesList(
+  value: SpeciesList$result | null | undefined,
+): LoadedSpeciesList | null {
+  if (value === undefined || value === null || !isLoaded(value)) {
+    return null;
+  }
+  return value;
+}
 ```
 
-Because `dataLoader()` registers `QueryLoaderError` as expected, visiting `/152` still mounts the page so you can display the GraphQL error alongside a **Retry** button calling `refetch()`.
+On the species detail page (`src/pages/[[id]]/+page.vue`), `usePageQuery(Info)` reads the background loader result and uses the same `isLoaded(value)` guard on `data.value?.species`.
 
-## 8. Colocating fragments with components
+## 6. Colocated fragments and masking
 
-Each UI section owns its fragment (either inline in `<fragment lang="graphql">` or as a sibling `.gql` file in its folder; enforced by `FLM1075`/`FLM1076`):
+Components declare their own GraphQL requirements either inline with `<fragment lang="graphql">` inside the `.vue` file or in a sibling `.gql` file inside the component folder:
 
-| Fragment                 | Type          | Owner                 | Spread by                   |
-| ------------------------ | ------------- | --------------------- | --------------------------- |
-| `SpriteInfo`             | `Species`     | `Sprite/Sprite.vue`   | `Info`, `SpeciesPreview`    |
-| `SpeciesTypes`           | `Species`     | `SpeciesTypes.vue`    | `Info`                      |
-| `SpeciesPreview`         | `Species`     | `SpeciesPreview.vue`  | `Info` (`evolution_chain`)  |
-| `MoveDisplay`            | `SpeciesMove` | `MoveDisplay.vue`     | `Info` (`moves.edges.node`) |
-| `FavoritePreview`        | `Species`     | `FavoritePreview.vue` | `Favorites`                 |
-| `FavoriteSpecies_toggle` | `Species`     | Generated by `@list`  | `ToggleFavorite`            |
+| Fragment                  | Type      | Location                                           | Pattern                                     |
+| ------------------------- | --------- | -------------------------------------------------- | ------------------------------------------- |
+| `SpriteInfo`              | `Species` | `components/Sprite/SpriteInfo.gql`                 | `@loading` leaf narrowing with `isPending`  |
+| `DexRow`                  | `Species` | `components/DexRow/DexRow.gql`                     | Masked row fragment spread by `SpeciesList` |
+| `FavoritePreview`         | `Species` | `components/FavoritePreview/FavoritePreview.gql`   | Shared by rail tiles and drawer search      |
+| `PartyBoard`              | `TeamBox` | `pages/party/+page.vue` (`<fragment>`)             | `@partial` fragment + `isComplete(data)`    |
+| `MemberChampionsLearnset` | `Species` | `components/MemberMovesStation.vue` (`<fragment>`) | Fragment-owned `@defer(label: "champions")` |
+| `AbilityHolders`          | `Ability` | `components/AbilityHolders.gql`                    | Key-based `createFragmentRef` + `refetch()` |
+| `MoveLearners`            | `Move`    | `components/MoveLearners.gql`                      | Key-based `createFragmentRef` + `refetch()` |
 
-For `@loading` fragments, leaf fields are typed `LoadingType | T`; narrow them with `isPending()` inside a `computed`:
+Parents pass masked `$key` objects down without seeing child fields. When a parent needs a synchronous cache read for filtering (as `FavoritesContainer.vue` does for favorite drawer search), `client.readFragment(FavoriteFragment, favorite)` accepts the masked `$key` directly with no manual `fragmentKey` unwrapping.
 
-```vue:src/components/Sprite.vue (excerpt)
+## 7. Opt-in partial rendering with `@partial` and `isComplete`
+
+By default, Flamme holds back incomplete cache reads as `null` so components never render half-populated records. The Team Builder (`src/pages/party/+page.vue`) deliberately opts into partial rendering on `PartyBoard` so saved team slots render immediately from device storage while linked species, abilities, items, and moves hydrate from the server:
+
+```vue:src/pages/party/+page.vue (excerpt)
 <fragment lang="graphql">
-fragment SpriteInfo on Species @loading {
-  name
-  sprites {
-    front
+fragment PartyBoard on TeamBox @partial {
+  activeTeam {
+    id
+  }
+  teams {
+    id
+    members {
+      id
+      ...MemberTraining
+      species {
+        id
+        name
+        types
+      }
+      ability {
+        slug
+        name
+      }
+      item {
+        slug
+        name
+        icon
+      }
+      moves {
+        slug
+        type
+        damageClass
+        ...MoveTag
+      }
+    }
   }
 }
 </fragment>
 
 <script setup vapor lang="ts">
-import { fragmentProp, isPending, useFragment } from '@flamme-graphql/vue';
 import { computed } from 'vue';
+import { isComplete, useFragment } from '@flamme-graphql/vue';
+import { useTeamRecords } from '../../team-records.js';
+import { useTeams } from '../../teams.js';
 
-const props = defineProps({
-  species: fragmentProp(SpriteInfo, { nullable: true }),
-});
-const { data, pending } = useFragment(() => props.species, SpriteInfo);
-
-const info = computed(() => {
-  const value = data.value;
-  if (value === null || pending.value) return null;
-  return isPending(value.name) || isPending(value.sprites.front)
-    ? null
-    : { name: value.name, front: value.sprites.front };
-});
+const { box } = useTeams();
+const { data } = useFragment(box, PartyBoard);
+const incomplete = computed(() => data.value !== null && !isComplete(data.value));
+const { errors, fetching, refetch } = useTeamRecords(incomplete);
 </script>
 ```
 
-Masking guarantees `SpeciesPanel` cannot read `props.species.sprites.front`: only `Sprite.vue` unmasks it.
+Every field in `PartyBoard$data` is deeply optional because of `@partial`. Checking `isComplete(data.value)` detects when any linked species, ability, item, or move is still missing from cache and drives `useTeamRecords()` to hydrate them in one request.
 
-::: warning Embedded types without key fields
-`SpeciesMove` has no `id` or `@key` field, so it is stored inline as an embedded object (`FLM1023`). `MoveBrowser` reads `MoveDisplay`'s fields directly from `Info` instead of calling `useFragment()`.
-:::
+## 8. Fragment-owned `@defer` in pure Vapor
 
-## 9. Paginating moves
+In `src/components/MemberMovesStation.vue`, the fragment itself owns `@defer(label: "champions")`. Because the app runs pure Vue 3.6 Vapor without `vaporInteropPlugin`, it reads the deferred status with `useDeferred(championsLoadout, 'champions')`:
 
-`moves(first: 1) @paginate(mode: SinglePage)` replaces the visible page on each step and caches previously viewed cursors:
-
-```vue:src/components/MoveBrowser.vue (excerpt)
-<script setup vapor lang="ts">
-const firstMove = computed(() => props.species?.moves.edges[0]?.node ?? null);
-</script>
-
-<template>
-  <button
-    type="button"
-    :disabled="loading || loadingPreviousPage || !hasPreviousPage"
-    @click="emit('previous')"
-  >
-    Previous
-  </button>
-  <button
-    type="button"
-    :disabled="loading || loadingNextPage || !hasNextPage"
-    @click="emit('next')"
-  >
-    Next
-  </button>
-</template>
-```
-
-Paging runs on a dedicated store so `loadingNextPage` / `loadingPreviousPage` update without flipping the main query's `fetching` ref, stepping backward hits cache with zero requests, and `@loading(count: 1)` prevents layout shift.
-
-## 10. Optimistic favorite toggles
-
-The star button updates both `species.favorite` and the layout's `FavoriteSpecies` list in one mutation:
-
-```graphql:src/documents/ToggleFavorite.gql
-mutation ToggleFavorite($id: Int!) {
-  toggleFavorite(id: $id) {
-    species {
-      id
-      favorite
-      ...FavoriteSpecies_toggle
+```vue:src/components/MemberMovesStation.vue (excerpt)
+<fragment lang="graphql">
+fragment MemberChampionsLearnset on Species {
+  id
+  types
+  ... @defer(label: "champions") {
+    champions {
+      status
+      moves {
+        slug
+        name
+        type
+        damageClass
+        power
+        accuracy
+        pp
+        ...MoveTag
+      }
     }
   }
 }
+</fragment>
+
+<script setup vapor lang="ts">
+import { computed } from 'vue';
+import { useDeferred, useFragment } from '@flamme-graphql/vue';
+
+const props = defineProps<{
+  readonly species: MemberChampionsLearnset$key | null | undefined;
+}>();
+
+const championsLoadout = useFragment(() => props.species, MemberChampionsLearnset);
+const championsBoundary = useDeferred(championsLoadout, 'champions');
+const learnsetFailed = computed(
+  () => championsBoundary.failed.value || Boolean(championsLoadout.errors.value?.length),
+);
+const learnsetPending = computed(
+  () => !learnsetFailed.value && (!championsLoadout.data.value?.champions || championsBoundary.pending.value),
+);
+</script>
 ```
 
-```ts:src/pages/[[id]]/+page.vue (excerpt)
-import { useMutation, useSyncStatus } from '@flamme-graphql/vue';
-import ToggleFavorite from '../../documents/ToggleFavorite.gql';
+Each mounted occurrence tracks its own deferred status independently, so opening the loadout sheet paints base species data immediately and swaps in the Champions learnset when the multipart patch arrives.
 
-const { online, pending: queuedChanges } = useSyncStatus();
-const { mutate, pending: favoritePending, errors: mutationErrors } = useMutation(ToggleFavorite);
+## 9. On-demand fragments with `createFragmentRef` and `useFragment().refetch()`
 
-async function toggleFavorite(): Promise<void> {
-  const current = species.value;
-  if (current === null) return;
+The Moves (`/moves`) and Abilities (`/abilities`) compendium indexes load lightweight rows without every species that learns a move or holds an ability. When a user expands one row, `AbilityHolders.vue` constructs a typed fragment reference from its slug with `createFragmentRef`, enables `fetchMissing: true`, and wires the retry button straight to `refetch()`:
 
-  await mutate({
-    variables: { id: current.id },
-    optimistic: {
-      toggleFavorite: {
-        species: { id: current.id, favorite: !current.favorite },
-      },
-    },
-  });
+```vue:src/components/AbilityHolders.vue (excerpt)
+<script setup vapor lang="ts">
+import { createFragmentRef, useFragment } from '@flamme-graphql/vue';
+import AbilityHolders from './AbilityHolders.gql';
 
-  mutationError.value = mutationErrors.value?.[0]?.message ?? null;
+const props = defineProps<{ readonly slug: string; readonly count: number }>();
+const { data, pending, refetch } = useFragment(
+  () => createFragmentRef(AbilityHolders, props.slug),
+  AbilityHolders,
+  { fetchMissing: true },
+);
+</script>
+```
+
+While scrolling, `useRecordSpecies` pre-warms visible rows in a single batched request per tick using `client.readFragment(artifact, ref)` and `client.fetchMissingFields(artifact, ref)`, both of which accept the `createFragmentRef` key directly.
+
+## 10. Idempotent local-first mutations and device-only mutations
+
+The Pokédex uses two distinct mutation patterns through `useMutation`:
+
+### Queued, idempotent server mutations (`mutateOutcome` and `discard`)
+
+Favorites use two idempotent documents (`SetFavoriteOn.gql` with `...FavoriteSpecies_insert` and `SetFavoriteOff.gql` with `...FavoriteSpecies_remove`) so replaying an offline queue after reload can never invert a user's choice. `src/favorite-write.ts` calls `mutateOutcome()` and `discard()` on `useMutation` so concurrent clicks each get their own `confirmed`, `queued`, `parked`, or `failed` result without overwriting a shared ref:
+
+```ts:src/favorite-write.ts (excerpt)
+import { useMutation } from '@flamme-graphql/vue';
+import SetFavoriteOff from './SetFavoriteOff.gql';
+import SetFavoriteOn from './SetFavoriteOn.gql';
+
+const favoriteOn = useMutation(SetFavoriteOn);
+const favoriteOff = useMutation(SetFavoriteOff);
+
+if (request.discard !== null) {
+  await favoriteOn.discard(request.discard);
+}
+
+const outcome = await (favorite ? favoriteOn : favoriteOff).mutateOutcome({
+  variables: { id },
+  optimistic: { setFavorite: { species: { id, favorite } } },
+});
+
+if (outcome.status === 'parked') {
+  rejectFavorite(id, outcome.error.message, outcome.id, made, seq);
 }
 ```
 
-Clicking the star updates the icon and favorites bar on the same frame. Offline toggles queue durably, survive reloads, surface via `queuedChanges`, and replay once reconnected.
+When a write parks, the state machine retains `outcome.id` so the UI can offer a retry and discards that queue entry only when a superseding write or retry replaces it.
 
-## 11. Streaming the evolution chain with `@defer`
+### Device-local mutations (`{ local: false }`) and cross-tab subscriptions
 
-Wrap the evolution row in `<Deferred>` matching the query's `label`:
+Teams live in browser storage behind the `withDeviceTeams` transport adapter (`src/device-teams.ts`). Because edits write directly to device storage without entering the offline network queue, `src/teams.ts` opts each team mutation out of the local-first queue with `{ local: false }` while `useSubscription(TeamBoxChanged)` syncs changes from other tabs into the normalized cache:
 
-```vue:src/components/SpeciesPanel.vue (excerpt)
-<Deferred :result="props.result" label="evolutionChain">
-  <template #default>
-    <template v-for="(form, index) in forms" :key="index">
-      <SpeciesPreview v-if="form" :species="form" :number="index + 1" />
-      <SpeciesPreviewPlaceholder v-else :number="index + 1" />
-    </template>
-  </template>
-  <template #fallback="{ failed }">
-    <span v-if="failed" class="warning">Could not load evolution chain</span>
-    <SpeciesPreviewPlaceholder
-      v-else
-      v-for="index in EVOLUTION_SLOTS"
-      :key="index"
-      :number="index"
-    />
-  </template>
-</Deferred>
+```ts:src/teams.ts (excerpt)
+import { useMutation, useQuery, useSubscription } from '@flamme-graphql/vue';
+import ArrangeTeam from './documents/ArrangeTeam.gql';
+import TeamBoxChanged from './documents/TeamBoxChanged.gql';
+import Teams from './documents/Teams.gql';
+
+const { data } = useQuery(Teams);
+useSubscription(TeamBoxChanged);
+const arrangeTeam = useMutation(ArrangeTeam, { local: false });
 ```
 
-The species card paints on the first payload while three placeholders hold space; when the deferred patch arrives on the same HTTP stream, `<Deferred>` swaps to `#default`.
+## 11. Run and verify
 
-## 12. Run and verify
-
-Start Vite directly (no pre-codegen step needed) and verify types and GraphQL documents in CI:
+Start Vite directly and verify types and GraphQL documents in CI:
 
 ```bash
 pnpm exec vite
 pnpm exec tsc --runExternalCode --noEmit
 pnpm exec flamme check
 ```
-
-Open `/` to browse species, toggle favorites online and offline, page through moves, and visit `/152` to verify error rendering and retry.
