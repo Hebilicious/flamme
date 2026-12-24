@@ -4072,14 +4072,21 @@ consumer downstream (the child prop, the dex number, the favourite button) sees 
 ```ts
 export interface FragmentHandle<TData> {
   readonly data: ComputedRef<TData | null>
-  /** The parent's frame for this fragment is a placeholder. */
+  /** The parent's frame for this fragment is a placeholder, or recovery/refetch is running. */
   readonly pending: ComputedRef<boolean>
+  readonly partial: ComputedRef<boolean>
+  readonly errors: ComputedRef<readonly GraphQLResponseError[] | null>
+  readonly deferred: ComputedRef<DeferredState>
+  readonly hasNext: ComputedRef<boolean>
+  /** Re-fetches the current fragment record via its refetch companion (`NetworkOnly`). */
+  refetch(): Promise<void>
 }
 
 export function useFragment<A extends Artifact<'fragment', unknown, unknown, unknown>>(
   reference: MaybeRefOrGetter<ArtifactKey<A> | null | undefined>,
   artifact: A,
-): FragmentHandle<ArtifactData<A>>
+  options?: UseFragmentOptions,
+): ThenableFragmentHandle<ArtifactData<A>>
 ```
 
 Semantics (D3, `[houdini-architecture.md C]`):
@@ -4183,14 +4190,31 @@ export interface MutateOptions<TData, TInput> {
   readonly throwOnError?: boolean
 }
 
+export interface UseMutationOptions {
+  /** Route through the installed local-first queue when available (default `true`). Set `false` to execute directly via `client.mutate`. */
+  readonly local?: boolean
+}
+
+export type MutationOutcome<TData> =
+  | { readonly status: 'confirmed'; readonly data: TData | null }
+  | { readonly status: 'queued'; readonly id: string }
+  | { readonly status: 'parked'; readonly id: string; readonly error: LocalError }
+  | { readonly status: 'failed'; readonly errors: readonly GraphQLResponseError[] }
+
 export interface MutationHandle<TData, TInput> {
   mutate(options: MutateOptions<TData, TInput>): Promise<TData | null>
+  mutateOutcome(options: MutateOptions<TData, TInput>): Promise<MutationOutcome<TData>>
+  discard(entryId: string): Promise<void>
   readonly pending: ComputedRef<boolean>
+  readonly fetching: ComputedRef<boolean>
   readonly errors: ShallowRef<readonly GraphQLResponseError[] | null>
+  readonly data: ShallowRef<TData | null>
+  readonly outcome: ShallowRef<MutationOutcome<TData> | null>
 }
 
 export function useMutation<A extends Artifact<'mutation', unknown, unknown>>(
   artifact: A,
+  options?: UseMutationOptions,
 ): MutationHandle<ArtifactData<A>, ArtifactInput<A>>
 ```
 

@@ -36,10 +36,10 @@ const { data, fetching, errors } = useQuery(SpeciesList);
 
 ## Exports
 
-- App setup: `createFlamme` (accepting `gc`, `staleTime`, `refetchOnFocus`, `refetchOnReconnect`, `persistedQueries`, `scalars`, `fetchMissing`, `local`, and `devtools` options), `FlammePlugin`, `useFlamme`, `useClientFor`, `bindClient`.
-- Composables: `useQuery` (supporting `pollInterval` with visibility pause/resume, `refetchOnFocus`, and `refetchOnReconnect`), `useAwaitedQuery`, `useFragment` (supporting `fetchMissing` and `<Suspense>`), `useRefetchableFragment`, `usePaginatedFragment`, `useMutation` (rejects with the full structured `GraphQLResponseError[]` consistently with `client.mutate`), `useSubscription`, `useDeferred`, `useSyncStatus`.
+- App setup: `createFlamme` (accepting `mergeTypes`, `gc`, `staleTime`, `refetchOnFocus`, `refetchOnReconnect`, `persistedQueries`, `scalars`, `fetchMissing`, `local`, and `devtools` options), `FlammePlugin`, `useFlamme`, `useClientFor`, `bindClient`.
+- Composables: `useQuery` (supporting `pollInterval` with visibility pause/resume, `refetchOnFocus`, and `refetchOnReconnect`), `useAwaitedQuery`, `useFragment` (supporting `fetchMissing`, `refetch()`, and `<Suspense>`), `useRefetchableFragment`, `usePaginatedFragment`, `useMutation` (supporting `{ local: false }`, per-call `mutateOutcome()`, `discard()`, and structured `GraphQLResponseError[]` rejections consistently with `client.mutate`), `useSubscription`, `useDeferred`, `useSyncStatus`.
 - DevTools (`@flamme-graphql/vue/devtools`): `setupFlammeDevtools`, `extractDevtoolsSnapshot`, `buildInspectorTree`, `buildInspectorState`, `createDevtoolsTracker` (automatically registered in dev builds and tree-shaken to 0 bytes in production).
-- Components & helpers: `Deferred`, `Pending`, `PendingValue`, `isLoaded`, `isPending`, `fragmentKey`, `isFragmentRef`.
+- Components & helpers: `Deferred`, `Pending`, `PendingValue`, `createFragmentRef`, `isComplete`, `isLoaded`, `isPending`, `fragmentKey`, `isFragmentRef`.
 
 ## License
 

@@ -34,6 +34,16 @@ export type DeepPartial<T> = T extends readonly (infer U)[]
     ? { readonly [K in keyof T]?: DeepPartial<T[K]> }
     : T;
 
+/** Composable-level options accepted by {@link useMutation}. */
+export interface UseMutationOptions {
+  /**
+   * Route mutations through the installed local-first queue when available. Default `true`.
+   * Set `false` for device-local or non-queued mutations that should execute directly via
+   * `client.mutate` without entering the offline sync queue.
+   */
+  readonly local?: boolean;
+}
+
 /** One `mutate` call's options. */
 export interface MutateOptions<TData, TInput> {
   /** The mutation's variables. */
@@ -63,12 +73,24 @@ export type MutationOutcome<TData> =
   /** The write is queued durably and visible locally; `id` is its entry (see `discard`). */
   | { readonly status: 'queued'; readonly id: string }
   /** The server rejected it; the entry stays queued until `retry()` or `discard()`. */
-  | { readonly status: 'parked'; readonly id: string; readonly error: LocalError };
+  | { readonly status: 'parked'; readonly id: string; readonly error: LocalError }
+  /** A non-queued mutation failed while `throwOnError: false` suppressed throwing. */
+  | { readonly status: 'failed'; readonly errors: readonly GraphQLResponseError[] };
 
 /** The reactive mutation handle of §8.5. */
 export interface MutationHandle<TData, TInput> {
   /** Sends the mutation and resolves with its data, or `null` when it carried only errors. */
   mutate(options: MutateOptions<TData, TInput>): Promise<TData | null>;
+  /**
+   * Sends the mutation and returns this call's own {@link MutationOutcome} directly so concurrent
+   * callers never overwrite each other's shared `outcome` ref.
+   */
+  mutateOutcome(options: MutateOptions<TData, TInput>): Promise<MutationOutcome<TData>>;
+  /**
+   * Discards a queued or parked local-first entry by id (`outcome.id`). No-op when no local store
+   * is active or `local: false` was passed.
+   */
+  discard(entryId: string): Promise<void>;
   /** A request is in flight (the spec's name for {@link MutationHandle.fetching}). */
   readonly pending: ComputedRef<boolean>;
   /** A request is in flight. */
@@ -118,15 +140,16 @@ function toOptimistic<TData>(
 /** Runs `artifact` and tracks the request's lifetime, result and errors. */
 export function useMutation<A extends Artifact<'mutation'>>(
   artifact: A,
+  mutationOptions?: UseMutationOptions,
 ): MutationHandle<ArtifactData<A>, ArtifactInput<A>> {
   type TData = ArtifactData<A>;
   type TInput = ArtifactInput<A>;
 
   const client = useClientFor(artifact);
-  const local = inject(
-    artifact.client === undefined ? LOCAL_KEY : localFirstKey(artifact.client),
-    null,
-  );
+  const local =
+    mutationOptions?.local === false
+      ? null
+      : inject(artifact.client === undefined ? LOCAL_KEY : localFirstKey(artifact.client), null);
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom carriers are not reachable through the constraint, so the document is re-typed once here (the generated module performs the same narrow)
   const document = artifact as Artifact<'mutation', TData, TInput>;
   const errors = shallowRef<readonly GraphQLResponseError[] | null>(null);
@@ -138,7 +161,7 @@ export function useMutation<A extends Artifact<'mutation'>>(
   async function mutateLocally(
     store: LocalFirst,
     options: MutateOptions<TData, TInput>,
-  ): Promise<TData | null> {
+  ): Promise<MutationOutcome<TData>> {
     const optimistic = toOptimistic<TData>(options.optimistic);
     const result: LocalMutationOutcome<TData> = await store.mutate<TData>(document, {
       variables: asVariables(options.variables),
@@ -148,12 +171,12 @@ export function useMutation<A extends Artifact<'mutation'>>(
     if (result.status === 'confirmed') {
       errors.value = null;
       data.value = result.data;
-      return result.data;
+      return result;
     }
     if (result.status === 'queued') {
       errors.value = null;
       data.value = null;
-      return null;
+      return result;
     }
     const reported = result.error.errors ?? [{ message: result.error.message }];
     errors.value = reported;
@@ -161,11 +184,13 @@ export function useMutation<A extends Artifact<'mutation'>>(
     if (options.throwOnError === true) {
       throw result.error.errors ?? new Error(result.error.message);
     }
-    return null;
+    return result;
   }
 
   /** The plain §8.5 call, against the client's own cache and transport. */
-  async function mutateRemotely(options: MutateOptions<TData, TInput>): Promise<TData | null> {
+  async function mutateRemotely(
+    options: MutateOptions<TData, TInput>,
+  ): Promise<MutationOutcome<TData>> {
     const optimistic = toOptimistic<TData>(options.optimistic);
     try {
       const result = await client.mutate<TData>(document, {
@@ -174,37 +199,51 @@ export function useMutation<A extends Artifact<'mutation'>>(
       });
       errors.value = result.errors;
       data.value = result.data;
-      if (
-        options.throwOnError !== false &&
-        result.data === null &&
-        result.errors !== null &&
-        result.errors.length > 0
-      ) {
-        const failure = result.errors.find((entry) => entry instanceof Error);
-        throw failure ?? result.errors;
+      if (result.data === null && result.errors !== null && result.errors.length > 0) {
+        if (options.throwOnError !== false) {
+          const failure = result.errors.find((entry) => entry instanceof Error);
+          throw failure ?? result.errors;
+        }
+        return { status: 'failed', errors: result.errors };
       }
-      return result.data;
+      return { status: 'confirmed', data: result.data };
     } catch (error) {
       const reported = errorsOf(error);
       if (reported !== null) {
         errors.value = reported;
       }
       if (options.throwOnError === false) {
-        return null;
+        return {
+          status: 'failed',
+          errors: reported ?? [{ message: error instanceof Error ? error.message : String(error) }],
+        };
       }
       throw error;
     }
   }
 
-  async function mutate(options: MutateOptions<TData, TInput>): Promise<TData | null> {
+  async function mutateOutcome(
+    options: MutateOptions<TData, TInput>,
+  ): Promise<MutationOutcome<TData>> {
     inFlight.value += 1;
     try {
-      return local === null ? await mutateRemotely(options) : await mutateLocally(local, options);
+      return local !== null ? await mutateLocally(local, options) : await mutateRemotely(options);
     } finally {
       inFlight.value -= 1;
     }
   }
 
+  async function mutate(options: MutateOptions<TData, TInput>): Promise<TData | null> {
+    const settled = await mutateOutcome(options);
+    return settled.status === 'confirmed' ? settled.data : null;
+  }
+
+  async function discard(entryId: string): Promise<void> {
+    if (local !== null) {
+      await local.discard(entryId);
+    }
+  }
+
   const fetching = computed(() => inFlight.value > 0);
-  return { mutate, pending: fetching, fetching, errors, data, outcome };
+  return { mutate, mutateOutcome, discard, pending: fetching, fetching, errors, data, outcome };
 }

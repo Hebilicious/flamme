@@ -79,6 +79,11 @@ export interface FragmentHandle<TData> {
   readonly deferred: ComputedRef<DeferredState>;
   /** `true` while any `@defer` spread inside this fragment is still streaming or fetching. */
   readonly hasNext: ComputedRef<boolean>;
+  /**
+   * Re-fetches the current fragment record from the server via its refetch companion
+   * (`<Fragment>_Refetch_Query` or `@refetchable(queryName:)`), clearing any prior recovery error.
+   */
+  refetch(): Promise<void>;
 }
 
 /**
@@ -167,6 +172,7 @@ interface FragmentSubscriptionCore<TData> {
   readonly registerDisposal: (dispose: () => void) => void;
   readonly activeRef: () => FragmentReference | null;
   readonly recoveryPromise: () => Promise<void>;
+  readonly refetchCurrent: () => Promise<void>;
 }
 
 const IDLE_FRAGMENT_STATUS: FragmentStatus = Object.freeze({ pending: false, errors: null });
@@ -234,6 +240,7 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
   let unsubscribeDeferred: (() => void) | null = null;
   let recovery: Promise<void> = Promise.resolve();
   let recoveryGeneration = 0;
+  let refetchController: AbortController | null = null;
 
   function shouldFetchMissing(target: FragmentReference): boolean {
     if (document.refetchArtifact === undefined && document.refetchTarget === undefined) {
@@ -285,6 +292,8 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
     unsubscribeDeferred?.();
     unsubscribeDeferred = null;
     active = null;
+    refetchController?.abort();
+    refetchController = null;
     recoveryGeneration += 1;
     recovering.value = false;
     recoveryErrors.value = null;
@@ -402,6 +411,60 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
     ),
   );
 
+  async function refetchCurrent(): Promise<void> {
+    const target = active;
+    if (target === null) {
+      return;
+    }
+    const companion = document.refetchArtifact;
+    if (companion === undefined) {
+      warnOnce(
+        `fragment-refetch:${artifact.name}`,
+        `${composableName}(${artifact.name}) has no refetch companion artifact: make the ` +
+          'fragment target implement Node or configure types.<Type>.resolveQuery, and regenerate.',
+      );
+      return;
+    }
+    refetchController?.abort();
+    const controller = new AbortController();
+    refetchController = controller;
+    const generation = ++recoveryGeneration;
+    recovering.value = true;
+    recoveryErrors.value = null;
+    try {
+      const outcome = await client.refetchFragment(
+        companion,
+        target,
+        {},
+        {
+          policy: 'NetworkOnly',
+          signal: controller.signal,
+        },
+      );
+      if (generation !== recoveryGeneration || controller.signal.aborted) {
+        return;
+      }
+      if (outcome.errors !== null && outcome.errors.length > 0) {
+        recoveryErrors.value = outcome.errors;
+      }
+      if (active !== null) {
+        refreshTarget(active);
+      }
+    } catch (error) {
+      if (generation !== recoveryGeneration || controller.signal.aborted) {
+        return;
+      }
+      recoveryErrors.value = normalizeRefetchErrors(error);
+    } finally {
+      if (refetchController === controller) {
+        refetchController = null;
+      }
+      if (generation === recoveryGeneration) {
+        recovering.value = false;
+      }
+    }
+  }
+
   return {
     client,
     data,
@@ -418,6 +481,7 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
     registerDisposal,
     activeRef: () => active,
     recoveryPromise: () => recovery,
+    refetchCurrent,
   };
 }
 
@@ -463,6 +527,7 @@ export function useFragment<A extends Artifact<'fragment'>>(
     errors: core.errors,
     deferred: core.deferred,
     hasNext: core.hasNext,
+    refetch: core.refetchCurrent,
   };
 
   return {
@@ -472,6 +537,7 @@ export function useFragment<A extends Artifact<'fragment'>>(
     errors: core.errors,
     deferred: core.deferred,
     hasNext: core.hasNext,
+    refetch: core.refetchCurrent,
     // oxlint-disable-next-line unicorn/no-thenable -- intentional PromiseLike handle so `await useFragment(...)` suspends under <Suspense>
     then<TResult1 = FragmentHandle<TData>, TResult2 = never>(
       onfulfilled?: ((value: FragmentHandle<TData>) => TResult1 | PromiseLike<TResult1>) | null,
@@ -903,6 +969,7 @@ export function usePaginatedFragment<A extends Artifact<'fragment'>>(
     errors: fragment.errors,
     deferred: fragment.deferred,
     hasNext: fragment.hasNext,
+    refetch: () => fragment.refetch(),
     pageInfo,
     hasNextPage,
     loadingNextPage: computed(() => loadingNext.value),
